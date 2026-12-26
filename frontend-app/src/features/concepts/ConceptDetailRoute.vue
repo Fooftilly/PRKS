@@ -182,19 +182,24 @@ watch(
           <PrksResearchSectionHead
             :title="t('concepts.detail.parents')"
             heading-id="prks-concept-parents-h"
-            action-id="prks-concept-edit-parents"
-            :action-label="t('common.action.edit')"
+            action-id="prks-concept-add-parent"
+            action-icon="plus"
+            :action-label="t('concepts.detail.addParent')"
             :action-role="MUTATION_ROLE"
             :count="concept.parents.length || undefined"
-            @action="concept && intents?.editParents(concept)"
+            @action="concept && intents?.addParent(concept)"
           />
           <div v-if="concept.parents.length" class="list-view prks-research-index">
-            <PrksResearchRow
-              v-for="row in concept.parents"
-              :key="row.id"
-              :href="`#/concepts/${encodeURIComponent(row.id)}`"
-              :title="row.name || row.id"
-            />
+            <div v-for="row in concept.parents" :key="row.id" class="concept-parent">
+              <PrksResearchRow :href="`#/concepts/${encodeURIComponent(row.id)}`" :title="row.name || row.id" />
+              <PrksButton
+                icon="x"
+                variant="ghost"
+                :compact-label="t('concepts.detail.removeParent', { name: row.name || row.id })"
+                :data-prks-role="MUTATION_ROLE"
+                @click="concept && intents?.removeParent(concept, row.id)"
+              />
+            </div>
           </div>
           <p v-else class="meta-row">{{ t('concepts.detail.topLevel') }}</p>
         </section>
@@ -259,6 +264,12 @@ watch(
   white-space: normal;
   color: var(--accent-text, var(--text-primary));
   padding-inline: var(--space-xs);
+}
+.concept-parent {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-xs);
 }
 .research-entity :deep(h3) { scroll-margin-top: 7rem; }
 .research-entity :deep(h3:focus-visible) {

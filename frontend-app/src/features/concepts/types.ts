@@ -9,6 +9,13 @@ export interface ConceptParentRef {
   readonly name: string
 }
 
+/** An effective Concept row the parent picker offers. */
+export interface ConceptParentChoice {
+  readonly id: string
+  readonly name: string
+  readonly aliases?: readonly string[]
+}
+
 export interface ConceptChildRef {
   readonly id: string
   readonly name: string

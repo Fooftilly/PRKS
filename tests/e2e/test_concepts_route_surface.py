@@ -61,6 +61,40 @@ class ConceptsRouteSurfaceTests(unittest.TestCase):
             search.press("Enter")
             page.wait_for_function("hash => location.hash === hash", arg=href)
 
+    def test_parents_and_the_definition_are_edited_from_the_page(self):
+        _server, page, _context = self.start()
+        ids = page.evaluate("""async () => {
+            const id = async name => (await createConcept({name})).id;
+            return {order: await id('Order'), emergence: await id('Emergence')};
+        }""")
+        page.evaluate("id => prksNavigate('#/concepts/' + id)", ids["order"])
+        page.locator("#prks-concept-edit-aliases").click()
+        page.locator(".prks-modal-prompt__input--multiline").fill("Taxis")
+        page.locator("#prks-modal-confirm-ok").click()
+        page.locator(".research-entity__chips").get_by_text("Taxis").wait_for()
+        page.evaluate("id => prksNavigate('#/concepts/' + id)", ids["emergence"])
+        parents = page.locator("section[aria-labelledby=prks-concept-parents-h]")
+        page.locator("#prks-concept-add-parent").click()
+        search = page.locator(".prks-research-picker__q")
+        search.fill("Emergence")
+        page.locator(".prks-research-picker__list").get_by_text("No results").wait_for()
+        search.fill("taxis")
+        search.press("Enter")
+        parents.get_by_role("link", name="Order").wait_for()
+        parents.get_by_role("button", name="Remove Order from the parents").click()
+        parents.get_by_text("Top-level concept").wait_for()
+
+        page.locator("#prks-concept-edit-def").click()
+        text = page.locator(".prks-modal-prompt__input--multiline")
+        text.fill("Whole from parts")
+        text.press("Escape")
+        unsaved = page.locator("#prks-modal-unsaved-confirm")
+        unsaved.get_by_role("button", name="Cancel").click()
+        self.assertEqual(text.input_value(), "Whole from parts")
+        self.assertTrue(text.evaluate("el => el === document.activeElement"))
+        text.press("Control+Enter")
+        page.locator(".research-md").get_by_text("Whole from parts").wait_for()
+
     def test_index_search_survives_same_tab_concepts_refresh(self):
         _server, page, _context = self.start()
         page.evaluate("() => prksNavigate('#/concepts')")

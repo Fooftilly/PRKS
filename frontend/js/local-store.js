@@ -436,12 +436,14 @@
         return !!op && op.status !== STATUS_ACKNOWLEDGED && op.status !== STATUS_CONFLICT;
     }
 
-    /* A rename the server refused because the name is taken. No retry can
-     * apply it, so it never names the entity, and the next rename replaces
-     * it. Diagnostics and the page notice keep it until then. */
+    /* An edit the server refused by a rule: a taken name, or a parent that is
+     * gone or would make a cycle. No retry can apply it, so no page shows its
+     * value, and the next edit replaces it. Diagnostics and the page notice
+     * keep it until then. */
     /** @type {Readonly<Record<string, readonly string[]>>} */
-    const RENAME_REFUSALS = Object.freeze({
+    const EDIT_REFUSALS = Object.freeze({
         SET_CONCEPT_IDENTITY: ['CONCEPT_EXISTS', 'AMBIGUOUS_CONCEPT', 'ALIAS_CONFLICT'],
+        SET_CONCEPT_PARENTS: ['PARENT_NOT_FOUND', 'CONCEPT_CYCLE'],
         SET_PERSON_GROUP_FIELD: ['NAME_TAKEN'],
     });
 
@@ -449,9 +451,9 @@
      * @param {PrksSyncOperation | null | undefined} op
      * @returns {boolean}
      */
-    function refusedRename(op) {
+    function refusedEdit(op) {
         if (!op || op.status !== STATUS_CONFLICT) return false;
-        const codes = RENAME_REFUSALS[op.operation];
+        const codes = EDIT_REFUSALS[op.operation];
         if (!codes) return false;
         if (op.operation === 'SET_PERSON_GROUP_FIELD' && !(op.payload && op.payload.field === 'name')) {
             return false;
@@ -460,17 +462,17 @@
         return typeof code === 'string' && codes.indexOf(code) !== -1;
     }
 
-    /** Removes the refused renames a new rename replaces, unless a queued
-     * row still waits on one.
+    /** Removes the refused edits a new edit replaces, unless a queued row
+     * still waits on one.
      * @param {PrksIntentRequest} request
      * @param {readonly PrksStoredOperation[]} rows
      * @param {readonly PrksStoredOperation[]} refused
      * @returns {Promise<void>}
      */
-    async function replaceRefusedRenames(request, rows, refused) {
+    async function replaceRefusedEdits(request, rows, refused) {
         for (const row of refused) {
             if (rows.some(r => Array.isArray(r.depends_on) && r.depends_on.indexOf(row.op_id) !== -1)) {
-                throw localStoreError('scope_busy', 'A change still waits on the refused rename.');
+                throw localStoreError('scope_busy', 'A change still waits on the refused edit.');
             }
         }
         for (const row of refused) await request(STORE_OPERATIONS, st => st.delete(row.op_id));
@@ -5799,8 +5801,8 @@
                     const identityRows = rows.filter(r => r.operation === 'SET_CONCEPT_IDENTITY' &&
                         r.entity_type === 'concept' && r.entity_id === conceptId &&
                         r.status !== STATUS_ACKNOWLEDGED);
-                    const refused = identityRows.filter(refusedRename);
-                    const existing = identityRows.find(r => !refusedRename(r));
+                    const refused = identityRows.filter(refusedEdit);
+                    const existing = identityRows.find(r => !refusedEdit(r));
                     if (!existing && typeof expectedOpId === 'string') {
                         throw Object.assign(localStoreError('scope_busy',
                             'This concept’s identity changed since the editor read it.'),
@@ -5822,7 +5824,7 @@
                         }
                         await request(STORE_OPERATIONS, s => s.delete(existing.op_id));
                     }
-                    await replaceRefusedRenames(request, rows, refused);
+                    await replaceRefusedEdits(request, rows, refused);
                     if (sameAs(observed.name, observed.aliases)) { setResult(null); return; }
                     setResult(await insertEnvelopeIn(request, {
                         operation: 'SET_CONCEPT_IDENTITY', entity_type: 'concept',
@@ -5893,9 +5895,10 @@
                             waitFor.push(parentOp.op_id);
                         }
                     }
-                    const existing = rows.find(r => r.operation === 'SET_CONCEPT_PARENTS' &&
+                    const parentRows = rows.filter(r => r.operation === 'SET_CONCEPT_PARENTS' &&
                         r.entity_type === 'concept' && r.entity_id === conceptId &&
                         r.status !== STATUS_ACKNOWLEDGED);
+                    const existing = parentRows.find(r => !refusedEdit(r));
                     if (existing) {
                         if (existing.status !== STATUS_PENDING || existing.attempt_count > 0) {
                             throw localStoreError('scope_busy',
@@ -5907,6 +5910,7 @@
                         }
                         await request(STORE_OPERATIONS, s => s.delete(existing.op_id));
                     }
+                    await replaceRefusedEdits(request, rows, parentRows.filter(refusedEdit));
                     if (sameSet(observed.parent_ids)) { setResult(null); return; }
                     setResult(await insertEnvelopeIn(request, {
                         operation: 'SET_CONCEPT_PARENTS', entity_type: 'concept',
@@ -6943,9 +6947,9 @@
                         const isFieldRow = (/** @type {PrksStoredOperation} */ r) => r.operation === 'SET_PERSON_GROUP_FIELD' &&
                             r.entity_type === 'person-group' && r.entity_id === groupId &&
                             r.payload.field === field;
-                        const refused = rows.filter(r => isFieldRow(r) && refusedRename(r));
+                        const refused = rows.filter(r => isFieldRow(r) && refusedEdit(r));
                         const existing = rows.find(r => isFieldRow(r) && r.status !== STATUS_ACKNOWLEDGED &&
-                            !refusedRename(r));
+                            !refusedEdit(r));
                         if (existing) {
                             if (existing.status !== STATUS_PENDING || existing.attempt_count > 0) {
                                 throw localStoreError('scope_busy',
@@ -6963,7 +6967,7 @@
                         }
                         if (refused.length) {
                             if (abandonUnownedWrite(stillOwns, mutated)) { setResult(written); return; }
-                            await replaceRefusedRenames(request, rows, refused);
+                            await replaceRefusedEdits(request, rows, refused);
                             mutated = true;
                             abandonUnownedWrite(stillOwns, true);
                         }
@@ -8170,7 +8174,7 @@
         /* A refused creation is no entity: lists and pickers leave it out,
          * so nothing is filed into it. Diagnostics and the page notice keep it. */
         prksDurableCreationAwaitsServer: deletionAwaitsServer,
-        prksRefusedRename: refusedRename,
+        prksRefusedEdit: refusedEdit,
         PRKS_LOCAL_POSITION_FIELDS: POSITION_FIELDS,
         PRKS_LOCAL_ARGUMENT_FIELDS: ARGUMENT_FIELDS,
         PRKS_LOCAL_ARGUMENT_KINDS: ARGUMENT_KINDS,

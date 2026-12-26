@@ -212,7 +212,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initPrksConnectivityIndicator();
     initPrksPdfLastPageVisibilityFlush();
     initPrksConceptDetailReturnRefresh();
-    initPrksRefusedRenameRepaint();
+    initPrksRefusedEditRepaint();
     initMobileWorkNotesLayoutSync();
     if (typeof initPrksHintUi === 'function') initPrksHintUi();
     if (typeof initModalCloseUi === 'function') initModalCloseUi();
@@ -470,18 +470,19 @@ function initPrksConceptDetailReturnRefresh() {
 }
 
 /**
- * A refused rename stops naming its Concept or Group (#661). The shared name
- * overlay drops it, and a detail page, index or Graph that showed the refused
- * name repaints with the name the server kept.
+ * A refused rename stops naming its Concept or Group (#661), and refused
+ * parents stop showing on a Concept. The shared name overlay drops the name,
+ * and a detail page, index or Graph that showed the refused value repaints
+ * with what the server kept.
  */
-function initPrksRefusedRenameRepaint() {
-    if (window.__prksRefusedRenameRepaintBound) return;
+function initPrksRefusedEditRepaint() {
+    if (window.__prksRefusedEditRepaintBound) return;
     if (typeof prksSync === 'undefined' || !prksSync || typeof prksSync.subscribe !== 'function') return;
-    window.__prksRefusedRenameRepaintBound = true;
+    window.__prksRefusedEditRepaintBound = true;
     prksSync.subscribe(function (event) {
         const op = event && event.refused;
-        if (!op || typeof prksRefusedRename !== 'function' || !prksRefusedRename(op)) return;
-        void prksRepaintRefusedRename(op);
+        if (!op || typeof prksRefusedEdit !== 'function' || !prksRefusedEdit(op)) return;
+        void prksRepaintRefusedEdit(op);
     });
 }
 
@@ -534,16 +535,16 @@ function prksFlushDeferredRefusalRepaints(ctx, generation) {
     const deferred = ctx.__prksDeferredRefusals;
     ctx.__prksDeferredRefusals = null;
     if (!deferred || deferred.generation !== generation) return;
-    deferred.ops.forEach(op => prksRepaintRefusedRenameIn(ctx, op));
+    deferred.ops.forEach(op => prksRepaintRefusedEditIn(ctx, op));
 }
 
-function prksRepaintRefusedRenameIn(ctx, op) {
+function prksRepaintRefusedEditIn(ctx, op) {
     const route = ctx.lastResolvedRoute;
     if (!route) {
         if (ctx.route) prksDeferRefusalRepaint(ctx, op);
         return;
     }
-    const concept = op.operation === 'SET_CONCEPT_IDENTITY';
+    const concept = op.operation === 'SET_CONCEPT_IDENTITY' || op.operation === 'SET_CONCEPT_PARENTS';
     /* People routes render Group chips from a projection read at load. A
      * same-route refresh keeps search. */
     const reproject = concept ? ['concepts'] : ['people-groups', 'people', 'people-role'];
@@ -564,11 +565,11 @@ function prksRepaintRefusedRenameIn(ctx, op) {
     }
 }
 
-async function prksRepaintRefusedRename(op) {
-    const concept = op.operation === 'SET_CONCEPT_IDENTITY';
-    if (concept && typeof prksRefreshPendingConceptNames === 'function') await prksRefreshPendingConceptNames();
+async function prksRepaintRefusedEdit(op) {
+    const renamed = op.operation === 'SET_CONCEPT_IDENTITY';
+    if (renamed && typeof prksRefreshPendingConceptNames === 'function') await prksRefreshPendingConceptNames();
     if (typeof prksForEachMountedTabContext !== 'function') return;
-    prksForEachMountedTabContext(ctx => prksRepaintRefusedRenameIn(ctx, op));
+    prksForEachMountedTabContext(ctx => prksRepaintRefusedEditIn(ctx, op));
 }
 
 /** Whether unsettled Concept parent edits require names from the catalogue. */
@@ -576,7 +577,7 @@ function prksConceptDetailNeedsCatalogue(ops) {
     // The catalogue supplies names only when pending parent-set operations
     // add/relink Concept parents or children. With no such operation, the
     // acknowledged detail already names those relationships. This predicate
-    // must match concept-state.js pendingParents() (including conflicted rows).
+    // must match concept-state.js pendingParents(), or read more.
     return Array.isArray(ops) && ops.some(op => op &&
         op.entity_type === 'concept' && op.operation === 'SET_CONCEPT_PARENTS' &&
         op.status !== 'acknowledged');

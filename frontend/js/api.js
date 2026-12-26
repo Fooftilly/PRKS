@@ -1349,6 +1349,29 @@ async function putConceptParents(id, parentIds) {
 }
 
 /**
+ * Put a Concept under one more parent, or take it from one. The change applies
+ * to the parents it has now, so an edit made elsewhere since the page opened
+ * is kept.
+ */
+async function changeConceptParents(id, change) {
+    const ops = await prksDurableOperationsOrNone();
+    const observed = await prksAcknowledgedConceptParents(id, ops);
+    if (!observed) throw prksConceptBaseUnavailable();
+    const now = prksPendingConceptParents(ops).get(id) || observed.parent_ids;
+    const next = now.filter(parentId => parentId !== change.remove);
+    if (change.add && next.indexOf(change.add) === -1) next.push(change.add);
+    return putConceptParents(id, next);
+}
+
+/** The Concepts that `id` can go under besides those it is under now. */
+async function fetchConceptParentChoices(id) {
+    const [rows, ops] = await Promise.all([fetchConcepts(), prksDurableOperationsOrNone()]);
+    const own = rows.find(row => row.id === id);
+    const now = prksPendingConceptParents(ops).get(id) || ((own && own.parents) || []).map(p => p.id);
+    return prksConceptParentChoices(rows, ops, id, now);
+}
+
+/**
  * The alias set -- which is half of the identity, not a list of its own.
  *
  * The name travels unchanged, so an alias edit and a rename are the same
@@ -1701,6 +1724,8 @@ window.createConcept = createConcept;
 window.updateConcept = updateConcept;
 window.deleteConcept = deleteConcept;
 window.putConceptParents = putConceptParents;
+window.changeConceptParents = changeConceptParents;
+window.fetchConceptParentChoices = fetchConceptParentChoices;
 window.putConceptAliases = putConceptAliases;
 window.fetchPositions = fetchPositions;
 window.createPosition = createPosition;

@@ -31,10 +31,10 @@
         return typeof field === 'string' && FIELDS.indexOf(field) !== -1;
     }
 
-    function refusedRename(op) {
-        const rule = root.prksRefusedRename ||
+    function refusedEdit(op) {
+        const rule = root.prksRefusedEdit ||
             (typeof module !== 'undefined' && module.exports && typeof require === 'function'
-                ? require('./local-store.js').prksRefusedRename : null);
+                ? require('./local-store.js').prksRefusedEdit : null);
         return !!rule && rule(op);
     }
 
@@ -42,7 +42,7 @@
         return (operations || []).filter(op => op &&
             op.entity_type === 'concept' && op.operation === operation &&
             (conceptId == null || op.entity_id === conceptId) &&
-            op.status !== 'acknowledged' && !refusedRename(op));
+            op.status !== 'acknowledged' && !refusedEdit(op));
     }
 
     /* ---- construction ---- */
@@ -123,6 +123,26 @@
                 values.set(op.entity_id, Array.isArray(ids) ? ids.slice() : []);
             });
         return values;
+    }
+
+    /**
+     * The Concepts one can still go under: not itself, not a Concept already
+     * chosen, and none below it, because the server refuses a cycle. `rows` is
+     * the effective catalogue; unsent parent edits count.
+     */
+    function conceptParentChoices(rows, operations, conceptId, chosenIds) {
+        const pending = pendingParents(operations);
+        const parentsOf = row => pending.get(row.id) || (row.parents || []).map(p => p && p.id);
+        const below = new Set([conceptId]);
+        let size;
+        do {
+            size = below.size;
+            rows.forEach(function (row) {
+                if (parentsOf(row).some(id => below.has(id))) below.add(row.id);
+            });
+        } while (below.size > size);
+        const chosen = new Set(chosenIds);
+        return rows.filter(row => !below.has(row.id) && !chosen.has(row.id));
     }
 
     /* ---- effective projections ---- */
@@ -837,6 +857,7 @@
         prksPendingConceptDeletions: pendingDeletions,
         prksPendingConceptIdentities: pendingIdentities,
         prksPendingConceptParents: pendingParents,
+        prksConceptParentChoices: conceptParentChoices,
         prksEffectiveConcepts: effectiveConcepts,
         prksEffectiveConceptDetail: effectiveConceptDetail,
         prksSetPendingConceptNames: setPendingConceptNames,

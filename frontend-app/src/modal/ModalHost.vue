@@ -39,6 +39,8 @@ interface ConfirmSession {
 const session = ref<ConfirmSession | null>(null)
 const promptValue = ref('')
 const unsavedOpen = ref(false)
+/** The unsaved prompt asks about the open text prompt, so it is the top layer. */
+const unsavedOverPrompt = ref(false)
 const confirmPanel = ref<HTMLElement | null>(null)
 const unsavedPanel = ref<HTMLElement | null>(null)
 const promptField = ref<HTMLInputElement | HTMLTextAreaElement | null>(null)
@@ -47,6 +49,8 @@ let confirmResolve: ((value: boolean) => void) | null = null
 let promptResolve: ((value: string | null) => void) | null = null
 let confirmOpener: HTMLElement | null = null
 let confirmOwnerTabId = ''
+/** The text a multi-line prompt opened with; null when that text was unsaved already. */
+let promptBaseline: string | null = null
 let unsavedOpener: HTMLElement | null = null
 let unsavedDiscard: (() => void) | null = null
 
@@ -83,6 +87,7 @@ function rememberConfirmOpener(): void {
 }
 
 function displace(): void {
+  if (unsavedOverPrompt.value) hideUnsavedConfirm({ restoreFocus: false })
   const confirm = confirmResolve
   const prompt = promptResolve
   confirmResolve = null
@@ -153,6 +158,7 @@ function prompt(options: ModalPromptOptions = {}): Promise<string | null> {
     rememberConfirmOpener()
     const rows = options.rows != null ? Number(options.rows) || 8 : 8
     promptValue.value = text(options.defaultValue, '')
+    promptBaseline = options.unsaved === true ? null : promptValue.value.trim()
     session.value = {
       mode: 'prompt',
       title: text(options.title, 'Edit'),
@@ -199,6 +205,11 @@ function acceptConfirm(event: MouseEvent): void {
 }
 
 function dismissConfirm(): void {
+  if (session.value?.multiline && promptValue.value.trim() !== promptBaseline) {
+    openUnsavedConfirm(() => finish(false))
+    unsavedOverPrompt.value = true
+    return
+  }
   finish(session.value?.alertOnly === true)
 }
 
@@ -208,8 +219,8 @@ function onConfirmScrim(event: MouseEvent): void {
 }
 
 function onPromptKeydown(event: KeyboardEvent): void {
-  if (event.key !== 'Enter' || event.shiftKey) return
-  if (session.value?.multiline) return
+  if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return
+  if (session.value?.multiline && !event.ctrlKey && !event.metaKey) return
   event.preventDefault()
   finish(true)
 }
@@ -227,10 +238,11 @@ function openUnsavedConfirm(onDiscard: (() => void) | null): void {
 
 function hideUnsavedConfirm(options?: ModalUnsavedHideOptions): void {
   const restore = !options || options.restoreFocus !== false
-  const opener = unsavedOpener
+  const opener = unsavedOverPrompt.value ? promptField.value : unsavedOpener
   unsavedOpener = null
   unsavedDiscard = null
   unsavedOpen.value = false
+  unsavedOverPrompt.value = false
   if (!restore || !opener || opener === document.body || !document.contains(opener)) return
   const root = document.getElementById('prks-modal-unsaved-confirm')
   if (root?.contains(opener)) return
@@ -260,7 +272,7 @@ function stopKey(event: KeyboardEvent): void {
 }
 
 function topLayer(): HTMLElement | null {
-  if (session.value && confirmPanel.value) return confirmPanel.value
+  if (session.value && confirmPanel.value && !unsavedOverPrompt.value) return confirmPanel.value
   if (unsavedOpen.value && unsavedPanel.value) return unsavedPanel.value
   const modal = document.querySelector('.modal:not(.hidden)')
   return modal instanceof HTMLElement ? modal : null
@@ -300,7 +312,7 @@ function trapTab(event: KeyboardEvent): void {
 function handleEscape(event: KeyboardEvent): void {
   if (event.key !== 'Escape' || event.isComposing) return
   if (document.body.classList.contains('prks-workspace-dragging')) return
-  if (session.value) {
+  if (session.value && !unsavedOverPrompt.value) {
     stopKey(event)
     dismissConfirm()
     return
@@ -375,7 +387,7 @@ onBeforeUnmount(() => {
     <div
       id="prks-modal-unsaved-confirm"
       class="prks-modal-unsaved-confirm"
-      :class="{ hidden: !unsavedOpen }"
+      :class="{ hidden: !unsavedOpen, 'prks-modal-unsaved-confirm--over-prompt': unsavedOverPrompt }"
       role="alertdialog"
       aria-modal="true"
       aria-labelledby="prks-modal-unsaved-confirm-title"

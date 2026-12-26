@@ -321,6 +321,7 @@ export interface MessageParams {
   'components.workspace.saveError': never
   'components.workspace.saving': never
   'components.workspace.tabs': never
+  'concepts.detail.addParent': never
   'concepts.detail.aliasCount': { count: number }
   'concepts.detail.aliases': never
   'concepts.detail.back': never
@@ -333,6 +334,7 @@ export interface MessageParams {
   'concepts.detail.notFound': never
   'concepts.detail.parentCount': { count: number }
   'concepts.detail.parents': never
+  'concepts.detail.removeParent': { name: string | number }
   'concepts.detail.subconcepts': never
   'concepts.detail.topLevel': never
   'concepts.detail.unavailable': never
@@ -346,12 +348,13 @@ export interface MessageParams {
   'concepts.dialog.couldNotSaveDefinition': never
   'concepts.dialog.couldNotSaveParents': never
   'concepts.dialog.deleteMessage': never
+  'concepts.dialog.deleteParentMessage': { count: number }
   'concepts.dialog.deleteTitle': never
   'concepts.dialog.markdown': never
   'concepts.dialog.offline': never
-  'concepts.dialog.parentHint': never
+  'concepts.dialog.pickParent': { name: string | number }
   'concepts.dialog.renameTitle': never
-  'concepts.dialog.stillReferenced': never
+  'concepts.dialog.stillMentioned': { count: number }
   'concepts.index.autoHint': { syntax: string | number }
   'concepts.index.couldNotCreate': never
   'concepts.index.couldNotCreateFallback': never

@@ -22,7 +22,9 @@ afterEach(() => {
   delete window.prksBeginConceptDefinitionEdit
   delete window.prksBeginConceptAliasesEdit
   delete window.putConceptAliases
-  delete window.putConceptParents
+  delete window.changeConceptParents
+  delete window.fetchConceptParentChoices
+  delete window.prksOpenResearchPicker
   delete window.prksIsModalConfirmOpen
   delete window.prksModalHost
 })
@@ -74,22 +76,77 @@ describe('browserConceptIntents', () => {
     expect(deleteConcept).not.toHaveBeenCalled()
   })
 
-  it('maps concept_in_use delete failures to the named alert', async () => {
-    window.prksConfirmDestructive = vi.fn(async () => true)
-    window.deleteConcept = vi.fn(async () => {
-      const err = new Error('in use') as Error & { code?: string }
-      err.code = 'concept_in_use'
-      throw err
-    })
-    const alerts: Array<{ title: string; message: string }> = []
-    window.prksAlertDialog = vi.fn(async (opts) => {
-      alerts.push(opts)
-    })
+  it('explains why a mentioned Concept cannot be deleted, and does not ask', async () => {
+    const confirm = vi.fn(async () => true)
+    window.prksConfirmDestructive = confirm
+    window.deleteConcept = vi.fn()
+    const alert = vi.fn(async (_opts: { title: string; message: string }) => {})
+    window.prksAlertDialog = alert
+    await browserConceptIntents({ tabId: 't1', isCurrent: () => true }, 2).remove(concept({ mention_count: 2 }))
+    expect(alert.mock.calls[0]![0].title).toBe('Cannot delete Concept')
+    expect(alert.mock.calls[0]![0].message).toContain('still mention this Concept 2 times')
+    expect(confirm).not.toHaveBeenCalled()
+    expect(window.deleteConcept).not.toHaveBeenCalled()
+  })
+
+  it('says what a delete does to the subconcepts', async () => {
+    const confirm = vi.fn(async (_opts: { message: string }) => false)
+    window.prksConfirmDestructive = confirm as unknown as typeof window.prksConfirmDestructive
     const intents = browserConceptIntents({ tabId: 't1', isCurrent: () => true }, 2)
+    await intents.remove(concept({ children: [{ id: 'C2', name: 'Two' }] }))
+    expect(confirm.mock.calls[0]![0].message).toContain('1 subconcept stays')
     await intents.remove(concept())
-    expect(alerts).toHaveLength(1)
-    expect(alerts[0]?.title).toBe('Cannot delete Concept')
-    expect(alerts[0]?.message).toContain('still referenced in research notes')
+    expect(confirm.mock.calls[1]![0].message).not.toContain('subconcept')
+  })
+
+  describe('parents', () => {
+    type Picker = Parameters<NonNullable<typeof window.prksOpenResearchPicker>>[0]
+    function setup(change = vi.fn(async (..._args: unknown[]) => ({}))) {
+      window.changeConceptParents = change
+      window.fetchConceptParentChoices = vi.fn(async () => [{ id: 'C2', name: 'Two', aliases: ['Zwei'] }])
+      window.prksNavigate = vi.fn()
+      window.prksAlertDialog = vi.fn(async () => {})
+      return change
+    }
+    const owner = { tabId: 't1', isCurrent: () => true }
+
+    it('adds the picked Concept, found by name or alias', async () => {
+      const change = setup()
+      let picker: Picker | null = null
+      window.prksOpenResearchPicker = opts => { picker = opts; opts.onPick('C2') }
+      await browserConceptIntents(owner, 1).addParent(concept())
+      expect(picker!.items()).toEqual([{ id: 'C2', label: 'Two', kind: '', pickType: 'concept', haystack: 'Zwei' }])
+      expect(change).toHaveBeenCalledWith('C1', { add: 'C2' })
+      expect(window.prksNavigate).toHaveBeenCalledWith('#/concepts/C1', { replace: true, tabId: 't1' })
+    })
+
+    it('changes nothing when the picker closes', async () => {
+      const change = setup()
+      window.prksOpenResearchPicker = opts => opts.onClose?.()
+      await browserConceptIntents(owner, 1).addParent(concept())
+      expect(change).not.toHaveBeenCalled()
+    })
+
+    it("does not open over another pane's dialog", async () => {
+      setup()
+      window.prksIsModalConfirmOpen = () => true
+      window.prksOpenResearchPicker = vi.fn()
+      await browserConceptIntents(owner, 1).addParent(concept())
+      expect(window.prksOpenResearchPicker).not.toHaveBeenCalled()
+    })
+
+    it('removes one parent', async () => {
+      const change = setup()
+      await browserConceptIntents(owner, 1).removeParent(concept(), 'C2')
+      expect(change).toHaveBeenCalledWith('C1', { remove: 'C2' })
+    })
+
+    it('reports a change that was not saved', async () => {
+      setup(vi.fn(async () => { throw new Error('busy') }))
+      await browserConceptIntents(owner, 1).removeParent(concept(), 'C2')
+      expect(window.prksAlertDialog).toHaveBeenCalledWith({ title: 'Could not save these parents', message: 'busy' })
+      expect(window.prksNavigate).not.toHaveBeenCalled()
+    })
   })
 
   it('does not navigate after mutation when the owner generation is stale', async () => {
@@ -227,7 +284,7 @@ describe('browserConceptIntents', () => {
   })
 
   describe('one Concept dialog at a time per route owner, of any kind', () => {
-    type Kind = 'rename' | 'editDefinition' | 'editAliases' | 'editParents' | 'remove' | 'create'
+    type Kind = 'rename' | 'editDefinition' | 'editAliases' | 'addParent' | 'remove' | 'create'
     const run = (owner: object, kind: Kind) => {
       const intents = browserConceptIntents(owner, 10)
       return kind === 'create' ? intents.create() : intents[kind](concept())
@@ -251,10 +308,16 @@ describe('browserConceptIntents', () => {
       window.prksBeginConceptDefinitionEdit = deferred(editSession('', 0))
       window.prksTabContextOwnsEntityRoute = () => true
       window.prksNavigate = vi.fn()
-      window.putConceptParents = vi.fn(async () => ({}))
+      window.fetchConceptParentChoices = deferred([])
+      window.prksOpenResearchPicker = vi.fn(opts => {
+        open += 1
+        most = Math.max(most, open)
+        closers.push(() => { open -= 1; opts.onClose?.() })
+      })
       return {
         most: () => most,
-        opened: () => [window.prksPromptTextDialog, window.prksConfirmDestructive, window.prksCreateConceptFlow]
+        opened: () => [window.prksPromptTextDialog, window.prksConfirmDestructive, window.prksCreateConceptFlow,
+          window.prksOpenResearchPicker]
           .reduce((n, fn) => n + (fn as ReturnType<typeof vi.fn>).mock.calls.length, 0),
         async settle() {
           for (let i = 0; i < 20; i += 1) {
@@ -266,8 +329,8 @@ describe('browserConceptIntents', () => {
         },
       }
     }
-    const delayed: Kind[] = ['rename', 'editDefinition', 'editAliases']
-    const others: Kind[] = ['rename', 'editDefinition', 'editAliases', 'editParents', 'remove', 'create']
+    const delayed: Kind[] = ['rename', 'editDefinition', 'editAliases', 'addParent']
+    const others: Kind[] = [...delayed, 'remove', 'create']
     for (const first of delayed) {
       for (const second of others) {
         it(`${first} waiting on its read keeps ${second} from opening a dialog it would displace`, async () => {
@@ -290,17 +353,6 @@ describe('browserConceptIntents', () => {
         })
       }
     }
-    it('a delayed prompt cannot open over a Parents dialog opened first', async () => {
-      const h = harness()
-      const owner = { tabId: 't1', isCurrent: () => true }
-      const parents = run(owner, 'editParents')
-      const rename = run(owner, 'rename')
-      await h.settle()
-      await Promise.all([parents, rename])
-      expect(window.prksBeginConceptAliasesEdit).not.toHaveBeenCalled()
-      expect(h.opened()).toBe(1)
-      expect(h.most()).toBe(1)
-    })
   })
 
   describe('a delayed Concept dialog in one pane never displaces a dialog in another', () => {
@@ -315,6 +367,7 @@ describe('browserConceptIntents', () => {
       window.prksAlertDialog = vi.fn(async opts => { await host.confirm({ ...opts, alertOnly: true }) })
       window.prksIsModalConfirmOpen = () => host.isConfirmOpen()
     }
+    const otherPrompt = () => window.prksPromptTextDialog!({ title: 'Another pane' })
     async function type(value: string) {
       await nextTick()
       const field = document.querySelector('#prks-modal-confirm input, #prks-modal-confirm textarea') as HTMLInputElement
@@ -345,25 +398,22 @@ describe('browserConceptIntents', () => {
     }
     for (const kind of ['rename', 'editDefinition', 'editAliases'] as Delayed[]) {
       for (const outcome of ['prompt', 'alert'] as const) {
-        it(`${kind} in pane A whose read ends in a ${outcome} keeps pane B's Parents draft`, async () => {
+        it(`${kind} in pane A whose read ends in a ${outcome} keeps pane B's draft`, async () => {
           installHost()
           let answer: (value: unknown) => void = () => {}
           window[reads[kind]] = vi.fn(() => new Promise(resolve => { answer = resolve })) as never
-          window.putConceptParents = vi.fn(async () => ({}))
           window.prksNavigate = vi.fn()
           const paneA = pane('a')
-          const paneB = pane('b')
           const delayed = browserConceptIntents(paneA, 1)[kind](concept({ id: 'A' }))
-          const parents = browserConceptIntents(paneB, 1).editParents(concept({ id: 'B' }))
+          const other = otherPrompt()
           await type('P2')
           answer(answers[outcome](kind))
           await flush()
           await nextTick()
           /* Pane B's prompt is still the one shown, with its draft. */
-          expect(shown()).toBe('Parent concepts')
+          expect(shown()).toBe('Another pane')
           ok()
-          await parents
-          expect(window.putConceptParents).toHaveBeenCalledWith('B', ['P2'])
+          await expect(other).resolves.toBe('P2')
           if (outcome === 'alert') {
             /* The failure is not lost: it shows once B's dialog closed. */
             await vi.waitFor(() => expect(shown()).toMatch(/^Could not/))
@@ -394,30 +444,27 @@ describe('browserConceptIntents', () => {
       (document.querySelector('#prks-modal-confirm input, #prks-modal-confirm textarea') as HTMLInputElement).value
     for (const kind of ['rename', 'editDefinition', 'editAliases'] as Delayed[]) {
       for (const failure of ['fails', 'changed elsewhere'] as const) {
-        it(`${kind} in pane A whose submitted write ${failure} while pane B's Parents is open keeps both`, async () => {
+        it(`${kind} in pane A whose submitted write ${failure} while pane B's prompt is open keeps both`, async () => {
           installHost()
           const editor = editors[kind]
           window[reads[kind]] = vi.fn(async () => editor.session()) as never
           let reject: (err: Error) => void = () => {}
           window[editor.write] = vi.fn(() => new Promise((_, no) => { reject = no })) as never
-          window.putConceptParents = vi.fn(async () => ({}))
           window.prksNavigate = vi.fn()
           const edit = browserConceptIntents(pane('a'), 1)[kind](concept({ id: 'A' }))
           await vi.waitFor(() => expect(shown()).toBe(editor.title))
           await type('Typed in A')
           ok()
           await flush()
-          const parents = browserConceptIntents(pane('b'), 1)
-            .editParents(concept({ id: 'B' }))
+          const other = otherPrompt()
           await type('P2')
           reject(failure === 'fails' ? new Error('boom') : changedElsewhereError())
           await new Promise(resolve => setTimeout(resolve, 250))
           await nextTick()
-          expect(shown()).toBe('Parent concepts')
+          expect(shown()).toBe('Another pane')
           expect(field()).toBe('P2')
           ok()
-          await parents
-          expect(window.putConceptParents).toHaveBeenCalledWith('B', ['P2'])
+          await expect(other).resolves.toBe('P2')
           if (failure === 'fails') {
             await vi.waitFor(() => expect(shown()).toBe(editor.failure))
             ok()
@@ -425,6 +472,11 @@ describe('browserConceptIntents', () => {
             await vi.waitFor(() => expect(shown()).toBe(editor.title))
             expect(field()).toBe('Typed in A')
             ;(document.getElementById('prks-modal-confirm-cancel') as HTMLElement).click()
+            if (kind !== 'rename') {
+              await nextTick()
+              expect(shown()).toBe(editor.title)
+              ;(document.getElementById('prks-modal-unsaved-confirm-discard') as HTMLElement).click()
+            }
           }
           await edit
         })
@@ -459,7 +511,6 @@ describe('browserConceptIntents', () => {
           window[reads[kind]] = vi.fn(async () => editor.session()) as never
           let reject: (err: Error) => void = () => {}
           window[editor.write] = vi.fn(() => new Promise((_, no) => { reject = no })) as never
-          window.putConceptParents = vi.fn(async () => ({}))
           window.prksNavigate = vi.fn()
           const paneA = pane('a')
           const edit = browserConceptIntents(paneA, 1)[kind](concept({ id: 'A' }))
@@ -467,14 +518,13 @@ describe('browserConceptIntents', () => {
           await type('Typed in A')
           ok()
           await flush()
-          const parents = browserConceptIntents(pane('b'), 1).editParents(concept({ id: 'B' }))
+          const other = otherPrompt()
           await type('P2')
           reject(failure === 'fails' ? new Error('boom') : changedElsewhereError())
           await new Promise(resolve => setTimeout(resolve, 250))
           live.delete('a')
           ok()
-          await parents
-          expect(window.putConceptParents).toHaveBeenCalledWith('B', ['P2'])
+          await expect(other).resolves.toBe('P2')
           await new Promise(resolve => setTimeout(resolve, 250))
           expect(shown()).not.toBe(editor.title)
           expect(window.prksModalHost!.isConfirmOpen()).toBe(false)
@@ -483,8 +533,8 @@ describe('browserConceptIntents', () => {
           await edit
           /* The hold is released: once current again, A opens a dialog. */
           live.add('a')
-          const again = browserConceptIntents(paneA, 1).editParents(concept({ id: 'A' }))
-          await vi.waitFor(() => expect(shown()).toBe('Parent concepts'))
+          const again = browserConceptIntents(paneA, 1)[kind](concept({ id: 'A' }))
+          await vi.waitFor(() => expect(shown()).toBe(editor.title))
           ;(document.getElementById('prks-modal-confirm-cancel') as HTMLElement).click()
           await again
         })
@@ -494,58 +544,53 @@ describe('browserConceptIntents', () => {
       installHost()
       let answer: (value: ConceptAliasesEdit) => void = () => {}
       window.prksBeginConceptAliasesEdit = vi.fn(() => new Promise<ConceptAliasesEdit>(resolve => { answer = resolve }))
-      window.putConceptParents = vi.fn(async () => ({}))
       window.prksNavigate = vi.fn()
       let generation = 1
       const owner = { tabId: 'a', isCurrent: (g: number) => g === generation }
       const rename = browserConceptIntents(owner, 1).rename(concept({ id: 'A' }))
       await flush()
       generation = 2
-      const parents = browserConceptIntents(owner, 2).editParents(concept({ id: 'B' }))
-      await vi.waitFor(() => expect(shown()).toBe('Parent concepts'))
+      const other = otherPrompt()
+      await vi.waitFor(() => expect(shown()).toBe('Another pane'))
       await type('P2')
       answer(aliasSession('One', [], 0))
       await rename
       await nextTick()
       /* The left route's Rename opens nothing over it. */
-      expect(shown()).toBe('Parent concepts')
+      expect(shown()).toBe('Another pane')
       ok()
-      await parents
-      expect(window.putConceptParents).toHaveBeenCalledWith('B', ['P2'])
+      await expect(other).resolves.toBe('P2')
     })
     it("Create opens nothing over another pane's dialog", async () => {
       installHost()
       window.prksCreateConceptFlow = vi.fn(async () => null)
-      window.putConceptParents = vi.fn(async () => ({}))
-      const parents = browserConceptIntents(pane('b'), 1).editParents(concept({ id: 'B' }))
+      const other = otherPrompt()
       await type('P2')
       await browserConceptIntents(pane('a'), 1).create()
       expect(window.prksCreateConceptFlow).not.toHaveBeenCalled()
-      expect(shown()).toBe('Parent concepts')
+      expect(shown()).toBe('Another pane')
       ok()
-      await parents
-      expect(window.putConceptParents).toHaveBeenCalledWith('B', ['P2'])
+      await expect(other).resolves.toBe('P2')
     })
     it("a Delete error in pane A opens nothing once A is no longer current", async () => {
       installHost()
       let reject: (err: Error) => void = () => {}
       window.deleteConcept = vi.fn(() => new Promise((_, no) => { reject = no })) as never
-      window.putConceptParents = vi.fn(async () => ({}))
       window.prksNavigate = vi.fn()
       const remove = browserConceptIntents(pane('a'), 1).remove(concept({ id: 'A' }))
       await vi.waitFor(() => expect(shown()).toBe('Delete Concept?'))
       ok()
       await flush()
-      const parents = browserConceptIntents(pane('b'), 1).editParents(concept({ id: 'B' }))
+      const other = otherPrompt()
       await type('P2')
       const inUse = new Error('in use') as Error & { code?: string }
       inUse.code = 'concept_in_use'
       reject(inUse)
       await new Promise(resolve => setTimeout(resolve, 250))
-      expect(shown()).toBe('Parent concepts')
+      expect(shown()).toBe('Another pane')
       live.delete('a')
       ok()
-      await parents
+      await expect(other).resolves.toBe('P2')
       await new Promise(resolve => setTimeout(resolve, 250))
       expect(window.prksModalHost!.isConfirmOpen()).toBe(false)
       expect(window.prksAlertDialog).not.toHaveBeenCalled()
