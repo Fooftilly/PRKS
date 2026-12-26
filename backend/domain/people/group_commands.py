@@ -94,13 +94,12 @@ def update(db: Database, ctx: RequestContext, group_id: str, fields: dict[str, A
             raise ValueError("Group not found.")
         if "parent_name" in changes:
             raw = changes.pop("parent_name")
-            pn = str(raw).strip() if raw is not None else ""
+            pn = (raw or "").strip()
             changes["parent_id"] = groups.resolve_parent(scope, pn, parent_new_id) if pn else None
         for field in rules.FIELDS:
             if field in changes:
                 value = changes[field]
-                groups.set_field(scope, group_id, field,
-                                 "" if value in (None, False) else str(value))
+                groups.set_field(scope, group_id, field, "" if value is None else value)
 
     _command(db, ctx, run)
 
