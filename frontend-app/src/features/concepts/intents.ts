@@ -1,6 +1,6 @@
 import { t } from '../../i18n'
 import type { InjectionKey } from 'vue'
-import type { ConceptAliasesEdit, ConceptDefinitionEdit, ConceptDetail } from './types'
+import type { ConceptAliasesEdit, ConceptDefinitionEdit, ConceptDetail, ConceptParentChoice } from './types'
 
 /** Owning TabContext fields Concept intents need. Not a second route model. */
 export interface ConceptIntentOwner {
@@ -15,7 +15,8 @@ export interface ConceptIntents {
   remove(concept: ConceptDetail): Promise<void>
   editDefinition(concept: ConceptDetail): Promise<void>
   editAliases(concept: ConceptDetail): Promise<void>
-  editParents(concept: ConceptDetail): Promise<void>
+  addParent(concept: ConceptDetail): Promise<void>
+  removeParent(concept: ConceptDetail, parentId: string): Promise<void>
   viewGraph(concept: ConceptDetail): void
 }
 
@@ -62,6 +63,7 @@ async function promptText(current: () => boolean, opts: {
   message?: string
   defaultValue?: string
   multiline?: boolean
+  unsaved?: boolean
   okLabel?: string
 }, submitted = false): Promise<string | null> {
   const fn = window.prksPromptTextDialog
@@ -192,6 +194,17 @@ export function browserConceptIntents(
   owner: ConceptIntentOwner | null | undefined,
   generation: number,
 ): ConceptIntents {
+  async function changeParents(concept: ConceptDetail, change: { add?: string; remove?: string }): Promise<void> {
+    if (!ownsDetail(owner, generation, concept.id)) return
+    try {
+      await requireDurableApi(window.changeConceptParents, 'changeConceptParents')(concept.id, change)
+    } catch (err) {
+      await reportFailure(owner, generation, concept.id, err, t('concepts.dialog.couldNotSaveParents'))
+      return
+    }
+    refreshDetail(owner, generation, concept.id)
+  }
+
   const intents: ConceptIntents = {
     async create(initialName) {
       const flow = window.prksCreateConceptFlow
@@ -265,14 +278,27 @@ export function browserConceptIntents(
     },
 
     async remove(concept) {
+      // The page can be older than the last note that was saved.
+      const mentions = await window.fetchConceptMentionCount?.(concept.id) ?? concept.mention_count
+      if (owner?.isCurrent?.(generation) !== true) return
+      if (mentions > 0) {
+        if (anotherDialogOpen()) return
+        await window.prksAlertDialog?.({
+          title: t('concepts.dialog.cannotDelete'),
+          message: t('concepts.dialog.stillMentioned', { count: mentions }),
+        })
+        if (mentions !== concept.mention_count) refreshDetail(owner, generation, concept.id)
+        return
+      }
       const confirmFn = window.prksConfirmDestructive
       // Fail closed when the destructive-confirm helper is missing — never delete silently.
       const ok =
         typeof confirmFn === 'function' && !anotherDialogOpen()
           ? await confirmFn({
               title: t('concepts.dialog.deleteTitle'),
-              message:
-                t('concepts.dialog.deleteMessage'),
+              message: concept.children.length
+                ? t('concepts.dialog.deleteParentMessage', { count: concept.children.length })
+                : t('concepts.dialog.deleteMessage'),
               confirmLabel: t('common.action.delete'),
             })
           : false
@@ -286,16 +312,9 @@ export function browserConceptIntents(
         }
       } catch (err) {
         if (!owner.isCurrent(generation)) return
-        const code =
-          err && typeof err === 'object' && 'code' in err
-            ? String((err as { code?: unknown }).code || '')
-            : ''
-        const msg =
-          code === 'concept_in_use'
-            ? t('concepts.dialog.stillReferenced')
-            : (err && typeof err === 'object' && 'message' in err
-                ? String((err as { message?: unknown }).message || t('concepts.dialog.couldNotDelete'))
-                : t('concepts.dialog.couldNotDelete'))
+        const msg = err && typeof err === 'object' && 'message' in err
+          ? String((err as { message?: unknown }).message || t('concepts.dialog.couldNotDelete'))
+          : t('concepts.dialog.couldNotDelete')
         const alertFn = window.prksAlertDialog
         if (typeof alertFn === 'function') {
           await openWhenFree(() => owner.isCurrent?.(generation) === true,
@@ -340,6 +359,7 @@ export function browserConceptIntents(
           message: notice || t('concepts.dialog.markdown'),
           defaultValue: draft,
           multiline: true,
+          unsaved: submitted,
           okLabel: t('common.action.save'),
         }, submitted)
         if (!ownsDetail(owner, generation, concept.id)) return
@@ -413,6 +433,7 @@ export function browserConceptIntents(
           message: notice || t('concepts.dialog.aliasHint'),
           defaultValue: draft,
           multiline: true,
+          unsaved: submitted,
           okLabel: t('common.action.save'),
         }, submitted)
         if (!ownsDetail(owner, generation, concept.id)) return
@@ -448,29 +469,36 @@ export function browserConceptIntents(
       refreshDetail(owner, generation, concept.id)
     },
 
-    async editParents(concept) {
+    async addParent(concept) {
       const current = () => ownsDetail(owner, generation, concept.id)
-      const next = await promptText(current, {
-        title: t('concepts.detail.parents'),
-        message: t('concepts.dialog.parentHint'),
-        defaultValue: (concept.parents || []).map((p) => p.id).join(', '),
-        okLabel: t('common.action.save'),
-      })
-      if (next == null) return
-      if (!ownsDetail(owner, generation, concept.id)) return
-      const ids = next
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean)
+      const opener = document.activeElement
+      const open = window.prksOpenResearchPicker
+      if (typeof open !== 'function') return
+      let choices: ConceptParentChoice[]
       try {
-        const put = requireDurableApi(window.putConceptParents, 'putConceptParents')
-        await put(concept.id, ids)
+        choices = await requireDurableApi(window.fetchConceptParentChoices, 'fetchConceptParentChoices')(concept.id)
       } catch (err) {
         await reportFailure(owner, generation, concept.id, err, t('concepts.dialog.couldNotSaveParents'))
         return
       }
-      refreshDetail(owner, generation, concept.id)
+      if (!current() || anotherDialogOpen()) return
+      const parentId = await new Promise<string | null>(resolve => open({
+        title: t('concepts.dialog.pickParent', { name: concept.name }),
+        items: () => choices.map(row => ({
+          id: row.id,
+          label: row.name,
+          kind: '',
+          pickType: 'concept',
+          haystack: (row.aliases ?? []).join('\n'),
+        })),
+        onPick: resolve,
+        onClose: () => resolve(null),
+      }))
+      if (current() && opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true })
+      if (parentId) await changeParents(concept, { add: parentId })
     },
+
+    removeParent: (concept, parentId) => changeParents(concept, { remove: parentId }),
 
     viewGraph(concept) {
       const focusHash = window.prksGraphFocusHash
@@ -483,13 +511,15 @@ export function browserConceptIntents(
       }
     },
   }
-  const { create, rename, remove, editDefinition, editAliases, editParents } = intents
+  const { create, rename, remove, editDefinition, editAliases, addParent, removeParent } = intents
   return Object.assign(intents, {
     create: (initialName?: string) => oneDialogPerOwner(owner, generation, () => create(initialName)),
     rename: (concept: ConceptDetail) => oneDialogPerOwner(owner, generation, () => rename(concept)),
     remove: (concept: ConceptDetail) => oneDialogPerOwner(owner, generation, () => remove(concept)),
     editDefinition: (concept: ConceptDetail) => oneDialogPerOwner(owner, generation, () => editDefinition(concept)),
     editAliases: (concept: ConceptDetail) => oneDialogPerOwner(owner, generation, () => editAliases(concept)),
-    editParents: (concept: ConceptDetail) => oneDialogPerOwner(owner, generation, () => editParents(concept)),
+    addParent: (concept: ConceptDetail) => oneDialogPerOwner(owner, generation, () => addParent(concept)),
+    removeParent: (concept: ConceptDetail, parentId: string) =>
+      oneDialogPerOwner(owner, generation, () => removeParent(concept, parentId)),
   })
 }

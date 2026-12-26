@@ -255,7 +255,7 @@ class InteractionTestCase(LedgerTestCase, LibraryInvariants):  # pyright: ignore
             self.assertTrue(names(index_commands.graph(db, ctx, include_people=True), "Renamed virtue"), where)
         elif operation == "delete_tag":
             self.assertFalse(names(bystander, scene.tag), where)
-            self.assertFalse(names(tag_commands.in_use(db, ctx), scene.tag), where)
+            self.assertFalse(names(tag_commands.usage(db, ctx), scene.tag), where)
         elif operation == "delete_playlist":
             self.assertIsNone(playlist_commands.detail(db, ctx, scene.playlist), where)
             self.assertFalse(names(playlist_commands.catalog(db, ctx), scene.playlist), where)

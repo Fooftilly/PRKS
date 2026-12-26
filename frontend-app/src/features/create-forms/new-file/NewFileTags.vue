@@ -45,7 +45,7 @@ async function render(): Promise<void> {
   loading.value = !rows.value.length && !createName.value
   pending.value = true
   combobox.reveal()
-  const all = await loadList(() => (w.fetchTags ? w.fetchTags({ used: false }) : Promise.resolve([])))
+  const all = await loadList(() => (w.fetchTags ? w.fetchTags() : Promise.resolve([])))
   if (seq !== renderSeq) return
   if (!combobox.open.value || !state.isOpening(opening)) return
   loading.value = false

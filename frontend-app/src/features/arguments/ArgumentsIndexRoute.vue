@@ -6,6 +6,7 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import { useResearchIndexList } from '../../research-index/useResearchIndexList'
+import { ARGUMENT_INDEX_FILTER_KEY } from '../stored-filter'
 import { argumentDomScopeKey } from './dom-scope'
 import { argumentIntentsKey } from './intents'
 import { useArgumentPendingAction } from './pending-action'
@@ -37,6 +38,7 @@ const {
   clearSearch,
   openSingleMatch,
 } = useResearchIndexList({
+  filterKey: ARGUMENT_INDEX_FILTER_KEY,
   icon: 'messages-square',
   filter: filterArgumentIndexItems,
   items: computed(() => props.projection.items),

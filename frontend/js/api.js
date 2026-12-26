@@ -484,7 +484,7 @@ async function fetchSearch(query, tagName, options = {}) {
     }
 }
 async function fetchTags(options = {}) {
-    if (!options.used && typeof prksReadTagsIndex === 'function') {
+    if (!options.usage && typeof prksReadTagsIndex === 'function') {
         try {
             const result = await prksReadTagsIndex(options);
             if (options.requireAvailable && (!result || !Array.isArray(result.value))) {
@@ -499,7 +499,7 @@ async function fetchTags(options = {}) {
     }
     const errorOwner = prksApiErrorOwner(options);
     const params = new URLSearchParams();
-    if (options.used) params.set('used', '1');
+    if (options.usage) params.set('usage', '1');
     const q = params.toString() ? '?' + params.toString() : '';
     try {
         const res = await prksRequest('/api/tags' + q, { signal: prksApiSignal(options) },
@@ -950,9 +950,9 @@ async function removeTagFromFolder(folderId, tagId) {
 }
 
 async function bulkUpdateWorks(payload) {
-    if (typeof prksOfflineGuardMutation === 'function' &&
-        prksOfflineGuardMutation('Bulk organize requires a connection to PRKS.')) {
-        const err = new Error('Requires a connection to PRKS.');
+    const offline = window.prksI18n.t('bulk.offline');
+    if (typeof prksOfflineGuardMutation === 'function' && prksOfflineGuardMutation(offline)) {
+        const err = new Error(offline);
         err.prksOfflineRefused = true;
         throw err;
     }
@@ -960,12 +960,14 @@ async function bulkUpdateWorks(payload) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload || {}),
+    }).catch(() => {
+        throw new Error(window.prksI18n.t('bulk.noAnswer'));
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-        const err = new Error(
-            (data && data.error) || 'Could not update the selected files.'
-        );
+        // A refusal says what is wrong with the choice. A server fault says nothing to the user.
+        const refusal = res.status < 500 && data && data.error;
+        const err = new Error(refusal || window.prksI18n.t('bulk.updateFailed'));
         err.httpStatus = res.status;
         throw err;
     }
@@ -1002,6 +1004,19 @@ async function fetchConcepts() {
     if (typeof prksEffectiveConceptCatalogue !== 'function') return [];
     try { return await prksEffectiveConceptCatalogue() || []; }
     catch (_e) { return []; }
+}
+
+/**
+ * The same vocabulary right after a Research Note is saved. The server indexes
+ * the note later, so this answer can hold old mention counts: it stays out of
+ * the offline cache.
+ */
+async function fetchConceptsAfterNoteSave() {
+    try {
+        const res = await prksRequest('/api/concepts', {}, { dedupe: false });
+        const rows = res && res.ok ? await res.json() : null;
+        return Array.isArray(rows) ? await prksEffectiveConceptRows(rows) : [];
+    } catch (_e) { return []; }
 }
 
 /**
@@ -1336,16 +1351,46 @@ async function deleteConcept(id, label) {
 
 /** The whole parent set, as one structural judgement. */
 async function putConceptParents(id, parentIds) {
+    return prksSaveConceptParents(id, parentIds || []);
+}
+
+async function prksSaveConceptParents(id, parents) {
     const ops = typeof prksDurableOperationsOrNone === 'function'
         ? await prksDurableOperationsOrNone() : [];
     const observed = await prksAcknowledgedConceptParents(id, ops);
     if (!observed) throw prksConceptBaseUnavailable();
     try {
-        await prksSetConceptParentsDurably(id, parentIds || [], observed);
+        await prksSetConceptParentsDurably(id, parents, observed);
     } catch (error) {
         throw new Error(prksConceptSaveMessage(error, 'localSave.concept.failed.reparent'));
     }
     return { id: id };
+}
+
+/**
+ * Put a Concept under one more parent, or take it from one. The change applies
+ * to the parents it has now, so an edit made elsewhere since the page opened
+ * is kept.
+ */
+async function changeConceptParents(id, change) {
+    return prksSaveConceptParents(id, now => now.filter(parentId => parentId !== change.remove)
+        .concat(change.add && now.indexOf(change.add) === -1 ? [change.add] : []));
+}
+
+/** The Research Notes the server knows that name this Concept, or `null` when it cannot say. */
+async function fetchConceptMentionCount(id) {
+    try {
+        const res = await prksRequest('/api/concepts/' + encodeURIComponent(id));
+        return res.ok ? Number((await res.json()).mention_count) || 0 : null;
+    } catch (_e) { return null; }
+}
+
+/** The Concepts that `id` can go under besides those it is under now. */
+async function fetchConceptParentChoices(id) {
+    const [rows, ops] = await Promise.all([fetchConcepts(), prksDurableOperationsOrNone()]);
+    const own = rows.find(row => row.id === id);
+    const now = prksPendingConceptParents(ops).get(id) || ((own && own.parents) || []).map(p => p.id);
+    return prksConceptParentChoices(rows, ops, id, now);
 }
 
 /**
@@ -1716,6 +1761,9 @@ window.createConcept = createConcept;
 window.updateConcept = updateConcept;
 window.deleteConcept = deleteConcept;
 window.putConceptParents = putConceptParents;
+window.changeConceptParents = changeConceptParents;
+window.fetchConceptParentChoices = fetchConceptParentChoices;
+window.fetchConceptMentionCount = fetchConceptMentionCount;
 window.putConceptAliases = putConceptAliases;
 window.fetchPositions = fetchPositions;
 window.createPosition = createPosition;

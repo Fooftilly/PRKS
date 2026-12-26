@@ -69,9 +69,10 @@ describe("refusedForRoute", () => {
     expect(ids("#/people/P-2")).toEqual([]);
   });
 
-  it("names a refused rename on its family's pages, and only a refused one", () => {
+  it("names a refused edit on its family's pages, and only a refused one", () => {
     const renames = [
       op("SET_CONCEPT_IDENTITY", "C-1", "conflict", { name: "Taken", aliases: [] }, "CONCEPT_EXISTS"),
+      op("SET_CONCEPT_PARENTS", "C-3", "conflict", { parent_ids: ["C-1"] }, "CONCEPT_CYCLE"),
       op("SET_CONCEPT_IDENTITY", "C-2", "conflict", { name: "Moved", aliases: [] }, "REVISION_CONFLICT"),
       op("SET_PERSON_GROUP_FIELD", "PG-1", "conflict", { field: "name", value: "Taken" }, "NAME_TAKEN"),
     ];
@@ -79,7 +80,8 @@ describe("refusedForRoute", () => {
       (row.server_result as { code?: string } | null | undefined)?.code !== "REVISION_CONFLICT";
     const named = (hash: string) =>
       refusedForRoute(hash, renames, refused).map((row) => row.op_id);
-    expect(named("#/concepts")).toEqual(["SET_CONCEPT_IDENTITY:C-1"]);
+    expect(named("#/concepts")).toEqual(["SET_CONCEPT_IDENTITY:C-1", "SET_CONCEPT_PARENTS:C-3"]);
+    expect(named("#/concepts/C-3")).toEqual(["SET_CONCEPT_PARENTS:C-3"]);
     expect(named("#/concepts/C-1")).toEqual(["SET_CONCEPT_IDENTITY:C-1"]);
     expect(named("#/concepts/C-2")).toEqual([]);
     expect(named("#/people/groups/PG-1")).toEqual(["SET_PERSON_GROUP_FIELD:PG-1"]);

@@ -135,6 +135,9 @@ function fakeCytoscape(opts) {
             const hit = nodes.find((n) => n.data.id === id) || edges.find((e) => e.data.id === id);
             if (!hit) return fakeCollection([]);
             const found = fakeCollection([{ id: id }]);
+            found.closedNeighborhood = function () {
+                return { filter: function () { return this; }, boundingBox: function () { return { x1: 0, y1: 0, x2: 28, y2: 28, w: 28, h: 28 }; } };
+            };
             found.select = function () {
                 cy._selected = id;
             };
@@ -142,6 +145,8 @@ function fakeCytoscape(opts) {
         },
         animate: function () {},
         fit: function () {},
+        width: function () { return 700; },
+        height: function () { return 500; },
         resize: function () {
             this._resizes = (this._resizes || 0) + 1;
         },
@@ -659,6 +664,11 @@ function makeCtx(tabId) {
 }
 
 (async function () {
+    const lone = g.focusViewport({ x1: 90, y1: 90, x2: 110, y2: 110, w: 20, h: 20 }, 700, 500);
+    assertEq(rows, 'focus shows one node at its normal size, in the middle', JSON.stringify(lone), '{"zoom":1,"pan":{"x":250,"y":150}}');
+    const wide = g.focusViewport({ x1: -540, y1: -100, x2: 540, y2: 100, w: 1080, h: 200 }, 700, 500);
+    assertEq(rows, 'focus shows every neighbour inside the padding',
+        JSON.stringify([wide.zoom, wide.pan.x - 540 * wide.zoom, wide.pan.x + 540 * wide.zoom]), '[0.5,80,620]');
     assertEq(rows, 'person focus requires people', g.peopleRequiredForFocus('person:P-123'), true);
     assertEq(rows, 'concept focus does not require people', g.peopleRequiredForFocus('concept:C-1'), false);
     assertEq(rows, 'empty focus does not require people', g.peopleRequiredForFocus(''), false);

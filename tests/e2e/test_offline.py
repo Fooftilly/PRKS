@@ -1261,7 +1261,7 @@ class OfflineFoundationTests(unittest.TestCase):
         page.locator("#prks-modal-confirm-title").wait_for()
         self.assertEqual(page.locator("#prks-modal-confirm-title").inner_text(), "Offline")
         self.assertIn(
-            "Bulk organize requires a connection to PRKS.",
+            "You are offline. No files were changed.",
             page.locator("#prks-modal-confirm-desc").inner_text(),
         )
         self.assertTrue(page.locator("#prks-modal-confirm-cancel.hidden").count() >= 1)
@@ -3426,7 +3426,7 @@ class OfflineConceptTests(unittest.TestCase):
                 "#prks-concept-delete",
                 "#prks-concept-edit-def",
                 "#prks-concept-edit-aliases",
-                "#prks-concept-edit-parents",
+                "#prks-concept-add-parent",
             ):
                 btn = page.locator(selector)
                 self.assertFalse(btn.is_disabled(), "%s must stay live offline" % selector)
@@ -3548,7 +3548,7 @@ class OfflineConceptTests(unittest.TestCase):
                 "#prks-concept-delete",
                 "#prks-concept-edit-def",
                 "#prks-concept-edit-aliases",
-                "#prks-concept-edit-parents",
+                "#prks-concept-add-parent",
                 "#prks-concept-view-graph",
             ):
                 self.assertFalse(page.locator(selector).is_disabled(), selector)

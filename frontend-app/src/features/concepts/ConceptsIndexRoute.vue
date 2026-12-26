@@ -7,6 +7,7 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import { useResearchIndexList } from '../../research-index/useResearchIndexList'
+import { CONCEPT_INDEX_FILTER_KEY } from '../stored-filter'
 import ConceptRow from './ConceptRow.vue'
 import { conceptIntentsKey } from './intents'
 import { filterConceptIndexItems } from './match'
@@ -34,6 +35,7 @@ const {
   clearSearch,
   openSingleMatch,
 } = useResearchIndexList({
+  filterKey: CONCEPT_INDEX_FILTER_KEY,
   items: computed(() => props.projection.items),
   unavailable,
   generation: computed(() => props.projection.generation),
