@@ -39,7 +39,12 @@ function indexOwner(current = true) {
 }
 
 function detailOwner(owned: () => boolean = () => true) {
-  return { tabId: 'tab-main', isCurrent: owned, lastResolvedRoute: { name: 'position-detail' as const } }
+  return {
+    tabId: 'tab-main',
+    isCurrent: owned,
+    lastResolvedRoute: { name: 'position-detail' as const },
+    ui: { positionEditing: false },
+  }
 }
 
 function answerPrompts(...answers: (string | null)[]) {
@@ -171,6 +176,22 @@ describe('browserPositionIntents', () => {
     expect(update).not.toHaveBeenCalled()
   })
 
+  it('holds the reconnect refresh off until the edit ends', async () => {
+    const owner = detailOwner()
+    const editing: boolean[] = []
+    window.prksPromptTextDialog = vi.fn(async () => {
+      editing.push(owner.ui.positionEditing)
+      return editing.length === 1 ? 'Typed' : null
+    })
+    window.updatePosition = vi.fn(async () => {
+      editing.push(owner.ui.positionEditing)
+      throw changedElsewhere('Newer')
+    })
+    await browserPositionIntents(owner, 1).editDescription(position())
+    expect(editing).toEqual([true, true, true])
+    expect(owner.ui.positionEditing).toBe(false)
+  })
+
   it('explains why a targeted Position cannot be deleted, and does not ask', async () => {
     const alert = vi.fn(async (_options: ModalConfirmOptions) => {})
     window.prksAlertDialog = alert
@@ -240,6 +261,22 @@ describe('browserPositionIntents', () => {
       await browserPositionIntents(indexOwner(), 1).create()
       expect(create).toHaveBeenCalledWith({ name: 'ONE' })
       expect(navigate).toHaveBeenCalledWith('#/positions/P2', { tabId: 'tab-main' })
+    })
+
+    it('waits for the dialog of another pane', async () => {
+      sameName('cancel')
+      vi.useFakeTimers()
+      let open = true
+      window.prksIsModalConfirmOpen = () => open
+      const creating = browserPositionIntents(indexOwner(), 1).create()
+      await vi.advanceTimersByTimeAsync(500)
+      expect(window.prksConfirmDialog).not.toHaveBeenCalled()
+      open = false
+      await vi.advanceTimersByTimeAsync(500)
+      await creating
+      expect(window.prksConfirmDialog).toHaveBeenCalledTimes(1)
+      vi.useRealTimers()
+      delete window.prksIsModalConfirmOpen
     })
 
     it('does nothing on Cancel', async () => {

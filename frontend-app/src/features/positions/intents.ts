@@ -13,6 +13,7 @@ export interface PositionIntentOwner {
   isCurrent?: (generation: number) => boolean
   lastResolvedRoute?: { name?: string } | null
   route?: { name?: string } | null
+  ui?: { positionEditing?: boolean }
 }
 
 export interface PositionIntents {
@@ -48,6 +49,13 @@ function changedElsewhere(err: unknown): string | null {
   return code === 'changed_elsewhere' && typeof current === 'string' ? current : null
 }
 
+interface EditCopy {
+  title: string
+  message?: string
+  multiline?: boolean
+  failure: string
+}
+
 const NOTICE_PREVIEW_CHARS = 280
 
 function changedNotice(current: string): string {
@@ -68,12 +76,7 @@ export function browserPositionIntents(
 ): PositionIntents {
   /* Save is measured against the value this prompt opened on. A newer one is
    * shown with the draft kept, and the next Save replaces it on purpose. */
-  async function editField(position: PositionDetail, field: 'name' | 'description', copy: {
-    title: string
-    message?: string
-    multiline?: boolean
-    failure: string
-  }): Promise<void> {
+  async function editField(position: PositionDetail, field: 'name' | 'description', copy: EditCopy): Promise<void> {
     const prompt = window.prksPromptTextDialog
     const update = window.updatePosition
     if (typeof prompt !== 'function' || typeof update !== 'function') return
@@ -116,18 +119,29 @@ export function browserPositionIntents(
     }
   }
 
+  /* A reconnect refresh would end this page's generation, and the open draft with it. */
+  async function edit(position: PositionDetail, field: 'name' | 'description', copy: EditCopy): Promise<void> {
+    const ui = owner?.ui
+    if (ui) ui.positionEditing = true
+    try {
+      await editField(position, field, copy)
+    } finally {
+      if (ui && owner?.isCurrent?.(generation)) ui.positionEditing = false
+    }
+  }
+
   function refreshDetail(positionId: string): void {
     if (!ownsDetail(owner, generation, positionId)) return
     window.prksNavigate?.(`#/positions/${encodeURIComponent(positionId)}`, { replace: true, tabId: owner?.tabId })
   }
 
   return {
-    rename: position => editField(position, 'name', {
+    rename: position => edit(position, 'name', {
       title: t('positions.dialog.renameTitle'),
       failure: t('positions.dialog.couldNotRename'),
     }),
 
-    editDescription: position => editField(position, 'description', {
+    editDescription: position => edit(position, 'description', {
       title: t('positions.detail.description'),
       message: t('positions.dialog.markdown'),
       multiline: true,

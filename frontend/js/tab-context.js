@@ -58,6 +58,7 @@
             playlistEditing: false,
             playlistRename: {},
             argumentEditing: false,
+            positionEditing: false,
             workFolderEditing: false,
             workPlaylistEditing: false,
             workDetailsMode: 'view',
@@ -85,6 +86,7 @@
         ui.playlistEditing = false;
         ui.playlistRename = {};
         ui.argumentEditing = false;
+        ui.positionEditing = false;
         ui.workFolderEditing = false;
         ui.workPlaylistEditing = false;
         ui.workDetailsMode = 'view';

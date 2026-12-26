@@ -2536,7 +2536,7 @@ function prksOfflineRefreshableRoute() {
     if (typeof prksGetFocusedTabContext !== 'function' || typeof prksRenderTabRoute !== 'function') return null;
     const ctx = prksGetFocusedTabContext();
     if (!ctx || !ctx.root || ctx.destroyed || !ctx.lastResolvedRoute) return null;
-    if (ctx.ui && (ctx.ui.workDetailsMode === 'metadata' || ctx.ui.personDetailEditing || ctx.ui.argumentEditing || ctx.ui.personGroupEditing || ctx.ui.personGroupMembersEditing || ctx.ui.playlistEditing)) return null;
+    if (ctx.ui && (ctx.ui.workDetailsMode === 'metadata' || ctx.ui.personDetailEditing || ctx.ui.argumentEditing || ctx.ui.positionEditing || ctx.ui.personGroupEditing || ctx.ui.personGroupMembersEditing || ctx.ui.playlistEditing)) return null;
     const banner = ctx.root.querySelector('[data-prks-role="offline-provenance-banner"], [data-prks-role="offline-unavailable"]');
     return banner ? ctx : null;
 }

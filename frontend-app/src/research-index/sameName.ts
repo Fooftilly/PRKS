@@ -1,3 +1,4 @@
+import { openWhenFree } from '../features/concepts/intents'
 import { t } from '../i18n'
 
 export interface NamedRecord {
@@ -28,14 +29,14 @@ export async function chooseForSameName(
   const match = rows.find(row => row.id && row.name && keyOf(row.name) === wanted)
   if (!match?.id) return { create: true }
   let another = false
-  const open = await confirmFn({
+  const open = await openWhenFree(current, () => confirmFn({
     title: copy.title,
     message: copy.message(match.name ?? ''),
     confirmLabel: t('components.sameName.open'),
     alternativeLabel: t('components.sameName.another'),
     onAlternative: () => { another = true },
     danger: false,
-  })
+  }))
   if (!current()) return null
   if (open) return { open: match.id }
   return another ? { create: true } : null
