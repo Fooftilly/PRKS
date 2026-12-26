@@ -542,6 +542,14 @@ class ConcurrencyTests(PeopleFacadeTestCase):
         self.assertEqual(contender, {"id": "R-" + "1" * 32, "name": "Verso", "existed": True})
         self.assertEqual(self.count("publishers"), 1)
 
+    def test_a_rename_racing_a_publisher_of_the_same_name(self) -> None:
+        verso = publisher_commands.create(self.db, self.ctx, "Verso")["id"]
+        _, contender = self.race(
+            lambda scope: publishers.create_publisher(scope, "R-" + "1" * 32, "Penguin"),
+            lambda: publisher_commands.rename(self.db, self.ctx, verso, "PENGUIN"))
+        self.assertIsInstance(contender, ValueError)
+        self.assertEqual([row["name"] for row in publisher_commands.in_use(self.db, self.ctx)], ["Penguin", "Verso"])
+
     def test_an_alias_racing_a_publisher_of_the_same_name(self) -> None:
         verso = publisher_commands.create(self.db, self.ctx, "Verso")["id"]
         holder, contender = self.race(
@@ -733,6 +741,31 @@ class PublisherCatalogTests(CatalogTestCase):
         self.assertEqual(rows[nobody], {"id": nobody, "name": "Nobody Prints", "aliases": [], "work_count": 0})
         self.assertEqual([row["name"] for row in publisher_commands.in_use(self.db, self.ctx)],
                          ["MIT Press", "Nobody Prints", "Oxford University Press", "Verso", "Éditions Lumière"])
+
+    def rename(self, publisher_id: str, name: str) -> dict[str, Any]:
+        self.assertEqual(publisher_commands.rename(self.db, self.ctx, publisher_id, name),
+                         {"id": publisher_id, "name": name.strip()})
+        row = self.by_id()[publisher_id]
+        return {key: row[key] for key in ("name", "aliases", "work_count")}
+
+    def test_a_rename_keeps_the_aliases_and_the_works(self) -> None:
+        oup = self.publisher("OUP", "Oxford UP")
+        self.works("oup", "Oxford UP")
+        self.assertEqual(self.rename(oup, " Oxford University Press "),
+                         {"name": "Oxford University Press", "aliases": ["OUP", "Oxford UP"], "work_count": 2})
+        # A name that no Work has leaves nothing behind, and an alias can become the name.
+        self.assertEqual(self.rename(oup, "Oxford up"), {"name": "Oxford up", "aliases": ["OUP"], "work_count": 2})
+        self.assertEqual(self.rename(oup, "Oxford UP"), {"name": "Oxford UP", "aliases": ["OUP"], "work_count": 2})
+
+    def test_a_rename_never_takes_the_name_of_another_publisher(self) -> None:
+        oup = self.publisher("OUP", "Oxford UP")
+        self.publisher("Verso", "Verso Books")
+        before = self.by_id()
+        for name, message in (("VERSO", "already used"), ("verso books", "another publisher's alias"), (" ", "empty")):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, message):
+                publisher_commands.rename(self.db, self.ctx, oup, name)
+        self.assertIsNone(publisher_commands.rename(self.db, self.ctx, "R-" + "0" * 32, "Nobody"))
+        self.assertEqual(self.by_id(), before)
 
     def test_alias_order_survives_interleaving_across_publishers(self) -> None:
         alpha = self.publisher("Alpha Press", "foxtrot", "bravo", "Delta")

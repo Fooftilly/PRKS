@@ -7,7 +7,6 @@ import DirectoryAliasNames from '../DirectoryAliasNames.vue'
 import PrksIconButton from '../../components/PrksIconButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksState from '../../components/PrksState.vue'
-import I18nText from '../../i18n/I18nText'
 import { formatters, NO_TEXT, t, type LiveText } from '../../i18n'
 import { usePendingAction } from '../../route-surface/pending-action'
 import { registerPublishersAliasCloser } from './closers'
@@ -33,8 +32,10 @@ const aliased = computed(() => rows.value.filter(row => row.aliases.length > 0))
 const results = computed(() => directoryMatches(aliasesOnly.value ? aliased.value : rows.value, filter.value))
 const aliasPublisherId = ref<string | null>(null)
 const aliasDraft = ref('')
+const nameDraft = ref('')
 const aliasTrigger = ref<HTMLElement | null>(null)
 const createError = shallowRef<LiveText>(NO_TEXT)
+const renameError = shallowRef<LiveText>(NO_TEXT)
 const aliasAddError = shallowRef<LiveText>(NO_TEXT)
 const aliasRemoveError = shallowRef<LiveText>(NO_TEXT)
 const aliasDeleteError = shallowRef<LiveText>(NO_TEXT)
@@ -100,6 +101,7 @@ function openAlias(row: PublisherRow, event: MouseEvent): void {
   advanceAliasSession()
   aliasTrigger.value = event.currentTarget instanceof HTMLElement ? event.currentTarget : null
   aliasDraft.value = ''
+  nameDraft.value = row.name
   aliasPublisherId.value = row.id
 }
 
@@ -114,13 +116,14 @@ function focusAliasInput(): void {
 }
 
 function clearAliasActionErrors(): void {
+  renameError.value = NO_TEXT
   aliasAddError.value = NO_TEXT
   aliasRemoveError.value = NO_TEXT
   aliasDeleteError.value = NO_TEXT
 }
 
 /** Enter is equivalent to the field's Add button, except during IME composition. */
-function onAddEnter(event: KeyboardEvent, action: 'create' | 'alias-add', run: () => void): void {
+function onAddEnter(event: KeyboardEvent, action: 'create' | 'rename' | 'alias-add', run: () => void): void {
   if (event.isComposing) return
   event.preventDefault()
   if (!event.repeat && !actionBlocked(action)) run()
@@ -142,6 +145,28 @@ function createPublisher(): void {
         filter.value = ''
         aliasesOnly.value = false
       }
+    }
+  })
+}
+
+const nameChanged = computed(() => {
+  const next = nameDraft.value.trim()
+  return !!next && next !== aliasPublisher.value?.name
+})
+
+function renamePublisher(): void {
+  const publisher = aliasPublisher.value
+  if (!publisher || !nameChanged.value) return
+  const publisherId = publisher.id
+  const draft = nameDraft.value
+  const session = aliasSession
+  void withBusy('rename', async () => {
+    const outcome = await props.intents.rename(publisherId, draft)
+    if (!aliasOutcomeCurrent(publisherId, session)) return
+    if (outcome.status === 'error') renameError.value = outcome.message
+    else if (outcome.status === 'success') {
+      renameError.value = NO_TEXT
+      if (nameDraft.value === draft) nameDraft.value = draft.trim()
     }
   })
 }
@@ -309,7 +334,7 @@ onUnmounted(() => {
         <div class="publishers-page__list-actions">
           <PrksButton
             icon="pencil"
-            :compact-label="t('aliases.aliases')"
+            :compact-label="t('common.action.edit')"
             class="publishers-page__alias-btn"
             :data-publisher-alias-edit="row.id"
             :aria-label="t('aliases.editFor', { name: row.name })"
@@ -335,7 +360,7 @@ onUnmounted(() => {
         tabindex="-1"
       >
         <div class="modal-header">
-          <h3 id="publishers-page-alias-heading">{{ t('publishers.aliasTitle') }}</h3>
+          <h3 id="publishers-page-alias-heading">{{ t('publishers.editTitle') }}</h3>
           <PrksIconButton
             id="publishers-page-alias-modal-close"
             class="close-btn"
@@ -346,9 +371,35 @@ onUnmounted(() => {
           </PrksIconButton>
         </div>
         <div class="modal-body modal-body--scroll tags-page-alias-modal__body">
-          <I18nText tag="p" class="tags-page-alias-panel__for" keypath="aliases.canonical">
-            <template #name><strong id="publishers-page-alias-canonical">{{ aliasPublisher.name }}</strong></template>
-          </I18nText>
+          <div class="tags-page-alias-add">
+            <input
+              id="publishers-page-name-input"
+              v-model="nameDraft"
+              type="text"
+              class="prks-input"
+              maxlength="200"
+              enterkeyhint="done"
+              autocomplete="off"
+              :aria-label="t('publishers.name')"
+              :aria-invalid="renameError() ? 'true' : undefined"
+              :aria-describedby="renameError() ? 'publishers-page-rename-error publishers-page-rename-help' : 'publishers-page-rename-help'"
+              @keydown.enter="onAddEnter($event, 'rename', renamePublisher)"
+            >
+            <PrksButton
+              id="publishers-page-rename-btn"
+              variant="secondary"
+              :busy="actionBusy('rename')"
+              :disabled="actionBlocked('rename') || !nameChanged"
+              :busy-label="t('common.status.saving')"
+              @click="renamePublisher"
+            >
+              {{ t('publishers.rename') }}
+            </PrksButton>
+          </div>
+          <PrksInlineMessage v-if="renameError()" id="publishers-page-rename-error" tone="error" status>
+            {{ renameError() }}
+          </PrksInlineMessage>
+          <p id="publishers-page-rename-help" class="modal-helper publishers-page-rename-help">{{ t('publishers.renameHelp') }}</p>
           <div class="tags-page-alias-add">
             <input
               id="publishers-page-alias-input"
@@ -444,3 +495,7 @@ onUnmounted(() => {
     </div>
   </div>
 </template>
+
+<style scoped>
+.publishers-page-rename-help { margin-top: var(--space-sm); }
+</style>

@@ -83,6 +83,10 @@ function fakeServer(initial: Row[]) {
       row.aliases = row.aliases.filter((alias) => alias !== query.get('alias'))
       return { status: 200, body: { status: 'deleted' } }
     }
+    if (match && !match[2] && method === 'PATCH' && row) {
+      row.name = body.name
+      return { status: 200, body: { id: row.id, name: row.name } }
+    }
     if (match && !match[2] && method === 'DELETE') {
       rows.splice(rows.findIndex((candidate) => candidate.id === decodeURIComponent(match[1])), 1)
       return { status: 200, body: { status: 'deleted' } }
@@ -172,7 +176,7 @@ describe('Publishers route surface', () => {
     expect(readRouteSurface(secondary)?.ownsMainShell).toBe(false)
 
     await openAliasDialog(mainHost, 'p1')
-    expect(mainHost.querySelector('#publishers-page-alias-canonical')?.textContent).toBe('Oxford University Press')
+    expect(mainHost.querySelector<HTMLInputElement>('#publishers-page-name-input')?.value).toBe('Oxford University Press')
     expect(secondaryHost.querySelector('#publishers-page-alias-modal')).toBeNull()
     window.prksVueClosePublishersAliasModal?.()
     await nextTick()
@@ -390,7 +394,7 @@ describe('Publishers route surface', () => {
     await openAliasDialog(secondaryHost, 'p2')
     window.prksVueDismissRoute?.(main)
     expect(mainHost.querySelector('[data-prks-publishers-page]')).toBeNull()
-    expect(secondaryHost.querySelector('#publishers-page-alias-canonical')?.textContent).toBe('Cambridge')
+    expect(secondaryHost.querySelector<HTMLInputElement>('#publishers-page-name-input')?.value).toBe('Cambridge')
   })
 
   it('opens files from a click on the publisher name, not a nested control', async () => {
@@ -468,6 +472,34 @@ describe('Publishers route surface', () => {
       'DELETE /api/publishers/p1',
       'GET /api/publishers',
     ])
+  })
+
+  it('renames in the dialog, and keeps a refused name in the field with the reason', async () => {
+    const server = fakeServer([OUP, CUP])
+    const el = host()
+    presentPublishers({ owner: owner(), host: el, generation: 1 })
+    await flush()
+    await openAliasDialog(el, 'p1')
+    const input = el.querySelector<HTMLInputElement>('#publishers-page-name-input')!
+    const button = el.querySelector<HTMLButtonElement>('#publishers-page-rename-btn')!
+    expect([input.value, button.disabled]).toEqual(['Oxford University Press', true])
+
+    server.refuse('PATCH /api/publishers/p1', { status: 400, body: { error: 'publisher name is already used' } })
+    typeInto(el, '#publishers-page-name-input', 'Cambridge')
+    await nextTick()
+    button.click()
+    await flush()
+    expect(el.querySelector('#publishers-page-rename-error')?.textContent).toContain('publisher name is already used')
+    expect(input.value).toBe('Cambridge')
+
+    typeInto(el, '#publishers-page-name-input', ' Oxford Press ')
+    await nextTick()
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    await flush()
+    expect(el.querySelector('#publishers-page-rename-error')).toBeNull()
+    expect([input.value, button.disabled]).toEqual(['Oxford Press', true])
+    expect(el.querySelector('.publishers-page__name')?.textContent).toBe('Oxford Press')
+    expect(el.querySelector('[data-publisher-alias-remove="OUP"]')).not.toBeNull()
   })
 
   it('shows create, alias, and delete failures locally', async () => {
@@ -627,7 +659,7 @@ describe('Publishers route surface', () => {
     await openAliasDialog(el, 'p2')
     releaseSecond()
     await flush()
-    expect(el.querySelector('#publishers-page-alias-canonical')?.textContent).toBe('Cambridge')
+    expect(el.querySelector<HTMLInputElement>('#publishers-page-name-input')?.value).toBe('Cambridge')
     expect(el.querySelector('[data-publishers-alias-add-error]')).toBeNull()
   })
 
@@ -690,7 +722,7 @@ describe('Publishers route surface', () => {
     await flush()
 
     expect(el.querySelector('#publishers-page-alias-modal')).not.toBeNull()
-    expect(el.querySelector('#publishers-page-alias-canonical')?.textContent).toBe('Oxford University Press')
+    expect(el.querySelector<HTMLInputElement>('#publishers-page-name-input')?.value).toBe('Oxford University Press')
     expect(el.querySelector<HTMLInputElement>('#publishers-page-alias-input')?.value).toBe('Beta Alias')
     expect(el.querySelector('[data-publisher-alias-remove="Alpha Alias"]')).not.toBeNull()
     expect(el.querySelector('[data-publishers-alias-add-error]')).toBeNull()

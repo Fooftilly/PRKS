@@ -77,6 +77,7 @@ FAMILIES = (
                       ("delete", "/api/saved-views/{view_id}")})),
     Family("publishers", "/api/publishers",
            frozenset({("get", "/api/publishers"), ("post", "/api/publishers"),
+                      ("patch", "/api/publishers/{publisher_id}"),
                       ("delete", "/api/publishers/{publisher_id}"),
                       ("post", "/api/publishers/{publisher_id}/aliases"),
                       ("delete", "/api/publishers/{publisher_id}/aliases")})),

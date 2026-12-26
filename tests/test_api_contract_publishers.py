@@ -17,6 +17,7 @@ from backend.api_contract.publishers import (
     PublisherCreated,
     PublisherDeleted,
     PublisherInUse,
+    PublisherRenamed,
 )
 from tests.openapi_api import served_openapi
 
@@ -37,6 +38,7 @@ class PublishersContractTests(unittest.TestCase):
         pairs = (
             ("PUBLISHER_IN_USE_KEYS", PublisherInUse),
             ("PUBLISHER_CREATED_KEYS", PublisherCreated),
+            ("PUBLISHER_RENAMED_KEYS", PublisherRenamed),
             ("PUBLISHER_ALIAS_ADDED_KEYS", PublisherAliasAdded),
             ("PUBLISHER_DELETED_KEYS", PublisherDeleted),
         )

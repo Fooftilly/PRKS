@@ -56,6 +56,21 @@ SELECT name FROM prks.publishers WHERE library_id = %(library_id)s AND id = %(pu
 FOR NO KEY UPDATE
 """
 _SAME_NAME_SQL: LiteralString = "SELECT prks.identity_key(%(a)s) = prks.identity_key(%(b)s) AS same"
+_RENAME_SQL: LiteralString = """
+UPDATE prks.publishers SET name = %(name)s WHERE library_id = %(library_id)s AND id = %(publisher_id)s
+"""
+_DELETE_NAME_KEY_SQL: LiteralString = """
+DELETE FROM prks.publisher_keys
+WHERE library_id = %(library_id)s AND publisher_id = %(publisher_id)s AND alias_id IS NULL
+"""
+_NAME_USED_SQL: LiteralString = """
+SELECT EXISTS (
+  SELECT 1 FROM prks.works w
+  JOIN prks.manifestations m
+    ON m.library_id = w.library_id AND m.id = w.primary_manifestation_id AND m.work_id = w.id
+  WHERE w.library_id = %(library_id)s AND prks.identity_key(m.publisher) = prks.identity_key(%(name)s)
+) AS used
+"""
 _DELETE_ALIAS_ROW_SQL: LiteralString = """
 DELETE FROM prks.publisher_aliases WHERE library_id = %(library_id)s AND id = %(alias_id)s
 """
@@ -124,6 +139,42 @@ def create_publisher(scope: LibraryScope, publisher_id: str, name: Optional[str]
     if owner["alias_id"] is not None:
         raise ValueError("publisher name matches another publisher's alias")
     return {"id": owner["publisher_id"], "name": owner["name"], "existed": True}
+
+
+def rename_publisher(scope: LibraryScope, alias_id: str, publisher_id: str,
+                     name: Optional[str]) -> Optional[dict[str, Any]]:
+    """``{"id", "name"}`` after the rename, or ``None`` for an absent publisher.
+
+    The publisher keeps its aliases, and its new name can be one of them.
+    Works keep their publisher text, so a former name that a Work still has
+    becomes an alias (``alias_id``): the publisher keeps those Works.
+    """
+    raw = _clean(name)
+    if not raw:
+        raise ValueError("publisher name is empty")
+    row = scope.execute(_LOCK_SQL, {"publisher_id": publisher_id}).fetchone()
+    if row is None:
+        return None
+    former = str(row["name"])
+    renamed = {"publisher_id": publisher_id, "name": raw}
+    owner = _owner(scope, raw)
+    if owner is not None and owner["publisher_id"] != publisher_id:
+        raise ValueError("publisher name is already used" if owner["alias_id"] is None
+                         else "publisher name matches another publisher's alias")
+    if owner is not None and owner["alias_id"] is None:
+        scope.execute(_RENAME_SQL, renamed)
+        return {"id": publisher_id, "name": raw}
+    if owner is not None:
+        scope.execute(_DELETE_ALIAS_ROW_SQL, {"alias_id": owner["alias_id"]})
+    scope.execute(_DELETE_NAME_KEY_SQL, {"publisher_id": publisher_id})
+    scope.execute(_RENAME_SQL, renamed)
+    if scope.execute(_INSERT_NAME_KEY_SQL, {"publisher_id": publisher_id}).fetchone() is None:
+        # A concurrent writer committed the key first.
+        raise ValueError("publisher name is already used")
+    used = scope.execute(_NAME_USED_SQL, {"name": former}).fetchone()
+    if used is not None and used["used"]:
+        add_alias(scope, alias_id, publisher_id, former)
+    return {"id": publisher_id, "name": raw}
 
 
 def add_alias(scope: LibraryScope, alias_id: str, publisher_id: str, alias: Optional[str]) -> None:

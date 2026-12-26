@@ -38,6 +38,23 @@ class PublisherCreated(BaseModel):
     existed: bool
 
 
+class PublisherRenameRequest(BaseModel):
+    """PATCH /api/publishers/{id}. Emptiness is a domain refusal, not a schema one."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    name: str
+
+
+class PublisherRenamed(BaseModel):
+    """PATCH /api/publishers/{id} body."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    name: str
+
+
 class PublisherAliasRequest(BaseModel):
     """POST /api/publishers/{id}/aliases."""
 
