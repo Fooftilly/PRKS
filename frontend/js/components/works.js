@@ -950,7 +950,7 @@ async function prksLoadConceptsNamedByNote(ctx, notes, work, generation) {
     const resolved = keysOf(((live && live.id === work.id && live.research_refs) || work.research_refs || {}).concepts);
     const read = notes.conceptsRead || (notes.conceptsRead = new Set());
     if (!named.every(key => resolved.has(key) || read.has(key))) {
-        const concepts = await fetchConcepts();
+        const concepts = await fetchConceptsAfterNoteSave();
         if (!concepts.length || !prksWorkNotesSessionLive(ctx, notes, generation)) return;
         ctx.setResource('conceptHintList', concepts);
         const listed = keysOf(concepts);

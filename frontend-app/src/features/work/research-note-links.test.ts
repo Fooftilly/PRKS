@@ -34,7 +34,7 @@ function link(text: string, titles = {}) {
 
 it('paints an open preview again when another reader already brought the new Concept', async () => {
   const read = vi.fn()
-  vi.stubGlobal('fetchConcepts', read)
+  vi.stubGlobal('fetchConceptsAfterNoteSave', read)
   const wrap = document.createElement('div')
   wrap.innerHTML = '<div class="editor-preview-active">[[concept:Care]]</div>'
   const work = { id: 'W1', research_refs: { concepts: [{ id: 'C1', name: 'Care' }] } }
@@ -48,7 +48,7 @@ it('paints an open preview again when another reader already brought the new Con
 it('links the new Concept when the editor still holds a deleted one of the same name', async () => {
   const held: Record<string, unknown> = { conceptHintList: [{ id: 'C-gone', name: 'Care' }] }
   const read = vi.fn(async () => [{ id: 'C-new', name: 'Care' }])
-  vi.stubGlobal('fetchConcepts', read)
+  vi.stubGlobal('fetchConceptsAfterNoteSave', read)
   vi.stubGlobal('prksResearchNotesMayPaint', () => true)
   const work = { id: 'W1', research_refs: { concepts: [] as object[] } }
   const notes = { workId: 'W1', editor: { value: () => '[[concept:Care]]', options: { previewRender: () => '' } } }

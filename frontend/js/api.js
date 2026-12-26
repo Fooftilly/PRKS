@@ -1005,6 +1005,19 @@ async function fetchConcepts() {
 }
 
 /**
+ * The same vocabulary right after a Research Note is saved. The server indexes
+ * the note later, so this answer can hold old mention counts: it stays out of
+ * the offline cache.
+ */
+async function fetchConceptsAfterNoteSave() {
+    try {
+        const res = await prksRequest('/api/concepts', {}, { dedupe: false });
+        const rows = res && res.ok ? await res.json() : null;
+        return Array.isArray(rows) ? await prksEffectiveConceptRows(rows) : [];
+    } catch (_e) { return []; }
+}
+
+/**
  * Concept read models span many canonical records: renaming one Concept changes
  * its own detail, the Concept index, and every cached relative that displays its
  * name, while a parent change moves subconcept lists and counts on both sides.
