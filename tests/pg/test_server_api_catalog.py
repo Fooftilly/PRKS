@@ -77,6 +77,24 @@ class CatalogTests(ServerApiTestCase):
         tag = self.ok(self.send("POST", "/api/tags", {"name": "api-tag", "color": "#123abc"}))
         self.assertIn(tag["id"], self.tag_ids())
 
+    def test_a_tag_lists_the_folders_that_have_it(self) -> None:
+        def folder(title: str) -> str:
+            return self.ok(self.send("POST", "/api/folders", {"title": title, "description": ""}))["id"]
+
+        second, first, plain = folder("Tagged B"), folder("Tagged A"), folder("Tagged none")
+        tag_id = self.ok(self.send("POST", "/api/tags", {"name": "Shelf Tag"}))["id"]
+        self.ok(self.send("POST", f"/api/tags/{tag_id}/aliases", {"alias": "other name"}))
+        for owner in (second, first):
+            self.ok(self.send("POST", f"/api/folders/{owner}/tags", {"tag_id": tag_id}))
+        for label in ("Shelf%20Tag", "shelf%20tag", "Other%20Name"):
+            with self.subTest(label=label):
+                rows = self.ok(self.get(f"/api/folders?tag={label}"))
+                self.assertEqual([row["id"] for row in rows], [first, second])
+        catalog = {row["id"]: row for row in self.ok(self.get("/api/folders"))}
+        self.assertIn(plain, catalog)
+        self.assertEqual(rows, [catalog[first], catalog[second]])
+        self.assertEqual(self.ok(self.get("/api/folders?tag=unknown")), [])
+
     def test_attaching_a_missing_tag_or_owner_is_refused_not_a_server_error(self) -> None:
         # A Tag whose creation is still queued on the client is not on the
         # server yet: its attach must be a 404 the form can report, never 500.

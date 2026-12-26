@@ -264,6 +264,22 @@ class IsolationTests(SearchQueryTestCase):
         self.assertNotIn(other, library_query(self.db, self.ctx, lambda scope: queries.author_work_ids(scope, "ann")))
         self.assertEqual(library_query(self.db, self.ctx, lambda scope: queries.publisher_work_ids(scope, "press")), [mine])
 
+    def test_a_publisher_label_never_brings_in_another_librarys_works(self) -> None:
+        contexts = (self.ctx, self.other_actor().context)
+        works = []
+        for number, context in enumerate(contexts):
+            self.bind(context)
+            publisher = publisher_commands.create(self.db, self.ctx, f"Oxford  {number}")
+            for alias in ("Univ  Press", f"OUP {number}"):
+                publisher_commands.add_alias(self.db, self.ctx, publisher["id"], alias)
+            works.append([works_fixtures.add_work(self.db, self.ctx, self.storage, "Shared", publisher=f"oup  {n}")
+                          for n in range(len(contexts))])
+        for number, context in enumerate(contexts):
+            for label in ("univ press", f"oxford {number}"):
+                with self.subTest(library=number, label=label):
+                    found = library_query(self.db, context, lambda scope: queries.publisher_work_ids(scope, label))
+                    self.assertEqual(found, [works[number][number]])
+
     def test_a_query_at_the_limits_finds_only_its_own_library(self) -> None:
         title = ",".join("a" * queries.MAX_TOKEN_PIECES)
         query = " ".join([title] * 5)

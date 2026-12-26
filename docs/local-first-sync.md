@@ -2535,6 +2535,15 @@ before it is dropped: a Work read that started before the acknowledgement
 cannot cache the old title after it, and a Work that could not be dropped is
 served by no read before the retry.
 
+### A Work page follows its Folder and Playlist
+
+Both memberships are one value of the Work, and the open page of the Work
+shows them the same way. `prksShowPendingWorkPlacement` shows the choice after
+the durable write. An acknowledgement keeps it
+(`prksApplyWorkPlacementAck`), and the Playlist card then reads the place of
+the video in the list. A refused move is no pending value: the page reads the
+Work again, shows the place the server has, and names the refusal at the top.
+
 ### A video's title is not a Playlist field
 
 Renaming a video from inside a playlist page changes a Work, and goes on using
@@ -2686,7 +2695,9 @@ cached page of both ends.
 
 ### There is no placeholder name
 
-A Folder gets "Untitled Folder" and a Playlist "Untitled playlist". A Concept
+A Folder gets "Untitled Folder" and a Playlist "Untitled playlist". Sibling
+Folders have different titles, so the New Folder form takes the first free
+number ("Untitled Folder 2") and names it before the save. A Concept
 does not: its name IS its identity, and inventing one would invent a key that
 note resolution then has to honour. An empty name is refused as a malformed
 envelope, on both paths.
@@ -2805,9 +2816,10 @@ a description as typed), not the payload.
 `updatePosition` has no edit session: it reads its base when it saves.
 Online, `prksAcknowledgedPositionBase` reads the revisions, the record and the
 revisions again, and keeps each field whose revision did not move as one
-value/revision pair in `position-edit-base`. Offline, two cached reads are not
-one snapshot, so the base is that pair, and only where the cached detail shows
-its value. A Save of a field with no known pair is refused as changed
+value/revision pair in `position-edit-base`. A Position page the server answered
+prepares the pair, unless the cached pair already holds the same values.
+Offline, two cached reads are not one snapshot, so the base is that pair, and
+only where the cached detail shows its value. A Save of a field with no known pair is refused as changed
 elsewhere. An acknowledgement of this device's own write moves the pair along
 it, also when a newer read holds the field (#1465).
 

@@ -217,6 +217,13 @@ function el(tag) {
     assertEq('later width change evaluates again', fallbackCalls.length, afterInit + 3);
     assertEq('later width asked true', fallbackCalls[fallbackCalls.length - 1], true);
 
+    // A desktop window: the stacked shell leaves 706px, the shell of a visible split leaves more.
+    sandbox.prksIsSmallScreen = () => false;
+    canvas.clientWidth = 706;
+    observers[0].cb();
+    await tick();
+    assertEq('a desktop window fits a split whatever its stacked canvas', fallbackCalls[fallbackCalls.length - 1], false);
+
     if (failed) {
         console.log(failed + ' failed, ' + passed + ' passed');
         process.exit(1);

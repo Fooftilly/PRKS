@@ -17,6 +17,7 @@ const { createFakeIndexedDBFactory } = require("./lib/fake_indexeddb.js");
 const { editBaseCache } = require("./lib/edit_base_cache.js");
 const { createPrksLocalStore } = require("../../frontend/js/local-store.js");
 require("../../frontend/js/sync-runtime.js");
+require("../../frontend/js/folder-state.js");
 require("../../frontend/js/playlist-state.js");
 
 

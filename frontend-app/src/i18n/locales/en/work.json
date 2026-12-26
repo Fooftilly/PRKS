@@ -246,6 +246,7 @@
       "clickAnnotation": "Click a PDF link to go to the annotation"
     },
     "helpTooltip": "PRKS Notes Help",
+    "moreTools": "More tools",
     "helpTitle": "Notes help",
     "helpFallback": "Notes help: see wiki links [[...]] and [[pdf:...]].",
     "scopeBusy": "Still syncing — wait or resolve the conflict in Diagnostics",

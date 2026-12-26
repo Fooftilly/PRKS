@@ -2,7 +2,8 @@ import { t, type LiveText } from '../../i18n'
 import type { SearchFailure, SearchRequest, SearchResultRow, SearchResultsProjection } from './types'
 
 export const SEARCH_NO_RESULTS = (): string => t('search.noResults')
-export const SEARCH_NO_TAGGED_FILES = (): string => t('search.noTaggedFiles')
+const SEARCH_NO_TAGGED_FILES = (): string => t('search.noTaggedFiles')
+const SEARCH_NOTHING_TAGGED = (): string => t('search.nothingTagged')
 
 function text(value: unknown): string {
   return value == null ? '' : String(value).trim()
@@ -38,7 +39,7 @@ export function searchTitle(request: SearchRequest): string {
 }
 
 export function searchEmptyMessage(request: SearchRequest): LiveText {
-  return request.tag ? SEARCH_NO_TAGGED_FILES : SEARCH_NO_RESULTS
+  return request.tag ? SEARCH_NOTHING_TAGGED : SEARCH_NO_RESULTS
 }
 
 /** Save View is offered for any non-empty request. The modal reports unsavable mixes. */
@@ -66,13 +67,16 @@ export function acceptSearchFailure(error: unknown): SearchFailure | null {
 
 export function buildSearchResultsProjection(input: {
   rows?: unknown
+  folders?: unknown
   error?: unknown
   emptyMessage?: LiveText
   generation: number
 }): SearchResultsProjection {
+  const folders = Array.isArray(input.folders) ? input.folders : []
   return {
     rows: acceptSearchRows(input.rows),
-    emptyMessage: input.emptyMessage ?? SEARCH_NO_RESULTS,
+    folders,
+    emptyMessage: folders.length ? SEARCH_NO_TAGGED_FILES : input.emptyMessage ?? SEARCH_NO_RESULTS,
     failure: acceptSearchFailure(input.error),
     generation: input.generation,
   }
@@ -90,6 +94,7 @@ export function buildSearchRouteProjection(input: {
   request?: unknown
   canonicalHash: string
   rows?: unknown
+  folders?: unknown
   error?: unknown
   generation: number
 }): SearchRouteProjection {
@@ -100,6 +105,7 @@ export function buildSearchRouteProjection(input: {
     canOfferSave: searchCanOfferSave(request),
     results: buildSearchResultsProjection({
       rows: input.rows,
+      folders: input.folders,
       error: input.error,
       emptyMessage: searchEmptyMessage(request),
       generation: input.generation,

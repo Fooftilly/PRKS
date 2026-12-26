@@ -29,6 +29,8 @@ export interface SearchFailure {
 
 export interface SearchResultsProjection {
   readonly rows: readonly SearchResultRow[]
+  /** The Folders with the Tag of a tag search. */
+  readonly folders: readonly unknown[]
   /** Resolved at render time, so a shown message follows a language change. */
   readonly emptyMessage: () => string
   readonly failure: SearchFailure | null

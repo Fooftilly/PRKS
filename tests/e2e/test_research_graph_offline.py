@@ -258,7 +258,7 @@ class ResearchGraphOfflineTests(unittest.TestCase):
         page.reload(wait_until='domcontentloaded')
         self.mounted(page)
         o._wait_offline_banner(page)
-        self.assertEqual(page.evaluate('prksGetResearchGraphDebug().cy.nodes().length'), good['meta']['node_count'])
+        self.assertEqual(page.evaluate("prksGetResearchGraphDebug().cy.nodes('.graph-node').length"), good['meta']['node_count'])
         self.assertEqual(page.evaluate('prksGetResearchGraphDebug().cy.edges().length'), good['meta']['edge_count'])
         self.assertEqual(set(good), {'nodes', 'edges', 'meta'})
         page.locator('[data-prks-role="graph-find"]').fill(server.ids['argument_a_name'])

@@ -324,13 +324,14 @@
             tab.titleRouteGen = null;
         }
 
-        function makeTab(hash) {
+        /** `title`: the record's title, when the opener knows it. A parked tab renders nothing that could supply it. */
+        function makeTab(hash, title) {
             const route = canonical(hash);
             return {
                 id: nextId(),
                 route: route,
-                title: routeLoadingTitle(route),
-                titleBuiltIn: 'loading',
+                title: title || routeLoadingTitle(route),
+                titleBuiltIn: title ? null : 'loading',
                 icon: routeTabIcon(route),
                 history: [route],
                 historyIndex: 0,
@@ -1280,7 +1281,7 @@
             const shouldActivate = opts.activate === true;
             const route = canonical(hash);
             if (!shouldActivate) {
-                const tab = makeTab(route);
+                const tab = makeTab(route, opts.title);
                 state.tabs.push(tab);
                 paint();
                 announce(tab.title);
@@ -1289,7 +1290,7 @@
             const leavingMainId = state.mainTabId;
             return runLeave(leavingMainId, route, 'route-replace', function () {
                 if (!outgoingMainStill(leavingMainId)) return false;
-                const tab = makeTab(route);
+                const tab = makeTab(route, opts.title);
                 state.tabs.push(tab);
                 if (leavingMainId !== tab.id) warmParkContext(leavingMainId);
                 setMain(tab.id);
@@ -1364,16 +1365,17 @@
             return true;
         }
 
+        /** A split that does not fit changes no layout: `tab` stays an ordinary parked tab. */
+        function refuseNarrowSplit(tab) {
+            paintAndRestore(state.focusedTabId);
+            announce('', 'narrow');
+            return Promise.resolve(copyTab(tab));
+        }
+
         function mountAndRenderSecondary(tab) {
             const modePlan = workspaceModelApi.planSetMode(state, MODE_TILED, presentation());
             if (modePlan.ok && modePlan.kind === 'show') commitCanonical(modePlan.state);
             else state.mode = MODE_TILED;
-            if (narrowFallback) {
-                state.focusedTabId = state.mainTabId;
-                paintAndRestore(state.mainTabId);
-                announce('', 'narrow');
-                return Promise.resolve(copyTab(tab));
-            }
             const focus = workspaceModelApi.planFocus(state, tab.id, presentation());
             if (focus.ok && focus.changed) commitCanonical(focus.state);
             else if (!focus.ok) state.focusedTabId = tab.id;
@@ -1402,6 +1404,7 @@
          * that, used by drag-drop's left/above edge zones). Mounts only `tab` -- the target
          * leaf and every other leaf keep their existing TabContext untouched. */
         function performSplit(targetTabId, axis, tab, placement) {
+            if (narrowFallback) return refuseNarrowSplit(tab);
             const plan = workspaceModelApi.planSplitLeaf(
                 state,
                 targetTabId,
@@ -1443,7 +1446,7 @@
             }
             const route = canonical(opts.hash);
             if (!routeSupportsTile(route)) return Promise.resolve(false);
-            const tab = makeTab(route);
+            const tab = makeTab(route, opts.title);
             state.tabs.push(tab);
             return Promise.resolve(performSplit(targetTabId, useAxis, tab, opts.placement));
         }
@@ -1535,16 +1538,12 @@
             if (!tab) return Promise.resolve(false);
             if (tab.id === state.mainTabId) return Promise.resolve(false);
             const tree = state.secondaryTree;
-            if (root.containsTab(tree, tab.id)) {
+            const inTree = root.containsTab(tree, tab.id);
+            if (narrowFallback && (inTree || routeSupportsTile(tab.route))) return refuseNarrowSplit(tab);
+            if (inTree) {
                 const modePlan = workspaceModelApi.planSetMode(state, MODE_TILED, presentation());
                 if (modePlan.ok && modePlan.kind === 'show') commitCanonical(modePlan.state);
                 else state.mode = MODE_TILED;
-                if (narrowFallback) {
-                    state.focusedTabId = state.mainTabId;
-                    paintAndRestore(state.mainTabId);
-                    announce('', 'narrow');
-                    return Promise.resolve(copyTab(tab));
-                }
                 const focus = workspaceModelApi.planFocus(state, tab.id, presentation());
                 if (focus.ok && focus.changed) commitCanonical(focus.state);
                 else if (!focus.ok) state.focusedTabId = tab.id;
@@ -1597,15 +1596,20 @@
             const route = canonical(hash);
             if (!routeSupportsTile(route)) {
                 announce('', 'promote');
-                return openTab(route, { activate: true });
+                return openTab(route, { activate: true, title: options && options.title });
             }
             const opts = options || {};
             if (opts.tabId && getTab(opts.tabId) && opts.tabId !== state.mainTabId && getTab(opts.tabId).route === route) {
                 return tileTab(opts.tabId);
             }
             const tree = state.secondaryTree;
+            if (narrowFallback) {
+                const tab = makeTab(route, opts.title);
+                state.tabs.push(tab);
+                return refuseNarrowSplit(tab);
+            }
             if (!tree) {
-                const tab = makeTab(route);
+                const tab = makeTab(route, opts.title);
                 state.tabs.push(tab);
                 state.secondaryTree = root.makeLeaf(tab.id);
                 return Promise.resolve(mountAndRenderSecondary(tab));
@@ -1623,7 +1627,7 @@
                 announce('', paneCapReached() ? 'cap' : 'ambiguous');
                 return Promise.resolve(false);
             }
-            const tab = makeTab(route);
+            const tab = makeTab(route, opts.title);
             state.tabs.push(tab);
             return Promise.resolve(performSplit(targetLeaf, 'left-right', tab));
         }
@@ -1663,7 +1667,7 @@
             const route = canonical(hash);
             if (target === 'new-tab') {
                 const activate = opts.activate === true;
-                return openTab(route, { activate: activate });
+                return openTab(route, { activate: activate, title: opts.title });
             }
             if (target === 'tile') {
                 return navigateTile(route, opts);
@@ -2053,9 +2057,12 @@
             if (!plan.ok) return Promise.resolve(false);
             if (plan.kind === 'noop') return Promise.resolve(true);
             if (plan.kind === 'show') {
+                if (narrowFallback) {
+                    announce('', 'narrow');
+                    return Promise.resolve(false);
+                }
                 commitCanonical(plan.state);
                 paintAndRestore(state.focusedTabId || state.mainTabId);
-                if (narrowFallback) return Promise.resolve(true);
                 return mountAllSecondaryLeaves();
             }
             /* Global Hide split parks every visible leaf at once; this must be atomic (spec:
@@ -2934,7 +2941,8 @@
             const tile = active.closest && active.closest('.prks-tile[data-prks-tab-id]');
             if (tile) {
                 if (tile.getAttribute('data-prks-tab-id') === String(tabId)) return;
-            } else if (active.closest && active.closest('#prks-command-palette')) return;
+            // A palette that has just closed keeps its input as the active element until the next frame.
+            } else if (active.closest && active.closest('#prks-command-palette:not([hidden])')) return;
             else if (active.closest && active.closest('.prks-workspace-menu')) return;
             else {
                 const tabWrap = active.closest && active.closest('.prks-workspace-tab[data-tab-id]');
@@ -3089,8 +3097,9 @@
         e.preventDefault();
         e.stopPropagation();
         const ownerTabId = ownerTabIdFromEvent(e);
+        const title = navEl.getAttribute('data-prks-record-title') || undefined;
         if (intent === 'background') {
-            void prksWorkspaceNavigate(hash, { target: 'new-tab', activate: false });
+            void prksWorkspaceNavigate(hash, { target: 'new-tab', activate: false, title: title });
             return;
         }
         // A route that is already active changes no hash, so nothing else closes Settings.
@@ -3098,7 +3107,7 @@
         if (navEl.closest && navEl.closest('#settings-modal') &&
             typeof root.requestModalClose === 'function' && root.requestModalClose('navigate') === false) return;
         if (intent === 'tile') {
-            void prksWorkspaceNavigate(hash, { target: 'tile', tabId: ownerTabId });
+            void prksWorkspaceNavigate(hash, { target: 'tile', tabId: ownerTabId, title: title });
             return;
         }
         void prksWorkspaceNavigate(hash, { target: 'current', tabId: ownerTabId });

@@ -4499,6 +4499,58 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.replaceRange('!', { line: 1, ch: 0 })")
         page.wait_for_selector("[data-notes-find]", state="detached")
 
+    def test_a_narrow_notes_pane_keeps_one_row_of_tools_and_the_rest_in_a_menu(self):
+        page = self._open_notes()
+        handle = page.locator(".work-split-handle").bounding_box()
+        page.mouse.move(handle["x"] + 8, handle["y"] + 200)
+        page.mouse.down()
+        page.mouse.move(handle["x"] + 900, handle["y"] + 200, steps=4)
+        page.mouse.up()
+        page.wait_for_function("() => document.querySelector('.work-notes-pane').offsetWidth === 280")
+        page.wait_for_selector(".work-notes-more-tools .heading", state="attached")
+        rows = page.evaluate(
+            """() => {
+              const lines = (selector) => new Set([...document.querySelectorAll(selector)]
+                .filter((el) => el.offsetParent).map((el) => Math.round(el.getBoundingClientRect().top))).size;
+              const title = document.querySelector('.work-notes-title');
+              const wrap = document.querySelector('.work-notes-editor-wrap').getBoundingClientRect();
+              const bar = document.querySelector('.editor-toolbar');
+              return { tools: lines('.editor-toolbar > button'), title: title.offsetHeight < 24,
+                       cut: bar.scrollWidth > bar.clientWidth || bar.getBoundingClientRect().right > wrap.right + 1 };
+            }"""
+        )
+        self.assertEqual(rows, {"tools": 1, "title": True, "cut": False})
+
+        page.evaluate(
+            """() => {
+              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              cm.setValue('Shore');
+              cm.setCursor(0, 0);
+            }"""
+        )
+        more = page.locator(".prks-notes-more")
+        more.click()
+        page.wait_for_selector(".work-notes-more-tools .heading:focus")
+        page.keyboard.press("Escape")
+        page.wait_for_selector(".prks-notes-more:focus")
+        more.click()
+        page.wait_for_selector(".work-notes-more-tools .heading:focus")
+        page.locator(".work-notes-title").click()
+        page.wait_for_selector(".work-notes-more-tools[data-closed]", state="attached")
+        page.wait_for_selector(".editor-toolbar > button[tabindex='0']")
+        more.press("Enter")
+        page.locator(".work-notes-more-tools").get_by_role("button", name="Heading").click()
+        page.wait_for_function("() => document.querySelector('.CodeMirror').CodeMirror.getValue() === '# Shore'")
+        page.wait_for_function("() => document.querySelector('.CodeMirror').CodeMirror.hasFocus()")
+        self.assertFalse(page.locator(".work-notes-more-tools").is_visible())
+
+        more.focus()
+        page.evaluate("() => { document.querySelector('.work-notes-pane').style.minWidth = '520px'; }")
+        page.wait_for_selector(".editor-toolbar > .heading")
+        self.assertTrue(more.is_hidden())
+        # The tools stay one Tab stop, and focus does not fall to the page.
+        page.wait_for_selector(".editor-toolbar > button[tabindex='0']:focus")
+
     def test_notes_only_keeps_the_visible_passage(self):
         page = self._open_notes()
         page.evaluate(
@@ -4877,7 +4929,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
               }).map(el => el.className || el.dataset.prksRole) };
             }"""
         )
-        self.assertLessEqual(overflow["width"], 256, overflow)
+        self.assertLessEqual(overflow["width"], 280, overflow)
         self.assertEqual(overflow["outside"], [], overflow)
 
     def _open_touch_drawer(self, viewport):
@@ -5364,7 +5416,7 @@ class PersonGroupPolishTests(_BrowserE2E):
 
 
 class ResearchGraphContextTests(_BrowserE2E):
-    def test_node_selection_dims_without_mass_edge_labels(self):
+    def test_node_selection_names_its_relationships_and_dims_the_rest(self):
         server, page, _collector = self._start_app(seed_fn=seed_graph_context_library)
         work_id = server.ids["work_a"]
         _expand_research(page)
@@ -5402,15 +5454,17 @@ class ResearchGraphContextTests(_BrowserE2E):
                     dimmed: dimmed.map(function (n) { return n.id(); }),
                     focusEdges: focusEdges.map(function (e) { return e.id(); }),
                     rotation: sample ? sample.style('text-rotation') : '',
+                    mentions: mention.map(function (e) { return e.id(); }),
                 };
             }""",
             arg=work_node,
         )
         self.assertEqual(state["selected"], work_node)
         self.assertEqual(state["mentionCount"], 2)
-        self.assertEqual(state["labeled"], [])
+        self.assertEqual(sorted(state["labeled"]), sorted(state["mentions"]))
         self.assertEqual(len(state["focusEdges"]), 2)
         self.assertTrue(any("position:" in n or "argument:" in n for n in state["dimmed"]))
+        page.evaluate("() => window.clearGraphSelection()")
         hover = page.evaluate(
             """(wid) => {
                 const d = window.prksGetResearchGraphDebug && window.prksGetResearchGraphDebug();
@@ -5474,6 +5528,35 @@ class ResearchGraphChromeTests(_BrowserE2E):
         page.locator('#prks-nav-research-children a.nav-link[href="#/graph"]').click()
         page.wait_for_function("() => location.hash === '#/graph' || location.hash.indexOf('#/graph?') === 0")
         page.wait_for_function(_GRAPH_HAS_NODES)
+
+    def test_a_dragged_record_stays_there_after_a_reload_until_the_layout_is_reset(self):
+        server, page, _collector = self._start_app(seed_fn=seed_graph_context_library)
+        self._open_graph(page)
+        node = "work:" + server.ids["work_a"]
+        places = """() => Object.fromEntries(prksGetResearchGraphDebug().cy.nodes('.graph-node')
+            .map(n => [n.id(), [Math.round(n.position('x')), Math.round(n.position('y'))]]))"""
+        before = page.evaluate(places)
+        at = page.evaluate(
+            """id => {
+                const cy = prksGetResearchGraphDebug().cy;
+                const box = cy.container().getBoundingClientRect();
+                const place = cy.getElementById(id).renderedPosition();
+                return { x: box.x + place.x, y: box.y + place.y };
+            }""",
+            arg=node,
+        )
+        page.mouse.move(at["x"], at["y"])
+        page.mouse.down()
+        page.mouse.move(at["x"] + 60, at["y"] + 40, steps=5)
+        page.mouse.up()
+        moved = page.evaluate(places)
+        self.assertNotEqual(moved[node], before[node])
+
+        page.reload(wait_until="domcontentloaded")
+        page.wait_for_function(_GRAPH_HAS_NODES)
+        self.assertEqual(page.evaluate(places), moved)
+        page.locator('[data-prks-role="graph-reset"]').click()
+        self.assertEqual(page.evaluate(places), before)
 
     def test_no_selection_hides_right_panel_selection_reveals_it(self):
         server, page, _collector = self._start_app(seed_fn=seed_graph_context_library)
@@ -5599,7 +5682,7 @@ class ResearchGraphChromeTests(_BrowserE2E):
         self.assertEqual(filters_btn.get_attribute("aria-expanded"), "false")
         self.assertEqual(legend_btn.get_attribute("aria-expanded"), "true")
         self.assertIn("Concept", legend_panel.inner_text())
-        self.assertIn("Hierarchy", legend_panel.inner_text())
+        self.assertIn("Subconcept of", legend_panel.inner_text())
 
         legend_btn.click()
         self.assertFalse(legend_panel.is_visible())
@@ -7432,6 +7515,11 @@ _READER_LAYOUT_JS = """() => {
         pane: box('.work-pdf-pane'),
         viewer: box('.work-pdf-pane [data-prks-role="pdf-viewer"]'),
         list: box('[data-prks-role="pdf-annotation-drawer"]'),
+        toolbar: box('.prks-pdf-toolbar'),
+        coveredControls: [...document.querySelectorAll('.prks-pdf-toolbar button')].filter((button) => {
+            const r = button.getBoundingClientRect();
+            return r.width && !button.contains(document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2));
+        }).map((button) => button.getAttribute('aria-label')),
         popup: box('[data-prks-role="pdf-annotation-popup"]'),
         listInFront: (() => {
             const { left, right, top } = box('[data-prks-role="pdf-annotation-drawer"]');
@@ -9038,11 +9126,14 @@ class PdfAnnotationCommentEditTests(_BrowserE2E):
         self.assertAlmostEqual(at["viewer"]["left"], at["pane"]["left"], delta=1)
         self.assertEqual((at["viewer"]["top"], at["viewer"]["bottom"]), (at["list"]["top"], at["list"]["bottom"]))
         self.assertLessEqual(at["popup"]["right"], at["list"]["left"])
+        self.assertEqual(at["coveredControls"], [])
 
         # The list leaves less than the popup needs: the popup may cover the edge of the list, up to 160px.
         at = layout(1400, "overlay")
         self.assertEqual(at["viewer"]["width"], at["pane"]["width"])
         self.assertTrue(at["listInFront"], "the PDF toolbar covers the list")
+        self.assertAlmostEqual(at["list"]["top"], at["toolbar"]["bottom"], delta=1)
+        self.assertEqual(at["coveredControls"], [])
         free = at["list"]["left"] - at["pane"]["left"]
         self.assertTrue(0 < free < 160, free)
         self.assertGreater(at["popup"]["width"], 140)
@@ -9050,7 +9141,7 @@ class PdfAnnotationCommentEditTests(_BrowserE2E):
         self.assertLessEqual(at["popup"]["right"], at["pane"]["left"] + 160)
 
         # An open popup moves out of the way when the list opens.
-        page.get_by_role("button", name="Close", exact=True).click()
+        page.locator('.prks-pdf-toolbar [aria-label="Annotations"]').click()
         page.wait_for_selector('[data-prks-role="pdf-annotation-drawer"]', state="detached")
         beside_the_list = """([limit, want]) => {
             const popup = document.querySelector('[data-prks-role="pdf-annotation-popup"]');
@@ -15138,59 +15229,69 @@ class WorkspaceTilingTests(_BrowserE2E):
         self.assertTrue(status.is_visible())
         self.assertIn("wider workspace", (status.inner_text() or "").lower())
 
-    def test_narrow_split_visible_status_on_explicit_tile(self):
-        """Canvas under the narrow threshold: Open in split view parks the tab and shows
-        visible + SR feedback; no side-by-side tiles."""
+    def test_a_split_that_does_not_fit_leaves_an_ordinary_tab(self):
+        from playwright.sync_api import expect
+
+        server, page, _collector = self._start_app()
+        page.set_viewport_size({"width": 740, "height": 800})
+        page.evaluate("id => prksNavigate('#/works/' + id)", server.ids["work_a"])
+        page.locator(".prks-tile--main .document-view--work").wait_for()
+        page.get_by_role("button", name="Open split view").click()
+        page.locator("#prks-command-palette-input").fill(WORK_B_TITLE)
+        expect(page.locator("#prks-command-palette [role=option]", has_text=WORK_B_TITLE).first).to_be_visible()
+        page.keyboard.press("Enter")
+
+        status = page.locator("#prks-workspace-status")
+        expect(status).to_contain_text("wider workspace")
+        expect(page.locator(".prks-tile--main")).to_be_focused()
+        expect(page.locator("#prks-workspace-live")).to_contain_text("wider workspace")
+        parked = page.locator(".prks-workspace-tab").nth(1)
+        expect(parked).to_contain_text(WORK_B_TITLE)
+        snap = page.evaluate("() => { const s = prksWorkspaceSnapshot(); return [s.mode, s.secondaryTree]; }")
+        self.assertEqual(snap, ["stacked", None])
+
+        # A Work card gives its title too.
+        page.evaluate("() => prksNavigate('#/recent')")
+        page.locator(".prks-tile--main .work-card__link", has_text=WORK_A_TITLE).first.click(modifiers=["Alt"])
+        expect(page.locator(".prks-workspace-tab").nth(2)).to_contain_text(WORK_A_TITLE)
+
+        # The next page is a normal single pane, and a wider window brings no split back.
+        page.evaluate("() => prksNavigate('#/publishers')")
+        split = page.locator("#prks-workspace-tile-layout")
+        expect(split).to_have_attribute("aria-label", "Open split view")
+        page.set_viewport_size({"width": 1280, "height": 800})
+        expect(page.locator(".prks-tile")).to_have_count(1)
+        page.reload(wait_until="domcontentloaded")
+        expect(parked).to_contain_text(WORK_B_TITLE)
+        expect(split).to_have_attribute("aria-label", "Open split view")
+
+        split.click()
+        page.locator("#prks-command-palette-input").fill(WORK_B_TITLE)
+        expect(page.locator("#prks-command-palette [role=option]", has_text=WORK_B_TITLE).first).to_be_visible()
+        page.keyboard.press("Enter")
+        expect(page.locator(".prks-tile--secondary")).to_be_focused()
+
+    def test_a_split_fits_at_1280_beside_a_work_or_a_folder(self):
+        from playwright.sync_api import expect
+
         server, page, _collector = self._start_app()
         page.set_viewport_size({"width": 1280, "height": 800})
-        work_b = server.ids["work_b"]
-        _open_work_from_home(page, WORK_A_TITLE)
-        # Keep Details open so the workspace canvas matches the reported ~706px case.
-        page.evaluate(
-            """() => {
-                const app = document.getElementById('app-container');
-                if (app) app.classList.remove('app-container--hide-right-panel');
-            }"""
-        )
-        page.wait_for_function(
-            """() => {
-                const c = document.querySelector('.prks-workspace-canvas');
-                return !!(c && c.clientWidth > 0 && c.clientWidth < 720);
-            }"""
-        )
-        page.evaluate(
-            """(id) => window.prksNavigate('#/works/' + id, { target: 'tile' })""",
-            arg=work_b,
-        )
-        page.wait_for_function("() => window.prksWorkspaceSnapshot().mode === 'tiled'")
-        page.wait_for_function("() => window.prksWorkspaceVisualTiled() === false")
-        page.wait_for_function(
-            """() => {
-                const live = document.getElementById('prks-workspace-live');
-                const status = document.getElementById('prks-workspace-status');
-                return !!(live && live.textContent.indexOf('wider workspace') !== -1
-                    && status && !status.hidden
-                    && status.textContent.indexOf('wider workspace') !== -1);
-            }"""
-        )
-        snap = page.evaluate(
-            """() => {
-                const s = window.prksWorkspaceSnapshot();
-                const debug = window.prksTabContextDebugSnapshot && window.prksTabContextDebugSnapshot();
-                return {
-                    mode: s.mode,
-                    visual: window.prksWorkspaceVisualTiled(),
-                    secondary: !!(s.secondaryTree),
-                    mounted: debug ? debug.mountedCount : null,
-                    canvasWidth: (document.querySelector('.prks-workspace-canvas') || {}).clientWidth || 0,
-                };
-            }"""
-        )
-        self.assertEqual(snap["mode"], "tiled")
-        self.assertFalse(snap["visual"])
-        self.assertTrue(snap["secondary"])
-        self.assertEqual(snap["mounted"], 1)
-        self.assertLess(snap["canvasWidth"], 720)
+        canvas = "() => document.querySelector('.prks-workspace-canvas').clientWidth"
+        widths = []
+        for start in ("#/works/" + server.ids["work_a"], "#/folders"):
+            with self.subTest(start=start):
+                page.evaluate("hash => prksNavigate(hash)", start)
+                if start != "#/folders":
+                    page.wait_for_function("() => document.querySelector('.prks-workspace-canvas').clientWidth < 720")
+                page.evaluate("id => prksNavigate('#/works/' + id, { target: 'tile' })", server.ids["work_b"])
+                expect(page.locator(".prks-tile--secondary")).to_be_visible()
+                expect(page.locator("#prks-workspace-status")).to_be_hidden()
+                page.wait_for_function("() => document.querySelector('.prks-workspace-canvas').clientWidth > 1100")
+                widths.append(page.evaluate(canvas))
+                page.locator("#prks-workspace-tile-layout").click()
+                expect(page.locator(".prks-tile--secondary")).to_have_count(0)
+                page.evaluate("id => prksWorkspaceCloseTab(id)", page.evaluate("() => prksWorkspaceSnapshot().tabs[1].id"))
+        self.assertEqual(widths[0], widths[1])
 
     def test_wide_split_tiles_without_narrow_warning(self):
         server, page, _collector = self._start_app()
