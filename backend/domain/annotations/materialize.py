@@ -2,15 +2,18 @@
 
 The viewer renders the annotation set into PDF bytes and claims the
 canonical set revision it rendered (``materialized_annotation_set_revision``
-on SQLite's ``POST /pdf``). The server never rewrites an object in place:
+on SQLite's ``POST /pdf``) and the document it rendered it into
+(``source_sha256``, the Asset's ``ingest_sha256``). The server never
+rewrites an object in place:
 
 1. :func:`check_claim` refuses a claim that is not the current canonical
-   revision, for an actor who may edit, before any byte is written.
+   revision, or a document the Asset no longer holds, for an actor who may
+   edit, before any byte is written.
 2. The caller stores the bytes under fresh keys (``objects.ingest.store_pdf``:
    the raw bytes, and a linearized copy when one is made). No database work.
 3. :func:`commit`, in one READ COMMITTED Library command, locks the Work
    ``FOR UPDATE`` and then its primary managed-PDF Asset ``FOR UPDATE``,
-   rechecks the claim against the canonical revision committed now, adopts
+   rechecks the claim against the revision and document committed now, adopts
    the new working key (``lifecycle.replace_object``: the per-object lock and
    the size and version the write reported), switches ``storage_locator``,
    ``content_sha256`` and ``byte_size``, records the cleanup claim for the
@@ -27,7 +30,8 @@ when its first rewrite replaces it. A key another Asset names is never
 claimed either. The raw key of a linearized write is an intermediate: it is
 claimed in the same transaction.
 
-**Refusals.** A claim the canonical revision has moved past (an annotation
+**Refusals.** A render of a document that was replaced (the revision alone
+does not show it: an open viewer learns the new revision), a claim the canonical revision has moved past (an annotation
 edited or deleted while the viewer rendered), or a Work that is gone or has
 no managed PDF, is refused after the locks: :func:`commit` returns the
 refusal and claims the keys it was given, so the command commits those
@@ -55,11 +59,11 @@ from backend.domain.objects import lifecycle
 from backend.domain.objects.ingest import IngestedPdf
 from backend.domain.page_labels import materialize as page_labels
 from backend.domain.works import revisions
-from backend.pdf.pdf_materialization import STALE_CODE
+from backend.pdf.pdf_materialization import DOCUMENT_REPLACED_CODE, STALE_CODE
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageBackend, StorageKey, StorageObjectError
 
 NOT_FOUND = "ENTITY_NOT_FOUND"
-Refused = str  # NOT_FOUND or STALE_CODE
+Refused = str  # NOT_FOUND, DOCUMENT_REPLACED_CODE or STALE_CODE
 
 _MARK: LiteralString = """
 UPDATE prks.assets SET materialized_pdf_annotation_revision = %(revision)s, updated_at = now()
@@ -99,6 +103,12 @@ def _claimed(value: Any) -> Optional[int]:
     return value if type(value) is int else None
 
 
+def _decide_render(target: Optional[store.Target], claimed: Any, source_sha256: str) -> Union[store.Target, Refused]:
+    if target is not None and target.asset_id is not None and target.source_sha256 != source_sha256:
+        return DOCUMENT_REPLACED_CODE
+    return _decide(target, claimed)
+
+
 def _decide(target: Optional[store.Target], claimed: Any) -> Union[store.Target, Refused]:
     if target is None or target.asset_id is None:
         return NOT_FOUND
@@ -108,15 +118,17 @@ def _decide(target: Optional[store.Target], claimed: Any) -> Union[store.Target,
     return target
 
 
-def check_claim(scope: LibraryScope, work_id: str, claimed: Any) -> Union[int, Refused]:
+def check_claim(scope: LibraryScope, work_id: str, claimed: Any, source_sha256: str) -> Union[int, Refused]:
     """The canonical revision ``claimed`` names, or why it cannot be materialized; reads only."""
-    decided = _decide(store.read_target(scope, work_id), claimed)
+    decided = _decide_render(store.read_target(scope, work_id), claimed, source_sha256)
     return decided if isinstance(decided, str) else decided.canonical
 
 
 def commit(scope: LibraryScope, storage: StorageBackend, work_id: str, written: IngestedPdf,
-           claimed: Any, names: Optional[frozenset[str]]) -> Union[Materialized, Refused]:
+           claimed: Any, source_sha256: str, names: Optional[frozenset[str]]) -> Union[Materialized, Refused]:
     """Point the Work's PDF Asset at ``written`` if ``claimed`` is still the canonical revision.
+
+    ``source_sha256`` is the document the viewer rendered. The Asset must still hold it.
 
     ``names`` are the annotation names the bytes hold, None when they could
     not be read; each annotation of the set without one is recorded as
@@ -124,7 +136,7 @@ def commit(scope: LibraryScope, storage: StorageBackend, work_id: str, written: 
     Raises ``lifecycle.ObjectMissing`` (the command rolls back) when the
     working bytes are gone or not the ones written.
     """
-    decided = _decide(store.lock_for_rewrite(scope, work_id), claimed)
+    decided = _decide_render(store.lock_for_rewrite(scope, work_id), claimed, source_sha256)
     if isinstance(decided, str):
         for key in sorted({written.source.key, written.working.key}, key=str):
             lifecycle.release(scope, key)

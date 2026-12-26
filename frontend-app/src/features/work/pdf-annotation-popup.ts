@@ -111,6 +111,11 @@ function commentDirty(tabId: string): boolean {
   return draft !== session.state.comment.trim()
 }
 
+/** The open popup of this tab holds a comment that nothing has saved. */
+export function workPdfCommentUnsaved(ctx: { tabId?: unknown } | null | undefined): boolean {
+  return commentDirty(tabIdOf(ctx))
+}
+
 function syncLeaveGuard(tabId: string): void {
   const still = () => commentDirty(tabId)
   pageLeaveGuard().sync(guardKey(tabId), still(), still)
@@ -235,6 +240,7 @@ export function registerWorkPdfAnnotationPopupBridge(root: Window & typeof globa
   const target = root as Window & {
     prksVueSyncWorkPdfAnnotationPopup?: (ctx: AnnotationPopupOwner) => boolean
     prksVueDismissWorkPdfAnnotationPopup?: (ctx?: { tabId?: unknown }) => void
+    prksVueWorkPdfCommentUnsaved?: (ctx: AnnotationPopupOwner) => boolean
   }
   const leave = target as Window & { prksTabLeave?: { registerProbe?: (probe: LeaveProbe) => void } }
   leave.prksTabLeave?.registerProbe?.({
@@ -243,6 +249,7 @@ export function registerWorkPdfAnnotationPopupBridge(root: Window & typeof globa
     assess: assessAnnotationCommentLeave,
   })
   target.prksVueSyncWorkPdfAnnotationPopup = (ctx) => syncWorkPdfAnnotationPopup(ctx)
+  target.prksVueWorkPdfCommentUnsaved = (ctx) => workPdfCommentUnsaved(ctx)
   target.prksVueDismissWorkPdfAnnotationPopup = (ctx) => dismissWorkPdfAnnotationPopup(ctx)
 }
 

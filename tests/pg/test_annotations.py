@@ -173,7 +173,7 @@ class PersistenceTests(AnnotationTestCase):
             annotation_commands.save(self.db, self.ctx, work_id, json.dumps([HIGHLIGHT]), base_set_revision=0)
         self.assertEqual((caught.exception.code, caught.exception.http_status), ("work_pdf_not_found", 404))
         with self.assertRaises(WorkAnnotationError):
-            annotation_commands.adopt(self.db, self.ctx, work_id, [HIGHLIGHT])
+            works_fixtures.adopt_markup(self.db, self.ctx, work_id, [HIGHLIGHT])
         self.assertEqual(require(annotation_commands.snapshot(self.db, self.ctx, work_id))["items"], [])
         self.assertEqual(require(annotation_commands.materialization(self.db, self.ctx, work_id))["stale"], False)
         self.assertEqual(self.count("annotations"), 0)
@@ -339,6 +339,8 @@ class AccessTests(AnnotationTestCase):
     def test_another_library_neither_sees_nor_reaches_annotations(self) -> None:
         work_id = self.add_pdf_work()
         self.create(work_id, HIGHLIGHT)
+        owned = require(annotation_commands.snapshot(self.db, self.ctx, work_id))
+        self.assertTrue(owned["file_path"] and owned["source_sha256"])
         other = self.other_actor()
         with facade_context.acting_as(other.context):
             self.assertIsNone(annotation_commands.snapshot(self.db, self.ctx, work_id))
@@ -351,7 +353,7 @@ class AccessTests(AnnotationTestCase):
         status, result = self.send(dict(self.op("DELETE_PDF_ANNOTATION", work_id, HIGHLIGHT, 0),
                                         device_id=str(other.context.device_id)), other.context)
         self.assertEqual((status, result["code"]), (404, "ENTITY_NOT_FOUND"))
-        self.assertEqual(len(self.listed(work_id)), 1)
+        self.assertEqual(annotation_commands.snapshot(self.db, self.ctx, work_id), owned)
 
     def test_a_reader_reads_but_never_writes(self) -> None:
         work_id = self.add_pdf_work()
@@ -362,7 +364,7 @@ class AccessTests(AnnotationTestCase):
             self.assertEqual(require(annotation_commands.state(self.db, self.ctx, work_id))["annotations"],
                              [{"annotation_id": "ann-1", "revision": 0}])
             for write in (lambda: annotation_commands.save(self.db, self.ctx, work_id, "[]", base_set_revision=1),
-                          lambda: annotation_commands.adopt(self.db, self.ctx, work_id, [])):
+                          lambda: works_fixtures.adopt_markup(self.db, self.ctx, work_id, [])):
                 with self.assertRaises(AccessRefused) as caught:
                     write()
                 self.assertIs(caught.exception.refusal, Refusal.FORBIDDEN)
@@ -650,6 +652,13 @@ class AnswerTests(AnnotationTestCase, WorksAnswerTestCase):
                 result[key] = json.loads(result[key])
         return self.labels.show((status, result))
 
+    @property
+    def document(self) -> dict[str, Any]:
+        """The stored file, as a snapshot names it."""
+        (asset,) = self.sql("SELECT ingest_sha256 FROM prks.assets WHERE work_id = %s", (self.work,))
+        return self.labels.show({"file_path": require(work_commands.detail(self.db, self.ctx, self.work))["file_path"],
+                                 "source_sha256": asset["ingest_sha256"]})
+
     def reads(self) -> Any:
         return self.labels.show((annotation_commands.state(self.db, self.ctx, self.work),
                                  annotation_commands.snapshot(self.db, self.ctx, self.work),
@@ -722,7 +731,7 @@ class AnswerTests(AnnotationTestCase, WorksAnswerTestCase):
             {"annotations": listing, "known_absent": {"ann-hi-1": 2}, "work_id": "<W pdf>"},
             {"annotations": listing, "canonical_annotation_set_revision": 6, "items": [_NOTE_STORED, ink],
              "known_absent": {"ann-hi-1": 2}, "materialized_pdf_annotation_revision": 0,
-             "pdf_missing_annotation_ids": [], "work_id": "<W pdf>"},
+             "pdf_missing_annotation_ids": [], "work_id": "<W pdf>", **self.document},
             {"canonical_annotation_set_revision": 6, "code": "ANNOTATION_MATERIALIZATION_STALE",
              "materialized_pdf_annotation_revision": 0, "pdf_missing_annotation_ids": [], "stale": True,
              "work_id": "<W pdf>"}))
@@ -757,7 +766,8 @@ class AnswerTests(AnnotationTestCase, WorksAnswerTestCase):
         self.assertEqual(self.reads(), (
             {"annotations": [], "known_absent": {}, "work_id": "<W pdf>"},
             {"annotations": [], "canonical_annotation_set_revision": 0, "items": [], "known_absent": {},
-             "materialized_pdf_annotation_revision": 0, "pdf_missing_annotation_ids": [], "work_id": "<W pdf>"},
+             "materialized_pdf_annotation_revision": 0, "pdf_missing_annotation_ids": [], "work_id": "<W pdf>",
+             **self.document},
             {"canonical_annotation_set_revision": 0, "code": None, "materialized_pdf_annotation_revision": 0,
              "pdf_missing_annotation_ids": [], "stale": False, "work_id": "<W pdf>"}))
         self.assertIsNone(annotation_commands.snapshot(self.db, self.ctx, _MISSING_WORK))
@@ -805,7 +815,7 @@ class AnswerTests(AnnotationTestCase, WorksAnswerTestCase):
         reply = {**sticky, "id": "reply-1", "subject": "Re: Highlight", "inReplyToId": "ann-hi-1"}
         link_subject = {**_HI, "id": "ann-hi-link", "subject": "Link", "contents": "", "custom": {}}
         viewer = [_HI, link, widget, "junk", _INK, _HI, sticky, reply, link_subject]
-        self.assertEqual(self.outcome(lambda: annotation_commands.adopt(self.db, self.ctx, self.work, viewer)), {
+        self.assertEqual(self.outcome(lambda: works_fixtures.adopt_markup(self.db, self.ctx, self.work, viewer)), {
             "adopted": ["ann-hi-1", "ann-ink-1", "sticky-1", "ann-hi-link"], "adopted_count": 4,
             "skipped_existing": 0, "skipped_known_absent": 0, "skipped_non_user": 4, "work_id": "<W pdf>"})
         self.answer(self.reads(), (
@@ -816,9 +826,9 @@ class AnswerTests(AnnotationTestCase, WorksAnswerTestCase):
             {"canonical_annotation_set_revision": 1},
             {"canonical_annotation_set_revision": 1, "materialized_pdf_annotation_revision": 0, "stale": True}))
         # The bytes now lag the metadata: adopting from them again is refused.
-        self.assertEqual(self.outcome(lambda: annotation_commands.adopt(self.db, self.ctx, self.work, viewer)), (
+        self.assertEqual(self.outcome(lambda: works_fixtures.adopt_markup(self.db, self.ctx, self.work, viewer)), (
             "ANNOTATION_MATERIALIZATION_STALE", 409, "Cannot adopt annotations from known-stale PDF bytes."))
-        self.assertEqual(self.outcome(lambda: annotation_commands.adopt(self.db, self.ctx, _MISSING_WORK, viewer)),
+        self.assertEqual(self.outcome(lambda: works_fixtures.adopt_markup(self.db, self.ctx, _MISSING_WORK, viewer)),
                          ("work_not_found", 404, "Work not found."))
 
     def test_adoption_skips_present_and_known_absent_ids(self) -> None:
@@ -827,7 +837,7 @@ class AnswerTests(AnnotationTestCase, WorksAnswerTestCase):
         # PostgreSQL acknowledges only bytes it committed: mark the column directly.
         self.sql("UPDATE prks.assets SET materialized_pdf_annotation_revision = canonical_annotation_set_revision"
                  " WHERE work_id = %s", (self.work,))
-        self.assertEqual(self.outcome(lambda: annotation_commands.adopt(self.db, self.ctx, self.work, [_HI, _INK, _NOTE])), {
+        self.assertEqual(self.outcome(lambda: works_fixtures.adopt_markup(self.db, self.ctx, self.work, [_HI, _INK, _NOTE])), {
             "adopted": ["ann-note-1"], "adopted_count": 1, "skipped_existing": 1, "skipped_known_absent": 1,
             "skipped_non_user": 0, "work_id": "<W pdf>"})
         self.answer(self.reads(), (

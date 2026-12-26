@@ -33,6 +33,12 @@ async function actualAdoptionBranch(window, viewer, runtime, workId, setupEligib
 
 let checks = 0;
 
+/** A runtime whose viewer shows the document of the set it read. */
+function provenRuntime(viewer) {
+    const file = '/api/assets/AS-1/content';
+    return { viewer, viewerFilePath: file, annotationDocument: { file_path: file, source_sha256: 'a'.repeat(64) } };
+}
+
 async function runCase(initialState, stateAfterPending, hasUnresolvedOps = false) {
     let state = initialState;
     let pendingReadCount = 0;
@@ -54,7 +60,7 @@ async function runCase(initialState, stateAfterPending, hasUnresolvedOps = false
         },
     };
     const viewer = { getAnnotations: () => [] };
-    const runtime = {};
+    const runtime = provenRuntime(viewer);
     global.prksNotePdfAnnotationSnapshot(runtime, {
         canonical_annotation_set_revision: 0, materialized_pdf_annotation_revision: 0,
     });
@@ -105,7 +111,7 @@ async function adoptionAbortAfterQueue() {
         prksWorkHasUnresolvedPdfAnnotationOps: async () => false,
     };
     const viewer = { getAnnotations: () => [] };
-    const runtime = {};
+    const runtime = provenRuntime(viewer);
     global.prksNotePdfAnnotationSnapshot(runtime, {
         canonical_annotation_set_revision: 0, materialized_pdf_annotation_revision: 0,
     });
@@ -155,7 +161,7 @@ async function adoptionWaitsForThePdfsOwnAnnotations() {
         getAnnotations: () => (loaded ? [{ id: markup.id, raw: markup }] : []),
         whenAnnotationsLoaded: () => held,
     };
-    const runtime = {};
+    const runtime = provenRuntime(viewer);
     global.prksNotePdfAnnotationSnapshot(runtime, {
         canonical_annotation_set_revision: 0, materialized_pdf_annotation_revision: 0,
     });
@@ -174,7 +180,7 @@ async function adoptionWaitsForThePdfsOwnAnnotations() {
     loaded = true;
     release();
     await working;
-    strict.deepEqual(bodies, [{ viewer_annotations: [markup] }], 'adoption sends the loaded markup');
+    strict.deepEqual(bodies, [{ viewer_annotations: [markup], source_sha256: 'a'.repeat(64) }], 'adoption sends the loaded markup');
     checks += 2;
 }
 
@@ -191,7 +197,7 @@ async function aFailedAnnotationListAdoptsNothing() {
         getAnnotations: () => [],
         whenAnnotationsLoaded: () => Promise.reject(new Error('The reader could not list the PDF\'s annotations (error)')),
     };
-    const runtime = {};
+    const runtime = provenRuntime(viewer);
     global.prksNotePdfAnnotationSnapshot(runtime, {
         canonical_annotation_set_revision: 0, materialized_pdf_annotation_revision: 0,
     });

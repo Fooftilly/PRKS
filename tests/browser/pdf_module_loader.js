@@ -103,6 +103,7 @@ function exportHarness(options) {
         setMutationEnabled() {},
     };
     const runtime = Object.assign(opts.runtime || {}, Object.assign({ viewer, mode: 'work', annotationMutationDurable: true, filePath: '' }, opts.runtime || {}));
+    runtime.viewerSource = { viewer: runtime.viewer, sha256: 'a'.repeat(64) };
     global.prksNotePdfAnnotationSnapshot(runtime, {});
     Object.assign(runtime.annotationRevisions, opts.revisions || {});
     global.prksWorkHasUnresolvedPdfAnnotationOps = opts.unresolved || (async () => false);

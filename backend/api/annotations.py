@@ -22,6 +22,7 @@ PostgreSQL module at import time (``tests/test_e2e_policy.py``).
 
 from __future__ import annotations
 
+import re
 from typing import Any, Optional
 from urllib.parse import parse_qs
 
@@ -51,6 +52,7 @@ from backend.web.upload_body import (
 
 
 _SAFE_FLOAT = 2 ** 53
+_SHA256 = re.compile("[0-9a-f]{64}")
 
 
 def _whole(value: Any) -> Optional[int]:
@@ -101,8 +103,12 @@ def adopt(req: Request) -> Response:
     if not isinstance(viewer_annotations, list):
         return json_response(req, 400, {"error": "viewer_annotations must be a JSON list",
                                         "code": "malformed_annotation_payload"})
+    source = req.data.get("source_sha256")
+    if not isinstance(source, str) or not _SHA256.fullmatch(source):
+        return json_response(req, 400, {"error": "source_sha256 must name the document the annotations were read from",
+                                        "code": "malformed_annotation_payload"})
     try:
-        result = annotation_commands.adopt(*req.actor, req.params["work_id"], viewer_annotations)
+        result = annotation_commands.adopt(*req.actor, req.params["work_id"], viewer_annotations, source)
     except WorkAnnotationError as e:
         return json_response(req, e.http_status, {"error": str(e), "code": e.code})
     return json_response(req, 200, result)
@@ -130,23 +136,33 @@ def _claimed_revision(query: dict[str, list[str]]) -> tuple[Optional[int], bool]
     return int(raw[0]), True
 
 
+def _rendered_source(query: dict[str, list[str]]) -> Optional[str]:
+    """The ``source_sha256`` query value; None unless it is one lowercase SHA-256."""
+    raw = query.get("source_sha256", [])
+    return raw[0] if len(raw) == 1 and _SHA256.fullmatch(raw[0]) else None
+
+
 def post_pdf(req: Request) -> Response:
     """``POST /api/works/{id}/pdf``: replace the PDF, or store the viewer's rendered annotations.
 
     The body is the PDF, streamed to storage. With the
     ``materialized_annotation_set_revision`` query parameter the bytes are
-    the viewer's rendered annotations and mark the Work materialized;
-    without it they replace the Work's PDF.
+    the viewer's rendered annotations and mark the Work materialized: the
+    ``source_sha256`` parameter then names the document it rendered.
+    Without it they replace the Work's PDF.
     """
     from backend.domain.annotations import annotation_commands
     from backend.domain.objects.ingest import PdfBodyRefused, pdf_body_writer
     from backend.domain.page_labels.rules import PageLabelsRefused
-    from backend.pdf.pdf_materialization import STALE_CODE
+    from backend.pdf.pdf_materialization import DOCUMENT_REPLACED_CODE, STALE_CODE
 
     query = parse_qs(req.query_string, keep_blank_values=True)
     claimed_set_rev, well_formed = _claimed_revision(query)
     if not well_formed:
         return json_response(req, 400, {"error": "Invalid materialization revision"})
+    source = _rendered_source(query)
+    if (source is None) != (claimed_set_rev is None) or ("source_sha256" in query and source is None):
+        return json_response(req, 400, {"error": "source_sha256 and the materialization revision go together"})
     keep = query.get("keep_page_labels", ["false"])
     if keep not in (["true"], ["false"]):
         return json_response(req, 400, {"error": "keep_page_labels is true or false"})
@@ -160,12 +176,12 @@ def post_pdf(req: Request) -> Response:
     previous_timeout = req.body.gettimeout()
     try:
         write = pdf_body_writer(TimedBody(req.body, content_length), content_length, MAX_PDF_BYTES)
-        if claimed_set_rev is None:
+        if claimed_set_rev is None or source is None:
             result = annotation_commands.replace_pdf(database, ctx, objects(req), work_id, write,
                                                      keep_page_labels=keep == ["true"])
         else:
             result = annotation_commands.materialize_pdf(database, ctx, objects(req), work_id, write,
-                                                         claimed_set_rev)
+                                                         claimed_set_rev, source)
     except UploadTimedOut:
         return json_response(req, 408, {"error": "The PDF upload stalled or was too slow; send it again.",
                                         "code": "PDF_UPLOAD_TIMEOUT"})
@@ -183,9 +199,9 @@ def post_pdf(req: Request) -> Response:
     except PageLabelsRefused as e:
         return json_response(req, 400, {"error": str(e), "code": e.code})
     except ValueError as e:
-        if str(e) == STALE_CODE:
+        if str(e) in (STALE_CODE, DOCUMENT_REPLACED_CODE):
             return json_response(req, 409, stale_materialization_body(
-                annotation_commands.materialization(database, ctx, work_id)))
+                annotation_commands.materialization(database, ctx, work_id), str(e)))
         return json_response(req, 400, {"error": "Invalid materialization revision"})
     finally:
         req.body.settimeout(previous_timeout)
@@ -256,21 +272,25 @@ ROUTES = (
         description="The legacy full-list path; the sync operations are the product's writes.")),
     route("POST", _WORK + "/annotations/adopt", adopt, outcome=Outcome.UNPROTECTED, contract=Operation(
         "adoptAnnotations", "Store the user markup only the PDF bytes hold", _TAG,
-        {200: ok(Adopted, "Adopted, with what was skipped."), 400: _REFUSED,
+        {200: ok(Adopted, "Adopted, with what was skipped."),
+         400: error("A malformed list, annotation or source_sha256 (malformed_annotation_payload)."),
          404: error("No such Work, or it has no managed PDF."),
-         409: error("The bytes are known stale (ANNOTATION_MATERIALIZATION_STALE).")},
+         409: error("The bytes are known stale (ANNOTATION_MATERIALIZATION_STALE), or the Work's document was "
+                    "replaced since the viewer loaded it (ANNOTATION_DOCUMENT_REPLACED).")},
         request=body(AdoptRequest))),
     route("POST", _WORK + "/pdf", post_pdf, Body.STREAM, outcome=Outcome.UNPROTECTED, cost=Cost.RENDER, contract=Operation(
         "writeWorkPdf", "Replace a Work's PDF, or store its annotated rendering", _TAG,
         {200: ok(PdfWritten, "Stored; what the Asset now holds."),
-         400: error("An invalid materialization revision, a keep_page_labels that is not true or false, a bad "
+         400: error("An invalid materialization revision, a materialization revision or a source_sha256 "
+                    "without the other, a keep_page_labels that is not true or false, a bad "
                     "Content-Length (invalid_request), a body shorter than Content-Length "
                     "(PDF_UPLOAD_INCOMPLETE), or a mapping to keep for a file that cannot be read as a PDF "
                     "(PAGE_LABELS_UNREADABLE)."),
          404: error("No such Work, or it has no managed PDF."),
          408: error("The body stalled for 30 seconds, or did not arrive within 60 seconds plus its length at "
                     "256 KiB/s (PDF_UPLOAD_TIMEOUT)."),
-         409: ok(MaterializationStale, "The claimed set revision is not the current one."),
+         409: ok(MaterializationStale, "The claimed set revision is not the current one, or the "
+                                       "Work's document was replaced since the viewer loaded it."),
          411: error("No Content-Length (PDF_LENGTH_REQUIRED)."),
          413: error("Larger than the upload limit (PDF_UPLOAD_TOO_LARGE)."),
          415: error("Not sent as application/pdf (unsupported_media_type), or the body does not start with "
@@ -283,6 +303,9 @@ ROUTES = (
         params=(Param("materialized_annotation_set_revision", schema={"type": "integer", "minimum": 0},
                       description="The set revision the bytes render: they are the viewer's annotated PDF. "
                                   "Left out: the bytes replace the Work's PDF."),
+                Param("source_sha256", schema={"type": "string", "pattern": "^[0-9a-f]{64}$"},
+                      description="Required with the set revision: the document the viewer rendered, as the "
+                                  "annotations snapshot names it."),
                 Param("keep_page_labels", schema={"type": "boolean", "default": False},
                       description="On a replacement: keep the user's page-label mapping for the new document, "
                                   "without the ranges it has no page for. Left out or false: the mapping is "

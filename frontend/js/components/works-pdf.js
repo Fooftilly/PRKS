@@ -1360,7 +1360,9 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
             if (viewer === old) viewer = null;
         },
         showDocument(next, newPath) {
+            if (runtime.annotationDocumentReplaced) runtime.pageLabels = null;
             prksShowPdfPageLabels(runtime);
+            if (runtime.annotationDocumentReplaced) prksWatchPdfPageLabels(ctx, { id: workId }, runtime);
             prksSyncAnnotationDrawer(ctx);
             if (typeof window.prksPassageSourceChanged === 'function') {
                 window.prksPassageSourceChanged(String(workId), prksPdfAssetId(newPath));
@@ -1388,6 +1390,10 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         viewerBound: viewerBoundToManagedPath,
         managedPath: prksManagedPdfApiPath,
         lockPendingRemount: replacement.lockPendingRemount,
+        openDocument: replacement.openDocument,
+        holdsLocalEdits: () => edits.localEditUnrecorded() || edits.holdsUnsavedAnnotation(),
+        holdsUnsavedComment: () => typeof window.prksVueWorkPdfCommentUnsaved === 'function' &&
+            window.prksVueWorkPdfCommentUnsaved(ctx) === true,
         isManaged: prksIsUserMarkupAnnotation,
         isAnnotationObject: isLikelyAnnotationObject,
         viewerAnnotations: prksViewerAnnotationObjects,
@@ -1561,7 +1567,11 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                     : 'Offline · read-only';
             } else if (runtime._annotationCatchUpBlocksMutation) {
                 tone = 'offline';
-                label = prksI18n.t('work.annotations.reloading');
+                label = prksI18n.t(!runtime.annotationDocumentReplaced
+                    ? 'work.annotations.reloading'
+                    : runtime.annotationDocumentAwaitsComment
+                        ? 'work.annotations.documentReplacedComment'
+                        : 'work.annotations.documentReplaced');
             } else if (runtime.annotationMutationReason === 'online_read_only') {
                 // The saved PDF lacks these whether or not this browser can write.
                 const lacking = window.prksPdfAnnotationsMissingFromPdf(runtime).length;
@@ -1828,7 +1838,10 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
             runtime.reportAnnotationEditNotSaved = edits.reportEditNotSaved;
             runtime.annotationUnsaved = edits.annotationUnsaved;
             runtime.noteAnnotationEditAttempt = edits.noteEditAttempt;
-            runtime._onAnnotationPopupClosed = edits.popupClosed;
+            runtime._onAnnotationPopupClosed = (annId) => {
+                edits.popupClosed(annId);
+                catchUp.commentClosed();
+            };
             const bridgeViewer = liveAnnotationViewer();
             if (bridgeViewer && typeof bridgeViewer.onAnnotationEvent === 'function') {
                 bridgeViewer.onAnnotationEvent(onAnnotationEvent);

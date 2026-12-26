@@ -35,6 +35,7 @@ from dataclasses import dataclass
 from typing import Any, LiteralString, Optional
 
 from backend.domain.identity.library_scope import LibraryScope
+from backend.domain.objects.content_url import asset_content_url
 from backend.domain.works import revisions
 from backend.pdf.pdf_annotations import WorkAnnotationError, reconstruct_annotation
 from backend.pdf.pdf_materialization import STALE_CODE
@@ -66,7 +67,7 @@ WHERE w.library_id = %(library_id)s AND w.id = %(work_id)s AND a.kind = 'managed
 """
 _ASSET_REVISIONS: LiteralString = """
 SELECT canonical_annotation_set_revision AS canonical, materialized_pdf_annotation_revision AS materialized,
-       pdf_missing_annotation_ids AS missing
+       pdf_missing_annotation_ids AS missing, content_sha256, ingest_sha256 AS source_sha256
 FROM prks.assets WHERE library_id = %(library_id)s AND id = %(asset_id)s
 """
 _COLUMNS: LiteralString = """
@@ -134,13 +135,19 @@ def _scope_prefix(asset_id: str) -> dict[str, Any]:
 
 @dataclass(frozen=True)
 class Target:
-    """The Asset a Work's annotations live on, and its two set revisions."""
+    """The Asset a Work's annotations live on, its two set revisions and its document.
+
+    ``source_sha256`` names the document: a replacement changes it, a rewrite
+    of the working bytes (materialization, page labels) does not.
+    """
 
     work_id: str
     asset_id: Optional[str]  # None: the Work has no managed PDF
     canonical: int = 0
     materialized: int = 0
     missing: tuple[str, ...] = ()  # annotations of the materialized set the bytes lack
+    content_sha256: Optional[str] = None
+    source_sha256: Optional[str] = None
 
     def params(self, **more: Any) -> dict[str, Any]:
         return {"work_id": self.work_id, "asset_id": self.asset_id, **more}
@@ -156,7 +163,7 @@ def _resolve(scope: LibraryScope, work_id: str, *, lock: bool) -> Target:
     if found is None:  # pragma: no cover - the Work row is held and the Asset is its primary
         raise RuntimeError("the primary Asset vanished under its Work's lock")
     return Target(work_id, asset_id, int(found["canonical"]), int(found["materialized"]),
-                  tuple(found["missing"] or ()))
+                  tuple(found["missing"] or ()), found["content_sha256"], found["source_sha256"])
 
 
 def read_target(scope: LibraryScope, work_id: str) -> Optional[Target]:
@@ -316,7 +323,9 @@ def snapshot(scope: LibraryScope, work_id: str) -> Optional[dict[str, Any]]:
     return {"work_id": work_id, "items": items, "annotations": present, "known_absent": known_absent,
             "canonical_annotation_set_revision": target.canonical,
             "materialized_pdf_annotation_revision": target.materialized,
-            "pdf_missing_annotation_ids": list(target.missing)}
+            "pdf_missing_annotation_ids": list(target.missing),
+            "file_path": asset_content_url(target.asset_id, target.content_sha256) if target.asset_id else "",
+            "source_sha256": target.source_sha256}
 
 
 def materialization(scope: LibraryScope, work_id: str) -> Optional[dict[str, Any]]:

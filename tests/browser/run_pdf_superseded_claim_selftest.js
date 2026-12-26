@@ -68,7 +68,7 @@ async function aCurrentClaimIsSent() {
     const { coordinator, requests, syncState, runtime, calls } = harness({ ack: 2, snapshot: 1 });
     await coordinator.requestFlush('materialize');
     assert.equal(requests.length, 1);
-    assert.equal(requests[0].url, '/api/works/W-1/pdf?materialized_annotation_set_revision=2');
+    assert.equal(requests[0].url, '/api/works/W-1/pdf?materialized_annotation_set_revision=2&source_sha256=' + 'a'.repeat(64));
     assert.equal(requests[0].init.headers['Content-Type'], 'application/pdf');
     assert.deepEqual(new Uint8Array(requests[0].init.body), new Uint8Array([37, 80, 68, 70]));
     assert.equal(syncState.lastError, 'PDF save failed (500)');

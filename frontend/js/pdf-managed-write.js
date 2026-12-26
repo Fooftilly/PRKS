@@ -35,6 +35,30 @@ export function prksViewerBoundToManagedPath(runtime, path) {
         prksManagedPdfApiPath(stored.path) === want);
 }
 
+/**
+ * The document the mounted viewer shows, as the server's `source_sha256`
+ * names it; '' while no snapshot has proved it. A stored export keeps the
+ * document, a replacement of the Work's PDF does not.
+ */
+export function prksViewerSource(runtime) {
+    const proven = runtime && runtime.viewerSource;
+    return proven && proven.viewer && proven.viewer === runtime.viewer ? proven.sha256 : '';
+}
+
+/**
+ * Whether the mounted viewer shows the document that an annotation snapshot
+ * belongs to. A viewer that loaded the very file the snapshot names proves it.
+ */
+export function prksViewerShowsSnapshotDocument(runtime, document) {
+    const source = document && document.source_sha256;
+    if (!source || !runtime) return false;
+    if (prksViewerBoundToManagedPath(runtime, document.file_path)) {
+        runtime.viewerSource = { viewer: runtime.viewer, sha256: source };
+        return true;
+    }
+    return prksViewerSource(runtime) === source;
+}
+
 const PRKS_SHA256_K = new Uint32Array([
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
     0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
@@ -171,6 +195,17 @@ export async function prksStoredPdfBytes(body, path, buffer, bufferSha, fetchImp
         throw new Error('PDF cache update failed');
     }
     return stored;
+}
+
+/** The stored bytes of a managed PDF key; throws when they cannot be read or are not the ones it names. */
+export async function prksReadManagedPdfBytes(path) {
+    const res = await prksRequest(path, { credentials: 'same-origin', cache: 'no-store' }, { dedupe: false, freshForMs: 0 });
+    const bytes = res && res.status === 200 ? await res.arrayBuffer() : null;
+    const version = (/[?&]v=([0-9a-f]+)$/.exec(path) || ['', ''])[1];
+    if (!bytes || !bytes.byteLength || (version && !(await prksSha256Hex(bytes)).startsWith(version))) {
+        throw new Error('PDF read failed');
+    }
+    return bytes;
 }
 
 /** Begin a materialization/projection critical section. Idempotent if already held. */
@@ -403,6 +438,8 @@ export function createPdfExportCoordinator(deps) {
         if (!stillLive()) return;
         const activeViewer = liveAnnotationViewer();
         if (!activeViewer || typeof activeViewer.saveCopy !== 'function') return;
+        const source = prksViewerSource(runtime);
+        if (!source) throw staleClaim(materializeRevision);
         const buffer = await activeViewer.saveCopy();
         if (!stillLive()) return;
         if (!buffer || !buffer.byteLength) return;
@@ -413,7 +450,7 @@ export function createPdfExportCoordinator(deps) {
             if (window.prksPdfAnnotationClaimSuperseded(runtime, materializeRevision)) {
                 throw staleClaim(materializeRevision);
             }
-            url += `?materialized_annotation_set_revision=${materializeRevision}`;
+            url += `?materialized_annotation_set_revision=${materializeRevision}&source_sha256=${source}`;
         }
         const pdfRes = await prksRequest(url, {
             method: 'POST',
@@ -444,7 +481,7 @@ export function createPdfExportCoordinator(deps) {
                     // Path/cache applied; remount may have failed — still throw.
                 }
             }
-            if (code === 'ANNOTATION_MATERIALIZATION_STALE') {
+            if (code === 'ANNOTATION_MATERIALIZATION_STALE' || code === 'ANNOTATION_DOCUMENT_REPLACED') {
                 throw staleClaim(materializeRevision);
             }
             if (code === SCAN_DETECTED || code === SCAN_INCOMPLETE) {

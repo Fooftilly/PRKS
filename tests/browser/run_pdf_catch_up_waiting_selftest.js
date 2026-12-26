@@ -91,6 +91,7 @@ async function aProjectionIntoADestroyedViewerKeepsTheBlockAndEndsTheGate() {
             mark: null,
         }),
         applyAnnotationSnapshotToRuntime: () => true,
+        openAnnotationDocument: async () => {},
         restoreEffectiveViewerAnnotations: async () => {
             throw new Error('viewer destroyed');
         },
@@ -121,6 +122,7 @@ function projectingHarness() {
         prksRequestAnnotationSnapshot: () => new Promise((resolve) => {
             reads.push((answer) => resolve({ response: answer, mark: null }));
         }),
+        openAnnotationDocument: async () => {},
         applyAnnotationSnapshotToRuntime: (body) => { h.ctx.runtime.held = body.revision; return true; },
         restoreEffectiveViewerAnnotations: async () => { projected.push(h.ctx.runtime.held); },
         scheduleStaleSnapshotCatchUp: () => {},

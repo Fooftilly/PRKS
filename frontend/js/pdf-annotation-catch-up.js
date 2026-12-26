@@ -12,6 +12,7 @@ import {
     prksBeginAnnotationMaterializationGate,
     prksBeginMaterializationHandoff,
     prksEndAnnotationMaterializationGate,
+    prksViewerShowsSnapshotDocument,
     prksWaitOutAnnotationMaterialization,
 } from '/js/pdf-managed-write.js';
 
@@ -91,10 +92,56 @@ export function createPdfAnnotationCatchUp(deps) {
         }
         runtime.annotationBaseReady = true;
         runtime._annotationBaseHydrationNeedsRetry = false;
+        // A cached answer says nothing about the document the server holds now.
+        if (docId === 'DB') {
+            runtime.annotationDocument = {
+                file_path: String(snapBody.file_path || ''),
+                source_sha256: String(snapBody.source_sha256 || ''),
+            };
+            runtime.annotationDocumentReplaced = !viewerShowsAnnotationDocument();
+            // The base names the new pages: no edit of the old ones may use it.
+            if (runtime.annotationDocumentReplaced) runtime._annotationCatchUpBlocksMutation = true;
+        }
         // The snapshot lacks this page's pending changes. Painting it alone
         // would show a pending delete's row again, or drop a pending create.
         paintList(effectiveAnnotations(), docId || 'DB');
         return true;
+    }
+
+    function viewerShowsAnnotationDocument() {
+        return prksViewerShowsSnapshotDocument(runtime, runtime.annotationDocument);
+    }
+
+    /** The mount closes the comment popup and drops the old viewer's edits. */
+    function requireNoLocalEdits() {
+        runtime.annotationDocumentAwaitsComment = deps.holdsUnsavedComment();
+        if (runtime.annotationDocumentAwaitsComment || deps.holdsLocalEdits()) {
+            throw new Error('ANNOTATION_EDIT_UNRECORDED');
+        }
+    }
+
+    function commentClosed() {
+        if (!runtime.annotationDocumentAwaitsComment) return;
+        runtime.annotationDocumentAwaitsComment = false;
+        runtime._annotationCatchUpRetryAttempt = 0;
+        void maybeCatchUpMaterialization();
+    }
+
+    /**
+     * Mounts the document the read set belongs to when the viewer shows
+     * another one: a viewer kept through a replacement would export its old
+     * pages under the new set revision.
+     */
+    async function openAnnotationDocument() {
+        runtime.annotationDocumentAwaitsComment = false;
+        if (viewerShowsAnnotationDocument()) return;
+        await deps.openDocument(runtime.annotationDocument.file_path, requireNoLocalEdits);
+        if (!stillLive()) return;
+        if (!viewerShowsAnnotationDocument()) throw new Error('ANNOTATION_DOCUMENT_NOT_OPEN');
+        runtime.annotationDocumentReplaced = false;
+        // The setup's adoption read the old viewer.
+        await adoptByteMarkup(liveAnnotationViewer(), stillLive);
+        if (stillLive() && !viewerShowsAnnotationDocument()) throw new Error('ANNOTATION_DOCUMENT_NOT_OPEN');
     }
 
     /** The setup's base read. False when the setup is no longer eligible. */
@@ -156,8 +203,14 @@ export function createPdfAnnotationCatchUp(deps) {
     }
 
     /** A read-only page only shows the set; the catch-up projects it for editing. */
-    function showAcknowledgedAnnotations() {
+    async function showAcknowledgedAnnotations() {
         if (runtime.annotationMutationDurable) return maybeCatchUpMaterialization();
+        if (runtime._annotationCatchUpBlocksMutation) {
+            // No catch-up will open the document that this block waits for.
+            runtime._annotationCatchUpBlocksMutation = false;
+            await applyCapability();
+            renderSyncIndicator();
+        }
         return restoreEffectiveViewerAnnotations().catch(function () { return false; });
     }
 
@@ -218,14 +271,17 @@ export function createPdfAnnotationCatchUp(deps) {
      * widgets stay out of the annotations table. Offline skips (server needed).
      * Never adopt from known-stale PDF bytes, and never while unresolved PDF
      * annotation ops exist (pending local intent is not adoption authority).
-     * False when the setup is no longer eligible.
+     * False when `eligible` no longer holds: the setup's rule, or the live
+     * runtime's for a viewer mounted later.
      */
-    async function adoptByteMarkup(viewer) {
+    async function adoptByteMarkup(viewer, eligible = setupEligible) {
         if (!isOnlineRuntime() || typeof viewer.getAnnotations !== 'function') return true;
         try {
             // A viewer can be ready before it lists the PDF's own annotations: adopting then sends none.
             if (typeof viewer.whenAnnotationsLoaded === 'function') await viewer.whenAnnotationsLoaded();
-            let adoptBlocked = window.prksPdfAnnotationBytesBehind(runtime);
+            let adoptBlocked = window.prksPdfAnnotationBytesBehind(runtime) || !viewerShowsAnnotationDocument();
+            // The document may be replaced while the request waits.
+            const source = adoptBlocked ? '' : runtime.annotationDocument.source_sha256;
             if (!adoptBlocked &&
                 typeof window.prksWorkHasUnresolvedPdfAnnotationOps === 'function') {
                 try {
@@ -236,7 +292,7 @@ export function createPdfAnnotationCatchUp(deps) {
                     adoptBlocked = true;
                 }
             }
-            if (!setupEligible()) return false;
+            if (!eligible()) return false;
             // The unresolved-op read above yields to IndexedDB: connectivity
             // can change while it is pending. Never send a byte-adoption write
             // after transitioning offline/reconnecting, even when this viewer
@@ -261,19 +317,23 @@ export function createPdfAnnotationCatchUp(deps) {
                             {
                                 method: 'POST',
                                 headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({ viewer_annotations: viewerItems }),
+                                body: JSON.stringify({ viewer_annotations: viewerItems, source_sha256: source }),
                                 signal: controller.signal,
                             },
                             { dedupe: false, retry: false, freshForMs: 0, cancellableMutation: true }
                         );
-                        if (!controller.signal.aborted && setupEligible() && adoptRes && adoptRes.ok) {
+                        if (adoptRes && adoptRes.status === 409 && eligible()) {
+                            const refusal = await adoptRes.json().catch(function () { return null; });
+                            if (refusal && refusal.code === 'ANNOTATION_DOCUMENT_REPLACED') noteStaleBase();
+                        }
+                        if (!controller.signal.aborted && eligible() && adoptRes && adoptRes.ok) {
                             const adoptBody = await adoptRes.json().catch(function () { return null; });
-                            if (adoptBody && Number(adoptBody.adopted_count) > 0 && setupEligible()) {
+                            if (adoptBody && Number(adoptBody.adopted_count) > 0 && eligible()) {
                                 const { response: refreshed, mark: snapMark, fence: snapFence } =
                                     await prksRequestAnnotationSnapshot(workId, runtime);
-                                if (setupEligible() && refreshed && refreshed.ok) {
+                                if (eligible() && refreshed && refreshed.ok) {
                                     const snapBody = await refreshed.json();
-                                    if (setupEligible() &&
+                                    if (eligible() &&
                                         applyAnnotationSnapshotToRuntime(snapBody, 'DB', snapFence)) {
                                         await publishSnapshot(snapBody, snapMark);
                                     }
@@ -289,7 +349,7 @@ export function createPdfAnnotationCatchUp(deps) {
             // Adoption failure must not block viewing; byte-only markup remains
             // in the viewer and reconciler preserves unknown legacy IDs.
         }
-        return setupEligible();
+        return eligible();
     }
 
     /**
@@ -300,6 +360,7 @@ export function createPdfAnnotationCatchUp(deps) {
      */
     async function projectIntoSetupViewer(viewer) {
         if (typeof window.prksReconcileViewerAnnotations !== 'function') return true;
+        if (runtime.annotationDocumentReplaced) return true;
         try {
             await window.prksReconcileViewerAnnotations(viewer, effectiveAnnotations, {
                 isManaged: isManaged,
@@ -461,6 +522,8 @@ export function createPdfAnnotationCatchUp(deps) {
                 throw new Error('ANNOTATION_PENDING_UNREADABLE');
             }
             if (!stillLive()) return;
+            await openAnnotationDocument();
+            if (!stillLive()) return;
             // Project fresh ack+pending into the live viewer + sidebar before
             // unlocking user mutation (even when no PDF export is needed).
             await restoreEffectiveViewerAnnotations({ paintList: true, required: true });
@@ -555,7 +618,10 @@ export function createPdfAnnotationCatchUp(deps) {
         runtime._annotationCatchUpRetryScheduled = true;
         const attempt = Number(runtime._annotationCatchUpRetryAttempt) || 0;
         runtime._annotationCatchUpRetryAttempt = attempt + 1;
-        const delay = Math.min(350 * Math.max(1, attempt + 1), 4000);
+        // A document that does not open can be large, or damaged for good.
+        const delay = runtime.annotationDocumentReplaced
+            ? Math.min(350 * 2 ** attempt, 60000)
+            : Math.min(350 * Math.max(1, attempt + 1), 4000);
         setTimeout(function () {
             runtime._annotationCatchUpRetryScheduled = false;
             if (!stillLive()) return;
@@ -569,7 +635,7 @@ export function createPdfAnnotationCatchUp(deps) {
      * a fresh snapshot, through failed reads, offline time and failed
      * projections.
      */
-    function catchUpFromStaleBase() {
+    function noteStaleBase() {
         runtime._annotationStaleBaseSeq = (Number(runtime._annotationStaleBaseSeq) || 0) + 1;
         runtime._annotationStaleBaseOwed = runtime._annotationStaleBaseSeq;
         runtime._annotationCatchUpBlocksMutation = true;
@@ -578,6 +644,10 @@ export function createPdfAnnotationCatchUp(deps) {
         if (staleViewer && typeof staleViewer.setMutationEnabled === 'function') {
             staleViewer.setMutationEnabled(false);
         }
+    }
+
+    function catchUpFromStaleBase() {
+        noteStaleBase();
         return maybeCatchUpMaterialization();
     }
 
@@ -658,6 +728,7 @@ export function createPdfAnnotationCatchUp(deps) {
         showAcknowledged: showAcknowledgedAnnotations,
         catchUp: maybeCatchUpMaterialization,
         catchUpFromStaleBase,
+        commentClosed,
         onSyncEvent,
         onConnectivityChange,
         effectiveAnnotations,

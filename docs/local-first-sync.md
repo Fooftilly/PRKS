@@ -3302,6 +3302,26 @@ on a multi-MB PDF upload. Per-Work
 tracks lag (`ANNOTATION_MATERIALIZATION_STALE`); rebuild the PDF, never raise a
 user-facing binary conflict.
 
+A set revision does not name a document: a viewer that stays open while
+another client replaces the PDF reads the new revision too. The snapshot
+therefore names the document (`source_sha256`, the hash of the upload) and
+its file (`file_path`). A stored rendering or a page numbering write keeps
+`source_sha256`; a replacement changes it. A viewer that loaded that
+`file_path` shows that document. A page MUST open the named document before it
+projects the set, adopts byte-only markup or exports; until it opens, markup
+stays read-only, through failed reads too, and the page tries again. It MUST
+NOT open while the old viewer holds an unrecorded edit or an unsaved comment;
+the page checks this again right before it removes the old viewer. A new
+annotation that the device could not record keeps the old viewer open under the
+status "Could not save locally". Reloading the page opens the new document and
+drops that annotation. The new document opens also when the browser cannot store
+it in the PDF cache. Byte-only
+markup of the opened document is adopted as at the first open. `POST /api/works/:id/pdf` takes a
+rendering only with the document it shows, and refuses another one
+(`ANNOTATION_DOCUMENT_REPLACED`) under the Work and Asset locks. The page
+labels belong to the document too: when another document opens, the page drops
+the labels it shows and reads them again.
+
 The viewer cannot draw every annotation kind (a stamp needs its image). Such
 an annotation stays stored and listed, and it does not block the export of the
 others. The server reads the `/NM` names in the exported bytes and keeps each
@@ -3324,7 +3344,10 @@ answers. A row that is read again before that write holds the earlier
 
 Legacy byte-only user markup is adopted into metadata
 (`POST /api/works/:id/annotations/adopt`) without deleting metadata-only rows
-and without adopting Links/widgets. Full-list
+and without adopting Links/widgets. The request names the document the viewer
+shows (`source_sha256`). If the Work's document was replaced while the request
+waited, the server refuses it with 409 `ANNOTATION_DOCUMENT_REPLACED` and stores
+nothing. Markup then stays read-only until a new snapshot is shown. Full-list
 `POST /api/works/:id/annotations` remains online-legacy compat only.
 
 New PDF binary ingestion / replacement stays connection-required.

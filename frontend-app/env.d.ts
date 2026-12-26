@@ -958,6 +958,7 @@ interface PrksVueGlobals {
     baseline: Partial<Record<string, unknown>> | null | undefined,
   ) => boolean
   prksVueWorkMetaSessionStill?: (ctx: import('./src/features/work/metadata-session').WorkMetadataOwner | null | undefined, workId: string, session: number) => boolean
+  prksVueWorkPdfCommentUnsaved?: (ctx: import('./src/features/work/pdf-annotation-popup').AnnotationPopupOwner) => boolean
   prksVueWorkMetadataEditorOwns?: (ctx: import('./src/features/work/metadata-session').WorkMetadataOwner | null | undefined) => boolean
   prksWorkMetadataGroupFields?: (group: string, sourceKind: string) => readonly string[]
   prksWorkPanelReadOwns?: (ctx: object | null | undefined) => boolean

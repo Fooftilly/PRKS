@@ -3093,6 +3093,11 @@ export interface components {
         };
         AdoptRequest: {
             /**
+             * Source Sha256
+             * @description The document the viewer shows, as the annotations snapshot names it.
+             */
+            source_sha256: string;
+            /**
              * Viewer Annotations
              * @description The annotations the viewer read from the PDF bytes.
              */
@@ -3143,6 +3148,11 @@ export interface components {
             annotations: components["schemas"]["AnnotationRevision"][];
             /** Canonical Annotation Set Revision */
             canonical_annotation_set_revision: number;
+            /**
+             * File Path
+             * @description ``/api/assets/<id>/content?v=<version>``, empty without a managed PDF.
+             */
+            file_path: string;
             /** Items */
             items: components["schemas"]["PdfAnnotation"][];
             /**
@@ -3159,6 +3169,11 @@ export interface components {
              * @description Annotations of the materialized set whose name the PDF bytes do not hold.
              */
             pdf_missing_annotation_ids: string[];
+            /**
+             * Source Sha256
+             * @description The document the annotations belong to: the bytes as uploaded. A replacement changes it; a stored rendering does not.
+             */
+            source_sha256: string | null;
             /** Work Id */
             work_id: string;
         };
@@ -4898,15 +4913,15 @@ export interface components {
             /** Work Id */
             work_id: string;
         };
-        /** @description The claimed set revision is not the current one. */
+        /** @description The claimed set revision is not the current one, or the rendered document was replaced. */
         MaterializationStale: {
             /** Canonical Annotation Set Revision */
             canonical_annotation_set_revision: number | null;
             /**
              * Code
-             * @constant
+             * @enum {string}
              */
-            code: "ANNOTATION_MATERIALIZATION_STALE";
+            code: "ANNOTATION_MATERIALIZATION_STALE" | "ANNOTATION_DOCUMENT_REPLACED";
             /** Error */
             error: string;
             /** Materialized Pdf Annotation Revision */
@@ -18550,7 +18565,7 @@ export interface operations {
                     "application/json": components["schemas"]["Adopted"];
                 };
             };
-            /** @description A malformed list or annotation (malformed_annotation_payload). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            /** @description A malformed list, annotation or source_sha256 (malformed_annotation_payload). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -18570,7 +18585,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
-            /** @description The bytes are known stale (ANNOTATION_MATERIALIZATION_STALE). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description The bytes are known stale (ANNOTATION_MATERIALIZATION_STALE), or the Work's document was replaced since the viewer loaded it (ANNOTATION_DOCUMENT_REPLACED). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -19081,6 +19096,8 @@ export interface operations {
                 keep_page_labels?: boolean;
                 /** @description The set revision the bytes render: they are the viewer's annotated PDF. Left out: the bytes replace the Work's PDF. */
                 materialized_annotation_set_revision?: number;
+                /** @description Required with the set revision: the document the viewer rendered, as the annotations snapshot names it. */
+                source_sha256?: string;
             };
             header: {
                 "Content-Length": number;
@@ -19107,7 +19124,7 @@ export interface operations {
                     "application/json": components["schemas"]["PdfReplaced"] | components["schemas"]["PdfMaterialized"];
                 };
             };
-            /** @description An invalid materialization revision, a keep_page_labels that is not true or false, a bad Content-Length (invalid_request), a body shorter than Content-Length (PDF_UPLOAD_INCOMPLETE), or a mapping to keep for a file that cannot be read as a PDF (PAGE_LABELS_UNREADABLE). Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            /** @description An invalid materialization revision, a materialization revision or a source_sha256 without the other, a keep_page_labels that is not true or false, a bad Content-Length (invalid_request), a body shorter than Content-Length (PDF_UPLOAD_INCOMPLETE), or a mapping to keep for a file that cannot be read as a PDF (PAGE_LABELS_UNREADABLE). Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -19136,7 +19153,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
-            /** @description The claimed set revision is not the current one. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description The claimed set revision is not the current one, or the Work's document was replaced since the viewer loaded it. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;

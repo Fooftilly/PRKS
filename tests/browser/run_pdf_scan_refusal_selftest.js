@@ -55,6 +55,7 @@ function page(answer) {
                         items: [], annotations: [], known_absent: {},
                         canonical_annotation_set_revision: server.canonical,
                         materialized_pdf_annotation_revision: server.materialized,
+                        file_path: runtime.filePath, source_sha256: 'a'.repeat(64),
                     }),
                 };
             }
@@ -163,7 +164,7 @@ async function aDetectionIsNotSentAgainAndNeverLocksEditing() {
     p.server.canonical = 3;
     await p.syncNotice();
     assert.equal(p.posts.length, 2, 'the next revision exports once');
-    assert.ok(p.posts[1].url.endsWith('revision=3'));
+    assert.ok(p.posts[1].url.includes('revision=3&'));
     p.editable();
 
     p.runtime.filePath = '/api/assets/AS-2/content';
