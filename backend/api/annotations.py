@@ -1,6 +1,7 @@
 """PDF annotations and Work PDF bytes HTTP controller (PG-C3 #642).
 
-``GET /api/works/:id/annotations-state`` and ``/annotations-snapshot`` (with
+``GET /api/annotations/:id`` (the Work and page of one annotation), ``GET
+/api/works/:id/annotations-state`` and ``/annotations-snapshot`` (with
 ETags), ``GET /api/works/:id/pdf-materialization``, ``GET
 /api/works/:id/annotations`` (the list as a JSON string), ``POST
 /api/works/:id/annotations/adopt``
@@ -24,13 +25,14 @@ from __future__ import annotations
 
 import re
 from typing import Any, Optional
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, unquote
 
 from backend.api.common import objects, revalidated
 from backend.api_contract.annotations import (
     Adopted,
     AdoptRequest,
     AnnotationList,
+    AnnotationLocation,
     AnnotationsReplaced,
     AnnotationsReplaceRequest,
     AnnotationsSnapshot,
@@ -62,6 +64,15 @@ def _whole(value: Any) -> Optional[int]:
     if type(value) is float and value.is_integer() and abs(value) <= _SAFE_FLOAT:
         return int(value)
     return None
+
+def annotation_location(req: Request) -> Response:
+    from backend.domain.annotations import annotation_commands
+
+    found = annotation_commands.location(*req.actor, unquote(req.params["annotation_id"]))
+    if found is None:
+        return json_response(req, 404, {"error": "Annotation not found"})
+    return json_response(req, 200, found)
+
 
 def annotations_state(req: Request) -> Response:
     from backend.domain.annotations import annotation_commands
@@ -249,6 +260,11 @@ _REFUSED = error("A malformed list or annotation (malformed_annotation_payload).
 
 
 ROUTES = (
+    route("GET", "/api/annotations/{annotation_id}", annotation_location, contract=Operation(
+        "getAnnotationLocation", "The Work and page of an annotation", _TAG,
+        {200: ok(AnnotationLocation, "Where the annotation is."), 404: error("No Work shows an annotation with that id.")},
+        description="A ``[[pdf:...]]`` link in Research Notes names only the annotation. When files of several "
+                    "Works hold the same id, this is the annotation stored first.")),
     route("GET", _WORK + "/annotations-state", annotations_state, contract=revalidated_read(
         "getAnnotationsState", "A Work's annotation revisions", _TAG, AnnotationsState,
         "Each annotation's revision and the kept tombstones.", {404: _NO_WORK})),

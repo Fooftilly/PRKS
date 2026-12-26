@@ -110,6 +110,52 @@ async function theListOpensAnAnnotationOnItsPage() {
     assert.equal(world.runtime.readAnnotationPopup().open, false, 'the reader moved on');
 }
 
+/** Follows a notes link and returns where it led. `located` answers the server's lookup. */
+async function follow(world, id, located, target) {
+    const led = [];
+    const lookup = global.prksRequest;
+    global.prksRequest = async (url, init) => {
+        if (!url.startsWith('/api/annotations/')) return lookup(url, init);
+        led.push('asked ' + url.slice('/api/annotations/'.length));
+        return located();
+    };
+    global.prksAlertMessage = async (message) => { led.push(message); };
+    global.prksNavigate = async (hash, options) => { led.push('went ' + hash + ' in ' + options.tabId); };
+    global.prksWorkspaceNavigate = async (hash, options) => { led.push(options.target + ' ' + hash); };
+    global.prksWorkspaceOpenTab = async (hash) => { led.push('background ' + hash); return { id: 'new' }; };
+    await window.prksJumpToPdfAnnotationFromNotes(id, world.ctx, target);
+    global.prksRequest = lookup;
+    return [...led, ...world.viewer.commands.splice(0)];
+}
+
+const elsewhere = () => ok({ annotation_id: 'far', work_id: 'W-2', page_index: 3 });
+
+async function aNotesLinkOpensTheWorkThatHasTheAnnotation() {
+    const world = await open({ items: twoPages() });
+    assert.deepEqual(await follow(world, 'b', elsewhere), ['jumpToAnnotation b 3'], 'its own annotation needs no lookup');
+    assert.deepEqual(await follow(world, 'far/1', elsewhere), ['asked far%2F1', 'went #/works/W-2 in t']);
+    assert.deepEqual(await follow(world, 'far', elsewhere, 'background'), ['asked far', 'background #/works/W-2']);
+    assert.deepEqual(await follow(world, 'far', elsewhere, 'tile'), ['asked far', 'tile #/works/W-2']);
+    assert.deepEqual(await follow(world, 'late', () => ok({ annotation_id: 'late', work_id: 'W-1', page_index: 2 })),
+        ['asked late', 'jumpToAnnotation late 2'], 'an annotation the reader has not listed yet');
+}
+
+async function aNotesLinkThatLeadsNowhereSaysWhy() {
+    const world = await open();
+    assert.deepEqual(await follow(world, 'gone', () => refused(404)), ['asked gone', 'work.annotations.linkMissing']);
+    assert.deepEqual(await follow(world, 'far', () => { throw new Error('offline'); }), ['asked far', 'work.annotations.linkUnavailable']);
+    assert.deepEqual(await follow(world, 'far', () => refused(503)), ['asked far', 'work.annotations.linkUnavailable']);
+    assert.deepEqual(await follow(world, 'far', () => { world.ctx.isCurrent = () => false; return elsewhere(); }), ['asked far'],
+        'the reader left the page while PRKS looked');
+}
+
+async function aNotesLinkKnowsTheUnsentChangesOfThisDevice() {
+    const world = await open();
+    await world.store.savePdfAnnotation('W-2', { annotation_id: 'mine', annotation: { ...highlight('mine', 'new'), pageIndex: 5 } },
+        { present: false, revision: 0 });
+    assert.deepEqual(await follow(world, 'mine', () => refused(404)), ['went #/works/W-2 in t']);
+}
+
 async function theViewerOpensAndClosesThePopupInPlace() {
     const world = await open({ items: twoPages() });
     const { onAnnotationCommentRequest: request, onAnnotationCommentDismiss: dismiss } = world.viewer.options;
@@ -393,6 +439,9 @@ void run('Work PDF panels', [
     aConfirmedDeleteStaysWithItsPage,
     theCopiedLinkNamesTheAnnotation,
     theListOpensAnAnnotationOnItsPage,
+    aNotesLinkOpensTheWorkThatHasTheAnnotation,
+    aNotesLinkThatLeadsNowhereSaysWhy,
+    aNotesLinkKnowsTheUnsentChangesOfThisDevice,
     theViewerOpensAndClosesThePopupInPlace,
     aReadOnlyPageOpensNoPopup,
     aPopupClosesOnlyForItsOwnVisit,

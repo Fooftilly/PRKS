@@ -79,6 +79,17 @@ WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s
 # SQLite's order: page, NULL first, then id by byte.
 _ROWS: LiteralString = _COLUMNS + ' ORDER BY page_index ASC NULLS FIRST, id COLLATE "C"'
 _ROW: LiteralString = _COLUMNS + " AND id = %(annotation_id)s"
+# One viewer id can name annotations of several files: the one stored first is the original.
+_LOCATION: LiteralString = """
+SELECT n.id AS annotation_id, n.work_id, n.page_index
+FROM prks.annotations n
+JOIN prks.works w ON w.library_id = n.library_id AND w.id = n.work_id
+JOIN prks.manifestations m
+  ON m.library_id = w.library_id AND m.id = w.primary_manifestation_id AND m.primary_asset_id = n.asset_id
+WHERE n.library_id = %(library_id)s AND n.id = %(annotation_id)s
+ORDER BY n.created_at, n.asset_id COLLATE "C"
+LIMIT 1
+"""
 _INSERT: LiteralString = """
 INSERT INTO prks.annotations (library_id, asset_id, id, work_id, type, content, page_index, color, geometry)
 VALUES (%(library_id)s, %(asset_id)s, %(annotation_id)s, %(work_id)s, %(type)s, %(content)s,
@@ -191,6 +202,12 @@ def require_pdf(target: Target) -> str:
     if target.asset_id is None:
         raise WorkAnnotationError(NO_PDF, "Work has no managed PDF.", 404)
     return target.asset_id
+
+
+def location(scope: LibraryScope, annotation_id: str) -> Optional[dict[str, Any]]:
+    """The Work whose reader shows the annotation, and its page; None when no Work shows it."""
+    row = scope.execute(_LOCATION, {"annotation_id": annotation_id}).fetchone()
+    return None if row is None else dict(row)
 
 
 _WALK_DONE = object()

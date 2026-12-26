@@ -327,6 +327,7 @@ def _state(collection: str, param: str, kind: str, *suffixes: str) -> dict[str, 
 CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     **_work_routes("", "/metadata-state", "/source-state", "/notes-state", "/people-state", "/folder-state",
                    "/playlist-state", "/annotations-state", "/annotations-snapshot", "/pdf-materialization"),
+    "GET /api/annotations/{annotation_id}": Case(path={"annotation_id": "@pdfwork.annotation"}),
     "GET /api/works/{work_id}/annotations": Case(path={"work_id": "@pdfwork"}, shows="@pdfwork.annotation"),
     # A Folder holding another Work credited to the same Person.
     "GET /api/works/{work_id}/related_folders": Case(path={"work_id": "@work"}, shows="@folder", setup=_steps(
@@ -703,6 +704,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     },
     "GET /api/works/{owner_id}/tag-options": {"path.owner_id": (404, "Work not found")},
     "GET /api/works/{work_id}": {"path.work_id": (404, "Work not found")},
+    "GET /api/annotations/{annotation_id}": {"path.annotation_id": (404, "Annotation not found")},
     "GET /api/works/{work_id}/annotations": {"path.work_id": (200, None)},
     "GET /api/works/{work_id}/annotations-snapshot": {"path.work_id": (404, "Work not found")},
     "GET /api/works/{work_id}/passages": {"path.work_id": (404, "not_found")},

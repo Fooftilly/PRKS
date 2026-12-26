@@ -253,6 +253,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/annotations/{annotation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                annotation_id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * The Work and page of an annotation
+         * @description A ``[[pdf:...]]`` link in Research Notes names only the annotation. When files of several Works hold the same id, this is the annotation stored first.
+         */
+        get: operations["getAnnotationLocation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/argument-verdicts": {
         parameters: {
             query?: never;
@@ -3107,6 +3129,18 @@ export interface components {
         AnnotationList: {
             /** Annotations Json */
             annotations_json: string;
+            /** Work Id */
+            work_id: string;
+        };
+        /** @description ``GET /api/annotations/{id}``: where an annotation is. */
+        AnnotationLocation: {
+            /** Annotation Id */
+            annotation_id: string;
+            /**
+             * Page Index
+             * @description The page, from 0; null when it is not known.
+             */
+            page_index: number | null;
             /** Work Id */
             work_id: string;
         };
@@ -9385,6 +9419,7 @@ export type AddPasskeyRequest = components['schemas']['AddPasskeyRequest'];
 export type Adopted = components['schemas']['Adopted'];
 export type AdoptRequest = components['schemas']['AdoptRequest'];
 export type AnnotationList = components['schemas']['AnnotationList'];
+export type AnnotationLocation = components['schemas']['AnnotationLocation'];
 export type AnnotationRevision = components['schemas']['AnnotationRevision'];
 export type AnnotationsReplaced = components['schemas']['AnnotationsReplaced'];
 export type AnnotationsReplaceRequest = components['schemas']['AnnotationsReplaceRequest'];
@@ -10827,6 +10862,40 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
+        };
+    };
+    getAnnotationLocation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                annotation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Where the annotation is. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnotationLocation"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No Work shows an annotation with that id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
         };
     };
     listArgumentVerdicts: {

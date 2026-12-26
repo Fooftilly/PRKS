@@ -3106,7 +3106,10 @@
 
     function onMiddleMouseDown(e) {
         if (!e || e.button !== 1 || !e.target || !e.target.closest) return;
-        if (isPdfWikiLink(e.target)) return;
+        if (isPdfWikiLink(e.target)) {
+            e.preventDefault();
+            return;
+        }
         const navEl = e.target.closest('[data-prks-route], a[href], [data-prks-middleclick-nav]');
         if (!navEl) return;
         let hash = '';
