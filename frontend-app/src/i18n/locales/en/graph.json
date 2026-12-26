@@ -11,6 +11,15 @@
   "findPlaceholder": "Find node…",
   "fit": "Fit",
   "reset": "Reset layout",
+  "hierarchy": "Hierarchy",
+  "hierarchyTitle": "Arrange as a hierarchy",
+  "loose": "Without relationships · {{count}}",
+  "verdict": {
+    "supports": "Supports",
+    "opposes": "Opposes",
+    "qualifies": "Qualifies",
+    "holds": "Holds"
+  },
   "filters": "Filters",
   "legend": "Legend",
   "nodes": "Nodes",
@@ -38,8 +47,6 @@
     "record": "Record"
   },
   "relation": {
-    "hierarchy": "Hierarchy",
-    "response": "Response",
     "source": "Source",
     "mention": "Note mention",
     "author": "Author",

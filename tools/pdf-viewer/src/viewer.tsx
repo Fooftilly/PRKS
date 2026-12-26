@@ -632,6 +632,7 @@ function Reader({
                 controller={controller}
                 onAnnotationDrawerToggle={options.onAnnotationDrawerToggle}
                 onPageLabelsRequest={options.onPageLabelsRequest}
+                onToolbarResize={options.onToolbarResize}
                 outlineOpen={outlineOpen}
                 outlinePanelId={outlinePanelId}
                 outlineButtonRef={outlineButtonRef}

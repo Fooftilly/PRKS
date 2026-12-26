@@ -128,6 +128,12 @@ class PublisherTests(ServerApiTestCase):
         _, after = self.publishers("GET", "/api/publishers?used=1")
         self.assertEqual(next(row for row in after if row.get("id") == publisher_id),
                          {"id": publisher_id, "name": "ApiCanonPublisher", "aliases": ["ACP Alias"], "work_count": 0})
+        self.assertEqual(self.publishers("PATCH", f"/api/publishers/{quoted}", {"name": "ApiRenamedPublisher"}),
+                         (200, {"id": publisher_id, "name": "ApiRenamedPublisher"}))
+        self.assertEqual(self.publishers("PATCH", f"/api/publishers/{quoted}", {"name": " "}),
+                         (400, {"error": "publisher name is empty"}))
+        self.assertEqual(self.publishers("PATCH", "/api/publishers/R-0", {"name": "Nobody"}),
+                         (404, {"error": "publisher not found"}))
         alias = quote("ACP Alias")
         self.assertEqual(self.publishers("DELETE", f"/api/publishers/{quoted}/aliases?alias={alias}"),
                          (200, {"status": "deleted"}))

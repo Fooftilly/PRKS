@@ -16,10 +16,26 @@
     "arguments": "Arguments & Stances",
     "targeting_one": "{{count}} targeting Argument/Stance",
     "targeting_other": "{{count}} targeting Arguments/Stances",
-    "noArguments": "No Arguments or Stances target this Position yet."
+    "noArguments": "No Arguments or Stances target this Position yet.",
+    "newArgument": "New Argument",
+    "newStance": "New Stance"
   },
   "dialog": {
     "couldNotCreate": "Could not create Position",
-    "couldNotCreateFallback": "Could not create Position."
+    "couldNotCreateFallback": "Could not create Position.",
+    "renameTitle": "Rename Position",
+    "couldNotRename": "Could not rename Position",
+    "couldNotSaveDescription": "Could not save description",
+    "markdown": "Markdown is supported.",
+    "changedElsewhere": "This changed elsewhere since you opened it. It is now “{{current}}”. Save replaces it.",
+    "changedElsewhereEmpty": "This changed elsewhere since you opened it. It is now empty. Save replaces it.",
+    "deleteTitle": "Delete Position?",
+    "deleteMessage": "This Position is removed from the index and the Graph. It cannot be undone.",
+    "cannotDelete": "Cannot delete Position",
+    "stillTargeted_one": "{{count}} Argument or Stance still targets this Position. Remove it or change its target first.",
+    "stillTargeted_other": "{{count}} Arguments or Stances still target this Position. Remove them or change their targets first.",
+    "couldNotDelete": "Could not delete Position.",
+    "sameNameTitle": "This name is already used",
+    "sameNameMessage": "A Position named “{{name}}” already exists."
   }
 }

@@ -98,3 +98,20 @@ describe('ProcessingQueueCard upload date', () => {
     }
   })
 })
+
+describe('ProcessingQueueCard title', () => {
+  it('shows the title that an import without one gives the Work', async () => {
+    const wrapper = mount(ProcessingQueueCard, {
+      props: { item: processingItemRow({ id: 'a', original_filename: 'sample-paper.pdf', draft: { ...processingItemRow().draft!, title: '' } }), folders: [], docTypes: [], selected: false, active: true, error: '' },
+    })
+    const title = wrapper.get<HTMLInputElement>('[data-field="title"]')
+    const hint = 'Without a title, the import uses the file name: “sample-paper”.'
+    expect(title.element.value).toBe('')
+    expect(title.attributes('placeholder')).toBe('sample-paper')
+    expect(wrapper.get(`#${title.attributes('aria-describedby')}`).text()).toBe(hint)
+    await title.setValue('  ')
+    expect(wrapper.text()).toContain(hint)
+    await title.setValue('Tide')
+    expect(wrapper.text()).not.toContain(hint)
+  })
+})

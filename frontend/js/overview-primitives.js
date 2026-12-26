@@ -38,7 +38,8 @@
 
     /**
      * Normalize one summary part.
-     * Accepts: string | number | { text, href?, unknown? } | null/undefined/false.
+     * Accepts: string | number | { text, href?, name?, unknown? } | null/undefined/false.
+     * A `name` marks the text for a later update in place.
      * Returns escaped HTML fragment or '' (omit).
      * Numbers are only used when Number.isFinite — never coerce NaN/null to 0.
      */
@@ -68,6 +69,7 @@
                 '</a>'
             );
         }
+        if (part.name) return '<span data-prks-summary-part="' + escapeText(part.name) + '">' + escaped + '</span>';
         return escaped;
     }
 

@@ -1068,7 +1068,7 @@
         return out;
     }
 
-    function executeTileSelection(row, hash, splitPlacement) {
+    function executeTileSelection(row, hash, splitPlacement, title) {
         const tabId = row && row.workspaceTabId ? row.workspaceTabId : null;
         const placement = splitPlacement || null;
         if (placement && placement.targetLeafTabId && typeof root.prksWorkspaceSplitLeaf === 'function') {
@@ -1098,6 +1098,7 @@
             void root.prksWorkspaceSplitLeaf(placement.targetLeafTabId, placement.axis, {
                 hash: hash,
                 placement: placement.placement,
+                title: title,
             });
             return;
         }
@@ -1116,7 +1117,7 @@
             }
         }
         if (typeof root.prksNavigate === 'function') {
-            root.prksNavigate(hash, { target: 'tile' });
+            root.prksNavigate(hash, { target: 'tile', title: title });
         }
     }
 
@@ -1427,14 +1428,16 @@
             /* Snapshot transient palette operation state before closePalette() clears it
              * (splitPlacement is ephemeral session state -- see openPalette). */
             const splitPlacement = state.splitPlacement;
+            /* Only an 'open' row is labelled with the record's own title. */
+            const title = kind === 'open' ? row.label : undefined;
             closePalette({ restoreFocus: false });
             if (target === 'tile') {
-                executeTileSelection(row, hash, splitPlacement);
+                executeTileSelection(row, hash, splitPlacement, title);
                 return;
             }
             if (typeof root.prksNavigate === 'function') {
                 if (target === 'new-tab') {
-                    root.prksNavigate(hash, { target: 'new-tab', activate: activate });
+                    root.prksNavigate(hash, { target: 'new-tab', activate: activate, title: title });
                 } else {
                     const focused =
                         typeof root.prksGetFocusedTabContext === 'function' ? root.prksGetFocusedTabContext() : null;

@@ -408,6 +408,13 @@
             (result.code === 'REVISION_CONFLICT' || result.code === 'FUTURE_REVISION')) {
             return ' ' + t('sync.refusal.conceptReparented');
         }
+        /* The current value is the id of a Folder or Playlist, which says
+         * nothing to the user. */
+        if ((op.operation === 'SET_WORK_FOLDER' || op.operation === 'SET_WORK_PLAYLIST') &&
+            (result.code === 'REVISION_CONFLICT' || result.code === 'FUTURE_REVISION')) {
+            return ' ' + t(op.operation === 'SET_WORK_FOLDER'
+                ? 'sync.refusal.workFolderChanged' : 'sync.refusal.workPlaylistChanged');
+        }
         if (op.operation === 'SET_ARGUMENT_SOURCES' &&
             (result.code === 'REVISION_CONFLICT' || result.code === 'FUTURE_REVISION')) {
             return ' ' + t('sync.refusal.sourcesChanged', { revision: String(result.current_revision) });

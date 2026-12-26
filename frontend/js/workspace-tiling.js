@@ -40,6 +40,17 @@
     let bound = false;
     let resizeObserver = null;
     let observedCanvas = null;
+    /**
+     * Whether a split does not fit. Above the small-screen width it always fits:
+     * a visible split turns on the dense shell, whose icon rail and overlay
+     * Details leave more than NARROW_PX. The stacked shell of the same window
+     * can be narrower, so its canvas must not decide.
+     */
+    function canvasIsNarrow(width) {
+        if (typeof root.prksIsSmallScreen === 'function' && !root.prksIsSmallScreen()) return false;
+        return prksWorkspaceWidthIsNarrow(width);
+    }
+
     let lastNarrow = null;
     let pendingNarrow = null;
     /* One ResizeObserver per live nested split container, keyed by split.id, so a container's
@@ -233,7 +244,7 @@
     function applyNarrow(canvas) {
         if (!canvas) return;
         if (canvas.clientWidth <= 0) return;
-        const narrow = prksWorkspaceWidthIsNarrow(canvas.clientWidth);
+        const narrow = canvasIsNarrow(canvas.clientWidth);
         if (narrow === lastNarrow && pendingNarrow === null) return;
         if (pendingNarrow === narrow) return;
         if (typeof root.prksWorkspaceSetNarrowFallback !== 'function') {
@@ -297,7 +308,7 @@
                 : null;
         const measured = canvas && canvas.clientWidth > 0 ? canvas.clientWidth : 0;
         const width = measured || (typeof root.innerWidth === 'number' ? root.innerWidth : 0);
-        return prksWorkspaceWidthIsNarrow(width);
+        return canvasIsNarrow(width);
     }
 
     function republishNothing() {}

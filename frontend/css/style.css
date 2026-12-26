@@ -8396,6 +8396,7 @@ body.prks-right-panel-open #app-container.app-container--tiled #right-panel {
    Pane width, zoom, and reading position stay unchanged. */
 body.prks-right-panel-open #app-container.app-container--tiled [data-prks-secondary-root="1"] .prks-pdf-toolbar__group:has(> button[aria-label="Annotations"]) {
     order: -1;
+    margin-inline-start: 0;
 }
 
 /* Discoverable Close for the dismissible overlay panel (tiled desktop / mobile drawer).
@@ -8560,10 +8561,10 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 
 .document-view--work [data-prks-role="pdf-annotation-drawer-host"] {
     position: absolute;
-    inset: 0;
+    inset: var(--pdf-annotation-drawer-top, 0) 0 0;
     overflow: visible;
     pointer-events: none;
-    /* Above the PDF toolbar (--z-toolbar: 100) and below the comment popup. */
+    /* Above the Research Notes drawer and below the comment popup. */
     z-index: var(--z-overlay);
 }
 
@@ -13190,6 +13191,7 @@ textarea[data-prks-autosize="1"] {
     font-weight: var(--weight-semibold);
     margin: 0;
     color: var(--text-primary);
+    white-space: nowrap;
 }
 
 /* Editor recovery notice (#466): one compact in-flow row under the notes
@@ -13740,9 +13742,9 @@ textarea[data-prks-autosize="1"] {
     background: var(--surface);
 }
 
-/* An open PDF toolbar menu reaches over the drawer. */
-.document-view--work .work-workspace--notes-drawer:not(.work-workspace--notes-collapsed) .prks-pdf-toolbar:has(.prks-pdf-toolbar__menu) {
-    z-index: calc(var(--z-toolbar) + 2);
+/* An open PDF toolbar menu reaches over the Research Notes and annotation drawers. */
+.document-view--work .prks-pdf-toolbar:has(.prks-pdf-toolbar__menu) {
+    z-index: calc(var(--z-overlay) + 1);
 }
 
 /* Wide sidecar / narrow forced side: PDF left, research notes right. */
@@ -13858,7 +13860,7 @@ textarea[data-prks-autosize="1"] {
 /* Keep both layout controls anchored while save feedback changes. */
 .work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane-header {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto auto;
+    grid-template-columns: max-content minmax(0, 1fr) auto auto;
     gap: 0 var(--space-xs);
     height: auto;
     padding-inline: var(--space-sm) var(--space-xs);
@@ -13871,7 +13873,7 @@ textarea[data-prks-autosize="1"] {
 
 /* Title, saved badge, Find, then Notes only (or Hide keyboard) and Collapse. */
 .work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane-header:has(.work-notes-focus, .work-notes-dismiss) {
-    grid-template-columns: minmax(0, 1fr) auto auto auto auto;
+    grid-template-columns: max-content minmax(0, 1fr) auto auto auto;
 }
 
 .work-workspace:not(.work-workspace--notes-collapsed) [data-notes-find-open] {
@@ -13888,13 +13890,24 @@ textarea[data-prks-autosize="1"] {
 
 .work-workspace:not(.work-workspace--notes-collapsed) .work-annotation-sync-status--saved {
     grid-area: 1 / 2;
-    max-width: 7rem;
+    justify-self: end;
+    max-width: 100%;
 }
 
 .work-workspace:not(.work-workspace--notes-collapsed) .work-annotation-sync-status__label {
     white-space: normal;
     overflow-wrap: anywhere;
     min-width: 0;
+}
+
+/* Without room for its text beside the title, the saved badge is its dot: the text wraps out of sight. */
+.work-workspace:not(.work-workspace--notes-collapsed) .work-annotation-sync-status--saved .work-annotation-sync-status__label {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    max-width: 100%;
+    height: 1lh;
+    overflow: hidden;
+    white-space: nowrap;
 }
 
 .work-workspace:not(.work-workspace--notes-collapsed) .work-annotation-sync-status:not(.work-annotation-sync-status--saved),
@@ -15705,8 +15718,7 @@ a.prks-project-link__title:focus-visible {
     color: var(--text-primary);
 }
 
-.research-graph__swatch,
-.research-graph__line {
+.research-graph__swatch {
     width: 14px;
     height: 14px;
     border: 2px solid var(--accent);
@@ -15748,41 +15760,6 @@ a.prks-project-link__title:focus-visible {
 .research-graph__swatch--person {
     border-radius: 30%;
     border-color: var(--status-paused-border);
-}
-
-.research-graph__line {
-    height: 0;
-    width: 22px;
-    background: transparent;
-    border-width: 0 0 2px;
-    border-style: solid;
-    border-color: var(--text-secondary);
-}
-
-.research-graph__line--hierarchy {
-    border-style: solid;
-}
-
-.research-graph__line--responds {
-    border-color: var(--status-progress-border);
-}
-
-.research-graph__line--source {
-    border-color: var(--accent);
-}
-
-.research-graph__line--mentions {
-    border-style: dotted;
-    border-color: var(--status-completed-border);
-}
-
-.research-graph__line--author {
-    border-style: dashed;
-}
-
-.research-graph__line--project {
-    border-style: dashed;
-    border-color: var(--text-primary);
 }
 
 .research-graph__stage {
@@ -16189,28 +16166,64 @@ a.prks-project-link__title:focus-visible {
     flex-shrink: 0;
 }
 
-/* Align all fourteen actions in the same order as the editor's shortcuts.
- * A narrow sidecar keeps two rows instead of orphaning Help on a third. */
 .work-notes-editor-wrap {
     container: notes-tools / inline-size;
 }
 
-.document-view--work .work-notes-editor-wrap .editor-toolbar:not(.fullscreen) {
-    display: grid;
-    grid-template-columns: repeat(7, minmax(32px, 1fr));
-    padding: 0;
-    overflow-x: auto;
-    overscroll-behavior-inline: contain;
+/* One row. prksNotesMoreTools moves the tools without a slot of this size into More tools. */
+.document-view--work .work-notes-editor-wrap .editor-toolbar {
+    --notes-tool-size: 32px;
 }
 
-.work-notes-editor-wrap .editor-toolbar:not(.fullscreen) .separator {
+.document-view--work .work-notes-editor-wrap .editor-toolbar:not(.fullscreen) {
+    display: flex;
+    padding: 0;
+}
+
+.work-notes-editor-wrap .editor-toolbar .separator {
     display: none;
 }
 
-.document-view--work .work-notes-editor-wrap .editor-toolbar:not(.fullscreen) button {
-    width: 100%;
+.document-view--work .work-notes-editor-wrap .editor-toolbar:not(.fullscreen) > button {
+    flex: 1 1 var(--notes-tool-size);
+    min-width: 0;
+    max-width: 44px;
     height: var(--control-height-md);
     padding: 0;
+}
+
+.document-view--work .work-notes-editor-wrap .editor-toolbar button[hidden] {
+    display: none;
+}
+
+.work-notes-more-tools {
+    box-sizing: border-box;
+    inset: auto;
+    margin: 0;
+    padding: var(--space-xs) 0;
+    overflow-y: auto;
+    background: var(--surface);
+    color: var(--text-primary);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+}
+
+.document-view--work .work-notes-editor-wrap .work-notes-more-tools button {
+    display: flex;
+    justify-content: flex-start;
+    gap: var(--space-sm);
+    width: 100%;
+    height: var(--control-height-md);
+    padding: 0 var(--space-md);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-normal);
+}
+
+.work-notes-editor-wrap .work-notes-more-tools button::after {
+    content: attr(aria-label);
+    position: static;
+    font-family: var(--font-family);
+    font-size: inherit;
 }
 
 .work-notes-editor-wrap .editor-toolbar button:focus-visible {
@@ -16218,13 +16231,11 @@ a.prks-project-link__title:focus-visible {
     outline-offset: -2px;
 }
 
-@container notes-tools (min-width: 504px) {
-    .document-view--work .work-notes-editor-wrap .editor-toolbar:not(.fullscreen) {
-        grid-template-columns: repeat(14, minmax(36px, 44px));
-    }
-}
-
 @media (any-pointer: coarse) {
+    .document-view--work .work-notes-editor-wrap .editor-toolbar {
+        --notes-tool-size: 44px;
+    }
+
     .document-view--work .work-notes-editor-wrap .editor-toolbar:not(.fullscreen) button {
         height: 44px;
     }

@@ -195,7 +195,7 @@ Performance diagnostics loads on first activation of the Diagnostics category an
 
 ## Research Graph
 
-- The Research Graph is a read-only derived projection: never canonical storage and never a reason to allow a destructive change. Do not add canonical graph persistence or a schema change merely to render it. Graph UI, layout and filter state are runtime-only.
+- The Research Graph is a read-only derived projection: never canonical storage and never a reason to allow a destructive change. Do not add canonical graph persistence or a schema change merely to render it. Graph UI and filter state are runtime-only. The layout choice and the records moved by hand stay on the device, for each account (`research-graph-layout.js`).
 - Graph node IDs are namespaced by entity type. Work→Concept and Work→Argument edges come only from explicit note references, never from prose, PDF text, tags or similarity. Argument source edges and note-mention edges stay distinguishable.
 - `frontend-app/src/features/research-graph/` paints the chrome; the coordinator loads `prksOfflineResearchGraphFetch` and mounts Cytoscape with `renderResearchGraph`. The instance is the pane's `researchGraph` registration on the owner-resource registry and is not warm-suspendable; Main and Secondary keep their own, and destroy releases the instance, listeners, observer and pending frame. A stale completion never mounts into a replacement owner.
 - Only the focused pane's runtime writes `#prks-graph-inspector`; the right panel follows its `hasSelection()`. Toggling the inspector only resizes, never `fit()` or relayout.

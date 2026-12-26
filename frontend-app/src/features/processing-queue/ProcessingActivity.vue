@@ -29,16 +29,25 @@ const duplicates = computed(() => props.state.uploads.flatMap(note => {
   return [{ id: note.itemId, name: note.filename, matches: note.duplicates, source }]
 }))
 const attention = computed(() => failed.value.length + errors.value.length + duplicates.value.length)
+const newestImports = computed(() => [...props.state.imported].reverse())
 // One mounted status summarizes the activity. Lists created with their rows,
 // and each progress tick, would be missed or announced too often.
 const summary = computed(() => formatters().list([
   sending.value.length ? t('common.status.uploading') : '',
   queued.value.length ? t('processing.queue.queuedFiles', { count: queued.value.length }) : '',
   attention.value ? t('processing.queue.needsAttention', { count: attention.value }) : '',
-  props.state.imported.length ? t('processing.queue.importedFiles', { count: props.state.imported.length }) : '',
+  newestImports.value.length === 1 ? t('processing.queue.imported', { work: newestImports.value[0]!.title }) : '',
+  newestImports.value.length > 1
+    ? t('processing.queue.importedLatest', { count: newestImports.value.length, work: newestImports.value[0]!.title }) : '',
 ].filter(Boolean), 'unit'))
 const groupUploads = computed(() => queued.value.length > 1)
 const groupImports = computed(() => props.state.imported.length > 3)
+const importedList = ref<HTMLElement | null>(null)
+
+defineExpose({
+  /** Moves focus to the link of the newest imported Work, which also scrolls it into view. */
+  focusImported: () => importedList.value?.querySelector('a')?.focus(),
+})
 
 watch(() => props.state.uploadBatch, () => {
   if (expanded.value === 'queued') expanded.value = null
@@ -138,13 +147,15 @@ function toggle(group: 'imported' | 'queued'): void {
       </ul>
     </div>
     <ul
-      v-if="state.imported.length" v-show="!groupImports || expanded === 'imported'"
-      :id="importedId" class="activity-results" data-processing-imported
+      v-if="state.imported.length" :id="importedId" ref="importedList" class="activity-results" data-processing-imported
     >
-      <li v-for="done in state.imported" :key="done.itemId">
+      <li
+        v-for="(done, index) in newestImports" v-show="!groupImports || expanded === 'imported' || index === 0"
+        :key="done.itemId"
+      >
         <a :href="`#/works/${encodeURIComponent(done.workId)}`">
           <PrksIcon name="check" size="nav" />
-          <span>{{ groupImports ? done.filename || t('processing.queue.theWork') : t('processing.queue.imported', { work: done.filename || t('processing.queue.theWork') }) }}</span>
+          <span>{{ t('processing.queue.imported', { work: done.title }) }}</span>
           <PrksIcon name="arrowRight" size="nav" />
         </a>
       </li>

@@ -213,6 +213,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initPrksPdfLastPageVisibilityFlush();
     initPrksConceptDetailReturnRefresh();
     initPrksRefusedEditRepaint();
+    initPrksWorkPlacementSettle();
     initMobileWorkNotesLayoutSync();
     if (typeof initPrksHintUi === 'function') initPrksHintUi();
     if (typeof initModalCloseUi === 'function') initModalCloseUi();
@@ -484,6 +485,89 @@ function initPrksRefusedEditRepaint() {
         if (!op || typeof prksRefusedEdit !== 'function' || !prksRefusedEdit(op)) return;
         void prksRepaintRefusedEdit(op);
     });
+}
+
+/** `record` with the Folder and Playlist this device decided for it. */
+function prksPlacePendingWork(record) {
+    let placed = record;
+    if (placed && typeof prksApplyPendingWorkFolders === 'function') {
+        placed = prksApplyPendingWorkFolders([placed])[0];
+    }
+    if (placed && typeof prksApplyPendingWorkPlaylists === 'function') {
+        placed = prksApplyPendingWorkPlaylists([placed])[0];
+    }
+    return placed;
+}
+
+/** Each open page of a Work shows `place(held)`. */
+function prksPlaceOpenWorks(workId, place) {
+    if (typeof prksForEachLiveTabContext !== 'function') return;
+    prksForEachLiveTabContext(function (ctx) {
+        const held = ctx.getEntity ? ctx.getEntity('work') : null;
+        if (!held || String(held.id) !== String(workId)) return;
+        const next = place(held);
+        if (next === held) return;
+        ctx.setEntity('work', next);
+        if (typeof prksRefreshOwnedWorkFolder === 'function') prksRefreshOwnedWorkFolder(ctx, next);
+        if (typeof prksRefreshOwnedWorkPlaylist === 'function') prksRefreshOwnedWorkPlaylist(ctx, next);
+    });
+}
+
+/* The latest read for where a Work is, by its Folder or Playlist. */
+const prksPlacementReads = new Map();
+
+/** The Folder or Playlist (`part`) chosen here shows at once, before the server has it.
+ *  Without a change left to send, the Work is back where PRKS holds it. */
+function prksShowPendingWorkPlacement(workId, part) {
+    if ((part + '_id') in prksPlacePendingWork({ id: workId })) {
+        prksPlacementReads.delete(part + ':' + workId);
+        prksPlaceOpenWorks(workId, prksPlacePendingWork);
+        return;
+    }
+    void prksRestoreWorkPlacement(workId, part).catch(function () {});
+}
+
+/** Open pages of a Work name the Folder or Playlist PRKS holds. A choice or an
+ *  acknowledgement that comes during the read is newer than its answer. */
+async function prksRestoreWorkPlacement(workId, part) {
+    const key = part + ':' + workId;
+    const run = {};
+    prksPlacementReads.set(key, run);
+    try {
+        /* Fresh: a read already in flight can be older than the change that ended. */
+        const read = await prksOfflineReadEntity('work', workId, '/api/works/' + encodeURIComponent(workId),
+            { validate: value => !!value && value.id === workId, requestPolicy: { dedupe: false } });
+        const value = (read && read.value) || prksPendingWorkDetail(
+            prksPendingWorkCreates(await prksSync.store.listOperations()).find(op => op.entity_id === workId));
+        if (!value || prksPlacementReads.get(key) !== run) return;
+        const placed = prksPlacePendingWork(value);
+        const columns = { [part + '_id']: placed[part + '_id'], [part + '_title']: placed[part + '_title'] };
+        prksPlaceOpenWorks(workId, held => Object.assign({}, held, columns));
+    } finally {
+        if (prksPlacementReads.get(key) === run) prksPlacementReads.delete(key);
+    }
+}
+
+function initPrksWorkPlacementSettle() {
+    if (window.__prksWorkPlacementSettleBound) return;
+    if (typeof prksSync === 'undefined' || !prksSync || typeof prksSync.subscribe !== 'function') return;
+    window.__prksWorkPlacementSettleBound = true;
+    prksSync.subscribe(function (event) {
+        const op = event && (event.refused || (event.acknowledged && event.op));
+        if (!op || (op.operation !== 'SET_WORK_FOLDER' && op.operation !== 'SET_WORK_PLAYLIST')) return;
+        void prksSettleWorkPlacement(op, !!event.refused).catch(function () {});
+    });
+}
+
+/** A settled move is no longer pending. A refused one leaves the Work where the server has it. */
+async function prksSettleWorkPlacement(op, refused) {
+    const workId = String(op.entity_id);
+    const part = op.operation === 'SET_WORK_PLAYLIST' ? 'playlist' : 'folder';
+    prksPlacementReads.delete(part + ':' + workId);
+    await Promise.all([prksRefreshPendingWorkFolders(), prksRefreshPendingWorkPlaylists()]);
+    if (!refused) return;
+    if (part === 'playlist') prksClearWorkPlaylistStatus(workId);
+    await prksRestoreWorkPlacement(workId, part);
 }
 
 const prksPersonChipRepaintStarted = new WeakMap();
@@ -1598,6 +1682,55 @@ async function prksEffectiveArgumentCatalogue(ops) {
     return await prksEffectiveArgumentRows(rows, ops);
 }
 
+/** One Position or Argument as its own page reads it, or null when this device does not hold it. */
+async function prksNamedRecord(id, isPosition, ops) {
+    const kind = isPosition ? 'position' : 'argument';
+    const read = await prksOfflineDetailFetch(kind, id, '/api/' + kind + 's/' + encodeURIComponent(id), null, {
+        domain: isPosition ? PRKS_POSITIONS_DOMAIN : PRKS_ARGUMENTS_DOMAIN,
+        preferCacheWhenOffline: true,
+        validate: value => (isPosition ? prksIsPositionShape(value, id) : prksIsArgumentShape(value, id)),
+    }).catch(() => null);
+    if (!read || !read.value) return null;
+    const overlay = isPosition ? prksEffectivePositionDetail : prksEffectiveArgumentDetail;
+    return overlay(read.value, ops);
+}
+
+/**
+ * Names for the rows an unsent change put on an Argument or Position page.
+ * The change carries ids only; the cached lists and pages hold the names.
+ */
+async function prksNameArgumentRows(rows, ops) {
+    if (!Array.isArray(rows)) return rows;
+    const isPosition = row => row.type === 'position';
+    const unnamed = rows.filter(row => row && !row.name);
+    if (!unnamed.length) return rows;
+    const [args, positions] = await Promise.all([
+        unnamed.some(row => !isPosition(row)) ? prksEffectiveArgumentCatalogue(ops) : [],
+        unnamed.some(isPosition) ? prksEffectivePositionCatalogue(ops) : [],
+    ]);
+    const inList = row => ((isPosition(row) ? positions : args) || []).find(item => item && item.id === row.id);
+    // A record that was opened by its address can be here without its list.
+    const details = new Map(await Promise.all(unnamed.filter(row => !inList(row)).map(
+        async row => [row, await prksNamedRecord(row.id, isPosition(row), ops)])));
+    return rows.map(row => {
+        if (!row || row.name) return row;
+        const known = inList(row) || details.get(row);
+        if (!known) return row;
+        return Object.assign({}, row, { name: known.name }, isPosition(row) ? {} : { kind: known.kind });
+    });
+}
+
+/** The same for source rows: an unsent citation carries only its Work's id. */
+async function prksNameArgumentSources(sources) {
+    if (!Array.isArray(sources) || sources.every(row => !row || row.work_title)) return sources;
+    let works = [];
+    try { works = await fetchWorks({ errorOwner: {} }) || []; } catch (_e) { works = []; }
+    return sources.map(row => {
+        const known = row && !row.work_title && works.find(work => work && work.id === row.work_id);
+        return known ? Object.assign({}, row, { work_title: known.title }) : row;
+    });
+}
+
 /** Full safe detail for an Argument that exists only in CREATE_ARGUMENT. */
 function prksPendingCreatedArgument(argumentId, ops) {
     if (typeof prksPendingArgumentCreates !== 'function') return null;
@@ -2501,7 +2634,7 @@ function prksOfflineRefreshableRoute() {
     if (typeof prksGetFocusedTabContext !== 'function' || typeof prksRenderTabRoute !== 'function') return null;
     const ctx = prksGetFocusedTabContext();
     if (!ctx || !ctx.root || ctx.destroyed || !ctx.lastResolvedRoute) return null;
-    if (ctx.ui && (ctx.ui.workDetailsMode === 'metadata' || ctx.ui.personDetailEditing || ctx.ui.argumentEditing || ctx.ui.personGroupEditing || ctx.ui.personGroupMembersEditing || ctx.ui.playlistEditing)) return null;
+    if (ctx.ui && (ctx.ui.workDetailsMode === 'metadata' || ctx.ui.personDetailEditing || ctx.ui.argumentEditing || ctx.ui.positionEditing || ctx.ui.personGroupEditing || ctx.ui.personGroupMembersEditing || ctx.ui.playlistEditing)) return null;
     const banner = ctx.root.querySelector('[data-prks-role="offline-provenance-banner"], [data-prks-role="offline-unavailable"]');
     return banner ? ctx : null;
 }
@@ -4333,16 +4466,6 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                  * making it wait on a durable read first would delay the whole
                  * Work behind bookkeeping. When the refresh lands it corrects
                  * the record in place rather than holding up the paint. */
-                const prksPlacePendingWork = function (record) {
-                    let placed = record;
-                    if (placed && typeof prksApplyPendingWorkFolders === 'function') {
-                        placed = prksApplyPendingWorkFolders([placed])[0];
-                    }
-                    if (placed && typeof prksApplyPendingWorkPlaylists === 'function') {
-                        placed = prksApplyPendingWorkPlaylists([placed])[0];
-                    }
-                    return placed;
-                };
                 work = prksPlacePendingWork(offlineWork.value);
                 if (workDeleted) {
                     work = null;
@@ -4762,6 +4885,11 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     if (stale()) return;
                     let item2 = typeof prksEffectivePositionDetail === 'function'
                         ? prksEffectivePositionDetail(item, positionOps) : item;
+                    item2 = Object.assign({}, item2, {
+                        arguments: await prksNameArgumentRows(prksEffectiveTargetingRows(
+                            item2.arguments, positionOps, 'position', positionId), positionOps),
+                    });
+                    if (stale()) return;
                     if (typeof prksApplyPendingArgumentNames === 'function' &&
                         Array.isArray(item2.arguments)) {
                         const argumentRows = prksApplyPendingArgumentNames(item2.arguments);
@@ -4777,6 +4905,9 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                         generation: generation,
                     });
                     prksOfflinePrependBanner(contentDiv, offlinePosition);
+                    if (offlinePosition.source === 'server') {
+                        void prksPreparePositionEditBase(offlinePosition.value);
+                    }
                     titleOpts = {
                         entityTitle: item2.name || 'Position',
                         skipPageEnter: samePositionsWorkspace,
@@ -4906,6 +5037,13 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     if (stale()) return;
                     let effectiveArgument = typeof prksEffectiveArgumentDetail === 'function'
                         ? prksEffectiveArgumentDetail(item, argumentOps) : item;
+                    effectiveArgument = Object.assign({}, effectiveArgument, {
+                        targets: await prksNameArgumentRows(effectiveArgument.targets, argumentOps),
+                        responses: await prksNameArgumentRows(prksEffectiveTargetingRows(
+                            effectiveArgument.responses, argumentOps, 'argument', argumentId), argumentOps),
+                        sources: await prksNameArgumentSources(effectiveArgument.sources),
+                    });
+                    if (stale()) return;
                     effectiveArgument = typeof prksEffectiveWorkReferences === 'function'
                         ? prksEffectiveWorkReferences('argument', effectiveArgument) : effectiveArgument;
                     /* A target row names the POSITION it points at, so a

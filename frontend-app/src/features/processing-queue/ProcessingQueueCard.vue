@@ -10,7 +10,7 @@ import type { LookupField } from '../../api/metadata-lookup'
 import { processingItemPdfUrl, type ProcessingItem, type ProcessingItemEdit } from '../../api/processing-items'
 import ProcessingFolderPicker from './ProcessingFolderPicker.vue'
 import MetadataLookup from '../work/MetadataLookup.vue'
-import { repaintDraft, type ProcessingQueueOption, type QueueAction } from './queue'
+import { repaintDraft, titleFromFilename, type ProcessingQueueOption, type QueueAction } from './queue'
 
 const props = defineProps<{
   item: ProcessingItem
@@ -143,6 +143,10 @@ const dirty = computed(() => {
 watch(dirty, (on) => emit('dirty', on), { immediate: true })
 onBeforeUnmount(() => emit('dirty', false))
 
+const fallbackTitle = computed(() => titleFromFilename(props.item.original_filename))
+const titleHelp = computed(() =>
+  draft.title.trim() ? undefined : t('processing.card.titleFallback', { title: fallbackTitle.value }))
+
 const size = computed(() => {
   const bytes = props.item.byte_size
   if (bytes < 1024) return fileSizeText(bytes, 'B')
@@ -211,8 +215,8 @@ watch(draft, () => {
       <p class="meta-row prks-processing-card__meta">{{ t('processing.card.meta', { size, date: uploaded }) }}</p>
     </header>
     <form class="form-pane form-pane--tight prks-processing-card__core" @submit.prevent="save()">
-      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('common.field.title')" :for-id="`${domId}-title`">
-        <input :id="`${domId}-title`" v-model="draft.title" type="text" :disabled="locked" data-field="title" :placeholder="t('processing.card.titlePlaceholder')" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
+      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('common.field.title')" :for-id="`${domId}-title`" :help="titleHelp">
+        <input :id="`${domId}-title`" v-model="draft.title" type="text" :disabled="locked" data-field="title" :placeholder="fallbackTitle" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
       </PrksField>
       <PrksField v-slot="{ labelledBy, describedBy }" :label="t('processing.card.author')" :for-id="`${domId}-author`">
         <input :id="`${domId}-author`" v-model="draft.author_text" type="text" :disabled="locked" data-field="author_text" :aria-labelledby="labelledBy" :aria-describedby="describedBy">

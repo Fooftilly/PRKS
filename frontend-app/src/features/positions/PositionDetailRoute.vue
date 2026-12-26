@@ -13,6 +13,8 @@ import { emptyParagraphHtml } from '../../research-index/markdown'
 import type { PositionDetailProjection } from './projection'
 import { focusSection, jumpToSection } from '../../components/sectionJump'
 
+const MUTATION_ROLE = 'position-mutation-control'
+
 const props = defineProps<{
   projection: PositionDetailProjection
 }>()
@@ -135,12 +137,31 @@ watch(
           </div>
           <div class="page-header__actions">
             <PrksButton icon="share-2" :compact-label="t('common.action.viewGraph')" id="prks-position-view-graph" @click="onViewGraph" />
+            <PrksButton icon="pencil" id="prks-position-rename" :data-prks-role="MUTATION_ROLE" @click="intents?.rename(position)">
+              {{ t('common.action.rename') }}
+            </PrksButton>
+            <PrksButton
+              icon="trash"
+              :compact-label="t('common.action.delete')"
+              id="prks-position-delete"
+              variant="quiet-danger"
+              class="prks-page-action--destructive"
+              :data-prks-role="MUTATION_ROLE"
+              @click="intents?.remove(position)"
+            />
           </div>
         </div>
       </div>
       <div class="research-entity">
         <section class="research-entity__section" aria-labelledby="prks-position-desc-h">
-          <PrksResearchSectionHead :title="t('positions.detail.description')" heading-id="prks-position-desc-h" />
+          <PrksResearchSectionHead
+            :title="t('positions.detail.description')"
+            heading-id="prks-position-desc-h"
+            action-id="prks-position-edit-desc"
+            :action-label="t('common.action.edit')"
+            :action-role="MUTATION_ROLE"
+            @action="position && intents?.editDescription(position)"
+          />
           <div class="research-md" v-html="descriptionHtml"></div>
         </section>
         <section class="research-entity__section position-arguments" aria-labelledby="prks-position-args-h">
@@ -148,7 +169,28 @@ watch(
             :title="t('positions.detail.arguments')"
             heading-id="prks-position-args-h"
             :count="argumentList.length"
-          />
+          >
+            <template #actions>
+              <PrksButton
+                icon="plus"
+                size="sm"
+                id="prks-position-new-argument"
+                :data-prks-role="MUTATION_ROLE"
+                @click="intents?.createArgument(position, 'argument')"
+              >
+                {{ t('positions.detail.newArgument') }}
+              </PrksButton>
+              <PrksButton
+                icon="plus"
+                size="sm"
+                id="prks-position-new-stance"
+                :data-prks-role="MUTATION_ROLE"
+                @click="intents?.createArgument(position, 'stance')"
+              >
+                {{ t('positions.detail.newStance') }}
+              </PrksButton>
+            </template>
+          </PrksResearchSectionHead>
           <div
             v-if="verdicts.size > 1"
             ref="verdictGroup"

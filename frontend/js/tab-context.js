@@ -58,6 +58,7 @@
             playlistEditing: false,
             playlistRename: {},
             argumentEditing: false,
+            positionEditing: false,
             workFolderEditing: false,
             workPlaylistEditing: false,
             workDetailsMode: 'view',
@@ -85,6 +86,7 @@
         ui.playlistEditing = false;
         ui.playlistRename = {};
         ui.argumentEditing = false;
+        ui.positionEditing = false;
         ui.workFolderEditing = false;
         ui.workPlaylistEditing = false;
         ui.workDetailsMode = 'view';
@@ -808,7 +810,10 @@
         if (!want) return false;
         const live = typeof ownerCtx.getEntity === 'function' ? ownerCtx.getEntity('work') : null;
         if (!live || String(live.id) !== want) return false;
-        if (fresh && typeof ownerCtx.setEntity === 'function') ownerCtx.setEntity('work', fresh);
+        if (fresh && typeof ownerCtx.setEntity === 'function') {
+            // The server read can be older than a move this device still has to send.
+            ownerCtx.setEntity('work', typeof prksPlacePendingWork === 'function' ? prksPlacePendingWork(fresh) : fresh);
+        }
         return true;
     }
 

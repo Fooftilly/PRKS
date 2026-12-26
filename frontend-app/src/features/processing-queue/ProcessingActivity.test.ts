@@ -47,10 +47,13 @@ describe('Processing activity', () => {
 
   it('switches between batches, retires imported receipts and resets an expanded upload list on replacement', async () => {
     const { view, state } = await activity()
-    state.imported = ['a', 'd', 'e', 'f'].map(itemId => ({ itemId, filename: itemId + '.pdf', workId: 'W/' + itemId }))
+    state.imported = ['a', 'd', 'e', 'f'].map(itemId => ({ itemId, title: 'Work ' + itemId, workId: 'W/' + itemId }))
     state.items.shift()
     await flushPromises()
     expect(view.find('[data-activity-file="a"]').exists()).toBe(false)
+    const shown = () => view.findAll('[data-processing-imported] li').filter((row) => row.isVisible()).map((row) => row.text())
+    expect(shown()).toEqual(['Imported “Work f”.'])
+    expect(view.get('[data-processing-activity-status]').text()).toContain('Imported (4), the latest is “Work f”')
     const queued = view.get('[data-activity-queued]')
     await queued.trigger('click')
     await view.get('[data-activity-file="c"]').trigger('click')
@@ -59,7 +62,8 @@ describe('Processing activity', () => {
     expect(queued.attributes('aria-expanded')).toBe('false')
     await queued.trigger('click')
     await view.get('[data-activity-imported]').trigger('click')
-    expect(view.get('[data-processing-imported] a').attributes('href')).toBe('#/works/W%2Fa')
+    expect(shown()).toHaveLength(4)
+    expect(view.get('[data-processing-imported] a').attributes('href')).toBe('#/works/W%2Ff')
     expect(queued.attributes('aria-expanded')).toBe('false')
     await queued.trigger('click')
     state.uploadBatch++

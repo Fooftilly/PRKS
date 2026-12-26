@@ -11,7 +11,7 @@ import {
   resetRouteSurfaceForTests,
   type RouteSurfaceOwner,
 } from '../../route-surface/lifecycle'
-import { mountWorkDetail, type WorkDetailMountRequest } from './detail-lifecycle'
+import { mountWorkDetail, refreshWorkHeader, type WorkDetailMountRequest } from './detail-lifecycle'
 import type { WorkMainSurfaceModel } from './main-surface'
 import type { WorkDetailRouteInstance } from './route'
 import WorkDetailRoute from './WorkDetailRoute.vue'
@@ -132,7 +132,9 @@ export function registerWorkDetailBridge(target: Window = window): void {
       work: Record<string, unknown> | null,
       request?: WorkDetailMountRequest,
     ) => Promise<boolean>
+    prksRefreshWorkHeader?: (ctx: WorkDetailPresentOwner, work: Record<string, unknown>) => void
   }
   bridge.prksMountWorkDetail = (ctx, contentDiv, work, request) =>
     mountWorkDetail(ctx, contentDiv, work, request)
+  bridge.prksRefreshWorkHeader = refreshWorkHeader
 }

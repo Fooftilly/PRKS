@@ -769,7 +769,8 @@ function prksFolderSaveMessage(error, action) {
  * ends -- a Work is in at most ONE folder, so filing, moving and clearing all
  * set the same scalar. Both names are kept so their callers do not change.
  */
-async function prksFileWorkInFolder(workId, folderIdOrNull, still) {
+/** `title` names the Folder where the queue shows this change. */
+async function prksFileWorkInFolder(workId, folderIdOrNull, still, title) {
     const observed = await prksAcknowledgedWorkFolder(workId);
     /* The Work-panel handler's session fence. A failed check is a stale
      * no-op, not an unprepared base: the panel may have moved on while this
@@ -788,18 +789,20 @@ async function prksFileWorkInFolder(workId, folderIdOrNull, still) {
     }
     try {
         await prksSetWorkFolderDurably(
-            workId, folderIdOrNull == null ? '' : String(folderIdOrNull), observed);
+            workId, folderIdOrNull == null ? '' : String(folderIdOrNull), observed,
+            title ? { folder: { title } } : null);
     } catch (error) {
         throw new Error(prksFolderSaveMessage(error, 'localSave.folder.failed.moveFile'));
     }
+    if (typeof prksShowPendingWorkPlacement === 'function') prksShowPendingWorkPlacement(workId, 'folder');
 }
 
 async function addWorkToFolder(folderId, workId, still) {
     return prksFileWorkInFolder(workId, folderId, still);
 }
 
-async function patchWorkFolder(workId, folderIdOrNull, still) {
-    return prksFileWorkInFolder(workId, folderIdOrNull, still);
+async function patchWorkFolder(workId, folderIdOrNull, still, title) {
+    return prksFileWorkInFolder(workId, folderIdOrNull, still, title);
 }
 
 /**
@@ -1530,8 +1533,12 @@ async function createPosition(payload) {
  * The two fields are INDEPENDENT, so a description edit here never conflicts
  * with a rename elsewhere -- and each is measured against the acknowledged
  * base rather than against whatever the page happens to be showing.
+ *
+ * `options.shown` holds the values the editor opened on. A field that holds
+ * another value by now throws `changed_elsewhere` with that value as `current`
+ * and writes nothing.
  */
-async function updatePosition(id, payload) {
+async function updatePosition(id, payload, options) {
     const src = payload && typeof payload === 'object' ? payload : {};
     const draft = {};
     (PRKS_POSITION_FIELDS || []).forEach(function (field) {
@@ -1547,11 +1554,22 @@ async function updatePosition(id, payload) {
     /* A field whose acknowledged value and revision were not read together
      * cannot be measured. */
     if (Object.keys(draft).some(field => !base[field])) throw prksPositionChangedElsewhere();
+    const shown = (options && options.shown) || {};
+    const pending = prksPendingPositionFieldValues(ops, id);
+    for (const field of Object.keys(draft)) {
+        const current = pending.has(field) ? pending.get(field) : base[field].value;
+        if (typeof shown[field] === 'string' && shown[field] !== current && draft[field] !== current) {
+            throw Object.assign(prksPositionChangedElsewhere(), { code: 'changed_elsewhere', current: current });
+        }
+    }
     const changes = prksDirtyPositionFields(id, draft, base, ops);
     if (!Object.keys(changes).length) return { id: id };
+    const expected = prksPositionSaveExpected(id, Object.keys(changes).filter(field => typeof shown[field] === 'string'), ops);
     try {
-        await prksSavePositionFieldsDurably(id, changes, base);
+        await prksSavePositionFieldsDurably(id, changes, base, expected);
     } catch (error) {
+        // Another tab changed the queued edit since `ops` was read: measure again.
+        if (error && error.prksBusyForeign) return updatePosition(id, payload, options);
         throw new Error(prksPositionSaveMessage(error, 'localSave.position.failed.save'));
     }
     return { id: id };
