@@ -1,7 +1,7 @@
 /**
  * Research Graph: read-only Cytoscape projection of canonical research relations.
- * Graph projection snapshot may be cached. Graph UI/layout state is never persisted;
- * a workspace tab remembers its filters while it is open.
+ * Graph projection snapshot may be cached. A workspace tab remembers its filters while
+ * it is open; research-graph-layout.js keeps the layout and the records moved by hand.
  * Canonical graph state is never written by the Graph; edits happen on record pages.
  */
 (function (root) {
@@ -11,6 +11,9 @@
 
     const NODE_FILTER_KEYS = ['concepts', 'positions', 'arguments', 'works', 'people', 'projects'];
     const EDGE_FILTER_KEYS = ['hierarchy', 'responds', 'sources', 'mentions'];
+    /** Verdicts with an edge style of their own; the legend shows the same ones. */
+    const VERDICTS = ['supports', 'opposes', 'qualifies', 'holds'];
+    const LOOSE_ID = 'graph-loose';
     const DEFAULT_FILTERS = {
         concepts: true,
         positions: true,
@@ -159,7 +162,10 @@
     function edgeClasses(edge) {
         const t = edge && edge.type ? String(edge.type) : '';
         if (t === 'concept_parent') return 'graph-edge graph-edge--hierarchy';
-        if (t === 'argument_position' || t === 'argument_argument') return 'graph-edge graph-edge--responds';
+        if (t === 'argument_position' || t === 'argument_argument') {
+            const verdict = VERDICTS.includes(edge.verdict_id) ? ' graph-edge--' + edge.verdict_id : '';
+            return 'graph-edge graph-edge--responds' + verdict;
+        }
         if (t === 'argument_source') return 'graph-edge graph-edge--source';
         if (t === 'mentions_concept' || t === 'mentions_argument') return 'graph-edge graph-edge--mentions';
         if (t === 'work_author') return 'graph-edge graph-edge--author';
@@ -171,6 +177,9 @@
         const nodes = Array.isArray(data && data.nodes) ? data.nodes : [];
         const edges = Array.isArray(data && data.edges) ? data.edges : [];
         const out = [];
+        const pairOf = e => [e.source, e.target].sort().join('\n');
+        const pairs = new Map();
+        for (const e of edges) pairs.set(pairOf(e), (pairs.get(pairOf(e)) || []).concat(e.id));
         for (let i = 0; i < nodes.length; i++) {
             const n = nodes[i];
             out.push({
@@ -189,6 +198,7 @@
         }
         for (let j = 0; j < edges.length; j++) {
             const e = edges[j];
+            const pair = pairs.get(pairOf(e));
             out.push({
                 group: 'edges',
                 data: {
@@ -204,6 +214,9 @@
                     canvasLabel: canvasLabelForEdge(e),
                     inspectorLabel: inspectorLabelForEdge(e),
                     displayLabel: inspectorLabelForEdge(e),
+                    firstOfPair: pair[0] === e.id,
+                    // The labels of parallel edges stand on lines of their own.
+                    labelOffset: (pair.indexOf(e.id) - (pair.length - 1) / 2) * 16,
                 },
                 classes: edgeClasses(e),
             });
@@ -285,7 +298,13 @@
         );
         cy.batch(function () {
             cy.nodes().forEach(function (n) {
-                n.style('display', keepNodes.has(n.id()) ? 'element' : 'none');
+                let shown = keepNodes.has(n.id());
+                if (n.id() === LOOSE_ID) {
+                    const count = n.data('ids').filter(function (id) { return keepNodes.has(id); }).length;
+                    n.data('label', T('graph.loose', { count: count }));
+                    shown = count > 0;
+                }
+                n.style('display', shown ? 'element' : 'none');
             });
             cy.edges().forEach(function (e) {
                 e.style('display', keepEdges.has(e.id()) ? 'element' : 'none');
@@ -361,7 +380,7 @@
         if (!edgeId || !ctx) return false;
         if (ctx.hoverEdgeId && edgeId === ctx.hoverEdgeId) return true;
         if (ctx.selectedEdgeId && edgeId === ctx.selectedEdgeId) return true;
-        return false;
+        return !!(ctx.selectedNodeEdgeIds && ctx.selectedNodeEdgeIds[edgeId]);
     }
 
     function neighborGroups(data, nodeId) {
@@ -662,6 +681,36 @@
                 },
             },
             {
+                selector: 'node.graph-node--selected, node.graph-node--named',
+                style: {
+                    'text-wrap': 'wrap',
+                    'text-max-width': 240,
+                    'text-background-color': surface,
+                    'text-background-opacity': 0.9,
+                    'text-background-padding': 3,
+                    'z-index': 10,
+                },
+            },
+            {
+                selector: 'node.graph-loose',
+                style: {
+                    shape: 'round-rectangle',
+                    // i18n-exempt: Cytoscape data mappers
+                    width: 'data(width)',
+                    height: 'data(height)',
+                    'background-opacity': 0,
+                    'border-style': 'dashed',
+                    'border-width': 1,
+                    'border-color': secondary,
+                    color: secondary,
+                    'text-valign': 'top',
+                    'text-margin-y': -6,
+                    'text-max-width': 'data(width)',
+                    'z-compound-depth': 'bottom',
+                    events: 'no',
+                },
+            },
+            {
                 selector: 'node.graph-dim',
                 style: { opacity: 0.3 },
             },
@@ -677,6 +726,7 @@
                     'text-background-padding': 3,
                     'text-background-shape': 'roundrectangle',
                     'curve-style': 'bezier',
+                    'control-point-step-size': 80,
                     'target-arrow-shape': 'triangle',
                     'arrow-scale': 0.8,
                     width: 1.5,
@@ -688,24 +738,38 @@
             },
             {
                 selector: 'edge.graph-edge--hierarchy',
-                style: { 'line-style': 'solid', width: 2 },
+                style: { 'line-style': 'solid', width: 2, 'target-arrow-shape': 'vee' },
             },
             {
                 selector: 'edge.graph-edge--responds',
-                style: { 'line-style': 'solid', width: 2, 'line-color': progress, 'target-arrow-color': progress },
+                style: { 'line-style': 'solid', width: 2, 'arrow-scale': 1.1 },
+            },
+            {
+                selector: 'edge.graph-edge--supports',
+                style: { 'line-color': completed, 'target-arrow-color': completed },
+            },
+            {
+                selector: 'edge.graph-edge--opposes',
+                style: { 'line-color': paused, 'target-arrow-color': paused, 'target-arrow-shape': 'tee' },
+            },
+            {
+                selector: 'edge.graph-edge--qualifies',
+                style: { 'line-style': 'dashed', 'line-color': progress, 'target-arrow-color': progress, 'target-arrow-shape': 'diamond' },
+            },
+            {
+                selector: 'edge.graph-edge--holds',
+                style: { 'line-color': completed, 'target-arrow-color': completed, 'target-arrow-shape': 'circle' },
             },
             {
                 selector: 'edge.graph-edge--source',
-                style: { 'line-style': 'solid', width: 2, 'line-color': accent, 'target-arrow-color': accent },
+                style: { 'line-style': 'dashed', width: 2, 'line-color': accent, 'target-arrow-color': accent },
             },
             {
                 selector: 'edge.graph-edge--mentions',
                 style: {
                     'line-style': 'dotted',
                     width: 1.5,
-                    'line-color': completed,
-                    'target-arrow-color': completed,
-                    'target-arrow-shape': 'tee',
+                    'target-arrow-shape': 'vee',
                 },
             },
             {
@@ -719,7 +783,7 @@
             {
                 selector: 'edge.graph-edge--label-on',
                 // i18n-exempt: Cytoscape data mapper
-                style: { label: 'data(canvasLabel)' },
+                style: { label: 'data(canvasLabel)', 'text-margin-y': 'data(labelOffset)', 'z-index': 20 },
             },
             {
                 selector: 'edge.graph-focus',
@@ -732,23 +796,21 @@
         ];
     }
 
-    function coseLayoutOptions(randomize) {
+    /** The force layout of one connected part. Nothing here may depend on fonts, canvas size or chance. */
+    function coseLayoutOptions() {
         return {
             name: 'cose',
             animate: false,
-            randomize: !!randomize,
-            fit: true,
-            padding: 48,
-            nodeDimensionsIncludeLabels: true,
-            componentSpacing: 100,
+            randomize: false,
+            fit: false,
             nodeOverlap: 10,
             gravity: 0.35,
             numIter: 1400,
             nodeRepulsion: function () {
-                return 18000;
+                return 100000;
             },
             idealEdgeLength: function () {
-                return 150;
+                return 90;
             },
         };
     }
@@ -877,6 +939,11 @@
         let initialLoad = null;
         let graphRouteSignal = options.signal || null;
         let destroyed = false;
+        let layoutMode = root.prksResearchGraphLayout.mode();
+        /** Whether the current arrangement has the Research Projects layer. */
+        let arrangedProjects = false;
+        /** The block of records without relationships as arranged, before a person moved a record. */
+        let arrangedLoose = null;
         let resizeFrame = 0;
         let resizeObserver = null;
         const unbinders = [];
@@ -1023,6 +1090,7 @@
             const labelCtx = {
                 hoverEdgeId: hoverEdgeId,
                 selectedEdgeId: selectedEdgeId,
+                selectedNodeEdgeIds: selectionContextIds(snapshot, selectedId, '').edgeIds,
             };
             cy.edges().forEach(function (e) {
                 if (edgeShouldShowCanvasLabel(e.id(), labelCtx)) e.addClass('graph-edge--label-on');
@@ -1338,10 +1406,99 @@
             if (liveCy) liveCy.fit(undefined, 40);
         }
 
-        function rerunLayout() {
-            if (!liveCy) return;
-            const layout = liveCy.layout(coseLayoutOptions(true));
-            layout.run();
+        /** Runs the force layout on one connected part, from `start`. */
+        function forcePart(cy, ids, start) {
+            // Cytoscape pulls towards this point, so the canvas size moves the result but does not change it.
+            const center = { x: cy.height() / 2, y: cy.width() / 2 };
+            const part = cy.collection();
+            ids.forEach(function (id) {
+                const node = cy.getElementById(id);
+                const place = start.get(id);
+                node.position({ x: center.x + place.x, y: center.y + place.y });
+                part.merge(node);
+            });
+            // One pull for each pair: parallel edges need the room between their records.
+            part.merge(part.edgesWith(part).filter(function (edge) {
+                return edge.data('firstOfPair');
+            }));
+            part.layout(coseLayoutOptions()).run();
+            return new Map(ids.map(function (id) {
+                const place = cy.getElementById(id).position();
+                return [id, { x: place.x, y: place.y }];
+            }));
+        }
+
+        function drawLoose(cy, loose) {
+            cy.getElementById(LOOSE_ID).remove();
+            if (!loose) return;
+            cy.add({
+                group: 'nodes',
+                data: { id: LOOSE_ID, ids: loose.ids, width: loose.width, height: loose.height },
+                position: { x: loose.x, y: loose.y },
+                classes: LOOSE_ID,
+                selectable: false,
+                grabbable: false,
+            });
+        }
+
+        /** A record that a person took out of the block leaves it, and one put back returns. */
+        function keepMove(node) {
+            const cy = liveCy;
+            const layout = root.prksResearchGraphLayout;
+            layout.move(layoutMode, node.id(), node.position());
+            if (!arrangedLoose || !arrangedLoose.ids.includes(node.id())) return;
+            const places = new Map(arrangedLoose.ids.map(function (id) {
+                return [id, Object.assign({}, cy.getElementById(id).position())];
+            }));
+            const moved = layout.moved(layoutMode).set(node.id(), places.get(node.id()));
+            cy.batch(function () {
+                drawLoose(cy, layout.blockAt(arrangedLoose, places, moved));
+            });
+            applyGraphFilters(cy, snapshot, filters);
+        }
+
+        /**
+         * Places every record. The type filters hide records in the arrangement and do not change it;
+         * the Research Projects layer is part of it only while it shows.
+         */
+        function arrange() {
+            const cy = liveCy;
+            if (!cy) return;
+            arrangedProjects = !!filters.projects;
+            const shown = visibleGraph(snapshot, Object.assign({}, DEFAULT_FILTERS,
+                { people: true, projects: arrangedProjects }));
+            const layout = root.prksResearchGraphLayout;
+            const arranged = layout.arrange(shown.nodes, shown.edges, layoutMode, function (ids, start) {
+                return forcePart(cy, ids, start);
+            });
+            arrangedLoose = arranged.loose;
+            const plan = layout.withMoved(arranged, layout.moved(layoutMode));
+            cy.batch(function () {
+                plan.places.forEach(function (place, id) {
+                    cy.getElementById(id).position(place);
+                });
+                drawLoose(cy, plan.loose);
+            });
+            updateGraphSummary(applyGraphFilters(cy, snapshot, filters));
+            applySelectionContext(cy);
+            fit();
+        }
+
+        function resetLayout() {
+            root.prksResearchGraphLayout.forgetMoved(layoutMode);
+            arrange();
+        }
+
+        function syncLayoutButton() {
+            const button = queryRole('graph-layout');
+            if (button) button.setAttribute('aria-pressed', String(layoutMode === 'hierarchy'));
+        }
+
+        function toggleHierarchy() {
+            layoutMode = layoutMode === 'hierarchy' ? 'network' : 'hierarchy';
+            root.prksResearchGraphLayout.setMode(layoutMode);
+            syncLayoutButton();
+            arrange();
         }
 
         function focusRole(role) {
@@ -1378,6 +1535,7 @@
         function bindShell(host) {
             liveDom = host && host.querySelector ? host.querySelector('.research-graph') : null;
             if (!liveDom) return;
+            syncLayoutButton();
             listen(liveDom, 'click', function (ev) {
                 const t = ev.target;
                 if (!t || !t.closest) return;
@@ -1404,7 +1562,11 @@
                     return;
                 }
                 if (t.closest('[data-prks-role="graph-reset"]')) {
-                    rerunLayout();
+                    resetLayout();
+                    return;
+                }
+                if (t.closest('[data-prks-role="graph-layout"]')) {
+                    toggleHierarchy();
                     return;
                 }
                 if (t.closest('[data-prks-role="graph-filters-reset"]')) {
@@ -1502,6 +1664,7 @@
         function showFilteredGraph() {
             const vis = applyGraphFilters(liveCy, snapshot, filters);
             updateGraphSummary(vis);
+            if (arrangedProjects !== !!filters.projects) arrange();
             const selectedNodeStillVisible =
                 !selectedId ||
                 vis.nodes.some(function (n) {
@@ -1637,8 +1800,7 @@
                 renderInspector();
                 return;
             }
-            // Layout may finish after a failed variant request. Keep its status
-            // while applying the original focus to the still-visible snapshot.
+            // The first load can fall back after a failed variant request. Its status stays.
             renderStatusMessage();
             selectNode(focus);
         }
@@ -1662,7 +1824,6 @@
             });
             retainLiveGraph();
             observeCanvas(canvas);
-            const cy = liveCy;
             liveCy.on('tap', 'node', function (evt) {
                 const id = evt.target.id();
                 selectNode(id, { center: false });
@@ -1686,15 +1847,17 @@
             liveCy.on('dbltap', 'node', function (evt) {
                 openSelectedRecord(evt.target.id());
             });
-            updateGraphSummary(applyGraphFilters(liveCy, snapshot, filters));
-            pendingFocus = pendingFocus || '';
-            const layout = liveCy.layout(coseLayoutOptions(true));
-            layout.one('layoutstop', function () {
-                if (destroyed || liveCy !== cy) return;
-                applyFocusAfterLayout();
+            liveCy.on('mouseover', 'node', function (evt) {
+                evt.target.addClass('graph-node--named');
             });
-            layout.run();
-            if (!liveCy.nodes().length) applyFocusAfterLayout();
+            liveCy.on('mouseout', 'node', function (evt) {
+                evt.target.removeClass('graph-node--named');
+            });
+            liveCy.on('dragfree', 'node', function (evt) {
+                keepMove(evt.target);
+            });
+            arrange();
+            applyFocusAfterLayout();
         }
 
         function syncFilterInputs() {
@@ -1893,7 +2056,7 @@
             start: start,
             reload: reloadGraph,
             fit: fit,
-            resetLayout: rerunLayout,
+            resetLayout: resetLayout,
             destroy: destroy,
             debug: debug,
             selectNode: selectNode,

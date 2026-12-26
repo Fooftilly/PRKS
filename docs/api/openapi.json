@@ -4535,6 +4535,15 @@
         ],
         "parameters": [
           {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "A Tag name or alias: only the Folders with that Tag."
+          },
+          {
             "name": "If-None-Match",
             "in": "header",
             "required": false,
@@ -12109,6 +12118,99 @@
           },
           "409": {
             "$ref": "#/components/responses/EpochChanged"
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      },
+      "patch": {
+        "operationId": "renamePublisher",
+        "summary": "Rename a Publisher and keep its aliases",
+        "tags": [
+          "publishers"
+        ],
+        "description": "Works keep their publisher text. A former name that a Work still has, or a Saved View searches for, becomes an alias. The new name can be one of the Publisher's own aliases.",
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublisherRenameRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Renamed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublisherRenamed"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Schema or domain refusal (empty name, or a name or alias of another Publisher). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "No such Publisher.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/EpochChanged"
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "503": {
             "$ref": "#/components/responses/UnavailableOrMaintenance"
@@ -28148,7 +28250,7 @@
       },
       "ProcessingImportResult": {
         "additionalProperties": false,
-        "description": "One item's outcome: ``work_id`` when it imported, else ``code`` (and ``item`` when there is one).",
+        "description": "One item's outcome: ``work_id`` and its ``title`` when it imported, else ``code`` (and ``item`` when there is one).",
         "properties": {
           "item_id": {
             "title": "Item Id",
@@ -28168,6 +28270,17 @@
               }
             ],
             "title": "Work Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
           },
           "created": {
             "title": "Created",
@@ -28210,6 +28323,7 @@
           "item_id",
           "ok",
           "work_id",
+          "title",
           "created",
           "code",
           "message",
@@ -28475,7 +28589,7 @@
       },
       "ProcessingItemImported": {
         "additionalProperties": false,
-        "description": "POST /api/processing-items/{id}/import: the Work (201 created, 200 for an import already done).",
+        "description": "POST /api/processing-items/{id}/import: the Work and its title (201 created, 200 for an import already done).",
         "properties": {
           "item_id": {
             "title": "Item Id",
@@ -28483,6 +28597,10 @@
           },
           "work_id": {
             "title": "Work Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
             "type": "string"
           },
           "created": {
@@ -28493,6 +28611,7 @@
         "required": [
           "item_id",
           "work_id",
+          "title",
           "created"
         ],
         "type": "object"
@@ -30052,6 +30171,38 @@
           "name",
           "aliases",
           "work_count"
+        ],
+        "type": "object"
+      },
+      "PublisherRenameRequest": {
+        "description": "PATCH /api/publishers/{id}. Emptiness is a domain refusal, not a schema one.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "PublisherRenamed": {
+        "additionalProperties": false,
+        "description": "PATCH /api/publishers/{id} body.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
         ],
         "type": "object"
       },

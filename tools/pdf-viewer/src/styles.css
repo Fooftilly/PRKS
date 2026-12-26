@@ -249,6 +249,11 @@
     display: none;
 }
 
+/* The panel that this control opens is at the right edge of the reader. */
+.prks-pdf-toolbar__end {
+    margin-inline-start: auto;
+}
+
 .prks-pdf-toolbar__menu {
     box-sizing: border-box;
     position: absolute;

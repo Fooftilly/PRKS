@@ -107,14 +107,15 @@ function fakeCytoscape(opts) {
             this.destroyed = true;
             liveInstances -= 1;
         },
-        layout: function () {
-            return {
-                run: function () {},
-                one: function (_ev, fn) {
-                    if (typeof fn === 'function') fn();
-                    return this;
-                },
+        add: function () {},
+        collection: function () {
+            const part = {
+                merge: function () { return part; },
+                edgesWith: function () { return part; },
+                filter: function () { return part; },
+                layout: function () { return { run: function () {} }; },
             };
+            return part;
         },
         on: function () {
             this._handlers += 1;
@@ -133,8 +134,11 @@ function fakeCytoscape(opts) {
         },
         getElementById: function (id) {
             const hit = nodes.find((n) => n.data.id === id) || edges.find((e) => e.data.id === id);
-            if (!hit) return fakeCollection([]);
-            const found = fakeCollection([{ id: id }]);
+            const found = fakeCollection(hit ? [{ id: id }] : []);
+            found.remove = function () {};
+            let place = { x: 0, y: 0 };
+            found.position = function (to) { return to ? (place = to) : place; };
+            if (!hit) return found;
             found.closedNeighborhood = function () {
                 return { filter: function () { return this; }, boundingBox: function () { return { x1: 0, y1: 0, x2: 28, y2: 28, w: 28, h: 28 }; } };
             };
@@ -266,7 +270,9 @@ sandbox.window = sandbox;
 sandbox.global = sandbox;
 sandbox.root = sandbox;
 
-vm.runInNewContext(src, sandbox);
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(path.join(__dirname, '..', '..', 'frontend', 'js', 'research-graph-layout.js'), 'utf8'), sandbox);
+vm.runInContext(src, sandbox);
 
 const g = sandbox.module.exports;
 
@@ -454,9 +460,18 @@ assert(
 
 assert(
     rows,
-    'node select does not mass-label incident edges',
+    'a selected node labels its own edges',
     g.edgeShouldShowCanvasLabel(mentionEdge.data.id, {
-        selectedNodeId: 'work:W-1',
+        selectedNodeEdgeIds: g.selectionContextIds(fixture, 'work:W-1', '').edgeIds,
+        selectedEdgeId: '',
+        hoverEdgeId: '',
+    }) === true
+);
+assert(
+    rows,
+    'a selected node does not label the other edges',
+    g.edgeShouldShowCanvasLabel(mentionEdge.data.id, {
+        selectedNodeEdgeIds: g.selectionContextIds(fixture, 'position:P-1', '').edgeIds,
         selectedEdgeId: '',
         hoverEdgeId: '',
     }) === false
@@ -465,7 +480,7 @@ assert(
     rows,
     'hovered edge shows canvas label',
     g.edgeShouldShowCanvasLabel(mentionEdge.data.id, {
-        selectedNodeId: 'work:W-1',
+        selectedNodeEdgeIds: {},
         selectedEdgeId: '',
         hoverEdgeId: mentionEdge.data.id,
     }) === true
@@ -474,7 +489,7 @@ assert(
     rows,
     'selected edge shows canvas label',
     g.edgeShouldShowCanvasLabel(mentionEdge.data.id, {
-        selectedNodeId: '',
+        selectedNodeEdgeIds: {},
         selectedEdgeId: mentionEdge.data.id,
         hoverEdgeId: '',
     }) === true

@@ -49,6 +49,8 @@ export interface PrksPdfViewerOptions {
     toolbarLabels?: ToolbarLabels;
     /** Toolbar control. Does not own the drawer session. */
     onAnnotationDrawerToggle?: () => void;
+    /** The toolbar has a size, or a new one: its controls can wrap. */
+    onToolbarResize?: (toolbar: HTMLElement) => void;
     /** Toolbar control. The host owns the page numbering editor. */
     onPageLabelsRequest?: (info: { pageNumber: number; pageCount: number }) => void;
     onError?: (error: Error) => void;

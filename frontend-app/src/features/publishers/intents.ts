@@ -6,6 +6,7 @@ import {
   createPublisher,
   deletePublisher,
   removePublisherAlias,
+  renamePublisher,
 } from '../../api/publishers'
 import { prksQueryClient } from '../../query/client'
 import { prksQueryKeys } from '../../query/keys'
@@ -26,12 +27,14 @@ export type PublishersActionOutcome =
 export interface PublishersIntents {
   openPublisher(name: string): void
   create(name: string): Promise<PublishersActionOutcome>
+  rename(publisherId: string, name: string): Promise<PublishersActionOutcome>
   addAlias(publisherId: string, alias: string): Promise<PublishersActionOutcome>
   removeAlias(publisherId: string, alias: string): Promise<PublishersActionOutcome>
   remove(publisherId: string, name: string): Promise<PublishersActionOutcome>
 }
 
 const CREATE_FAILURE: LiveText = () => t('publishers.error.create')
+const RENAME_FAILURE: LiveText = () => t('publishers.error.rename')
 const ADD_FAILURE: LiveText = () => t('aliases.error.add')
 const REMOVE_ALIAS_FAILURE: LiveText = () => t('aliases.error.remove')
 const DELETE_FAILURE: LiveText = () => t('publishers.error.delete')
@@ -118,6 +121,12 @@ export function browserPublishersIntents(
       const next = String(name || '').trim()
       if (!ownsPublishers(owner, generation) || !next) return quiet()
       return write(() => createPublisher(next), CREATE_FAILURE)
+    },
+
+    async rename(publisherId, name) {
+      const next = String(name || '').trim()
+      if (!ownsPublishers(owner, generation) || !publisherId || !next) return quiet()
+      return write(() => renamePublisher(publisherId, next), RENAME_FAILURE)
     },
 
     async addAlias(publisherId, alias) {

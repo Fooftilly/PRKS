@@ -29,7 +29,8 @@ const modes = [
   { any: true, label: 'savedViews.form.allFields', icon: 'layers' },
   { any: false, label: 'savedViews.form.modeAdvanced', icon: 'sliders-horizontal' },
 ] as const
-const scopeTotal = computed(() => props.projection.results.rows.length)
+const fileTotal = computed(() => props.projection.results.rows.length)
+const scopeTotal = computed(() => fileTotal.value + props.projection.results.folders.length)
 const scopeLabel = computed(() => t('search.result', { count: scopeTotal.value }))
 
 // Switching the draft mode must not change the displayed results or the saved view.
@@ -185,7 +186,7 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
             :text="busy ? t('common.status.loading') : undefined"
           />
         <div class="page-header__actions">
-          <div v-show="scopeTotal" ref="modeHost" class="work-html-slot" data-prks-search-mode-host></div>
+          <div v-show="fileTotal" ref="modeHost" class="work-html-slot" data-prks-search-mode-host></div>
           <PrksButton
             v-if="submitted"
             id="prks-save-view-btn"
@@ -194,7 +195,7 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
             :compact-label="t('search.saveView')"
             @click="intents.saveView()"
           />
-          <fieldset v-show="scopeTotal" data-prks-work-selection-host :disabled="busy"></fieldset>
+          <fieldset v-show="fileTotal" data-prks-work-selection-host :disabled="busy"></fieldset>
         </div>
       </div>
       <div v-if="showForm" class="search-advanced" :class="{ 'search-advanced--all': any }" role="search">

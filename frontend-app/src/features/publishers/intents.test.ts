@@ -93,6 +93,17 @@ describe('Publishers intents', () => {
     expect(client.getQueryState(prksQueryKeys.publishers.inUse())?.isInvalidated).toBe(true)
   })
 
+  it('renames through the typed client and shows the refusal of a taken name', async () => {
+    const calls = stubFetch({ body: { id: 'R/1', name: 'OUP' } }, { status: 400, body: { error: 'publisher name is already used' } })
+    const client = primedClient()
+    const intents = browserPublishersIntents(owner({ generation: 1 }), 1, client)
+    expect((await intents.rename('R/1', ' OUP ')).status).toBe('success')
+    expect(calls).toEqual([{ url: '/api/publishers/R%2F1', method: 'PATCH', body: { name: 'OUP' } }])
+    expect(client.getQueryState(prksQueryKeys.publishers.inUse())?.isInvalidated).toBe(true)
+    expect(shown(await intents.rename('R/1', 'Verso'))).toEqual({ status: 'error', message: 'publisher name is already used' })
+    expect(await intents.rename('R/1', '  ')).toEqual({ status: 'quiet' })
+  })
+
   it('adds and removes aliases on the encoded publisher path', async () => {
     const calls = stubFetch({ body: { status: 'added' } }, { body: { status: 'deleted' } })
     const intents = browserPublishersIntents(owner({ generation: 1 }), 1, primedClient())

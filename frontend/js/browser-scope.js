@@ -368,6 +368,9 @@
                 : null,
             navigation: typeof root.prksNavigationStoredNames === 'function' ? { names: root.prksNavigationStoredNames } : null,
             libraryFilters: typeof root.prksLibraryFilterStoredNames === 'function' ? { names: root.prksLibraryFilterStoredNames } : null,
+            // Record ids and coordinates, no text: a sign-out that keeps the account's work keeps them.
+            researchGraph: typeof root.prksResearchGraphStoredNames === 'function'
+                ? { names: root.prksResearchGraphStoredNames, durable: true } : null,
         };
     }
 

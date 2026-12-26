@@ -674,6 +674,24 @@ class ImportTests(QueueTestCase):
         self.assertEqual(self.count("works"), 0)
         self.assert_refused(items.ITEM_IMPORTED, lambda: self.delete(item["id"]))
 
+    def test_an_import_answers_the_title_of_its_work(self) -> None:
+        typed = self.ready(filename="typed.pdf")
+        self.edit(typed["id"], 0, {"title": " On Computable Numbers "})
+        done = self.import_(typed["id"])
+        self.assertEqual(done.title, "On Computable Numbers")
+        self.sql("UPDATE prks.works SET title = 'Renamed' WHERE id = %s", (done.work_id,))
+        self.assertEqual((self.import_(typed["id"]).title, self.import_(typed["id"]).created), ("Renamed", False))
+
+    def test_an_import_without_a_title_uses_the_file_name(self) -> None:
+        for filename, title in (("sample-paper.pdf", "sample-paper"), ("On v2.1 draft.PDF", "On v2.1 draft"),
+                                (" spaced .pdf", "spaced"), (".pdf", ".pdf"), ("..pdf", "..pdf"), ("noext", "noext")):
+            with self.subTest(filename=filename):
+                item = self.ready(filename=filename)
+                self.edit(item["id"], 0, {"title": "  "})
+                done = self.import_(item["id"])
+                (work,) = self.sql("SELECT title FROM prks.works WHERE id = %s", (done.work_id,))
+                self.assertEqual((done.title, work["title"]), (title, title))
+
     def test_a_deleted_item_is_never_imported(self) -> None:
         item = self.ready()
         self.delete(item["id"])
@@ -793,7 +811,7 @@ class ImportTests(QueueTestCase):
                                   test_key("POST /api/works/{work_id}/merge"))
         marker = require(self.get(item_id))
         self.assertEqual((marker["imported_work_id"], marker["revision"]), (target, before))
-        self.assertEqual(self.import_(item_id), imports.Imported(item_id, target, False))
+        self.assertEqual(self.import_(item_id), imports.Imported(item_id, target, "paper", False))
 
 
 class ImportRaceTests(QueueTestCase):

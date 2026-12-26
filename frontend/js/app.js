@@ -213,6 +213,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initPrksPdfLastPageVisibilityFlush();
     initPrksConceptDetailReturnRefresh();
     initPrksRefusedEditRepaint();
+    initPrksWorkPlacementSettle();
     initMobileWorkNotesLayoutSync();
     if (typeof initPrksHintUi === 'function') initPrksHintUi();
     if (typeof initModalCloseUi === 'function') initModalCloseUi();
@@ -484,6 +485,89 @@ function initPrksRefusedEditRepaint() {
         if (!op || typeof prksRefusedEdit !== 'function' || !prksRefusedEdit(op)) return;
         void prksRepaintRefusedEdit(op);
     });
+}
+
+/** `record` with the Folder and Playlist this device decided for it. */
+function prksPlacePendingWork(record) {
+    let placed = record;
+    if (placed && typeof prksApplyPendingWorkFolders === 'function') {
+        placed = prksApplyPendingWorkFolders([placed])[0];
+    }
+    if (placed && typeof prksApplyPendingWorkPlaylists === 'function') {
+        placed = prksApplyPendingWorkPlaylists([placed])[0];
+    }
+    return placed;
+}
+
+/** Each open page of a Work shows `place(held)`. */
+function prksPlaceOpenWorks(workId, place) {
+    if (typeof prksForEachLiveTabContext !== 'function') return;
+    prksForEachLiveTabContext(function (ctx) {
+        const held = ctx.getEntity ? ctx.getEntity('work') : null;
+        if (!held || String(held.id) !== String(workId)) return;
+        const next = place(held);
+        if (next === held) return;
+        ctx.setEntity('work', next);
+        if (typeof prksRefreshOwnedWorkFolder === 'function') prksRefreshOwnedWorkFolder(ctx, next);
+        if (typeof prksRefreshOwnedWorkPlaylist === 'function') prksRefreshOwnedWorkPlaylist(ctx, next);
+    });
+}
+
+/* The latest read for where a Work is, by its Folder or Playlist. */
+const prksPlacementReads = new Map();
+
+/** The Folder or Playlist (`part`) chosen here shows at once, before the server has it.
+ *  Without a change left to send, the Work is back where PRKS holds it. */
+function prksShowPendingWorkPlacement(workId, part) {
+    if ((part + '_id') in prksPlacePendingWork({ id: workId })) {
+        prksPlacementReads.delete(part + ':' + workId);
+        prksPlaceOpenWorks(workId, prksPlacePendingWork);
+        return;
+    }
+    void prksRestoreWorkPlacement(workId, part).catch(function () {});
+}
+
+/** Open pages of a Work name the Folder or Playlist PRKS holds. A choice or an
+ *  acknowledgement that comes during the read is newer than its answer. */
+async function prksRestoreWorkPlacement(workId, part) {
+    const key = part + ':' + workId;
+    const run = {};
+    prksPlacementReads.set(key, run);
+    try {
+        /* Fresh: a read already in flight can be older than the change that ended. */
+        const read = await prksOfflineReadEntity('work', workId, '/api/works/' + encodeURIComponent(workId),
+            { validate: value => !!value && value.id === workId, requestPolicy: { dedupe: false } });
+        const value = (read && read.value) || prksPendingWorkDetail(
+            prksPendingWorkCreates(await prksSync.store.listOperations()).find(op => op.entity_id === workId));
+        if (!value || prksPlacementReads.get(key) !== run) return;
+        const placed = prksPlacePendingWork(value);
+        const columns = { [part + '_id']: placed[part + '_id'], [part + '_title']: placed[part + '_title'] };
+        prksPlaceOpenWorks(workId, held => Object.assign({}, held, columns));
+    } finally {
+        if (prksPlacementReads.get(key) === run) prksPlacementReads.delete(key);
+    }
+}
+
+function initPrksWorkPlacementSettle() {
+    if (window.__prksWorkPlacementSettleBound) return;
+    if (typeof prksSync === 'undefined' || !prksSync || typeof prksSync.subscribe !== 'function') return;
+    window.__prksWorkPlacementSettleBound = true;
+    prksSync.subscribe(function (event) {
+        const op = event && (event.refused || (event.acknowledged && event.op));
+        if (!op || (op.operation !== 'SET_WORK_FOLDER' && op.operation !== 'SET_WORK_PLAYLIST')) return;
+        void prksSettleWorkPlacement(op, !!event.refused).catch(function () {});
+    });
+}
+
+/** A settled move is no longer pending. A refused one leaves the Work where the server has it. */
+async function prksSettleWorkPlacement(op, refused) {
+    const workId = String(op.entity_id);
+    const part = op.operation === 'SET_WORK_PLAYLIST' ? 'playlist' : 'folder';
+    prksPlacementReads.delete(part + ':' + workId);
+    await Promise.all([prksRefreshPendingWorkFolders(), prksRefreshPendingWorkPlaylists()]);
+    if (!refused) return;
+    if (part === 'playlist') prksClearWorkPlaylistStatus(workId);
+    await prksRestoreWorkPlacement(workId, part);
 }
 
 const prksPersonChipRepaintStarted = new WeakMap();
@@ -2842,16 +2926,34 @@ function prksPresentVueResearchGraph(ctx, contentDiv, detail) {
  * that matched nothing.
  */
 async function prksEffectiveSearchResults(query, tag, options, signal, stale) {
-    const results = await fetchSearch(query, tag, Object.assign({}, options, { signal: signal }));
-    if (stale()) return { rows: [], error: null };
+    const none = { rows: [], folders: [], error: null };
+    const [results, tagged] = await Promise.all([
+        fetchSearch(query, tag, Object.assign({}, options, { signal: signal })),
+        tag ? fetchTaggedFolders(tag, { signal: signal }) : [],
+    ]);
+    if (stale()) return none;
     const error = window.prksConsumeApiError(signal);
-    if (error) return { rows: [], error };
+    if (error) return { ...none, error };
+    const folders = await prksEffectiveTaggedFolders(tagged);
+    if (stale()) return none;
     await prksHydratePendingWorkMetadata();
-    if (stale()) return { rows: [], error: null };
+    if (stale()) return none;
     return {
         rows: typeof prksEffectiveWorksSync === 'function' ? prksEffectiveWorksSync(results) : results,
+        folders,
         error: null,
     };
+}
+
+/** Tagged Folders with this device's pending renames, moves and deletions, each titled by its path. */
+async function prksEffectiveTaggedFolders(tagged) {
+    if (!tagged.length) return tagged;
+    const deleted = prksPendingFolderDeletions(await prksDurableOperationsOrNone());
+    const { rows, source } = await prksEffectiveFolderCatalogue(undefined, { withSource: true });
+    // Only a catalogue that the server just gave proves that a tagged Folder is gone.
+    const byId = new Map((source === 'network' ? rows : tagged.concat(rows)).map(row => [row.id, row]));
+    return tagged.filter(row => byId.has(row.id) && !deleted.has(row.id))
+        .map(row => ({ ...byId.get(row.id), title: prksFolderPathLabel(row.id, byId) }));
 }
 
 function prksRenderRouteLoading(contentDiv, hash) {
@@ -3960,7 +4062,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 }
                 prksFollowSavedViewDetail(ctx, route, view, routeSignal, stale);
                 const mapped = prksSearchQueryCodec.optionsFromDefinition(view.search || {});
-                const { rows, error: searchError } = await prksEffectiveSearchResults(
+                const { rows, folders, error: searchError } = await prksEffectiveSearchResults(
                     mapped.q, mapped.tag, mapped.options, routeSignal, stale);
                 if (stale()) return;
                 prksPresentVueRoute(ctx, contentDiv, 'saved-view-detail', {
@@ -3969,6 +4071,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     viewId: view.id,
                     searchHash: prksSearchQueryCodec.hashFromDefinition(view.search || {}),
                     rows: rows,
+                    folders: folders,
                     error: searchError,
                     generation: generation,
                 });
@@ -4070,7 +4173,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 const author = route.params.author || '';
                 const publisher = route.params.publisher || '';
                 const any = route.params.any || '';
-                const { rows, error: searchError } = await prksEffectiveSearchResults(
+                const { rows, folders, error: searchError } = await prksEffectiveSearchResults(
                     query, tag, { author, publisher, any }, routeSignal, stale);
                 if (stale()) return;
                 publishSidebar({
@@ -4078,13 +4181,14 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     tag,
                     author,
                     publisher,
-                    resultCount: searchError ? null : rows.length,
+                    resultCount: searchError ? null : rows.length + folders.length,
                 });
                 titleOpts = { skipPageEnter: sameSearchWorkspace };
                 prksPresentVueRoute(ctx, contentDiv, 'search', {
                     request: { q: query, tag, author, publisher, any },
                     canonicalHash: route.canonicalHash,
                     rows: rows,
+                    folders: folders,
                     error: searchError,
                     generation: generation,
                 });
@@ -4389,16 +4493,6 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                  * making it wait on a durable read first would delay the whole
                  * Work behind bookkeeping. When the refresh lands it corrects
                  * the record in place rather than holding up the paint. */
-                const prksPlacePendingWork = function (record) {
-                    let placed = record;
-                    if (placed && typeof prksApplyPendingWorkFolders === 'function') {
-                        placed = prksApplyPendingWorkFolders([placed])[0];
-                    }
-                    if (placed && typeof prksApplyPendingWorkPlaylists === 'function') {
-                        placed = prksApplyPendingWorkPlaylists([placed])[0];
-                    }
-                    return placed;
-                };
                 work = prksPlacePendingWork(offlineWork.value);
                 if (workDeleted) {
                     work = null;

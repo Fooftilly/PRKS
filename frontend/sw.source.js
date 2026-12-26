@@ -195,6 +195,7 @@
         '/js/components/positions.js',
         '/js/components/arguments.js',
         '/vendor/cytoscape/cytoscape.min.js',
+        '/js/research-graph-layout.js',
         '/js/components/research-graph.js',
         '/js/components/works-pdf.js',
         // Statically import()ed by works-pdf.js -- needed to boot that module,

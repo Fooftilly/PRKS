@@ -527,6 +527,7 @@ AFFECTED_RULES = (
         "name": "graph",
         "paths": (
             "frontend/js/components/research-graph.js",
+            "frontend/js/research-graph-layout.js",
             "frontend-app/src/features/research-graph/**",
             "backend/domain/research/research_graph.py",
             "tools/research-graph/**",

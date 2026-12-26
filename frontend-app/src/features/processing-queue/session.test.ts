@@ -32,7 +32,7 @@ function api(overrides: Partial<ProcessingQueueApi> = {}): ProcessingQueueApi {
     update: vi.fn(async (_id: string, revision: number, edit: Record<string, string>) =>
       processingItemRow({ revision: revision + 1, draft: { ...processingItemRow().draft!, ...edit } })),
     remove: vi.fn(),
-    importOne: vi.fn(async () => ({ itemId: 'item-1', workId: 'W-7', created: true })),
+    importOne: vi.fn(async () => ({ itemId: 'item-1', workId: 'W-7', title: 'Tide', created: true })),
     importMany: vi.fn(),
     ...overrides,
   } as ProcessingQueueApi

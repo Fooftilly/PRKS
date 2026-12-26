@@ -236,6 +236,7 @@ export async function deleteProcessingItem(id: string): Promise<ProcessingItem> 
 export interface ProcessingItemImported {
   itemId: string
   workId: string
+  title: string
   created: boolean
 }
 
@@ -253,10 +254,10 @@ export async function importProcessingItem(id: string, chosen?: ProcessingImport
     ? { revision: chosen.revision, target_folder_id: chosen.targetFolderId, person_ids: chosen.personIds, tag_ids: chosen.tagIds }
     : { revision: chosen?.revision })
   const payload = record(await prksApiRequest(itemPath(id, '/import'), { method: 'POST', body, readError: readRefusal }))
-  if (!payload || !text(payload.item_id) || !text(payload.work_id) || typeof payload.created !== 'boolean') {
+  if (!payload || !text(payload.item_id) || !text(payload.work_id) || !text(payload.title) || typeof payload.created !== 'boolean') {
     throw new ProcessingItemsResponseError('import answer')
   }
-  return { itemId: payload.item_id, workId: payload.work_id, created: payload.created }
+  return { itemId: payload.item_id, workId: payload.work_id, title: payload.title, created: payload.created }
 }
 
 /** Import several items, each in its own transaction: one result per item, in order. */
@@ -274,6 +275,7 @@ export async function importProcessingItems(ids: readonly string[]): Promise<Pro
       item_id: raw.item_id,
       ok: raw.ok,
       work_id: text(raw.work_id) ? raw.work_id : null,
+      title: text(raw.title) ? raw.title : null,
       created: raw.created === true,
       code: text(raw.code) ? raw.code : null,
       message: text(raw.message) ? raw.message : null,

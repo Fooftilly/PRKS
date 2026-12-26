@@ -725,7 +725,10 @@ interface PrksClassicGlobals {
     runtime?: () => import('./src/lifecycle/editor-recovery/runtime').EditorRecoveryRuntime | null
   }
   prksEffectiveWorkDetailRoles?: unknown
+  /** The Work with the metadata edits this device still has to send. */
+  prksEffectiveWorkSync?: (work: Record<string, unknown>) => Record<string, unknown>
   prksEffectiveWorkSource?: unknown
+  prksEffectiveWorkTags?: (work: Record<string, unknown>, operations: unknown[]) => object[]
   prksEnsureAllGroupsCache?: unknown
   prksEnsureWorkNotesBase?: unknown
   prksExtractYoutubeVideoId?: (url: string) => string
@@ -946,6 +949,7 @@ interface PrksVueGlobals {
     work: Record<string, unknown> | null,
     request?: import('./src/features/work/detail-lifecycle').WorkDetailMountRequest,
   ) => Promise<boolean>
+  prksRefreshWorkHeader?: (ctx: import('./src/features/work/session').WorkDetailPresentOwner, work: Record<string, unknown>) => void
   prksProcessingQueueCount?: (options?: { signal?: AbortSignal }) => Promise<number>
   prksVueApplyWorkMetadataChrome?: (
     ownerTabId: string,

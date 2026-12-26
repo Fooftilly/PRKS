@@ -253,6 +253,21 @@ async function fetchFolders(options = {}) {
         return [];
     }
 }
+/** The Folders with a Tag, as the server has them. A failure is Search's: the two reads are one page. */
+async function fetchTaggedFolders(tagName, options = {}) {
+    const errorOwner = prksApiErrorOwner(options);
+    try {
+        const res = await prksRequest('/api/folders?tag=' + encodeURIComponent(tagName), { signal: prksApiSignal(options) });
+        const data = await prksParseJsonResponse(res, [], 'search', errorOwner);
+        return Array.isArray(data) ? data : [];
+    } catch (e) {
+        if (prksAbortFallback(e)) return [];
+        prksSetApiError('search', 'Search request failed.', '', errorOwner);
+        prksReportApiClientError('search');
+        return [];
+    }
+}
+
 async function fetchFolderDetails(id, options = {}) {
     const errorOwner = prksApiErrorOwner(options);
     try {
@@ -754,7 +769,8 @@ function prksFolderSaveMessage(error, action) {
  * ends -- a Work is in at most ONE folder, so filing, moving and clearing all
  * set the same scalar. Both names are kept so their callers do not change.
  */
-async function prksFileWorkInFolder(workId, folderIdOrNull, still) {
+/** `title` names the Folder where the queue shows this change. */
+async function prksFileWorkInFolder(workId, folderIdOrNull, still, title) {
     const observed = await prksAcknowledgedWorkFolder(workId);
     /* The Work-panel handler's session fence. A failed check is a stale
      * no-op, not an unprepared base: the panel may have moved on while this
@@ -773,18 +789,20 @@ async function prksFileWorkInFolder(workId, folderIdOrNull, still) {
     }
     try {
         await prksSetWorkFolderDurably(
-            workId, folderIdOrNull == null ? '' : String(folderIdOrNull), observed);
+            workId, folderIdOrNull == null ? '' : String(folderIdOrNull), observed,
+            title ? { folder: { title } } : null);
     } catch (error) {
         throw new Error(prksFolderSaveMessage(error, 'localSave.folder.failed.moveFile'));
     }
+    if (typeof prksShowPendingWorkPlacement === 'function') prksShowPendingWorkPlacement(workId, 'folder');
 }
 
 async function addWorkToFolder(folderId, workId, still) {
     return prksFileWorkInFolder(workId, folderId, still);
 }
 
-async function patchWorkFolder(workId, folderIdOrNull, still) {
-    return prksFileWorkInFolder(workId, folderIdOrNull, still);
+async function patchWorkFolder(workId, folderIdOrNull, still, title) {
+    return prksFileWorkInFolder(workId, folderIdOrNull, still, title);
 }
 
 /**
@@ -1747,6 +1765,7 @@ async function fetchResearchGraph(opts) {
 }
 
 window.fetchFolders = fetchFolders;
+window.fetchTaggedFolders = fetchTaggedFolders;
 window.prksWorkspaceMissingRoutes = prksWorkspaceMissingRoutes;
 window.fetchTags = fetchTags;
 window.prksMarkResearchGraphCoreChanged = prksMarkResearchGraphCoreChanged;

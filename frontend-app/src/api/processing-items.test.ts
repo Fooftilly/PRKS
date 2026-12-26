@@ -95,7 +95,7 @@ describe('Processing queue client', () => {
   })
 
   it('binds Save and import to the saved revision and keeps plain imports unversioned', async () => {
-    const response = { item_id: 'a', work_id: 'W-1', created: true }
+    const response = { item_id: 'a', work_id: 'W-1', title: 'Tide', created: true }
     const saved = stub(201, response)
     await importProcessingItem('a', { revision: 2 })
     expect(JSON.parse(saved()[1].body as string)).toEqual({ revision: 2 })
@@ -106,8 +106,8 @@ describe('Processing queue client', () => {
 
   it('answers a result per item for a batch', async () => {
     const call = stub(200, { results: [
-      { item_id: 'a', ok: true, work_id: 'W-1', created: true, code: null, message: null, item: null },
-      { item_id: 'b', ok: false, work_id: null, created: false, code: 'PROCESSING_ITEM_DELETED', message: 'The item has been deleted.', item: null },
+      { item_id: 'a', ok: true, work_id: 'W-1', title: 'Tide', created: true, code: null, message: null, item: null },
+      { item_id: 'b', ok: false, work_id: null, title: null, created: false, code: 'PROCESSING_ITEM_DELETED', message: 'The item has been deleted.', item: null },
     ] })
     const results = await importProcessingItems(['a', 'b'])
     expect(results.map((one) => [one.item_id, one.ok, one.work_id, one.message])).toEqual([

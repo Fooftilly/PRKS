@@ -96,7 +96,7 @@
   },
   "search": {
     "title": "Search",
-    "tag": "Files tagged {{tag}}.",
+    "tag": "Files and folders tagged {{tag}}.",
     "tagAuthor": "Filtered by author {{author}}.",
     "tagPublisher": "Filtered by publisher {{publisher}}.",
     "queryAuthorPublisher": "Keywords {{q}}, author {{author}}, and publisher {{publisher}}.",

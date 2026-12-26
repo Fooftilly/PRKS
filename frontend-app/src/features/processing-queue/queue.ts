@@ -63,7 +63,7 @@ export interface ProcessingQueueOption {
 /** One finished import, for the page to link to the Work. */
 export interface ProcessingImported {
   itemId: string
-  filename: string
+  title: string
   workId: string
 }
 
@@ -140,6 +140,13 @@ export function repaintDraft<T extends Record<string, string>>(shown: T, submitt
     if (shown[key] !== submitted[key]) next[key] = shown[key]
   }
   return next
+}
+
+/** The title an import gives a Work whose draft has none (`backend/domain/processing/imports.py`). */
+export function titleFromFilename(filename: string): string {
+  const dot = filename.lastIndexOf('.')
+  const stem = /[^.]/.test(filename.slice(0, Math.max(dot, 0))) ? filename.slice(0, dot) : filename
+  return stem.trim()
 }
 
 export function isPdfFile(file: File): boolean {
@@ -352,7 +359,6 @@ export class ProcessingQueue {
   }
 
   async importOne(id: string, revision?: number): Promise<void> {
-    const filename = this.state.items.find((one) => one.id === id)?.original_filename ?? ''
     // The server imports the saved draft; never discard edits typed while saving.
     if (this.state.dirty.has(id)) return
     // The server imports the saved draft and the card leaves on success, so
@@ -364,7 +370,7 @@ export class ProcessingQueue {
     })
     if (!done) return
     this.drop(id)
-    this.state.imported = [...this.state.imported, { itemId: id, filename, workId: done.workId }]
+    this.state.imported = [...this.state.imported, { itemId: id, title: done.title, workId: done.workId }]
     this.count()
   }
 
@@ -396,7 +402,6 @@ export class ProcessingQueue {
     // The server imports the saved draft: a card with unsaved edits would lose them
     // (the page disables the batch and says so; each such card shows its own notice).
     if (ids.some((id) => this.state.dirty.has(id))) return
-    const names = new Map(this.state.items.map((one) => [one.id, one.original_filename]))
     for (const id of ids) {
       this.state.busy.set(id, 'batch')
       delete this.state.errors[id]
@@ -406,7 +411,7 @@ export class ProcessingQueue {
       for (; at < ids.length; at += PROCESSING_IMPORT_BATCH_LIMIT) {
         const chunk = ids.slice(at, at + PROCESSING_IMPORT_BATCH_LIMIT)
         const results = await this.write(() => this.api.importMany(chunk).finally(markImportSent))
-        this.applyImports(results, names)
+        this.applyImports(results)
       }
     } catch (error) {
       noteFinalPrksTransportFailure(error)
@@ -421,12 +426,12 @@ export class ProcessingQueue {
     }
   }
 
-  private applyImports(results: readonly ProcessingImportResult[], names: ReadonlyMap<string, string>): void {
+  private applyImports(results: readonly ProcessingImportResult[]): void {
     for (const result of results) {
       if (result.ok && result.work_id) {
         this.drop(result.item_id)
         this.state.imported = [...this.state.imported,
-          { itemId: result.item_id, filename: names.get(result.item_id) ?? '', workId: result.work_id }]
+          { itemId: result.item_id, title: result.title ?? '', workId: result.work_id }]
         continue
       }
       if (result.item) this.place(result.item)

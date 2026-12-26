@@ -58,6 +58,11 @@ def catalog(db: Database, ctx: RequestContext) -> list[dict[str, Any]]:
     return library_query(db, ctx, folders.catalog)
 
 
+def tagged(db: Database, ctx: RequestContext, label: str) -> list[dict[str, Any]]:
+    """The Folders with the Tag whose name or alias is ``label``."""
+    return library_query(db, ctx, lambda scope: folders.tagged(scope, label))
+
+
 def detail(db: Database, ctx: RequestContext, folder_id: str) -> Optional[dict[str, Any]]:
     """One Folder with its children, parent, Works and Tags, or ``None``."""
 
