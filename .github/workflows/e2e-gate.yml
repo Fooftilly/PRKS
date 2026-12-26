@@ -4,6 +4,8 @@ on:
   pull_request:
     branches:
       - master
+    # The label full-e2e starts the full suite. A run for any other label skips every job.
+    types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
     inputs:
       profile:
@@ -51,16 +53,18 @@ concurrency:
   # A re-run (attempt > 1) keeps the event of its original commit, so in the PR
   # group it would cancel the run for a newer head. Re-runs get a group of their
   # own, keyed by their commit. Dispatch re-runs stay in the serial dispatch group.
-  group: e2e-gate-${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && format('dispatch-j{0}-', inputs.local_jobs) || '' }}${{ github.event_name != 'workflow_dispatch' && github.run_attempt != '1' && format('rerun-{0}-', github.event.pull_request.head.sha || github.sha) || '' }}${{ github.event.pull_request.number || github.ref }}
+  # Another label's run has a group of its own, so it cancels nothing.
+  group: e2e-gate-${{ github.workflow }}-${{ github.event.action == 'labeled' && github.event.label.name != 'full-e2e' && format('label-{0}-', github.run_id) || '' }}${{ github.event_name == 'workflow_dispatch' && format('dispatch-j{0}-', inputs.local_jobs) || '' }}${{ github.event_name != 'workflow_dispatch' && github.run_attempt != '1' && format('rerun-{0}-', github.event.pull_request.head.sha || github.sha) || '' }}${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
   review-gate:
     # Review-aware CI (docs/review-aware-ci.md). A deferral fails this job
     # and every required gate of this workflow; it never skips one. Keep
-    # this job identical in every gated workflow.
+    # this job identical in every gated workflow, but for the label condition.
     name: Review-aware CI
     if: >-
+      (github.event.action != 'labeled' || github.event.label.name == 'full-e2e') &&
       github.event_name == 'pull_request' &&
       github.event.pull_request.base.ref == 'master' &&
       (vars.PRKS_REVIEW_AWARE_CI == 'observe' || vars.PRKS_REVIEW_AWARE_CI == 'enforce')
@@ -116,10 +120,12 @@ jobs:
     permissions:
       contents: read
     name: E2E plan
+    if: ${{ github.event.action != 'labeled' || github.event.label.name == 'full-e2e' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
       run: ${{ steps.plan.outputs.run }}
+      push_set: ${{ steps.plan.outputs.push_set }}
       mode: ${{ steps.plan.outputs.mode }}
       reason: ${{ steps.plan.outputs.reason }}
       features: ${{ steps.plan.outputs.features }}
@@ -161,8 +167,14 @@ jobs:
         shell: bash
         env:
           PRKS_E2E: "1"
-          # Full E2E for shipped frontend changes, not unrelated PRs.
-          PRKS_E2E_CI_FRONTEND_FULL: "1"
+          # A change that needs browser tests runs all of them, not only its features.
+          PRKS_E2E_CI_COMPLETE: "1"
+          # A pull request runs the push set until it has the label. Dependabot
+          # pull requests need no label: nobody works on them between pushes.
+          PRKS_E2E_CI_PUSH_SET: >-
+            ${{ github.event_name == 'pull_request' &&
+            !contains(github.event.pull_request.labels.*.name, 'full-e2e') &&
+            github.event.pull_request.user.login != 'dependabot[bot]' && '1' || '' }}
           # Only manual runs expose the width input; the planner owns validation.
           PRKS_E2E_CI_MANUAL_SHARDS: ${{ github.event_name == 'workflow_dispatch' && inputs.shard_count || '' }}
           PRKS_E2E_CI_MANUAL_JOBS: ${{ github.event_name == 'workflow_dispatch' && inputs.local_jobs || '' }}
@@ -207,6 +219,9 @@ jobs:
                   raise SystemExit(
                       "affected plan selected zero/unknown tests (fail closed)"
                   )
+          push_set = plan.get("push_set", False)
+          if type(push_set) is not bool or (push_set and mode != "affected"):
+              raise SystemExit("malformed ci-plan push_set")
           matrix = plan.get("matrix") or {}
           include = matrix.get("include") or []
           if mode == "skip" and include:
@@ -225,6 +240,7 @@ jobs:
           with open(out, "a", encoding="utf-8") as handle:
               handle.write("run=%s\n" % run)
               handle.write("mode=%s\n" % mode)
+              handle.write("push_set=%s\n" % ("true" if push_set else "false"))
               handle.write("reason=%s\n" % reason)
               handle.write("features=%s\n" % features_json)
               handle.write("test_count=%s\n" % count_s)
@@ -261,7 +277,10 @@ jobs:
     # it is built once per set of inputs. It runs beside the plan: a restored
     # build costs less than the time every browser job would wait for it.
     needs: review-gate
-    if: ${{ !cancelled() && needs.review-gate.outputs.defer != 'true' }}
+    if: >-
+      !cancelled() &&
+      needs.review-gate.outputs.defer != 'true' &&
+      (github.event.action != 'labeled' || github.event.label.name == 'full-e2e')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -579,12 +598,17 @@ jobs:
   e2e-result:
     permissions:
       contents: read
-    name: Full E2E gate
+    # The ruleset requires "Full E2E gate", and GitHub accepts a passed or a
+    # skipped job of that name. A run without the full plan MUST use another
+    # name, so that the required check stays missing.
+    name: ${{ needs.e2e-plan.outputs.push_set == 'true' && 'E2E push set (the label full-e2e runs all tests)' || github.event.action == 'labeled' && github.event.label.name != 'full-e2e' && 'E2E gate (other label)' || 'Full E2E gate' }}
     needs: [e2e-plan, review-gate, e2e, e2e-pointer]
     # Skip when this workflow run was cancelled (concurrency cancel-in-progress
     # on a superseding push). otherwise always() still runs the aggregator with
     # needs.*.result == cancelled and falsely fails the required-check-shaped gate.
-    if: always() && !cancelled()
+    if: >-
+      always() && !cancelled() &&
+      (github.event.action != 'labeled' || github.event.label.name == 'full-e2e')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
