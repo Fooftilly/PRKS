@@ -39,7 +39,7 @@ class DurablePositionTests(unittest.TestCase):
 
     # ---- harness ------------------------------------------------------------
 
-    def start(self):
+    def start(self, index=True):
         server = AppServer(seed_fn=seed_positions_library)
         self.addCleanup(server.stop_later); server.start()
         page, context, collector = open_app_page(_BROWSER, server.origin,
@@ -47,8 +47,9 @@ class DurablePositionTests(unittest.TestCase):
         self.addCleanup(context.close)
         self.addCleanup(lambda: self.assertEqual(collector.pageerrors, []))
         o._wait_sw_active(page)
-        self.index(page)
-        o._wait_list_cached(page, 'positions:index')
+        if index:
+            self.index(page)
+            o._wait_list_cached(page, 'positions:index')
         return server, page, context
 
     def index(self, page):
@@ -271,6 +272,22 @@ class DurablePositionTests(unittest.TestCase):
         o._wait_content_contains(page, 'Renamed For Argument', timeout=30000)
 
     # ---- deletion -----------------------------------------------------------
+
+    def test_an_offline_argument_names_a_position_opened_without_the_list(self):
+        from playwright.sync_api import expect
+
+        server, page, context = self.start(index=False)
+        self.prepare(page, server.ids['position_a'])
+        self.offline(page, context)
+        page.locator('#prks-position-new-argument').click()
+        page.locator('.prks-modal-prompt__input').fill('Answered offline')
+        page.locator('#prks-modal-confirm-ok').click()
+        targets = page.locator(
+            "[data-prks-argument-detail-view] section[aria-labelledby='prks-arg-targets-h'] .prks-research-row")
+        expect(targets).to_contain_text(server.ids['position_a_name'])
+        self.assertNotIn(server.ids['position_a'], targets.inner_text())
+        self.reconnect(page, context)
+        self.drained(page)
 
     def test_deleting_a_position_offline_is_a_tombstone(self):
         server, page, context = self.start()

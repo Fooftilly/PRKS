@@ -1598,9 +1598,22 @@ async function prksEffectiveArgumentCatalogue(ops) {
     return await prksEffectiveArgumentRows(rows, ops);
 }
 
+/** One Position or Argument as its own page reads it, or null when this device does not hold it. */
+async function prksNamedRecord(id, isPosition, ops) {
+    const kind = isPosition ? 'position' : 'argument';
+    const read = await prksOfflineDetailFetch(kind, id, '/api/' + kind + 's/' + encodeURIComponent(id), null, {
+        domain: isPosition ? PRKS_POSITIONS_DOMAIN : PRKS_ARGUMENTS_DOMAIN,
+        preferCacheWhenOffline: true,
+        validate: value => (isPosition ? prksIsPositionShape(value, id) : prksIsArgumentShape(value, id)),
+    }).catch(() => null);
+    if (!read || !read.value) return null;
+    const overlay = isPosition ? prksEffectivePositionDetail : prksEffectiveArgumentDetail;
+    return overlay(read.value, ops);
+}
+
 /**
  * Names for the rows an unsent change put on an Argument or Position page.
- * The change carries ids only; the cached lists hold the names.
+ * The change carries ids only; the cached lists and pages hold the names.
  */
 async function prksNameArgumentRows(rows, ops) {
     if (!Array.isArray(rows)) return rows;
@@ -1611,9 +1624,13 @@ async function prksNameArgumentRows(rows, ops) {
         unnamed.some(row => !isPosition(row)) ? prksEffectiveArgumentCatalogue(ops) : [],
         unnamed.some(isPosition) ? prksEffectivePositionCatalogue(ops) : [],
     ]);
+    const inList = row => ((isPosition(row) ? positions : args) || []).find(item => item && item.id === row.id);
+    // A record that was opened by its address can be here without its list.
+    const details = new Map(await Promise.all(unnamed.filter(row => !inList(row)).map(
+        async row => [row, await prksNamedRecord(row.id, isPosition(row), ops)])));
     return rows.map(row => {
         if (!row || row.name) return row;
-        const known = ((isPosition(row) ? positions : args) || []).find(item => item && item.id === row.id);
+        const known = inList(row) || details.get(row);
         if (!known) return row;
         return Object.assign({}, row, { name: known.name }, isPosition(row) ? {} : { kind: known.kind });
     });
