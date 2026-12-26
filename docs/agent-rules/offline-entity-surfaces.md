@@ -43,14 +43,14 @@ starts both Graph-domain invalidations without awaiting either best-effort sweep
 generations preserve core after a People-only edit. Stale in-flight GETs cannot
 repopulate invalidated snapshots; cleanup failure blocks only the affected domain.
 
-- Core + People: Concept create/update/delete/parents; Position
+- Core + People: Concept create/update/delete/parents, aliases included; Position
   create/update/delete; Argument create/update/delete/sources/targets; every
   successful Research Notes save (including stale UI completions); Work
   metadata/display save through `prksMarkWorkTitleChanged()`; successful Work delete.
 - People only: Person canonical first/last-name changes; existing Work Author
   role changes through `prksMarkWorkRoleChanged()` (credit-name edits may
   conservatively invalidate too).
-- Neither: Concept aliases; non-name Person edits; ordinary Person creation;
+- Neither: non-name Person edits; ordinary Person creation;
   non-Author roles; Person Groups/memberships; Playlists/reorder; Work
   status/folders/tags/progress outside the conservative metadata-save helper;
   managed PDF save/annotations; plain Work creation, including Author roles on
