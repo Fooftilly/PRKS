@@ -924,29 +924,37 @@ function prksRenderResearchNotesLinks(plainText, refs, titleLowerToId, persons) 
  * The records the preview can link: the references the server resolved for a
  * saved note, and the Concepts and Arguments this editor holds. The server
  * indexes a note after it saves it, so its references can be an older note's.
+ * They come last, and win: what the editor holds can name a deleted Concept.
  */
 function prksPreviewResearchRefs(ctx, work) {
     const live = ctx && ctx.getEntity ? ctx.getEntity('work') : null;
     const refs = (live && live.id === work.id && live.research_refs) || work.research_refs || {};
     const held = (name) => (ctx && ctx.getResource && ctx.getResource(name)) || [];
     return {
-        concepts: (refs.concepts || []).concat(held('conceptHintList')),
-        arguments: (refs.arguments || []).concat(held('argumentHintList')),
+        concepts: held('conceptHintList').concat(refs.concepts || []),
+        arguments: held('argumentHintList').concat(refs.arguments || []),
     };
 }
 
-/** Saving a note creates the Concepts it names first: an open preview is painted again with them. */
+/**
+ * Saving a note creates the Concepts it names first: an open preview is painted
+ * again with them. A name the server has not resolved for this note is read
+ * once, also when the editor holds a Concept of that name: that one can be gone.
+ */
 async function prksLoadConceptsNamedByNote(ctx, notes, work, generation) {
-    const known = new Set();
-    prksPreviewResearchRefs(ctx, work).concepts.forEach(function (concept) {
-        [concept.name].concat(concept.aliases || []).forEach(name => known.add(prksNormalizeConceptKey(name || '')));
-    });
-    const named = prksParseResearchMarkup(notes.editor.value()).conceptRefs;
+    const keysOf = concepts => new Set((concepts || []).flatMap(concept =>
+        [concept.name].concat(concept.aliases || []).map(name => prksNormalizeConceptKey(name || ''))));
+    const named = prksParseResearchMarkup(notes.editor.value()).conceptRefs.map(ref => prksNormalizeConceptKey(ref.name));
     if (!named.length) return;
-    if (!named.every(ref => known.has(prksNormalizeConceptKey(ref.name)))) {
+    const live = ctx.getEntity('work');
+    const resolved = keysOf(((live && live.id === work.id && live.research_refs) || work.research_refs || {}).concepts);
+    const read = notes.conceptsRead || (notes.conceptsRead = new Set());
+    if (!named.every(key => resolved.has(key) || read.has(key))) {
         const concepts = await fetchConcepts();
         if (!concepts.length || !prksWorkNotesSessionLive(ctx, notes, generation)) return;
         ctx.setResource('conceptHintList', concepts);
+        const listed = keysOf(concepts);
+        named.filter(key => listed.has(key)).forEach(key => read.add(key));
     }
     const wrap = ctx.query('.work-notes-editor-wrap');
     const preview = wrap && wrap.querySelector('.editor-preview-active, .editor-preview-active-side');

@@ -8,6 +8,7 @@ const page = window as unknown as {
   prksBuildWikiPersonMap: (persons: object[]) => unknown
   prksBuildWikiAutocompletePersonList: (persons: object[]) => Row[]
   prksLoadConceptsNamedByNote: (ctx: object, notes: object, work: object, generation: number) => Promise<void>
+  prksPreviewResearchRefs: (ctx: object, work: object) => object
   prksRenderResearchNotesLinks: (text: string, refs: object, titles: object, persons?: unknown) => string
 }
 
@@ -42,6 +43,30 @@ it('paints an open preview again when another reader already brought the new Con
   await page.prksLoadConceptsNamedByNote(ctx, notes, work, 1)
   expect(wrap.querySelector('a')?.textContent).toBe('Care')
   expect(read).not.toHaveBeenCalled()
+})
+
+it('links the new Concept when the editor still holds a deleted one of the same name', async () => {
+  const held: Record<string, unknown> = { conceptHintList: [{ id: 'C-gone', name: 'Care' }] }
+  const read = vi.fn(async () => [{ id: 'C-new', name: 'Care' }])
+  vi.stubGlobal('fetchConcepts', read)
+  vi.stubGlobal('prksResearchNotesMayPaint', () => true)
+  const work = { id: 'W1', research_refs: { concepts: [] as object[] } }
+  const notes = { workId: 'W1', editor: { value: () => '[[concept:Care]]', options: { previewRender: () => '' } } }
+  const ctx = {
+    getEntity: () => work, getResource: (name: string) => name === 'workNotes' ? notes : held[name],
+    setResource: (name: string, value: unknown) => { held[name] = value }, query: () => null,
+  }
+  const target = () => {
+    const host = document.createElement('div')
+    host.innerHTML = page.prksRenderResearchNotesLinks('[[concept:Care]]', page.prksPreviewResearchRefs(ctx, work), {})
+    return host.querySelector('a')?.getAttribute('href')
+  }
+  await page.prksLoadConceptsNamedByNote(ctx, notes, work, 1)
+  await page.prksLoadConceptsNamedByNote(ctx, notes, work, 1)
+  expect([target(), read.mock.calls.length]).toEqual(['#/concepts/C-new', 1])
+  held.conceptHintList = [{ id: 'C-gone', name: 'Care' }]
+  work.research_refs.concepts = [{ id: 'C-new', name: 'Care' }]
+  expect(target()).toBe('#/concepts/C-new')
 })
 
 describe('a [[name]] link in Research Notes', () => {
