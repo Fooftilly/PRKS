@@ -14,6 +14,9 @@ mdurl==0.1.2
 # Pinned HTTP client for the read-only GitHub E2E cost comparator (#740).
 requests==2.34.2
 
+# Installs the CI Python environment (scripts/ci/install_pinned_python.py).
+uv==0.14.0
+
 # Line + branch coverage for SonarCloud (#1373). Installed only by the
 # SonarCloud workflow's coverage jobs; not in the Test Gate or production.
 coverage==7.18.0

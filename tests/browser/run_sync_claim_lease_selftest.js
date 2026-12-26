@@ -581,7 +581,22 @@ async function relayStaysInItsScope() {
     assert.deepEqual(heard, [['same', 'op-1'], ['same', 'queue']], 'a retired scope relays nothing');
 }
 
+async function aStoppedRuntimeStartsNoTimer() {
+    const w = world();
+    const a = w.tab('A');
+    await a.store.coalesceWorkTag('W-R', tag.id, true, false, 0, tag);
+    void a.runtime.wake();
+    await waitFor(() => a.calls.length === 1, 'A sends');
+    a.runtime.stop();
+    a.calls[0].reject(new TypeError('offline'));
+    await settle();
+    w.clock.now += 10 * MINUTES;
+    await new Promise(resolve => setTimeout(resolve, 10 * MINUTES));
+    assert.equal(a.calls.length, 1, 'a request that fails after the stop is not retried');
+}
+
 async function main() {
+    await aStoppedRuntimeStartsNoTimer();
     await liveClaimIsNotTaken();
     await deadClaimIsRecovered();
     await lostClaimAcksLate();

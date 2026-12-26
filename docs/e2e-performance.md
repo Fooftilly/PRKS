@@ -6,7 +6,7 @@ How per-test E2E cost is measured and what the rules are for changing it. Suite-
 
 Each browser test:
 
-1. creates fresh temporary storage and a fresh PostgreSQL database, seeded through the domain commands (`tests/e2e/postgres_identity.py`);
+1. creates fresh temporary storage and a fresh PostgreSQL database, seeded through the domain commands (`tests/e2e/postgres_identity.py`), with the text and thumbnails of the seeded PDFs already stored, so that only the PDFs a test adds start a child process;
 2. launches a fresh `prks_app.py --testing` process and polls it until ready. The process is forked from `tests/e2e/server_zygote.py`, which has only imported the server's modules, so the test does not pay for the interpreter start and the imports. A coverage-map recording run, or a platform without Linux pidfds, starts `python prks_app.py` instead;
 3. opens a fresh browser context and installs the `PageCollector` (page errors, console errors, failed requests, 5xx answers and requests to another origin). Chromium is launched with `network_guard_proxy()`, so a request to a non-loopback host fails inside the browser. The collector aborts a request to another loopback origin with a route that matches only those URLs;
 4. loads `/#/folders` and waits for the real shell (`#sidebar`, `.prks-folder-library`, the canonical hash);
