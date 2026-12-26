@@ -1519,7 +1519,8 @@
             filters = Object.assign({}, routeFilters, { people: filters.people });
             syncFilterInputs();
             showFilteredGraph();
-            if (filters.people !== routeFilters.people) void reloadGraph(routeFilters.people);
+            const people = requestedPeople !== null ? requestedPeople : filters.people;
+            if (people !== routeFilters.people) void reloadGraph(routeFilters.people);
         }
 
         function graphStageMarkup() {

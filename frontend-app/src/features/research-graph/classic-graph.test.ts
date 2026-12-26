@@ -172,6 +172,21 @@ describe('the map', () => {
     expect([filter('people').checked, filter('concepts').checked, shown(map, 'concept:C1')]).toEqual([true, true, 'element'])
   })
 
+  it('resets a People choice that is still being read', async () => {
+    await openGraph()
+    filter('works').click()
+    let answer: (value: unknown) => void = () => {}
+    load.mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
+    filter('people').click()
+    await nextTick()
+    role('graph-filters-reset').click()
+    answer({ snapshot, source: 'server', cachedAt: null })
+    await settled()
+    expect([filter('people').checked, filter('works').checked]).toEqual([false, true])
+    await reopen()
+    expect(filter('people').checked).toBe(false)
+  })
+
   it('shows a focused record of a kind that is filtered out', async () => {
     await openGraph()
     filter('works').click()
