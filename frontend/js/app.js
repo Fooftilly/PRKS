@@ -1651,6 +1651,7 @@ async function prksNameArgumentSources(sources) {
 async function prksArgumentsCitingWork(workId) {
     const ops = await prksDurableOperationsOrNone();
     prksSetPendingArgumentNames(ops);
+    prksSetPendingPositionNames(ops);
     const listed = prksResolveOfflineArgumentIndex(await prksOfflineListFetch(
         PRKS_ARGUMENTS_LIST_KEY, '/api/arguments', undefined,
         { domain: PRKS_ARGUMENTS_DOMAIN, validate: prksIsArgumentIndexShape }));
@@ -1658,7 +1659,8 @@ async function prksArgumentsCitingWork(workId) {
         .filter(row => (row.sources || []).some(source => source.work_id === workId));
     if (!listed && !citing.length) return null;
     return await Promise.all(citing.map(async row => Object.assign({}, row, {
-        targets: prksApplyPendingArgumentNamesToTargets(await prksNameArgumentRows(row.targets, ops)),
+        targets: prksApplyPendingPositionNamesToTargets(prksApplyPendingArgumentNamesToTargets(
+            await prksNameArgumentRows(row.targets, ops))),
     })));
 }
 

@@ -7,6 +7,7 @@ interface QueuedOperation {
   readonly op_id?: unknown
   readonly operation?: unknown
   readonly status?: unknown
+  readonly payload?: unknown
 }
 
 /** Operations that change which Arguments cite a Work, or what their rows say. */
@@ -26,7 +27,8 @@ async function queuedChanges(): Promise<string> {
   const rows = await window.prksSync?.store?.listOperations?.()
   return (Array.isArray(rows) ? (rows as QueuedOperation[]) : [])
     .filter((row) => changesRows(row.operation))
-    .map((row) => `${row.op_id} ${row.status}`)
+    // A later edit can replace the payload of a queued row in place.
+    .map((row) => `${row.op_id} ${row.status} ${JSON.stringify(row.payload)}`)
     .join('\n')
 }
 

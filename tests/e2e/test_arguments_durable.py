@@ -452,6 +452,9 @@ class DurableArgumentTests(unittest.TestCase):
         server, page, context = self.start()
         work, unvisited = server.ids["work_a"], server.ids["argument_unvisited"]
         self.prepare(page, unvisited)
+        position = server.ids["position_a"]
+        page.evaluate("id => prksNavigate('#/positions/' + id)", position)
+        o._wait_entity_cached(page, "position", position)
         page.evaluate("id => prksNavigate('#/works/' + id)", work)
         section = page.locator("[data-prks-work-arguments]")
         cited = section.locator("a[href='#/arguments/%s']" % server.ids["argument_a"])
@@ -465,6 +468,11 @@ class DurableArgumentTests(unittest.TestCase):
         page.evaluate("args => putArgumentSources(args.id, [{work_id: args.work, pages: '7'}])",
                       {"id": unvisited, "work": work})
         expect(added).to_contain_text("pp. 7")
+        page.evaluate("""async ({id, position}) => {
+            await putArgumentTargets(id, [{type: 'position', id: position, verdict_id: 'supports'}]);
+            await updatePosition(position, {name: 'Renamed offline'});
+        }""", {"id": unvisited, "position": position})
+        expect(added).to_contain_text("Renamed offline")
         self.reconnect(page, context); self.drained(page)
         expect(added).to_contain_text("pp. 7")
         page.evaluate("id => putArgumentSources(id, [])", unvisited)
