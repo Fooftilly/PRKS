@@ -451,7 +451,8 @@ def latest_runs(client: GitHub, pr: dict) -> dict[str, dict]:
     """The newest run of each gated workflow for this pull request's current head.
 
     One run list holds every workflow's runs of the head. Another pull
-    request can have the same head SHA, so its runs are left out.
+    request can have the same head SHA, so its runs are left out. A run
+    whose every job was skipped (another label's E2E run) tested nothing.
     """
     head = (pr.get("head") or {}).get("sha") or ""
     found: list[dict] = []
@@ -476,7 +477,7 @@ def latest_runs(client: GitHub, pr: dict) -> dict[str, dict]:
         raise ReviewLookupError("the run list is incomplete")
     newest: dict[str, dict] = {}
     for run in found:
-        if run_belongs_to(run, pr, client.repo) is not None:
+        if run_belongs_to(run, pr, client.repo) is not None or run.get("conclusion") == "skipped":
             continue
         key = workflow_path(run)
         if key not in newest or (run.get("created_at") or "", run.get("id") or 0) > (
