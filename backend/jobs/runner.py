@@ -5,7 +5,8 @@ transaction, extends the lease from a heartbeat thread while it runs, and
 then records the outcome with the lease-fenced statements of
 :mod:`backend.jobs.queue`: ``succeeded``; a handled failure (``queued`` again
 with backoff, ``cancelled`` in favour of a queued twin, or ``failed`` once
-attempts are exhausted); or nothing at all when the lease was lost, in which
+attempts are exhausted); a refusal because the Library is in maintenance
+(``queued`` again after :data:`MAINTENANCE_DELAY`, no attempt spent); or nothing at all when the lease was lost, in which
 case the result is discarded.
 
 **Every transaction a handler opens is fenced** by the job's lease, and a
@@ -47,7 +48,13 @@ from typing import Any, Optional, TypeVar
 
 from backend.db.database import Database, Isolation, Transaction
 from backend.db.library_isolation import InstanceScope, enter_instance_scope
-from backend.domain.identity.authorization import Capability, record_grant, record_privilege_refusal
+from backend.domain.identity.authorization import (
+    AccessRefused,
+    Capability,
+    Refusal,
+    record_grant,
+    record_privilege_refusal,
+)
 from backend.domain.identity.library_scope import LibraryScope, library_command
 from backend.domain.identity.request_context import RequestContext
 from backend.jobs import queue
@@ -58,6 +65,10 @@ from backend.runtime import security_events
 LOGGER = logging.getLogger("prks.jobs")
 
 T = TypeVar("T")
+
+#: How soon a job refused by a Library in maintenance is claimed again. A restore holds
+#: the Library only from its drain to its commit, so a failure's backoff would outlast it.
+MAINTENANCE_DELAY = timedelta(seconds=1)
 
 # Two statements: lock the job row first, then read the clock. A single
 # SELECT computes its output before LockRows waits for the row lock, and
@@ -75,6 +86,7 @@ class Outcome(enum.Enum):
 
     SUCCEEDED = "succeeded"
     RETRYING = "retrying"  # back to queued, with backoff
+    RELEASED = "released"  # back to queued, no attempt spent: the Library is in maintenance
     CANCELLED = "cancelled"  # a queued twin does the same work
     FAILED = "failed"  # attempts exhausted
     LOST = "lost"  # the lease was lost; nothing recorded, the result discarded
@@ -293,6 +305,8 @@ def _run(db: Database, job: ClaimedJob, registry: HandlerRegistry, lease: timede
         if run.lost:
             # Abandoned (a worker stop): its lease may still match, but the run was handed back.
             return _log(job, Outcome.LOST)
+        if isinstance(exc, AccessRefused) and exc.refusal is Refusal.MAINTENANCE:
+            return _in_maintenance(db, job, queue.error_code(exc))
         return _failed(db, job, queue.error_code(exc), backoff)
     if run.lost or not queue.complete(db, job):
         return _log(job, Outcome.LOST)
@@ -307,6 +321,13 @@ def _failed(db: Database, job: ClaimedJob, error: str, backoff: Backoff) -> Outc
     state = queue.fail(db, job, error, backoff=backoff)
     outcome = Outcome.LOST if state is None else _SETTLED[state]
     return _log(job, outcome, error)
+
+
+def _in_maintenance(db: Database, job: ClaimedJob, error: str) -> Outcome:
+    state = queue.release(db, job, error=error, delay=MAINTENANCE_DELAY)
+    if state is None:
+        return _log(job, Outcome.LOST, error)
+    return _log(job, Outcome.RELEASED if state is JobState.QUEUED else _SETTLED[state], error)
 
 
 def _log(job: ClaimedJob, outcome: Outcome, error: Optional[str] = None) -> Outcome:

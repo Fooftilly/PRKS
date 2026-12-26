@@ -32,6 +32,8 @@ thread beside the HTTP server:
   the queue without spending an attempt. A second signal during that wait
   ends the process at once; the job's lease then expires and it is
   reclaimed.
+- A job that finds its Library in maintenance (a restore is committing) is
+  given back without spending an attempt and claimed again after one second.
 - A worker that cannot start (for example a database newer than the code)
   is logged (`embedded_worker_refused reason=…`) and shown in the
   diagnostics; the web process keeps serving.

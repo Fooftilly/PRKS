@@ -28,6 +28,7 @@ from backend.db.errors import DatabaseUnavailableError
 from backend.db.migrate import SCHEMA_DIR, migrate
 from backend.db.role_expiry import LOGIN_REFUSED
 from backend.domain.identity import root_pairing
+from backend.domain.identity.authorization import AccessRefused, Refusal
 from backend.jobs import diagnostics, prune, queue
 from backend.jobs import worker as worker_module
 from backend.jobs.handlers import HandlerRegistry
@@ -117,6 +118,23 @@ class WakeupTests(WorkerTestCase):
         # Inserted without NOTIFY, as if the notification had been lost.
         self.run_sql("INSERT INTO prks.jobs (kind) VALUES ('test.instance')")
         self.assertTrue(ran.wait(WAIT))
+
+    def test_a_job_refused_by_a_library_in_maintenance_does_not_wait_out_the_poll(self) -> None:
+        ran = threading.Event()
+        refusals = [AccessRefused(Refusal.MAINTENANCE)]
+
+        def handler(_run: JobRun) -> None:
+            if refusals:
+                raise refusals.pop()
+            ran.set()
+
+        self.registry.register("test.instance", handler)
+        worker = self.start_worker(poll=timedelta(hours=1))
+        self.assertTrue(worker.idle.wait(WAIT))
+        self.enqueue_instance()
+        self.assertTrue(ran.wait(WAIT))
+        wait_until(lambda: worker.stats.snapshot()["succeeded"] == 1, "the success to be counted")
+        self.assertEqual(worker.stats.snapshot()["released"], 1)
 
     def test_jobs_run_one_after_another_and_are_counted(self) -> None:
         def fail(_run: JobRun) -> None:

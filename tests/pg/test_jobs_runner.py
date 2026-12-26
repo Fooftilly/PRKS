@@ -7,10 +7,12 @@ import time
 from datetime import timedelta
 from typing import Any
 
+import psycopg
+
 from backend.domain.identity.authorization import AccessRefused, Capability
 from backend.jobs import queue
 from backend.jobs.queue import LeaseLost
-from backend.jobs.runner import JobRun, Outcome, run_job
+from backend.jobs.runner import MAINTENANCE_DELAY, JobRun, Outcome, run_job
 from tests.pg.jobs_fixtures import LEASE, NO_BACKOFF, SET_KIND, JobsTestCase, set_revision
 
 INSERT_EFFECT = "INSERT INTO prks.instance_effects (note) VALUES (%s)"
@@ -80,6 +82,22 @@ class OutcomeTests(RunnerTestCase):
         self.assertIn("job_failed", logged)
         self.assertNotIn("Secret", logged)
         self.assertNotIn("private", logged)
+
+    def test_a_library_in_maintenance_gives_the_job_back_without_spending_an_attempt(self) -> None:
+        job_id = self.enqueue_library(max_attempts=1)
+        job = self.claim()
+        assert job is not None and job_id is not None
+        with psycopg.connect(self.harness.conninfo(self.name), autocommit=True) as holder:
+            holder.execute("SELECT pg_advisory_lock(hashtextextended('prks.library:' || %s, 0))", (self.lib_a,))
+            self.assertIs(self.run_one(job), Outcome.RELEASED)
+        row = self.row(job_id)
+        self.assertEqual((row["state"], row["attempts"], row["last_error"]), ("queued", 0, "MAINTENANCE"))
+        (due,) = self.run_sql("SELECT run_after - now() AS wait FROM prks.jobs WHERE id = %s", (job_id,))
+        self.assertLessEqual(due["wait"], MAINTENANCE_DELAY)
+        self.run_sql("UPDATE prks.jobs SET run_after = now() WHERE id = %s", (job_id,))
+        again = self.claim()
+        assert again is not None
+        self.assertIs(self.run_one(again), Outcome.SUCCEEDED)
 
     def test_an_unknown_kind_is_a_handled_failure(self) -> None:
         job_id = self.enqueue_instance(kind="test.nobody", max_attempts=1)
