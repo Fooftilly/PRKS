@@ -1,6 +1,7 @@
 import { effectiveWorkBrowseRows } from '../../domain/effective-work-rows'
 import { t } from '../../i18n'
 import type { InjectionKey } from 'vue'
+import { argumentCreateFailure, createArgumentEntry } from './create'
 import { argumentIndexHash } from './match'
 import type {
   ArgumentDetail,
@@ -111,14 +112,8 @@ async function alertArgumentSave(err: unknown): Promise<void> {
   await alertFn({ title, message })
 }
 
-function createFallback(kind: string): string {
-  return kind === 'stance'
-    ? t('arguments.dialog.couldNotCreateFallback.stance')
-    : t('arguments.dialog.couldNotCreateFallback.argument')
-}
-
 /**
- * `createArgument` and `deleteArgument` already turn a durable failure into a
+ * `deleteArgument` already turns a durable failure into a
  * user-facing Error. Mapping that Error again sees no code and replaces the
  * message with the generic default. Show the message the API already produced.
  */
@@ -190,33 +185,13 @@ export function browserArgumentIntents(
   generation: number,
 ): ArgumentIntents {
   return {
-    async create(kind) {
-      const prompt = window.prksPromptTextDialog
-      if (typeof prompt !== 'function') return
-      const name = await prompt({
-        title: kind === 'stance' ? t('arguments.index.newStance') : t('arguments.index.newArgument'),
-        okLabel: t('arguments.dialog.create'),
-      })
-      if (name == null || !String(name).trim()) return
-      if (!ownsIndex(owner, generation)) return
-      let created: { id?: string } | null = null
-      try {
-        const create = window.createArgument
-        if (typeof create !== 'function') throw new Error(createFallback(kind))
-        created = await create({ name: String(name).trim(), kind })
-      } catch (err) {
-        if (!ownsIndex(owner, generation)) return
-        await alertApiMessage(
-          kind === 'stance' ? t('arguments.dialog.couldNotCreate.stance') : t('arguments.dialog.couldNotCreate.argument'),
-          err,
-          createFallback(kind),
-        )
-        return
-      }
-      if (created?.id && ownsIndex(owner, generation) && typeof window.prksNavigate === 'function') {
-        window.prksNavigate(`#/arguments/${encodeURIComponent(created.id)}`, { tabId: owner?.tabId })
-      }
-    },
+    create: kind => createArgumentEntry({
+      kind,
+      title: kind === 'stance' ? t('arguments.index.newStance') : t('arguments.index.newArgument'),
+      failure: argumentCreateFailure(kind),
+      tabId: owner?.tabId,
+      current: () => ownsIndex(owner, generation),
+    }),
 
     filterKind(kind) {
       if (!ownsIndex(owner, generation) || typeof window.prksNavigate !== 'function') return
@@ -269,38 +244,17 @@ export function browserArgumentIntents(
       }
     },
 
-    async createResponse(argument) {
-      const prompt = window.prksPromptTextDialog
-      if (typeof prompt !== 'function') return
-      const name = await prompt({ title: t('arguments.dialog.newResponse'), okLabel: t('arguments.dialog.create') })
-      if (name == null || !String(name).trim()) return
-      if (!ownsDetail(owner, generation, argument.id)) return
-      let created: { id?: string } | null = null
-      try {
-        const create = window.createArgument
-        if (typeof create !== 'function') throw new Error(t('arguments.dialog.couldNotCreateResponseFallback'))
-        created = await create({
-          name: String(name).trim(),
-          kind: 'argument',
-          targets: [{ type: 'argument', id: argument.id, verdict_id: 'opposes' }],
-        })
-      } catch (err) {
-        if (!ownsGeneration(owner, generation)) return
-        await alertApiMessage(
-          t('arguments.dialog.couldNotCreateResponse'),
-          err,
-          t('arguments.dialog.couldNotCreateResponseFallback'),
-        )
-        return
-      }
-      if (
-        created?.id &&
-        ownsDetail(owner, generation, argument.id) &&
-        typeof window.prksNavigate === 'function'
-      ) {
-        window.prksNavigate(`#/arguments/${encodeURIComponent(created.id)}`, { tabId: owner?.tabId })
-      }
-    },
+    createResponse: argument => createArgumentEntry({
+      kind: 'argument',
+      title: t('arguments.dialog.newResponse'),
+      target: { type: 'argument', id: argument.id, verdict: 'opposes' },
+      failure: {
+        title: t('arguments.dialog.couldNotCreateResponse'),
+        fallback: t('arguments.dialog.couldNotCreateResponseFallback'),
+      },
+      tabId: owner?.tabId,
+      current: () => ownsDetail(owner, generation, argument.id),
+    }),
 
     async remove(argument) {
       const confirmFn = window.prksConfirmDestructive

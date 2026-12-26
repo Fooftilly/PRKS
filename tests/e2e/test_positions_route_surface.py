@@ -10,7 +10,7 @@ import unittest
 from urllib.parse import urlparse
 
 from tests.e2e.fixtures import seed_positions_library
-from tests.e2e.harness import AppServer, open_app_page, require_chromium
+from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
 
 
 def load_tests(loader, standard_tests, pattern):
@@ -333,3 +333,69 @@ class PositionsRouteSurfaceTests(unittest.TestCase):
             self.assertFalse(left["viewInDocument"])
         finally:
             page.unroute("**/api/positions", non_404)
+
+    def _name(self, page, text, button="#prks-modal-confirm-ok"):
+        page.locator(".prks-modal-prompt__input").fill(text)
+        page.locator(button).click()
+
+    def test_a_position_is_named_described_answered_and_deleted_from_its_page(self):
+        from playwright.sync_api import expect
+
+        server, page, _context = self.start()
+        targeted = server.ids["position_a"]
+        page.evaluate("() => prksNavigate('#/positions')")
+
+        # A name that differs only in case offers the Position that has it.
+        page.locator("#prks-position-new").click()
+        self._name(page, server.ids["position_a_name"].upper())
+        expect(page.locator("#prks-modal-confirm-title")).to_have_text("This name is already used")
+        page.locator("#prks-modal-confirm-ok").click()
+        page.wait_for_url(f"**#/positions/{targeted}")
+        page.locator("#prks-position-delete").click()
+        expect(page.locator("#prks-modal-confirm-desc")).to_contain_text("still targets this Position")
+        page.locator("#prks-modal-confirm-ok").click()
+
+        page.evaluate("() => prksNavigate('#/positions')")
+        page.locator("#prks-position-new").click()
+        self._name(page, server.ids["position_a_name"])
+        page.locator("#prks-modal-confirm-alternative").click()
+        title = page.locator(".prks-tile--main [data-prks-position-detail-view] .prks-page-title")
+        expect(title).to_have_text(server.ids["position_a_name"])
+        own_hash = page.evaluate("() => location.hash")
+        self.assertNotIn(targeted, own_hash)
+
+        page.locator("#prks-position-rename").click()
+        self._name(page, "Synthetic testimony is reliable")
+        expect(title).to_have_text("Synthetic testimony is reliable")
+        page.locator("#prks-position-edit-desc").click()
+        self._name(page, "A *synthetic* description")
+        expect(page.locator("[data-prks-position-detail-view] .research-md em")).to_have_text("synthetic")
+
+        # The new Stance names its target and direction before any reload.
+        page.locator("#prks-position-new-stance").click()
+        self._name(page, "It holds")
+        target = page.locator("[data-prks-argument-detail-view] section[aria-labelledby='prks-arg-targets-h'] .prks-research-row")
+        expect(target).to_contain_text("Synthetic testimony is reliable")
+        expect(target).to_contain_text("Holds")
+        page.locator("#prks-arg-response").click()
+        self._name(page, "It does not")
+        expect(target).to_contain_text("It holds")
+        expect(target).to_contain_text("Opposes")
+        self.assertNotIn("A-", target.inner_text())
+
+        page.evaluate("(hash) => prksNavigate(hash)", own_hash)
+        row = page.locator('[data-prks-role="position-argument-link"]')
+        expect(row).to_contain_text("It holds")
+        page.locator("#prks-position-delete").click()
+        expect(page.locator("#prks-modal-confirm-title")).to_have_text("Cannot delete Position")
+        page.locator("#prks-modal-confirm-ok").click()
+
+        page.evaluate("(hash) => prksNavigate(hash)", f"#/positions/{server.ids['position_b']}")
+        expect(title).to_have_text(server.ids["position_b_name"])
+        page.locator("#prks-position-delete").click()
+        page.locator("#prks-modal-confirm-ok").click()
+        page.wait_for_url("**#/positions")
+        expect(page.locator("#prks-position-rows")).not_to_contain_text(server.ids["position_b_name"])
+        wait_for_async(
+            page, "async (id) => (await fetch('/api/positions/' + id)).status === 404", arg=server.ids["position_b"]
+        )

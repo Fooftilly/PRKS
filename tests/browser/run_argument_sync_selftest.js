@@ -1483,6 +1483,27 @@ async function theCanonicalWrappersQueueTheirIntent() {
     delete globalThis.prksSync;
 }
 
+/* A Position's or an Argument's page lists what targets it, unsent edits included. */
+async function targetingRowsShowUnsentTargets() {
+    const store = newStore();
+    const names = async () => globalThis.prksEffectiveTargetingRows(rows, await operations(store), "position", "P-1")
+        .map(row => [row.id, row.name, row.verdict_id]);
+    const target = verdict => [{ type: "position", id: "P-1", verdict_id: verdict }];
+    const [gone, moved, renamed] = ["1", "2", "3"].map(n => "A-" + n.repeat(32));
+    const rows = [gone, moved, renamed].map((id, n) =>
+        ({ id, name: "Row " + n, kind: "argument", verdict_id: "supports", verdict_label: "supports" }));
+
+    const created = await store.createArgument({ name: "New", kind: "argument", targets: target("opposes") });
+    await store.createArgument({ name: "Elsewhere", kind: "argument",
+        targets: [{ type: "argument", id: "P-1", verdict_id: "opposes" }] });
+    await store.setArgumentTargets(moved, [{ type: "position", id: "P-2", verdict_id: "supports" }],
+        targetsBase(target("supports"), 1));
+    await store.setArgumentTargets(renamed, target("qualifies"), targetsBase(target("supports"), 1));
+    await store.saveArgumentFields(renamed, { name: "Renamed" }, fieldBase({ name: "Row 2" }, { name: 1 }));
+    await store.deleteArgument(gone, "Row 0");
+    assert.deepEqual(await names(), [[renamed, "Renamed", "qualifies"], [created.entity_id, "New", "opposes"]]);
+}
+
 async function main() {
     argumentDetailUsesGuardedOfflineRead();
     await constructionAndDependencies();
@@ -1510,6 +1531,7 @@ async function main() {
     await anotherTabsRowQueuedMidSaveIsNeverReplaced();
     await theSessionFollowsTheEditItShowed();
     await theCanonicalWrappersQueueTheirIntent();
+    await targetingRowsShowUnsentTargets();
     console.log("All " + checks + " argument checks passed");
 }
 

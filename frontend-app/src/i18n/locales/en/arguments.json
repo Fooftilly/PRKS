@@ -93,6 +93,14 @@
     "couldNotDelete": "Could not delete Argument.",
     "pickTarget": "Responds to",
     "pickSource": "Source work",
-    "couldNotCreateAny": "Could not create"
+    "couldNotCreateAny": "Could not create",
+    "sameNameTitle": "This name is already used",
+    "sameNameMessage": "An Argument or Stance named “{{name}}” already exists."
+  },
+  "verdict": {
+    "supports": "Supports",
+    "opposes": "Opposes",
+    "qualifies": "Qualifies",
+    "holds": "Holds"
   }
 }

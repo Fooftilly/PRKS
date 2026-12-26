@@ -4450,9 +4450,11 @@
          * @param {unknown} positionId
          * @param {Readonly<Record<string, string>>} changes
          * @param {Readonly<Record<string, PrksObservedField>>} base
+         * @param {Readonly<Record<string, string | null>>} [expected] the unsent
+         *   row a field was measured on, or `null` for none; another row refuses the save
          * @returns {Promise<PrksStoredOperation[]>}
          */
-        function savePositionFields(positionId, changes, base) {
+        function savePositionFields(positionId, changes, base, expected) {
             if (!isNonBlankString(positionId) || !isPlainObject(changes) || !isPlainObject(base)) {
                 return Promise.reject(localStoreError('invalid_envelope',
                     'Invalid position save.'));
@@ -4487,6 +4489,11 @@
                         const existing = rows.find(r => r.operation === 'SET_POSITION_FIELD' &&
                             r.entity_type === 'position' && r.entity_id === positionId &&
                             r.payload.field === field && r.status !== STATUS_ACKNOWLEDGED);
+                        if (expected && expected[field] !== undefined &&
+                            expected[field] !== (existing ? existing.op_id : null)) {
+                            throw Object.assign(localStoreError('scope_busy',
+                                'This field changed since the editor read it.'), { prksBusyForeign: true });
+                        }
                         if (existing) {
                             if (existing.status !== STATUS_PENDING || existing.attempt_count > 0) {
                                 throw localStoreError('scope_busy',

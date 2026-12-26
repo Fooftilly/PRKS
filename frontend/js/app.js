@@ -1598,6 +1598,55 @@ async function prksEffectiveArgumentCatalogue(ops) {
     return await prksEffectiveArgumentRows(rows, ops);
 }
 
+/** One Position or Argument as its own page reads it, or null when this device does not hold it. */
+async function prksNamedRecord(id, isPosition, ops) {
+    const kind = isPosition ? 'position' : 'argument';
+    const read = await prksOfflineDetailFetch(kind, id, '/api/' + kind + 's/' + encodeURIComponent(id), null, {
+        domain: isPosition ? PRKS_POSITIONS_DOMAIN : PRKS_ARGUMENTS_DOMAIN,
+        preferCacheWhenOffline: true,
+        validate: value => (isPosition ? prksIsPositionShape(value, id) : prksIsArgumentShape(value, id)),
+    }).catch(() => null);
+    if (!read || !read.value) return null;
+    const overlay = isPosition ? prksEffectivePositionDetail : prksEffectiveArgumentDetail;
+    return overlay(read.value, ops);
+}
+
+/**
+ * Names for the rows an unsent change put on an Argument or Position page.
+ * The change carries ids only; the cached lists and pages hold the names.
+ */
+async function prksNameArgumentRows(rows, ops) {
+    if (!Array.isArray(rows)) return rows;
+    const isPosition = row => row.type === 'position';
+    const unnamed = rows.filter(row => row && !row.name);
+    if (!unnamed.length) return rows;
+    const [args, positions] = await Promise.all([
+        unnamed.some(row => !isPosition(row)) ? prksEffectiveArgumentCatalogue(ops) : [],
+        unnamed.some(isPosition) ? prksEffectivePositionCatalogue(ops) : [],
+    ]);
+    const inList = row => ((isPosition(row) ? positions : args) || []).find(item => item && item.id === row.id);
+    // A record that was opened by its address can be here without its list.
+    const details = new Map(await Promise.all(unnamed.filter(row => !inList(row)).map(
+        async row => [row, await prksNamedRecord(row.id, isPosition(row), ops)])));
+    return rows.map(row => {
+        if (!row || row.name) return row;
+        const known = inList(row) || details.get(row);
+        if (!known) return row;
+        return Object.assign({}, row, { name: known.name }, isPosition(row) ? {} : { kind: known.kind });
+    });
+}
+
+/** The same for source rows: an unsent citation carries only its Work's id. */
+async function prksNameArgumentSources(sources) {
+    if (!Array.isArray(sources) || sources.every(row => !row || row.work_title)) return sources;
+    let works = [];
+    try { works = await fetchWorks({ errorOwner: {} }) || []; } catch (_e) { works = []; }
+    return sources.map(row => {
+        const known = row && !row.work_title && works.find(work => work && work.id === row.work_id);
+        return known ? Object.assign({}, row, { work_title: known.title }) : row;
+    });
+}
+
 /** Full safe detail for an Argument that exists only in CREATE_ARGUMENT. */
 function prksPendingCreatedArgument(argumentId, ops) {
     if (typeof prksPendingArgumentCreates !== 'function') return null;
@@ -2501,7 +2550,7 @@ function prksOfflineRefreshableRoute() {
     if (typeof prksGetFocusedTabContext !== 'function' || typeof prksRenderTabRoute !== 'function') return null;
     const ctx = prksGetFocusedTabContext();
     if (!ctx || !ctx.root || ctx.destroyed || !ctx.lastResolvedRoute) return null;
-    if (ctx.ui && (ctx.ui.workDetailsMode === 'metadata' || ctx.ui.personDetailEditing || ctx.ui.argumentEditing || ctx.ui.personGroupEditing || ctx.ui.personGroupMembersEditing || ctx.ui.playlistEditing)) return null;
+    if (ctx.ui && (ctx.ui.workDetailsMode === 'metadata' || ctx.ui.personDetailEditing || ctx.ui.argumentEditing || ctx.ui.positionEditing || ctx.ui.personGroupEditing || ctx.ui.personGroupMembersEditing || ctx.ui.playlistEditing)) return null;
     const banner = ctx.root.querySelector('[data-prks-role="offline-provenance-banner"], [data-prks-role="offline-unavailable"]');
     return banner ? ctx : null;
 }
@@ -4742,6 +4791,11 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     if (stale()) return;
                     let item2 = typeof prksEffectivePositionDetail === 'function'
                         ? prksEffectivePositionDetail(item, positionOps) : item;
+                    item2 = Object.assign({}, item2, {
+                        arguments: await prksNameArgumentRows(prksEffectiveTargetingRows(
+                            item2.arguments, positionOps, 'position', positionId), positionOps),
+                    });
+                    if (stale()) return;
                     if (typeof prksApplyPendingArgumentNames === 'function' &&
                         Array.isArray(item2.arguments)) {
                         const argumentRows = prksApplyPendingArgumentNames(item2.arguments);
@@ -4757,6 +4811,9 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                         generation: generation,
                     });
                     prksOfflinePrependBanner(contentDiv, offlinePosition);
+                    if (offlinePosition.source === 'server') {
+                        void prksPreparePositionEditBase(offlinePosition.value);
+                    }
                     titleOpts = {
                         entityTitle: item2.name || 'Position',
                         skipPageEnter: samePositionsWorkspace,
@@ -4886,6 +4943,13 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     if (stale()) return;
                     let effectiveArgument = typeof prksEffectiveArgumentDetail === 'function'
                         ? prksEffectiveArgumentDetail(item, argumentOps) : item;
+                    effectiveArgument = Object.assign({}, effectiveArgument, {
+                        targets: await prksNameArgumentRows(effectiveArgument.targets, argumentOps),
+                        responses: await prksNameArgumentRows(prksEffectiveTargetingRows(
+                            effectiveArgument.responses, argumentOps, 'argument', argumentId), argumentOps),
+                        sources: await prksNameArgumentSources(effectiveArgument.sources),
+                    });
+                    if (stale()) return;
                     effectiveArgument = typeof prksEffectiveWorkReferences === 'function'
                         ? prksEffectiveWorkReferences('argument', effectiveArgument) : effectiveArgument;
                     /* A target row names the POSITION it points at, so a
