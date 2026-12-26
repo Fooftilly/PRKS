@@ -1,7 +1,7 @@
 import vue from '@vitejs/plugin-vue'
 import cssInjectedByJsPlugin from 'vite-plugin-css-injected-by-js'
 import type { Plugin } from 'vite'
-import { defineConfig } from 'vitest/config'
+import { configDefaults, defineConfig } from 'vitest/config'
 
 // Maintainer build only. Production PRKS loads frontend/vue/prks-vue.js
 // from the Python static root; this config never runs inside prks_app.py.
@@ -37,6 +37,29 @@ const devMessageRuntime: Plugin = {
   },
 }
 
+// A VM context in a worker thread gives each test file its own globals
+// without a new process for each one, in half the time. These files need a
+// process: they set the time zone, redefine `location`, use a global that Node
+// does not copy into the context (ReadableStream), or compare values that come
+// from Node's own realm.
+const processTests = [
+  'css-inject.integration.test.mjs',
+  'src/api/account.test.ts',
+  'src/bridge-crossings.test.ts',
+  'src/features/folder-library/recently-added.test.ts',
+  'src/features/processing-queue/CitationImport.test.ts',
+  'src/features/processing-queue/ProcessingQueueCard.test.ts',
+  'src/features/recent/projection.test.ts',
+  'src/features/settings/SettingsAccountSessions.test.ts',
+  'src/features/settings/SettingsBackup.test.ts',
+  'src/features/settings/SettingsRemoveBrowserData.test.ts',
+  'src/i18n/format.test.ts',
+  'src/i18n/runtime.test.ts',
+  'src/lifecycle/editor-recovery/diagnostics.test.ts',
+  'src/lifecycle/editor-recovery/store.test.ts',
+  'src/query/client.test.ts',
+]
+
 export default defineConfig({
   plugins: [vue(), ...(storybook ? [] : [devMessageRuntime, cssInjectedByJsPlugin({ injectCodeFunction: injectPrksVueCss })])],
   publicDir: false,
@@ -64,6 +87,17 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: ['src/i18n/test-setup.ts'],
-    include: ['src/**/*.test.ts', 'css-inject.integration.test.mjs', 'openapi-types.integration.test.mjs'],
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'vm',
+          pool: 'vmThreads',
+          include: ['src/**/*.test.ts', 'css-inject.integration.test.mjs', 'openapi-types.integration.test.mjs'],
+          exclude: [...configDefaults.exclude, ...processTests],
+        },
+      },
+      { extends: true, test: { name: 'process', pool: 'forks', include: processTests } },
+    ],
   },
 })

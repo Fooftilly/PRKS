@@ -1829,7 +1829,7 @@ class RepoGateLiveTests(unittest.TestCase):
         """Test the exact authorized CI helper command and its real pip argv.
 
         Invert policy still forbids extra run steps and pip-injection env; the
-        helper is invoked as a single non-shell command. Mock only pip execution
+        helper is invoked as a single non-shell command. Mock only pip and uv execution
         while checking profiles against requirements files and approved options.
         """
         from unittest.mock import patch
@@ -1844,43 +1844,12 @@ class RepoGateLiveTests(unittest.TestCase):
         postgres_runtime = {"psycopg", "psycopg-binary", "psycopg-pool", "argon2-cffi"}
         self.assertTrue(postgres_runtime.issubset(runtime))
         self.assertTrue(postgres_runtime.isdisjoint(dev))
-        # Pyright's separate import-resolution install must use the same
-        # production pins, not the now-empty development selection.
+        # Pyright resolves imports against the same production pins.
+        self.assertEqual(
+            {pin.split("==", 1)[0] for pin in pins_for_profile(_PROJECT, "types")},
+            {*runtime, "playwright", "requests", "markdown-it-py", "openapi-core", "hypothesis"})
         static = (_PROJECT / ".github" / "workflows" / "static-analysis.yml").read_text()
-        static_install = static.split(
-            "- name: Install pinned PostgreSQL and identity type dependencies", 1
-        )[1].split("- name: Run Pyright data-flow checks", 1)[0]
-        self.assertIn("psycopg(-binary|-pool)?==", static_install)
-        self.assertIn("argon2-cffi==", static_install)
-        self.assertIn("Pillow==", static_install)
-        self.assertIn("PyMuPDF==", static_install)
-        self.assertIn("pydantic==", static_install)
-        self.assertIn("uvicorn==", static_install)
-        self.assertEqual(static_install.count("requirements.txt"), 8)
-        self.assertIn("^(fido2|cryptography)==", static_install)
-        self.assertNotIn("requirements-lock.txt", static_install)
-        # Every validated pin group must actually reach pip.
-        pip_line = next(
-            line for line in static_install.splitlines()
-            if "python -m pip install" in line
-        )
-        for group in (
-            "pg_pins", "argon_pins", "pillow_pins", "pymupdf_pins", "pydantic_pins", "uvicorn_pins",
-            "passkey_pins", "script_pins",
-        ):
-            self.assertIn(f'"${{{group}[@]}}"', pip_line)
-        # scripts/ (#1269) and tests/ (#1273) are in the typed slice: only
-        # their tooling imports (Playwright, requests, markdown-it-py,
-        # openapi-core, Hypothesis) come from the development pins.
-        dev_lines = [line.strip() for line in static_install.splitlines()
-                     if "requirements-dev.txt" in line and not line.strip().startswith("echo")]
-        self.assertEqual(dev_lines, [
-            "mapfile -t script_pins < <(grep -E "
-            "'^(playwright|requests|markdown-it-py|openapi-core|hypothesis)==[^[:space:]]+$' "
-            "requirements-dev.txt)"
-        ])
-        for name in ("playwright", "requests", "markdown-it-py", "openapi-core", "hypothesis"):
-            self.assertIn(name, dev)
+        self.assertIn("run: python scripts/ci/install_pinned_python.py types\n", static)
         expected_unit = dict(runtime, **{
             name: dev[name]
             for name in ("openapi-core", "hypothesis", "markdown-it-py", "mdurl", "requests")
@@ -1922,16 +1891,18 @@ class RepoGateLiveTests(unittest.TestCase):
                 )
                 with patch("scripts.ci.install_pinned_python.subprocess.run") as run:
                     install(_PROJECT, profile)
-                pip_argv = run.call_args.args[0]
+                pip_argv, uv_argv = (call.args[0] for call in run.call_args_list)
                 self.assertEqual(pip_argv[0], sys.executable)
                 self.assertEqual(
-                    parse_test_gate_pip_install_pins(["python", *pip_argv[1:]]),
-                    expected,
-                )
-                self.assertIn("--only-binary=:all:", pip_argv)
+                    parse_test_gate_pip_install_pins(["python", *pip_argv[1:]]), {"uv": dev["uv"]})
                 self.assertIn("--isolated", pip_argv)
-                self.assertEqual(run.call_args.kwargs["cwd"], _PROJECT)
-                self.assertTrue(run.call_args.kwargs["check"])
+                self.assertEqual(uv_argv[:7], [
+                    sys.executable, "-m", "uv", "pip", "install", "--no-config", "--no-cache"])
+                self.assertEqual(dict(arg.split("==", 1) for arg in uv_argv if "==" in arg), expected)
+                for call in run.call_args_list:
+                    self.assertIn("--only-binary=:all:", call.args[0])
+                    self.assertEqual(call.kwargs["cwd"], _PROJECT)
+                    self.assertTrue(call.kwargs["check"])
 
     def test_test_gate_rejects_modified_ci_install_helper_invocation(self):
         workflow = (_PROJECT / ".github" / "workflows" / "test-gate.yml").read_text(

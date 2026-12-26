@@ -8,6 +8,7 @@ all runtime requirements from requirements.txt.
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -37,6 +38,8 @@ DEV_PROFILES: dict[str, tuple[str, ...]] = {
     # PostgreSQL requirements are part of the runtime image (#630); the
     # PostgreSQL HTTP contract tests validate against the OpenAPI slice (#641).
     "postgres": ("openapi-core",),
+    # Pyright resolves the imports of backend/, scripts/ and tests/.
+    "types": ("playwright", "requests", "markdown-it-py", "openapi-core", "hypothesis"),
 }
 
 
@@ -60,19 +63,20 @@ def pins_for_profile(root: Path, profile: str) -> list[str]:
 
 def install(root: Path, profile: str) -> None:
     pins = pins_for_profile(root, profile)
-    cmd = [
-        sys.executable,
-        "-m",
-        "pip",
-        "install",
-        "--isolated",
-        "--disable-pip-version-check",
-        "--only-binary=:all:",
-        "--no-input",
-        *pins,
-    ]
+    uv = read_requirements_pins(root / "requirements-dev.txt").get("uv")
+    if not uv:
+        raise ValueError("missing required development pin: uv")
     print("CI Python dependencies:", ", ".join(pins), flush=True)
-    subprocess.run(cmd, cwd=root, check=True)  # noqa: S603 - fixed executable and exact pins
+    subprocess.run(  # noqa: S603 - fixed executable and exact pin
+        [sys.executable, "-m", "pip", "install", "--isolated", "--disable-pip-version-check",
+         "--only-binary=:all:", "--no-input", f"uv=={uv}"],
+        cwd=root, check=True)
+    # uv reads its index, cache and policy from UV_* too.
+    env = {name: value for name, value in os.environ.items() if not name.startswith("UV_")}
+    subprocess.run(  # noqa: S603 - fixed executable and exact pins
+        [sys.executable, "-m", "uv", "pip", "install", "--no-config", "--no-cache",
+         "--python", sys.executable, "--only-binary=:all:", *pins],
+        cwd=root, check=True, env=env)
 
 
 def main(argv: list[str] | None = None) -> int:

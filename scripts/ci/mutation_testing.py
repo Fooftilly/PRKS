@@ -266,7 +266,9 @@ def vitest_mutation_config(target: Target) -> str:
         "import base from './vite.config'\n\n"
         # node_modules is a symlink to the checkout's; keep the cache in the workspace.
         "export default { ...base, cacheDir: '.vite-mutation', "
-        f"test: {{ ...base.test, fsModuleCachePath: '.vite-mutation/modules', include: [{tests}] }} }}\n"
+        # Vitest ignores `include` while the config has projects.
+        "test: { ...base.test, projects: undefined, "
+        f"fsModuleCachePath: '.vite-mutation/modules', include: [{tests}] }} }}\n"
     )
 
 
