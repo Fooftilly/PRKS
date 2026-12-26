@@ -6530,7 +6530,7 @@ export interface components {
              * Position
              * @description Where the Work goes; left out, null, blank or not a number: the end.
              */
-            position?: string | number | null;
+            position?: number | string | null;
             /** Work Id */
             work_id: string;
         };
