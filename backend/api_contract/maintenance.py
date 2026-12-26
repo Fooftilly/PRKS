@@ -24,7 +24,6 @@ class BackupReady(BaseModel):
     phase: Literal["ready"]
     percent: int = Field(ge=0, le=100)
     token: str = Field(description="The download token.")
-    filename: str = Field(description="The archive's file name.")
     warnings: list[str]
 
 
@@ -61,6 +60,35 @@ class StagedSummary(BaseModel):
     pdf_files: int
     persons: Optional[int]
     annotations: Optional[int]
+
+
+class LastBackup(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    created_at: str
+    created_by: Optional[str] = Field(
+        description="Display name of who asked for it. null: the host operator, or an account that is gone.")
+
+
+class LibraryContents(BaseModel):
+    """The counts of ``StagedSummary`` for the Library as it is now."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    works: int
+    pdf_files: int
+    persons: int
+    annotations: int
+    changed_at: Optional[str] = Field(description="The last change of a record. null: none yet.")
+
+
+class BackupOverview(BaseModel):
+    """``GET /api/backups``: the last backup, and what a restore would replace."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    last_backup: Optional[LastBackup]
+    library: LibraryContents
 
 
 class BackupStaged(BaseModel):

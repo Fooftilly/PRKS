@@ -371,6 +371,10 @@ class PostgresLibraryStartTests(RootPairingTestCase):
             _status, later, _headers = self.call(port, "POST", "/api/works", {"title": "After it"}, headers)
             staged = self.raw_json(port, "/api/backups/stage", archive, headers)
             self.assertEqual((staged["verified"], staged["summary"]["works"]), (True, 1), staged)
+            _status, overview, _headers = self.call(port, "GET", "/api/backups", None, headers)
+            self.assertEqual((overview["library"]["works"], overview["last_backup"]["created_by"] is not None),
+                             (2, True), overview)
+            self.assertLess(staged["summary"]["created_at"], overview["library"]["changed_at"])
             status, restored, response_headers = self.call(
                 port, "POST", "/api/backups/restore", {"token": staged["token"], "confirm": "RESTORE"}, headers)
             self.assertEqual((status, restored["status"]), (200, "restored"), restored)

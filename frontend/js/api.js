@@ -706,15 +706,25 @@ async function prksStageBackup(file) {
 }
 
 async function prksRestoreBackup(token) {
-    const res = prksNoteBackupEpoch(await fetch('/api/backups/restore', {
-        method: 'POST',
-        headers: await prksBackupEpochHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ token, confirm: 'RESTORE' }),
-    }));
+    const headers = await prksBackupEpochHeaders({ 'Content-Type': 'application/json' });
+    let res;
+    try {
+        res = prksNoteBackupEpoch(await fetch('/api/backups/restore', {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ token, confirm: 'RESTORE' }),
+        }));
+    } catch (error) {
+        // The answer is lost, not the restore: it may have finished.
+        error.unconfirmed = true;
+        throw error;
+    }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
         const error = new Error(data.error || 'Restore failed. Current PRKS data was not changed.');
         error.reason = data.reason;
+        // A refusal names its reason; without one the server or a proxy gave up on a restore that may have finished.
+        error.unconfirmed = res.status >= 500 && !data.reason;
         throw error;
     }
     return data;

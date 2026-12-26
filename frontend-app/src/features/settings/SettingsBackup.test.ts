@@ -1,12 +1,18 @@
+import { VueQueryPlugin } from '@tanstack/vue-query'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { t } from '../../i18n'
 import { bundledCatalogs } from '../../i18n/catalog'
 import { createI18nRuntime, type PrksI18nRuntime } from '../../i18n/runtime'
 import { installLocaleReactivity } from '../../i18n/vue'
+import { beginOpening, hideDialogs, showDialog } from '../../modal/dialogs'
+import { createPrksQueryClient } from '../../query/client'
 import RestoreConfirmForm from './RestoreConfirmForm.vue'
 import SettingsBackup from './SettingsBackup.vue'
+import SettingsDialogs from './SettingsDialogs.vue'
 import SettingsMaintenance from './SettingsMaintenance.vue'
+import { activateSettingsCategory, resetSettingsNavigationForTests } from './navigation'
+import { keepRestoreResult } from './restore-result'
 import { resetRestoreConfirm, restoreSession } from './restore-session'
 
 const original = window.prksI18n
@@ -46,11 +52,18 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   resetRestoreConfirm()
+  resetSettingsNavigationForTests()
+  hideDialogs()
+  sessionStorage.clear()
+  delete window.prksAlertDialog
   window.prksI18n = original
 })
 
 function mountPanel<T>(component: T): VueWrapper {
-  const wrapper = mount(component as never, { attachTo: document.body })
+  const wrapper = mount(component as never, {
+    attachTo: document.body,
+    global: { plugins: [[VueQueryPlugin, { queryClient: createPrksQueryClient() }]] },
+  })
   mounted.push(wrapper)
   return wrapper
 }
@@ -157,7 +170,7 @@ function serveFactors(answers: Array<Promise<Response> | Response>): void {
 }
 
 function readyStream(): ReadableStreamDefaultReader<Uint8Array> {
-  const line = JSON.stringify({ phase: 'ready', percent: 100, token: 'T', filename: 'b.prks-backup' }) + '\n'
+  const line = JSON.stringify({ phase: 'ready', percent: 100, token: 'T' }) + '\n'
   return new ReadableStream<Uint8Array>({
     start(controller) {
       controller.enqueue(new TextEncoder().encode(line))
@@ -228,8 +241,7 @@ it('a passkey prompt cancelled before the link clears the progress and opens no 
   await wrapper.get('#prks-backup-download-btn').trigger('click')
   await flushPromises()
   expect(click).not.toHaveBeenCalled()
-  expect(wrapper.get('#prks-backup-progress').classes()).toContain('hidden')
-  expect(wrapper.get('#prks-backup-progress-label').text()).toBe('')
+  expect(wrapper.find('#prks-backup-progress').exists()).toBe(false)
   expect(wrapper.get('#prks-backup-download-status').text()).toBe(t('settings.stepUp.cancelled'))
 })
 
@@ -275,6 +287,7 @@ it.each([
   await wrapper.get('#prks-backup-verify-btn').trigger('click')
   await flushPromises()
   const dialog = mountPanel(RestoreConfirmForm)
+  restoreSession.compared = true
   await dialog.get('#prks-restore-confirm-input').setValue('RESTORE')
   await dialog.get('#prks-restore-confirm-submit').trigger('click')
   await flushPromises()
@@ -353,10 +366,11 @@ it.each([
   await wrapper.get('#prks-backup-verify-btn').trigger('click')
   await flushPromises()
   const dialog = mountPanel(RestoreConfirmForm)
+  restoreSession.compared = true
   await dialog.get('#prks-restore-confirm-input').setValue('RESTORE')
   await dialog.get('#prks-restore-confirm-submit').trigger('click')
   await flushPromises()
-  expect(dialog.get('#prks-restore-confirm-status').text()).toBe(t(key))
+  expect(dialog.get('#prks-restore-confirm-status').text()).toBe(`${t(key)} Your library was not changed.`)
   expect(wrapper.get('#prks-backup-verified-panel').classes('hidden')).toBe(false)
 })
 
@@ -415,6 +429,138 @@ it.each([
   expect(getPasskey).not.toHaveBeenCalled()
   expect(start).not.toHaveBeenCalled()
   expect(wrapper.get('#prks-backup-download-status').text()).toBe(t(key))
+})
+
+const NOW = { works: 4, pdf_files: 3, persons: 1, annotations: 0, changed_at: '2026-12-26T19:52:00+00:00' }
+
+function serveOverview(...answers: Array<Response | { last_backup: unknown; library: unknown }>): void {
+  const handler = vi.fn(async (url: string) => {
+    if (!String(url).endsWith('/api/backups')) return json({})
+    const next = answers.length > 1 ? answers.shift()! : answers[0]
+    return next instanceof Response ? next.clone() : json(next)
+  })
+  vi.stubGlobal('fetch', handler)
+  vi.stubGlobal('prksRequest', handler)
+}
+
+it.each([
+  [{ created_at: '2026-12-25T10:00:00+00:00', created_by: 'Ada' }, /^Last backup: Dec 25, 2026, .*, by Ada\.$/],
+  [{ created_at: '2026-12-25T10:00:00+00:00', created_by: null }, /^Last backup: Dec 25, 2026, [^b]*\.$/],
+  [null, /^No backup yet\.$/],
+])('the Backup page says when and by whom the last backup was made: %o', async (last, text) => {
+  serveOverview({ last_backup: last, library: NOW })
+  activateSettingsCategory('backup')
+  const wrapper = mountPanel(SettingsBackup)
+  await flushPromises()
+  expect(wrapper.get('#prks-backup-last').text()).toMatch(text)
+})
+
+it('reads the last backup again once a backup was made', async () => {
+  const before = { last_backup: null, library: NOW }
+  const after = { last_backup: { created_at: '2026-12-26T10:00:00+00:00', created_by: 'Ada' }, library: NOW }
+  let made = false
+  const handler = vi.fn(async (url: string) => {
+    if (String(url).endsWith('/api/session')) return sessionAnswer()
+    if (String(url).endsWith('/api/backups')) return json(made ? after : before)
+    return json({ passkeys: [], recovery_codes_left: 10, recovery_codes_set: null, step_up_seconds_left: 300 })
+  })
+  vi.stubGlobal('fetch', handler)
+  vi.stubGlobal('prksRequest', handler)
+  window.prksStartBackupProgress = async () => { made = true; return readyStream() }
+  let href = ''
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { href = this.href })
+  activateSettingsCategory('backup')
+  const wrapper = mountPanel(SettingsBackup)
+  await flushPromises()
+  expect(wrapper.get('#prks-backup-last').text()).toBe('No backup yet.')
+  await wrapper.get('#prks-backup-download-btn').trigger('click')
+  await flushPromises()
+  expect(wrapper.get('#prks-backup-last').text()).toContain('by Ada')
+  expect(wrapper.get('#prks-backup-download-status').text()).toBe('The backup is ready. Your browser downloads it now.')
+  expect(new URL(href).searchParams.get('utc_offset')).toBe(String(-new Date().getTimezoneOffset()))
+})
+
+async function openRestoreDialog(summary: Record<string, unknown>): Promise<{ panel: VueWrapper; dialog: VueWrapper }> {
+  window.prksStageBackup = async () => ({ token: 't1', summary })
+  const dialog = mountPanel(SettingsDialogs)
+  const panel = mountPanel(SettingsBackup)
+  const input = panel.get('#prks-backup-file-input').element
+  Object.defineProperty(input, 'files', { value: [new File(['x'], 'b.zip')] })
+  await panel.get('#prks-backup-file-input').trigger('change')
+  await panel.get('#prks-backup-verify-btn').trigger('click')
+  await flushPromises()
+  showDialog('prks-restore-confirm-modal')
+  beginOpening('prks-restore-confirm-modal')
+  return { panel, dialog }
+}
+
+it('compares the library with the backup before the word can be typed', async () => {
+  serveOverview({ last_backup: null, library: NOW })
+  const { dialog } = await openRestoreDialog({ created_at: '2026-12-26T19:48:00Z', works: 3, pdf_files: 1, persons: 1, annotations: 2 })
+  const word = dialog.get<HTMLInputElement>('#prks-restore-confirm-input')
+  expect(word.element.readOnly).toBe(true)
+  await flushPromises()
+  expect(word.element.readOnly).toBe(false)
+  const [now, backup] = dialog.findAll('#prks-restore-compare dd').map((item) => item.text())
+  expect(now).toMatch(/^4 Works, 3 PDFs, 1 Person, and 0 annotations\. Last change: Dec 26, 2026, /)
+  expect(backup).toMatch(/^3 Works, 1 PDF, 1 Person, and 2 annotations\. Made: Dec 26, 2026, /)
+  const loss = dialog.get('#prks-restore-loss').text()
+  expect(loss).toContain('Everything changed after Dec 26, 2026, ')
+  expect(loss).toContain('This backup has 1 Work and 2 PDFs fewer than your library.')
+  expect(dialog.find('#prks-restore-backup-download-btn').text()).toBe('Download a backup of the library as it is now')
+})
+
+it('warns of no loss when the backup is newer and has as much', async () => {
+  serveOverview({ last_backup: null, library: NOW })
+  const { dialog } = await openRestoreDialog({ created_at: '2026-12-26T20:00:00Z', works: 4, pdf_files: 3, persons: 1, annotations: 0 })
+  await flushPromises()
+  expect(dialog.find('#prks-restore-compare').exists()).toBe(true)
+  expect(dialog.find('#prks-restore-loss').exists()).toBe(false)
+})
+
+it('takes no word while the library cannot be read, and tries again on request', async () => {
+  serveOverview(new Response('{"error":"unavailable"}', { status: 503, headers: { 'Content-Type': 'application/json' } }),
+    { last_backup: null, library: NOW })
+  const { dialog } = await openRestoreDialog({ works: 4 })
+  await flushPromises()
+  expect(dialog.text()).toContain('cannot be compared with the backup')
+  expect(dialog.get<HTMLInputElement>('#prks-restore-confirm-input').element.readOnly).toBe(true)
+  await dialog.get('#prks-restore-compare-retry').trigger('click')
+  await flushPromises()
+  expect(dialog.get('#prks-restore-compare').text()).toContain('4 Works')
+  expect(dialog.get<HTMLInputElement>('#prks-restore-confirm-input').element.readOnly).toBe(false)
+})
+
+it('a restore with no answer does not say that the library is unchanged', async () => {
+  serveOverview({ last_backup: null, library: NOW })
+  window.prksRestoreBackup = async () => { throw Object.assign(new TypeError('Failed to fetch'), { unconfirmed: true }) }
+  const { dialog } = await openRestoreDialog({ works: 4 })
+  await flushPromises()
+  await dialog.get('#prks-restore-confirm-input').setValue('RESTORE')
+  await dialog.get('#prks-restore-confirm-submit').trigger('click')
+  await flushPromises()
+  expect(dialog.get('#prks-restore-confirm-status').text()).toContain('it is not known whether the restore finished')
+})
+
+it('names the backup and its contents after the page reloaded, until the person closes the message', async () => {
+  keepRestoreResult({ created_at: '2026-12-26T19:48:00Z', works: 3, pdf_files: 1, persons: 1, annotations: 2 })
+  let close: () => void = () => undefined
+  const alert = vi.fn((_options: { title?: string; message?: string }) => new Promise<void>((done) => { close = done }))
+  window.prksAlertDialog = alert as typeof window.prksAlertDialog
+  mountPanel(SettingsDialogs)
+  await flushPromises()
+  expect(alert).toHaveBeenCalledTimes(1)
+  expect(alert.mock.calls[0][0].title).toBe('Library restored')
+  expect(alert.mock.calls[0][0].message).toMatch(
+    /from Dec 26, 2026, .* It has 3 Works, 1 PDF, 1 Person, and 2 annotations\. PRKS is rebuilding the search index/)
+  mountPanel(SettingsDialogs)
+  await flushPromises()
+  expect(alert).toHaveBeenCalledTimes(2)
+  close()
+  await flushPromises()
+  mountPanel(SettingsDialogs)
+  await flushPromises()
+  expect(alert).toHaveBeenCalledTimes(2)
 })
 
 it('reports queue admission instead of displaying placeholder counters as finished work', async () => {

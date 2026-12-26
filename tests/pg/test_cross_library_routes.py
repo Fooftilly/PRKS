@@ -549,6 +549,7 @@ NOT_LIBRARY_INPUTS: dict[str, dict[str, str]] = {
         "query.kind": "the record kind, argument or stance",
         "query.people": "a flag",
         "query.any": "a flag",
+        "query.utc_offset": "the browser's time zone",
         "query.role_type": "the role vocabulary",
         "query.order_index": "a position in the Work's credits",
         "body.targets[].verdict_id": "a key of the global seed prks.argument_verdicts",
@@ -858,7 +859,7 @@ LISTS: dict[str, tuple[str, ...]] = {
     "/api/arguments": ("", "?kind=argument"), "/api/positions": ("",), "/api/research-graph": ("", "?people=1"),
     "/api/saved-views": ("",), "/api/search": ("?q=Xlib", "?q=Xlib&any=1"), "/api/citation-styles": ("",),
     "/api/processing-items": ("", "?limit=500"), "/api/projects": ("",), "/api/projects/graph": ("",),
-    "/api/members": ("",),
+    "/api/members": ("",), "/api/backups": ("",),
 }
 # This test's servers run no job worker and no readiness probe: those routes answer so.
 _UNSERVED = {"/api/diagnostics/jobs": 404, "/readyz": 503}
