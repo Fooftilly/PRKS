@@ -9,7 +9,7 @@
   "editTitle": "Edit publisher",
   "name": "Publisher name",
   "rename": "Rename",
-  "renameHelp": "Files keep their own publisher text. If a file uses the old name, that name becomes an alias.",
+  "renameHelp": "Files keep their own publisher text. If a file or a Saved View uses the old name, that name becomes an alias.",
   "aliasHelp": "Aliases let you find the same publisher under different names. File metadata stays unchanged.",
   "deletePublisher": "Delete publisher",
   "files_one": "{{count}} file",

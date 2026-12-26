@@ -1903,7 +1903,7 @@ export interface paths {
         head?: never;
         /**
          * Rename a Publisher and keep its aliases
-         * @description Works keep their publisher text. A former name that a Work still has becomes an alias. The new name can be one of the Publisher's own aliases.
+         * @description Works keep their publisher text. A former name that a Work still has, or a Saved View searches for, becomes an alias. The new name can be one of the Publisher's own aliases.
          */
         patch: operations["renamePublisher"];
         trace?: never;

@@ -12071,7 +12071,7 @@
         "tags": [
           "publishers"
         ],
-        "description": "Works keep their publisher text. A former name that a Work still has becomes an alias. The new name can be one of the Publisher's own aliases.",
+        "description": "Works keep their publisher text. A former name that a Work still has, or a Saved View searches for, becomes an alias. The new name can be one of the Publisher's own aliases.",
         "x-prks-outcome": "idempotent",
         "parameters": [
           {

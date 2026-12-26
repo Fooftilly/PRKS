@@ -63,12 +63,22 @@ _DELETE_NAME_KEY_SQL: LiteralString = """
 DELETE FROM prks.publisher_keys
 WHERE library_id = %(library_id)s AND publisher_id = %(publisher_id)s AND alias_id IS NULL
 """
-_NAME_USED_SQL: LiteralString = """
+# A Saved View keeps its search as text, and a publisher search matches a part of a name.
+_NAME_USED_SQL: LiteralString = r"""
 SELECT EXISTS (
   SELECT 1 FROM prks.works w
   JOIN prks.manifestations m
     ON m.library_id = w.library_id AND m.id = w.primary_manifestation_id AND m.work_id = w.id
   WHERE w.library_id = %(library_id)s AND prks.identity_key(m.publisher) = prks.identity_key(%(name)s)
+) OR EXISTS (
+  SELECT 1 FROM prks.saved_views v
+  CROSS JOIN LATERAL (
+    SELECT CASE v.mode WHEN 'all' THEN v.search_q ELSE v.search_publisher END AS text
+  ) term
+  CROSS JOIN LATERAL (SELECT '%%' || prks.like_escape(prks.search_norm(term.text)) || '%%' AS p) needle
+  WHERE v.library_id = %(library_id)s AND term.text <> ''
+    AND prks.search_norm(%(name)s) LIKE needle.p ESCAPE '\'
+    AND prks.search_norm(%(new_name)s) NOT LIKE needle.p ESCAPE '\'
 ) AS used
 """
 _DELETE_ALIAS_ROW_SQL: LiteralString = """
@@ -146,8 +156,9 @@ def rename_publisher(scope: LibraryScope, alias_id: str, publisher_id: str,
     """``{"id", "name"}`` after the rename, or ``None`` for an absent publisher.
 
     The publisher keeps its aliases, and its new name can be one of them.
-    Works keep their publisher text, so a former name that a Work still has
-    becomes an alias (``alias_id``): the publisher keeps those Works.
+    Works keep their publisher text and Saved Views their search text, so a
+    former name that one of them still uses becomes an alias (``alias_id``):
+    the publisher keeps those Works, and the view still finds them.
     """
     raw = _clean(name)
     if not raw:
@@ -171,7 +182,7 @@ def rename_publisher(scope: LibraryScope, alias_id: str, publisher_id: str,
     if scope.execute(_INSERT_NAME_KEY_SQL, {"publisher_id": publisher_id}).fetchone() is None:
         # A concurrent writer committed the key first.
         raise ValueError("publisher name is already used")
-    used = scope.execute(_NAME_USED_SQL, {"name": former}).fetchone()
+    used = scope.execute(_NAME_USED_SQL, {"name": former, "new_name": raw}).fetchone()
     if used is not None and used["used"]:
         add_alias(scope, alias_id, publisher_id, former)
     return {"id": publisher_id, "name": raw}

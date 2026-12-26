@@ -126,8 +126,8 @@ ROUTES = (
          400: error("Schema or domain refusal (empty name, or a name or alias of another Publisher)."),
          404: error("No such Publisher.")},
         request=body(PublisherRenameRequest),
-        description="Works keep their publisher text. A former name that a Work still has becomes an alias. "
-                    "The new name can be one of the Publisher's own aliases.")),
+        description="Works keep their publisher text. A former name that a Work still has, or a Saved View "
+                    "searches for, becomes an alias. The new name can be one of the Publisher's own aliases.")),
     route("DELETE", "/api/publishers/{publisher_id}", delete, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "deletePublisher", "Delete a Publisher group and its aliases", _TAG,
         {200: ok(PublisherDeleted, "Deleted.")},

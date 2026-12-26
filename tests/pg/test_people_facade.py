@@ -31,10 +31,12 @@ from backend.domain.people.errors import PersonNotFoundError
 from tests.pg.test_works_facade import WorksFacadeTestCase
 from tests.narrowing import require
 from tests.pg.answers import AnswerAssertions
+from tests.request_keys import test_key
 from backend.domain.people import group_commands
 from backend.domain.people import person_commands
 from backend.domain.people import publisher_commands
 from backend.domain.people import role_commands
+from backend.domain.saved_views import commands as saved_view_commands
 from tests import people_fixtures
 from tests import works_fixtures
 from tests.pg.statements import scoped_statements
@@ -756,6 +758,29 @@ class PublisherCatalogTests(CatalogTestCase):
         # A name that no Work has leaves nothing behind, and an alias can become the name.
         self.assertEqual(self.rename(oup, "Oxford up"), {"name": "Oxford up", "aliases": ["OUP"], "work_count": 2})
         self.assertEqual(self.rename(oup, "Oxford UP"), {"name": "Oxford UP", "aliases": ["OUP"], "work_count": 2})
+
+    def test_a_rename_keeps_the_former_name_that_a_saved_view_searches_for(self) -> None:
+        for number, search in enumerate((
+            {"mode": "advanced", "publisher": "OUP"},
+            {"mode": "advanced", "publisher": "oup 1"},
+            {"mode": "all", "q": "oup 2"},
+        )):
+            with self.subTest(search=search):
+                oup = self.publisher(f"OUP {number}", f"Oxford Univ Pr {number}")
+                self.works(f"Oxford Univ Pr {number}")
+                view = saved_view_commands.create(
+                    self.db, self.ctx, f"View {number}", {"q": "", "tag": "", "author": "", "publisher": "", **search},
+                    test_key("POST /api/saved-views"))
+                self.assertEqual(self.rename(oup, f"Oxford University Press {number}"), {
+                    "name": f"Oxford University Press {number}", "work_count": 1,
+                    "aliases": [f"OUP {number}", f"Oxford Univ Pr {number}"]})
+                saved_view_commands.delete(self.db, self.ctx, view["id"])
+        # The new name still answers this search, so the former one is not kept.
+        saved_view_commands.create(
+            self.db, self.ctx, "Verso", {"mode": "advanced", "q": "", "tag": "", "author": "", "publisher": "verso"},
+            test_key("POST /api/saved-views"))
+        self.assertEqual(self.rename(self.publisher("Verso"), "Verso Books"),
+                         {"name": "Verso Books", "aliases": [], "work_count": 0})
 
     def test_a_rename_never_takes_the_name_of_another_publisher(self) -> None:
         oup = self.publisher("OUP", "Oxford UP")
