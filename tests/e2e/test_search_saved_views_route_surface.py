@@ -172,6 +172,46 @@ class SearchSavedViewsRouteSurfaceTests(unittest.TestCase):
         folder.click()
         expect(main.locator(".prks-page-title")).to_contain_text("Drafts")
 
+    def test_a_search_opened_from_a_saved_view_updates_that_view(self):
+        from playwright.sync_api import expect
+
+        _server, page = self.start()
+        view = page.evaluate("""async () => {
+            const search = { mode: 'advanced', q: 'Related', tag: '', author: '', publisher: '' };
+            return await prksSavedViewRecords.create({ name: 'Relations', search }, crypto.randomUUID());
+        }""")
+        main = page.locator(".prks-tile--main")
+        update = main.get_by_role("button", name="Update view")
+        query = main.locator("#search-q-input")
+
+        page.evaluate("id => prksNavigate('#/views/' + id)", view["id"])
+        expect(main.locator(".saved-view-detail__summary")).to_have_text("Keywords: Related")
+        expect(main.locator(".saved-view-detail .prks-scope-line").first).to_contain_text("result")
+        main.get_by_role("link", name="Open as Search").click()
+        expect(main.locator("[data-search-source-view] a")).to_have_text("Relations")
+        expect(main.get_by_role("button", name="Save as new view")).to_be_visible()
+        expect(update).to_have_count(0)
+
+        query.fill("Related Work")
+        query.press("Enter")
+        expect(update).to_be_enabled()
+        query.fill("Not submitted")
+        expect(update).to_be_disabled()
+        query.fill("Related Work")
+
+        # Another device renames the view and changes its search first.
+        page.evaluate("""view => prksRequest('/api/saved-views/' + view.id, {
+            method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: 'Kinship', search: { ...view.search, q: 'Elsewhere' }, base_revision: view.revision }),
+        })""", view)
+        update.click()
+        expect(main.locator("[data-search-update-error]")).to_contain_text("It now searches for Keywords: Elsewhere.")
+        expect(main.locator("[data-search-source-view] a")).to_have_text("Kinship")
+        update.click()
+        expect(main.locator(".saved-view-detail .prks-page-title")).to_have_text("Kinship")
+        expect(main.locator(".saved-view-detail__summary")).to_have_text("Keywords: Related Work")
+        self.assertEqual(page.evaluate("() => prksSavedViewRecords.list().then(views => views.length)"), 1)
+
     def test_search_save_view_detail_and_delete_round_trip(self):
         server, page = self.start()
         work_b = server.ids["work_b"]
@@ -291,7 +331,7 @@ class SearchSavedViewsRouteSurfaceTests(unittest.TestCase):
         self.assertEqual(page.evaluate(_MAIN_RESULT_IDS, ".saved-view-detail"), search_ids)
         self.assertEqual(
             page.locator(".prks-tile--main .saved-view-detail a", has_text="Open as Search").get_attribute("href"),
-            "#/search?q=Related+Work",
+            "#/search?q=Related+Work&view=" + page.evaluate("() => location.hash.split('/').pop()"),
         )
 
         actions = page.locator(".prks-tile--main .saved-view-detail .page-header__actions")

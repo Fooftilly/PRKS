@@ -254,6 +254,8 @@ export interface SearchRouteParams {
   readonly author: string
   readonly publisher: string
   readonly any: string
+  /** The Saved View this search was opened from. It is not a criterion. */
+  readonly view: string
 }
 
 /** Params each parsed route carries. Every route name has exactly one shape. */
@@ -397,7 +399,7 @@ function queryParams(query: string): URLSearchParams | null {
 }
 
 function parseSearchParams(query: string): SearchRouteParams {
-  const empty: SearchRouteParams = { q: '', tag: '', author: '', publisher: '', any: '' }
+  const empty: SearchRouteParams = { q: '', tag: '', author: '', publisher: '', any: '', view: '' }
   if (!query) return empty
   const usp = queryParams(query)
   if (!usp) return empty
@@ -407,6 +409,7 @@ function parseSearchParams(query: string): SearchRouteParams {
     author: usp.get('author') || '',
     publisher: usp.get('publisher') || '',
     any: usp.get('any') || '',
+    view: usp.get('view') || '',
   }
 }
 

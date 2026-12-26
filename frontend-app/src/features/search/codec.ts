@@ -101,8 +101,11 @@ export function definitionFromRoute(route: unknown): SearchDefinitionResult {
   }
 }
 
-/** Definition → canonical `#/search?...`. Parameter order follows mode. */
-export function hashFromDefinition(definition: unknown): string {
+/**
+ * Definition → canonical `#/search?...`. Parameter order follows mode.
+ * `viewId` names the Saved View the search refines.
+ */
+export function hashFromDefinition(definition: unknown, viewId = ''): string {
   const d = recordOf(definition)
   const p = new URLSearchParams()
   const mode = String(d.mode || '')
@@ -122,6 +125,7 @@ export function hashFromDefinition(definition: unknown): string {
     if (author) p.set('author', author)
     if (publisher) p.set('publisher', publisher)
   }
+  if (viewId) p.set('view', viewId)
   return '#/search?' + p.toString()
 }
 

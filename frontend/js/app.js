@@ -3909,7 +3909,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     availability: 'ready',
                     view: view,
                     viewId: view.id,
-                    searchHash: prksSearchQueryCodec.hashFromDefinition(view.search || {}),
+                    searchHash: prksSearchQueryCodec.hashFromDefinition(view.search || {}, view.id),
                     rows: rows,
                     folders: folders,
                     error: searchError,
@@ -4025,7 +4025,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 });
                 titleOpts = { skipPageEnter: sameSearchWorkspace };
                 prksPresentVueRoute(ctx, contentDiv, 'search', {
-                    request: { q: query, tag, author, publisher, any },
+                    request: { q: query, tag, author, publisher, any, view: route.params.view || '' },
                     canonicalHash: route.canonicalHash,
                     rows: rows,
                     folders: folders,

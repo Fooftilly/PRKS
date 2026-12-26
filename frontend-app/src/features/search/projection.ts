@@ -1,4 +1,5 @@
 import { t, type LiveText } from '../../i18n'
+import { hashFromDefinition } from './codec'
 import type { SearchFailure, SearchRequest, SearchResultRow, SearchResultsProjection } from './types'
 
 export const SEARCH_NO_RESULTS = (): string => t('search.noResults')
@@ -26,6 +27,10 @@ export function acceptSearchRequest(params: unknown): SearchRequest {
   }
 }
 
+export function acceptSearchViewId(params: unknown): string {
+  return params && typeof params === 'object' ? text((params as Record<string, unknown>).view) : ''
+}
+
 export function searchTitle(request: SearchRequest): string {
   const { q, tag, author, publisher } = request
   if (tag) return t('search.title.tag', { tag })
@@ -45,6 +50,11 @@ export function searchEmptyMessage(request: SearchRequest): LiveText {
 /** Save View is offered for any non-empty request. The modal reports unsavable mixes. */
 export function searchCanOfferSave(request: SearchRequest): boolean {
   return !!(request.q || request.tag || request.author || request.publisher)
+}
+
+/** Two definitions that run the same search have the same canonical hash. */
+export function sameSearch(a: unknown, b: unknown): boolean {
+  return hashFromDefinition(a) === hashFromDefinition(b)
 }
 
 export function acceptSearchRows(value: unknown): SearchResultRow[] {
@@ -82,8 +92,15 @@ export function buildSearchResultsProjection(input: {
   }
 }
 
+/** Every result the list shows: files, and the Folders of a tag search. */
+export function searchResultCount(results: SearchResultsProjection): number {
+  return results.rows.length + results.folders.length
+}
+
 export interface SearchRouteProjection {
   readonly request: SearchRequest
+  /** The Saved View this search was opened from, or an empty string. */
+  readonly viewId: string
   readonly canonicalHash: string
   readonly canOfferSave: boolean
   readonly results: SearchResultsProjection
@@ -101,6 +118,7 @@ export function buildSearchRouteProjection(input: {
   const request = acceptSearchRequest(input.request)
   return {
     request,
+    viewId: acceptSearchViewId(input.request),
     canonicalHash: input.canonicalHash,
     canOfferSave: searchCanOfferSave(request),
     results: buildSearchResultsProjection({

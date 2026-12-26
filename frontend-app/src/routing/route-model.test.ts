@@ -105,7 +105,8 @@ describe('route model', () => {
   })
 
   it('carries search params', () => {
-    expect(parseRoute('#/search?q=a&author=b').params).toEqual({ q: 'a', tag: '', author: 'b', publisher: '', any: '' })
+    expect(parseRoute('#/search?q=a&author=b').params).toEqual({ q: 'a', tag: '', author: 'b', publisher: '', any: '', view: '' })
+    expect(parseRoute('#/search?q=a&view=SV%201').params).toMatchObject({ q: 'a', view: 'SV 1' })
   })
 
   it('lists every registry name and nothing else', () => {

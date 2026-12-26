@@ -1,4 +1,9 @@
-import { hashFromDefinition } from './codec'
+import { PrksApiError } from '../../api/http'
+import { SAVED_VIEW_REVISION_CONFLICT, type SavedView } from '../../api/saved-views'
+import { t, type LiveText } from '../../i18n'
+import { savedViewRecords, SavedViewOfflineRefusal, type SavedViewRecords } from '../saved-views/records'
+import { definitionFromRoute, hashFromDefinition } from './codec'
+import { sameSearch } from './projection'
 import type { SearchFormDraft, SearchRequest } from './types'
 
 /** Owning TabContext fields Search intents need. Not a second route model. */
@@ -8,6 +13,14 @@ export interface SearchIntentOwner {
   lastResolvedRoute?: { name?: string } | null
   route?: { name?: string } | null
 }
+
+/** An offline refusal and a stale owner stay quiet. */
+export type UpdateViewOutcome =
+  | { status: 'updated' }
+  | { status: 'quiet' }
+  /** Changed elsewhere since it was read. Updating `current` replaces that change knowingly. */
+  | { status: 'conflict'; current: SavedView }
+  | { status: 'error'; message: LiveText }
 
 export interface SearchIntents {
   /** Navigate this owner to the submitted search. False when stale or empty. */
@@ -20,6 +33,8 @@ export interface SearchIntents {
   retry(): Promise<void>
   /** Open the shared Saved View modal for this owner's search. */
   saveView(): void
+  /** Save the submitted search into the Saved View it was opened from, then show that view. */
+  updateView(view: SavedView, applied: SearchRequest): Promise<UpdateViewOutcome>
 }
 
 function ownsSearch(owner: SearchIntentOwner | null | undefined, generation: number): owner is SearchIntentOwner {
@@ -50,7 +65,20 @@ export function browserSearchIntents(
   owner: SearchIntentOwner | null,
   generation: number,
   canonicalHash: string,
+  viewId = '',
+  records: SavedViewRecords = savedViewRecords(),
 ): SearchIntents {
+  function go(params: URLSearchParams): void {
+    if (viewId) params.set('view', viewId)
+    const query = params.toString()
+    window.prksNavigate?.(query ? `#/search?${query}` : '#/search', { tabId: owner?.tabId })
+  }
+
+  function showView(id: string): UpdateViewOutcome {
+    window.prksNavigate?.(`#/views/${encodeURIComponent(id)}`, { tabId: owner?.tabId })
+    return { status: 'updated' }
+  }
+
   return {
     run(draft) {
       if (!ownsSearch(owner, generation)) return false
@@ -58,7 +86,7 @@ export function browserSearchIntents(
       if (!definition) return false
       const navigate = window.prksNavigate
       if (typeof navigate !== 'function') return false
-      navigate(hashFromDefinition(definition), { tabId: owner.tabId })
+      navigate(hashFromDefinition(definition, viewId), { tabId: owner.tabId })
       return true
     },
     removeCriterion(applied, field) {
@@ -70,12 +98,11 @@ export function browserSearchIntents(
         const value = kept[name].trim()
         if (value) params.set(name, value)
       }
-      const query = params.toString()
-      window.prksNavigate?.(query ? `#/search?${query}` : '#/search', { tabId: owner.tabId })
+      go(params)
     },
     clear() {
       if (!ownsSearch(owner, generation)) return
-      window.prksNavigate?.('#/search', { tabId: owner.tabId })
+      go(new URLSearchParams())
     },
     async retry() {
       if (!ownsSearch(owner, generation)) return
@@ -84,6 +111,26 @@ export function browserSearchIntents(
     saveView() {
       if (!ownsSearch(owner, generation)) return
       window.prksOpenSavedViewModalFromCurrentSearch?.(canonicalHash)
+    },
+    async updateView(view, applied) {
+      const still = () => ownsSearch(owner, generation)
+      if (!still()) return { status: 'quiet' }
+      const parsed = definitionFromRoute(applied)
+      if (!parsed.ok) return { status: 'error', message: () => parsed.message }
+      const search = parsed.definition
+      try {
+        await records.update(view.id, { name: view.name, search: { ...search } }, view.revision)
+      } catch (err) {
+        if (err instanceof SavedViewOfflineRefusal || !still()) return { status: 'quiet' }
+        if (err instanceof PrksApiError && err.status === 409 && err.code === SAVED_VIEW_REVISION_CONFLICT) {
+          const current = await records.get(view.id).catch(() => null)
+          if (!still()) return { status: 'quiet' }
+          if (current) return sameSearch(current.search, search) ? showView(view.id) : { status: 'conflict', current }
+        }
+        const explained = records.actionMessage(err, '')
+        return { status: 'error', message: explained ? () => explained : () => t('savedViews.error.update') }
+      }
+      return still() ? showView(view.id) : { status: 'quiet' }
     },
   }
 }

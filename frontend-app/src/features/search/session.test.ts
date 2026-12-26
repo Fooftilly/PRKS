@@ -1,10 +1,12 @@
 import { nextTick } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { dismissRouteSurface, readRouteSurface } from '../../route-surface/lifecycle'
+import { resetPrksQueryClientForTests } from '../../query/client'
 import { presentSearch, registerSearchBridge, resetSearchSessionForTests } from './session'
 
 afterEach(() => {
   resetSearchSessionForTests()
+  resetPrksQueryClientForTests()
   document.body.innerHTML = ''
   vi.unstubAllGlobals()
   delete window.prksVuePresentRoute
@@ -517,5 +519,36 @@ describe('Search route bridge', () => {
     expect(window.prksVuePresentRoute).toBeTypeOf('function')
     expect(el.querySelector('[data-work-id="early"]')).not.toBeNull()
     expect(decoy.querySelector('[data-work-id="early"]')).toBeNull()
+  })
+
+  it('names the Saved View it refines and offers Update only for other criteria', async () => {
+    let view: object | null = {
+      id: 'SV1', name: 'Theory', search: { mode: 'advanced', q: 'a', tag: '', author: '', publisher: '' },
+      revision: 3, created_at: '', updated_at: '',
+    }
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(view ?? { error: 'gone' }), { status: view ? 200 : 404 })))
+    const pane = owner('main')
+    const el = host()
+    const present = async (request: object) => {
+      pane.state.generation += 1
+      dismissRouteSurface(pane)
+      presentSearch({ owner: pane, host: el, request, rows: [], generation: pane.state.generation })
+      await vi.waitFor(() => expect(el.querySelector('[data-search-source-view]')?.textContent).not.toContain('Loading'))
+    }
+    await present({ q: 'a', view: 'SV1' })
+    const link = el.querySelector('[data-search-source-view] a')
+    expect(link?.textContent).toBe('Theory')
+    expect(link?.getAttribute('href')).toBe('#/views/SV1')
+    expect(el.querySelector('[data-search-update-view]')).toBeNull()
+    expect(el.querySelector('#prks-save-view-btn')?.textContent?.trim()).toBe('Save as new view')
+
+    await present({ q: 'b', view: 'SV1' })
+    expect(el.querySelector('[data-search-update-view]')?.textContent).toContain('Update view')
+
+    view = null
+    await present({ q: 'b', view: 'SV1' })
+    expect(el.querySelector('[data-search-source-view]')?.textContent).toBe('The Saved View of this search was deleted.')
+    expect(el.querySelector('[data-search-update-view]')).toBeNull()
+    expect(el.querySelector('#prks-save-view-btn')?.textContent?.trim()).toBe('Save View')
   })
 })

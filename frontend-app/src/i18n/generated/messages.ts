@@ -2161,6 +2161,8 @@ export interface MessageParams {
   'search.clearAll': never
   'search.failed': never
   'search.folders': never
+  'search.fromView': never
+  'search.fromViewDeleted': never
   'search.keywordsLabel': never
   'search.keywordsPlaceholder': never
   'search.noResults': never
@@ -2172,6 +2174,7 @@ export interface MessageParams {
   'search.removeFilter': { field: string | number; value: string | number }
   'search.resetDraft': never
   'search.result': { count: number }
+  'search.saveNewView': never
   'search.saveView': never
   'search.search': never
   'search.summary.all': { q: string | number }
@@ -2192,6 +2195,9 @@ export interface MessageParams {
   'search.tooLong': never
   'search.tryAll': { q: string | number }
   'search.unsavable': never
+  'search.updateView': never
+  'search.updateViewHint': { name: string | number }
+  'search.viewChanged': { name: string | number; summary: string | number }
   'settings.account.again': never
   'settings.account.change': never
   'settings.account.changed': never
