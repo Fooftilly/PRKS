@@ -233,6 +233,24 @@ describe('New File tag choices', () => {
 })
 
 describe('New File playlist choices', () => {
+  it('leads with the spelling typed and offers only a spelling no playlist has', async () => {
+    vi.stubGlobal('fetchPlaylists', async () => ['Skolastika', 'Skola', 'Škola'].map(title => ({ id: title, title })))
+    const { state, options } = setup()
+    state.kind.value = 'video'
+    const wrapper = mount(NewFilePlaylist, options)
+    const input = wrapper.get<HTMLInputElement>('#work-video-playlist-search')
+    input.element.focus()
+    const shown = async (query: string) => {
+      await input.setValue(query)
+      await flushPromises()
+      return wrapper.findAll('.result-item').map(row => row.text())
+    }
+    expect(await shown('Škola')).toEqual(['Škola', 'Skola', 'Skolastika'])
+    expect(await shown('skola')).toEqual(['Skola', 'Škola', 'Skolastika'])
+    expect(await shown('školastika')).toEqual(['Create playlist "školastika"', 'Skolastika'])
+    wrapper.unmount()
+  })
+
   it('ranks before limiting, then reopens for browsing and clears the selection', async () => {
     const list = [
       ...Array.from({ length: 42 }, (_, i) => ({ id: String(i), title: `Field survey ${i}` })),
