@@ -55,6 +55,7 @@ const cache = {
 globalThis.createPrksOfflineStore = () => cache;
 // Create the real offline-runtime singleton on this seeded disposable store.
 const offline = require("../../frontend/js/offline-runtime.js");
+require("../../frontend/js/i18n.js");
 require("../../frontend/js/sync-runtime.js");
 require("../../frontend/js/playlist-state.js");
 globalThis.window = globalThis;
@@ -402,6 +403,7 @@ async function main() {
     await reconcilerEdges();
     await aSweepDuringAnOrderReadKeepsNoPair();
     await eachPlaylistAckMovesOnlyThePlaylistDomain();
+    await removalFollowsTheWaitingMove();
     console.log("All " + checks + " Playlist ACK-through-sync checks passed");
 }
 /* A membership ACK sweeps every order pair while an online order read is
@@ -706,6 +708,45 @@ async function eachPlaylistAckMovesOnlyThePlaylistDomain() {
             }
         }
     } finally {
+        globalThis.prksOfflineReadEntity = originalRead;
+    }
+}
+/* A removal acts on the Playlist the video is shown in, a waiting move included. */
+async function removalFollowsTheWaitingMove() {
+    const from = {[W1]: ID, [W2]: ""};
+    const originalRead = globalThis.prksOfflineReadEntity;
+    globalThis.prksOfflineReadEntity = async (kind, id) => ({
+        value: {work_id: id, playlist_id: from[id], revision: 3}, source: "cache"});
+    const local = createPrksLocalStore({dbName: "prks-local-v2:removal",
+        indexedDB: createFakeIndexedDBFactory(), uuid});
+    globalThis.prksSync = {store: local, changed() {}};
+    const waiting = async () => (await local.listOperations()).map(op => op.payload.playlist_id);
+    try {
+        for (const id of [W1, W2]) {
+            await addWorkToPlaylist("PL-CONTROL", id);
+            await removeWorkFromPlaylist("PL-OTHER", id);
+            assert.deepEqual(await waiting(), ["PL-CONTROL"], "a Playlist it is not in changes nothing");
+            await removeWorkFromPlaylist("PL-CONTROL", id);
+            assert.deepEqual(await waiting(), [], "the move is undone, so " + id + " is where it was");
+        }
+        await addWorkToPlaylist("PL-CONTROL", W1);
+        await removeWorkFromPlaylist(ID, W1);
+        assert.deepEqual(await waiting(), ["PL-CONTROL"], "the Playlist it already left changes nothing");
+        const [move] = await local.listOperations();
+        await local.claimOperation(move.op_id);
+        const refusal = await removeWorkFromPlaylist("PL-CONTROL", W1).then(() => "", error => error.message);
+        assert(/syncing or needs a decision/.test(refusal), "a move already sent is not silently kept");
+
+        const deleting = createPrksLocalStore({dbName: "prks-local-v2:removal-deleting",
+            indexedDB: createFakeIndexedDBFactory(), uuid});
+        globalThis.prksSync = {store: deleting, changed() {}};
+        await deleting.deletePlaylist(ID, "T");
+        await addWorkToPlaylist("PL-CONTROL", W1);
+        await removeWorkFromPlaylist("PL-CONTROL", W1);
+        assert.deepEqual((await deleting.listOperations()).filter(op => op.operation === "SET_WORK_PLAYLIST")
+            .map(op => op.payload.playlist_id), [""], "its stored Playlist waits to be deleted, so it is in none");
+    } finally {
+        delete globalThis.prksSync;
         globalThis.prksOfflineReadEntity = originalRead;
     }
 }

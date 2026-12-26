@@ -29,6 +29,7 @@ interface PlaylistWindow {
   prksTakePlaylistIndexCreateTabId?: () => string
   __prksReturnToWorkModalAfterPlaylist?: boolean
   prksNavigate?: (hash: string, options?: { tabId?: string }) => void
+  prksAlertMessage?: (message: string, title?: string) => Promise<void> | void
 }
 
 function runtime(): PlaylistWindow {
@@ -109,6 +110,14 @@ async function onSave(): Promise<void> {
     },
     onError: async (message) => {
       saveError.value = message
+    },
+    // The dialog is closed by then, so an alert says it.
+    onAttachFailed: (error) => {
+      const reason = error instanceof Error ? error.message : ''
+      void w.prksAlertMessage?.(
+        t('createForms.playlist.attachFailed', { reason }).trim(),
+        t('createForms.playlist.attachFailedTitle'),
+      )
     },
   })
 }

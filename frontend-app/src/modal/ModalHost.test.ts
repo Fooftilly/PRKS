@@ -167,6 +167,29 @@ describe('Vue modal host', () => {
     await expect(pending).resolves.toBe(true)
   })
 
+  it('keeps an open prompt and its text, and shows the alert after it', async () => {
+    install()
+    const name = host().prompt({ title: 'Rename' })
+    await settleFocus()
+    const field = document.activeElement as HTMLInputElement
+    field.value = 'Reading list'
+    field.dispatchEvent(new Event('input'))
+    const alerts = ['First', 'Second'].map((title) => host().confirm({ title, message: '', alertOnly: true }))
+    await settleFocus()
+    expect(field.isConnected && field.value).toBe('Reading list')
+    const accept = async () => {
+      document.getElementById('prks-modal-confirm-ok')?.click()
+      await settleFocus()
+    }
+    await accept()
+    await expect(name).resolves.toBe('Reading list')
+    for (const title of ['First', 'Second']) {
+      expect(document.getElementById('prks-modal-confirm-title')?.textContent).toBe(title)
+      await accept()
+    }
+    await expect(Promise.all(alerts)).resolves.toEqual([true, true])
+  })
+
   it('renders trusted confirm HTML and leaves plain text unparsed', async () => {
     install()
     const rich = host().confirm({

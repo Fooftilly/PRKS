@@ -396,15 +396,20 @@ async function addWorkToPlaylist(playlistId, workId, still) {
 }
 
 async function removeWorkFromPlaylist(playlistId, workId, still) {
-    /* Aimed at the playlist the video is actually in, exactly as the canonical
-     * endpoint is: a removal naming some other playlist changes nothing. The
-     * base read here is the one the write then uses, rather than a second. */
+    /* Aimed at the playlist the video is shown in, a waiting move included:
+     * a removal naming some other playlist changes nothing. The base read here
+     * is the one the write then uses, rather than a second. */
     const observed = await prksAcknowledgedWorkPlaylist(workId);
+    const operations = await prksDurableOperationsOrNone();
     if (typeof still === 'function' && !still()) return null;
-    if (observed && observed.playlist_id && observed.playlist_id !== String(playlistId)) {
-        return null;
-    }
-    return prksSetWorkPlaylist(workId, '', observed, still);
+    const waiting = prksPendingWorkPlaylists(operations).get(workId);
+    const stored = observed ? observed.playlist_id || '' : '';
+    const target = String(playlistId);
+    if (observed && (waiting === undefined ? stored || target : waiting) !== target) return null;
+    /* A removal that undoes a waiting move leaves the video where it was, which
+     * is no playlist when that one waits to be deleted. */
+    const gone = stored === target || prksPendingPlaylistDeletions(operations).has(stored);
+    return prksSetWorkPlaylist(workId, gone ? '' : stored, observed, still);
 }
 
 /**

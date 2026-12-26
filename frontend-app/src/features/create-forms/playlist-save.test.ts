@@ -68,6 +68,9 @@ describe('playlist save gate', () => {
       navigate: (hash: string) => {
         navigated = hash
       },
+      onAttachFailed: () => {
+        throw new Error('nothing failed')
+      },
       onError: async () => {
         throw new Error('must not error')
       },
@@ -137,6 +140,9 @@ describe('playlist save gate', () => {
         throw new Error('must not navigate after dismiss')
       },
       onError: async () => {},
+      onAttachFailed: () => {
+        throw new Error('nothing failed')
+      },
     })
     await Promise.resolve()
     shell.classList.add('hidden')
@@ -148,6 +154,41 @@ describe('playlist save gate', () => {
     expect(attached).toBe(1)
     expect(livePending).toBeNull()
   })
+
+  it.each([['open', false], ['dismissed meanwhile', true]])(
+    'says when the Playlist exists but the Work is not in it, with the dialog %s', async (_label, dismissed) => {
+      const shell = modal('1')
+      const attach: PlaylistPending = { workId: 'W-1' }
+      const refusal = new Error('The base is not prepared.')
+      const failures: unknown[] = []
+      const cleared: unknown[] = []
+      await createPlaylistSaveGate().save({
+        modal: () => shell,
+        isBusy: () => false,
+        setBusy: () => {},
+        readDraft: () => ({ title: 'Lectures', description: '' }),
+        createPlaylist: async () => {
+          if (dismissed) shell.classList.add('hidden')
+          return 'PL-1'
+        },
+        pendingAttach: () => attach,
+        clearPendingIfSame: (captured) => cleared.push(captured),
+        capturedWorkStill: () => true,
+        addWorkToPlaylist: async () => {
+          throw refusal
+        },
+        takeIndexCreateTabId: () => '',
+        returnToWorkModal: () => false,
+        closeModals: () => {},
+        navigate: () => {},
+        onError: async () => {
+          throw new Error('the Playlist was created')
+        },
+        onAttachFailed: (error) => failures.push(error),
+      })
+      expect(failures).toEqual([refusal])
+      expect(cleared).toEqual([attach])
+    })
 
   it('does not clear a newer pending attach when the older create finishes', async () => {
     const gate = createPlaylistSaveGate()
@@ -185,6 +226,9 @@ describe('playlist save gate', () => {
         throw new Error('must not navigate')
       },
       onError: async () => {},
+      onAttachFailed: () => {
+        throw new Error('nothing failed')
+      },
     })
     busy = false
     shell.dataset.prksOpenGeneration = '9'

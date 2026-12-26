@@ -22,6 +22,8 @@ export interface PlaylistSaveDeps {
   closeModals: () => void
   navigate: (hash: string, options?: { tabId?: string }) => void
   onError: (message: string) => Promise<void>
+  /** The Playlist exists, but the Work it was created for is not in it. */
+  onAttachFailed: (error: unknown) => void
 }
 
 /**
@@ -79,8 +81,8 @@ export function createPlaylistSaveGate() {
         try {
           await deps.addWorkToPlaylist(newId, String(pending.workId), still)
           attachedWork = !!still()
-        } catch {
-          /* The durable layer reports the failure on the next read. */
+        } catch (error) {
+          deps.onAttachFailed(error)
         }
       }
       deps.clearPendingIfSame(pending)

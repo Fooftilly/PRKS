@@ -50,6 +50,8 @@
     "creating": "Creating…",
     "titleRequired": "Playlist title is required.",
     "createFailed": "Could not create playlist.",
+    "attachFailedTitle": "Playlist created without the video",
+    "attachFailed": "The new playlist is saved, but the video is not in it. {{reason}}",
     "field": "Playlist",
     "clear": "Clear playlist",
     "searchPlaceholder": "Search playlists…",
