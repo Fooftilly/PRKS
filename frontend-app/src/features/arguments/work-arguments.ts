@@ -24,7 +24,8 @@ function acknowledgedOperation(event: unknown): unknown {
 }
 
 async function queuedChanges(): Promise<string> {
-  const rows = await window.prksSync?.store?.listOperations?.()
+  // Without a readable queue the acknowledged rows still show.
+  const rows = await window.prksSync?.store?.listOperations?.().catch(() => [])
   return (Array.isArray(rows) ? (rows as QueuedOperation[]) : [])
     .filter((row) => changesRows(row.operation))
     // A later edit can replace the payload of a queued row in place.

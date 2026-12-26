@@ -7,7 +7,8 @@ const alienation = {
   targets: [{ type: 'position', id: 'P1', name: 'Materialism', verdict_id: 'supports', verdict_label: '' }],
   sources: [{ work_id: 'W2', pages: '1' }, { work_id: 'W1', pages: '7' }],
 }
-let queue: object[] = []
+/** null: IndexedDB cannot be read. */
+let queue: object[] | null = []
 let emit: (event?: unknown) => void = () => {}
 const stop = vi.fn()
 const read = vi.fn<(workId: string) => Promise<unknown[] | null>>()
@@ -16,7 +17,7 @@ function open(workId = 'W1') {
   window.prksArgumentsCitingWork = read
   window.prksSync = {
     subscribe: (listener) => { emit = listener; return stop },
-    store: { listOperations: async () => queue },
+    store: { listOperations: async () => { if (!queue) throw new Error('IndexedDB is unavailable.'); return queue } },
   }
   return mount(WorkArgumentsSection, { props: { workId } })
 }
@@ -37,6 +38,14 @@ describe('the Arguments of a Work', () => {
     const row = section.get('a')
     expect(row.attributes('href')).toBe('#/arguments/A1')
     expect(row.findAll('span span span').map((part) => part.text())).toEqual(['Alienation', 'Stance', 'Supports · Materialism', 'pp. 7'])
+  })
+
+  it('shows the acknowledged rows when the queue of this device cannot be read', async () => {
+    read.mockResolvedValue([alienation])
+    queue = null
+    const section = open()
+    await flushPromises()
+    expect(section.findAll('a')).toHaveLength(1)
   })
 
   it('tells an empty list from one that this device does not have', async () => {
