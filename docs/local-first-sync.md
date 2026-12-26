@@ -2535,6 +2535,15 @@ before it is dropped: a Work read that started before the acknowledgement
 cannot cache the old title after it, and a Work that could not be dropped is
 served by no read before the retry.
 
+### A Work page follows its Folder and Playlist
+
+Both memberships are one value of the Work, and the open page of the Work
+shows them the same way. `prksShowPendingWorkPlacement` shows the choice after
+the durable write. An acknowledgement keeps it
+(`prksApplyWorkPlacementAck`), and the Playlist card then reads the place of
+the video in the list. A refused move is no pending value: the page reads the
+Work again, shows the place the server has, and names the refusal at the top.
+
 ### A video's title is not a Playlist field
 
 Renaming a video from inside a playlist page changes a Work, and goes on using
@@ -2686,7 +2695,9 @@ cached page of both ends.
 
 ### There is no placeholder name
 
-A Folder gets "Untitled Folder" and a Playlist "Untitled playlist". A Concept
+A Folder gets "Untitled Folder" and a Playlist "Untitled playlist". Sibling
+Folders have different titles, so the New Folder form takes the first free
+number ("Untitled Folder 2") and names it before the save. A Concept
 does not: its name IS its identity, and inventing one would invent a key that
 note resolution then has to honour. An empty name is refused as a malformed
 envelope, on both paths.

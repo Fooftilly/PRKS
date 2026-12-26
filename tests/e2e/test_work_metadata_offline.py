@@ -1389,6 +1389,8 @@ class OfflineWorkMetadataTests(unittest.TestCase):
         self.assertEqual(self.server_fields(server, work)['title'], {'revision': 1})
 
     def test_a_rename_names_every_tab_of_the_file_and_the_browser_tab(self):
+        from playwright.sync_api import expect
+
         server, page, _context = self.start()
         page.locator('#panel-content button', has_text='Close').first.click()
         page.evaluate("id => { void prksWorkspaceOpenTab('#/works/' + id, { activate: true }); }", server.ids['work_a'])
@@ -1403,6 +1405,8 @@ class OfflineWorkMetadataTests(unittest.TestCase):
         self.assertTrue(page.evaluate(named, WORK_A_TITLE))
         self.save(page)
         page.wait_for_function(named, arg='Named On Every Tab')
+        shown = page.locator('.prks-tile--main .page-header--work-title, .prks-tile--main .prks-nav-back-row__title')
+        expect(shown).to_have_text('Named On Every Tab')
         self.pending(page, 0)
         self.assertTrue(page.evaluate(named, 'Named On Every Tab'))
         self.field(page, 'title', '')

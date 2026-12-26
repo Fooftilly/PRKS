@@ -158,6 +158,23 @@ describe('create form host', () => {
     expect(title.getAttribute('aria-invalid')).toBe('true')
   })
 
+  it('opens New Folder without an error beside an existing "Untitled Folder", and a blank title gets a free name (#602)', async () => {
+    install()
+    const w = stubs()
+    w.fetchFolders = async () => [{ id: 'f1', title: 'Untitled Folder', parent_id: '' }]
+    const created: string[] = []
+    w.createFolder = async (title: string) => { created.push(title); return 'f2' }
+    open(document.getElementById('folder-modal'))
+    await flush()
+    const button = document.getElementById('save-folder-btn') as HTMLButtonElement
+    expect(document.getElementById('folder-title-error')).toBeNull()
+    expect(button.disabled).toBe(false)
+    expect(document.getElementById('folder-title-help')?.textContent).toContain('Untitled Folder 2')
+    button.click()
+    await flush()
+    expect(created).toEqual(['Untitled Folder 2'])
+  })
+
   it('shows the server limits at the field, before anything is created (#370)', async () => {
     install()
     // The durable store's own rule: the same message it would refuse with.
