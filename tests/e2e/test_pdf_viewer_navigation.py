@@ -286,7 +286,14 @@ class PdfViewerNavigationTests(unittest.TestCase):
         )
 
     def _zoom(self, viewer):
-        return viewer.locator(".prks-pdf-toolbar__zoom-pct").inner_text()
+        """The zoom in the toolbar once it rests: a fitted page follows the pane until the page around it settles."""
+        return viewer.page.evaluate("""async (label) => {
+            for (let shown = label.textContent, frames = 0; frames < 30; frames += 1) {
+                await new Promise(requestAnimationFrame);
+                if (label.textContent !== shown) { shown = label.textContent; frames = 0; }
+            }
+            return label.textContent;
+        }""", viewer.locator(".prks-pdf-toolbar__zoom-pct").element_handle())
 
     def _page_tops(self, viewer):
         """The screen position of each mounted page, by page index. A page far from the view is not mounted."""
