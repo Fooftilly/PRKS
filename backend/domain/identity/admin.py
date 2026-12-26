@@ -81,6 +81,10 @@ never holds a token that is already spent:
    same token while it is unexpired; after setup is ready every bootstrap
    command refuses.
 
+With ``--testing`` a command first proves that the database is a testing one
+(:mod:`backend.db.testing_guard`), as ``serve``, ``migrate`` and ``worker``
+do, and exits 2 when it is not.
+
 The data root must already be bound (it has ``prks-root.json``). Output is
 fixed text: no token (outside step 1's terminal delivery), password,
 connection string or path from the database ever reaches stdout, stderr or
@@ -100,10 +104,11 @@ from collections.abc import Callable, Generator, Mapping, Sequence
 from datetime import timedelta
 from typing import Optional, TextIO
 
-from backend.db.config import load_database_config
+from backend.db.config import DatabaseConfig, load_database_config, with_testing_default
 from backend.db.database import Database
 from backend.db.errors import DatabaseConfigError, DatabaseError, failure_reason
 from backend.db.migrate import MigrationError, verify_schema
+from backend.db.testing_guard import TestingDatabaseRefused, prove_testing_database
 from backend.domain.identity import (
     bootstrap_tokens,
     login_limiter,
@@ -152,7 +157,21 @@ def _no_faults(_point: str) -> None:
 def _open_database(environ: Mapping[str, str]) -> Database:
     # Admin commands use the worker's small pool ceiling and open no idle
     # connection of their own.
-    config = load_database_config(environ, role="worker")
+    return _open_checked(load_database_config(environ, role="worker"))
+
+
+def _open_testing_database(environ: Mapping[str, str]) -> Database:
+    """:func:`_open_database` for ``--testing``, on the connection that proved it reaches a testing database."""
+    config = load_database_config(with_testing_default(environ), role="worker")
+    try:
+        proven = prove_testing_database(config.conninfo)
+    except TestingDatabaseRefused as exc:
+        record_privilege_refusal(exc, None, None)
+        raise
+    return _open_checked(dataclasses.replace(config, conninfo=proven))
+
+
+def _open_checked(config: DatabaseConfig) -> Database:
     # Refuses the schema owner as web and worker do (a runtime role only).
     try:
         verify_schema(config.conninfo)
@@ -1120,7 +1139,7 @@ def main(
     stdout: Optional[TextIO] = None,
     stderr: Optional[TextIO] = None,
     prompt: Optional[Prompt] = None,
-    open_database: DatabaseFactory = _open_database,
+    open_database: Optional[DatabaseFactory] = None,
     faults: Faults = _no_faults,
 ) -> int:
     env = os.environ if environ is None else environ
@@ -1136,9 +1155,12 @@ def main(
     except ValueError as exc:
         io.refuse(str(exc))
         return EXIT_USAGE
+    if open_database is None:
+        testing = getattr(args, "testing", False)  # ``issue-token`` has no --testing
+        open_database = _open_testing_database if testing else _open_database
     try:
         db = open_database(env)
-    except DatabaseConfigError as exc:
+    except (DatabaseConfigError, TestingDatabaseRefused) as exc:
         io.refuse(exc.message)
         return EXIT_USAGE
     except MigrationError as exc:

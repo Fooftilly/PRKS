@@ -18,6 +18,7 @@ from typing import Any, Optional
 from unittest import mock
 
 import psycopg
+from psycopg import sql
 
 from backend.db.config import DatabaseConfig
 from backend.db.database import Database
@@ -139,6 +140,50 @@ class AdminBootstrapTests(RootPairingTestCase):
         with open(os.path.join(self.root, security_events.FILE_NAME), encoding="utf-8") as handle:
             lines = [json.loads(line) for line in handle]
         self.assertEqual([(line["event"], line["outcome"]) for line in lines], [("setup.complete", "success")])
+
+    def run_on_url(self, *argv: str) -> _Run:
+        """One command as the operator runs it: the database comes from ``PRKS_DATABASE_URL``."""
+        out, err = io.StringIO(), io.StringIO()
+        env = dict(self.env, PRKS_DATABASE_URL=self.runtime_url, PRKS_BOOTSTRAP_TOKEN_FILE=self.token_file)
+        return _Run(admin.main(argv, environ=env, stdin=io.StringIO(), stdout=out, stderr=err),
+                    out.getvalue(), err.getvalue())
+
+    def test_testing_commands_refuse_a_database_not_marked_for_testing(self) -> None:
+        self.runtime_url = self.harness.conninfo(self.name)
+        issued = self.run_cli("issue-token", "--root", self.root)
+        self.assertEqual(issued.code, 0, issued.err)
+        self.secrets.append(bootstrap_tokens.read_token_file(self.token_file).reveal())
+        rows = self.token_rows()
+        complete = ("bootstrap", "complete", "--login", "owner", "--password-file", self.password_file)
+        commands = (
+            complete, ("unlock-login", "owner"), ("reset-password", "owner"), ("reset-passkeys", "owner"),
+            ("end-sessions", "--all"), ("disable-account", "owner"), ("rebuild-derived",), ("check-consistency",),
+        )
+        owner_url, marker = self.harness.owner_conninfo(self.name), self.harness.marker_of(self.name)
+
+        def comment(value: Optional[str]) -> None:
+            with psycopg.connect(owner_url, autocommit=True) as conn:
+                conn.execute(sql.SQL("COMMENT ON DATABASE {} IS {}").format(
+                    sql.Identifier(self.name), sql.Literal(value)))
+
+        comment(None)
+        try:
+            for argv in commands:
+                with self.subTest(command=argv[0]):
+                    run = self.run_on_url(*argv, "--root", self.root, "--testing")
+                    self.assertEqual((run.code, run.out), (admin.EXIT_USAGE, ""))
+                    self.assertIn("--testing only uses a database marked for testing", run.err)
+        finally:
+            comment(marker)
+        self.assertIsNone(self.setup_state())
+        self.assertEqual(self.token_rows(), rows)
+        self.assertTrue(os.path.exists(self.token_file))
+        with psycopg.connect(owner_url) as conn:
+            self.assertEqual(fetch_one(conn.execute("SELECT count(*) FROM prks.users"))[0], 0)
+        # The same command on the marked database completes setup.
+        done = self.run_on_url(*complete, "--root", self.root, "--testing")
+        self.assertEqual(done.code, 0, done.err)
+        self.assertEqual(self.setup_state(), "ready")
 
     def events(self) -> list[tuple[str, str, Optional[str]]]:
         lines = [json.loads(record.getMessage()) for record in self.security.records]
