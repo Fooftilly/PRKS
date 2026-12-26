@@ -311,6 +311,8 @@ class AppShellAndNavigationTests(_BrowserE2E):
         listed = group.locator(".shortcuts__combo").evaluate_all(
             "combos => combos.map((combo) => [...combo.children].map((key) => key.textContent).join('-'))"
         )
+        # A Mac shows symbols; CodeMirror has names.
+        listed = [keys.replace("⌘", "Cmd").replace("⌥", "Alt") for keys in listed]
         self.assertEqual(sorted(listed), sorted(bound))
 
     def test_prompts_give_focus_back_to_their_button(self):
