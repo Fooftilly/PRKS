@@ -947,29 +947,26 @@ async function aDeletionWaitsForWhatMayAlreadyBeSent() {
     assert.deepEqual(deletion.depends_on, [field.op_id]);
 }
 
-/* A Graph snapshot is what the server computed. A rename corrects the label of
- * the node it holds. A creation only makes the snapshot stale. */
-async function aGraphSnapshotIsCorrectedNeverExtended() {
-    const id = "C-" + "3".repeat(32), absent = "C-" + "3".repeat(31) + "4";
+/* A Graph snapshot is what the server computed. A name, an alias or a creation
+ * can change which notes name a Concept, so the snapshot goes. */
+async function aGraphSnapshotIsDroppedWhenReferencesCanResolveDifferently() {
+    const id = "C-" + "3".repeat(32);
     const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test',
         indexedDB: createFakeIndexedDBFactory() }));
-    const node = (type, record_id, label) => ({ id: type + ":" + record_id, type, record_id, label });
-    const nodes = () => [node("concept", id, "Systems"), node("argument", id, "Same id, other type")];
-    for (const kind of ["research-graph-core", "research-graph-people"]) {
-        await cache.putEntity(kind, "snapshot", { nodes: nodes(), edges: [] });
-    }
+    const graphs = ["research-graph-core", "research-graph-people"];
+    const fill = () => Promise.all(graphs.map(kind => cache.putEntity(kind, "snapshot", { nodes: [], edges: [] })));
     const offline = createPrksOfflineRuntime({ store: cache, window: null, syncOrder: readOrder.syncOrder,
         prksRequest: async () => { throw new Error("no reads in this scenario"); } });
-    const rename = (concept_id, name) => offline.reconcileConceptIdentity(
-        { code: "ACKNOWLEDGED", concept_id, changed: true, server_revision: 1, name, aliases: [] },
-        readOrder.operation({ entity_id: concept_id, payload: { name, aliases: [] } }));
+    const identify = (name, aliases, changed) => offline.reconcileConceptIdentity(
+        { code: "ACKNOWLEDGED", concept_id: id, changed, server_revision: 1, name, aliases },
+        readOrder.operation({ entity_id: id, payload: { name, aliases } }));
     const held = async kind => ((await cache.getEntity(kind, "snapshot")) || { value: null }).value;
 
-    assert.equal(await rename(id, "Emergence"), true);
-    assert.equal(await rename(absent, "Unknown to the snapshot"), true);
-    for (const kind of ["research-graph-core", "research-graph-people"]) {
-        assert.deepEqual((await held(kind)).nodes,
-            [node("concept", id, "Emergence"), node("argument", id, "Same id, other type")]);
+    for (const [name, aliases, changed] of [["Emergence", [], true], ["Systems", ["ST"], true], ["Systems", ["ST"], false]]) {
+        await fill();
+        assert.equal(await identify(name, aliases, changed), true);
+        await settle();
+        for (const kind of graphs) assert.equal(await held(kind) === null, changed, kind + " after " + name);
     }
 
     await cache.putList("concepts:index", []);
@@ -1471,7 +1468,7 @@ async function main() {
     await aParentSetStuckBehindARefusedCreationDoesNotHoldADeletion();
     await aSentParentAssignmentIsWaitedForRatherThanRewritten();
     await aDeletionWaitsForWhatMayAlreadyBeSent();
-    await aGraphSnapshotIsCorrectedNeverExtended();
+    await aGraphSnapshotIsDroppedWhenReferencesCanResolveDifferently();
     await deletingAConceptCreatedHereFoldsItAway();
     await aPendingDeletionIsATombstone();
     await aRefusedDeletionStopsHidingTheConcept();

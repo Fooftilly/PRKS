@@ -149,6 +149,55 @@ class MentionTests(ResearchIndexTestCase):
             "concepts": [{"id": ethics, "name": "Ethics", "aliases": ["Morals"]}],
             "arguments": [{"id": argument, "name": "Claim"}], "pending": False})
 
+    def test_a_name_that_changes_hands_moves_the_mentions_of_stored_notes(self) -> None:
+        ethics = self.concept("Ethics")
+        concept_commands.replace_aliases(self.db, self.ctx, ethics, ["Morals", "Virtue"])
+        named, other, plain = (works_fixtures.add_work(self.db, self.ctx, self.storage, title) for title in "ABC")
+        self.research_note(named, "[[concept:MORALS]] `[[concept:Code]]`")
+        self.research_note(other, "[[concept:Ethics]] [[concept:virtue]]")
+        self.research_note(plain, "`[[concept:Morals]]`")
+        self.run_jobs()
+
+        def mentioned() -> list[str]:
+            return [row[0] for row in self.mentions(named)["concepts"]]
+
+        self.assertEqual(mentioned(), [ethics])
+        concept_commands.replace_aliases(self.db, self.ctx, ethics, ["Virtue"])
+        self.assertEqual(self.queued(), [named], "only the note that names the alias")
+        self.run_jobs()
+        self.assertEqual(mentioned(), [])
+        concept_commands.replace_aliases(self.db, self.ctx, ethics, ["Virtue", "Morals"])
+        self.assertEqual(self.queued(), [named], "the name is given back")
+        self.run_jobs()
+        self.assertEqual(mentioned(), [ethics])
+        concept_commands.replace_aliases(self.db, self.ctx, ethics, ["Virtue"])
+        self.run_jobs()
+        morals = self.concept("Morals")
+        self.run_jobs()
+        self.assertEqual(mentioned(), [morals])
+        concept_commands.update(self.db, self.ctx, morals, name="Mores")
+        self.assertEqual(self.queued(), [], "a rename keeps the old name as an alias")
+        concept_commands.replace_aliases(self.db, self.ctx, morals, [])
+        self.run_jobs()
+        # The same name comes back with another note that creates it.
+        self.research_note(plain, "[[concept:Morals]] [[concept:New]]")
+        self.run_jobs()
+        self.assertEqual(mentioned(), [self.concept_ids()["Morals"]])
+
+    def test_an_alias_edit_waits_for_a_reindex_that_read_the_old_names(self) -> None:
+        ethics = self.concept("Ethics")
+        concept_commands.replace_aliases(self.db, self.ctx, ethics, ["Morals"])
+        work = works_fixtures.add_work(self.db, self.ctx, self.storage, "W")
+        self.research_note(work, "[[concept:Morals]]")
+        with self.paused_reindex(work):
+            thread = threading.Thread(target=concept_commands.replace_aliases, args=(self.db, self.ctx, ethics, []))
+            thread.start()
+            thread.join(0.3)
+            self.assertTrue(thread.is_alive(), "the edit cannot see these mentions yet")
+        thread.join(10)
+        self.run_jobs()
+        self.assertEqual(self.mentions(work)["concepts"], [])
+
     def test_a_note_creates_the_concepts_it_names_once_each(self) -> None:
         existing = self.concept("Virtue")
         work = works_fixtures.add_work(self.db, self.ctx, self.storage, "W")

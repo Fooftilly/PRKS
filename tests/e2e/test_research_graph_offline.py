@@ -3,7 +3,6 @@ import copy
 import json
 import os
 import unittest
-import urllib.request
 from urllib.parse import urlsplit
 
 from tests.e2e import test_offline as o
@@ -608,9 +607,7 @@ class ResearchGraphOfflineTests(unittest.TestCase):
                 self.changed(page, before, expected)
 
     def test_a_position_rename_patches_the_graph_node_it_already_has(self):
-        """A Position rename follows the same projection rule as a Concept's.
-
-        The only thing a Position's name decides in the Graph is the label on a
+        """The only thing a Position's name decides in the Graph is the label on a
         node that is already there. Nothing is added, nothing is removed and no
         edge moves, so the snapshot an offline device warmed survives and is
         patched. Editing the DESCRIPTION is the counter-case: the Graph never
@@ -645,49 +642,27 @@ class ResearchGraphOfflineTests(unittest.TestCase):
             seen += 1
         self.assertTrue(seen, 'no cached Graph snapshot survived the rename')
 
-    def test_a_concept_rename_patches_the_graph_node_it_already_has(self):
-        """Graph is a PROJECTION, and a Concept rename is the one Concept change
-        whose consequence there is fully determined: the node's label.
-
-        So it is patched in place rather than the snapshot being thrown away --
-        an offline device keeps the graph it warmed. This is the same rule the
-        Work-Person role acknowledgement follows. A Concept the snapshot does
-        not contain is never synthesized, because the server decides what a
-        projection holds.
-
-        Aliases are excluded for the reason they always were: they are not a
-        Graph label and move no edge.
-        """
+    def test_a_concept_name_or_alias_change_invalidates_the_graph(self):
+        """A name and an alias both decide which Research Notes name the
+        Concept, so they can change edges that only the server can compute."""
         server, page, context = self.start()
         ids = server.ids
-        self.cache(page, ids)
-        page.evaluate("id => { void Promise.resolve(prksReadConceptState(id)).catch(() => {}); }",
-                      ids['concept_child'])
-        o._wait_entity_cached(page, 'concept-state', ids['concept_child'])
-
-        before = self.generations(page)
-        page.evaluate('async ids => putConceptAliases(ids.concept_child, ["Alias only"],'
-                      ' { aliasesEdit: await prksBeginConceptAliasesEdit(ids.concept_child) })', ids)
-        self.drained(page)
-        # The edit was applied, so an unchanged Graph is not an empty queue's.
-        with urllib.request.urlopen(server.origin + '/api/concepts/' + ids['concept_child'], timeout=10) as response:
-            self.assertIn('Alias only', json.loads(response.read().decode('utf-8'))['aliases'])
-        self.changed(page, before, (False, False))
-
-        before = self.generations(page)
-        page.evaluate('async ids => updateConcept(ids.concept_child, {name:"Renamed concept"},'
-                      ' {identityEdit: await prksBeginConceptAliasesEdit(ids.concept_child)})', ids)
-        self.drained(page)
-        # The snapshot SURVIVES, carrying the new label.
-        self.changed(page, before, (False, False))
-        for kind in ('research-graph-core', 'research-graph-people'):
-            cached = o._cached_entity(page, kind, 'snapshot')
-            if not cached:
-                continue
-            labels = [n['label'] for n in cached['value']['nodes']
-                      if n.get('type') == 'concept']
-            with self.subTest(kind=kind):
-                self.assertIn('Renamed concept', labels)
+        operations = [
+            ('aliases', 'async ids => putConceptAliases(ids.concept_child, ["Alias only"],'
+                        ' { aliasesEdit: await prksBeginConceptAliasesEdit(ids.concept_child) })'),
+            ('name', 'async ids => updateConcept(ids.concept_child, {name:"Renamed concept"},'
+                     ' {identityEdit: await prksBeginConceptAliasesEdit(ids.concept_child)})'),
+        ]
+        for label, operation in operations:
+            with self.subTest(label=label):
+                self.cache(page, ids)
+                page.evaluate("id => { void Promise.resolve(prksReadConceptState(id)).catch(() => {}); }",
+                              ids['concept_child'])
+                o._wait_entity_cached(page, 'concept-state', ids['concept_child'])
+                before = self.generations(page)
+                page.evaluate(operation, ids)
+                self.drained(page)
+                self.changed(page, before, (True, True))
 
     def drained(self, page, message='a durable operation never retired'):
         wait_for_async(

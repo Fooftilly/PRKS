@@ -2674,13 +2674,14 @@ aliases -- so a stale identity base conflicts whatever it carries.
 Two devices that chose the same parents made the same decision, whatever order
 they wrote them in -- so a stale hierarchy base whose SET matches converges.
 
-### An edge moves both ends
+### The hierarchy revision covers a Concept's own parents only
 
-A parent renders its children from the same table, so
-`SET_CONCEPT_PARENTS` advances the hierarchy revision of every Concept that
-joined or left the set as well as the child's own. Deleting a Concept advances
-the hierarchy revision of everything it was joined to, for the same reason. A
-device holding one of those pages has to be able to discover it was overtaken.
+`SET_CONCEPT_PARENTS` advances the hierarchy revision of the child it edits.
+A parent that joined or left the set keeps its revision: its own parents did not
+change, so a waiting edit of them is not a conflict. Deleting a Concept advances
+the revision of each of its children, because each one lost a parent. A parent
+still shows its children from the same edges, so the acknowledgement drops the
+cached page of both ends.
 
 ### There is no placeholder name
 
@@ -2718,13 +2719,16 @@ On acknowledgement the vocabulary is PATCHED: a creation and a rename both state
 the stored row exactly. A definition or identity acknowledgement patches the
 catalogue and the detail only where it proves them current. A catalogue or
 detail read after the operation may hold a newer value (#1425), and is dropped
-instead. A reparent does not -- its answer names ids, not the
-names a rendered hierarchy needs -- so the affected Concept *details* are
-dropped while the catalogue is kept, because an offline device must not lose its
-Concept list to a reparent.
+instead. A new name or alias set can change which Research Notes name the
+Concept, so it drops the Concept's own detail too, which lists those notes, and
+leaves their count out of the patched catalogue row.
+A reparent answers with ids, not the names a rendered hierarchy needs, so the
+affected Concept *details* are dropped too. Both keep the catalogue, because an
+offline device must not lose its Concept list to them.
 
-**Graph is a projection, and is treated as one.** A rename patches the `label`
-of a Concept node that is already in a cached snapshot, and nothing else. A
+**Graph is a projection, and is treated as one.** A new name or alias set can
+change which Research Notes name the Concept, so it fences the snapshot: only
+the server can resolve the references again. A
 creation cannot patch a snapshot the server computed before the Concept existed,
 so the snapshot is fenced instead -- a node is never synthesized from a domain
 cache, because that would show a graph nobody computed. A reparent fences too:

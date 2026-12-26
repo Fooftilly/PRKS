@@ -162,20 +162,23 @@ class ParentsTests(ConceptSyncTestCase):
         holder, contender = self.race(self.applying(concept_handlers.PARENTS_HANDLER, self.parents_op(a, [b], 0)),
                                       lambda: self.send(self.parents_op(b, [a], 0)))
         self.assertEqual(holder[1]["parent_ids"], [b])
-        # The contender waited for the hierarchy, then read B's advanced scope.
-        self.assertEqual(contender, (409, {"concept_id": b, "code": "REVISION_CONFLICT", "current_revision": 1,
-                                           "current_count": 0, "requested_count": 1}))
-        self.assertEqual(self.send(self.parents_op(b, [a], 1)),
-                         (409, {"concept_id": b, "code": "CONCEPT_CYCLE"}))
+        # The contender waited for the hierarchy, then read A's new parent.
+        self.assertEqual(contender, (409, {"concept_id": b, "code": "CONCEPT_CYCLE"}))
+
+    def test_a_child_that_comes_or_goes_is_no_conflict_for_the_parents_own_parents(self) -> None:
+        top, middle, child = (self.create_concept(name) for name in ("Top", "Middle", "Child"))
+        self.assertEqual(self.send(self.parents_op(child, [middle], 0))[0], 200)
+        self.assertEqual(self.send(self.parents_op(middle, [top], 0))[1]["code"], "ACKNOWLEDGED")
+        self.assertEqual(self.send(self.envelope("DELETE_CONCEPT", child, {}))[0], 200)
+        self.assertEqual(self.send(self.parents_op(middle, [], 1))[1]["code"], "ACKNOWLEDGED")
 
     def test_a_stale_base_with_the_same_set_converges(self) -> None:
         a, b, c = self.create_concept("A"), self.create_concept("B"), self.create_concept("C")
         self.send(self.parents_op(c, [a], 0))
-        self.send(self.parents_op(b, [a], 0))  # advances A's scope, not C's
         self.assertEqual(self.send(self.parents_op(c, [a], 0))[1],
                          {"concept_id": c, "code": "ACKNOWLEDGED", "changed": False, "server_revision": 1,
                           "parent_ids": [a]})
-        self.assertEqual(self.revisions("concept-parents"), {a: 2, b: 1, c: 1})
+        self.assertEqual(self.revisions("concept-parents"), {c: 1})
 
 
 class DeleteTests(ConceptSyncTestCase):
@@ -325,10 +328,10 @@ class RetiredSqliteCoverageTests(ConceptSyncTestCase):
                          (404, {"concept_id": child, "code": "PARENT_NOT_FOUND"}))
         self.assertEqual(self.send(self.parents_op(child, [child], 1)),
                          (409, {"concept_id": child, "code": "CONCEPT_CYCLE"}))
-        self.assertEqual(self.send(self.parents_op(first, [child], 1)),
+        self.assertEqual(self.send(self.parents_op(first, [child], 0)),
                          (409, {"concept_id": first, "code": "CONCEPT_CYCLE"}))
         self.assertEqual((self.state(child)["identity_revision"], self.revisions("concept-parents")),
-                         (0, {child: 1, first: 1, second: 1}))
+                         (0, {child: 1}))
         concept_commands.replace_parents(self.db, self.ctx, child, [first])
         self.assertEqual(self.send(self.parents_op(child, [], 1))[1]["code"], "REVISION_CONFLICT")
         self.assertEqual(self.acknowledged(self.envelope("DELETE_CONCEPT", first, {}))["changed"], True)
@@ -471,16 +474,16 @@ class AnswerTests(AnswerAssertions, ConceptSyncTestCase):
                 (c, [b], 0, (409, {"code": "REVISION_CONFLICT", "concept_id": "<C C>", "current_count": 1,
                                    "current_revision": 1, "requested_count": 1})),
                 (c, [b, a], 1, ack(["<C A>", "<C B>"], 2)),
-                (a, [c], 1, (409, {"code": "CONCEPT_CYCLE", "concept_id": "<C A>"})),
-                (a, [_MISSING_CONCEPT], 1, (404, {"code": "PARENT_NOT_FOUND", "concept_id": "<C A>"})),
-                (a, [" " + b], 1, _INVALID),
+                (a, [c], 0, (409, {"code": "CONCEPT_CYCLE", "concept_id": "<C A>"})),
+                (a, [_MISSING_CONCEPT], 0, (404, {"code": "PARENT_NOT_FOUND", "concept_id": "<C A>"})),
+                (a, [" " + b], 0, _INVALID),
                 (a, [b], 7, (400, {"code": "FUTURE_REVISION", "concept_id": "<C A>", "current_count": 0,
-                                   "current_revision": 1, "requested_count": 1})),
+                                   "current_revision": 0, "requested_count": 1})),
                 (_MISSING_CONCEPT, [], 0, (404, {"code": "ENTITY_NOT_FOUND", "concept_id": "<unknown id>"}))):
             with self.subTest(concept=concept_id, parents=parents, base=base):
                 self.assertEqual(self.op("SET_CONCEPT_PARENTS", concept_id, {"parent_ids": parents}, base), expected)
         self.assertEqual([self.sync_state(concept) for concept in (a, b, c)], [
-            concept_state("<C A>", "A", parents_revision=1), concept_state("<C B>", "B", parents_revision=1),
+            concept_state("<C A>", "A"), concept_state("<C B>", "B"),
             concept_state("<C C>", "C", parent_ids=["<C A>", "<C B>"], parents_revision=2)])
 
     def test_delete(self) -> None:

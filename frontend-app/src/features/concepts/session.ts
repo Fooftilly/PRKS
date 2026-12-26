@@ -35,15 +35,19 @@ type ConceptsOwner = RouteSurfaceOwner &
 
 /**
  * Concepts dismisses on leave/destroy, not on every beginRoute.
- * Retained refreshes set CONCEPTS_RETAIN_SURFACE_KEY so cleanup is a no-op;
- * the next present re-arms because beginRoute clears the cleanup set.
+ * A retained refresh sets CONCEPTS_RETAIN_SURFACE_KEY, so cleanup keeps the
+ * surface and re-arms itself: beginRoute clears the cleanup set, and a failed
+ * refresh never reaches present to register another callback.
  */
 function armConceptsOwnerCleanup(owner: ConceptsOwner): void {
   if (owner[CONCEPTS_CLEANUP_ARMED_KEY] || typeof owner.registerCleanup !== 'function') return
   owner[CONCEPTS_CLEANUP_ARMED_KEY] = true
   owner.registerCleanup(() => {
     owner[CONCEPTS_CLEANUP_ARMED_KEY] = false
-    if (owner[CONCEPTS_RETAIN_SURFACE_KEY]) return
+    if (owner[CONCEPTS_RETAIN_SURFACE_KEY]) {
+      armConceptsOwnerCleanup(owner)
+      return
+    }
     dismissRouteSurface(owner)
   })
 }

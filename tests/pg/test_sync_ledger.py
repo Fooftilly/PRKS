@@ -588,9 +588,8 @@ class RaceTests(LedgerTestCase):
                     w.op(operation, loser, {"field": "name", "value": taken.upper()}, 0), "")
         if operation == "SET_CONCEPT_IDENTITY":
             loser, taken = w.concept(), unique("Shared")
-            create = rules.normalize_envelope(w.op("CREATE_CONCEPT", generate("C"),
-                                                   {"name": taken, "description": ""}))
-            return (lambda scope: protocol._HANDLERS["CREATE_CONCEPT"].apply(scope, create, _NOW, self.env),
+            # Without the key lock, which makes the edit wait before it reads the owners.
+            return (lambda scope: concepts._insert(scope, generate("C"), taken),
                     w.op(operation, loser, {"name": taken.upper(), "aliases": []}, 0), "")
         if operation == "DELETE_PERSON":
             work_id, person_id = w.work(), w.person()
@@ -634,6 +633,21 @@ class RaceTests(LedgerTestCase):
             return result
 
         return attempts, mock.patch.object(protocol, "library_command", counted)
+
+    def test_an_identity_edit_waits_for_a_create_of_its_name_and_decides_once(self) -> None:
+        loser, taken = self.w.concept(), unique("Shared")
+        create = rules.normalize_envelope(self.w.op("CREATE_CONCEPT", generate("C"),
+                                                    {"name": taken, "description": ""}))
+        data = self.w.op("SET_CONCEPT_IDENTITY", loser, {"name": taken.upper(), "aliases": []}, 0)
+        attempts, counting = self.counting_attempts()
+        with counting:
+            held, answer = self.race(
+                lambda scope: protocol._HANDLERS["CREATE_CONCEPT"].apply(scope, create, _NOW, self.env),
+                functools.partial(self.send, data))
+        self.assertNotIsInstance(held, BaseException)
+        self.assertNotIsInstance(answer, BaseException, answer)
+        self.assertEqual(answer[1]["code"], "CONCEPT_EXISTS", answer)
+        self.assertEqual(attempts, [None])
 
     def test_the_loser_runs_once_more_and_ledgers_what_it_then_reads(self) -> None:
         for (operation, constraint), code in self.RACES.items():

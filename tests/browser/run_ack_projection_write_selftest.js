@@ -39,7 +39,7 @@ function setup() {
     const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test',
         indexedDB: createFakeIndexedDBFactory() }));
     const fail = new Set();
-    hookCacheMethods(cache, ['putEntity', 'updateEntity', 'deleteEntity'], (_method, [kind]) =>
+    hookCacheMethods(cache, ['putEntity', 'updateEntity', 'deleteEntity', 'deleteEntitiesByKind'], (_method, [kind]) =>
         (fail.has(kind) ? false : undefined));
     const offline = createPrksOfflineRuntime({ store: cache, window: null,
         setTimeout: () => 0, clearTimeout: () => {},
@@ -279,26 +279,27 @@ const CASES = [
     },
     {
         name: 'reconcileConceptIdentity',
-        targets: [['concept-state', 'C', 'write'], ['concept', 'C', 'write'], ['concept', 'C2', 'drop'],
-            ['research-graph-core', 'snapshot', 'write']],
+        targets: [['concept-state', 'C', 'write'], ['concept', 'C', 'drop'], ['concept', 'C2', 'drop'],
+            ['research-graph-core', 'snapshot', 'drop'], ['research-graph-people', 'snapshot', 'drop']],
         async seed(cache, [, id]) {
             await cache.putEntity('concept-state', 'C', root.prksNewConceptState('C', { name: 'Old' }));
             // A failing 'concept' kind would stop at C's own detail before its neighbours.
             if (id !== 'C2') await cache.putEntity('concept', 'C', { id: 'C', name: 'Old', aliases: [] });
             await cache.putEntity('concept', 'C2', { id: 'C2', name: 'Other', parents: [{ id: 'C', name: 'Old' }] });
-            await cache.putList('concepts:index', [{ id: 'C', name: 'Old', aliases: [] },
-                { id: 'C2', name: 'Other', aliases: [] }], '');
+            await cache.putList('concepts:index', [{ id: 'C', name: 'Old', aliases: [], mention_count: 2 },
+                { id: 'C2', name: 'Other', aliases: [], mention_count: 1 }], '');
             await cache.putEntity('research-graph-core', 'snapshot', graph('concept', 'C'));
+            await cache.putEntity('research-graph-people', 'snapshot', graph('concept', 'C'));
         },
         run: (offline, op) => offline.reconcileConceptIdentity({ concept_id: 'C', name: 'New', aliases: ['Old'],
             server_revision: 1, changed: true }, op),
         op: () => createdNow(),
         async after(cache) {
             assert.equal((await value(cache, 'concept-state', 'C')).identity_revision, 1);
-            const own = await value(cache, 'concept', 'C');
-            assert(own === null || own.name === 'New');
-            assert.equal(await value(cache, 'concept', 'C2'), null);
-            assert.equal((await value(cache, 'research-graph-core', 'snapshot')).nodes[0].label, 'New');
+            for (const [kind, id] of [['concept', 'C'], ['concept', 'C2'], ['research-graph-core', 'snapshot'],
+                ['research-graph-people', 'snapshot']]) assert.equal(await value(cache, kind, id), null);
+            assert.deepEqual((await cache.getList('concepts:index')).value.map(row => [row.name, row.mention_count]),
+                [['New', undefined], ['Other', 1]]);
         },
     },
     {
@@ -1464,7 +1465,8 @@ async function playlistBodyOrdering() {
 async function servedOffline(offline, kind, id) {
     offline.noteRequestFailure();
     const read = await offline.readThroughEntity(kind, id, '/api/test/' + id,
-        { preferCacheWhenOffline: true }).catch(() => null);
+        { preferCacheWhenOffline: true, domain: kind.startsWith('research-graph-') ? kind : undefined })
+        .catch(() => null);
     return !!(read && read.source === 'cache');
 }
 
