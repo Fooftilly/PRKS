@@ -3347,7 +3347,7 @@ Legacy byte-only user markup is adopted into metadata
 and without adopting Links/widgets. The request names the document the viewer
 shows (`source_sha256`). If the Work's document was replaced while the request
 waited, the server refuses it with 409 `ANNOTATION_DOCUMENT_REPLACED` and stores
-nothing. Full-list
+nothing. Markup then stays read-only until a new snapshot is shown. Full-list
 `POST /api/works/:id/annotations` remains online-legacy compat only.
 
 New PDF binary ingestion / replacement stays connection-required.

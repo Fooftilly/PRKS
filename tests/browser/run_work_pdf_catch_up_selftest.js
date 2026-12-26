@@ -628,6 +628,52 @@ async function markupInADocumentThatOpensLaterIsAdopted() {
     assert.equal(world.runtime.viewer.enabled, true);
 }
 
+/** Another device replaces the PDF while the adoption request waits. */
+function replacedDuringAdoption(world, change) {
+    world.on.adopt = () => {
+        delete world.on.adopt;
+        change();
+        return refused(409, { code: 'ANNOTATION_DOCUMENT_REPLACED' });
+    };
+}
+
+async function aRefusedAdoptionKeepsMarkupLockedUntilTheNextDocumentOpens() {
+    const world = await open(MARKUP_PER_DOCUMENT);
+    changeElsewhere(world, [], { materialized: 2, path: NEW_FILE, source: OTHER_SOURCE });
+    replacedDuringAdoption(world, () => {
+        world.on.snapshot = () => refused(503);
+    });
+    world.notify({});
+    await wait(1000);
+    assert.equal(world.viewers.length, 2);
+    assert.equal(world.runtime.viewer.enabled, false, 'locked while the read fails');
+    delete world.on.snapshot;
+    await wait(5000);
+    assert.equal(world.runtime.viewer.enabled, true);
+}
+
+async function aRefusedAdoptionAtTheFirstOpenKeepsMarkupLocked() {
+    let reads = 0;
+    const world = await open({
+        ...MARKUP_PER_DOCUMENT,
+        on: {
+            snapshot: () => {
+                reads += 1;
+                return reads === 1 ? ok(snapshotOf(serverOf([]))) : refused(503);
+            },
+            adopt: () => refused(409, { code: 'ANNOTATION_DOCUMENT_REPLACED' }),
+        },
+    });
+    await wait(1000);
+    assert.equal(world.viewer.enabled, false);
+    replaceElsewhere(world);
+    delete world.on.snapshot;
+    delete world.on.adopt;
+    await wait(5000);
+    assert.equal(world.viewers.length, 2);
+    assert.equal(world.runtime.viewer.enabled, true);
+}
+
 async function theOldDocumentStaysReadOnlyThroughFailedReads() {
     let reads = 0;
     const world = await open({
@@ -846,6 +892,8 @@ void run('Work PDF catch-up', [
     aCommentStartedLateKeepsTheOldDocument,
     markupOfAReplacedDocumentIsNotAdopted,
     markupInADocumentThatOpensLaterIsAdopted,
+    aRefusedAdoptionKeepsMarkupLockedUntilTheNextDocumentOpens,
+    aRefusedAdoptionAtTheFirstOpenKeepsMarkupLocked,
     theOldDocumentStaysReadOnlyThroughFailedReads,
     aReaderWithoutBrowserStorageSaysThatItIsReadOnly,
     toolsStayOffWhenEditingEndedDuringTheExport,

@@ -322,6 +322,10 @@ export function createPdfAnnotationCatchUp(deps) {
                             },
                             { dedupe: false, retry: false, freshForMs: 0, cancellableMutation: true }
                         );
+                        if (adoptRes && adoptRes.status === 409 && eligible()) {
+                            const refusal = await adoptRes.json().catch(function () { return null; });
+                            if (refusal && refusal.code === 'ANNOTATION_DOCUMENT_REPLACED') noteStaleBase();
+                        }
                         if (!controller.signal.aborted && eligible() && adoptRes && adoptRes.ok) {
                             const adoptBody = await adoptRes.json().catch(function () { return null; });
                             if (adoptBody && Number(adoptBody.adopted_count) > 0 && eligible()) {
@@ -631,7 +635,7 @@ export function createPdfAnnotationCatchUp(deps) {
      * a fresh snapshot, through failed reads, offline time and failed
      * projections.
      */
-    function catchUpFromStaleBase() {
+    function noteStaleBase() {
         runtime._annotationStaleBaseSeq = (Number(runtime._annotationStaleBaseSeq) || 0) + 1;
         runtime._annotationStaleBaseOwed = runtime._annotationStaleBaseSeq;
         runtime._annotationCatchUpBlocksMutation = true;
@@ -640,6 +644,10 @@ export function createPdfAnnotationCatchUp(deps) {
         if (staleViewer && typeof staleViewer.setMutationEnabled === 'function') {
             staleViewer.setMutationEnabled(false);
         }
+    }
+
+    function catchUpFromStaleBase() {
+        noteStaleBase();
         return maybeCatchUpMaterialization();
     }
 
