@@ -4,8 +4,9 @@ The family's rules (``backend/domain/works/lifecycle_rules.py``), imported:
 construction is a video only, its payload is validated and canonicalized by
 ``canonical_create_payload``, and its source by ``canonical_new_source``,
 the boundary ``add_work`` and ``SET_WORK_SOURCE`` share. A create of an id
-that already exists is a convergent acknowledgement (``changed: false``);
-the id is client-minted, so a retry with a new ``op_id`` cannot make a
+that already exists is a convergent acknowledgement (``changed: false``)
+that reports where the Work is now, also when a target its payload names is
+gone; the id is client-minted, so a retry with a new ``op_id`` cannot make a
 second Work. Construction runs SERIALIZABLE (§7.1), so two creates of one
 id serialize instead of both inserting.
 
@@ -70,22 +71,19 @@ def apply_create(scope: LibraryScope, op: dict[str, Any], received_at: datetime,
         "video", fields["_identity"]["source_url"], "", "", "")
     identity = {"source_kind": kind, "source_url": url, "provider": provider,
                 "provider_id": provider_id}
-    existing = scope.execute(_EXISTS, {"work_id": work_id}).fetchone() is not None
+    if scope.execute(_EXISTS, {"work_id": work_id}).fetchone() is not None:
+        # Before the filing checks: the Folder, Playlist or Person the first create named may be gone.
+        return 200, {"code": "ACKNOWLEDGED", "work_id": work_id, "changed": False,
+                     **env.filing.filed(scope, work_id)}
     prepared = env.filing.prepare(scope, work_id, fields)
     if isinstance(prepared, tuple):
         return prepared
-    extra: dict[str, Any] = {}
-    created = False
-    if not existing:
-        created = commands.create_work(scope, new_work(work_id, fields, identity),
-                                       if_absent=True) is not None
-        if not created:
-            # Ids are unique across Libraries: this one names a Work of a
-            # Library the actor cannot see. Refused, and not ledgered.
-            raise AccessRefused(Refusal.FORBIDDEN)
-        extra = env.filing.file(scope, work_id, fields, prepared)
-    return 200, {"code": "ACKNOWLEDGED", "work_id": work_id, "changed": created,
-                 **prepared, **extra}
+    if commands.create_work(scope, new_work(work_id, fields, identity), if_absent=True) is None:
+        # Ids are unique across Libraries: this one names a Work of a
+        # Library the actor cannot see. Refused, and not ledgered.
+        raise AccessRefused(Refusal.FORBIDDEN)
+    extra = env.filing.file(scope, work_id, fields, prepared)
+    return 200, {"code": "ACKNOWLEDGED", "work_id": work_id, "changed": True, **prepared, **extra}
 
 
 def apply_delete(scope: LibraryScope, op: dict[str, Any], received_at: datetime,

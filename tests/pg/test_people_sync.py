@@ -85,6 +85,9 @@ class ComposedFiling:
         return {**self.folders.file(scope, work_id, fields, prepared),
                 **self.roles.file(scope, work_id, fields, prepared)}
 
+    def filed(self, scope: LibraryScope, work_id: str) -> dict[str, Any]:
+        return {**self.folders.filed(scope, work_id), **self.roles.filed(scope, work_id)}
+
 
 class PeopleSyncTestCase(SyncTestCase, PeopleFacadeTestCase):  # pyright: ignore[reportIncompatibleMethodOverride]  # MRO picks the first base
     def envelope(self, operation: str, entity_id: str, payload: dict[str, Any],

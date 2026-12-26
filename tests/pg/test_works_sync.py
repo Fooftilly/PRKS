@@ -52,7 +52,7 @@ class StandInFiling:
     """Files nothing; reports what SQLite reports for an existing root folder."""
 
     def __init__(self) -> None:
-        self.filed: list[str] = []
+        self.filed_works: list[str] = []
 
     def prepare(self, scope: LibraryScope, work_id: str, fields: dict[str, Any]) -> dict[str, Any] | Result:
         if fields["folder_id"] == "F-MISSING":
@@ -62,8 +62,11 @@ class StandInFiling:
 
     def file(self, scope: LibraryScope, work_id: str, fields: dict[str, Any],
              prepared: dict[str, Any]) -> dict[str, Any]:
-        self.filed.append(work_id)
+        self.filed_works.append(work_id)
         return {}
+
+    def filed(self, scope: LibraryScope, work_id: str) -> dict[str, Any]:
+        return {"folder_id": "F-UNCATEGORIZED", "playlist_id": "", "role_count": 0}
 
 
 def create_payload(**changes: Any) -> dict[str, Any]:
@@ -124,7 +127,7 @@ class LedgerTests(SyncTestCase):
         results = self.concurrently([lambda: self.send(data) for _ in range(4)])
         self.assertTrue(all(result == results[0] for result in results), results)
         self.assertEqual(results[0][1]["changed"], True)
-        self.assertEqual((self.count("works"), len(self.ledger()), len(self.filing.filed)), (1, 1, 1))
+        self.assertEqual((self.count("works"), len(self.ledger()), len(self.filing.filed_works)), (1, 1, 1))
 
     def test_the_ledger_is_read_before_the_epoch(self) -> None:
         work_id = works_fixtures.add_work(self.db, self.ctx, self.storage, "Work")
@@ -267,7 +270,7 @@ class CreateWorkTests(SyncTestCase):
         again = self.send(self.envelope("CREATE_WORK", work_id, create_payload(title="Other")))
         self.assertEqual((again[0], again[1]["changed"]), (200, False))
         self.assertEqual(require(work_commands.detail(self.db, self.ctx, work_id))["title"], "A talk")
-        self.assertEqual(self.filing.filed, [work_id])
+        self.assertEqual(self.filing.filed_works, [work_id])
 
     def test_concurrent_creates_of_one_id_make_one_work(self) -> None:
         work_id = "W-" + uuid.uuid4().hex.upper()

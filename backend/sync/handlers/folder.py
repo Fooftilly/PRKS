@@ -82,8 +82,8 @@ class FolderFiling:
 
     ``prepare`` resolves the Folder SQLite would: the payload's, refused with
     ``FOLDER_NOT_FOUND`` when it is not this Library's, or the root
-    "Uncategorized", created in this transaction when there is none (as on
-    SQLite, also when the create is then refused or converges). The named
+    "Uncategorized", created in this transaction when there is none (also
+    when the create is then refused). The named
     Folder is held ``FOR KEY SHARE`` until COMMIT, so it cannot be deleted
     before ``file`` files the Work into it.
     """
@@ -112,6 +112,11 @@ class FolderFiling:
         if prepared["playlist_id"]:
             playlists.file_new_work(scope, work_id, prepared["playlist_id"])
         return self.roles.file(scope, work_id, fields, prepared)
+
+    def filed(self, scope: LibraryScope, work_id: str) -> dict[str, Any]:
+        return {"folder_id": folders.work_folder(scope, work_id),
+                "playlist_id": playlists.work_playlist(scope, work_id),
+                **self.roles.filed(scope, work_id)}
 
 
 _PLACED = frozenset({"PARENT_NOT_FOUND", "PARENT_CYCLE", "TITLE_TAKEN"})

@@ -95,10 +95,13 @@ class IdentityTests(OrganizationTestCase):
         self.assertIsNone(library_query(self.db, self.ctx, lambda scope: tags.resolve_label(scope, "Logos")))
         self.assert_integrity()
 
-    def test_an_existing_name_takes_the_colour_given(self) -> None:
+    def test_an_existing_name_or_alias_keeps_its_colour(self) -> None:
         first = tag_commands.create(self.db, self.ctx, "Ethics", "#111111")
-        again = tag_commands.create(self.db, self.ctx, "ETHICS", "#222222")
-        self.assertEqual(again, {"id": first["id"], "name": "Ethics", "color": "#222222", "existed": True})
+        tag_commands.add_alias(self.db, self.ctx, first["id"], "Morals")
+        for name, color in (("ETHICS", "#222222"), ("Ethics", ""), ("morals", "#222222")):
+            with self.subTest(name=name, color=color):
+                self.assertEqual(tag_commands.create(self.db, self.ctx, name, color),
+                                 {"id": first["id"], "name": "Ethics", "color": "#111111", "existed": True})
         self.assertEqual(tag_commands.create(self.db, self.ctx, "Blank", "  ")["color"], tags.DEFAULT_COLOR)
 
     def test_untrusted_tag_color_is_rejected_on_postgresql(self) -> None:
@@ -552,7 +555,7 @@ class AnswerTests(AnswerAssertions, OrganizationTestCase):
         db, ctx = self.db, self.actor.context
         ethics, logic = self.named_tag("Ethics"), self.named_tag("Logic")
         self.answer(self.create("ETHICS", "#123456"),
-                    {"color": "#123456", "existed": True, "id": "<T Ethics>", "name": "Ethics"})
+                    {"color": "#6d6cf7", "existed": True, "id": "<T Ethics>", "name": "Ethics"})
         self.assertIsNone(tag_commands.add_alias(db, ctx, ethics, "Morals"))
         self.assertIsNone(tag_commands.add_alias(db, ctx, ethics, "morals"))
         for tag, alias, message in ((ethics, "ethics", "alias matches canonical tag name"),

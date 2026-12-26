@@ -585,6 +585,17 @@ class RetryTests(ObjectsTestCase):
         self.assertIs(self.settle(obj.key), Settled.REMOVED)
         self.assertEqual(self.claims(), {})
 
+    def test_an_unlink_that_is_not_durable_yet_keeps_its_claim(self) -> None:
+        obj = self.put()
+        self.claim(obj.key, self.actor.library_id)
+        with mock.patch("backend.storage.objects.fsync_directory", return_value=False):
+            self.assertIs(self.settle(obj.key), Settled.FAILED)
+            self.assertFalse(self.stored(obj.key.name))
+            self.assertIs(self.settle(obj.key), Settled.FAILED, "the file is gone, but not durably")
+        self.assertIn(obj.key.name, self.claims())
+        self.assertIs(self.settle(obj.key), Settled.REMOVED)
+        self.assertEqual(self.claims(), {})
+
     def test_a_commit_that_fails_after_the_unlink_is_settled_again(self) -> None:
         obj = self.put()
         self.claim(obj.key, self.actor.library_id)

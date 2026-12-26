@@ -74,9 +74,6 @@ _LOCK_FOR_CHANGE_SQL: LiteralString = """
 SELECT id, name FROM prks.tags WHERE library_id = %(library_id)s AND id = ANY(%(tag_ids)s)
 ORDER BY id COLLATE "C" FOR UPDATE
 """
-_SET_COLOR_SQL: LiteralString = """
-UPDATE prks.tags SET color = %(color)s WHERE library_id = %(library_id)s AND id = %(tag_id)s
-"""
 _SAME_NAME_SQL: LiteralString = "SELECT prks.identity_key(%(a)s) = prks.identity_key(%(b)s) AS same"
 _DELETE_TAG_ROW_SQL: LiteralString = """
 DELETE FROM prks.tags WHERE library_id = %(library_id)s AND id = %(tag_id)s
@@ -239,11 +236,10 @@ def apply_create(scope: LibraryScope, tag_id: str, name: str, color: str) -> tup
 
 
 def add_tag(scope: LibraryScope, new_id: str, name: Optional[str], color: Optional[str]) -> dict[str, Any]:
-    """``add_tag``: ``{"id", "name", "color", "existed"}``; an existing name or alias is its Tag.
+    """``{"id", "name", "color", "existed"}``; an existing name or alias is its Tag, unchanged.
 
-    As on SQLite, an existing Tag takes the colour given. The Tag that holds
-    the name is locked before its colour changes; if it was merged or
-    deleted meanwhile, the name is looked up again.
+    The Tag that holds the name is held; if it was merged or deleted
+    meanwhile, the name is looked up again.
     """
     raw = _clean(name, "tag name")
     if not raw:
@@ -259,9 +255,8 @@ def add_tag(scope: LibraryScope, new_id: str, name: Optional[str], color: Option
             if owner is None:  # pragma: no cover - a fresh generated id is never taken
                 raise RuntimeError("a generated tag id is taken")
         tag_id = str(owner["tag_id"])
-        if scope.execute(_LOCK_SQL, {"tag_id": tag_id}).fetchone() is None:
+        if scope.execute(_SHARE_SQL, {"tag_id": tag_id}).fetchone() is None:
             continue
-        scope.execute(_SET_COLOR_SQL, {"tag_id": tag_id, "color": paint})
         found = row(scope, tag_id)
         assert found is not None
         return {**found, "existed": True}

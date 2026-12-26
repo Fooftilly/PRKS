@@ -44,6 +44,10 @@ class WorkFiling(Protocol):
         """File the Work just created; returns further result fields."""
         ...
 
+    def filed(self, scope: LibraryScope, work_id: str) -> dict[str, Any]:
+        """The result fields of ``prepare`` for a Work that exists, from where it is now."""
+        ...
+
 
 def default_filing() -> WorkFiling:
     # Imported here: the handler modules import this one.

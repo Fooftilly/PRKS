@@ -143,6 +143,17 @@ class TestLocalSpecifics(LocalStorageTestCase):
         self.assertIn("storage_dir_sync_failed op=put_new", "\n".join(logs.output))
         self.assertNotIn(self.key.name, "\n".join(logs.output))
 
+    def test_a_delete_is_done_only_when_the_directory_is_synchronized(self):
+        self.assertTrue(self.backend.delete(self.key), "no directory yet")
+        self.backend.put_new(self.key, _writer(b"x"))
+        with patch.object(objects, "fsync_directory", return_value=False):
+            for attempt in ("removes the file", "finds it gone"):
+                with self.subTest(attempt), self.assertRaises(OSError) as caught:
+                    self.backend.delete(self.key)
+                self.assertNotIn(self.key.name, str(caught.exception))
+        self.assertIsNone(self.backend.stat(self.key))
+        self.assertTrue(self.backend.delete(self.key))
+
     def test_filesystem_without_hard_links_uses_no_replace_rename(self):
         observed = []
         real_rename = objects.rename_noreplace
