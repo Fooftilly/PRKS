@@ -9,7 +9,7 @@
 import { CITATION_EXPORT_MAX, fetchBibtex, fetchCslItems } from '../../api/citations'
 import { PrksApiError, serverExplanation } from '../../api/http'
 import { settleBibtexProfile } from './bibtex-profile'
-import { formatCitations } from './engine'
+import { formatInCurrentStyle } from './format'
 import { libraryCitationStyle } from './styles'
 
 export type CitationExportKind = 'formatted' | 'bibtex' | 'bib-file' | 'csl-json-file'
@@ -88,7 +88,6 @@ async function explained<T>(read: () => Promise<T>): Promise<T> {
 export async function exportCitations(
   workIds: readonly string[],
   kind: CitationExportKind,
-  styleId: string = libraryCitationStyle(),
 ): Promise<CitationExportResult> {
   if (new Set(workIds).size > CITATION_EXPORT_MAX) {
     throw new CitationExportError(`Select at most ${CITATION_EXPORT_MAX} files to cite at once.`)
@@ -108,7 +107,7 @@ export async function exportCitations(
   if (kind === 'csl-json-file') {
     downloadText('prks-citations.json', JSON.stringify(items, null, 2) + '\n', 'application/vnd.citationstyles.csl+json')
   } else {
-    const formatted = await formatCitations(items, styleId)
+    const formatted = await formatInCurrentStyle(items, libraryCitationStyle)
     await copyRichText(formatted.html, formatted.text)
   }
   return { cited: items.length, missing: missing.length }
