@@ -3789,6 +3789,23 @@
             if (marked.size || owned.some(r => r.status === STATUS_CONFLICT)) request.conflictsChanged();
         }
 
+        /** Folds a Work or Concept the server never heard of. A Project link
+         * to it links nothing, so the link goes too.
+         * @param {PrksIntentRequest} request
+         * @param {readonly PrksStoredOperation[]} rows
+         * @param {readonly PrksStoredOperation[]} owned
+         * @returns {Promise<void>}
+         */
+        function foldAwayWithLinks(request, rows, owned) {
+            const removed = new Set(owned);
+            for (const row of owned) {
+                for (const waiting of unresolvedDependentClosure(rows, row.op_id)) {
+                    if (waiting.entity_type === 'project-link') removed.add(waiting);
+                }
+            }
+            return foldAway(request, rows, [...removed]);
+        }
+
         /**
          * @param {unknown} personId
          * @param {unknown} [label]
@@ -4057,13 +4074,13 @@
                     const creation = mine.find(r => r.operation === 'CREATE_WORK');
                     const foldCreate = !!creation && neverSent(creation) && mine.every(neverSent);
                     const waitFor = [];
-                    const cancelled = new Set();
+                    /** @type {PrksStoredOperation[]} */
+                    const folded = [];
                     const namedByWaitingCapture = (/** @type {PrksStoredOperation} */ row) =>
                         PDF_ANNOTATION_OPERATIONS.indexOf(row.operation) !== -1 && neverSent(row) &&
                         rows.some(r => r.status !== STATUS_ACKNOWLEDGED && r.status !== STATUS_CONFLICT &&
                             capturesAnnotation(r, workId, row.payload.annotation_id));
                     for (const row of mine) {
-                        if (cancelled.has(row.op_id)) continue;
                         if (row.operation === 'CREATE_ARGUMENT' ||
                             row.operation === 'SET_ARGUMENT_SOURCES') {
                             const listed = row.payload.sources;
@@ -4097,26 +4114,26 @@
                              * referencing this Work in the live queue. */
                             continue;
                         }
-                        if (row.entity_type === 'passage' || (!foldCreate && namedByWaitingCapture(row))) {
-                            /* A refused deletion must leave these writes intact,
-                             * so they stay and are sent first. The delete handler
-                             * waits for their answers: a refused one must not
-                             * hold the deletion, so they are not in depends_on. */
-                            if (!foldCreate) continue;
-                            for (const doomed of [row].concat(unresolvedDependentClosure(rows, row.op_id))) {
-                                if (cancelled.has(doomed.op_id)) continue;
-                                cancelled.add(doomed.op_id);
-                                await request(STORE_OPERATIONS, s => s.delete(doomed.op_id));
+                        if (foldCreate) {
+                            folded.push(row);
+                            if (row.entity_type === 'passage') {
+                                folded.push(...unresolvedDependentClosure(rows, row.op_id));
                             }
                             continue;
                         }
-                        if (foldCreate || (neverSent(row) && row.operation !== 'CREATE_WORK')) {
+                        /* A refused deletion must leave these writes intact,
+                         * so they stay and are sent first. The delete handler
+                         * waits for their answers: a refused one must not
+                         * hold the deletion, so they are not in depends_on. */
+                        if (row.entity_type === 'passage' || namedByWaitingCapture(row)) continue;
+                        if (neverSent(row) && row.operation !== 'CREATE_WORK') {
                             await request(STORE_OPERATIONS, s => s.delete(row.op_id));
                         } else {
                             waitFor.push(row.op_id);
                         }
                     }
                     if (foldCreate) {
+                        await foldAwayWithLinks(request, rows, folded);
                         await clearWorkLifecycleIn(request, workId);
                         setResult(null);
                         return;
@@ -4500,10 +4517,8 @@
                     if (already) { setResult(already); return; }
                     const neverSent = (/** @type {PrksStoredOperation} */ r) => r.status === STATUS_PENDING && !r.attempt_count;
                     const creation = mine.find(r => r.operation === 'CREATE_POSITION');
-                    if (creation && neverSent(creation) && mine.every(neverSent)) {
-                        for (const row of mine) {
-                            await request(STORE_OPERATIONS, s => s.delete(row.op_id));
-                        }
+                    if (foldable(rows, mine, creation)) {
+                        await foldAway(request, rows, mine);
                         setResult(null);
                         return;
                     }
@@ -5917,6 +5932,7 @@
                     if (creation && neverSent(creation) && mine.every(neverSent)) {
                         /* The server never hears of this Concept, so another
                          * Concept's parent set only drops it. */
+                        const rewritten = new Set();
                         for (const row of others) {
                             const listed = row.payload.parent_ids;
                             if (!Array.isArray(listed)) continue;
@@ -5924,17 +5940,16 @@
                             const base = row.local_context && row.local_context.observed_parent_ids;
                             if (Array.isArray(base) && base.length === parentIds.length &&
                                 parentIds.every(id => base.indexOf(id) !== -1)) {
-                                await request(STORE_OPERATIONS, s => s.delete(row.op_id));
+                                own.push(row);
                                 continue;
                             }
+                            rewritten.add(row);
                             await request(STORE_OPERATIONS, s => s.put(Object.assign({}, row, {
                                 payload: Object.assign({}, row.payload, { parent_ids: parentIds }),
                                 depends_on: (row.depends_on || []).filter(id => ownIds.indexOf(id) === -1),
                             })));
                         }
-                        for (const row of own) {
-                            await request(STORE_OPERATIONS, s => s.delete(row.op_id));
-                        }
+                        await foldAwayWithLinks(request, rows.filter(r => !rewritten.has(r)), own);
                         setResult(null);
                         return;
                     }
@@ -6760,10 +6775,8 @@
                     if (already) { setResult(already); return; }
                     const neverSent = (/** @type {PrksStoredOperation} */ r) => r.status === STATUS_PENDING && !r.attempt_count;
                     const creation = mine.find(r => r.operation === 'CREATE_PLAYLIST');
-                    if (creation && neverSent(creation) && mine.every(neverSent)) {
-                        for (const row of mine) {
-                            await request(STORE_OPERATIONS, s => s.delete(row.op_id));
-                        }
+                    if (foldable(rows, mine, creation)) {
+                        await foldAway(request, rows, mine);
                         setResult(null);
                         return;
                     }

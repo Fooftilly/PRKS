@@ -3,6 +3,7 @@ import {
   acknowledgeEditBase,
   advanceEditBase,
   awaitedEditOps,
+  canStillSend,
   fieldAckOf,
   settleEditBase,
   newerEditBase,
@@ -514,5 +515,28 @@ describe('edit-session bases', () => {
     expect(pinnedEdits(shown, { name: 'Renamed', description: 'old' }, pinned).unknown).toEqual([])
     expect(pinnedEdits(shown, { name: 'Group', description: 'mine' }, pinned).unknown).toEqual(['description'])
     expect(pinnedEdits(shown, {}, pinned).changes).toEqual({})
+  })
+})
+
+describe('canStillSend', () => {
+  const answer = (...rows: { op_id: string; status: string; depends_on?: string[]; server_result?: unknown }[]) =>
+    canStillSend(rows[0], new Map(rows.map((row) => [row.op_id, row])))
+
+  it('follows every prerequisite to a row that is unsent, in flight or applied', () => {
+    expect(answer({ op_id: 'a', status: 'pending' })).toBe(true)
+    expect(answer({ op_id: 'a', status: 'syncing', depends_on: ['b'] }, { op_id: 'b', status: 'acknowledged' })).toBe(true)
+    expect(answer({ op_id: 'a', status: 'conflict' })).toBe(false)
+    expect(answer({ op_id: 'a', status: 'pending', depends_on: ['b'] })).toBe(false)
+    expect(answer({ op_id: 'a', status: 'pending', depends_on: ['b'] }, { op_id: 'b', status: 'conflict' })).toBe(false)
+    expect(answer({ op_id: 'a', status: 'pending', depends_on: ['b'] },
+      { op_id: 'b', status: 'acknowledged', server_result: { code: 'REFUSED' } })).toBe(false)
+  })
+
+  it('accepts a prerequisite reached by two paths, and refuses a cycle', () => {
+    expect(answer({ op_id: 'a', status: 'pending', depends_on: ['b', 'c'] },
+      { op_id: 'b', status: 'pending', depends_on: ['d'] }, { op_id: 'c', status: 'pending', depends_on: ['d'] },
+      { op_id: 'd', status: 'pending' })).toBe(true)
+    expect(answer({ op_id: 'a', status: 'pending', depends_on: ['b'] },
+      { op_id: 'b', status: 'pending', depends_on: ['a'] })).toBe(false)
   })
 })
