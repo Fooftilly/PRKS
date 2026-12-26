@@ -1740,10 +1740,9 @@ async function prksEffectivePersonGroupRecord(group) {
             ? prksEffectivePeople(people, ops) || people : people, catalogue);
 }
 
-/** A Group that exists only because of an unsynchronized creation. */
-async function prksPendingCreatedPersonGroup(groupId) {
+/** A Group that exists only because of an unsynchronized creation in `ops`. */
+async function prksPendingCreatedPersonGroup(groupId, ops) {
     if (typeof prksPendingPersonGroupCreates !== 'function') return null;
-    const ops = await prksDurableOperationsOrNone();
     const op = prksPendingPersonGroupCreates(ops).find(row => row.entity_id === groupId);
     if (!op) return null;
     const row = prksPersonGroupRowFromOp(op);
@@ -1789,7 +1788,7 @@ async function prksPersonRecordFor(personId) {
     }
     /* A merged-away Person's key holds a redirect to the Person kept, not this record. */
     if (cached && prksMergedPersonTarget(personId, cached)) return null;
-    if (!cached) return await prksPendingCreatedPerson(personId);
+    if (!cached) return prksPendingCreatedPerson(personId, await prksDurableOperationsOrNone());
     return await prksEffectivePersonRecord(cached);
 }
 
@@ -1814,7 +1813,7 @@ async function prksPersonGroupRecordFor(groupId) {
     if (!cached) {
         /* The server cannot have a group whose creation is still queued, so
          * a read would only answer 404. */
-        const pending = await prksPendingCreatedPersonGroup(groupId);
+        const pending = await prksPendingCreatedPersonGroup(groupId, await prksDurableOperationsOrNone());
         if (pending) return pending;
         try {
             const result = await prksOfflineReadEntity('person-group', groupId,
@@ -2404,14 +2403,11 @@ function prksResolveOfflinePerson(offlineResult, personId) {
     return { person: null, unavailable: true };
 }
 
-async function prksPendingCreatedPerson(personId) {
-    if (typeof prksSync === 'undefined' || !prksSync || !prksSync.store ||
-        typeof prksPendingPersonDetail !== 'function') {
-        return null;
-    }
+/** A Person that exists only because of an unsynchronized creation in `ops`. */
+function prksPendingCreatedPerson(personId, ops) {
+    if (typeof prksPendingPersonDetail !== 'function') return null;
     try {
-        const ops = await prksSync.store.listOperations();
-        const op = (ops || []).find(row => row && row.operation === 'CREATE_PERSON' &&
+        const op = ops.find(row => row && row.operation === 'CREATE_PERSON' &&
             row.entity_id === personId && row.status !== 'acknowledged');
         let detail = op ? prksPendingPersonDetail(op) : null;
         /* Created offline and then edited offline, before either reached the
@@ -3698,7 +3694,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     resolvedGroup.group = null;
                 }
                 if (groupUnsent) {
-                    const pendingGroup = await prksPendingCreatedPersonGroup(groupId);
+                    const pendingGroup = await prksPendingCreatedPersonGroup(groupId, groupOps);
                     if (stale()) return;
                     resolvedGroup.group = pendingGroup;
                     resolvedGroup.unavailable = !pendingGroup;
@@ -5003,8 +4999,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     resolvedPerson.person = null;
                 }
                 if (personUnsent) {
-                    const pendingPerson = await prksPendingCreatedPerson(personId);
-                    if (stale()) return;
+                    const pendingPerson = prksPendingCreatedPerson(personId, personOps);
                     resolvedPerson.person = pendingPerson;
                     resolvedPerson.unavailable = !pendingPerson;
                 }

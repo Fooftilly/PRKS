@@ -6,7 +6,7 @@
  * page leave guard run; every other app global is a no-op stand-in.
  *
  * The same stand-ins check what the Person route shows for a person deleted or
- * created on this device, and when a returning connection repaints a page.
+ * created on this device (and for a group created here), and when a returning connection repaints a page.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import appSource from '../../../frontend/js/app.js?raw'
@@ -201,10 +201,45 @@ describe('The Person page and the changes that wait on this device', () => {
   it('shows a person created here and does not ask the server for them', async () => {
     const created = { ...person(), first_name: 'New' }
     app.prksPendingPersonCreates = () => [{ entity_id: PERSON }]
-    app.prksPendingCreatedPerson = async () => created
+    app.prksPendingCreatedPerson = () => created
     await render(ctx, '#/person/' + PERSON, { internalRefresh: true })
     expect(releaseDetail).toBeNull()
     expect(show).toHaveBeenCalledWith(ctx, created, expect.anything())
+  })
+
+  it('shows a person or group whose creation reaches the server while the page opens', async () => {
+    const creates = (ops: { entity_id: string }[]) => ops
+    const pending = (id: string, ops: { entity_id: string }[]) =>
+      ops.some((op) => op.entity_id === id) ? { ...person(), id, name: 'New' } : null
+    const stubs = {
+      prksPendingPersonCreates: creates,
+      prksPendingCreatedPerson: pending,
+      prksPendingPersonGroupDeletions: () => new Set(),
+      prksPendingPersonGroupCreates: creates,
+      prksPendingCreatedPersonGroup: async (id: string, ops: { entity_id: string }[]) => pending(id, ops),
+      prksResolveOfflinePersonGroup: () => ({ group: null, unavailable: true }),
+      prksEffectivePersonGroupRecord: async (value: unknown) => value,
+      prksParseRoute: (hash: string) => hash.startsWith('#/people/groups/')
+        ? { name: 'person-group-detail', params: { groupId: 'G1' }, hash, canonicalHash: hash, detail: true }
+        : route(hash),
+    }
+    const previous = { ...app }
+    Object.assign(app, stubs)
+    try {
+      for (const [id, hash] of [[PERSON, '#/person/' + PERSON], ['G1', '#/people/groups/G1']] as const) {
+        const reads = vi.fn(async () => [] as { entity_id: string }[]).mockResolvedValueOnce([{ entity_id: id }])
+        app.prksDurableOperationsOrNone = reads
+        await render(ctx, hash, { internalRefresh: true })
+      }
+    } finally {
+      for (const name of Object.keys(stubs)) delete app[name]
+      Object.assign(app, previous)
+    }
+    expect(show).toHaveBeenCalledWith(ctx, expect.objectContaining({ id: PERSON }), expect.anything())
+    expect(present).toHaveBeenCalledWith(ctx, expect.anything(), 'person-group-detail',
+      expect.objectContaining({ availability: 'ready', groupId: 'G1' }))
+    expect(present).not.toHaveBeenCalledWith(ctx, expect.anything(), expect.anything(),
+      expect.objectContaining({ availability: 'unavailable' }))
   })
 
   it('reads the waiting file changes before it shows the files', async () => {
