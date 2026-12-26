@@ -167,6 +167,20 @@ describe('the map', () => {
     expect(block().length).toBe(0)
   })
 
+  it('lets a record that a person drags out leave the block, now and after a reload, and return', async () => {
+    let map = await openGraph({ ...snapshot, nodes: [...snapshot.nodes, { id: 'position:P9', type: 'position', label: 'Alone' }] })
+    const block = () => map.getElementById('graph-loose')
+    const home = { ...map.getElementById('work:W1').position() }
+    drag(map, 'work:W1', { x: home.x + 900, y: home.y + 400 })
+    expect([block().data('ids'), block().data('label')]).toEqual([['position:P9'], 'Without relationships · 1'])
+    drag(map, 'position:P9', { x: home.x + 900, y: home.y + 600 })
+    expect(block().length).toBe(0)
+    map = await reopen()
+    expect(block().length).toBe(0)
+    drag(map, 'work:W1', home)
+    expect(block().data('ids')).toEqual(['work:W1'])
+  })
+
   it('counts only the records of the block that the filters show', async () => {
     const map = await openGraph({ ...snapshot, nodes: [...snapshot.nodes, { id: 'position:P9', type: 'position', label: 'Alone' }] })
     const label = () => map.getElementById('graph-loose').data('label')

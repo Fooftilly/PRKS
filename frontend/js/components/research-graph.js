@@ -937,6 +937,8 @@
         let layoutMode = root.prksResearchGraphLayout.mode();
         /** Whether the current arrangement has the Research Projects layer. */
         let arrangedProjects = false;
+        /** The block of records without relationships as arranged, before a person moved a record. */
+        let arrangedLoose = null;
         let resizeFrame = 0;
         let resizeObserver = null;
         const unbinders = [];
@@ -1421,6 +1423,35 @@
             }));
         }
 
+        function drawLoose(cy, loose) {
+            cy.getElementById(LOOSE_ID).remove();
+            if (!loose) return;
+            cy.add({
+                group: 'nodes',
+                data: { id: LOOSE_ID, ids: loose.ids, width: loose.width, height: loose.height },
+                position: { x: loose.x, y: loose.y },
+                classes: LOOSE_ID,
+                selectable: false,
+                grabbable: false,
+            });
+        }
+
+        /** A record that a person took out of the block leaves it, and one put back returns. */
+        function keepMove(node) {
+            const cy = liveCy;
+            const layout = root.prksResearchGraphLayout;
+            layout.move(layoutMode, node.id(), node.position());
+            if (!arrangedLoose || !arrangedLoose.ids.includes(node.id())) return;
+            const places = new Map(arrangedLoose.ids.map(function (id) {
+                return [id, Object.assign({}, cy.getElementById(id).position())];
+            }));
+            const moved = layout.moved(layoutMode).set(node.id(), places.get(node.id()));
+            cy.batch(function () {
+                drawLoose(cy, layout.blockAt(arrangedLoose, places, moved));
+            });
+            applyGraphFilters(cy, snapshot, filters);
+        }
+
         /**
          * Places every record. The type filters hide records in the arrangement and do not change it;
          * the Research Projects layer is part of it only while it shows.
@@ -1432,29 +1463,16 @@
             const shown = visibleGraph(snapshot, Object.assign({}, DEFAULT_FILTERS,
                 { people: true, projects: arrangedProjects }));
             const layout = root.prksResearchGraphLayout;
-            const plan = layout.withMoved(layout.arrange(shown.nodes, shown.edges, layoutMode, function (ids, start) {
+            const arranged = layout.arrange(shown.nodes, shown.edges, layoutMode, function (ids, start) {
                 return forcePart(cy, ids, start);
-            }), layout.moved(layoutMode));
+            });
+            arrangedLoose = arranged.loose;
+            const plan = layout.withMoved(arranged, layout.moved(layoutMode));
             cy.batch(function () {
-                cy.getElementById(LOOSE_ID).remove();
                 plan.places.forEach(function (place, id) {
                     cy.getElementById(id).position(place);
                 });
-                if (plan.loose) {
-                    cy.add({
-                        group: 'nodes',
-                        data: {
-                            id: LOOSE_ID,
-                            ids: plan.loose.ids,
-                            width: plan.loose.width,
-                            height: plan.loose.height,
-                        },
-                        position: { x: plan.loose.x, y: plan.loose.y },
-                        classes: LOOSE_ID,
-                        selectable: false,
-                        grabbable: false,
-                    });
-                }
+                drawLoose(cy, plan.loose);
             });
             updateGraphSummary(applyGraphFilters(cy, snapshot, filters));
             applySelectionContext(cy);
@@ -1831,7 +1849,7 @@
                 evt.target.removeClass('graph-node--named');
             });
             liveCy.on('dragfree', 'node', function (evt) {
-                root.prksResearchGraphLayout.move(layoutMode, evt.target.id(), evt.target.position());
+                keepMove(evt.target);
             });
             arrange();
             applyFocusAfterLayout();

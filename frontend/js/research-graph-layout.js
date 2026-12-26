@@ -220,8 +220,32 @@
     }
 
     /**
+     * The block around its records at `places`. A record that a person took out of the block (`moved`) is not
+     * one of them, because a block that follows it would reach over the records with relationships.
+     */
+    function blockAt(loose, places, moved) {
+        const ids = loose ? loose.ids.filter(id => {
+            const place = moved.get(id);
+            return !place || (Math.abs(place.x - loose.x) <= loose.width / 2 &&
+                Math.abs(place.y - loose.y) <= loose.height / 2);
+        }) : [];
+        if (!ids.length) return null;
+        const xs = ids.map(id => places.get(id).x);
+        const ys = ids.map(id => places.get(id).y);
+        const [left, right] = [Math.min(...xs), Math.max(...xs)];
+        const [top, bottom] = [Math.min(...ys), Math.max(...ys)];
+        return {
+            ids,
+            x: (left + right) / 2,
+            y: (top + bottom) / 2 + 8,
+            width: right - left + COLUMN,
+            height: bottom - top + 2 * LOOSE_PADDING,
+        };
+    }
+
+    /**
      * Puts the records of `moved` (Map(id -> {x, y})) where a person left them. A record that the arrangement
-     * put on one of those places goes to a free one near it, and the block grows around its own records.
+     * put on one of those places goes to a free one near it.
      */
     function withMoved(plan, moved) {
         const places = new Map(plan.places);
@@ -231,21 +255,12 @@
             places.set(id, place);
             held.push(place);
         });
-        const loose = plan.loose && Object.assign({}, plan.loose);
-        const looseIds = new Set(loose ? loose.ids : []);
         plan.places.forEach((place, id) => {
             if (moved.has(id) || !held.some(other => overlap(place, other))) return;
             places.delete(id);
-            const next = freePlaceNear(place, Array.from(places.values()));
-            places.set(id, next);
-            if (!looseIds.has(id)) return;
-            const left = Math.min(loose.x - loose.width / 2, next.x - COLUMN / 2);
-            const right = Math.max(loose.x + loose.width / 2, next.x + COLUMN / 2);
-            const top = Math.min(loose.y - loose.height / 2, next.y - LOOSE_PADDING);
-            const bottom = Math.max(loose.y + loose.height / 2, next.y + LOOSE_PADDING);
-            Object.assign(loose, { x: (left + right) / 2, y: (top + bottom) / 2, width: right - left, height: bottom - top });
+            places.set(id, freePlaceNear(place, Array.from(places.values())));
         });
-        return { places, loose };
+        return { places, loose: blockAt(plan.loose, places, moved) };
     }
 
     /** Each account's removal generation when this page first knew the account (`prksScopeRemovalGeneration`). */
@@ -310,6 +325,7 @@
     root.prksResearchGraphLayout = {
         arrange: arrange,
         withMoved: withMoved,
+        blockAt: blockAt,
         mode: function () {
             return read().mode;
         },

@@ -96,6 +96,15 @@ describe('a record that a person put on the place of another', () => {
     expect(Math.abs(d.x - loose!.x) < loose!.width / 2 && Math.abs(d.y - loose!.y) < loose!.height / 2).toBe(true)
   })
 
+  it('leaves the block of loose records when a person took it out, and the block closes around the rest', () => {
+    const plan = tree(nodes('a', 'b'), [])
+    const far = { x: 900, y: 400 }
+    const one = layout.withMoved(plan, new Map([['a', far]]))
+    expect([one.places.get('a'), one.loose!.ids, one.loose!.x]).toEqual([far, ['b'], one.places.get('b')!.x])
+    expect(one.loose!.width).toBeLessThan(plan.loose!.width)
+    expect(layout.withMoved(plan, new Map([['a', far], ['b', { x: 900, y: 600 }]])).loose).toBeNull()
+  })
+
   it('makes a connected record give way, and ignores a record that is gone', () => {
     const plan = tree(nodes('a', 'b', 'c'), [under('b', 'a'), under('c', 'b')])
     const moved = new Map([['a', plan.places.get('c')!], ['gone', plan.places.get('b')!]])
