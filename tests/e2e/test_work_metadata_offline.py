@@ -1405,6 +1405,9 @@ class OfflineWorkMetadataTests(unittest.TestCase):
         page.wait_for_function(named, arg='Named On Every Tab')
         self.pending(page, 0)
         self.assertTrue(page.evaluate(named, 'Named On Every Tab'))
+        self.field(page, 'title', '')
+        self.save(page)
+        page.wait_for_function(named, arg='File')
 
     def pick_doc_type(self, page, value):
         """Choose a document type through the real menu.

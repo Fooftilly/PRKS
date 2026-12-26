@@ -714,6 +714,7 @@ interface PrksClassicGlobals {
   prksFindPersonInCache?: (personId: string) => import('./src/features/create-forms/new-file/runtime').PersonRow | null
   prksFlushPendingPrivateNotes?: (ctx: unknown) => void
   prksFlushPendingWorkResearchNotes?: (ctx: unknown) => void
+  prksFocusedRouteRecord?: () => { name?: string; params?: Record<string, string> } | null
   prksFocusedEntity?: (type: string) => Partial<Record<import('./src/features/create-forms/person-template/template').PersonTemplateKey, unknown>> | null
   prksFolderPrivateNotesRecoveryDetails?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['details']
   prksFolderPrivateNotesRecoveryDiscard?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['discard']

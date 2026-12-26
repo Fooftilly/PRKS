@@ -390,34 +390,6 @@ async function actualFolderTagEditorReportsQueueFailure() {
     assert.match(state.error, /Could not save this Tag change locally/);
 }
 
-async function usedTagCloudHidesMergingSourcesOnly() {
-    const app = fs.readFileSync(path.join(__dirname, '../../frontend/js/app.js'), 'utf8');
-    const at = app.indexOf('async function prksEffectiveTagUsage(');
-    assert.ok(at >= 0);
-    const end = app.indexOf('\n}\n', at);
-    assert.ok(end > at);
-    const source = app.slice(at, end + 2);
-    const ops = [
-        { operation: 'MERGE_TAG', entity_type: 'tag', entity_id: 'T-OLD', status: 'pending' },
-        { operation: 'CREATE_TAG', entity_type: 'tag', entity_id: 'T-NEW', status: 'pending' },
-    ];
-    const ctx = {
-        Set, Array,
-        prksDurableOperationsOrNone: async () => ops,
-        prksPendingTagMerges: globalThis.prksPendingTagMerges,
-        prksPendingTagDeletions: globalThis.prksPendingTagDeletions,
-    };
-    vm.createContext(ctx);
-    vm.runInContext(source, ctx);
-    const used = [
-        { id: 'T-OLD', name: 'Old' },
-        { id: 'T-STAYS', name: 'Used' },
-    ];
-    const shown = await ctx.prksEffectiveTagUsage(used);
-    assert.deepEqual(shown.map(x => x.id), ['T-STAYS'],
-        'the source disappears but an unassigned new Tag is not added');
-}
-
 /* The New File form attaches its first Tags only once their CREATE_TAG has
  * reached the server. A queue read that fails says nothing about that, so the
  * shipped wait must read again rather than take the failure as an empty queue. */
@@ -552,7 +524,6 @@ async function anUnreadableQueueIsNotTakenAsTheTagHavingArrived() {
 async function main() {
     await rapidTagCreateUsesOneDurableIdentity();
     await actualFolderTagEditorReportsQueueFailure();
-    await usedTagCloudHidesMergingSourcesOnly();
     await aTagIsAttachableTheMomentItIsCreated();
     await anObviousLocalCollisionIsRefusedEarly();
     await aTagNeedsAName();

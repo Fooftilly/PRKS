@@ -113,7 +113,8 @@
     function retitleTabs(ctx, state) {
         if (typeof root.prksRetitleRecordRoute !== 'function') return;
         const work = root.prksEffectiveWorkMetadata(ctx.getEntity('work'), state.operations);
-        root.prksRetitleRecordRoute('#/works/' + encodeURIComponent(state.workId), work.title);
+        root.prksRetitleRecordRoute('#/works/' + encodeURIComponent(state.workId),
+            String(work.title || '').trim() || 'File');
     }
 
     /** Acknowledged Work + durable pending edits, for the read-only card. */

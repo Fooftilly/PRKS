@@ -274,10 +274,11 @@ describe('the Types pages', () => {
 })
 
 describe('the Tags page', () => {
-  it('leaves out a tag that was deleted or merged on this device', async () => {
+  it('leaves out a tag that was deleted, merged or created on this device', async () => {
     answers.set('/api/tags?usage=1', [{ id: 'T1', name: 'one' }, { id: 'T2', name: 'two' }, { id: 'T3', name: 'three' }])
     await queue().deleteTag!('T1', 'one')
     await queue().mergeTag!('T2', 'T3')
+    await queue().createTag!({ name: 'four' })
     expect(await render(ctx, '#/tags')).toMatchObject({ feature: 'tags', tags: [{ id: 'T3' }] })
   })
 
