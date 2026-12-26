@@ -241,12 +241,15 @@ function testNotesToolbarNavigation() {
         disabled: i === 1,
         classList: { contains: name => name === 'no-disable' && [10, 11, 12].includes(i) },
         tabIndex: -1,
-        offsetLeft: (i % 7) * 36,
+        closest: () => i === 6 ? {} : null,
         getClientRects: () => [{}],
         focus() { active = this; sandbox.document.activeElement = this; },
     }));
     let active = buttons[0];
+    const moreTools = sandbox.prksNotesMoreTools;
+    sandbox.prksNotesMoreTools = () => () => {};
     sandbox.prksBindNotesToolbar({
+        closest: () => null,
         classList: { contains: name => name === 'disabled-for-preview' && preview },
         querySelectorAll: () => buttons,
         setAttribute() {},
@@ -259,7 +262,9 @@ function testNotesToolbarNavigation() {
     press('ArrowRight');
     assert('arrow skips locked commands', active === buttons[2]);
     press('ArrowDown');
-    assert('second row keeps the column', active === buttons[9]);
+    assert('down is the next tool', active === buttons[3]);
+    press('ArrowUp');
+    assert('up is the previous tool', active === buttons[2]);
     press('Home');
     assert('Home returns to the first tool', active === buttons[0]);
     press('ArrowLeft');
@@ -267,6 +272,8 @@ function testNotesToolbarNavigation() {
     assertEq('only the current tool is tabbable', buttons.filter(b => b.tabIndex === 0).length, 1);
     keys.focusin({ target: buttons[5] });
     assert('a clicked tool becomes the tab stop', buttons[5].tabIndex === 0 && buttons[13].tabIndex === -1);
+    keys.focusin({ target: buttons[6] });
+    assert('a tool in the closed menu is never the tab stop', buttons[6].tabIndex === -1 && buttons[5].tabIndex === 0);
     preview = true;
     onClassChange();
     assert('preview moves the tab stop to an available tool', buttons[10].tabIndex === 0 && buttons[13].tabIndex === -1);
@@ -285,6 +292,7 @@ function testNotesToolbarNavigation() {
     press('Home');
     press('ArrowRight');
     assert('closing preview restores insert tools and respects locks', !buttons[9].inert && active === buttons[2]);
+    sandbox.prksNotesMoreTools = moreTools;
     delete sandbox.MutationObserver;
 }
 testNotesToolbarNavigation();
@@ -315,9 +323,9 @@ function runLayoutModeMatrix() {
 
     sandbox.prksReapplyWorkNotesSplitLayout(ctxL);
     assertEq('default notes width follows the pane', wsL._vars['--work-notes-width'], '304px');
-    assertEq('wide sidecar has a readable minimum', sandbox.prksClampWorkNotesSideWidth(wsL, wsL._handle, 160), 256);
-    assertEq('phone sidecar can still be resized', sandbox.prksClampWorkNotesSideWidth(makeWorkspace('W-narrow', { clientWidth: 370 }), wsL._handle, 160), 160);
+    assertEq('wide sidecar has a readable minimum', sandbox.prksClampWorkNotesSideWidth(wsL, wsL._handle, 160), 280);
     assertEq('saved width wins over the default', sandbox.prksWorkNotesPreferredWidth(wsL, '360'), 360);
+    assertEq('a saved width below the minimum becomes the minimum', sandbox.prksWorkNotesPreferredWidth({ clientWidth: 1600 }, '160'), 280);
     assertEq('large default leaves room for the PDF', sandbox.prksWorkNotesPreferredWidth({ clientWidth: 1600 }, null), 420);
     assertEq('drag limit matches the largest restorable width', sandbox.prksClampWorkNotesSideWidth(wsL, wsL._handle, 700), 600);
     assert('stacked wide uses side sidecar', wsL._classes.has('work-workspace--side'));
@@ -349,7 +357,7 @@ function runLayoutModeMatrix() {
     assert('tiled expanded uses drawer', wsL._classes.has('work-workspace--notes-drawer'));
 
     wsL._setTiled(false);
-    wsL.clientWidth = 400;
+    wsL.clientWidth = 500;
     wsL._classes.delete('work-workspace--side');
     wsL._classes.delete('work-workspace--notes-drawer');
     sandbox.prksReapplyWorkNotesSplitLayout(ctxL);
@@ -364,6 +372,14 @@ function runLayoutModeMatrix() {
     sandbox.prksReapplyWorkNotesSplitLayout(ctxL);
     assert('narrow stacked + force uses side sidecar', wsL._classes.has('work-workspace--side'));
     assert('narrow stacked + force does not use drawer', !wsL._classes.has('work-workspace--notes-drawer'));
+    const narrow = wsL.clientWidth;
+    wsL.clientWidth = 415;
+    sandbox.prksReapplyWorkNotesSplitLayout(ctxL);
+    assert('force without room for both parts uses the drawer', !wsL._classes.has('work-workspace--side') && wsL._classes.has('work-workspace--notes-drawer'));
+    wsL.clientWidth = 416;
+    sandbox.prksReapplyWorkNotesSplitLayout(ctxL);
+    assert('force with room for both parts uses the sidecar', wsL._classes.has('work-workspace--side'));
+    wsL.clientWidth = narrow;
 
     /* Preference must never turn tiled Notes into a side strip against the splitter. */
     wsL._setTiled(true);

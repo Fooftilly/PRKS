@@ -3401,6 +3401,7 @@ export interface MessageParams {
   'work.notes.insertArgument': never
   'work.notes.insertConcept': never
   'work.notes.line': { number: string | number }
+  'work.notes.moreTools': never
   'work.notes.nextMatch': never
   'work.notes.personHint': { name: string | number }
   'work.notes.pickerSearch': never
