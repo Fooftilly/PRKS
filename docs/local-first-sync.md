@@ -1947,7 +1947,9 @@ checked after idempotent replay and before `apply`. A dependent sent too early
 is not burned into the ledger.
 
 Deterministic order is the store's existing `sequence`, skipping unready rows
-rather than stalling the queue on `pending[0]`. One in-flight operation remains.
+rather than stalling the queue on `pending[0]`. An independent edit may also pass
+a row that waits for its retry (see “Coordinator recovery and acknowledgement”).
+One in-flight operation remains.
 
 ## Offline Person editing (3C)
 
