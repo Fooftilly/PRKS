@@ -3796,11 +3796,12 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 // a reload rather than living in this tab's memory.
                 await prksHydratePendingWorkMetadata();
                 if (stale()) return;
-                // Two overlays compose: pending metadata edits change what each
-                // row SAYS, pending open events change where it SITS.
-                const rows = prksEffectiveBrowseRows(base, 'recent');
-                const works = rows && typeof prksEffectiveRecent === 'function' && window.prksSync
-                    ? prksEffectiveRecent(rows, await prksSync.store.listOperations()) : rows;
+                // Two overlays compose: pending open events change where a row
+                // SITS, pending edits change what it SAYS. The opens come
+                // first, because they can add a row that has edits too.
+                const rows = base && typeof prksEffectiveRecent === 'function' && window.prksSync
+                    ? prksEffectiveRecent(base, await prksSync.store.listOperations()) : base;
+                const works = prksEffectiveBrowseRows(rows, 'recent');
                 if (stale()) return;
                 if (!works) {
                     prksOfflineRenderUnavailable(contentDiv, 'Recently opened not available offline');

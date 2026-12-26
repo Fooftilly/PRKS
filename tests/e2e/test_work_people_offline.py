@@ -407,6 +407,25 @@ class OfflineWorkPeopleTests(unittest.TestCase):
                 page.evaluate("r => { history.replaceState(null, '', r); location.reload(); }", route)
                 self.wait_browse_credit(page, work, 'Mark Twain')
 
+    def test_a_work_new_to_recent_shows_its_waiting_credit(self):
+        """The cached Recent list lacks a Work whose open is still waiting, so
+        its card comes from the open, and carries the credit too."""
+        server, page, context = self.start(PEOPLE_EDITOR_TITLE)
+        work = server.ids['people_work']
+        o._drain_durable(page, message='The Work open did not retire before Recent was warmed')
+        page.evaluate("() => { void prksNavigate('#/recent'); }")
+        o._wait_list_cached(page, 'recent:index')
+        page.wait_for_selector('.prks-tile--main .project-card--work-card')
+        self.assertEqual(page.locator('.prks-tile--main .project-card--work-card[data-work-id="%s"]' % work).count(), 0)
+        context.route('**/api/sync/operations', lambda route: route.fulfill(status=500, body='{}'))
+        self.open_work(page, PEOPLE_WORK_TITLE)
+        self.manage_people(page, work)
+        self.offline(page, context)
+        self.link(page, JANE_DISPLAY, credit='Mark Twain')
+        self.pending(page, 1)
+        page.evaluate("() => { history.replaceState(null, '', '#/recent'); location.reload(); }")
+        self.wait_browse_credit(page, work, 'Mark Twain')
+
     # ---- 6: Research Graph --------------------------------------------------
 
     def test_a_pending_author_link_draws_its_graph_edge(self):

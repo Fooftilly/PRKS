@@ -96,6 +96,18 @@
             String(row.last_opened_at || '') >= at);
     }
 
+    /** A Work detail's `roles[]` as a list row carries them. */
+    function linkedPeople(roles) {
+        return roles.map(role => {
+            const canonical = ((role.first_name || '') + ' ' + (role.last_name || '')).trim();
+            const credit = String(role.credit_name || '').trim();
+            return {
+                person_id: role.id, role_type: role.role_type, order_index: role.order_index,
+                canonical_name: canonical, credit_name: credit, display_name: credit || canonical,
+            };
+        });
+    }
+
     /** Bounded display snapshot for a Work that Recent may not yet know. */
     function recentSnapshot(work, at) {
         if (!work || typeof work.id !== 'string') return null;
@@ -103,6 +115,10 @@
         SNAPSHOT_FIELDS.forEach(field => {
             if (work[field] !== undefined) row[field] = work[field];
         });
+        if (Array.isArray(work.roles) && typeof root.prksFlattenedWorkCredit === 'function') {
+            const links = linkedPeople(work.roles);
+            Object.assign(row, { linked_people: links }, root.prksFlattenedWorkCredit(links));
+        }
         return typeof root.prksIsRecentRowShape === 'function' && root.prksIsRecentRowShape(row)
             ? row : null;
     }
@@ -121,13 +137,20 @@
         if (!sync || !work || typeof work.id !== 'string' || !work.id) return false;
         const at = new Date().toISOString();
         try {
-            try {
-                await sync.store.recordWorkOpened(work.id, at, { recent_item: recentSnapshot(work, moment(at)) });
-            } catch (error) {
-                // An oversized display snapshot must not cost us the event.
-                if (error && error.prksLocalStoreCode === 'invalid_context') {
-                    await sync.store.recordWorkOpened(work.id, at, null);
-                } else throw error;
+            const recent_item = recentSnapshot(work, moment(at));
+            // An oversized display snapshot must not cost us the event.
+            const contexts = [{ recent_item }, null];
+            if (recent_item && recent_item.linked_people) {
+                const { linked_people: _links, ...card } = recent_item;
+                contexts.splice(1, 0, { recent_item: card });
+            }
+            for (const context of contexts) {
+                try {
+                    await sync.store.recordWorkOpened(work.id, at, context);
+                    break;
+                } catch (error) {
+                    if (!context || !error || error.prksLocalStoreCode !== 'invalid_context') throw error;
+                }
             }
             sync.changed();
             return true;
