@@ -687,11 +687,15 @@ async function run() {
     const mainA = tile.ws.snapshot().mainTabId;
     const renders0 = tile.renders.length;
     const pushes0 = tile.hist.stats().pushes;
-    await tile.ws.navigate('#/works/WB', { target: 'tile' });
+    const opened = [];
+    const onTab = tabId => opened.push(tabId, tile.renders.length);
+    await tile.ws.navigate('#/works/WB', { target: 'tile', onTab });
     const snapT = tile.ws.snapshot();
     assertEq('first tile mode', snapT.mode, 'tiled');
     assert('first tile leaf', !!(snapT.secondaryTree && snapT.secondaryTree.type === 'leaf'));
     assert('secondary != main', snapT.secondaryTree.tabId !== snapT.mainTabId);
+    assertEq('the opener learns the new tab before it renders', JSON.stringify(opened),
+        JSON.stringify([snapT.secondaryTree.tabId, renders0]));
     assertEq('main unchanged after tile', snapT.mainTabId, mainA);
     assertEq('focus secondary', snapT.focusedTabId, snapT.secondaryTree.tabId);
     assertEq('url still A', tile.hist.getHash(), hrefA);
@@ -759,12 +763,14 @@ async function run() {
     const aId = splitTile.ws.snapshot().mainTabId;
     const hrefSplitTile = splitTile.hist.getHash();
     splitTile.setCanLeave(false);
-    const splitTileResult = await splitTile.ws.navigate('#/works/WC', { target: 'tile' });
+    let splitTab = null;
+    const splitTileResult = await splitTile.ws.navigate('#/works/WC', { target: 'tile', onTab: id => { splitTab = id; } });
     assert('split tile succeeds despite denied leave (B never evicted)', !!splitTileResult);
     const snapSplitTile = splitTile.ws.snapshot();
     assertEq('split tile becomes a split node', snapSplitTile.secondaryTree.type, 'split');
     assertEq('split tile keeps B first', snapSplitTile.secondaryTree.first.tabId, bId);
     const cId = snapSplitTile.secondaryTree.second.tabId;
+    assertEq('the opener learns the split tab', splitTab, cId);
     assert('split tile new leaf is C, not B', cId !== bId);
     assertEq('split tile main unchanged', snapSplitTile.mainTabId, aId);
     assertEq('split tile focuses new leaf', snapSplitTile.focusedTabId, cId);

@@ -1593,6 +1593,7 @@
             return Promise.resolve(performSplit(targetLeaf, 'left-right', tab));
         }
 
+        /** `options.onTab` gets the id of a tab made for the route, before the route renders. */
         function navigateTile(hash, options) {
             const route = canonical(hash);
             if (!routeSupportsTile(route)) {
@@ -1608,6 +1609,7 @@
                 const tab = makeTab(route);
                 state.tabs.push(tab);
                 state.secondaryTree = root.makeLeaf(tab.id);
+                if (opts.onTab) opts.onTab(tab.id);
                 return Promise.resolve(mountAndRenderSecondary(tab));
             }
             /* Adding a new tab to split view never evicts an existing pane (spec): split the
@@ -1625,6 +1627,7 @@
             }
             const tab = makeTab(route);
             state.tabs.push(tab);
+            if (opts.onTab) opts.onTab(tab.id);
             return Promise.resolve(performSplit(targetLeaf, 'left-right', tab));
         }
 

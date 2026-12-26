@@ -1564,19 +1564,19 @@
         }
       ],
       "get": {
-        "operationId": "getAnnotationLocation",
-        "summary": "The Work and page of an annotation",
+        "operationId": "getAnnotationLocations",
+        "summary": "The Works and pages of an annotation id",
         "tags": [
           "annotations"
         ],
-        "description": "A ``[[pdf:...]]`` link in Research Notes names only the annotation. When files of several Works hold the same id, this is the annotation stored first.",
+        "description": "A ``[[pdf:...]]`` link in Research Notes names only the annotation. Two files can hold the same id, such as two copies of one PDF. The annotation stored first comes first, and at most 20 are listed.",
         "responses": {
           "200": {
             "description": "Where the annotation is.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AnnotationLocation"
+                  "$ref": "#/components/schemas/AnnotationLocations"
                 }
               }
             }
@@ -18493,12 +18493,7 @@
       },
       "AnnotationLocation": {
         "additionalProperties": false,
-        "description": "``GET /api/annotations/{id}``: where an annotation is.",
         "properties": {
-          "annotation_id": {
-            "title": "Annotation Id",
-            "type": "string"
-          },
           "work_id": {
             "title": "Work Id",
             "type": "string"
@@ -18517,9 +18512,25 @@
           }
         },
         "required": [
-          "annotation_id",
           "work_id",
           "page_index"
+        ],
+        "type": "object"
+      },
+      "AnnotationLocations": {
+        "additionalProperties": false,
+        "description": "``GET /api/annotations/{id}``: where the annotations with one id are.",
+        "properties": {
+          "locations": {
+            "items": {
+              "$ref": "#/components/schemas/AnnotationLocation"
+            },
+            "title": "Locations",
+            "type": "array"
+          }
+        },
+        "required": [
+          "locations"
         ],
         "type": "object"
       },

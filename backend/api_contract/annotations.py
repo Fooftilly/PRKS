@@ -33,13 +33,18 @@ class PdfAnnotation(BaseModel):
 
 
 class AnnotationLocation(BaseModel):
-    """``GET /api/annotations/{id}``: where an annotation is."""
+    model_config = _FORBID
+
+    work_id: str
+    page_index: Optional[int] = Field(description="The page, from 0; null when it is not known.")
+
+
+class AnnotationLocations(BaseModel):
+    """``GET /api/annotations/{id}``: where the annotations with one id are."""
 
     model_config = _FORBID
 
-    annotation_id: str
-    work_id: str
-    page_index: Optional[int] = Field(description="The page, from 0; null when it is not known.")
+    locations: list[AnnotationLocation]
 
 
 class AnnotationRevision(BaseModel):

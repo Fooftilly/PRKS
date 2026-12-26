@@ -121,14 +121,14 @@ async function follow(world, id, located, target) {
     };
     global.prksAlertMessage = async (message) => { led.push(message); };
     global.prksNavigate = async (hash, options) => { led.push('went ' + hash + ' in ' + options.tabId); };
-    global.prksWorkspaceNavigate = async (hash, options) => { led.push(options.target + ' ' + hash); };
+    global.prksWorkspaceNavigate = async (hash, options) => { led.push(options.target + ' ' + hash); options.onTab('tile'); };
     global.prksWorkspaceOpenTab = async (hash) => { led.push('background ' + hash); return { id: 'new' }; };
     await window.prksJumpToPdfAnnotationFromNotes(id, world.ctx, target);
     global.prksRequest = lookup;
     return [...led, ...world.viewer.commands.splice(0)];
 }
 
-const elsewhere = () => ok({ annotation_id: 'far', work_id: 'W-2', page_index: 3 });
+const elsewhere = () => ok({ locations: [{ work_id: 'W-2', page_index: 3 }] });
 
 async function aNotesLinkOpensTheWorkThatHasTheAnnotation() {
     const world = await open({ items: twoPages() });
@@ -136,8 +136,32 @@ async function aNotesLinkOpensTheWorkThatHasTheAnnotation() {
     assert.deepEqual(await follow(world, 'far/1', elsewhere), ['asked far%2F1', 'went #/works/W-2 in t']);
     assert.deepEqual(await follow(world, 'far', elsewhere, 'background'), ['asked far', 'background #/works/W-2']);
     assert.deepEqual(await follow(world, 'far', elsewhere, 'tile'), ['asked far', 'tile #/works/W-2']);
-    assert.deepEqual(await follow(world, 'late', () => ok({ annotation_id: 'late', work_id: 'W-1', page_index: 2 })),
+    assert.deepEqual(await follow(world, 'late', () => ok({ locations: [{ work_id: 'W-1', page_index: 2 }] })),
         ['asked late', 'jumpToAnnotation late 2'], 'an annotation the reader has not listed yet');
+}
+
+/** The jumps that a reader of W-2 makes in a tab, on a visit of that tab. */
+async function jumpsIn(tabId, generation) {
+    const world = await open();
+    Object.assign(world.ctx, { tabId, generation });
+    world.runtime.workId = 'W-2';
+    await world.save('a', 'read');
+    return world.viewer.commands.filter((command) => command.startsWith('jumpToAnnotation'));
+}
+
+async function anAnnotationWaitsForItsOwnNavigation() {
+    for (const [target, tab, visit] of [['background', 'new', 1], ['tile', 'tile', 1], ['current', 't', 2]]) {
+        await follow(await open(), 'far', elsewhere, target);
+        assert.deepEqual(await jumpsIn('other', visit), [], target + ': another reader of the same Work');
+        assert.deepEqual(await jumpsIn(tab, visit), ['jumpToAnnotation far 3'], target);
+        assert.deepEqual(await jumpsIn(tab, visit), [], target + ': only once');
+        await follow(await open(), 'far', elsewhere, target);
+        assert.deepEqual(await jumpsIn(tab, visit + 1), [], target + ': a later visit of the tab');
+    }
+    const kept = await open();
+    const stay = () => { global.prksNavigate = async () => false; return elsewhere(); };
+    await follow(kept, 'far', stay);
+    assert.deepEqual(await jumpsIn('t', 2), [], 'the reader stayed on the page');
 }
 
 async function aNotesLinkThatLeadsNowhereSaysWhy() {
@@ -154,6 +178,12 @@ async function aNotesLinkKnowsTheUnsentChangesOfThisDevice() {
     await world.store.savePdfAnnotation('W-2', { annotation_id: 'mine', annotation: { ...highlight('mine', 'new'), pageIndex: 5 } },
         { present: false, revision: 0 });
     assert.deepEqual(await follow(world, 'mine', () => refused(404)), ['went #/works/W-2 in t']);
+
+    await world.store.savePdfAnnotation('W-2', null, { annotation_id: 'copied', present: true, revision: 1 });
+    const inBoth = () => ok({ locations: [{ work_id: 'W-2', page_index: 0 }, { work_id: 'W-3', page_index: 1 }] });
+    assert.deepEqual(await follow(world, 'copied', inBoth), ['asked copied', 'went #/works/W-3 in t']);
+    const inOne = () => ok({ locations: [{ work_id: 'W-2', page_index: 0 }] });
+    assert.deepEqual(await follow(world, 'copied', inOne), ['asked copied', 'work.annotations.linkMissing']);
 }
 
 async function theViewerOpensAndClosesThePopupInPlace() {
@@ -440,6 +470,7 @@ void run('Work PDF panels', [
     theCopiedLinkNamesTheAnnotation,
     theListOpensAnAnnotationOnItsPage,
     aNotesLinkOpensTheWorkThatHasTheAnnotation,
+    anAnnotationWaitsForItsOwnNavigation,
     aNotesLinkThatLeadsNowhereSaysWhy,
     aNotesLinkKnowsTheUnsentChangesOfThisDevice,
     theViewerOpensAndClosesThePopupInPlace,

@@ -1154,56 +1154,64 @@ window.prksJumpToPdfAnnotationFromNotes = async function (annId, ctx, target = '
 /** Where an annotation is: this device's unsent changes first, then the server. */
 async function prksLocatePdfAnnotation(id) {
     const store = window.prksSync && window.prksSync.store;
+    const mine = new Map();
     try {
-        const mine = (store ? await store.listOperations() : []).filter(function (op) {
+        (store ? await store.listOperations() : []).filter(function (op) {
             return op.status !== 'acknowledged' && /_PDF_ANNOTATION$/.test(op.operation) &&
                 op.payload && op.payload.annotation_id === id;
-        }).sort((a, b) => (b.sequence || 0) - (a.sequence || 0))[0];
-        if (mine && mine.operation === 'DELETE_PDF_ANNOTATION') return { missing: true };
-        if (mine) return { workId: String(mine.entity_id), pageIndex: prksPageIndexFromAnnotationObject(mine.payload.annotation) };
+        }).sort((a, b) => (a.sequence || 0) - (b.sequence || 0)).forEach(op => mine.set(String(op.entity_id), op));
     } catch (_e) { /* The server still knows every sent annotation. */ }
+    const saved = Array.from(mine.values()).findLast(op => op.operation !== 'DELETE_PDF_ANNOTATION');
+    if (saved) return { workId: String(saved.entity_id), pageIndex: prksPageIndexFromAnnotationObject(saved.payload.annotation) };
     try {
         const response = await prksRequest('/api/annotations/' + encodeURIComponent(id));
         if (response.status === 404) return { missing: true };
         if (!response.ok) return {};
-        const body = await response.json();
-        return { workId: String(body.work_id), pageIndex: body.page_index === null ? NaN : body.page_index };
+        // Another file can hold the same id: a delete here is only for its own file.
+        const place = (await response.json()).locations.find(row => !mine.has(String(row.work_id)));
+        if (!place) return { missing: true };
+        return { workId: String(place.work_id), pageIndex: place.page_index === null ? Number.NaN : place.page_index };
     } catch (_e) {
         return {};
     }
 }
 
-/* A Work opened at an annotation waits here for its reader. A tab in the background can wait as long as it is open. */
-let prksPendingAnnotationJumps = [];
+/* An annotation waits here, by tab, for the reader of the Work that has it.
+ * It belongs to one navigation of that tab: a later route of the tab drops it. */
+const prksPendingAnnotationJumps = new Map();
 
 async function prksOpenWorkAtAnnotation(owner, found, id, target) {
-    const jump = { workId: found.workId, pageIndex: found.pageIndex, id: id,
-        tabId: target === 'current' ? owner.tabId : null,
-        until: target === 'background' ? Infinity : Date.now() + PRKS_PASSAGE_JUMP_MS };
-    prksPendingAnnotationJumps = prksPendingAnnotationJumps.filter(row => row.until > Date.now() && row.tabId !== owner.tabId);
-    prksPendingAnnotationJumps.push(jump);
-    const drop = function () { prksPendingAnnotationJumps = prksPendingAnnotationJumps.filter(row => row !== jump); };
+    const jump = { workId: found.workId, pageIndex: found.pageIndex, id: id, generation: 1 };
     const hash = '#/works/' + encodeURIComponent(found.workId);
-    try {
-        if (target === 'background') {
-            const tab = await prksWorkspaceOpenTab(hash, { activate: false });
-            if (tab) jump.tabId = tab.id;
-            return;
-        }
-        const went = target === 'tile'
-            ? await prksWorkspaceNavigate(hash, { target: 'tile', tabId: owner.tabId })
-            : await prksNavigate(hash, { tabId: owner.tabId });
-        if (went === false) drop();
-    } catch (_e) {
-        drop();
+    let tabId = null;
+    const wait = function (tab) {
+        tabId = tab;
+        prksPendingAnnotationJumps.set(tab, jump);
+    };
+    if (target === 'background') {
+        const tab = await prksWorkspaceOpenTab(hash, { activate: false });
+        if (tab) wait(tab.id);
+        return;
     }
+    let went = false;
+    try {
+        if (target === 'tile') {
+            went = await prksWorkspaceNavigate(hash, { target: 'tile', onTab: wait });
+        } else {
+            jump.generation = owner.generation + 1;
+            wait(owner.tabId);
+            went = await prksNavigate(hash, { tabId: owner.tabId });
+        }
+    } catch (_e) { /* The page tells why it did not open. */ }
+    if (went === false && prksPendingAnnotationJumps.get(tabId) === jump) prksPendingAnnotationJumps.delete(tabId);
 }
 
 function prksTakePendingAnnotationJump(owner, runtime) {
-    const jump = prksPendingAnnotationJumps.find(row => row.workId === String(runtime.workId) &&
-        row.until > Date.now() && (row.tabId === null || row.tabId === owner.tabId));
-    if (!jump || !prksPdfViewer(owner)) return;
-    prksPendingAnnotationJumps = prksPendingAnnotationJumps.filter(row => row !== jump);
+    const jump = prksPendingAnnotationJumps.get(owner.tabId);
+    if (!jump || owner.generation < jump.generation) return;
+    if (owner.generation === jump.generation && !prksPdfViewer(owner)) return;
+    prksPendingAnnotationJumps.delete(owner.tabId);
+    if (owner.generation !== jump.generation || jump.workId !== String(runtime.workId)) return;
     void window.jumpToPdfAnnotation(jump.id, jump.pageIndex, null, owner);
 }
 
@@ -1262,6 +1270,7 @@ window.jumpToPdfAnnotation = async (id, pageIndex, _annItem, ctx) => {
     }
 };
 
+/** @param {unknown[]} items @param {string | null} [docId] @param {string | null} [workId] @param {any} [ctx] */
 function renderAnnotationFallbackList(items, docId = null, workId = null, ctx) {
     const owner = prksPdfOwnerOrFocused(ctx);
     const pdf = prksPdfRuntime(owner);
@@ -1285,6 +1294,7 @@ function renderAnnotationFallbackList(items, docId = null, workId = null, ctx) {
             workId: resolvedWorkId,
             published: true,
         };
+        // The saved list ('DB') can come before the reader has its document.
         if (docId !== 'DB') prksTakePendingAnnotationJump(owner, pdf);
     }
     prksSyncAnnotationDrawer(owner);

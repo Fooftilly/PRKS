@@ -263,10 +263,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The Work and page of an annotation
-         * @description A ``[[pdf:...]]`` link in Research Notes names only the annotation. When files of several Works hold the same id, this is the annotation stored first.
+         * The Works and pages of an annotation id
+         * @description A ``[[pdf:...]]`` link in Research Notes names only the annotation. Two files can hold the same id, such as two copies of one PDF. The annotation stored first comes first, and at most 20 are listed.
          */
-        get: operations["getAnnotationLocation"];
+        get: operations["getAnnotationLocations"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3132,10 +3132,7 @@ export interface components {
             /** Work Id */
             work_id: string;
         };
-        /** @description ``GET /api/annotations/{id}``: where an annotation is. */
         AnnotationLocation: {
-            /** Annotation Id */
-            annotation_id: string;
             /**
              * Page Index
              * @description The page, from 0; null when it is not known.
@@ -3143,6 +3140,11 @@ export interface components {
             page_index: number | null;
             /** Work Id */
             work_id: string;
+        };
+        /** @description ``GET /api/annotations/{id}``: where the annotations with one id are. */
+        AnnotationLocations: {
+            /** Locations */
+            locations: components["schemas"]["AnnotationLocation"][];
         };
         AnnotationRevision: {
             /** Annotation Id */
@@ -9420,6 +9422,7 @@ export type Adopted = components['schemas']['Adopted'];
 export type AdoptRequest = components['schemas']['AdoptRequest'];
 export type AnnotationList = components['schemas']['AnnotationList'];
 export type AnnotationLocation = components['schemas']['AnnotationLocation'];
+export type AnnotationLocations = components['schemas']['AnnotationLocations'];
 export type AnnotationRevision = components['schemas']['AnnotationRevision'];
 export type AnnotationsReplaced = components['schemas']['AnnotationsReplaced'];
 export type AnnotationsReplaceRequest = components['schemas']['AnnotationsReplaceRequest'];
@@ -10864,7 +10867,7 @@ export interface operations {
             };
         };
     };
-    getAnnotationLocation: {
+    getAnnotationLocations: {
         parameters: {
             query?: never;
             header?: never;
@@ -10881,7 +10884,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AnnotationLocation"];
+                    "application/json": components["schemas"]["AnnotationLocations"];
                 };
             };
             401: components["responses"]["NotAuthenticated"];

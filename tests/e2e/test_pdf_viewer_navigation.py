@@ -360,11 +360,10 @@ class PdfViewerNavigationTests(unittest.TestCase):
         self.assertEqual(reach, {"clear": True, "hits": True})
 
     def _follow_annotation_link(self, page, markup, **click):
-        page.evaluate("""(text) => {
-            document.querySelector('.CodeMirror').CodeMirror.setValue(text);
-        }""", markup)
-        page.locator(".work-notes-editor-wrap .editor-toolbar .preview").click()
-        page.locator(".work-notes-editor-wrap .editor-preview-active a.wiki-link-pdf-ann").click(**click)
+        notes = page.locator(".work-notes-editor-wrap:visible")
+        notes.locator(".CodeMirror").evaluate("(editor, text) => editor.CodeMirror.setValue(text)", markup)
+        notes.locator(".editor-toolbar .preview").click()
+        notes.locator(".editor-preview-active a.wiki-link-pdf-ann").click(**click)
 
     def test_an_annotation_link_in_another_works_notes_opens_that_work_at_the_annotation(self):
         from playwright.sync_api import expect
@@ -401,6 +400,13 @@ class PdfViewerNavigationTests(unittest.TestCase):
         self.assertIn(work_a, page.evaluate("location.hash"), "the reader stays on this Work")
         tab.click()
         self._expect_annotation_page(page, work_b)
+
+        self._open_work(page, work_a, WORK_A_TITLE)
+        self._follow_annotation_link(page, "[[pdf:far-note|Far]]", modifiers=["Alt"])
+        panes = page.locator(_VIEWER + ":visible")
+        expect(panes).to_have_count(2)
+        panes.nth(1).locator(".prks-pdf-page").first.wait_for()
+        self._wait_page(panes.nth(1), 4)
 
     def _expect_annotation_page(self, page, work_id):
         page.wait_for_function("(id) => location.hash === '#/works/' + id", arg=work_id)
