@@ -3153,10 +3153,10 @@ export interface MessageParams {
   'sync.tagEditor.useServer': never
   'sync.tagEditor.waitingRetry': never
   'tags.aliasHelp': never
-  'tags.aliasTitle': never
   'tags.deleteConfirm.message': never
   'tags.deleteConfirm.title': { name: string | number }
   'tags.deleteTag': never
+  'tags.editTitle': never
   'tags.empty': never
   'tags.error.delete': never
   'tags.error.merge': never
@@ -3178,8 +3178,10 @@ export interface MessageParams {
   'tags.noMatch': never
   'tags.noResults': never
   'tags.remaining': never
+  'tags.renameHelp': never
   'tags.searchTags': never
   'tags.title': never
+  'tags.unused': never
   'tags.usage': { files: string | number; folders: string | number }
   'tags.vocabulary.addFailed': never
   'tags.vocabulary.attachFailedFolder': { name: string | number }

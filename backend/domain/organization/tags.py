@@ -102,7 +102,7 @@ SELECT t.id, t.name, t.color,
 FROM prks.tags t WHERE t.library_id = %(library_id)s
 ORDER BY t.name COLLATE "C", t.id COLLATE "C"
 """
-_IN_USE_SQL: LiteralString = """
+_USAGE_SQL: LiteralString = """
 SELECT t.id, t.name, t.color,
        to_char(t.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS created_at,
        COALESCE(w.n, 0) AS work_count, COALESCE(f.n, 0) AS folder_count
@@ -111,7 +111,7 @@ LEFT JOIN (SELECT tag_id, count(*) AS n FROM prks.work_tags WHERE library_id = %
            GROUP BY tag_id) w ON w.tag_id = t.id
 LEFT JOIN (SELECT tag_id, count(*) AS n FROM prks.folder_tags WHERE library_id = %(library_id)s
            GROUP BY tag_id) f ON f.tag_id = t.id
-WHERE t.library_id = %(library_id)s AND (w.n IS NOT NULL OR f.n IS NOT NULL)
+WHERE t.library_id = %(library_id)s
 ORDER BY t.name COLLATE "C", t.id COLLATE "C"
 """
 # SQLite orders by LOWER(), which folds ASCII letters only.
@@ -445,9 +445,9 @@ def all_tags(scope: LibraryScope) -> list[dict[str, Any]]:
     return _with_aliases(scope, [dict(found) for found in scope.execute(_ALL_SQL).fetchall()])
 
 
-def tags_in_use(scope: LibraryScope) -> list[dict[str, Any]]:
-    """``get_tags_in_use``: the Tags linked to a Work or a Folder, with counts and aliases."""
-    rows = [dict(found) for found in scope.execute(_IN_USE_SQL).fetchall()]
+def tag_usage(scope: LibraryScope) -> list[dict[str, Any]]:
+    """Every Tag with its aliases and how many Works and Folders carry it, by name."""
+    rows = [dict(found) for found in scope.execute(_USAGE_SQL).fetchall()]
     for found in rows:
         found["work_count"] = int(found["work_count"])
         found["folder_count"] = int(found["folder_count"])

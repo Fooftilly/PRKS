@@ -392,7 +392,7 @@ async function actualFolderTagEditorReportsQueueFailure() {
 
 async function usedTagCloudHidesMergingSourcesOnly() {
     const app = fs.readFileSync(path.join(__dirname, '../../frontend/js/app.js'), 'utf8');
-    const at = app.indexOf('async function prksEffectiveUsedTags(');
+    const at = app.indexOf('async function prksEffectiveTagUsage(');
     assert.ok(at >= 0);
     const end = app.indexOf('\n}\n', at);
     assert.ok(end > at);
@@ -413,7 +413,7 @@ async function usedTagCloudHidesMergingSourcesOnly() {
         { id: 'T-OLD', name: 'Old' },
         { id: 'T-STAYS', name: 'Used' },
     ];
-    const shown = await ctx.prksEffectiveUsedTags(used);
+    const shown = await ctx.prksEffectiveTagUsage(used);
     assert.deepEqual(shown.map(x => x.id), ['T-STAYS'],
         'the source disappears but an unassigned new Tag is not added');
 }

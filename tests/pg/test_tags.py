@@ -190,7 +190,8 @@ class LinkTests(OrganizationTestCase):
         self.assertEqual(self.revisions("work-tag"), {links.WORK.scope_id(work, tag): 3,
                                                       links.WORK.scope_id(work, other): 2})
         self.assertEqual(self.count("work_tags"), 0)
-        self.assertEqual(tag_commands.in_use(self.db, self.ctx), [])
+        self.assertEqual([(row["name"], row["work_count"]) for row in tag_commands.usage(self.db, self.ctx)],
+                         [("Ethics", 0), ("Logic", 0)])
 
 
     def test_scope_ids_are_structural(self) -> None:
@@ -360,7 +361,7 @@ class MergeTests(OrganizationTestCase):
         self.assertEqual(ethics["aliases"], ["Ethik", "Moral philosophy", "Morals"])
         self.assertEqual(library_query(self.db, self.ctx, lambda scope: tags.resolve_label(scope, "moral PHILOSOPHY")), target)
         self.assertEqual(self.lifecycle_of(source), {"state": lifecycle.MERGED, "target_tag_id": target})
-        self.assertEqual(tag_commands.in_use(self.db, self.ctx)[0]["work_count"], 2)
+        self.assertEqual(tag_commands.usage(self.db, self.ctx)[0]["work_count"], 2)
         self.assert_integrity()
 
     def test_merges_flatten_their_chains(self) -> None:
@@ -603,7 +604,9 @@ class AnswerTests(AnswerAssertions, OrganizationTestCase):
         self.answer(library_query(self.db, self.ctx, lambda scope: links.tags_of(scope, links.WORK, work)), [row])
         self.answer(library_query(self.db, self.ctx, lambda scope: links.tags_of(scope, links.FOLDER, folder)), [row])
         self.answer(require(work_commands.detail(self.db, self.ctx, work))["tags"], [row])
-        self.answer(tag_commands.in_use(db, ctx), [{**row, "aliases": [], "folder_count": 1, "work_count": 1}])
+        self.answer(tag_commands.usage(db, ctx), [
+            {**row, "aliases": [], "folder_count": 1, "work_count": 1},
+            {**row, "id": "<T Logic>", "name": "Logic", "aliases": [], "folder_count": 0, "work_count": 0}])
         self.assertIsNone(tag_commands.work_options(db, ctx, "W-" + "0" * 32))
 
     def test_delete(self) -> None:
@@ -653,4 +656,4 @@ class AnswerTests(AnswerAssertions, OrganizationTestCase):
         row = {"aliases": ["Moral philosophy", "Morals"], "color": "#6d6cf7", "created_at": "<s>",
                "id": "<T Ethics>", "name": "Ethics"}
         self.answer(tag_commands.all_tags(db, ctx), [row])
-        self.answer(tag_commands.in_use(db, ctx), [{**row, "folder_count": 1, "work_count": 2}])
+        self.answer(tag_commands.usage(db, ctx), [{**row, "folder_count": 1, "work_count": 2}])
