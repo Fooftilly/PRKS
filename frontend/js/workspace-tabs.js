@@ -1603,17 +1603,16 @@
             if (opts.tabId && getTab(opts.tabId) && opts.tabId !== state.mainTabId && getTab(opts.tabId).route === route) {
                 return tileTab(opts.tabId);
             }
-            const tree = state.secondaryTree;
-            if (narrowFallback) {
+            const addTab = function () {
                 const tab = makeTab(route, opts.title);
                 state.tabs.push(tab);
-                return refuseNarrowSplit(tab);
-            }
-            if (!tree) {
-                const tab = makeTab(route, opts.title);
-                state.tabs.push(tab);
-                state.secondaryTree = root.makeLeaf(tab.id);
                 if (opts.onTab) opts.onTab(tab.id);
+                return tab;
+            };
+            if (narrowFallback) return refuseNarrowSplit(addTab());
+            if (!state.secondaryTree) {
+                const tab = addTab();
+                state.secondaryTree = root.makeLeaf(tab.id);
                 return Promise.resolve(mountAndRenderSecondary(tab));
             }
             /* Adding a new tab to split view never evicts an existing pane (spec): split the
@@ -1629,10 +1628,7 @@
                 announce('', paneCapReached() ? 'cap' : 'ambiguous');
                 return Promise.resolve(false);
             }
-            const tab = makeTab(route, opts.title);
-            state.tabs.push(tab);
-            if (opts.onTab) opts.onTab(tab.id);
-            return Promise.resolve(performSplit(targetLeaf, 'left-right', tab));
+            return Promise.resolve(performSplit(targetLeaf, 'left-right', addTab()));
         }
 
         function applyCurrentNavigation(tab, route, replace, internalRefresh) {

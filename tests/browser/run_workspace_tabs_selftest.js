@@ -1728,7 +1728,8 @@ async function run() {
     await nTile.ws.setNarrowFallback(true);
     const nMain = nTile.ws.snapshot().mainTabId;
     const nRenders0 = nTile.renders.length;
-    await nTile.ws.navigate('#/works/WB', { target: 'tile', title: 'Book B' });
+    let nOpened = null;
+    await nTile.ws.navigate('#/works/WB', { target: 'tile', title: 'Book B', onTab: id => { nOpened = id; } });
     const nSnap = nTile.ws.snapshot();
     assertEq('narrow tile returns the keyboard focus to Main', nRestored.at(-1), nMain);
     if (nRestore) globalThis.prksWorkspaceRestoreFocus = nRestore;
@@ -1736,6 +1737,7 @@ async function run() {
     assertEq('narrow tile keeps the single-pane layout', nSnap.mode, 'stacked');
     assertEq('narrow tile adds no leaf', nSnap.secondaryTree, null);
     const nB = nSnap.tabs[1].id;
+    assertEq('the opener learns the parked tab', nOpened, nB);
     assertEq('narrow tile parks B under its own title', nSnap.tabs[1].title, 'Book B');
     assertEq('narrow tile visual', nTile.ws.visualTiled(), false);
     assertEq('narrow tile focus main', nSnap.focusedTabId, nMain);

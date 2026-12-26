@@ -377,10 +377,8 @@ class PdfViewerNavigationTests(unittest.TestCase):
         library_for(server).run(annotation_commands.replace_all, work_b, [{
             "id": "far-note", "type": 9, "pageIndex": 3, "contents": "Far", "color": "#FFCD45",
             "rect": box, "segmentRects": [box]}], base_set_revision=0)
-        # The reader left Work B on another page.
         self._open_work(page, work_b, WORK_B_TITLE)
-        page.locator(_VIEWER).evaluate(_pdf_js("pdf.viewer.goToPage(2)"))
-        page.wait_for_function(_pdf_js("pdf.pageSession.pageNumber === 2"), arg=page.locator(_VIEWER).element_handle())
+        self._leave_on_another_page(page)
 
         self._open_work(page, work_a, WORK_A_TITLE)
         self._follow_annotation_link(page, "[[pdf:gone|Lost]]")
@@ -401,12 +399,28 @@ class PdfViewerNavigationTests(unittest.TestCase):
         tab.click()
         self._expect_annotation_page(page, work_b)
 
+        # A split that does not fit leaves the file in a background tab.
+        self._leave_on_another_page(page)
+        size = page.viewport_size
+        page.set_viewport_size({"width": 740, "height": 800})
+        self._open_work(page, work_a, WORK_A_TITLE)
+        page.locator(".work-notes-toggle-btn[aria-expanded='false']:visible").click()
+        self._follow_annotation_link(page, "[[pdf:far-note|Far]]", modifiers=["Alt"])
+        page.locator("#prks-workspace-tabs [role='tab']").nth(2).click()
+        self._expect_annotation_page(page, work_b)
+        page.set_viewport_size(size)
+
         self._open_work(page, work_a, WORK_A_TITLE)
         self._follow_annotation_link(page, "[[pdf:far-note|Far]]", modifiers=["Alt"])
         panes = page.locator(_VIEWER + ":visible")
         expect(panes).to_have_count(2)
         panes.nth(1).locator(".prks-pdf-page").first.wait_for()
         self._wait_page(panes.nth(1), 4)
+
+    def _leave_on_another_page(self, page):
+        viewer = page.locator(_VIEWER + ":visible")
+        viewer.evaluate(_pdf_js("pdf.viewer.goToPage(2)"))
+        page.wait_for_function(_pdf_js("pdf.pageSession.pageNumber === 2"), arg=viewer.element_handle())
 
     def _expect_annotation_page(self, page, work_id):
         page.wait_for_function("(id) => location.hash === '#/works/' + id", arg=work_id)
