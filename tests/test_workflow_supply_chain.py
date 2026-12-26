@@ -509,6 +509,15 @@ class PullPostgresTests(unittest.TestCase):
                 self.assertEqual(waited.returncode, status, waited.stderr)
                 self.assertIn(said, waited.stdout + waited.stderr)
 
+    def test_a_result_upload_cannot_hold_a_required_job(self):
+        uploads = [step for path in (ROOT / ".github/workflows").glob("*.yml")
+                   for job in yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"].values()
+                   for step in job.get("steps", []) if "gha-mergify-ci" in step.get("uses", "")]
+        self.assertEqual(len(uploads), 3)
+        for step in uploads:
+            with self.subTest(step=step["name"]):
+                self.assertEqual((step["continue-on-error"], step["timeout-minutes"]), (True, 1))
+
     def test_a_job_that_starts_the_server_in_the_background_waits_for_it_before_its_tests(self):
         for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
             for name, job in yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"].items():

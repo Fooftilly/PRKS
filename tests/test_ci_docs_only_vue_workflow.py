@@ -114,7 +114,7 @@ class DocsOnlyVueGateTests(unittest.TestCase):
         report = _named_step(job, REPORT_STEP)
         self.assertIn("steps.docs-scope.outputs.docs_only != 'true' &&", report)
         self.assertIn("continue-on-error: true", report)
-        self.assertIn("timeout-minutes: 2", report)
+        self.assertIn("timeout-minutes: 1", report)
 
     def test_guard_must_be_yaml_field_not_comment_or_shell_string(self):
         job = STATIC.read_text(encoding="utf-8").split("\n  vue:\n", 1)[1]
