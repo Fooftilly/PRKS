@@ -14,6 +14,12 @@ export interface SearchRequest {
   readonly any: boolean
 }
 
+/** The Saved View a search was opened from, at the revision that was opened (null: not known). */
+export interface SearchSource {
+  readonly id: string
+  readonly revision: number | null
+}
+
 export interface SearchResultRow {
   readonly id?: unknown
   readonly title?: unknown

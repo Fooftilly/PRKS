@@ -1,13 +1,16 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch, type Ref } from 'vue'
+import { computed, nextTick, onMounted, ref, shallowRef, watch, type Ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
+import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
-import { t } from '../../i18n'
+import { NO_TEXT, t, type LiveText } from '../../i18n'
 import { usePendingAction } from '../../route-surface/pending-action'
 import SearchResultsCollection from './SearchResultsCollection.vue'
 import type { SearchIntents } from './intents'
-import { searchTitle, type SearchRouteProjection } from './projection'
+import { definitionFromRoute, summaryText } from './codec'
+import { useSourceView } from './use-source-view'
+import { sameSearch, searchResultCount, searchTitle, type SearchRouteProjection } from './projection'
 
 const props = defineProps<{
   projection: SearchRouteProjection
@@ -30,7 +33,7 @@ const modes = [
   { any: false, label: 'savedViews.form.modeAdvanced', icon: 'sliders-horizontal' },
 ] as const
 const fileTotal = computed(() => props.projection.results.rows.length)
-const scopeTotal = computed(() => fileTotal.value + props.projection.results.folders.length)
+const scopeTotal = computed(() => searchResultCount(props.projection.results))
 const scopeLabel = computed(() => t('search.result', { count: scopeTotal.value }))
 
 // Switching the draft mode must not change the displayed results or the saved view.
@@ -63,6 +66,33 @@ const clearQueryLabel = computed(() => t('search.removeFilter', {
 }))
 const canBroaden = computed(() => showForm.value && !request.value.any && !!request.value.q &&
   !failed.value && !scopeTotal.value && !busy.value && !changed.value)
+
+const { status: sourceStatus, view: sourceView, reload: reloadSource } = useSourceView(() => props.projection.source)
+const updateError = shallowRef<LiveText>(NO_TEXT)
+const applied = computed(() => {
+  const parsed = definitionFromRoute(request.value)
+  return parsed.ok ? parsed.definition : null
+})
+const canUpdateView = computed(() => !!sourceView.value && !!applied.value &&
+  !sameSearch(applied.value, sourceView.value.search))
+
+function updateView(): void {
+  const view = sourceView.value
+  if (!view) return
+  void withBusy('update-view', async () => {
+    updateError.value = NO_TEXT
+    const outcome = await props.intents.updateView(view, request.value)
+    if (outcome.status === 'deleted') {
+      sourceView.value = null
+      sourceStatus.value = 'deleted'
+    }
+    if (outcome.status === 'error') updateError.value = outcome.message
+    if (outcome.status !== 'conflict') return
+    const { current } = outcome
+    sourceView.value = current
+    updateError.value = () => t('search.viewChanged', { name: current.name, summary: summaryText(current.search) })
+  })
+}
 
 function retry(): void {
   void withBusy('retry', () => props.intents.retry())
@@ -130,6 +160,18 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
 <template>
   <div ref="rootEl" data-prks-search-view>
     <div class="prks-page-header page-header page-header--search">
+      <div v-if="projection.source" class="meta-row search-source" role="status" data-search-source-view>
+        <template v-if="sourceStatus === 'deleted'">{{ t('search.fromViewDeleted') }}</template>
+        <template v-else-if="sourceStatus === 'failed'">
+          {{ t('savedViews.loadFailed') }}
+          <PrksButton icon="rotate-ccw" size="sm" variant="ghost" @click="reloadSource">{{ t('common.action.retry') }}</PrksButton>
+        </template>
+        <template v-else>
+          <span>{{ t('search.fromView') }}</span>
+          <a v-if="sourceView" :href="`#/views/${encodeURIComponent(sourceView.id)}`">{{ sourceView.name }}</a>
+          <span v-else>{{ t('common.status.loading') }}</span>
+        </template>
+      </div>
       <div class="search-heading">
         <h2 class="prks-page-title" :class="{ 'prks-sr-only': filtered }" :title="title">{{ title }}</h2>
         <div v-if="filtered" class="search-criteria" role="group" :aria-label="t('search.applied')">
@@ -188,17 +230,29 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
         <div class="page-header__actions">
           <div v-show="fileTotal" ref="modeHost" class="work-html-slot" data-prks-search-mode-host></div>
           <PrksButton
+            v-if="sourceView && canUpdateView"
+            icon="check"
+            data-search-update-view
+            :disabled="busy || changed"
+            :busy="actionBusy('update-view')"
+            :busy-label="t('common.status.saving')"
+            :title="t('search.updateViewHint', { name: sourceView.name })"
+            @click="updateView"
+          >{{ t('search.updateView') }}</PrksButton>
+          <PrksButton
             v-if="submitted"
             id="prks-save-view-btn"
             icon="bookmark"
             :busy="busy"
-            :compact-label="t('search.saveView')"
+            :compact-label="sourceView ? t('search.saveNewView') : t('search.saveView')"
             @click="intents.saveView()"
           />
           <fieldset v-show="fileTotal" data-prks-work-selection-host :disabled="busy"></fieldset>
         </div>
       </div>
-      <div v-if="showForm" class="search-advanced" :class="{ 'search-advanced--all': any }" role="search">
+      <PrksInlineMessage v-if="updateError()" tone="error" status data-search-update-error>{{ updateError() }}</PrksInlineMessage>
+      <!-- A finished update leaves this page, so a draft typed meanwhile would be lost. -->
+      <div v-if="showForm" class="search-advanced" :inert="actionBusy('update-view') || undefined" :class="{ 'search-advanced--all': any }" role="search">
         <div
           class="prks-segmented prks-segmented--normal search-advanced__mode"
           role="group"
@@ -303,6 +357,16 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
 </template>
 
 <style scoped>
+.search-source,
+[data-search-update-error] { grid-column: 1 / -1; }
+.search-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .search-heading {
   display: flex;
   flex-wrap: wrap;
@@ -367,6 +431,7 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
   overflow: hidden;
 }
 @media (max-width: 900px), (any-pointer: coarse) {
+  .search-source > :is(a, .prks-btn) { display: inline-flex; align-items: center; min-height: 44px; }
   .search-heading > .prks-btn:has(svg),
   .search-criteria .prks-btn,
   .search-broaden { min-height: 44px; min-width: 44px; }

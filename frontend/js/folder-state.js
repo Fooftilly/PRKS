@@ -332,7 +332,16 @@
         return pendingMoves.size;
     }
 
-    async function refreshPendingWorkFolders() {
+    let latestWorkFoldersRead = null;
+
+    /** Only the latest read counts: an earlier one can end later, with changes that are settled by then. */
+    function refreshPendingWorkFolders() {
+        const run = readPendingWorkFolders(() => latestWorkFoldersRead === run);
+        latestWorkFoldersRead = run;
+        return run;
+    }
+
+    async function readPendingWorkFolders(isLatest) {
         if (!root.prksSync || !root.prksSync.store) return [];
         let operations;
         try {
@@ -345,6 +354,7 @@
             typeof root.prksEffectiveFolderCatalogue === 'function') {
             catalogue = await root.prksEffectiveFolderCatalogue(operations) || [];
         }
+        if (!isLatest()) return latestWorkFoldersRead;
         setPendingWorkFolders(operations, catalogue);
         return operations;
     }

@@ -814,6 +814,9 @@
 
         const opts = options || {};
         ctx.lastResolvedRoute = route || null;
+        if (typeof root.prksRefreshFocusedRightPanelVisibility === 'function') {
+            root.prksRefreshFocusedRightPanelVisibility();
+        }
 
         const restored = prksRestoreRouteState(ctx, route, generation);
         prksMountContextualBack(ctx, route, generation, contentDiv);

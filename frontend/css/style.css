@@ -1700,13 +1700,18 @@ body.prks-workspace-dragging * {
 }
 
 .prks-tile__body:has(.work-detail),
-.prks-tile__body:has(.document-view),
 .prks-tile__body:has(.research-graph),
 .prks-tile__body:has(.prks-folder-library),
 .prks-tile__body:has(.prks-folder-detail),
 .prks-tile__body:has(.prks-group-library),
 .prks-tile__body:has(.prks-people-library) {
     overflow: hidden;
+}
+
+/* A split takes the page padding off #main-content, so each page brings its own.
+ * The PDF, the Graph and the Folder tree reach the pane border on purpose. */
+.prks-workspace-canvas--tiled .prks-tile__body > .prks-tab-root:not(:has([data-prks-role="pdf-viewer"], .research-graph, .prks-folder-detail)) {
+    padding: var(--space-sm) var(--space-md) var(--space-md);
 }
 
 #main-content:has(.prks-workspace-canvas--tiled) {
@@ -5461,9 +5466,18 @@ i.prks-icon[data-lucide="x"]::before {
     overflow: hidden;
 }
 
-/* Vue route-surface host must participate in the Work detail flex chain.
- * The PDF pane and Research Notes share this column. */
-.prks-tab-root > [data-prks-vue-route-host]:has(.work-detail) {
+/* These pages scroll inside themselves, and their pane clips what does not fit.
+ * So every wrapper between the pane and the page takes the height of the pane. */
+.prks-tab-root > [data-prks-vue-route-host]:has(
+    .work-detail,
+    .research-graph,
+    .prks-folder-library,
+    .prks-folder-detail,
+    .prks-people-library,
+    .prks-group-library
+),
+[data-prks-people-index-view]:has(> .prks-people-library),
+[data-prks-person-groups-index-view]:has(> .prks-group-library) {
     flex: 1 1 auto;
     min-height: 0;
     min-width: 0;
@@ -6678,19 +6692,6 @@ i.prks-icon[data-lucide="x"]::before {
     align-self: stretch;
 }
 
-/* Vue route-surface host must participate in the Folder Library flex chain
- * (#261). Without this, panes collapse and the Recently Added toolbar
- * overlays card titles (pointer interception in E2E). */
-.prks-tab-root > [data-prks-vue-route-host]:has(.prks-folder-library) {
-    flex: 1 1 auto;
-    min-height: 0;
-    min-width: 0;
-    width: 100%;
-    display: flex;
-    flex-direction: column;
-    align-self: stretch;
-}
-
 /* People groups library (#/people/groups): same full-height layout as folder library */
 #main-content:has(.prks-workspace-canvas--stacked .prks-group-library) {
     display: flex;
@@ -7689,13 +7690,6 @@ i.prks-icon[data-lucide="x"]::before {
     height: 100%;
     width: 100%;
     gap: 0;
-}
-
-.prks-tab-root:has(> .prks-folder-detail) {
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    height: 100%;
 }
 
 .prks-folder-detail__tree-pane {
@@ -15552,18 +15546,6 @@ a.prks-project-link__title:focus-visible {
     display: flex;
     flex-direction: column;
     gap: var(--space-sm);
-}
-
-/* Vue route-surface host must participate in the Research Graph flex chain.
- * Without this, the canvas stays at its 420px minimum. */
-.prks-tab-root > [data-prks-vue-route-host]:has(.research-graph) {
-    flex: 1 1 auto;
-    min-height: 0;
-    min-width: 0;
-    width: 100%;
-    display: flex;
-    flex-direction: column;
-    align-self: stretch;
 }
 
 .research-graph > [data-prks-role="graph-body"] {

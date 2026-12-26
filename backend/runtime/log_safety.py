@@ -130,6 +130,7 @@ _RESOURCE_SLOT = {
     "arguments": ":id",
     "projects": ":id",
     "passages": ":id",
+    "annotations": ":id",
     "assets": ":id",
     "bibtex": ":id",
 }

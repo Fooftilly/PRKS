@@ -65,6 +65,7 @@ export interface MessageParams {
   'arguments.detail.sources': never
   'arguments.detail.sourcesHelp': never
   'arguments.detail.unavailable': never
+  'arguments.dialog.blockersListed': never
   'arguments.dialog.cannotDelete': never
   'arguments.dialog.couldNotCreate.argument': never
   'arguments.dialog.couldNotCreate.stance': never
@@ -80,6 +81,8 @@ export interface MessageParams {
   'arguments.dialog.deleteMessage': never
   'arguments.dialog.deleteTitle.argument': never
   'arguments.dialog.deleteTitle.stance': never
+  'arguments.dialog.hasMentions': { count: number; name: string | number }
+  'arguments.dialog.hasResponses': { count: number; name: string | number }
   'arguments.dialog.newResponse': never
   'arguments.dialog.pickSource': never
   'arguments.dialog.pickTarget': never
@@ -122,6 +125,9 @@ export interface MessageParams {
   'arguments.verdict.opposes': never
   'arguments.verdict.qualifies': never
   'arguments.verdict.supports': never
+  'arguments.work.none': never
+  'arguments.work.target': { name: string | number; verdict: string | number }
+  'arguments.work.title': never
   'bulk.addTags': never
   'bulk.apply': never
   'bulk.cite.bibFile': never
@@ -1057,6 +1063,7 @@ export interface MessageParams {
   'graph.inspector.arguments': never
   'graph.inspector.authoredWorks': never
   'graph.inspector.authors': never
+  'graph.inspector.citingArguments': never
   'graph.inspector.clearSelection': never
   'graph.inspector.linkedRecords': never
   'graph.inspector.links': never
@@ -1938,6 +1945,7 @@ export interface MessageParams {
   'projects.detail.searchLinks': never
   'projects.detail.state': never
   'projects.detail.title': never
+  'projects.detail.unavailable': never
   'projects.edit.clearedElsewhere': never
   'projects.edit.draft': never
   'projects.edit.keepOnSave': never
@@ -1974,6 +1982,7 @@ export interface MessageParams {
   'projects.index.title': never
   'projects.index.titlePrompt': never
   'projects.index.tryAgain': never
+  'projects.index.unavailable': never
   'projects.leave.message': never
   'projects.leave.title': never
   'projects.link.addContrary': never
@@ -2195,6 +2204,8 @@ export interface MessageParams {
   'search.clearAll': never
   'search.failed': never
   'search.folders': never
+  'search.fromView': never
+  'search.fromViewDeleted': never
   'search.keywordsLabel': never
   'search.keywordsPlaceholder': never
   'search.noResults': never
@@ -2206,6 +2217,7 @@ export interface MessageParams {
   'search.removeFilter': { field: string | number; value: string | number }
   'search.resetDraft': never
   'search.result': { count: number }
+  'search.saveNewView': never
   'search.saveView': never
   'search.search': never
   'search.summary.all': { q: string | number }
@@ -2226,6 +2238,9 @@ export interface MessageParams {
   'search.tooLong': never
   'search.tryAll': { q: string | number }
   'search.unsavable': never
+  'search.updateView': never
+  'search.updateViewHint': { name: string | number }
+  'search.viewChanged': { name: string | number; summary: string | number }
   'settings.account.again': never
   'settings.account.change': never
   'settings.account.changed': never
@@ -3276,6 +3291,7 @@ export interface MessageParams {
   'tags.renameHelp': never
   'tags.searchTags': never
   'tags.title': never
+  'tags.unavailable': never
   'tags.unused': never
   'tags.usage': { files: string | number; folders: string | number }
   'tags.vocabulary.addFailed': never
@@ -3331,6 +3347,10 @@ export interface MessageParams {
   'work.annotations.find': never
   'work.annotations.heading': never
   'work.annotations.keepServer': never
+  'work.annotations.linkMissing': never
+  'work.annotations.linkMissingTitle': never
+  'work.annotations.linkUnavailable': never
+  'work.annotations.linkUnavailableTitle': never
   'work.annotations.pdfIncomplete': { count: number }
   'work.annotations.pdfScanDetected': never
   'work.annotations.pdfScanIncomplete': never
