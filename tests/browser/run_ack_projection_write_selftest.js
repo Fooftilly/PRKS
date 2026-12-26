@@ -286,8 +286,8 @@ const CASES = [
             // A failing 'concept' kind would stop at C's own detail before its neighbours.
             if (id !== 'C2') await cache.putEntity('concept', 'C', { id: 'C', name: 'Old', aliases: [] });
             await cache.putEntity('concept', 'C2', { id: 'C2', name: 'Other', parents: [{ id: 'C', name: 'Old' }] });
-            await cache.putList('concepts:index', [{ id: 'C', name: 'Old', aliases: [] },
-                { id: 'C2', name: 'Other', aliases: [] }], '');
+            await cache.putList('concepts:index', [{ id: 'C', name: 'Old', aliases: [], mention_count: 2 },
+                { id: 'C2', name: 'Other', aliases: [], mention_count: 1 }], '');
             await cache.putEntity('research-graph-core', 'snapshot', graph('concept', 'C'));
             await cache.putEntity('research-graph-people', 'snapshot', graph('concept', 'C'));
         },
@@ -298,6 +298,8 @@ const CASES = [
             assert.equal((await value(cache, 'concept-state', 'C')).identity_revision, 1);
             for (const [kind, id] of [['concept', 'C'], ['concept', 'C2'], ['research-graph-core', 'snapshot'],
                 ['research-graph-people', 'snapshot']]) assert.equal(await value(cache, kind, id), null);
+            assert.deepEqual((await cache.getList('concepts:index')).value.map(row => [row.name, row.mention_count]),
+                [['New', undefined], ['Other', 1]]);
         },
     },
     {

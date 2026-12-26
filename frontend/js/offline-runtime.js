@@ -3725,8 +3725,11 @@
                     rows => rows.every(row => !row || row.id !== id || holds(row)),
                     function (rows) {
                         if (!rows.some(row => row && row.id === id)) return null;
+                        /* The count of naming notes can change too, and the row shows
+                         * none when it is unknown. */
+                        const unknown = result.changed ? { mention_count: undefined } : {};
                         return reconcileCore.observe(rows.map(row => (row && row.id === id
-                            ? Object.assign({}, row, { name: name, aliases: aliases.slice() }) : row))
+                            ? Object.assign({}, row, { name: name, aliases: aliases.slice() }, unknown) : row))
                             .sort(byName), reconcileCore.observedOrder(rows));
                     })) return false;
                 if (!result.changed) {

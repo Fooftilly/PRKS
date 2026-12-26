@@ -2703,7 +2703,8 @@ the stored row exactly. A definition or identity acknowledgement patches the
 catalogue and the detail only where it proves them current. A catalogue or
 detail read after the operation may hold a newer value (#1425), and is dropped
 instead. A new name or alias set can change which Research Notes name the
-Concept, so it drops the Concept's own detail too: the detail lists those notes.
+Concept, so it drops the Concept's own detail too, which lists those notes, and
+leaves their count out of the patched catalogue row.
 A reparent answers with ids, not the names a rendered hierarchy needs, so the
 affected Concept *details* are dropped too. Both keep the catalogue, because an
 offline device must not lose its Concept list to them.
