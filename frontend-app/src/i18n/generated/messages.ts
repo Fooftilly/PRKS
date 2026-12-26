@@ -2034,20 +2034,24 @@ export interface MessageParams {
   'publishers.add': never
   'publishers.aliasCount': { count: number }
   'publishers.aliasHelp': never
-  'publishers.aliasTitle': never
   'publishers.deleteConfirm.message': never
   'publishers.deleteConfirm.title': { name: string | number }
   'publishers.deletePublisher': never
+  'publishers.editTitle': never
   'publishers.empty': never
   'publishers.error.create': never
   'publishers.error.delete': never
   'publishers.error.load': never
   'publishers.error.offline': never
   'publishers.error.refresh': never
+  'publishers.error.rename': never
   'publishers.files': { count: number }
   'publishers.loading': never
+  'publishers.name': never
   'publishers.newName': never
   'publishers.noMatches': never
+  'publishers.rename': never
+  'publishers.renameHelp': never
   'publishers.stats': { aliases: string | number; files: string | number }
   'publishers.title': never
   'publishers.tryAgain': never

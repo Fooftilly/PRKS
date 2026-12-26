@@ -3,7 +3,7 @@
   "showOnly": "Show only entries with aliases",
   "names": "Aliases: {{names}}",
   "noMatches": "No matches with aliases. Turn off Aliases to see all matching names.",
-  "editFor": "Edit aliases for {{name}}",
+  "editFor": "Edit {{name}}",
   "canonical": "Canonical name: {{name}}",
   "none": "No aliases yet.",
   "remove": "Remove alias",

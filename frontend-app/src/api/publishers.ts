@@ -4,17 +4,19 @@
  * still check response shape. This module does not own query caching.
  */
 import { PrksApiError, prksApiRequest } from './http'
-import type { PublisherCreated, PublisherInUse } from './generated/openapi'
+import type { PublisherCreated, PublisherInUse, PublisherRenamed } from './generated/openapi'
 
 export type { PublisherCreated, PublisherInUse }
 
 export const PUBLISHER_IN_USE_KEYS = ['id', 'name', 'aliases', 'work_count'] as const
 export const PUBLISHER_CREATED_KEYS = ['id', 'name', 'existed'] as const
+export const PUBLISHER_RENAMED_KEYS = ['id', 'name'] as const
 export const PUBLISHER_ALIAS_ADDED_KEYS = ['status'] as const
 export const PUBLISHER_DELETED_KEYS = ['status'] as const
 
 const LIST_ERROR = 'Could not load publishers.'
 const CREATE_ERROR = 'Could not add publisher.'
+const RENAME_ERROR = 'Could not rename publisher.'
 const ALIAS_ADD_ERROR = 'Could not add alias.'
 const ALIAS_REMOVE_ERROR = 'Could not remove alias.'
 const DELETE_ERROR = 'Could not delete publisher.'
@@ -93,6 +95,16 @@ export async function createPublisher(name: string): Promise<PublisherCreated> {
     body: JSON.stringify({ name }),
   })
   return parsePublisherCreated(payload)
+}
+
+export async function renamePublisher(publisherId: string, name: string): Promise<PublisherRenamed> {
+  const payload = await prksApiRequest(publisherPath(publisherId), {
+    method: 'PATCH',
+    body: JSON.stringify({ name }),
+  })
+  const record = asRecord(payload, RENAME_ERROR)
+  requireKeys(record, PUBLISHER_RENAMED_KEYS, RENAME_ERROR)
+  return { id: requireString(record.id, RENAME_ERROR), name: requireString(record.name, RENAME_ERROR) }
 }
 
 export async function addPublisherAlias(publisherId: string, alias: string): Promise<void> {

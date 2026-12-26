@@ -41,6 +41,12 @@ def create(db: Database, ctx: RequestContext, name: Optional[str]) -> dict[str, 
     return _command(db, ctx, lambda scope: publishers.create_publisher(scope, new_id, name))
 
 
+def rename(db: Database, ctx: RequestContext, publisher_id: str, name: Optional[str]) -> Optional[dict[str, Any]]:
+    """``{"id", "name"}`` after the rename; ``None`` when the publisher is absent."""
+    alias_id = generate(ALIAS_ID_PREFIX)
+    return _command(db, ctx, lambda scope: publishers.rename_publisher(scope, alias_id, publisher_id, name))
+
+
 def add_alias(db: Database, ctx: RequestContext, publisher_id: str, alias: Optional[str]) -> None:
     new_id = generate(ALIAS_ID_PREFIX)
     _command(db, ctx, lambda scope: publishers.add_alias(scope, new_id, publisher_id, alias))

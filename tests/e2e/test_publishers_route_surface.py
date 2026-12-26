@@ -71,6 +71,12 @@ class PublishersRouteSurfaceTests(unittest.TestCase):
         page.wait_for_selector(f'{main} [data-publisher-alias-remove="E2E RTP"]', timeout=15000)
         self.assertEqual(row.locator(".publishers-page__list-stats").inner_text(), "0 files · 1 alias")
 
+        page.fill(f"{main} #publishers-page-name-input", "E2E Renamed Press")
+        page.click(f"{main} #publishers-page-rename-btn")
+        row = page.locator(f"{main} .publishers-page__list-item", has_text="E2E Renamed Press")
+        row.wait_for(timeout=15000)
+        self.assertEqual(row.locator(".publishers-page__list-stats").inner_text(), "0 files · 1 alias")
+
         # Force the alias list to overflow at the taller keyboard height.
         for n in range(8):
             alias = f"Press imprint {n}"
