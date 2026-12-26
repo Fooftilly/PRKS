@@ -76,6 +76,7 @@ from tests.e2e.policy import (
     per_test_watchdog_s,
     plan_ci_e2e,
     plan_packaged_e2e,
+    push_set_plan,
     refine_ci_plan_with_tests,
     report_banner,
     save_failure_diagnostics,
@@ -2350,6 +2351,8 @@ def _main(argv=None) -> int:
             (os.environ.get("PRKS_E2E_CI_FORCE_FULL") or "").strip()
             in ("1", "true", "yes", "on")
         )
+        push_set = (os.environ.get("PRKS_E2E_CI_PUSH_SET") or "").strip() == "1" and not explicit_force_full
+
         def _emit_ci_plan(plan: dict) -> int:
             # The manual width is applied before JSON emission so CI logs and
             # the actual matrix describe the same shard layout.
@@ -2385,6 +2388,8 @@ def _main(argv=None) -> int:
             print("ci-plan: %s" % reason, file=sys.stderr)
             shape_plan = plan_ci_e2e([], force_full=True)
             shape_plan["reason"] = reason
+            if push_set:
+                shape_plan = push_set_plan(shape_plan)
             shape_plan["changed_paths"] = None
             return _emit_ci_plan(shape_plan)
         # Required CI: full coverage for frontend-impacting changes, while
@@ -2400,7 +2405,9 @@ def _main(argv=None) -> int:
         plan = plan_ci_e2e(paths, force_full=plan_force_full)
         if frontend_full:
             plan["reason"] = "frontend-affecting PR change — complete E2E required"
-        if plan["mode"] == "affected":
+        if push_set and plan["run"]:
+            plan = push_set_plan(plan)
+        elif plan["mode"] == "affected":
             # Resolve feature → IDs so empty/broken mappings fail closed to full
             # and so the workflow can size shards from test_count.
             try:

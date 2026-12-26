@@ -131,6 +131,19 @@ def _git(repo, *args):
     return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True).stdout.strip()
 
 
+class PushSetTests(unittest.TestCase):
+    def test_smoke_comes_first_then_the_most_new_lines_per_second_within_the_budget(self):
+        tests = ["smoke", "wide_slow", "wide_fast", "same_as_smoke", "narrow"]
+        shard = {"tests": tests, "sets": [[0, 3], [1, 2], [4]],
+                 "files": {"a.js": [[1, 10, 0], [11, 40, 1], [61, 62, 2]]}}
+        # The other shard ran lines of the same file.
+        other = {"tests": ["late"], "sets": [[0]], "files": {"a.js": [[40, 60, 0]]}}
+        seconds = {"smoke": 2.0, "wide_slow": 9.0, "wide_fast": 3.0, "same_as_smoke": 1.0, "narrow": 1.0, "late": 5.0}
+        with mock.patch.object(cm.policy, "SMOKE_TEST_IDS", ("smoke",)):
+            self.assertEqual(cm.choose_push_set([shard, other], seconds, 100), ["smoke", "wide_fast", "late", "narrow"])
+            self.assertEqual(cm.choose_push_set([shard, other], seconds, 5), ["smoke", "wide_fast"])
+
+
 class RunnerStatusTests(unittest.TestCase):
     """tests/e2e/run.py's own run_serial() writes what check-run decides on."""
 

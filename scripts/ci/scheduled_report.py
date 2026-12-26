@@ -506,7 +506,7 @@ CI_WORKFLOWS = (
 # ``always()`` or ``!cancelled()``): their failure follows the failure of a dependency.
 AGGREGATORS = {
     "deployment-validation.yml": frozenset({"Deployment validation gate"}),
-    "e2e-gate.yml": frozenset({"Full E2E gate"}),
+    "e2e-gate.yml": frozenset({"Full E2E gate", "E2E push set (the label full-e2e runs all tests)"}),
     "test-gate.yml": frozenset({"PostgreSQL helper tests"}),
 }
 CI_DAYS = 7
@@ -708,7 +708,8 @@ def concurrency_group(workflow: str, run: dict[str, Any]) -> str | None:
         lane = "nightly" if event == "schedule" else key
         return f"{lane}-{run.get('id') if attempt > 1 else 'first'}"
     if workflow == "e2e-gate.yml":
-        if event == "workflow_dispatch":
+        # A run that skipped every job is another label's, in a group of its own.
+        if event == "workflow_dispatch" or run.get("conclusion") == "skipped":
             return None
         return (f"rerun-{run.get('head_sha')}-" if attempt > 1 else "") + key
     if workflow == "e2e-classic-distribution-gate.yml":

@@ -147,6 +147,11 @@ SMOKE_TEST_IDS = (
     "tests.e2e.test_local_store_durability.LocalStoreDurabilityTests.test_a_pending_operation_survives_a_page_reload",
 )
 
+# What a pull request push runs until the label full-e2e asks for the full suite:
+# the smoke tests, then the tests that add the most covered lines per second.
+# `python -m tests.e2e.coverage_map push-set MAP...` writes it.
+PUSH_SET_PATH = Path(__file__).resolve().parent / "push-set.json"
+
 # Optional stress/stability scripts — never part of normal iteration or full gate.
 STRESS_SCRIPTS = (
     "tests/e2e/stress_cache_offline.py",
@@ -1197,9 +1202,26 @@ def select_smoke(all_ids):
     return list(SMOKE_TEST_IDS)
 
 
+def push_set_ids() -> list[str]:
+    ids = json.loads(PUSH_SET_PATH.read_text(encoding="utf-8"))
+    if not isinstance(ids, list) or not ids or not all(isinstance(tid, str) for tid in ids):
+        raise ValueError("%s must list test ids" % PUSH_SET_PATH.name)
+    return ids
+
+
+def select_push_set(all_ids):
+    """The push set; its IDs must all still exist, as for smoke."""
+    ids = push_set_ids()
+    missing = sorted(set(ids) - set(all_ids))
+    if missing:
+        raise ValueError("the E2E push set references missing test id(s): %s" % ", ".join(missing))
+    return ids
+
+
 def select_features(all_ids, names):
     """Union of feature groups. Raises ValueError on unknown names."""
-    unknown = [n for n in names if n != "smoke" and n not in FEATURES]
+    curated = {"smoke": select_smoke, "push": select_push_set}
+    unknown = [n for n in names if n not in curated and n not in FEATURES]
     if unknown:
         raise ValueError(
             "unknown E2E feature group(s): %s (known: %s)"
@@ -1207,14 +1229,12 @@ def select_features(all_ids, names):
         )
     selectors = []
     for name in names:
-        if name == "smoke":
-            continue
-        selectors.extend(FEATURES[name]["selectors"])
+        if name not in curated:
+            selectors.extend(FEATURES[name]["selectors"])
     selected = select_by_selectors(all_ids, selectors)
-    if "smoke" in names:
-        for tid in select_smoke(all_ids):
-            if tid not in selected:
-                selected.append(tid)
+    for name, select in curated.items():
+        if name in names:
+            selected.extend(tid for tid in select(all_ids) if tid not in selected)
     return selected
 
 
@@ -1225,6 +1245,7 @@ def format_feature_catalog():
         lines.append("    selectors: %s" % ", ".join(meta["selectors"]))
     lines.append("")
     lines.append("  %-22s %s" % ("smoke", "Curated essential suite (see SMOKE_TEST_IDS)"))
+    lines.append("  %-22s %s" % ("push", "What CI runs on a pull request push (push-set.json)"))
     lines.append("")
     lines.append("Stress/stability (opt-in, not in full gate):")
     for script in STRESS_SCRIPTS:
@@ -1881,6 +1902,26 @@ def plan_ci_e2e(changed_paths, *, force_full: bool = False):
         "reason": "E2E-relevant feature changes — running affected + smoke (%s)"
         % ",".join(features),
         **shape,
+    }
+
+
+def push_set_plan(plan: dict) -> dict:
+    """What a push runs in place of ``plan``: the push set on one runner.
+
+    A plan that runs no browser test stays as it is.
+    """
+    if not plan["run"]:
+        return plan
+    return {
+        "run": True,
+        "mode": "affected",
+        "push_set": True,
+        "features": ["push"],
+        "test_count": len(push_set_ids()),
+        "reason": "push set; the label full-e2e runs: " + plan["reason"],
+        "pointer_capture": False,
+        "external_shards": 1,
+        "local_jobs": FULL_GATE_SHARD_JOBS,
     }
 
 

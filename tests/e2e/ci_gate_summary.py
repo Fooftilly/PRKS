@@ -1,7 +1,8 @@
 """Privacy-safe, scope-aware GitHub Actions summary for the E2E aggregate gate.
 
 The required job is named "Full E2E gate" for branch protection even when its
-planner selects an affected subset or skips browser tests. Do not infer actual
+planner selects an affected subset or skips browser tests. A push set run has
+another name. Do not infer actual
 test execution counts from planner metadata.
 """
 from __future__ import annotations
@@ -54,6 +55,9 @@ def format_e2e_gate_summary(env: Mapping[str, str], *, passed: bool) -> str:
     elif mode == "full" and run == "true":
         scope = "Full discovered E2E suite selected"
         caveat = "Full selection is planned; confirm actual execution in the shard jobs."
+    elif mode == "affected" and run == "true" and env.get("PLAN_FEATURES") == '["push"]':
+        scope = "Push set only — NOT the full E2E suite"
+        caveat = "The label `full-e2e` runs the full suite, which a merge requires."
     elif mode == "affected" and run == "true":
         scope = "Affected subset only — NOT the full E2E suite"
         caveat = "A passing required check does not certify every discovered browser test."

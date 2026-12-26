@@ -40,7 +40,7 @@ REQUIRED_JOBS = {
 REQUIRED_CONDITIONS = {
     "unit-api-contract": "${{ !cancelled() }}",
     "postgres-helpers": "${{ always() && !cancelled() && github.event_name != 'schedule' }}",
-    "e2e-result": "always() && !cancelled()",
+    "e2e-result": "always() && !cancelled() && (github.event.action != 'labeled' || github.event.label.name == 'full-e2e')",
     "gate": "${{ !cancelled() }}",
 }
 # Cheap jobs that run while tests are deferred.
@@ -634,6 +634,13 @@ class ResumeTests(unittest.TestCase):
         outcomes = self.resume(client)
         self.assertEqual([(o.run_id, o.action) for o in outcomes], [(101, "resumed")])
         self.assertEqual(client.posts(), ["actions/runs/101/rerun-failed-jobs"])
+
+    def test_a_later_run_for_another_label_does_not_hide_the_deferred_run(self):
+        path = ".github/workflows/e2e-gate.yml"
+        deferred = _run(id=101, path=path)
+        other = _run(id=103, path=path, conclusion="skipped", created_at="2027-01-01T00:00:00Z")
+        client = self.client(runs={"e2e-gate.yml": [deferred, other]})
+        self.assertEqual([(o.run_id, o.action) for o in self.resume(client)], [(101, "resumed")])
 
     def test_a_wait_resumes_once_the_threads_are_resolved(self):
         client = self.client()
@@ -1460,6 +1467,10 @@ class AttemptSummaryTests(unittest.TestCase):
         self.assertEqual(rg.classify_attempt([]), "no-gate")
 
 
+# e2e-gate.yml alone also runs when a label is added.
+LABEL_CONDITION = "(github.event.action != 'labeled' || github.event.label.name == 'full-e2e')"
+
+
 def _held_by_deferral(jobs: dict, name: str) -> bool:
     if name == "review-gate":
         return False
@@ -1496,7 +1507,9 @@ class WorkflowTests(unittest.TestCase):
         cls.flows = {Path(path).name: _load(ROOT / path) for path in rg.GATED_WORKFLOWS}
 
     def test_every_gated_workflow_has_the_same_gate_job(self):
-        jobs = [flow["jobs"]["review-gate"] for flow in self.flows.values()]
+        jobs = [dict(flow["jobs"]["review-gate"]) for flow in self.flows.values()]
+        (e2e,) = [job for job in jobs if job["if"].startswith(LABEL_CONDITION)]
+        e2e["if"] = e2e["if"].removeprefix(LABEL_CONDITION + " && ")
         for job in jobs[1:]:
             self.assertEqual(job, jobs[0])
         others = [

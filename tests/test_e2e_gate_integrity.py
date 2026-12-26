@@ -127,7 +127,7 @@ class E2EGateIntegrityTests(unittest.TestCase):
         self.assertIn('if mode == "full" and not plan["pointer_capture"]:', source)
         self.assertIn('if mode == "skip" and plan["pointer_capture"]:', source)
         self.assertIn('if mode == "skip" and include:', source)
-        self.assertIn('name: Full E2E gate', source)
+        self.assertIn("|| 'Full E2E gate' }}\n", source)
         self.assertIn('run: python tests/e2e/run.py --ci-aggregate', source)
 
 

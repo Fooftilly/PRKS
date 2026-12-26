@@ -295,7 +295,20 @@ E2E gate (`.github/workflows/e2e-gate.yml`) plans pull requests via
 | --- | --- | --- |
 | `skip` | docs/unit/ignored-only and unrelated workflow changes | no browser runners |
 | `affected` | selected backend/E2E feature changes without frontend impact | features ∪ smoke; shard count from selected test size |
+| push set (`affected`, feature `push`) | a pull request without the label `full-e2e`, in place of an `affected` or `full` plan | one runner; the check `Full E2E gate` stays missing |
 | `full` | frontend production/source/build dependency changes, high-risk/shared/unmapped, `master` push, manual dispatch, discovery failure | `FULL_GATE_EXTERNAL_SHARDS` runners × `--jobs FULL_GATE_SHARD_JOBS` |
+
+The label `full-e2e` starts the plan of the whole change on the current head,
+and each later push runs it again. A merge needs it, because the ruleset
+requires `Full E2E gate`. Dependabot pull requests need no label. Add the label
+only when the work is complete, every review thread is resolved and the other
+checks pass. Remove it when review sends the pull request back to work.
+
+The push set is `tests/e2e/push-set.json`: the smoke tests and the tests that
+add the most covered lines per second, as long as one full-suite shard. When you
+rename or delete a test in it, correct the file. To choose it again, download
+the shard maps of one coverage map run and use
+`python -m tests.e2e.coverage_map push-set MAP...`.
 
 Browser-affecting changes under `frontend/**`, `frontend-app/**`, or
 `tools/frontend-vendor/**` / `tools/research-graph/**` always run full CI,

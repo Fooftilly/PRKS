@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import ast
 import io
 import json
 import os
+import re
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -277,6 +279,116 @@ class FrontendCISelectionTests(unittest.TestCase):
             policy.plan_ci_e2e(["frontend/js/components/folders.js"])["mode"],
             "affected",
         )
+
+
+class PushSetTests(unittest.TestCase):
+    """A push runs the push set; only a planned full set reports the required check."""
+
+    FULL = policy.FULL_GATE_EXTERNAL_SHARDS
+
+    @classmethod
+    def setUpClass(cls):
+        cls.jobs = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]
+
+    @staticmethod
+    def _plan(paths, *, push_set="1", **options):
+        with mock.patch.dict(os.environ, {"PRKS_E2E_CI_PUSH_SET": push_set}):
+            return FrontendCISelectionTests._plan(paths, **options)
+
+    @staticmethod
+    def _evaluate(expression, *, event="pull_request", action="synchronize", labels=(), label="", user="Fooftilly",
+                  push_set="", failed=False):
+        """The value of a workflow expression, with GitHub's operators as Python's."""
+        code = re.sub(r"^\$\{\{|\}\}$", "", " ".join(expression.split())).strip()
+        for source, target in (
+            ("github.event.pull_request.labels.*.name", "labels"),
+            ("github.event.pull_request.user.login", "user"),
+            ("needs.e2e-plan.outputs.push_set", "push_set"),
+            ("github.event.label.name", "label"),
+            ("github.event.action", "action"),
+            ("github.event_name", "event"),
+            ("&&", " and "),
+            ("||", " or "),
+        ):
+            code = code.replace(source, target)
+        code = re.sub(r"!(?!=)", " not ", code)
+        return eval(code, {"__builtins__": {}}, {  # noqa: S307 -- this repository's own workflow text
+            "event": event, "action": action, "labels": labels, "label": label, "user": user, "push_set": push_set,
+            "contains": lambda items, item: item in items, "cancelled": lambda: False, "always": lambda: True,
+        })
+
+    def test_a_push_runs_the_push_set_on_one_runner(self):
+        for path in ("frontend/js/app.js", "backend/domain/library/works.py", "tests/e2e/run.py"):
+            with self.subTest(path=path):
+                plan = self._plan([path])
+                self.assertIs(plan["push_set"], True)
+                self.assertEqual((plan["mode"], plan["features"]), ("affected", ["push"]))
+                self.assertEqual(plan["matrix"]["include"],
+                                 [{"shard": 1, "total": 1, "jobs": policy.FULL_GATE_SHARD_JOBS}])
+                self.assertIs(plan["pointer_capture"], False)
+                self.assertEqual(plan["test_count"], len(policy.push_set_ids()))
+
+    def test_the_label_a_manual_run_and_a_docs_change_keep_their_plan(self):
+        self.assertEqual(len(self._plan(["frontend/js/app.js"], push_set="")["matrix"]["include"]), self.FULL)
+        self.assertEqual(self._plan(["frontend/js/app.js"], force_full=True)["mode"], "full")
+        docs = self._plan(["docs/wiki/testing.md"])
+        self.assertEqual((docs["mode"], docs.get("push_set")), ("skip", None))
+
+    def test_only_an_unlabelled_pull_request_asks_for_the_push_set(self):
+        steps = self.jobs["e2e-plan"]["steps"]
+        (value,) = [step["env"]["PRKS_E2E_CI_PUSH_SET"] for step in steps if step.get("id") == "plan"]
+        self.assertEqual(self._evaluate(value), "1")
+        self.assertEqual(self._evaluate(value, labels=["python"]), "1")
+        self.assertEqual(self._evaluate(value, labels=["python", "full-e2e"]), "")
+        self.assertEqual(self._evaluate(value, user="dependabot[bot]"), "")
+        self.assertEqual(self._evaluate(value, event="workflow_dispatch"), "")
+
+    def test_the_required_name_needs_the_full_plan(self):
+        name = self.jobs["e2e-result"]["name"]
+        required = "Full E2E gate"
+        self.assertEqual(self._evaluate(name, push_set="false"), required)
+        self.assertEqual(self._evaluate(name, push_set="false", action="labeled", label="full-e2e"), required)
+        # A plan that failed has no output: the required check then fails.
+        self.assertEqual(self._evaluate(name), required)
+        self.assertNotEqual(self._evaluate(name, push_set="true"), required)
+        # GitHub accepts a skipped required check, so the skipped job has another name.
+        self.assertNotEqual(self._evaluate(name, action="labeled", label="python"), required)
+
+    def test_another_label_skips_every_job_and_cancels_nothing(self):
+        text = WORKFLOW.read_text(encoding="utf-8")
+        other = "github.event.action == 'labeled' && github.event.label.name != 'full-e2e'"
+        self.assertIn("group: e2e-gate-${{ github.workflow }}-${{ %s && format('label-{0}-', github.run_id)" % other, text)
+        guard = "(github.event.action != 'labeled' || github.event.label.name == 'full-e2e')"
+        for job in ("review-gate", "frontend-build", "e2e-result"):
+            with self.subTest(job=job):
+                self.assertIn(guard, " ".join(self.jobs[job]["if"].split()))
+        plan = self.jobs["e2e-plan"]["if"]
+        self.assertFalse(self._evaluate(plan, action="labeled", label="python"))
+        self.assertTrue(self._evaluate(plan, action="labeled", label="full-e2e"))
+        self.assertTrue(self._evaluate(plan))
+        for job in ("e2e", "e2e-pointer"):
+            with self.subTest(job=job):
+                self.assertIn("needs.e2e-plan.result == 'success'", self.jobs[job]["if"])
+
+    def test_the_push_set_names_smoke_and_tests_that_exist(self):
+        ids = policy.push_set_ids()
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertLessEqual(set(policy.SMOKE_TEST_IDS), set(ids))
+        defined = {}
+        for module in {test_id.rsplit(".", 2)[0] for test_id in ids}:
+            tree = ast.parse((ROOT / (module.replace(".", "/") + ".py")).read_text(encoding="utf-8"))
+            defined[module] = {
+                f"{module}.{node.name}.{item.name}"
+                for node in tree.body if isinstance(node, ast.ClassDef)
+                for item in node.body if isinstance(item, ast.FunctionDef)
+            }
+        self.assertEqual([test_id for test_id in ids if test_id not in defined[test_id.rsplit(".", 2)[0]]], [])
+
+    def test_a_missing_push_set_test_fails_the_selection(self):
+        ids = policy.push_set_ids()
+        self.assertEqual(policy.select_features([*ids, "other.Test.test_x"], ["push"]), ids)
+        with self.assertRaisesRegex(ValueError, "push set references missing"):
+            policy.select_features(ids[1:], ["push"])
 
 
 class RunnerArchitectureTests(unittest.TestCase):
