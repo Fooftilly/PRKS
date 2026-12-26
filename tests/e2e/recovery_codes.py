@@ -10,7 +10,8 @@ def assert_recovery_codes_can_be_saved(case, page, prefix, codes, login):
     page.evaluate("""() => {
         window.__prksCopied = [];
         prksCopyTextToClipboard = async (text) => { window.__prksCopied.push(text); };
-        window.print = () => { window.__prksPrints = (window.__prksPrints || 0) + 1; };
+        window.__prksPrints = 0;
+        window.print = () => { window.__prksPrints = window.__prksPrints + 1; };
     }""")
     page.locator(f"#{prefix}-copy").click()
     page.locator(f"#{prefix}-status", has_text="The codes were copied.").wait_for(state="visible")

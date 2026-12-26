@@ -767,18 +767,21 @@ class BrowserScopeTests(unittest.TestCase):
         self.assertEqual(passkeys.count(), 1)
         self.assertTrue(page.get_by_role("button", name="Remove Laptop").is_disabled())
 
-        # New recovery codes show once, can be saved, and leave the page with Settings.
-        page.locator("#prks-recovery-codes-new").click()
-        page.locator("#prks-recovery-codes-confirm").click()
-        shown = page.locator("#prks-account-recovery-codes li")
-        shown.first.wait_for(state="visible")
-        codes = shown.all_inner_texts()
-        assert_recovery_codes_can_be_saved(self, page, "prks-recovery-codes", codes, OWNER_LOGIN)
-        page.locator("#settings-modal .close-btn").click()
-        page.locator("#settings-modal").wait_for(state="hidden")
-        page.wait_for_function("code => !document.documentElement.outerHTML.includes(code)", arg=codes[0])
-        page.locator("button.settings-btn").click()
-        page.locator("#prks-recovery-codes-new").wait_for(state="visible")
+        # New recovery codes show once, can be saved, and leave the page with Settings,
+        # also when another dialog takes its place.
+        for hide in ("() => closeModals()", "() => openModal('prks-restore-confirm-modal')"):
+            page.locator("#prks-recovery-codes-new").click()
+            page.locator("#prks-recovery-codes-confirm").click()
+            shown = page.locator("#prks-account-recovery-codes li")
+            shown.first.wait_for(state="visible")
+            codes = shown.all_inner_texts()
+            assert_recovery_codes_can_be_saved(self, page, "prks-recovery-codes", codes, OWNER_LOGIN)
+            page.evaluate(hide)
+            page.locator("#settings-modal").wait_for(state="hidden")
+            page.wait_for_function("code => !document.documentElement.outerHTML.includes(code)", arg=codes[0])
+            page.evaluate("() => closeModals()")
+            page.locator("button.settings-btn").click()
+            page.locator("#prks-recovery-codes-new").wait_for(state="visible")
 
         # Without a step-up the server refuses a member change and changes nothing.
         self._end_step_up()
