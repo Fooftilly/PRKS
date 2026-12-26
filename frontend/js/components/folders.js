@@ -1007,6 +1007,7 @@ function renderFolderAttachControlsHtml(work, ownerCtx) {
 /** Repaints the folder of the Work panel after its held Work changed. An open
  *  folder editor keeps its draft. */
 function prksRefreshOwnedWorkFolder(ctx, work) {
+    if (ctx && work) window.prksRefreshWorkHeader?.(ctx, work);
     const panel = document.getElementById('panel-content');
     if (!panel || !work || typeof prksRightPanelOwnedBy !== 'function' || !prksRightPanelOwnedBy(ctx, panel)) return;
     if (!(ctx && ctx.ui && ctx.ui.workFolderEditing)) {

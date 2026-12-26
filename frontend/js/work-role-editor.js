@@ -209,6 +209,7 @@
         const rows = await root.prksRefreshPendingWorkRoles();
         if (!live(ctx, state) || paintVersion !== state.paintVersion) return;
         state.operations = root.prksWorkRoleOperations(rows, state.workId);
+        root.prksRefreshWorkHeader?.(ctx, ctx.getEntity('work'));
         if (!owns(ctx, state)) return;
         const panel = panelOf();
         if (!panel) return;

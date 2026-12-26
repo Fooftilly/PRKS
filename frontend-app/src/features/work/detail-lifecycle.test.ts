@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { mountWorkDetail } from './detail-lifecycle'
+import { mountWorkDetail, refreshWorkHeader } from './detail-lifecycle'
 
 type PresentCall = {
   feature: string
@@ -28,6 +28,7 @@ afterEach(() => {
   for (const name of [
     'prksPresentVueRoute',
     'prksInferWorkSourceKind',
+    'prksEffectiveWorkSync',
     'prksRefreshPendingWorkSources',
     'prksEffectiveWorkSource',
     'renderVideoViewerPane',
@@ -121,6 +122,30 @@ describe('mountWorkDetail', () => {
     presented[0]?.fields.attach?.()
     expect(panels).toEqual(painted)
     expect(shown).toEqual([['work', work]])
+  })
+
+  it('keeps the header on the current Work until the page moves on', async () => {
+    const presented: PresentCall[] = []
+    let current = true
+    g.prksInferWorkSourceKind = () => 'none'
+    g.prksPresentVueRoute = (_ctx: unknown, _host: unknown, feature: string, fields: PresentCall['fields']) => {
+      presented.push({ feature, fields })
+    }
+    g.prksEffectiveWorkSync = (work: object) => ({ ...work, title: 'Renamed here' })
+    const ctx = { generation: 1, ui: null, isCurrent: () => current, setEntity() {}, domId: (name: string) => name }
+    const work = { id: 'w1', title: 'Paper', folder_id: 'F1', folder_title: 'Old shelf' }
+    await mountWorkDetail(ctx, host(), work, { generation: 1, sourcePrepared: true, workId: 'w1' })
+    const surface = presented[0]!.fields.surface!
+    const moved = { ...work, folder_id: 'F2', folder_title: 'New shelf', tags: [{}] }
+
+    refreshWorkHeader(ctx, { ...moved, id: 'w2' })
+    expect(surface).toMatchObject({ title: 'Paper' })
+    refreshWorkHeader(ctx, moved)
+    expect(surface).toMatchObject({ title: 'Renamed here' })
+    expect(surface.relSummaryParts).toEqual([{ text: 'New shelf', href: '#/folders/F2' }, null, null, '1 tag'])
+    current = false
+    refreshWorkHeader(ctx, work)
+    expect(surface.relSummaryParts?.[0]).toMatchObject({ text: 'New shelf' })
   })
 
   it('does not present after the generation moves during the viewer import', async () => {

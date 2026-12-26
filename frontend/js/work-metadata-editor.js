@@ -109,12 +109,14 @@
             root.prksWorkMetaSessionStill(ctx, workId, session);
     }
 
-    /* A tab shows its Work's title also while another pane has the panel. */
+    /* A tab and its page show the Work's title also while another pane has the panel. */
     function retitleTabs(ctx, state) {
         if (typeof root.prksRetitleRecordRoute !== 'function') return;
         const work = root.prksEffectiveWorkMetadata(ctx.getEntity('work'), state.operations);
-        root.prksRetitleRecordRoute('#/works/' + encodeURIComponent(state.workId),
-            String(work.title || '').trim() || 'File');
+        const title = String(work.title || '').trim() || 'File';
+        root.prksRetitleRecordRoute('#/works/' + encodeURIComponent(state.workId), title);
+        if (ctx.root) root.prksNameWorkBackRow(ctx.root, title);
+        root.prksRefreshWorkHeader?.(ctx, work);
     }
 
     /** Acknowledged Work + durable pending edits, for the read-only card. */

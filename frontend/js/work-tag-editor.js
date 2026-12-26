@@ -43,13 +43,14 @@
         }
         state.operations = rows.filter(o => o.entity_type === 'work' && o.entity_id === state.workId &&
             ['ADD_WORK_TAG', 'REMOVE_WORK_TAG'].includes(o.operation) && o.status !== 'acknowledged');
+        const work = ctx.getEntity('work');
+        const effectiveTags = root.prksEffectiveWorkTags(work, state.operations);
+        const effective = { ...work, tags: effectiveTags };
+        root.prksRefreshWorkHeader?.(ctx, effective);
         if (!owns(ctx, state)) return;
         const panel = document.getElementById('panel-content');
         const list = panel.querySelector('#work-tags-list');
         if (!list) return;
-        const work = ctx.getEntity('work');
-        const effectiveTags = root.prksEffectiveWorkTags(work, state.operations);
-        const effective = { ...work, tags: effectiveTags };
         const editable = ctx.ui.workDetailsMode === 'tags';
         let useLegacyTags = true;
         if (!editable && owns(ctx, state) && typeof root.prksRefreshOwnedWorkPanelTags === 'function') {

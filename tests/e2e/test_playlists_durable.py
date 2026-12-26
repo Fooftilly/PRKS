@@ -279,6 +279,7 @@ class DurablePlaylistTests(unittest.TestCase):
         server, page, _context = self.start()
         current = page.evaluate("() => createPlaylist('Chosen here', '')")
         page.evaluate("() => createFolder('Shelf', '', null, null)")
+        page.evaluate("() => createFolder('Attic', '', null, null)")
         self.settled(page)
         o._open_work_from_home(page, VIDEO_A_TITLE)
         card = page.locator('[data-prks-role="work-playlist-read"]')
@@ -310,6 +311,19 @@ class DurablePlaylistTests(unittest.TestCase):
         self.settled(page)
         self.assertEqual(self.order_in_db(server, current), [])
 
+        def file_in(title):
+            page.locator('#prks-work-folder-edit-btn').click()
+            page.locator('#prks-work-folder-search').fill(title)
+            page.locator('#prks-work-folder-results .folder-choice:not(.result-item--create)').first.click()
+            page.locator('#prks-work-folder-set-btn').click()
+
+        folder = page.locator('.prks-work-folder-summary')
+        header = page.locator('.page-header--work')
+        file_in('Attic')
+        expect(folder).to_contain_text('Attic')
+        expect(header).to_contain_text('Attic')
+        self.settled(page)
+
         # The line under the Folder card counts a tag while the tag editor is open.
         page.locator('[data-work-focus="tags"]').click()
         tags = page.locator('#work-tag-search')
@@ -328,18 +342,16 @@ class DurablePlaylistTests(unittest.TestCase):
 
         page.route('**/api/sync/operations', refuse)
         choose('Chosen here')
-        folder = page.locator('.prks-work-folder-summary')
-        filed = folder.inner_text()
-        page.locator('#prks-work-folder-edit-btn').click()
-        page.locator('#prks-work-folder-search').fill('Shelf')
-        page.locator('#prks-work-folder-results .folder-choice:not(.result-item--create)').first.click()
-        page.locator('#prks-work-folder-set-btn').click()
+        file_in('Shelf')
         expect(page.locator('#prks-work-folder-edit-btn')).to_be_focused()
         refused = page.locator('.prks-refused-changes')
-        expect(refused).to_contain_text('Add to Chosen here')
-        expect(refused).to_contain_text('File in Shelf')
+        expect(refused).to_contain_text(
+            'Add to Chosen here. The playlist of this file was changed somewhere else.')
+        expect(refused).to_contain_text(
+            'File in Shelf. The folder of this file was changed somewhere else.')
         expect(card).to_contain_text('Not in a playlist')
-        expect(folder).to_have_text(filed, use_inner_text=True)
+        expect(folder).to_contain_text('Attic')
+        expect(header).to_contain_text('Attic')
 
     # ---- order --------------------------------------------------------------
 

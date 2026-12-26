@@ -4,6 +4,7 @@
  * notes ticket, PDF viewer module, shell, then PDF / Research Notes / panel.
  * It is not a second Work store and does not write annotations.
  */
+import { shallowReactive } from 'vue'
 import type { RelSummaryPart } from '../../components/relSummary'
 import { workCardCreditText } from '../../components/work-card'
 import { describeWorkDetail } from './detail-model'
@@ -69,6 +70,33 @@ function relSummaryParts(
     peopleN != null && peopleN > 0 ? peopleN + (peopleN === 1 ? ' person' : ' people') : null,
     tagsN != null && tagsN > 0 ? tagsN + (tagsN === 1 ? ' tag' : ' tags') : null,
   ]
+}
+
+function headerOf(work: Record<string, unknown>, inferredKind: string) {
+  const roles = classic('prksEffectiveWorkDetailRoles')?.(work)
+  const described = describeWorkDetail(
+    work,
+    inferredKind,
+    roles && typeof roles === 'object' ? (roles as Record<string, unknown>) : null,
+  )
+  return {
+    described,
+    fields: {
+      title: described.title,
+      docTypeHtml: String(classic('prksDocTypeBadgeHtml')?.(work.doc_type) || ''),
+      relSummaryParts: relSummaryParts(work, described),
+    },
+  }
+}
+
+const shells = new WeakMap<object, WorkMainSurfaceModel>()
+
+/** The header of an open Work page follows `work`, with the edits this device still has to send. */
+export function refreshWorkHeader(ctx: WorkDetailMountOwner, work: Record<string, unknown>): void {
+  const shell = shells.get(ctx)
+  if (!shell || shell.workId !== String(work.id ?? '') || !ctx.isCurrent?.(Number(shell.generation))) return
+  const effective = (classic('prksEffectiveWorkSync')?.(work) || work) as Record<string, unknown>
+  Object.assign(shell, headerOf(effective, shell.kind).fields)
 }
 
 function presentWork(
@@ -153,27 +181,19 @@ export async function mountWorkDetail(
   }
   if (!isCurrent()) return false
 
-  const rolesFn = classic('prksEffectiveWorkDetailRoles')
-  const rolesForRel = rolesFn ? rolesFn(current as never) : current
-  const described = describeWorkDetail(
-    current,
-    inferredKind,
-    rolesForRel && typeof rolesForRel === 'object' ? (rolesForRel as Record<string, unknown>) : null,
-  )
+  const { described, fields } = headerOf(current, inferredKind)
   if (typeof ctx.setEntity === 'function') ctx.setEntity('work', current)
-  const badge = classic('prksDocTypeBadgeHtml')
-  const shell: WorkMainSurfaceModel = {
+  const shell: WorkMainSurfaceModel = shallowReactive({
     workId: described.workId,
     generation,
     kind: described.kind,
     hasFile: described.hasFile,
     showHeader: described.showHeader,
-    title: described.title,
-    docTypeHtml: badge ? String(badge(current.doc_type as never) || '') : '',
-    relSummaryParts: relSummaryParts(current, described),
+    ...fields,
     video: described.kind === 'video' ? workVideoSourceFromWork(current) : null,
     editorRegionId: typeof ctx.domId === 'function' ? ctx.domId('work-notes-editor-region') : 'work-notes-editor-region',
-  }
+  })
+  shells.set(ctx, shell)
 
   const attach = () => {
     if (!isCurrent()) return

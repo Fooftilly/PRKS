@@ -3099,8 +3099,10 @@ export interface MessageParams {
   'sync.refusal.targetNotFound': never
   'sync.refusal.targetsChanged': { revision: string | number }
   'sync.refusal.titleTaken': never
+  'sync.refusal.workFolderChanged': never
   'sync.refusal.workMerged': never
   'sync.refusal.workNotFound': never
+  'sync.refusal.workPlaylistChanged': never
   'sync.restored.discard': never
   'sync.restored.discardMessage': never
   'sync.restored.heading': { count: number }
