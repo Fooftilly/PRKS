@@ -90,7 +90,9 @@ class OwnerOnlyTimedRotatingFileHandler(TimedRotatingFileHandler):
     without reopening, so it keeps writing into the rotated file and retries
     on every record. Here a rollover hard-links the file to its dated name,
     which only one process can do for a given day, and every process reopens
-    the log when the name no longer points at the file it holds.
+    the log when the name no longer points at the file it holds. The last
+    record in the held file decides its day, so each archive holds the day
+    it names.
 
     A configured symlink is resolved once, here: opening, rotating and
     pruning all act on the file it names, so the link itself stays in place.
@@ -124,34 +126,53 @@ class OwnerOnlyTimedRotatingFileHandler(TimedRotatingFileHandler):
             sys.stderr.write(OperationalFormatter().format(notice) + "\n")
 
     def _reopen_if_moved(self) -> None:
-        """Reopen when another process rotated the file this handler holds."""
+        """Open the log when this handler holds no file, or one another process rotated."""
+        if self.stream is not None:
+            try:
+                held = os.fstat(self.stream.fileno())
+            except (OSError, ValueError):
+                return
+            try:
+                if os.path.samestat(held, os.stat(self.baseFilename)):
+                    return
+            except FileNotFoundError:
+                pass
+            except OSError:
+                return
+            self.stream.close()
+            # A failed open leaves no closed stream behind: the next record
+            # opens the log again.
+            self.stream = None
+        self.stream = self._open()
+        # As for a process that starts on it. A date kept from another file
+        # would archive this one under the wrong day.
+        self.rolloverAt = self.computeRollover(int(os.fstat(self.stream.fileno()).st_mtime))
+
+    def shouldRollover(self, record):
+        """Whether the held file's last record is from an earlier day.
+
+        The kept date alone is not enough: processes that start on one empty
+        log all keep that day, whenever its first record comes.
+        """
+        if not super().shouldRollover(record):
+            return False
         if self.stream is None:
-            return
+            return True
         try:
             held = os.fstat(self.stream.fileno())
         except (OSError, ValueError):
-            return
-        try:
-            if os.path.samestat(held, os.stat(self.baseFilename)):
-                return
-        except FileNotFoundError:
-            pass
-        except OSError:
-            return
-        self.stream.close()
-        # A failed reopen leaves no closed stream behind: the next record
-        # then opens the log again (FileHandler.emit).
-        self.stream = None
-        self.stream = self._open()
+            return True
+        now = int(time.time())
+        # An empty log has no day to archive.
+        self.rolloverAt = self.computeRollover(int(held.st_mtime) if held.st_size else now)
+        return now >= self.rolloverAt
 
     def doRollover(self):
         current = int(time.time())
-        t = self.rolloverAt - self.interval
-        time_tuple = time.gmtime(t) if self.utc else time.localtime(t)
-        if not self.utc:
-            dst_now = time.localtime(current)[-1]
-            if dst_now != time_tuple[-1]:
-                time_tuple = time.localtime(t + (3600 if dst_now else -3600))
+        # The last second before the rollover is in the archived day, also when
+        # a clock change made that day an hour shorter or longer.
+        last = self.rolloverAt - 1
+        time_tuple = time.gmtime(last) if self.utc else time.localtime(last)
         dated = self.rotation_filename(self.baseFilename + "." + time.strftime(self.suffix, time_tuple))
         held = None
         if self.stream:

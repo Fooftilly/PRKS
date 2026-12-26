@@ -125,6 +125,10 @@ code** to add the first passkey. A `--testing` run prints no code, because
 `loopback-owner` mode has no sign-in. A testing instance that runs with
 `PRKS_AUTH=session` gets the owner's code from `reset-passkeys`.
 
+Every admin command with `--testing` first proves that the database is marked
+for testing. On any other database it changes nothing and exits with status 2.
+Never use `--testing` to set up a real Library.
+
 ## Unattended install, no token known in advance
 
 If `issue-token` runs without a terminal, it writes the token to
