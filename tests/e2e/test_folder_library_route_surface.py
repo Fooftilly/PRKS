@@ -176,34 +176,6 @@ class FolderLibraryRouteSurfaceTests(unittest.TestCase):
             timeout=15000,
         )
 
-    def test_filters_find_accented_names_typed_without_accents(self):
-        """The page filters fold names as Search does, and offer the spelling typed first."""
-        from playwright.sync_api import expect
-
-        server = AppServer(seed_fn=seed_accented_names)
-        self.addCleanup(server.stop_later)
-        server.start()
-        page, context, collector = open_app_page(_BROWSER, server.origin)
-        self.addCleanup(context.close)
-        self.addCleanup(lambda: self.assertEqual(collector.pageerrors, []))
-        page.evaluate("() => prksNavigate('#/folders')")
-        main = page.locator(".prks-tile--main")
-        main.locator("#prks-folder-library-search").fill("skola")
-        expect(main.locator("[data-prks-folder-tree-host] .prks-folder-tree__row")).to_have_count(3)
-
-        main.locator('.prks-folder-library__tab-btn[data-tab="recently-added"]').click()
-        cards = main.locator("#prks-folder-library-recently-added .project-card--work-card")
-        for query in ("culno", "Čulno", "sta je svest"):
-            main.locator("#prks-folder-library-files-search").fill(query)
-            expect(cards).to_have_count(1)
-            expect(cards).to_have_attribute("data-work-id", server.ids["accented"])
-
-        page.evaluate("id => prksNavigate('#/folders/' + id)", server.ids["folder_parent"])
-        page.set_viewport_size({"width": 390, "height": 844})
-        main.locator(".prks-folder-nav__trigger").click()
-        page.locator(".prks-folder-nav__filter-input").fill("skola")
-        expect(page.locator(".prks-folder-nav__option-title")).to_have_text(["Skola", "Škola", "Skolastika"])
-
     def test_leaving_folder_library_dismisses_vue_surface(self):
         _server, page, _context = self.start()
         page.evaluate("() => prksNavigate('#/folders')")
@@ -277,3 +249,31 @@ class FolderLibraryRouteSurfaceTests(unittest.TestCase):
             }""",
             timeout=15000,
         )
+
+    def test_filters_find_accented_names_typed_without_accents(self):
+        """The page filters fold names as Search does, and offer the spelling typed first."""
+        from playwright.sync_api import expect
+
+        server = AppServer(seed_fn=seed_accented_names)
+        self.addCleanup(server.stop_later)
+        server.start()
+        page, context, collector = open_app_page(_BROWSER, server.origin)
+        self.addCleanup(context.close)
+        self.addCleanup(lambda: self.assertEqual(collector.pageerrors, []))
+        page.evaluate("() => prksNavigate('#/folders')")
+        main = page.locator(".prks-tile--main")
+        main.locator("#prks-folder-library-search").fill("skola")
+        expect(main.locator("[data-prks-folder-tree-host] .prks-folder-tree__row")).to_have_count(3)
+
+        main.locator('.prks-folder-library__tab-btn[data-tab="recently-added"]').click()
+        cards = main.locator("#prks-folder-library-recently-added .project-card--work-card")
+        for query in ("culno", "Čulno", "sta je svest"):
+            main.locator("#prks-folder-library-files-search").fill(query)
+            expect(cards).to_have_count(1)
+            expect(cards).to_have_attribute("data-work-id", server.ids["accented"])
+
+        page.evaluate("id => prksNavigate('#/folders/' + id)", server.ids["folder_parent"])
+        page.set_viewport_size({"width": 390, "height": 844})
+        main.locator(".prks-folder-nav__trigger").click()
+        page.locator(".prks-folder-nav__filter-input").fill("skola")
+        expect(page.locator(".prks-folder-nav__option-title")).to_have_text(["Skola", "Škola", "Skolastika"])
