@@ -119,7 +119,7 @@ MAX_JSON_BODY_BYTES = 50 * 1024 * 1024
 #: The methods PRKS serves; anything else is 501.
 METHODS = frozenset({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"})
 
-_LONE_SURROGATE = re.compile("[\ud800-\udfff]")
+_UNSTORABLE_TEXT = re.compile("[\x00\ud800-\udfff]")
 _JSON_WALK_DONE = object()
 
 
@@ -156,13 +156,13 @@ def _finite_float(text: str) -> float:
     return value
 
 
-def json_holds_lone_surrogate(value: Any) -> bool:
-    """A lone surrogate anywhere in a decoded JSON document (keys included).
+def json_holds_unstorable_text(value: Any) -> bool:
+    """NUL or a lone surrogate anywhere in a decoded JSON document (keys included).
 
     Iterative: the document may be nested as deep as the decoder allows.
     """
     if isinstance(value, str):
-        return _LONE_SURROGATE.search(value) is not None
+        return _UNSTORABLE_TEXT.search(value) is not None
     # One iterator per open container: memory bounded by depth, not width.
     stack: list[Any] = [iter((value,))]
     while stack:
@@ -170,7 +170,7 @@ def json_holds_lone_surrogate(value: Any) -> bool:
         if item is _JSON_WALK_DONE:
             stack.pop()
         elif isinstance(item, str):
-            if _LONE_SURROGATE.search(item):
+            if _UNSTORABLE_TEXT.search(item):
                 return True
         elif isinstance(item, dict):
             stack.append(itertools.chain.from_iterable(item.items()))
@@ -184,14 +184,15 @@ def decode_json(payload: bytes | bytearray) -> Any:
 
     Refused: text that is not UTF-8 JSON, nesting past the decoder's
     recursion limit, ``NaN``/``Infinity`` and numbers past the float range
-    (``1e309``; #1304), integers past Python's digit limit, and lone
-    surrogates (no column, log line or response can carry one).
+    (``1e309``; #1304), integers past Python's digit limit, NUL (no
+    ``text`` or ``jsonb`` column holds it) and lone surrogates (no column, log
+    line or response can carry one).
     """
     try:
         data = json.loads(payload, parse_constant=_refuse_non_finite, parse_float=_finite_float)
     except (ValueError, UnicodeDecodeError, RecursionError) as exc:
         raise ValueError("invalid_json") from exc
-    if json_holds_lone_surrogate(data):
+    if json_holds_unstorable_text(data):
         raise ValueError("invalid_json")
     return data
 

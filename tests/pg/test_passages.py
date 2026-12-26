@@ -232,7 +232,7 @@ class CaptureTests(PassageTestCase):
     def test_a_capture_is_refused_for_a_source_it_cannot_anchor(self) -> None:
         work_id, asset_id = self.book()
         self.refused(404, "source_not_found", "POST", "/api/passages", self.body("AS-" + "0" * 32))
-        self.refused(404, "source_not_found", "POST", "/api/passages", self.body("not an id\x00"))
+        self.refused(404, "source_not_found", "POST", "/api/passages", self.body("not an id"))
         broken = self.asset(self.add(b"%PDF-1.4\nnot really a document", "broken.pdf"))["id"]
         self.refused(409, "source_unreadable", "POST", "/api/passages", self.body(broken, 0))
         self.sql("UPDATE prks.assets SET state = 'trashed' WHERE id = %s", (asset_id,))
@@ -258,7 +258,9 @@ class CaptureTests(PassageTestCase):
                 {"page_index": 3, "rects": [[0, 0, 1, 1]] * (rules.RECTS_MAX + 1)}])),
             (400, "invalid_quote", self.body(asset_id, quote=" \n ")),
             (400, "invalid_quote", self.body(asset_id, quote="x" * (rules.QUOTE_MAX + 1))),
-            (400, "invalid_quote", self.body(asset_id, quote="a\x00b")),
+            (400, "invalid_quote", self.body(asset_id, quote="a\x07b")),
+            (400, "invalid_request", self.body(asset_id, quote="a\x00b")),
+            (400, "invalid_request", self.body("not an id\x00")),
             (400, "invalid_prefix", self.body(asset_id, prefix="x" * (rules.CONTEXT_MAX + 1))),
             (400, "invalid_suffix", self.body(asset_id, suffix="a\x07")),
             (400, "invalid_title", self.body(asset_id, title="x" * (rules.TITLE_MAX + 1))),
