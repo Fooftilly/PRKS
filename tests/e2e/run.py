@@ -2383,13 +2383,13 @@ def _main(argv=None) -> int:
             )
         except ChangeDiscoveryError as exc:
             reason = (
-                "change discovery failed — running full E2E (fail closed): %s" % exc
+                "change discovery failed — full E2E (fail closed): %s" % exc
             )
-            print("ci-plan: %s" % reason, file=sys.stderr)
             shape_plan = plan_ci_e2e([], force_full=True)
             shape_plan["reason"] = reason
             if push_set:
                 shape_plan = push_set_plan(shape_plan)
+            print("ci-plan: %s" % shape_plan["reason"], file=sys.stderr)
             shape_plan["changed_paths"] = None
             return _emit_ci_plan(shape_plan)
         # Required CI: a change that needs browser tests runs the full suite.

@@ -294,7 +294,7 @@ E2E gate (`.github/workflows/e2e-gate.yml`) plans pull requests via
 | Mode | When | Matrix |
 | --- | --- | --- |
 | `skip` | docs/unit/ignored-only and unrelated workflow changes | no browser runners |
-| push set (`affected`, feature `push`) | a pull request without the label `full-e2e`, in place of a `full` plan | one runner; the check `Full E2E gate` stays missing |
+| push set (`affected`, feature `push`) | a pull request without the label `full-e2e`, in place of each `full` plan | one runner; the check `Full E2E gate` stays missing |
 | `full` | any other change, `master` push, manual dispatch, discovery failure | `FULL_GATE_EXTERNAL_SHARDS` runners × `--jobs FULL_GATE_SHARD_JOBS` |
 
 The label `full-e2e` starts the plan of the whole change on the current head,
@@ -309,12 +309,12 @@ rename or delete a test in it, correct the file. To choose it again, download
 the shard maps of one coverage map run and use
 `python -m tests.e2e.coverage_map push-set MAP...`.
 
-Browser-affecting changes under `frontend/**`, `frontend-app/**`, or
-`tools/frontend-vendor/**` / `tools/research-graph/**` always run full CI,
+The plan is `full` for each browser-affecting change under `frontend/**`,
+`frontend-app/**`, or `tools/frontend-vendor/**` / `tools/research-graph/**`,
 except docs, frontend-only unit/specs, and Storybook catalog files. The separate
 maintainer-only PDF viewer does not on its own require full browser E2E.
 Local affected selection (without the CI flag) uses the feature mapping. CI
-does not: a backend change that maps to a few features also runs the full suite.
+does not: a backend change that maps to a few features also plans `full`.
 
 Pointer capture runs **in parallel** with the matrix (both need only the plan
 and the frontend build) when mode is `full`. Chromium installs share a GHA cache keyed on
@@ -322,7 +322,7 @@ and the frontend build) when mode is `full`. Chromium installs share a GHA cache
 the aggregator via `env:` (`PLAN_REASON`, …); `e2e-result` calls
 `python tests/e2e/run.py --ci-aggregate` (`aggregate_ci_gate_outcome`) so Bash
 does not reimplement the gate decision. An unresolvable comparison base fails
-closed to **full**. Rename/copy discovery keeps both path images so a
+closed to a `full` plan. Rename/copy discovery keeps both path images so a
 production→docs move cannot look docs-only.
 
 The parent fails the gate if any worker fails, errors, crashes, or exits without

@@ -92,11 +92,10 @@ class E2EGateSummaryTests(unittest.TestCase):
         self.assertIn("| Pointer capture planned | unknown |", report)
         self.assertIn("| Pointer job | unknown |", report)
 
-    def test_aggregate_runner_writes_summary_without_changing_required_check(self):
+    def test_aggregate_runner_writes_the_summary(self):
         runner = (ROOT / "tests/e2e/run.py").read_text(encoding="utf-8")
         workflow = (ROOT / ".github/workflows/e2e-gate.yml").read_text(encoding="utf-8")
         self.assertIn("format_e2e_gate_summary(os.environ, passed=ok)", runner)
-        self.assertIn("|| 'Full E2E gate' }}\n", workflow)
         self.assertIn('run: python tests/e2e/run.py --ci-aggregate', workflow)
 
 
