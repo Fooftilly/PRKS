@@ -6,9 +6,17 @@ routing and offline/production-distribution invariants at code review time.
 from __future__ import annotations
 
 import ast
+import io
+import json
+import os
 import re
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
+
+from tests.e2e import policy, run
+from tests.workflow_expressions import evaluate
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/e2e-classic-distribution-gate.yml"
@@ -23,6 +31,7 @@ def job_condition(job: str) -> str:
 
 PLAN_CONDITION = (
     "!cancelled() && needs.review-gate.outputs.defer != 'true' && "
+    "(github.event.action != 'labeled' || github.event.label.name == 'full-e2e') && "
     "(github.event_name != 'workflow_dispatch' || inputs.packaged_mode != 'smoke')"
 )
 
@@ -38,6 +47,24 @@ def job_source(workflow: str, job: str) -> str:
 
 
 class PackagedSmokeWorkflowTests(unittest.TestCase):
+    def test_a_packaging_change_waits_for_the_label(self):
+        def plan(path, **env):
+            output = io.StringIO()
+            with (
+                mock.patch.dict(os.environ, {"PRKS_E2E_CI_PUSH_SET": "", "PRKS_E2E_CI_FORCE_FULL": "", **env}),
+                mock.patch.object(run, "list_changed_paths", return_value=[path]),
+                redirect_stdout(output),
+            ):
+                self.assertEqual(run.main(["--packaged-plan", "--base", "origin/master"]), 0)
+            result = json.loads(output.getvalue())
+            return result["mode"], len(result["matrix"]["include"])
+
+        full = ("full", policy.PACKAGED_FULL_SHARDS)
+        self.assertEqual(plan("Dockerfile", PRKS_E2E_CI_PUSH_SET="1"), ("smoke", 0))
+        self.assertEqual(plan("Dockerfile"), full)
+        self.assertEqual(plan("Dockerfile", PRKS_E2E_CI_PUSH_SET="1", PRKS_E2E_CI_FORCE_FULL="1"), full)
+        self.assertEqual(plan("frontend/js/app.js"), ("smoke", 0))
+
     def test_pull_requests_run_the_planned_packaged_jobs(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         plan = job_source(workflow, "packaged-plan")
@@ -49,6 +76,12 @@ class PackagedSmokeWorkflowTests(unittest.TestCase):
             "PRKS_E2E_CI_FORCE_FULL: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}",
             plan,
         )
+        waits = re.search(r"(?m)^          PRKS_E2E_CI_PUSH_SET: >-\n((?:            .*\n)+)", plan)
+        assert waits is not None
+        self.assertEqual(evaluate(waits.group(1)), "1")
+        self.assertEqual(evaluate(waits.group(1), labels=("full-e2e",)), "")
+        self.assertEqual(evaluate(waits.group(1), user="dependabot[bot]"), "")
+        self.assertEqual(evaluate(waits.group(1), event="workflow_dispatch"), "")
         self.assertIn('--packaged-plan --base "origin/${BASE_REF}"', plan)
         # A failed base fetch runs every test rather than no plan at all.
         self.assertIn('plan="$(PRKS_E2E_CI_FORCE_FULL=1 python tests/e2e/run.py --packaged-plan)"', plan)
@@ -73,7 +106,8 @@ class PackagedSmokeWorkflowTests(unittest.TestCase):
         # A failed frontend build holds smoke in every mode, manual smoke (no plan) included.
         self.assertIn("      !cancelled() && needs.frontend-build.result == 'success' &&\n", smoke)
         self.assertIn(
-            "(github.event_name == 'pull_request' && needs.packaged-plan.outputs.mode == 'smoke')",
+            "(github.event_name == 'pull_request' && github.event.action != 'labeled' && "
+            "needs.packaged-plan.outputs.mode == 'smoke')",
             smoke,
         )
         # A manual smoke run skips the plan job; the smoke job must still run.
@@ -88,13 +122,19 @@ class PackagedSmokeWorkflowTests(unittest.TestCase):
     def test_manual_modes_have_distinct_concurrency_groups(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn(
-            "group: e2e-classic-distribution-${{ github.event.pull_request.number || "
+            "group: e2e-classic-distribution-${{ github.event.action == 'labeled' && "
+            "github.event.label.name != 'full-e2e' && format('label-{0}-', github.run_id) || '' }}"
+            "${{ github.event.pull_request.number || "
             "format('{0}-{1}', github.ref, inputs.packaged_mode) }}"
             "${{ github.event_name == 'pull_request' && github.run_attempt != '1' && "
             "format('-rerun-{0}', github.run_id) || '' }}",
             workflow,
         )
-        self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", workflow)
+        # The label's run skips the jobs of the push run, so it must not cancel that run.
+        self.assertIn(
+            "cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'labeled' }}",
+            workflow,
+        )
 
     def test_smoke_runs_on_smoke_plans_and_manual_modes_and_stages_real_distribution(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
@@ -129,7 +169,7 @@ class PackagedSmokeWorkflowTests(unittest.TestCase):
         # present somewhere in the workflow. Both guard jobs run for PRs,
         # full, smoke and paired runs; only a review deferral or a failed
         # frontend build holds them.
-        held = "!cancelled() && needs.review-gate.outputs.defer != 'true'"
+        held = "!cancelled() && needs.review-gate.outputs.defer != 'true' && github.event.action != 'labeled'"
         for guard, condition in (
             ("docker-build-modes", held),
             ("worker-upgrade-rollback", held + " && needs.frontend-build.result == 'success'"),

@@ -11,8 +11,9 @@ from pathlib import Path
 
 import yaml
 
-from scripts.ci import deploy_scope
+from scripts.ci import deploy_scope, review_gate
 from scripts.ci.deploy_scope import Unbounded, decide, image_sources, python_series
+from tests.workflow_expressions import evaluate
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/deployment-validation.yml"
@@ -245,7 +246,8 @@ class WorkflowTests(unittest.TestCase):
 
     def test_every_pull_request_starts_it(self):
         triggers = self.flow[True]
-        self.assertEqual(triggers["pull_request"], {"branches": ["master"]})
+        self.assertEqual(triggers["pull_request"], {
+            "branches": ["master"], "types": ["opened", "synchronize", "reopened", "labeled"]})
         self.assertIn("workflow_dispatch", triggers)
         self.assertNotIn("push", triggers)
         self.assertNotIn("paths", self.text.split("\njobs:")[0])
@@ -269,7 +271,8 @@ class WorkflowTests(unittest.TestCase):
                 self.assertEqual(
                     self.jobs[job]["if"],
                     "!cancelled() && needs.scope.result == 'success' && "
-                    "needs.scope.outputs.run == 'true' && needs.review-gate.outputs.defer != 'true'",
+                    "needs.scope.outputs.run == 'true' && needs.scope.outputs.held != 'true' && "
+                    "needs.review-gate.outputs.defer != 'true'",
                 )
 
     def test_the_compose_job_runs_every_part_of_the_acceptance_script(self):
@@ -301,9 +304,9 @@ class WorkflowTests(unittest.TestCase):
 
     def test_the_gate_reports_after_every_outcome_and_passes_only_on_proof(self):
         gate = self.jobs["gate"]
-        self.assertEqual(gate["name"], "Deployment validation gate")
         self.assertEqual(gate["needs"], ["scope", "review-gate", "runtime", "compose"])
-        self.assertEqual(gate["if"], "${{ !cancelled() }}")
+        self.assertEqual(
+            gate["if"], "!cancelled() && (github.event.action != 'labeled' || github.event.label.name == 'full-e2e')")
         script = gate["steps"][-1]["run"]
         for line in ('if [[ "$SCOPE" != "success" ]]; then',
                      'if [[ "$RUNTIME" != "skipped" || "$COMPOSE" != "skipped" ]]; then',
@@ -311,21 +314,59 @@ class WorkflowTests(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertIn(line, script)
 
+    def test_a_relevant_change_waits_for_the_label(self):
+        (scope,) = [step for step in self.jobs["scope"]["steps"] if step.get("id") == "scope"]
+        waits = scope["env"]["WAITS_FOR_LABEL"]
+        self.assertEqual(evaluate(waits), "1")
+        self.assertEqual(evaluate(waits, labels=("python", "full-e2e")), "")
+        self.assertEqual(evaluate(waits, user="dependabot[bot]"), "")
+        self.assertEqual(evaluate(waits, event="workflow_dispatch"), "")
+        for event, base, waiting, expected in (
+            # Without a usable base commit the scope runs everything, and still waits for the label.
+            ("pull_request", "", "1", ("true", "true")),
+            ("pull_request", "", "", ("true", "false")),
+            ("workflow_dispatch", "", "", ("true", "false")),
+        ):
+            with self.subTest(event=event, waiting=waiting), tempfile.TemporaryDirectory() as folder:
+                output = Path(folder) / "output"
+                env = dict(os.environ, EVENT=event, BASE=base, WAITS_FOR_LABEL=waiting, GITHUB_OUTPUT=str(output))
+                subprocess.run(["bash", "-eo", "pipefail", "-c", scope["run"]], env=env, check=True, capture_output=True)
+                self.assertEqual(output.read_text(encoding="utf-8"), "run=%s\nheld=%s\n" % expected)
+
+        # The CI timing report reads this step: a run that waits tested no deployment.
+        (mark,) = [step["if"] for step in self.jobs["scope"]["steps"] if step["name"] == review_gate.SCOPE_STEP]
+        self.assertIn("steps.scope.outputs.held == 'true'", mark)
+
+    def test_a_run_that_waits_never_reports_the_required_name(self):
+        name = self.jobs["gate"]["name"]
+        required = "Deployment validation gate"
+        self.assertEqual(evaluate(name, held="false"), required)
+        self.assertEqual(evaluate(name, held="false", action="labeled", label="full-e2e"), required)
+        # A scope that failed has no output: the required check then fails.
+        self.assertEqual(evaluate(name), required)
+        self.assertNotEqual(evaluate(name, held="true"), required)
+        # GitHub accepts a skipped required check, so the skipped job has another name.
+        self.assertNotEqual(evaluate(name, action="labeled", label="python"), required)
+        self.assertFalse(evaluate(self.jobs["scope"]["if"], action="labeled", label="python"))
+        self.assertTrue(evaluate(self.jobs["scope"]["if"], action="labeled", label="full-e2e"))
+
     def test_gate_logic_outcomes(self):
         script = self.jobs["gate"]["steps"][-1]["run"]
         cases = (
-            ("success", "false", "skipped", "skipped", 0),
-            ("success", "true", "success", "success", 0),
-            ("success", "true", "failure", "success", 1),
-            ("success", "true", "success", "cancelled", 1),
-            ("success", "true", "skipped", "skipped", 1),
-            ("success", "false", "success", "skipped", 1),
-            ("failure", "", "skipped", "skipped", 1),
-            ("success", "", "skipped", "skipped", 1),
+            ("success", "false", "false", "skipped", "skipped", 0),
+            ("success", "true", "false", "success", "success", 0),
+            ("success", "true", "false", "failure", "success", 1),
+            ("success", "true", "false", "success", "cancelled", 1),
+            ("success", "true", "false", "skipped", "skipped", 1),
+            ("success", "false", "false", "success", "skipped", 1),
+            ("success", "true", "true", "skipped", "skipped", 0),
+            ("success", "true", "true", "failure", "skipped", 1),
+            ("failure", "", "", "skipped", "skipped", 1),
+            ("success", "", "", "skipped", "skipped", 1),
         )
-        for scope, run, runtime, compose, expected in cases:
-            with self.subTest(scope=scope, run=run, runtime=runtime, compose=compose):
-                env = dict(os.environ, SCOPE=scope, RUN=run, RUNTIME=runtime, COMPOSE=compose)
+        for scope, run, held, runtime, compose, expected in cases:
+            with self.subTest(scope=scope, run=run, held=held, runtime=runtime, compose=compose):
+                env = dict(os.environ, SCOPE=scope, RUN=run, HELD=held, RUNTIME=runtime, COMPOSE=compose)
                 result = subprocess.run(["bash", "-c", script], env=env, capture_output=True, check=False)
                 self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
 

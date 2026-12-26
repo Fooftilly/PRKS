@@ -294,14 +294,21 @@ E2E gate (`.github/workflows/e2e-gate.yml`) plans pull requests via
 | Mode | When | Matrix |
 | --- | --- | --- |
 | `skip` | docs/unit/ignored-only and unrelated workflow changes | no browser runners |
-| push set (`affected`, feature `push`) | a pull request without the label `full-e2e`, in place of each `full` plan | one runner; the check `Full E2E gate` stays missing |
-| `full` | any other change, `master` push, manual dispatch, discovery failure | `FULL_GATE_EXTERNAL_SHARDS` runners × `--jobs FULL_GATE_SHARD_JOBS` |
+| push set (`affected`, feature `push`) | a pull request without the label `full-e2e`, or a manual run with `push_set`, in place of each `full` plan | one runner; the check `Full E2E gate` stays missing |
+| `full` | any other change, `master` push, any other manual dispatch, discovery failure | `FULL_GATE_EXTERNAL_SHARDS` runners × `--jobs FULL_GATE_SHARD_JOBS` |
 
 The label `full-e2e` starts the plan of the whole change on the current head,
 and each later push runs it again. A merge needs it, because the ruleset
 requires `Full E2E gate`. Dependabot pull requests need no label. Add the label
 only when the work is complete, every review thread is resolved and the other
 checks pass. Remove it when review sends the pull request back to work.
+The same label starts the deployment validation and, for a packaging change, the
+packaged shards (`docs/wiki/Testing.md`, `docs/e2e-performance.md`).
+
+A pull request whose base is not `master` starts no gate. To test it, dispatch
+the PRKS Test Gate and this workflow with `push_set=true` on its branch. Do not
+dispatch the full suite or the deployment validation: both run with the label
+after the base becomes `master`.
 
 The push set is `tests/e2e/push-set.json`: the smoke tests and the tests that
 add the most covered lines per second, as long as one full-suite shard. When you

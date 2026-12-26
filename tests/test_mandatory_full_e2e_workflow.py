@@ -17,6 +17,7 @@ import yaml
 from scripts.ci import master_ci
 from tests.e2e import policy
 from tests.e2e.sharding import parse_shard
+from tests.workflow_expressions import evaluate
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -295,28 +296,6 @@ class PushSetTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"PRKS_E2E_CI_PUSH_SET": push_set}):
             return FrontendCISelectionTests._plan(paths, **options)
 
-    @staticmethod
-    def _evaluate(expression, *, event="pull_request", action="synchronize", labels=(), label="", user="Fooftilly",
-                  push_set="", failed=False):
-        """The value of a workflow expression, with GitHub's operators as Python's."""
-        code = re.sub(r"^\$\{\{|\}\}$", "", " ".join(expression.split())).strip()
-        for source, target in (
-            ("github.event.pull_request.labels.*.name", "labels"),
-            ("github.event.pull_request.user.login", "user"),
-            ("needs.e2e-plan.outputs.push_set", "push_set"),
-            ("github.event.label.name", "label"),
-            ("github.event.action", "action"),
-            ("github.event_name", "event"),
-            ("&&", " and "),
-            ("||", " or "),
-        ):
-            code = code.replace(source, target)
-        code = re.sub(r"!(?!=)", " not ", code)
-        return eval(code, {"__builtins__": {}}, {  # noqa: S307 -- this repository's own workflow text
-            "event": event, "action": action, "labels": labels, "label": label, "user": user, "push_set": push_set,
-            "contains": lambda items, item: item in items, "cancelled": lambda: False, "always": lambda: True,
-        })
-
     def test_a_push_runs_the_push_set_on_one_runner(self):
         for path in ("frontend/js/app.js", "backend/domain/library/works.py", "tests/e2e/run.py"):
             with self.subTest(path=path):
@@ -342,22 +321,37 @@ class PushSetTests(unittest.TestCase):
     def test_only_an_unlabelled_pull_request_asks_for_the_push_set(self):
         steps = self.jobs["e2e-plan"]["steps"]
         (value,) = [step["env"]["PRKS_E2E_CI_PUSH_SET"] for step in steps if step.get("id") == "plan"]
-        self.assertEqual(self._evaluate(value), "1")
-        self.assertEqual(self._evaluate(value, labels=["python"]), "1")
-        self.assertEqual(self._evaluate(value, labels=["python", "full-e2e"]), "")
-        self.assertEqual(self._evaluate(value, user="dependabot[bot]"), "")
-        self.assertEqual(self._evaluate(value, event="workflow_dispatch"), "")
+        self.assertEqual(evaluate(value), "1")
+        self.assertEqual(evaluate(value, labels=("python",)), "1")
+        self.assertEqual(evaluate(value, labels=("python", "full-e2e")), "")
+        self.assertEqual(evaluate(value, user="dependabot[bot]"), "")
+        self.assertEqual(evaluate(value, event="workflow_dispatch"), "")
+
+    def test_a_manual_run_can_ask_for_the_push_set_of_a_stacked_pull_request(self):
+        steps = {step.get("id"): step for step in self.jobs["e2e-plan"]["steps"]}
+        env = steps["plan"]["env"]
+        manual = {"event": "workflow_dispatch", "action": ""}
+        self.assertEqual(evaluate(env["PRKS_E2E_CI_PUSH_SET"], **manual, dispatched_push_set=True), "1")
+        # The planner refuses a manual width for a plan that is not a forced full one.
+        width = env["PRKS_E2E_CI_MANUAL_SHARDS"]
+        self.assertEqual(evaluate(width, **manual), "20")
+        self.assertEqual(evaluate(width, **manual, dispatched_push_set=True), "")
+        for name in ("PRKS_E2E_CI_MANUAL_JOBS", "PRKS_E2E_CI_MANUAL_SHARD_SUBSET"):
+            self.assertIn("&& !inputs.push_set &&", env[name])
+        # Only a compared plan, not a forced one, can become the push set.
+        self.assertEqual(steps["base"]["env"]["BASE_REF"], "${{ github.base_ref || 'master' }}")
+        self.assertIn('if [[ "$EVENT_NAME" == "pull_request" || "$PUSH_SET" == "true" ]]; then', steps["base"]["run"])
 
     def test_the_required_name_needs_the_full_plan(self):
         name = self.jobs["e2e-result"]["name"]
         required = "Full E2E gate"
-        self.assertEqual(self._evaluate(name, push_set="false"), required)
-        self.assertEqual(self._evaluate(name, push_set="false", action="labeled", label="full-e2e"), required)
+        self.assertEqual(evaluate(name, push_set="false"), required)
+        self.assertEqual(evaluate(name, push_set="false", action="labeled", label="full-e2e"), required)
         # A plan that failed has no output: the required check then fails.
-        self.assertEqual(self._evaluate(name), required)
-        self.assertNotEqual(self._evaluate(name, push_set="true"), required)
+        self.assertEqual(evaluate(name), required)
+        self.assertNotEqual(evaluate(name, push_set="true"), required)
         # GitHub accepts a skipped required check, so the skipped job has another name.
-        self.assertNotEqual(self._evaluate(name, action="labeled", label="python"), required)
+        self.assertNotEqual(evaluate(name, action="labeled", label="python"), required)
 
     def test_another_label_skips_every_job_and_cancels_nothing(self):
         text = WORKFLOW.read_text(encoding="utf-8")
@@ -368,9 +362,9 @@ class PushSetTests(unittest.TestCase):
             with self.subTest(job=job):
                 self.assertIn(guard, " ".join(self.jobs[job]["if"].split()))
         plan = self.jobs["e2e-plan"]["if"]
-        self.assertFalse(self._evaluate(plan, action="labeled", label="python"))
-        self.assertTrue(self._evaluate(plan, action="labeled", label="full-e2e"))
-        self.assertTrue(self._evaluate(plan))
+        self.assertFalse(evaluate(plan, action="labeled", label="python"))
+        self.assertTrue(evaluate(plan, action="labeled", label="full-e2e"))
+        self.assertTrue(evaluate(plan))
         for job in ("e2e", "e2e-pointer"):
             with self.subTest(job=job):
                 self.assertIn("needs.e2e-plan.result == 'success'", self.jobs[job]["if"])
