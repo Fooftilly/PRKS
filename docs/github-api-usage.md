@@ -29,7 +29,6 @@ Measured window: 2026-12-08 08:55 to 10:05 UTC, the 70 minutes before that failu
 | Review-aware CI resume (`scripts/ci/review_gate.py resume`) | job token, or App for reads | 29 run, 47 skipped | 1 pull request + 4 run lists + 1 job list per failed run; the sweep did this for every open pull request |
 | Minimize noisy review bot comments | job token | about 44 | 1 comment or review read, plus GraphQL for noise |
 | Review-aware CI gate (`review_gate.py decide`) | job token | 4 per pull request push | GraphQL only |
-| Wait for Test Gate (`scripts/ci/test_gate_wait.py`) | job token | 1 per pull request push that runs browser tests | 1 run list per minute of the wait, at most 26, + 1 job list after a failed Test Gate. While GitHub has errors: at most 26 of each list |
 | Weekly CI report, Master CI, SonarCloud coverage source | job token (report: App for reads) | nightly or weekly | hundreds per run |
 | Collect CI statistics (`scripts/ci/ci_stats.py collect`) | App for reads when set, else job token | nightly, or by hand | per day: the run listings, at most 3,000 job list requests and 1,000 class requests with the App (300 and 150 with the job token); stops while 1,000 (400) requests are left |
 | Third-party actions: CodeQL, Dependency Review, Mergify upload, SonarCloud, Anchore | job token or their own | per pull request | not measurable from PRKS |

@@ -304,10 +304,8 @@ maintainer-only PDF viewer does not on its own require full browser E2E.
 Local affected selection (without the CI flag) still uses the existing feature
 mapping; changes to unrelated/backend areas retain their previous CI policy.
 
-On a pull request, the matrix and pointer capture start after the head's Test
-Gate run ends (`scripts/ci/test_gate_wait.py`; `docs/wiki/Testing.md` "Browser
-tests after the Test Gate"). Pointer capture runs **in parallel** with the
-matrix when mode is `full`, or when affected features intersect tiling /
+Pointer capture runs **in parallel** with the matrix (both need only the plan
+job) when mode is `full`, or when affected features intersect tiling /
 workspace-drag / pdf-annotations. Chromium installs share a GHA cache keyed on
 `requirements-dev.txt` + `install_browser.py`. Plan `reason` / features reach
 the aggregator via `env:` (`PLAN_REASON`, …); `e2e-result` calls
