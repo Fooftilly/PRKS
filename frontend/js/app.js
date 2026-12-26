@@ -2788,11 +2788,12 @@ async function prksEffectiveSearchResults(query, tag, options, signal, stale) {
 /** Tagged Folders with this device's pending renames, moves and deletions, each titled by its path. */
 async function prksEffectiveTaggedFolders(tagged) {
     if (!tagged.length) return tagged;
+    const deleted = prksPendingFolderDeletions(await prksDurableOperationsOrNone());
     const { rows, source } = await prksEffectiveFolderCatalogue(undefined, { withSource: true });
-    const ids = new Set(tagged.map(row => row.id));
-    const shown = source === 'unavailable' ? tagged : rows.filter(row => ids.has(row.id));
-    const byId = new Map((source === 'unavailable' ? tagged : rows).map(row => [row.id, row]));
-    return shown.map(row => ({ ...row, title: prksFolderPathLabel(row.id, byId) }));
+    // Only a catalogue that the server just gave proves that a tagged Folder is gone.
+    const byId = new Map((source === 'network' ? rows : tagged.concat(rows)).map(row => [row.id, row]));
+    return tagged.filter(row => byId.has(row.id) && !deleted.has(row.id))
+        .map(row => ({ ...byId.get(row.id), title: prksFolderPathLabel(row.id, byId) }));
 }
 
 function prksRenderRouteLoading(contentDiv, hash) {

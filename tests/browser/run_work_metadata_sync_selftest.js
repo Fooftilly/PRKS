@@ -1913,7 +1913,7 @@ async function pageRowsCarryEveryPendingEdit() {
     require('../../frontend/js/work-role-state.js');
     loadFrontendFunctions('js/app.js', ['prksEffectiveWorkRows', 'prksEffectiveWorkRowPersonNames', 'prksEffectiveWorkSummaryRows',
         'prksEffectiveBrowseRows', 'prksEffectiveSearchResults', 'prksEffectiveTaggedFolders',
-        'prksHydratePendingWorkMetadata']);
+        'prksDurableOperationsOrNone', 'prksHydratePendingWorkMetadata']);
     loadFrontendFunctions('js/components/folders.js', ['prksFolderPathLabel']);
     const store = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: createFakeIndexedDBFactory(), uuid });
     globalThis.prksSync = { store };
@@ -1945,13 +1945,21 @@ async function pageRowsCarryEveryPendingEdit() {
     globalThis.fetchTaggedFolders = async tag => (tag === 'T' ? [{ id: 'F-1', title: 'Old' }, { id: 'F-2', title: 'Gone' }] : []);
     let catalogue = { source: 'network', rows: [{ id: 'F-0', title: 'Shelf' }, { id: 'F-1', title: 'New', parent_id: 'F-0' }] };
     globalThis.prksEffectiveFolderCatalogue = async () => catalogue;
+    globalThis.prksPendingFolderDeletions = () => new Set();
     const tagged = async () => (await globalThis.prksEffectiveSearchResults('', 'T', {}, null, () => false))
         .folders.map(folder => [folder.id, folder.title]);
     assert.deepEqual(await tagged(), [['F-1', 'Shelf → New']], 'a tagged Folder has the edits of this device');
+    catalogue = { ...catalogue, source: 'cache' };
+    assert.deepEqual(await tagged(), [['F-1', 'Shelf → New'], ['F-2', 'Gone']],
+        'a cached catalogue does not hide a Folder that the server returned');
+    globalThis.prksPendingFolderDeletions = () => new Set(['F-2']);
+    assert.deepEqual(await tagged(), [['F-1', 'Shelf → New']], 'a Folder deleted on this device stays hidden');
+    globalThis.prksPendingFolderDeletions = () => new Set();
     catalogue = { source: 'unavailable', rows: [] };
     assert.deepEqual(await tagged(), [['F-1', 'Old'], ['F-2', 'Gone']]);
     delete globalThis.fetchTaggedFolders;
     delete globalThis.prksEffectiveFolderCatalogue;
+    delete globalThis.prksPendingFolderDeletions;
     for (const rows of [globalThis.prksEffectiveWorkSummaryRows([row]), globalThis.prksEffectiveBrowseRows([row], 'works-browse')]) {
         assert.deepEqual([rows[0].title, rows[0].year], ['New title', '2001']);
         assert.equal(rows[0].linked_authors, 'Ada Lovelace');
