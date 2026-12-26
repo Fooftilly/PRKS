@@ -4,6 +4,7 @@ import ownerResourceSource from '../../../../frontend/js/owner-resource.js?raw'
 import researchGraphSource from '../../../../frontend/js/components/research-graph.js?raw'
 import researchLinksSource from '../../../../frontend/js/research-links.js?raw'
 import tabContextSource from '../../../../frontend/js/tab-context.js?raw'
+import { nextTick } from 'vue'
 import { dismissRouteSurface, type RouteSurfaceOwner } from '../../route-surface/lifecycle'
 import { presentResearchGraph, resetResearchGraphSessionForTests } from './session'
 
@@ -44,10 +45,10 @@ beforeAll(() => {
 
 const settled = () => new Promise((resolve) => setTimeout(resolve))
 
-async function openGraph(data: object = snapshot) {
+async function openGraph(data: object = snapshot, focus = '') {
   load.mockResolvedValue({ snapshot: data, source: 'server', cachedAt: null })
-  presentResearchGraph({ owner: ctx, host: ctx.root, generation: ctx.generation, chrome, attach: {
-    routeGen: ctx.generation, stale: () => false, loadSnapshot: load,
+  presentResearchGraph({ owner: ctx, host: ctx.root, generation: ctx.generation, chrome, focus, attach: {
+    focus, routeGen: ctx.generation, stale: () => false, loadSnapshot: load,
   } })
   await settled()
   return page.prksGetResearchGraphDebug('main')!.cy
@@ -128,6 +129,54 @@ describe('the map', () => {
     expect([shown('concept:C1'), shown('e1'), shown('work:W1')]).toEqual(['none', 'none', 'element'])
     filter('concepts').click()
     expect(shown('concept:C1')).toBe('element')
+  })
+
+  const shown = (map: Map, id: string) => map.getElementById(id).style('display')
+  async function reopen(focus = '') {
+    dismissRouteSurface(ctx)
+    ctx.beginRoute({ name: 'concepts', params: {} })
+    ctx.beginRoute({ name: 'research-graph', params: {} })
+    return openGraph(snapshot, focus)
+  }
+
+  it('has the filters of the tab again after another page, until they are reset', async () => {
+    await openGraph()
+    expect(role('graph-filters-reset')).toBeNull()
+    filter('works').click()
+    filter('mentions').click()
+
+    let map = await reopen()
+    expect([filter('works').checked, filter('mentions').checked, filter('concepts').checked]).toEqual([false, false, true])
+    expect([shown(map, 'work:W1'), shown(map, 'concept:C1')]).toEqual(['none', 'element'])
+    await nextTick()
+    role('graph-filters-reset').click()
+    await nextTick()
+    expect([filter('works').checked, shown(map, 'work:W1'), role('graph-filters-reset')]).toEqual([true, 'element', null])
+    expect(document.activeElement).toBe(role('graph-filters-toggle'))
+
+    map = await reopen()
+    expect([filter('works').checked, shown(map, 'work:W1')]).toEqual([true, 'element'])
+  })
+
+  it('shows a focused record of a kind that is filtered out', async () => {
+    await openGraph()
+    filter('works').click()
+    const map = await reopen('work:W1')
+    expect([filter('works').checked, shown(map, 'work:W1')]).toEqual([true, 'element'])
+    await reopen()
+    expect(filter('works').checked).toBe(false)
+  })
+
+  it('opens without the people it showed earlier when they cannot be read', async () => {
+    await openGraph()
+    filter('people').click()
+    await settled()
+    load.mockReset()
+    load.mockRejectedValueOnce(new Error('offline'))
+    await reopen()
+    await settled()
+    expect(load.mock.calls.map(([people]) => people)).toEqual([true, false])
+    expect([filter('people').checked, role('graph-status').hidden]).toEqual([false, false])
   })
 
   it('keeps the chosen record and its neighbours clear until the choice is cleared', async () => {

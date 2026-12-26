@@ -1,6 +1,7 @@
 /**
  * Research Graph: read-only Cytoscape projection of canonical research relations.
- * Graph projection snapshot may be cached. Graph UI/layout state is never persisted.
+ * Graph projection snapshot may be cached. Graph UI/layout state is never persisted;
+ * a workspace tab remembers its filters while it is open.
  * Canonical graph state is never written by the Graph; edits happen on record pages.
  */
 (function (root) {
@@ -24,6 +25,13 @@
     };
 
     // One Cytoscape runtime per owner, stored on that owner's resource registry.
+
+    /** Filters set by hand, for each TabContext. */
+    const tabFilters = new WeakMap();
+
+    /** Focus never zooms past the size at which the map draws its labels. */
+    const FOCUS_MAX_ZOOM = 1;
+    const FOCUS_PADDING = 80;
 
     function esc(s) {
         if (typeof root.prksEscapeHtml === 'function') return root.prksEscapeHtml(s);
@@ -203,16 +211,34 @@
         return out;
     }
 
-    function nodeVisible(node, f) {
+    function nodeFilterKey(node) {
         const t = node && node.type;
         // A record that only a Project brings shows with the Projects choice alone.
-        if (t === 'project' || (node && node.via_projects)) return !!f.projects;
-        if (t === 'concept') return !!f.concepts;
-        if (t === 'position') return !!f.positions;
-        if (t === 'argument') return !!f.arguments;
-        if (t === 'work') return !!f.works;
-        if (t === 'person') return !!f.people;
-        return true;
+        if (t === 'project' || (node && node.via_projects)) return 'projects';
+        if (t === 'concept') return 'concepts';
+        if (t === 'position') return 'positions';
+        if (t === 'argument') return 'arguments';
+        if (t === 'work') return 'works';
+        if (t === 'person') return 'people';
+        return '';
+    }
+
+    function nodeVisible(node, f) {
+        const key = nodeFilterKey(node);
+        return !key || !!f[key];
+    }
+
+    /** Zoom and pan that show `box`, with padding, in a `width` by `height` canvas. */
+    function focusViewport(box, width, height) {
+        const zoom = Math.min(
+            FOCUS_MAX_ZOOM,
+            Math.max(1, width - 2 * FOCUS_PADDING) / Math.max(1, box.w),
+            Math.max(1, height - 2 * FOCUS_PADDING) / Math.max(1, box.h)
+        );
+        return {
+            zoom: zoom,
+            pan: { x: (width - zoom * (box.x1 + box.x2)) / 2, y: (height - zoom * (box.y1 + box.y2)) / 2 },
+        };
     }
 
     function edgeVisible(edge, f, visibleIds) {
@@ -1030,16 +1056,10 @@
             if (!cy || !id) return false;
             const el = cy.getElementById(id);
             if (!el || !el.length || el.empty()) return false;
-            try {
-                cy.animate({
-                    fit: { eles: el, padding: 80 },
-                    duration: 180,
-                });
-            } catch (_e) {
-                try {
-                    cy.fit(el, 80);
-                } catch (_e2) {}
-            }
+            const shown = el.closedNeighborhood().filter(function (part) {
+                return part.style('display') !== 'none';
+            });
+            cy.animate(Object.assign(focusViewport(shown.boundingBox(), cy.width(), cy.height()), { duration: 180 }));
             return true;
         }
 
@@ -1053,15 +1073,17 @@
                 cy.elements().unselect();
                 if (id) {
                     const el = cy.getElementById(id);
-                    if (el && el.length && !el.empty()) {
-                        el.select();
-                        if (!opts || opts.center !== false) centerNode(cy, id);
-                    }
+                    if (el && el.length && !el.empty()) el.select();
                 }
                 applySelectionContext(cy);
             }
             renderInspector();
             syncInspectorVisibility();
+            if (cy && (!opts || opts.center !== false)) {
+                // The inspector takes width from the map.
+                cy.resize();
+                centerNode(cy, id);
+            }
             return selectedId;
         }
 
@@ -1380,6 +1402,12 @@
                     rerunLayout();
                     return;
                 }
+                if (t.closest('[data-prks-role="graph-filters-reset"]')) {
+                    resetFilters();
+                    // The button goes when nothing is left to reset.
+                    focusRole('graph-filters-toggle');
+                    return;
+                }
                 if (t.closest('[data-prks-role="graph-filters-toggle"]')) {
                     toggleAuxPanel('filters');
                     return;
@@ -1450,29 +1478,48 @@
                     const key = el.getAttribute('data-graph-filter');
                     if (!key) return;
                     if (key === 'people') {
-                        void reloadGraph(!!el.checked);
+                        void reloadGraph(!!el.checked).then(function (shown) {
+                            if (shown) rememberFilter('people');
+                        });
                         return;
                     }
                     filters[key] = !!el.checked;
-                    const vis = applyGraphFilters(liveCy, snapshot, filters);
-                    updateGraphSummary(vis);
-                    const selectedNodeStillVisible =
-                        !selectedId ||
-                        vis.nodes.some(function (n) {
-                            return n.id === selectedId;
-                        });
-                    const selectedEdgeStillVisible =
-                        !selectedEdgeId ||
-                        vis.edges.some(function (e) {
-                            return e.id === selectedEdgeId;
-                        });
-                    if (!selectedNodeStillVisible || !selectedEdgeStillVisible) {
-                        clearGraphSelection();
-                    } else if (selectedId || selectedEdgeId) {
-                        applySelectionContext(liveCy);
-                    }
+                    rememberFilter(key);
+                    showFilteredGraph();
                 });
             });
+        }
+
+        function rememberFilter(key) {
+            if (ctx) tabFilters.set(ctx, Object.assign({}, tabFilters.get(ctx), { [key]: filters[key] }));
+        }
+
+        function showFilteredGraph() {
+            const vis = applyGraphFilters(liveCy, snapshot, filters);
+            updateGraphSummary(vis);
+            const selectedNodeStillVisible =
+                !selectedId ||
+                vis.nodes.some(function (n) {
+                    return n.id === selectedId;
+                });
+            const selectedEdgeStillVisible =
+                !selectedEdgeId ||
+                vis.edges.some(function (e) {
+                    return e.id === selectedEdgeId;
+                });
+            if (!selectedNodeStillVisible || !selectedEdgeStillVisible) {
+                clearGraphSelection();
+            } else if (selectedId || selectedEdgeId) {
+                applySelectionContext(liveCy);
+            }
+        }
+
+        function resetFilters() {
+            tabFilters.delete(ctx);
+            filters = Object.assign({}, routeFilters, { people: filters.people });
+            syncFilterInputs();
+            if (filters.people !== routeFilters.people) void reloadGraph(routeFilters.people);
+            else showFilteredGraph();
         }
 
         function graphStageMarkup() {
@@ -1644,11 +1691,11 @@
             if (!liveCy.nodes().length) applyFocusAfterLayout();
         }
 
-        function syncPeopleCheckbox() {
-            const el = queryRole('graph-filter-people') || (liveDom && liveDom.querySelector
-                ? liveDom.querySelector('[data-graph-filter="people"]')
-                : null);
-            if (el) el.checked = !!includePeople;
+        function syncFilterInputs() {
+            if (!liveDom || !liveDom.querySelectorAll) return;
+            Array.prototype.forEach.call(liveDom.querySelectorAll('[data-graph-filter]'), function (el) {
+                el.checked = !!filters[el.getAttribute('data-graph-filter')];
+            });
         }
 
         /* The Projects choice is a filter of this page. It needs the layer in the snapshot. */
@@ -1719,7 +1766,7 @@
                 unbindAll();
                 paintAdoptedBody(host, htmlOpts);
                 bindShell(host);
-                syncPeopleCheckbox();
+                syncFilterInputs();
                 syncProjectsCheckbox();
                 mountCytoscape(host);
                 applyProvenance(result);
@@ -1731,12 +1778,30 @@
                 if (typeof root.prksIsAbortError === 'function' && root.prksIsAbortError(e)) return false;
                 includePeople = prevPeople;
                 filters.people = prevPeople;
-                syncPeopleCheckbox();
-                statusMessage = e && e.code === 'graph_offline_unavailable'
-                    ? (wantPeople ? 'People-inclusive graph' : 'Core graph') + ' is not available offline on this device.'
-                    : reloadGraphFailureMessage(e);
+                syncFilterInputs();
+                statusMessage = variantFailureMessage(e, wantPeople);
                 renderStatusMessage();
                 return false;
+            }
+        }
+
+        function variantFailureMessage(e, people) {
+            return e && e.code === 'graph_offline_unavailable'
+                ? T(people ? 'graph.failure.peopleOffline' : 'graph.failure.coreOffline')
+                : reloadGraphFailureMessage(e);
+        }
+
+        /** The first snapshot. People that only an earlier choice asks for are left out when they cannot be read. */
+        async function loadFirstSnapshot(people, required) {
+            try {
+                return await loadSnapshot(people, options.signal);
+            } catch (e) {
+                if (!people || required || (typeof root.prksIsAbortError === 'function' && root.prksIsAbortError(e))) throw e;
+                const result = await loadSnapshot(false, options.signal);
+                statusMessage = variantFailureMessage(e, true);
+                includePeople = false;
+                filters.people = false;
+                return result;
             }
         }
 
@@ -1752,11 +1817,14 @@
         async function startOnce() {
             if (destroyed) return;
             const focus = String(options.focus || '');
-            includePeople = peopleRequiredForFocus(focus);
-            filters = Object.assign({}, DEFAULT_FILTERS);
-            filters.people = includePeople;
-            filters.projects = projectsRequiredForFocus(focus);
-            routeFilters = Object.assign({}, filters);
+            const peopleRequired = peopleRequiredForFocus(focus);
+            const chosen = tabFilters.get(ctx) || {};
+            routeFilters = Object.assign({}, DEFAULT_FILTERS, {
+                people: peopleRequired,
+                projects: projectsRequiredForFocus(focus),
+            });
+            includePeople = peopleRequired || !!chosen.people;
+            filters = Object.assign({}, routeFilters, chosen, { people: includePeople });
             pendingFocus = focus;
             statusMessage = '';
             selectedId = '';
@@ -1780,21 +1848,26 @@
             const originHost = container;
             bindShell(container);
             updateGraphSummary(null);
-            syncPeopleCheckbox();
+            syncFilterInputs();
             try {
-                const result = await loadSnapshot(includePeople, options.signal);
+                const result = await loadFirstSnapshot(includePeople, peopleRequired);
                 const data = result.snapshot;
                 if (destroyed || gen !== reloadGeneration) return;
                 if (!claimMount()) return;
                 snapshot = data;
-                filters.projects = projectsRequiredForFocus(focus, data);
+                routeFilters.projects = projectsRequiredForFocus(focus, data);
+                filters.projects = routeFilters.projects || !!chosen.projects;
+                // A focus shows its record, also when an earlier choice hides that kind.
+                const focusKey = nodeFilterKey(nodeById(data, focus));
+                if (focusKey) filters[focusKey] = true;
                 const htmlOpts = {
                     derivedOff: data.meta && data.meta.derived_note_edges_available === false,
                 };
                 paintAdoptedBody(originHost, htmlOpts);
+                syncFilterInputs();
                 syncProjectsCheckbox();
-                routeFilters = Object.assign({}, filters);
                 mountCytoscape(originHost);
+                renderStatusMessage();
                 applyProvenance(result);
             } catch (e) {
                 if (destroyed || gen !== reloadGeneration) return;
@@ -1942,6 +2015,7 @@
         prksGetResearchGraphDebug: prksGetResearchGraphDebug,
         reloadGraph: reloadGraph,
         peopleRequiredForFocus: peopleRequiredForFocus,
+        focusViewport: focusViewport,
         projectsRequiredForFocus: projectsRequiredForFocus,
         prksIsProjectsGraphLayer: isProjectsLayer,
         prksWithProjectsGraphLayer: withProjectsLayer,

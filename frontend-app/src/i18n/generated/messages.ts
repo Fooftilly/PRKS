@@ -1013,9 +1013,11 @@ export interface MessageParams {
   'graph.edge.subconceptOf': never
   'graph.emptyHelp': never
   'graph.emptyLinks': never
+  'graph.failure.coreOffline': never
   'graph.failure.load': never
   'graph.failure.offline': never
   'graph.failure.offlineHint': never
+  'graph.failure.peopleOffline': never
   'graph.failure.tooLarge': never
   'graph.failure.tooLargeShort': never
   'graph.failure.variantOffline': never
@@ -1032,6 +1034,7 @@ export interface MessageParams {
   'graph.filterChanges': { count: string | number }
   'graph.filteredEmpty': never
   'graph.filters': never
+  'graph.filtersReset': never
   'graph.find': never
   'graph.findPlaceholder': never
   'graph.fit': never
