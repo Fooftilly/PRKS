@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { browserPositionIntents } from './intents'
+import { browserPositionIntents, type PositionIntents } from './intents'
 import type { ModalConfirmOptions, ModalPromptOptions } from '../../modal/types'
 import type { PositionDetail } from './types'
 
@@ -189,6 +189,22 @@ describe('browserPositionIntents', () => {
     })
     await browserPositionIntents(owner, 1).editDescription(position())
     expect(editing).toEqual([true, true, true])
+    expect(owner.ui.positionEditing).toBe(false)
+  })
+
+  it.each<[string, (intents: PositionIntents) => Promise<void> | void]>([
+    ['New Position', intents => intents.create()],
+    ['New Argument', intents => intents.createArgument(position(), 'argument')],
+    ['New Stance', intents => intents.createArgument(position(), 'stance')],
+    ['Delete', intents => intents.remove(position())],
+  ])('holds the reconnect refresh off while %s is open', async (_name, open) => {
+    const owner = detailOwner()
+    const held: boolean[] = []
+    const dialog = async () => { held.push(owner.ui.positionEditing); return null }
+    window.prksPromptTextDialog = dialog
+    window.prksConfirmDestructive = dialog as unknown as typeof window.prksConfirmDestructive
+    await open(browserPositionIntents(owner, 1))
+    expect(held).toEqual([true])
     expect(owner.ui.positionEditing).toBe(false)
   })
 

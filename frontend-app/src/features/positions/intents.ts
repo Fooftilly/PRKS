@@ -119,12 +119,12 @@ export function browserPositionIntents(
     }
   }
 
-  /* A reconnect refresh would end this page's generation, and the open draft with it. */
-  async function edit(position: PositionDetail, field: 'name' | 'description', copy: EditCopy): Promise<void> {
+  /* A reconnect refresh would end this page's generation, and what the user typed with it. */
+  async function holdRefresh(run: () => Promise<void>): Promise<void> {
     const ui = owner?.ui
     if (ui) ui.positionEditing = true
     try {
-      await editField(position, field, copy)
+      await run()
     } finally {
       if (ui && owner?.isCurrent?.(generation)) ui.positionEditing = false
     }
@@ -136,15 +136,15 @@ export function browserPositionIntents(
   }
 
   /* A finished edit navigates, which ends this generation and any dialog of it still open. */
-  const alone = (run: () => Promise<void>) => oneDialogPerOwner(owner, generation, run)
+  const alone = (run: () => Promise<void>) => oneDialogPerOwner(owner, generation, () => holdRefresh(run))
 
   const intents: PositionIntents = {
-    rename: position => edit(position, 'name', {
+    rename: position => editField(position, 'name', {
       title: t('positions.dialog.renameTitle'),
       failure: t('positions.dialog.couldNotRename'),
     }),
 
-    editDescription: position => edit(position, 'description', {
+    editDescription: position => editField(position, 'description', {
       title: t('positions.detail.description'),
       message: t('positions.dialog.markdown'),
       multiline: true,
@@ -250,6 +250,7 @@ export function browserPositionIntents(
   }
   return {
     ...intents,
+    create: () => holdRefresh(intents.create),
     rename: position => alone(() => intents.rename(position)),
     editDescription: position => alone(() => intents.editDescription(position)),
     remove: position => alone(() => intents.remove(position)),
