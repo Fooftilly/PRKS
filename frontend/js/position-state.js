@@ -95,6 +95,17 @@
         return values;
     }
 
+    /** The unsent edit of each field that a save was measured on, or `null` for none. */
+    function positionSaveExpected(positionId, fields, operations) {
+        const own = unsettled(operations, 'SET_POSITION_FIELD', positionId);
+        const expected = {};
+        fields.forEach(function (field) {
+            const op = own.find(row => row.payload && row.payload.field === field);
+            expected[field] = op ? op.op_id : null;
+        });
+        return expected;
+    }
+
     function applyFields(row, values) {
         if (!row || !values.size) return row;
         const out = Object.assign({}, row);
@@ -401,9 +412,9 @@
         return op;
     }
 
-    async function savePositionFieldsDurably(positionId, changes, base) {
+    async function savePositionFieldsDurably(positionId, changes, base, expected) {
         const runtime = sync();
-        const written = await runtime.store.savePositionFields(positionId, changes, base);
+        const written = await runtime.store.savePositionFields(positionId, changes, base, expected);
         await refreshPendingPositionNames();
         if (typeof runtime.changed === 'function') runtime.changed();
         return written;
@@ -507,6 +518,7 @@
         prksAcknowledgedPositionBase: acknowledgedPositionBase,
         prksDirtyPositionFields: dirtyPositionFields,
         prksCreatePositionDurably: createPositionDurably,
+        prksPositionSaveExpected: positionSaveExpected,
         prksSavePositionFieldsDurably: savePositionFieldsDurably,
         prksDeletePositionDurably: deletePositionDurably,
         prksPositionCreateSyncHandler: createHandler,

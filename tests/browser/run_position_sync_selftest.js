@@ -321,6 +321,22 @@ async function anOfflineBaseIsThePairReadTogether() {
         globalThis.updatePosition(id, { name: "Again" }, { shown: { name: "Read later" } }),
         error => error.code === "changed_elsewhere" && error.current === "Typed",
         "this device's unsent rename is the current value");
+
+    /* Another tab queues a rename while this Save reads its base. */
+    const readRecord = globalThis.prksAcknowledgedPositionBase;
+    globalThis.prksAcknowledgedPositionBase = async (...args) => {
+        const pair = await readRecord(...args);
+        const [mine] = await store.listOperations();
+        if (mine.payload.value === "Typed") {
+            await store.savePositionFields(id, { name: "Other tab" }, { name: { value: "Read later", revision: 3 } });
+        }
+        return pair;
+    };
+    await assert.rejects(
+        globalThis.updatePosition(id, { name: "Mine" }, { shown: { name: "Typed" } }),
+        error => error.code === "changed_elsewhere" && error.current === "Other tab");
+    assert.deepEqual((await store.listOperations()).map(op => op.payload.value), ["Other tab"]);
+    globalThis.prksAcknowledgedPositionBase = readRecord;
     delete globalThis.prksSync;
 
     /* Online, a revision that moves during the record read leaves no pair. */

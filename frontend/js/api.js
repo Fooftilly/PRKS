@@ -1501,9 +1501,12 @@ async function updatePosition(id, payload, options) {
     }
     const changes = prksDirtyPositionFields(id, draft, base, ops);
     if (!Object.keys(changes).length) return { id: id };
+    const expected = prksPositionSaveExpected(id, Object.keys(changes).filter(field => typeof shown[field] === 'string'), ops);
     try {
-        await prksSavePositionFieldsDurably(id, changes, base);
+        await prksSavePositionFieldsDurably(id, changes, base, expected);
     } catch (error) {
+        // Another tab changed the queued edit since `ops` was read: measure again.
+        if (error && error.prksBusyForeign) return updatePosition(id, payload, options);
         throw new Error(prksPositionSaveMessage(error, 'localSave.position.failed.save'));
     }
     return { id: id };

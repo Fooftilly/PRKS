@@ -12,7 +12,7 @@ from urllib.parse import urlparse
 from playwright.sync_api import expect
 
 from tests.e2e.fixtures import seed_positions_library
-from tests.e2e.harness import AppServer, open_app_page, require_chromium
+from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
 
 
 def load_tests(loader, standard_tests, pattern):
@@ -396,6 +396,6 @@ class PositionsRouteSurfaceTests(unittest.TestCase):
         page.locator("#prks-modal-confirm-ok").click()
         page.wait_for_url("**#/positions")
         expect(page.locator("#prks-position-rows")).not_to_contain_text(server.ids["position_b_name"])
-        page.wait_for_function(
-            "async (id) => (await fetch('/api/positions/' + id)).status === 404", arg=server.ids["position_b"]
+        wait_for_async(
+            page, "async (id) => (await fetch('/api/positions/' + id)).status === 404", arg=server.ids["position_b"]
         )
