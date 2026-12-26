@@ -518,6 +518,12 @@ class DurableConceptTests(unittest.TestCase):
             "() => prksSync.store.listOperations().then(rows => (rows.find("
             "  o => o.operation === 'SET_CONCEPT_PARENTS') || {}).server_result)")
         self.assertEqual(state['code'], 'CONCEPT_CYCLE')
+        parents = page.locator("section[aria-labelledby=prks-concept-parents-h]")
+        for _ in ("the open page", "after a reload"):
+            page.locator("[data-prks-role=refused-change]").filter(
+                has_text="inside one of its own subconcepts").wait_for()
+            parents.get_by_text("Top-level concept").wait_for()
+            page.reload()
         self.assertEqual(require(self.db_for(server).run(concept_commands.detail, parent))['parents'], [])
 
     # ---- deletion -----------------------------------------------------------
@@ -784,6 +790,7 @@ class ConceptDefinitionTwoTabTests(unittest.TestCase):
             return !!hint && hint.textContent.indexOf('changed in another tab') !== -1;
         }""")
         page_b.locator('#prks-modal-confirm-cancel').click()
+        page_b.locator('#prks-modal-unsaved-confirm-discard').click()
         # B now shows A's text rather than the original it was painting.
         o._wait_content_contains(page_b, 'Def A')
         self.assertEqual(self.queued_definitions(page_b), [])

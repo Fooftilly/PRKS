@@ -93,7 +93,7 @@ function isTagsEarlyRequest(
 
 /**
  * Paint one owner's Tags vocabulary page. The coordinator has already loaded
- * `fetchTags({ used: true })`. Vue does not fetch it.
+ * `fetchTags({ usage: true })`. Vue does not fetch it.
  */
 export function presentTags(input: TagsPresentInput): void {
   if (!input || !input.owner || typeof input.owner !== 'object') return

@@ -696,6 +696,21 @@ class AffectedMappingTests(unittest.TestCase):
         self.assertTrue(globs)
         self.assertEqual(sorted(policy.FRONTEND_UNIT_TEST_PATHS), sorted("frontend-app/" + g for g in globs))
 
+    def test_vitest_files_that_set_the_time_zone_run_in_a_process(self):
+        """In a worker thread, a new ``TZ`` changes nothing and the test can pass without its zone."""
+        app = Path(__file__).resolve().parents[1] / "frontend-app"
+        listed = require(re.search(
+            r"processTests = \[([^\]]*)\]", (app / "vite.config.ts").read_text(encoding="utf-8")))
+        process_tests = set(re.findall(r"'([^']+)'", listed.group(1)))
+        for name in process_tests:
+            self.assertTrue((app / name).is_file(), name)
+        setters = {
+            path.relative_to(app).as_posix() for path in (app / "src").rglob("*.test.ts")
+            if re.search(r"env\.TZ\b|'TZ'", path.read_text(encoding="utf-8"))
+        }
+        self.assertTrue(setters)
+        self.assertEqual(setters - process_tests, set())
+
     def test_unmapped_vue_screen_is_full_ci(self):
         screen = "frontend-app/src/components/Works.vue"
         rule, feats, skip, _note = policy.match_affected_path(screen)

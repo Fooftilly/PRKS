@@ -61,11 +61,17 @@ def maintenance_connection(conninfo: str, *, actor: Optional[str] = None,
             conn.execute("SELECT set_config(%s, %s, false)", (name, value))
         yield conn
     finally:
-        try:
-            if not conn.closed and conn.info.transaction_status == psycopg.pq.TransactionStatus.IDLE:
-                conn.execute("SELECT pg_advisory_unlock_all()")
-        except psycopg.Error as exc:
-            record_privilege_refusal(exc, actor, library_id)
+        if not conn.closed and conn.info.transaction_status == psycopg.pq.TransactionStatus.IDLE:
+            release_locks(conn, actor, library_id)
+        conn.close()
+
+
+def release_locks(conn: psycopg.Connection[Any], actor: Optional[str], library_id: Optional[str]) -> None:
+    """Release every advisory lock ``conn`` holds; closes it when that fails, which frees them too."""
+    try:
+        conn.execute("SELECT pg_advisory_unlock_all()")
+    except psycopg.Error as exc:
+        record_privilege_refusal(exc, actor, library_id)
         conn.close()
 
 

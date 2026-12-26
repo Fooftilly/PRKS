@@ -19,7 +19,9 @@ import subprocess
 import sys
 import threading
 from typing import Any
+from unittest import mock
 
+from backend.domain.maintenance import restore, staging
 from backend.jobs import queue
 from backend.jobs.runner import Outcome, run_job
 from tests.pg.jobs_fixtures import LEASE
@@ -79,6 +81,29 @@ class KillAfterCommitTests(RestoreTestCase, RebuildTestCase):  # pyright: ignore
                         " WHERE a.work_id = %s", (kept,))
         self.assertEqual(text, [{"status": "indexed", "text": "bernoulli numbers\n"}])
         self.assertNotIn(later, self.work_ids())
+
+
+class ReleaseTests(RestoreTestCase, RebuildTestCase):  # pyright: ignore[reportIncompatibleMethodOverride]  # MRO picks the first base
+    def test_the_rebuild_runs_while_the_restore_still_drops_its_staging_schema(self) -> None:
+        kept = self.pdf_work("Analytical engine", "bernoulli numbers", "a.pdf")
+        self.run_jobs()
+        archive = self.backup().path
+        outcomes: list[Outcome] = []
+
+        def drop_after_the_rebuild(conn: Any, run_id: Any) -> None:
+            self.sql("DELETE FROM prks.jobs WHERE kind <> 'derived.rebuild'")
+            job = queue.claim(self.db, "worker", lease=LEASE)
+            assert job is not None
+            outcomes.append(run_job(self.db, job, registry=self.registry(), lease=LEASE))
+            staging.drop_staging(conn, run_id)
+
+        with mock.patch.object(restore, "drop_staging", drop_after_the_rebuild):
+            self.restore(archive)
+        self.assertEqual(outcomes, [Outcome.SUCCEEDED])
+        searched = self.sql("SELECT work_id FROM derived.work_search WHERE library_id = %s",
+                            (self.actor.library_id,))
+        self.assertEqual([row["work_id"] for row in searched], [kept])
+        self.assertEqual(self.staging_schemas(), [])
 
 
 class LongJobTests(RestoreTestCase, RebuildTestCase):  # pyright: ignore[reportIncompatibleMethodOverride]  # MRO picks the first base

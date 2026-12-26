@@ -109,6 +109,14 @@
             root.prksWorkMetaSessionStill(ctx, workId, session);
     }
 
+    /* A tab shows its Work's title also while another pane has the panel. */
+    function retitleTabs(ctx, state) {
+        if (typeof root.prksRetitleRecordRoute !== 'function') return;
+        const work = root.prksEffectiveWorkMetadata(ctx.getEntity('work'), state.operations);
+        root.prksRetitleRecordRoute('#/works/' + encodeURIComponent(state.workId),
+            String(work.title || '').trim() || 'File');
+    }
+
     /** Acknowledged Work + durable pending edits, for the read-only card. */
     async function repaintDisplay(ctx, state) {
         const host = document.querySelector('[data-prks-role="work-bib-rows"]');
@@ -164,6 +172,7 @@
         const rows = await root.prksRefreshPendingWorkMetadata();
         if (!live(ctx, state) || paintVersion !== state.paintVersion) return;
         state.operations = root.prksWorkMetadataFieldOperations(rows, state.workId);
+        retitleTabs(ctx, state);
         if (!owns(ctx, state)) return;
         await repaintDisplay(ctx, state);
         const panel = panelOf();

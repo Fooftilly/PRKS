@@ -3,7 +3,7 @@
 :class:`Worker` is the loop one worker runs: wait until the process may
 claim, then claim and run one job at a time until stopped. Between jobs it
 waits for a ``NOTIFY prks_jobs`` (every enqueue sends one at COMMIT), with a
-poll as the fallback, and on each idle tick it runs the reaper, the idle
+poll as the fallback (sooner after a job a Library in maintenance refused), and on each idle tick it runs the reaper, the idle
 tasks of its registry (each lane's periodic enqueue) and, at most once per
 interval, enqueues the deduplicated ``jobs.prune`` and ``sessions.prune``. A worker that never
 runs out of jobs still ticks between them, at most once per poll interval.
@@ -86,7 +86,7 @@ from backend.jobs.diagnostics import WorkerStats
 from backend.jobs.handlers import REGISTRY, HandlerRegistry
 from backend.jobs.prune import PRUNE_KIND  # importing it registers jobs.prune
 from backend.jobs.queue import DEFAULT_BACKOFF, DEFAULT_LEASE, Backoff, ClaimedJob
-from backend.jobs.runner import JobRun, Outcome, run_job
+from backend.jobs.runner import MAINTENANCE_DELAY, JobRun, Outcome, run_job
 from backend.runtime import security_events
 from backend.storage.errors import StorageRootError
 from backend.storage.file_lock import SharedFileLock
@@ -131,6 +131,7 @@ class StartRefused(Exception):
 _COUNTER = {
     Outcome.SUCCEEDED: "succeeded",
     Outcome.RETRYING: "retried",
+    Outcome.RELEASED: "released",
     Outcome.CANCELLED: "cancelled",
     Outcome.FAILED: "failed",
     Outcome.LOST: "lost",
@@ -237,6 +238,8 @@ class Worker:
         # either begins before the stop (and gets the grace period) or never.
         # Never taken in a signal handler (see SignalStop).
         self._begin_lock = threading.Lock()
+        # Monotonic time by which every job that a maintenance refusal gave back is due.
+        self._given_back_due: Optional[float] = None
         self._last_prune: Optional[float] = None
         self._last_tick: Optional[float] = None
         self.started = threading.Event()  # the start check passed; the worker claims
@@ -279,8 +282,15 @@ class Worker:
                         self._idle_tick()  # a busy worker still reaps and schedules
                     continue
                 self._idle_tick()
+                wait = poll
+                if self._given_back_due is not None:
+                    # No NOTIFY announces a job that becomes claimable again.
+                    wait = min(poll, self._given_back_due - time.monotonic())
+                    if wait <= 0:
+                        self._given_back_due = None
+                        continue
                 self.idle.set()
-                self._wake.wait(poll)
+                self._wake.wait(wait)
                 self.idle.clear()
         finally:
             listener.close()
@@ -358,6 +368,8 @@ class Worker:
                     backoff=self.settings.backoff, on_start=begin,
                 )
                 self.stats.add(_COUNTER[outcome])
+                if outcome is Outcome.RELEASED:
+                    self._given_back_due = time.monotonic() + MAINTENANCE_DELAY.total_seconds()
             except DatabaseError as exc:  # the outcome could not be recorded; the lease expires
                 self._error("record", exc, job)
             finally:

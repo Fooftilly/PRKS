@@ -212,7 +212,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initPrksConnectivityIndicator();
     initPrksPdfLastPageVisibilityFlush();
     initPrksConceptDetailReturnRefresh();
-    initPrksRefusedRenameRepaint();
+    initPrksRefusedEditRepaint();
     initMobileWorkNotesLayoutSync();
     if (typeof initPrksHintUi === 'function') initPrksHintUi();
     if (typeof initModalCloseUi === 'function') initModalCloseUi();
@@ -470,18 +470,19 @@ function initPrksConceptDetailReturnRefresh() {
 }
 
 /**
- * A refused rename stops naming its Concept or Group (#661). The shared name
- * overlay drops it, and a detail page, index or Graph that showed the refused
- * name repaints with the name the server kept.
+ * A refused rename stops naming its Concept or Group (#661), and refused
+ * parents stop showing on a Concept. The shared name overlay drops the name,
+ * and a detail page, index or Graph that showed the refused value repaints
+ * with what the server kept.
  */
-function initPrksRefusedRenameRepaint() {
-    if (window.__prksRefusedRenameRepaintBound) return;
+function initPrksRefusedEditRepaint() {
+    if (window.__prksRefusedEditRepaintBound) return;
     if (typeof prksSync === 'undefined' || !prksSync || typeof prksSync.subscribe !== 'function') return;
-    window.__prksRefusedRenameRepaintBound = true;
+    window.__prksRefusedEditRepaintBound = true;
     prksSync.subscribe(function (event) {
         const op = event && event.refused;
-        if (!op || typeof prksRefusedRename !== 'function' || !prksRefusedRename(op)) return;
-        void prksRepaintRefusedRename(op);
+        if (!op || typeof prksRefusedEdit !== 'function' || !prksRefusedEdit(op)) return;
+        void prksRepaintRefusedEdit(op);
     });
 }
 
@@ -534,16 +535,16 @@ function prksFlushDeferredRefusalRepaints(ctx, generation) {
     const deferred = ctx.__prksDeferredRefusals;
     ctx.__prksDeferredRefusals = null;
     if (!deferred || deferred.generation !== generation) return;
-    deferred.ops.forEach(op => prksRepaintRefusedRenameIn(ctx, op));
+    deferred.ops.forEach(op => prksRepaintRefusedEditIn(ctx, op));
 }
 
-function prksRepaintRefusedRenameIn(ctx, op) {
+function prksRepaintRefusedEditIn(ctx, op) {
     const route = ctx.lastResolvedRoute;
     if (!route) {
         if (ctx.route) prksDeferRefusalRepaint(ctx, op);
         return;
     }
-    const concept = op.operation === 'SET_CONCEPT_IDENTITY';
+    const concept = op.operation === 'SET_CONCEPT_IDENTITY' || op.operation === 'SET_CONCEPT_PARENTS';
     /* People routes render Group chips from a projection read at load. A
      * same-route refresh keeps search. */
     const reproject = concept ? ['concepts'] : ['people-groups', 'people', 'people-role'];
@@ -564,11 +565,11 @@ function prksRepaintRefusedRenameIn(ctx, op) {
     }
 }
 
-async function prksRepaintRefusedRename(op) {
-    const concept = op.operation === 'SET_CONCEPT_IDENTITY';
-    if (concept && typeof prksRefreshPendingConceptNames === 'function') await prksRefreshPendingConceptNames();
+async function prksRepaintRefusedEdit(op) {
+    const renamed = op.operation === 'SET_CONCEPT_IDENTITY';
+    if (renamed && typeof prksRefreshPendingConceptNames === 'function') await prksRefreshPendingConceptNames();
     if (typeof prksForEachMountedTabContext !== 'function') return;
-    prksForEachMountedTabContext(ctx => prksRepaintRefusedRenameIn(ctx, op));
+    prksForEachMountedTabContext(ctx => prksRepaintRefusedEditIn(ctx, op));
 }
 
 /** Whether unsettled Concept parent edits require names from the catalogue. */
@@ -576,7 +577,7 @@ function prksConceptDetailNeedsCatalogue(ops) {
     // The catalogue supplies names only when pending parent-set operations
     // add/relink Concept parents or children. With no such operation, the
     // acknowledged detail already names those relationships. This predicate
-    // must match concept-state.js pendingParents() (including conflicted rows).
+    // must match concept-state.js pendingParents(), or read more.
     return Array.isArray(ops) && ops.some(op => op &&
         op.entity_type === 'concept' && op.operation === 'SET_CONCEPT_PARENTS' &&
         op.status !== 'acknowledged');
@@ -1740,10 +1741,9 @@ async function prksEffectivePersonGroupRecord(group) {
             ? prksEffectivePeople(people, ops) || people : people, catalogue);
 }
 
-/** A Group that exists only because of an unsynchronized creation. */
-async function prksPendingCreatedPersonGroup(groupId) {
+/** A Group that exists only because of an unsynchronized creation in `ops`. */
+async function prksPendingCreatedPersonGroup(groupId, ops) {
     if (typeof prksPendingPersonGroupCreates !== 'function') return null;
-    const ops = await prksDurableOperationsOrNone();
     const op = prksPendingPersonGroupCreates(ops).find(row => row.entity_id === groupId);
     if (!op) return null;
     const row = prksPersonGroupRowFromOp(op);
@@ -1789,7 +1789,7 @@ async function prksPersonRecordFor(personId) {
     }
     /* A merged-away Person's key holds a redirect to the Person kept, not this record. */
     if (cached && prksMergedPersonTarget(personId, cached)) return null;
-    if (!cached) return await prksPendingCreatedPerson(personId);
+    if (!cached) return prksPendingCreatedPerson(personId, await prksDurableOperationsOrNone());
     return await prksEffectivePersonRecord(cached);
 }
 
@@ -1814,7 +1814,7 @@ async function prksPersonGroupRecordFor(groupId) {
     if (!cached) {
         /* The server cannot have a group whose creation is still queued, so
          * a read would only answer 404. */
-        const pending = await prksPendingCreatedPersonGroup(groupId);
+        const pending = await prksPendingCreatedPersonGroup(groupId, await prksDurableOperationsOrNone());
         if (pending) return pending;
         try {
             const result = await prksOfflineReadEntity('person-group', groupId,
@@ -2404,14 +2404,11 @@ function prksResolveOfflinePerson(offlineResult, personId) {
     return { person: null, unavailable: true };
 }
 
-async function prksPendingCreatedPerson(personId) {
-    if (typeof prksSync === 'undefined' || !prksSync || !prksSync.store ||
-        typeof prksPendingPersonDetail !== 'function') {
-        return null;
-    }
+/** A Person that exists only because of an unsynchronized creation in `ops`. */
+function prksPendingCreatedPerson(personId, ops) {
+    if (typeof prksPendingPersonDetail !== 'function') return null;
     try {
-        const ops = await prksSync.store.listOperations();
-        const op = (ops || []).find(row => row && row.operation === 'CREATE_PERSON' &&
+        const op = ops.find(row => row && row.operation === 'CREATE_PERSON' &&
             row.entity_id === personId && row.status !== 'acknowledged');
         let detail = op ? prksPendingPersonDetail(op) : null;
         /* Created offline and then edited offline, before either reached the
@@ -2686,9 +2683,9 @@ function prksPresentVueRoute(ctx, contentDiv, feature, fields) {
     return prksDeliverVueRoute(host, request);
 }
 
-/** A used-tag cloud may hide locally merged/deleted sources, but must
- * not include unassigned pending Tag creations from the full catalogue. */
-async function prksEffectiveUsedTags(rows) {
+/** The Tags page hides locally merged/deleted Tags. A Tag created here joins
+ * once the server has it: until then its counts are unknown. */
+async function prksEffectiveTagUsage(rows) {
     if (!Array.isArray(rows)) return rows;
     const ops = await prksDurableOperationsOrNone();
     const hidden = new Set([
@@ -2699,7 +2696,7 @@ async function prksEffectiveUsedTags(rows) {
 }
 
 /**
- * Refetch used tags and repaint this owner only. Alias add/remove passes
+ * Refetch the tags and repaint this owner only. Alias add/remove passes
  * `resume` for the alias or merge dialog that is still open. A closed dialog
  * is not resumed, and a newer dialog is not cleared. A generation that is no
  * longer current does not paint.
@@ -2711,9 +2708,9 @@ async function prksReloadTagsVocabulary(ctx, generation, resume) {
     const route = ctx.lastResolvedRoute || ctx.route;
     if (!route || route.name !== 'tags') return false;
     const errorOwner = {};
-    const rawTags = await fetchTags({ used: true, errorOwner: errorOwner });
+    const rawTags = await fetchTags({ usage: true, errorOwner: errorOwner });
     if (!ctx.isCurrent(generation)) return false;
-    const tags = await prksEffectiveUsedTags(rawTags);
+    const tags = await prksEffectiveTagUsage(rawTags);
     if (!ctx.isCurrent(generation)) return false;
     const live = ctx.lastResolvedRoute || ctx.route;
     if (!live || live.name !== 'tags' || !ctx.root || !ctx.root.isConnected) return false;
@@ -3698,7 +3695,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     resolvedGroup.group = null;
                 }
                 if (groupUnsent) {
-                    const pendingGroup = await prksPendingCreatedPersonGroup(groupId);
+                    const pendingGroup = await prksPendingCreatedPersonGroup(groupId, groupOps);
                     if (stale()) return;
                     resolvedGroup.group = pendingGroup;
                     resolvedGroup.unavailable = !pendingGroup;
@@ -4018,11 +4015,11 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 break;
             }
             case 'tags': {
-                // The coordinator loads used tags. Vue paints the cloud and the
-                // alias, merge, and delete controls. It does not fetch.
-                const rawTags = await fetchTags({ used: true, signal: routeSignal });
+                // The coordinator loads every tag with its counts. Vue paints
+                // the lists and the edit and merge controls. It does not fetch.
+                const rawTags = await fetchTags({ usage: true, signal: routeSignal });
                 if (stale()) return;
-                const tags = await prksEffectiveUsedTags(rawTags);
+                const tags = await prksEffectiveTagUsage(rawTags);
                 if (stale()) return;
                 prksPresentVueRoute(ctx, contentDiv, 'tags', {
                     tags: tags,
@@ -5003,8 +5000,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     resolvedPerson.person = null;
                 }
                 if (personUnsent) {
-                    const pendingPerson = await prksPendingCreatedPerson(personId);
-                    if (stale()) return;
+                    const pendingPerson = prksPendingCreatedPerson(personId, personOps);
                     resolvedPerson.person = pendingPerson;
                     resolvedPerson.unavailable = !pendingPerson;
                 }

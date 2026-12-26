@@ -189,6 +189,38 @@ class BrowseOfflineTests(unittest.TestCase):
 
     # ---- cached rendering ---------------------------------------------------
 
+    def test_a_card_click_selects_and_a_failed_status_change_says_so(self):
+        def seed(root):
+            _seed_bulk_selection(root)
+            return _seed_bulk_selection(root)
+
+        _, page, _, _ = self.start(seed)
+        self.progress(page)
+        page.locator(".prks-work-select-btn:visible").first.click()
+        cards = page.locator(".project-card--work-card:visible")
+        route = page.evaluate("() => location.hash")
+        cards.nth(0).locator(".card-title").click()
+        cards.nth(1).locator(".work-card__thumb").click()
+        checked = page.locator(".work-card__checkbox:checked")
+        self.assertEqual(checked.count(), 2)
+        cards.nth(1).locator(".card-title").click(modifiers=["ControlOrMeta"])
+        page.wait_for_function("() => document.querySelectorAll('#prks-workspace-tabs [role=tab]').length === 2")
+        self.assertEqual((checked.count(), page.evaluate("() => location.hash")), (2, route))
+
+        page.locator('[data-bulk-open="status"]').click()
+        page.locator(".prks-bulk-sheet__body [data-value='Paused']").click()
+        apply = page.locator("[data-bulk-apply]")
+        error = page.locator(".prks-bulk-sheet__error")
+        page.route("**/api/works/bulk", lambda route: route.fulfill(
+            status=500, content_type="application/json", body='{"error": "internal detail"}'))
+        apply.click()
+        error.get_by_text("Could not update the selected files.", exact=True).wait_for()
+        page.unroute("**/api/works/bulk")
+        page.route("**/api/works/bulk", lambda route: route.abort())
+        apply.click()
+        error.get_by_text("PRKS did not answer.").wait_for()
+        self.assertEqual(checked.count(), 2)
+
     def test_bulk_tags_fit_above_a_panned_keyboard(self):
         from backend.domain.organization import tag_commands
         from backend.storage.config import StorageConfig

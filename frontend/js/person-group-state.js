@@ -45,10 +45,10 @@
         return typeof field === 'string' && FIELDS.indexOf(field) !== -1;
     }
 
-    function refusedRename(op) {
-        const rule = root.prksRefusedRename ||
+    function refusedEdit(op) {
+        const rule = root.prksRefusedEdit ||
             (typeof module !== 'undefined' && module.exports && typeof require === 'function'
-                ? require('./local-store.js').prksRefusedRename : null);
+                ? require('./local-store.js').prksRefusedEdit : null);
         return !!rule && rule(op);
     }
 
@@ -58,7 +58,7 @@
             (Array.isArray(operation) ? operation.indexOf(op.operation) !== -1
                 : op.operation === operation) &&
             (groupId == null || op.entity_id === groupId) &&
-            op.status !== 'acknowledged' && !refusedRename(op));
+            op.status !== 'acknowledged' && !refusedEdit(op));
     }
 
     /* ---- construction ---- */

@@ -31,7 +31,7 @@ HEAVY = {
     "pyright": (
         "Set up Node.js",
         "Set up Python for PostgreSQL and identity type imports",
-        "Install pinned PostgreSQL and identity type dependencies",
+        "Install the packages that the checked code imports",
         "Run Pyright data-flow checks",
         "Run Pyright typed slice (backend, prks_app.py, scripts, tests; standard)",
     ),

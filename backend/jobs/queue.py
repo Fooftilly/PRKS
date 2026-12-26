@@ -571,11 +571,12 @@ WITH cur AS (
 UPDATE prks.jobs j
    SET state = CASE WHEN cur.stale OR cur.twin THEN 'cancelled' ELSE 'queued' END,
        attempts = CASE WHEN cur.stale OR cur.twin THEN j.attempts ELSE GREATEST(j.attempts - 1, 0) END,
-       run_after = CASE WHEN cur.stale OR cur.twin THEN j.run_after ELSE now() END,
+       run_after = CASE WHEN cur.stale OR cur.twin THEN j.run_after
+                        ELSE now() + make_interval(secs => %(delay)s) END,
        finished_at = CASE WHEN cur.stale OR cur.twin THEN now() ELSE NULL END,
        last_error = CASE WHEN cur.stale THEN 'library_epoch_changed'
-                         WHEN cur.twin THEN 'worker_stopped'
-                         ELSE j.last_error END,
+                         WHEN cur.twin THEN COALESCE(%(error)s, 'worker_stopped')
+                         ELSE COALESCE(%(error)s, j.last_error) END,
        lease_id = NULL, locked_by = NULL, locked_until = NULL
   FROM cur
  WHERE j.id = cur.id AND j.lease_id = %(lease_id)s AND j.state = 'running'
@@ -583,14 +584,23 @@ RETURNING j.state
 """
 
 
-def release(db: Database, job: ClaimedJob) -> Optional[JobState]:
-    """Give the job back on a graceful stop; the new state, or ``None`` when the lease is lost.
+def release(db: Database, job: ClaimedJob, *, error: Optional[str] = None,
+            delay: timedelta = timedelta(0)) -> Optional[JobState]:
+    """Give the job back when it could not run; the new state, or ``None`` when the lease is lost.
 
-    The job returns to ``queued`` at once without spending the attempt this
-    claim counted (a stop is not a failure), or is ``cancelled`` when the
-    Library's epoch moved on or a twin is queued.
+    The job returns to ``queued``, claimable after ``delay``, without
+    spending the attempt this claim counted (a worker stop or a Library in
+    maintenance is not the job's failure), or is ``cancelled`` when the
+    Library's epoch moved on or a twin is queued. ``error`` is the code to
+    record (see :func:`error_code`), if any.
     """
-    return _settle(db, _RELEASE_SQL, {"id": job.id, "lease_id": job.lease_id})
+    params = {
+        "id": job.id,
+        "lease_id": job.lease_id,
+        "error": None if error is None else _check_error(error),
+        "delay": _seconds(delay),
+    }
+    return _settle(db, _RELEASE_SQL, params)
 
 
 def _settle(db: Database, statement: LiteralString, params: Mapping[str, Any]) -> Optional[JobState]:

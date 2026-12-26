@@ -36,8 +36,10 @@ connection (:func:`connection.maintenance_connection`; never pooled):
   earlier restore set aside.
 - **R5 Release.** On an abort after R2, one owner-fenced transaction clears
   the flag (epoch unchanged) and fails the run; before R2 the run is simply
-  failed. Then the staging schema is dropped, advisory locks released and
-  the connection closed, on every path.
+  failed. Then, on every path, the advisory locks are released, the staging
+  schema is dropped and the connection is closed. The locks go first: R4's
+  commit wakes the job worker, and a job refuses while the restore still
+  holds the Library's lock.
 
 :func:`recover` is the startup and maintenance-reaper half (§11.4, "Crash
 recovery"): it fails runs whose lease expired, clearing a restore's flag
@@ -69,7 +71,7 @@ from backend.domain.identity.authorization import AccessRefused, Refusal, record
 from backend.domain.identity.sessions import STEP_UP_WINDOW
 from backend.domain.maintenance import tables
 from backend.domain.maintenance.archive import Archive, ArchiveRefused, Limits, Member, open_archive, check_schema
-from backend.domain.maintenance.connection import maintenance_connection
+from backend.domain.maintenance.connection import maintenance_connection, release_locks
 from backend.domain.maintenance.format import IO_CHUNK_SIZE, is_library_id
 from backend.domain.maintenance.staging import STAGING_PREFIX, drop_staging, stage
 from backend.domain.objects import jobs as object_jobs
@@ -639,10 +641,13 @@ def _side_connection(conninfo: str, actor: Optional[str],
 
 
 def _release(conn: psycopg.Connection[Any], run_id: uuid.UUID, actor: Optional[str], library_id: str) -> None:
-    """R5: drop the staging schema; best effort. The maintenance connection releases the locks on exit."""
+    """R5: release the locks, then drop the staging schema; best effort."""
     try:
         if conn.info.transaction_status != psycopg.pq.TransactionStatus.IDLE:
             conn.rollback()
+        release_locks(conn, actor, library_id)
+        if conn.closed:
+            return  # recover() drops the schema.
         drop_staging(conn, run_id)
     except psycopg.Error as exc:
         # recover() drops the schema.

@@ -35,6 +35,8 @@ globalThis.window = globalThis;
         "updateConcept",
         "putConceptAliases",
         "putConceptParents",
+        "prksSaveConceptParents",
+        "changeConceptParents",
     ]);
 }
 
@@ -738,6 +740,86 @@ async function theParentSetIsASet() {
      * never sent is ZERO operations -- same cancel contract as the definition. */
     assert.equal(await store.setConceptParents(id, ["C-2", "C-1"], base), null);
     assert.equal((await rowsFor(store, "SET_CONCEPT_PARENTS")).length, 0);
+}
+
+/* A refused hierarchy is no overlay, and the next edit replaces it. */
+async function refusedParentsShowNowhere() {
+    const store = newStore();
+    globalThis.prksSync = { store: store };
+    const [id, child] = ["A", "B"].map(c => "C-" + c.repeat(32));
+    const page = async () => globalThis.prksEffectiveConceptDetail(
+        { id: id, name: "One", parents: [{ id: "C-1", name: "Kept" }], children: [{ id: child, name: "Two" }] },
+        await store.listOperations(), [{ id: child, name: "Two" }]).parents.map(p => p.id);
+    const row = await store.setConceptParents(id, [child], parentsBase(["C-1"], 1));
+    assert.deepEqual(await page(), [child]);
+    for (const code of ["CONCEPT_CYCLE", "PARENT_NOT_FOUND"]) {
+        await store.updateOperationSyncState(row.op_id, { status: "conflict", server_result: { code } });
+        assert.deepEqual(await page(), ["C-1"], code + " shows the parents the server kept");
+    }
+    const next = await store.setConceptParents(id, ["C-1", "C-2"], parentsBase(["C-1"], 1));
+    assert.deepEqual((await store.listOperations()).map(r => r.op_id), [next.op_id]);
+
+    /* Two hierarchies are a decision for the user, not a rule. */
+    await store.updateOperationSyncState(next.op_id,
+        { status: "conflict", server_result: { code: "REVISION_CONFLICT", current_revision: 2 } });
+    await assert.rejects(store.setConceptParents(id, ["C-3"], parentsBase(["C-1"], 1)),
+        err => err.prksLocalStoreCode === "scope_busy");
+}
+
+async function onlyParentsTheServerCanAcceptAreOffered() {
+    const store = newStore();
+    const rows = [
+        { id: "C-top", name: "Top", parents: [] },
+        { id: "C-self", name: "Self", parents: [{ id: "C-top", name: "Top" }] },
+        { id: "C-kid", name: "Kid", parents: [{ id: "C-self", name: "Self" }] },
+        { id: "C-grandkid", name: "Grandkid", parents: [] },
+        { id: "C-free", name: "Free", parents: [{ id: "C-kid", name: "Kid" }] },
+    ];
+    await store.setConceptParents("C-grandkid", ["C-kid"], parentsBase([], 0));
+    await store.setConceptParents("C-free", [], parentsBase(["C-kid"], 1));
+    const ops = await store.listOperations();
+    const offered = chosen => globalThis.prksConceptParentChoices(rows, ops, "C-self", chosen).map(r => r.id);
+    assert.deepEqual(offered([]), ["C-top", "C-free"], "not itself, and none below it, unsent edits included");
+    assert.deepEqual(offered(["C-top"]), ["C-free"], "not one it is under already");
+}
+
+async function aParentChangeKeepsTheOtherParents() {
+    const store = newStore();
+    globalThis.prksSync = { store: store };
+    const id = "C-" + "F".repeat(31) + "1";
+    installCachedConcept(id, { description: "", descriptionRevision: 0, parent_ids: ["C-1", "C-2"], parentsRevision: 5 });
+    const queued = async () => (await rowsFor(store, "SET_CONCEPT_PARENTS")).map(r => r.payload.parent_ids);
+    await globalThis.changeConceptParents(id, { add: "C-3" });
+    assert.deepEqual(await queued(), [["C-1", "C-2", "C-3"]]);
+    await globalThis.changeConceptParents(id, { remove: "C-1" });
+    assert.deepEqual(await queued(), [["C-2", "C-3"]], "the unsent change counts");
+    await globalThis.changeConceptParents(id, { remove: "C-3" });
+    await globalThis.changeConceptParents(id, { add: "C-1" });
+    assert.deepEqual(await queued(), [], "back to the acknowledged set");
+}
+
+async function parentChangesFromTwoTabsAreBothKept() {
+    const store = newStore();
+    globalThis.prksSync = { store: store };
+    const id = "C-" + "F".repeat(31) + "2";
+    const cached = (parent_ids, parentsRevision) =>
+        installCachedConcept(id, { description: "", descriptionRevision: 0, parent_ids, parentsRevision });
+    cached(["C-1"], 5);
+    const read = globalThis.prksOfflineReadEntity;
+    globalThis.prksOfflineReadEntity = async (kind, entityId) => {
+        const state = await read(kind, entityId);
+        await store.setConceptParents(id, ["C-1", "C-2"], parentsBase(["C-1"], 5));
+        return state;
+    };
+    await globalThis.changeConceptParents(id, { add: "C-3" });
+    const queued = async () => (await rowsFor(store, "SET_CONCEPT_PARENTS"))
+        .map(r => [r.payload.parent_ids, r.base_revision]);
+    assert.deepEqual(await queued(), [[["C-1", "C-2", "C-3"], 5]], "the other tab's parent stays");
+
+    cached(["C-1", "C-4"], 6);
+    await globalThis.changeConceptParents(id, { remove: "C-2" });
+    assert.deepEqual(await queued(), [[["C-1", "C-3"], 5]],
+        "on the base it was chosen on, so the server refuses to drop C-4");
 }
 
 /* Same as definition cancel: the deleted E2E called putConceptParents. Store
@@ -1461,6 +1543,10 @@ async function main() {
     await anIdentityEditSurvivesAReload();
     await theParentSetIsASet();
     await theParentSetCancelGoesThroughApiWrapper();
+    await refusedParentsShowNowhere();
+    await onlyParentsTheServerCanAcceptAreOffered();
+    await aParentChangeKeepsTheOtherParents();
+    await parentChangesFromTwoTabsAreBothKept();
     await aConceptCannotBeItsOwnParent();
     await aPendingHierarchyShowsAtBothEnds();
     await deletingCancelsWhatWasNeverSent();

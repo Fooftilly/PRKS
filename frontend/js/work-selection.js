@@ -474,23 +474,25 @@
         return String(id).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
     }
 
-    function onCardClickCapture(e) {
-        if (!state.active || state.submitting) return;
-        if (e.ctrlKey || e.metaKey || e.shiftKey) return;
-        if (e.button != null && e.button !== 0) return;
-        const target = e.target;
-        if (!target || !target.closest) return;
-        const card = target.closest('.project-card--work-card[data-work-id]');
-        if (!card) return;
+    /** The Work card whose selection a plain click changes. A click with a modifier key still opens the Work. */
+    function clickedCard(e) {
+        if (!state.active || !e.target || !e.target.closest) return null;
+        if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || (e.button != null && e.button !== 0)) return null;
+        const card = e.target.closest('.project-card--work-card[data-work-id]');
         const host = pageContent();
-        if (host && host.contains && !host.contains(card)) return;
-        if (target.closest('.work-card__select')) {
+        return card && host && host.contains && !host.contains(card) ? null : card;
+    }
+
+    function onCardClickCapture(e) {
+        const card = clickedCard(e);
+        if (!card) return;
+        if (e.target.closest('.work-card__select')) {
             e.stopPropagation();
             return;
         }
         e.preventDefault();
         e.stopPropagation();
-        toggleId(card.getAttribute('data-work-id'));
+        if (!state.submitting) toggleId(card.getAttribute('data-work-id'));
     }
 
     function onCardChange(e) {
@@ -1381,6 +1383,9 @@
         prksWorkSelectionIsSupportedRoute: (route) => isSupportedRoute(route) && !searchRefreshPending(),
         prksWorkSelectionIsActive: function () {
             return !!state.active;
+        },
+        prksWorkSelectionTakesClick: function (e) {
+            return !!clickedCard(e);
         },
         prksWorkSelectionGetIds: selectedIds,
         prksWorkSelectionCountText: function () {

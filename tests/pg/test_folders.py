@@ -178,7 +178,8 @@ class DeleteTests(FolderTestCase):
             scope_key(folder_id, "parent_id"): 1, scope_key(folder_id, "private_notes"): 1})
         self.assertEqual(self.revisions("folder-tag"), {links.FOLDER.scope_id(folder_id, kept): 2,
                                                         links.FOLDER.scope_id(folder_id, removed): 3})
-        self.assertEqual([row["name"] for row in tag_commands.in_use(self.db, self.ctx)], [])
+        self.assertEqual([(row["name"], row["folder_count"]) for row in tag_commands.usage(self.db, self.ctx)],
+                         [("Kept", 0), ("Removed", 0)])
         # A Folder created again under the id starts from the tombstones.
         self.run_command(lambda scope: folders.insert(scope, folder_id, "Again"))
         self.assertEqual(self.field_revisions(folder_id)["description"], 1)

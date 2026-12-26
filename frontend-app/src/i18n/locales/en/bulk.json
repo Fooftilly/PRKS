@@ -40,6 +40,8 @@
   "folderCount_other": "{{count}} folders",
   "setStatusFor": "Set status for {{files}}",
   "updateFailed": "Could not update the selected files.",
+  "offline": "You are offline. No files were changed. Try again when PRKS is connected.",
+  "noAnswer": "PRKS did not answer. Check the files when PRKS is connected, then try again.",
   "confirm": {
     "status": "Set {{files}} to {{status}}?",
     "chooseStatus": "Choose a status, then apply.",

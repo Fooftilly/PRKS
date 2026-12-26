@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
 from tests.e2e import test_offline as o
-from tests.e2e.fixtures import WORK_A_TITLE, seed_library
+from tests.e2e.fixtures import PERSON_DISPLAY, PERSON_LAST, WORK_A_TITLE, seed_library
 from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
 from tests.e2e.library_store import library_for
 from tests.narrowing import require
@@ -167,6 +167,43 @@ class OfflineWorkNotesTests(_WorkNotesPage, unittest.TestCase):
             postgres='SELECT name FROM prks.concepts')}
         self.assertIn('Culture Industry', names)
         self.wait_cached_field(page, work, 'text_content', 'See [[concept:Culture Industry]].')
+
+    def test_the_preview_links_a_new_concept_and_a_person(self):
+        server, page, _context = self.start()
+        page.wait_for_function(
+            "() => (window.prksGetFocusedTabContext().getResource('wikiPersonList') || []).length > 0")
+        self.set_notes(page, 'See [[concept:Natality]] in [[%s]].' % PERSON_LAST)
+        page.locator('.editor-toolbar button.preview').click()
+        preview = page.locator('.editor-preview-active')
+        preview.locator('a.wiki-link-internal[href^="#/concepts/"]', has_text='Natality').wait_for()
+        preview.locator('a.wiki-link-internal', has_text=PERSON_LAST).click()
+        page.wait_for_url('**/#/people/*')
+        page.get_by_role('heading', name=PERSON_DISPLAY).first.wait_for()
+
+    def test_offline_the_editor_offers_the_cached_people_and_a_person_created_offline(self):
+        _server, page, context = self.start()
+        offered = ("(name) => (window.prksGetFocusedTabContext()?.getResource('wikiPersonList') || [])"
+                   ".some(row => row.title.includes(name))")
+        page.wait_for_function(offered, arg=PERSON_LAST)
+        self.offline(page, context)
+        page.evaluate("() => prksCreatePersonDurably({first_name: 'Hannah', last_name: 'Arendt'})")
+        page.reload(wait_until='domcontentloaded')
+        page.wait_for_selector('.CodeMirror')
+        page.wait_for_function(offered, arg=PERSON_LAST)
+        page.wait_for_function(offered, arg='Arendt')
+
+    def test_the_palette_shortcut_in_the_editor_leaves_the_note_alone(self):
+        _server, page, _context = self.start()
+        page.locator('.CodeMirror').click()
+        page.keyboard.press('Control+Home')
+        before = self.editor_text(page)
+        page.keyboard.press('Control+k')
+        page.locator('#prks-command-palette').wait_for()
+        page.keyboard.press('Escape')
+        page.locator('#prks-command-palette').wait_for(state='hidden')
+        self.assertEqual(self.editor_text(page), before)
+        page.keyboard.type('Here ')
+        self.assertEqual(self.editor_text(page), 'Here ' + before)
 
     def test_private_notes_are_independent_of_research_and_do_not_create_concepts(self):
         from backend.domain.works import work_commands

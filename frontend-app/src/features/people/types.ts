@@ -4,7 +4,6 @@ import type { LiveText } from '../../i18n'
 
 export type PeopleIndexAvailability = 'ready' | 'unavailable' | 'unknown-role'
 
-export const PEOPLE_LIBRARY_FILTER_KEY = 'prks-people-library-filter'
 
 export type PersonDetailAvailability = 'ready' | 'unavailable' | 'not-found'
 

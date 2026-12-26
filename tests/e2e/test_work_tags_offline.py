@@ -1,5 +1,6 @@
 """Existing Work Tags: durable UI intent, reconnect, replay and conflicts."""
 import os
+import re
 import unittest
 
 from backend.storage.config import StorageConfig
@@ -467,6 +468,27 @@ class OfflineWorkTagTests(unittest.TestCase):
         self.assertEqual([r['status'] for r in self.tag_ledger(server)], ['REVISION_CONFLICT'])
 
     # ---- the Tag vocabulary itself -------------------------------------------
+
+    def test_a_tag_without_files_is_listed_as_unused_and_can_be_deleted(self):
+        _server, page, _context = self.start()
+        self.remove(page)
+        self.pending(page, 0)
+        page.evaluate("() => { void prksNavigate('#/tags'); }")
+        unused = page.locator('.tags-group', has_text='Unused')
+        unused.wait_for()
+        for name in ('Initially Assigned', 'Offline Existing'):
+            self.assertEqual(page.locator('.tags-group:has-text("Unused") ~ .tags-page__row', has_text=name).count(), 1)
+        page.get_by_role('button', name=re.compile('^Edit .*Offline Existing$')).press('Enter')
+        page.get_by_role('dialog', name='Edit tag').get_by_role('button', name='Delete tag').press('Enter')
+        page.locator('#prks-modal-confirm-ok').click()
+        page.locator('.tags-page__row', has_text='Offline Existing').wait_for(state='detached')
+        self.assertEqual(page.locator('.tags-page__row', has_text='Initially Assigned').count(), 1)
+
+        o._open_work_from_home(page, WORK_A_TITLE)
+        self.manage(page)
+        page.locator('#work-tag-search').fill('Offline Existing')
+        page.locator('#work-tag-search-results .result-item--create').wait_for()
+        self.assertEqual(page.locator('#work-tag-search-results .result-item:not(.result-item--create)').count(), 0)
 
     def test_deleting_a_tag_offline_hides_it_and_reaches_the_server(self):
         """A tombstone, not a destruction: nothing acknowledged is discarded,
