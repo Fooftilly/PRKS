@@ -44,6 +44,33 @@ function codecParity() {
         assert.equal(globalThis.prksPdfAnnotationsSemanticallyEqual(drawn, redrawn), false, shape);
         assert.deepEqual(globalThis.prksRoundTripPdfAnnotation(drawn)[shape], drawn[shape]);
     }
+    const same = globalThis.prksPdfAnnotationsSemanticallyEqual;
+    const line = {
+        ...raw, type: 4, segmentRects: [], strokeWidth: 1,
+        linePoints: { start: { x: 0, y: 0 }, end: { x: 9, y: 9 } }, lineEndings: { start: 0, end: 0 },
+    };
+    const restyled = {
+        strokeWidth: 3,
+        linePoints: { start: { x: 0, y: 0 }, end: { x: 9, y: 1 } },
+        lineEndings: { start: 0, end: 4 },
+    };
+    for (const [key, value] of Object.entries(restyled)) {
+        assert.equal(same(line, { ...line, [key]: value }), false, key);
+    }
+    assert.ok(same(line, globalThis.prksRoundTripPdfAnnotation(line)));
+    assert.ok(same(raw, { ...raw, strokeWidth: 1 }), 'text markup has no stroke');
+}
+
+/** An edit that changes only the look of a drawing is queued. */
+async function anAppearanceEditIsQueued() {
+    const store = createPrksLocalStore({ dbName: 'prks-local-v2:appearance', indexedDB: createFakeIndexedDBFactory(), now: () => 1 });
+    const drawn = { ...highlight('ink', ''), type: 15, segmentRects: [], strokeWidth: 1 };
+    const observed = { annotation_id: 'ink', revision: 0, present: true, annotation: drawn };
+    await store.savePdfAnnotation('W-1', { annotation_id: 'ink', annotation: drawn }, observed);
+    assert.equal((await store.listOperations()).length, 0, 'an unchanged drawing is no edit');
+    await store.savePdfAnnotation('W-1', { annotation_id: 'ink', annotation: { ...drawn, strokeWidth: 4 } }, observed);
+    const [queued] = await store.listOperations();
+    assert.equal(queued.payload.annotation.strokeWidth, 4);
 }
 
 function effectiveOverlay() {
@@ -611,6 +638,7 @@ async function anAckAfterAMissedChangeDoesNotCompleteTheSet() {
 
 async function main() {
     codecParity();
+    await anAppearanceEditIsQueued();
     effectiveOverlay();
     await coalesceCreateSetDelete();
     await coalesceSetCancelAndSentSuccessor();

@@ -457,6 +457,24 @@ class DecisionTableTests(AnnotationTestCase):
         (row,) = self.stored("ann-ink")
         self.assertEqual(row["geometry"]["inkList"], [[[0, 0], [12, 12], [24, 8]]])
 
+    def test_a_change_of_appearance_alone_is_stored(self) -> None:
+        line = annotation(id="ann-line", type=4, contents="", segmentRects=[], custom={}, strokeWidth=1,
+                          linePoints={"start": {"x": 0, "y": 0}, "end": {"x": 9, "y": 9}},
+                          lineEndings={"start": 0, "end": 0})
+        self.put("CREATE_PDF_ANNOTATION", line)
+        changes = {
+            "strokeWidth": 3,
+            "linePoints": {"start": {"x": 0, "y": 0}, "end": {"x": 9, "y": 1}},
+            "lineEndings": {"start": 0, "end": 4},
+        }
+        for revision, (key, value) in enumerate(changes.items()):
+            with self.subTest(key):
+                line = {**line, key: value}
+                status, result = self.put("SET_PDF_ANNOTATION", line, revision)
+                self.assertEqual((status, result["changed"], result["server_revision"]), (200, True, revision + 1))
+                self.assertEqual(self.stored("ann-line")[0]["geometry"][key], value)
+        self.assertIs(self.put("SET_PDF_ANNOTATION", line, 3)[1]["changed"], False)
+
     def test_delete(self) -> None:
         self.put("CREATE_PDF_ANNOTATION", HIGHLIGHT)
         self.put("SET_PDF_ANNOTATION", annotation(contents="Moved"), 0)

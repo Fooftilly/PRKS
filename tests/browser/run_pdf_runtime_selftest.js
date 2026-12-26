@@ -438,6 +438,7 @@ assert('stale runtime has no worker', staleRt.annotationPersistence == null);
         ['online_awaiting_base', false, true, false],
         ['online_awaiting_bridge', false, true, false],
         ['online_read_only', false, true, false],
+        ['offline_awaiting_base', false, true, true],
         ['offline_awaiting_bridge', false, true, true],
         ['offline_durable', true, true, true],
         ['pdf_bytes_unavailable', false, false, false],

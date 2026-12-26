@@ -176,6 +176,24 @@ async function aFailedFirstReadIsTriedAgain() {
 async function anAnswerWithoutASetIsNoBase() {
     const world = await open({ on: { snapshot: () => ok({}) } });
     assert.equal(world.viewer.enabled, false);
+    delete world.on.snapshot;
+    await wait(400);
+    assert.equal(world.viewer.enabled, true, 'the read is tried again');
+}
+
+async function aRefusedReadThenOfflineEditsTheCachedSet() {
+    for (const cachedBase of [true, false]) {
+        const world = await open({ cachedBase, on: { snapshot: () => refused(503) } });
+        assert.equal(world.viewer.enabled, false, 'no edit before a base is held');
+        connect('offline');
+        await settle();
+        assert.equal(world.viewer.enabled, cachedBase, 'offline, with a cached set: ' + cachedBase);
+        if (!cachedBase) continue;
+        await world.save('a', 'edited offline');
+        const [edit] = await world.store.listOperations();
+        assert.equal(edit.operation, 'SET_PDF_ANNOTATION', 'an existing annotation is not created again');
+        assert.equal(edit.base_revision, 1);
+    }
 }
 
 async function markupOfAnOlderFileIsNotAdopted() {
@@ -869,6 +887,7 @@ void run('Work PDF catch-up', [
     theReadSetIsKeptForAnOfflineReload,
     aFailedFirstReadIsTriedAgain,
     anAnswerWithoutASetIsNoBase,
+    aRefusedReadThenOfflineEditsTheCachedSet,
     markupOfAnOlderFileIsNotAdopted,
     anAnnotationDeletedElsewhereLeavesThePage,
     theExportHoldsTheAcknowledgedSet,

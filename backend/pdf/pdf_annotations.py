@@ -187,6 +187,7 @@ def round_trip_annotation(item: dict) -> dict:
 
 
 # Geometry keys that must survive recreate for PRKS-managed markup fidelity.
+# Keep in line with FIDELITY_KEYS (frontend/js/pdf-annotation-state.js).
 _FIDELITY_GEOMETRY_KEYS = (
     "rect",
     "segmentRects",
@@ -196,6 +197,9 @@ _FIDELITY_GEOMETRY_KEYS = (
     "custom",
     "inkList",
     "vertices",
+    "strokeWidth",
+    "linePoints",
+    "lineEndings",
 )
 
 
@@ -216,6 +220,9 @@ def semantic_annotation_view(item: dict) -> dict:
         "color": normalized["color"],
     }
     for key in _FIDELITY_GEOMETRY_KEYS:
+        # Text markup has no stroke: the engine reports a width that no write sets.
+        if key == "strokeWidth" and geom.get("segmentRects"):
+            continue
         if key in geom:
             view[key] = geom[key]
     return view

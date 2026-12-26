@@ -162,26 +162,28 @@ export function createPdfAnnotationCatchUp(deps) {
                 } else if (!runtime.annotationBaseReady) {
                     runtime._annotationBaseHydrationNeedsRetry = true;
                 }
-            } else if (snapRes && !snapRes.ok) {
-                // Transient non-OK must not strand online_awaiting_base forever.
+            } else {
+                // A refused or malformed answer must not strand online_awaiting_base forever.
                 runtime._annotationBaseHydrationNeedsRetry = true;
             }
         } catch (_e) {
-            // Offline reopen: try disposable coherent snapshot as acknowledged base.
-            if (typeof window.prksLoadAcknowledgedPdfAnnotationSnapshot === 'function') {
-                try {
-                    const snapBody = await window.prksLoadAcknowledgedPdfAnnotationSnapshot(String(workId));
-                    if (!stillLive()) return false;
-                    if (isSnapshotShape(snapBody)) {
-                        applyAnnotationSnapshotToRuntime(snapBody, 'CACHE');
-                    }
-                } catch (_e2) {}
-            }
+            await hydrateAnnotationBaseFromCache();
+            if (!stillLive()) return false;
             if (!runtime.annotationBaseReady) {
                 runtime._annotationBaseHydrationNeedsRetry = true;
             }
         }
         return setupEligible();
+    }
+
+    /** Offline, the last snapshot this device read is the acknowledged base. */
+    async function hydrateAnnotationBaseFromCache() {
+        if (typeof window.prksLoadAcknowledgedPdfAnnotationSnapshot !== 'function') return false;
+        const snapBody = await window.prksLoadAcknowledgedPdfAnnotationSnapshot(String(workId))
+            .catch(function () { return null; });
+        // A server read may have landed meanwhile.
+        if (!stillLive() || runtime.annotationBaseReady || !isSnapshotShape(snapBody)) return false;
+        return applyAnnotationSnapshotToRuntime(snapBody, 'CACHE');
     }
 
     async function hydrateAnnotationBaseFromServer() {
@@ -708,9 +710,18 @@ export function createPdfAnnotationCatchUp(deps) {
     function onConnectivityChange() {
         if (!stillLive()) return;
         renderSyncIndicator();
-        if (!runtime.annotationBaseReady && isOnlineRuntime()) {
-            runtime._annotationBaseHydrationNeedsRetry = true;
-            scheduleAnnotationBaseHydrationRetry();
+        if (!runtime.annotationBaseReady) {
+            if (isOnlineRuntime()) {
+                runtime._annotationBaseHydrationNeedsRetry = true;
+                scheduleAnnotationBaseHydrationRetry();
+            } else {
+                void hydrateAnnotationBaseFromCache().then(async function (held) {
+                    if (!held) return;
+                    await refreshPendingBestEffort();
+                    await applyCapability();
+                    if (stillLive()) void showAcknowledgedAnnotations();
+                });
+            }
         }
         // Reconnect catch-up: stale PDF materialization must not
         // depend solely on a live ACK that already fired. Always
