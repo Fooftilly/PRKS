@@ -2,17 +2,18 @@
 import { t } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
 import { roleLabel } from '../../domain/labels'
-import { computed, inject, ref, watch } from 'vue'
+import { computed, inject } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import { matchingExcerpt } from '../../research-index/matchingExcerpt'
 import { nameFilterKey } from '../name-filter'
+import { PEOPLE_LIBRARY_FILTER_KEY, useStoredFilter } from '../stored-filter'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import { peopleIntentsKey } from './intents'
 import { roleLabel as peopleRoleLabel, type PeopleIndexProjection } from './projection'
-import { PEOPLE_LIBRARY_FILTER_KEY as FILTER_KEY, type PersonIndexItem } from './types'
+import type { PersonIndexItem } from './types'
 
 
 const props = defineProps<{
@@ -20,7 +21,7 @@ const props = defineProps<{
 }>()
 
 const intents = inject(peopleIntentsKey)
-const query = ref(readFilter())
+const query = useStoredFilter(PEOPLE_LIBRARY_FILTER_KEY)
 
 const unavailable = computed(() => props.projection.availability === 'unavailable')
 const unknownRole = computed(() => props.projection.availability === 'unknown-role')
@@ -66,14 +67,6 @@ const searchMiss = computed(
   () => !collectionEmpty.value && !roleEmpty.value && !!query.value.trim() && shown.value.length === 0,
 )
 
-function readFilter(): string {
-  try {
-    return sessionStorage.getItem(FILTER_KEY) || ''
-  } catch {
-    return ''
-  }
-}
-
 function preview(text: string): string {
   const oneLine = text.replace(/\s+/g, ' ').trim()
   if (oneLine.length <= 180) return oneLine
@@ -117,14 +110,6 @@ function openRow(event: MouseEvent, id: string): void {
   event.preventDefault()
   intents?.openPerson(id)
 }
-
-watch(query, (value) => {
-  try {
-    sessionStorage.setItem(FILTER_KEY, value)
-  } catch {
-    /* ignore */
-  }
-})
 </script>
 
 <template>

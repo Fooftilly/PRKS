@@ -587,6 +587,8 @@ Both share surface, border, selection, hover, focus, and metadata hierarchy. Wor
 
 **Publishers** keeps the local name and alias filter separate from Add. Its filter orders matches and handles Enter as **All tags** describes. Show the matching alias below the name when it explains a result. The name opens files. Keep the pencil in a separate column so names and counts wrap clear of its 44 px touch target. Keep confirmed deletion inside the alias editor.
 
+**List filters.** The Folder Library, People, Concepts, Positions, Arguments and Projects lists keep the filter text for the browser tab. Opening a row and going Back shows the same filtered rows. Clear removes the text for good.
+
 **Search results** keep the result count with Cards, List, Save View and Select. On a narrow pane, give the heading its own line. Keep All fields and Advanced available as direct buttons. Switching modes preserves the draft until submission. Save View uses the displayed results. A tag search keeps its tag heading and has no free-text form.
 
 **Saved Views** use one link per row for the name and search summary. Show the full name and up to two lines of criteria. Edit exposes every filter. Place Edit and quiet Delete beside it. The detail header shows the saved criteria under the name and keeps Cards, List, Open as Search, Select, Edit and Delete together. In the editor, use labelled segments for All, Advanced and Tag with native radio navigation. Keep Author and Publisher side by side and allow Enter to save from text fields.
