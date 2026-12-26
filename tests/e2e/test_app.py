@@ -8058,6 +8058,8 @@ class PdfViewerReplacementTests(_BrowserE2E):
         )
 
     def test_markup_made_after_the_viewer_is_replaced_is_saved(self):
+        from playwright.sync_api import expect
+
         server, page, collector = self._start_app()
         self.collector = collector
         work_id = server.ids["work_a"]
@@ -8078,11 +8080,28 @@ class PdfViewerReplacementTests(_BrowserE2E):
             body.pop("content_sha256", None)
             route.fulfill(response=answer, json=body)
 
+        held = []
+        held_file = re.compile(r".*/api/assets/[^/]+/content\?.*prksv=")
+
+        def hold(route):
+            held.append(route)
+
         page.route(pattern, unproven_write)
+        page.route(held_file, hold)
         try:
             _commit_pdf_highlight(page)
             first = _only_viewer_annotation_id(page)
             _wait_server_annotation(page, work_id, first)
+            page.wait_for_selector("[data-prks-role='pdf-viewer-cow-staging']", state="attached")
+            # The old reader still shows, so the user can move in it.
+            zoom = page.locator("[data-prks-role='pdf-viewer'] .prks-pdf-toolbar__zoom-pct")
+            before = zoom.text_content()
+            page.evaluate("() => %s.zoomIn()" % _FOCUSED_VIEWER)
+            expect(zoom).not_to_have_text(before)
+            chosen = zoom.text_content()
+            page.unroute(held_file, hold)
+            for route in held:
+                route.continue_()
             page.wait_for_function(
                 "() => { const v = %s; return !!v && v !== window.__prksFirstViewer; }" % _FOCUSED_VIEWER,
                 timeout=30000,
@@ -8090,6 +8109,7 @@ class PdfViewerReplacementTests(_BrowserE2E):
         finally:
             page.unroute(pattern, unproven_write)
         _wait_pdf_viewer(page)
+        expect(zoom).to_have_text(chosen)
         _wait_pdf_annotation_durable(page)
         page.wait_for_function(
             "(id) => { const v = %s; return !!v && (v.getAnnotations() || []).some(a => String(a.id) === id); }"

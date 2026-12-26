@@ -1313,6 +1313,15 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
     runtime.syncState = syncState;
 
     let worker = null;
+    // The place the last replacement opened at. The user can move the old viewer until it shows.
+    let openedAt = null;
+
+    function followOldViewer(next) {
+        const session = runtime.pageSession;
+        if (!session || !openedAt || openedAt.viewer !== next) return;
+        if (session.zoom !== openedAt.zoom) next.setZoom(session.zoom);
+        if (session.pageNumber !== openedAt.page) next.goToPage(session.pageNumber);
+    }
 
     async function createReplacementViewer(target, newPath, desiredMode) {
         const pageSession = runtime.pageSession;
@@ -1329,6 +1338,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         const { options, owner } = prksPdfViewerOptions(ctx, work, runtime, generation);
         const created = await createPrksPdfViewer({ ...options, target, src, mode: desiredMode, initialPage });
         owner.viewer = created;
+        openedAt = { viewer: created, page: initialPage, zoom: options.initialZoom };
         return created;
     }
 
@@ -1362,6 +1372,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         createViewer: createReplacementViewer,
         viewerMounted(next) {
             viewer = next;
+            followOldViewer(next);
             watchAnnotationRead(next);
         },
         viewerDetached(old) {
@@ -2706,6 +2717,8 @@ function prksPdfPageLabelsRequest(work, runtime) {
  */
 function prksPdfViewerOptions(ctx, work, runtime, generation) {
     const owner = { viewer: null };
+    // A replacement loads while the viewer before it still shows: only the shown one tells the place.
+    const lastPage = () => (!runtime.viewer || runtime.viewer === owner.viewer ? runtime.lastPage : null);
     const typeMeta = typeof prksDocTypeMeta === 'function' ? prksDocTypeMeta(work.doc_type) : null;
     const options = {
         annotationAuthor: typeof getPrksAnnotationAuthor === 'function' ? getPrksAnnotationAuthor() : 'You',
@@ -2717,8 +2730,8 @@ function prksPdfViewerOptions(ctx, work, runtime, generation) {
         documentTypeBorder: typeMeta && typeMeta.border ? typeMeta.border : undefined,
         toolbarLabels: prksPdfToolbarLabels(),
         initialZoom: (runtime.pageSession && runtime.pageSession.zoom) || undefined,
-        onPageChange: (info) => runtime.lastPage && runtime.lastPage.onPageChange(info),
-        onZoomChange: (zoom) => runtime.lastPage && runtime.lastPage.onZoomChange(zoom),
+        onPageChange: (info) => lastPage()?.onPageChange(info),
+        onZoomChange: (zoom) => lastPage()?.onZoomChange(zoom),
         ...prksPdfAnnotationPopupCallbacks(ctx, runtime, generation, owner),
         onAnnotationDrawerToggle: function () {
             if (typeof ctx.isCurrent === 'function' && !ctx.isCurrent(generation)) return;

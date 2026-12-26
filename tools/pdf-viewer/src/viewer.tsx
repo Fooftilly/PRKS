@@ -432,6 +432,11 @@ function ApiBinder({
                 zoomOut: () => stage.zoomOut(),
                 fitWidth: () => stage.fitWidth(),
                 fitPage: () => stage.fitPage(),
+                setZoom: (zoom) => {
+                    if (zoom === 'fit-width') stage.fitWidth();
+                    else if (zoom === 'fit-page') stage.fitPage();
+                    else stage.zoomTo(zoom);
+                },
                 goToPage: (pageNumber) => stage.goToPage(pageNumber - 1, { behavior: 'instant' }),
                 getCurrentPage: () => stage.getCurrentPageIndex() + 1,
                 getPageCount: () => stage.getPageCount(),

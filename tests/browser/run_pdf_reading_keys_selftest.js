@@ -1,32 +1,42 @@
 #!/usr/bin/env node
 'use strict';
 
-const assert = require('node:assert/strict');
+const { isDeepStrictEqual } = require('node:util');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
 const modulePath = path.resolve(__dirname, '../../tools/pdf-viewer/src/reading-keys.ts');
 
+const CASES = [
+    ['ArrowDown', {}, { x: 0, y: 60 }],
+    ['ArrowUp', {}, { x: 0, y: -60 }],
+    ['ArrowRight', {}, { x: 60, y: 0 }],
+    ['ArrowLeft', {}, { x: -60, y: 0 }],
+    ['PageDown', {}, { x: 0, y: 900 }],
+    [' ', {}, { x: 0, y: 900 }],
+    ['PageUp', {}, { x: 0, y: -900 }],
+    [' ', { shiftKey: true }, { x: 0, y: -900 }],
+    ['Home', {}, 'first'],
+    ['End', {}, 'last'],
+    // Shift with an arrow extends a text selection.
+    ['ArrowDown', { shiftKey: true }, null],
+    ...['ctrlKey', 'altKey', 'metaKey'].flatMap((held) =>
+        ['Home', 'ArrowLeft', ' ', 'PageDown'].map((key) => [key, { [held]: true }, null])),
+    ...['a', 'Enter', 'Tab', 'Escape'].map((key) => [key, {}, null]),
+];
+
 async function main() {
     const { readingKeyMove } = await import(pathToFileURL(modulePath).href);
-    const press = (key, held = {}) => readingKeyMove(
-        { key, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, ...held }, 1000);
-
-    assert.deepEqual(press('ArrowDown'), { x: 0, y: 60 });
-    assert.deepEqual(press('ArrowUp'), { x: 0, y: -60 });
-    assert.deepEqual(press('ArrowRight'), { x: 60, y: 0 });
-    assert.deepEqual(press('ArrowLeft'), { x: -60, y: 0 });
-    for (const screen of [press('PageDown'), press(' ')]) assert.deepEqual(screen, { x: 0, y: 900 });
-    for (const back of [press('PageUp'), press(' ', { shiftKey: true })]) assert.deepEqual(back, { x: 0, y: -900 });
-    assert.equal(press('Home'), 'first');
-    assert.equal(press('End'), 'last');
-
-    for (const held of ['ctrlKey', 'altKey', 'metaKey']) {
-        for (const key of ['Home', 'ArrowLeft', ' ', 'PageDown']) assert.equal(press(key, { [held]: true }), null);
+    let failed = 0;
+    for (const [key, held, want] of CASES) {
+        const event = { key, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, ...held };
+        const got = readingKeyMove(event, 1000);
+        if (isDeepStrictEqual(got, want)) continue;
+        failed += 1;
+        console.log('FAIL', JSON.stringify({ key, held, got, want }));
     }
-    assert.equal(press('ArrowDown', { shiftKey: true }), null, 'Shift with an arrow extends a text selection');
-    for (const key of ['a', 'Enter', 'Tab', 'Escape']) assert.equal(press(key), null);
-    console.log('PDF reading keys self-test: OK');
+    console.log(`${CASES.length - failed} passed, ${failed} failed`);
+    process.exit(failed ? 1 : 0);
 }
 
 main().catch((error) => {

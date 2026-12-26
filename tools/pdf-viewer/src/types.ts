@@ -106,6 +106,7 @@ export interface PrksPdfViewerHandle {
     zoomOut(): void;
     fitWidth(): void;
     fitPage(): void;
+    setZoom(zoom: ReaderZoom): void;
     goToPage(pageNumber: number): void;
     getCurrentPage(): number;
     getPageCount(): number;
