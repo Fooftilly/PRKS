@@ -239,6 +239,20 @@ export async function mountWorkDetail(
             ctx.setResource('wikiWorkList', [])
           }
         }
+        const fetchPersons = classic('fetchPersons')
+        try {
+          const persons = fetchPersons ? await fetchPersons({ signal: routeSignal } as never) : []
+          if (!isCurrent()) return
+          const personMap = classic('prksBuildWikiPersonMap')
+          const personList = classic('prksBuildWikiAutocompletePersonList')
+          if (ctx.setResource && personMap && personList) {
+            ctx.setResource('wikiPersonMap', personMap(persons as never))
+            ctx.setResource('wikiPersonList', personList(persons as never))
+          }
+        } catch {
+          // Without the People list, a name that no file has stays unresolved.
+          if (!isCurrent()) return
+        }
         const fetchConcepts = classic('fetchConcepts')
         try {
           if (fetchConcepts) {

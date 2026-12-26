@@ -3344,6 +3344,7 @@ export interface MessageParams {
   'work.meta.year': never
   'work.meta.youtubeHelp': never
   'work.meta.youtubeUrl': never
+  'work.notes.ambiguousLink': { count: string | number }
   'work.notes.argument': never
   'work.notes.closeFind': never
   'work.notes.collapse': never
@@ -3369,6 +3370,7 @@ export interface MessageParams {
   'work.notes.insertConcept': never
   'work.notes.line': { number: string | number }
   'work.notes.nextMatch': never
+  'work.notes.personHint': { name: string | number }
   'work.notes.pickerSearch': never
   'work.notes.previousMatch': never
   'work.notes.refused': never

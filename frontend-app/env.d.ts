@@ -688,6 +688,8 @@ interface PrksClassicGlobals {
   prksBindRoleCreditPicker?: (prefix: string) => void
   prksBindWorkNotesSync?: unknown
   prksBuildWikiAutocompleteWorkList?: unknown
+  prksBuildWikiAutocompletePersonList?: unknown
+  prksBuildWikiPersonMap?: unknown
   prksBuildWorkTitleLowerToIdMap?: unknown
   prksCapturedWorkPanelStill?: (pending: import('./src/features/create-forms/folder-effects').PendingAttach | null | undefined) => boolean
   prksCloseAnnotationDrawer?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner) => boolean

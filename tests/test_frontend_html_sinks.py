@@ -122,6 +122,7 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
         ('list.innerHTML = html;', ESCAPED),
         ("first.insertAdjacentHTML('beforeend', prksIcon('corner-down-left', { size: 'sm' }));", ICON),
         ('btn.innerHTML = btn.dataset.copyBibtexOriginal;', RESTORE),
+        ('if (preview) preview.innerHTML = notes.editor.options.previewRender(notes.editor.value());', SANITIZED),
         ('const easyMDE = new EasyMDE({', SANITIZED),
         ('previewRender: (plainText) => {', SANITIZED),
         ('btn.innerHTML =', ESCAPED),
