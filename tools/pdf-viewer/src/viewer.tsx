@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
     DocumentGate,
@@ -45,7 +45,8 @@ import {
 } from './annotation-model';
 import { PrksTextToken } from './text-plugin';
 import { PrksSyncToken } from './sync-plugin';
-import type { PrksAnnotation, PrksPdfViewerHandle, PrksPdfViewerOptions, ViewerMode } from './types';
+import type { PrksAnnotation, PrksPdfViewerHandle, PrksPdfViewerOptions, ReaderZoom, ViewerMode } from './types';
+import { readingKeyMove } from './reading-keys';
 import './styles.css';
 
 type Record_ = EngineRecord & { page: PageRef };
@@ -93,7 +94,9 @@ function ApiBinder({
     ids,
     mode,
     initialPage,
+    initialZoom,
     onPageChange,
+    onZoomChange,
     onAnnotationSelect,
     onAnnotationCommentRequest,
     onAnnotationCommentDismiss,
@@ -102,7 +105,9 @@ function ApiBinder({
     ids: AnnotationIds;
     mode: ViewerMode;
     initialPage?: number;
+    initialZoom: ReaderZoom;
     onPageChange?: PrksPdfViewerOptions['onPageChange'];
+    onZoomChange?: PrksPdfViewerOptions['onZoomChange'];
     onAnnotationSelect?: PrksPdfViewerOptions['onAnnotationSelect'];
     onAnnotationCommentRequest?: PrksPdfViewerOptions['onAnnotationCommentRequest'];
     onAnnotationCommentDismiss?: PrksPdfViewerOptions['onAnnotationCommentDismiss'];
@@ -129,8 +134,8 @@ function ApiBinder({
     const loading = useRef(new Map<string, Promise<void>>()).current;
     const searchFlight = useRef<PdfSearchFlightSlot>({ current: null });
     const initialPageDone = useRef(false);
-    const callbacks = useRef({ onPageChange, onAnnotationSelect, onAnnotationCommentRequest, onAnnotationCommentDismiss });
-    callbacks.current = { onPageChange, onAnnotationSelect, onAnnotationCommentRequest, onAnnotationCommentDismiss };
+    const callbacks = useRef({ onPageChange, onZoomChange, onAnnotationSelect, onAnnotationCommentRequest, onAnnotationCommentDismiss });
+    callbacks.current = { onPageChange, onZoomChange, onAnnotationSelect, onAnnotationCommentRequest, onAnnotationCommentDismiss };
     const modeRef = useRef(mode);
     modeRef.current = mode;
 
@@ -254,6 +259,16 @@ function ApiBinder({
         const offPage = stage.onPageChanged((event) => {
             callbacks.current.onPageChange?.({ pageNumber: event.pageIndex + 1, pageCount: stage.getPageCount() });
         });
+        let zoom = initialZoom;
+        const tellZoom = () => {
+            const mode = stage.getZoomMode();
+            const next = mode === 'custom' ? stage.getZoomLevel() : mode;
+            if (next === zoom || (typeof next === 'string' && next !== 'fit-width' && next !== 'fit-page')) return;
+            zoom = next;
+            callbacks.current.onZoomChange?.(next);
+        };
+        const offZoom = stage.onZoomChanged(tellZoom);
+        const offSettings = stage.onSettingsChanged(tellZoom);
         const offCreated = annotation.onCreated(({ annotation: record }) => {
             emit('create', ids.show(record as unknown as Record_));
         });
@@ -298,6 +313,8 @@ function ApiBinder({
         const offSelection = annotation.onSelectionChanged(() => settleSelection(selectedRecord()));
         return () => {
             offPage();
+            offZoom();
+            offSettings();
             offCreated();
             offUpdated();
             offDeleted();
@@ -582,6 +599,19 @@ function Reader({
     const region = usePassageRegionTool(controller);
     const host = useRef<HTMLElement | null>(controller.host);
     const ids = useRef(new AnnotationIds()).current;
+    const stage = useStage();
+    const onReadingKey = (event: ReactKeyboardEvent<HTMLElement>) => {
+        const target = event.target as HTMLElement;
+        if (event.defaultPrevented || event.nativeEvent.isComposing || isForeignEditable(target)) return;
+        // Space presses a focused control, such as an action of the selection menu.
+        if (event.key === ' ' && target !== event.currentTarget) return;
+        const move = readingKeyMove(event, stage.getViewportSize().height);
+        if (!move) return;
+        event.preventDefault();
+        if (move === 'first') stage.goToFirstPage();
+        else if (move === 'last') stage.goToLastPage();
+        else stage.panBy(-move.x, -move.y);
+    };
 
     useEffect(() => {
         // In a narrow viewer the outline and the find bar would overlap, so one closes the other.
@@ -616,7 +646,9 @@ function Reader({
                 ids={ids}
                 mode={mode}
                 initialPage={options.initialPage}
+                initialZoom={options.initialZoom || 'fit-width'}
                 onPageChange={options.onPageChange}
+                onZoomChange={options.onZoomChange}
                 onAnnotationSelect={options.onAnnotationSelect}
                 onAnnotationCommentRequest={options.onAnnotationCommentRequest}
                 onAnnotationCommentDismiss={options.onAnnotationCommentDismiss}
@@ -656,7 +688,13 @@ function Reader({
                     onClose={() => setOutlineOpen(false)}
                 />
                 <div className="prks-pdf-viewport-host">
-                    <div className="prks-pdf-viewport" role="region" aria-label="PDF pages" tabIndex={0}>
+                    <div
+                        className="prks-pdf-viewport"
+                        role="region"
+                        aria-label="PDF pages"
+                        tabIndex={0}
+                        onKeyDown={onReadingKey}
+                    >
                         <Stage
                             className="prks-pdf-stage-view"
                             overlay={<Overlay options={options} mode={mode} controller={controller} />}

@@ -1898,6 +1898,7 @@ function createPdfLastPageController(work, runtime) {
     let debounceTimer = null;
     let alive = true;
     let persistOk = false;
+    let changed = false;
     const openedAt = Date.now();
 
     function debounceClear() {
@@ -1918,13 +1919,15 @@ function createPdfLastPageController(work, runtime) {
                 JSON.stringify({
                     p: Math.floor(p),
                     n: Number.isFinite(n) ? Math.floor(n) : undefined,
+                    z: s.zoom,
                 })
             );
+            changed = false;
         } catch (_e) {}
     }
 
     function persistNow() {
-        if (!persistOk) return;
+        if (!changed) return;
         const enabled =
             typeof window.prksGetPdfRememberLastPageEnabled === 'function' &&
             window.prksGetPdfRememberLastPageEnabled();
@@ -1933,7 +1936,8 @@ function createPdfLastPageController(work, runtime) {
     }
 
     function persistDebounced() {
-        if (!persistOk || !alive) return;
+        if (!alive) return;
+        changed = true;
         const enabled =
             typeof window.prksGetPdfRememberLastPageEnabled === 'function' &&
             window.prksGetPdfRememberLastPageEnabled();
@@ -1943,8 +1947,7 @@ function createPdfLastPageController(work, runtime) {
         debounceClear();
         debounceTimer = setTimeout(() => {
             debounceTimer = null;
-            if (!persistOk || !alive) return;
-            persistNow();
+            if (alive) persistNow();
         }, PRKS_PDF_LAST_PAGE_DEBOUNCE_MS);
     }
 
@@ -1955,8 +1958,9 @@ function createPdfLastPageController(work, runtime) {
             const o = JSON.parse(raw);
             const p = o && o.p != null ? Number(o.p) : NaN;
             const n = o && o.n != null ? Number(o.n) : null;
+            const z = o && (o.z === 'fit-width' || o.z === 'fit-page' || (Number.isFinite(o.z) && o.z > 0)) ? o.z : undefined;
             if (!Number.isFinite(p) || p < 1) return null;
-            return { p: Math.floor(p), n: Number.isFinite(n) ? Math.floor(n) : null };
+            return { p: Math.floor(p), n: Number.isFinite(n) ? Math.floor(n) : null, z };
         } catch (_e) {
             return null;
         }
@@ -1973,6 +1977,7 @@ function createPdfLastPageController(work, runtime) {
             workId,
             pageNumber: initialPage,
             totalPages: stored && stored.n != null ? stored.n : undefined,
+            zoom: rememberOn && stored ? stored.z : undefined,
         };
     }
 
@@ -2005,8 +2010,14 @@ function createPdfLastPageController(work, runtime) {
                     workId,
                     pageNumber: pn,
                     totalPages: Number.isFinite(tn) ? tn : undefined,
+                    zoom: runtime.pageSession && runtime.pageSession.zoom,
                 };
             }
+            persistDebounced();
+        },
+        onZoomChange(zoom) {
+            if (!alive || !runtime || !runtime.pageSession) return;
+            runtime.pageSession.zoom = zoom;
             persistDebounced();
         },
         detach,
@@ -2705,7 +2716,9 @@ function prksPdfViewerOptions(ctx, work, runtime, generation) {
         documentTypeColor: typeMeta && typeMeta.color ? typeMeta.color : undefined,
         documentTypeBorder: typeMeta && typeMeta.border ? typeMeta.border : undefined,
         toolbarLabels: prksPdfToolbarLabels(),
+        initialZoom: (runtime.pageSession && runtime.pageSession.zoom) || undefined,
         onPageChange: (info) => runtime.lastPage && runtime.lastPage.onPageChange(info),
+        onZoomChange: (zoom) => runtime.lastPage && runtime.lastPage.onZoomChange(zoom),
         ...prksPdfAnnotationPopupCallbacks(ctx, runtime, generation, owner),
         onAnnotationDrawerToggle: function () {
             if (typeof ctx.isCurrent === 'function' && !ctx.isCurrent(generation)) return;

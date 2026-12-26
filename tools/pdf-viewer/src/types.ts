@@ -7,6 +7,9 @@ import type { ToolbarLabels } from './toolbar-labels';
 
 export type { PrksPassageMarker, PrksPassageRegion, PrksPassageSelection };
 
+/** A fit that follows the size of the viewer, or a fixed level (1 = 100%). */
+export type ReaderZoom = 'fit-width' | 'fit-page' | number;
+
 export type ViewerSrc = string | Blob | ArrayBuffer;
 
 export interface PrksPdfViewerOptions {
@@ -18,7 +21,8 @@ export interface PrksPdfViewerOptions {
     documentTypeLabel?: string;
     documentTypeColor?: string;
     documentTypeBorder?: string;
-    initialZoom?: 'fit-width' | 'fit-page';
+    /** What `onZoomChange` told last. Without it the page width fits. */
+    initialZoom?: ReaderZoom;
     /** 1-based page to open after the first layout is ready. */
     initialPage?: number;
     /** Pane owner stamped on the search surface. Search does not store this. */
@@ -27,6 +31,8 @@ export interface PrksPdfViewerOptions {
     assetBaseUrl?: string;
     onReady?: (viewer: PrksPdfViewerHandle) => void;
     onPageChange?: (info: { pageNumber: number; pageCount: number }) => void;
+    /** The reader chose another zoom. A fit that only follows a new size is not told. */
+    onZoomChange?: (zoom: ReaderZoom) => void;
     onAnnotationChange?: (event: PrksAnnotationEvent) => void;
     onAnnotationSelect?: (info: { annotationId: string; pageIndex: number }) => void;
     onAnnotationCommentRequest?: (info: {
