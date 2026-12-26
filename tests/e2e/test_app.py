@@ -4432,6 +4432,58 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.replaceRange('!', { line: 1, ch: 0 })")
         page.wait_for_selector("[data-notes-find]", state="detached")
 
+    def test_a_narrow_notes_pane_keeps_one_row_of_tools_and_the_rest_in_a_menu(self):
+        page = self._open_notes()
+        handle = page.locator(".work-split-handle").bounding_box()
+        page.mouse.move(handle["x"] + 8, handle["y"] + 200)
+        page.mouse.down()
+        page.mouse.move(handle["x"] + 900, handle["y"] + 200, steps=4)
+        page.mouse.up()
+        page.wait_for_function("() => document.querySelector('.work-notes-pane').offsetWidth === 280")
+        page.wait_for_selector(".work-notes-more-tools .heading", state="attached")
+        rows = page.evaluate(
+            """() => {
+              const lines = (selector) => new Set([...document.querySelectorAll(selector)]
+                .filter((el) => el.offsetParent).map((el) => Math.round(el.getBoundingClientRect().top))).size;
+              const title = document.querySelector('.work-notes-title');
+              const wrap = document.querySelector('.work-notes-editor-wrap').getBoundingClientRect();
+              const bar = document.querySelector('.editor-toolbar');
+              return { tools: lines('.editor-toolbar > button'), title: title.offsetHeight < 24,
+                       cut: bar.scrollWidth > bar.clientWidth || bar.getBoundingClientRect().right > wrap.right + 1 };
+            }"""
+        )
+        self.assertEqual(rows, {"tools": 1, "title": True, "cut": False})
+
+        page.evaluate(
+            """() => {
+              const cm = document.querySelector('.CodeMirror').CodeMirror;
+              cm.setValue('Shore');
+              cm.setCursor(0, 0);
+            }"""
+        )
+        more = page.locator(".prks-notes-more")
+        more.click()
+        page.wait_for_selector(".work-notes-more-tools .heading:focus")
+        page.keyboard.press("Escape")
+        page.wait_for_selector(".prks-notes-more:focus")
+        more.click()
+        page.wait_for_selector(".work-notes-more-tools .heading:focus")
+        page.locator(".work-notes-title").click()
+        page.wait_for_selector(".work-notes-more-tools[data-closed]", state="attached")
+        page.wait_for_selector(".editor-toolbar > button[tabindex='0']")
+        more.press("Enter")
+        page.locator(".work-notes-more-tools").get_by_role("button", name="Heading").click()
+        page.wait_for_function("() => document.querySelector('.CodeMirror').CodeMirror.getValue() === '# Shore'")
+        page.wait_for_function("() => document.querySelector('.CodeMirror').CodeMirror.hasFocus()")
+        self.assertFalse(page.locator(".work-notes-more-tools").is_visible())
+
+        more.focus()
+        page.evaluate("() => { document.querySelector('.work-notes-pane').style.minWidth = '520px'; }")
+        page.wait_for_selector(".editor-toolbar > .heading")
+        self.assertTrue(more.is_hidden())
+        # The tools stay one Tab stop, and focus does not fall to the page.
+        page.wait_for_selector(".editor-toolbar > button[tabindex='0']:focus")
+
     def test_notes_only_keeps_the_visible_passage(self):
         page = self._open_notes()
         page.evaluate(
@@ -4810,7 +4862,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
               }).map(el => el.className || el.dataset.prksRole) };
             }"""
         )
-        self.assertLessEqual(overflow["width"], 256, overflow)
+        self.assertLessEqual(overflow["width"], 280, overflow)
         self.assertEqual(overflow["outside"], [], overflow)
 
     def _open_touch_drawer(self, viewport):
@@ -7396,6 +7448,11 @@ _READER_LAYOUT_JS = """() => {
         pane: box('.work-pdf-pane'),
         viewer: box('.work-pdf-pane [data-prks-role="pdf-viewer"]'),
         list: box('[data-prks-role="pdf-annotation-drawer"]'),
+        toolbar: box('.prks-pdf-toolbar'),
+        coveredControls: [...document.querySelectorAll('.prks-pdf-toolbar button')].filter((button) => {
+            const r = button.getBoundingClientRect();
+            return r.width && !button.contains(document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2));
+        }).map((button) => button.getAttribute('aria-label')),
         popup: box('[data-prks-role="pdf-annotation-popup"]'),
         listInFront: (() => {
             const { left, right, top } = box('[data-prks-role="pdf-annotation-drawer"]');
@@ -9002,11 +9059,14 @@ class PdfAnnotationCommentEditTests(_BrowserE2E):
         self.assertAlmostEqual(at["viewer"]["left"], at["pane"]["left"], delta=1)
         self.assertEqual((at["viewer"]["top"], at["viewer"]["bottom"]), (at["list"]["top"], at["list"]["bottom"]))
         self.assertLessEqual(at["popup"]["right"], at["list"]["left"])
+        self.assertEqual(at["coveredControls"], [])
 
         # The list leaves less than the popup needs: the popup may cover the edge of the list, up to 160px.
         at = layout(1400, "overlay")
         self.assertEqual(at["viewer"]["width"], at["pane"]["width"])
         self.assertTrue(at["listInFront"], "the PDF toolbar covers the list")
+        self.assertAlmostEqual(at["list"]["top"], at["toolbar"]["bottom"], delta=1)
+        self.assertEqual(at["coveredControls"], [])
         free = at["list"]["left"] - at["pane"]["left"]
         self.assertTrue(0 < free < 160, free)
         self.assertGreater(at["popup"]["width"], 140)
@@ -9014,7 +9074,7 @@ class PdfAnnotationCommentEditTests(_BrowserE2E):
         self.assertLessEqual(at["popup"]["right"], at["pane"]["left"] + 160)
 
         # An open popup moves out of the way when the list opens.
-        page.get_by_role("button", name="Close", exact=True).click()
+        page.locator('.prks-pdf-toolbar [aria-label="Annotations"]').click()
         page.wait_for_selector('[data-prks-role="pdf-annotation-drawer"]', state="detached")
         beside_the_list = """([limit, want]) => {
             const popup = document.querySelector('[data-prks-role="pdf-annotation-popup"]');

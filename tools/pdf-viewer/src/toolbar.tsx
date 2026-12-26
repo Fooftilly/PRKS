@@ -390,6 +390,7 @@ export function Toolbar({
     controller,
     onAnnotationDrawerToggle,
     onPageLabelsRequest,
+    onToolbarResize,
     outlineOpen,
     outlinePanelId,
     outlineButtonRef,
@@ -404,6 +405,7 @@ export function Toolbar({
     controller: ViewerController;
     onAnnotationDrawerToggle?: () => void;
     onPageLabelsRequest?: (info: { pageNumber: number; pageCount: number }) => void;
+    onToolbarResize?: (toolbar: HTMLElement) => void;
     outlineOpen: boolean;
     outlinePanelId: string;
     outlineButtonRef: RefObject<HTMLButtonElement | null>;
@@ -429,6 +431,7 @@ export function Toolbar({
     const [moreOpen, setMoreOpen] = useState(false);
     const zoomWrap = useRef<HTMLDivElement | null>(null);
     const moreWrap = useRef<HTMLDivElement | null>(null);
+    const bar = useRef<HTMLDivElement | null>(null);
     const title = (documentTitle || '').trim();
     const typeLabel = (documentTypeLabel || '').trim();
     const showIdentity = !!(title || typeLabel);
@@ -438,6 +441,14 @@ export function Toolbar({
         const next = Math.min(total, Math.max(1, n));
         stage.goToPage(next - 1);
     };
+
+    useEffect(() => {
+        const toolbar = bar.current;
+        if (!toolbar || !onToolbarResize) return;
+        const observer = new ResizeObserver(() => onToolbarResize(toolbar));
+        observer.observe(toolbar);
+        return () => observer.disconnect();
+    }, [onToolbarResize]);
 
     useEffect(() => {
         if (!zoomOpen && !moreOpen) return;
@@ -495,7 +506,7 @@ export function Toolbar({
             : undefined;
 
     return (
-        <div className="prks-pdf-toolbar" role="toolbar" aria-label="PDF reader">
+        <div ref={bar} className="prks-pdf-toolbar" role="toolbar" aria-label="PDF reader">
             {showIdentity ? (
                 <>
                     <div className="prks-pdf-toolbar__identity">
@@ -683,14 +694,6 @@ export function Toolbar({
                     <Icon d={ICONS.plus} />
                 </button>
             </div>
-            {onAnnotationDrawerToggle ? (
-                <>
-                    <span className="prks-pdf-toolbar__sep" />
-                    <div className="prks-pdf-toolbar__group">
-                        <AnnotationDrawerButton controller={controller} onToggle={onAnnotationDrawerToggle} />
-                    </div>
-                </>
-            ) : null}
             {work ? (
                 <>
                     <span className="prks-pdf-toolbar__sep prks-pdf-toolbar__sep--secondary" />
@@ -759,6 +762,11 @@ export function Toolbar({
                         ) : null}
                     </div>
                 </>
+            ) : null}
+            {onAnnotationDrawerToggle ? (
+                <div className="prks-pdf-toolbar__group prks-pdf-toolbar__end">
+                    <AnnotationDrawerButton controller={controller} onToggle={onAnnotationDrawerToggle} />
+                </div>
             ) : null}
         </div>
     );

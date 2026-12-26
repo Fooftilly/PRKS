@@ -1420,7 +1420,14 @@ const PRKS_EASYMDE_TOOLBAR_ICONS = {
     'side-by-side': 'columns-2',
     fullscreen: 'maximize-2',
     'prks-notes-help': 'circle-help',
+    'prks-notes-more': 'ellipsis',
 };
+
+/** The tools that leave a narrow toolbar for its More tools menu, the first one first. */
+const PRKS_NOTES_TOOLS_OVERFLOW = [
+    'side-by-side', 'prks-notes-help', 'image', 'ordered-list', 'quote', 'unordered-list',
+    'heading', 'fullscreen', 'link', 'italic', 'bold', 'prks-insert-argument', 'prks-insert-concept',
+];
 
 // EasyMDE gives every tool tabindex=-1. Keep one entry point per pane and
 // delegate activation to the original buttons, including their mutation locks.
@@ -1430,7 +1437,8 @@ function prksNotesToolbarTabStop(toolbar, preferred) {
     // users without overwriting the editor's independent write restrictions.
     const preview = toolbar.classList.contains('disabled-for-preview');
     for (const button of buttons) button.inert = preview && !button.classList.contains('no-disable');
-    const available = buttons.filter((button) => !button.disabled && !button.inert);
+    const available = buttons.filter((button) => !button.disabled && !button.inert && !button.hidden &&
+        !button.closest('.work-notes-more-tools[data-closed]'));
     const focused = buttons.find((button) => button === document.activeElement);
     const current = available.includes(preferred) ? preferred : available.find((button) => button.tabIndex === 0) || available[0];
     for (const button of buttons) button.tabIndex = button === current ? 0 : -1;
@@ -1458,17 +1466,105 @@ function prksBindNotesToolbar(toolbar) {
         if (event.key.startsWith('Arrow')) {
             const direction = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1;
             next = (index + direction + buttons.length) % buttons.length;
-            if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
-                const peer = buttons.findIndex((button) => button !== event.target && button.offsetLeft === event.target.offsetLeft);
-                if (peer !== -1) next = peer;
-            }
         }
         prksNotesToolbarTabStop(toolbar, buttons[next]);
         buttons[next].focus();
     });
-    const observer = new MutationObserver(() => prksNotesToolbarTabStop(toolbar));
+    const fit = prksNotesMoreTools(toolbar);
+    const observer = new MutationObserver(() => {
+        fit();
+        prksNotesToolbarTabStop(toolbar);
+    });
     observer.observe(toolbar, { attributes: true, attributeFilter: ['class'] });
-    return observer;
+    const pane = toolbar.closest('.work-notes-pane');
+    if (pane) observer.observe(pane, { attributes: true, attributeFilter: ['data-notes-keyboard'] });
+    const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(fit) : null;
+    resize?.observe(toolbar);
+    return {
+        disconnect: () => {
+            observer.disconnect();
+            resize?.disconnect();
+        },
+    };
+}
+
+/**
+ * Keeps the toolbar on one row: the tools that do not fit move into a menu at its end.
+ * Returns the function that fits the tools to the present width.
+ */
+function prksNotesMoreTools(toolbar) {
+    const tools = Array.from(toolbar.querySelectorAll('button'));
+    const label = prksI18n.t('work.notes.moreTools');
+    const more = document.createElement('button');
+    more.type = 'button';
+    // `no-disable`: Preview locks the writing tools only.
+    more.className = 'prks-notes-more no-disable';
+    more.title = label;
+    more.setAttribute('aria-label', label);
+    more.setAttribute('aria-expanded', 'false');
+    more.setAttribute('data-i18n-attr', 'aria-label:work.notes.moreTools;title:work.notes.moreTools');
+    more.append(document.createElement('i'));
+    const menu = document.createElement('div');
+    menu.className = 'work-notes-more-tools';
+    menu.setAttribute('popover', 'auto');
+    menu.setAttribute('role', 'group');
+    menu.setAttribute('aria-label', label);
+    menu.setAttribute('data-i18n-attr', 'aria-label:work.notes.moreTools');
+    menu.setAttribute('data-closed', '');
+    more.popoverTargetElement = menu;
+    const close = () => {
+        if (!menu.hasAttribute('data-closed')) menu.hidePopover();
+    };
+    menu.addEventListener('beforetoggle', (event) => {
+        const open = event.newState === 'open';
+        more.setAttribute('aria-expanded', String(open));
+        menu.toggleAttribute('data-closed', !open);
+        if (!open) return;
+        const at = more.getBoundingClientRect();
+        const below = window.innerHeight - at.bottom >= Math.min(at.top, 320);
+        menu.style.right = Math.max(0, document.documentElement.clientWidth - at.right) + 'px';
+        menu.style.top = below ? at.bottom + 'px' : 'auto';
+        menu.style.bottom = below ? 'auto' : window.innerHeight - at.top + 'px';
+        menu.style.maxHeight = (below ? window.innerHeight - at.bottom : at.top) - 8 + 'px';
+    });
+    menu.addEventListener('toggle', (event) => {
+        if (event.newState !== 'open') {
+            // The tab stop can be on a tool that the closed menu hides.
+            prksNotesToolbarTabStop(toolbar);
+            return;
+        }
+        if (document.activeElement !== more) return;
+        const first = tools.find((tool) => tool.parentNode === menu && !tool.disabled && !tool.inert);
+        if (first) first.focus();
+    });
+    // Before the tool acts: it can move focus to the editor or open a dialog that returns focus.
+    menu.addEventListener('click', close, true);
+    toolbar.append(more, menu);
+
+    let shown = tools.length;
+    const fit = () => {
+        // Above the on-screen keyboard the tools stay in one row that scrolls.
+        const keyboard = !!toolbar.closest('.work-notes-pane[data-notes-keyboard]');
+        const size = Number.parseFloat(getComputedStyle(toolbar).getPropertyValue('--notes-tool-size'));
+        const slots = keyboard ? tools.length : Math.floor(toolbar.clientWidth / size);
+        // A hidden pane has no width; its tools stay as they are.
+        if (!slots) return;
+        const count = slots >= tools.length ? tools.length : slots - 1;
+        if (count === shown) return;
+        shown = count;
+        close();
+        const overflow = PRKS_NOTES_TOOLS_OVERFLOW.slice(0, tools.length - count);
+        const held = document.activeElement === more || tools.includes(document.activeElement);
+        for (const tool of tools) {
+            if (overflow.some((name) => tool.classList.contains(name))) menu.append(tool);
+            else toolbar.insertBefore(tool, more);
+        }
+        more.hidden = !overflow.length;
+        prksNotesToolbarTabStop(toolbar);
+        if (held) (more.hidden ? toolbar.querySelector('button[tabindex="0"]') : more)?.focus();
+    };
+    more.hidden = true;
+    return fit;
 }
 
 function prksPaintEasyMDEToolbarIcons(toolbar) {
@@ -1721,8 +1817,8 @@ function initEasyMDE(ctx, work, ticket) {
     }
     prksAttachWikiLinkAutocomplete(easyMDE.codemirror, ctx);
     const toolbarHost = ctx && ctx.query ? ctx.query('.work-notes-editor-wrap .editor-toolbar') : null;
-    prksPaintEasyMDEToolbarIcons(toolbarHost);
     workNotes.toolbarObserver = prksBindNotesToolbar(toolbarHost);
+    prksPaintEasyMDEToolbarIcons(toolbarHost);
 
     const wrap = ctx && ctx.query ? ctx.query('.work-notes-editor-wrap') : null;
     if (wrap) {
@@ -2236,10 +2332,11 @@ function prksReapplyWorkNotesSplitLayout(ctx) {
             : width > 0 && width <= narrowPx;
     /* Stacked wide → sidecar. Tiled expanded → always drawer (never a side strip against
      * the Main/Secondary separator — Settings cannot override that). Narrow stacked →
-     * drawer unless Settings forces a sidecar. Narrow matches CSS max-width:NARROW_PX
-     * (inclusive at the threshold). */
+     * drawer unless Settings forces a sidecar and both parts keep their minimum. Narrow
+     * matches CSS max-width:NARROW_PX (inclusive at the threshold). */
+    const roomForSide = width >= PRKS_NOTES_SIDE_MIN + PRKS_NOTES_SIDE_MIN_PDF + 16;
     const wantSide =
-        !inTiled && width > 0 && (!isNarrowWidth || mobileForceSide);
+        !inTiled && width > 0 && (!isNarrowWidth || (mobileForceSide && roomForSide));
     const collapsed = ws.classList.contains('work-workspace--notes-collapsed');
     const wantDrawer = !wantSide && !collapsed && width > 0;
     ws.classList.toggle('work-workspace--side', wantSide);
@@ -2305,21 +2402,23 @@ function prksClampWorkNotesHeight(ws, handle, px) {
     return Math.max(minNotes, Math.min(maxH, px));
 }
 
-// Use the workspace, not the browser width. An explicit narrow sidecar
-// still needs space for the document, including on phones.
+/** The narrowest Notes pane beside a PDF whose header and tools fit one line each. */
+const PRKS_NOTES_SIDE_MIN = 280;
+const PRKS_NOTES_SIDE_MIN_PDF = 120;
+
+// Use the workspace, not the browser width.
 function prksWorkNotesPreferredWidth(ws, saved) {
     const width = Number.parseInt(saved, 10);
-    if (Number.isFinite(width) && width >= 160 && width <= 600) return width;
-    return Math.max(280, Math.min(420, Math.round(ws.clientWidth * 0.38)));
+    if (Number.isFinite(width) && width >= PRKS_NOTES_SIDE_MIN && width <= 600) return width;
+    if (Number.isFinite(width) && width > 0 && width < PRKS_NOTES_SIDE_MIN) return PRKS_NOTES_SIDE_MIN;
+    return Math.max(PRKS_NOTES_SIDE_MIN, Math.min(420, Math.round(ws.clientWidth * 0.38)));
 }
 
 function prksClampWorkNotesSideWidth(ws, handle, px) {
     const rect = ws.getBoundingClientRect();
     const handleW = handle.offsetWidth || 16;
-    const minPdf = 120;
-    const maxW = Math.max(160, Math.min(600, rect.width - minPdf - handleW));
-    const minNotes = Math.min(256, Math.max(160, Math.floor(rect.width * 0.4)));
-    return Math.max(minNotes, Math.min(maxW, px));
+    const maxW = Math.min(600, rect.width - PRKS_NOTES_SIDE_MIN_PDF - handleW);
+    return Math.max(PRKS_NOTES_SIDE_MIN, Math.min(maxW, px));
 }
 
 function setupWorkNotesSplitResize(ctx, workId) {
