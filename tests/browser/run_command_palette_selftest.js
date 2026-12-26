@@ -695,29 +695,33 @@ delete root.prksIsModalConfirmOpen;
 root.prksCommandPaletteHandleDocumentKey(keyEvent('Escape'));
 assert('escape closes once confirm is gone', !root.prksCommandPaletteIsOpen());
 
-document.activeElement = textarea;
-const ignored = keyEvent('k', { ctrl: true, target: textarea });
-root.prksCommandPaletteHandleDocumentKey(ignored);
-assert('textarea guard', !root.prksCommandPaletteIsOpen() && !ignored.defaultPrevented);
-
 const inputEl = document.createElement('input');
 document.body.appendChild(inputEl);
-const ignoredIn = keyEvent('k', { ctrl: true, target: inputEl });
-root.prksCommandPaletteHandleDocumentKey(ignoredIn);
-assert('input guard', !root.prksCommandPaletteIsOpen());
-
 const ce = document.createElement('div');
 ce.isContentEditable = true;
 ce.setAttribute('contenteditable', 'true');
 document.body.appendChild(ce);
-root.prksCommandPaletteHandleDocumentKey(keyEvent('k', { ctrl: true, target: ce }));
-assert('contenteditable guard', !root.prksCommandPaletteIsOpen());
-
 const cm = document.createElement('div');
 cm.className = 'CodeMirror';
 document.body.appendChild(cm);
-root.prksCommandPaletteHandleDocumentKey(keyEvent('k', { ctrl: true, target: cm }));
-assert('CodeMirror guard', !root.prksCommandPaletteIsOpen());
+const linux = root.navigator.platform;
+for (const [name, target] of [['textarea', textarea], ['input', inputEl], ['contenteditable', ce], ['CodeMirror', cm]]) {
+    document.activeElement = target;
+    for (const [platform, mods, opens] of [
+        ['Linux x86_64', { ctrl: true }, true],
+        ['MacIntel', { meta: true }, true],
+        ['MacIntel', { ctrl: true }, false],
+    ]) {
+        root.navigator.platform = platform;
+        const press = keyEvent('k', Object.assign({ target }, mods));
+        root.prksCommandPaletteHandleDocumentKey(press);
+        const did = opens ? 'opens' : 'leaves the key to';
+        assert(platform + ' ' + Object.keys(mods)[0] + '+K ' + did + ' the ' + name,
+            root.prksCommandPaletteIsOpen() === opens && press.defaultPrevented === opens);
+        root.prksCloseCommandPalette();
+    }
+}
+root.navigator.platform = linux;
 
 modal.classList.remove('hidden');
 const blocked = keyEvent('k', { ctrl: true, target: document.body });

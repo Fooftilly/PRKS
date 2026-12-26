@@ -11,6 +11,8 @@ export interface ModalConfirmOptions {
 
 /** Options the classic `prksPromptTextDialog` bridge forwards unchanged. */
 export interface ModalPromptOptions {
+  /** `defaultValue` is text the user typed before and has not saved, so leaving it asks first. */
+  unsaved?: boolean
   title?: string
   message?: string
   defaultValue?: string

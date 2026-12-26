@@ -2166,14 +2166,15 @@ effective hierarchy stays connected instead of growing an orphan the moment a
 delete is enqueued. The acknowledged rows are untouched, so a refusal restores
 the group by doing nothing at all.
 
-### A refused rename names nothing
+### An edit refused by a rule shows nowhere
 
 A rename the server refuses because the name is taken (`NAME_TAKEN` for a Group
 name; `CONCEPT_EXISTS`, `AMBIGUOUS_CONCEPT` or `ALIAS_CONFLICT` for a Concept
 identity) stays a conflict row, but it is no overlay: every surface shows the
-name the server kept (`prksRefusedRename` in `local-store.js`). The page shows a
-"Not saved" notice with the reason, and an open detail page repaints when the
-refusal arrives. The next rename replaces the refused row in its own
+name the server kept (`prksRefusedEdit` in `local-store.js`). The same is true
+of Concept parents that are gone or would make a cycle (`PARENT_NOT_FOUND`,
+`CONCEPT_CYCLE`). The page shows a "Not saved" notice with the reason, and an
+open detail page repaints when the refusal arrives. The next edit replaces the refused row in its own
 transaction, unless a queued row still waits on it. Any other conflict, such as
 `REVISION_CONFLICT`, still blocks the next edit until the user decides.
 

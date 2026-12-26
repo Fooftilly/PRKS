@@ -21,18 +21,24 @@ import time
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from backend.db.library_isolation import RUNTIME_GROUP
+
 # Only expose numeric aggregates and salted run-local query fingerprints.
 # The salt never leaves this process, so cross-run IDs are not linkable.
 _RUN_FINGERPRINT_KEY = secrets.token_bytes(32)
 # Always request showtext=false: never make PostgreSQL load representative SQL.
-# The workload runs as the database owner; the stats connection, which needs
-# a superuser for the extension and the reset, does not.
-_SNAPSHOT_SQL = """
+# The workload runs as a login role of the PRKS runtime group. The stats
+# connection needs a superuser for the extension and the reset, and a
+# superuser is a member of every group for pg_has_role, so membership is read
+# from the catalogue.
+_WORKLOAD_ROLES_SQL = f"""SELECT m.member FROM pg_auth_members m
+             JOIN pg_roles g ON g.oid = m.roleid WHERE g.rolname = '{RUNTIME_GROUP}'"""
+_SNAPSHOT_SQL = f"""
 SELECT queryid, calls, total_exec_time, mean_exec_time, rows,
        shared_blks_hit, shared_blks_read, temp_blks_read, temp_blks_written
 FROM public.pg_stat_statements(false)
 WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
-  AND userid = (SELECT datdba FROM pg_database WHERE datname = current_database())
+  AND userid IN ({_WORKLOAD_ROLES_SQL})
   AND queryid IS NOT NULL AND calls > 0
 ORDER BY total_exec_time DESC, calls DESC
 LIMIT 5
@@ -40,13 +46,13 @@ LIMIT 5
 # Aggregate ALL distinct statements, not merely the top five expensive ones.
 # The profiler connection has tracking disabled, so these reads do not skew
 # the counted workload; the query text column is never requested.
-_ROLLUP_SQL = """
+_ROLLUP_SQL = f"""
 SELECT COUNT(*)::bigint AS distinct_statement_count,
        COALESCE(SUM(calls), 0)::bigint AS total_sql_calls,
        COALESCE(SUM(total_exec_time), 0) AS total_exec_time
 FROM public.pg_stat_statements(false)
 WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
-  AND userid = (SELECT datdba FROM pg_database WHERE datname = current_database())
+  AND userid IN ({_WORKLOAD_ROLES_SQL})
   AND queryid IS NOT NULL AND calls > 0
 """
 _RESET_SQL = """

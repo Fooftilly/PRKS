@@ -28,6 +28,26 @@ function prksBuildWikiAutocompleteWorkList(works) {
     return rows;
 }
 
+/** People by display name and by last name, for `[[…]]` links; each name lists every Person that has it. */
+function prksBuildWikiPersonMap(persons) {
+    const map = { full: new Map(), last: new Map() };
+    const add = function (names, name, id) {
+        const key = String(name || '').trim().toLowerCase();
+        if (key) names.set(key, (names.get(key) || []).concat(id));
+    };
+    for (const p of persons || []) {
+        add(map.full, personDisplayName(p), p.id);
+        add(map.last, p.last_name, p.id);
+    }
+    return map;
+}
+
+/** Sorted list of { id, title, person } rows for [[…]] autocomplete. */
+function prksBuildWikiAutocompletePersonList(persons) {
+    return prksBuildWikiAutocompleteWorkList((persons || []).map((p) => ({ id: p.id, title: personDisplayName(p) })))
+        .map((row) => Object.assign(row, { person: true }));
+}
+
 const PRKS_WIKI_HINT_MAX = 50;
 const PRKS_RESEARCH_DRAFT_MAX_COMMITTED = 64;
 const prksWorkResearchDrafts = new Map();
@@ -643,7 +663,7 @@ function prksHintResource(cm, name) {
 function prksWikiLinkHint(cm) {
     const ctx = prksGetWikiLinkAutocompleteContext(cm);
     if (!ctx) return null;
-    const rows = prksHintResource(cm, 'wikiWorkList') || [];
+    const rows = (prksHintResource(cm, 'wikiWorkList') || []).concat(prksHintResource(cm, 'wikiPersonList') || []);
     const matches = prksFilterWorksForWikiHint(rows, ctx.query);
     if (matches.length === 0) return null;
     return {
@@ -651,7 +671,7 @@ function prksWikiLinkHint(cm) {
         to: ctx.to,
         list: matches.map((w) => ({
             text: w.title,
-            displayText: w.title,
+            displayText: w.person ? prksI18n.t('work.notes.personHint', { name: w.title }) : w.title,
             hint: prksWikiLinkCompletionPick,
         })),
     };
@@ -705,9 +725,25 @@ function prksAttachWikiLinkAutocomplete(cm, ownerCtx) {
     );
 }
 
-/** [[target|label]] / [[target]] → internal links; matches graph wiki resolution (first id per lowercase title). */
-function prksReplaceWikiMarkersWithLinks(plainText, titleLowerToId) {
-    const map = titleLowerToId || {};
+/**
+ * What `[[target]]` names, compared without case: the first Work (lowest id)
+ * with that title, or else the one Person with that display name or, when no
+ * display name fits, that last name. `{ hint }` says why it names nothing.
+ */
+function prksWikiLinkTarget(target, titleLowerToId, persons) {
+    const key = target.toLowerCase();
+    if (titleLowerToId && Object.prototype.hasOwnProperty.call(titleLowerToId, key)) {
+        return { href: '#/works/' + encodeURIComponent(titleLowerToId[key]) };
+    }
+    const people = (persons && (persons.full.get(key) || persons.last.get(key))) || [];
+    if (people.length === 1) return { href: '#/people/' + encodeURIComponent(people[0]) };
+    return { hint: people.length
+        ? prksI18n.t('work.notes.ambiguousLink', { count: people.length })
+        : prksI18n.t('work.notes.unresolvedLink') };
+}
+
+/** [[target|label]] / [[target]] → internal links. */
+function prksReplaceWikiMarkersWithLinks(plainText, titleLowerToId, persons) {
     return plainText.replace(/\[\[([^\]]+)\]\]/g, (full, inner) => {
         const trimmed = String(inner).trim();
         if (/^(concept:|concept-encoded:|argument:|pdf:)/i.test(trimmed)) return full;
@@ -720,19 +756,16 @@ function prksReplaceWikiMarkersWithLinks(plainText, titleLowerToId) {
         } else {
             target = label = trimmed;
         }
-        const key = target.toLowerCase();
-        const id = Object.prototype.hasOwnProperty.call(map, key) ? map[key] : null;
-        if (!id) {
+        const named = prksWikiLinkTarget(target, titleLowerToId, persons);
+        if (!named.href) {
             return (
-                '<span class="wiki-link-unresolved" title="' + prksEscapeAttr(prksI18n.t('work.notes.unresolvedLink')) + '">' +
+                '<span class="wiki-link-unresolved" title="' + prksEscapeAttr(named.hint) + '">' +
                 prksEscapeHtmlLite('[[' + inner + ']]') +
                 '</span>'
             );
         }
         return (
-            '<a href="#/works/' +
-            encodeURIComponent(id) +
-            '" class="wiki-link-internal">' +
+            '<a href="' + prksEscapeAttr(named.href) + '" class="wiki-link-internal">' +
             prksEscapeHtmlLite(label) +
             '</a>'
         );
@@ -878,13 +911,54 @@ function prksFilterConceptsForHint(query, cm) {
  * Concept/Argument label. An encoded Concept name may itself contain [[Work]]
  * or [[pdf:id]], which otherwise becomes a nested, incorrect link.
  */
-function prksRenderResearchNotesLinks(plainText, refs, titleLowerToId) {
+function prksRenderResearchNotesLinks(plainText, refs, titleLowerToId, persons) {
     const replacePlain = (raw) => prksReplaceWikiMarkersWithLinks(
-        prksReplacePdfAnnotationWikiMarkers(raw), titleLowerToId
+        prksReplacePdfAnnotationWikiMarkers(raw), titleLowerToId, persons
     );
     return typeof window.prksReplaceResearchRefs === 'function'
         ? window.prksReplaceResearchRefs(plainText, refs, replacePlain)
         : replacePlain(plainText);
+}
+
+/**
+ * The records the preview can link: the references the server resolved for a
+ * saved note, and the Concepts and Arguments this editor holds. The server
+ * indexes a note after it saves it, so its references can be an older note's.
+ * They come last, and win: what the editor holds can name a deleted Concept.
+ */
+function prksPreviewResearchRefs(ctx, work) {
+    const live = ctx && ctx.getEntity ? ctx.getEntity('work') : null;
+    const refs = (live && live.id === work.id && live.research_refs) || work.research_refs || {};
+    const held = (name) => (ctx && ctx.getResource && ctx.getResource(name)) || [];
+    return {
+        concepts: held('conceptHintList').concat(refs.concepts || []),
+        arguments: held('argumentHintList').concat(refs.arguments || []),
+    };
+}
+
+/**
+ * Saving a note creates the Concepts it names first: an open preview is painted
+ * again with them. A name the server has not resolved for this note is read
+ * once, also when the editor holds a Concept of that name: that one can be gone.
+ */
+async function prksLoadConceptsNamedByNote(ctx, notes, work, generation) {
+    const keysOf = concepts => new Set((concepts || []).flatMap(concept =>
+        [concept.name].concat(concept.aliases || []).map(name => prksNormalizeConceptKey(name || ''))));
+    const named = prksParseResearchMarkup(notes.editor.value()).conceptRefs.map(ref => prksNormalizeConceptKey(ref.name));
+    if (!named.length) return;
+    const live = ctx.getEntity('work');
+    const resolved = keysOf(((live && live.id === work.id && live.research_refs) || work.research_refs || {}).concepts);
+    const read = notes.conceptsRead || (notes.conceptsRead = new Set());
+    if (!named.every(key => resolved.has(key) || read.has(key))) {
+        const concepts = await fetchConceptsAfterNoteSave();
+        if (!concepts.length || !prksWorkNotesSessionLive(ctx, notes, generation)) return;
+        ctx.setResource('conceptHintList', concepts);
+        const listed = keysOf(concepts);
+        named.filter(key => listed.has(key)).forEach(key => read.add(key));
+    }
+    const wrap = ctx.query('.work-notes-editor-wrap');
+    const preview = wrap && wrap.querySelector('.editor-preview-active, .editor-preview-active-side');
+    if (preview) preview.innerHTML = notes.editor.options.previewRender(notes.editor.value());
 }
 
 /** Use a distinct marker for names containing syntax delimiters. A legacy
@@ -1425,6 +1499,44 @@ function prksWorkNotesSessionLive(ctx, notes, generation) {
     return typeof ctx.getResource === 'function' && ctx.getResource('workNotes') === notes;
 }
 
+/** The syntax samples are part of the note format and are not translated. */
+function prksNotesHelpHtml() {
+    const sample = markup => ({ markup: '<code>' + prksEscapeHtmlLite(markup) + '</code>' });
+    return [
+        [prksTHtml('work.notes.help.workLinks'), [
+            prksTHtml('work.notes.help.openWork', sample('[[Work Title]]')),
+            prksTHtml('work.notes.help.openWorkLabel', sample('[[Work Title|Label]]')),
+        ]],
+        [prksTHtml('work.notes.help.peopleLinks'), [
+            prksTHtml('work.notes.help.openPerson', sample('[[First Last]]')),
+            prksTHtml('work.notes.help.openLastName', sample('[[Last]]')),
+        ]],
+        [prksTHtml('work.notes.help.concepts'), [
+            prksTHtml('work.notes.help.concept', sample('[[concept:Culture Industry]]')),
+            prksTHtml('work.notes.help.conceptType', sample('[[concept:')),
+        ]],
+        [prksTHtml('work.notes.help.arguments'), [
+            prksTHtml('work.notes.help.argument', sample('[[argument:A-123|Label]]')),
+            prksTHtml('work.notes.help.argumentUnknown'),
+        ]],
+        [prksTHtml('work.notes.help.pdf'), [
+            prksTHtml('work.notes.help.annotation', sample('[[pdf:<annotationId>]]')),
+            prksTHtml('work.notes.help.annotationLabel', sample('[[pdf:<annotationId>|Label]]')),
+        ]],
+        [prksTHtml('work.notes.help.autocomplete'), [
+            prksTHtml('work.notes.help.typeName', sample('[[')),
+            prksTHtml('work.notes.help.typeConcept', sample('[[concept:')),
+            prksTHtml('work.notes.help.typeAnnotation', sample('[[pdf:')),
+        ]],
+        [prksTHtml('work.notes.help.preview'), [
+            prksTHtml('work.notes.help.clickRecord'),
+            prksTHtml('work.notes.help.clickAnnotation'),
+        ]],
+    ].map(([title, lines]) =>
+        '<div class="prks-help-section"><div class="prks-help-title">' + title + '</div><ul>' +
+        lines.map(line => '<li>' + line + '</li>').join('') + '</ul></div>').join('');
+}
+
 /**
  * Builds the pane-local EasyMDE session and registers it as the `workNotes`
  * owner resource with `ticket`, captured when the Work paint began. The
@@ -1436,51 +1548,6 @@ function prksWorkNotesSessionLive(ctx, notes, generation) {
 function initEasyMDE(ctx, work, ticket) {
     if (!ctx || !work || !ctx.resourceRegistry || !ctx.resourceRegistry.accepts(ticket)) return;
     const titleLowerToId = (ctx && ctx.getResource ? ctx.getResource('wikiTitleMap') : null) || {};
-    const prksNotesHelpHtml = `
-<div class="prks-help-section">
-  <div class="prks-help-title">Work links</div>
-  <ul>
-    <li><code>[[Work Title]]</code> open work</li>
-    <li><code>[[Work Title|Label]]</code> open work with label</li>
-  </ul>
-</div>
-<div class="prks-help-section">
-  <div class="prks-help-title">Concepts</div>
-  <ul>
-    <li><code>[[concept:Culture Industry]]</code> Concept link (created on save if new)</li>
-    <li>Type <code>[[concept:</code> for name/alias suggestions</li>
-  </ul>
-</div>
-<div class="prks-help-section">
-  <div class="prks-help-title">Arguments / Stances</div>
-  <ul>
-    <li><code>[[argument:A-123|Label]]</code> stable Argument link</li>
-    <li>Unknown Argument IDs stay unresolved; they are not created</li>
-  </ul>
-</div>
-<div class="prks-help-section">
-  <div class="prks-help-title">PDF annotation links</div>
-  <ul>
-    <li><code>[[pdf:&lt;annotationId&gt;]]</code> jump inside PDF viewer</li>
-    <li><code>[[pdf:&lt;annotationId&gt;|Label]]</code> jump with label</li>
-  </ul>
-</div>
-<div class="prks-help-section">
-  <div class="prks-help-title">Autocomplete</div>
-  <ul>
-    <li>Type <code>[[</code> then work suggestions</li>
-    <li>Type <code>[[concept:</code> then Concept suggestions</li>
-    <li>Type <code>[[pdf:</code> then annotation suggestions</li>
-  </ul>
-</div>
-<div class="prks-help-section">
-  <div class="prks-help-title">Preview</div>
-  <ul>
-    <li>Click work, Concept, or Argument link to open that record</li>
-    <li>Click pdf link to jump to annotation</li>
-  </ul>
-</div>
-`.trim();
     try {
         localStorage.removeItem('smde_work-notes-' + work.id);
     } catch (_e) {
@@ -1494,6 +1561,8 @@ function initEasyMDE(ctx, work, ticket) {
         autoDownloadFontAwesome: false,
         /* Durable store is the source of truth; EasyMDE localStorage autosave would restore stale drafts after reload. */
         autosave: { enabled: false },
+        /* Ctrl/Cmd+K opens the command palette. */
+        shortcuts: { drawLink: null },
         toolbar: [
             "bold",
             "italic",
@@ -1541,7 +1610,7 @@ function initEasyMDE(ctx, work, ticket) {
                     if (typeof prksAlertDialog === 'function') {
                         void prksAlertDialog({
                             title: prksI18n.t('work.notes.helpTitle'),
-                            messageHtml: prksNotesHelpHtml,
+                            messageHtml: prksNotesHelpHtml(),
                             okLabel: prksI18n.t('common.action.close'),
                         });
                         return;
@@ -1553,12 +1622,8 @@ function initEasyMDE(ctx, work, ticket) {
         status: ["lines", "words", "cursor"],
         minHeight: "120px",
         previewRender: (plainText) => {
-            const _cwPrev = ctx && ctx.getEntity ? ctx.getEntity('work') : null;
-            const refs =
-                (_cwPrev && _cwPrev.id === work.id && _cwPrev.research_refs) ||
-                work.research_refs ||
-                {};
-            const t = prksRenderResearchNotesLinks(plainText, refs, titleLowerToId);
+            const t = prksRenderResearchNotesLinks(plainText, prksPreviewResearchRefs(ctx, work), titleLowerToId,
+                ctx.getResource('wikiPersonMap'));
             return prksSanitizeMarkdownPreviewHtml(easyMDE.markdown(t));
         },
     });
@@ -1628,8 +1693,9 @@ function initEasyMDE(ctx, work, ticket) {
             }
             if (ack.operation !== 'SET_WORK_RESEARCH_NOTE') return;
             if (ack.op && ack.op.entity_id !== workNotes.workId) return;
-            if (workNotes.drafting) return;
             if (!prksWorkNotesSessionLive(ctx, workNotes, notesGeneration)) return;
+            void prksLoadConceptsNamedByNote(ctx, workNotes, work, notesGeneration).catch(function () {});
+            if (workNotes.drafting) return;
             const statusEl = ctx.query ? ctx.query('[data-prks-role="editor-status"]') : null;
             if (!statusEl) return;
             const text = prksResearchNotesSyncEventStatus(ctx, workNotes, ack);
@@ -2110,6 +2176,8 @@ function prksDestroyWorkNotesEditor(ctx) {
     owner.clearResource('workNotes');
     owner.clearResource('wikiTitleMap');
     owner.clearResource('wikiWorkList');
+    owner.clearResource('wikiPersonMap');
+    owner.clearResource('wikiPersonList');
     owner.clearResource('conceptHintList');
     owner.clearResource('argumentHintList');
     if (owner.ui) owner.ui.researchNotesHints = null;

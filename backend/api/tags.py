@@ -1,7 +1,7 @@
 """Tags HTTP controller (PG-C3 #642).
 
-``/api/tags`` (GET lists every Tag, with an ETag; ``?used=1`` lists the
-Tags in use; POST creates one), ``POST /api/tags/merge``, ``DELETE
+``/api/tags`` (GET lists every Tag, with an ETag; ``?usage=1`` adds the
+Work and Folder counts; POST creates one), ``POST /api/tags/merge``, ``DELETE
 /api/tags/:id``, ``POST``/``DELETE /api/tags/:id/aliases`` (the alias to
 remove is the ``alias`` query parameter), and the Tags of a Work or a
 Folder: ``POST /api/{works,folders}/:id/tags``, ``DELETE
@@ -42,9 +42,9 @@ from backend.web.routing import Outcome, route
 def list_tags(req: Request) -> Response:
     from backend.domain.organization import tag_commands
 
-    if req.query_value("used") in ("1", "true", "yes"):
-        used = tag_commands.in_use(*req.actor)
-        return json_response(req, 200, used, etag=etag_for_representation("tags-in-use", used))
+    if req.query_value("usage") in ("1", "true", "yes"):
+        usage = tag_commands.usage(*req.actor)
+        return json_response(req, 200, usage, etag=etag_for_representation("tags-usage", usage))
     data = tag_commands.all_tags(*req.actor)
     return json_response(req, 200, data, etag=etag_for_representation("tags", data))
 
@@ -176,8 +176,8 @@ def delete(req: Request) -> Response:
 
 _TAG = "tags"
 _REFUSED = error("A domain refusal, with its message (a blank, unknown or merged Tag, a taken name).")
-_USED = Param("used", schema={"type": "string", "enum": ["1", "true", "yes"]},
-              description="Only the Tags linked to a Work or a Folder, with the counts.")
+_USAGE = Param("usage", schema={"type": "string", "enum": ["1", "true", "yes"]},
+              description="Adds how many Works and how many Folders carry each Tag.")
 
 
 def _options(op_id: str, owner: str, schema: object) -> Operation:
@@ -201,7 +201,7 @@ def _unlink(op_id: str, owner: str) -> Operation:
 ROUTES = (
     route("GET", "/api/tags", list_tags, contract=revalidated(
         "listTags", "Every Tag with its aliases, by name", _TAG, TagCatalog,
-        "Every Tag; with ``used`` the Tags in use and their counts.", params=(_USED,))),
+        "Every Tag; with ``usage`` the counts too.", params=(_USAGE,))),
     route("POST", "/api/tags", create, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "createTag", "Create a Tag, or recolour the one holding the name", _TAG,
         {200: ok(TagCreated, "The Tag holding the name."), 400: _REFUSED},

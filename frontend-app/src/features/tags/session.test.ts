@@ -73,7 +73,33 @@ function filterBy(el: HTMLElement, value: string, selector = '#tags-page-filter'
   return input
 }
 
+const groupsIn = (el: HTMLElement) => {
+  const groups: Record<string, string[]> = {}
+  let label = ''
+  for (const node of el.querySelectorAll('.tags-group, .tags-page__name')) {
+    if (node.matches('.tags-group')) label = node.textContent!.trim()
+    else (groups[label] ??= []).push(node.textContent!.trim())
+  }
+  return groups
+}
+
 describe('Tags route bridge', () => {
+  it('lists tags that nothing uses below the used ones, and in the same list for a filter', async () => {
+    const el = host()
+    const unused = { ...BETA, id: 't3', name: 'Typo', work_count: 0 }
+    const more = Array.from({ length: 5 }, (_, i) => ({ ...ALPHA, id: `m${i}`, name: `More ${i}`, aliases: [] }))
+    presentTags({ owner: owner(), host: el, tags: [ALPHA, unused, BETA], generation: 1 })
+    expect(groupsIn(el)).toEqual({ '': ['Alpha', 'Beta'], Unused: ['Typo'] })
+    filterBy(el, 'typ')
+    await nextTick()
+    expect(groupsIn(el)).toEqual({ '': ['Typo'] })
+    presentTags({ owner: owner(), host: el, tags: [unused], generation: 2 })
+    presentTags({ owner: owner(), host: el, tags: [...more, unused, BETA], generation: 3 })
+    filterBy(el, '')
+    await nextTick()
+    expect(groupsIn(el)).toEqual({ 'Most used': ['Beta'], 'Other tags': more.map((tag) => tag.name), Unused: ['Typo'] })
+  })
+
   it('paints each owner from the coordinator list and does not fetch', async () => {
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
@@ -357,7 +383,7 @@ describe('Tags route bridge', () => {
     const pane = owner()
     const el = host()
     presentTags({ owner: pane, host: el, tags: [], generation: 2 })
-    expect(el.querySelector('.tags-page__empty')?.textContent).toContain('No tags in use yet')
+    expect(el.querySelector('.tags-page__empty')?.textContent).toContain('No tags yet')
     dismissRouteSurface(pane)
     presentTags({
       owner: pane,

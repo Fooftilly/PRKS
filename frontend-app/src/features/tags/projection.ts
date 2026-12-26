@@ -1,7 +1,7 @@
 import { indexName, type IndexedName } from '../name-filter'
 
 /**
- * Used-tag cloud for `#/tags`. Order is the coordinator's `fetchTags` order.
+ * Every tag for `#/tags`, with its use. Order is the coordinator's `fetchTags` order.
  * Scale and the CSS color guard match the legacy page. This projection does
  * not fetch, sort, or read the durable queue.
  */

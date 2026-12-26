@@ -120,7 +120,7 @@ class LibraryInvariants:
             "works.recently_added": work_commands.recently_added_browse(db, ctx),
             "folders.catalog": folder_commands.catalog(db, ctx),
             "playlists.catalog": playlist_commands.catalog(db, ctx),
-            "tags.in_use": tag_commands.in_use(db, ctx),
+            "tags.usage": tag_commands.usage(db, ctx),
             "research.graph": index_commands.graph(db, ctx, include_people=True),
         }
         for folder_id in folders:

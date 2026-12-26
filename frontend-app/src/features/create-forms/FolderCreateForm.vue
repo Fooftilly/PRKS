@@ -20,6 +20,8 @@ interface FolderWindow {
   prksAlertMessage?: (message: string, title?: string) => Promise<void> | void
   prksOfflineWasGuardRefusal?: (error: unknown) => boolean
   prksGetFocusedTabContext?: () => unknown
+  prksFocusedRouteRecord?: () => { name?: string; params?: Record<string, string> } | null
+  prksFocusedEntity?: (type: string) => { id?: unknown; title?: unknown } | null
 }
 
 const folderError = ref<string | null>(null)
@@ -246,13 +248,22 @@ function closeParentList(): boolean {
   return true
 }
 
+/** The Folder on the focused page, as New File takes its Folder. */
+function openFolder(): { id: string; title: string } | null {
+  const w = runtime()
+  const route = w.prksFocusedRouteRecord?.()
+  const folder = route?.name === 'folder-detail' ? w.prksFocusedEntity?.('folder') : null
+  if (!folder?.id || String(folder.id) !== route?.params?.folderId) return null
+  return { id: String(folder.id), title: String(folder.title || t('createForms.folder.fallbackName')) }
+}
+
 /**
  * A new opening. A dismissed save may still await its durable create; this
  * opening owns the same button, not that save's busy state. A Work's "New
  * folder" attach belongs to the one opening it was made for: the first
  * opening stamps it, and any later one (the Add menu after a cancel) finds a
  * stamp that is not its own and drops it. The parent stays as that attach
- * left it, and is blank otherwise.
+ * left it, and is the open Folder, if any, otherwise.
  */
 function opened(opening: DialogOpening): void {
   releaseSave()
@@ -264,8 +275,9 @@ function opened(opening: DialogOpening): void {
     else if (pending.modalOpening !== stamp) w.__prksPendingWorkFolderAttach = null
   }
   if (!w.__prksPendingWorkFolderAttach) {
-    setFieldValue('folder-parent-search', '')
-    setFieldValue('folder-parent-id', '')
+    const parent = openFolder()
+    setFieldValue('folder-parent-search', parent?.title ?? '')
+    setFieldValue('folder-parent-id', parent?.id ?? '')
   }
   void refreshValidation()
 }

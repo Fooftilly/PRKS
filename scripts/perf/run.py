@@ -214,7 +214,10 @@ class Recorder:
 
 def scenario(rec: Recorder, stats: Statements, name: str, action: Callable[[int], Any], *,
              repetitions: int, warmup: int = 1) -> None:
-    """Time ``action`` ``warmup + repetitions`` times; the SQL of each measured call."""
+    """Time ``action`` ``warmup + repetitions`` times; the SQL of each measured call.
+
+    Every request reads at least its session, so a count of 0 means the counters miss the server's role.
+    """
     try:
         for i in range(warmup):
             action(i)
@@ -224,6 +227,8 @@ def scenario(rec: Recorder, stats: Statements, name: str, action: Callable[[int]
             action(i)
             rec.add(f"{name}:ms", (time.perf_counter() - began) * 1000)
             calls, exec_ms = stats.rollup()
+            if calls == 0:
+                raise RuntimeError("no SQL call was counted")
             rec.add(f"{name}:sql_calls", calls)
             rec.add(f"{name}:db_ms", exec_ms)
     except Exception as exc:  # noqa: BLE001 - a failed scenario is recorded, never success

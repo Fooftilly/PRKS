@@ -151,7 +151,7 @@ class ActionTests(BulkTestCase):
         self.assertEqual(self.bulk("remove_tags", [a, c], tag_ids=[t2]),  # c never had t2: no scope row for it
                          {"action": "remove_tags", "requested": 2, "status": "updated", "target_count": 1,
                           "updated": 2})
-        self.assertEqual([(row["name"], row["work_count"]) for row in tag_commands.in_use(self.db, self.ctx)],
+        self.assertEqual([(row["name"], row["work_count"]) for row in tag_commands.usage(self.db, self.ctx)],
                          [("T1", 3), ("T2", 1)])
         self.assertEqual([self.tag_ids(w) for w in (a, b, c)], [[t1], sorted([t1, t2]), [t1]])
         revisions = self.revisions("work-tag")

@@ -7,6 +7,7 @@ import unittest
 
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _WORKS = os.path.join(_PROJECT_DIR, "frontend", "js", "components", "works.js")
+_UI = os.path.join(_PROJECT_DIR, "frontend", "js", "ui.js")
 _RESEARCH_LINKS = os.path.join(_PROJECT_DIR, "frontend", "js", "research-links.js")
 _PDF_ANNOTATION_STATE = os.path.join(_PROJECT_DIR, "frontend", "js", "pdf-annotation-state.js")
 
@@ -32,17 +33,25 @@ def _functions(path: str, *names: str) -> str:
 
 
 class WikiTitleKeyTests(unittest.TestCase):
-    def render(self, works: list, note: str, *, built: bool = True) -> str:
+    def render(self, works: list, note: str, *, built: bool = True, persons: list | None = None) -> str:
         script = "\n".join([
             "const window = {};",
             "const prksI18n = { t: (key) => key };",
             _functions(_WORKS, "prksBuildWorkTitleLowerToIdMap", "prksEscapeHtmlLite", "prksEscapeAttr",
-                       "prksReplaceWikiMarkersWithLinks"),
+                       "prksBuildWikiPersonMap", "prksWikiLinkTarget", "prksReplaceWikiMarkersWithLinks"),
+            _functions(_UI, "personDisplayName"),
             f"const works = {json.dumps(works)};",
             f"const map = {'prksBuildWorkTitleLowerToIdMap(works)' if built else '{}'};",
-            f"process.stdout.write(prksReplaceWikiMarkersWithLinks({json.dumps(note)}, map));",
+            f"process.stdout.write(prksReplaceWikiMarkersWithLinks({json.dumps(note)}, map, "
+            f"prksBuildWikiPersonMap({json.dumps(persons or [])})));",
         ])
         return _node(script)
+
+    def test_a_person_named_like_an_object_property_is_linked(self) -> None:
+        for name in _INHERITED:
+            with self.subTest(name=name):
+                html = self.render([], f"[[{name}]]", persons=[{"id": "p1", "first_name": "", "last_name": name}])
+                self.assertIn('href="#/people/p1"', html)
 
     def test_a_work_titled_like_an_object_property_is_linked(self) -> None:
         for title in _INHERITED:

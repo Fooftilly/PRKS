@@ -274,10 +274,11 @@ describe('the Types pages', () => {
 })
 
 describe('the Tags page', () => {
-  it('leaves out a tag that was deleted or merged on this device', async () => {
-    answers.set('/api/tags?used=1', [{ id: 'T1', name: 'one' }, { id: 'T2', name: 'two' }, { id: 'T3', name: 'three' }])
+  it('leaves out a tag that was deleted, merged or created on this device', async () => {
+    answers.set('/api/tags?usage=1', [{ id: 'T1', name: 'one' }, { id: 'T2', name: 'two' }, { id: 'T3', name: 'three' }])
     await queue().deleteTag!('T1', 'one')
     await queue().mergeTag!('T2', 'T3')
+    await queue().createTag!({ name: 'four' })
     expect(await render(ctx, '#/tags')).toMatchObject({ feature: 'tags', tags: [{ id: 'T3' }] })
   })
 
@@ -286,20 +287,20 @@ describe('the Tags page', () => {
     const resume = { aliasTagId: 'T1' }
     beforeEach(async () => {
       page.prksVueReportTagsRefreshFailure = report.mockClear()
-      answers.set('/api/tags?used=1', [{ id: 'T1', name: 'one' }])
+      answers.set('/api/tags?usage=1', [{ id: 'T1', name: 'one' }])
       await render(ctx, '#/tags')
       presented.length = 0
       requests.length = 0
     })
 
     it('reads the tags again and keeps the open dialog', async () => {
-      answers.set('/api/tags?used=1', [{ id: 'T1', name: 'one', aliases: ['uno'] }])
+      answers.set('/api/tags?usage=1', [{ id: 'T1', name: 'one', aliases: ['uno'] }])
       expect(await page.prksReloadTagsVocabulary(ctx, ctx.generation, resume)).toBe(true)
       expect(presented).toMatchObject([{ feature: 'tags', generation: ctx.generation, tags: [{ aliases: ['uno'] }], resume }])
     })
 
     it('keeps the list and tells the user when the read fails', async () => {
-      answers.set('/api/tags?used=1', 500)
+      answers.set('/api/tags?usage=1', 500)
       expect(await page.prksReloadTagsVocabulary(ctx, ctx.generation, resume)).toBe(false)
       expect(presented).toEqual([])
       expect(report).toHaveBeenCalledExactlyOnceWith(ctx, 'Request failed (500)')
@@ -308,7 +309,7 @@ describe('the Tags page', () => {
     it.each([200, 500])('leaves the page alone when it opened again during the read (%i)', async (status) => {
       const generation = ctx.generation
       let opened: Promise<unknown> | undefined
-      answers.set('/api/tags?used=1', () => {
+      answers.set('/api/tags?usage=1', () => {
         opened = render(ctx, '#/tags')
         return status === 200 ? [] : status
       })
