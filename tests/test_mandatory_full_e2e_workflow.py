@@ -60,7 +60,7 @@ class FrontendCISelectionTests(unittest.TestCase):
 
     def test_workflow_keeps_diff_selection_but_requests_full_for_frontend(self):
         source = WORKFLOW.read_text(encoding="utf-8")
-        self.assertIn('PRKS_E2E_CI_FRONTEND_FULL: "1"', source)
+        self.assertIn('PRKS_E2E_CI_COMPLETE: "1"', source)
         self.assertIn('plan="$(python tests/e2e/run.py --ci-plan --base "$base")"', source)
         self.assertIn('if [[ "${{ steps.base.outputs.force }}" == "1" ]]; then', source)
         self.assertIn("needs: [e2e-plan, review-gate, e2e, e2e-pointer]", source)
@@ -83,7 +83,7 @@ class FrontendCISelectionTests(unittest.TestCase):
         with mock.patch.dict(
             os.environ,
             {
-                "PRKS_E2E_CI_FRONTEND_FULL": "1",
+                "PRKS_E2E_CI_COMPLETE": "1",
                 "PRKS_E2E_CI_FORCE_FULL": "1" if force_full else "",
                 "PRKS_E2E_CI_MANUAL_SHARDS": manual_shards,
                 "PRKS_E2E_CI_MANUAL_JOBS": manual_jobs,
@@ -329,7 +329,12 @@ class PushSetTests(unittest.TestCase):
                 self.assertEqual(plan["test_count"], len(policy.push_set_ids()))
 
     def test_the_label_a_manual_run_and_a_docs_change_keep_their_plan(self):
-        self.assertEqual(len(self._plan(["frontend/js/app.js"], push_set="")["matrix"]["include"]), self.FULL)
+        # The planner maps the second path to a few features; the required check needs every test.
+        for path in ("frontend/js/app.js", "tests/e2e/test_playlists_offline.py"):
+            with self.subTest(path=path):
+                plan = self._plan([path], push_set="")
+                self.assertEqual((plan["mode"], len(plan["matrix"]["include"])), ("full", self.FULL))
+                self.assertIs(plan["pointer_capture"], True)
         self.assertEqual(self._plan(["frontend/js/app.js"], force_full=True)["mode"], "full")
         docs = self._plan(["docs/wiki/testing.md"])
         self.assertEqual((docs["mode"], docs.get("push_set")), ("skip", None))

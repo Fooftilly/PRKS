@@ -167,8 +167,8 @@ jobs:
         shell: bash
         env:
           PRKS_E2E: "1"
-          # Full E2E for shipped frontend changes, not unrelated PRs.
-          PRKS_E2E_CI_FRONTEND_FULL: "1"
+          # A change that needs browser tests runs all of them, not only its features.
+          PRKS_E2E_CI_COMPLETE: "1"
           # A pull request runs the push set until it has the label. Dependabot
           # pull requests need no label: nobody works on them between pushes.
           PRKS_E2E_CI_PUSH_SET: >-

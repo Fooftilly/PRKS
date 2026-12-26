@@ -2392,19 +2392,19 @@ def _main(argv=None) -> int:
                 shape_plan = push_set_plan(shape_plan)
             shape_plan["changed_paths"] = None
             return _emit_ci_plan(shape_plan)
-        # Required CI: full coverage for frontend-impacting changes, while
-        # unrelated PRs keep the existing skip/affected/full plan.
-        frontend_full = bool(
-            (os.environ.get("PRKS_E2E_CI_FRONTEND_FULL") or "").strip()
-            in ("1", "true", "yes", "on")
-            and frontend_browser_change_requires_full_ci(paths)
-        )
+        # Required CI: a change that needs browser tests runs the full suite.
+        complete = (os.environ.get("PRKS_E2E_CI_COMPLETE") or "").strip() in ("1", "true", "yes", "on")
+        frontend_full = complete and frontend_browser_change_requires_full_ci(paths)
         # Frontend change classification may require the full suite, but it
         # must never authorize the manual width override on a PR.
         plan_force_full = explicit_force_full or frontend_full
         plan = plan_ci_e2e(paths, force_full=plan_force_full)
         if frontend_full:
             plan["reason"] = "frontend-affecting PR change — complete E2E required"
+        elif complete and plan["mode"] == "affected":
+            features = ", ".join(plan["features"])
+            plan = plan_ci_e2e([], force_full=True)
+            plan["reason"] = "PR change to %s — complete E2E required" % features
         if push_set and plan["run"]:
             plan = push_set_plan(plan)
         elif plan["mode"] == "affected":
