@@ -2160,10 +2160,12 @@ export interface MessageParams {
   'search.authorPlaceholder': never
   'search.clearAll': never
   'search.failed': never
+  'search.folders': never
   'search.keywordsLabel': never
   'search.keywordsPlaceholder': never
   'search.noResults': never
   'search.noTaggedFiles': never
+  'search.nothingTagged': never
   'search.publisher': never
   'search.publisherLabel': never
   'search.publisherPlaceholder': never

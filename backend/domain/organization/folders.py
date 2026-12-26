@@ -54,7 +54,7 @@ from typing import Any, LiteralString, Optional
 
 from backend.domain.organization import folder_rules as rules
 from backend.domain.identity.library_scope import LibraryScope
-from backend.domain.organization import links
+from backend.domain.organization import links, tags
 from backend.domain import field_revisions
 from backend.domain.works import revisions
 from backend.domain.organization.folder_rules import FolderRuleError
@@ -101,6 +101,10 @@ _CATALOG_SQL: LiteralString = (
     + " WHERE f.library_id = %(library_id)s"
     " ORDER BY " + TITLE_ORDER + ", date_trunc('second', f.created_at) DESC, f.id COLLATE \"C\""
 )
+_TAGGED_SQL: LiteralString = _CATALOG_SQL.replace(
+    " ORDER BY ",
+    " AND EXISTS (SELECT 1 FROM prks.folder_tags ft WHERE ft.library_id = f.library_id"
+    " AND ft.folder_id = f.id AND ft.tag_id = %(tag_id)s) ORDER BY ", 1)
 _CHILDREN_SQL: LiteralString = (
     "SELECT f.id, f.title, f.parent_id, f.description,"
     " COALESCE(wc.n, 0) AS work_count, COALESCE(cc.n, 0) AS child_count"
@@ -609,6 +613,14 @@ def catalog(scope: LibraryScope) -> list[dict[str, Any]]:
     """``get_all_folders``."""
     rows = scope.execute(_CATALOG_SQL).fetchall()
     return [_counted(row) for row in rows]
+
+
+def tagged(scope: LibraryScope, label: str) -> list[dict[str, Any]]:
+    """The Folders with the Tag whose name or alias is ``label``, in catalog order."""
+    tag_id = tags.resolve_label(scope, label)
+    if tag_id is None:
+        return []
+    return [_counted(row) for row in scope.execute(_TAGGED_SQL, {"tag_id": tag_id})]
 
 
 def _counted(row: Any) -> dict[str, Any]:

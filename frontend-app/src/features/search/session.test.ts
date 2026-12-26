@@ -72,13 +72,29 @@ describe('Search route bridge', () => {
     expect(mainHost.querySelector('.prks-scope-line')?.textContent).toBe('1 result')
     expect((mainHost.querySelector('#search-q-input') as HTMLInputElement).value).toBe('adorno')
     expect(mainHost.querySelector('#prks-save-view-btn')).not.toBeNull()
-    expect(otherHost.querySelector('.prks-page-title')?.textContent).toBe('Files tagged “T”')
+    expect(otherHost.querySelector('.prks-page-title')?.textContent).toBe('Tagged “T”')
     expect(otherHost.querySelector('.search-advanced')).toBeNull()
-    expect(otherHost.querySelector('.prks-inline-message')?.textContent).toBe('No files have this tag yet.')
+    expect(otherHost.querySelector('.prks-inline-message')?.textContent).toBe('No files or folders have this tag yet.')
     expect(otherHost.querySelector('[data-work-id="w1"]')).toBeNull()
     expect(readRouteSurface(main)).toMatchObject({ name: 'search', canonicalHash: '#/search?q=adorno', ownsMainShell: true })
     expect(readRouteSurface(other)?.ownsMainShell).toBe(false)
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('lists the tagged Folders above the tagged files', () => {
+    const pane = owner('main')
+    pane.state.generation = 1
+    const el = host()
+    presentSearch({
+      owner: pane, host: el, request: { tag: 'T' }, canonicalHash: '#/search?tag=T', rows: [],
+      folders: [{ id: 'F-1', title: 'Shelf → Drafts', work_count: 2 }], generation: 1,
+    })
+    expect(el.querySelector('.prks-scope-line')?.textContent).toBe('1 result')
+    expect([...el.querySelectorAll('h3')].map((heading) => heading.textContent)).toEqual(['Folders', 'Files'])
+    const link = el.querySelector('[data-folder-id="F-1"] a')
+    expect(link?.getAttribute('href')).toBe('#/folders/F-1')
+    expect(link?.textContent).toContain('Shelf → Drafts')
+    expect(el.querySelector('.prks-inline-message')?.textContent).toBe('No files have this tag.')
   })
 
   it('shows a failed search as a failure that can run again, not as zero matches', async () => {

@@ -1912,7 +1912,9 @@ async function pageRowsCarryEveryPendingEdit() {
     const { loadFrontendFunctions } = require('./lib/top_level_function.js');
     require('../../frontend/js/work-role-state.js');
     loadFrontendFunctions('js/app.js', ['prksEffectiveWorkRows', 'prksEffectiveWorkRowPersonNames', 'prksEffectiveWorkSummaryRows',
-        'prksEffectiveBrowseRows', 'prksEffectiveSearchResults', 'prksHydratePendingWorkMetadata']);
+        'prksEffectiveBrowseRows', 'prksEffectiveSearchResults', 'prksEffectiveTaggedFolders',
+        'prksHydratePendingWorkMetadata']);
+    loadFrontendFunctions('js/components/folders.js', ['prksFolderPathLabel']);
     const store = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: createFakeIndexedDBFactory(), uuid });
     globalThis.prksSync = { store };
     const row = { id: 'W-1', title: 'Old title', year: '1990', linked_people: [] };
@@ -1934,9 +1936,22 @@ async function pageRowsCarryEveryPendingEdit() {
         'a search result shows the edit that the server does not have yet');
     searchError = { status: 503, message: 'Request failed (503)' };
     assert.deepEqual(await globalThis.prksEffectiveSearchResults('old', '', { mode: 'all' }, null, () => false),
-        { rows: [], error: searchError }, 'a failed search is not an empty one');
+        { rows: [], folders: [], error: searchError }, 'a failed search is not an empty one');
     assert.deepEqual(await globalThis.prksEffectiveSearchResults('old', '', { mode: 'all' }, null, () => true),
-        { rows: [], error: null }, 'a superseded search reports nothing');
+        { rows: [], folders: [], error: null }, 'a superseded search reports nothing');
+
+    searchError = null;
+    globalThis.fetchSearch = async () => [];
+    globalThis.fetchTaggedFolders = async tag => (tag === 'T' ? [{ id: 'F-1', title: 'Old' }, { id: 'F-2', title: 'Gone' }] : []);
+    let catalogue = { source: 'network', rows: [{ id: 'F-0', title: 'Shelf' }, { id: 'F-1', title: 'New', parent_id: 'F-0' }] };
+    globalThis.prksEffectiveFolderCatalogue = async () => catalogue;
+    const tagged = async () => (await globalThis.prksEffectiveSearchResults('', 'T', {}, null, () => false))
+        .folders.map(folder => [folder.id, folder.title]);
+    assert.deepEqual(await tagged(), [['F-1', 'Shelf → New']], 'a tagged Folder has the edits of this device');
+    catalogue = { source: 'unavailable', rows: [] };
+    assert.deepEqual(await tagged(), [['F-1', 'Old'], ['F-2', 'Gone']]);
+    delete globalThis.fetchTaggedFolders;
+    delete globalThis.prksEffectiveFolderCatalogue;
     for (const rows of [globalThis.prksEffectiveWorkSummaryRows([row]), globalThis.prksEffectiveBrowseRows([row], 'works-browse')]) {
         assert.deepEqual([rows[0].title, rows[0].year], ['New title', '2001']);
         assert.equal(rows[0].linked_authors, 'Ada Lovelace');

@@ -4477,6 +4477,15 @@
         ],
         "parameters": [
           {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "A Tag name or alias: only the Folders with that Tag."
+          },
+          {
             "name": "If-None-Match",
             "in": "header",
             "required": false,

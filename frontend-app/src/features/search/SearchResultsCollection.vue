@@ -10,6 +10,7 @@ import PrksWorkCard from '../../components/PrksWorkCard.vue'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
 import { workCardCollectionFingerprint } from '../../components/work-card'
 import { t } from '../../i18n'
+import FolderSubfolders from '../folder-detail/FolderSubfolders.vue'
 import { searchResultSubtitle } from './search-result-subtitle'
 import type { SearchResultsProjection } from './types'
 
@@ -46,8 +47,12 @@ useWorkCardCollection(collectionEl, {
       @click="$emit('retry')"
     >{{ t('common.action.retry') }}</PrksButton>
   </PrksState>
+  <template v-if="projection.folders.length">
+    <FolderSubfolders :children="projection.folders" :heading="t('search.folders')" />
+    <div class="prks-page-header page-header"><h3>{{ t('folders.detail.files') }}</h3></div>
+  </template>
   <PrksCollectionFilter
-    v-else-if="filterScope"
+    v-if="filterScope && !projection.failure"
     v-model="query"
     :collection="collectionEl"
     :total="rows.length"
