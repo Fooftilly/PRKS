@@ -543,7 +543,18 @@ describe('Search route bridge', () => {
     expect(el.querySelector('#prks-save-view-btn')?.textContent?.trim()).toBe('Save as new view')
 
     await present({ q: 'b', view: 'SV1' })
-    expect(el.querySelector('[data-search-update-view]')?.textContent).toContain('Update view')
+    const update = el.querySelector<HTMLButtonElement>('[data-search-update-view]')
+    expect(update?.textContent).toContain('Update view')
+    let refuse: (() => void) | undefined
+    vi.mocked(fetch).mockImplementationOnce(() => new Promise((_resolve, reject) => { refuse = () => reject(new Error('lost')) }))
+    update?.click()
+    await nextTick()
+    const form = el.querySelector('.search-advanced')
+    expect(form?.hasAttribute('inert')).toBe(true)
+    await vi.waitFor(() => expect(refuse).toBeDefined())
+    refuse?.()
+    await vi.waitFor(() => expect(el.querySelector('[data-search-update-error]')?.textContent).toContain('Could not update Saved View.'))
+    expect(form?.hasAttribute('inert')).toBe(false)
 
     view = null
     await present({ q: 'b', view: 'SV1' })
