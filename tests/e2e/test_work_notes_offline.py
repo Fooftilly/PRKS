@@ -180,6 +180,18 @@ class OfflineWorkNotesTests(_WorkNotesPage, unittest.TestCase):
         page.wait_for_url('**/#/people/*')
         page.get_by_role('heading', name=PERSON_DISPLAY).first.wait_for()
 
+    def test_offline_the_editor_offers_the_cached_people_and_a_person_created_offline(self):
+        _server, page, context = self.start()
+        offered = ("(name) => (window.prksGetFocusedTabContext()?.getResource('wikiPersonList') || [])"
+                   ".some(row => row.title.includes(name))")
+        page.wait_for_function(offered, arg=PERSON_LAST)
+        self.offline(page, context)
+        page.evaluate("() => prksCreatePersonDurably({first_name: 'Hannah', last_name: 'Arendt'})")
+        page.reload(wait_until='domcontentloaded')
+        page.wait_for_selector('.CodeMirror')
+        page.wait_for_function(offered, arg=PERSON_LAST)
+        page.wait_for_function(offered, arg='Arendt')
+
     def test_the_palette_shortcut_in_the_editor_leaves_the_note_alone(self):
         _server, page, _context = self.start()
         page.locator('.CodeMirror').click()

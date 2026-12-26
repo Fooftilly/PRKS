@@ -239,10 +239,13 @@ export async function mountWorkDetail(
             ctx.setResource('wikiWorkList', [])
           }
         }
-        const fetchPersons = classic('fetchPersons')
+        const fetchPeople = classic('prksOfflinePeopleFetch')
         try {
-          const persons = fetchPersons ? await fetchPersons({ signal: routeSignal } as never) : []
+          const read = fetchPeople
+            ? await fetchPeople(routeSignal as never, { preferCacheWhenOffline: true } as never) as { value?: unknown } | null
+            : null
           if (!isCurrent()) return
+          const persons = Array.isArray(read?.value) ? read.value : []
           const personMap = classic('prksBuildWikiPersonMap')
           const personList = classic('prksBuildWikiAutocompletePersonList')
           if (ctx.setResource && personMap && personList) {
