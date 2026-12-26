@@ -546,6 +546,28 @@ async function testOptInCancellableMutation() {
         durable.calls.length === 1 && !durable.calls[0].init.signal, '');
     durable.calls[0].resolve(jsonResponse({ ok: true }));
     await normal;
+
+    // A caller can end the answer's download, not the request before its answer.
+    const headers = makeDeferredFetch();
+    const body = new AbortController();
+    const answered = makeCoordinator({ fetchBundle: headers })
+        .prksRequest('/api/sync/operations', { method: 'POST' }, { bodySignal: body.signal });
+    const transport = headers.calls[0].init.signal;
+    headers.calls[0].resolve(jsonResponse({ ok: true }));
+    await answered;
+    const kept = !transport.aborted;
+    body.abort();
+    record('a body signal ends the download of an answered mutation', kept && transport.aborted, String(kept));
+
+    const waiting = makeDeferredFetch();
+    const early = new AbortController();
+    const unanswered = makeCoordinator({ fetchBundle: waiting })
+        .prksRequest('/api/sync/operations', { method: 'POST' }, { bodySignal: early.signal });
+    early.abort();
+    record('a body signal does not cancel a mutation that waits for its answer',
+        !waiting.calls[0].init.signal.aborted, '');
+    waiting.calls[0].resolve(jsonResponse({ ok: true }));
+    await unanswered;
 }
 
 async function testDedupe() {

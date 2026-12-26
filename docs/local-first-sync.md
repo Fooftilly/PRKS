@@ -1300,8 +1300,9 @@ such a row belongs to a tab that is gone. Startup also clears `acknowledged`
 residue a crash left behind rather than resending it. Without Web Locks (LAN) every tab sends, so a
 claim carries its runtime as owner and a two-minute lease. A sender waits for its
 request, however slow, and sends nothing more meanwhile. Once the headers are
-there the server has answered, so the body gets 20 seconds: after that the row
-returns to pending and the ledger answers the same `op_id` again.
+there the server has answered, so the body gets 20 seconds: after that the
+download ends, the row returns to pending and the ledger answers the same
+`op_id` again. Only a recognized answer resets the pause between failed sends.
 A Web Lock leader holds the lock for that wait. A request still live when the
 lease lapses is the one case where two requests for one operation can be in
 flight; server idempotency applies it once. Another tab recovers a `syncing` row only after its lease

@@ -25,10 +25,10 @@ function world(answer, options) {
     const runtime = globalThis.createPrksSyncRuntime(Object.assign({
         store, online: () => true, lock: fn => fn(), independent: new Set(EDITS),
         handlers: Object.fromEntries(EDITS.concat(NAMED).map(name => [name, handler])),
-        request: async (_path, init) => {
+        request: async (_path, init, policy) => {
             const op = JSON.parse(init.body);
             sent.push(op.entity_id);
-            return answer(op, sent);
+            return answer(op, sent, policy);
         },
     }, options));
     const queue = (operation, entity_id, payload) => store.enqueueOperation({ operation, entity_type: 'work',
@@ -80,12 +80,14 @@ async function orderHoldsWhereItMatters() {
 
 /** While the server fails everything, the pause between requests grows. */
 async function anOutageIsNotHammered() {
-    const w = world(() => down);
-    for (let i = 0; i < 40; i++) await w.queue('SET_WORK_SOURCE', 'W-' + i);
-    await w.runtime.wake();
-    await tick(5 * 60 * 1000);
-    w.runtime.stop();
-    assert.ok(w.sent.length <= 12, 'requests in five minutes: ' + w.sent.length);
+    for (const answer of [down, { ok: true, status: 200, json: async () => ({ unexpected: true }) }]) {
+        const w = world(() => answer, { handlers: { SET_WORK_SOURCE: { isResult: data => !!data.code } } });
+        for (let i = 0; i < 40; i++) await w.queue('SET_WORK_SOURCE', 'W-' + i);
+        await w.runtime.wake();
+        await tick(5 * 60 * 1000);
+        w.runtime.stop();
+        assert.ok(w.sent.length <= 12, 'requests in five minutes: ' + w.sent.length);
+    }
 }
 
 /** A change queued right after any read of the queue is sent without another event. */
@@ -115,16 +117,21 @@ async function aWakeDuringADrainIsKept() {
 async function aStalledBodyIsAskedForAgain() {
     let first = true;
     const opIds = [];
-    const w = world(op => {
+    let download;
+    const w = world((op, _sent, policy) => {
         opIds.push(op.op_id);
         if (!first) return ack(op);
         first = false;
+        download = policy.bodySignal;
         return { ok: true, status: 200, json: () => new Promise(() => {}) };
     });
     await w.queue('SET_WORK_SOURCE', 'W-1');
     void w.runtime.wake();
-    await tick(60 * 1000);
+    await tick(19 * 1000);
+    assert.equal(download.aborted, false);
+    await tick(41 * 1000);
     w.runtime.stop();
+    assert.equal(download.aborted, true, 'the stalled download keeps no connection');
     assert.equal(opIds.length, 2);
     assert.equal(opIds[0], opIds[1]);
     assert.deepEqual(await w.store.listOperations(), []);

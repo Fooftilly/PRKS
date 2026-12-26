@@ -119,14 +119,19 @@
     // The coordinator hands the answer over at its headers and does not pass
     // the request's signal on, so the body has a deadline of its own.
     const BODY_DEADLINE_MS = 20000;
-    /** The parsed body, or null when it is not JSON. Rejects when it stalls.
+    /** The parsed body, or null when it is not JSON. Rejects when it stalls,
+     * and ends the download, which would keep one of the browser's connections.
      * @param {PrksSyncResponse} response
+     * @param {AbortController} download
      * @returns {Promise<unknown>} */
-    async function readBody(response) {
+    async function readBody(response, download) {
         /** @type {ReturnType<typeof setTimeout> | undefined} */
         let timer;
         const stalled = new Promise((_resolve, reject) => {
-            timer = setTimeout(() => reject(new Error('answer_stalled')), BODY_DEADLINE_MS);
+            timer = setTimeout(() => {
+                reject(new Error('answer_stalled'));
+                download.abort();
+            }, BODY_DEADLINE_MS);
         });
         try {
             return await Promise.race([response.json().catch(() => null), stalled]);
@@ -491,7 +496,10 @@
             if (owner) await recoverLapsedClaims();
             else await resumeOrphans();
             await repairTerminalConflictDependents();
+            let answered = false;
             while (deps.online()) {
+                // A failed request leaves this loop.
+                if (answered) failures = 0;
                 const all = (await store.listOperations()).filter(supported);
                 const pending = all.filter(op => op.status === 'pending');
                 if (!pending.length) break;
@@ -542,10 +550,12 @@
                     break;
                 }
                 const family = handlers[op.operation];
+                answered = true;
                 emit();
                 try {
                     const controller = new AbortController();
                     const timeout = setTimeout(() => controller.abort(), 20000);
+                    const download = new AbortController();
                     let response;
                     try {
                         // Sent under the epoch it was made under, never the page's latest.
@@ -555,10 +565,10 @@
                         response = await deps.request('/api/sync/operations', {
                             method: 'POST', headers,
                             body: JSON.stringify(Object.fromEntries(fields.map(k => [k, op[k]]))), signal: controller.signal,
-                        });
+                        }, { bodySignal: download.signal });
                     } finally { clearTimeout(timeout); }
                     if (response.status >= 500) throw new Error('server_unavailable');
-                    const parsed = await readBody(response);
+                    const parsed = await readBody(response, download);
                     const data = isAnswer(parsed) ? parsed : null;
                     const heldBy = admissionHold(response, data);
                     if (heldBy) {
@@ -575,7 +585,6 @@
                         break;
                     }
                     if (data === null) throw new Error('invalid_response');
-                    failures = 0;
                     const merged = mergedRefusal(response, data);
                     if (merged) {
                         // Another device merged it: what this device cached of

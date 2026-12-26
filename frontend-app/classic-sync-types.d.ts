@@ -195,7 +195,7 @@ interface PrksSyncRuntimeDeps {
   /** Operations that may pass an earlier one of another entity while it waits for a retry. */
   readonly independent?: ReadonlySet<string>
   online(): boolean
-  request(url: string, init: RequestInit): Promise<PrksSyncResponse>
+  request(url: string, init: RequestInit, policy?: { bodySignal: AbortSignal }): Promise<PrksSyncResponse>
   readonly session?: PrksSyncSession | null
   readonly relay?: PrksSyncRelay | null
   /** Runs `fn` while this runtime holds the sender lock; skips it otherwise. */
