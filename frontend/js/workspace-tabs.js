@@ -1592,6 +1592,7 @@
             return Promise.resolve(performSplit(targetLeaf, 'left-right', tab));
         }
 
+        /** `options.onTab` gets the id of a tab made for the route, before the route renders. */
         function navigateTile(hash, options) {
             const route = canonical(hash);
             if (!routeSupportsTile(route)) {
@@ -1602,15 +1603,15 @@
             if (opts.tabId && getTab(opts.tabId) && opts.tabId !== state.mainTabId && getTab(opts.tabId).route === route) {
                 return tileTab(opts.tabId);
             }
-            const tree = state.secondaryTree;
-            if (narrowFallback) {
+            const addTab = function () {
                 const tab = makeTab(route, opts.title);
                 state.tabs.push(tab);
-                return refuseNarrowSplit(tab);
-            }
-            if (!tree) {
-                const tab = makeTab(route, opts.title);
-                state.tabs.push(tab);
+                if (opts.onTab) opts.onTab(tab.id);
+                return tab;
+            };
+            if (narrowFallback) return refuseNarrowSplit(addTab());
+            if (!state.secondaryTree) {
+                const tab = addTab();
                 state.secondaryTree = root.makeLeaf(tab.id);
                 return Promise.resolve(mountAndRenderSecondary(tab));
             }
@@ -1627,9 +1628,7 @@
                 announce('', paneCapReached() ? 'cap' : 'ambiguous');
                 return Promise.resolve(false);
             }
-            const tab = makeTab(route, opts.title);
-            state.tabs.push(tab);
-            return Promise.resolve(performSplit(targetLeaf, 'left-right', tab));
+            return Promise.resolve(performSplit(targetLeaf, 'left-right', addTab()));
         }
 
         function applyCurrentNavigation(tab, route, replace, internalRefresh) {
@@ -3115,7 +3114,10 @@
 
     function onMiddleMouseDown(e) {
         if (!e || e.button !== 1 || !e.target || !e.target.closest) return;
-        if (isPdfWikiLink(e.target)) return;
+        if (isPdfWikiLink(e.target)) {
+            e.preventDefault();
+            return;
+        }
         const navEl = e.target.closest('[data-prks-route], a[href], [data-prks-middleclick-nav]');
         if (!navEl) return;
         let hash = '';

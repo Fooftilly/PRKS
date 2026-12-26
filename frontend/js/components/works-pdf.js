@@ -1133,13 +1133,112 @@ window.prksGetPdfAnnotationHintList = function (ctx) {
 };
 
 /**
- * Jump from markdown preview / notes link to a PDF annotation by id (cache first, then viewer lookup).
+ * Follows a `[[pdf:id]]` link of the Research Notes. An annotation of the pane's
+ * own PDF shows in place; for one of another Work, that Work opens at it.
+ * `target` is how the link was opened: 'current', 'background' or 'tile'.
  */
-window.prksJumpToPdfAnnotationFromNotes = async function (annId, ctx) {
+window.prksJumpToPdfAnnotationFromNotes = async function (annId, ctx, target = 'current') {
     if (annId == null || annId === '') return;
     const id = String(annId);
     const owner = prksPdfOwnerOrFocused(ctx);
-    if (!prksPdfViewer(owner)) return;
+    if (await prksShowOwnPdfAnnotation(owner, id)) return;
+    await prksFollowAnnotationLink(owner, id, target);
+};
+
+/** `known` is a place that the annotation had before: the best answer without the server. */
+async function prksFollowAnnotationLink(owner, id, target, known = null) {
+    const generation = owner && owner.generation;
+    let found = await prksLocatePdfAnnotation(id);
+    if (known && !found.workId && !found.missing) found = known;
+    if (!owner || (typeof owner.isCurrent === 'function' && !owner.isCurrent(generation))) return;
+    if (!found.workId) {
+        void prksAlertMessage(
+            prksI18n.t(found.missing ? 'work.annotations.linkMissing' : 'work.annotations.linkUnavailable'),
+            prksI18n.t(found.missing ? 'work.annotations.linkMissingTitle' : 'work.annotations.linkUnavailableTitle'));
+        return;
+    }
+    const pdf = prksPdfRuntime(owner);
+    if (pdf && prksPdfViewer(owner) && String(pdf.workId) === found.workId) {
+        await window.jumpToPdfAnnotation(id, found.pageIndex, null, owner);
+        return;
+    }
+    await prksOpenWorkAtAnnotation(owner, found, id, target);
+}
+
+/** Where an annotation is: this device's unsent changes first, then the server. */
+async function prksLocatePdfAnnotation(id) {
+    const store = window.prksSync && window.prksSync.store;
+    const mine = new Map();
+    try {
+        (store ? await store.listOperations() : []).filter(function (op) {
+            return op.status !== 'acknowledged' && /_PDF_ANNOTATION$/.test(op.operation) &&
+                op.payload && op.payload.annotation_id === id;
+        }).sort((a, b) => (a.sequence || 0) - (b.sequence || 0)).forEach(op => mine.set(String(op.entity_id), op));
+    } catch (_e) { /* The server still knows every sent annotation. */ }
+    const saved = Array.from(mine.values()).findLast(op => op.operation !== 'DELETE_PDF_ANNOTATION');
+    if (saved) return { workId: String(saved.entity_id), pageIndex: prksPageIndexFromAnnotationObject(saved.payload.annotation) };
+    try {
+        const response = await prksRequest('/api/annotations/' + encodeURIComponent(id));
+        if (response.status === 404) return { missing: true };
+        if (!response.ok) return {};
+        // Another file can hold the same id: a delete here is only for its own file.
+        const place = (await response.json()).locations.find(row => !mine.has(String(row.work_id)));
+        if (!place) return { missing: true };
+        return { workId: String(place.work_id), pageIndex: place.page_index === null ? Number.NaN : place.page_index };
+    } catch (_e) {
+        return {};
+    }
+}
+
+/* An annotation waits here, by tab, for the reader of the Work that has it.
+ * It belongs to one navigation of that tab: a later route of the tab drops it. */
+const prksPendingAnnotationJumps = new Map();
+
+async function prksOpenWorkAtAnnotation(owner, found, id, target) {
+    const jump = { workId: found.workId, pageIndex: found.pageIndex, id: id, generation: 1 };
+    const hash = '#/works/' + encodeURIComponent(found.workId);
+    let tabId = null;
+    const wait = function (tab) {
+        tabId = tab;
+        prksPendingAnnotationJumps.set(tab, jump);
+    };
+    if (target === 'background') {
+        const tab = await prksWorkspaceOpenTab(hash, { activate: false });
+        if (tab) wait(tab.id);
+        return;
+    }
+    let went = false;
+    try {
+        if (target === 'tile') {
+            went = await prksWorkspaceNavigate(hash, { target: 'tile', onTab: wait });
+        } else {
+            jump.generation = owner.generation + 1;
+            wait(owner.tabId);
+            went = await prksNavigate(hash, { tabId: owner.tabId });
+        }
+    } catch (_e) { /* The page tells why it did not open. */ }
+    if (went === false && prksPendingAnnotationJumps.get(tabId) === jump) prksPendingAnnotationJumps.delete(tabId);
+}
+
+/** Runs once the reader shows the annotations of its Work, unsent changes included. */
+async function prksTakePendingAnnotationJump(owner, runtime) {
+    const jump = prksPendingAnnotationJumps.get(owner.tabId);
+    if (!jump || owner.generation < jump.generation) return;
+    prksPendingAnnotationJumps.delete(owner.tabId);
+    if (owner.generation !== jump.generation || jump.workId !== String(runtime.workId)) return;
+    const saved = runtime.annotationCache ? runtime.annotationCache.items : [];
+    const shown = window.prksEffectiveWorkAnnotations(saved, jump.workId).some(item => String(item.id) === jump.id);
+    if (shown || !runtime.annotationBaseReady) {
+        await window.jumpToPdfAnnotation(jump.id, jump.pageIndex, null, owner);
+        return;
+    }
+    // Its place can have changed while the tab waited.
+    await prksFollowAnnotationLink(owner, jump.id, 'current', jump);
+}
+
+/** Whether the pane's own reader holds the annotation; it then shows it. */
+async function prksShowOwnPdfAnnotation(owner, id) {
+    if (!prksPdfViewer(owner)) return false;
     const pdf = prksPdfRuntime(owner);
     const c = pdf && pdf.annotationList;
     const searchPools = [];
@@ -1152,7 +1251,7 @@ window.prksJumpToPdfAnnotationFromNotes = async function (annId, ctx) {
                 const pageIndex = prksPageIndexFromAnnotationObject(item);
                 if (Number.isFinite(pageIndex)) {
                     await window.jumpToPdfAnnotation(id, pageIndex, item, owner);
-                    return;
+                    return true;
                 }
             }
         }
@@ -1163,10 +1262,12 @@ window.prksJumpToPdfAnnotationFromNotes = async function (annId, ctx) {
             const pi = prksPageIndexFromAnnotationObject(annObj);
             if (Number.isFinite(pi)) {
                 await window.jumpToPdfAnnotation(id, pi, annObj, owner);
+                return true;
             }
         }
     } catch (_e) {}
-};
+    return false;
+}
 
 /**
  * EmbedPDF: plugin id is `annotation` (not annotation-engine). Selection is
@@ -1190,6 +1291,7 @@ window.jumpToPdfAnnotation = async (id, pageIndex, _annItem, ctx) => {
     }
 };
 
+/** @param {unknown[]} items @param {string | null} [docId] @param {string | null} [workId] @param {any} [ctx] */
 function renderAnnotationFallbackList(items, docId = null, workId = null, ctx) {
     const owner = prksPdfOwnerOrFocused(ctx);
     const pdf = prksPdfRuntime(owner);
@@ -1748,6 +1850,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         abandonSetup();
         return;
     }
+    void prksTakePendingAnnotationJump(ctx, runtime);
     renderSyncIndicator();
 
     function liveAnnotationViewer() {

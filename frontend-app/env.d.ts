@@ -665,6 +665,10 @@ interface PrksClassicGlobals {
     options: { aliasesEdit: import('./src/features/concepts/types').ConceptAliasesEdit },
   ) => Promise<unknown>
   changeConceptParents?: (id: string, change: { add?: string; remove?: string }) => Promise<unknown>
+  fetchArgumentUsage?: (argument: import('./src/features/arguments/types').ArgumentDetail) => Promise<{ mentions: number; responses: number }>
+  /** The effective Arguments that cite a Work, or null when this device has no list of them. */
+  prksQueuedArgumentChanges?: () => Promise<string>
+  prksArgumentsCitingWork?: (workId: string) => Promise<unknown[] | null>
   fetchConceptMentionCount?: (id: string) => Promise<number | null>
   fetchConceptParentChoices?: (id: string) => Promise<import('./src/features/concepts/types').ConceptParentChoice[]>
   __prksPendingPlaylistAttach?: import('./src/features/create-forms/submit').PlaylistPending | null

@@ -11,11 +11,13 @@ export interface ArgumentIndexTarget {
   readonly id: string
   readonly name: string
   readonly type: string
+  readonly verdict_label: string
 }
 
 export interface ArgumentIndexSource {
   readonly work_id: string
   readonly work_title: string
+  readonly pages: string
 }
 
 /** One effective Argument/Stance index row from the complete collection. */

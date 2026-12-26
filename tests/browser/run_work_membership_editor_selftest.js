@@ -110,6 +110,9 @@ global.prksAcknowledgedWorkPlaylist = async function () {
 global.prksSetWorkPlaylistDurably = async function () {
     playlistWrites.push(Array.prototype.slice.call(arguments));
 };
+global.prksDurableOperationsOrNone = async function () { return []; };
+global.prksPendingWorkPlaylists = function () { return new Map(); };
+global.prksPendingPlaylistDeletions = function () { return new Set(); };
 global.updatePanelContent = function () { paints += 1; };
 global.prksNavigate = function () { paints += 1; };
 global.prksAlertMessage = async function () {};
@@ -349,6 +352,33 @@ async function deferredPlaylist(kind) {
         paints === 0 && JSON.stringify(main.getEntity('work')) === snapshot,
         'paints=' + paints);
     prksDestroyAllTabContexts();
+}
+
+/** Clear needs no catalogue: a click that lands while one loads still counts. */
+async function clearWorksWhileTheCatalogueLoads() {
+    focus('main');
+    const main = prksMountTabContext('main', document.getElementById('main-host'));
+    ownPanel(main);
+    const folders = global.fetchFolders;
+    const playlists = global.fetchPlaylists;
+    try {
+        for (const [kind, mount, writes] of [['folder', mountFolder, folderWrites], ['playlist', mountPlaylist, playlistWrites]]) {
+            resetCounts();
+            const work = showWork(main, 'work-a', { folder_id: 'f-1', folder_title: 'Old', playlist_id: 'pl-1', playlist_title: 'Old' });
+            let answer;
+            const read = new Promise(function (resolve) { answer = resolve; });
+            global.fetchFolders = global.fetchPlaylists = function () { return read; };
+            const mounted = mount(main, work);
+            await document.getElementById('prks-work-' + kind + '-clear-btn').onclick();
+            assert(kind + ' clear works while the catalogue loads', writes.length === 1, 'writes=' + writes.length);
+            answer([]);
+            await mounted;
+        }
+    } finally {
+        global.fetchFolders = folders;
+        global.fetchPlaylists = playlists;
+        prksDestroyAllTabContexts();
+    }
 }
 
 async function newRecordKeepsItsOpener() {
@@ -812,6 +842,7 @@ async function main() {
         await deferredFolder('clear');
         await deferredPlaylist('set');
         await deferredPlaylist('clear');
+        await clearWorksWhileTheCatalogueLoads();
         await newRecordKeepsItsOpener();
         await tagBridgeAndOwner();
         await tagPickerBindingFollowsPanel();

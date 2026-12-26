@@ -30,8 +30,8 @@ describe('Argument index match', () => {
       name: 'Alienation',
       kind: 'stance',
       main_text: 'Labor becomes a commodity',
-      targets: [{ id: 'P1', name: 'Historical materialism', type: 'position' }],
-      sources: [{ work_id: 'W1', work_title: 'Economic Manuscripts' }],
+      targets: [{ id: 'P1', name: 'Historical materialism', type: 'position', verdict_label: '' }],
+      sources: [{ work_id: 'W1', work_title: 'Economic Manuscripts', pages: '' }],
     }),
     item({ id: 'A2', name: 'Unrelated Argument', main_text: 'Something else' }),
   ]
