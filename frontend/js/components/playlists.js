@@ -368,7 +368,7 @@ async function updatePlaylist(playlistId, fields, options) {
  * removing all set the same scalar on the WORK. Both names are kept so their
  * callers do not change.
  */
-async function prksSetWorkPlaylist(workId, playlistIdOrNull, knownObserved, still) {
+async function prksSetWorkPlaylist(workId, playlistIdOrNull, knownObserved, still, title) {
     const observed = knownObserved || await prksAcknowledgedWorkPlaylist(workId);
     /* Recheck the caller's session after the acknowledged-base read, immediately
      * before the durable write. A failed fence is a silent stale no-op, not an
@@ -384,15 +384,18 @@ async function prksSetWorkPlaylist(workId, playlistIdOrNull, knownObserved, stil
     }
     try {
         await prksSetWorkPlaylistDurably(
-            workId, playlistIdOrNull == null ? '' : String(playlistIdOrNull), observed);
+            workId, playlistIdOrNull == null ? '' : String(playlistIdOrNull), observed,
+            title ? { playlist: { title } } : null);
     } catch (error) {
         throw new Error(prksPlaylistSaveMessage(error, 'localSave.playlist.failed.membership'));
     }
+    if (typeof prksShowPendingWorkPlacement === 'function') prksShowPendingWorkPlacement(workId);
     return null;
 }
 
-async function addWorkToPlaylist(playlistId, workId, still) {
-    return prksSetWorkPlaylist(workId, playlistId, null, still);
+/** `title` names the Playlist where the queue shows this change. */
+async function addWorkToPlaylist(playlistId, workId, still, title) {
+    return prksSetWorkPlaylist(workId, playlistId, null, still, title);
 }
 
 async function removeWorkFromPlaylist(playlistId, workId, still) {
@@ -676,7 +679,7 @@ function renderPlaylistAttachControlsHtml(work, ownerCtx) {
                 <div class="tag-add-shell combobox-container prks-playlist-combobox">
                     <div class="tag-add-shell__field">
                         ${typeof prksTagPlusIconHtml === 'function' ? prksTagPlusIconHtml() : ''}
-                        <input type="text" id="prks-work-playlist-search" class="tag-add-shell__input" placeholder="${prksPlEsc(prksI18n.t('playlists.attach.searchPlaceholder'))}" maxlength="300" autocomplete="off" aria-label="${prksPlEsc(prksI18n.t('playlists.attach.search'))}">
+                        <input type="text" id="prks-work-playlist-search" class="tag-add-shell__input" placeholder="${prksPlEsc(prksI18n.t('playlists.attach.searchPlaceholder'))}" maxlength="300" autocomplete="off" aria-label="${prksPlEsc(prksI18n.t('playlists.attach.search'))}" value="${prksPlEsc(current ? currentTitle : '')}">
                         <input type="hidden" id="prks-work-playlist-id" value="${prksPlEsc(current)}">
                     </div>
                     <div id="prks-work-playlist-results" class="combobox-results combobox-results--tag-panel hidden"></div>
@@ -692,6 +695,95 @@ function renderPlaylistAttachControlsHtml(work, ownerCtx) {
             <p id="prks-work-playlist-status" class="meta-row prks-playlist-status" aria-live="polite"></p>
         </div>
     `;
+}
+
+/** The Prev and Next of the Work's playlist, if `owns(navHost)` still holds after the read. */
+async function prksMountWorkPlaylistNav(navHost, work, ctx, owns) {
+    if (!navHost) return;
+    navHost.innerHTML = '';
+    const read = {};
+    navHost.__prksNavRead = read;
+    const latest = () => navHost.__prksNavRead === read && owns(navHost);
+    const wid = String(work.id);
+    const pid = work.playlist_id ? String(work.playlist_id) : '';
+    // `fetchPlaylistDetails` is a raw read, not an offline read-through, so
+    // offline it could only fail. Skipping it leaves the same empty nav the
+    // catch below already produces, without the pointless request.
+    if (pid && prksPlaylistRuntimeOnline() && typeof fetchPlaylistDetails === 'function') {
+        try {
+            const pl = await fetchPlaylistDetails(pid, {
+                signal: ctx && ctx.abortController && ctx.abortController.signal,
+            });
+            if (!latest()) return;
+            const items = pl && Array.isArray(pl.items) ? pl.items : [];
+            const idx = items.findIndex((x) => String(x.id) === wid);
+            const prev = idx > 0 ? items[idx - 1] : null;
+            const next = idx >= 0 && idx < items.length - 1 ? items[idx + 1] : null;
+            const posLabel =
+                idx >= 0 && items.length ? `<span class="meta-row prks-playlist-pos">${prksPlEsc(prksI18n.t('playlists.attach.position', { index: idx + 1, total: items.length }))}</span>` : '';
+            const prevDisabled = !prev ? 'disabled' : '';
+            const nextDisabled = !next ? 'disabled' : '';
+            navHost.innerHTML = `
+                <div class="prks-playlist-nav-row">
+                    <div class="prks-cluster">
+                        <button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" id="prks-work-playlist-prev-btn" ${prevDisabled}>
+                            <span class="ribbon-btn__icon">${typeof prksIcon === 'function' ? prksIcon('chevronLeft', { size: 'ribbon' }) : ''}</span>
+                            <span class="ribbon-btn__label">${prksPlEsc(prksI18n.t('playlists.attach.prev'))}</span>
+                        </button>
+                        <button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" id="prks-work-playlist-next-btn" ${nextDisabled}>
+                            <span class="ribbon-btn__label">${prksPlEsc(prksI18n.t('playlists.attach.next'))}</span>
+                            <span class="ribbon-btn__icon">${typeof prksIcon === 'function' ? prksIcon('chevronRight', { size: 'ribbon' }) : ''}</span>
+                        </button>
+                    </div>
+                    <div class="prks-spacer"></div>
+                    <div class="prks-playlist-pos">${posLabel}</div>
+                </div>
+            `;
+            const prevBtn = navHost.querySelector('#prks-work-playlist-prev-btn');
+            const nextBtn = navHost.querySelector('#prks-work-playlist-next-btn');
+            if (prevBtn && prev) {
+                prevBtn.onclick = () => {
+                    if (typeof prksNavigate === 'function') {
+                        prksNavigate('#/works/' + encodeURIComponent(prev.id), { tabId: ctx.tabId });
+                    }
+                };
+            }
+            if (nextBtn && next) {
+                nextBtn.onclick = () => {
+                    if (typeof prksNavigate === 'function') {
+                        prksNavigate('#/works/' + encodeURIComponent(next.id), { tabId: ctx.tabId });
+                    }
+                };
+            }
+            if (typeof prksRefreshIcons === 'function') prksRefreshIcons(navHost);
+        } catch (_e) {
+            // If playlist fetch fails, skip nav silently.
+            if (latest()) navHost.innerHTML = '';
+        }
+    }
+}
+
+/** The Work panel names the playlist its held Work is in now. An open editor keeps its draft. */
+function prksRefreshOwnedWorkPlaylist(ctx, work) {
+    const panel = document.getElementById('panel-content');
+    if (!panel || !work || typeof prksRightPanelOwnedBy !== 'function') return;
+    const owns = node => prksRightPanelOwnedBy(ctx, node);
+    if (!owns(panel)) return;
+    if (typeof prksPublishWorkPanelRead === 'function' && typeof prksWorkDetailsMode === 'function' &&
+        prksWorkDetailsMode(ctx, work) === 'view') {
+        prksPublishWorkPanelRead(ctx, work);
+    }
+    void prksMountWorkPlaylistNav(panel.querySelector('#prks-work-playlist-nav'), work, ctx, owns);
+}
+
+/** A refusal ends the "Playlist set." of this Work's card. The refused-changes notice names it. */
+function prksClearWorkPlaylistStatus(workId) {
+    const ctx = prksGetFocusedTabContext();
+    const status = document.querySelector('#panel-content #prks-work-playlist-status');
+    const work = ctx && ctx.getEntity('work');
+    if (status && work && String(work.id) === workId && prksRightPanelOwnedBy(ctx, status)) {
+        status.textContent = '';
+    }
 }
 
 async function mountPlaylistAttachControls(work, ownerCtx) {
@@ -732,70 +824,16 @@ async function mountPlaylistAttachControls(work, ownerCtx) {
             const focused = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
             if (focused && ctx && focused.tabId === ctx.tabId && typeof updatePanelContent === 'function') {
                 updatePanelContent('details');
+                const search = panel.querySelector('#prks-work-playlist-search');
+                (search || panel.querySelector('#prks-work-playlist-edit-btn'))?.focus();
+                // The field holds the current title: what the user types replaces it.
+                if (search) search.select();
             }
         };
     }
 
-    // Always show Prev/Next navigation (when in a playlist), even when not editing.
-    if (navHost) {
-        navHost.innerHTML = '';
-        const pid = work && work.playlist_id ? String(work.playlist_id) : '';
-        // `fetchPlaylistDetails` is a raw read, not an offline read-through, so
-        // offline it could only fail. Skipping it leaves the same empty nav the
-        // catch below already produces, without the pointless request.
-        if (pid && prksPlaylistRuntimeOnline() && typeof fetchPlaylistDetails === 'function') {
-            try {
-                const pl = await fetchPlaylistDetails(pid, {
-                    signal: ctx && ctx.abortController && ctx.abortController.signal,
-                });
-                if (!ownsPanel(navHost)) return;
-                const items = pl && Array.isArray(pl.items) ? pl.items : [];
-                const idx = items.findIndex((x) => String(x.id) === wid);
-                const prev = idx > 0 ? items[idx - 1] : null;
-                const next = idx >= 0 && idx < items.length - 1 ? items[idx + 1] : null;
-                const posLabel =
-                    idx >= 0 && items.length ? `<span class="meta-row prks-playlist-pos">${prksPlEsc(prksI18n.t('playlists.attach.position', { index: idx + 1, total: items.length }))}</span>` : '';
-                const prevDisabled = !prev ? 'disabled' : '';
-                const nextDisabled = !next ? 'disabled' : '';
-                navHost.innerHTML = `
-                    <div class="prks-playlist-nav-row">
-                        <div class="prks-cluster">
-                            <button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" id="prks-work-playlist-prev-btn" ${prevDisabled}>
-                                <span class="ribbon-btn__icon">${typeof prksIcon === 'function' ? prksIcon('chevronLeft', { size: 'ribbon' }) : ''}</span>
-                                <span class="ribbon-btn__label">${prksPlEsc(prksI18n.t('playlists.attach.prev'))}</span>
-                            </button>
-                            <button type="button" class="prks-btn prks-btn--secondary prks-btn--sm" id="prks-work-playlist-next-btn" ${nextDisabled}>
-                                <span class="ribbon-btn__label">${prksPlEsc(prksI18n.t('playlists.attach.next'))}</span>
-                                <span class="ribbon-btn__icon">${typeof prksIcon === 'function' ? prksIcon('chevronRight', { size: 'ribbon' }) : ''}</span>
-                            </button>
-                        </div>
-                        <div class="prks-spacer"></div>
-                        <div class="prks-playlist-pos">${posLabel}</div>
-                    </div>
-                `;
-                const prevBtn = navHost.querySelector('#prks-work-playlist-prev-btn');
-                const nextBtn = navHost.querySelector('#prks-work-playlist-next-btn');
-                if (prevBtn && prev) {
-                    prevBtn.onclick = () => {
-                        if (typeof prksNavigate === 'function') {
-                            prksNavigate('#/works/' + encodeURIComponent(prev.id), { tabId: ctx.tabId });
-                        }
-                    };
-                }
-                if (nextBtn && next) {
-                    nextBtn.onclick = () => {
-                        if (typeof prksNavigate === 'function') {
-                            prksNavigate('#/works/' + encodeURIComponent(next.id), { tabId: ctx.tabId });
-                        }
-                    };
-                }
-                if (typeof prksRefreshIcons === 'function') prksRefreshIcons(navHost);
-            } catch (_e) {
-                // If playlist fetch fails, skip nav silently.
-                if (ownsPanel(navHost)) navHost.innerHTML = '';
-            }
-        }
-    }
+    // Prev/Next show for a Work in a playlist, also when not editing.
+    void prksMountWorkPlaylistNav(navHost, work, ctx, ownsPanel);
 
     // Only mount the editable controls when in edit mode.
     const editing = !!(ctx && ctx.ui && ctx.ui.workPlaylistEditing);
@@ -829,12 +867,6 @@ async function mountPlaylistAttachControls(work, ownerCtx) {
     }
     if (!ownsPanel(panel)) return;
     const rows = Array.isArray(playlists) ? playlists : [];
-
-    // Pre-fill current playlist title in the input if present.
-    if (work && work.playlist_id && work.playlist_title && !String(input.value || '').trim()) {
-        input.value = String(work.playlist_title);
-        hidden.value = String(work.playlist_id);
-    }
 
     function renderDropdown() {
         const q = String(input.value || '').trim().toLowerCase();
@@ -871,29 +903,26 @@ async function mountPlaylistAttachControls(work, ownerCtx) {
         hidden.value = '';
         renderDropdown();
     };
+    window.prksBindComboboxKeys?.(input, results, { onOpen: renderDropdown });
     input.onblur = () => setTimeout(() => prksHideInlineComboboxResults(results), 200);
+    // The field can have focus, and typed text, from before the catalogue was read.
+    if (document.activeElement === input) renderDropdown();
 
     setBtn.onclick = async () => {
         const pid = String(hidden.value || '').trim();
         if (!pid || !ownsPanel(panel)) return;
         try {
-            if (!playlistStill()) return;
-            const coherenceToken = await addWorkToPlaylist(pid, wid, playlistStill);
+            await addWorkToPlaylist(pid, wid, playlistStill, input.value);
             if (!ownsPanel(status)) return;
-            if (status) status.textContent = prksI18n.t('playlists.attach.setDone');
-            // Refresh current work so the UI shows the selected playlist title consistently.
-            if (typeof fetchWorkDetails === 'function') {
-                const _pw = await fetchWorkDetails(wid, {
-                    signal: ctx && ctx.abortController && ctx.abortController.signal,
-                    coherenceToken,
-                });
-                if (ownsPanel(panel) && typeof prksApplyOwnedWorkEntity === 'function' && prksApplyOwnedWorkEntity(ctx, wid, _pw)) {
-                    const focused = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
-                    if (focused && ctx && focused.tabId === ctx.tabId && typeof updatePanelContent === 'function') {
-                        updatePanelContent('details');
-                    }
-                }
-            }
+            // The card names the playlist now: the editor closes, and focus goes back to its Edit.
+            if (ctx && ctx.ui) ctx.ui.workPlaylistEditing = false;
+            const focused = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
+            if (!focused || !ctx || focused.tabId !== ctx.tabId || typeof updatePanelContent !== 'function') return;
+            updatePanelContent('details');
+            const edit = panel.querySelector('#prks-work-playlist-edit-btn');
+            if (edit) edit.focus();
+            const done = panel.querySelector('#prks-work-playlist-status');
+            if (done) done.textContent = prksI18n.t('playlists.attach.setDone');
         } catch (_e) {
             if (status && ownsPanel(status)) {
                 status.textContent = String((_e && _e.message) || prksI18n.t('playlists.attach.setFailed'));
@@ -902,7 +931,9 @@ async function mountPlaylistAttachControls(work, ownerCtx) {
     };
 
     clearBtn.onclick = async () => {
-        const currentPid = work && work.playlist_id ? String(work.playlist_id) : '';
+        // The held Work: its playlist can have changed since this editor opened.
+        const held = ctx && ctx.getEntity ? ctx.getEntity('work') : work;
+        const currentPid = held && held.playlist_id ? String(held.playlist_id) : '';
         if (!currentPid) {
             input.value = '';
             hidden.value = '';
@@ -910,24 +941,11 @@ async function mountPlaylistAttachControls(work, ownerCtx) {
             return;
         }
         try {
-            if (!playlistStill()) return;
-            const coherenceToken = await removeWorkFromPlaylist(currentPid, wid, playlistStill);
+            await removeWorkFromPlaylist(currentPid, wid, playlistStill);
             if (!ownsPanel(panel)) return;
             input.value = '';
             hidden.value = '';
             if (status) status.textContent = prksI18n.t('playlists.attach.removed');
-            if (typeof fetchWorkDetails === 'function') {
-                const _rmw = await fetchWorkDetails(wid, {
-                    signal: ctx && ctx.abortController && ctx.abortController.signal,
-                    coherenceToken,
-                });
-                if (ownsPanel(panel) && typeof prksApplyOwnedWorkEntity === 'function' && prksApplyOwnedWorkEntity(ctx, wid, _rmw)) {
-                    const focused = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
-                    if (focused && ctx && focused.tabId === ctx.tabId && typeof updatePanelContent === 'function') {
-                        updatePanelContent('details');
-                    }
-                }
-            }
         } catch (_e) {
             if (status && ownsPanel(status)) {
                 status.textContent = String((_e && _e.message) || prksI18n.t('playlists.attach.removeFailed'));
@@ -936,6 +954,7 @@ async function mountPlaylistAttachControls(work, ownerCtx) {
     };
 
     newBtn.onclick = async () => {
+        if (status) status.textContent = '';
         window.__prksPendingPlaylistAttach = {
             workId: wid,
             tabId: ctx && ctx.tabId != null ? String(ctx.tabId) : '',
@@ -968,6 +987,8 @@ window.prksRefreshPlaylistDetailMain = prksRefreshPlaylistDetailMain;
 window.prksClearPlaylistRenameState = prksClearPlaylistRenameState;
 window.renderPlaylistAttachControlsHtml = renderPlaylistAttachControlsHtml;
 window.mountPlaylistAttachControls = mountPlaylistAttachControls;
+window.prksClearWorkPlaylistStatus = prksClearWorkPlaylistStatus;
+window.prksRefreshOwnedWorkPlaylist = prksRefreshOwnedWorkPlaylist;
 window.prksApplyWorkPlaylistOfflineState = prksApplyWorkPlaylistOfflineState;
 
 // Node's module loader exposes these same production mutation wrappers to

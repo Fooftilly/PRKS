@@ -1007,13 +1007,16 @@ function renderFolderAttachControlsHtml(work, ownerCtx) {
 /** Repaints the folder of the Work panel after its held Work changed. An open
  *  folder editor keeps its draft. */
 function prksRefreshOwnedWorkFolder(ctx, work) {
+    if (ctx && work) window.prksRefreshWorkHeader?.(ctx, work);
     const panel = document.getElementById('panel-content');
     if (!panel || !work || typeof prksRightPanelOwnedBy !== 'function' || !prksRightPanelOwnedBy(ctx, panel)) return;
     if (!(ctx && ctx.ui && ctx.ui.workFolderEditing)) {
         const card = panel.querySelector('.prks-work-folder-card');
         if (card) {
+            const focused = card.contains(document.activeElement) ? document.activeElement.id : '';
             card.outerHTML = renderFolderAttachControlsHtml(work, ctx);
             void mountFolderAttachControlsForWork(work, ctx);
+            if (focused) document.getElementById(focused)?.focus();
         }
     }
     if (typeof prksPublishWorkPanelRead === 'function' && typeof prksWorkDetailsMode === 'function' &&
@@ -1050,6 +1053,8 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
             const focused = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
             if (focused && ctx && focused.tabId === ctx.tabId && typeof updatePanelContent === 'function') {
                 updatePanelContent('details');
+                const next = document.getElementById('prks-work-folder-search') || document.getElementById('prks-work-folder-edit-btn');
+                if (next) next.focus();
             }
         };
     }
@@ -1336,7 +1341,7 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
         try {
             if (typeof patchWorkFolder !== 'function') return;
             if (!editorStill()) return;
-            const coherenceToken = await patchWorkFolder(wid, pid, editorStill);
+            const coherenceToken = await patchWorkFolder(wid, pid, editorStill, (folderRows.find(row => row.id === pid) || {}).title);
             if (!editorStill()) return;
             if (status) status.textContent = prksI18n.t('folders.attach.updated');
             if (typeof fetchWorkDetails === 'function') {
@@ -1347,6 +1352,7 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
                     const focused = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
                     if (focused && ctx && focused.tabId === ctx.tabId && typeof updatePanelContent === 'function') {
                         updatePanelContent('details');
+                        document.getElementById('prks-work-folder-edit-btn')?.focus();
                     }
                 }
             }
@@ -1370,6 +1376,7 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
                     const focused = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
                     if (focused && ctx && focused.tabId === ctx.tabId && typeof updatePanelContent === 'function') {
                         updatePanelContent('details');
+                        document.getElementById('prks-work-folder-clear-btn')?.focus();
                     }
                 }
             }

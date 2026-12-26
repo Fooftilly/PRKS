@@ -176,40 +176,50 @@ async function parkedSourceOwner() {
     assert.equal(older.entity.provider_id, 'AAA', 'a proven ACK applies');
 }
 
-/* A Work page read its Work after the filing was queued but before the
- * server applied it. The filing ACK MUST leave the page on the new Folder. */
-async function workFolderOwner() {
-    require('../../frontend/js/folder-state.js');
-    const apply = globalThis.prksApplyWorkFolderEntityAck;
-    const filed = { folder_id: 'F-NEW', folder_title: 'Reading' };
+/* A Work page read its Work after the move was queued but before the server
+ * applied it. The ACK MUST leave the page on the new Folder or Playlist. */
+async function workPlacementOwner(part, apply, refresh) {
+    const [id, title] = [part + '_id', part + '_title'];
+    const moved = { [id]: 'NEW', [title]: 'Reading' };
+    const before = { id: 'W', title: 'Paper', [id]: 'OLD', [title]: 'Before' };
     let reads = 0;
     const painted = [];
-    globalThis.prksRefreshOwnedWorkFolder = (_ctx, work) => painted.push(work.folder_title);
+    globalThis[refresh] = (_ctx, work) => painted.push(work[title]);
     globalThis.prksOfflineReadEntity = async (_kind, _id, _path, options) => {
         reads += 1;
         assert.equal(options.requestPolicy.dedupe, false, 'the re-read does not join an older GET');
-        return { value: core.observe({ id: 'W', title: 'Paper', ...filed }, readOrder.watermark()),
+        return { value: core.observe({ id: 'W', title: 'Paper', ...moved }, readOrder.watermark()),
             source: 'server', cachedAt: Date.now() };
     };
-    const ack = { code: 'ACKNOWLEDGED', work_id: 'W', changed: true, server_revision: 2, ...filed };
+    const ack = { code: 'ACKNOWLEDGED', work_id: 'W', changed: true, server_revision: 2, ...moved };
     const op = createdNow();
     await later();
-    const stale = ownerCtx({ id: 'W', title: 'Paper', folder_id: 'F-OLD', folder_title: 'Uncategorized' });
+    const stale = ownerCtx({ ...before });
     apply(stale, ack, op);
     await flush();
-    assert.equal(reads, 1, 'an unproven filing ACK re-reads the Work');
-    assert.equal(stale.entity.folder_title, 'Reading', 'the page names the new Folder');
+    assert.equal(reads, 1, 'an unproven ACK re-reads the Work');
+    assert.equal(stale.entity[title], 'Reading', 'the page names the new ' + part);
     assert.equal(stale.entity.title, 'Paper');
     assert.equal(painted[painted.length - 1], 'Reading', 'the panel is repainted');
 
-    const older = ownerCtx(core.observe({ id: 'W', title: 'Paper', folder_id: 'F-OLD', folder_title: 'Uncategorized' },
-        readOrder.watermark()));
+    const older = ownerCtx(core.observe({ ...before }, readOrder.watermark()));
     await later();
     apply(older, ack, createdNow());
     await flush();
-    assert.equal(reads, 1, 'a proven filing ACK needs no re-read');
-    assert.equal(older.entity.folder_id, 'F-NEW', 'a proven filing ACK applies');
-    delete globalThis.prksRefreshOwnedWorkFolder;
+    assert.equal(reads, 1, 'a proven ACK needs no re-read');
+    assert.equal(older.entity[id], 'NEW', 'a proven ACK applies');
+    delete globalThis[refresh];
+}
+
+async function workFolderOwner() {
+    require('../../frontend/js/folder-state.js');
+    await workPlacementOwner('folder', globalThis.prksApplyWorkFolderEntityAck, 'prksRefreshOwnedWorkFolder');
+}
+
+async function workPlaylistOwner() {
+    require('../../frontend/js/folder-state.js');
+    require('../../frontend/js/playlist-state.js');
+    await workPlacementOwner('playlist', globalThis.prksApplyWorkPlaylistEntityAck, 'prksRefreshOwnedWorkPlaylist');
 }
 
 /* Another device filed the Work in F2 (revision 2) after this device's
@@ -1223,6 +1233,7 @@ async function main() {
     await parkedSourceOwner();
     await parkedMetadataOwner();
     await workFolderOwner();
+    await workPlaylistOwner();
     await supersededWorkFolderOwner();
     await notesOwner();
     await notesOwnerCorrectiveRead();

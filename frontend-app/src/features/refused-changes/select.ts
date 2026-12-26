@@ -11,8 +11,8 @@ export interface RefusedOperation {
 }
 
 interface Family {
-  readonly create: string
-  readonly remove: string
+  readonly create?: string
+  readonly remove?: string
   /** Index routes show every refusal of the family. */
   readonly index: readonly string[]
   /** Detail route and the param that names its entity. */
@@ -21,9 +21,12 @@ interface Family {
   readonly nests?: boolean
   /** The operations whose refused edits the pages show. */
   readonly edits?: readonly string[]
+  /** The operations that place the entity in another one. */
+  readonly moves?: readonly string[]
 }
 
 const FAMILIES: readonly Family[] = [
+  { index: [], detail: ['work', 'workId'], moves: ['SET_WORK_FOLDER', 'SET_WORK_PLAYLIST'] },
   { create: 'CREATE_FOLDER', remove: 'DELETE_FOLDER', index: ['folders'], detail: ['folder-detail', 'folderId'], nests: true },
   { create: 'CREATE_PERSON', remove: 'DELETE_PERSON', index: ['people', 'people-role'], detail: ['person', 'personId'] },
   {
@@ -55,7 +58,7 @@ function windowRefusedEdit(op: RefusedOperation): boolean {
 }
 
 /**
- * The refused creates, deletes and edits a page must name: those of the
+ * The refused creates, deletes, edits and moves a page must name: those of the
  * family the route lists, or of the one entity it shows. Order is the queue's
  * order.
  */
@@ -72,7 +75,8 @@ export function refusedForRoute(
   return operations.filter((op) => {
     if (!op || op.status !== 'conflict') return false
     const edit = !!family.edits?.includes(op.operation) && refusedEdit(op)
-    if (op.operation !== family.create && op.operation !== family.remove && !edit) return false
+    const known = op.operation === family.create || op.operation === family.remove || !!family.moves?.includes(op.operation)
+    if (!known && !edit) return false
     if (id === null || op.entity_id === id) return true
     return !!family.nests && op.operation === family.create && op.payload?.parent_id === id
   })

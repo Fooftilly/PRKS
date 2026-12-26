@@ -161,6 +161,8 @@
     "dependencyFailed": "It was waiting on another change that could not be saved.",
     "playlistReordered": "This playlist was reordered somewhere else, so there are two orders and only one can stand.",
     "conceptReparented": "This concept was reparented somewhere else, so there are two hierarchies and only one can stand.",
+    "workFolderChanged": "The folder of this file was changed somewhere else.",
+    "workPlaylistChanged": "The playlist of this file was changed somewhere else.",
     "sourcesChanged": "Its ordered source list changed somewhere else; server revision is {{revision}}.",
     "targetsChanged": "Its ordered Position-and-Argument target list changed somewhere else; server revision is {{revision}}.",
     "researchNotesChanged": "Research notes changed somewhere else; server revision is {{revision}} ({{bytes}} bytes).",

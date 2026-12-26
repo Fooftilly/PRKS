@@ -5352,6 +5352,37 @@ function prksWorkPanelViewShellHtml(work, parts) {
     `;
 }
 
+/** The line under the Folder card: status, type, Folder and counts. */
+function prksWorkStateSummaryHtml(work) {
+    if (typeof prksStateSummaryHtml !== 'function') return '';
+    const { roles } = typeof prksEffectiveWorkDetailRoles === 'function' ? prksEffectiveWorkDetailRoles(work) : work;
+    const folderTitle = work.folder_title || (work.folder && work.folder.title) || '';
+    const folderId = work.folder_id || (work.folder && work.folder.id) || '';
+    const docType = typeof prksDocTypeMeta === 'function'
+        ? prksDocTypeMeta(work.doc_type).label : String(work.doc_type || '');
+    return prksStateSummaryHtml({
+        parts: [
+            String(work.status || '').trim() || 'Not Started',
+            docType || null,
+            folderTitle && folderId
+                ? { text: folderTitle, href: '#/folders/' + encodeURIComponent(String(folderId)) }
+                : folderTitle || null,
+            Array.isArray(roles) ? roles.length + (roles.length === 1 ? ' person' : ' people') : null,
+            Array.isArray(work.tags) ? { text: prksWorkTagCountText(work.tags), name: 'tags' } : null,
+        ],
+    });
+}
+
+function prksWorkTagCountText(tags) {
+    return tags.length + (tags.length === 1 ? ' tag' : ' tags');
+}
+
+/** The tag editor changes the tags; the rest of the line stays as painted. */
+function prksRepaintWorkTagCount(panel, tags) {
+    const count = panel.querySelector('[data-prks-summary-part="tags"]');
+    if (count) count.textContent = prksWorkTagCountText(tags);
+}
+
 function renderWorkMetaTab(work, mode = 'view') {
     const managingPeople = mode === 'people';
     const managingTags = mode === 'tags';
@@ -5375,43 +5406,6 @@ function renderWorkMetaTab(work, mode = 'view') {
         typeof prksProgressStatusIconHtml === 'function'
             ? prksProgressStatusIconHtml(statusText, { className: 'status-badge__icon', size: 'sm' })
             : '';
-    const rolesForCount =
-        typeof prksEffectiveWorkDetailRoles === 'function'
-            ? prksEffectiveWorkDetailRoles(work)
-            : work;
-    const peopleN = Array.isArray(rolesForCount && rolesForCount.roles)
-        ? rolesForCount.roles.length
-        : Array.isArray(work.roles)
-          ? work.roles.length
-          : null;
-    const tagsN = Array.isArray(work.tags) ? work.tags.length : null;
-    const folderTitle = work.folder_title || (work.folder && work.folder.title) || '';
-    const folderId = work.folder_id || (work.folder && work.folder.id) || '';
-    const docTypeLabel =
-        typeof prksDocTypeMeta === 'function'
-            ? prksDocTypeMeta(work.doc_type).label
-            : String(work.doc_type || '');
-    const stateSummaryHtml =
-        typeof prksStateSummaryHtml === 'function'
-            ? prksStateSummaryHtml({
-                  parts: [
-                      statusText,
-                      docTypeLabel || null,
-                      folderTitle
-                          ? folderId
-                              ? {
-                                    text: folderTitle,
-                                    href: '#/folders/' + encodeURIComponent(String(folderId)),
-                                }
-                              : folderTitle
-                          : null,
-                      peopleN != null
-                          ? peopleN + (peopleN === 1 ? ' person' : ' people')
-                          : null,
-                      tagsN != null ? tagsN + (tagsN === 1 ? ' tag' : ' tags') : null,
-                  ],
-              })
-            : '';
     const hasMetadata =
         work.year ||
         (showPublishedDate && work.published_date) ||
@@ -5429,7 +5423,7 @@ function renderWorkMetaTab(work, mode = 'view') {
 
     if (!managingPeople && !managingTags) {
         return prksWorkPanelViewShellHtml(work, {
-            stateSummaryHtml,
+            stateSummaryHtml: prksWorkStateSummaryHtml(work),
             statusText,
             statusClass,
             statusIconHtml,
@@ -5440,7 +5434,7 @@ function renderWorkMetaTab(work, mode = 'view') {
     }
 
     return `
-        ${stateSummaryHtml}
+        ${prksWorkStateSummaryHtml(work)}
         <div class="doc-meta-card">
             <div class="card-heading-row">
                 <h3>${escapeHtml(prksI18n.t('work.panel.titleHeading'))}</h3>
@@ -5818,7 +5812,7 @@ async function prksReloadEntityTagsUI(entityType, entityId, ownerCtx, coherenceT
         if (typeof prksApplyOwnedWorkEntity !== 'function' || !prksApplyOwnedWorkEntity(ctx, entityId, fresh)) {
             return;
         }
-        prksReplaceFocusedWorkDetailsPanel(ctx, fresh);
+        prksReplaceFocusedWorkDetailsPanel(ctx, fresh && ctx.getEntity('work'));
     } else {
         const reload = {};
         if (ctx) prksFolderReloads.set(ctx, reload);

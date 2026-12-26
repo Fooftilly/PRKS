@@ -213,6 +213,28 @@ async function aNewerCachedSetIsShownBeforeItIsEdited() {
     }
 }
 
+async function anOfflineAnswerThatComesLateDoesNotEndTheEditingOnline() {
+    const first = held(() => refused(503));
+    const world = await open({ on: { snapshot: first.wait } });
+    connect('offline');
+    await first.answer();
+    assert.equal(world.viewer.enabled, false);
+    const openCache = global.caches.open;
+    const slow = held(openCache);
+    const second = held(() => ok(snapshotOf(world.server)));
+    world.on.snapshot = second.wait;
+    global.caches.open = slow.wait;
+    connect('offline');
+    await settle();
+    connect('online');
+    await settle();
+    await slow.answer();
+    global.caches.open = openCache;
+    await second.answer();
+    await wait(400);
+    assert.equal(world.viewer.enabled, true);
+}
+
 async function anUnreadableQueueKeepsTheCachedSetReadOnly() {
     const world = await open({ cachedBase: true, on: { snapshot: () => refused(503) } });
     const list = world.store.listOperations;
@@ -975,6 +997,7 @@ void run('Work PDF catch-up', [
     anAnswerWithoutASetIsNoBase,
     aRefusedReadThenOfflineEditsTheCachedSet,
     aNewerCachedSetIsShownBeforeItIsEdited,
+    anOfflineAnswerThatComesLateDoesNotEndTheEditingOnline,
     anUnreadableQueueKeepsTheCachedSetReadOnly,
     aRecoveredSetIsShownBeforeItIsEdited,
     aCachedSetThatDoesNotShowAtTheFirstOpenIsReadOnly,

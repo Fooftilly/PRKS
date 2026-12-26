@@ -888,6 +888,7 @@
         prksRouteTabIcon: prksRouteTabIcon,
         prksRouteSupportsTile: prksRouteSupportsTile,
         prksRetitleRecordRoute: prksRetitleRecordRoute,
+        prksNameWorkBackRow: prksNameWorkBackRow,
         prksRefreshProjectTitles: prksRefreshProjectTitles,
         prksWatchProjectTitles: prksWatchProjectTitles,
         prksPublishMainShell: prksPublishMainShell,

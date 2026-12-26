@@ -209,6 +209,7 @@
         const rows = await root.prksRefreshPendingWorkRoles();
         if (!live(ctx, state) || paintVersion !== state.paintVersion) return;
         state.operations = root.prksWorkRoleOperations(rows, state.workId);
+        root.prksRefreshWorkHeader?.(ctx, ctx.getEntity('work'));
         if (!owns(ctx, state)) return;
         const panel = panelOf();
         if (!panel) return;
@@ -270,6 +271,10 @@
         }
         if (op === 'SET_WORK_FOLDER') {
             if (typeof root.prksApplyWorkFolderEntityAck === 'function') void root.prksApplyWorkFolderEntityAck(ctx, ack, event.op);
+            return;
+        }
+        if (op === 'SET_WORK_PLAYLIST') {
+            if (typeof root.prksApplyWorkPlaylistEntityAck === 'function') void root.prksApplyWorkPlaylistEntityAck(ctx, ack, event.op);
             return;
         }
         if (op === 'SET_WORK_SOURCE') {

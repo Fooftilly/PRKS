@@ -213,6 +213,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initPrksPdfLastPageVisibilityFlush();
     initPrksConceptDetailReturnRefresh();
     initPrksRefusedEditRepaint();
+    initPrksWorkPlacementSettle();
     initMobileWorkNotesLayoutSync();
     if (typeof initPrksHintUi === 'function') initPrksHintUi();
     if (typeof initModalCloseUi === 'function') initModalCloseUi();
@@ -484,6 +485,62 @@ function initPrksRefusedEditRepaint() {
         if (!op || typeof prksRefusedEdit !== 'function' || !prksRefusedEdit(op)) return;
         void prksRepaintRefusedEdit(op);
     });
+}
+
+/** `record` with the Folder and Playlist this device decided for it. */
+function prksPlacePendingWork(record) {
+    let placed = record;
+    if (placed && typeof prksApplyPendingWorkFolders === 'function') {
+        placed = prksApplyPendingWorkFolders([placed])[0];
+    }
+    if (placed && typeof prksApplyPendingWorkPlaylists === 'function') {
+        placed = prksApplyPendingWorkPlaylists([placed])[0];
+    }
+    return placed;
+}
+
+/** Each open page of a Work shows `place(held)`. */
+function prksPlaceOpenWorks(workId, place) {
+    if (typeof prksForEachLiveTabContext !== 'function') return;
+    prksForEachLiveTabContext(function (ctx) {
+        const held = ctx.getEntity ? ctx.getEntity('work') : null;
+        if (!held || String(held.id) !== String(workId)) return;
+        const next = place(held);
+        if (next === held) return;
+        ctx.setEntity('work', next);
+        if (typeof prksRefreshOwnedWorkFolder === 'function') prksRefreshOwnedWorkFolder(ctx, next);
+        if (typeof prksRefreshOwnedWorkPlaylist === 'function') prksRefreshOwnedWorkPlaylist(ctx, next);
+    });
+}
+
+/** A Folder or Playlist chosen here shows at once, before the server has it. */
+function prksShowPendingWorkPlacement(workId) {
+    prksPlaceOpenWorks(workId, prksPlacePendingWork);
+}
+
+function initPrksWorkPlacementSettle() {
+    if (window.__prksWorkPlacementSettleBound) return;
+    if (typeof prksSync === 'undefined' || !prksSync || typeof prksSync.subscribe !== 'function') return;
+    window.__prksWorkPlacementSettleBound = true;
+    prksSync.subscribe(function (event) {
+        const op = event && (event.refused || (event.acknowledged && event.op));
+        if (!op || (op.operation !== 'SET_WORK_FOLDER' && op.operation !== 'SET_WORK_PLAYLIST')) return;
+        void prksSettleWorkPlacement(op, !!event.refused).catch(function () {});
+    });
+}
+
+/** A settled move is no longer pending. A refused one leaves the Work where the server has it. */
+async function prksSettleWorkPlacement(op, refused) {
+    const workId = String(op.entity_id);
+    await Promise.all([prksRefreshPendingWorkFolders(), prksRefreshPendingWorkPlaylists()]);
+    if (!refused) return;
+    /* Fresh: a read already in flight can be older than the refusal. */
+    const read = await prksOfflineReadEntity('work', workId, '/api/works/' + encodeURIComponent(workId),
+        { validate: value => !!value && value.id === workId, requestPolicy: { dedupe: false } });
+    if (!read || !read.value) return;
+    const { folder_id, folder_title, playlist_id, playlist_title } = prksPlacePendingWork(read.value);
+    prksPlaceOpenWorks(workId, held => Object.assign({}, held, { folder_id, folder_title, playlist_id, playlist_title }));
+    if (op.operation === 'SET_WORK_PLAYLIST') prksClearWorkPlaylistStatus(workId);
 }
 
 const prksPersonChipRepaintStarted = new WeakMap();
@@ -4313,16 +4370,6 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                  * making it wait on a durable read first would delay the whole
                  * Work behind bookkeeping. When the refresh lands it corrects
                  * the record in place rather than holding up the paint. */
-                const prksPlacePendingWork = function (record) {
-                    let placed = record;
-                    if (placed && typeof prksApplyPendingWorkFolders === 'function') {
-                        placed = prksApplyPendingWorkFolders([placed])[0];
-                    }
-                    if (placed && typeof prksApplyPendingWorkPlaylists === 'function') {
-                        placed = prksApplyPendingWorkPlaylists([placed])[0];
-                    }
-                    return placed;
-                };
                 work = prksPlacePendingWork(offlineWork.value);
                 if (workDeleted) {
                     work = null;

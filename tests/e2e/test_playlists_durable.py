@@ -9,6 +9,7 @@ Every durable-queue gate here allows a generous timeout. A save offline first
 reads the base it measures the edit against, and offline that read has to let a
 doomed request fail before the cache answers.
 """
+import json
 import os
 import unittest
 
@@ -271,6 +272,86 @@ class DurablePlaylistTests(unittest.TestCase):
         self.reconnect(page, context)
         self.settled(page)
         self.assertEqual(self.order_in_db(server, playlist), [server.ids['video_b']])
+
+    def test_the_work_page_follows_its_playlist_and_folder_without_a_reload(self):
+        from playwright.sync_api import expect
+
+        server, page, _context = self.start()
+        current = page.evaluate("() => createPlaylist('Chosen here', '')")
+        page.evaluate("() => createFolder('Shelf', '', null, null)")
+        page.evaluate("() => createFolder('Attic', '', null, null)")
+        self.settled(page)
+        o._open_work_from_home(page, VIDEO_A_TITLE)
+        card = page.locator('[data-prks-role="work-playlist-read"]')
+        position = page.locator('#prks-work-playlist-nav')
+        edit = page.locator('#prks-work-playlist-edit-btn')
+        expect(position).to_contain_text('Item 1 of 2')
+
+        def choose(title):
+            edit.click()
+            search = page.locator('#prks-work-playlist-search')
+            search.press_sequentially(title)
+            expect(page.locator('#prks-work-playlist-results .result-item')).to_have_text([title])
+            search.press('ArrowDown')
+            search.press('Enter')
+            page.locator('#prks-work-playlist-set-btn').click()
+
+        choose('Chosen here')
+        expect(card).to_contain_text('Chosen here')
+        expect(position).to_contain_text('Item 1 of 1')
+        expect(edit).to_be_focused()
+        self.settled(page)
+        self.assertEqual(self.order_in_db(server, current), [server.ids['video_a']])
+
+        edit.click()
+        page.locator('#prks-work-playlist-clear-btn').click()
+        expect(card).to_contain_text('Not in a playlist')
+        expect(position).to_be_empty()
+        edit.click()
+        self.settled(page)
+        self.assertEqual(self.order_in_db(server, current), [])
+
+        def file_in(title):
+            page.locator('#prks-work-folder-edit-btn').click()
+            page.locator('#prks-work-folder-search').fill(title)
+            page.locator('#prks-work-folder-results .folder-choice:not(.result-item--create)').first.click()
+            page.locator('#prks-work-folder-set-btn').click()
+
+        folder = page.locator('.prks-work-folder-summary')
+        header = page.locator('.page-header--work')
+        file_in('Attic')
+        expect(folder).to_contain_text('Attic')
+        expect(header).to_contain_text('Attic')
+        self.settled(page)
+
+        # The line under the Folder card counts a tag while the tag editor is open.
+        page.locator('[data-work-focus="tags"]').click()
+        tags = page.locator('#work-tag-search')
+        tags.fill('Fresh')
+        expect(page.locator('#work-tag-search-results .result-item--create')).to_be_visible()
+        tags.press('Enter')
+        expect(page.locator('.prks-state-summary')).to_contain_text('1 tag')
+        page.locator('[data-work-focus="back-tags"]').click()
+        self.settled(page)
+
+        def refuse(route):
+            work = json.loads(route.request.post_data)['entity_id']
+            route.fulfill(status=409, content_type='application/json', body=json.dumps({
+                'code': 'REVISION_CONFLICT', 'work_id': work, 'current_revision': 9,
+                'current_value': '', 'requested_value': ''}))
+
+        page.route('**/api/sync/operations', refuse)
+        choose('Chosen here')
+        file_in('Shelf')
+        expect(page.locator('#prks-work-folder-edit-btn')).to_be_focused()
+        refused = page.locator('.prks-refused-changes')
+        expect(refused).to_contain_text(
+            'Add to Chosen here. The playlist of this file was changed somewhere else.')
+        expect(refused).to_contain_text(
+            'File in Shelf. The folder of this file was changed somewhere else.')
+        expect(card).to_contain_text('Not in a playlist')
+        expect(folder).to_contain_text('Attic')
+        expect(header).to_contain_text('Attic')
 
     # ---- order --------------------------------------------------------------
 

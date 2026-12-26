@@ -2043,6 +2043,13 @@ function prksPdfDesiredMode(runtime) {
  */
 async function prksApplyPdfAnnotationCapability(ctx, runtime, work) {
     if (!runtime || runtime._destroyed) return null;
+    const turn = { applied: null };
+    runtime._capabilityTurn = turn;
+    turn.applied = resolvePdfAnnotationCapability(ctx, runtime, work, turn);
+    return turn.applied;
+}
+
+async function resolvePdfAnnotationCapability(ctx, runtime, work, turn) {
     const target = work || { id: runtime.workId, file_path: runtime.filePath };
     let cap = { mode: 'preview', durable: false, reason: 'unresolved' };
     if (typeof window.prksResolvePdfAnnotationMutationCapability === 'function') {
@@ -2059,6 +2066,8 @@ async function prksApplyPdfAnnotationCapability(ctx, runtime, work) {
         };
     }
     if (runtime._destroyed) return cap;
+    // The connection can change while an answer resolves: only the newest question decides.
+    if (runtime._capabilityTurn !== turn) return runtime._capabilityTurn.applied;
     runtime.annotationMutationAllowed = cap.mode === 'work';
     runtime.annotationMutationDurable = !!cap.durable;
     runtime.annotationMutationReason = cap.reason || '';
