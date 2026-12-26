@@ -32,7 +32,7 @@ from backend.domain.identity.authorization import AccessRefused, Refusal
 from backend.jobs import diagnostics, prune, queue
 from backend.jobs import worker as worker_module
 from backend.jobs.handlers import HandlerRegistry
-from backend.jobs.runner import JobRun, run_job
+from backend.jobs.runner import MAINTENANCE_DELAY, JobRun, run_job
 from backend.jobs.worker import EXIT_OK, EXIT_REFUSED, Worker, WorkerSettings, main
 from backend.storage import root_binding, root_marker
 from backend.storage.config import StorageConfig
@@ -153,6 +153,29 @@ class WakeupTests(WorkerTestCase):
                    "the worker to wait for the refused job")
         self.run_sql("SELECT pg_notify('prks_jobs', '')")
         self.assertTrue(ran.wait(WAIT))
+
+    def test_idle_work_that_outlasts_the_delay_of_a_refused_job_is_followed_by_a_claim(self) -> None:
+        ran, refused = threading.Event(), threading.Event()
+
+        def handler(_run: JobRun) -> None:
+            if not refused.is_set():
+                refused.set()
+                raise AccessRefused(Refusal.MAINTENANCE)
+            ran.set()
+
+        self.registry.register("test.instance", handler)
+        worker = self.start_worker(poll=timedelta(hours=1))
+        self.assertTrue(worker.idle.wait(WAIT))
+        idle_tick = worker._idle_tick
+
+        def slow_idle_tick() -> None:
+            idle_tick()
+            if worker.stats.snapshot()["released"] and not ran.is_set():
+                time.sleep(MAINTENANCE_DELAY.total_seconds() + 0.1)
+
+        with mock.patch.object(worker, "_idle_tick", slow_idle_tick):
+            self.enqueue_instance()
+            self.assertTrue(ran.wait(WAIT))
 
     def test_jobs_run_one_after_another_and_are_counted(self) -> None:
         def fail(_run: JobRun) -> None:

@@ -239,7 +239,7 @@ class Worker:
         # Never taken in a signal handler (see SignalStop).
         self._begin_lock = threading.Lock()
         # Monotonic time by which every job that a maintenance refusal gave back is due.
-        self._given_back_due = 0.0
+        self._given_back_due: Optional[float] = None
         self._last_prune: Optional[float] = None
         self._last_tick: Optional[float] = None
         self.started = threading.Event()  # the start check passed; the worker claims
@@ -282,10 +282,15 @@ class Worker:
                         self._idle_tick()  # a busy worker still reaps and schedules
                     continue
                 self._idle_tick()
+                wait = poll
+                if self._given_back_due is not None:
+                    # No NOTIFY announces a job that becomes claimable again.
+                    wait = min(poll, self._given_back_due - time.monotonic())
+                    if wait <= 0:
+                        self._given_back_due = None
+                        continue
                 self.idle.set()
-                # No NOTIFY announces a job that becomes claimable again.
-                due_in = self._given_back_due - time.monotonic()
-                self._wake.wait(min(poll, due_in) if due_in > 0 else poll)
+                self._wake.wait(wait)
                 self.idle.clear()
         finally:
             listener.close()
