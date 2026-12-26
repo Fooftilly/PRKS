@@ -13854,7 +13854,7 @@
         ],
         "parameters": [
           {
-            "name": "used",
+            "name": "usage",
             "in": "query",
             "required": false,
             "schema": {
@@ -13865,7 +13865,7 @@
                 "yes"
               ]
             },
-            "description": "Only the Tags linked to a Work or a Folder, with the counts."
+            "description": "Adds how many Works and how many Folders carry each Tag."
           },
           {
             "name": "If-None-Match",
@@ -13879,7 +13879,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Every Tag; with ``used`` the Tags in use and their counts.",
+            "description": "Every Tag; with ``usage`` the counts too.",
             "headers": {
               "ETag": {
                 "description": "Opaque representation token for conditional GETs.",
@@ -13895,7 +13895,7 @@
                   "anyOf": [
                     {
                       "items": {
-                        "$ref": "#/components/schemas/TagInUse"
+                        "$ref": "#/components/schemas/TagUsage"
                       },
                       "type": "array"
                     },
@@ -32408,60 +32408,6 @@
         ],
         "type": "object"
       },
-      "TagInUse": {
-        "additionalProperties": false,
-        "description": "``GET /api/tags?used=1``: a Tag linked to a Work or a Folder, with the counts.",
-        "properties": {
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "color": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Color"
-          },
-          "created_at": {
-            "title": "Created At",
-            "type": "string"
-          },
-          "aliases": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Aliases",
-            "type": "array"
-          },
-          "work_count": {
-            "title": "Work Count",
-            "type": "integer"
-          },
-          "folder_count": {
-            "title": "Folder Count",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "color",
-          "created_at",
-          "aliases",
-          "work_count",
-          "folder_count"
-        ],
-        "type": "object"
-      },
       "TagLinkRequest": {
         "properties": {
           "tag_id": {
@@ -32544,6 +32490,60 @@
           "status",
           "canonical_tag_id",
           "canonical_name"
+        ],
+        "type": "object"
+      },
+      "TagUsage": {
+        "additionalProperties": false,
+        "description": "``GET /api/tags?usage=1``: a Tag with the counts of the Works and Folders that carry it.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Aliases",
+            "type": "array"
+          },
+          "work_count": {
+            "title": "Work Count",
+            "type": "integer"
+          },
+          "folder_count": {
+            "title": "Folder Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "color",
+          "created_at",
+          "aliases",
+          "work_count",
+          "folder_count"
         ],
         "type": "object"
       },

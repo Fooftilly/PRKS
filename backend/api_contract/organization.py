@@ -48,14 +48,14 @@ class Tag(WorkTag):
     aliases: list[str]
 
 
-class TagInUse(Tag):
-    """``GET /api/tags?used=1``: a Tag linked to a Work or a Folder, with the counts."""
+class TagUsage(Tag):
+    """``GET /api/tags?usage=1``: a Tag with the counts of the Works and Folders that carry it."""
 
     work_count: int
     folder_count: int
 
 
-TagCatalog = Union[list[TagInUse], list[Tag]]
+TagCatalog = Union[list[TagUsage], list[Tag]]
 
 
 class TagCreateRequest(BaseModel):

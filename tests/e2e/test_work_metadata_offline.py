@@ -1388,6 +1388,27 @@ class OfflineWorkMetadataTests(unittest.TestCase):
         self.assertEqual(require(self.db_for(server).run(work_commands.detail, work))['title'], 'A Durable Rename')
         self.assertEqual(self.server_fields(server, work)['title'], {'revision': 1})
 
+    def test_a_rename_names_every_tab_of_the_file_and_the_browser_tab(self):
+        server, page, _context = self.start()
+        page.locator('#panel-content button', has_text='Close').first.click()
+        page.evaluate("id => { void prksWorkspaceOpenTab('#/works/' + id, { activate: true }); }", server.ids['work_a'])
+        page.wait_for_function("() => prksWorkspaceSnapshot().tabs.length === 2")
+        named = """title => {
+            const tabs = prksWorkspaceSnapshot().tabs;
+            return tabs.length === 2 && tabs.every(tab => tab.title === title) && document.title.startsWith(title + ' ');
+        }"""
+        page.wait_for_function(named, arg=WORK_A_TITLE)
+        self.edit(page)
+        self.field(page, 'title', 'Named On Every Tab')
+        self.assertTrue(page.evaluate(named, WORK_A_TITLE))
+        self.save(page)
+        page.wait_for_function(named, arg='Named On Every Tab')
+        self.pending(page, 0)
+        self.assertTrue(page.evaluate(named, 'Named On Every Tab'))
+        self.field(page, 'title', '')
+        self.save(page)
+        page.wait_for_function(named, arg='File')
+
     def pick_doc_type(self, page, value):
         """Choose a document type through the real menu.
 

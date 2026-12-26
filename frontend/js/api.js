@@ -484,7 +484,7 @@ async function fetchSearch(query, tagName, options = {}) {
     }
 }
 async function fetchTags(options = {}) {
-    if (!options.used && typeof prksReadTagsIndex === 'function') {
+    if (!options.usage && typeof prksReadTagsIndex === 'function') {
         try {
             const result = await prksReadTagsIndex(options);
             if (options.requireAvailable && (!result || !Array.isArray(result.value))) {
@@ -499,7 +499,7 @@ async function fetchTags(options = {}) {
     }
     const errorOwner = prksApiErrorOwner(options);
     const params = new URLSearchParams();
-    if (options.used) params.set('used', '1');
+    if (options.usage) params.set('usage', '1');
     const q = params.toString() ? '?' + params.toString() : '';
     try {
         const res = await prksRequest('/api/tags' + q, { signal: prksApiSignal(options) },
