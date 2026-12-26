@@ -78,6 +78,7 @@ const apiSource = fs.readFileSync(path.join(rootDir, 'frontend/js/api.js'), 'utf
 ));
 load('frontend/js/research-links.js');
 load('frontend/js/components/folders.js');
+require(path.join(rootDir, 'frontend/js/playlist-state.js'));
 load('frontend/js/components/playlists.js');
 load('frontend/js/work-tag-editor.js');
 load('frontend/js/folder-tag-editor.js');
@@ -107,6 +108,7 @@ global.prksAcknowledgedWorkPlaylist = async function () {
     if (playlistGate) await playlistGate;
     return { playlist_id: '', revision: 4 };
 };
+global.prksDurableOperationsOrNone = async function () { return []; };
 global.prksSetWorkPlaylistDurably = async function () {
     playlistWrites.push(Array.prototype.slice.call(arguments));
 };
@@ -349,6 +351,35 @@ async function deferredPlaylist(kind) {
         paints === 0 && JSON.stringify(main.getEntity('work')) === snapshot,
         'paints=' + paints);
     prksDestroyAllTabContexts();
+}
+
+async function clearCountsDuringTheCatalogueRead() {
+    focus('main');
+    const cards = [
+        ['folder', 'fetchFolders', mountFolder, folderWrites, { folder_id: 'north', folder_title: 'Marsh' }],
+        ['playlist', 'fetchPlaylists', mountPlaylist, playlistWrites, { playlist_id: 'pl-1', playlist_title: 'Old' }],
+    ];
+    for (const [kind, read, mount, writes, membership] of cards) {
+        resetCounts();
+        const ctx = prksMountTabContext('main', document.getElementById('main-host'));
+        const work = showWork(ctx, 'work-a', membership);
+        ownPanel(ctx);
+        const original = global[read];
+        let release;
+        global[read] = () => new Promise(resolve => { release = () => resolve([]); });
+        try {
+            const mounted = mount(ctx, work);
+            await until(() => release, kind + ' catalogue read');
+            await document.getElementById('prks-work-' + kind + '-clear-btn').onclick?.();
+            assert('Clear on the ' + kind + ' card counts while its catalogue loads', writes.length === 1,
+                'writes=' + writes.length);
+            release();
+            await mounted;
+        } finally {
+            global[read] = original;
+            prksDestroyAllTabContexts();
+        }
+    }
 }
 
 async function newRecordKeepsItsOpener() {
@@ -812,6 +843,7 @@ async function main() {
         await deferredFolder('clear');
         await deferredPlaylist('set');
         await deferredPlaylist('clear');
+        await clearCountsDuringTheCatalogueRead();
         await newRecordKeepsItsOpener();
         await tagBridgeAndOwner();
         await tagPickerBindingFollowsPanel();

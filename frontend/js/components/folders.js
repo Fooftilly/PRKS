@@ -1083,8 +1083,11 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
     const newBtn = document.getElementById('prks-work-folder-new-btn');
     if (!input || !hidden || !results || !setBtn || !clearBtn || !newBtn) return;
 
-    // Wired before the catalog read: New needs no catalog, and a click that
-    // lands while it loads must still open the dialog.
+    // A create that outlives this editor leaves its Folder unfiled: a reopened editor holds its own draft.
+    const editorStill = () => folderStill() && document.getElementById('prks-work-folder-search') === input;
+
+    // Wired before the catalog read: New and Clear need no catalog, and a click
+    // that lands while it loads must still count.
     newBtn.onclick = () => {
         window.__prksPendingWorkFolderAttach = {
             workId: wid,
@@ -1103,6 +1106,30 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
         if (typeof openModal === 'function') openModal('folder-modal');
         if (typeof window.prksRefreshFolderModalValidation === 'function') {
             void window.prksRefreshFolderModalValidation();
+        }
+    };
+
+    clearBtn.onclick = async () => {
+        try {
+            if (!editorStill() || typeof patchWorkFolder !== 'function') return;
+            const coherenceToken = await patchWorkFolder(wid, null, editorStill);
+            if (!editorStill()) return;
+            input.value = '';
+            hidden.value = '';
+            if (status) status.textContent = prksI18n.t('folders.attach.removed');
+            if (typeof fetchWorkDetails === 'function') {
+                const _rw = await fetchWorkDetails(wid, { coherenceToken });
+                if (!editorStill()) return;
+                if (typeof prksApplyOwnedWorkEntity === 'function' && prksApplyOwnedWorkEntity(ctx, wid, _rw)) {
+                    const focused = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
+                    if (focused && ctx && focused.tabId === ctx.tabId && typeof updatePanelContent === 'function') {
+                        updatePanelContent('details');
+                        document.getElementById('prks-work-folder-clear-btn')?.focus();
+                    }
+                }
+            }
+        } catch (e) {
+            if (status) status.textContent = String((e && e.message) || prksI18n.t('folders.attach.clearFailed'));
         }
     };
 
@@ -1131,8 +1158,6 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
 
     if (document.getElementById('prks-work-folder-search') !== input || !folderStill()) return;
 
-    // A create that outlives this editor leaves its Folder unfiled: a reopened editor holds its own draft.
-    const editorStill = () => folderStill() && document.getElementById('prks-work-folder-search') === input;
     async function assignToNewFolderAndRefresh(newFolderId, message) {
         if (!editorStill() || typeof patchWorkFolder !== 'function') return;
         const coherenceToken = await patchWorkFolder(wid, newFolderId, editorStill);
@@ -1358,30 +1383,6 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
             }
         } catch (e) {
             if (status) status.textContent = String((e && e.message) || prksI18n.t('folders.attach.setFailed'));
-        }
-    };
-
-    clearBtn.onclick = async () => {
-        try {
-            if (!editorStill() || typeof patchWorkFolder !== 'function') return;
-            const coherenceToken = await patchWorkFolder(wid, null, editorStill);
-            if (!editorStill()) return;
-            input.value = '';
-            hidden.value = '';
-            if (status) status.textContent = prksI18n.t('folders.attach.removed');
-            if (typeof fetchWorkDetails === 'function') {
-                const _rw = await fetchWorkDetails(wid, { coherenceToken });
-                if (!editorStill()) return;
-                if (typeof prksApplyOwnedWorkEntity === 'function' && prksApplyOwnedWorkEntity(ctx, wid, _rw)) {
-                    const focused = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
-                    if (focused && ctx && focused.tabId === ctx.tabId && typeof updatePanelContent === 'function') {
-                        updatePanelContent('details');
-                        document.getElementById('prks-work-folder-clear-btn')?.focus();
-                    }
-                }
-            }
-        } catch (e) {
-            if (status) status.textContent = String((e && e.message) || prksI18n.t('folders.attach.clearFailed'));
         }
     };
 }
