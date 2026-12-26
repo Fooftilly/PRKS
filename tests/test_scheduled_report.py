@@ -631,6 +631,10 @@ class CIReportTests(unittest.TestCase):
             with self.subTest(workflow=workflow):
                 gh.runs[workflow] = dispatch
                 self.assertEqual(self._cost(gh, workflow).counts, self._counts(passed=1, cancelled=1))
+        # A run that another label started skips every job and cancels nothing.
+        gh.runs["e2e-gate.yml"] = [_run(2, "skipped", branch="pr", pr=4, hours=1),
+                                   _run(1, "cancelled", branch="pr", pr=4, hours=2)]
+        self.assertEqual(self._cost(gh, "e2e-gate.yml").counts["cancelled"], 1)
         gh.runs["static-analysis.yml"] = dispatch
         self.assertEqual(self._cost(gh, "static-analysis.yml").counts, self._counts(passed=1, superseded=1))
         # Deployment validation cancels only pull request runs, and a rerun has its own group.
@@ -1453,7 +1457,9 @@ class WorkflowWiringTests(unittest.TestCase):
             "test-gate.yml": "test-gate-${{ github.workflow }}-${{ github.event_name == 'schedule' && 'nightly' || "
                              "github.event.pull_request.number || github.ref }}-${{ github.run_attempt > 1 && "
                              "github.run_id || 'first' }}",
-            "e2e-gate.yml": "e2e-gate-${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && "
+            "e2e-gate.yml": "e2e-gate-${{ github.workflow }}-${{ github.event.action == 'labeled' && "
+                            "github.event.label.name != 'full-e2e' && format('label-{0}-', github.run_id) || '' }}"
+                            "${{ github.event_name == 'workflow_dispatch' && "
                             "format('dispatch-j{0}-', inputs.local_jobs) || '' }}${{ github.event_name != 'workflow_dispatch' && "
                             "github.run_attempt != '1' && format('rerun-{0}-', github.event.pull_request.head.sha "
                             "|| github.sha) || '' }}${{ github.event.pull_request.number || github.ref }}",
@@ -1484,10 +1490,11 @@ class WorkflowWiringTests(unittest.TestCase):
         for workflow, names in report.AGGREGATORS.items():
             for name in names:
                 with self.subTest(aggregator=name):
-                    job = re.search(rf"^    name: {re.escape(name)}\n(.*?)(?=^  [a-z0-9-]+:\n|\Z)",
+                    # A name is literal, or a quoted operand of the job's name expression.
+                    line = rf"^    name: (?:{re.escape(name)}|\$\{{\{{ [^\n]*'{re.escape(name)}' [^\n]*\}}\}})\n"
+                    job = re.search(rf"{line}(.*?)(?=^  [a-z0-9-]+:\n|\Z)",
                                     self._text(workflow), re.MULTILINE | re.DOTALL)
-                    head = re.search(rf"((?:^    .*\n)*?)^    name: {re.escape(name)}\n", self._text(workflow),
-                                     re.MULTILINE)
+                    head = re.search(rf"((?:^    .*\n)*?){line}", self._text(workflow), re.MULTILINE)
                     assert job is not None and head is not None
                     text = head.group(1) + job.group(1)
                     self.assertIn("    needs:", text)
