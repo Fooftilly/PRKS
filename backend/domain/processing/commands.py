@@ -136,6 +136,7 @@ class ItemResult:
 
     item_id: str
     work_id: Optional[str] = None
+    title: Optional[str] = None
     created: bool = False
     code: Optional[str] = None
     message: Optional[str] = None
@@ -177,5 +178,5 @@ def import_many(db: Database, ctx: RequestContext, storage: StorageBackend,
             LOGGER.warning("processing_import_storage_failed error_type=%s", safe_error_type(exc))
             results.append(ItemResult(item_id, code="PROCESSING_OBJECT_UNREADABLE"))
         else:
-            results.append(ItemResult(item_id, work_id=done.work_id, created=done.created))
+            results.append(ItemResult(item_id, work_id=done.work_id, title=done.title, created=done.created))
     return results

@@ -157,7 +157,7 @@ function fakeQueue(r: Pick<Recorder, 'requests'>, override: Answer = () => null)
       held.choice = choiceOf(body)
     }
     held.work ??= `W-${held.id}`
-    return Promise.resolve(json(imported ? 200 : 201, { item_id: held.id, work_id: held.work, created: !imported }))
+    return Promise.resolve(json(imported ? 200 : 201, { item_id: held.id, work_id: held.work, title: 'Tide', created: !imported }))
   })
   return items
 }
@@ -438,7 +438,7 @@ describe('saveNewFile', () => {
     await vi.waitFor(() => expect(r.requests.at(-1)?.url).toBe('/api/processing-items/PI-1/import'))
     // Closed and opened again while the import was in flight.
     current = '4'
-    release(json(200, { item_id: 'PI-1', work_id: 'W-OLD', created: true }))
+    release(json(200, { item_id: 'PI-1', work_id: 'W-OLD', title: 'Tide', created: true }))
     await run
     expect(r.opened).toEqual([])
     expect(r.status).toEqual([''])

@@ -217,12 +217,13 @@ class ProcessingItemUpdateRequest(BaseModel):
 
 
 class ProcessingItemImported(BaseModel):
-    """POST /api/processing-items/{id}/import: the Work (201 created, 200 for an import already done)."""
+    """POST /api/processing-items/{id}/import: the Work and its title (201 created, 200 for an import already done)."""
 
     model_config = ConfigDict(extra="forbid")
 
     item_id: str
     work_id: str
+    title: str
     created: bool
 
 
@@ -235,13 +236,14 @@ class ProcessingImportRequest(BaseModel):
 
 
 class ProcessingImportResult(BaseModel):
-    """One item's outcome: ``work_id`` when it imported, else ``code`` (and ``item`` when there is one)."""
+    """One item's outcome: ``work_id`` and its ``title`` when it imported, else ``code`` (and ``item`` when there is one)."""
 
     model_config = ConfigDict(extra="forbid")
 
     item_id: str
     ok: bool
     work_id: str | None
+    title: str | None
     created: bool
     code: str | None
     message: str | None

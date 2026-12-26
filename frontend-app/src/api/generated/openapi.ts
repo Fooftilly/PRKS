@@ -6785,7 +6785,7 @@ export interface components {
             /** Item Ids */
             item_ids: string[];
         };
-        /** @description One item's outcome: ``work_id`` when it imported, else ``code`` (and ``item`` when there is one). */
+        /** @description One item's outcome: ``work_id`` and its ``title`` when it imported, else ``code`` (and ``item`` when there is one). */
         ProcessingImportResult: {
             /** Code */
             code: string | null;
@@ -6798,6 +6798,8 @@ export interface components {
             message: string | null;
             /** Ok */
             ok: boolean;
+            /** Title */
+            title: string | null;
             /** Work Id */
             work_id: string | null;
         };
@@ -6884,12 +6886,14 @@ export interface components {
             /** Year */
             year: string;
         };
-        /** @description POST /api/processing-items/{id}/import: the Work (201 created, 200 for an import already done). */
+        /** @description POST /api/processing-items/{id}/import: the Work and its title (201 created, 200 for an import already done). */
         ProcessingItemImported: {
             /** Created */
             created: boolean;
             /** Item Id */
             item_id: string;
+            /** Title */
+            title: string;
             /** Work Id */
             work_id: string;
         };

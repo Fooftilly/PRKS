@@ -386,7 +386,7 @@ class ImportAndDeleteTests(ProcessingHttpTestCase):
         item = self.upload(filename="Paper Title.pdf")
         path = f"/api/processing-items/{item['id']}"
         done = self.ok(self.send("POST", f"{path}/import", {}), 201)
-        self.assertEqual((done["item_id"], done["created"]), (item["id"], True))
+        self.assertEqual((done["item_id"], done["title"], done["created"]), (item["id"], "Paper Title", True))
         again = self.ok(self.send("POST", f"{path}/import", {}))
         self.assertEqual((again["work_id"], again["created"]), (done["work_id"], False))
         work = self.ok(self.get(f"/api/works/{done['work_id']}"))
@@ -535,7 +535,7 @@ class ImportAndDeleteTests(ProcessingHttpTestCase):
         self.assertEqual([(one["item_id"], one["ok"], one["created"]) for one in results],
                          [(ids[0], True, True), (ids[1], False, False), (ids[2], True, True)])
         self.assertEqual(results[1], {
-            "item_id": ids[1], "ok": False, "work_id": None, "created": False,
+            "item_id": ids[1], "ok": False, "work_id": None, "title": None, "created": False,
             "code": "PROCESSING_OBJECT_UNREADABLE",
             "message": "The item's stored file could not be read. Import it again later.", "item": None})
         self.assertEqual(self.ok(self.get(f"/api/processing-items/{ids[1]}")), before)

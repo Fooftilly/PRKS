@@ -28171,7 +28171,7 @@
       },
       "ProcessingImportResult": {
         "additionalProperties": false,
-        "description": "One item's outcome: ``work_id`` when it imported, else ``code`` (and ``item`` when there is one).",
+        "description": "One item's outcome: ``work_id`` and its ``title`` when it imported, else ``code`` (and ``item`` when there is one).",
         "properties": {
           "item_id": {
             "title": "Item Id",
@@ -28191,6 +28191,17 @@
               }
             ],
             "title": "Work Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
           },
           "created": {
             "title": "Created",
@@ -28233,6 +28244,7 @@
           "item_id",
           "ok",
           "work_id",
+          "title",
           "created",
           "code",
           "message",
@@ -28498,7 +28510,7 @@
       },
       "ProcessingItemImported": {
         "additionalProperties": false,
-        "description": "POST /api/processing-items/{id}/import: the Work (201 created, 200 for an import already done).",
+        "description": "POST /api/processing-items/{id}/import: the Work and its title (201 created, 200 for an import already done).",
         "properties": {
           "item_id": {
             "title": "Item Id",
@@ -28506,6 +28518,10 @@
           },
           "work_id": {
             "title": "Work Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
             "type": "string"
           },
           "created": {
@@ -28516,6 +28532,7 @@
         "required": [
           "item_id",
           "work_id",
+          "title",
           "created"
         ],
         "type": "object"
