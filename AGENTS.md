@@ -77,6 +77,7 @@ GitHub issues, native sub-issues and dependencies, milestones, accepted roadmap 
 ## Pull requests
 
 - Every merge into `master` needs the maintainer's explicit approval. Agents prepare, review and fix PRs, but do not merge them, enable auto-merge, or use Mergify queueing (`@mergifyio queue`, Merge Queue, auto-merge rules).
+- A push runs a small browser set. The label `full-e2e` runs the full browser suite, which a merge requires. Add it when the work is complete, every review thread is resolved and the other checks pass (`tests/e2e/AGENTS.md`).
 - A real PR-to-PR merge prerequisite goes on its own `Depends-On: #<PR>` line in the dependent PR's description, then check that `Mergify Merge Protections` reports it. Do not use `Depends-On:` for issue dependencies or merely related work, and never edit it away just to get a green status.
 
 ## Current implementation vs target architecture

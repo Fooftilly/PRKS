@@ -100,6 +100,22 @@ async function aSetupThatLosesItsConnectionStartsAgain() {
     assert.equal(world.viewer.destroyed, false);
 }
 
+async function aSlowOfflineAnswerDoesNotLockTheReconnectedPage() {
+    const { world, answer } = await openWithHeldSnapshot({ cached: false });
+    const lookup = held(caches.open);
+    global.caches = { open: lookup.wait };
+    connect('offline');
+    await answer();
+    const again = held(async () => ok(snapshotOf(world.server)));
+    world.on.snapshot = again.wait;
+    connect('online');
+    await settle();
+    await lookup.answer();
+    await again.answer();
+    assert.equal(world.viewer.enabled, true);
+    assert.equal(world.viewer.listeners.length, 1);
+}
+
 async function aSetupBelongsToOneViewer() {
     const { world, answer } = await openWithHeldSnapshot();
     world.runtime.viewer = stubViewer({ mode: 'preview' }, []);
@@ -456,6 +472,7 @@ void run('Work PDF editing', [
     anUncachedPdfIsReadOnlyOffline,
     everyOpenPdfFollowsTheConnection,
     aSetupThatLosesItsConnectionStartsAgain,
+    aSlowOfflineAnswerDoesNotLockTheReconnectedPage,
     aSetupBelongsToOneViewer,
     aSavedCommentIsQueuedAndTheBaseStays,
     aRefusedCommentStaysUnsavedUntilItsPopupCloses,
