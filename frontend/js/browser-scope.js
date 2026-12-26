@@ -371,7 +371,11 @@
         };
     }
 
-    function deleteDatabase(factory, name) {
+    // A connection closed inside a running transaction still blocks the delete until that transaction ends.
+    const BLOCKED_DELETE_WAIT_MS = 5000;
+
+    /** True once `name` is deleted; false when it failed or a connection still blocks it after `waitMs`. */
+    function deleteDatabase(factory, name, waitMs) {
         return new Promise(function (resolve) {
             let request;
             try {
@@ -382,8 +386,7 @@
             }
             request.onsuccess = function () { resolve(true); };
             request.onerror = function () { resolve(false); };
-            // A connection that did not close on `versionchange` keeps the database until it closes.
-            request.onblocked = function () { resolve(false); };
+            request.onblocked = function () { setTimeout(function () { resolve(false); }, waitMs); };
         });
     }
 
@@ -476,6 +479,7 @@
         const cachesApi = option('caches', function () { return rootApi('caches'); });
         const local = option('localStorage', function () { return rootApi('localStorage'); });
         const session = option('sessionStorage', function () { return rootApi('sessionStorage'); });
+        const blockedWaitMs = option('blockedWaitMs', function () { return BLOCKED_DELETE_WAIT_MS; });
         const allOwners = e.owners || defaultStoreOwners();
         const kept = [];
         const databases = (e.keepDurable ? [] : [STORE_BASES.local + ':' + key]).concat([STORE_BASES.offline + ':' + key]);
@@ -509,7 +513,7 @@
                     kept.push(name);
                     return Promise.resolve();
                 }
-                return deleteDatabase(factory, name).then(function (ok) {
+                return deleteDatabase(factory, name, blockedWaitMs).then(function (ok) {
                     if (!ok) kept.push(name);
                 });
             });
