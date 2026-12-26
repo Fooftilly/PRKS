@@ -5297,7 +5297,7 @@ class PersonGroupPolishTests(_BrowserE2E):
 
 
 class ResearchGraphContextTests(_BrowserE2E):
-    def test_node_selection_dims_without_mass_edge_labels(self):
+    def test_node_selection_names_its_relationships_and_dims_the_rest(self):
         server, page, _collector = self._start_app(seed_fn=seed_graph_context_library)
         work_id = server.ids["work_a"]
         _expand_research(page)
@@ -5335,15 +5335,17 @@ class ResearchGraphContextTests(_BrowserE2E):
                     dimmed: dimmed.map(function (n) { return n.id(); }),
                     focusEdges: focusEdges.map(function (e) { return e.id(); }),
                     rotation: sample ? sample.style('text-rotation') : '',
+                    mentions: mention.map(function (e) { return e.id(); }),
                 };
             }""",
             arg=work_node,
         )
         self.assertEqual(state["selected"], work_node)
         self.assertEqual(state["mentionCount"], 2)
-        self.assertEqual(state["labeled"], [])
+        self.assertEqual(sorted(state["labeled"]), sorted(state["mentions"]))
         self.assertEqual(len(state["focusEdges"]), 2)
         self.assertTrue(any("position:" in n or "argument:" in n for n in state["dimmed"]))
+        page.evaluate("() => window.clearGraphSelection()")
         hover = page.evaluate(
             """(wid) => {
                 const d = window.prksGetResearchGraphDebug && window.prksGetResearchGraphDebug();
@@ -5407,6 +5409,35 @@ class ResearchGraphChromeTests(_BrowserE2E):
         page.locator('#prks-nav-research-children a.nav-link[href="#/graph"]').click()
         page.wait_for_function("() => location.hash === '#/graph' || location.hash.indexOf('#/graph?') === 0")
         page.wait_for_function(_GRAPH_HAS_NODES)
+
+    def test_a_dragged_record_stays_there_after_a_reload_until_the_layout_is_reset(self):
+        server, page, _collector = self._start_app(seed_fn=seed_graph_context_library)
+        self._open_graph(page)
+        node = "work:" + server.ids["work_a"]
+        places = """() => Object.fromEntries(prksGetResearchGraphDebug().cy.nodes('.graph-node')
+            .map(n => [n.id(), [Math.round(n.position('x')), Math.round(n.position('y'))]]))"""
+        before = page.evaluate(places)
+        at = page.evaluate(
+            """id => {
+                const cy = prksGetResearchGraphDebug().cy;
+                const box = cy.container().getBoundingClientRect();
+                const place = cy.getElementById(id).renderedPosition();
+                return { x: box.x + place.x, y: box.y + place.y };
+            }""",
+            arg=node,
+        )
+        page.mouse.move(at["x"], at["y"])
+        page.mouse.down()
+        page.mouse.move(at["x"] + 60, at["y"] + 40, steps=5)
+        page.mouse.up()
+        moved = page.evaluate(places)
+        self.assertNotEqual(moved[node], before[node])
+
+        page.reload(wait_until="domcontentloaded")
+        page.wait_for_function(_GRAPH_HAS_NODES)
+        self.assertEqual(page.evaluate(places), moved)
+        page.locator('[data-prks-role="graph-reset"]').click()
+        self.assertEqual(page.evaluate(places), before)
 
     def test_no_selection_hides_right_panel_selection_reveals_it(self):
         server, page, _collector = self._start_app(seed_fn=seed_graph_context_library)
@@ -5532,7 +5563,7 @@ class ResearchGraphChromeTests(_BrowserE2E):
         self.assertEqual(filters_btn.get_attribute("aria-expanded"), "false")
         self.assertEqual(legend_btn.get_attribute("aria-expanded"), "true")
         self.assertIn("Concept", legend_panel.inner_text())
-        self.assertIn("Hierarchy", legend_panel.inner_text())
+        self.assertIn("Subconcept of", legend_panel.inner_text())
 
         legend_btn.click()
         self.assertFalse(legend_panel.is_visible())
