@@ -313,7 +313,10 @@ class AppShellAndNavigationTests(_BrowserE2E):
         )
         # A Mac shows symbols; CodeMirror has names.
         listed = [keys.replace("⌘", "Cmd").replace("⌥", "Alt") for keys in listed]
-        self.assertEqual(sorted(listed), sorted(bound))
+        # CodeMirror's own keys for the indent are not in the options of the editor.
+        indent = [keys for keys in listed if keys.endswith(("]", "["))]
+        self.assertEqual(len(indent), 2)
+        self.assertEqual(sorted(listed), sorted(bound + indent))
 
     def test_prompts_give_focus_back_to_their_button(self):
         server, page, _collector = self._start_app()
@@ -4516,6 +4519,78 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         field.fill("tide")
         page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.replaceRange('!', { line: 1, ch: 0 })")
         page.wait_for_selector("[data-notes-find]", state="detached")
+
+    def test_tab_leaves_the_editor_and_brackets_indent_a_list_item(self):
+        page = self._open_notes()
+        note = "- first\n- second"
+        page.evaluate("text => document.querySelector('.CodeMirror').CodeMirror.setValue(text)", note)
+        status = page.locator(".work-notes-pane [data-prks-role='editor-status']")
+        page.wait_for_function("() => /saved/i.test(document.querySelector('.work-notes-pane [data-prks-role=editor-status]').textContent)")
+        saved = status.text_content()
+        toolbar = page.locator(".work-notes-editor-wrap .editor-toolbar")
+        toolbar.locator("button.bold").focus()
+        value = "() => document.querySelector('.CodeMirror').CodeMirror.getValue()"
+        focused = "() => document.querySelector('.CodeMirror').CodeMirror.hasFocus()"
+
+        page.keyboard.press("Tab")
+        page.wait_for_function(focused)
+        page.keyboard.press("Tab")
+        self.assertFalse(page.evaluate(focused))
+        self.assertTrue(page.evaluate("() => !!document.activeElement.closest('#panel-content, #right-panel')"))
+        page.keyboard.press("Shift+Tab")
+        page.wait_for_function(focused)
+        page.keyboard.press("Shift+Tab")
+        self.assertTrue(toolbar.evaluate("bar => bar.contains(document.activeElement)"))
+        self.assertEqual((page.evaluate(value), status.text_content()), (note, saved))
+
+        page.keyboard.press("Tab")
+        page.wait_for_function(focused)
+        page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.setCursor({ line: 1, ch: 4 })")
+        page.keyboard.press("ControlOrMeta+]")
+        self.assertRegex(page.evaluate(value), r"^- first\n\s+- second$")
+        preview = toolbar.locator("button.preview")
+        preview.click()
+        page.wait_for_selector(".editor-preview-active li li")
+        preview.click()
+        page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.focus()")
+        page.keyboard.press("ControlOrMeta+[")
+        self.assertEqual(page.evaluate(value), note)
+
+    def test_headings_lists_quotes_and_tables_look_like_what_they_are(self):
+        page = self._open_notes()
+        page.evaluate("text => document.querySelector('.CodeMirror').CodeMirror.setValue(text)", "\n\n".join((
+            "# One", "## Two", "### Three", "Text", "- a\n  - b", "1. c", "> quote", "```\ncode\n```",
+            "| x | y |\n| --- | --- |\n| 1 | 2 |",
+        )))
+        size = "selector => Number.parseFloat(getComputedStyle(document.querySelector(selector)).fontSize)"
+        one, two, three = (page.evaluate(size, f".CodeMirror .cm-header-{level}") for level in (1, 2, 3))
+        self.assertGreater(24, one)
+        self.assertGreater(one, two)
+        self.assertGreater(two, three)
+        self.assertEqual(three, page.evaluate(size, ".CodeMirror pre"))
+
+        page.locator(".editor-toolbar button.preview").click()
+        page.wait_for_selector(".editor-preview-active table")
+        look = page.evaluate("""() => {
+            const preview = document.querySelector('.editor-preview-active');
+            const style = (selector) => getComputedStyle(preview.querySelector(selector));
+            const paper = getComputedStyle(preview).backgroundColor;
+            const pane = preview.getBoundingClientRect();
+            return {
+                markers: ['ul', 'ol'].map((list) => style(list).listStyleType),
+                indent: ['ul', 'ol', 'ul ul', 'blockquote'].map((box) => Number.parseFloat(style(box).paddingLeft)),
+                quote: Number.parseFloat(style('blockquote').borderLeftWidth),
+                code: style('pre').backgroundColor !== paper,
+                cell: Number.parseFloat(style('td').borderTopWidth),
+                gaps: [...preview.children].map((block) => Number.parseFloat(getComputedStyle(block).marginTop)),
+                fits: [...preview.children].every((block) => block.getBoundingClientRect().right <= pane.right),
+            };
+        }""")
+        self.assertEqual(look["markers"], ["disc", "decimal"])
+        self.assertTrue(all(value >= 12 for value in look["indent"]), look)
+        self.assertTrue(look["quote"] and look["code"] and look["cell"] and look["fits"], look)
+        self.assertEqual(look["gaps"][0], 0)
+        self.assertTrue(all(value >= 12 for value in look["gaps"][1:]), look)
 
     def test_a_narrow_notes_pane_keeps_one_row_of_tools_and_the_rest_in_a_menu(self):
         page = self._open_notes()

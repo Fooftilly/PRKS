@@ -2827,10 +2827,12 @@ export interface MessageParams {
   'shortcuts.action.headingLarger': never
   'shortcuts.action.help': never
   'shortcuts.action.image': never
+  'shortcuts.action.indent': never
   'shortcuts.action.italic': never
   'shortcuts.action.newTab': never
   'shortcuts.action.numberedList': never
   'shortcuts.action.open': never
+  'shortcuts.action.outdent': never
   'shortcuts.action.palette': never
   'shortcuts.action.plain': never
   'shortcuts.action.preview': never
@@ -3469,10 +3471,14 @@ export interface MessageParams {
   'work.notes.help.concept': { markup: string | number }
   'work.notes.help.conceptType': { markup: string | number }
   'work.notes.help.concepts': never
+  'work.notes.help.indent': { keys: string | number }
+  'work.notes.help.keyboard': never
+  'work.notes.help.leave': { keys: string | number }
   'work.notes.help.openLastName': { markup: string | number }
   'work.notes.help.openPerson': { markup: string | number }
   'work.notes.help.openWork': { markup: string | number }
   'work.notes.help.openWorkLabel': { markup: string | number }
+  'work.notes.help.outdent': { keys: string | number }
   'work.notes.help.pdf': never
   'work.notes.help.peopleLinks': never
   'work.notes.help.preview': never

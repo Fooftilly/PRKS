@@ -64,6 +64,8 @@ const groups: { name: PlainMessageKey; rows: Shortcut[] }[] = [
       { keys: [[MOD, 'L']], action: 'shortcuts.action.bulletList' },
       { keys: [[MOD, ALT, 'L']], action: 'shortcuts.action.numberedList' },
       { keys: [[SHIFT, MOD, 'L']], action: 'shortcuts.action.checkList' },
+      { keys: [[MOD, ']']], action: 'shortcuts.action.indent' },
+      { keys: [[MOD, '[']], action: 'shortcuts.action.outdent' },
       { keys: [[MOD, "'"]], action: 'shortcuts.action.quote' },
       { keys: [[MOD, ALT, 'C']], action: 'shortcuts.action.code' },
       { keys: [[MOD, ALT, 'I']], action: 'shortcuts.action.image' },
