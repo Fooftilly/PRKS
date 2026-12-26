@@ -400,13 +400,16 @@ async function removeWorkFromPlaylist(playlistId, workId, still) {
      * a removal naming some other playlist changes nothing. The base read here
      * is the one the write then uses, rather than a second. */
     const observed = await prksAcknowledgedWorkPlaylist(workId);
-    const waiting = prksPendingWorkPlaylists(await prksDurableOperationsOrNone()).get(workId);
+    const operations = await prksDurableOperationsOrNone();
     if (typeof still === 'function' && !still()) return null;
+    const waiting = prksPendingWorkPlaylists(operations).get(workId);
     const stored = observed ? observed.playlist_id || '' : '';
     const target = String(playlistId);
     if (observed && (waiting === undefined ? stored || target : waiting) !== target) return null;
-    /* A removal that undoes a waiting move leaves the video where it was. */
-    return prksSetWorkPlaylist(workId, stored === target ? '' : stored, observed, still);
+    /* A removal that undoes a waiting move leaves the video where it was, which
+     * is no playlist when that one waits to be deleted. */
+    const gone = stored === target || prksPendingPlaylistDeletions(operations).has(stored);
+    return prksSetWorkPlaylist(workId, gone ? '' : stored, observed, still);
 }
 
 /**

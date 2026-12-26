@@ -736,6 +736,15 @@ async function removalFollowsTheWaitingMove() {
         await local.claimOperation(move.op_id);
         const refusal = await removeWorkFromPlaylist("PL-CONTROL", W1).then(() => "", error => error.message);
         assert(/syncing or needs a decision/.test(refusal), "a move already sent is not silently kept");
+
+        const deleting = createPrksLocalStore({dbName: "prks-local-v2:removal-deleting",
+            indexedDB: createFakeIndexedDBFactory(), uuid});
+        globalThis.prksSync = {store: deleting, changed() {}};
+        await deleting.deletePlaylist(ID, "T");
+        await addWorkToPlaylist("PL-CONTROL", W1);
+        await removeWorkFromPlaylist("PL-CONTROL", W1);
+        assert.deepEqual((await deleting.listOperations()).filter(op => op.operation === "SET_WORK_PLAYLIST")
+            .map(op => op.payload.playlist_id), [""], "its stored Playlist waits to be deleted, so it is in none");
     } finally {
         delete globalThis.prksSync;
         globalThis.prksOfflineReadEntity = originalRead;
