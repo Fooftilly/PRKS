@@ -95,6 +95,28 @@ describe('createPrksQueryClient', () => {
     expect(seen?.aborted).toBe(true)
   })
 
+  it('counts an answer that breaks off after its headers as a transport failure', async () => {
+    const success = vi.fn()
+    const failure = vi.fn()
+    vi.stubGlobal('prksOfflineNoteRequestSuccess', success)
+    vi.stubGlobal('prksOfflineNoteRequestFailure', failure)
+    const read = (error: unknown) => {
+      const broken = new ReadableStream({ start: (stream) => stream.error(error) })
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(broken, { status: 200 })))
+      return createPrksQueryClient().fetchQuery({
+        queryKey: ['breaks-off'],
+        retry: false,
+        queryFn: ({ signal }) => prksApiRequest('/api/diagnostics/performance', { signal }),
+      })
+    }
+    await expect(read(new TypeError('terminated'))).rejects.toBeInstanceOf(TypeError)
+    expect(success).not.toHaveBeenCalled()
+    expect(failure).toHaveBeenCalledTimes(1)
+    await expect(read(new DOMException('Aborted', 'AbortError'))).rejects.toMatchObject({ name: 'AbortError' })
+    expect(success).not.toHaveBeenCalled()
+    expect(failure).toHaveBeenCalledTimes(1)
+  })
+
   it('reports transport failure only after query retries are exhausted', async () => {
     const success = vi.fn()
     const failure = vi.fn()

@@ -188,7 +188,8 @@ export function savedViewRecords(queryClient?: QueryClient): SavedViewRecords {
       writesPending -= 1
       writesSettled += 1
       mutation.reset()
-      await shared.invalidateQueries({ queryKey: prksQueryKeys.savedViews.all() })
+      // Not awaited: a slow list read must not hold the write's outcome.
+      void shared.invalidateQueries({ queryKey: prksQueryKeys.savedViews.all() })
       notifyWrite()
     }
   }

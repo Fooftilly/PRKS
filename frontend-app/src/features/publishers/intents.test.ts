@@ -159,8 +159,30 @@ describe('Publishers intents', () => {
     await vi.waitFor(() => expect(observer.getCurrentResult().data).toHaveLength(1))
     const outcome = await browserPublishersIntents(owner({ generation: 1 }), 1, client).create('OUP')
     expect(shown(outcome)).toEqual({ status: 'error', message: 'Could not add publisher.' })
+    await vi.waitFor(() =>
+      expect(observer.getCurrentResult().data?.map((row) => row.id)).toEqual(['R-0', 'R-1']))
     expect(requests).toEqual(['GET /api/publishers?used=1', 'POST /api/publishers', 'GET /api/publishers?used=1'])
-    expect(observer.getCurrentResult().data?.map((row) => row.id)).toEqual(['R-0', 'R-1'])
+    unsubscribe()
+  })
+
+  it('answers when the write does, while the list read after it still waits', async () => {
+    const requests: string[] = []
+    vi.stubGlobal('fetch', vi.fn((_url: string, init: RequestInit = {}) => {
+      const method = init.method ?? 'GET'
+      requests.push(method)
+      if (method !== 'GET') return Promise.resolve(new Response(JSON.stringify({ id: 'R-1', name: 'OUP', existed: false }), { status: 200 }))
+      return requests.length === 1 ? Promise.resolve(new Response('[]', { status: 200 })) : new Promise(() => {})
+    }))
+    const client = createPrksQueryClient()
+    const observer = new QueryObserver(client, {
+      queryKey: prksQueryKeys.publishers.inUse(),
+      queryFn: ({ signal }) => listPublishersInUse(signal),
+    })
+    const unsubscribe = observer.subscribe(() => {})
+    await vi.waitFor(() => expect(observer.getCurrentResult().data).toEqual([]))
+    const outcome = await browserPublishersIntents(owner({ generation: 1 }), 1, client).create('OUP')
+    expect(outcome.status).toBe('success')
+    await vi.waitFor(() => expect(requests).toEqual(['GET', 'POST', 'GET']))
     unsubscribe()
   })
 
