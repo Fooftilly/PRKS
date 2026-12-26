@@ -837,7 +837,19 @@
         reconcile: (data, op) => root.prksOfflineReconcilePlaylistOrder(data, op),
     };
 
+    /* A new Work that names this Playlist goes first: the deletion would make
+     * the server refuse it. One that can no longer be sent holds nothing. */
+    function playlistDeleteReadyToSend(deletion, byId) {
+        for (const other of byId.values()) {
+            if (other.operation === 'CREATE_WORK' && other.payload &&
+                other.payload.playlist_id === deletion.entity_id &&
+                reconcileCore.canStillSend(other, byId)) return false;
+        }
+        return true;
+    }
+
     const deleteHandler = {
+        readyToSend: playlistDeleteReadyToSend,
         isResult: function (data, op) {
             if (!data || data.playlist_id !== op.entity_id) return false;
             return data.code === 'ACKNOWLEDGED' && typeof data.changed === 'boolean';
