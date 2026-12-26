@@ -1,3 +1,4 @@
+import { verdictLabelFor } from '../arguments/verdicts'
 import type {
   PositionArgumentRef,
   PositionDetail,
@@ -50,7 +51,7 @@ function asArguments(value: unknown): PositionArgumentRef[] {
         name: asString(row.name).trim() || id,
         kind: asString(row.kind).trim(),
         verdict_id: asString(row.verdict_id).trim(),
-        verdict_label: asString(row.verdict_label).trim(),
+        verdict_label: verdictLabelFor(asString(row.verdict_id).trim(), asString(row.verdict_label).trim()),
       }
     })
     .filter((entry): entry is PositionArgumentRef => entry != null)
