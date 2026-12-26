@@ -610,7 +610,7 @@ class WorkMergeRedirectTests(unittest.TestCase):
         self.assertEqual(note.locator("[data-processing-merge-into]").count(), 0)
 
         page.locator("[data-processing-item-id]", has_text="dup-upload.pdf").locator("[data-processing-import]").click()
-        imported = page.locator("[data-processing-imported] a", has_text="dup-upload.pdf")
+        imported = page.locator("[data-processing-imported] a", has_text="Imported “dup-upload”.")
         imported.wait_for()
         source = imported.get_attribute("href").rsplit("/", 1)[-1]
         note.locator('[data-processing-merge-into="%s"]' % target).click()
