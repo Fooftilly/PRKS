@@ -54,7 +54,7 @@ Route-specific rules:
 - People: the profile form edits one `personProfileDraft` in the focused Person pane; the sidebar is a summary. `prksRemoveWorkRoleLink` is the one Work-role unlink helper for Person and Work pages.
 - Folder detail: layout, hierarchy nav and its refresh stay in `frontend/js/components/folders.js` (`prksCommitFolderDetailSurface`), which publishes a typed tree snapshot that Vue renders. Tree expand/collapse and the filter live on `ctx.ui.folderTree`, one per pane.
 - Tags: alias add/remove stay raw requests in `frontend/js/components/tags.js` (aliases are not part of a cached tag list); delete and merge go through `prksDeleteTagDurably` / `prksMergeTagDurably`. Each intent rechecks the owner after confirm and before the write and repaint. A failed post-write reload keeps the existing list and shows the refresh failure, never the empty state.
-- Search and Saved View detail are Main-only and share one result boundary: the coordinator runs `prksEffectiveSearchResults`; the server decides membership and results are never cached or stored with a view.
+- Search and Saved View detail are Main-only and share one result boundary: the coordinator runs `prksEffectiveSearchResults`; the server decides membership and results are never cached or stored with a view. A failed read is a failure, never zero results.
 - Main-only, online-only routes (offline shows `prksOfflineRenderUnavailable`): Search, Saved Views, Publishers, Processing.
 - File types (`#/types`, `#/types/:docType`) are Main-only and render from the cached works-browse snapshot offline; only a missing snapshot shows `prksOfflineRenderUnavailable`.
 

@@ -1921,14 +1921,22 @@ async function pageRowsCarryEveryPendingEdit() {
     await store.saveWorkPersonRole('W-1',
         { person_id: 'P-1', role_type: 'Author', state: '' }, { state: null, revision: 0 },
         { person: { canonical_name: 'Ada Lovelace' } });
+    let searchError = null;
+    globalThis.window = globalThis;
+    globalThis.prksConsumeApiError = () => searchError;
     globalThis.fetchSearch = async (query, tag, options) => {
         assert.deepEqual([query, tag, options], ['old', '', { mode: 'all', signal: null }]);
         return [row];
     };
     const found = await globalThis.prksEffectiveSearchResults('old', '', { mode: 'all' }, null, () => false);
-    assert.deepEqual([found[0].title, found[0].year], ['New title', '2001'],
+    assert.equal(found.error, null);
+    assert.deepEqual([found.rows[0].title, found.rows[0].year], ['New title', '2001'],
         'a search result shows the edit that the server does not have yet');
-    assert.deepEqual(await globalThis.prksEffectiveSearchResults('old', '', { mode: 'all' }, null, () => true), []);
+    searchError = { status: 503, message: 'Request failed (503)' };
+    assert.deepEqual(await globalThis.prksEffectiveSearchResults('old', '', { mode: 'all' }, null, () => false),
+        { rows: [], error: searchError }, 'a failed search is not an empty one');
+    assert.deepEqual(await globalThis.prksEffectiveSearchResults('old', '', { mode: 'all' }, null, () => true),
+        { rows: [], error: null }, 'a superseded search reports nothing');
     for (const rows of [globalThis.prksEffectiveWorkSummaryRows([row]), globalThis.prksEffectiveBrowseRows([row], 'works-browse')]) {
         assert.deepEqual([rows[0].title, rows[0].year], ['New title', '2001']);
         assert.equal(rows[0].linked_authors, 'Ada Lovelace');

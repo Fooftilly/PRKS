@@ -24,6 +24,8 @@ export interface SavedViewDetailPresentInput {
   searchHash?: string
   /** Already-effective rows from `prksEffectiveSearchResults`. */
   rows?: unknown
+  /** The read failure `prksEffectiveSearchResults` reported, when there was one. */
+  error?: unknown
   generation?: number
   shell?: boolean
 }
@@ -90,7 +92,7 @@ function isSavedViewDetailEarlyRequest(
 export function presentSavedViewDetail(input: SavedViewDetailPresentInput): void {
   if (!input || !input.owner || typeof input.owner !== 'object') return
   const owner = input.owner
-  const { availability, view, searchHash, rows } = input
+  const { availability, view, searchHash, rows, error } = input
   const viewId = String(input.viewId || (view as { id?: unknown } | null)?.id || '')
   const route: Omit<SavedViewDetailRouteInstance, 'generation'> & { generation?: number } = {
     name: 'saved-view-detail',
@@ -107,7 +109,7 @@ export function presentSavedViewDetail(input: SavedViewDetailPresentInput): void
     render: (generation) =>
       createVNode(SavedViewDetailRoute, {
         kept,
-        projection: buildSavedViewDetailProjection({ availability, view, viewId, searchHash, rows, generation }),
+        projection: buildSavedViewDetailProjection({ availability, view, viewId, searchHash, rows, error, generation }),
         intents: browserSavedViewIntents(owner, generation),
       }),
   })
@@ -134,8 +136,8 @@ export function registerSavedViewsBridge(target: Window = window): void {
     SAVED_VIEW_DETAIL_FEATURE,
     (request, host) => {
       if (!isSavedViewDetailEarlyRequest(request)) return false
-      const { owner, availability, view, viewId, searchHash, rows, generation, shell } = request
-      presentSavedViewDetail({ owner, host, availability, view, viewId, searchHash, rows, generation, shell })
+      const { owner, availability, view, viewId, searchHash, rows, error, generation, shell } = request
+      presentSavedViewDetail({ owner, host, availability, view, viewId, searchHash, rows, error, generation, shell })
       return true
     },
     target,

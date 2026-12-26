@@ -21,10 +21,17 @@ export interface SearchResultRow {
   readonly [field: string]: unknown
 }
 
+/** A search that has no answer. A refused search fails again until the user changes it. */
+export interface SearchFailure {
+  readonly message: () => string
+  readonly canRetry: boolean
+}
+
 export interface SearchResultsProjection {
   readonly rows: readonly SearchResultRow[]
   /** Resolved at render time, so a shown message follows a language change. */
   readonly emptyMessage: () => string
+  readonly failure: SearchFailure | null
   readonly generation: number
 }
 

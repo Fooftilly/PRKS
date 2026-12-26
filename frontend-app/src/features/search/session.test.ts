@@ -81,6 +81,40 @@ describe('Search route bridge', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it('shows a failed search as a failure that can run again, not as zero matches', async () => {
+    const navigate = vi.fn().mockResolvedValue(true)
+    window.prksNavigate = navigate
+    const pane = owner('main')
+    pane.state.generation = 1
+    const el = host()
+    const present = (generation: number, error: unknown) => {
+      pane.state.generation = generation
+      presentSearch({
+        owner: pane, host: el, request: { q: 'x' }, canonicalHash: '#/search?q=x', rows: [], error, generation,
+      })
+    }
+    present(1, { status: 503, message: 'Request failed (503)', refused: false })
+    const failure = el.querySelector('[data-prks-search-failed]')
+    expect(failure?.textContent).toContain('The search did not complete.')
+    expect(failure?.textContent).not.toContain('503')
+    expect(el.textContent).not.toContain('No results found')
+    expect(el.querySelector('[data-search-broaden]')).toBeNull()
+    expect((el.querySelector('.prks-scope-line') as HTMLElement).style.display).toBe('none')
+    failure?.querySelector('button')?.click()
+    await nextTick()
+    expect(navigate).toHaveBeenCalledWith('#/search?q=x', { tabId: 'main', replace: true })
+
+    present(2, { status: 400, message: 'This search is too long.', refused: true })
+    await nextTick()
+    expect(el.querySelector('[data-prks-search-failed]')?.textContent).toContain('This search is too long.')
+    expect(el.querySelector('[data-prks-search-failed] button')).toBeNull()
+
+    present(3, null)
+    await nextTick()
+    expect(el.querySelector('[data-prks-search-failed]')).toBeNull()
+    expect(el.textContent).toContain('No results found')
+  })
+
   it('renders the all-fields form and submits through the owning tab', async () => {
     cards()
     const navigate = vi.fn()

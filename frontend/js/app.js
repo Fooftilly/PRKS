@@ -2765,13 +2765,20 @@ function prksPresentVueResearchGraph(ctx, contentDiv, detail) {
  * edit is not on the server yet, so the rows are overlaid with
  * `prksEffectiveWorksSync` after the pending maps are hydrated. The response
  * itself is not rewritten. Callers check `stale()` after this resolves.
+ * `error` is the failure of the read. It keeps a failed search apart from one
+ * that matched nothing.
  */
 async function prksEffectiveSearchResults(query, tag, options, signal, stale) {
     const results = await fetchSearch(query, tag, Object.assign({}, options, { signal: signal }));
-    if (stale()) return [];
+    if (stale()) return { rows: [], error: null };
+    const error = window.prksConsumeApiError(signal);
+    if (error) return { rows: [], error };
     await prksHydratePendingWorkMetadata();
-    if (stale()) return [];
-    return typeof prksEffectiveWorksSync === 'function' ? prksEffectiveWorksSync(results) : results;
+    if (stale()) return { rows: [], error: null };
+    return {
+        rows: typeof prksEffectiveWorksSync === 'function' ? prksEffectiveWorksSync(results) : results,
+        error: null,
+    };
 }
 
 function prksRenderRouteLoading(contentDiv, hash) {
@@ -3881,7 +3888,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 }
                 prksFollowSavedViewDetail(ctx, route, view, routeSignal, stale);
                 const mapped = prksSearchQueryCodec.optionsFromDefinition(view.search || {});
-                const rows = await prksEffectiveSearchResults(
+                const { rows, error: searchError } = await prksEffectiveSearchResults(
                     mapped.q, mapped.tag, mapped.options, routeSignal, stale);
                 if (stale()) return;
                 prksPresentVueRoute(ctx, contentDiv, 'saved-view-detail', {
@@ -3890,6 +3897,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     viewId: view.id,
                     searchHash: prksSearchQueryCodec.hashFromDefinition(view.search || {}),
                     rows: rows,
+                    error: searchError,
                     generation: generation,
                 });
                 titleOpts = { entityTitle: view.name || 'Saved View' };
@@ -3992,7 +4000,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 const author = route.params.author || '';
                 const publisher = route.params.publisher || '';
                 const any = route.params.any || '';
-                const rows = await prksEffectiveSearchResults(
+                const { rows, error: searchError } = await prksEffectiveSearchResults(
                     query, tag, { author, publisher, any }, routeSignal, stale);
                 if (stale()) return;
                 publishSidebar({
@@ -4000,13 +4008,14 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     tag,
                     author,
                     publisher,
-                    resultCount: Array.isArray(rows) ? rows.length : 0,
+                    resultCount: searchError ? null : rows.length,
                 });
                 titleOpts = { skipPageEnter: sameSearchWorkspace };
                 prksPresentVueRoute(ctx, contentDiv, 'search', {
                     request: { q: query, tag, author, publisher, any },
                     canonicalHash: route.canonicalHash,
                     rows: rows,
+                    error: searchError,
                     generation: generation,
                 });
                 break;

@@ -2149,6 +2149,7 @@ export interface MessageParams {
   'search.authorLabel': never
   'search.authorPlaceholder': never
   'search.clearAll': never
+  'search.failed': never
   'search.keywordsLabel': never
   'search.keywordsPlaceholder': never
   'search.noResults': never

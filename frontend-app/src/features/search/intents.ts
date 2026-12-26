@@ -16,6 +16,8 @@ export interface SearchIntents {
   removeCriterion(applied: SearchRequest, field: 'q' | 'author' | 'publisher'): void
   /** Remove every applied criterion, leaving an empty Search route. */
   clear(): void
+  /** Run the submitted search again. */
+  retry(): Promise<void>
   /** Open the shared Saved View modal for this owner's search. */
   saveView(): void
 }
@@ -74,6 +76,10 @@ export function browserSearchIntents(
     clear() {
       if (!ownsSearch(owner, generation)) return
       window.prksNavigate?.('#/search', { tabId: owner.tabId })
+    },
+    async retry() {
+      if (!ownsSearch(owner, generation)) return
+      await window.prksNavigate?.(canonicalHash, { tabId: owner.tabId, replace: true })
     },
     saveView() {
       if (!ownsSearch(owner, generation)) return

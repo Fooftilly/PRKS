@@ -89,7 +89,13 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
     <PrksInlineMessage v-if="deleteError()" tone="error" status data-sv-delete-error>
       {{ deleteError() }}
     </PrksInlineMessage>
-    <SearchResultsCollection :projection="projection.results" :filter-scope="view.id" :kept="kept" />
+    <SearchResultsCollection
+      :projection="projection.results"
+      :filter-scope="view.id"
+      :kept="kept"
+      :retrying="actionBusy('retry')"
+      @retry="retry"
+    />
   </div>
   <div v-else-if="projection.availability === 'error'" data-prks-saved-view-load-error>
     <div class="prks-page-header page-header">

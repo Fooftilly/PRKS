@@ -1655,9 +1655,12 @@
         }
         state.worksLoading = true;
         if (gen === state.queryGen) publish();
-        Promise.resolve(fetchSearch(q, null, { any: '1' }))
+        const errorOwner = {};
+        Promise.resolve(fetchSearch(q, null, { any: '1', errorOwner: errorOwner }))
             .then(function (data) {
                 if (gen !== state.queryGen) return;
+                const error = root.prksConsumeApiError(errorOwner);
+                if (error) throw new Error(error.message);
                 const list = Array.isArray(data) ? data : [];
                 const works = [];
                 const n = Math.min(MAX_WORKS, list.length);
