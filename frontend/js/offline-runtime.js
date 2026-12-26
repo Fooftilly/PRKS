@@ -3741,10 +3741,11 @@
                  * them all -- so the domain's entities go stale while the
                  * catalogue, whose exact new row is known, is kept. */
                 const dropped = await invalidateConceptNeighbours(id);
-                /* A Graph node carries the LABEL, which the answer states, so the
-                 * node is corrected in place rather than the snapshot dropped. An
-                 * alias is not a Graph label and moves nothing there. */
-                return await patchGraphLabel('concept', id, name, ackRevision, op, GRAPH_KINDS) && dropped;
+                /* A name or alias decides which notes name the Concept, so the
+                 * Graph's edges can change too. This device cannot compute them. */
+                markResearchGraphCoreChanged();
+                markResearchGraphPeopleChanged();
+                return dropped;
             }
 
             /** Cached Concept details other than `id`, any of which may embed its

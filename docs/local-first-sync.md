@@ -2707,8 +2707,9 @@ names a rendered hierarchy needs -- so the affected Concept *details* are
 dropped while the catalogue is kept, because an offline device must not lose its
 Concept list to a reparent.
 
-**Graph is a projection, and is treated as one.** A rename patches the `label`
-of a Concept node that is already in a cached snapshot, and nothing else. A
+**Graph is a projection, and is treated as one.** A new name or alias set can
+change which Research Notes name the Concept, so it fences the snapshot: only
+the server can resolve the references again. A
 creation cannot patch a snapshot the server computed before the Concept existed,
 so the snapshot is fenced instead -- a node is never synthesized from a domain
 cache, because that would show a graph nobody computed. A reparent fences too:

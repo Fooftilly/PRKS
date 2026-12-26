@@ -250,12 +250,12 @@ SELECT key FROM prks.concept_keys WHERE library_id = %(library_id)s AND concept_
 _NOTES_NAMING_SQL: LiteralString = """
 SELECT n.work_id, n.body
 FROM prks.work_notes n
-LEFT JOIN LATERAL (
-  SELECT count(*) AS indexed, coalesce(bool_or(m.concept_id = %(concept_id)s), false) AS names_it
-  FROM derived.concept_mentions m WHERE m.library_id = n.library_id AND m.work_id = n.work_id
-) m ON true
+LEFT JOIN (
+  SELECT work_id, count(*) AS indexed, bool_or(concept_id = %(concept_id)s) AS names_it
+  FROM derived.concept_mentions WHERE library_id = %(library_id)s GROUP BY work_id
+) m ON m.work_id = n.work_id
 WHERE n.library_id = %(library_id)s AND n.kind = 'research' AND strpos(n.body, '[[concept') > 0
-  AND (m.names_it OR (length(n.body) - length(replace(n.body, '[[concept', ''))) / length('[[concept') > m.indexed)
+  AND (m.names_it OR (length(n.body) - length(replace(n.body, '[[concept', ''))) / length('[[concept') > coalesce(m.indexed, 0))
 ORDER BY n.work_id COLLATE "C"
 """
 _REFERENCED_SQL: LiteralString = """
