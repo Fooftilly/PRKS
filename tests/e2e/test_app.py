@@ -4592,6 +4592,18 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         self.assertEqual(look["gaps"][0], 0)
         self.assertTrue(all(value >= 12 for value in look["gaps"][1:]), look)
 
+        # The preview beside the source is a different element with the same look.
+        page.locator(".editor-toolbar button.preview").click()
+        page.evaluate("() => prksGetFocusedTabContext().getResource('workNotes').editor.toggleSideBySide()")
+        page.wait_for_selector(".editor-preview-active-side table")
+        beside = page.evaluate("""() => {
+            const preview = document.querySelector('.editor-preview-active-side');
+            const style = (selector) => getComputedStyle(preview.querySelector(selector));
+            return [style('ul').listStyleType, style('ol').listStyleType, style('blockquote').borderLeftStyle,
+                style('td').borderTopStyle, style('pre').backgroundColor !== getComputedStyle(preview).backgroundColor];
+        }""")
+        self.assertEqual(beside, ["disc", "decimal", "solid", "solid", True])
+
     def test_a_narrow_notes_pane_keeps_one_row_of_tools_and_the_rest_in_a_menu(self):
         page = self._open_notes()
         handle = page.locator(".work-split-handle").bounding_box()
