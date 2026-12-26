@@ -520,6 +520,9 @@ CASES.update({
         for kind in project_rules.TARGET_TYPES
     ) + (Case(path={"project_id": "@question.project"}, ok=(201,),
               body={"target": {"type": "person", "id": "@person"}, "question_id": "@question", "role": "supports"}),),
+    "GET /api/folders": (
+        Case(query={"tag": "@tag.name"}, shows="@folder",
+             setup=_link("POST", "/api/folders/@folder/tags", {"tag_id": "@tag"})),),
     "GET /api/search": (
         Case(query={"q": "@work.name"}, shows="@work"),
         Case(query={"tag": "@tag.name"}, setup=_LINK_TAG, shows="@work"),
@@ -696,6 +699,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "GET /api/processing-items/{item_id}/pdf": {"path.item_id": (404, "ENTITY_NOT_FOUND")},
     "GET /api/remote-images": {"query.url": (404, "IMAGE_NOT_AVAILABLE")},
     "GET /api/saved-views/{view_id}": {"path.view_id": (404, "Saved View not found.")},
+    "GET /api/folders": {"query.tag": (200, None)},
     "GET /api/search": {
         "query.author": (200, None),
         "query.publisher": (200, None),

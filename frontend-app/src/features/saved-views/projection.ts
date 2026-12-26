@@ -75,6 +75,7 @@ export function buildSavedViewDetailProjection(input: {
   viewId?: string
   searchHash?: string
   rows?: unknown
+  folders?: unknown
   error?: unknown
   generation: number
 }): SavedViewDetailProjection {
@@ -89,6 +90,7 @@ export function buildSavedViewDetailProjection(input: {
     searchHash: hash.startsWith('#/search') ? hash : '#/search',
     results: buildSearchResultsProjection({
       rows: availability === 'ready' ? input.rows : [],
+      folders: availability === 'ready' ? input.folders : [],
       error: availability === 'ready' ? input.error : null,
       emptyMessage: SEARCH_NO_RESULTS,
       generation: input.generation,

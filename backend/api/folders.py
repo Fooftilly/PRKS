@@ -1,6 +1,7 @@
 """Folders HTTP controller (PG-C3 #642).
 
-``/api/folders`` (GET the catalog with an ETag, POST create),
+``/api/folders`` (GET the catalog with an ETag, or with ``?tag=`` the
+Folders of one Tag; POST create),
 ``/api/folders/:id`` (GET with its children, parent, Works and Tags; PATCH
 fields, answering the member Works a rename stales; DELETE an empty one),
 ``POST /api/folders/:id/works`` (file a Work), the revision states
@@ -23,7 +24,7 @@ from typing import Any, Optional
 from urllib.parse import unquote
 
 from backend.api.common import revalidated, typed_body
-from backend.api_contract.operation import Operation, body, error, ok, plain
+from backend.api_contract.operation import Operation, Param, body, error, ok, plain
 from backend.api_contract.operation import revalidated as revalidated_read
 from backend.api_contract.organization import (
     Created,
@@ -69,6 +70,9 @@ def move_work(req: Request, work_id: Optional[str], folder_id: Any) -> None:
 def catalog(req: Request) -> Response:
     from backend.domain.organization import folder_commands
 
+    tag = req.query_value("tag")
+    if tag:
+        return revalidated(req, "tagged-folders", folder_commands.tagged(*req.actor, tag))
     # The catalog IS the revision source, so build it once and derive the
     # ETag from it.
     return revalidated(req, "folders", folder_commands.catalog(*req.actor))
@@ -178,7 +182,8 @@ _MISSING = error("No Folder with that id.")
 ROUTES = (
     route("GET", "/api/folders", catalog, contract=revalidated_read(
         "listFolders", "Every Folder with its counts", _TAG, list[FolderCard],
-        "Every Folder by title, an empty root Uncategorized included.")),
+        "Every Folder by title, an empty root Uncategorized included.",
+        params=(Param("tag", description="A Tag name or alias: only the Folders with that Tag."),))),
     route("POST", "/api/folders", create, outcome=Outcome.UNPROTECTED, contract=Operation(
         "createFolder", "Create a Folder", _TAG,
         {200: ok(Created, "Created."),

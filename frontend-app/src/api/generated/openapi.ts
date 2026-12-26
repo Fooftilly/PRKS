@@ -12496,7 +12496,10 @@ export interface operations {
     };
     listFolders: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description A Tag name or alias: only the Folders with that Tag. */
+                tag?: string;
+            };
             header?: {
                 /** @description Conditional read: when equal to the current ETag, responds 304 Not Modified (bodyless). */
                 "If-None-Match"?: string;

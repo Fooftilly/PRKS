@@ -144,6 +144,34 @@ class SearchSavedViewsRouteSurfaceTests(unittest.TestCase):
                 result.wait_for(timeout=15000)
                 self.assertEqual(failed.count(), 0)
 
+    def test_a_tag_leads_to_its_folders_and_files(self):
+        from playwright.sync_api import expect
+
+        server, page = self.start()
+        page.evaluate("""async (work) => {
+            const post = async (path, body) => (await prksRequest(path, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
+            const both = (await post('/api/tags', { name: 'Both' })).id;
+            const only = (await post('/api/tags', { name: 'Only folder' })).id;
+            const parent = (await post('/api/folders', { title: 'Shelf' })).id;
+            const folder = (await post('/api/folders', { title: 'Drafts', parent_id: parent })).id;
+            for (const tag_id of [both, only]) await post(`/api/folders/${folder}/tags`, { tag_id });
+            await post(`/api/works/${work}/tags`, { tag_id: both });
+        }""", server.ids["work_a"])
+        main = page.locator(".prks-tile--main")
+        folder = main.locator("[data-prks-search-view] .prks-folder-tree__link")
+        page.evaluate("() => prksNavigate('#/tags')")
+        main.locator("[data-prks-route='#/search?tag=Both']").first.click()
+        expect(folder).to_contain_text("Shelf → Drafts")
+        main.locator(f"[data-work-id='{server.ids['work_a']}']").wait_for()
+        expect(main.locator(".prks-scope-line")).to_have_text("2 results")
+
+        page.evaluate("() => prksNavigate('#/tags')")
+        main.locator("[data-prks-route='#/search?tag=Only%20folder']").first.click()
+        expect(main.locator("[data-prks-search-results]")).to_have_text("No files have this tag.")
+        folder.click()
+        expect(main.locator(".prks-page-title")).to_contain_text("Drafts")
+
     def test_search_save_view_detail_and_delete_round_trip(self):
         server, page = self.start()
         work_b = server.ids["work_b"]

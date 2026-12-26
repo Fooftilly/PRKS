@@ -7,6 +7,7 @@ import { refreshFolderIcons } from '../folder-library/tree-icons'
 
 const props = defineProps<{
   children: readonly unknown[]
+  heading?: string
 }>()
 
 const listEl = ref<HTMLElement | null>(null)
@@ -22,7 +23,7 @@ onUpdated(paintIcons)
 
 <template>
   <template v-if="nodes.length">
-    <div class="prks-page-header page-header"><h3>{{ t('folders.detail.subfolders') }}</h3></div>
+    <div class="prks-page-header page-header"><h3>{{ heading ?? t('folders.detail.subfolders') }}</h3></div>
     <div ref="listEl" class="prks-folder-tree prks-folder-tree--detail-subfolders" role="list">
       <FolderTreeNode
         v-for="node in nodes"

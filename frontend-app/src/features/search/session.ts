@@ -48,6 +48,8 @@ export interface SearchPresentInput {
   canonicalHash?: string
   /** Already-effective rows from `prksEffectiveSearchResults`. */
   rows: unknown
+  /** The Folders with the Tag of a tag search, already effective. */
+  folders?: unknown
   /** The read failure `prksEffectiveSearchResults` reported, when there was one. */
   error?: unknown
   generation?: number
@@ -73,7 +75,7 @@ export function presentSearch(input: SearchPresentInput): void {
   if (!input || !input.owner || typeof input.owner !== 'object') return
   const request = acceptSearchRequest(input.request)
   const canonicalHash = input.canonicalHash || '#/search'
-  const { rows, error } = input
+  const { rows, folders, error } = input
   const owner = input.owner
   const route: Omit<SearchRouteInstance, 'generation'> & { generation?: number } = {
     name: 'search',
@@ -90,7 +92,7 @@ export function presentSearch(input: SearchPresentInput): void {
     render: (generation) =>
       createVNode(SearchRoute, {
         refreshing: searchRefreshState(owner),
-        projection: buildSearchRouteProjection({ request, canonicalHash, rows, error, generation }),
+        projection: buildSearchRouteProjection({ request, canonicalHash, rows, folders, error, generation }),
         intents: browserSearchIntents(owner, generation, canonicalHash),
       }),
   })
@@ -106,8 +108,8 @@ export function registerSearchBridge(target: Window = window): void {
     SEARCH_FEATURE,
     (request, host) => {
       if (!isSearchEarlyRequest(request)) return false
-      const { owner, request: params, canonicalHash, rows, error, generation, shell } = request
-      presentSearch({ owner, host, request: params, canonicalHash, rows, error, generation, shell })
+      const { owner, request: params, canonicalHash, rows, folders, error, generation, shell } = request
+      presentSearch({ owner, host, request: params, canonicalHash, rows, folders, error, generation, shell })
       return true
     },
     target,

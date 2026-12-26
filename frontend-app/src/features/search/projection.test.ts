@@ -4,7 +4,6 @@ import {
   buildSearchRouteProjection,
   isAnySearch,
   SEARCH_NO_RESULTS,
-  SEARCH_NO_TAGGED_FILES,
   searchCanOfferSave,
   searchTitle,
 } from './projection'
@@ -28,7 +27,7 @@ describe('search projection', () => {
 
   it('titles every request shape like the legacy painter', () => {
     const req = (r: Partial<ReturnType<typeof acceptSearchRequest>>) => acceptSearchRequest(r)
-    expect(searchTitle(req({ tag: 'T', q: 'ignored' }))).toBe('Files tagged “T”')
+    expect(searchTitle(req({ tag: 'T', q: 'ignored' }))).toBe('Tagged “T”')
     expect(searchTitle(req({ q: 'q', author: 'a', publisher: 'p' }))).toBe(
       'Search: “q” · author “a” · publisher “p”',
     )
@@ -50,7 +49,8 @@ describe('search projection', () => {
       generation: 3,
     })
     expect(tagged.results.rows).toEqual([{ id: 'w1' }])
-    expect(tagged.results.emptyMessage()).toBe(SEARCH_NO_TAGGED_FILES())
+    expect(tagged.results.folders).toEqual([])
+    expect(tagged.results.emptyMessage()).toBe('No files or folders have this tag yet.')
     expect(tagged.results.generation).toBe(3)
     const plain = buildSearchRouteProjection({ request: { q: 'q' }, canonicalHash: '#/search?q=q', generation: 1 })
     expect(plain.results.rows).toEqual([])

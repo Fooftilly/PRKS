@@ -2899,16 +2899,34 @@ function prksPresentVueResearchGraph(ctx, contentDiv, detail) {
  * that matched nothing.
  */
 async function prksEffectiveSearchResults(query, tag, options, signal, stale) {
-    const results = await fetchSearch(query, tag, Object.assign({}, options, { signal: signal }));
-    if (stale()) return { rows: [], error: null };
+    const none = { rows: [], folders: [], error: null };
+    const [results, tagged] = await Promise.all([
+        fetchSearch(query, tag, Object.assign({}, options, { signal: signal })),
+        tag ? fetchTaggedFolders(tag, { signal: signal }) : [],
+    ]);
+    if (stale()) return none;
     const error = window.prksConsumeApiError(signal);
-    if (error) return { rows: [], error };
+    if (error) return { ...none, error };
+    const folders = await prksEffectiveTaggedFolders(tagged);
+    if (stale()) return none;
     await prksHydratePendingWorkMetadata();
-    if (stale()) return { rows: [], error: null };
+    if (stale()) return none;
     return {
         rows: typeof prksEffectiveWorksSync === 'function' ? prksEffectiveWorksSync(results) : results,
+        folders,
         error: null,
     };
+}
+
+/** Tagged Folders with this device's pending renames, moves and deletions, each titled by its path. */
+async function prksEffectiveTaggedFolders(tagged) {
+    if (!tagged.length) return tagged;
+    const deleted = prksPendingFolderDeletions(await prksDurableOperationsOrNone());
+    const { rows, source } = await prksEffectiveFolderCatalogue(undefined, { withSource: true });
+    // Only a catalogue that the server just gave proves that a tagged Folder is gone.
+    const byId = new Map((source === 'network' ? rows : tagged.concat(rows)).map(row => [row.id, row]));
+    return tagged.filter(row => byId.has(row.id) && !deleted.has(row.id))
+        .map(row => ({ ...byId.get(row.id), title: prksFolderPathLabel(row.id, byId) }));
 }
 
 function prksRenderRouteLoading(contentDiv, hash) {
@@ -4017,7 +4035,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 }
                 prksFollowSavedViewDetail(ctx, route, view, routeSignal, stale);
                 const mapped = prksSearchQueryCodec.optionsFromDefinition(view.search || {});
-                const { rows, error: searchError } = await prksEffectiveSearchResults(
+                const { rows, folders, error: searchError } = await prksEffectiveSearchResults(
                     mapped.q, mapped.tag, mapped.options, routeSignal, stale);
                 if (stale()) return;
                 prksPresentVueRoute(ctx, contentDiv, 'saved-view-detail', {
@@ -4026,6 +4044,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     viewId: view.id,
                     searchHash: prksSearchQueryCodec.hashFromDefinition(view.search || {}),
                     rows: rows,
+                    folders: folders,
                     error: searchError,
                     generation: generation,
                 });
@@ -4127,7 +4146,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 const author = route.params.author || '';
                 const publisher = route.params.publisher || '';
                 const any = route.params.any || '';
-                const { rows, error: searchError } = await prksEffectiveSearchResults(
+                const { rows, folders, error: searchError } = await prksEffectiveSearchResults(
                     query, tag, { author, publisher, any }, routeSignal, stale);
                 if (stale()) return;
                 publishSidebar({
@@ -4135,13 +4154,14 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     tag,
                     author,
                     publisher,
-                    resultCount: searchError ? null : rows.length,
+                    resultCount: searchError ? null : rows.length + folders.length,
                 });
                 titleOpts = { skipPageEnter: sameSearchWorkspace };
                 prksPresentVueRoute(ctx, contentDiv, 'search', {
                     request: { q: query, tag, author, publisher, any },
                     canonicalHash: route.canonicalHash,
                     rows: rows,
+                    folders: folders,
                     error: searchError,
                     generation: generation,
                 });
