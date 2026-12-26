@@ -20,7 +20,7 @@ import warnings
 from dataclasses import dataclass
 from email.message import Message
 from io import BytesIO
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from backend.runtime import outbound, restricted_process
 from backend.runtime.performance import span as perf_span
@@ -65,6 +65,9 @@ _REJECT_MEDIA_TYPES = frozenset(
 #: Portraits and saved remote images: a user-named public URL, so no host list (E8).
 IMAGES = outbound.Service("Remote images", timeout_seconds=6, max_answer_bytes=PRKS_PORTRAIT_MAX_DOWNLOAD_BYTES,
                           concurrency=8, accept="image/*", user_agent="PRKS/1.0 (person portrait cache)")
+
+#: ``quote`` keeps these: existing ``%XX`` escapes and reserved characters stay as written.
+_VISIBLE_ASCII = "".join(map(chr, range(0x21, 0x7F)))
 
 _getaddrinfo = socket.getaddrinfo
 
@@ -403,10 +406,11 @@ def _set_sock_timeout(sock, deadline: float) -> bool:
 
 
 def _origin_form_target(parsed) -> str:
-    path = parsed.path if parsed.path else "/"
+    """The request target: non-ASCII characters percent-encoded as UTF-8, everything else as written."""
+    target = parsed.path if parsed.path else "/"
     if parsed.query:
-        return f"{path}?{parsed.query}"
-    return path
+        target = f"{target}?{parsed.query}"
+    return quote(target, safe=_VISIBLE_ASCII)
 
 
 def _host_header_value(host: str, port: int) -> str:
@@ -469,7 +473,8 @@ def _validated_addrinfo_records(host: str, port: int, deadline: float):
 
 def _read_bounded_body(resp, sock, deadline: float) -> bytes | None:
     buf = bytearray()
-    while True:
+    # The read that completes a closing response also closes its socket.
+    while not resp.isclosed():
         if not _set_sock_timeout(sock, deadline):
             return None
         remaining_cap = PRKS_PORTRAIT_MAX_DOWNLOAD_BYTES + 1 - len(buf)
@@ -624,6 +629,8 @@ def _fetch_pinned(url: str, deadline: float) -> tuple[bytes, str | None] | None:
         return None
     target = _origin_form_target(parsed)
     host_header = _host_header_value(tls_host, port)
+    if not outbound.url_fits(f"https://{host_header}{target}"):
+        return None
     for rec in records:
         if remaining(deadline) is None:
             return None
