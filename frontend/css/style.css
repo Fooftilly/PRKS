@@ -3072,6 +3072,7 @@ body.prks-workspace-dragging * {
         min-height: 44px;
     }
     #prks-top-ribbon { padding-block: 2px; }
+    #prks-top-ribbon:empty { min-height: 49px; }
     #prks-top-ribbon + .prks-workspace-tabs-shell { top: 49px; }
     #app-container > .prks-quick-nav { display: flex; }
 }
@@ -4838,6 +4839,11 @@ a.tag {
     box-shadow: var(--shadow-sm);
     overflow-x: hidden;
     align-items: center;
+}
+
+/* Until the scripts paint it, the ribbon keeps its place, so nothing moves or hides below it. */
+.top-ribbon:empty {
+    min-height: 45px;
 }
 
 .top-ribbon__left,

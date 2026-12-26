@@ -2729,6 +2729,7 @@ export interface MessageParams {
   'shell.create.newPerson': never
   'shell.documentTitle': never
   'shell.imports': never
+  'shell.loadingApp': never
   'shell.nav.arguments': never
   'shell.nav.collapse': never
   'shell.nav.concepts': never

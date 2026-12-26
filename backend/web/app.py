@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Optional
 
 from backend.web.routing import RouteTable
+from backend.web.static import StaticVersions
 
 if TYPE_CHECKING:
     from backend.domain.identity.web_setup import SetupPhase
@@ -56,6 +57,7 @@ class App:
     readiness: "Optional[PostgresReadiness]" = None
     setup: "Optional[SetupPhase]" = None
     frontend_dir: str = FRONTEND_DIR
+    static_versions: StaticVersions = field(default_factory=StaticVersions)
 
     def require_library(self) -> "PostgresLibrary":
         """The served Library; reaching a route without one is a startup bug."""

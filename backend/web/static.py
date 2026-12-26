@@ -8,7 +8,10 @@ included) and must stay beneath the frontend directory; only regular files
 of the types in :data:`STATIC_CONTENT_TYPES` are served, never a directory
 listing. An unknown path whose last segment has an extension is 404, not
 the shell, so no cache can keep the shell under a file's name.
-``If-Modified-Since`` (without ``If-None-Match``) answers 304 for an
+
+Text files and the PDF engine are sent gzipped to a client that accepts it.
+:class:`StaticVersions` compresses each version of a file once per process.
+``If-None-Match``, or ``If-Modified-Since`` without it, answers 304 for an
 unchanged file.
 """
 
@@ -16,12 +19,16 @@ from __future__ import annotations
 
 import datetime
 import email.utils
+import gzip
+import hashlib
 import os
 import posixpath
+import threading
+from dataclasses import dataclass
 from typing import BinaryIO, Optional
 from urllib.parse import unquote
 
-from backend.web.http import Request, Response, Write, error_response
+from backend.web.http import Request, Response, Write, accepts_gzip, error_response, not_modified
 
 #: The page a first run serves while it waits for setup (#612).
 SETUP_PAGE = "setup.html"
@@ -50,6 +57,48 @@ STATIC_CONTENT_TYPES = {
     ".xml": "application/xml; charset=utf-8",
 }
 _LONG_CACHE_EXTS = frozenset({".svg", ".png", ".jpg", ".jpeg", ".webp", ".ico", ".woff2"})
+#: The served types that are already compressed; gzip gives nothing for them.
+_COMPRESSED_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".ico", ".woff2"})
+
+
+@dataclass(frozen=True)
+class StaticVersion:
+    """One version of a frontend file: its content hash and its gzip form, if that is smaller."""
+
+    digest: str
+    gzipped: Optional[bytes]
+
+
+class StaticVersions:
+    """The current version of each frontend file that was requested.
+
+    Holds at most one entry per file, so it is bounded by the gzip size of the
+    frontend (about 8 MB). An entry counts only for the file's identity, time
+    and size it was read at: an edited file in a checkout is read again.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._entries: dict[str, tuple[tuple[int, ...], StaticVersion]] = {}
+
+    def of(self, file_path: str, f: BinaryIO) -> StaticVersion:
+        """The version of the open file ``f``; leaves ``f`` at its start."""
+        status = os.fstat(f.fileno())
+        identity = (status.st_dev, status.st_ino, status.st_mtime_ns, status.st_size)
+        # The lock covers the compression: parallel first visits do it once.
+        with self._lock:
+            entry = self._entries.get(file_path)
+            if entry is not None and entry[0] == identity:
+                return entry[1]
+            content = f.read()
+            f.seek(0)
+            gzipped = None
+            if posixpath.splitext(file_path)[1].lower() not in _COMPRESSED_EXTS:
+                candidate = gzip.compress(content, compresslevel=6)
+                gzipped = candidate if len(candidate) < len(content) else None
+            version = StaticVersion(hashlib.sha256(content).hexdigest()[:32], gzipped)
+            self._entries[file_path] = (identity, version)
+            return version
 
 
 def static_content_type(path: str) -> Optional[str]:
@@ -131,15 +180,29 @@ def static_file(request: Request, file_path: str) -> Response:
     except OSError:
         return error_response(404, "File not found")
     try:
+        version = request.app.static_versions.of(file_path, f)
         fs = os.fstat(f.fileno())
-        if _not_modified_since(request, fs.st_mtime):
+        zipped = version.gzipped
+        if not accepts_gzip(",".join(request.headers.get_all("Accept-Encoding"))):
+            zipped = None
+        # Each encoding is its own representation, so each has its own strong tag.
+        etag = f'"{version.digest}{"-gzip" if zipped is not None else ""}"'
+        vary = version.gzipped is not None
+        if request.if_none_match(etag) or _not_modified_since(request, fs.st_mtime):
             f.close()
-            return Response(304)
+            return not_modified(etag, vary=vary)
         headers = [
             ("Content-Type", content_type),
-            ("Content-Length", str(fs.st_size)),
+            ("ETag", etag),
             ("Last-Modified", email.utils.formatdate(fs.st_mtime, usegmt=True)),
         ]
+        if vary:
+            headers.append(("Vary", "Accept-Encoding"))
+        if zipped is not None:
+            f.close()
+            headers += [("Content-Encoding", "gzip"), ("Content-Length", str(len(zipped)))]
+            return Response(200, headers, zipped)
+        headers.append(("Content-Length", str(fs.st_size)))
         if fs.st_size <= STATIC_CHUNK_BYTES:
             body = f.read()
             f.close()
