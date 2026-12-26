@@ -75,6 +75,7 @@ export function buildSavedViewDetailProjection(input: {
   viewId?: string
   searchHash?: string
   rows?: unknown
+  error?: unknown
   generation: number
 }): SavedViewDetailProjection {
   const view = acceptSavedViewRecord(input.view)
@@ -88,6 +89,7 @@ export function buildSavedViewDetailProjection(input: {
     searchHash: hash.startsWith('#/search') ? hash : '#/search',
     results: buildSearchResultsProjection({
       rows: availability === 'ready' ? input.rows : [],
+      error: availability === 'ready' ? input.error : null,
       emptyMessage: SEARCH_NO_RESULTS,
       generation: input.generation,
     }),

@@ -750,6 +750,12 @@ root.prksOpenCommandPalette();
 root.prksCommandPaletteHandleKey(keyEvent('Escape'));
 assert('focus returns to launcher', document.activeElement === launch);
 
+const searchErrors = new WeakMap();
+root.prksConsumeApiError = function (owner) {
+    const error = searchErrors.get(owner) || null;
+    searchErrors.delete(owner);
+    return error;
+};
 let resolveA;
 let resolveB;
 root.fetchSearch = function (q) {
@@ -773,6 +779,17 @@ Promise.resolve()
         const got = ids();
         assert('stale ignored', got.indexOf('open-work-W-A') < 0);
         assert('fresh work kept', got.indexOf('open-work-W-B') >= 0);
+
+        root.fetchSearch = function (_q, _tag, options) {
+            searchErrors.set(options.errorOwner, { message: 'Request failed (503)' });
+            return Promise.resolve([]);
+        };
+        root.prksCommandPaletteSetQuery('ac');
+        return new Promise(function (r) { setTimeout(r, 0); });
+    })
+    .then(function () {
+        assert('a failed work search is reported',
+            root.prksCommandPaletteView().status === root.prksI18n.t('palette.status.fetchFailed'));
 
         let resolveFoldA;
         let resolveFoldB;

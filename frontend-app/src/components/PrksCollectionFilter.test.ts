@@ -12,7 +12,7 @@ const rows = [
   { id: 'b', title: 'Marsh habitats', year: '2024' },
   { id: 'c', title: 'Alpine survey', year: '2024' },
 ]
-const projection = { rows, generation: 1, offlineCached: true, emptyMessage: () => 'Empty' }
+const projection = { rows, generation: 1, offlineCached: true, failure: null, emptyMessage: () => 'Empty' }
 const selector = '.prks-collection-filter input'
 const card = '.project-card--work-card'
 

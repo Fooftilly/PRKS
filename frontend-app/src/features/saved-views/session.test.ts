@@ -535,6 +535,31 @@ describe('Saved View detail route', () => {
     expect(readRouteSurface(viewOwner)).toMatchObject({ name: 'saved-view-detail', canonicalHash: '#/views/SV%201' })
   })
 
+  it('keeps the view and offers a new try when its search fails', async () => {
+    const navigate = vi.fn().mockResolvedValue(true)
+    window.prksNavigate = navigate
+    const viewOwner = owner('main')
+    viewOwner.state.generation = 2
+    viewOwner.state.entityId = 'SV 1'
+    const el = host()
+    presentSavedViewDetail({
+      owner: viewOwner,
+      host: el,
+      availability: 'ready',
+      view: VIEW,
+      rows: [],
+      error: { status: null, message: 'Search request failed.' },
+      generation: 2,
+    })
+    expect(el.querySelector('.prks-page-title')?.textContent).toBe('Critical theory')
+    expect(el.textContent).not.toContain('No results found')
+    const failure = el.querySelector('[data-prks-search-failed]')
+    expect(failure?.textContent).toContain('The search did not complete.')
+    failure?.querySelector('button')?.click()
+    await nextTick()
+    expect(navigate).toHaveBeenCalledWith('#/views/SV%201', { tabId: 'main', replace: true })
+  })
+
   it('edits through the shared modal and deletes, then sends only this owner back to the index', async () => {
     cards()
     const server = fakeServer([VIEW])

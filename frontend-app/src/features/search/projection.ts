@@ -1,5 +1,5 @@
 import { t, type LiveText } from '../../i18n'
-import type { SearchRequest, SearchResultRow, SearchResultsProjection } from './types'
+import type { SearchFailure, SearchRequest, SearchResultRow, SearchResultsProjection } from './types'
 
 export const SEARCH_NO_RESULTS = (): string => t('search.noResults')
 export const SEARCH_NO_TAGGED_FILES = (): string => t('search.noTaggedFiles')
@@ -56,14 +56,24 @@ export function acceptSearchRows(value: unknown): SearchResultRow[] {
   return out
 }
 
+/** `error` is what `prksEffectiveSearchResults` reported for the read. */
+export function acceptSearchFailure(error: unknown): SearchFailure | null {
+  if (!error || typeof error !== 'object') return null
+  const { refused, message } = error as { refused?: unknown; message?: unknown }
+  if (refused === true && text(message)) return { message: () => text(message), canRetry: false }
+  return { message: () => t('search.failed'), canRetry: true }
+}
+
 export function buildSearchResultsProjection(input: {
   rows?: unknown
+  error?: unknown
   emptyMessage?: LiveText
   generation: number
 }): SearchResultsProjection {
   return {
     rows: acceptSearchRows(input.rows),
     emptyMessage: input.emptyMessage ?? SEARCH_NO_RESULTS,
+    failure: acceptSearchFailure(input.error),
     generation: input.generation,
   }
 }
@@ -80,6 +90,7 @@ export function buildSearchRouteProjection(input: {
   request?: unknown
   canonicalHash: string
   rows?: unknown
+  error?: unknown
   generation: number
 }): SearchRouteProjection {
   const request = acceptSearchRequest(input.request)
@@ -89,6 +100,7 @@ export function buildSearchRouteProjection(input: {
     canOfferSave: searchCanOfferSave(request),
     results: buildSearchResultsProjection({
       rows: input.rows,
+      error: input.error,
       emptyMessage: searchEmptyMessage(request),
       generation: input.generation,
     }),

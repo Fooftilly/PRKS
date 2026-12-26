@@ -123,6 +123,27 @@ class SearchSavedViewsRouteSurfaceTests(unittest.TestCase):
         self.assertTrue(page.locator(".prks-tile--main #search-run-btn").is_enabled())
         self.assertTrue(page.locator(".prks-tile--main #prks-save-view-btn").is_enabled())
 
+    def test_a_failed_search_offers_a_retry_instead_of_no_results(self):
+        server, page = self.start()
+        view_id = page.evaluate("""async () => (await prksSavedViewRecords.create({
+            name: 'Related files',
+            search: { mode: 'advanced', q: 'Related', tag: '', author: '', publisher: '' },
+        }, crypto.randomUUID())).id""")
+        result = page.locator(f".prks-tile--main [data-work-id='{server.ids['work_b']}']")
+        failed = page.locator(".prks-tile--main [data-prks-search-failed]")
+        pattern = server.origin + "/api/search?**"
+        for route in ("#/search?q=Related", f"#/views/{view_id}"):
+            with self.subTest(route=route):
+                page.route(pattern, lambda call: call.fulfill(status=500, body="{}"), times=1)
+                page.evaluate("hash => prksNavigate(hash)", route)
+                failed.wait_for(timeout=15000)
+                self.assertEqual(result.count(), 0)
+                self.assertNotIn("No results", page.locator(".prks-tile--main").inner_text())
+                self.assertEqual(page.locator(".api-warning-banner").count(), 0)
+                failed.get_by_role("button", name="Retry").click()
+                result.wait_for(timeout=15000)
+                self.assertEqual(failed.count(), 0)
+
     def test_search_save_view_detail_and_delete_round_trip(self):
         server, page = self.start()
         work_b = server.ids["work_b"]

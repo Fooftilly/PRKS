@@ -55,5 +55,6 @@ describe('search projection', () => {
     const plain = buildSearchRouteProjection({ request: { q: 'q' }, canonicalHash: '#/search?q=q', generation: 1 })
     expect(plain.results.rows).toEqual([])
     expect(plain.results.emptyMessage()).toBe(SEARCH_NO_RESULTS())
+    expect(plain.results.failure).toBeNull()
   })
 })

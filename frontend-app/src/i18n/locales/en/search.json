@@ -21,6 +21,7 @@
   "tryAll": "Search all fields for “{{q}}”",
   "tooLong": "This search is too long. Use at most 500 characters.",
   "tooComplex": "This search has too many parts. Use at most 100 words, and at most 50 parts in one word.",
+  "failed": "The search did not complete.",
   "noResults": "No results found matching your query.",
   "noTaggedFiles": "No files have this tag yet.",
   "title": {

@@ -4,6 +4,7 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import { t } from '../../i18n'
+import { usePendingAction } from '../../route-surface/pending-action'
 import SearchResultsCollection from './SearchResultsCollection.vue'
 import type { SearchIntents } from './intents'
 import { searchTitle, type SearchRouteProjection } from './projection'
@@ -18,6 +19,8 @@ const rootEl = ref<HTMLElement | null>(null)
 const modeHost = ref<HTMLElement | null>(null)
 
 const request = computed(() => props.projection.request)
+const failed = computed(() => !!props.projection.results.failure)
+const { actionBusy, withBusy } = usePendingAction()
 const busy = computed(() => props.refreshing.value)
 const submitted = computed(() => props.projection.canOfferSave)
 const title = computed(() => submitted.value ? searchTitle(request.value) : t('search.search'))
@@ -58,7 +61,11 @@ const clearQueryLabel = computed(() => t('search.removeFilter', {
   value: request.value.q,
 }))
 const canBroaden = computed(() => showForm.value && !request.value.any && !!request.value.q &&
-  !scopeTotal.value && !busy.value && !changed.value)
+  !failed.value && !scopeTotal.value && !busy.value && !changed.value)
+
+function retry(): void {
+  void withBusy('retry', () => props.intents.retry())
+}
 
 function broaden(): void {
   if (canBroaden.value) props.intents.run({ any: true, q: request.value.q, author: '', publisher: '' })
@@ -172,6 +179,7 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
       </div>
       <div v-show="submitted" class="page-header__title-row">
         <PrksScopeLine
+            v-show="!failed || busy"
             :total="scopeTotal"
             :label="scopeLabel"
             :text="busy ? t('common.status.loading') : undefined"
@@ -274,7 +282,12 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
         />
       </div>
     </div>
-    <SearchResultsCollection v-if="submitted" :projection="projection.results" />
+    <SearchResultsCollection
+      v-if="submitted"
+      :projection="projection.results"
+      :retrying="busy || actionBusy('retry')"
+      @retry="retry"
+    />
     <PrksButton
       v-if="canBroaden"
       class="search-broaden"

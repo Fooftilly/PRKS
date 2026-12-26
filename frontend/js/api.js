@@ -61,13 +61,14 @@ function prksApiErrorSource(context) {
 
 const __prksApiErrorsByOwner = new WeakMap();
 
-function prksSetApiError(context, message, requestId = '', owner, status = null) {
+function prksSetApiError(context, message, requestId = '', owner, status = null, refused = false) {
     if (!owner || (typeof owner !== 'object' && typeof owner !== 'function')) return;
     __prksApiErrorsByOwner.set(owner, {
         context: String(context || 'request'),
         message: String(message || 'Request failed'),
         requestId: String(requestId || ''),
         status,
+        refused,
         at: Date.now(),
     });
 }
@@ -183,7 +184,7 @@ function prksAbortFallback(error) {
 async function prksParseJsonResponse(res, fallback, context = 'request', owner, refusal = null) {
     const requestId = (res && res.headers && res.headers.get('X-Request-ID')) || '';
     if (!res.ok) {
-        prksSetApiError(context, refusal || `Request failed (${res.status})`, requestId, owner, res.status);
+        prksSetApiError(context, refusal || `Request failed (${res.status})`, requestId, owner, res.status, !!refusal);
         prksReportClientError({
             kind: 'api_http_error',
             source: prksApiErrorSource(context),
