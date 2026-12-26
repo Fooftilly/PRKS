@@ -177,12 +177,13 @@ export function createPdfAnnotationCatchUp(deps) {
     }
 
     /** Offline, the last snapshot this device read is the acknowledged base. */
-    async function hydrateAnnotationBaseFromCache() {
+    async function hydrateAnnotationBaseFromCache({ blockEdits = false } = {}) {
         if (typeof window.prksLoadAcknowledgedPdfAnnotationSnapshot !== 'function') return false;
         const snapBody = await window.prksLoadAcknowledgedPdfAnnotationSnapshot(String(workId))
             .catch(function () { return null; });
         // A server read may have landed meanwhile.
         if (!stillLive() || runtime.annotationBaseReady || !isSnapshotShape(snapBody)) return false;
+        if (blockEdits) runtime._annotationCatchUpBlocksMutation = true;
         return applyAnnotationSnapshotToRuntime(snapBody, 'CACHE');
     }
 
@@ -706,6 +707,22 @@ export function createPdfAnnotationCatchUp(deps) {
         })();
     }
 
+    /** The cached set can be newer than the open file: it is shown before it can be edited. */
+    async function openCachedBaseForEditing() {
+        if (!await hydrateAnnotationBaseFromCache({ blockEdits: true })) return;
+        await refreshPendingBestEffort();
+        try {
+            await restoreEffectiveViewerAnnotations({ required: true });
+        } catch (_e) {
+            // Stays read-only. The catch-up after a reconnect shows the set and unlocks.
+            return;
+        }
+        if (!stillLive()) return;
+        runtime._annotationCatchUpBlocksMutation = false;
+        await applyCapability();
+        renderSyncIndicator();
+    }
+
     /** A connectivity change. */
     function onConnectivityChange() {
         if (!stillLive()) return;
@@ -715,12 +732,7 @@ export function createPdfAnnotationCatchUp(deps) {
                 runtime._annotationBaseHydrationNeedsRetry = true;
                 scheduleAnnotationBaseHydrationRetry();
             } else {
-                void hydrateAnnotationBaseFromCache().then(async function (held) {
-                    if (!held) return;
-                    await refreshPendingBestEffort();
-                    await applyCapability();
-                    if (stillLive()) void showAcknowledgedAnnotations();
-                });
+                void openCachedBaseForEditing();
             }
         }
         // Reconnect catch-up: stale PDF materialization must not

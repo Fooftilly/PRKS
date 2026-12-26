@@ -196,6 +196,23 @@ async function aRefusedReadThenOfflineEditsTheCachedSet() {
     }
 }
 
+async function aNewerCachedSetIsShownBeforeItIsEdited() {
+    for (const shows of [true, false]) {
+        const world = await open({ cachedBase: true, on: { snapshot: () => refused(503) } });
+        changeElsewhere(world, [highlight('a', 'theirs')], { materialized: 2 });
+        const { whenAnnotationsLoaded, show } = slowViewer();
+        world.viewer.whenAnnotationsLoaded = shows ? whenAnnotationsLoaded
+            : async () => { throw new Error('not drawn'); };
+        connect('offline');
+        await settle();
+        assert.equal(world.viewer.enabled, false, 'no edit before the set shows');
+        if (shows) await show();
+        await settle();
+        assert.equal(world.viewer.enabled, shows);
+        if (shows) assert.equal(world.viewer.text('a'), 'theirs');
+    }
+}
+
 async function markupOfAnOlderFileIsNotAdopted() {
     const imported = [highlight('imported', 'from the file')];
     assert.equal((await open({ imported })).sent('adopt').length, 1, 'a file that holds the set');
@@ -888,6 +905,7 @@ void run('Work PDF catch-up', [
     aFailedFirstReadIsTriedAgain,
     anAnswerWithoutASetIsNoBase,
     aRefusedReadThenOfflineEditsTheCachedSet,
+    aNewerCachedSetIsShownBeforeItIsEdited,
     markupOfAnOlderFileIsNotAdopted,
     anAnnotationDeletedElsewhereLeavesThePage,
     theExportHoldsTheAcknowledgedSet,
