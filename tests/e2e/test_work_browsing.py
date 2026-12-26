@@ -7,9 +7,11 @@ import unittest
 from tests.e2e.fixtures import (
     FOLDER_CHILD_TITLE,
     FOLDER_PARENT_TITLE,
+    LONG_LIST_LENGTH,
     WORK_A_TITLE,
     WORK_B_TITLE,
     seed_folders_library,
+    seed_long_lists_library,
 )
 from tests.e2e.harness import AppServer, open_app_page, require_chromium
 
@@ -395,6 +397,90 @@ class WorkBrowsingV1Tests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LongPageScrollTests(unittest.TestCase):
+    """The end of a page is in reach of the wheel, whatever box scrolls it."""
+
+    def test_the_wheel_reaches_the_last_row_of_every_list(self):
+        server = AppServer(seed_fn=seed_long_lists_library)
+        self.addCleanup(server.stop_later)
+        server.start()
+        page, context, collector = open_app_page(_BROWSER, server.origin)
+        self.addCleanup(context.close)
+        self.addCleanup(lambda: self.assertEqual(collector.pageerrors, []))
+        ids = server.ids
+        pages = {
+            "#/folders": "Folder ",
+            "#/folders/" + ids["folder"]: "Long work ",
+            "#/types/article": "Long work ",
+            "#/progress": "Long ",
+            "#/people": "Person ",
+            "#/people/groups": "Group ",
+            "#/people/groups/" + ids["group"]: "Person ",
+            "#/playlists": "Playlist ",
+            "#/playlists/" + ids["playlist"]: "Long video ",
+            "#/concepts": "Concept ",
+            "#/positions": "Position ",
+            "#/arguments": "Argument ",
+            "#/publishers": "Publisher ",
+        }
+
+        def scroll_to_the_end(route, name):
+            page.evaluate("route => prksNavigate(route)", route)
+            pane = page.locator(".prks-tile--main .prks-tile__body")
+            page.wait_for_function(
+                """([name, count]) => document.querySelector('.prks-tile--main .prks-tile__body')
+                    .textContent.split(name).length > count""",
+                arg=[name, LONG_LIST_LENGTH],
+                timeout=15000,
+            )
+            box = pane.bounding_box()
+            view = page.viewport_size
+            assert box is not None and view is not None
+            # Right of the Folder tree, which is a list of its own.
+            page.mouse.move(box["x"] + box["width"] * 0.7, view["height"] * 0.6)
+            in_view = """name => {
+                const pane = document.querySelector('.prks-tile--main .prks-tile__body');
+                const shell = document.querySelector('#main-content').getBoundingClientRect();
+                const end = Math.min(pane.getBoundingClientRect().bottom, shell.bottom);
+                const rows = [...pane.querySelectorAll('*')].filter((row) =>
+                    !row.childElementCount && row.textContent.includes(name) && row.getBoundingClientRect().height);
+                const last = rows.at(-1).getBoundingClientRect();
+                return last.top >= shell.top && last.top < end;
+            }"""
+            # A list inside a page scrolls first, and the page after it.
+            for _ in range(3):
+                page.mouse.wheel(0, 100000)
+                page.wait_for_timeout(150)
+                if page.evaluate(in_view, name):
+                    return
+            self.fail(f"The last {name.strip()} stays out of view")
+
+        for width, height in ((1440, 900), (390, 844)):
+            page.set_viewport_size({"width": width, "height": height})
+            for route, name in pages.items():
+                with self.subTest(route=route.split("/")[1], width=width):
+                    scroll_to_the_end(route, name)
+
+        page.set_viewport_size({"width": 1440, "height": 900})
+        page.evaluate("route => prksNavigate(route)", "#/concepts")
+        page.evaluate("route => prksNavigate(route, { target: 'tile' })", "#/playlists/" + ids["playlist"])
+        page.wait_for_selector(".prks-tile--secondary .prks-nav-back", timeout=15000)
+        page.evaluate("() => document.querySelector('.prks-tile--main').focus()")
+        for route, name in pages.items():
+            with self.subTest(route=route.split("/")[1], split=True):
+                scroll_to_the_end(route, name)
+                if route.startswith("#/folders/"):
+                    continue
+                margins = page.evaluate("""() => ['main', 'secondary'].map((pane) => {
+                    const body = document.querySelector(`.prks-tile--${pane} .prks-tile__body`);
+                    const left = body.getBoundingClientRect().left;
+                    const text = [...body.querySelectorAll('h2, h3, a, button')]
+                        .map((node) => node.getBoundingClientRect()).filter((box) => box.width > 0);
+                    return Math.min(...text.map((box) => box.left - left));
+                })""")
+                self.assertGreaterEqual(min(margins), 12)
 
 
 class WorkCitationTests(unittest.TestCase):
