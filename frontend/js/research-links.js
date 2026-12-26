@@ -51,6 +51,12 @@
         return normalizeConceptKey(a) === normalizeConceptKey(b);
     }
 
+    /** Matched picker rows with the names spelled as typed first: Enter takes the first row. */
+    function spelledFirst(rows, query, nameOf) {
+        const spelled = rows.filter(function (row) { return sameSpelling(nameOf(row), query); });
+        return spelled.length ? spelled.concat(rows.filter(function (row) { return !spelled.includes(row); })) : rows;
+    }
+
     /* Letters and punctuation that Unicode does not decompose, with the text
      * PostgreSQL's unaccent gives them. */
     const UNACCENTED = new Map((
@@ -420,6 +426,7 @@
         prksNormalizeConceptKey: normalizeConceptKey,
         prksNameFilterKey: nameFilterKey,
         prksSameSpelling: sameSpelling,
+        prksSpelledFirst: spelledFirst,
         prksParseResearchMarkup: parseResearchMarkup,
         prksReplaceResearchRefs: replaceResearchRefs,
     };

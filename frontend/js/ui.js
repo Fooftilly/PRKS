@@ -6910,6 +6910,9 @@ function initSearchableCombobox(inputId, resultsId, hiddenId, type, comboboxOpti
             if (limit && filtered.length >= limit) break;
         }
 
+        const nameOf = (item) =>
+            type === 'person' ? `${item.first_name || ''} ${item.last_name || ''}`.trim() : item.title || '';
+
         results.innerHTML = '';
         if (type === 'person' && valRaw.trim() && typeof comboboxOptions.onQuickCreate === 'function') {
             const create = document.createElement('div');
@@ -6936,11 +6939,8 @@ function initSearchableCombobox(inputId, resultsId, hiddenId, type, comboboxOpti
                 results.appendChild(empty);
             }
         } else {
-            filtered.forEach(item => {
-                const label =
-                    type === 'person'
-                        ? `${item.first_name || ''} ${item.last_name || ''}`.trim()
-                        : item.title || '';
+            prksSpelledFirst(filtered, valRaw, nameOf).forEach(item => {
+                const label = nameOf(item);
                 const div = document.createElement('div');
                 div.className =
                     type === 'person' ? 'result-item result-item--person-pick' : 'result-item';

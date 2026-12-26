@@ -369,6 +369,30 @@ async function newRecordKeepsItsOpener() {
     prksDestroyAllTabContexts();
 }
 
+async function playlistPickerPutsTheTypedSpellingFirst() {
+    resetCounts();
+    focus('main');
+    const main = prksMountTabContext('main', document.getElementById('main-host'));
+    const work = showWork(main, 'work-a');
+    ownPanel(main);
+    const read = global.fetchPlaylists;
+    global.fetchPlaylists = async function () { return [{ id: 'pl-1', title: 'Škola' }, { id: 'pl-2', title: 'Skola' }]; };
+    await mountPlaylist(main, work);
+    const input = document.getElementById('prks-work-playlist-search');
+    const titles = function (typed) {
+        input.value = typed;
+        input.oninput();
+        return document.getElementById('prks-work-playlist-results').querySelectorAll('.result-item')
+            .map(function (row) { return row.textContent; }).join(',');
+    };
+    const plain = titles('Skola');
+    const accented = titles('Škola');
+    assert('the playlist picker lists the name spelled as typed first',
+        plain === 'Skola,Škola' && accented === 'Škola,Skola', plain + ' | ' + accented);
+    global.fetchPlaylists = read;
+    prksDestroyAllTabContexts();
+}
+
 async function tagBridgeAndOwner() {
     resetCounts();
     tagWrites.length = 0;
@@ -813,6 +837,7 @@ async function main() {
         await deferredPlaylist('set');
         await deferredPlaylist('clear');
         await newRecordKeepsItsOpener();
+    await playlistPickerPutsTheTypedSpellingFirst();
         await tagBridgeAndOwner();
         await tagPickerBindingFollowsPanel();
         await folderTagPickerBindingFollowsPanel();
