@@ -14,6 +14,9 @@
  */
 (function (root) {
     'use strict';
+    const reconcileCore = root.prksSyncReconcile ||
+        (typeof module !== 'undefined' && module.exports && typeof require === 'function'
+            ? require('./sync-reconcile.js') : null);
 
     const FIELDS = root.PRKS_LOCAL_CONCEPT_FIELDS || Object.freeze(['description']);
 
@@ -800,20 +803,6 @@
         reconcile: (data, op) => root.prksOfflineReconcileConceptParents(data, op),
     };
 
-    /* A row that can still reach the server: unsent or in flight, with every
-     * prerequisite succeeded or itself still able to send. */
-    function canStillSend(op, byId, seen) {
-        if (!op || (op.status !== 'pending' && op.status !== 'syncing')) return false;
-        if (seen.has(op.op_id)) return false;
-        seen.add(op.op_id);
-        for (const id of Array.isArray(op.depends_on) ? op.depends_on : []) {
-            const dep = byId.get(id);
-            if (dep && dep.status === 'acknowledged' && !dep.server_result) continue;
-            if (!canStillSend(dep, byId, seen)) return false;
-        }
-        return true;
-    }
-
     /* Another Concept's parent set that names this one is applied first, so a
      * refused deletion keeps the edges it chose. Its success is not a
      * prerequisite: a set that is conflicted, discarded, or stuck behind a
@@ -823,7 +812,7 @@
             if (other.operation !== 'SET_CONCEPT_PARENTS' || !other.payload ||
                 !Array.isArray(other.payload.parent_ids) ||
                 other.payload.parent_ids.indexOf(deletion.entity_id) === -1) continue;
-            if (canStillSend(other, byId, new Set())) return false;
+            if (reconcileCore.canStillSend(other, byId)) return false;
         }
         return true;
     }

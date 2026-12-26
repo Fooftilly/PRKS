@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import citeprocSource from '../../../../frontend/vendor/citeproc/citeproc.js?raw'
+import apaStyle from '../../../../frontend/vendor/csl/apa.csl?raw'
 import mlaStyle from '../../../../frontend/vendor/csl/modern-language-association.csl?raw'
 import enUsLocale from '../../../../frontend/vendor/csl/locales-en-US.xml?raw'
 import { setCiteprocLoaderForTests, type CiteprocModule } from './engine'
 import { CitationExportError, exportCitations } from './export'
 import { citationsBridge } from './session'
+import { loadImportedStyles, resetImportedStylesForTests } from './styles'
 
 const citeproc = new Function(`${citeprocSource}\nreturn CSL;`)() as CiteprocModule
 const ITEM = { id: 'W-1', type: 'book', title: 'A Book', author: [{ family: 'Byron', given: 'Ada' }], issued: { 'date-parts': [[1999]] } }
@@ -49,6 +51,76 @@ describe('exportCitations', () => {
     answer = { format: 'csl-json', items: [ITEM], missing: ['W-2'] }
     await expect(exportCitations(['W-1', 'W-2'], 'formatted')).resolves.toEqual({ cited: 1, missing: 1 })
     expect(copied).toEqual(['Byron, Ada. A Book. 1999.'])
+  })
+
+  describe('when another session deleted the imported Library style', () => {
+    const HOUSE = `custom-${'d'.repeat(32)}`
+    let deleted: boolean
+    let styleStatus: number
+    let requests: string[]
+
+    beforeEach(() => {
+      deleted = false
+      styleStatus = 404
+      requests = []
+      const base = fetch
+      vi.stubGlobal('fetch', vi.fn(async (path: string, init?: RequestInit) => {
+        requests.push(path)
+        if (path === '/api/citation-styles') {
+          return new Response(JSON.stringify({ styles: deleted ? [] : [{ id: HOUSE, title: 'House', created_at: 'x' }] }))
+        }
+        if (path === `/api/citation-styles/${HOUSE}`) {
+          return new Response(JSON.stringify({ error: 'Citation style not found.' }), { status: styleStatus })
+        }
+        if (path === '/vendor/csl/apa.csl') return new Response(apaStyle)
+        return base(path, init)
+      }))
+      ;(globalThis as { __prksCitationStyle?: string }).__prksCitationStyle = HOUSE
+      answer = { format: 'csl-json', items: [ITEM], missing: [] }
+    })
+
+    afterEach(() => {
+      resetImportedStylesForTests()
+      delete window.prksRefreshCitationStyle
+    })
+
+    it.each([
+      ['modern-language-association', 'Byron, Ada. A Book. 1999.', 'MLA'],
+      ['apa', 'Byron, A. (1999). A Book.', 'APA'],
+    ])('copies once in the default the Library has now (%s)', async (current, expected, label) => {
+      await loadImportedStyles()
+      deleted = true
+      window.prksRefreshCitationStyle = vi.fn(async () => {
+        ;(globalThis as { __prksCitationStyle?: string }).__prksCitationStyle = current
+      })
+      await expect(exportCitations(['W-1'], 'formatted')).resolves.toEqual({ cited: 1, missing: 0 })
+      expect(copied).toEqual([expected])
+      expect(citationsBridge().libraryStyleLabel()).toContain(label)
+    })
+
+    it('copies nothing until the Library default can be read again', async () => {
+      await loadImportedStyles()
+      deleted = true
+      const refresh = vi.fn().mockRejectedValueOnce(new Error('settings read failed')).mockImplementation(async () => {
+        ;(globalThis as { __prksCitationStyle?: string }).__prksCitationStyle = 'modern-language-association'
+      })
+      window.prksRefreshCitationStyle = refresh
+      await expect(exportCitations(['W-1'], 'formatted')).rejects.toThrow()
+      expect(copied).toEqual([])
+      await expect(exportCitations(['W-1'], 'formatted')).resolves.toEqual({ cited: 1, missing: 0 })
+      expect(refresh).toHaveBeenCalledTimes(2)
+      expect(copied).toEqual(['Byron, Ada. A Book. 1999.'])
+    })
+
+    it('reports a refused read and other failures, and copies nothing', async () => {
+      await expect(exportCitations(['W-1'], 'formatted')).rejects.toMatchObject({ status: 404 })
+      deleted = true
+      styleStatus = 403
+      requests = []
+      await expect(exportCitations(['W-1'], 'formatted')).rejects.toMatchObject({ status: 403 })
+      expect(requests).not.toContain('/api/citation-styles')
+      expect(copied).toEqual([])
+    })
   })
 
   it('copies BibTeX and downloads .bib and CSL-JSON files', async () => {

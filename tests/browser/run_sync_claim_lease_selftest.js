@@ -179,6 +179,104 @@ async function lockedStartupRecoversAll() {
     assert.equal(await a.store.getOperation(op.op_id), null);
 }
 
+/* One lock over both tabs, as `navigator.locks` with `ifAvailable`. */
+function sharedLock() {
+    let held = false;
+    return {
+        async run(fn) {
+            if (held) return;
+            held = true;
+            try { await fn(); } finally { held = false; }
+        },
+        /** The browser frees the lock of a tab that is gone. */
+        free() { held = false; },
+    };
+}
+
+/* A tab that is already open sends what a closed tab left `syncing`, and
+ * leaves the claim alone while that tab still holds the lock. */
+async function lockedTabResumesAClosedTabsClaim() {
+    const w = world();
+    const lock = sharedLock();
+    const a = w.tab('A', lock.run);
+    await a.runtime.wake();
+    const b = w.tab('B', lock.run);
+    const op = await b.store.coalesceWorkTag('W-R', tag.id, true, false, 0, tag);
+    void b.runtime.wake();
+    await waitFor(() => b.calls.length === 1, 'B sends');
+    await a.runtime.wake();
+    assert.equal((await a.store.getOperation(op.op_id)).status, 'syncing', 'a live send keeps its claim');
+    assert.equal(a.calls.length, 0);
+
+    b.runtime.stop();
+    lock.free();
+    w.clock.now += MINUTES;
+    void a.runtime.wake();
+    await waitFor(() => a.calls.length === 1, 'A resumes the orphaned claim');
+    assert.deepEqual(w.sent, [{ tab: 'B', op_id: op.op_id }, { tab: 'A', op_id: op.op_id }]);
+    a.calls[0].resolve(ok(tagAck));
+    await waitFor(async () => (await a.store.getOperation(op.op_id)) === null, 'A retires its ACK');
+    assert.equal(w.sent.length, 2, 'the operation is sent once by the open tab');
+    a.runtime.stop();
+}
+
+/* A stamp from before the clock was set back does not hold the queue, and the
+ * attempt made after it counts its backoff on the corrected clock. */
+async function aClockSetBackDelaysNoRetry() {
+    const DAYS = 24 * 60 * MINUTES;
+    for (const [name, lock] of [['Web Locks', fn => fn()], ['no Web Locks', undefined]]) {
+        for (const ahead of [MINUTES * 30, 40 * DAYS]) {
+            const w = world();
+            const corrected = w.clock.now;
+            const a = w.tab('A', lock);
+            const op = await a.store.coalesceWorkTag('W-R', tag.id, true, false, 0, tag);
+            w.clock.now = corrected + ahead;
+            const delays = [];
+            const schedule = globalThis.setTimeout;
+            globalThis.setTimeout = (fn, ms, ...args) => { delays.push(ms); return schedule(fn, ms, ...args); };
+            try {
+                void a.runtime.wake();
+                await waitFor(() => a.calls.length === 1, 'A sends');
+                w.clock.now = corrected;
+                a.calls[0].reject(new Error('network'));
+                await settle();
+                void a.runtime.wake();
+                await waitFor(() => a.calls.length === 2, name + ': the retry is due');
+                a.calls[1].reject(new Error('network'));
+                await settle();
+                assert.equal((await a.store.getOperation(op.op_id)).last_attempt_at, new Date(corrected).toISOString());
+                const before = a.calls.length;
+                await a.runtime.wake();
+                assert.equal(a.calls.length, before, name + ': the corrected stamp backs off again');
+                assert.ok(delays.every(ms => !(ms > 2 ** 31 - 1)), name + ': every delay fits a browser timer');
+            } finally {
+                globalThis.setTimeout = schedule;
+                a.runtime.stop();
+            }
+        }
+    }
+}
+
+/* A lease stamped before the clock was set back is watched with a timer the
+ * browser can keep. */
+async function aFarLeaseIsWatchedWithAValidTimer() {
+    const w = world();
+    const a = w.tab('A');
+    await a.store.coalesceWorkTag('W-R', tag.id, true, false, 0, tag);
+    void a.runtime.wake();
+    await waitFor(() => a.calls.length === 1, 'A sends');
+    a.runtime.stop();
+    w.clock.now -= 40 * 24 * 60 * MINUTES;
+    const b = w.tab('B');
+    const delays = [];
+    const schedule = globalThis.setTimeout;
+    globalThis.setTimeout = (fn, ms, ...args) => { delays.push(ms); return schedule(fn, ms, ...args); };
+    try { await b.runtime.wake(); } finally { globalThis.setTimeout = schedule; }
+    b.runtime.stop();
+    assert.ok(delays.length > 0);
+    assert.ok(delays.every(ms => !(ms > 2 ** 31 - 1)), 'every delay fits a browser timer');
+}
+
 /* A lease that lapses while the tab is busy sending something else is still
  * recovered once that send settles. */
 async function leaseLapsesDuringSend() {
@@ -489,6 +587,9 @@ async function main() {
     await lostClaimAcksLate();
     await lostClaimFailsLate();
     await lockedStartupRecoversAll();
+    await lockedTabResumesAClosedTabsClaim();
+    await aClockSetBackDelaysNoRetry();
+    await aFarLeaseIsWatchedWithAValidTimer();
     await leaseLapsesDuringSend();
     await reclaimBeforeRecovery();
     await claimAfterScanIsWatched();

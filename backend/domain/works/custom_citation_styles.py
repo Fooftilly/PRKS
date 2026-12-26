@@ -8,7 +8,8 @@ checks it before it is stored:
 - at most :data:`MAX_CSL_BYTES` of UTF-8, with no NUL;
 - no document type declaration or entity (CSL styles have none), so the
   standard-library parser is never asked to expand one;
-- well-formed XML whose root is a CSL ``<style>`` of version 1.0;
+- well-formed XML whose root is a CSL ``<style>`` of version 1.0, with
+  elements nested at most :data:`MAX_DEPTH` deep;
 - an *independent* style: a dependent one names a parent style
   (``<link rel="independent-parent">``) and holds no formatting of its own;
 - a ``<citation>`` and a ``<bibliography>``, each with a ``<layout>``,
@@ -52,6 +53,8 @@ from backend.domain.works.citation_styles import is_custom_style_id
 MAX_CSL_BYTES = 1024 * 1024
 MAX_STYLES = 50
 MAX_TITLE_CHARS = 300
+#: The standard-library serializer and citeproc-js recurse once per level.
+MAX_DEPTH = 100
 
 _CSL = "{http://purl.org/net/xbiblio/csl}"
 _DECLARATION_RE = re.compile(r"<!\s*(DOCTYPE|ENTITY)", re.IGNORECASE)
@@ -98,6 +101,15 @@ def _has_layout(style: ElementTree.Element, name: str) -> bool:
     return section is not None and _child(section, "layout") is not None
 
 
+def _nested_too_deep(root: ElementTree.Element) -> bool:
+    level = [root]
+    for _ in range(MAX_DEPTH):
+        level = [child for element in level for child in element]
+        if not level:
+            return False
+    return True
+
+
 def check_style(csl: Any) -> tuple[str, str]:
     """The style's title and the text to store when ``csl`` is a style PRKS can import, else :class:`StyleRefused`."""
     if not isinstance(csl, str) or not csl.strip():
@@ -112,6 +124,8 @@ def check_style(csl: Any) -> tuple[str, str]:
         raise StyleRefused("The file is not valid XML, so it is not a CSL style.") from None
     if root.tag != _CSL + "style":
         raise StyleRefused("The file is not a CSL style.")
+    if _nested_too_deep(root):
+        raise StyleRefused(f"The style nests its elements more than {MAX_DEPTH} levels deep.")
     if not str(root.get("version", "")).startswith("1.0"):
         raise StyleRefused("PRKS reads CSL 1.0 styles; this file is another version.")
     info = _child(root, "info")

@@ -873,13 +873,14 @@ root.prksWorkSelectionSubmitPayload({
     const citeCalls = [];
     let citeResult = { cited: 2, missing: 0 };
     let citeError = null;
+    let citeStyle = 'APA (7th edition)';
     root.prksCitations = {
         exportSelection: async (ids, kind) => {
             citeCalls.push([ids.slice().sort(), kind]);
             if (citeError) throw citeError;
             return citeResult;
         },
-        libraryStyleLabel: () => 'APA (7th edition)',
+        libraryStyleLabel: () => citeStyle,
     };
     await root.prksWorkSelectionOpenSheet('cite');
     const citeSheet = document.getElementById('prks-bulk-sheet');
@@ -909,6 +910,13 @@ root.prksWorkSelectionSubmitPayload({
     await citeClick('bib-file');
     assertEq('Cite names a missing file', citeConfirm.textContent,
         'Downloaded citations for 1 file. 1 selected file no longer exists.');
+    const citeStyleEl = { textContent: '' };
+    const citeQuery = citeBody.querySelector;
+    citeBody.querySelector = sel => (sel === '[data-bulk-cite-style]' ? citeStyleEl : citeQuery.call(citeBody, sel));
+    citeStyle = 'IEEE';
+    await citeClick('formatted');
+    assert('Cite names the style the export used', citeStyleEl.textContent.includes('IEEE'));
+    citeBody.querySelector = citeQuery;
     citeError = Object.assign(new Error('None of the selected files exist any more.'), { name: 'CitationExportError' });
     await citeClick('formatted');
     assertEq('Cite shows the export error', citeErrorEl.textContent, 'None of the selected files exist any more.');

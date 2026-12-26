@@ -42,7 +42,7 @@ class PageLabelsUnreadable(Exception):
 
 
 class PageLabelsTimeout(PageLabelsUnreadable):
-    """PyMuPDF did not finish with the file in ``TIMEOUT_SECONDS``, or died on it."""
+    """PyMuPDF did not finish with the file in ``TIMEOUT_SECONDS``, or left no usable result."""
 
 
 def _open(path: str):
@@ -124,12 +124,19 @@ def read(path: str, timeout: float = TIMEOUT_SECONDS) -> tuple[int, list[Rule]]:
     """``(page_count, rules)`` of the PDF at ``path``, rules in page order.
 
     Raises :class:`PageLabelsUnreadable` (:class:`PageLabelsTimeout` when
-    the child was killed or died) and :class:`PageLabelsUnavailable`.
+    the child was killed or left no usable result) and :class:`PageLabelsUnavailable`.
     """
     source = os.path.abspath(path)
     result, _ = _run_child(["read", source], [source], restricted_process.Limits(seconds=timeout))
-    return int(result["page_count"]), [(int(i), str(style), str(prefix), int(first))
-                                       for i, style, prefix, first in result["rules"]]
+    page_count, rules = result.get("page_count"), result.get("rules")
+    if type(page_count) is not int or page_count < 1 or not isinstance(rules, list) \
+            or not all(_is_rule(rule) for rule in rules):
+        raise PageLabelsTimeout()
+    return page_count, [(page_index, style, prefix, first) for page_index, style, prefix, first in rules]
+
+
+def _is_rule(value: Any) -> bool:
+    return isinstance(value, list) and [type(part) for part in value] == [int, str, str, int] and value[0] >= 0
 
 
 def write(source: str, target: str, rules: Sequence[Rule], timeout: float = TIMEOUT_SECONDS) -> None:

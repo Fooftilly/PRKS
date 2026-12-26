@@ -160,6 +160,23 @@ class ManagedPdfTests(ManagedPdfTestCase):
         self.assertEqual(res.status, 200, res.raw[:300])
         self.assertTrue(res.header("Content-Type")[0].startswith("image/"))
 
+    def test_a_page_past_the_end_shares_the_copy_of_the_page_it_shows(self) -> None:
+        work = self.upload("Short Work", "one page", "thumb_short.pdf")
+        url = f"/api/works/{work['id']}/thumbnail"
+        first = self.get(f"{url}?page=999")
+        self.assertEqual(first.status, 200, first.raw[:300])
+        names = self.thumb_names(work["id"])
+        self.assertEqual([name.split("_a")[0] for name in names], [f"{work['id']}_p1"])
+        with mock.patch.object(thumbnails.pdf_thumbnail, "render_bounded",
+                               side_effect=AssertionError("rendered again")):
+            for page in ("1", "2", "3", "999", "1" + "0" * 40):
+                with self.subTest(page=page):
+                    res = self.get(f"{url}?page={page}")
+                    self.assertEqual((res.status, res.raw), (200, first.raw))
+        with mock.patch.object(thumbnails, "_PAGE_COUNTS", thumbnails._PageCounts()):
+            self.assertEqual(self.get(f"{url}?page=7").raw, first.raw)
+        self.assertEqual(self.thumb_names(work["id"]), names)
+
     def test_a_thumbnail_without_a_free_child_is_503_and_caches_nothing(self) -> None:
         from backend.runtime.restricted_process import ChildBusy
 

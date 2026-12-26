@@ -87,6 +87,9 @@ def main(mode: str) -> int:
         time.sleep(3600)
     elif mode == "big":
         restricted_process.write_result({"pad": "x" * (limits.result_bytes + 1)})
+    elif mode == "nested":
+        with open(restricted_process.RESULT_NAME, "w", encoding="utf-8") as handle:
+            handle.write("[" * 200_000 + "]" * 200_000)
     return 0
 
 
