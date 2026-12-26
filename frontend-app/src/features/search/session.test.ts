@@ -10,7 +10,6 @@ afterEach(() => {
   delete window.prksVuePresentRoute
   delete window.prksVueDismissRoute
   delete window.prksAbstractExcerpt
-  delete window.prksReleaseWorkThumbPreview
   delete window.prksReleaseLazyWorkThumbs
   delete window.prksInitLazyWorkThumbs
   delete window.prksNavigate

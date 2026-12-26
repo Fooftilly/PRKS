@@ -5986,50 +5986,74 @@ i.prks-icon[data-lucide="x"]::before {
     background: none;
     font-size: var(--text-2xs);
 }
-/* Hover/focus quick preview — larger copy of the same thumb asset. */
-.work-card-preview {
-    position: fixed;
-    z-index: 1200;
-    width: min(360px, calc(100vw - 16px));
-    max-height: min(420px, calc(100vh - 16px));
-    pointer-events: none;
+.work-card__preview-btn.prks-icon-btn {
+    position: absolute;
+    inset-block-start: var(--space-sm);
+    inset-inline-end: var(--space-sm);
+    z-index: 1;
+    background: var(--surface);
     border: 1px solid var(--border-strong);
-    border-radius: var(--radius-md);
-    background: var(--surface);
-    box-shadow: var(--shadow-md);
-    overflow: hidden;
+    opacity: 0;
 }
 
-.work-card-preview[hidden] {
-    display: none !important;
+.project-card--work-card:is(:hover, :focus-within) > .work-card__preview-btn {
+    opacity: 1;
 }
 
-.work-card-preview__frame {
-    width: 100%;
-    aspect-ratio: 16 / 10;
-    background: var(--surface-muted);
-    box-sizing: border-box;
+.work-browse-collection--list .work-card__preview-btn.prks-icon-btn {
+    inset-block: 0;
+    inset-inline: calc(var(--space-sm) + 72px - 28px) auto;
+    margin-block: auto;
 }
 
-.work-card-preview__frame--pdf {
-    padding: 12px;
+/* A touch screen shows no hover state, so the button would take taps while it is invisible. */
+@media (hover: none) {
+    .work-card__preview-btn.prks-icon-btn {
+        display: none;
+    }
 }
 
-.work-card-preview__frame--pdf .work-card-preview__img {
-    object-fit: contain;
+body.prks-bulk-selection-active .work-card__preview-btn.prks-icon-btn,
+.work-card__link:has(.work-card__thumb--error) + .work-card__preview-btn.prks-icon-btn {
+    display: none;
+}
+
+/* The page at its own size (560 px wide), or as high as the window allows. */
+.modal--work-preview {
+    width: fit-content;
+    min-width: min(20rem, 90vw);
+}
+
+.modal--work-preview .modal-header h3 {
+    max-width: 32rem;
+    font-size: var(--text-md);
+}
+
+.work-preview {
+    display: grid;
+    place-items: center;
+    min-height: 12rem;
+    margin: 0;
+}
+
+.work-preview__img {
+    display: block;
+    max-width: 100%;
+    max-height: calc(var(--prks-dialog-height, 100dvh) - 10rem);
     border: 1px solid var(--border);
-    border-radius: 2px;
     background: var(--surface);
 }
 
-.work-card-preview__frame--video .work-card-preview__img {
+.work-preview--video .work-preview__img {
+    width: 35rem;
+    aspect-ratio: 16 / 9;
     object-fit: cover;
 }
 
-.work-card-preview__img {
-    width: 100%;
-    height: 100%;
-    display: block;
+.work-preview__page {
+    margin-inline-end: auto;
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
 }
 
 .work-card__body {
@@ -17529,6 +17553,15 @@ body.prks-bulk-selection-active .project-card--work-card .work-card__select {
     background: var(--surface-selected);
 }
 .project-card--work-card.is-selected .work-card__thumb {
+    background: var(--surface-selected);
+}
+body.prks-bulk-selection-active .work-browse-collection .project-card--work-card:hover {
+    border-color: var(--text-secondary);
+}
+body.prks-bulk-selection-active .work-browse-collection .project-card--work-card:not(.is-selected):hover {
+    background: var(--surface);
+}
+body.prks-bulk-selection-active .work-browse-collection .project-card--work-card.is-selected:hover {
     background: var(--surface-selected);
 }
 

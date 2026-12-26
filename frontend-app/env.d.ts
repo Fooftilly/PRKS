@@ -413,7 +413,9 @@ interface PrksClassicGlobals {
   prksHydratePendingWorkMetadata?: () => Promise<void>
   prksEffectiveBrowseRows?: (rows: unknown[], projection: string) => unknown[]
   prksPendingWorkMetadataGeneration?: () => unknown
-  prksReleaseWorkThumbPreview?: (root: ParentNode | null) => void
+  /** The URL when a Work thumbnail may load from it, else ''. */
+  prksSafeWorkThumbSrc?: (raw: string) => string
+  prksWorkSelectionIsActive?: () => boolean
   prksReleaseLazyWorkThumbs?: (root: ParentNode | null) => void
   /** `returnFocus` names the opener when it no longer holds focus (a busy button). */
   openModal?: (id: string, options?: { returnFocus?: HTMLElement | null; personId?: string }) => void

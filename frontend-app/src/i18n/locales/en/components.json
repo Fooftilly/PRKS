@@ -30,7 +30,9 @@
     "noVideoPreview": "No video preview",
     "noPreview": "No preview",
     "author": "Author: {{name}}",
-    "editor": "Editor: {{name}}"
+    "editor": "Editor: {{name}}",
+    "openPreview": "Preview {{title}}",
+    "openPreviewTooltip": "Larger preview (P)"
   },
   "workspace": {
     "tabs": "Workspace tabs",
@@ -56,5 +58,10 @@
   "sameName": {
     "open": "Open existing",
     "another": "Create another"
+  },
+  "workPreview": {
+    "page": "PDF page {{page}}",
+    "open": "Open file",
+    "failed": "The preview could not load."
   }
 }
