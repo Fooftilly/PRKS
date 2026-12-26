@@ -47,11 +47,14 @@ const helpers = [
     "bulkUpdateWorks",
 ];
 // bulkUpdateWorks marks domains only after the server accepted the request.
+globalThis.window = globalThis;
+globalThis.prksI18n = {t: key => key};
 let bulkResponse = {ok: true, status: 200};
 const bulkRequests = [];
 globalThis.prksRequest = async (url, init) => {
     bulkRequests.push([url, init.method, init.headers, JSON.parse(init.body)]);
-    return {...bulkResponse, json: async () => ({status: "updated"})};
+    if (bulkResponse instanceof Error) throw bulkResponse;
+    return {json: async () => ({status: "updated"}), ...bulkResponse};
 };
 function productionFunction(name) {
     const marker = "function " + name + "(";
@@ -187,8 +190,16 @@ async function main() {
     // A refused bulk request changes nothing.
     await reset();
     const refusedBefore = generations();
-    bulkResponse = {ok: false, status: 409};
-    await assert.rejects(api.bulkUpdateWorks({action: "set_status", work_ids: [work.id], status: "Completed"}));
+    for (const [response, message] of [
+        [{ok: false, status: 404, json: async () => ({error: "One or more selected files no longer exist."})},
+            "One or more selected files no longer exist."],
+        [{ok: false, status: 500, json: async () => ({error: "database is locked"})}, "bulk.updateFailed"],
+        [{ok: false, status: 502, json: async () => { throw new SyntaxError("not JSON"); }}, "bulk.updateFailed"],
+        [new TypeError("Failed to fetch"), "bulk.noAnswer"],
+    ]) {
+        bulkResponse = response;
+        await assert.rejects(api.bulkUpdateWorks({action: "set_status", work_ids: [work.id], status: "Completed"}), {message});
+    }
     bulkResponse = {ok: true, status: 200};
     await verify("refused bulk", refusedBefore, [], false);
 
