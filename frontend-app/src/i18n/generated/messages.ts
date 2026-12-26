@@ -511,6 +511,8 @@ export interface MessageParams {
   'createForms.person.sep': never
   'createForms.person.typeNameFirst': never
   'createForms.person.wikipedia': never
+  'createForms.playlist.attachFailed': { reason: string | number }
+  'createForms.playlist.attachFailedTitle': never
   'createForms.playlist.clear': never
   'createForms.playlist.createFailed': never
   'createForms.playlist.createRow': { title: string | number }
