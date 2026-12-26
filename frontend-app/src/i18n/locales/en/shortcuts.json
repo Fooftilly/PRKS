@@ -8,7 +8,10 @@
     "escape": "Esc",
     "click": "click",
     "middleClick": "middle click",
-    "arrows": "Arrow keys"
+    "arrows": "Arrow keys",
+    "shift": "Shift",
+    "home": "Home",
+    "end": "End"
   },
   "group": {
     "page": "Anywhere",
@@ -22,10 +25,13 @@
     "filter": "Filter the page you are on",
     "help": "Show this list",
     "escape": "Close the open menu or dialog",
-    "save": "Save the open form",
+    "save": "Save a new item, a file’s details or an annotation comment",
     "workspaceNext": "Next saved workspace",
     "workspacePrevious": "Previous saved workspace",
     "divider": "Move the divider that has focus. Hold Shift for a larger step",
+    "dividerLimit": "Move the divider that has focus as far as it goes",
+    "dividerReset": "Give the annotation panel its default width, with focus on its divider",
+    "tabMenu": "Open the menu of the tab that has focus",
     "newTab": "Open in a new tab",
     "split": "Open in split view",
     "preview": "Show a larger thumbnail of the focused file",

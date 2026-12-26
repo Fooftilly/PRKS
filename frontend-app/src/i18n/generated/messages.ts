@@ -2771,6 +2771,8 @@ export interface MessageParams {
   'shell.tabs.splitUnavailable': never
   'shortcuts.action.bold': never
   'shortcuts.action.divider': never
+  'shortcuts.action.dividerLimit': never
+  'shortcuts.action.dividerReset': never
   'shortcuts.action.escape': never
   'shortcuts.action.filter': never
   'shortcuts.action.find': never
@@ -2786,6 +2788,7 @@ export interface MessageParams {
   'shortcuts.action.save': never
   'shortcuts.action.sideBySide': never
   'shortcuts.action.split': never
+  'shortcuts.action.tabMenu': never
   'shortcuts.action.togglePreview': never
   'shortcuts.action.workspaceNext': never
   'shortcuts.action.workspacePrevious': never
@@ -2796,9 +2799,12 @@ export interface MessageParams {
   'shortcuts.group.palette': never
   'shortcuts.key.arrows': never
   'shortcuts.key.click': never
+  'shortcuts.key.end': never
   'shortcuts.key.enter': never
   'shortcuts.key.escape': never
+  'shortcuts.key.home': never
   'shortcuts.key.middleClick': never
+  'shortcuts.key.shift': never
   'shortcuts.or': never
   'shortcuts.singleKey': never
   'shortcuts.singleKeyHint': never

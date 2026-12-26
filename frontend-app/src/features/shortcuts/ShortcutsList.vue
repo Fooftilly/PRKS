@@ -31,7 +31,10 @@ const groups: { name: PlainMessageKey; rows: Shortcut[] }[] = [
       { keys: [['P']], action: 'shortcuts.action.preview' },
       { keys: [[MOD, ALT, ']']], action: 'shortcuts.action.workspaceNext' },
       { keys: [[MOD, ALT, '[']], action: 'shortcuts.action.workspacePrevious' },
+      { keys: [[t('shortcuts.key.shift'), 'F10']], action: 'shortcuts.action.tabMenu' },
       { keys: [[t('shortcuts.key.arrows')]], action: 'shortcuts.action.divider' },
+      { keys: [[t('shortcuts.key.home')], [t('shortcuts.key.end')]], action: 'shortcuts.action.dividerLimit' },
+      { keys: [[enter]], action: 'shortcuts.action.dividerReset' },
     ],
   },
   {
