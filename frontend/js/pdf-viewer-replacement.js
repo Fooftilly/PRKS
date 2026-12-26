@@ -293,7 +293,7 @@ export function createPdfViewerReplacement(deps) {
         return true;
     }
 
-    async function applyCowPdfRetarget(newPath, buffer, requireReady) {
+    async function applyCowPdfRetarget(newPath, buffer, { requireReady, cacheOptional } = {}) {
         const path = prksManagedPdfApiPath(newPath);
         if (!path) return false;
         const prev = prksManagedPdfApiPath(runtime && runtime.filePath);
@@ -310,11 +310,12 @@ export function createPdfViewerReplacement(deps) {
         }
         // Seed Cache Storage under the canonical key before offline capability
         // may re-resolve. A failed put must stay retryable: do not remount
-        // over a cache that still holds the previous generation.
+        // over a cache that still holds the previous generation. The key of a
+        // replaced document never held another file, so its cache is optional.
         lockViewerPendingCowRemount(path);
         unseededPath = path;
         const seeded = await prksCacheManagedPdfBytes(path, buffer);
-        if (!seeded) throw new Error('PDF cache update failed');
+        if (!seeded && !cacheOptional) throw new Error('PDF cache update failed');
         if (unseededPath === path) unseededPath = '';
         // Retries that waited for the seed are not spent on its remount.
         retryAttempts = 0;
@@ -349,7 +350,7 @@ export function createPdfViewerReplacement(deps) {
         const bytes = await prksReadManagedPdfBytes(path);
         if (!stillLive()) return;
         requireReady();
-        await applyCowPdfRetarget(path, bytes, requireReady);
+        await applyCowPdfRetarget(path, bytes, { requireReady, cacheOptional: true });
     }
 
     return {

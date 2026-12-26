@@ -3304,7 +3304,8 @@ NOT open while the old viewer holds an unrecorded edit or an unsaved comment;
 the page checks this again right before it removes the old viewer. A new
 annotation that the device could not record keeps the old viewer open under the
 status "Could not save locally". Reloading the page opens the new document and
-drops that annotation. Byte-only
+drops that annotation. The new document opens also when the browser cannot store
+it in the PDF cache. Byte-only
 markup of the opened document is adopted as at the first open. `POST /api/works/:id/pdf` takes a
 rendering only with the document it shows, and refuses another one
 (`ANNOTATION_DOCUMENT_REPLACED`) under the Work and Asset locks. The page

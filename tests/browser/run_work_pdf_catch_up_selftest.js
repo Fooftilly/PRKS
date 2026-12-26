@@ -432,6 +432,22 @@ async function aReplacementThatDoesNotOpenKeepsThePageReadOnlyAndTriesAgain() {
     assert.equal(world.sent('pdf').length, 1);
 }
 
+async function aReplacementOpensWhenTheBrowserCannotCacheIt() {
+    let downloads = 0;
+    const world = await open({ files: { get [NEW_FILE]() { downloads += 1; return DOCUMENT_B; } } });
+    world.cacheFull = true;
+    replaceElsewhere(world);
+    world.notify({});
+    await wait(1000);
+    assert.equal(world.viewers.length, 2);
+    assert.equal(world.viewers[0].destroyed, true);
+    assert.equal(world.runtime.viewer, world.viewers[1]);
+    await wait(60000);
+    assert.equal(world.viewers.length, 2);
+    assert.equal(world.runtime.viewer.enabled, true);
+    assert.equal(downloads, 1);
+}
+
 async function aReplacementWaitsForAnEditThatIsNotRecorded() {
     const world = await open({ files: { [NEW_FILE]: DOCUMENT_B } });
     const release = holdWrites(world);
@@ -821,6 +837,7 @@ void run('Work PDF catch-up', [
     aRefusedExportStillFollowsTheFile,
     aReplacedDocumentOpensBeforeAnyExport,
     aReplacementThatDoesNotOpenKeepsThePageReadOnlyAndTriesAgain,
+    aReplacementOpensWhenTheBrowserCannotCacheIt,
     aReplacementWaitsForAnEditThatIsNotRecorded,
     aReplacementKeepsACommentThatIsBeingWritten,
     aReplacedDocumentReadsItsOwnPageLabels,
