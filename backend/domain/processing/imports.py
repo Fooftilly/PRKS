@@ -167,8 +167,8 @@ def import_item(scope: LibraryScope, storage: StorageBackend, item_id: str, ids:
         if chosen.revision is not None and locked["imported_choice"] != chosen.digest():
             raise items.Refused(items.REVISION_CONFLICT, items.item(scope, item_id))
         work_id = str(locked["imported_work_id"])
-        title = scope.execute(_WORK_TITLE_SQL, {"work_id": work_id}).fetchone()["title"]
-        return Imported(item_id, work_id, str(title), False)
+        (work,) = scope.execute(_WORK_TITLE_SQL, {"work_id": work_id})
+        return Imported(item_id, work_id, str(work["title"]), False)
     row = scope.execute(_ITEM_SQL, {"item_id": item_id}).fetchone()
     draft = scope.execute(_DRAFT_SQL, {"item_id": item_id}).fetchone()
     if row is None or draft is None:  # pragma: no cover - a ready item has both, under the lock
