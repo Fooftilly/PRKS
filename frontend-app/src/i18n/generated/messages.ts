@@ -2416,6 +2416,8 @@ export interface MessageParams {
   'settings.animations.help': never
   'settings.animations.on': never
   'settings.animations.reduced': never
+  'settings.animations.stopButton': never
+  'settings.animations.stopButtonHint': never
   'settings.animations.system': never
   'settings.backup.choose': never
   'settings.backup.chooseFirst': never

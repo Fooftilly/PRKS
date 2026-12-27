@@ -7,7 +7,9 @@
     "system": "Follow the system",
     "on": "On",
     "reduced": "Reduced",
-    "help": "Reduced keeps pictures still and changes pages without movement."
+    "help": "Reduced keeps pictures still and changes pages without movement.",
+    "stopButton": "Show “Stop animations” below moving pictures",
+    "stopButtonHint": "When this is off, you can still stop the movement here, with Reduced."
   },
   "language": {
     "legend": "Language",
