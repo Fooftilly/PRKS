@@ -403,6 +403,14 @@
                         kept = filter('');
                         root.prksRestoreRouteState(filterCtx, b, 1);
                         assertEq('a page drawn again gets its filter back', kept.value, 'new');
+
+                        const pane = { scrollTop: 900 };
+                        const personCtx = tileCtx('tile-person', pane);
+                        const person = function (id) { return parse('#/people/' + id); };
+                        root.prksCaptureCurrentRouteState(person('P-1'), personCtx);
+                        root.prksNoteRouteArrival(personCtx, person('P-1'), person('P-2'), {});
+                        root.prksRestoreRouteState(personCtx, person('P-2'), 1);
+                        assertEq('the page of the next person starts at the top', pane.scrollTop, 0);
                     }
                 }
             }

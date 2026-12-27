@@ -454,11 +454,11 @@
         });
     }
 
-    /** One folder follows another in the same boxes, which keep the scroll place of the first. */
+    /** One folder or person follows another in the same boxes, which keep the scroll place of the first. */
     function prksStartFreshList(ctx) {
         if (!ctx || !ctx.freshArrival) return;
         const boxes = prksRouteScrollBoxes(ctx);
-        if (boxes[0]) boxes.forEach(function (box) { if (box) box.scrollTop = 0; });
+        if (boxes[0] || ctx.sameKind) boxes.forEach(function (box) { if (box) box.scrollTop = 0; });
     }
 
     function prksRestorePageTab(ctx, tab) {
@@ -492,6 +492,7 @@
     function prksNoteRouteArrival(ctx, prevRoute, route, options) {
         ctx.routeArrival = null;
         ctx.freshArrival = false;
+        ctx.sameKind = !!prevRoute && prevRoute.name === route.name;
         ctx.visit = prksVisitKey(ctx, route.canonicalHash);
         const opts = options || {};
         // A refresh keeps the page, and the user can choose another tab while it runs.
