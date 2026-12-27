@@ -17,6 +17,7 @@ from backend.domain.research import argument_commands, concept_commands, note_co
 from backend.domain.works import work_commands
 from backend.storage.objects import StorageKey
 from tests.pg.test_restore_round_trip import EveryTableRoundTripTests
+from tests.request_keys import test_key
 
 # Rows a returned entry never carries: the ledger, claims, settings, and entries of other surfaces.
 _NOT_CARRIED = {
@@ -165,6 +166,27 @@ class BringBackTests(EveryTableRoundTripTests):
         self.assertEqual(self.bring(archive.path, ("person", ids["ada"])), {"person": 1})
         self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.roles")[0]["n"], 1)
         self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.person_group_members")[0]["n"], 1)
+
+    def test_a_merged_file_stays_retired_after_the_file_it_went_into_is_deleted(self) -> None:
+        ids = self.populate()
+        source, target = ids["first"], self.create(self.put(b"%PDF-survivor"))
+        archive = self.backup()
+        project_commands.delete(self.db, self.ctx, ids["project"])
+        preview = work_commands.merge_preview(self.db, self.ctx, source, target)
+        work_commands.merge_works(self.db, self.ctx, source, target, preview["plan_token"],
+                                  {name: "target" for name in preview["choices"]},
+                                  test_key("POST /api/works/{work_id}/merge"))
+        work_commands.delete(self.db, self.ctx, target)
+        listed = self.contents(archive.path)
+        self.assertEqual([listed[("work", one)]["state"] for one in (source, target)], ["merged", "missing"])
+        self.refuses("library_changed", archive.path, ("work", source))
+        project = ("project", ids["project"])
+        self.assertIn({"kind": "work", "id": target}, listed[project]["needs"])
+        self.bring(archive.path, project)
+        linked = {row["work_id"] for row in self.sql("SELECT work_id FROM prks.research_project_links")}
+        self.assertIn(target, linked)
+        self.assertEqual(self.ids("works"), sorted([target, ids["second"]]))
+        self.assertEqual((work_commands.detail(self.db, self.ctx, source, follow=True) or {}).get("id"), target)
 
     def test_a_credit_on_a_version_that_is_gone_does_not_come_back(self) -> None:
         ids = self.populate()

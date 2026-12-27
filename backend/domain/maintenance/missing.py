@@ -251,13 +251,10 @@ class Comparison:
         entry = self._contents.entries.get(key)
         if key in self._present.changed:
             return (self._age(key, entry) if entry else SAME), entity_id
-        seen = {entity_id}
-        target = self._present.merged.get(key)
-        while target is not None and target not in seen:
-            if (kind, target) in self._present.changed:
-                return MERGED, target
-            seen.add(target)
-            target = self._present.merged.get((kind, target))
+        if key in self._present.merged:
+            # A merged identity stays retired, also when the entry it went into is deleted.
+            target = self._merged_into(key)
+            return MERGED, target[1] if target in self._present.changed else None
         if entry is None or kind not in _UNIQUE_NAMES:
             return MISSING, None
         parent = None
@@ -267,6 +264,13 @@ class Comparison:
                 return MISSING, None  # nothing is in a folder that is missing too
         holder = self._present.names.get((kind, parent, self._present.name_keys.get(entry.title, "")))
         return (MISSING, None) if holder is None else (NAME_TAKEN, holder)
+
+    def _merged_into(self, key: Key) -> Key:
+        seen = {key}
+        while (target := self._present.merged.get(key)) is not None and (key[0], target) not in seen:
+            key = (key[0], target)
+            seen.add(key)
+        return key
 
     def _age(self, key: Key, entry: Entry) -> str:
         mine = self._present.changed[key]
@@ -279,7 +283,8 @@ class Comparison:
     def missing_needs(self, key: Key) -> list[Key]:
         concepts = (self._contents.concept_keys.get(self._present.name_keys.get(name, ""))
                     for name in self._contents.note_concepts.get(key, ()))
-        needs = [*self._contents.needs.get(key, ()), *((CONCEPT, concept) for concept in concepts if concept)]
+        needs = [*map(self._merged_into, self._contents.needs.get(key, ())),
+                 *((CONCEPT, concept) for concept in concepts if concept)]
         return sorted({need for need in needs
                        if need != key and need in self._contents.entries and self.resolve(need)[0] == MISSING})
 
@@ -307,6 +312,10 @@ class Comparison:
             added[key[0]].add(key[1])
             waiting += self.missing_needs(key)
         stands_for = {key: other for key in self._contents.entries if (other := self.resolve(key)[1]) is not None}
+        for key in self._present.merged:
+            kind, target = self._merged_into(key)
+            if target in added[kind]:
+                stands_for[key] = target
         self._share_folders(added[FOLDER], stands_for)
         return Plan({kind: frozenset(ids) for kind, ids in added.items()}, stands_for)
 
