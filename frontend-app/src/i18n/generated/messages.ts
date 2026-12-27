@@ -1458,6 +1458,7 @@ export interface MessageParams {
   'people.detail.birthInvalid': never
   'people.detail.born': { date: string | number }
   'people.detail.browseGroups': never
+  'people.detail.coauthors': { names: string | number }
   'people.detail.couldNotSave': never
   'people.detail.datePlaceholder': never
   'people.detail.dates': never
@@ -1489,7 +1490,6 @@ export interface MessageParams {
   'people.detail.unavailable': never
   'people.detail.unlink': { role: string | number; title: string | number }
   'people.detail.wikipedia': never
-  'people.detail.with': { names: string | number }
   'people.discard.message': never
   'people.discard.title': never
   'people.index.empty': never

@@ -24,7 +24,6 @@
   },
   "detail": {
     "unavailable": "Person not available offline",
-    "with": "with {{names}}",
     "notFound": "Person not found",
     "editProfile": "Edit profile",
     "identity": "Identity",
@@ -62,6 +61,7 @@
     "lastNameRequired": "Last name is required.",
     "birthInvalid": "Enter a valid birth date.",
     "deathInvalid": "Enter a valid date of death.",
+    "coauthors": "with {{names}}",
     "couldNotSave": "Could not save this profile.",
     "born": "Born {{date}}",
     "died": "Died {{date}}"

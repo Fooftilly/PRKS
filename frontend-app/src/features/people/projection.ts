@@ -193,7 +193,7 @@ export function personWorkCredit(work: PersonWorkItem, personName: string): stri
   // A name that does not match is an older spelling: with one author it can only be this person.
   if (own < 0 && authors.length > 1) return everyone
   const others = authors.filter((_name, index) => index !== Math.max(own, 0))
-  return others.length ? t('people.detail.with', { names: formatters().list(others) }) : ''
+  return others.length ? t('people.detail.coauthors', { names: formatters().list(others) }) : ''
 }
 
 function otherLinkRows(value: string): { label: string; href: string }[] {
