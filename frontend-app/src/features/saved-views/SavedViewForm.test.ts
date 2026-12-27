@@ -58,7 +58,7 @@ async function clickSave(): Promise<void> {
 beforeEach(() => {
   document.body.innerHTML =
     '<div id="saved-view-modal" class="modal hidden">' +
-    '<div id="saved-view-modal-vue" class="modal-body"></div></div><div id="app"></div>'
+    '<div id="saved-view-modal-vue" class="modal-body"></div><div id="saved-view-modal-footer"></div></div><div id="app"></div>'
   h = {
     records: {
       create: vi.fn(async () => ({ id: 'SV-NEW' })),

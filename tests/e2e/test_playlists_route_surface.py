@@ -1,7 +1,7 @@
 """Playlists index/detail keeps its Vue host across a same-tab refresh.
 
 Uses the real workspace coordinator (prksRenderTabRoute), not only the session
-bridge. Also checks the empty-index New playlist control (#84).
+bridge. Also checks the empty-index New Playlist control (#84).
 """
 from __future__ import annotations
 
@@ -129,12 +129,12 @@ class PlaylistsRouteSurfaceTests(unittest.TestCase):
         page.locator("[data-pl-rename-cancel]").click()
         title = page.locator("#prks-playlist-edit-title")
         title.fill("Draft title")
-        toggle.click()
+        page.evaluate("() => { prksNavigate('#/playlists'); }")
         page.locator("#prks-modal-confirm-cancel").click()
         self.assertEqual(title.input_value(), "Draft title")
         toggle.click()
-        page.locator("#prks-modal-confirm-ok").click()
         title.wait_for(state="detached")
+        page.locator(".prks-page-title", has_text="Draft title").wait_for()
         self.assertEqual(toggle.get_attribute("aria-expanded"), "false")
 
     def test_detail_host_survives_same_tab_refresh(self):
@@ -180,6 +180,19 @@ class PlaylistsRouteSurfaceTests(unittest.TestCase):
             arg=before_generation,
             timeout=15000,
         )
+
+    def test_done_saves_the_fields_of_a_playlist(self):
+        from playwright.sync_api import expect
+
+        server, page = self.start()
+        page.evaluate("id => { prksNavigate('#/playlists/' + id); }", server.ids["playlist_a"])
+        page.locator("#prks-playlist-edit-btn").click()
+        page.locator("#prks-playlist-edit-title").fill("Lectures in order")
+        page.locator("#prks-playlist-edit-btn").click()
+        expect(page.locator(".prks-playlist-detail .prks-page-title")).to_have_text("Lectures in order")
+        expect(page.locator("#prks-playlist-edit-title")).to_have_count(0)
+        page.reload()
+        expect(page.locator(".prks-playlist-detail .prks-page-title")).to_have_text("Lectures in order")
 
     def test_untrusted_legacy_url_and_tag_colors_render_without_injected_css(self):
         """Exercise the real classic renderers in Chromium, without source evaluation."""
@@ -252,8 +265,8 @@ class PlaylistsRouteSurfaceTests(unittest.TestCase):
         page.wait_for_selector("#prks-playlists-empty-new", timeout=15000)
         body = page.locator(".prks-tile--main").inner_text()
         self.assertIn("No playlists yet.", body)
-        self.assertIn("New playlist", page.locator("#prks-playlists-header-new").inner_text())
-        self.assertIn("New playlist", page.locator("#prks-playlists-empty-new").inner_text())
+        self.assertIn("New Playlist", page.locator("#prks-playlists-header-new").inner_text())
+        self.assertIn("New Playlist", page.locator("#prks-playlists-empty-new").inner_text())
         self.assertEqual(page.locator("#prks-playlists-empty-new").count(), 1)
 
     def test_secondary_new_playlist_navigates_only_that_owner(self):

@@ -292,7 +292,7 @@ describe('Playlists route surface', () => {
     expect(mainHost.querySelector('#prks-playlists-header-new')).not.toBeNull()
     expect(mainHost.textContent).not.toContain('No playlists yet.')
     expect(sideHost.textContent).toContain('No playlists yet.')
-    expect(sideHost.querySelector('#prks-playlists-empty-new')?.textContent).toContain('New playlist')
+    expect(sideHost.querySelector('#prks-playlists-empty-new')?.textContent).toContain('New Playlist')
     expect(sideHost.querySelector('#prks-playlists-header-new')).not.toBeNull()
     sideHost.querySelector<HTMLButtonElement>('#prks-playlists-empty-new')?.click()
     expect(window.prksOpenNewPlaylistModalFromPlaylistsPage).toHaveBeenCalledOnce()

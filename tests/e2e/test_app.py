@@ -411,7 +411,7 @@ class AppShellAndNavigationTests(_BrowserE2E):
             "#/concepts": ["New Concept"],
             f"#/concepts/{concept}": ["Rename", "Edit"],
             "#/views": ["Edit"],
-            "#/playlists": ["New playlist"],
+            "#/playlists": ["New Playlist"],
             "#/people": ["New Person"],
             "#/people/groups": ["New Group"],
         }
@@ -10722,7 +10722,6 @@ _GALLERY_SECTIONS = (
     "typography",
     "surfaces",
     "buttons",
-    "entity-choice",
     "icon-buttons",
     "fields",
     "segmented",
@@ -18923,7 +18922,10 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         page.locator("#prks-ribbon-new-more").click()
         page.wait_for_selector("#prks-create-menu:not([hidden])")
         labels = [t.strip() for t in page.locator("#prks-create-menu [role='menuitem']").all_text_contents()]
-        self.assertEqual(labels, ["New File", "New Folder", "New Person", "New Group", "New Project", "Import PDFs or citations"])
+        self.assertEqual(labels, [
+            "New File", "New Folder", "New Playlist", "New Person", "New Group", "New Project", "New Concept",
+            "New Position", "New Argument", "Import PDFs or citations",
+        ])
         page.keyboard.press("ArrowDown")
         page.keyboard.press("Enter")
         page.wait_for_selector("#folder-modal:not(.hidden)")

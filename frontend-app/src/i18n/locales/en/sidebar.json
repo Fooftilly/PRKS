@@ -35,7 +35,7 @@
     "title": "Playlists",
     "hint": "How to create a playlist",
     "lede": "Ordered collections of videos (courses, lecture series). Open a playlist to reorder items or add new videos.",
-    "new": "New playlist"
+    "new": "New Playlist"
   },
   "playlist": {
     "fallback": "Playlist",

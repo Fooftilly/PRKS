@@ -10,6 +10,8 @@ export interface ArgumentCreation {
   target?: { type: 'position' | 'argument'; id: string; verdict?: string }
   failure: { title: string; fallback: string }
   tabId: string | undefined
+  /** Shows the record; the default is the pane of `tabId`. */
+  open?: (hash: string) => void
   /** The page that asked still owns its pane. */
   current: () => boolean
 }
@@ -29,7 +31,7 @@ export async function createArgumentEntry(request: ArgumentCreation): Promise<vo
   const { kind, target, current } = request
   const prompt = window.prksPromptTextDialog
   if (typeof prompt !== 'function') return
-  const name = String(await prompt({ title: request.title, okLabel: t('arguments.dialog.create') }) ?? '').trim()
+  const name = String(await prompt({ title: request.title, requiredField: t('common.field.name'), okLabel: t('arguments.dialog.create') }) ?? '').trim()
   if (!name || !current()) return
   const choice = await chooseForSameName(name, window.fetchArguments, {
     title: t('arguments.dialog.sameNameTitle'),
@@ -59,7 +61,19 @@ export async function createArgumentEntry(request: ArgumentCreation): Promise<vo
       return
     }
   }
-  if (id && current() && typeof window.prksNavigate === 'function') {
-    window.prksNavigate(`#/arguments/${encodeURIComponent(id)}`, { tabId: request.tabId })
-  }
+  if (!id || !current()) return
+  if (!('open' in choice)) newEntry = id
+  const hash = `#/arguments/${encodeURIComponent(id)}`
+  if (request.open) request.open(hash)
+  else window.prksNavigate?.(hash, { tabId: request.tabId })
+}
+
+/** The entry that was just created here, until its detail page shows. */
+let newEntry = ''
+
+/** Whether this detail page is the first one after its entry was created, so its form opens. */
+export function takeNewArgumentEntry(id: string): boolean {
+  if (newEntry === '' || newEntry !== id) return false
+  newEntry = ''
+  return true
 }
