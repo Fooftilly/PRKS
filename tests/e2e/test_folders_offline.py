@@ -639,13 +639,22 @@ class FoldersOfflineTests(unittest.TestCase):
 
         wait_for_async(page, "() => prksSync.store.listOperations().then(rows => !rows.length)",
                        message='the folder edit did not leave the queue')
+        page.wait_for_function("() => prksOfflineRuntimeState() === 'online'")
+
+        def both_pages():
+            self.detail(page, ids['folder_parent'])
+            self.heading(page, 'Tidal flats')
+            self.detail(page, ids['folder_child'])
+            self.heading(page, FOLDER_CHILD_TITLE)
+            page.locator('#panel-content', has_text='Parent: Tidal flats').wait_for()
+
+        # A copy read between the edit and its answer is dropped, so both are read again first.
+        both_pages()
+        for folder in ('folder_parent', 'folder_child'):
+            o._wait_entity_cached(page, 'folder', ids[folder])
         context.set_offline(True)
         page.wait_for_function("() => prksOfflineRuntimeState() !== 'online'")
-        self.detail(page, ids['folder_parent'])
-        self.heading(page, 'Tidal flats')
-        self.detail(page, ids['folder_child'])
-        self.heading(page, FOLDER_CHILD_TITLE)
-        page.locator('#panel-content', has_text='Parent: Tidal flats').wait_for()
+        both_pages()
 
     def test_folder_edit_keeps_typed_text_and_refuses_a_taken_name(self):
         server, page, _context, _c = self.start()
