@@ -45,6 +45,8 @@
     "pdfBack": "Go back by one screen",
     "pdfFirst": "First page",
     "pdfLast": "Last page",
+    "pdfPlaceBack": "Go back to the place in the PDF before a link, a search result or another jump",
+    "pdfPlaceForward": "Go forward again",
     "bold": "Bold",
     "italic": "Italic",
     "heading": "Heading, one level smaller each time",

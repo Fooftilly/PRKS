@@ -272,7 +272,8 @@
 }
 
 /* The menu copies of the controls that a narrow toolbar has no room for. */
-.prks-pdf-toolbar__compact {
+.prks-pdf-toolbar__compact,
+.prks-pdf-toolbar__compact-tools {
     display: none;
     flex-direction: column;
     gap: 2px;
@@ -391,6 +392,44 @@
         max-width: 5.5rem;
         min-width: 2.5rem;
         flex-basis: 2.5rem;
+    }
+}
+
+/* A finger needs the height. The width grows only where Pointer and Pan are in More. */
+@media (any-pointer: coarse) {
+    .prks-pdf-toolbar button,
+    .prks-pdf-toolbar__menu button,
+    .prks-pdf-search button {
+        min-height: 44px;
+    }
+
+    .prks-pdf-toolbar__page-input,
+    .prks-pdf-search__query {
+        height: 44px;
+        min-height: 44px;
+    }
+
+    @container (max-width: 520px) {
+        .prks-pdf-toolbar__tools--in-more {
+            display: none;
+        }
+
+        .prks-pdf-toolbar__compact-tools {
+            display: flex;
+        }
+
+        .prks-pdf-toolbar__group > button,
+        .prks-pdf-toolbar__more > button {
+            min-width: 40px;
+        }
+
+        .prks-pdf-toolbar__page-input {
+            min-width: 32px;
+        }
+
+        .prks-pdf-toolbar button.prks-pdf-toolbar__page-position {
+            min-width: 28px;
+        }
     }
 }
 
@@ -724,4 +763,190 @@
     pointer-events: none;
     border: 1px dashed var(--accent, #4f46e5);
     background: color-mix(in srgb, var(--accent, #4f46e5) 12%, transparent);
+}
+
+.prks-pdf-back {
+    position: absolute;
+    z-index: 3;
+    top: 8px;
+    left: 8px;
+}
+
+.prks-pdf-stage:has(> .prks-pdf-outline:not([hidden])) .prks-pdf-back {
+    left: calc(var(--prks-pdf-outline-width) + 8px);
+}
+
+/* The find bar takes the top of a narrow reader. */
+.prks-pdf-stage:has(> .prks-pdf-search:not([hidden])) .prks-pdf-back {
+    top: auto;
+    bottom: 8px;
+}
+
+.prks-pdf-back button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
+    padding: 4px 12px 4px 8px;
+    font: inherit;
+    font-size: 0.8rem;
+    color: var(--text-primary, #1e293b);
+    background: var(--surface, #f8fafc);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: 6px;
+    box-shadow: 0 4px 16px rgba(15, 23, 42, 0.18);
+    cursor: pointer;
+}
+
+.prks-pdf-back button:hover {
+    border-color: var(--text-tertiary, #94a3b8);
+}
+
+.prks-pdf-back button:focus-visible {
+    outline: 2px solid var(--focus-ring, #6d6cf7);
+    outline-offset: 2px;
+}
+
+@media (any-pointer: coarse) {
+    .prks-pdf-back button {
+        min-height: 44px;
+    }
+}
+
+.prks-pdf-scan {
+    position: absolute;
+    z-index: 3;
+    bottom: 12px;
+    left: 50%;
+    translate: -50% 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 4px 8px;
+    width: max-content;
+    max-width: calc(100% - 24px);
+    box-sizing: border-box;
+    padding: 6px 12px;
+    color: var(--text-primary, #1e293b);
+    font-size: 0.8rem;
+    background: var(--surface, #f8fafc);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: 6px;
+    box-shadow: 0 4px 16px rgba(15, 23, 42, 0.18);
+}
+
+.prks-pdf-scan:empty {
+    visibility: hidden;
+}
+
+/* The region can start under the notice. */
+.prks-pdf-scan[data-prks-drawing] {
+    z-index: 61;
+    pointer-events: none;
+}
+
+.prks-pdf-scan p {
+    margin: 0;
+}
+
+.prks-pdf-scan button {
+    min-height: 32px;
+    padding: 4px 10px;
+    font: inherit;
+    font-weight: 600;
+    color: inherit;
+    background: none;
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.prks-pdf-scan button:hover {
+    border-color: var(--text-tertiary, #94a3b8);
+}
+
+.prks-pdf-scan button:focus-visible {
+    outline: 2px solid var(--focus-ring, #6d6cf7);
+    outline-offset: 2px;
+}
+
+@media (any-pointer: coarse) {
+    .prks-pdf-scan button {
+        min-height: 44px;
+    }
+}
+
+.prks-pdf-outline__item[aria-current] > .prks-pdf-outline__row {
+    background: var(--surface-selected, #e0e7ff);
+    box-shadow: inset 3px 0 0 var(--accent, #6d6cf7);
+    font-weight: 600;
+}
+
+/* The title attribute shows the whole name for a pointer only. */
+.prks-pdf-outline__item:focus-visible > .prks-pdf-outline__row > .prks-pdf-outline__title {
+    white-space: normal;
+}
+
+/* The page colors change only what the screen shows. One layer or filter for the whole page keeps text, markup and
+   results of Find in the contrast that they have on white. */
+.prks-pdf-viewport[data-prks-page-color='warm'] .prks-pdf-page {
+    background: #fff;
+    isolation: isolate;
+}
+
+.prks-pdf-viewport[data-prks-page-color='warm'] .prks-pdf-page::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: #f6ead3;
+    mix-blend-mode: multiply;
+}
+
+.prks-pdf-viewport[data-prks-page-color='dark'] .prks-pdf-page {
+    background: #fff;
+    filter: invert(0.88) hue-rotate(180deg);
+}
+
+@media print {
+    .prks-pdf-viewport .prks-pdf-page {
+        filter: none;
+    }
+
+    .prks-pdf-viewport .prks-pdf-page::after {
+        display: none;
+    }
+}
+
+.prks-pdf-toolbar__colors {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.prks-pdf-toolbar__colors button {
+    gap: 8px;
+}
+
+.prks-pdf-toolbar__colors button[aria-checked='true'] {
+    border-color: var(--accent, #6d6cf7);
+    background: var(--surface-selected, #e0e7ff);
+    font-weight: 600;
+}
+
+.prks-pdf-toolbar__swatch {
+    width: 14px;
+    height: 14px;
+    border: 1px solid var(--text-tertiary, #64748b);
+    border-radius: 3px;
+    background: #fff;
+}
+
+.prks-pdf-toolbar__swatch[data-color='warm'] {
+    background: #f6ead3;
+}
+
+.prks-pdf-toolbar__swatch[data-color='dark'] {
+    background: #1f1f1f;
 }

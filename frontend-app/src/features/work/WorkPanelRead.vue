@@ -171,6 +171,9 @@ function publisherHref(value: string): string {
       <a v-if="model.display.sourceUrlHref" :href="model.display.sourceUrlHref" target="_blank" rel="noopener noreferrer">{{ model.display.sourceUrl }}</a>
       <template v-else> {{ model.display.sourceUrl }}</template>
     </p>
+    <p v-if="model.editor.pdfWithoutText" class="meta-row" data-prks-role="work-pdf-without-text">
+      {{ t('work.panel.pdfWithoutText') }}
+    </p>
     <p v-if="model.display.abstract" class="meta-row"><strong>{{ t('work.panel.abstract') }}</strong> {{ model.display.abstract }}</p>
     <p
       v-if="!model.display.hasBibliographicText"

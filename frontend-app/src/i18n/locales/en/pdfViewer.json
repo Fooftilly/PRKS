@@ -6,5 +6,16 @@
   "highlight": "Highlight",
   "underline": "Underline",
   "undo": "Undo",
-  "redo": "Redo"
+  "redo": "Redo",
+  "backToPage": "Back to page {{page}}",
+  "backKeys": "Back to the place before the jump (Alt+Left arrow)",
+  "pageColor": "Page color",
+  "pageColorWhite": "White",
+  "pageColorWarm": "Warm",
+  "pageColorDark": "Dark",
+  "scan": "This PDF is a scan without text.",
+  "blankPage": "This page has no text to select.",
+  "pagesWithoutText_one": "{{without}} of {{count}} page has no text",
+  "pagesWithoutText_other": "{{without}} of {{count}} pages have no text",
+  "drawRegion": "Drag a rectangle on the page. Esc cancels."
 }

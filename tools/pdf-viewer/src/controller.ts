@@ -16,7 +16,7 @@ type ReadyApi = {
     fitWidth: () => void;
     fitPage: () => void;
     setZoom: (zoom: ReaderZoom) => void;
-    goToPage: (pageNumber: number) => void;
+    goToPage: (pageNumber: number, options?: { jump?: boolean }) => void;
     getCurrentPage: () => number;
     getPageCount: () => number;
     setInteractionMode: (mode: InteractionMode) => void;
@@ -381,7 +381,7 @@ export class ViewerController {
             fitWidth: () => need().fitWidth(),
             fitPage: () => need().fitPage(),
             setZoom: (zoom) => need().setZoom(zoom),
-            goToPage: (pageNumber) => need().goToPage(pageNumber),
+            goToPage: (pageNumber, options) => need().goToPage(pageNumber, options),
             getCurrentPage: () => (this.api ? this.api.getCurrentPage() : 1),
             getPageCount: () => (this.api ? this.api.getPageCount() : 0),
             setInteractionMode: (mode) => need().setInteractionMode(mode),

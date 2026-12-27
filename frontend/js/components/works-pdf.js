@@ -780,7 +780,7 @@ function prksOpenAnnotationPopupSession(owner, annId, item, opts) {
             typeof viewer.goToPage === 'function'
         ) {
             try {
-                viewer.goToPage(Number(resolvedPage) + 1);
+                viewer.goToPage(Number(resolvedPage) + 1, { jump: true });
             } catch (_eNav) {}
         }
         if (typeof viewer.selectAnnotation === 'function') {
@@ -1103,8 +1103,60 @@ function prksPdfToolbarLabels() {
         underline: prksI18n.t('pdfViewer.underline'),
         undo: prksI18n.t('pdfViewer.undo'),
         redo: prksI18n.t('pdfViewer.redo'),
+        backToPage: page => prksI18n.t('pdfViewer.backToPage', { page }),
+        backKeys: prksI18n.t('pdfViewer.backKeys'),
+        scan: prksI18n.t('pdfViewer.scan'),
+        blankPage: prksI18n.t('pdfViewer.blankPage'),
+        pagesWithoutText: (without, count) => prksI18n.t('pdfViewer.pagesWithoutText', { without, count }),
+        transcribeRegion: prksI18n.t('passages.region.action'),
+        drawRegion: prksI18n.t('pdfViewer.drawRegion'),
+        closeNotice: prksI18n.t('common.close'),
+        pageColor: prksI18n.t('pdfViewer.pageColor'),
+        pageColors: {
+            white: prksI18n.t('pdfViewer.pageColorWhite'),
+            warm: prksI18n.t('pdfViewer.pageColorWarm'),
+            dark: prksI18n.t('pdfViewer.pageColorDark'),
+        },
     };
 }
+
+const PRKS_PDF_PAGE_COLOR_KEY = 'prks.pdfPageColor';
+
+/** The page color of every open reader on this device, one for the light and one for the dark theme. */
+const prksPdfPageColor = (function () {
+    const scheme = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+    const listeners = new Set();
+    const tell = () => listeners.forEach(listener => listener());
+    if (scheme) scheme.addEventListener('change', tell);
+    const theme = function () {
+        const chosen = document.documentElement.getAttribute('data-theme');
+        return chosen === 'dark' || (chosen !== 'light' && scheme && scheme.matches) ? 'dark' : 'light';
+    };
+    const stored = function () {
+        try {
+            const value = JSON.parse(localStorage.getItem(PRKS_PDF_PAGE_COLOR_KEY));
+            return value && typeof value === 'object' ? value : {};
+        } catch (_e) {
+            return {};
+        }
+    };
+    return {
+        read() {
+            const color = stored()[theme()];
+            return color === 'warm' || color === 'dark' ? color : 'white';
+        },
+        write(color) {
+            try {
+                localStorage.setItem(PRKS_PDF_PAGE_COLOR_KEY, JSON.stringify({ ...stored(), [theme()]: color }));
+            } catch (_e) { /* A device without storage shows white pages. */ }
+            tell();
+        },
+        subscribe(listener) {
+            listeners.add(listener);
+            return () => listeners.delete(listener);
+        },
+    };
+})();
 
 /**
  * Rows for CodeMirror hints: { id, displayText } from the current annotation list cache.
@@ -1121,6 +1173,7 @@ window.prksMountPdfPreview = function (target, src, title) {
         mode: 'preview',
         documentTitle: title || 'Document',
         toolbarLabels: prksPdfToolbarLabels(),
+        pageColor: prksPdfPageColor,
         onError: (err) => console.error('PDF preview failed', err),
     });
 };
@@ -2761,7 +2814,7 @@ function prksShowPassagePageIn(ctx, runtime, assetId, pageIndex, source) {
         named !== (recorded ? shown.source_sha256 : shown.document_version)) return false;
     if (!Number.isSafeInteger(pageIndex) || pageIndex < 0) return false;
     void prksRevealWorkPdf(ctx);
-    viewer.goToPage(pageIndex + 1);
+    viewer.goToPage(pageIndex + 1, { jump: true });
     return true;
 }
 
@@ -2832,6 +2885,7 @@ function prksPdfViewerOptions(ctx, work, runtime, generation) {
         documentTypeColor: typeMeta && typeMeta.color ? typeMeta.color : undefined,
         documentTypeBorder: typeMeta && typeMeta.border ? typeMeta.border : undefined,
         toolbarLabels: prksPdfToolbarLabels(),
+        pageColor: prksPdfPageColor,
         initialZoom: (runtime.pageSession && runtime.pageSession.zoom) || undefined,
         onPageChange: (info) => lastPage()?.onPageChange(info),
         onZoomChange: (zoom) => lastPage()?.onZoomChange(zoom),
@@ -2847,6 +2901,13 @@ function prksPdfViewerOptions(ctx, work, runtime, generation) {
         onPassageCaptureRequest: prksPdfPassageCaptureRequest(ctx, work, runtime, generation),
         passageCaptureLabel: prksI18n.t('passages.capture.action'),
         passageCaptureBusyLabel: prksI18n.t('passages.capture.busy'),
+        onTranscribeRegionRequest: function () {
+            const assetId = prksPdfAssetId(runtime.viewerFilePath);
+            void window.prksBeginPdfPassageRegion(ctx.tabId, generation, work.id, assetId).then(function (outcome) {
+                if (outcome !== 'unavailable' || !prksPdfPaneShown(ctx, generation)) return;
+                void prksAlertDialog({ title: prksI18n.t('passages.region.action'), message: prksI18n.t('passages.notShown') });
+            });
+        },
         onPassageProjectRequest: prksPdfPassageProjectRequest(ctx, work, runtime, generation),
         passageProjectLabel: prksI18n.t('passages.capture.toProject'),
         onError: (err) => console.error('PDF viewer failed', err),

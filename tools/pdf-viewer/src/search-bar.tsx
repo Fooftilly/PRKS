@@ -8,7 +8,10 @@ import {
     searchCommitScope,
     type PdfSearchFlightSlot,
 } from './search-commit';
-import { pdfSearchBarView, type PdfSearchBarSettlement } from './search-bar-view';
+import { useReadingPlaces } from './reading-places';
+import { emptySearchNote, pdfSearchBarView, type PdfSearchBarSettlement } from './search-bar-view';
+import { useTextGap } from './scan-notice';
+import { TOOLBAR_LABELS, type ToolbarLabels } from './toolbar-labels';
 
 function returnFocusToPages(form: HTMLFormElement | null) {
     if (!form || !form.contains(document.activeElement)) return;
@@ -25,12 +28,17 @@ export function PdfSearchBar({
     controller,
     ownerTabId,
     ownerGeneration,
+    labels = TOOLBAR_LABELS,
+    onTranscribe,
 }: {
     controller: ViewerController;
     ownerTabId?: string;
     ownerGeneration?: number | string;
+    labels?: ToolbarLabels;
+    onTranscribe?: () => void;
 }) {
     const search = useSearch();
+    const places = useReadingPlaces();
     const state = useSearchState((s) => ({
         loading: s.status === 'searching',
         total: s.hitCount,
@@ -109,12 +117,12 @@ export function PdfSearchBar({
 
     const next = () => {
         if (controller.hasSearchDriver()) controller.emitSearchNext();
-        else search.nextHit();
+        else places.jump(() => search.nextHit(), true);
     };
 
     const previous = () => {
         if (controller.hasSearchDriver()) controller.emitSearchPrevious();
-        else search.previousHit();
+        else places.jump(() => search.previousHit(), true);
     };
 
     const onDraft = (value: string) => {
@@ -133,7 +141,7 @@ export function PdfSearchBar({
         commitPdfSearch({
             query: value,
             epoch: 0,
-            scope: searchCommitScope(search),
+            scope: searchCommitScope(search, (move) => places.jump(move, true)),
             beginSeq: () => ++seq.current,
             currentSeq: () => seq.current,
             settle: () => {},
@@ -163,6 +171,8 @@ export function PdfSearchBar({
         pending,
         followRuntime: controller.hasSearchDriver(),
     });
+    const gap = useTextGap(open && !!view.empty);
+    const { label, note } = view.empty ? emptySearchNote(gap, labels) : { label: view.label, note: '' };
     const owner = ownerTabId ? String(ownerTabId) : '';
     const generation =
         ownerGeneration == null || ownerGeneration === '' ? '' : String(ownerGeneration);
@@ -195,8 +205,21 @@ export function PdfSearchBar({
                 onKeyDown={onKeyDown}
             />
             <span id={countId} className="prks-pdf-search__count" aria-live="polite">
-                {view.label}
+                {label}
+                {label && note ? '. ' : ''}
+                {note}
             </span>
+            {note && onTranscribe ? (
+                <button
+                    type="button"
+                    onClick={() => {
+                        close();
+                        onTranscribe();
+                    }}
+                >
+                    {labels.transcribeRegion}
+                </button>
+            ) : null}
             <button type="button" aria-label="Previous match" disabled={view.matchesDisabled} onClick={previous}>
                 Previous
             </button>

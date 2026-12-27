@@ -8844,6 +8844,11 @@ export interface components {
             merged_from?: string;
             /** Pages */
             pages: string | null;
+            /**
+             * Pdf Without Text
+             * @description True when PRKS read the managed PDF and found no text, as in a scan; false until it was read.
+             */
+            pdf_without_text: boolean;
             /** Playlist Id */
             playlist_id: string | null;
             /** Playlist Title */

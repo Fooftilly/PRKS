@@ -96,6 +96,7 @@
     "sourceUrlLabel": "Original URL:",
     "abstract": "Abstract:",
     "noMetadata": "No metadata available.",
+    "pdfWithoutText": "Scan without text. Search does not find its content.",
     "noPeople": "No persons linked.",
     "profile": "Profile: {{name}}",
     "noTags": "No tags yet.",
