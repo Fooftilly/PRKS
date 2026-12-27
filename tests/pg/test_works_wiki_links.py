@@ -287,6 +287,18 @@ class AnswerTests(AnswerAssertions, WikiLinkTestCase):
                                    self.link("people", "kant2", "Other Kant"),
                                    self.link("people", "solo", " Solo"))))
 
+    def test_a_link_with_an_id_shows_the_present_name(self) -> None:
+        work_id = works_fixtures.add_work(self.db, self.ctx, self.storage, "New title")
+        person_id = people_fixtures.add_person(self.db, self.ctx, "Ada", "Lovelace")
+        for text, expected in (
+                (f"[[work:{work_id}|Old title]]", link("works", work_id, "New title")),
+                (f"[[person:{person_id}|A. L.]]", link("people", person_id, "Ada Lovelace")),
+                (f"[[work:{work_id}]]", link("works", work_id, "New title")),
+                ("[[work:W-NONE|Gone]]", _UNRESOLVED.format(raw="work:W-NONE|Gone"))):
+            with self.subTest(text=text):
+                self.assertEqual(library_query(self.db, self.ctx, lambda scope, text=text: wiki_links.render(scope, text)),
+                                 expected)
+
     def test_a_work_wins_over_a_person_and_the_first_row_wins(self) -> None:
         self.seed()
         self.assertEqual(self.render("[[Shared]] [[{shared_p}]] [[Alpha]] [[{alpha2}]] [[Kant]]"),

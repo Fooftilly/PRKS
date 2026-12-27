@@ -248,18 +248,15 @@ export async function mountWorkDetail(
         try {
           const works = fetchWorks ? await fetchWorks({ signal: routeSignal } as never) : []
           if (!isCurrent()) return
-          const titleMap = classic('prksBuildWorkTitleLowerToIdMap')
+          const workMap = classic('prksBuildWikiWorkMap')
           const wikiList = classic('prksBuildWikiAutocompleteWorkList')
-          if (ctx.setResource && titleMap && wikiList) {
-            ctx.setResource('wikiTitleMap', titleMap(works as never))
+          if (ctx.setResource && workMap && wikiList) {
+            ctx.setResource('wikiWorkMap', workMap(works as never))
             ctx.setResource('wikiWorkList', wikiList(works as never))
           }
         } catch {
           if (!isCurrent()) return
-          if (ctx.setResource) {
-            ctx.setResource('wikiTitleMap', {})
-            ctx.setResource('wikiWorkList', [])
-          }
+          if (ctx.setResource) ctx.setResource('wikiWorkList', [])
         }
         const fetchPeople = classic('prksOfflinePeopleFetch')
         try {

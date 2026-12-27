@@ -786,6 +786,16 @@ Tiling:
 - stacked mode has no visible tile chrome, and no separator
 - at most 4 TabContexts are ever mounted at once (1 Main + 3 Secondary); the cap is enforced predictably (see below), not silently
 
+**Suggestions after `[[`.** The list has the look of the app's other lists: at most eight rows, each with the icon of its kind, the name in full on up to two lines, and a second line that tells records of the same name apart (author and year, or the Folder). Without a query, the files opened last come first. A chosen file or person is written with its id (`[[work:W-…|Title]]`), so the link stays when the title changes and the preview shows the present title. A plain title that several files have opens the search for it, marked `(?)`.
+
+**Text of the preview.** The Aa button opens one menu with Font (Inter, Serif, Mono), Size (Small, Normal, Large) and Line width (Full, 70 letters). The choice applies at once to the preview of every note on the device and keeps the reading position. It changes neither the editor's source, nor other Markdown in the app, nor paper. Serif and Mono are system fonts with the Latin and Cyrillic letters of Serbo-Croatian.
+
+### Print
+
+Paper gets the content of the focused page and nothing of the app: no navigation, tabs, toolbars, buttons or fields. The content runs over as many sheets as it needs, in the light tokens also when the app is dark. A Work prints its title, a source line (authors, year, where it was published) and its whole Research Notes, saved or not, without the PDF. An open dialog prints as it is on the screen.
+
+A new control that is not a `button`, a form field, a `nav` or a `toolbar` MUST be added to the print rules in `style.css`.
+
 ### Find in Research Notes
 
 Tab and Shift+Tab leave the editor and never change the note. Ctrl/Cmd+] and Ctrl/Cmd+[ indent a line or a list item. The Notes help and the list of keyboard shortcuts name these keys.

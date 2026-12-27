@@ -145,12 +145,13 @@ record('Create picker does not insert nested/bogus references',
 // Later wiki/PDF passes must only touch original text, never a generated
 // Concept name containing [[Work]] or [[pdf:id]] delimiters.
 global.prksReplaceResearchRefs = api.prksReplaceResearchRefs;
+const works = (title, id) => ({ titles: new Map([[title, [id]]]), names: new Map([[id, title]]) });
 const innerName = 'Compare [[Hamlet]]';
 const innerMarker = workApi.prksFormatConceptMarkup(innerName);
 for (const found of [true, false]) {
     const preview = workApi.prksRenderResearchNotesLinks(innerMarker,
         { concepts: found ? [{ id: 'C-COMPARE', name: innerName }] : [] },
-        { hamlet: 'W-HAMLET' });
+        works('hamlet', 'W-HAMLET'));
     record((found ? 'resolved' : 'unresolved') + ' Concept label cannot create nested Work link',
         preview.includes(innerName) &&
         !preview.includes('#/works/W-HAMLET') &&
@@ -159,16 +160,16 @@ for (const found of [true, false]) {
 const pdfName = 'Compare [[pdf:A-PDF]]';
 const pdfPreview = workApi.prksRenderResearchNotesLinks(
     workApi.prksFormatConceptMarkup(pdfName),
-    { concepts: [{ id: 'C-PDF', name: pdfName }] }, {});
+    { concepts: [{ id: 'C-PDF', name: pdfName }] }, null);
 record('Concept label cannot create a nested PDF annotation link',
     pdfPreview.includes(pdfName) && !pdfPreview.includes('wiki-link-pdf-ann'));
 const literalMarkers = '\\[[concept-encoded:Test%20One]] and `[[concept-encoded:Test%20One]]`';
 const literalPreview = workApi.prksRenderResearchNotesLinks(
-    literalMarkers, { concepts: [] }, { 'concept-encoded:test%20one': 'W-WRONG' });
+    literalMarkers, { concepts: [] }, works('concept-encoded:test%20one', 'W-WRONG'));
 record('escaped and inline-code encoded markers stay literal in Work preview',
     literalPreview === literalMarkers && !literalPreview.includes('#/works/'));
 const normalPreview = workApi.prksRenderResearchNotesLinks(
-    'A normal [[Hamlet]] reference.', { concepts: [] }, { hamlet: 'W-HAMLET' });
+    'A normal [[Hamlet]] reference.', { concepts: [] }, works('hamlet', 'W-HAMLET'));
 record('ordinary Work wiki markers still resolve', normalPreview.includes('#/works/W-HAMLET'));
 
 rows.forEach(function (r) {

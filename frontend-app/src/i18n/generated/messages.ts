@@ -3502,6 +3502,7 @@ export interface MessageParams {
   'work.notes.help.pdf': never
   'work.notes.help.peopleLinks': never
   'work.notes.help.preview': never
+  'work.notes.help.recordLink': { markup: string | number }
   'work.notes.help.typeAnnotation': { markup: string | number }
   'work.notes.help.typeConcept': { markup: string | number }
   'work.notes.help.typeName': { markup: string | number }
@@ -3509,18 +3510,33 @@ export interface MessageParams {
   'work.notes.helpFallback': never
   'work.notes.helpTitle': never
   'work.notes.helpTooltip': never
+  'work.notes.hintAlias': { name: string | number }
+  'work.notes.hintPerson': never
   'work.notes.insertArgument': never
   'work.notes.insertConcept': never
   'work.notes.line': { number: string | number }
+  'work.notes.look.font': never
+  'work.notes.look.full': never
+  'work.notes.look.inter': never
+  'work.notes.look.large': never
+  'work.notes.look.letters': never
+  'work.notes.look.mono': never
+  'work.notes.look.normal': never
+  'work.notes.look.scope': never
+  'work.notes.look.serif': never
+  'work.notes.look.size': never
+  'work.notes.look.small': never
+  'work.notes.look.title': never
+  'work.notes.look.width': never
   'work.notes.moreTools': never
   'work.notes.nextMatch': never
-  'work.notes.personHint': { name: string | number }
   'work.notes.pickerSearch': never
   'work.notes.previousMatch': never
   'work.notes.refused': never
   'work.notes.resizeHeight': never
   'work.notes.resizeWidth': never
   'work.notes.restored': never
+  'work.notes.sameTitleLink': { count: number }
   'work.notes.saveError': never
   'work.notes.saved': never
   'work.notes.saving': never

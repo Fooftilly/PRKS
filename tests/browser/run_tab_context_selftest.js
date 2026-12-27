@@ -256,7 +256,7 @@ b.registerResource(b.resourceTicket(), {
         disposedGraph += 1;
     },
 });
-b.setResource('wikiTitleMap', { alpha: 'a' });
+b.setResource('wikiWorkMap', { alpha: 'a' });
 b.destroy();
 b.destroy();
 assertEq('destroy B pdf disposer once', disposedB, 1);

@@ -251,6 +251,7 @@ function testNotesToolbarNavigation() {
     sandbox.prksBindNotesToolbar({
         closest: () => null,
         classList: { contains: name => name === 'disabled-for-preview' && preview },
+        querySelector: () => null,
         querySelectorAll: () => buttons,
         setAttribute() {},
         addEventListener(name, fn) { keys[name] = fn; },

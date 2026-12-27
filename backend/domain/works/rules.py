@@ -9,6 +9,7 @@ PostgreSQL Library uses them without importing the SQLite one.
 from __future__ import annotations
 
 import html
+import re
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
@@ -146,6 +147,16 @@ def wiki_link_spans(text: str) -> Iterator[Tuple[int, int, str]]:
         pos = close + 2
 
 
+_RECORD_LINK = re.compile(r"(?:work|person):([WP]-[0-9A-Za-z-]{1,64})(?:\|.*)?")
+
+
+def _wiki_target(inner: str) -> str:
+    """What a marker names: the id of ``[[work:W-…|Title]]`` and ``[[person:P-…|Name]]``, else the whole text."""
+    raw = inner.strip()
+    record = _RECORD_LINK.fullmatch(raw)
+    return record[1] if record else raw
+
+
 def render_wiki_links(
     text: str,
     resolve: Callable[[List[str]], Dict[str, Tuple[str, Any, Any]]],
@@ -161,14 +172,14 @@ def render_wiki_links(
     if not text:
         return ""
     spans = list(wiki_link_spans(text))
-    targets = list(dict.fromkeys(inner.strip() for _, _, inner in spans))
+    targets = list(dict.fromkeys(_wiki_target(inner) for _, _, inner in spans))
     if not targets:
         return text
     resolved = resolve(targets)
 
     def replacement(inner: str) -> str:
         raw = inner.strip()
-        hit = resolved.get(raw)
+        hit = resolved.get(_wiki_target(inner))
         if hit:
             kind, target_id, name = hit
             safe_name = html.escape(str(name or ""), quote=True)

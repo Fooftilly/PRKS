@@ -1,0 +1,79 @@
+import { workCardYearPlain, type PrksWorkCardWork } from '../../components/work-card'
+import { t } from '../../i18n'
+import { projectWorkPanelRead } from '../work/panel-read'
+
+interface PrintedPage {
+  readonly root?: HTMLElement | null
+  getEntity?(kind: string): unknown
+  getResource?(kind: string): unknown
+}
+
+const workDisplay = (work: PrksWorkCardWork) => projectWorkPanelRead({
+  ownerTabId: '', ownerGeneration: 0, workId: String(work.id ?? ''), work: { ...work },
+}).display
+
+interface NotesEditor {
+  value(): string
+  options: { previewRender(markdown: string): string }
+}
+
+/** `David Chalmers, 1995 · Journal of Consciousness Studies 2(3), 200–219` */
+export function printedSourceLine(record: PrksWorkCardWork): string {
+  const work = workDisplay(record)
+  const authors = work.people.filter((person) => person.roleType === 'Author').map((person) => person.displayName)
+  const issue = [work.volume.trim(), work.issue.trim() && `(${work.issue.trim()})`].join('')
+  const container = [work.journal.trim() || work.publisher.trim(), issue].filter(Boolean).join(' ')
+  return [
+    [authors.join(', ') || work.authorText, workCardYearPlain(record)].filter(Boolean).join(', '),
+    [container, work.pages.trim()].filter(Boolean).join(', '),
+  ].filter(Boolean).join(' · ')
+}
+
+function notesHtml(page: PrintedPage): string {
+  const notes = page.getResource?.('workNotes') as { editor?: NotesEditor } | null | undefined
+  const markdown = notes?.editor?.value().trim()
+  return notes?.editor && markdown ? notes.editor.options.previewRender(markdown) : ''
+}
+
+function printedWork(page: PrintedPage, work: PrksWorkCardWork): HTMLElement {
+  const html = notesHtml(page)
+  const article = document.createElement('article')
+  article.className = 'work-print'
+  const title = document.createElement('h1')
+  title.textContent = workDisplay(work).title
+  const source = document.createElement('p')
+  source.className = 'work-print__source'
+  source.textContent = [printedSourceLine(work), html && t('work.surface.researchNotes')].filter(Boolean).join(' · ')
+  const notes = document.createElement('div')
+  notes.className = 'research-md'
+  if (html) notes.innerHTML = html
+  article.append(title, source, notes)
+  return article
+}
+
+/**
+ * Paper gets the content of the focused page (the print rules of `style.css`
+ * apply while `data-prks-print` is set), and for a Work its title, source and
+ * whole notes in place of the reader and the editor. An open dialog prints as
+ * it is on the screen: it can hold what must be kept, such as recovery codes.
+ */
+export function registerPagePrint(host: Window): void {
+  const { documentElement } = host.document
+  let printed: HTMLElement | null = null
+  const clear = () => {
+    printed?.remove()
+    printed = null
+    delete documentElement.dataset.prksPrint
+  }
+  host.addEventListener('beforeprint', () => {
+    clear()
+    const page = host.prksGetFocusedTabContext?.() as PrintedPage | null | undefined
+    if (!page?.root || host.document.querySelector('.modal:not(.hidden)')) return
+    documentElement.dataset.prksPrint = 'page'
+    const work = page.root.querySelector('.work-detail') ? page.getEntity?.('work') as PrksWorkCardWork | null : null
+    if (!work) return
+    printed = printedWork(page, work)
+    page.root.append(printed)
+  })
+  host.addEventListener('afterprint', clear)
+}

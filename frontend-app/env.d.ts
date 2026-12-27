@@ -706,7 +706,7 @@ interface PrksClassicGlobals {
   prksBuildWikiAutocompleteWorkList?: unknown
   prksBuildWikiAutocompletePersonList?: unknown
   prksBuildWikiPersonMap?: unknown
-  prksBuildWorkTitleLowerToIdMap?: unknown
+  prksBuildWikiWorkMap?: unknown
   prksCapturedWorkPanelStill?: (pending: import('./src/features/create-forms/folder-effects').PendingAttach | null | undefined) => boolean
   prksCloseAnnotationDrawer?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner) => boolean
   prksConfirmCreateAnotherPerson?: (name: string, stillApplies?: () => boolean) => Promise<boolean>
