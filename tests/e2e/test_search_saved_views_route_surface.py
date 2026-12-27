@@ -243,7 +243,7 @@ class SearchSavedViewsRouteSurfaceTests(unittest.TestCase):
         self.assertTrue(clear.evaluate("el => el.getBoundingClientRect().right <= innerWidth"))
         self.assertEqual(header.locator(".search-criteria__value, [data-search-clear]").count(), 0)
         self.assertTrue(header.evaluate("""el => {
-            const title = el.querySelector('h2').getBoundingClientRect()
+            const title = el.querySelector('h1').getBoundingClientRect()
             const clear = el.querySelector('[data-search-remove]').getBoundingClientRect()
             return title.right <= clear.left && title.top < clear.bottom && clear.top < title.bottom
         }"""))

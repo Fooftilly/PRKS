@@ -59,7 +59,7 @@ watch(rows, () => {
   <div ref="rootEl" class="types-page" data-prks-types-index>
     <div class="prks-page-header page-header">
       <div class="page-header__title-row">
-        <h2 class="prks-page-title"><PrksIcon name="library" size="nav" />{{ t('types.title') }}</h2>
+        <h1 class="prks-page-title"><PrksIcon name="library" size="nav" />{{ t('types.title') }}</h1>
         <PrksScopeLine v-if="rows.length" :text="typeFileCountLabel(totalFiles)" />
       </div>
     </div>

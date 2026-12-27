@@ -330,10 +330,10 @@ class AppShellAndNavigationTests(_BrowserE2E):
         _expand_research(page)
         page.locator('#prks-nav-research-children a.nav-link[href="#/concepts"]').click()
         page.wait_for_function("() => location.hash === '#/concepts'")
-        page.locator("h2", has_text="Concepts").wait_for()
+        page.locator("h1", has_text="Concepts").wait_for()
         page.locator('#prks-nav-research-children a.nav-link[href="#/graph"]').click()
         page.wait_for_function("() => location.hash === '#/graph' || location.hash.indexOf('#/graph?') === 0")
-        page.locator("h2", has_text="Research Graph").wait_for()
+        page.locator("h1", has_text="Research Graph").wait_for()
 
     def test_single_key_shortcuts(self):
         server, page, _collector = self._start_app()
@@ -479,7 +479,7 @@ class AppShellAndNavigationTests(_BrowserE2E):
         page.wait_for_function("() => location.hash.indexOf('#/works/') === 0")
         page.locator("#prks-command-palette").wait_for(state="hidden")
         self.assertIn(server.ids["work_a"], page.evaluate("() => location.hash"))
-        title = page.locator(".prks-pdf-toolbar__title, h2.page-header--work-title", has_text=WORK_A_TITLE).first
+        title = page.locator(".prks-pdf-toolbar__title, h1.page-header--work-title", has_text=WORK_A_TITLE).first
         title.wait_for()
         # A fractional sliver next to the type badge can pass Playwright's visibility check.
         self.assertGreaterEqual(title.evaluate("el => el.getBoundingClientRect().width"), 40)
@@ -516,7 +516,7 @@ class ResearchNoteConceptGraphTests(_BrowserE2E):
         self.assertTrue(concept_id)
         page.evaluate("(id) => window.prksNavigate('#/concepts/' + encodeURIComponent(id))", concept_id)
         page.wait_for_function("() => location.hash.indexOf('#/concepts/') === 0")
-        page.locator("h2", has_text="Culture Industry").wait_for()
+        page.locator("h1", has_text="Culture Industry").wait_for()
         page.locator("#prks-concept-view-graph").click()
         page.wait_for_function("() => location.hash.indexOf('#/graph') === 0")
         page.wait_for_function(_GRAPH_HAS_NODES)
@@ -798,7 +798,7 @@ class PersonProfileDraftOwnershipTests(_BrowserE2E):
         page.set_viewport_size({"width": 1400, "height": 900})
         header = page.locator(".prks-tile--secondary .prks-people-library__header")
         self.assertTrue(header.evaluate("""el => {
-            const title = el.querySelector('h2').getBoundingClientRect()
+            const title = el.querySelector('h1').getBoundingClientRect()
             const search = el.querySelector('input').getBoundingClientRect()
             return el.clientWidth < 640 && search.top >= title.bottom
         }"""))
@@ -5497,7 +5497,7 @@ class PersonGroupPolishTests(_BrowserE2E):
         page.locator(".group-detail__section-head button", has_text="Manage members").wait_for()
         page.evaluate("id => window.prksNavigate('#/people/' + id)", server.ids["person"])
         page.wait_for_function("() => location.hash.indexOf('#/people/') === 0")
-        page.locator("h2", has_text=PERSON_DISPLAY).wait_for()
+        page.locator("h1", has_text=PERSON_DISPLAY).wait_for()
 
 
 class ResearchGraphContextTests(_BrowserE2E):
@@ -6292,14 +6292,14 @@ class ResearchIndexAndDetailPolishTests(_BrowserE2E):
         )
         page.evaluate("() => window.prksNavigate('#/concepts')")
         page.wait_for_function("() => location.hash === '#/concepts'")
-        page.locator("h2.prks-page-title", has_text="Concepts").wait_for()
+        page.locator("h1.prks-page-title", has_text="Concepts").wait_for()
         self.assertEqual(page.locator("#prks-concept-search").count(), 0)
         self.assertIn("No Concepts yet.", page.locator("#prks-concept-rows").inner_text())
         page.locator("#prks-concept-new-empty").click()
         page.locator("#prks-modal-confirm .prks-modal-prompt__input").fill("Ideology")
         page.locator("#prks-modal-confirm-ok").click()
         page.wait_for_function("() => location.hash.indexOf('#/concepts/') === 0")
-        page.locator("h2.prks-page-title", has_text="Ideology").wait_for()
+        page.locator("h1.prks-page-title", has_text="Ideology").wait_for()
 
     def test_argument_index_search_respects_kind_filter(self):
         server, page, _collector = self._start_app(seed_fn=seed_graph_context_library)
@@ -6356,7 +6356,7 @@ class ResearchIndexAndDetailPolishTests(_BrowserE2E):
         )
         page.evaluate("(id) => window.prksNavigate('#/concepts/' + id)", arg=ids["cultureId"])
         page.wait_for_function("() => location.hash.indexOf('#/concepts/') === 0")
-        page.locator("h2.prks-page-title", has_text="Culture").wait_for()
+        page.locator("h1.prks-page-title", has_text="Culture").wait_for()
 
         for heading in (
             "Definition",
@@ -6365,7 +6365,7 @@ class ResearchIndexAndDetailPolishTests(_BrowserE2E):
             "Subconcepts",
             "Mentioned in research notes",
         ):
-            page.locator(".research-entity__section h3", has_text=heading).wait_for()
+            page.locator(".research-entity__section h2", has_text=heading).wait_for()
         self.assertIn("Adorno and Horkheimer coinage.", page.locator(".research-entity").inner_text())
 
         # Subconcept row (Philosophy) is a real link back to #/concepts/<id>.
@@ -6374,7 +6374,7 @@ class ResearchIndexAndDetailPolishTests(_BrowserE2E):
         self.assertEqual(child_row.get_attribute("href"), "#/concepts/" + ids["philosophyId"])
         child_row.click()
         page.wait_for_function("() => location.hash.indexOf('#/concepts/') === 0")
-        page.locator("h2.prks-page-title", has_text="Philosophy").wait_for()
+        page.locator("h1.prks-page-title", has_text="Philosophy").wait_for()
 
         # Parent row (Culture) is a real link back.
         parent_row = page.locator(".research-entity__section a.prks-research-row", has_text="Culture")
@@ -6382,7 +6382,7 @@ class ResearchIndexAndDetailPolishTests(_BrowserE2E):
         self.assertEqual(parent_row.get_attribute("href"), "#/concepts/" + ids["cultureId"])
         parent_row.click()
         page.wait_for_function("() => location.hash.indexOf('#/concepts/') === 0")
-        page.locator("h2.prks-page-title", has_text="Culture").wait_for()
+        page.locator("h1.prks-page-title", has_text="Culture").wait_for()
 
         # Mention row links to the Work that mentions this Concept.
         mention_link = page.locator("a.research-entity__mention-title")
@@ -11471,7 +11471,7 @@ class WorkspaceTabsTests(_BrowserE2E):
         page.goto(server.origin + "/#/works/" + work_b)
         page.wait_for_function(shown_work, arg=work_b)
         page.goto(server.origin + "/#/concepts")
-        page.locator("h2", has_text="Concepts").wait_for()
+        page.locator("h1", has_text="Concepts").wait_for()
         page.go_back()
         page.wait_for_function(shown_work, arg=work_b)
         page.go_back()
@@ -11753,7 +11753,7 @@ class TabContextHostRootTests(_BrowserE2E):
         page.locator('#sidebar a.nav-link[href="#/processing-files"]').click()
         page.wait_for_function("() => location.hash === '#/processing-files'")
         page.locator(refresh).wait_for()
-        page.locator("h2.prks-page-title", has_text="Files for Processing").wait_for()
+        page.locator("h1.prks-page-title", has_text="Files for Processing").wait_for()
         self.assertEqual(page.locator("#prks-processing-refresh").count(), 0,
                          "the retired inbox page is never shown")
         root_id = self._assert_single_mounted_root(page)
@@ -18827,7 +18827,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         page.locator("#upload-selected-file-name").wait_for(state="visible")
         page.locator("#save-work-btn").click()
         page.wait_for_function("() => location.hash.indexOf('#/works/') === 0")
-        page.locator(".prks-pdf-toolbar__title, h2.page-header--work-title", has_text="E2E Created Work").first.wait_for()
+        page.locator(".prks-pdf-toolbar__title, h1.page-header--work-title", has_text="E2E Created Work").first.wait_for()
         self.assertTrue(page.locator("#work-modal").evaluate("el => el.classList.contains('hidden')"))
 
     def test_an_empty_or_non_pdf_file_is_refused_when_chosen(self):

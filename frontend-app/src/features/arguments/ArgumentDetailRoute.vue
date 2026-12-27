@@ -292,7 +292,7 @@ watch(
   <div data-prks-argument-detail-view>
     <template v-if="availability === 'unavailable'">
       <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">{{ t('arguments.detail.unavailable') }}</h2>
+        <h1 class="prks-page-title">{{ t('arguments.detail.unavailable') }}</h1>
       </div>
       <PrksInlineMessage data-prks-role="offline-unavailable">
         {{ t('common.offline.itemUnavailable') }}
@@ -300,7 +300,7 @@ watch(
     </template>
     <template v-else-if="availability === 'not-found' || !argument">
       <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">{{ t('arguments.detail.notFound') }}</h2>
+        <h1 class="prks-page-title">{{ t('arguments.detail.notFound') }}</h1>
       </div>
       <p class="meta-row">
         <PrksLinkButton href="#/arguments">{{ t('arguments.detail.back') }}</PrksLinkButton>
@@ -311,7 +311,7 @@ watch(
         <div class="page-header__title-row prks-record-header__title-row">
           <div>
             <p class="saved-view-detail__kicker">{{ kindLabel }}</p>
-            <h2 class="prks-page-title">{{ argument.name || argument.id }}</h2>
+            <h1 class="prks-page-title">{{ argument.name || argument.id }}</h1>
           </div>
           <div v-if="!editing" class="page-header__actions">
             <PrksButton icon="share-2" :compact-label="t('common.action.viewGraph')" id="prks-arg-view-graph" @click="onViewGraph" />
@@ -447,7 +447,7 @@ watch(
         </PrksField>
         <div class="argument-relations" ref="targetSection">
           <div class="argument-relations__head">
-            <h3>{{ t('arguments.detail.respondsTo') }}</h3>
+            <h2>{{ t('arguments.detail.respondsTo') }}</h2>
             <PrksButton
               icon="plus"
               id="prks-arg-add-target"
@@ -515,7 +515,7 @@ watch(
         </div>
         <div ref="sourceSection" class="argument-relations argument-sources">
           <div class="argument-relations__head">
-            <h3>{{ t('arguments.detail.sources') }}</h3>
+            <h2>{{ t('arguments.detail.sources') }}</h2>
             <PrksButton
               icon="plus"
               id="prks-arg-add-source"
@@ -592,7 +592,7 @@ watch(
   justify-content: space-between;
   gap: var(--space-xs);
 }
-.argument-relations__head h3 { margin: 0; }
+.argument-relations__head h2 { margin: 0; }
 .argument-sources .prks-arg-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(7rem, 10rem) auto;

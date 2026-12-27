@@ -337,14 +337,14 @@
             btn.hidden = !!state.active;
             return;
         }
-        const h2 = header.querySelector('h2');
-        if (h2 && header.classList.contains('page-header--search')) {
+        const heading = header.querySelector('h1');
+        if (heading && header.classList.contains('page-header--search')) {
             let row = header.querySelector('.page-header__title-row');
             if (!row) {
                 row = document.createElement('div');
                 row.className = 'page-header__title-row';
-                h2.parentNode.insertBefore(row, h2);
-                row.appendChild(h2);
+                heading.parentNode.insertBefore(row, heading);
+                row.appendChild(heading);
             }
             row.appendChild(btn);
             root.prksRefreshIcons?.();
@@ -357,7 +357,7 @@
             actions.className = 'page-header__actions';
             const trailing = [];
             Array.prototype.forEach.call(header.children, function (child) {
-                if (child === header.querySelector('h2') || (child.classList && child.classList.contains('prks-nav-back'))) return;
+                if (child === header.querySelector('h1') || (child.classList && child.classList.contains('prks-nav-back'))) return;
                 if (child.tagName === 'BUTTON' || (child.classList && child.classList.contains('types-page__detail-type'))) {
                     trailing.push(child);
                 }

@@ -267,9 +267,9 @@ onBeforeUnmount(() => {
     @focusout="schedule"
   >
     <div class="work-notes-pane-header">
-      <h3 class="work-notes-title">
+      <h2 class="work-notes-title">
         <label :for="notesEditorId">{{ t('work.surface.researchNotes') }}</label>
-      </h3>
+      </h2>
       <div class="work-notes-pane-header-actions">
         <PrksIconButton
           variant="ghost"
