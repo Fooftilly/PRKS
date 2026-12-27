@@ -358,6 +358,14 @@
         return fields.filter(function (field) { return !field.closest('[role="search"]'); });
     }
 
+    /** The chosen tab of the Folder Library, whose address does not say which list it shows. */
+    function prksPageTab(ctx) {
+        const tab = ctx.root && ctx.root.querySelector
+            ? ctx.root.querySelector('.prks-folder-library__tabs [aria-selected="true"]')
+            : null;
+        return tab ? tab.dataset.tab : '';
+    }
+
     function prksWorkListsOf(ctx) {
         const lists = typeof root.prksWorkListsIn === 'function' ? root.prksWorkListsIn(ctx.root) : [];
         return lists.filter(function (list) { return !list.el.parentElement.closest('.is-hidden'); });
@@ -392,6 +400,7 @@
             if (options && options.refresh && !fields.length && !lists.length) return;
             ctx.navigation.routeStates.set(ctx.visit || prksVisitKey(ctx, key), {
                 tops: tops,
+                tab: prksPageTab(ctx),
                 filters: fields.map(function (field) { return field.value; }),
                 drawn: Math.max.apply(null, [0].concat(lists.map(function (list) { return list.drawn(); }))),
             });
@@ -427,6 +436,7 @@
         }
         const tops = saved.tops;
         if (!Array.isArray(tops) || !tops.every(Number.isFinite)) return null;
+        prksRestorePageTab(ctx, saved.tab);
         prksRestorePageFilters(ctx, saved.filters);
         // After Vue has applied the filter text, which starts a list at its first files.
         if (saved.drawn) {
@@ -470,6 +480,11 @@
         if (!ctx || !ctx.freshArrival) return;
         const boxes = prksRouteScrollBoxes(ctx);
         if (boxes[0]) boxes.forEach(function (box) { if (box) box.scrollTop = 0; });
+    }
+
+    function prksRestorePageTab(ctx, tab) {
+        if (!tab || prksPageTab(ctx) === tab) return;
+        ctx.root.querySelector('.prks-folder-library__tabs [data-tab="' + tab + '"]')?.click();
     }
 
     function prksRestorePageFilters(ctx, values) {

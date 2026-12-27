@@ -574,6 +574,29 @@ class LongListTests(unittest.TestCase):
         self.main.get_by_role("tab", name="Recently added").click()
         expect(search).to_have_value("")
 
+    def test_back_opens_the_tab_of_that_visit_of_the_folder_library(self):
+        from playwright.sync_api import expect
+
+        page = self.start("#/folders/" + self.server.ids["folder"])
+        self.go(page, "#/folders")
+        recent, folders = (self.main.get_by_role("tab", name=name) for name in ("Recently added", "Folders"))
+        recent.click()
+        card = self.cards.first.locator(".work-card__link")
+        address = card.get_attribute("href")
+        card.click()
+        expect(self.main.get_by_role("heading", level=1)).to_contain_text("Study")
+        self.go(page, "#/folders")
+        folders.click()
+        self.go(page, "#/recent")
+        expect(self.main.get_by_role("heading", level=1)).to_have_text("Recent")
+        page.go_back()
+        expect(folders).to_have_attribute("aria-selected", "true")
+        page.go_back()
+        expect(self.main.get_by_role("heading", level=1)).to_contain_text("Study")
+        page.go_back()
+        expect(recent).to_have_attribute("aria-selected", "true")
+        expect(self.main.locator(f'.prks-folder-library__pane:not(.is-hidden) .work-card__link[href="{address}"]')).to_be_focused()
+
     def test_each_visit_of_a_list_keeps_its_own_place(self):
         from playwright.sync_api import expect
 
