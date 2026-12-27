@@ -269,9 +269,6 @@ interface PrksClassicGlobals {
     route: import('./src/app-shell/chrome').ShellChromeRoute | null,
     originRoute?: { name?: string; canonicalHash?: string; hash?: string } | null,
   ) => string | null
-  prksReadOriginForRoute?: (
-    route: import('./src/app-shell/chrome').ShellChromeRoute | null,
-  ) => { name?: string; hash?: string; label?: string } | null
   prksNavDisclosureExpanded?: (
     which: string,
     route: import('./src/app-shell/chrome').ShellChromeRoute | null,

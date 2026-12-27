@@ -58,7 +58,7 @@ export function closeTopLayer(): void {
   target?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }))
 }
 
-export function registerTopLayerBridge(target: Pick<Window, 'prksTopLayer' | 'prksCloseTopLayer'>): void {
+export function registerTopLayerBridge(target: Window & typeof globalThis): void {
   target.prksTopLayer = topLayer
   target.prksCloseTopLayer = closeTopLayer
 }
