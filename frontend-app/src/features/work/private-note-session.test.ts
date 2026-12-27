@@ -68,6 +68,7 @@ type PanelWindow = {
   prksBindPrivateNotesField: (entityType: string, entityId: string, owner: WorkCtx) => void
   prksFlushPendingPrivateNotes: (owner: WorkCtx) => void
   prksResetPrivateNoteDraftsForTest: () => void
+  prksUnsavedReminders: () => string[]
   prksPrivateNotesTextForEntity: (entityType: string, entityId: string, serverText: string) => string
   prksVuePresentWorkPrivateNotes: (owner: WorkCtx, workId: string) => boolean
   prksVueDismissWorkPrivateNotes: () => void
@@ -454,6 +455,7 @@ describe('work private notes session', () => {
     releaseSave({ code: 'unavailable' })
     await pending
     await flushMicrotasks()
+    expect(panelWindow.prksUnsavedReminders()).toEqual(['Do not drop'])
 
     advanceGeneration(ownerA)
     ownerA.setEntity('work', work('work-a', 'server'))

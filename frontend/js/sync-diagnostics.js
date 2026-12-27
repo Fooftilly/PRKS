@@ -545,7 +545,12 @@
             listed.add(text);
         });
         const notes = root.prksUnsavedResearchNotes ? root.prksUnsavedResearchNotes() : [];
-        for (const text of editorDrafts().concat(notes)) if (text.trim() && !listed.has(text.trim())) parts.push(text);
+        const reminders = root.prksUnsavedReminders ? root.prksUnsavedReminders() : [];
+        for (const text of editorDrafts().concat(notes, reminders)) {
+            if (!text.trim() || listed.has(text.trim())) continue;
+            parts.push(text);
+            listed.add(text.trim());
+        }
         return parts.join('\n\n');
     };
 

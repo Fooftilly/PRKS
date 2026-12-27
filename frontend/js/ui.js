@@ -2469,6 +2469,19 @@ function prksWorkPrivateNoteUnsaved(session) {
     return prksPrivateNoteUnsaved(session);
 }
 
+/** Reminders text of every open pane that no queued row holds, for an entity the pane left too. */
+window.prksUnsavedReminders = () => {
+    const texts = [];
+    window.prksForEachLiveTabContext?.((ctx) => {
+        for (const family of Object.values(PRKS_PRIVATE_NOTE_FAMILIES)) {
+            const session = ctx.ui?.[family.sessionSlot];
+            if (prksPrivateNoteUnsaved(session)) texts.push(String(session.text || ''));
+            texts.push(...Object.values(ctx.ui?.[family.holdsSlot] || {}));
+        }
+    });
+    return texts;
+};
+
 function prksRememberUnsavedPrivateNote(family, ctx, session) {
     if (!ctx || !ctx.ui || !prksPrivateNoteUnsaved(session)) return;
     if (String(session.ownerTabId) !== String(ctx.tabId)) return;

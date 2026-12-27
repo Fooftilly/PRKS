@@ -242,9 +242,10 @@ async function main() {
         { op_id: 'n0', operation: 'SET_WORK_PRIVATE_NOTE', entity_type: 'work', entity_id: 'w', status: 'pending', payload: { text: 'From before the restore' } },
     ];
     global.prksUnsavedResearchNotes = () => ['Older body', 'Older body and newer text'];
-    check('the copied text has kept changes, queued ones and a newer note body, each once',
+    global.prksUnsavedReminders = () => ['Older body and newer text', 'Reminder of a page left'];
+    check('the copied text has kept changes, queued ones and newer note bodies, each once',
         (await global.prksUnsentText()).split('\n\n').map((part) => part.split('\n').pop()),
-        ['From before the restore', 'Older body', 'Older body and newer text']);
+        ['From before the restore', 'Older body', 'Older body and newer text', 'Reminder of a page left']);
     console.log((failed ? 'FAILED ' : 'OK ') + passed + ' passed, ' + failed + ' failed');
     process.exitCode = failed ? 1 : 0;
 }
