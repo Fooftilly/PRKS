@@ -14,6 +14,9 @@
  */
 (function (root) {
     'use strict';
+    const compareNames = root.prksCompareNames ||
+        (typeof module !== 'undefined' && module.exports && typeof require === 'function'
+            ? require('./name-order.js').compareNames : null);
     const reconcileCore = root.prksSyncReconcile ||
         (typeof module !== 'undefined' && module.exports && typeof require === 'function'
             ? require('./sync-reconcile.js') : null);
@@ -194,8 +197,7 @@
          * rename moves a row within it -- so the sort is recomputed here
          * rather than leaving a renamed Concept where its old name put it. */
         return out.sort(function (a, b) {
-            const name = String(a.name || '').localeCompare(String(b.name || ''),
-                undefined, { sensitivity: 'base' });
+            const name = compareNames(a.name, b.name);
             return name || String(a.id).localeCompare(String(b.id));
         });
     }
@@ -263,8 +265,7 @@
             if (changed) {
                 out = Object.assign({}, out, {
                     children: Array.from(byId.values()).sort(function (a, b) {
-                        return String(a.name || '').localeCompare(String(b.name || ''),
-                            undefined, { sensitivity: 'base' });
+                        return compareNames(a.name, b.name);
                     }),
                 });
             }

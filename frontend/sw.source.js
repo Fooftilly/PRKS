@@ -130,6 +130,7 @@
         '/js/workspace-hosts.js',
         '/js/workspace-model.js',
         '/js/workspace-tree.js',
+        '/js/name-order.js',
         '/js/workspace-persistence.js',
         '/js/workspace-tabs.js',
         '/js/owner-resource.js',

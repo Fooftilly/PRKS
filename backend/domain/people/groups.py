@@ -54,11 +54,7 @@ _GROUP_SQL: LiteralString = (
     "SELECT " + _GROUP_COLUMNS + " FROM prks.person_groups g"
     " WHERE g.library_id = %(library_id)s AND g.id = %(group_id)s"
 )
-# SQLite's NOCASE: ASCII letters fold, everything else compares by code
-# point. An ASCII-only translate() under COLLATE "C" is the same order.
-NAME_ORDER: LiteralString = (
-    "translate(g.name, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') COLLATE \"C\""
-)
+NAME_ORDER: LiteralString = "g.name COLLATE prks.name_order"
 _LOCK_GROUPS_SQL: LiteralString = """
 SELECT id FROM prks.person_groups
 WHERE library_id = %(library_id)s AND id = ANY(%(group_ids)s)

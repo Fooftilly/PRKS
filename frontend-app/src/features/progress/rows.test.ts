@@ -28,21 +28,9 @@ describe('Progress effective rows', () => {
     }
     expect(progressVisibleRows(snapshot, 'Paused').map((row) => row.id)).toEqual([])
     expect(progressVisibleRows(snapshot, 'Not Started').map((row) => row.id)).toEqual([])
-    expect(progressVisibleRows(snapshot, 'Planned').map((row) => row.id)).toEqual(['a', 'c'])
+    expect(progressVisibleRows(snapshot, 'Planned').map((row) => row.id)).toEqual(['c', 'a'])
     expect(progressVisibleRows(snapshot, 'Completed').map((row) => row.id)).toEqual(['b'])
     expect(progressVisibleRows(snapshot, 'In Progress').map((row) => row.id)).toEqual(['d'])
-  })
-
-  it('sorts titles alphabetically with base sensitivity', () => {
-    const rows = progressVisibleRows(
-      [
-        { id: '1', title: 'b', status: 'Paused' },
-        { id: '2', title: 'A', status: 'Paused' },
-        { id: '3', title: 'c', status: 'Paused' },
-      ],
-      'Paused',
-    )
-    expect(rows.map((row) => row.title)).toEqual(['A', 'b', 'c'])
   })
 
   it('moves a work when the effective status changes and ignores any other status field', () => {

@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from typing import TYPE_CHECKING, Any
 
 from backend.db.migrate import SCHEMA_DIR
@@ -285,6 +286,28 @@ def _functions(conn: psycopg.Connection[Any]) -> dict[str, Any]:
     return functions
 
 
+def icu_locale(stored: str | None) -> str | None:
+    """``colllocale`` in one spelling: some ICU versions write the default value of a key
+    (``kn-true``), and a backup must restore on a server with another ICU version."""
+    return None if stored is None else re.sub(r"-true(?=-|$)", "", stored)
+
+
+def _collations(conn: psycopg.Connection[Any]) -> dict[str, Any]:
+    return {
+        f"{schema}.{name}": {"provider": provider, "locale": icu_locale(locale), "deterministic": deterministic}
+        for schema, name, provider, locale, deterministic in _rows(
+            conn,
+            """
+            SELECT n.nspname, c.collname, c.collprovider, c.colllocale, c.collisdeterministic
+              FROM pg_collation c JOIN pg_namespace n ON n.oid = c.collnamespace
+             WHERE n.nspname = ANY(%s)
+             ORDER BY 1, 2
+            """,
+            (list(OWNED_SCHEMAS),),
+        )
+    }
+
+
 def _text_search(conn: psycopg.Connection[Any]) -> dict[str, Any]:
     dictionaries = {
         f"{schema}.{name}": {"template": template, "options": options}
@@ -468,6 +491,7 @@ def catalog_snapshot(conn: psycopg.Connection[Any]) -> dict[str, Any]:
         "functions": _functions(conn),
         "text_search": _text_search(conn),
         "types": _types(conn),
+        "collations": _collations(conn),
     }
 
 

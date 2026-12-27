@@ -63,6 +63,7 @@
     "plain": "Remove the formatting of the block",
     "togglePreview": "Show or hide the preview",
     "sideBySide": "Show the text and the preview together",
-    "fullscreen": "Fill the screen"
+    "fullscreen": "Fill the screen",
+    "selectRange": "Select a range of files, after Select"
   }
 }

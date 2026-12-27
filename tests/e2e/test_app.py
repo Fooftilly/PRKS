@@ -4403,6 +4403,23 @@ class WorkDetailsPolishTests(_BrowserE2E):
         panel.get_by_role("button", name="Done", exact=True).click()
         page.wait_for_function(focused, arg='#panel-content [data-work-focus="tags"]')
 
+    def test_a_section_waits_for_its_control_through_a_repaint_of_the_details(self):
+        _server, page, _collector = self._start_app()
+        _open_work_from_home(page, WORK_A_TITLE)
+        people = page.locator("#panel-content").get_by_role("button", name="Manage relationships", exact=True)
+        people.wait_for()
+        held = []
+        page.route("**/people-state", held.append)
+        people.click()
+        page.wait_for_function("() => document.activeElement.matches('#panel-content .doc-meta-card')")
+        page.evaluate("() => { updatePanelContent('details'); }")
+        page.wait_for_function("() => document.activeElement.matches('#panel-content .doc-meta-card')")
+        page.locator("#panel-content .work-link-person-btn:disabled").wait_for()
+        page.unroute("**/people-state")
+        for route in held:
+            route.continue_()
+        page.wait_for_function("() => document.activeElement.matches('#panel-content .work-link-person-btn:enabled')")
+
     def test_metadata_draft_isolated_to_its_work_context(self):
         server, page, _collector = self._start_app()
         _open_work_from_home(page, WORK_A_TITLE)

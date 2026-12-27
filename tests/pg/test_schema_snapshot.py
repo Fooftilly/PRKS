@@ -12,6 +12,7 @@ from backend.db.schema_snapshot import (
     SNAPSHOT_PATH,
     catalog_snapshot,
     dumps,
+    icu_locale,
     search_norm_dependents,
 )
 from tests.pg.harness import PostgresTestCase, get_harness
@@ -45,6 +46,16 @@ class TemplateCloneMatchesSnapshotTests(PostgresTestCase):
     def test_harness_clone_is_the_migrated_schema(self) -> None:
         with self.connect() as conn:
             self.assertEqual(catalog_snapshot(conn), checked_in_snapshot())
+
+
+class CollationSpellingTests(unittest.TestCase):
+    def test_the_icu_version_of_the_server_does_not_change_the_locale(self) -> None:
+        for stored, recorded in (
+            ("und-u-kn", "und-u-kn"), ("und-u-kn-true", "und-u-kn"), ("und-u-kn-true-ks-level2", "und-u-kn-ks-level2"),
+            ("und-u-kn-false", "und-u-kn-false"), (None, None),
+        ):
+            with self.subTest(stored=stored):
+                self.assertEqual(icu_locale(stored), recorded)
 
 
 class TypeDefinitionsTests(PostgresTestCase):

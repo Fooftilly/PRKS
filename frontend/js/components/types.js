@@ -47,7 +47,7 @@ function prksTypesIndexModel(works) {
             count: counts[t] || 0,
         }))
         .filter((r) => r.count > 0)
-        .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }));
+        .sort((a, b) => b.count - a.count || window.prksCompareNames(a.label, b.label));
     const totalFiles = rows.reduce((acc, r) => acc + (Number(r.count) || 0), 0);
     return {
         rows: rows,
@@ -57,7 +57,7 @@ function prksTypesIndexModel(works) {
 }
 
 /**
- * Files of one BibTeX type, title order. The type is normalized first, so an
+ * Files of one BibTeX type. The type is normalized first, so an
  * unknown route segment is misc.
  * @param {unknown} works
  * @param {unknown} docType
@@ -67,9 +67,7 @@ function prksTypesDetailModel(works, docType) {
     const dt = prksTypesNormalize(docType);
     const label = prksTypesDocTypeLabel(dt);
     const all = Array.isArray(works) ? works : [];
-    const filtered = all
-        .filter((w) => prksTypesNormalize(w && w.doc_type) === dt)
-        .sort((a, b) => String((a && a.title) || '').localeCompare(String((b && b.title) || ''), undefined, { sensitivity: 'base' }));
+    const filtered = all.filter((w) => prksTypesNormalize(w && w.doc_type) === dt);
     return {
         docType: dt,
         label: label,

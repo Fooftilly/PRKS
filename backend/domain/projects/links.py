@@ -170,7 +170,7 @@ FROM prks.research_project_links l
 JOIN prks.research_projects p ON p.library_id = l.library_id AND p.id = l.project_id
 LEFT JOIN prks.research_questions q ON q.library_id = l.library_id AND q.id = l.question_id
 WHERE l.library_id = %(library_id)s AND l.""" + column + """ = %(target_id)s
-ORDER BY translate(p.title, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') COLLATE "C",
+ORDER BY p.title COLLATE prks.name_order,
          p.id COLLATE "C", q.order_index NULLS FIRST, l.created_at, l.id COLLATE "C"
 """
     for column in (

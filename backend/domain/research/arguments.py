@@ -103,11 +103,7 @@ _RULE_STATUS = {**rules._RULE_STATUS, _VERSION_REQUIRED[0]: 409, _VERSION_NOT_FO
 _TARGETS_LOCK_SQL: LiteralString = (
     "SELECT pg_advisory_xact_lock(hashtextextended('prks.argument_targets:' || %(library_id)s, 0))"
 )
-# SQLite's LOWER() folds ASCII letters only; an ASCII-only translate() under
-# COLLATE "C" is the same order.
-_LOWER_A: LiteralString = (
-    "translate(a.name, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') COLLATE \"C\""
-)
+_NAME_ORDER: LiteralString = "a.name COLLATE prks.name_order"
 _STAMPS: LiteralString = """
 to_char(a.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS created_at,
 to_char(a.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS updated_at
@@ -119,7 +115,7 @@ _ROW_SQL: LiteralString = (
 _ALL_SQL: LiteralString = (
     "SELECT a.id, a.name, a.kind," + _STAMPS + " FROM prks.arguments a"
     " WHERE a.library_id = %(library_id)s AND (%(kind)s::text IS NULL OR a.kind = %(kind)s)"
-    " ORDER BY " + _LOWER_A + ", a.id COLLATE \"C\""
+    " ORDER BY " + _NAME_ORDER + ", a.id COLLATE \"C\""
 )
 _VERDICTS_SQL: LiteralString = """
 SELECT id, label, sort_order, enabled::int AS enabled FROM prks.argument_verdicts
@@ -226,7 +222,7 @@ FROM prks.argument_sources s
 JOIN prks.works w ON w.library_id = s.library_id AND w.id = s.work_id
 JOIN prks.manifestations m ON m.library_id = w.library_id AND m.id = w.primary_manifestation_id
 WHERE s.library_id = %(library_id)s AND (%(argument_id)s::text IS NULL OR s.argument_id = %(argument_id)s)
-ORDER BY s.argument_id COLLATE "C", s.order_index, COALESCE(m.title, w.title) COLLATE "C",
+ORDER BY s.argument_id COLLATE "C", s.order_index, COALESCE(m.title, w.title) COLLATE prks.name_order,
          s.manifestation_id COLLATE "C" NULLS FIRST
 """
 _AUTHORS_SQL: LiteralString = """
@@ -236,7 +232,7 @@ JOIN prks.works w ON w.library_id = r.library_id AND w.id = r.work_id
 JOIN prks.persons p ON p.library_id = r.library_id AND p.id = r.person_id
 WHERE r.library_id = %(library_id)s AND r.work_id = ANY(%(ids)s) AND r.role_type = 'Author'
   AND (r.manifestation_id IS NULL OR r.manifestation_id = w.primary_manifestation_id)
-ORDER BY r.work_id COLLATE "C", r.order_index, p.last_name COLLATE "C", r.seq
+ORDER BY r.work_id COLLATE "C", r.order_index, p.last_name COLLATE prks.name_order, r.seq
 """
 _CITING_SQL: LiteralString = """
 SELECT DISTINCT argument_id FROM prks.argument_sources WHERE library_id = %(library_id)s AND work_id = %(work_id)s
@@ -280,7 +276,7 @@ _RESPONSES_SQL: LiteralString = (
     " JOIN prks.arguments a ON a.library_id = t.library_id AND a.id = t.argument_id"
     " JOIN prks.argument_verdicts v ON v.id = t.verdict_id"
     " WHERE t.library_id = %(library_id)s AND t.target_argument_id = %(argument_id)s"
-    " ORDER BY " + _LOWER_A + ", a.id COLLATE \"C\""
+    " ORDER BY " + _NAME_ORDER + ", a.id COLLATE \"C\""
 )
 _RESPONSE_COUNTS_SQL: LiteralString = """
 SELECT target_argument_id AS id, count(*) AS n FROM prks.argument_target_arguments

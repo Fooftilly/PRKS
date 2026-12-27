@@ -64,7 +64,7 @@ _APOS = "&apos;"
 
 _LIST_SQL: LiteralString = """
 SELECT id, title, created_at FROM prks.citation_styles
-WHERE library_id = %(library_id)s ORDER BY lower(title), id
+WHERE library_id = %(library_id)s ORDER BY title COLLATE prks.name_order, id COLLATE "C"
 """
 _GET_SQL: LiteralString = """
 SELECT id, title, csl FROM prks.citation_styles WHERE library_id = %(library_id)s AND id = %(id)s

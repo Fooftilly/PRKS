@@ -16,6 +16,7 @@ const { createPrksOfflineStore } = require('../../frontend/js/offline-store.js')
 const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.js');
 require('../../frontend/js/sync-runtime.js');
 require('../../frontend/js/work-notes-state.js');
+require('../../frontend/js/name-order.js');
 require('../../frontend/js/work-open-state.js');
 const readOrder = require('./lib/read_order.js');
 

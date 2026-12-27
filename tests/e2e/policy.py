@@ -1009,6 +1009,7 @@ AFFECTED_RULES = (
             "frontend/js/local-store.js",
             "frontend/js/sync-reconcile.js",
             "frontend/js/python-text.js",
+            "frontend/js/name-order.js",
             "frontend-app/src/sync/**",
             "frontend-app/scripts/build-sync-reconcile.mjs",
         ),

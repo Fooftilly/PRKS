@@ -86,7 +86,7 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
-    setupFiles: ['src/i18n/test-setup.ts'],
+    setupFiles: ['../frontend/js/name-order.js', 'src/i18n/test-setup.ts'],
     projects: [
       {
         extends: true,
