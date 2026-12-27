@@ -390,7 +390,7 @@ Use motion for hover/focus color, small press state, modal appearance, and panel
 
 Avoid large slide animations, spring/bounce, and content flying across the screen. Decorative movement stays inside its picture, never moves content or controls, can be stopped, and stands still with reduced motion.
 
-All animation must respect the setting **Settings → General → Animations** (System, On, Reduced). System follows `prefers-reduced-motion: reduce`. Vue code reads `animationsReduced` from `frontend-app/src/motion.ts`, classic scripts and the PDF viewer call `window.prksAnimationsReduced()`; with reduced motion a scripted scroll or zoom goes to its end place at once. CSS uses the block "Reduced motion" in `style.css`. No functionality may depend on animation finishing.
+All animation must respect the setting **Settings → General → Animations** (System, On, Reduced). System follows `prefers-reduced-motion: reduce`. A switch below it hides the "Stop animations" button of moving pictures (`PrksPictureState`). Vue code reads `animationsReduced` from `frontend-app/src/motion.ts`, classic scripts and the PDF viewer call `window.prksAnimationsReduced()`; with reduced motion a scripted scroll or zoom goes to its end place at once. CSS uses the block "Reduced motion" in `style.css`. No functionality may depend on animation finishing.
 
 ---
 
@@ -1095,7 +1095,7 @@ Rules:
 
 An empty state contains at most: optional icon or one picture of the shared set (200 × 140), short heading, short explanation, up to two actions. A picture is only for a state that fills the page area. Keep every other state compact.
 
-- `PrksPictureState` is the state with a picture, and `PrksPicture` holds the shared set. The picture has no text and is hidden from assistive technology. In a narrow or short area only the text stays. "Stop animations" shows while a picture moves.
+- `PrksPictureState` is the state with a picture, and `PrksPicture` holds the shared set. The picture has no text and is hidden from assistive technology. In a narrow or short area only the text stays. "Stop animations" shows while a picture moves, unless the person turned off its switch in **Settings → General → Animations**. The switch is on by default, holds for one device and changes only the button. A page without a signed-in account always shows the button.
 - `PrksPageState` is a page that has nothing to show: `offline`, `unsaved` (not on this device), `missing` and `failed`. It names what is missing, gives the reason and the time in one quiet line, and offers the next step. An offline page loads by itself when the connection is back.
 - `PrksEmptyLibrary` is the state of every file list in a Library without files. A list that is empty for another reason uses its own short text.
 

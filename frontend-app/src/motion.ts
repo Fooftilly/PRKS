@@ -5,6 +5,7 @@ export type AnimationChoice = 'system' | 'on' | 'reduced'
 /** Kept on the device, as the theme is. The style sheet reads the attribute. */
 const KEY = 'prks-animations'
 const ATTRIBUTE = 'data-prks-animations'
+const STOP_KEY = 'prks-animations-stop-button'
 
 function parse(value: string | null): AnimationChoice {
   return value === 'on' || value === 'reduced' ? value : 'system'
@@ -41,7 +42,39 @@ export function chooseAnimations(next: AnimationChoice): void {
   apply(next)
 }
 
+function storedStopButton(): boolean {
+  try {
+    return localStorage.getItem(STOP_KEY) !== 'hidden'
+  } catch {
+    return true
+  }
+}
+
+const stopButton = ref(storedStopButton())
+/** The switch in Settings, whatever the page shows. */
+export const stopButtonChosen = computed(() => stopButton.value)
+
+export function chooseStopButton(shown: boolean): void {
+  try {
+    localStorage.setItem(STOP_KEY, shown ? 'shown' : 'hidden')
+  } catch {
+    // The choice then holds until the page closes.
+  }
+  stopButton.value = shown
+}
+
+/**
+ * Whether a moving picture has its "Stop animations" button. A page without a
+ * signed-in account always has it: Settings, the other way to stop, is not there.
+ */
+export function stopButtonShown(): boolean {
+  const scope = window.prksBrowserScope
+  return stopButton.value || !scope?.current?.() || scope.signedOut?.() !== false
+}
+
 window.addEventListener('storage', (event) => {
-  if (event.key === KEY) apply(parse(event.newValue))
+  // `key` is null when the other tab cleared the whole storage.
+  if (event.key === KEY || event.key === null) apply(parse(event.newValue))
+  if (event.key === STOP_KEY || event.key === null) stopButton.value = event.newValue !== 'hidden'
 })
 apply(choice.value)

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { nextTick, ref } from 'vue'
 import { t } from '../i18n'
-import { animationsReduced, chooseAnimations } from '../motion'
+import { animationsReduced, chooseAnimations, stopButtonShown } from '../motion'
 import PrksPicture from './PrksPicture.vue'
 
 /** A state that fills the page area: picture, heading, one sentence and up to two actions. */
@@ -33,7 +33,7 @@ function stopAnimations(): void {
       <div v-if="$slots.default" class="prks-picture-state__actions"><slot /></div>
       <p class="prks-picture-state__note">
         <slot name="note" />
-        <button v-if="!animationsReduced && !joined" type="button" class="prks-picture-state__stop" @click="stopAnimations">
+        <button v-if="!animationsReduced && !joined && stopButtonShown()" type="button" class="prks-picture-state__stop" @click="stopAnimations">
           {{ t('components.pictureState.stop') }}
         </button>
       </p>
