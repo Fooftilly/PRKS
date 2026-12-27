@@ -151,6 +151,20 @@ describe('WorkMetadataEditor field inputs', () => {
     wrapper.unmount()
   })
 
+  it('takes no line break in the title, but lets Enter confirm composed text', () => {
+    const wrapper = mount(WorkMetadataEditor, {
+      props: { workId: 'W-1', sourceKind: 'pdf', draft: blankWorkMetaDraft(), chrome: { groups: {}, fieldError: null } },
+    })
+    const enter = (isComposing: boolean) => {
+      const event = new KeyboardEvent('keydown', { key: 'Enter', isComposing, bubbles: true, cancelable: true })
+      wrapper.get('#meta-title').element.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    expect(enter(false)).toBe(true)
+    expect(enter(true)).toBe(false)
+    wrapper.unmount()
+  })
+
   it('has one control for every field', () => {
     const wrapper = mount(WorkMetadataEditor, {
       props: { workId: 'W-1', sourceKind: 'pdf', draft: blankWorkMetaDraft(), chrome: { groups: {}, fieldError: null } },

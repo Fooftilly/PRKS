@@ -161,6 +161,11 @@ function onTitleInput(event: Event): void {
   setField('title', field.value)
 }
 
+function onTitleEnter(event: KeyboardEvent): void {
+  // While a word is composed, Enter confirms its characters.
+  if (!event.isComposing) event.preventDefault()
+}
+
 function fitTitle(): void {
   if (titleField.value) window.prksAutosizeTextarea?.(titleField.value)
 }
@@ -310,7 +315,7 @@ watch(() => props.draft.doc_type, () => {
         data-prks-work-field="title"
         :value="draft.title"
         @input="onTitleInput"
-        @keydown.enter.exact.prevent
+        @keydown.enter.exact="onTitleEnter"
         :disabled="fieldOff('title')"
         :title="fieldTitle('title')"
         :aria-invalid="invalid('title') ? 'true' : undefined"

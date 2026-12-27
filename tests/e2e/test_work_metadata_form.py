@@ -85,6 +85,14 @@ class WorkMetadataFormTests(unittest.TestCase):
         page.locator("#prks-modal-confirm-ok").click()
         page.wait_for_function("() => document.getElementById('right-panel').offsetWidth < 400")
 
+    def test_form_takes_the_width_of_a_collapsed_sidebar(self):
+        page = self.open_form(1150, 800)
+        before = self.box(page, "#right-panel")["width"]
+        page.locator(".ribbon-rail-toggle").click()
+        page.wait_for_function("was => document.getElementById('right-panel').offsetWidth > was + 100", arg=before)
+        self.assertGreaterEqual(self.box(page, "#main-content")["width"], 479)
+        self.assertAlmostEqual(self.box(page, "#meta-year")["y"], self.box(page, "#meta-publisher")["y"], delta=1)
+
     def test_title_stays_one_line_of_text(self):
         page = self.open_form(1440, 900)
         title = page.locator("#meta-title")

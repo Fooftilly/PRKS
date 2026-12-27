@@ -8746,10 +8746,13 @@ button.prks-folder-nav__crumb:focus-visible {
     z-index: var(--z-panel);
 }
 
-/* The metadata form takes the width that the page can spare; 730px stay for the sidebar and the file. */
+/* The metadata form takes the width that the page can spare beside the navigation and 480px of the file. */
 @media (min-width: 901px) {
     #right-panel:has(.work-details-panel--metadata) {
-        width: clamp(300px, 100vw - 730px, 720px);
+        width: clamp(300px, 100vw - 480px - var(--prks-nav-width, 250px), 720px);
+    }
+    #app-container:has(> .prks-quick-nav--compact) {
+        --prks-nav-width: 72px;
     }
 }
 
