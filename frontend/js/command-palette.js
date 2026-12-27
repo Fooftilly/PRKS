@@ -70,6 +70,11 @@
 
     const EMPTY_IDS = [
         'navigate-recent',
+        'navigate-progress-not-started',
+        'navigate-progress-planned',
+        'navigate-progress-in-progress',
+        'navigate-progress-completed',
+        'navigate-progress-paused',
         'navigate-processing',
         'navigate-projects',
         'navigate-concepts',
@@ -86,9 +91,6 @@
         'new-file',
         'new-folder',
         'new-person',
-        'navigate-progress-in-progress',
-        'navigate-progress-planned',
-        'navigate-progress-paused',
         'settings',
     ];
 
@@ -363,6 +365,7 @@
             icon: 'circle',
             hash: progressHash('Not Started'),
             section: 'progress',
+            group: 'now',
         },
         {
             id: 'navigate-progress-planned',
@@ -372,6 +375,7 @@
             icon: 'clipboard-list',
             hash: progressHash('Planned'),
             section: 'progress',
+            group: 'now',
         },
         {
             id: 'navigate-progress-in-progress',
@@ -381,6 +385,7 @@
             icon: 'play',
             hash: progressHash('In Progress'),
             section: 'progress',
+            group: 'now',
         },
         {
             id: 'navigate-progress-paused',
@@ -390,6 +395,7 @@
             icon: 'pause',
             hash: progressHash('Paused'),
             section: 'progress',
+            group: 'now',
         },
         {
             id: 'navigate-progress-completed',
@@ -399,6 +405,7 @@
             icon: 'check',
             hash: progressHash('Completed'),
             section: 'progress',
+            group: 'now',
         },
         {
             id: 'new-file',
@@ -1373,13 +1380,16 @@
         for (let i = 0; i < rows.length; i++) {
             const row = rows[i];
             // Ranked matches mix the groups, so only the list before typing shows them.
-            const sec = (!state.query.trim() && row.group) || row.section || '';
+            const grouped = !state.query.trim() && row.group;
+            const sec = grouped || row.section || '';
+            // A status name says too little in the wider group.
+            const family = grouped && row.section === 'progress' ? sectionLabel('progress') : '';
             out.push({
                 index: i,
                 id: String(row.id || ''),
                 label: String(row.label || ''),
                 shortLabel: row.shortLabel || '',
-                subtitle: row.subtitle ? String(row.subtitle) : '',
+                subtitle: row.subtitle ? String(row.subtitle) : family,
                 icon: row.icon ? String(row.icon) : 'search',
                 section: sec,
                 canSplit: state.navigationTarget === 'current' &&

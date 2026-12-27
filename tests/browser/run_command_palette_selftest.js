@@ -657,7 +657,9 @@ assert('open first active', root.prksCommandPaletteIsOpen() && root.prksCommandP
 const n0 = root.prksCommandPaletteGetResults().length;
 assertEq('before typing, every sidebar destination in sidebar order',
     root.prksCommandPaletteGetResults().filter(function (r) { return r.group; }).map(function (r) { return r.hash; }).join(' '),
-    '#/recent #/processing-files #/projects #/concepts #/positions #/arguments #/graph ' +
+    '#/recent #/progress?status=Not%20Started #/progress?status=Planned #/progress?status=In%20Progress ' +
+    '#/progress?status=Completed #/progress?status=Paused ' +
+    '#/processing-files #/projects #/concepts #/positions #/arguments #/graph ' +
     '#/folders #/people #/playlists #/tags #/publishers #/types #/views');
 root.prksCommandPaletteHandleKey(keyEvent('ArrowDown'));
 assertEq('arrow down', root.prksCommandPaletteGetActiveIndex(), 1);

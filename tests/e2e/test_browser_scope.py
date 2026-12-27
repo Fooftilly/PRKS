@@ -552,7 +552,11 @@ class BrowserScopeTests(unittest.TestCase):
 
         page.set_viewport_size({"width": 390, "height": 844})
         page.locator(".prks-quick-nav button[aria-controls='sidebar']").click()
-        choose_sign_out(page)
+        page.locator("#prks-account-btn").click()
+        menu.wait_for(state="visible")
+        heights = menu.get_by_role("menuitem").evaluate_all("rows => rows.map(row => row.offsetHeight)")
+        self.assertEqual([height >= 44 for height in heights], [True, True], heights)
+        page.locator("#prks-sign-out-btn").click()
         page.locator("#prks-sign-in").wait_for(state="visible", timeout=20000)
         self.assertEqual(page.evaluate(_SERVER_SESSION), 401)
 

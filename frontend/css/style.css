@@ -3225,7 +3225,7 @@ body.prks-workspace-dragging * {
         :is(.prks-btn, .prks-input, .prks-filter-toggle, .prks-settings-nav__item, .prks-segmented__btn),
     .page-header__actions .prks-btn,
     .research-entity__section-head-actions .prks-btn,
-    #prks-create-menu .prks-workspace-menu__item,
+    :is(#prks-create-menu, #prks-account-menu) .prks-workspace-menu__item,
     .work-browse-mode .prks-segmented--normal,
     .work-browse-mode .prks-segmented--normal .prks-segmented__btn {
         min-height: 44px;

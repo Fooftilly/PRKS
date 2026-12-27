@@ -657,9 +657,9 @@ class ContractParityTests(unittest.TestCase):
             r"href:\s*'#/people/role/[A-Za-z]+'",
             "sidebar catalog must not hard-code people-role hrefs",
         )
-        self.assertIn("const roleLinks = peopleRoleLinks()", sidebar)
-        self.assertIn('v-for="link in roleLinks"', sidebar)
-        self.assertIn(':href="link.href"', sidebar)
+        self.assertIn("const peopleChildren = [...peopleRoleLinks(), GROUP_LINK]", sidebar)
+        self.assertIn('v-for="child in peopleChildren"', sidebar)
+        self.assertIn(':href="link.href"', read("frontend-app/src/app-shell/SidebarLink.vue"))
 
         palette_active = active_js_source(read("frontend/js/command-palette.js"))
         palette_hrefs = re.findall(
