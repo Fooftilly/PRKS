@@ -62,6 +62,8 @@ export interface PrksPdfViewerOptions {
     passageProjectLabel?: string;
     /** Names of the toolbar controls, in the interface language. */
     toolbarLabels?: ToolbarLabels;
+    /** The Latin letter of a shortcut on any keyboard layout. Without it the viewer has no shortcut for Find. */
+    shortcutLetter?: (event: KeyboardEvent) => string;
     /** Without it the pages are white and the zoom menu offers no color. */
     pageColor?: PageColorChoice;
     /** Toolbar control. Does not own the drawer session. */

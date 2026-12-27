@@ -1,3 +1,4 @@
+import '../../../../frontend/js/shortcut-letter.js'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -116,6 +117,13 @@ it('takes Ctrl+Z only from the page itself', async () => {
   await vi.advanceTimersByTimeAsync(0)
   expect(saved).toHaveBeenCalledOnce()
   expect(press(page).defaultPrevented).toBe(false)
+})
+
+it('takes Ctrl+Z from a keyboard with Cyrillic letters', async () => {
+  await change()
+  expect(press(document.getElementById('page')!, { key: 'з', code: 'KeyZ' }).defaultPrevented).toBe(true)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(saved).toHaveBeenCalledOnce()
 })
 
 it('keeps what changed on the screen when Undo cannot finish', async () => {

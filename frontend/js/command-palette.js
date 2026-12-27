@@ -980,8 +980,7 @@
 
     function isOpenShortcut(e) {
         if (!e) return false;
-        const key = e.key;
-        if (key !== 'k' && key !== 'K') return false;
+        if (root.prksShortcutLetter(e) !== 'k') return false;
         if (!(e.ctrlKey || e.metaKey)) return false;
         if (e.altKey || e.shiftKey) return false;
         return true;

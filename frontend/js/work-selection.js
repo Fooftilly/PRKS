@@ -286,7 +286,12 @@
             else card.appendChild(box);
         }
         const input = box.querySelector('input');
-        if (input) input.checked = selected;
+        if (input) {
+            input.checked = selected;
+            const facts = link && link.getAttribute('aria-describedby');
+            if (facts) input.setAttribute('aria-describedby', facts);
+            else input.removeAttribute('aria-describedby');
+        }
     }
 
     function undecorateCard(card) {

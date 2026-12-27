@@ -87,7 +87,7 @@ async function undo(): Promise<void> {
 }
 
 function onKey(event: KeyboardEvent): void {
-  if (event.key.toLowerCase() !== 'z' || event.shiftKey || event.altKey || !(event.ctrlKey || event.metaKey)) return
+  if (window.prksShortcutLetter?.(event) !== 'z' || event.shiftKey || event.altKey || !(event.ctrlKey || event.metaKey)) return
   if (event.defaultPrevented || event.isComposing || event.repeat || !pageHasKeyboard(event.target) || !canUndo()) return
   event.preventDefault()
   void undo()

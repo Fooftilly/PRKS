@@ -273,6 +273,7 @@ interface PrksClassicGlobals {
   prksMarkProcessingImportChanged?: () => void
   prksParsePublishedDateInput?: (raw: string) => string
   prksShowInlineComboboxResults?: (input: HTMLElement, results: HTMLElement) => void
+  prksShortcutLetter?: (event: KeyboardEvent) => string
   prksBindComboboxKeys?: (
     input: HTMLInputElement,
     results: HTMLElement,
