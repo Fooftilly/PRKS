@@ -2090,6 +2090,13 @@ async function testRole() {
     record('an open from before the restore is not listed', (await store.listOpenedHere()).length === 0);
     await store.keepOpenedHere('W-3', '2026-11-02T00:00:00.000Z', null);
     record('an open after it is', (await store.listOpenedHere()).map((r) => r.entity_id).join() === 'W-3');
+    session.pageEpoch = () => '1';
+    await store.keepOpenedHere('W-3', '2026-11-03T00:00:00.000Z', null);
+    await store.keepOpenedHere('W-4', '2026-11-03T00:00:00.000Z', null);
+    session.pageEpoch = () => '2';
+    const afterOlder = await store.listOpenedHere();
+    record('a page from before the restore neither adds an open nor removes one',
+        afterOlder.length === 1 && afterOlder[0].entity_id === 'W-3' && afterOlder[0].occurred_at === '2026-11-02T00:00:00.000Z');
     runtime.stop();
 }
 

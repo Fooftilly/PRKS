@@ -56,6 +56,8 @@ describe('Processing queue page', () => {
       expect(title().element.value).toBe('Typed title')
       await wrapper.get('[data-processing-drop]').trigger('drop', { dataTransfer: { files: [new File(['%PDF'], 'b.pdf')] } })
       expect(api.upload).not.toHaveBeenCalled()
+      await wrapper.get('[data-processing-item-id="a"] form').trigger('submit')
+      expect(api.update).not.toHaveBeenCalled()
       readOnly.value = false
       await flushPromises()
       expect(title().element.value).toBe('Typed title')

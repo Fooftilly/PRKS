@@ -3,6 +3,7 @@ import { formatters, NO_TEXT, t, type LiveText } from '../../i18n'
 import { fileSizeText } from '../../domain/labels'
 import { parseServerInstant } from '../../domain/server-time'
 import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
+import { readOnly } from '../library-role/role'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -187,7 +188,7 @@ function applyLookup(values: Partial<Record<LookupField, string>>): void {
 }
 
 function save(thenImport = false): void {
-  if (busy.value) return
+  if (busy.value || readOnly.value) return
   saveStatus.value = 'saving'
   submitted = { ...draft }
   emit('save', { ...draft }, thenImport)

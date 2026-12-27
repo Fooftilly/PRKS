@@ -2366,7 +2366,9 @@
             }).then(sent => { if (sent) heldChanged(); return sent; });
         }
 
-        /** Keeps one open per Work on this device, for a Reader.
+        /** Keeps one open per Work on this device, for a Reader. A page loaded
+         * before a restore keeps none: its Work can be gone, and the opens of
+         * the restored Library stay.
          * @param {string} workId
          * @param {string} occurredAt
          * @param {Readonly<Record<string, unknown>> | null} [localContext]
@@ -2377,11 +2379,20 @@
                 return Promise.reject(localStoreError('invalid_context', 'Local context too large.'));
             }
             return runTransaction(STORE_METADATA, 'readwrite', async (request, setResult) => {
+                const epoch = epochOf(pageEpoch());
+                const before = await request(STORE_METADATA, s => s.getAll());
+                const known = (Array.isArray(before) ? before : []).filter(isOpenedHere)
+                    .map(entry => epochOf(isPlainObject(entry.value) ? entry.value.library_epoch : null))
+                    .concat(await storeEpochIn(request));
+                if (known.some(one => one && (!epoch || compareEpochs(epoch, one) < 0))) {
+                    setResult(false);
+                    return;
+                }
                 await request(STORE_METADATA, s => s.put({
                     key: META_OPENED_HERE_PREFIX + workId,
                     value: {
                         work_id: workId, occurred_at: occurredAt, local_context: localContext || null,
-                        library_epoch: epochOf(pageEpoch()),
+                        library_epoch: epoch,
                     },
                 }));
                 const meta = await request(STORE_METADATA, s => s.getAll());
