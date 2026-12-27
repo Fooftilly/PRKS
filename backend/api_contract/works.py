@@ -443,6 +443,18 @@ BulkWorkRequest = Annotated[Union[BulkSetStatus, BulkMoveFolder, BulkTags], Fiel
 """``POST /api/works/bulk``: one action on up to ``PRKS_BULK_WORK_MAX`` (500) Works, all or nothing; ``action`` picks the fields."""
 
 
+class BulkWorkChange(BaseModel):
+    """One change a bulk action made; a client undoes it against ``revision``."""
+
+    model_config = _FORBID
+
+    work_id: str
+    tag_id: str = omittable("``add_tags`` and ``remove_tags``: the Tag linked or unlinked.")
+    previous: str = omittable(
+        "``set_status`` and ``move_folder``: the status or Folder id before; an empty string is no Folder.")
+    revision: int = Field(description="The revision of the changed value after this change.")
+
+
 class BulkWorkResult(BaseModel):
     model_config = _FORBID
 
@@ -450,6 +462,7 @@ class BulkWorkResult(BaseModel):
     action: str
     requested: int = Field(description="The distinct Works named.")
     updated: int = Field(description="Equal to ``requested``: every selected Work, changed or not.")
+    changes: list[BulkWorkChange] = Field(description="Only what changed; a Work already in the wanted state is absent.")
 
 
 class TextRebuildRequest(BaseModel):

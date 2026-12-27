@@ -1,0 +1,135 @@
+"""The message after a change, and Undo through the sync."""
+import os
+import unittest
+
+from backend.domain.works import work_commands
+from backend.storage.config import StorageConfig
+from tests.acting_context import current_context
+from tests.e2e import test_offline as o
+from tests.e2e.fixtures import open_library
+from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
+from tests.e2e.library_store import library_for
+from tests.narrowing import require
+
+FILES = ('Undo one', 'Undo two', 'Undo three')
+STATUSES = ('Not Started', 'Paused', 'Not Started')
+UNDO = '[data-prks-role="change-undo"]'
+MESSAGE = '[data-prks-role="change-message"]'
+
+
+def seed(root):
+    from backend.domain.organization import folder_commands
+    from tests import works_fixtures
+
+    db = open_library(StorageConfig.for_testing(root))
+    ctx = current_context()
+    works = [works_fixtures.add_work(db.database, ctx, db.storage, title, status=status)
+             for title, status in zip(FILES, STATUSES)]
+    folders = [folder_commands.create(db.database, ctx, title, '', None) for title in ('Field notes', 'Linguistics')]
+    for work in works:
+        folder_commands.file_work(db.database, ctx, folders[0], work)
+    return {'works': works, 'folders': folders}
+
+
+def load_tests(loader, standard_tests, pattern):
+    return standard_tests if os.environ.get('PRKS_E2E') == '1' else unittest.TestSuite()
+
+
+def setUpModule():
+    global _PW, _BROWSER
+    _PW, _BROWSER = require_chromium()
+
+
+def tearDownModule():
+    _BROWSER.close()
+    _PW.stop()
+
+
+class UndoChangesTests(unittest.TestCase):
+    def start(self):
+        server = AppServer(seed_fn=seed)
+        self.addCleanup(server.stop_later)
+        server.start()
+        page, context, collector = open_app_page(_BROWSER, server.origin, service_workers='allow')
+        self.addCleanup(context.close)
+        self.addCleanup(lambda: self.assertEqual(collector.pageerrors, []))
+        o._wait_sw_active(page)
+        page.evaluate("id => prksNavigate('#/folders/' + id)", server.ids['folders'][0])
+        page.locator('.project-card--work-card:visible').nth(2).wait_for()
+        return server, page, context
+
+    def values(self, server, column='status'):
+        store = library_for(server)
+        return [require(store.run(work_commands.detail, work))[column] for work in server.ids['works']]
+
+    def synced(self, page):
+        wait_for_async(page, "() => prksSync.store.listOperations().then(rows => rows.length === 0)")
+
+    def change_all(self, page, sheet, choose):
+        page.locator('.prks-work-select-btn:visible').first.click()
+        page.locator('[data-bulk-select-all]').click()
+        page.locator('[data-bulk-open="%s"]' % sheet).click()
+        choose(page.locator('.prks-bulk-sheet__body'))
+        page.locator('[data-bulk-apply]').click()
+
+    def status_all(self, page, value='Planned'):
+        self.change_all(page, 'status', lambda body: body.locator('[data-value="%s"]' % value).click())
+        page.locator(MESSAGE, has_text='3 files are now %s' % value).wait_for()
+
+    def test_mixed_statuses_come_back_with_the_keyboard(self):
+        server, page, _ = self.start()
+        self.status_all(page)
+        self.assertEqual(self.values(server), ['Planned'] * 3)
+        page.locator('[data-prks-role="change-announcement"]', has_text='to undo.').wait_for(state='attached')
+
+        page.locator('.prks-work-select-btn:visible').first.click()
+        page.locator('.project-card--work-card:visible .card-title').first.click()
+        page.locator(MESSAGE).hover()
+        for width, height in ((1440, 900), (820, 1180), (390, 844)):
+            page.set_viewport_size({'width': width, 'height': height})
+            page.wait_for_function(
+                """s => {
+                    const box = document.querySelector(s).getBoundingClientRect();
+                    const bar = document.getElementById('prks-bulk-toolbar').getBoundingClientRect();
+                    return bar.height > 0 && box.bottom <= bar.top && box.top > 0 && box.left >= 0 && box.right <= innerWidth;
+                }""", arg=MESSAGE)
+        page.set_viewport_size({'width': 1440, 'height': 900})
+
+        field = page.locator('#global-search:visible, input[type=search]:visible').first
+        field.focus()
+        page.keyboard.press('ControlOrMeta+z')
+        self.assertTrue(page.locator(UNDO).is_visible())
+        page.evaluate('() => document.activeElement.blur()')
+        page.keyboard.press('ControlOrMeta+z')
+        page.locator(MESSAGE, has_text='Undone: 3 files are now Planned').wait_for()
+        self.synced(page)
+        self.assertEqual(self.values(server), list(STATUSES))
+
+    def test_undo_leaves_a_file_that_another_device_changed(self):
+        server, page, _ = self.start()
+        self.status_all(page)
+        other = server.ids['works'][1]
+        library_for(server).run(work_commands.update_metadata, other, {'status': 'Completed'})
+        page.locator(UNDO).focus()
+        page.keyboard.press('Enter')
+        page.locator(MESSAGE, has_text='1 item was changed somewhere else and stays as it is').wait_for()
+        self.synced(page)
+        self.assertEqual(self.values(server), ['Not Started', 'Completed', 'Not Started'])
+
+    def test_a_move_is_undone_offline_and_sent_later(self):
+        server, page, context = self.start()
+        self.change_all(page, 'folder', lambda body: body.get_by_text('Linguistics', exact=True).click())
+        page.locator(MESSAGE, has_text='3 files moved to Linguistics').wait_for()
+        first, second = server.ids['folders']
+        self.assertEqual(self.values(server, 'folder_id'), [second] * 3)
+
+        context.set_offline(True)
+        page.evaluate('() => prksOfflineNoteRequestFailure()')
+        page.wait_for_function("() => prksOfflineRuntimeState() !== 'online'")
+        page.locator(UNDO).click()
+        page.locator(MESSAGE, has_text='Undone: 3 files moved to Linguistics').wait_for()
+        self.assertEqual(self.values(server, 'folder_id'), [second] * 3)
+
+        context.set_offline(False)
+        self.synced(page)
+        self.assertEqual(self.values(server, 'folder_id'), [first] * 3)

@@ -384,7 +384,8 @@ export function browserPlaylistIntents(
       const add = window.addWorkToPlaylist
       if (typeof add !== 'function') return { ok: false, message: t('playlists.error.add') }
       try {
-        await add(playlistId, workId)
+        const playlist = owner?.getEntity?.('playlist') as { title?: string } | null | undefined
+        await add(playlistId, workId, undefined, playlist?.title)
       } catch (err) {
         return { ok: false, message: messageOf(err, t('playlists.error.add')) }
       }

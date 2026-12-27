@@ -559,6 +559,21 @@ function initPrksWorkPlacementSettle() {
     });
 }
 
+/** Open pages show what an undo restored. A page with an open form keeps it. */
+function prksRepaintAfterUndo() {
+    if (typeof prksForEachLiveTabContext !== 'function') return;
+    prksForEachLiveTabContext(function (ctx) {
+        const route = ctx.lastResolvedRoute;
+        if (!route || !route.canonicalHash || route.name === 'work') return;
+        const editing = Object.keys(ctx.ui || {}).filter(key => key.endsWith('Editing') && ctx.ui[key] === true);
+        if (route.name === 'playlist-detail') void prksReloadPlaylistDetail(ctx, route.params.playlistId);
+        else if (editing.some(key => key !== 'personGroupMembersEditing')) return;
+        else if (route.name === 'person-group-detail') void prksRerenderPersonGroupDetail(ctx, route.params.groupId);
+        else void prksRenderTabRoute(ctx, route.canonicalHash, { leaveApproved: true, internalRefresh: true });
+    });
+}
+window.prksRepaintAfterUndo = prksRepaintAfterUndo;
+
 /** A settled move is no longer pending. A refused one leaves the Work where the server has it. */
 async function prksSettleWorkPlacement(op, refused) {
     const workId = String(op.entity_id);

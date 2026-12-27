@@ -688,11 +688,11 @@ def bulk_update(db: Database, ctx: RequestContext, data: dict) -> Dict[str, Any]
 
     request = parse_bulk_work_request(data)
     try:
-        _command(db, ctx, lambda scope: bulk.apply(
+        changes = _command(db, ctx, lambda scope: bulk.apply(
             scope, request.action, request.work_ids, status=request.status,
             folder_id=request.folder_id, tag_ids=request.tag_ids), serializable=True)
     except bulk.Missing as missing:
         message = {bulk.Missing.WORKS: BULK_WORKS_MISSING, bulk.Missing.FOLDER: BULK_FOLDER_MISSING,
                    bulk.Missing.TAGS: BULK_TAGS_MISSING}[missing.what]
         raise BulkWorkError(message, 404) from None
-    return request.result()
+    return {**request.result(), "changes": changes}

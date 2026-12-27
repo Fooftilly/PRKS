@@ -792,8 +792,17 @@
             }
             if (!sessionOwned()) return;
             if (!live(ctx, state)) return;
+            const step = { kind: 'status', id: workId, after: changes.status };
+            if (step.after !== undefined && root.prksValueBeforeChange) {
+                step.before = await root.prksValueBeforeChange(step, observed.fields.status.value);
+                if (!sessionOwned() || !live(ctx, state)) return;
+            }
             await root.prksSync.store.saveWorkMetadataFields(workId, changes, observed.fields);
             root.prksSync.changed();
+            if (step.after !== undefined && root.prksShowChange) {
+                const target = root.prksWorkStatusLabel ? root.prksWorkStatusLabel(step.after) : step.after;
+                root.prksShowChange({ text: root.prksI18n.t('undo.change.status', { count: 1, target }), target, steps: [step] });
+            }
             // This session already owns the durable write. Commit its baseline
             // even if a focus switch gave another Work the shared panel while
             // IndexedDB was resolving. Never paint or update the other panel.

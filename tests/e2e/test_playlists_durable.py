@@ -377,6 +377,29 @@ class DurablePlaylistTests(unittest.TestCase):
         expect(folder).to_contain_text('Attic')
         expect(header).to_contain_text('Attic')
 
+    def test_undo_gives_the_order_and_a_removed_video_back(self):
+        server, page, _ = self.start()
+        playlist, first, second = (server.ids[key] for key in ('playlist', 'video_a', 'video_b'))
+        self.prepare_playlist(page, playlist)
+        shown = "ids => JSON.stringify([...document.querySelectorAll('[data-pl-remove]')].map(b => b.dataset.plRemove)) === ids"
+        both = '["%s","%s"]' % (first, second)
+
+        page.locator('#prks-playlist-edit-btn').click()
+        page.wait_for_function(shown, arg=both)
+        page.locator('[data-pl-down="%s"]' % first).click()
+        page.locator('[data-prks-role="change-message"]', has_text='Order of the playlist changed').wait_for()
+        page.locator('[data-prks-role="change-undo"]').click()
+        page.wait_for_function(shown, arg=both)
+        self.settled(page)
+        self.assertEqual(self.order_in_db(server, playlist), [first, second])
+
+        page.locator('[data-pl-remove="%s"]' % first).click()
+        page.locator('[data-prks-role="change-message"]', has_text='1 file removed from its playlist').wait_for()
+        page.locator('[data-prks-role="change-undo"]').click()
+        page.wait_for_function(shown, arg=both)
+        self.settled(page)
+        self.assertEqual(self.order_in_db(server, playlist), [first, second])
+
     # ---- order --------------------------------------------------------------
 
     def test_a_drag_offline_is_one_aggregate_that_survives_reload(self):

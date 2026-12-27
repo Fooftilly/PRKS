@@ -143,9 +143,10 @@ function prksPersonGroupRefusalKind(error) {
  *
  * `quiet` suppresses the message: a caller changing SEVERAL pairs at once --
  * the Person editor saves a whole selection -- reports one refusal rather than
- * one dialog per pair.
+ * one dialog per pair. It takes each change in `onChange` and tells them all
+ * in one message.
  */
-async function prksSetPersonGroupMembership(groupId, personId, present, quiet, stillOwns) {
+async function prksSetPersonGroupMembership(groupId, personId, present, quiet, stillOwns, onChange) {
     const say = async (message, title) => {
         if (!quiet) await prksAlertMessage(message, title);
         return false;
@@ -162,6 +163,8 @@ async function prksSetPersonGroupMembership(groupId, personId, present, quiet, s
             'This group\u2019s members cannot be changed offline yet. Open it once while '
             + 'connected to PRKS so its synchronization state is prepared.', 'Unavailable');
     }
+    const step = { kind: 'member', id: groupId, part: personId, after: !!present };
+    if (window.prksValueBeforeChange) step.before = await window.prksValueBeforeChange(step, observed.present);
     if (dropped()) return false;
     try {
         await prksSetPersonGroupMemberDurably(groupId, personId, present, observed, stillOwns);
@@ -170,6 +173,8 @@ async function prksSetPersonGroupMembership(groupId, personId, present, quiet, s
         return await say(
             prksPersonGroupSaveMessage(error, 'membership'), prksI18n.t('common.dialogTitle.couldNotSave'));
     }
+    if (onChange) onChange(step);
+    else window.prksShowChange?.({ text: prksI18n.t(present ? 'undo.change.memberAdded' : 'undo.change.memberRemoved'), steps: [step] });
     if (dropped()) return false;
     return true;
 }

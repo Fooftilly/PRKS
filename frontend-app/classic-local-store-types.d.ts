@@ -47,6 +47,8 @@ interface PrksStoreRequest {
 
 /** A request that names the Library epoch of the rows it writes. */
 interface PrksEpochRequest extends PrksStoreRequest {
+  /** The change takes back an earlier one (`asUndo`). */
+  readonly undo?: boolean
   libraryEpoch: string
 }
 

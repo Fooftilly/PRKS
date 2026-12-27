@@ -637,6 +637,42 @@
         return Array.prototype.map.call(boxes, (el) => String(el.value || '').trim()).filter(Boolean);
     }
 
+    /** The name of the one Tag of a change; '' for several. */
+    function selectedTagName(payload) {
+        if (!payload.tag_ids || payload.tag_ids.length !== 1) return '';
+        const box = document.querySelector('#prks-bulk-sheet input[name="prks-bulk-tag"]:checked');
+        return box?.closest('label')?.querySelector('.prks-bulk-tag-label')?.textContent || '';
+    }
+
+    function showBulkChange(payload, answer, names) {
+        const changes = answer && Array.isArray(answer.changes) ? answer.changes : [];
+        if (!changes.length || typeof root.prksShowChange !== 'function') return;
+        const count = new Set(changes.map(change => change.work_id)).size;
+        let kind = 'tag';
+        let key = payload.action === 'add_tags' ? 'undo.change.tagsAdded' : 'undo.change.tagsRemoved';
+        let target = names.tag;
+        let after = payload.action === 'add_tags';
+        if (payload.action === 'set_status') {
+            kind = 'status';
+            key = 'undo.change.status';
+            target = statusLabel(payload.status);
+            after = payload.status;
+        } else if (payload.action === 'move_folder') {
+            kind = 'folder';
+            after = payload.folder_id || '';
+            target = after ? names.folder : '';
+            key = !after ? 'undo.change.folderNone' : (target ? 'undo.change.folder' : 'undo.change.folderUnnamed');
+        } else if (target) key = after ? 'undo.change.tagAdded' : 'undo.change.tagRemoved';
+        root.prksShowChange({
+            text: T(key, { count: count, target: target }),
+            target: target,
+            steps: changes.map(change => ({
+                kind: kind, id: change.work_id, part: change.tag_id, after: after,
+                before: kind === 'tag' ? !after : change.previous, revision: change.revision,
+            })),
+        });
+    }
+
     function selectedTagOp() {
         const sheet = document.getElementById('prks-bulk-sheet');
         const active = sheet && sheet.querySelector('[data-tag-op].prks-segmented__btn--active');
@@ -1297,7 +1333,9 @@
         try {
             const fn = typeof root.bulkUpdateWorks === 'function' ? root.bulkUpdateWorks : null;
             if (!fn) throw new Error(T('bulk.updateFailed'));
-            await fn(payload);
+            const names = { folder: selectedFolderName(), tag: selectedTagName(payload) };
+            const answer = await fn(payload);
+            showBulkChange(payload, answer, names);
             if (!stillOnCaptured(captured)) return { stale: true, ok: true };
             closeSheet();
             exitSelection();

@@ -163,6 +163,8 @@ interface PrksSyncRelayEvent {
   readonly operation?: string
   readonly op?: PrksSyncOperation
   readonly conflicted?: boolean
+  /** An undo the server refused: a newer change stays. */
+  readonly undoRefused?: PrksSyncOperation
 }
 
 interface PrksSyncRelay {

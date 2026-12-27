@@ -548,6 +548,11 @@
              * then finds no row, and "remove what I just added" equals this
              * tab's pre-ACK base and records nothing. That no-op is re-read
              * once against the server's base rather than taken as done. */
+            const step = { kind: 'tag', id: state.workId, part: tagId, after: present, context: tag };
+            if (root.prksValueBeforeChange) {
+                step.before = await root.prksValueBeforeChange(step, base.present);
+                if (!live(ctx, state) || !owns(ctx, state)) return;
+            }
             const shown = state.operations.find(o => o.payload.tag_id === tagId && sentChange(o) &&
                 Number.isSafeInteger(o.base_revision));
             let reread = false;
@@ -576,6 +581,12 @@
                 }
             }
             queued = true;
+            if (root.prksShowChange) {
+                root.prksShowChange({
+                    text: root.prksI18n.t(present ? 'undo.change.tagAdded' : 'undo.change.tagRemoved', { count: 1, target: tag.name }),
+                    target: tag.name, steps: [step],
+                });
+            }
             if (!live(ctx, state)) { root.prksSync.changed(); return true; }
             state.error = null;
             if (owns(ctx, state)) {

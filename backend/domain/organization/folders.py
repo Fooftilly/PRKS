@@ -526,8 +526,8 @@ def lock_work(scope: LibraryScope, work_id: str) -> bool:
     return links.lock_owner(scope, links.WORK, work_id)
 
 
-def set_works_folder(scope: LibraryScope, work_ids: Iterable[str], folder_id: Optional[str]) -> list[str]:
-    """File, move or clear (``""``) several Works; the ids of those that changed, sorted.
+def set_works_folder(scope: LibraryScope, work_ids: Iterable[str], folder_id: Optional[str]) -> dict[str, str]:
+    """File, move or clear (``""``) several Works; the Folder (``""``: none) each changed Work had, by id.
 
     The caller holds the Works (:func:`lock_work`). The target Folder is held
     ``FOR KEY SHARE``, so a Folder delete cannot pass between the check and
@@ -540,7 +540,7 @@ def set_works_folder(scope: LibraryScope, work_ids: Iterable[str], folder_id: Op
                for row in scope.execute(_WORK_FOLDERS_SQL, {"work_ids": ids}).fetchall()}
     changing = [work_id for work_id in ids if current.get(work_id, "") != desired]
     if not changing:
-        return []
+        return {}
     if desired and not share(scope, desired):
         raise FolderRuleError("FOLDER_NOT_FOUND", "Folder not found.")
     keys = [(WORK_SCOPE_TYPE, work_id) for work_id in changing]
@@ -552,7 +552,7 @@ def set_works_folder(scope: LibraryScope, work_ids: Iterable[str], folder_id: Op
     revisions.advance_many(scope, keys)
     # A cached Work detail embeds `folder_title`, and both Folders' counts move.
     revisions.touch_works(scope, changing)
-    return changing
+    return {work_id: current.get(work_id, "") for work_id in changing}
 
 
 def set_work_folder(scope: LibraryScope, work_id: str, folder_id: Optional[str]) -> bool:

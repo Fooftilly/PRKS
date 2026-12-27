@@ -27,6 +27,7 @@
     "palette": "Search or jump",
     "filter": "Filter the page you are on",
     "help": "Show this list",
+    "undo": "Undo the last change of a status, folder, tag, playlist, person link or group",
     "escape": "Close the open menu or dialog",
     "save": "Save a new item, a file’s details or an annotation comment",
     "workspaceNext": "Next saved workspace",

@@ -939,19 +939,23 @@ async function prksSavePersonGroupIds(personId, afterIds, beforeIds, stillOwns) 
     const removed = before.filter((id) => after.indexOf(id) === -1);
     if (!added.length && !removed.length) return { ok: true, message: '' };
     const failures = [];
+    const steps = [];
     for (const groupId of added.concat(removed)) {
-        if (typeof stillOwns === 'function' && !stillOwns()) return { ok: true, message: '' };
+        if (typeof stillOwns === 'function' && !stillOwns()) break;
         const present = added.indexOf(groupId) !== -1;
         try {
             const recorded = typeof prksSetPersonGroupMembership === 'function' &&
-                await prksSetPersonGroupMembership(groupId, personId, present, true, stillOwns);
-            if (typeof stillOwns === 'function' && !stillOwns()) return { ok: true, message: '' };
+                await prksSetPersonGroupMembership(groupId, personId, present, true, stillOwns,
+                    step => steps.push(step));
+            if (typeof stillOwns === 'function' && !stillOwns()) break;
             if (!recorded) failures.push(groupId);
         } catch (_e) {
-            if (typeof stillOwns === 'function' && !stillOwns()) return { ok: true, message: '' };
+            if (typeof stillOwns === 'function' && !stillOwns()) break;
             failures.push(groupId);
         }
     }
+    if (steps.length) window.prksShowChange?.({ text: prksI18n.t('undo.change.groups', { count: steps.length }), steps });
+    if (typeof stillOwns === 'function' && !stillOwns()) return { ok: true, message: '' };
     if (!failures.length) return { ok: true, message: '' };
     const message = failures.length === 1
         ? 'The profile was saved, but one group change could not be recorded. Open that group once while connected to PRKS and try again.'

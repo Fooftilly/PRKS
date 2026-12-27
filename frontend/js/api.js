@@ -807,6 +807,10 @@ function prksFolderSaveMessage(error, action) {
 /** `title` names the Folder where the queue shows this change. */
 async function prksFileWorkInFolder(workId, folderIdOrNull, still, title) {
     const observed = await prksAcknowledgedWorkFolder(workId);
+    const step = { kind: 'folder', id: workId, after: folderIdOrNull == null ? '' : String(folderIdOrNull) };
+    if (observed && window.prksValueBeforeChange) {
+        step.before = await window.prksValueBeforeChange(step, observed.folder_id);
+    }
     /* The Work-panel handler's session fence. A failed check is a stale
      * no-op, not an unprepared base: the panel may have moved on while this
      * read was in flight. This wrapper owns that check. The durable setter
@@ -824,16 +828,19 @@ async function prksFileWorkInFolder(workId, folderIdOrNull, still, title) {
     }
     try {
         await prksSetWorkFolderDurably(
-            workId, folderIdOrNull == null ? '' : String(folderIdOrNull), observed,
-            title ? { folder: { title } } : null);
+            workId, step.after, observed, title ? { folder: { title } } : null);
     } catch (error) {
         throw new Error(prksFolderSaveMessage(error, 'localSave.folder.failed.moveFile'));
     }
     if (typeof prksShowPendingWorkPlacement === 'function') prksShowPendingWorkPlacement(workId, 'folder');
+    const key = !step.after ? 'undo.change.folderNone' : (title ? 'undo.change.folder' : 'undo.change.folderUnnamed');
+    window.prksShowChange?.({
+        text: window.prksI18n.t(key, { count: 1, target: title }), target: title, steps: [step],
+    });
 }
 
-async function addWorkToFolder(folderId, workId, still) {
-    return prksFileWorkInFolder(workId, folderId, still);
+async function addWorkToFolder(folderId, workId, still, title) {
+    return prksFileWorkInFolder(workId, folderId, still, title);
 }
 
 async function patchWorkFolder(workId, folderIdOrNull, still, title) {

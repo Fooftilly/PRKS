@@ -198,6 +198,7 @@
             relay.subscribe(event => {
                 if (!event || permanentlyHeld()) return;
                 if (event.acknowledged && event.op) emit({ relayed: event });
+                else if (event.undoRefused) emit({ undoRefused: event.undoRefused });
                 else if (event.conflicted) emit(event.op ? { refused: event.op } : {});
             });
             if (typeof store.onConflictsChanged === 'function') {
@@ -318,7 +319,12 @@
          * @param {PrksSyncOperation} op
          * @param {PrksSyncDisposition | null | undefined} disposition */
         async function settle(op, disposition) {
-            const outcome = disposition || {};
+            const undone = !!op.local_context && op.local_context.undo === true;
+            let outcome = disposition || {};
+            if (undone && outcome.conflict) {
+                if (deps.discardOperation) deps.discardOperation(op);
+                outcome = { discard: String(outcome.conflict.code) };
+            }
             if (outcome.conflict) {
                 if (!await store.updateOperationSyncState(op.op_id, {
                     status: 'conflict', server_result: outcome.conflict, last_error: null }, op)) return;
@@ -355,7 +361,8 @@
             discarded.unshift({ operation: op.operation, entity_id: op.entity_id,
                 code: String(outcome.discard || 'unknown') });
             discarded.length = Math.min(discarded.length, MAX_DISCARD_NOTES);
-            emit();
+            if (undone && deps.relay) deps.relay.post({ undoRefused: op });
+            emit(undone ? { undoRefused: op } : undefined);
         }
         /* A prerequisite that SUCCEEDED. `acknowledged` alone is not enough:
          * a terminally refused operation is also marked acknowledged on its way

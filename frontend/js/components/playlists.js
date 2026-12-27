@@ -370,6 +370,11 @@ async function updatePlaylist(playlistId, fields, options) {
  */
 async function prksSetWorkPlaylist(workId, playlistIdOrNull, knownObserved, still, title) {
     const observed = knownObserved || await prksAcknowledgedWorkPlaylist(workId);
+    const step = { kind: 'playlist', id: workId, after: playlistIdOrNull == null ? '' : String(playlistIdOrNull) };
+    if (observed && window.prksValueBeforeChange) {
+        step.before = await window.prksValueBeforeChange(step, observed.playlist_id);
+        step.order = prksShownPlaylistOrder(step.before);
+    }
     /* Recheck the caller's session after the acknowledged-base read, immediately
      * before the durable write. A failed fence is a silent stale no-op, not an
      * offline or base-unavailable error. This wrapper owns that check. */
@@ -384,13 +389,31 @@ async function prksSetWorkPlaylist(workId, playlistIdOrNull, knownObserved, stil
     }
     try {
         await prksSetWorkPlaylistDurably(
-            workId, playlistIdOrNull == null ? '' : String(playlistIdOrNull), observed,
+            workId, step.after, observed,
             title ? { playlist: { title } } : null);
     } catch (error) {
         throw new Error(prksPlaylistSaveMessage(error, 'localSave.playlist.failed.membership'));
     }
     if (typeof prksShowPendingWorkPlacement === 'function') prksShowPendingWorkPlacement(workId, 'playlist');
+    const key = !step.after ? 'undo.change.playlistNone' : (title ? 'undo.change.playlist' : 'undo.change.playlistUnnamed');
+    window.prksShowChange?.({
+        text: prksI18n.t(key, { target: title }), target: title, steps: [step],
+    });
     return null;
+}
+
+/** The order an open page of this Playlist shows, or null when none is open. */
+function prksShownPlaylistOrder(playlistId) {
+    let order = null;
+    if (playlistId && typeof prksForEachLiveTabContext === 'function') {
+        prksForEachLiveTabContext(function (ctx) {
+            const held = ctx.getEntity ? ctx.getEntity('playlist') : null;
+            if (held && String(held.id) === playlistId && Array.isArray(held.items)) {
+                order = held.items.map(item => String(item.id));
+            }
+        });
+    }
+    return order;
 }
 
 /** `title` names the Playlist where the queue shows this change. */
@@ -446,11 +469,14 @@ async function reorderPlaylist(playlistId, workIds) {
         ? await prksDurableOperationsOrNone() : [];
     const observed = await prksAcknowledgedPlaylistOrder(playlistId, ops);
     if (!observed) throw prksPlaylistBaseUnavailable();
+    const step = { kind: 'order', id: playlistId, after: workIds.map(String) };
+    if (window.prksValueBeforeChange) step.before = await window.prksValueBeforeChange(step, observed.work_ids);
     try {
         await prksReorderPlaylistItemsDurably(playlistId, workIds, observed);
     } catch (error) {
         throw new Error(prksPlaylistSaveMessage(error, 'localSave.playlist.failed.reorder'));
     }
+    window.prksShowChange?.({ text: prksI18n.t('undo.change.order'), steps: [step] });
 }
 
 /** Delete a Playlist durably. A tombstone: its videos survive it. */

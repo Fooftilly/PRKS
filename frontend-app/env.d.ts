@@ -48,6 +48,31 @@ type MergeAttempt = ({ work_id: string, target_work_id: string } | { person_id: 
   & { attempt_id: string }
 
 interface PrksClassicGlobals {
+  prksObservedWorkField?: (workId: string, field: string) => Promise<{ value: string; revision: number } | null>
+  prksAcknowledgedWorkFolder?: (workId: string) => Promise<{ folder_id: string; revision: number } | null>
+  prksSetWorkFolderDurably?: (workId: string, folderId: string, observed: object, context: unknown) => Promise<unknown>
+  prksAcknowledgedWorkPlaylist?: (workId: string) => Promise<{ playlist_id: string; revision: number } | null>
+  prksSetWorkPlaylistDurably?: (workId: string, playlistId: string, observed: object, context: unknown) => Promise<unknown>
+  prksAcknowledgedPlaylistOrder?: (
+    playlistId: string, operations: readonly unknown[],
+  ) => Promise<{ work_ids: string[]; revision: number } | null>
+  prksReorderPlaylistItemsDurably?: (playlistId: string, workIds: readonly string[], observed: object) => Promise<unknown>
+  prksReadWorkTagOptions?: (workId: string) => Promise<{ value?: unknown } | null>
+  prksWorkTagBase?: (options: unknown, tagId: string) => { present: boolean; revision: number }
+  /** A Person's link to a Work as the server has it: `state` is the credit name, or null without a link. */
+  prksWorkPersonRoleBase?: (
+    workId: string, personId: string, roleType: string,
+  ) => Promise<{ state: string | null; revision: number } | null>
+  prksAcknowledgedPersonGroupMembership?: (
+    groupId: string, personId: string, operations: readonly unknown[],
+  ) => Promise<{ present: boolean; revision: number } | null>
+  prksSetPersonGroupMemberDurably?: (
+    groupId: string, personId: string, present: boolean, observed: object,
+  ) => Promise<unknown>
+  /** Open pages of a Work show the Folder or Playlist it has now. */
+  prksShowPendingWorkPlacement?: (workId: string, part: string) => void
+  /** Open pages without an open form show what an undo restored. */
+  prksRepaintAfterUndo?: () => void
   /** The page's sign-in scope (`frontend/js/browser-scope.js`): its sign-in mode and explicit sign-out. */
   prksBrowserScope?: import('./src/api/account').BrowserScopeSignOut
   /** The page's one message runtime, installed by `frontend/js/i18n.js` (`src/i18n/runtime-entry.ts`). */
@@ -450,6 +475,13 @@ interface PrksClassicGlobals {
       listOperations?: () => Promise<unknown>
       /** Changes kept for review after the Library was restored: never sent, kept until the user discards them. */
       listRestored?: () => Promise<unknown>
+      /** Changes that `write` starts at once are undos: a refused one is dropped. */
+      asUndo?: <T>(write: () => T) => T
+      saveWorkMetadataFields?: (workId: string, changes: object, base: object) => Promise<unknown>
+      coalesceWorkTag?: (
+        workId: string, tagId: string, present: boolean, baseState: boolean, baseRevision: number, tag?: unknown,
+      ) => Promise<unknown>
+      saveWorkPersonRole?: (workId: string, link: object, observed: object, context: unknown) => Promise<unknown>
     }
     /** Replaces or removes a refused operation; a discard stales its cache first. */
     resolveConflict?: (op: unknown, choice: 'apply' | 'discard' | 'adopted') => Promise<void>
@@ -622,7 +654,7 @@ interface PrksClassicGlobals {
     shown: Record<string, string>,
   ) => Promise<Record<string, { value: string; revision: number } | null> | null>
   reorderPlaylist?: (playlistId: string, workIds: string[]) => Promise<unknown>
-  addWorkToPlaylist?: (playlistId: string, workId: string) => Promise<unknown>
+  addWorkToPlaylist?: (playlistId: string, workId: string, still?: () => boolean, title?: string) => Promise<unknown>
   removeWorkFromPlaylist?: (playlistId: string, workId: string) => Promise<unknown>
   deletePlaylistFromDetail?: (
     ctx: unknown,
@@ -912,6 +944,10 @@ interface PrksClassicGlobals {
  * in another Vue file. A Vue write of an undeclared window name fails.
  */
 interface PrksVueGlobals {
+  /** Says what the user just changed and offers Undo. */
+  prksShowChange?: (change: import('./src/features/undo/undo').Change) => void
+  /** The value the user saw before a change, a queued one included. */
+  prksValueBeforeChange?: (scope: import('./src/features/undo/families').ChangeScope, held: import('./src/features/undo/families').ChangeValue) => Promise<import('./src/features/undo/families').ChangeValue>
   prksModalHost?: import('./src/modal/types').PrksModalHostApi
   /**
    * Teleport adapter for Folder, Person, Group, and Playlist create forms.

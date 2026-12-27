@@ -501,6 +501,27 @@ async function anotherTabsRefusalIsRelayed() {
     b.runtime.stop();
 }
 
+/* A refused undo leaves the queue without a conflict, and both tabs hear it. */
+async function aRefusedUndoIsDropped() {
+    const w = world();
+    const { a, b } = relayedTabs(w);
+    const op = await a.store.asUndo(() => a.store.coalesceWorkTag('W-R', tag.id, true, false, 1, tag));
+    const heard = [[], []];
+    a.runtime.subscribe(event => heard[0].push(event));
+    b.runtime.subscribe(event => heard[1].push(event));
+    void a.runtime.wake();
+    await waitFor(() => a.calls.length === 1, 'A sends the undo');
+    a.calls[0].resolve({ ok: false, status: 409, json: async () => ({ code: 'REVISION_CONFLICT',
+        work_id: 'W-R', tag_id: tag.id, requested_state: true, current_state: false, current_revision: 3 }) });
+    await waitFor(async () => (await a.store.getOperation(op.op_id)) === null, 'the undo leaves the queue');
+    for (const events of heard) {
+        await waitFor(async () => events.some(e => e && e.undoRefused && e.undoRefused.op_id === op.op_id), 'the tab hears it');
+        assert.equal(events.some(e => e && e.refused), false);
+    }
+    a.runtime.stop();
+    b.runtime.stop();
+}
+
 /* A refusal was stored but its dependents were not marked. B's wake repairs
  * them, and A hears that too. */
 async function anotherTabsRepairIsRelayed() {
@@ -612,6 +633,7 @@ async function main() {
     await lockHeldThroughSlowRequest();
     await anotherTabsAckIsRelayed();
     await anotherTabsRefusalIsRelayed();
+    await aRefusedUndoIsDropped();
     await anotherTabsRepairIsRelayed();
     await aLocalRefusalIsRelayed();
     await relayStaysInItsScope();

@@ -144,6 +144,10 @@ On supported work-list pages (folder, recent, search, file type, progress, and S
 
 A bulk action is one request and one database transaction. If any selected file or target is invalid, none of the selected files are changed.
 
+## Undo a change
+
+After you change a status, folder, tag, playlist, person link or group member, a message at the bottom left says what changed. Choose **Undo** in it, or press Ctrl+Z (Cmd+Z on macOS) while you are not typing. Undo takes back the last change only, and each file gets its own earlier value. It works offline too: PRKS sends it when the connection returns. A file that somebody changed later stays as it is, and the message says so.
+
 ## Saved Views
 
 Run a search and choose **Save View**. Saved Views remember the search definition, not the current result list. Opening a Saved View always shows the files that match now.

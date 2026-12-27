@@ -2317,6 +2317,19 @@
             return { label: Array.from(label.trim()).slice(0, 300).join('') };
         }
 
+        let undoing = false;
+        /**
+         * Every change `write` starts before it first waits is an undo. A refusal
+         * of one is dropped: an undo never asks the user to settle a conflict.
+         * @template T
+         * @param {() => T} write
+         * @returns {T}
+         */
+        function asUndo(write) {
+            undoing = true;
+            try { return write(); } finally { undoing = false; }
+        }
+
         /**
          * @template T
          * @param {(request: PrksIntentRequest, setResult: (value: T) => void) => unknown} fn
@@ -2324,6 +2337,7 @@
          */
         function runIntent(fn) {
             let conflictsChanged = false;
+            const undo = undoing;
             return runTransaction([STORE_OPERATIONS, STORE_METADATA, STORE_RESTORED], 'readwrite', async (request, setResult) => {
                 const epoch = epochOf(pageEpoch());
                 if (!epoch) throw localStoreError('unavailable', 'Sign in to keep changes on this device.');
@@ -2335,6 +2349,7 @@
                 if (!stored || compareEpochs(epoch, stored) > 0) await advanceEpochIn(request, epoch);
                 const intent = Object.assign(request, {
                     libraryEpoch: epoch,
+                    undo,
                     conflictsChanged: () => { conflictsChanged = true; },
                 });
                 return fn(intent, setResult);
@@ -2643,6 +2658,7 @@
             });
             await assertDependenciesUsableIn(request, prepared);
             abandonUnownedWrite(stillOwns, true);
+            if (request.undo) localContext = Object.assign({}, localContext, { undo: true });
             if (localContext != null) {
                 if (jsonByteLength(localContext) > 4096) throw localStoreError('invalid_context', 'Local context too large.');
                 prepared.local_context = JSON.parse(JSON.stringify(localContext));
@@ -8140,7 +8156,7 @@
             createWork: createWork,
             getWorkLifecycle: getWorkLifecycle,
             recordMergeRepair, listMergeRepairs, clearMergeRepair,
-            coalesceWorkTag, coalesceFolderTag, recordWorkOpened, saveWorkMetadataFields, saveWorkNote,
+            asUndo, coalesceWorkTag, coalesceFolderTag, recordWorkOpened, saveWorkMetadataFields, saveWorkNote,
             saveWorkSource,
             saveWorkPersonRole,
             savePdfAnnotation,
