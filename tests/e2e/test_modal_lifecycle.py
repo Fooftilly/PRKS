@@ -237,7 +237,7 @@ class ModalLifecycleTests(unittest.TestCase):
         ):
             with self.subTest(dialog=modal_id):
                 modal = page.locator("#" + modal_id)
-                scrollport = modal.locator(".modal-body") if modal_id == "person-modal" else modal
+                scrollport = modal.locator(".modal-body")
                 page.evaluate("id => { window.openModal(id); }", modal_id)
                 _wait_baseline(page, modal_id)
                 scrollport.evaluate("el => { el.scrollTop = el.scrollHeight; }")
