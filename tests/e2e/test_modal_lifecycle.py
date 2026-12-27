@@ -866,6 +866,31 @@ class ModalLifecycleTests(unittest.TestCase):
         self._back(page)
         page.wait_for_function("hash => location.hash === hash", arg=here)
 
+    def test_a_dialog_on_the_first_page_keeps_the_pages_that_forward_leads_to(self):
+        opener = self._start()
+        # A new browser tab has no page before PRKS, so Back can stop at its very first entry.
+        with opener.expect_popup() as popup:
+            opener.evaluate("() => { window.open(location.href); }")
+        page = popup.value
+        page.wait_for_function("() => history.state?.prksEntry === 0 && typeof openModal === 'function'")
+        here = page.evaluate(self.HASH)
+        page.evaluate("() => { prksNavigate('#/people'); }")
+        page.locator(".prks-people-list__title", has_text=PERSON_DISPLAY).wait_for()
+        for place in (1, 0):
+            page.evaluate("place => { history.go(place - history.state.prksEntry); }", place)
+            page.wait_for_function("place => history.state.prksEntry === place", arg=place)
+            page.wait_for_function("hash => location.hash === hash", arg=here)
+            page.evaluate("() => { openModal('work-modal'); }")
+            _wait_baseline(page, "work-modal")
+            page.wait_for_function("() => history.state.prksEntry === 1")
+            self._back(page)
+            page.locator("#work-modal").wait_for(state="hidden")
+            page.wait_for_function("() => history.state.prksEntry === 1")
+            self.assertEqual(page.evaluate(self.HASH), here)
+        page.evaluate("() => { history.forward(); }")
+        page.wait_for_function("() => location.hash === '#/people'")
+        page.locator(".prks-people-list__title", has_text=PERSON_DISPLAY).wait_for()
+
     def test_back_closes_the_menus_and_the_outline_of_the_pdf_viewer(self):
         page = self._start()
         page.set_viewport_size({"width": 390, "height": 844})

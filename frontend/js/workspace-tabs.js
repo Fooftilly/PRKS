@@ -2587,10 +2587,13 @@
      * Back that must close a layer instead of leaving the page can be undone. */
     let entryPlace = 0;
     let returningTo = null;
+    let covering = null;
 
     function placedState(state) {
         const placed = Object.assign({}, state, { prksEntry: entryPlace });
         delete placed.prksFirstEntry;
+        const current = root.history.state;
+        if (entryPlace === 0 && current && current.prksFirstEntry) placed.prksFirstEntry = true;
         return placed;
     }
 
@@ -2602,6 +2605,11 @@
      * True when this traversal is not a navigation. */
     function holdTraversal(state) {
         const place = state && Number.isInteger(state.prksEntry) ? state.prksEntry : null;
+        if (covering) {
+            root.history.replaceState(placedState(covering.state), '', covering.url);
+            covering = null;
+            return true;
+        }
         if (returningTo !== null) {
             if (place !== returningTo) {
                 root.history.go(returningTo - place);
@@ -2622,22 +2630,31 @@
             return true;
         }
         entryPlace = place;
-        if (state.prksFirstEntry) {
-            root.history.replaceState(placedState(state), '');
-            root.history.back();
-        }
+        if (state.prksFirstEntry) root.history.back();
         return false;
     }
 
     /* The first entry has nothing before it in this page, so Back would leave
-     * PRKS with the layer open. A copy of the entry gives Back a place to go,
-     * and `prksFirstEntry` lets the next Back pass through it. */
-    function coverFirstEntry() {
-        if (entryPlace !== 0 || !topLayer()) return;
+     * PRKS with a layer open. A copy of the entry gives Back a place to go,
+     * and `prksFirstEntry` makes Back pass through the original. */
+    function copyFirstEntry() {
         const state = root.history.state;
         root.history.replaceState(Object.assign({}, state, { prksFirstEntry: true }), '');
         entryPlace = 1;
         root.history.pushState(placedState(state), '');
+    }
+
+    function coverFirstEntry() {
+        if (entryPlace !== 0 || !topLayer()) return;
+        const state = root.history.state;
+        if (!state || !state.prksFirstEntry) {
+            copyFirstEntry();
+            return;
+        }
+        // The copy is the next entry. A new one would drop the pages after it.
+        covering = { state: state, url: root.location.href };
+        entryPlace = 1;
+        root.history.forward();
     }
 
     function bindLayers() {
@@ -2666,6 +2683,8 @@
             },
             pushState: function (state, url) {
                 if (typeof root.history !== 'undefined' && typeof root.history.pushState === 'function') {
+                    // Later the copy would cost the user the pages that Forward leads to.
+                    if (entryPlace === 0) copyFirstEntry();
                     entryPlace += 1;
                     root.history.pushState(placedState(state), '', url);
                     return;
