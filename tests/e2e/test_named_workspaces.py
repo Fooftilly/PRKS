@@ -66,7 +66,11 @@ class NamedWorkspacesTests(unittest.TestCase):
         return page.evaluate(_LAYOUT)
 
     def open_dialog(self, page):
-        page.locator("#prks-workspaces-btn").click()
+        if page.viewport_size["width"] > 720:
+            page.locator("#prks-workspaces-btn").click()
+        else:
+            page.locator("#prks-workspace-tab-overflow").click()
+            page.get_by_role("menuitem", name="Saved workspaces").click()
         page.wait_for_selector("#workspaces-modal:not(.hidden)[data-prks-dialog-ready]")
 
     def save_as(self, page, name):
@@ -97,7 +101,7 @@ class NamedWorkspacesTests(unittest.TestCase):
             page.wait_for_function(
                 """(text) => {
                     const el = document.getElementById('prks-workspace-status');
-                    return !!el && !el.hidden && el.textContent === text;
+                    return !!el && !el.hidden && el.innerText.trim() === text;
                 }""",
                 arg=expected,
                 timeout=10000,

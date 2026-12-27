@@ -299,9 +299,13 @@ describe('command palette dialog with the real engine', () => {
     prksInitCommandPalette?: () => void
     prksCommandPaletteResetForTests?: () => void
     prksCommandPaletteIsOpen?: () => boolean
+    prksWorkspaceSplitFits?: () => boolean
+    prksWorkspaceCanReopenTab?: () => boolean
   }
 
   beforeAll(() => {
+    engine.prksWorkspaceSplitFits = () => true
+    engine.prksWorkspaceCanReopenTab = () => false
     const run = new Function(engineSource) as () => void
     run()
     engine.prksInitCommandPalette?.()

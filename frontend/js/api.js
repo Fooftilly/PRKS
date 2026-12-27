@@ -395,6 +395,18 @@ async function prksWorkspaceRouteRecordGone(hash, unsyncedCreates) {
     }
 }
 
+/** The title of the record that `hash` shows, or null. A tab that is only parked renders nothing that could supply it. */
+async function prksWorkspaceRecordTitle(hash) {
+    const route = prksParseRoute(hash);
+    if (route.name === 'project-detail') return prksReadProjectTitle(route.params.projectId);
+    if (route.name === 'saved-view-detail') return (await window.prksSavedViewRecords.get(route.params.viewId))?.name || null;
+    const spec = PRKS_WORKSPACE_RECORD_ROUTES[route.name];
+    const id = spec ? route.params[spec.param] : '';
+    if (!id) return null;
+    const { value } = await prksOfflineReadEntity(spec.kind, id, spec.path + encodeURIComponent(id), spec.read(id));
+    return value ? value.title || value.name || prksPersonCanonicalName(value) || null : null;
+}
+
 /** The routes in `hashes` whose record was deleted. An unreachable server proves nothing, so it keeps them. */
 async function prksWorkspaceMissingRoutes(hashes) {
     const list = Array.isArray(hashes) ? hashes.map(String) : [];
@@ -1767,6 +1779,7 @@ async function fetchResearchGraph(opts) {
 window.fetchFolders = fetchFolders;
 window.fetchTaggedFolders = fetchTaggedFolders;
 window.prksWorkspaceMissingRoutes = prksWorkspaceMissingRoutes;
+window.prksWorkspaceRecordTitle = prksWorkspaceRecordTitle;
 window.fetchTags = fetchTags;
 window.prksMarkResearchGraphCoreChanged = prksMarkResearchGraphCoreChanged;
 window.prksMarkResearchGraphPeopleChanged = prksMarkResearchGraphPeopleChanged;

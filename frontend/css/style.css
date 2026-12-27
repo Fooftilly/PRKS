@@ -875,6 +875,12 @@ body {
     line-height: 1.4;
 }
 
+.prks-workspace-status:not([hidden]) {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+}
+
 .prks-workspace-status[hidden] {
     display: none !important;
 }
@@ -894,10 +900,10 @@ body {
 .prks-workspace-tab {
     display: inline-flex;
     align-items: stretch;
-    flex: 0 0 auto;
+    flex: 0 1 auto;
     width: auto;
     max-width: 14rem;
-    min-width: 7.5rem;
+    min-width: 6.25rem;
     height: var(--tab-height);
     min-height: var(--tab-height);
     max-height: var(--tab-height);
@@ -1035,6 +1041,35 @@ body {
     font-weight: var(--weight-semibold);
 }
 
+/* The current tab keeps at least 12 characters of its title. */
+.prks-workspace-tab.is-main {
+    min-width: 11.5rem;
+}
+
+/* On other tabs Split and Close lie over the end of the title while the tab is used. */
+@media (hover: hover) and (min-width: 901px) and (not (any-pointer: coarse)) {
+    .prks-workspace-tab.is-parked {
+        position: relative;
+    }
+
+    .prks-workspace-tab.is-parked :is(.prks-workspace-tab__split, .prks-workspace-tab__close) {
+        position: absolute;
+        inset-block: 0;
+        inset-inline-end: 0;
+        width: var(--control-height-sm);
+        background: var(--surface);
+        opacity: 0;
+    }
+
+    .prks-workspace-tab.is-parked .prks-workspace-tab__split {
+        inset-inline-end: var(--control-height-sm);
+    }
+
+    .prks-workspace-tab.is-parked:is(:hover, :focus-within) :is(.prks-workspace-tab__split, .prks-workspace-tab__close) {
+        opacity: 1;
+    }
+}
+
 .prks-workspace-tab.is-parked {
     background: var(--surface);
     color: var(--text-secondary);
@@ -1148,6 +1183,18 @@ body {
 
 .prks-workspace-menu__overflow-row .prks-workspace-menu__item {
     flex: 1 1 auto;
+    min-width: 0;
+    padding-block: var(--space-xs);
+}
+
+/* This list is where a title that the strip cuts can be read in full. */
+.prks-workspace-menu[data-kind="overflow"] {
+    max-width: min(24rem, calc(100vw - 24px));
+}
+
+.prks-workspace-menu__overflow-row .prks-workspace-menu__label {
+    overflow-wrap: anywhere;
+    white-space: normal;
 }
 
 .prks-workspace-menu__overflow-close {
@@ -1175,8 +1222,7 @@ body {
 
 @container prks-main (max-width: 720px) {
     .prks-workspace-tab {
-        max-width: 8.5rem;
-        min-width: 6.5rem;
+        max-width: 11.5rem;
     }
 
     .prks-workspace-split-btn__label {
@@ -1219,6 +1265,8 @@ body {
         margin: 0;
     }
 
+    .prks-workspace-menu__item,
+    .prks-workspace-menu__overflow-close,
     .prks-workspace-overview__row,
     .prks-workspace-overview [data-prks-tab-filter],
     .prks-workspace-overview [data-prks-overview-close] {
@@ -1227,6 +1275,29 @@ body {
 
     .prks-workspace-overview [data-prks-overview-close] {
         min-width: 44px;
+    }
+}
+
+/* A window of this width never fits two panes. The menu of the strip holds the workspace actions. */
+@media (max-width: 720px) {
+    #prks-workspaces-btn,
+    #prks-workspace-overview-btn,
+    .prks-workspace-tabs-shell #prks-workspace-tile-layout,
+    .prks-workspace-tab__split {
+        display: none;
+    }
+
+    .prks-workspace-tab,
+    .prks-workspace-tab.is-main {
+        min-width: min(14rem, 100%);
+    }
+
+    .prks-workspace-tabs__tablist + .prks-workspace-tab:last-child {
+        flex-grow: 1;
+    }
+
+    .prks-workspace-tab__activate {
+        max-width: none;
     }
 }
 
@@ -2327,7 +2398,7 @@ body.prks-workspace-dragging * {
     overflow-wrap: anywhere;
 }
 
-.prks-workspace-overview__route {
+.prks-workspace-overview__kind {
     grid-column: 2;
     overflow: hidden;
     text-overflow: ellipsis;

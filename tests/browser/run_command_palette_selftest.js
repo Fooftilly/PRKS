@@ -530,6 +530,8 @@ runScript('frontend/js/work-selection.js');
 runScript('frontend/js/command-palette.js');
 
 const root = sandbox;
+root.prksWorkspaceSplitFits = () => true;
+root.prksWorkspaceCanReopenTab = () => false;
 root.prksNavigate = function (hash, opts) {
     navCalls.push({
         hash: String(hash || ''),

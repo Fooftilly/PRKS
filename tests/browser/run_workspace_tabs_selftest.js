@@ -257,6 +257,8 @@ function makeHarness(opts) {
         onChange: function () {
             if (typeof opts.onChange === 'function') opts.onChange();
         },
+        onTabsClosed: opts.onTabsClosed,
+        recordTitle: opts.recordTitle,
     });
     ws.bootstrap(opts.hash || '#/folders');
     return {
@@ -1889,6 +1891,54 @@ async function run() {
     assertEq('close others leave denied', othersDenied, false);
     assertEq('close others leave fingerprint', fingerprint(othersLeave), othersLeaveFp);
 
+    {
+        const undos = [];
+        const reopenH = makeHarness({ hash: '#/works/WA', onTabsClosed: (count, undo) => undos.push({ count, undo }) });
+        const panes = () => { const s = reopenH.ws.snapshot(); return JSON.stringify([s.mode, s.mainTabId, s.secondaryTree]); };
+        const tabs = () => reopenH.ws.snapshot().tabs.map(t => t.id);
+        for (const id of ['WB', 'WC', 'WD']) {
+            await reopenH.ws.navigate('#/works/' + id, { target: 'new-tab', activate: false });
+        }
+        const [a, b, c] = tabs();
+        const all = tabs();
+        assertEq('nothing to reopen at first', reopenH.ws.canReopenTab(), false);
+        assertEq('reopen without a closed tab does nothing', await reopenH.ws.reopenClosed(), false);
+
+        await reopenH.ws.navigate('#/works/WA2', { tabId: a });
+        await reopenH.ws.closeTab(a);
+        assertEq('a single close offers no undo', undos.length, 0);
+        await reopenH.ws.reopenClosed();
+        const mainAgain = reopenH.ws.snapshot().tabs[0];
+        assertEq('a reopened tab is at its old place', tabs().join(), all.join());
+        assertEq('a reopened tab is main', reopenH.ws.snapshot().mainTabId, a);
+        assertEq('a reopened tab keeps its history', mainAgain.history.join(), '#/works/WA,#/works/WA2');
+
+        await reopenH.ws.tileTab(b);
+        const tiled = panes();
+        await reopenH.ws.closeOtherTabs(a);
+        assertEq('a batch close tells its count', undos[0].count, 3);
+        await reopenH.ws.navigate('#/works/WE', { target: 'new-tab', activate: false });
+        await reopenH.ws.closeTab(tabs()[1]);
+        await undos[0].undo();
+        assertEq('undo brings back its own close, not a later one', tabs().join(), all.join());
+        assertEq('undo brings back the panes', panes(), tiled);
+        await undos[0].undo();
+        assertEq('undo works once', tabs().join(), all.join());
+
+        await reopenH.ws.closeTab(b);
+        await reopenH.ws.closeTab(c);
+        await reopenH.ws.reopenClosed();
+        assert('the last closed tab comes back first', tabs().includes(c) && !tabs().includes(b));
+
+        const count = tabs().length;
+        reopenH.setCanLeave(false);
+        await reopenH.ws.closeTab(reopenH.ws.snapshot().mainTabId);
+        reopenH.setCanLeave(true);
+        assertEq('a refused close keeps the tab', tabs().length, count);
+        await reopenH.ws.reopenClosed();
+        assertEq('a refused close leaves nothing to reopen', new Set(tabs()).size, count + 1);
+    }
+
     const box = { ws: null, modes: [] };
     const replaceH = makeHarness({
         hash: '#/works/WA',
@@ -2484,7 +2534,13 @@ async function run() {
      * Live-region restore is deferred (setTimeout 0) so repeated identical messages re-fire. */
     {
         const live = { id: 'prks-workspace-live', textContent: '' };
-        const status = { id: 'prks-workspace-status', textContent: '', hidden: true };
+        const statusText = { textContent: '' };
+        const statusAction = { textContent: '', hidden: true };
+        const status = {
+            id: 'prks-workspace-status',
+            hidden: true,
+            querySelector: selector => selector === '[data-prks-status-text]' ? statusText : statusAction,
+        };
         const timers = [];
         const prevDoc = globalThis.document;
         const prevSet = globalThis.setTimeout;
@@ -2521,7 +2577,7 @@ async function run() {
             assertEq('narrow live cleared pending restore', live.textContent, '');
             flushLiveRestores();
             assertEq('narrow live text', live.textContent, msg);
-            assertEq('narrow status text', status.textContent, msg);
+            assertEq('narrow status text', statusText.textContent, msg);
             assertEq('narrow status shown', status.hidden, false);
             assertEq('narrow one status timer', activeStatusTimers(), 1);
             wsApi.prksWorkspaceAnnounceForTest('', 'narrow');
@@ -2531,7 +2587,7 @@ async function run() {
             wsApi.prksWorkspaceAnnounceForTest('Work A', 'split');
             flushLiveRestores();
             assertEq('split live text', live.textContent, 'Opened Work A in split view');
-            assertEq('split clears status', status.textContent, '');
+            assertEq('split clears status', statusText.textContent, '');
             assertEq('split hides status', status.hidden, true);
             wsApi.prksWorkspaceAnnounceForTest('', 'narrow');
             flushLiveRestores();
@@ -2539,12 +2595,12 @@ async function run() {
                 t.cleared = true;
                 t.fn();
             });
-            assertEq('timer clears status text', status.textContent, '');
+            assertEq('timer clears status text', statusText.textContent, '');
             assertEq('timer hides status', status.hidden, true);
             wsApi.prksWorkspaceAnnounceForTest('', 'cap');
             flushLiveRestores();
             assert('cap live only', live.textContent.indexOf('Maximum of 4') !== -1);
-            assertEq('cap status empty', status.textContent, '');
+            assertEq('cap status empty', statusText.textContent, '');
         } finally {
             globalThis.document = prevDoc;
             globalThis.setTimeout = prevSet;
@@ -3171,6 +3227,21 @@ async function run() {
         const back = restored.snapshot().tabs.find(function (t) { return t.route === '#/people/groups'; });
         assertEq('a parked resolved tab restores its route title', back.title, 'Groups');
         assertEq('a parked resolved tab keeps its kind', back.titleBuiltIn, 'route');
+    }
+
+    {
+        const asked = [];
+        const named = makeHarness({
+            hash: '#/works/WA',
+            recordTitle: route => { asked.push(route); return Promise.resolve(route === '#/people/P1' ? 'Ada' : ''); },
+        });
+        await named.ws.navigate('#/people/P1', { target: 'new-tab', activate: false });
+        await named.ws.navigate('#/works/WB', { target: 'new-tab', activate: false });
+        await Promise.resolve();
+        const titles = named.ws.snapshot().tabs.map(t => t.title);
+        assertEq('a background tab asks for its record', asked.join(), '#/people/P1,#/works/WB');
+        assertEq('a background tab gets the name of its record', titles[1], 'Ada');
+        assertEq('a record without a name keeps the general title', titles[2], nav.prksRouteLoadingTitle('#/works/WB'));
     }
 
     console.log('\n' + passed + ' passed, ' + failed + ' failed');

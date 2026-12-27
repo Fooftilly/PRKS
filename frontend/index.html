@@ -92,7 +92,10 @@
                     data-i18n-attr="aria-label:shell.tabs.newTab;title:shell.tabs.newTab"
                 ><span class="ribbon-btn__icon"><i data-lucide="plus" class="prks-icon prks-icon--ribbon" aria-hidden="true"></i></span></button>
             </div>
-            <p id="prks-workspace-status" class="prks-workspace-status meta-row" hidden aria-hidden="true"></p>
+            <div id="prks-workspace-status" class="prks-workspace-status meta-row" hidden>
+                <span data-prks-status-text aria-hidden="true"></span>
+                <button type="button" class="prks-btn prks-btn--ghost prks-btn--sm" data-prks-status-action hidden></button>
+            </div>
             <div id="prks-workspace-live" class="prks-sr-only" aria-live="polite"></div>
             <div id="page-content"></div>
             <div id="prks-tab-warm-parking" hidden aria-hidden="true"></div>

@@ -14280,17 +14280,23 @@ class WorkspaceTilingTests(_BrowserE2E):
             )
             page.wait_for_function("route => location.hash === '#/' + route", arg=route)
 
-        opener = page.locator("#prks-workspace-overview-btn")
+        # The menu of the strip holds what a phone has no room for. A phone shows one pane, so nothing offers a split.
+        opener = page.locator("#prks-workspace-tab-overflow")
+        for hidden in ("#prks-workspace-overview-btn", "#prks-workspaces-btn", "#prks-workspace-tile-layout"):
+            self.assertFalse(page.locator(hidden).is_visible(), hidden)
+        self.assertEqual(page.locator(".prks-workspace-tab__split:visible").count(), 0)
+
+        def open_overview():
+            opener.click()
+            menu = page.get_by_role("menu")
+            self.assertEqual(menu.get_by_role("menuitem", name="split", exact=False).count(), 0)
+            menu.get_by_role("menuitem", name="Workspace overview").click()
+
         for button in (
             opener,
-            page.locator("#prks-workspaces-btn"),
             page.locator("#prks-workspace-new-tab"),
-            page.locator("#prks-workspace-tab-overflow"),
-            page.locator("#prks-workspace-tile-layout"),
             page.locator(".is-main .prks-workspace-tab__close"),
         ):
-            if not button.is_visible():
-                continue
             box = button.bounding_box()
             self.assertIsNotNone(box)
             self.assertGreaterEqual(min(box["width"], box["height"]), 44)
@@ -14299,12 +14305,11 @@ class WorkspaceTilingTests(_BrowserE2E):
         sizes = parked.evaluate("""tab => ({
             activate: tab.querySelector('.prks-workspace-tab__activate').getBoundingClientRect().width,
             title: tab.querySelector('.prks-workspace-tab__title').getBoundingClientRect().width,
-            split: tab.querySelector('.prks-workspace-tab__split').getBoundingClientRect().width,
             close: tab.querySelector('.prks-workspace-tab__close').getBoundingClientRect().width,
         })""")
         self.assertGreaterEqual(sizes["activate"], 44, sizes)
         self.assertGreaterEqual(sizes["title"], 40, sizes)
-        self.assertGreaterEqual(min(sizes["split"], sizes["close"]), 44, sizes)
+        self.assertGreaterEqual(sizes["close"], 44, sizes)
         # Every tab is wider than the strip here; arrow keys keep the focused title in view.
         title_in_view = """() => {
             const strip = document.getElementById('prks-workspace-tabs').getBoundingClientRect();
@@ -14382,7 +14387,7 @@ class WorkspaceTilingTests(_BrowserE2E):
             window.prksWorkspaceRefreshTabStatus(id);
         }""", work_tab)
         work.locator(".prks-workspace-tab__status").wait_for(state="detached")
-        # Shift+Tab back from Split and Close of a parked tab shows its title again.
+        # Shift+Tab back from Close of a parked tab shows its title again.
         main_tab = work.locator("xpath=preceding-sibling::*[@data-tab-id][1]")
         main_tab.locator(".prks-workspace-tab__activate").click()
         page.wait_for_function("() => !location.hash.startsWith('#/works/')")
@@ -14392,7 +14397,7 @@ class WorkspaceTilingTests(_BrowserE2E):
                 page.set_viewport_size({"width": width, "height": 720})
                 main_tab.locator(".prks-workspace-tab__activate").focus()
                 page.keyboard.press("ArrowRight")
-                for key in ("Tab", "Tab", "Shift+Tab", "Shift+Tab"):
+                for key in ("Tab", "Shift+Tab"):
                     page.keyboard.press(key)
                 self.assertTrue(work.locator(".prks-workspace-tab__activate").evaluate("el => el === document.activeElement"))
                 self.assertGreaterEqual(page.evaluate(title_in_view), 20)
@@ -14411,21 +14416,21 @@ class WorkspaceTilingTests(_BrowserE2E):
                 page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
                 self.assertGreaterEqual(page.evaluate(title_in_view), 20)
         page.set_viewport_size({"width": 320, "height": 720})
-        opener.click()
+        open_overview()
         search = page.locator("[data-prks-tab-filter]")
         search.fill("missing tab")
         self.assertTrue(page.locator("[data-prks-tab-empty]").is_visible())
         self.assertEqual(page.locator("[data-prks-overview-tab]:visible").count(), 0)
         search.press("Escape")
         self.assertTrue(opener.evaluate("button => button === document.activeElement"))
-        opener.click()
+        open_overview()
         self.assertEqual(search.input_value(), "")
         search.fill("  ReSeArCh WoRk ")
         self.assertEqual(page.locator("[data-prks-overview-tab]:visible").count(), 1)
         search.dispatch_event("keydown", {"key": "Escape", "isComposing": True})
         self.assertTrue(search.is_visible())
         self.assertEqual(search.input_value(), "  ReSeArCh WoRk ")
-        search.fill("#/projects")
+        search.fill("projects")
         self.assertEqual(page.locator("[data-prks-overview-tab]:visible").count(), 1)
         search.press("Enter")
         page.wait_for_function("() => location.hash === '#/projects'")
@@ -14443,6 +14448,57 @@ class WorkspaceTilingTests(_BrowserE2E):
         parked.wait_for(state="detached")
         self.assertEqual(tabs.count(), count - 1)
         self.assertEqual(page.evaluate("() => location.hash"), "#/projects")
+
+    def test_a_background_tab_has_the_name_of_its_record(self):
+        from playwright.sync_api import expect
+
+        server, page, _collector = self._start_app()
+        page.set_viewport_size({"width": 1440, "height": 900})
+        for route in ("people/" + server.ids["person"], "recent",
+                      "works/" + server.ids["work_a"], "works/" + server.ids["work_b"], "tags"):
+            page.evaluate("hash => { prksNavigate(hash, { target: 'new-tab', activate: false }); }", "#/" + route)
+        tabs = page.locator(".prks-workspace-tab")
+        names = [re.compile(name) for name in ("Folders", PERSON_DISPLAY, "Recent", WORK_A_TITLE, WORK_B_TITLE, "Tags")]
+        expect(tabs).to_have_text(names)
+        for number in range(6):
+            expect(tabs.nth(number)).to_be_in_viewport(ratio=1)
+        strip = page.locator("#prks-workspace-tabs")
+        self.assertTrue(strip.evaluate("strip => strip.scrollWidth <= strip.clientWidth + 1"))
+        page.reload(wait_until="domcontentloaded")
+        expect(tabs).to_have_text(names)
+
+        page.locator("#prks-workspace-overview-btn").click()
+        row = page.locator("[data-prks-overview-tab]", has_text=PERSON_DISPLAY)
+        expect(row).to_contain_text("Person")
+        expect(row).not_to_contain_text("#/")
+
+    def test_closed_tabs_come_back(self):
+        from playwright.sync_api import expect
+
+        server, page, _collector = self._start_app()
+        page.set_viewport_size({"width": 1440, "height": 900})
+        for work in ("work_a", "work_b"):
+            page.evaluate("hash => { prksNavigate(hash, { target: 'new-tab', activate: false }); }", "#/works/" + server.ids[work])
+        tabs = page.locator(".prks-workspace-tab")
+        names = [re.compile(name) for name in ("Folders", WORK_A_TITLE, WORK_B_TITLE)]
+        expect(tabs).to_have_text(names)
+
+        tabs.nth(1).click(button="middle")
+        expect(tabs).to_have_text([names[0], names[2]])
+        tabs.first.click(button="right")
+        page.get_by_role("menuitem", name="Reopen closed tab").click()
+        expect(tabs).to_have_text(names)
+        expect(tabs.nth(1)).to_have_class(re.compile("is-main"))
+
+        tabs.nth(1).click(button="right")
+        page.get_by_role("menuitem", name="Close other tabs").click()
+        expect(tabs).to_have_count(1)
+        status = page.locator("#prks-workspace-status")
+        expect(status).to_contain_text("2 tabs closed.")
+        status.get_by_role("button", name="Undo").click()
+        expect(tabs).to_have_text(names)
+        expect(status).to_be_hidden()
+        expect(page.locator(".prks-tile--main")).to_be_focused()
 
     def test_workspace_overview_narrow_fallback_main_only(self):
         server, page, _collector = self._start_app()

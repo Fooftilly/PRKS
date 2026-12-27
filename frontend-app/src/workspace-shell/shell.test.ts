@@ -276,6 +276,27 @@ describe('Vue workspace shell', () => {
     expect(dragged.classList.contains('is-drag-source')).toBe(true)
   })
 
+  it('closes a tab on a middle click and leaves the other buttons alone', async () => {
+    const { actions, tabs } = mountShell(projection({
+      state: {
+        version: 1,
+        mode: 'stacked',
+        mainTabId: 'A',
+        focusedTabId: 'A',
+        secondaryTree: null,
+        tabs: [tab('A'), tab('B')],
+        mainSplitRatio: 0.58,
+      },
+    }))
+    await nextTick()
+    const second = tabs.querySelector('[data-tab-id="B"] .prks-workspace-tab__activate')
+    second?.dispatchEvent(new MouseEvent('auxclick', { bubbles: true, button: 2 }))
+    expect(actions.close).not.toHaveBeenCalled()
+    second?.dispatchEvent(new MouseEvent('auxclick', { bubbles: true, button: 1 }))
+    expect(actions.close).toHaveBeenCalledExactlyOnceWith('B')
+    expect(actions.activate).not.toHaveBeenCalled()
+  })
+
   it('removes exactly the closed tab host', async () => {
     const value = projection({
       visualTiled: true,
