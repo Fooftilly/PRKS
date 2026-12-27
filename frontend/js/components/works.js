@@ -2641,7 +2641,7 @@ function prksWorkNotesNeedDetailsWidth() {
         ? ws.classList.contains('work-workspace--notes-collapsed')
         : prksWorkNotesStartCollapsed(route.params && route.params.workId);
     // Before the file is there, the page gives its width.
-    const width = (ws || document.getElementById('page-content'))?.clientWidth || 0;
+    const width = (ws || prksTabContextHost())?.clientWidth || 0;
     if (collapsed || !width) return false;
     const full = width + panel.offsetWidth;
     const beside = full - (Number.parseFloat(getComputedStyle(panel).width) || 0);
@@ -2676,8 +2676,10 @@ function prksSetWorkLayout(layout) {
     } else {
         prksToggleRightPanelOverlay(details);
     }
-    if (toggle && ws.classList.contains('work-workspace--notes-collapsed') === notes) toggle.click();
+    prksShowWorkNotes(ws, notes);
     if (everyFile) {
+        // A file in another tab keeps its page, so it does not read the choice again.
+        window.prksForEachLiveTabContext?.((ctx) => prksShowWorkNotes(ctx.query('.work-workspace[data-work-id]'), notes));
         prksForgetWorkNotesChoices();
         prksWriteWorkLayoutPref(PRKS_FILE_NOTES_PREF_KEY, notes ? null : 'closed');
     }
@@ -2691,6 +2693,12 @@ function prksSetWorkLayout(layout) {
 }
 window.prksWorkLayout = prksWorkLayout;
 window.prksSetWorkLayout = prksSetWorkLayout;
+
+function prksShowWorkNotes(ws, notes) {
+    if (ws && ws.classList.contains('work-workspace--notes-collapsed') === notes) {
+        ws.querySelector('[data-prks-role="work-notes-collapse-btn"]')?.click();
+    }
+}
 
 function prksForgetWorkNotesChoices() {
     try {

@@ -109,7 +109,7 @@
 
     function setActiveItem(index) {
         if (menuEl && typeof menuEl.querySelectorAll === 'function') {
-            const all = Array.prototype.slice.call(menuEl.querySelectorAll('[role="menuitem"]'));
+            const all = Array.prototype.slice.call(menuEl.querySelectorAll('[role^="menuitem"]'));
             menuItems = all.filter(function (btn) {
                 const enabled = !btn.disabled && btn.getAttribute('aria-disabled') !== 'true';
                 if (!enabled) {

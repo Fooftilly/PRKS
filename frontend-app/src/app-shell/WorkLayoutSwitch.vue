@@ -73,7 +73,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
   .prks-work-layout__label { display: none; }
 }
 @media (any-pointer: coarse) {
-  .prks-work-layout .prks-segmented__btn { min-width: 40px; min-height: 40px; }
+  .prks-work-layout .prks-segmented__btn { min-width: 44px; min-height: 44px; }
 }
 /* The menu of the tab strip has the layouts here. */
 @media (max-width: 720px) {

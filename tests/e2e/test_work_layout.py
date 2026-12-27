@@ -175,6 +175,20 @@ class WorkLayoutTests(unittest.TestCase):
         self.open("work_a", WORK_A_TITLE)
         self.expect_layout("Read")
 
+    def test_a_layout_reaches_a_file_that_waits_in_another_tab(self):
+        page = self.start()
+        page.evaluate("id => prksNavigate('#/works/' + id, { target: 'new-tab' })", self.server.ids["work_b"])
+        page.wait_for_function("t => document.querySelector('.work-pdf-pane') && document.body.innerText.includes(t)", arg=WORK_B_TITLE)
+        _wait_pdf_viewer(page)
+        self.expect_layout("Everything")
+        self.layouts.get_by_role("button", name="Read", exact=True).click()
+        self.expect_layout("Read")
+        page.get_by_role("tab", name=WORK_A_TITLE).click()
+        self.expect_layout("Read")
+        self.layouts.get_by_role("button", name="Read + notes").click()
+        page.get_by_role("tab", name=WORK_B_TITLE).click()
+        self.expect_layout("Read + notes")
+
     def test_in_split_view_the_layout_is_for_the_focused_pane(self):
         page = self.start()
         page.evaluate("id => prksNavigate('#/works/' + id, { target: 'tile' })", self.server.ids["work_b"])
@@ -192,7 +206,13 @@ class WorkLayoutTests(unittest.TestCase):
         expect(self.editor).to_be_hidden()
         page.locator("#prks-workspace-tab-overflow").click()
         expect(page.get_by_role("menuitemradio", name="Read", exact=True)).to_be_checked()
-        page.get_by_role("menuitemradio", name="Read + notes").click()
+        notes = page.get_by_role("menuitemradio", name="Read + notes")
+        for _ in range(page.get_by_role("menu").locator("button").count()):
+            page.keyboard.press("ArrowDown")
+            if notes.evaluate("el => el === document.activeElement"):
+                break
+        expect(notes).to_be_focused()
+        page.keyboard.press("Enter")
         expect(self.editor).to_be_visible()
         self.open("work_b", WORK_B_TITLE)
         expect(self.editor).to_be_hidden()
