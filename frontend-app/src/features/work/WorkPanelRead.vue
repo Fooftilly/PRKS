@@ -146,6 +146,9 @@ function publisherHref(value: string): string {
         >{{ model.display.docType.label }}</span
       >
     </div>
+    <p v-if="model.editor.pdfWithoutText" class="meta-row" data-prks-role="work-pdf-without-text">
+      {{ t('work.panel.missingText') }}
+    </p>
   </Teleport>
 
   <Teleport v-if="slots.dates" to="[data-prks-role='work-panel-dates']">

@@ -527,14 +527,14 @@ def _session_payload(auth: WebAuth, session: ValidSession) -> tuple[dict[str, An
             {"user_id": session.user_id},
         ).fetchone()
         user = scope.execute_unscoped(
-            "SELECT display_name FROM prks.users WHERE id = %s", (session.user_id,)
+            "SELECT login_name, display_name FROM prks.users WHERE id = %s", (session.user_id,)
         ).fetchone()
         if library is None or member is None or user is None:  # authorize() just saw all three
             raise AccessRefused(Refusal.NOT_AUTHENTICATED)
         body = {
             "auth_mode": auth.mode.value,
             "instance_id": auth.instance_id,
-            "user": {"id": session.user_id, "display_name": user["display_name"]},
+            "user": {"id": session.user_id, "login": user["login_name"], "display_name": user["display_name"]},
             "library": {
                 "id": scope.library_id,
                 "name": library["name"],
@@ -637,7 +637,7 @@ def _signed_in(auth: WebAuth, request: HttpRequest, result: LoginResult, cleared
         "session": {
             "auth_mode": auth.mode.value,
             "instance_id": auth.instance_id,
-            "user": {"id": session.user_id, "display_name": view.display_name},
+            "user": {"id": session.user_id, "login": view.login, "display_name": view.display_name},
             "library": {
                 "id": session.library_id,
                 "name": view.library_name,
@@ -1003,7 +1003,7 @@ def _new_recovery_codes(auth: WebAuth, request: HttpRequest) -> Union[Reply, _An
     if result.outcome is not FactorOutcome.DONE or result.recovery_codes is None:
         return _factor_refusal(result)
     return Reply(200, {"recovery_codes": list(result.recovery_codes),
-                       "recovery_codes_set": str(result.recovery_codes_set)})
+                       "recovery_codes_set": str(result.recovery_codes_set), "login": result.login})
 
 
 def _notice_versions(value: object) -> Optional[list[int]]:

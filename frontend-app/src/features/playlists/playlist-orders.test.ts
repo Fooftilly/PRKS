@@ -201,20 +201,6 @@ const EXITS: Record<string, Exit> = {
   },
 }
 
-/** Right-panel Done ends editing: a dirty form MUST ask first, as the Person profile's Done does. */
-const DONE: Exit = {
-  rule: 'panel Done asks before discarding',
-  probe: async () => {
-    const before = confirms
-    ctx.root.ownerDocument.getElementById('prks-playlist-edit-btn')!.click()
-    await flush()
-    return { prompts: confirms - before, answer: formOpen() ? 'stayed' : null, draft: formOpen() ? shown() : null }
-  },
-  accepts: (o, w) => dirty(w)
-    ? o.prompts === 1 && o.answer === 'stayed' && kept(o, w)
-    : o.prompts === 0 && o.answer === null,
-}
-
 /**
  * Reload or tab close: a dirty form MUST be warned about (the user stays) or
  * come back in the reopened page. Checked as an event, because an unwarned
@@ -283,10 +269,14 @@ const EVENTS: Record<EventName, { column: string; when: (w: World) => boolean; r
   done: {
     column: 'cancel',
     when: (w) => w.editing && !formLocked(),
-    run: async (w) => {
-      const outcome = await DONE.probe()
-      checkExit('done', DONE, w, outcome, w.trace.join(' '))
-      if (outcome.answer === null) w.editing = false
+    // Done never asks: it is Save for a form with unsaved fields.
+    run: (w) => {
+      const before = confirms
+      w.pressed = { ...w.typed }
+      ctx.root.ownerDocument.getElementById('prks-playlist-edit-btn')!.click()
+      expect(confirms - before).toBe(0)
+      if (dirty(w)) w.submitted = { ...w.typed }
+      else w.editing = false
     },
   },
   save: {
@@ -561,8 +551,10 @@ describe('Playlist form tables', () => {
 })
 
 describe('Playlist form sequences', () => {
-  // #400: the right panel's Done asks before it ends a dirty session; Keep editing keeps the form.
-  it('asks before panel Done discards an unsaved edit', () => runOrder(fixed(['open-edit', 'edit', 'done'])))
+  it('saves an unsaved edit on panel Done', async () => {
+    await runOrder(fixed(['open-edit', 'edit', 'done', 'save-lands']))
+    expect(server.draft.title).not.toBe('Course')
+  })
 
   /** Edit, type a title and press Save while the pin read Edit started is still held. */
   async function saveWithHeldPin(): Promise<Deferred<unknown>> {
@@ -694,18 +686,6 @@ describe('Playlist form sequences', () => {
     await flush()
     expect(saves).toHaveLength(0)
     expect(unloadWarns()).toBe(false)
-  })
-
-  it('closes a dirty form on panel Done after Discard changes', async () => {
-    await runOrder(fixed(['open-edit', 'edit']))
-    discard = true
-    const before = confirms
-    ctx.root.ownerDocument.getElementById('prks-playlist-edit-btn')!.click()
-    await flush()
-    expect(confirms - before).toBe(1)
-    expect(formOpen()).toBe(false)
-    expect(ctx.ui.playlistEditing).toBe(false)
-    expect(server.draft.title).toBe('Course')
   })
 
   // #1584: in-app leave asks through the canonical preflight; reload and tab close warn.

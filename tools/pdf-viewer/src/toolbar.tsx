@@ -4,14 +4,18 @@ import { useStage, useStageState } from '@embedpdf/react/stage';
 import { useInteraction, useInteractionState } from '@embedpdf/react/interaction';
 import { useHistory } from '@embedpdf/react/history';
 import { TOOLBAR_LABELS } from './toolbar-labels';
-import type { ToolbarLabels } from './toolbar-labels';
-import type { ViewerMode } from './types';
+import type { PageColor, ToolbarLabels } from './toolbar-labels';
+import type { PageColorChoice, ViewerMode } from './types';
 import type { ViewerController } from './controller';
 import { Icon, ICONS } from './icons';
 import { pageLabel, resolvePageQuery } from './page-labels';
 import { usePageLabels } from './page-labels-context';
+import { useReaderFit } from './reader-fit';
+import { useReadingPlaces } from './reading-places';
 
 const ZOOM_PRESETS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3] as const;
+
+const PAGE_COLORS: readonly PageColor[] = ['white', 'warm', 'dark'];
 
 const MENU_MARGIN = 4;
 
@@ -81,6 +85,43 @@ function MarkupTools({
             >
                 <Icon d={ICONS.underline} />
                 {named ? labels.underline : null}
+            </button>
+        </>
+    );
+}
+
+function PointerTools({
+    toolId,
+    named = false,
+    onTool,
+}: {
+    toolId: string | null;
+    named?: boolean;
+    onTool: (id: 'pointer' | 'pan') => void;
+}) {
+    return (
+        <>
+            <button
+                type="button"
+                className={toolId === 'pointer' ? 'is-active' : ''}
+                title="Pointer"
+                aria-label="Pointer"
+                aria-pressed={toolId === 'pointer'}
+                onClick={() => onTool('pointer')}
+            >
+                <Icon d={ICONS.pointer} />
+                {named ? 'Pointer' : null}
+            </button>
+            <button
+                type="button"
+                className={toolId === 'pan' ? 'is-active' : ''}
+                title="Pan"
+                aria-label="Pan"
+                aria-pressed={toolId === 'pan'}
+                onClick={() => onTool('pan')}
+            >
+                <Icon d={ICONS.pan} />
+                {named ? 'Pan' : null}
             </button>
         </>
     );
@@ -391,6 +432,8 @@ export function Toolbar({
     onAnnotationDrawerToggle,
     onPageLabelsRequest,
     onToolbarResize,
+    pageColor,
+    shownColor,
     outlineOpen,
     outlinePanelId,
     outlineButtonRef,
@@ -406,12 +449,16 @@ export function Toolbar({
     onAnnotationDrawerToggle?: () => void;
     onPageLabelsRequest?: (info: { pageNumber: number; pageCount: number }) => void;
     onToolbarResize?: (toolbar: HTMLElement) => void;
+    pageColor?: PageColorChoice;
+    shownColor: PageColor;
     outlineOpen: boolean;
     outlinePanelId: string;
     outlineButtonRef: RefObject<HTMLButtonElement | null>;
     onOutlineToggle: () => void;
 }) {
     const stage = useStage();
+    const places = useReadingPlaces();
+    const fit = useReaderFit();
     const { zoomLevel, currentPageIndex, pageCount } = useStageState((state) => ({
         zoomLevel: state.zoomLevel,
         currentPageIndex: state.currentPageIndex,
@@ -424,9 +471,7 @@ export function Toolbar({
     const pct = Math.round((zoomLevel || 1) * 100);
     const page = currentPageIndex + 1;
     const total = pageCount;
-    const isPanning = toolId === 'pan';
     const markupId = toolId === 'highlight' || toolId === 'underline' ? toolId : null;
-    const pointerActive = toolId === 'pointer';
     const [zoomOpen, setZoomOpen] = useState(false);
     const [moreOpen, setMoreOpen] = useState(false);
     const zoomWrap = useRef<HTMLDivElement | null>(null);
@@ -554,27 +599,8 @@ export function Toolbar({
                 </button>
             </div>
             <span className="prks-pdf-toolbar__sep" />
-            <div className="prks-pdf-toolbar__group">
-                <button
-                    type="button"
-                    className={pointerActive ? 'is-active' : ''}
-                    title="Pointer"
-                    aria-label="Pointer"
-                    aria-pressed={pointerActive}
-                    onClick={() => interaction.activateTool('pointer')}
-                >
-                    <Icon d={ICONS.pointer} />
-                </button>
-                <button
-                    type="button"
-                    className={isPanning ? 'is-active' : ''}
-                    title="Pan"
-                    aria-label="Pan"
-                    aria-pressed={!!isPanning}
-                    onClick={() => interaction.activateTool('pan')}
-                >
-                    <Icon d={ICONS.pan} />
-                </button>
+            <div className={`prks-pdf-toolbar__group${work ? ' prks-pdf-toolbar__tools--in-more' : ''}`}>
+                <PointerTools toolId={toolId} onTool={interaction.activateTool} />
             </div>
             <span className="prks-pdf-toolbar__sep" />
             <div className="prks-pdf-toolbar__group">
@@ -591,7 +617,7 @@ export function Toolbar({
                 <PageField
                     page={page}
                     total={total}
-                    onGo={go}
+                    onGo={(next) => places.jump(() => go(next))}
                     onNumbering={
                         work && onPageLabelsRequest
                             ? () => onPageLabelsRequest({ pageNumber: page, pageCount: total })
@@ -665,7 +691,7 @@ export function Toolbar({
                                 type="button"
                                 role="menuitem"
                                 onClick={() => {
-                                    stage.fitWidth();
+                                    fit.fitWidth();
                                     setZoomOpen(false);
                                 }}
                             >
@@ -681,6 +707,29 @@ export function Toolbar({
                             >
                                 Fit page
                             </button>
+                            {pageColor ? (
+                                <div role="group" aria-label={labels.pageColor} className="prks-pdf-toolbar__colors">
+                                    <span className="prks-pdf-toolbar__menu-sep" />
+                                    <span className="prks-pdf-toolbar__page-hint" aria-hidden="true">
+                                        {labels.pageColor}
+                                    </span>
+                                    {PAGE_COLORS.map((color) => (
+                                        <button
+                                            key={color}
+                                            type="button"
+                                            role="menuitemradio"
+                                            aria-checked={color === shownColor}
+                                            onClick={() => {
+                                                pageColor.write(color);
+                                                setZoomOpen(false);
+                                            }}
+                                        >
+                                            <span className="prks-pdf-toolbar__swatch" data-color={color} />
+                                            {labels.pageColors[color]}
+                                        </button>
+                                    ))}
+                                </div>
+                            ) : null}
                         </div>
                     ) : null}
                 </div>
@@ -748,6 +797,17 @@ export function Toolbar({
                                         <Icon d={ICONS.next} />
                                         {labels.nextPage}
                                     </button>
+                                    <span className="prks-pdf-toolbar__menu-sep" />
+                                </div>
+                                <div className="prks-pdf-toolbar__compact-tools" role="none">
+                                    <PointerTools
+                                        named
+                                        toolId={toolId}
+                                        onTool={(id) => {
+                                            interaction.activateTool(id);
+                                            closeMenus();
+                                        }}
+                                    />
                                     <span className="prks-pdf-toolbar__menu-sep" />
                                 </div>
                                 <MarkupTools

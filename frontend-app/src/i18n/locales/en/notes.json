@@ -1,6 +1,7 @@
 {
   "reminders": {
     "saved": "Saved",
+    "updated": "Updated",
     "busy": "Still syncing — wait or resolve the conflict in Diagnostics",
     "staleHandoff": "Reminder not saved — copy your text and reload this Work before retrying",
     "tooLong": "This reminder is too large to save",

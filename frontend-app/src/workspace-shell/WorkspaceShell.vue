@@ -79,6 +79,7 @@ function ensureDndBound(): void {
 function signalShellCommit(): void {
   const current = projectionRef.value
   if (!current || !tabsReady.value || !pageReady.value) return
+  document.getElementById('prks-app-loading')?.remove()
   window.prksWorkspaceOnShellCommit?.(current)
   // Prefer shell-commit reconcile over MutationObserver (exactly one sync path).
   ensureDndBound()

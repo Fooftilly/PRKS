@@ -189,10 +189,7 @@
     function prksSidebarHrefForRoute(route, originRoute) {
         if (!route || route.name === 'unknown') return null;
         if (route.name === 'work') {
-            if (originRoute && prksIsRecognizedRoute(originRoute) && originRoute.name !== 'work') {
-                return prksSidebarHrefForRoute(originRoute, null);
-            }
-            return '#/folders';
+            return originRoute ? prksSidebarHrefForRoute(prksParseRoute(originRoute.hash), null) : null;
         }
         if (route.name === 'search') return null;
         if (route.name === 'progress') return route.canonicalHash;
@@ -205,7 +202,6 @@
 
     const PRKS_NAV_PEOPLE_EXPANDED_KEY = 'prks.nav.peopleExpanded';
     const PRKS_NAV_PROGRESS_EXPANDED_KEY = 'prks.nav.progressExpanded';
-    const PRKS_NAV_RESEARCH_EXPANDED_KEY = 'prks.nav.researchExpanded';
 
     const PRKS_NAV_DISCLOSURES = {
         people: {
@@ -215,10 +211,6 @@
         progress: {
             listId: 'prks-nav-progress-children',
             prefKey: PRKS_NAV_PROGRESS_EXPANDED_KEY,
-        },
-        research: {
-            listId: 'prks-nav-research-children',
-            prefKey: PRKS_NAV_RESEARCH_EXPANDED_KEY,
         },
     };
 
@@ -260,23 +252,9 @@
         return !!(route && route.name === 'progress');
     }
 
-    function prksResearchRouteForcesOpen(route) {
-        return !!(
-            route &&
-            (route.name === 'concepts' ||
-                route.name === 'concept-detail' ||
-                route.name === 'positions' ||
-                route.name === 'position-detail' ||
-                route.name === 'arguments' ||
-                route.name === 'argument-detail' ||
-                route.name === 'research-graph')
-        );
-    }
-
     function prksNavFamilyForcesOpen(which, route) {
         if (which === 'people') return prksPeopleRouteForcesOpen(route);
         if (which === 'progress') return prksProgressRouteForcesOpen(route);
-        if (which === 'research') return prksResearchRouteForcesOpen(route);
         return false;
     }
 
@@ -317,7 +295,8 @@
      * marker. Called only for the Main TabContext.
      */
     function prksSyncSidebarActive(route) {
-        const origin = prksReadOriginForRoute(route);
+        const main = typeof root.prksGetMainTabContext === 'function' ? root.prksGetMainTabContext() : null;
+        const origin = prksReadOriginForRoute(route, main);
         const href = prksSidebarHrefForRoute(route, origin);
         let progressStatus = null;
         if (route && route.name === 'progress' && route.params && route.params.status) {

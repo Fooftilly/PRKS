@@ -7,11 +7,7 @@
     "edit": "Edit"
   },
   "dialog": {
-    "close": "Close",
-    "unsavedTitle": "Close without saving?",
-    "unsavedBody": "Are you sure you want to close this window without saving the changes?",
-    "cancel": "Cancel",
-    "discard": "Close without saving"
+    "close": "Close"
   },
   "palette": {
     "title": "Search or jump",
@@ -50,7 +46,9 @@
     "noPreview": "No preview",
     "noPdf": "No PDF",
     "author": "Author: {{name}}",
-    "editor": "Editor: {{name}}"
+    "editor": "Editor: {{name}}",
+    "openPreview": "Preview {{title}}",
+    "openPreviewTooltip": "Larger preview (P)"
   },
   "workspace": {
     "tabs": "Workspace tabs",
@@ -73,8 +71,14 @@
     "more_other": "{{count}} more changes were not saved.",
     "review": "Review in Diagnostics"
   },
+  "similarName": "similar name",
   "sameName": {
     "open": "Open existing",
     "another": "Create another"
+  },
+  "workPreview": {
+    "page": "PDF page {{page}}",
+    "open": "Open file",
+    "failed": "The preview could not load."
   }
 }

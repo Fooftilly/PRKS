@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-import re
-
 import hashlib
 import json
+import re
+import unicodedata
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import psycopg
@@ -22,6 +23,21 @@ MANIFEST_NAME = "manifest.json"
 USERS_MEMBER = "identities/users.csv"
 DEVICES_MEMBER = "identities/devices.csv"
 IO_CHUNK_SIZE = 64 * 1024
+
+
+# Windows refuses these characters in a file name; macOS and Linux refuse some of them.
+_REFUSED_IN_FILE_NAMES = frozenset('<>:"/\\|?*')
+# File systems limit a name to 255 bytes; the rest of the name is ASCII.
+_LIBRARY_NAME_MAX_BYTES = 180
+
+
+def backup_file_name(library_name: str, made: datetime, utc_offset_minutes: int) -> str:
+    """``My Library 2026-12-26 2048.prks-backup``, with the time at ``utc_offset_minutes`` from UTC."""
+    kept = "".join(" " if char in _REFUSED_IN_FILE_NAMES or unicodedata.category(char) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+                   else char for char in unicodedata.normalize("NFC", library_name))
+    name = " ".join(kept.split()).encode("utf-8")[:_LIBRARY_NAME_MAX_BYTES].decode("utf-8", "ignore").strip(". ")
+    local = made.astimezone(timezone(timedelta(minutes=utc_offset_minutes)))
+    return f"{name or 'PRKS'} {local:%Y-%m-%d %H%M}{BACKUP_EXTENSION}"
 
 
 def table_member(table: str) -> str:

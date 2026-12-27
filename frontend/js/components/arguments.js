@@ -16,6 +16,7 @@
         if (typeof root.prksPromptTextDialog !== 'function') return null;
         const name = await root.prksPromptTextDialog({
             title: title || (isStance ? T('arguments.index.newStance') : T('arguments.index.newArgument')),
+            requiredField: T('common.field.name'),
             okLabel: T('arguments.dialog.create'),
         });
         if (name == null || !String(name).trim()) return null;

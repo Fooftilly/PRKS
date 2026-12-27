@@ -29,7 +29,7 @@ const page = window as unknown as {
   prksGetTabContext: (tabId: string) => Ctx
   prksDestroyAllTabContexts: () => void
   renderPersonProfileDetailsSidebarHtml: (person: object) => string
-  prksPersonViewRecord: (ctx: Ctx, person: object) => { works: { subtitle: string }[] }
+  prksPersonViewRecord: (ctx: Ctx, person: object) => { works: { subtitle: string; created_at?: string; last_opened_at?: string }[] }
   prksPersonViewInGraph: () => void
   openPersonProfileEdit: () => void
   personLifespanDisplay: (person: object) => string
@@ -111,12 +111,12 @@ describe('the Person panel', () => {
     expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent).toMatch(/unlink/i)
   })
 
-  it('turns Edit profile into Done while the editor is open', () => {
+  it('leaves the end of an edit to the form', () => {
     expect(showPanel().querySelector('[data-prks-action="person-edit-open"]')).not.toBeNull()
     ctx.ui.personDetailEditing = true
     const panel = showPanel()
     expect(panel.querySelector('[data-prks-action="person-edit-open"]')).toBeNull()
-    expect(panel.querySelector('[data-prks-action="person-edit-close"]')).not.toBeNull()
+    expect(panel.querySelector('.person-sidebar__cta')).toBeNull()
   })
 
   it('opens the graph on this person', () => {
@@ -159,6 +159,11 @@ describe('the files of a person', () => {
   it('name each role once and the credited name', () => {
     const person = openPerson([linked, { ...linked, role_type: 'Editor' }])
     expect(page.prksPersonViewRecord(ctx, person).works.map((work) => work.subtitle)).toEqual(['Author · Editor · A. A. L.'])
+  })
+
+  it('keep the dates that their list sorts by', () => {
+    const dates = { created_at: '2026-01-02 03:04:05', last_opened_at: '2026-02-03 04:05:06' }
+    expect(page.prksPersonViewRecord(ctx, openPerson([{ ...linked, ...dates }])).works[0]).toMatchObject(dates)
   })
 })
 

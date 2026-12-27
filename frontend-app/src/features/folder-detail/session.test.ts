@@ -11,7 +11,6 @@ import {
 } from './session'
 
 /** The classic thumbnail preview hide, which Vue no longer calls. */
-const classicWindow = window as Window & { prksHideWorkThumbPreview?: () => void }
 
 afterEach(() => {
   resetFolderDetailSessionForTests()
@@ -25,10 +24,8 @@ afterEach(() => {
   delete window.prksOpenNewFolderFromDetail
   delete window.prksFolderNavTriggerHtml
   delete window.prksMountFolderHierarchyNav
-  delete window.prksReleaseWorkThumbPreview
   delete window.prksReleaseLazyWorkThumbs
   delete window.prksInitLazyWorkThumbs
-  delete (window as Window & { __prksWorkThumbPreviewSource?: unknown }).__prksWorkThumbPreviewSource
   delete (window as Window & { prksSyncSidebarActive?: unknown }).prksSyncSidebarActive
 })
 
@@ -180,10 +177,6 @@ describe('Folder detail route bridge', () => {
   it('keeps a retained hierarchy shell and drops a stale generation', async () => {
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
-    const released: ParentNode[] = []
-    window.prksReleaseWorkThumbPreview = (root) => {
-      if (root) released.push(root)
-    }
     const pane = owner()
     const el = host()
     presentFolderDetail({
@@ -193,9 +186,6 @@ describe('Folder detail route bridge', () => {
       generation: 2,
     })
     expect(el.querySelector('[data-delete-folder-id="f1"]')).not.toBeNull()
-    // First Vue mount has nothing previous to release. Leave/rewrite coverage
-    // is the next test: "releases preview and lazy thumbs before leave unmount".
-    expect(released.length).toBe(0)
     pane.__prksRetainFolderDetailSurface = true
     pane.runCleanup()
     expect(el.querySelector('[data-prks-role="folder-detail"]')).not.toBeNull()
@@ -225,13 +215,7 @@ describe('Folder detail route bridge', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('releases preview and lazy thumbs before leave unmount detaches them', () => {
-    const preview = window as Window & { __prksWorkThumbPreviewSource?: Element | null }
-    window.prksReleaseWorkThumbPreview = (root) => {
-      const src = preview.__prksWorkThumbPreviewSource
-      if (!src || !root || typeof root.contains !== 'function' || !root.contains(src)) return
-      preview.__prksWorkThumbPreviewSource = null
-    }
+  it('releases lazy thumbs before leave unmount detaches them', () => {
     const lazyRoots: ParentNode[] = []
     window.prksReleaseLazyWorkThumbs = (root) => {
       if (root?.querySelector?.('img[data-prks-thumb-lazy]')) lazyRoots.push(root)
@@ -244,11 +228,8 @@ describe('Folder detail route bridge', () => {
       folder: { id: 'f1', title: 'First', works: [{ id: 'w1', file_path: '/api/assets/AS-w1-pdf/content' }], children: [] },
       generation: 1,
     })
-    const thumb = el.querySelector('.work-card__thumb')
-    expect(thumb).not.toBeNull()
-    preview.__prksWorkThumbPreviewSource = thumb
+    expect(el.querySelector('.work-card__thumb')).not.toBeNull()
     pane.runCleanup()
-    expect(preview.__prksWorkThumbPreviewSource).toBeNull()
     expect(lazyRoots.length).toBeGreaterThan(0)
     expect(el.querySelector('[data-prks-role="folder-detail"]')).toBeNull()
     expect(el.querySelector('img[data-prks-thumb-lazy]')).toBeNull()
@@ -267,77 +248,24 @@ describe('Folder detail route bridge', () => {
     expect(shown).toEqual([{ images: 1, inits: 1 }, { images: 0, inits: 0 }])
   })
 
-  it('dismisses preview when a retained shell paints another folder', async () => {
-    const preview = window as Window & { __prksWorkThumbPreviewSource?: Element | null }
-    const releases: Array<{
-      root: ParentNode | null | undefined
-      connected: boolean
-      workId: string | null
-    }> = []
-    window.prksReleaseWorkThumbPreview = (root) => {
-      const src = preview.__prksWorkThumbPreviewSource
-      const workEl = src instanceof Element ? src.closest('[data-work-id]') : null
-      releases.push({
-        root,
-        connected: !!(src instanceof Node && src.isConnected),
-        workId: workEl?.getAttribute('data-work-id') ?? null,
-      })
-      if (!src) return
-      if (root && typeof root.contains === 'function' && root.contains(src)) {
-        preview.__prksWorkThumbPreviewSource = null
-      }
-    }
-    classicWindow.prksHideWorkThumbPreview = () => {
-      preview.__prksWorkThumbPreviewSource = null
-    }
-    window.prksReleaseLazyWorkThumbs = () => {}
+  it('paints another folder in a retained shell', async () => {
     const pane = owner()
     const el = host()
-    presentFolderDetail({
-      owner: pane,
-      host: el,
-      folder: { id: 'f1', title: 'First', works: [{ id: 'w1', file_path: '/api/assets/AS-w1-pdf/content' }], children: [] },
-      generation: 1,
-    })
-    const thumb = el.querySelector('.work-card__thumb')
-    expect(thumb).not.toBeNull()
-    preview.__prksWorkThumbPreviewSource = thumb
-    presentFolderDetail({
-      owner: pane,
-      host: el,
-      folder: { id: 'f2', title: 'Second', works: [{ id: 'w2', file_path: '/api/assets/AS-w2-pdf/content' }], children: [] },
-      preserveWorkspace: true,
-      generation: 2,
-    })
-    expect(releases[0]).toEqual({ root: el, connected: true, workId: 'w1' })
-    expect(preview.__prksWorkThumbPreviewSource).toBeNull()
+    for (const [generation, folderId, workId] of [[1, 'f1', 'w1'], [2, 'f2', 'w2']] as const) {
+      presentFolderDetail({
+        owner: pane,
+        host: el,
+        folder: { id: folderId, title: folderId, works: [{ id: workId }], children: [] },
+        preserveWorkspace: generation > 1,
+        generation,
+      })
+    }
     await nextTick()
     expect(el.querySelector('[data-work-id="w2"]')).not.toBeNull()
     expect(el.querySelector('[data-work-id="w1"]')).toBeNull()
-
-    const afterFolderChange = releases.length
-    const later = el.querySelector('.work-card__thumb')
-    preview.__prksWorkThumbPreviewSource = later
-    presentFolderDetail({
-      owner: pane,
-      host: el,
-      folder: { id: 'f2', title: 'Second', works: [{ id: 'w2', file_path: '/api/assets/AS-w2-pdf/content' }], children: [] },
-      preserveWorkspace: true,
-      generation: 3,
-    })
-    expect(releases).toHaveLength(afterFolderChange)
-    expect(preview.__prksWorkThumbPreviewSource).toBe(later)
   })
 
-  it('leaves the current Folder DOM and preview when a stale different-folder generation arrives', () => {
-    const preview = window as Window & { __prksWorkThumbPreviewSource?: Element | null }
-    const released: ParentNode[] = []
-    window.prksReleaseWorkThumbPreview = (root) => {
-      if (root) released.push(root)
-      const src = preview.__prksWorkThumbPreviewSource
-      if (!src || !root || typeof root.contains !== 'function' || !root.contains(src)) return
-      preview.__prksWorkThumbPreviewSource = null
-    }
+  it('leaves the current Folder DOM when a stale different-folder generation arrives', () => {
     window.prksReleaseLazyWorkThumbs = () => {}
     const pane = owner()
     const el = host()
@@ -347,9 +275,7 @@ describe('Folder detail route bridge', () => {
       folder: { id: 'f-b', title: 'Folder B', works: [{ id: 'w-b', file_path: '/api/assets/AS-wb-pdf/content' }], children: [] },
       generation: 6,
     })
-    const thumb = el.querySelector('.work-card__thumb')
-    expect(thumb).not.toBeNull()
-    preview.__prksWorkThumbPreviewSource = thumb
+    expect(el.querySelector('.work-card__thumb')).not.toBeNull()
     presentFolderDetail({
       owner: pane,
       host: el,
@@ -357,8 +283,6 @@ describe('Folder detail route bridge', () => {
       preserveWorkspace: true,
       generation: 5,
     })
-    expect(released).toEqual([])
-    expect(preview.__prksWorkThumbPreviewSource).toBe(thumb)
     expect(el.querySelector('[data-work-id="w-b"]')).not.toBeNull()
     expect(el.querySelector('[data-work-id="w-a"]')).toBeNull()
     expect(el.querySelector('.prks-page-title')?.textContent).toContain('Folder B')
@@ -368,46 +292,6 @@ describe('Folder detail route bridge', () => {
       generation: 6,
       mounted: true,
     })
-  })
-
-  it('does not release another pane preview when this host paints another folder', () => {
-    const preview = window as Window & { __prksWorkThumbPreviewSource?: Element | null }
-    window.prksReleaseWorkThumbPreview = (root) => {
-      const src = preview.__prksWorkThumbPreviewSource
-      if (!src || !root || typeof root.contains !== 'function' || !root.contains(src)) return
-      preview.__prksWorkThumbPreviewSource = null
-    }
-    window.prksReleaseLazyWorkThumbs = () => {}
-    const main = owner()
-    const side = owner()
-    const mainHost = host()
-    const sideHost = host()
-    presentFolderDetail({
-      owner: main,
-      host: mainHost,
-      folder: { id: 'f1', title: 'Main', works: [{ id: 'w1', file_path: '/api/assets/AS-w1-pdf/content' }], children: [] },
-      generation: 1,
-    })
-    const thumb = mainHost.querySelector('.work-card__thumb')
-    expect(thumb).not.toBeNull()
-    preview.__prksWorkThumbPreviewSource = thumb
-    presentFolderDetail({
-      owner: side,
-      host: sideHost,
-      folder: { id: 'side-a', title: 'Side A', works: [], children: [] },
-      generation: 1,
-      shell: false,
-    })
-    expect(preview.__prksWorkThumbPreviewSource).toBe(thumb)
-    presentFolderDetail({
-      owner: side,
-      host: sideHost,
-      folder: { id: 'side-b', title: 'Side B', works: [], children: [] },
-      preserveWorkspace: true,
-      generation: 2,
-      shell: false,
-    })
-    expect(preview.__prksWorkThumbPreviewSource).toBe(thumb)
   })
 
   it('retries a failed hierarchy load in place only once while pending', async () => {

@@ -1,9 +1,10 @@
 import { t } from '../../../i18n'
 import type { DurableWorkFields, RoleLink, VideoMeta } from './runtime'
+import type { NewPerson } from '../person-options'
 import { FOLDER_GONE, FOLDER_NOT_PICKED } from './folder'
 import { PrksApiError } from '../../../api/http'
 import { PdfCreatedWithOtherDetails, pdfKeptAfter, type PdfUploadKeys } from '../../../api/works-create'
-import { processingErrorMessage, type ProcessingDraftFill } from '../../../api/processing-items'
+import { processingErrorMessage, type ProcessingDraftFill, type ProcessingNewPerson } from '../../../api/processing-items'
 
 export type SourceKind = 'pdf' | 'video'
 
@@ -46,6 +47,11 @@ export const PERSON_GONE = (): string => t('createForms.newFile.error.personGone
 export const PDF_KEPT = (): string => t('createForms.newFile.error.pdfKept')
 export const PDF_CREATED_WITH_OTHER_DETAILS = (): string => t('createForms.newFile.error.createdWithOtherDetails')
 
+/** `new_person`: a person who exists in this form only. */
+export interface DraftRole extends RoleLink {
+  new_person?: NewPerson
+}
+
 export interface NewFileDraft {
   kind: SourceKind
   pdf: File | null
@@ -56,7 +62,7 @@ export interface NewFileDraft {
   year: string
   folderId: string
   folderCommitted: boolean
-  /** People search text that was never picked or quick-created. */
+  /** People search text that was never picked or created. */
   personSearch: string
   videoUrl: string
   videoChannel: string
@@ -75,7 +81,7 @@ export interface NewFileDraft {
   pages: string
   isbn: string
   doi: string
-  roles: RoleLink[]
+  roles: DraftRole[]
   tags: Array<{ id: string; name: string }>
 }
 
@@ -88,7 +94,7 @@ export interface NewFileSaveDeps {
   inFlight: () => string | null
   setInFlight: (opening: string | null) => void
   setBusy: (busy: boolean) => void
-  /** This opening's Person quick-create, resolving to "row added". */
+  /** This opening's typed person, resolving to "row added". */
   pendingPerson: () => Promise<boolean> | null
   /** This opening's tag and playlist quick-creates, each resolving to success. */
   pendingQuickCreates: () => Array<Promise<boolean>>
@@ -107,6 +113,7 @@ export interface NewFileSaveDeps {
   createVideoDurably: (
     fields: DurableWorkFields,
     tags: Array<{ id: string; name: string }>,
+    people: NewPerson[],
   ) => Promise<{ create?: { entity_id?: string } } | null>
   offlineRefused: (message: string) => boolean
   waitForPeople: (personIds: string[]) => Promise<boolean>
@@ -115,7 +122,9 @@ export interface NewFileSaveDeps {
   /** This opening's upload key for `file`: the same key until the PDF or the opening changes. */
   uploadKeys: (file: File) => PdfUploadKeys
   /** The new Work's id, through Files for Processing (src/api/works-create.ts). */
-  createPdfWork: (file: File, keys: PdfUploadKeys, draft: ProcessingDraftFill) => Promise<string>
+  createPdfWork: (
+    file: File, keys: PdfUploadKeys, draft: ProcessingDraftFill, people: ProcessingNewPerson[],
+  ) => Promise<string>
   /** The Work exists: stale the cached projections it joins (never Recent). */
   markCreated: (changes: { people: boolean }) => void
   failureText: (errText: string) => string
@@ -155,14 +164,25 @@ function thumbPageOf(raw: string): number | null {
   return Number.isSafeInteger(n) && n >= 1 ? n : null
 }
 
-function roleLinks(roles: readonly RoleLink[]): RoleLink[] {
-  return roles
-    .map((role) => ({
-      person_id: role.person_id,
-      role_type: role.role_type || 'Author',
-      credit_name: role.credit_name || '',
-    }))
-    .filter((role) => role.person_id)
+function roleLink(role: DraftRole): RoleLink {
+  return { person_id: role.person_id, role_type: role.role_type || 'Author', credit_name: role.credit_name || '' }
+}
+
+function newPeople(roles: readonly DraftRole[]): NewPerson[] {
+  const people = new Map(roles.flatMap((role) => role.new_person ? [[role.person_id, role.new_person]] : []))
+  return [...people.values()]
+}
+
+/** The new people of a PDF with their credits, for the server to create with the Work. */
+function importedPeople(roles: readonly DraftRole[]): ProcessingNewPerson[] {
+  return newPeople(roles).map(({ id, first_name, last_name }) => ({
+    first_name,
+    last_name,
+    credits: roles.flatMap((role, position) => {
+      const { person_id, role_type, credit_name } = roleLink(role)
+      return person_id === id ? [{ position, role_type, credit_name }] : []
+    }),
+  }))
 }
 
 /**
@@ -186,8 +206,8 @@ export async function saveNewFile(deps: NewFileSaveDeps): Promise<void> {
     if (stillOpening()) deps.setBusy(false)
   }
 
-  // A Person quick-created a moment ago is still being written and added:
-  // the Work is created with them, or not at all.
+  // A name typed a moment ago can still wait for the same-name question:
+  // the Work is created with that person, or not at all.
   const pendingPerson = deps.pendingPerson()
   if (pendingPerson) {
     beginBusy()
@@ -254,7 +274,7 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
   const publishedIso = isVideo
     ? deps.parseDate(draft.videoPublished.trim())
     : deps.parseDate(draft.pdfPublished.trim())
-  const roles = roleLinks(draft.roles)
+  const credited = draft.roles.filter((role) => role.person_id)
   const folderId = draft.folderId.trim()
 
   deps.setStatus('')
@@ -278,12 +298,12 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
       source: { kind: 'video', url: sourceUrl },
       folder_id: folderId,
       playlist_id: draft.playlistId.trim(),
-      roles,
+      roles: credited.map(roleLink),
     }
     const tags = draft.tags.filter((tag) => tag.id).map((tag) => ({ id: tag.id, name: tag.name || '' }))
     try {
       if (!stillOpening()) return
-      const batch = await deps.createVideoDurably(fields, tags)
+      const batch = await deps.createVideoDurably(fields, tags, newPeople(credited))
       const newId = batch && batch.create && batch.create.entity_id
       if (!stillOpening()) return
       deps.closeAndOpen(newId || '')
@@ -304,6 +324,7 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
   if (deps.offlineRefused(PDF_NEEDS_CONNECTION())) return
   const pdf = draft.pdf
   if (!pdf) return
+  const roles = credited.filter((role) => !role.new_person).map(roleLink)
   const peopleReady = await deps.waitForPeople(roles.map((role) => role.person_id))
   if (!stillOpening()) return
   if (!peopleReady) {
@@ -346,7 +367,7 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
 
   let workId: string
   try {
-    workId = await deps.createPdfWork(pdf, deps.uploadKeys(pdf), fill)
+    workId = await deps.createPdfWork(pdf, deps.uploadKeys(pdf), fill, importedPeople(credited))
   } catch (error) {
     if (error instanceof PdfCreatedWithOtherDetails) {
       deps.markCreated({ people: true })
@@ -356,7 +377,7 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
     const refused = error instanceof PrksApiError && !error.local &&
       ((error.status >= 400 && error.status < 500) || error.code === 'MALWARE_SCAN_INCOMPLETE')
     // An unconfirmed import may have committed the Work.
-    if (!refused) deps.markCreated({ people: roles.length > 0 })
+    if (!refused) deps.markCreated({ people: credited.length > 0 })
     if (!stillOpening()) return
     // Each step repeats safely under this opening's upload key, so Create
     // pressed again finishes the same Work: a refusal says why, anything
@@ -377,7 +398,7 @@ async function createWork(deps: NewFileSaveDeps, draft: NewFileDraft): Promise<v
     }
     return
   }
-  deps.markCreated({ people: roles.length > 0 })
+  deps.markCreated({ people: credited.length > 0 })
   if (!stillOpening()) return
   deps.closeAndOpen(workId)
 }

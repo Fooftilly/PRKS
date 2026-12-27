@@ -35,7 +35,7 @@ function record(name, ok, detail) {
 const SESSION_A = {
     auth_mode: 'session',
     instance_id: '11111111-1111-4111-8111-111111111111',
-    user: { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', display_name: 'A' },
+    user: { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', login: 'alice', display_name: 'A' },
     library: { id: '22222222-2222-4222-8222-222222222222', name: 'L', role: 'owner', epoch: 1 },
     expires_at: '2026-11-01T00:00:00+00:00',
 };
@@ -547,16 +547,22 @@ async function testVerify() {
     const answers = [ok(SESSION_A), ok(SESSION_A), status(401, { error: 'not_authenticated' }), offline(), ok(SESSION_A), ok(SESSION_B), ok(SESSION_A)];
     const scope = scopeApi.createPrksBrowserScope({ indexedDB: createFakeIndexedDBFactory(), fetchImpl: sessionFetch(answers) });
     const events = [];
-    scope.subscribe((event) => events.push(event.type));
+    const announced = [];
+    scope.subscribe((event) => { events.push(event.type); announced.push(event); });
     await scope.resolve();
+    scope.noteEpoch(SESSION_A.library.epoch);
     record('verify: the same session', (await scope.verify()) === 'same');
     record('verify: signed out', (await scope.verify()) === 'signed_out');
     record('signed out does not retire the page', !scope.isRetired() && !!scope.current());
+    record('the page is signed out and still knows its account', scope.signedOut() && scope.login() === 'alice', scope.login());
     record('verify: unreachable', (await scope.verify()) === 'unreachable');
     record('verify: signed in again as the same account', (await scope.verify()) === 'same');
+    record('the page is signed in again', !scope.signedOut());
+    record('the end names the last answer before it', announced[1].lastAnswerAt > 0);
     record('verify: another account', (await scope.verify()) === 'changed');
     record('another account retires the page', scope.isRetired() && scope.current() === null);
-    record('retiring is announced once', events.length === 1 && events[0] === 'retired', events.join(','));
+    record('each change of the session is announced once', events.join() === 'signed-out,signed-in,retired', events.join(','));
+    record('a retired page names no account', !scope.signedOut() && scope.login() === '');
     record('a retired page opens no store', (await scope.dbName('local')) === null);
     record('a retired page stays retired', (await scope.verify()) === 'changed');
 
@@ -1450,6 +1456,56 @@ async function testSignIn() {
 
 /** The page keeps its first session answer, so a disconnect that ends
  * within the retries must still bind the scope or ask for sign-in. */
+async function waitFor(done) {
+    for (let turn = 0; turn < 200 && !done(); turn += 1) await new Promise((next) => setImmediate(next));
+}
+
+async function testSessionEnd() {
+    const signedOut = status(401, { error: 'not_authenticated' });
+    const idb = createFakeIndexedDBFactory();
+    const channel = channelPair();
+    const reads = [];
+    const pageOf = (answers) => {
+        const next = sessionFetch(answers);
+        return scopeApi.createPrksBrowserScope({
+            indexedDB: idb, channel: channel(),
+            fetchImpl: (url, init) => { reads.push(url); return next(url, init); },
+        });
+    };
+    const first = pageOf([ok(SESSION_A), signedOut, ok(SESSION_A), ok(SESSION_A)]);
+    const second = pageOf([ok(SESSION_A), signedOut, ok(SESSION_A)]);
+    const fresh = pageOf([signedOut]);
+    const events = { first: [], second: [], fresh: [] };
+    first.subscribe((e) => events.first.push(e.type));
+    second.subscribe((e) => events.second.push(e.type));
+    fresh.subscribe((e) => events.fresh.push(e.type));
+    await Promise.all([first.resolve(), second.resolve(), fresh.resolve()]);
+
+    const before = reads.length;
+    first.noteUnauthorized();
+    first.noteUnauthorized();
+    await waitFor(() => first.signedOut());
+    record('many refused requests read the session once', reads.length === before + 1, String(reads.length - before));
+    first.noteUnauthorized();
+    await second.verify();
+    record('a page that already knows reads nothing', reads.length === before + 2, String(reads.length - before));
+
+    await first.confirmSession({ trusted: true, signedIn: { session: SESSION_A } });
+    record('the page that signed in checks for itself', (await first.verify()) === 'same' && !first.signedOut());
+    await waitFor(() => !second.signedOut());
+    record('a sign-in in one window ends the wait of the others', events.second.join() === 'signed-out,signed-in', events.second.join());
+    record('a page that opened signed out learns of it', events.fresh.join() === 'signed-in', events.fresh.join());
+    record('the first window announced each change once', events.first.join() === 'signed-out,signed-in', events.first.join());
+
+    const away = pageOf([ok(SESSION_A), signedOut, offline(), offline(), offline()]);
+    await away.resolve();
+    await away.verify();
+    record('an answer for the account of the page keeps it, also when the session cannot be read',
+        (await away.confirmSession({ trusted: true, signedIn: { session: SESSION_A } })) === true && !away.isRetired());
+    record('an answer for another account retires the page, also when the session cannot be read',
+        (await away.confirmSession({ trusted: true, signedIn: { session: SESSION_B } })) === false && away.isRetired());
+}
+
 async function testBriefDisconnect() {
     const before = new Set(Object.keys(globalThis));
     const coordinatorApi = require(path.join(rootDir, 'frontend/js/request-coordinator.js'));
@@ -1963,6 +2019,7 @@ async function main() {
     await testSignIn();
     await testAnnounceAndLifecycle();
     await testVerify();
+    await testSessionEnd();
     await testStores();
     await testHold();
     await testEpoch();

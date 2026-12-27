@@ -195,11 +195,7 @@
     function statusText(operations) {
         if (operations.some(o => o.status === 'conflict')) return T('sync.roleEditor.conflict');
         if (operations.some(o => o.status === 'syncing')) return T('sync.editor.syncing');
-        if (operations.some(o => o.last_error)) return T('sync.editor.failed');
-        if (operations.length) {
-            return root.prksOfflineRuntimeState() === 'online'
-                ? T('sync.status.waiting') : T('sync.status.offline');
-        }
+        if (operations.length) return root.prksUnsentStatus(operations);
         return T('sync.editor.allSynced');
     }
 
@@ -358,7 +354,8 @@
      *
      * `desired` is null (unlinked) or the credit name (linked; '' means no
      * override). `person` is what the detail panel needs to render the link
-     * before any acknowledgement carries it.
+     * before any acknowledgement carries it. `newPerson` is created with the
+     * link, in one local transaction.
      */
     /**
      * The base for any Work, whether or not an editor is mounted for it.
@@ -382,7 +379,7 @@
         return baseFor({ observed: stateResult.value }, workResult.value, personId, roleType);
     }
 
-    async function save(workId, personId, roleType, desired, person, work, still) {
+    async function save(workId, personId, roleType, desired, person, work, still, newPerson) {
         if (!root.prksSync) return { code: 'unavailable' };
         if (desired !== null && typeof desired !== 'string') return { code: 'unavailable' };
         if (desired !== null &&
@@ -412,7 +409,8 @@
         try {
             await root.prksSync.store.saveWorkPersonRole(workId,
                 { person_id: personId, role_type: roleType, state: desired },
-                base, (person || work) ? { person: person || undefined, work: work || undefined } : null);
+                base, (person || work) ? { person: person || undefined, work: work || undefined } : null,
+                newPerson || null);
         } catch (error) {
             /* Named codes, never one bucket. `dependency-failed` is not a
              * failure of THIS save at all -- the link is fine, the Person it

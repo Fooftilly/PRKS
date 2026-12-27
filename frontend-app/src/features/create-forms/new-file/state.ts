@@ -1,4 +1,5 @@
 import { inject, reactive, ref, shallowRef, type InjectionKey } from 'vue'
+import type { NewPerson } from '../person-options'
 import type { NewFileField, SourceKind } from './save'
 import type { FolderRow, PersonRow, RoleLink, VideoMeta } from './runtime'
 
@@ -6,6 +7,8 @@ export interface UploadRole extends RoleLink {
   /** The name shown on this file: the credit, else the profile name. */
   person_name: string
   profile_name: string
+  /** Set while the person exists in this form only. */
+  new_person?: NewPerson
 }
 
 export interface UploadTag {
@@ -58,7 +61,7 @@ export function createNewFileState() {
   const counts = reactive({ biblio: 0, more: 0 })
   /** The People row whose "Name on file" editor is open, or -1. */
   const creditIdx = ref(-1)
-  /** People search is held while a quick-created Person is being added. */
+  /** People search is held while a typed name waits for the same-name question. */
   const personLocked = ref(false)
   /** The opening whose Create is running, if any (reflected for the E2E harness). */
   const inFlight = ref<string | null>(null)

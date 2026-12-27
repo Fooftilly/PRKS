@@ -2,10 +2,12 @@ name: E2E Classic Production Distribution Gate
 
 # Non-required packaged production-distribution validation for #736 and #740.
 # This separate workflow does not change the required Full E2E gate or its
-# check names; pull requests run the packaged smoke unless they change
-# packaging (see packaged-plan).
+# check names; pull requests run the packaged smoke, and every packaged test
+# when they change packaging and have the label full-e2e (see packaged-plan).
 on:
   pull_request:
+    # The label full-e2e starts the plan again. A run for any other label skips every job.
+    types: [opened, synchronize, reopened, labeled]
     paths:
       # Bundles and offline manifest derive from every shipped frontend asset.
       # A frontend-only PR must not bypass packaged regression coverage.
@@ -60,8 +62,8 @@ permissions:
 
 concurrency:
   # A re-run keeps its original commit, so it gets its own group and cannot
-  # cancel the run of a newer head.
-  group: e2e-classic-distribution-${{ github.event.pull_request.number || format('{0}-{1}', github.ref, inputs.packaged_mode) }}${{ github.event_name == 'pull_request' && github.run_attempt != '1' && format('-rerun-{0}', github.run_id) || '' }}
+  # cancel the run of a newer head. Another label's run has a group of its own.
+  group: e2e-classic-distribution-${{ github.event.action == 'labeled' && github.event.label.name != 'full-e2e' && format('label-{0}-', github.run_id) || '' }}${{ github.event.pull_request.number || format('{0}-{1}', github.ref, inputs.packaged_mode) }}${{ github.event_name == 'pull_request' && github.run_attempt != '1' && format('-rerun-{0}', github.run_id) || '' }}
   # A new push supersedes a pull request run; a manual run (including the
   # nightly master CI dispatch) queues behind another instead of cancelling it.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -70,9 +72,10 @@ jobs:
   review-gate:
     # Review-aware CI (docs/review-aware-ci.md). A deferral fails this job
     # and every required gate of this workflow; it never skips one. Keep
-    # this job identical in every gated workflow.
+    # this job identical in every gated workflow, but for the label condition.
     name: Review-aware CI
     if: >-
+      (github.event.action != 'labeled' || github.event.label.name == 'full-e2e') &&
       github.event_name == 'pull_request' &&
       github.event.pull_request.base.ref == 'master' &&
       (vars.PRKS_REVIEW_AWARE_CI == 'observe' || vars.PRKS_REVIEW_AWARE_CI == 'enforce')
@@ -127,7 +130,10 @@ jobs:
   docker-build-modes:
     name: Docker classic bundle and rollback build smoke
     needs: review-gate
-    if: ${{ !cancelled() && needs.review-gate.outputs.defer != 'true' }}
+    if: >-
+      !cancelled() &&
+      needs.review-gate.outputs.defer != 'true' &&
+      (github.event.action != 'labeled' || github.event.label.name == 'full-e2e')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -179,7 +185,10 @@ jobs:
     # check it. They run only when this job passes. None of them is a
     # required check, and a failure here fails the run.
     needs: review-gate
-    if: ${{ !cancelled() && needs.review-gate.outputs.defer != 'true' }}
+    if: >-
+      !cancelled() &&
+      needs.review-gate.outputs.defer != 'true' &&
+      (github.event.action != 'labeled' || github.event.label.name == 'full-e2e')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -261,14 +270,16 @@ jobs:
     name: Packaged E2E plan
     # A pull request that changes packaging, the service worker, the shell
     # page, this gate or the E2E runner runs every test on the packaged
-    # frontend. Any other pull request that matches the paths
-    # above runs only the packaged smoke job; the required Full E2E gate
-    # already runs every test on the source tree. Manual runs, which include
-    # the nightly master CI, always run every test.
+    # frontend once it has the label full-e2e. Before that, and in any other
+    # pull request that matches the paths above, only the packaged smoke job
+    # runs; the required Full E2E gate already runs every test on the source
+    # tree. Manual runs, which include the nightly master CI, always run every
+    # test.
     needs: review-gate
     if: >-
       !cancelled() &&
       needs.review-gate.outputs.defer != 'true' &&
+      (github.event.action != 'labeled' || github.event.label.name == 'full-e2e') &&
       (github.event_name != 'workflow_dispatch' || inputs.packaged_mode != 'smoke')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -292,6 +303,10 @@ jobs:
         env:
           PRKS_E2E: "1"
           PRKS_E2E_CI_FORCE_FULL: ${{ github.event_name == 'workflow_dispatch' && '1' || '' }}
+          PRKS_E2E_CI_PUSH_SET: >-
+            ${{ github.event_name == 'pull_request' &&
+            !contains(github.event.pull_request.labels.*.name, 'full-e2e') &&
+            github.event.pull_request.user.login != 'dependabot[bot]' && '1' || '' }}
           PRKS_E2E_CI_MANUAL_JOBS: ${{ github.event_name == 'workflow_dispatch' && inputs.local_jobs || '' }}
           BASE_REF: ${{ github.base_ref }}
         run: |
@@ -531,7 +546,7 @@ jobs:
         shell: bash
         run: |
           {
-            printf 'Packaged smoke; packaging-path PRs and the nightly master run cover every test.\n'
+            printf 'Packaged smoke; packaging-path PRs with the label full-e2e and the nightly master run cover every test.\n'
             printf 'If packaged_mode=compare, the full packaged shards also run on this exact workflow SHA; shared Docker and SW jobs execute once.\n'
             printf 'Commit: %s; packaged smoke: 9 curated + 5 explicit browser tests; SW upgrade/rollback and Docker checks are separate jobs.\n' "$PRKS_E2E_BASE_SHA"
           } >> "$GITHUB_STEP_SUMMARY"

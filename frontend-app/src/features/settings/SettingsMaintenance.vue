@@ -31,7 +31,8 @@ async function rebuildIndex(): Promise<void> {
     reindexTone.value = 'neutral'
     reindexStatus.value = () => t(out.queued ? 'settings.maintenance.textIndex.queued' : 'settings.maintenance.textIndex.pending')
   } catch (error) {
-    const message = error instanceof Error ? error.message : ''
+    const refused = (error as { status?: unknown } | null)?.status === 403
+    const message = refused ? t('settings.maintenance.textIndex.needsEditor') : error instanceof Error ? error.message : ''
     reindexTone.value = 'error'
     reindexStatus.value = () => message || t('settings.maintenance.textIndex.error')
   } finally {
@@ -71,13 +72,6 @@ async function rebuildIndex(): Promise<void> {
         <PrksSectionHeader id="prks-settings-pdf-linearize-heading">{{ t('settings.maintenance.linearize.heading') }}</PrksSectionHeader>
         <p id="prks-linearize-existing-pdfs-hint" class="prks-settings-hint">{{ t('settings.maintenance.linearize.hint') }}</p>
       </div>
-      <!-- POST /linearize-existing-pdfs always returns 501 for immutable stored PDFs. -->
-      <PrksButton
-        id="prks-linearize-existing-pdfs-btn"
-        icon="lock"
-        aria-describedby="prks-linearize-existing-pdfs-hint"
-        disabled
-      >{{ t('settings.maintenance.linearize.unavailable') }}</PrksButton>
     </div>
   </section>
 </template>

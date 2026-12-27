@@ -111,3 +111,42 @@ export function outlineKey(
             return null;
     }
 }
+
+/** The ids of the entries above `id`, the outermost first. */
+export function outlineParents(id: string): string[] {
+    const parts = id.split('.');
+    return parts.slice(1).map((_part, index) => parts.slice(0, index + 1).join('.'));
+}
+
+/**
+ * The entry whose part of the file holds the line at `y` of a page. Entries
+ * can go back in the file, as a list of figures at the end does, so the
+ * nearest start before the line wins and not the last entry of the outline.
+ */
+export function outlineAt(nodes: readonly OutlineNode[], pageIndex: number, y: number): string {
+    let found = '';
+    let foundPage = -1;
+    let foundTop = -1;
+    const walk = (items: readonly OutlineNode[]) => {
+        for (const node of items) {
+            const top = node.top ?? 0;
+            if (node.pageIndex !== null) {
+                const before = node.pageIndex < pageIndex || (node.pageIndex === pageIndex && top <= y);
+                const nearer = node.pageIndex > foundPage || (node.pageIndex === foundPage && top >= foundTop);
+                if (before && nearer) {
+                    found = node.id;
+                    foundPage = node.pageIndex;
+                    foundTop = top;
+                }
+            }
+            walk(node.children);
+        }
+    };
+    walk(nodes);
+    return found;
+}
+
+/** Where the mark of the current entry shows: on the entry, or on the closed branch that hides it. */
+export function markedEntry(id: string, expanded: ReadonlySet<string>): string {
+    return outlineParents(id).find((parent) => !expanded.has(parent)) ?? id;
+}

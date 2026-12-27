@@ -24,6 +24,10 @@ snapshot:
   choice is deterministic for a given snapshot: the same text renders the
   same links until the matching rows change.
 
+A **record target**, ``[[work:W-…|Title]]`` or ``[[person:P-…|Name]]``, is
+none of these: it matches the row of its kind with that id, or the row its id
+was merged into, and never a name.
+
 A target holding NUL, which PostgreSQL text cannot hold, matches nothing and
 is not sent.
 
@@ -40,9 +44,10 @@ Library is found or hinted at.
 
 from __future__ import annotations
 
-from typing import Any, LiteralString
+from typing import Any, Literal, LiteralString
 
 from backend.domain.identity.library_scope import LibraryScope
+from backend.domain.works.rules import RecordTarget, WikiTarget, render_wiki_links
 
 # Distinct targets per lookup statement. The targets bind as one array
 # parameter, so the bound keeps a statement's plan and size small, not under a
@@ -80,6 +85,27 @@ SELECT DISTINCT ON (target) target, id, first_name || ' ' || last_name AS name F
 ) AS matched
 ORDER BY target, created_at, id COLLATE "C"
 """
+_RECORD_SQL: dict[Literal["works", "people"], LiteralString] = {
+    "works": """
+SELECT id AS target, id, title AS name FROM prks.works
+WHERE library_id = %(library_id)s AND id = ANY(%(targets)s::text[])
+UNION ALL
+SELECT merged.work_id, works.id, works.title
+FROM prks.sync_work_lifecycle AS merged
+JOIN prks.works ON works.library_id = merged.library_id AND works.id = merged.target_work_id
+WHERE merged.library_id = %(library_id)s AND merged.state = 'merged'
+  AND merged.work_id = ANY(%(targets)s::text[])
+""",
+    "people": """
+SELECT id AS target, id, first_name || ' ' || last_name AS name FROM prks.persons
+WHERE library_id = %(library_id)s AND id = ANY(%(targets)s::text[])
+UNION ALL
+SELECT merged.person_id, persons.id, persons.first_name || ' ' || persons.last_name
+FROM prks.person_merges AS merged
+JOIN prks.persons ON persons.library_id = merged.library_id AND persons.id = merged.target_person_id
+WHERE merged.library_id = %(library_id)s AND merged.person_id = ANY(%(targets)s::text[])
+""",
+}
 
 
 def _first_matches(scope: LibraryScope, sql: LiteralString, targets: list[str]) -> dict[str, tuple[Any, Any]]:
@@ -91,19 +117,21 @@ def _first_matches(scope: LibraryScope, sql: LiteralString, targets: list[str]) 
     return found
 
 
-def resolve_targets(scope: LibraryScope, targets: list[str]) -> dict[str, tuple[str, Any, Any]]:
+def resolve_targets(scope: LibraryScope, targets: list[WikiTarget]) -> dict[WikiTarget, tuple[str, Any, Any]]:
     """``{target: (kind, id, name)}`` for the targets this Library resolves."""
-    targets = [target for target in targets if "\x00" not in target]
-    resolved = {target: ("works", *hit) for target, hit in _first_matches(scope, _WORKS_SQL, targets).items()}
-    rest = [target for target in targets if target not in resolved]
-    if rest:
-        for target, hit in _first_matches(scope, _PERSONS_SQL, rest).items():
-            resolved[target] = ("people", *hit)
+    plain = [target for target in targets if isinstance(target, str) and "\x00" not in target]
+    resolved: dict[WikiTarget, tuple[str, Any, Any]] = {
+        target: ("works", *hit) for target, hit in _first_matches(scope, _WORKS_SQL, plain).items()}
+    rest = [target for target in plain if target not in resolved]
+    for target, hit in _first_matches(scope, _PERSONS_SQL, rest).items():
+        resolved[target] = ("people", *hit)
+    for kind, sql in _RECORD_SQL.items():
+        ids = [target.id for target in targets if isinstance(target, RecordTarget) and target.kind == kind]
+        for record_id, hit in _first_matches(scope, sql, ids).items():
+            resolved[RecordTarget(kind, record_id)] = (kind, *hit)
     return resolved
 
 
 def render(scope: LibraryScope, text: str) -> str:
     """``resolve_wiki_links(text)`` read in ``scope``'s snapshot."""
-    from backend.domain.works.rules import render_wiki_links
-
     return render_wiki_links(text, lambda targets: resolve_targets(scope, targets))

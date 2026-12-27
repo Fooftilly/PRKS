@@ -1,4 +1,4 @@
-import { nameFilterKey, nameRank } from '../name-filter'
+import { nameFilterKey, nameRank, sameSpelling } from '../name-filter'
 
 interface HierarchyRow {
   id?: string
@@ -29,7 +29,8 @@ export function ancestorPath<T extends HierarchyRow>(
   return parents.reverse().join(' → ')
 }
 
-/** Rank names (exact, prefix, contains), then full paths. Keep input order within each tier. */
+/** Rank names (same spelling, same name with other accents, prefix, contains), then full paths.
+ * Keep input order within each tier. */
 export function rankByNameThenPath<T>(
   rows: readonly T[],
   query: string,
@@ -39,13 +40,13 @@ export function rankByNameThenPath<T>(
 ): T[] {
   const needle = query.trim() ? nameFilterKey(query) : ''
   if (!needle) return rows.slice(0, limit)
-  const tiers: T[][] = [[], [], [], []]
+  const tiers: T[][] = [[], [], [], [], []]
   for (const row of rows) {
     const name = nameOf(row)
     const rank = nameRank(nameFilterKey(name), needle)
     const path = pathOf(row)
-    if (rank < 3) tiers[rank].push(row)
-    else if (path && nameFilterKey(`${path} → ${name}`).includes(needle)) tiers[3].push(row)
+    if (rank < 3) tiers[rank === 0 && sameSpelling(name, query) ? 0 : rank + 1].push(row)
+    else if (path && nameFilterKey(`${path} → ${name}`).includes(needle)) tiers[4].push(row)
     if (tiers[0].length === limit) break
   }
   return tiers.flat().slice(0, limit)

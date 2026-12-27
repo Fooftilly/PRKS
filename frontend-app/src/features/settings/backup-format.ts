@@ -8,7 +8,6 @@ export interface BackupProgressEvent {
   files_total?: number
   error?: string
   token?: string
-  filename?: string
   warnings?: string[]
 }
 
@@ -32,6 +31,29 @@ export function formatBackupCreated(iso: unknown): string {
   const date = new Date(raw)
   if (Number.isNaN(date.getTime())) return raw
   return formatters().dateTime(date)
+}
+
+type Contents = Record<string, unknown>
+
+const COUNTS = [
+  { name: 'works', text: (count: number) => t('settings.restore.count.works', { count }) },
+  { name: 'pdf_files', text: (count: number) => t('settings.restore.count.pdfs', { count }) },
+  { name: 'persons', text: (count: number) => t('settings.restore.count.persons', { count }) },
+  { name: 'annotations', text: (count: number) => t('settings.restore.count.annotations', { count }) },
+] as const
+
+/** "278 Works, 250 PDFs, 15 Persons and 40 annotations", without the counts an archive does not name. */
+export function contentsText(contents: Contents): string {
+  return formatters().list(COUNTS.filter(({ name }) => typeof contents[name] === 'number')
+    .map(({ name, text }) => text(contents[name] as number)))
+}
+
+/** What the backup has fewer of than the library now, or ''. */
+export function fewerText(library: Contents, backup: Contents): string {
+  return formatters().list(COUNTS.flatMap(({ name, text }) => {
+    const missing = Number(library[name]) - Number(backup[name] ?? NaN)
+    return missing > 0 ? [text(missing)] : []
+  }))
 }
 
 export function backupSummaryRows(summary: Record<string, unknown> | null | undefined): Array<{ label: string; value: string }> {

@@ -37,11 +37,11 @@ class WikiTitleKeyTests(unittest.TestCase):
         script = "\n".join([
             "const window = {};",
             "const prksI18n = { t: (key) => key };",
-            _functions(_WORKS, "prksBuildWorkTitleLowerToIdMap", "prksEscapeHtmlLite", "prksEscapeAttr",
+            _functions(_WORKS, "prksBuildWikiWorkMap", "prksEscapeHtmlLite", "prksEscapeAttr",
                        "prksBuildWikiPersonMap", "prksWikiLinkTarget", "prksReplaceWikiMarkersWithLinks"),
             _functions(_UI, "personDisplayName"),
             f"const works = {json.dumps(works)};",
-            f"const map = {'prksBuildWorkTitleLowerToIdMap(works)' if built else '{}'};",
+            f"const map = {'prksBuildWikiWorkMap(works)' if built else 'undefined'};",
             f"process.stdout.write(prksReplaceWikiMarkersWithLinks({json.dumps(note)}, map, "
             f"prksBuildWikiPersonMap({json.dumps(persons or [])})));",
         ])

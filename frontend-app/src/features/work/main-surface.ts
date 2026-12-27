@@ -20,5 +20,4 @@ export interface WorkMainSurfaceModel {
   docTypeHtml: string
   relSummaryParts: RelSummaryPart[]
   video: WorkVideoSource | null
-  editorRegionId: string
 }

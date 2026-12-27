@@ -31,7 +31,7 @@ const PAGES: Record<string, (target: { owner: Owner; host: HTMLElement }) => voi
 /** Pages with a Cards / List switch. */
 const SWITCHED = ['recent', 'progress', 'type', 'search', 'saved view', 'folder']
 
-const classic = { init: window.prksInitLazyWorkThumbs, preview: window.prksReleaseWorkThumbPreview }
+const classic = { init: window.prksInitLazyWorkThumbs, release: window.prksReleaseLazyWorkThumbs }
 
 beforeEach(() => {
   window.prksInitLazyWorkThumbs = vi.fn()
@@ -42,7 +42,7 @@ afterEach(() => {
   document.body.innerHTML = ''
   localStorage.clear()
   window.prksInitLazyWorkThumbs = classic.init
-  window.prksReleaseWorkThumbPreview = classic.preview
+  window.prksReleaseLazyWorkThumbs = classic.release
 })
 
 function open(page: string): HTMLElement {
@@ -53,13 +53,13 @@ function open(page: string): HTMLElement {
 }
 
 describe('file lists with the classic Work card helpers', () => {
-  it.each(Object.keys(PAGES))('%s loads the thumbnails of its own cards and closes their preview on leave', (page) => {
+  it.each(Object.keys(PAGES))('%s loads the thumbnails of its own cards and releases them on leave', (page) => {
     const host = open(page)
     const card = host.querySelector('[data-work-id="W1"]')!
     const roots = vi.mocked(window.prksInitLazyWorkThumbs!).mock.calls.map(([root]) => root as HTMLElement)
     expect(roots.some((root) => host.contains(root) && root.contains(card))).toBe(true)
     const release = vi.fn()
-    window.prksReleaseWorkThumbPreview = release
+    window.prksReleaseLazyWorkThumbs = release
     resetRouteSurfaceForTests()
     expect(release.mock.calls.some(([root]) => (root as HTMLElement).contains(card))).toBe(true)
   })

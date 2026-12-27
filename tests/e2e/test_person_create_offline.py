@@ -209,9 +209,8 @@ class OfflinePersonCreateTests(unittest.TestCase):
         self.assertIn(('Solo', 'Person'), self.people(server))
 
     def test_quick_create_from_the_role_picker_builds_the_same_chain(self):
-        """The picker's own create path. It was the last surface still posting
-        directly, which meant the dependency it exists to produce was never
-        formed."""
+        """A person typed into the link form is created with the link, and the
+        link waits for that creation."""
         from backend.domain.identity.library_scope import library_query
         from backend.domain.people import roles
         server, page, context = self.start()
@@ -234,19 +233,17 @@ class OfflinePersonCreateTests(unittest.TestCase):
         create.wait_for(state='visible')
         create.click()
 
-        wait_for_async(
-            page,
-            "() => prksSync.store.listOperations().then(rows => rows.some("
-            "  o => o.operation === 'CREATE_PERSON'))",
-            message='quick-create must record a durable creation')
-        # The new Person is selected in the picker without any server round trip.
+        # The new Person is selected in the picker, and exists nowhere else yet.
         page.wait_for_function(
             "() => (document.getElementById('role-person-id').value || '').startsWith('P-')")
+        operations = "async () => (await prksSync.store.listOperations()).map((o) => o.operation)"
+        self.assertNotIn('CREATE_PERSON', page.evaluate(operations))
         page.locator('#save-role-btn').click()
         wait_for_async(
             page,
             "() => prksSync.store.listOperations().then(rows => rows.some("
             "  o => o.operation === 'ADD_WORK_PERSON_ROLE'))")
+        self.assertIn('CREATE_PERSON', page.evaluate(operations))
 
         self.reconnect(page, context)
         self.settled(page, 0)
