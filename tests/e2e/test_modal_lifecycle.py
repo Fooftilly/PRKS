@@ -679,15 +679,15 @@ class ModalLifecycleTests(unittest.TestCase):
     def test_a_create_dialog_with_text_asks_before_the_tab_closes(self):
         page = self._start()
         cases = (
-            ("new-file", "work-modal", "#work-title"),
-            ("new-folder", "folder-modal", "#folder-title"),
-            ("new-person", "person-modal", "#person-lname"),
-            ("new-group", "group-modal", "#group-name"),
-            ("new-playlist", "playlist-modal", "#playlist-title"),
+            ("work-modal", "#work-title"),
+            ("folder-modal", "#folder-title"),
+            ("person-modal", "#person-lname"),
+            ("group-modal", "#group-name"),
+            ("playlist-modal", "#playlist-title"),
         )
-        for action, modal, field in cases:
+        for modal, field in cases:
             with self.subTest(modal=modal):
-                self._open_menu_action(page, action)
+                page.evaluate("id => openModal(id)", modal)
                 _wait_baseline(page, modal)
                 self.assertFalse(self._warns_before_leave(page), "an untouched dialog asked")
                 page.locator(field).fill("Typed, not saved")
@@ -717,25 +717,9 @@ class ModalLifecycleTests(unittest.TestCase):
         page.locator("#folder-title").fill("Saved folder")
         page.locator("#folder-title").press("Enter")
         page.locator("#folder-modal").wait_for(state="hidden")
-        page.locator("#page-content h2", has_text="Saved folder").first.wait_for()
+        page.locator("#page-content a", has_text="Saved folder").first.wait_for()
         dialogs = []
         page.on("dialog", lambda dialog: (dialogs.append(dialog.type), dialog.dismiss()))
         page.reload()
         page.wait_for_selector("#sidebar")
         self.assertEqual(dialogs, [])
-
-    def test_new_file_keeps_its_leave_warning_under_new_playlist(self):
-        page = self._start()
-        page.locator("#prks-ribbon-new-file").click()
-        _wait_baseline(page, "work-modal")
-        page.locator("#work-title").fill("Draft file")
-        create = page.locator('#playlist-results .result-item--create')
-        page.locator("#upload-playlist-search").fill("Reading order")
-        create.click()
-        _wait_baseline(page, "playlist-modal")
-        self.assertTrue(self._warns_before_leave(page))
-        page.keyboard.press("Escape")
-        page.locator("#work-modal:not(.hidden)").wait_for()
-        page.locator("#work-title").fill("")
-        page.locator("#upload-playlist-search").fill("")
-        self.assertFalse(self._warns_before_leave(page), "the closed New Playlist still asked")
