@@ -888,8 +888,12 @@ function prksDetailsPanelOpen() {
     return !document.getElementById('app-container')?.classList.contains('app-container--details-closed');
 }
 
-// A browser that denies site storage throws on any localStorage access; the layout then keeps its defaults.
+/** Choices that the browser refused to store. They hold until the page is loaded again. */
+const prksUnsavedLayoutPrefs = new Map();
+
+// A browser that denies site storage throws on any localStorage access.
 function prksReadWorkLayoutPref(key) {
+    if (prksUnsavedLayoutPrefs.has(key)) return prksUnsavedLayoutPrefs.get(key);
     try {
         return localStorage.getItem(key);
     } catch (_e) {
@@ -901,7 +905,10 @@ function prksWriteWorkLayoutPref(key, value) {
     try {
         if (value == null) localStorage.removeItem(key);
         else localStorage.setItem(key, value);
-    } catch (_e) {}
+        prksUnsavedLayoutPrefs.delete(key);
+    } catch (_e) {
+        prksUnsavedLayoutPrefs.set(key, value);
+    }
 }
 
 const PRKS_DETAILS_PREF_KEY = 'prks.ui.detailsPanel';
@@ -933,7 +940,7 @@ function prksSyncDockedDetails() {
 
 /** "Open" where the panel opens by itself is not stored, so it can still make room for a note later. */
 function prksChooseDockedDetails(open) {
-    if (prksFileHasFocus()) prksWriteWorkLayoutPref(PRKS_FILE_DETAILS_PREF_KEY, null);
+    prksWriteWorkLayoutPref(PRKS_FILE_DETAILS_PREF_KEY, null);
     prksWriteWorkLayoutPref(PRKS_DETAILS_PREF_KEY, null);
     prksSyncDockedDetails();
     if (open && prksDetailsPanelOpen()) return;

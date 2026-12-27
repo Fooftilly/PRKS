@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import PrksIcon from '../components/PrksIcon.vue'
 import { useAppChrome, type WorkLayout } from './chrome'
+import { dialogOpen } from '../features/shortcuts/shortcuts'
 import { t } from '../i18n'
 
 const chrome = useAppChrome()
@@ -20,7 +21,7 @@ function choose(layout: WorkLayout): void {
 
 function onKey(event: KeyboardEvent): void {
   if (event.key !== 'F8' || event.ctrlKey || event.metaKey || event.altKey) return
-  if (event.defaultPrevented || event.repeat || window.prksAnyModalOpen?.()) return
+  if (event.defaultPrevented || event.repeat || dialogOpen()) return
   const layout = window.prksStepWorkLayout?.(event.shiftKey ? -1 : 1)
   if (!layout) return
   event.preventDefault()
