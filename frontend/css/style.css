@@ -7099,6 +7099,17 @@ body.prks-bulk-selection-active .work-card__preview-btn.prks-icon-btn,
     gap: var(--space-xs) var(--space-sm);
 }
 
+/* Long action names go below the title and do not take its width. */
+.prks-directory-header:not(:has(.prks-directory-header__tools)) {
+    display: flex;
+    flex-wrap: wrap;
+}
+
+.prks-directory-header:not(:has(.prks-directory-header__tools)) .page-header__title-row {
+    flex: 1 1 11rem;
+    width: auto;
+}
+
 .prks-directory-header .prks-page-title {
     flex-wrap: nowrap;
 }
