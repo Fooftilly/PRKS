@@ -1994,7 +1994,7 @@ export interface paths {
         post?: never;
         /**
          * Delete a Publisher group and its aliases
-         * @description Works keep their publisher text. Deleting a missing id is not an error.
+         * @description Deleting a missing id is not an error.
          */
         delete: operations["deletePublisher"];
         options?: never;
@@ -17253,7 +17253,15 @@ export interface operations {
             400: components["responses"]["EpochRequired"];
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
-            409: components["responses"]["EpochChanged"];
+            /** @description A Work has the Publisher's name or one of its aliases (code `publisher_in_use`). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
             503: components["responses"]["UnavailableOrMaintenance"];
         };
     };

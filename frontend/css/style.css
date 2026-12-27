@@ -4921,6 +4921,13 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     padding: var(--space-xs) var(--space-md);
 }
 
+.tags-page-alias-modal__actions {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-xs);
+}
+
 .tags-page-alias-modal .tags-page-alias-modal__body {
     padding: var(--space-md);
 }
@@ -5046,16 +5053,6 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
 .tags-page-alias-add__submit:hover {
     border-color: var(--accent);
     color: var(--accent-text);
-}
-
-.tags-page-alias-delete {
-    margin-top: var(--space-lg);
-    padding-top: var(--space-md);
-    border-top: 1px solid var(--border);
-}
-
-.tags-page-alias-delete .prks-btn--danger {
-    width: 100%;
 }
 
 .tag {

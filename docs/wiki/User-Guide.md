@@ -65,7 +65,7 @@ Use the pencil to edit alternate names. To combine tags, choose the merge icon o
 
 Open **Publishers** and type part of a name or an alias in the filter. If an alias matches, you can see it under the publisher’s name. Select the name to see its files, or press **Enter** in the filter when only one publisher matches. **Escape** clears the filter.
 
-To create a group, enter its name in **New publisher name** and choose **Add**. Use the pencil beside a publisher to add or remove alternate spellings. Grouping spellings leaves the metadata on your files unchanged.
+To create a group, enter its name in **New publisher name** and choose **Add**. Use the pencil beside a publisher to add or remove alternate spellings. Grouping spellings leaves the metadata on your files unchanged. The trash button at the top of the same window deletes the publisher. It works only when no file uses the publisher or one of its aliases; the window says how many files do.
 
 ## People, roles, and groups
 

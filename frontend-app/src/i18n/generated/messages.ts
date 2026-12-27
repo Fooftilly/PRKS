@@ -2158,6 +2158,7 @@ export interface MessageParams {
   'publishers.add': never
   'publishers.aliasCount': { count: number }
   'publishers.aliasHelp': never
+  'publishers.deleteBlocked': { count: number }
   'publishers.deleteConfirm.message': never
   'publishers.deleteConfirm.title': { name: string | number }
   'publishers.deletePublisher': never
@@ -2165,6 +2166,7 @@ export interface MessageParams {
   'publishers.empty': never
   'publishers.error.create': never
   'publishers.error.delete': never
+  'publishers.error.inUse': never
   'publishers.error.load': never
   'publishers.error.offline': never
   'publishers.error.refresh': never

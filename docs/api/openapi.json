@@ -12386,7 +12386,7 @@
         "tags": [
           "publishers"
         ],
-        "description": "Works keep their publisher text. Deleting a missing id is not an error.",
+        "description": "Deleting a missing id is not an error.",
         "x-prks-outcome": "idempotent",
         "parameters": [
           {
@@ -12422,7 +12422,14 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "409": {
-            "$ref": "#/components/responses/EpochChanged"
+            "description": "A Work has the Publisher's name or one of its aliases (code `publisher_in_use`). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
           },
           "503": {
             "$ref": "#/components/responses/UnavailableOrMaintenance"

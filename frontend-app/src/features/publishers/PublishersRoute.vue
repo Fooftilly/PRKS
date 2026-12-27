@@ -152,6 +152,11 @@ function createPublisher(): void {
   })
 }
 
+const deleteBlocked = computed(() => {
+  const count = aliasPublisher.value?.workCount ?? 0
+  return count ? t('publishers.deleteBlocked', { count }) : ''
+})
+
 const nameChanged = computed(() => {
   const next = nameDraft.value.trim()
   return !!next && next !== aliasPublisher.value?.name
@@ -375,16 +380,39 @@ onUnmounted(() => {
       >
         <div class="modal-header">
           <h2 id="publishers-page-alias-heading">{{ t('publishers.editTitle') }}</h2>
-          <PrksIconButton
-            id="publishers-page-alias-modal-close"
-            class="close-btn"
-            :label="t('common.action.close')"
-            @click="closeAlias"
-          >
-            <PrksIcon name="x" size="nav" />
-          </PrksIconButton>
+          <div class="tags-page-alias-modal__actions">
+            <PrksButton
+              id="publishers-page-delete-btn"
+              icon="trash"
+              variant="quiet-danger"
+              :compact-label="t('publishers.deletePublisher')"
+              :title="deleteBlocked || t('publishers.deletePublisher')"
+              :aria-describedby="deleteBlocked ? 'publishers-page-delete-blocked' : undefined"
+              :busy="actionBusy('delete')"
+              :disabled="actionBlocked('delete') || !!deleteBlocked"
+              :busy-label="t('common.status.deleting')"
+              @click="removePublisher"
+            />
+            <PrksIconButton
+              id="publishers-page-alias-modal-close"
+              class="close-btn"
+              :label="t('common.action.close')"
+              @click="closeAlias"
+            >
+              <PrksIcon name="x" size="nav" />
+            </PrksIconButton>
+          </div>
         </div>
         <div class="modal-body modal-body--scroll tags-page-alias-modal__body">
+          <PrksInlineMessage
+            v-if="aliasDeleteError()"
+            id="publishers-page-delete-error"
+            tone="error"
+            status
+            data-publishers-delete-error
+          >
+            {{ aliasDeleteError() }}
+          </PrksInlineMessage>
           <PrksField
             v-slot="{ labelledBy, describedBy }"
             :label="t('publishers.name')"
@@ -485,28 +513,7 @@ onUnmounted(() => {
             >
               {{ aliasRemoveError() }}
             </PrksInlineMessage>
-            <div class="tags-page-alias-delete">
-              <PrksButton
-                id="publishers-page-delete-btn"
-                icon="trash"
-                variant="quiet-danger"
-                :busy="actionBusy('delete')"
-                :disabled="actionBlocked('delete')"
-                :busy-label="t('common.status.deleting')"
-                @click="removePublisher"
-              >
-                {{ t('publishers.deletePublisher') }}
-              </PrksButton>
-              <PrksInlineMessage
-                v-if="aliasDeleteError()"
-                id="publishers-page-delete-error"
-                tone="error"
-                status
-                data-publishers-delete-error
-              >
-                {{ aliasDeleteError() }}
-              </PrksInlineMessage>
-            </div>
+            <p v-if="deleteBlocked" id="publishers-page-delete-blocked" class="modal-helper">{{ deleteBlocked }}</p>
           </div>
         </div>
       </div>
