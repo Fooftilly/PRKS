@@ -54,6 +54,20 @@ describe('the topmost layer of the page', () => {
     expect(topLayer()).toBeNull()
   })
 
+  it('is an open list of a field on the page, but not one behind a dialog', () => {
+    small(true)
+    document.body.className = 'prks-right-panel-open prks-overlay-open'
+    document.body.innerHTML = `<aside id="right-panel"><input role="combobox" aria-expanded="true">
+      <div class="combobox-results is-open"></div><div class="prks-doc-type-menu__panel"></div></aside>
+      <div id="prks-hint-popover"></div><div id="form" aria-modal="true"></div>`
+    const names: string[] = []
+    for (let layer = topLayer(); layer; layer = topLayer()) {
+      names.push(layer.id || layer.className || layer.tagName)
+      layer.classList.add('hidden')
+    }
+    expect(names).toEqual(['form', 'INPUT', 'combobox-results is-open', 'prks-doc-type-menu__panel', 'prks-hint-popover', 'right-panel'])
+  })
+
   it('is never a disclosure inside a closed drawer', () => {
     small(true)
     document.body.innerHTML = `<div class="app-container--tiled"><aside id="right-panel">

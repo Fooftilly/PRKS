@@ -14,6 +14,11 @@ const LAYERS = [
   // The sign-in has no page behind it to return to.
   '[aria-modal="true"]:not(#prks-sign-in)',
   'details[data-prks-escape-closes][open]',
+  '.folder-picker__panel',
+  '[role="combobox"][aria-expanded="true"]',
+  '.combobox-results.is-open',
+  '.prks-doc-type-menu__panel',
+  '#prks-hint-popover',
   '.pdf-annotation-popup',
   '.prks-pdf-toolbar__menu[role="menu"]',
   '.prks-pdf-selection-popup, .prks-pdf-annotation-menu',

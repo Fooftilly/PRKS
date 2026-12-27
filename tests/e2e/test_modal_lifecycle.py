@@ -904,6 +904,24 @@ class ModalLifecycleTests(unittest.TestCase):
             page.locator(layer).wait_for(state="hidden")
             page.wait_for_function("hash => location.hash === hash", arg=here)
 
+    def test_back_closes_the_list_of_a_field_before_the_details_around_it(self):
+        page = self._start()
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.evaluate("id => { prksNavigate('#/works/' + id); }", self.ids["work_a"])
+        page.locator(".prks-pdf-toolbar").wait_for()
+        here = page.evaluate(self.HASH)
+        page.locator("#prks-mobile-details-btn").click()
+        page.locator("body.prks-right-panel-open").wait_for()
+        page.locator("#prks-work-folder-edit-btn").click()
+        page.locator("#prks-work-folder-search").click()
+        page.locator("#prks-work-folder-results.is-open").wait_for()
+        self._back(page)
+        page.locator("#prks-work-folder-results").wait_for(state="hidden")
+        self.assertTrue(page.evaluate("() => document.body.classList.contains('prks-right-panel-open')"))
+        self._back(page)
+        page.locator("body:not(.prks-right-panel-open)").wait_for()
+        page.wait_for_function("hash => location.hash === hash", arg=here)
+
     def test_back_collapses_the_notes_of_a_pdf_on_a_phone(self):
         page = self._start()
         page.set_viewport_size({"width": 390, "height": 844})
