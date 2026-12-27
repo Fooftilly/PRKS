@@ -135,6 +135,24 @@ class ExtractionTests(TextTestCase):
         self.assertEqual([(r["status"], r["text"]) for r in self.rows(empty)], [("empty", "")])
         self.assertEqual([(r["status"], r["text"]) for r in self.rows(broken)], [("failed", "")])
 
+    def test_only_a_pdf_read_to_its_end_without_a_word_has_no_text(self) -> None:
+        def without_text(work_id: str) -> bool:
+            detail = work_commands.detail(self.db, self.ctx, work_id)
+            assert detail is not None
+            return detail["pdf_without_text"]
+
+        scan = self.pdf_work("Scan", "")
+        self.assertFalse(without_text(scan), "nobody read the file yet")
+        self.run_jobs()
+        self.assertTrue(without_text(scan))
+        for title, outcome in (("Words", ("words", False)), ("Long blank start", ("", True)),
+                               ("Unreadable", PDFTextExtractionError("extraction_timeout"))):
+            with self.subTest(title=title):
+                self.fake = outcome
+                work = self.pdf_work(title, "", title + ".pdf")
+                self.run_jobs()
+                self.assertFalse(without_text(work))
+
     def test_an_extraction_past_its_time_bound_is_failed_not_retried(self) -> None:
         work = self.pdf_work("Slow", "words")
         self.fake = PDFTextExtractionError("extraction_timeout")

@@ -128,7 +128,13 @@ export function ScanNotice({
                             {labels.transcribeRegion}
                         </button>
                     ) : null}
-                    <button type="button" onClick={() => setShown('')}>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setShown('');
+                            box.current?.parentElement?.querySelector<HTMLElement>('.prks-pdf-viewport')?.focus({ preventScroll: true });
+                        }}
+                    >
                         {labels.closeNotice}
                     </button>
                 </>

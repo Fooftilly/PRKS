@@ -575,8 +575,14 @@ function ApiBinder({
     }, [controller, stage, annotation, selection, search, history, interaction, documents, text, sync, places, fit]);
 
     useEffect(
-        () => link.onActivated(({ activation }) => activation.status === 'revealed' && places.followedLink()),
-        [link, places],
+        () =>
+            link.onActivated(({ activation }) => {
+                if (activation.status !== 'revealed') return;
+                places.followedLink();
+                // The page of the link can leave the view, and the focus must not leave the reader with it.
+                controller.host?.querySelector<HTMLElement>('.prks-pdf-viewport')?.focus({ preventScroll: true });
+            }),
+        [link, places, controller],
     );
 
     return null;

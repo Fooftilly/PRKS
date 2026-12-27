@@ -149,6 +149,8 @@ export function OutlinePanel({
     const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
     const [focusId, setFocusId] = useState('');
     const [currentId, setCurrentId] = useState('');
+    // The focus enters the tree once, on the entry of the present place.
+    const [entered, setEntered] = useState(false);
     // A click names the entry, also where the end of the file keeps it from the reading line.
     const picked = useRef<{ id: string; x: number; y: number } | null>(null);
     const nodes = load.status === 'ready' ? load.nodes : null;
@@ -170,7 +172,6 @@ export function OutlinePanel({
                     (page) => documents.getPageIndex(page as PageRef),
                 );
                 setLoad({ status: 'ready', nodes });
-                setFocusId(nodes.length ? nodes[0].id : '');
             },
             () => {
                 if (alive) setLoad({ status: 'error' });
@@ -186,21 +187,30 @@ export function OutlinePanel({
     }, [open]);
 
     useEffect(() => {
-        if (!open || !nodes) return;
-        const follow = () => {
-            const { x, y } = stage.getCamera();
-            const chosen = picked.current;
-            if (chosen && chosen.x === x && chosen.y === y) return;
-            picked.current = null;
+        if (!open || !nodes) {
+            setEntered(false);
+            return;
+        }
+        const placed = () => {
             const line = { x: 0, y: stage.getViewportSize().height * READING_LINE };
             let at = { pageIndex: stage.getCurrentPageIndex(), y: 0 };
             for (const page of stage.listVisiblePages()) {
                 const point = stage.viewportToPage(page.pageIndex, line);
                 if (point && point.y >= 0) at = { pageIndex: page.pageIndex, y: point.y };
             }
-            setCurrentId(outlineAt(nodes, at.pageIndex, at.y));
+            return outlineAt(nodes, at.pageIndex, at.y);
         };
-        follow();
+        const follow = () => {
+            const { x, y } = stage.getCamera();
+            const chosen = picked.current;
+            const kept = chosen && chosen.x === x && chosen.y === y ? chosen.id : null;
+            if (kept === null) picked.current = null;
+            const id = kept ?? placed();
+            setCurrentId(id);
+            return id;
+        };
+        setFocusId(follow() || (nodes[0]?.id ?? ''));
+        setEntered(true);
         return stage.onCameraChanged(follow);
     }, [open, nodes, stage]);
 
@@ -221,13 +231,14 @@ export function OutlinePanel({
     }, [open, currentId]);
 
     useEffect(() => {
+        if (!entered) return;
         const active = document.activeElement;
         if (active !== panelRef.current && !treeRef.current?.contains(active)) return;
         const item = focusId
             ? treeRef.current?.querySelector<HTMLElement>(`[data-outline-id="${focusId}"]`)
             : null;
         if (item && item !== active) item.focus();
-    }, [open, focusId, expanded, load]);
+    }, [entered, focusId, expanded]);
 
     const close = () => {
         onClose();

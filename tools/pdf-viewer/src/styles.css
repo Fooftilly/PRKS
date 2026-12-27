@@ -813,6 +813,27 @@
     }
 }
 
+/* The note about pages without text has a row of its own, with the control that it names. */
+.prks-pdf-search:has(.prks-pdf-search__count--note)::after {
+    content: '';
+    order: 1;
+    flex-basis: 100%;
+    margin-top: -4px;
+}
+
+.prks-pdf-search__count--note,
+.prks-pdf-search__count--note ~ [data-prks-role='pdf-search-transcribe'] {
+    order: 2;
+}
+
+.prks-pdf-search__count--note {
+    text-align: start;
+}
+
+.prks-pdf-search:has(.prks-pdf-search__count--note) .prks-pdf-search__query {
+    margin-inline-end: auto;
+}
+
 .prks-pdf-scan {
     position: absolute;
     z-index: 3;

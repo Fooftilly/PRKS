@@ -1110,7 +1110,7 @@ function prksPdfToolbarLabels() {
         pagesWithoutText: (without, count) => prksI18n.t('pdfViewer.pagesWithoutText', { without, count }),
         transcribeRegion: prksI18n.t('passages.region.action'),
         drawRegion: prksI18n.t('pdfViewer.drawRegion'),
-        closeNotice: prksI18n.t('common.close'),
+        closeNotice: prksI18n.t('common.action.close'),
         pageColor: prksI18n.t('pdfViewer.pageColor'),
         pageColors: {
             white: prksI18n.t('pdfViewer.pageColorWhite'),
@@ -1128,6 +1128,9 @@ const prksPdfPageColor = (function () {
     const listeners = new Set();
     const tell = () => listeners.forEach(listener => listener());
     if (scheme) scheme.addEventListener('change', tell);
+    if (typeof MutationObserver === 'function') {
+        new MutationObserver(tell).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    }
     const theme = function () {
         const chosen = document.documentElement.getAttribute('data-theme');
         return chosen === 'dark' || (chosen !== 'light' && scheme && scheme.matches) ? 'dark' : 'light';

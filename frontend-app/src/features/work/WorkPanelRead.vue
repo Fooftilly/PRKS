@@ -146,6 +146,9 @@ function publisherHref(value: string): string {
         >{{ model.display.docType.label }}</span
       >
     </div>
+    <p v-if="model.editor.pdfWithoutText" class="meta-row" data-prks-role="work-pdf-without-text">
+      {{ t('work.panel.pdfWithoutText') }}
+    </p>
   </Teleport>
 
   <Teleport v-if="slots.dates" to="[data-prks-role='work-panel-dates']">
@@ -170,9 +173,6 @@ function publisherHref(value: string): string {
       <strong>{{ t('work.panel.sourceUrlLabel') }}</strong>
       <a v-if="model.display.sourceUrlHref" :href="model.display.sourceUrlHref" target="_blank" rel="noopener noreferrer">{{ model.display.sourceUrl }}</a>
       <template v-else> {{ model.display.sourceUrl }}</template>
-    </p>
-    <p v-if="model.editor.pdfWithoutText" class="meta-row" data-prks-role="work-pdf-without-text">
-      {{ t('work.panel.pdfWithoutText') }}
     </p>
     <p v-if="model.display.abstract" class="meta-row"><strong>{{ t('work.panel.abstract') }}</strong> {{ model.display.abstract }}</p>
     <p

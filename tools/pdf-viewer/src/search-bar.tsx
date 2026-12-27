@@ -9,8 +9,9 @@ import {
     type PdfSearchFlightSlot,
 } from './search-commit';
 import { useReadingPlaces } from './reading-places';
-import { emptySearchNote, pdfSearchBarView, type PdfSearchBarSettlement } from './search-bar-view';
+import { pdfSearchBarView, type PdfSearchBarSettlement } from './search-bar-view';
 import { useTextGap } from './scan-notice';
+import { emptySearchNote } from './text-gap';
 import { TOOLBAR_LABELS, type ToolbarLabels } from './toolbar-labels';
 
 function returnFocusToPages(form: HTMLFormElement | null) {
@@ -204,22 +205,11 @@ export function PdfSearchBar({
                 onChange={(event) => onDraft(event.target.value)}
                 onKeyDown={onKeyDown}
             />
-            <span id={countId} className="prks-pdf-search__count" aria-live="polite">
+            <span id={countId} className={`prks-pdf-search__count${note ? ' prks-pdf-search__count--note' : ''}`} aria-live="polite">
                 {label}
                 {label && note ? '. ' : ''}
                 {note}
             </span>
-            {note && onTranscribe ? (
-                <button
-                    type="button"
-                    onClick={() => {
-                        close();
-                        onTranscribe();
-                    }}
-                >
-                    {labels.transcribeRegion}
-                </button>
-            ) : null}
             <button type="button" aria-label="Previous match" disabled={view.matchesDisabled} onClick={previous}>
                 Previous
             </button>
@@ -229,6 +219,18 @@ export function PdfSearchBar({
             <button type="button" aria-label="Close find" onClick={close}>
                 Close
             </button>
+            {note && onTranscribe ? (
+                <button
+                    type="button"
+                    data-prks-role="pdf-search-transcribe"
+                    onClick={() => {
+                        close();
+                        onTranscribe();
+                    }}
+                >
+                    {labels.transcribeRegion}
+                </button>
+            ) : null}
         </form>
     );
 }

@@ -1,0 +1,274 @@
+"""What helps to read a PDF: the way back, the outline mark, fit width, page colors, touch sizes and scans."""
+from __future__ import annotations
+
+import os
+import unittest
+
+from tests.e2e.fixtures import WORK_A_TITLE, WORK_B_TITLE, seed_library
+from tests.e2e.harness import AppServer, PageCollector, require_chromium
+from tests.e2e.pdf_readiness import _wait_pdf_viewer
+
+
+def load_tests(loader, standard_tests, pattern):
+    if os.environ.get("PRKS_E2E") != "1":
+        return unittest.TestSuite()
+    return standard_tests
+
+
+_PW = None
+_BROWSER = None
+
+
+def setUpModule():
+    global _PW, _BROWSER
+    _PW, _BROWSER = require_chromium()
+
+
+def tearDownModule():
+    global _PW, _BROWSER
+    try:
+        if _BROWSER is not None:
+            _BROWSER.close()
+    finally:
+        if _PW is not None:
+            _PW.stop()
+        _PW = None
+        _BROWSER = None
+
+
+WIDE_PAGE = 4
+LINKED_PAGE = 19
+
+
+def _book(path: str) -> None:
+    """Twenty pages with an outline, a link on page 1 and one page of double width."""
+    import pymupdf
+
+    doc = pymupdf.open()
+    try:
+        for number in range(1, 21):
+            page = doc.new_page(width=1190 if number == WIDE_PAGE else 595, height=842)
+            for line in range(30):
+                page.insert_text((72, 90 + line * 22), f"Page {number}, line {line + 1} of the book", fontsize=11)
+        doc.set_toc([[1, "Part One", 1], [2, "Chapter 1", 2], [2, "Chapter 2", 6],
+                     [1, "Part Two", 12], [2, "Chapter 3", 13], [2, "Chapter 4", 18]])
+        doc[0].insert_link({"kind": pymupdf.LINK_GOTO, "from": pymupdf.Rect(72, 120, 400, 160),
+                            "page": LINKED_PAGE - 1, "to": pymupdf.Point(0, 300)})
+        doc.save(path)
+    finally:
+        doc.close()
+
+
+def _scan(text_pages: int):
+    """Three pages: the first `text_pages` have text, the others are a picture of a page."""
+    def make(path: str) -> None:
+        import pymupdf
+
+        typed = pymupdf.open()
+        doc = pymupdf.open()
+        try:
+            sheet = typed.new_page(width=595, height=842)
+            for line in range(30):
+                sheet.insert_text((72, 90 + line * 22), "A line that is only a picture", fontsize=11)
+            picture = sheet.get_pixmap(dpi=60)
+            for number in range(3):
+                page = doc.new_page(width=595, height=842)
+                if number < text_pages:
+                    page.insert_text((72, 90), "Typed words", fontsize=14)
+                else:
+                    page.insert_image(page.rect, pixmap=picture)
+            doc.save(path)
+        finally:
+            doc.close()
+            typed.close()
+    return make
+
+
+class PdfReadingAidsTests(unittest.TestCase):
+    def start(self, make_pdf, viewport=(1700, 900), **options):
+        self.server = AppServer(seed_fn=lambda root: seed_library(root, prepare_related_pdf=make_pdf))
+        self.addCleanup(self.server.stop_later)
+        self.server.start()
+        assert _BROWSER is not None
+        context = _BROWSER.new_context(viewport={"width": viewport[0], "height": viewport[1]},
+                                       service_workers="block", **options)
+        self.addCleanup(context.close)
+        page = context.new_page()
+        self.addCleanup(PageCollector(page, self.server.origin).assert_clean)
+        page.goto(self.server.origin + "/", wait_until="domcontentloaded")
+        self.viewer = page.locator('[data-prks-role="pdf-viewer"]')
+        self.pages = self.viewer.get_by_role("region", name="PDF pages")
+        self.open(page, "work_b", WORK_B_TITLE)
+        return page
+
+    def open(self, page, work, title):
+        page.evaluate("id => { prksNavigate('#/works/' + id); }", self.server.ids[work])
+        page.wait_for_function("t => document.body.innerText.includes(t)", arg=title)
+        _wait_pdf_viewer(page)
+
+    def expect_page(self, number):
+        from playwright.sync_api import expect
+
+        expect(self.viewer.get_by_role("textbox", name="Page number")).to_have_value(str(number))
+
+    def drag_over_text(self, page):
+        box = self.pages.locator(".prks-pdf-page").first.bounding_box()
+        self.assertIsNotNone(box)
+        x, y = box["x"] + box["width"] * 0.2, box["y"] + box["height"] * 0.3
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + 150, y, steps=5)
+        page.mouse.up()
+
+    def choose_color(self, name):
+        self.viewer.get_by_role("button", name="zoom", exact=False).last.focus()
+        self.viewer.locator(".prks-pdf-toolbar__zoom").press("Enter")
+        self.viewer.get_by_role("menuitemradio", name=name).press("Enter")
+
+    def test_a_link_and_a_typed_page_have_a_way_back(self):
+        from playwright.sync_api import expect
+
+        page = self.start(_book)
+        address = page.url
+        back = self.viewer.get_by_role("button", name="Back to page 1")
+        expect(back).to_have_count(0)
+        first = self.pages.locator(".prks-pdf-page").first
+        before = first.bounding_box()
+        self.pages.get_by_role("link").first.click()
+        self.expect_page(LINKED_PAGE)
+        expect(back).to_be_visible()
+        page.keyboard.press("Alt+ArrowLeft")
+        self.expect_page(1)
+        self.assertAlmostEqual(first.bounding_box()["y"], before["y"], delta=2)
+        page.keyboard.press("Alt+ArrowRight")
+        self.expect_page(LINKED_PAGE)
+        back.click()
+        self.expect_page(1)
+        expect(back).to_have_count(0)
+
+        field = self.viewer.get_by_role("textbox", name="Page number")
+        field.fill("7")
+        field.press("Enter")
+        self.expect_page(7)
+        back.click()
+        self.expect_page(1)
+        self.assertEqual(page.url, address)
+
+    def test_the_outline_follows_the_reader(self):
+        from playwright.sync_api import expect
+
+        page = self.start(_book, viewport=(2000, 900))
+        field = self.viewer.get_by_role("textbox", name="Page number")
+        field.fill("14")
+        field.press("Enter")
+        self.expect_page(14)
+        self.viewer.get_by_role("button", name="Outline").click()
+        current = self.viewer.locator('[role="treeitem"][aria-current="location"]')
+        expect(current).to_contain_text("Chapter 3")
+        expect(current).to_be_focused()
+        expect(self.viewer.get_by_role("treeitem", name="Part One")).to_have_attribute("aria-expanded", "false")
+        self.pages.focus()
+        page.keyboard.press("End")
+        expect(current).to_contain_text("Chapter 4")
+        page.keyboard.press("Home")
+        expect(current).to_contain_text("Part One")
+
+    def test_fit_width_uses_the_width_of_most_pages(self):
+        self.start(_book)
+        view = self.pages.bounding_box()
+        page_box = self.pages.locator(".prks-pdf-page").first.bounding_box()
+        self.assertGreater(page_box["width"], view["width"] * 0.85)
+        self.assertLessEqual(page_box["width"], view["width"])
+
+    def test_the_page_color_is_kept_for_each_theme(self):
+        from playwright.sync_api import expect
+
+        page = self.start(_book)
+        page.evaluate("() => { document.documentElement.dataset.theme = 'light'; }")
+        expect(self.pages).to_have_attribute("data-prks-page-color", "white")
+        self.choose_color("Warm")
+        expect(self.pages).to_have_attribute("data-prks-page-color", "warm")
+        page.evaluate("() => { document.documentElement.dataset.theme = 'dark'; }")
+        expect(self.pages).to_have_attribute("data-prks-page-color", "white")
+        self.choose_color("Dark")
+        expect(self.pages).to_have_attribute("data-prks-page-color", "dark")
+        self.open(page, "work_a", WORK_A_TITLE)
+        expect(self.pages).to_have_attribute("data-prks-page-color", "dark")
+        page.evaluate("() => { document.documentElement.dataset.theme = 'light'; }")
+        expect(self.pages).to_have_attribute("data-prks-page-color", "warm")
+
+    def test_the_toolbar_of_a_phone_has_targets_for_a_finger(self):
+        from playwright.sync_api import expect
+
+        self.start(_book, viewport=(360, 740), has_touch=True, is_mobile=True)
+        toolbar = self.viewer.get_by_role("toolbar", name="PDF reader")
+        boxes = toolbar.evaluate("""bar => [...bar.querySelectorAll('button, input')]
+            .filter(control => control.getClientRects().length)
+            .map(control => control.getBoundingClientRect().toJSON())""")
+        self.assertGreater(len(boxes), 5)
+        self.assertEqual({round(box["y"]) for box in boxes}, {round(boxes[0]["y"])})
+        for box, following in zip(boxes, boxes[1:]):
+            self.assertLessEqual(box["right"], following["left"] + 1)
+        for box in boxes:
+            self.assertGreaterEqual(box["height"], 44)
+            self.assertGreaterEqual(box["width"], 24)
+        self.assertLessEqual(boxes[-1]["right"], 360)
+
+        more = toolbar.get_by_role("button", name="More tools")
+        more.tap()
+        toolbar.get_by_role("menu").get_by_role("button", name="Pan").tap()
+        more.tap()
+        expect(toolbar.get_by_role("menu").get_by_role("button", name="Pan")).to_have_attribute("aria-pressed", "true")
+
+    def test_a_scan_says_that_it_has_no_text(self):
+        from playwright.sync_api import expect
+
+        page = self.start(_scan(text_pages=0))
+        details = page.locator("#panel-content")
+        expect(details.get_by_text("Scan without text. Search does not find its content.")).to_be_visible()
+        self.drag_over_text(page)
+        hint = self.viewer.locator(".prks-pdf-scan")
+        expect(hint).to_contain_text("This PDF is a scan without text.")
+        hint.get_by_role("button", name="Close").click()
+        expect(hint).to_be_empty()
+        self.drag_over_text(page)
+
+        page.keyboard.press("Control+f")
+        find = self.viewer.get_by_role("search")
+        find.get_by_role("textbox").fill("picture")
+        expect(find).to_contain_text("This PDF is a scan without text.")
+        expect(find).not_to_contain_text("No matches")
+        expect(hint).to_be_empty()
+        find.get_by_role("button", name="Transcribe a region").click()
+        expect(find).to_be_hidden()
+        expect(hint).to_contain_text("Drag a rectangle on the page.")
+        self.drag_region(page)
+        page.locator("textarea.prks-modal-prompt__input").fill("A line that is only a picture")
+        page.get_by_role("button", name="Save as Passage").click()
+        expect(details.get_by_text("A line that is only a picture")).to_be_visible()
+
+    def drag_region(self, page):
+        box = self.pages.locator(".prks-pdf-page").first.bounding_box()
+        page.mouse.move(box["x"] + 60, box["y"] + 80)
+        page.mouse.down()
+        page.mouse.move(box["x"] + 300, box["y"] + 160, steps=5)
+        page.mouse.up()
+
+    def test_find_counts_the_pages_without_text(self):
+        from playwright.sync_api import expect
+
+        page = self.start(_scan(text_pages=1))
+        self.drag_over_text(page)
+        self.viewer.get_by_role("button", name="Find in document").click()
+        find = self.viewer.get_by_role("search")
+        find.get_by_role("textbox").fill("picture")
+        expect(find).to_contain_text("No matches. 2 of 3 pages have no text")
+        find.get_by_role("textbox").fill("typed")
+        expect(find).to_contain_text("1 of 1")
+        expect(find).not_to_contain_text("no text")
+        expect(self.viewer.locator(".prks-pdf-scan")).to_be_empty()
+        expect(page.locator("#panel-content").get_by_text("Scan without text")).to_have_count(0)
+
+
+if __name__ == "__main__":
+    unittest.main()

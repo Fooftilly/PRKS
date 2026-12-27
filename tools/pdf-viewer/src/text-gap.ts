@@ -33,3 +33,13 @@ export async function readTextGap(
     changed(gap);
     return gap;
 }
+
+/** What the find bar says when nothing matches: never "No matches" for a file that has no text. */
+export function emptySearchNote(
+    gap: TextGap | null,
+    labels: { scan: string; pagesWithoutText: (without: number, pages: number) => string },
+): { label: string; note: string } {
+    if (isScan(gap)) return { label: '', note: labels.scan };
+    if (!gap || (!gap.hasText && !gap.done)) return { label: 'Searching', note: '' };
+    return { label: 'No matches', note: gap.done && gap.without ? labels.pagesWithoutText(gap.without, gap.pages) : '' };
+}
