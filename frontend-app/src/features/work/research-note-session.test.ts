@@ -9,6 +9,7 @@ import syncReconcileSource from '../../../../frontend/js/sync-reconcile.js?raw'
 import easyMdeVendorSource from '../../../../frontend/vendor/easymde/easymde.min.js?raw'
 import { presentWorkResearchNotes, registerWorkResearchNotesBridge, resetWorkResearchNotesForTests } from './research-note-session'
 import type { NoteSave, noteSaveView } from '../../lifecycle/note-save'
+import { codeMirrorOptions, type CodeMirrorOptions } from './test-support/codemirror-options'
 
 // The notes state loads the shared ACK core as the page does, from its global.
 const workNotesStateSource = syncReconcileSource + '\n' + workNotesStateClassic
@@ -338,11 +339,13 @@ describe('work research notes session', () => {
         <textarea data-prks-role="research-notes-editor"></textarea>
       </div>`
     const input = document.createElement('textarea')
+    const options = codeMirrorOptions()
     const previous = notesWindow.EasyMDE
     notesWindow.EasyMDE = class {
-      codemirror: { getInputField: () => HTMLElement; on: (event: string, handler: () => void) => void }
+      codemirror: { getInputField: () => HTMLElement; on: (event: string, handler: () => void) => void } & CodeMirrorOptions
       constructor() {
         this.codemirror = {
+          ...options,
           getInputField: () => input,
           on: () => {},
         }
@@ -352,6 +355,7 @@ describe('work research notes session', () => {
     try {
       notesWindow.initEasyMDE(ctx, { id: 'work-a' }, ctx.resourceTicket())
       expect(input.getAttribute('aria-label')).toBe('Research Notes')
+      expect(options.getOption('extraKeys')).toEqual({ 'Ctrl-B': 'bold', Tab: false, 'Shift-Tab': false })
     } finally {
       notesWindow.EasyMDE = previous
     }
@@ -604,7 +608,7 @@ describe('Research Notes owner lifetime', () => {
         getInputField: () => HTMLElement
         on: (event: string, handler: () => void) => void
         off: (event: string, handler: () => void) => void
-      }
+      } & CodeMirrorOptions
       constructor(options: { element: HTMLTextAreaElement }) {
         const record: FakeEasyMDE = { element: options.element, handlers: new Map(), destroyed: 0, text: '', documentKeydowns: 0 }
         this.record = record
@@ -614,6 +618,7 @@ describe('Research Notes owner lifetime', () => {
         this.documentOnKeyDown = () => { record.documentKeydowns += 1 }
         document.addEventListener('keydown', this.documentOnKeyDown, false)
         this.codemirror = {
+          ...codeMirrorOptions(),
           getInputField: () => input,
           on: (event, handler) => { record.handlers.set(event, handler) },
           off: (event, handler) => {
