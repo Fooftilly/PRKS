@@ -793,7 +793,7 @@
             if (!live(ctx, state)) return;
             const step = { kind: 'status', id: workId, after: changes.status };
             if (step.after !== undefined && root.prksValueBeforeChange) {
-                step.before = await root.prksValueBeforeChange(step, observed.fields.status.value);
+                Object.assign(step, await root.prksValueBeforeChange(step, observed.fields.status.value));
                 if (!sessionOwned() || !live(ctx, state)) return;
             }
             step.saved = await root.prksSync.store.saveWorkMetadataFields(workId, changes, observed.fields);

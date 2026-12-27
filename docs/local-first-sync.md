@@ -93,6 +93,11 @@ the message after the undo counts it. When the undo brings back an earlier chang
 of the user that still waits, that change stays an ordinary one: a refusal of it
 is a conflict.
 
+An undo of a change that was never sent only takes that change out of the queue
+when the server has a newer value, and the message counts it as kept. An earlier
+waiting change comes back on the base it was made on, so the server reports the
+conflict.
+
 ## Storage and ownership
 
 - **Every store is per account** (#629, `docs/postgresql-architecture.md`

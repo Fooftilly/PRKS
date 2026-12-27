@@ -8,6 +8,7 @@ interface Row {
   entity_id: string
   status: string
   payload: Record<string, unknown>
+  base_revision?: number
 }
 
 const target = window as unknown as Record<string, unknown>
@@ -138,8 +139,8 @@ it('says so when the server refuses one file later', async () => {
 it('undoes a change that still waits in the queue', async () => {
   rows = [statusRow('own', 'A', 'Planned')]
   fields.set('A', { value: 'Not Started', revision: 3 })
-  expect(await valueBefore({ kind: 'status', id: 'A' }, 'Not Started')).toBe('Planned')
-  expect(await valueBefore({ kind: 'status', id: 'B' }, 'Not Started')).toBe('Not Started')
+  expect(await valueBefore({ kind: 'status', id: 'A' }, 'Not Started')).toEqual({ before: 'Planned', waiting: true })
+  expect(await valueBefore({ kind: 'status', id: 'B' }, 'Not Started')).toEqual({ before: 'Not Started', waiting: false })
   showChange({ text: 'one', steps: [saved('own', 'A', 'Not Started', 'Planned')] })
   await undoLast()
   expect(writes).toEqual([['A', { status: 'Not Started' }, { status: { value: 'Not Started', revision: 3 } }]])
@@ -148,9 +149,27 @@ it('undoes a change that still waits in the queue', async () => {
 it('keeps an earlier waiting change as an ordinary one', async () => {
   rows = [statusRow('own', 'A', 'Planned')]
   fields.set('A', { value: 'Not Started', revision: 3 })
-  showChange({ text: 'one', steps: [saved('own', 'A', 'Paused', 'Planned')] })
+  showChange({ text: 'one', steps: [{ ...saved('own', 'A', 'Paused', 'Planned'), waiting: true }] })
   await undoLast()
   expect(writes).toEqual([['A', { status: 'Paused' }, { status: { value: 'Not Started', revision: 3 } }]])
+  expect(marked).toBe(0)
+})
+
+it('only cancels a waiting change when the server has a newer value', async () => {
+  rows = [{ ...statusRow('own', 'A', 'Planned'), base_revision: 3 }]
+  fields.set('A', { value: 'Completed', revision: 5 })
+  showChange({ text: 'one', steps: [saved('own', 'A', 'Paused', 'Planned')] })
+  await undoLast()
+  expect(writes).toEqual([['A', { status: 'Completed' }, { status: { value: 'Completed', revision: 5 } }]])
+  expect(message.text).toBe('1 item was changed somewhere else and stays as it is')
+})
+
+it('brings an earlier waiting change back on the base it was made on', async () => {
+  rows = [{ ...statusRow('own', 'A', 'Planned'), base_revision: 3 }]
+  fields.set('A', { value: 'Completed', revision: 5 })
+  showChange({ text: 'one', steps: [{ ...saved('own', 'A', 'Paused', 'Planned'), waiting: true }] })
+  await undoLast()
+  expect(writes).toEqual([['A', { status: 'Paused' }, { status: { value: 'Completed', revision: 3 } }]])
   expect(marked).toBe(0)
 })
 
