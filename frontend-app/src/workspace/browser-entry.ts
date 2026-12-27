@@ -36,6 +36,8 @@ export {
   planMakeMain,
   planMovePane,
   planNestedSplitRatio,
+  planReopenPanes,
+  planReopenTabs,
   planReorder,
   planSetMode,
   planSplitLeaf,

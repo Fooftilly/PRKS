@@ -19,7 +19,7 @@ import logging
 from dataclasses import dataclass, field
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, Callable, Iterable, Iterator, Optional, Protocol
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, quote
 
 from backend.runtime.log_safety import safe_log_id, safe_log_label, safe_route
 from backend.runtime.performance import clock_ns, record_span
@@ -388,9 +388,12 @@ def not_found(message: str = "API endpoint not found") -> Response:
 def attachment(filename: str) -> tuple[str, str]:
     """``Content-Disposition`` for file bytes: a direct visit saves them, never renders them here.
 
-    ``filename`` is a name the server makes, never one a client sent.
+    ``filename`` is a name the server makes, never one a client sent. A name
+    beyond ASCII also travels as ``filename*`` (RFC 6266), which browsers prefer.
     """
-    return ("Content-Disposition", f'attachment; filename="{filename}"')
+    ascii_name = "".join(char if char.isascii() else "_" for char in filename)
+    extended = "" if ascii_name == filename else f"; filename*=UTF-8''{quote(filename, safe='')}"
+    return ("Content-Disposition", f'attachment; filename="{ascii_name}"{extended}')
 
 
 def bytes_response(

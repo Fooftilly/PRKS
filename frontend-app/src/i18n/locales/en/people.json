@@ -10,8 +10,7 @@
     "filter": "Filter people",
     "person": "Person",
     "empty": "No people yet.",
-    "roleEmpty": "No people with the {{role}} role yet. Use {{action}} in the ribbon to assign roles.",
-    "linkAction": "Link Person to Work",
+    "roleEmpty": "No people with the {{role}} role yet. To give a person a role, open a file and choose {{file}} in Details, or open the person and choose {{person}}.",
     "noMatch": "No people match your search.",
     "rolePlural": {
       "author": "Authors",
@@ -62,19 +61,16 @@
     "lastNameRequired": "Last name is required.",
     "birthInvalid": "Enter a valid birth date.",
     "deathInvalid": "Enter a valid date of death.",
+    "coauthors": "with {{names}}",
     "couldNotSave": "Could not save this profile.",
     "born": "Born {{date}}",
     "died": "Died {{date}}"
   },
   "date": {
-    "bc": "{{year}} BC",
-    "long": "{{day}} {{month}} {{year}}"
+    "bc": "{{year}} BC"
   },
   "requiresConnection": "Requires a connection to PRKS",
-  "discard": {
-    "title": "Discard profile changes?",
-    "message": "Your unsaved Person profile changes will be discarded."
-  },
+  "discardMessage": "Your unsaved Person profile changes will be discarded.",
   "delete": {
     "hasLinks": "Cannot delete person with linked files. Unlink all files first.",
     "notAllowed": "Not allowed",

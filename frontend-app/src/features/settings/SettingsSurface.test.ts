@@ -770,7 +770,12 @@ describe('Settings surface', () => {
     window.prksLoadAppSettings = vi.fn(async () => ({}))
     // The confirmation is its own dialog in the modal host; openModal shows
     // it and runs its opening.
-    mounted.push(mount(SettingsDialogs, { attachTo: document.body }))
+    mounted.push(mount(SettingsDialogs, {
+      attachTo: document.body,
+      global: { plugins: [[VueQueryPlugin, { queryClient: createPrksQueryClient() }]] },
+    }))
+    const overview = { last_backup: null, library: { works: 1, pdf_files: 0, persons: 0, annotations: 0, changed_at: null } }
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(overview), { status: 200, headers: { 'Content-Type': 'application/json' } })))
     const open = vi.fn((id: string) => {
       showDialog(id)
       beginOpening(id)
@@ -823,6 +828,7 @@ describe('Settings surface', () => {
     const confirmInput = document.getElementById('prks-restore-confirm-input') as HTMLInputElement
     const confirmSubmit = document.getElementById('prks-restore-confirm-submit') as HTMLButtonElement
     expect(document.activeElement).toBe(confirmInput)
+    await vi.waitFor(() => expect(confirmInput.readOnly).toBe(false))
     confirmInput.value = 'restore'
     confirmInput.dispatchEvent(new Event('input'))
     await nextTick()

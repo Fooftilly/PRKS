@@ -2,13 +2,17 @@
 
 Every step is the PostgreSQL maintenance lane's:
 
+- ``GET /api/backups`` answers when and by whom the last backup was made, and
+  the counts of the actor's Library, which the page compares with a verified
+  archive before a restore (:mod:`backend.domain.maintenance.overview`).
 - ``POST /api/backups/progress`` queues ``backup.create`` for the actor's
   Library (:func:`backend.domain.maintenance.jobs.request_backup`, or follows
   the one already queued or running) and streams NDJSON progress lines until
   the job ends. The worker writes and verifies the archive; the last line is
   ``ready`` with the backup run's id as the download token, or ``failed``.
 - ``GET /api/backups/download?token=<run>`` serves a ``published`` archive
-  of the actor's Library from the root's archive directory.
+  of the actor's Library from the root's archive directory, named after the
+  Library and the time of the backup in the browser's time zone (``utc_offset``).
 - ``POST /api/backups/stage`` streams an uploaded archive into
   ``<root>/.prks-maintenance/restore-staged``, verifies its structure,
   hashes and schema (R0) and answers its summary and a token
@@ -32,11 +36,13 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import time
 import uuid
-from typing import Any, Callable, Optional
+from typing import TYPE_CHECKING, Any, Callable, Optional
 
 from backend.api_contract.maintenance import (
+    BackupOverview,
     BackupProgressLine,
     BackupRefusal,
     BackupStaged,
@@ -53,11 +59,17 @@ from backend.web.http import Request, Response, Write, attachment, json_response
 from backend.web.upload_body import body_refused
 from backend.web.routing import Body, Outcome, route
 
+if TYPE_CHECKING:
+    from backend.domain.maintenance.jobs import PublishedArchive
+
 LOGGER = logging.getLogger("prks.api.maintenance")
 
 # How often progress polls the backup job.
 POLL_SECONDS = 0.25
 CONFIRM = "RESTORE"
+UPLOAD_GONE = "The uploaded backup is no longer available; nothing was changed. Choose the backup file again."
+# UTC+14 is the largest offset in use.
+MAX_UTC_OFFSET_MINUTES = 14 * 60
 
 
 def _record(event: Event, outcome: EventOutcome, ctx: Any, reason: Optional[str] = None) -> None:
@@ -93,7 +105,6 @@ def stream_backup(library: Any, ctx: Any, write_line: Callable[[dict[str, Any]],
     queued or running.
     """
     from backend.domain.maintenance import jobs as backup_jobs
-    from backend.domain.maintenance.format import BACKUP_EXTENSION
 
     job_id = backup_jobs.request_backup(library.database, ctx)
     if job_id is None:
@@ -113,8 +124,7 @@ def stream_backup(library: Any, ctx: Any, write_line: Callable[[dict[str, Any]],
             if not run:
                 break
             token = uuid.UUID(run).hex
-            write_line({"phase": "ready", "percent": 100, "token": token,
-                        "filename": f"prks-{token}{BACKUP_EXTENSION}", "warnings": []})
+            write_line({"phase": "ready", "percent": 100, "token": token, "warnings": []})
             return
         if state not in ("queued", "running"):
             break
@@ -124,7 +134,7 @@ def stream_backup(library: Any, ctx: Any, write_line: Callable[[dict[str, Any]],
     write_line({"phase": "failed", "percent": 0, "error": "Backup could not be created."})
 
 
-def archive_for_download(library: Any, ctx: Any, root: str, token: str) -> Optional[str]:
+def archive_for_download(library: Any, ctx: Any, root: str, token: str) -> Optional[PublishedArchive]:
     """The published archive ``token`` names in the actor's Library, or None."""
     from backend.domain.maintenance import jobs as backup_jobs
     from backend.domain.maintenance.staged import TOKEN_RE
@@ -190,7 +200,7 @@ def restore_staged(library: Any, ctx: Any, root: str, data: dict[str, Any]) -> t
         raise
     if archive is None:
         _record(Event.BACKUP_RESTORE, EventOutcome.REFUSED, ctx, "unknown_token")
-        return 400, {"error": "Backup is not available.", "reason": "unknown_token"}, None
+        return 400, {"error": UPLOAD_GONE, "reason": "unknown_token"}, None
     storage = root_storage(root)
     if storage is None:
         _record(Event.BACKUP_RESTORE, EventOutcome.REFUSED, ctx, "sqlite_catalogue")
@@ -212,7 +222,7 @@ def restore_staged(library: Any, ctx: Any, root: str, data: dict[str, Any]) -> t
         if not _still_staged(root, token, ctx.user_id):
             # The upload passed its hour after the lookup, and the sweep holds or removed it.
             _record(Event.BACKUP_RESTORE, EventOutcome.REFUSED, ctx, "unknown_token")
-            return 400, {"error": "Backup is not available.", "reason": "unknown_token"}, None
+            return 400, {"error": UPLOAD_GONE, "reason": "unknown_token"}, None
         _record(Event.BACKUP_RESTORE, EventOutcome.FAILURE, ctx, exc.reason)
         return 507, {"error": "The backup could not be prepared for the restore; nothing was changed.",
                      "reason": exc.reason}, None
@@ -256,6 +266,13 @@ def ndjson(payload: dict[str, Any]) -> bytes:
 
 
 # -- routes -----------------------------------------------------------------------------
+
+
+def overview(req: Request) -> Response:
+    """``GET /api/backups``: the last backup and the Library's present contents."""
+    from backend.domain.maintenance.overview import library_overview
+
+    return json_response(req, 200, library_overview(req.library.database, req.ctx))
 
 
 def progress(req: Request) -> Response:
@@ -356,27 +373,35 @@ def restore(req: Request) -> Response:
     return json_response(req, status, body)
 
 
+def _utc_offset(raw: str) -> int:
+    """Minutes from UTC, or 0 for a value no time zone has: the name alone depends on it."""
+    minutes = int(raw) if re.fullmatch(r"-?[0-9]{1,3}", raw) else 0
+    return minutes if abs(minutes) <= MAX_UTC_OFFSET_MINUTES else 0
+
+
 def download(req: Request) -> Response:
     """``GET /api/backups/download?token=<run>``: a published archive of the actor's Library."""
     from backend.domain.identity.authorization import AccessRefused
+    from backend.domain.maintenance.format import backup_file_name
 
     root = req.app.require_storage().root
+    utc_offset = _utc_offset(req.query_value("utc_offset"))
     try:
-        path = archive_for_download(req.library, req.ctx, root, req.query_value("token"))
+        archive = archive_for_download(req.library, req.ctx, root, req.query_value("token"))
     except AccessRefused:
         raise
     except Exception as exc:
         _record(Event.BACKUP_DOWNLOAD, EventOutcome.FAILURE, req.ctx, _lookup_reason(exc))
         raise
     try:
-        handle = None if path is None else open(path, "rb")
+        handle = None if archive is None else open(archive.path, "rb")
     except FileNotFoundError:
         # The sweep removed the expired archive after the lookup.
         handle = None
     except OSError:
         _record(Event.BACKUP_DOWNLOAD, EventOutcome.FAILURE, req.ctx, "file_unavailable")
         raise
-    if path is None or handle is None:
+    if archive is None or handle is None:
         _record(Event.BACKUP_DOWNLOAD, EventOutcome.FAILURE, req.ctx, "unknown_token")
         return json_response(req, 404, {"error": "Backup is not available.", "reason": "unknown_token",
                                         "request_id": req.request_id})
@@ -406,7 +431,7 @@ def download(req: Request) -> Response:
 
     return Response(200, [
         ("Content-Type", "application/octet-stream"),
-        attachment(os.path.basename(path)),
+        attachment(backup_file_name(archive.library_name, archive.made, utc_offset)),
         ("Content-Length", str(size)),
     ], stream=stream, cleanup=handle.close)
 
@@ -414,6 +439,9 @@ def download(req: Request) -> Response:
 _TAG = "backups"
 
 ROUTES = (
+    route("GET", "/api/backups", overview, contract=Operation(
+        "backupOverview", "Read the last backup and what a restore would replace", _TAG,
+        {200: ok(BackupOverview, "The last backup and the Library's contents.")})),
     route("POST", "/api/backups/progress", progress, outcome=Outcome.UNPROTECTED, contract=Operation(
         "backupProgress", "Make a backup and stream its progress", _TAG,
         {200: ok({"type": "string", "description": "Newline-delimited JSON: each line is one "
@@ -448,5 +476,8 @@ ROUTES = (
         {200: ok(BINARY, "The archive.", media_type="application/octet-stream",
                  headers=ATTACHMENT),
          404: error("No published archive with that token (unknown_token).", BackupRefusal)},
-        params=(Param("token", required=True, description="The `ready` line's token."),))),
+        params=(Param("token", required=True, description="The `ready` line's token."),
+                Param("utc_offset", schema={"type": "integer", "minimum": -MAX_UTC_OFFSET_MINUTES,
+                                            "maximum": MAX_UTC_OFFSET_MINUTES},
+                      description="Minutes from UTC of the time in the file name; UTC when left out."),))),
 )

@@ -4,7 +4,7 @@ import { ref } from 'vue'
 import { fieldValue, setFieldValue } from '../dom'
 import PrksButton from '../../../components/PrksButton.vue'
 import FilePickerOption from './FilePickerOption.vue'
-import { nameFilterKey } from '../../name-filter'
+import { nameFilterKey, sameSpelling } from '../../name-filter'
 import { rankOptions } from './rank-options'
 import { useInlineCombobox } from './combobox'
 import { alertMessage, loadList, runtime, type PlaylistRow } from './runtime'
@@ -30,14 +30,15 @@ function render(): void {
   // Browse from a chosen playlist only while the catalogue still holds it; a
   // missing one filters on its text, so Enter cannot swap in an unrelated playlist.
   const current = playlists.some(row => row.id === state.playlistId.value) ? state.playlistId.value : ''
-  const query = current ? '' : normalize(raw)
+  const typed = current ? '' : raw
+  const query = normalize(typed)
   hasQuery.value = !!query
   const matches = loading.value ? [] : playlists.filter(row => normalize(row.title).includes(query))
-  const ranked = rankOptions(matches, query, row => String(row.title || ''))
+  const ranked = rankOptions(matches, typed, row => String(row.title || ''))
   const selected = current ? ranked.findIndex(row => row.id === current) : -1
   if (selected > 0) ranked.unshift(...ranked.splice(selected, 1))
   rows.value = ranked.slice(0, 40)
-  createTitle.value = query && !loading.value && normalize(ranked[0]?.title) !== query ? raw : ''
+  createTitle.value = query && !loading.value && !ranked.some(row => sameSpelling(String(row.title || ''), raw)) ? raw : ''
   combobox.shown()
 }
 

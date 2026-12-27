@@ -504,9 +504,11 @@ CI_WORKFLOWS = (
 )
 # Jobs that only check their dependencies' results (``needs`` with
 # ``always()`` or ``!cancelled()``): their failure follows the failure of a dependency.
+E2E_PUSH_SET = "E2E push set (the label full-e2e runs all tests)"
 AGGREGATORS = {
-    "deployment-validation.yml": frozenset({"Deployment validation gate"}),
-    "e2e-gate.yml": frozenset({"Full E2E gate", "E2E push set (the label full-e2e runs all tests)"}),
+    "deployment-validation.yml": frozenset({"Deployment validation gate",
+                                            "Deployment validation (waits for the label full-e2e)"}),
+    "e2e-gate.yml": frozenset({"Full E2E gate", E2E_PUSH_SET}),
     "test-gate.yml": frozenset({"PostgreSQL helper tests"}),
 }
 CI_DAYS = 7
@@ -528,6 +530,8 @@ CI_CLASSES = ("passed", "superseded", "deferred", "unread", "cancelled", "infras
               "failed", "other")
 # Keep equal to DEFER_STEP and GATED_WORKFLOWS in scripts/ci/review_gate.py.
 DEFER_STEP = "Defer expensive tests"
+# The workflows that a label also starts.
+LABELLED = frozenset({"e2e-gate.yml", "e2e-classic-distribution-gate.yml", "deployment-validation.yml"})
 DEFERRING = frozenset({"test-gate.yml", "e2e-gate.yml", "e2e-classic-distribution-gate.yml",
                        "deployment-validation.yml"})
 _FAILED = frozenset({"failure", "timed_out", "startup_failure"})
@@ -707,9 +711,11 @@ def concurrency_group(workflow: str, run: dict[str, Any]) -> str | None:
     if workflow == "test-gate.yml":
         lane = "nightly" if event == "schedule" else key
         return f"{lane}-{run.get('id') if attempt > 1 else 'first'}"
+    # A run that skipped every job is another label's, in a group of its own.
+    if workflow in LABELLED and run.get("conclusion") == "skipped":
+        return None
     if workflow == "e2e-gate.yml":
-        # A run that skipped every job is another label's, in a group of its own.
-        if event == "workflow_dispatch" or run.get("conclusion") == "skipped":
+        if event == "workflow_dispatch":
             return None
         return (f"rerun-{run.get('head_sha')}-" if attempt > 1 else "") + key
     if workflow == "e2e-classic-distribution-gate.yml":
@@ -723,6 +729,8 @@ def concurrency_group(workflow: str, run: dict[str, Any]) -> str | None:
 CLASSIC = "e2e-classic-distribution-gate.yml"
 CLASSIC_SHARD = "Packaged classic bundles ("
 CLASSIC_SMOKE = "Packaged classic smoke"
+E2E = "e2e-gate.yml"
+E2E_SHARD = "E2E ("
 
 Jobs = Callable[[dict[str, Any]], list[dict[str, Any]]]
 
@@ -733,21 +741,23 @@ def run_scope(workflow: str, run: dict[str, Any], jobs: Jobs | None = None) -> s
     A pull request runs a plan (docs-only, affected E2E, packaged smoke) that
     may skip part of the gate. The nightly test gate repeats the unit tests and
     skips the PostgreSQL shards. A classic distribution dispatch may run only
-    the packaged smoke, and the run API does not show its inputs, so its jobs
-    say: the full packaged shards, or the smoke job alone. A pass whose scope
+    the packaged smoke, and an E2E dispatch only the push set. The run API does
+    not show a run's inputs, so its jobs say it. A pass whose scope
     is unknown clears nothing; a failure whose tests never ran counts as full.
     """
     if run.get("event") == "pull_request":
         return "pull-request"
     if workflow == "test-gate.yml" and run.get("event") == "schedule":
         return "nightly-unit"
-    if workflow != CLASSIC:
+    if workflow not in (CLASSIC, E2E):
         return "full"
     attempt = int(run.get("run_attempt") or 1)
     ran = {str(job.get("name", "")) for job in (jobs(run) if jobs else [])
            if int(job.get("run_attempt") or attempt) == attempt
            and job.get("conclusion") not in (None, "skipped")}
-    if any(name.startswith(CLASSIC_SHARD) for name in ran):
+    if workflow == E2E and E2E_PUSH_SET in ran:
+        return "push-set"
+    if any(name.startswith(E2E_SHARD if workflow == E2E else CLASSIC_SHARD) for name in ran):
         return "full"
     if CLASSIC_SMOKE in ran:
         return "smoke"

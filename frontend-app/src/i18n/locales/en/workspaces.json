@@ -110,5 +110,12 @@
     "error": "Save error",
     "saving": "Saving",
     "drafting": "Drafting"
+  },
+  "closed": {
+    "notice_one": "{{count}} tab closed.",
+    "notice_other": "{{count}} tabs closed.",
+    "undo": "Undo",
+    "hint": "Undo is below the tab bar.",
+    "reopen": "Reopen closed tab"
   }
 }

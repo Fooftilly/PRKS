@@ -1,3 +1,4 @@
+import '../../../../frontend/js/research-links.js'
 import { describe, expect, it } from 'vitest'
 import { buildGroupTree, buildPersonGroupDetailProjection, buildPersonGroupsIndexProjection } from './projection'
 
@@ -28,6 +29,11 @@ describe('Person Group projections', () => {
     expect(tree.nodes[0]?.children.map((node) => node.name)).toEqual(['Child Branch'])
     expect(tree.nodes[0]?.children[0]?.match).toBe(true)
     expect(tree.nodes[0]?.collapsed).toBe(false)
+  })
+
+  it('search finds a name typed without its accents', () => {
+    const groups = buildPersonGroupsIndexProjection({ items: [{ ...parent, name: 'Praška škola' }] }).groups
+    expect(buildGroupTree(groups, 'praska skola', new Set()).matches).toEqual(['G1'])
   })
 
   it('shows Groups whose waiting moves put each under the other, also in a search', () => {

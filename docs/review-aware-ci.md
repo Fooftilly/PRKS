@@ -11,8 +11,8 @@ While a thread is open, these jobs wait:
 | Workflow | Jobs that wait | Required check that fails while they wait |
 | --- | --- | --- |
 | PRKS Test Gate | Unit / API / contract tests, PostgreSQL helper shards | `Unit / API / contract tests`, `PostgreSQL helper tests` |
-| PRKS Full E2E Gate | E2E shards, E2E pointer capture | `Full E2E gate` |
-| Deployment validation | Docker runtime smoke, PostgreSQL Compose acceptance | `Deployment validation gate` |
+| PRKS Full E2E Gate | E2E shards, E2E pointer capture | `Full E2E gate` (without the label `full-e2e`, the push set job fails and `Full E2E gate` stays missing) |
+| Deployment validation | Docker runtime smoke, PostgreSQL Compose acceptance | `Deployment validation gate` (missing while a change in scope waits for the label `full-e2e`) |
 | E2E Classic Production Distribution Gate | Docker build modes, service worker upgrade and rollback, packaged plan, shards and smoke | none (the workflow is advisory: its jobs show as skipped and its run fails at **Review-aware CI**) |
 
 These always run: Ruff, Pyright, ESLint, the Vue checks, workflow lint, CodeQL (for the languages the change can affect), zizmor, SonarCloud, dependency review and Mergify Merge Protections. The cheap plan jobs (docs-only scope, E2E plan, deployment scope) also run.
@@ -39,7 +39,8 @@ The lookup reads GraphQL `PullRequest.reviewThreads` with `isResolved` and `isOu
 
 A deferral can only make checks fail. It can never make a pull request mergeable.
 
-- A required job is never skipped for a deferral. GitHub counts a skipped required job as passed. Each required job keeps its name, depends on the gate with `if: !cancelled()`, and fails at its first step, "Defer expensive tests", while the tests wait.
+- A required job is never skipped for a deferral. GitHub counts a skipped required job as passed. Each required job depends on the gate with `if: !cancelled()`, and fails at its first step, "Defer expensive tests", while the tests wait.
+- A run that waits for the label `full-e2e` never reports a job with the required name `Full E2E gate` or `Deployment validation gate`. The missing check blocks the merge.
 - Only non-required jobs are skipped for a deferral. Their required aggregator fails.
 - A cancelled run stays cancelled. On 2026-12-07, the aggregators of cancelled runs (for example run 47722104003) ended as `cancelled`, not `skipped`, so a cancelled run cannot pass a required check either.
 - A lookup error or a missing answer runs the tests. A failed or skipped gate job gives no `defer` output, and every job reads only `defer == 'true'` as a reason to wait.

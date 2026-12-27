@@ -935,7 +935,6 @@ describe('Passages in the Work panel', () => {
     await view.get('button[aria-label="Edit the title of Other"]').trigger('click')
     await flushPromises()
     expect(window.prksConfirmUnsavedRouteLeave).toHaveBeenCalledWith({
-      title: 'Discard the title?',
       message: 'Your unsaved Passage title will be discarded.',
     })
     expect((view.get('input').element as HTMLInputElement).value).toBe('Mine')

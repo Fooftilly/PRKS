@@ -27,6 +27,8 @@ import {
 import {
   planActivate,
   planCloseTab,
+  planReopenPanes,
+  planReopenTabs,
   planFocus,
   planHideLeaf,
   planMainSplitRatio,
@@ -451,6 +453,34 @@ describe('workspace transitions', () => {
     expect(replaced.needsHomeTab).toBe(false)
     expect(replaced.state.mainTabId).toBe('tab-9')
     expect(replaced.state.tabs).toEqual([home])
+  })
+
+  it('puts closed tabs back at their places and refuses a tab that is open', () => {
+    const current = tiled()
+    const left = planCloseTab(planCloseTab(current, 'tab-2', null).state, 'tab-3', null).state
+    const back = planReopenTabs(left, [1, 2].map((index) => ({ tab: current.tabs[index], index })))
+    expect(back.ok).toBe(true)
+    expect(back.state.tabs).toEqual(current.tabs)
+    expect(back.state.secondaryTree).toBe(left.secondaryTree)
+    expect(planReopenTabs(left, [{ tab: current.tabs[2], index: 40 }]).state.tabs.at(-1)).toBe(current.tabs[2])
+    expect(planReopenTabs(current, [{ tab: current.tabs[1], index: 0 }])).toEqual({ ok: false, state: current })
+    expect(planReopenTabs(current, []).ok).toBe(false)
+  })
+
+  it('puts closed panes back, and never drops a pane or shows a tab twice', () => {
+    const before = tiled()
+    const closed = planCloseTab(before, 'tab-2', null).state
+    const tabs = planReopenTabs(closed, [{ tab: before.tabs[1], index: 1 }]).state
+    const back = planReopenPanes(tabs, before)
+    expect(back.ok).toBe(true)
+    expect(back.state.secondaryTree).toEqual(before.secondaryTree)
+    expect(back.state.focusedTabId).toBe('tab-1')
+    expect(validateWorkspace(back.state).ok).toBe(true)
+    expect(planReopenPanes(closed, before)).toEqual({ ok: false, state: closed })
+    const promoted = planMakeMain(before, 'tab-2', false).state
+    expect(planReopenPanes(promoted, before).ok).toBe(false)
+    expect(planReopenPanes(before, { mode: 'tiled', secondaryTree: { type: 'leaf', tabId: before.tabs[1].id } }).ok).toBe(false)
+    expect(planReopenPanes(before, { mode: 'stacked', secondaryTree: null }).ok).toBe(false)
   })
 
   it('keeps focus when closing an unfocused secondary and forces main in stacked mode', () => {
