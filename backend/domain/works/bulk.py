@@ -49,12 +49,12 @@ only, and a Folder delete holds its Folder ``FOR UPDATE``, which a filing's
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import LiteralString, Optional
+from typing import Any, LiteralString, Optional
 
 from backend.domain.works import metadata_rules as rules
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.organization import folders, links
-from backend.domain.works import metadata
+from backend.domain.works import metadata, revisions
 
 SET_STATUS = "set_status"
 MOVE_FOLDER = "move_folder"
@@ -100,10 +100,21 @@ def _locked(scope: LibraryScope, sql: LiteralString, ids: list[str]) -> bool:
     return len(rows) == len(ids)
 
 
+def _changes(scope: LibraryScope, scope_type: str, changed: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """The changes by revision scope, each with its scope's revision, in Work order."""
+    if not changed:
+        return []
+    now = revisions.read(scope, scope_type, sorted(changed))
+    return [{**change, "revision": now[scope_id]} for scope_id, change in sorted(changed.items())]
+
+
 def apply(scope: LibraryScope, action: str, work_ids: Sequence[str], *,
           status: Optional[str] = None, folder_id: Optional[str] = None,
-          tag_ids: Sequence[str] = ()) -> None:
+          tag_ids: Sequence[str] = ()) -> list[dict[str, Any]]:
     """Run one validated bulk action; raises :class:`Missing` before any write.
+
+    Answers each change made: the Work, what it had before and the revision
+    the change produced. Undo needs both, and a newer edit moves the revision.
 
     ``work_ids`` and ``tag_ids`` are deduplicated, non-empty ids;
     ``folder_id`` ``None`` or ``""`` takes the Works out of their Folder.
@@ -122,11 +133,18 @@ def apply(scope: LibraryScope, action: str, work_ids: Sequence[str], *,
     if action == SET_STATUS:
         if status is None:
             raise ValueError("set_status needs a status")
-        metadata.set_synced_work_field(scope, works, "status", rules.canonical_wire("status", status))
-    elif action == MOVE_FOLDER:
-        folders.set_works_folder(scope, works, target)
-    elif action in (ADD_TAGS, REMOVE_TAGS):
-        links.set_many(scope, links.WORK, [(work_id, tag_id) for work_id in works for tag_id in tags],
-                       action == ADD_TAGS)
-    else:
-        raise ValueError("unknown bulk action: %s" % action)
+        statuses = metadata.set_synced_work_field(scope, works, "status", rules.canonical_wire("status", status))
+        return _changes(scope, metadata.SCOPE_TYPE,
+                        {metadata.scope_id(work_id, "status"): {"work_id": work_id, "previous": value}
+                         for work_id, value in statuses.items()})
+    if action == MOVE_FOLDER:
+        filed = folders.set_works_folder(scope, works, target)
+        return _changes(scope, folders.WORK_SCOPE_TYPE,
+                        {work_id: {"work_id": work_id, "previous": value} for work_id, value in filed.items()})
+    if action in (ADD_TAGS, REMOVE_TAGS):
+        pairs = links.set_many(scope, links.WORK, [(work_id, tag_id) for work_id in works for tag_id in tags],
+                               action == ADD_TAGS)
+        return _changes(scope, links.WORK.scope_type,
+                        {links.WORK.scope_id(work_id, tag_id): {"work_id": work_id, "tag_id": tag_id}
+                         for work_id, tag_id in pairs})
+    raise ValueError("unknown bulk action: %s" % action)

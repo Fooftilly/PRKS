@@ -16,8 +16,6 @@ import FolderTree from './FolderTree.vue'
 import RecentlyAddedPane from './RecentlyAddedPane.vue'
 import {
   folderLibraryIntentsKey,
-  claimInitialLibraryQuery,
-  persistFolderFilter,
   readFolderLibraryTabFromStorage,
 } from './intents'
 import type { FolderLibraryProjection } from './projection'
@@ -32,28 +30,13 @@ const props = defineProps<{
 }>()
 
 const intents = inject(folderLibraryIntentsKey)
-const initialChrome = intents?.readTreeChrome?.() ?? { expandedIds: [], libraryQuery: null }
-
-/**
- * A restored session query has to land on this pane's chrome. Otherwise the
- * one-time claim is spent on a local ref, and the next mount of the same pane
- * starts empty.
- */
-function initialLibraryQuery(): string {
-  if (initialChrome.libraryQuery != null) return initialChrome.libraryQuery
-  const claimed = claimInitialLibraryQuery()
-  if (claimed == null) return ''
-  intents?.writeLibraryQuery?.(claimed)
-  return claimed
-}
-
 const tabPrefix = `library-${++librarySequence}`
 const activeTab = ref<FolderLibraryTab>(readFolderLibraryTabFromStorage())
-const folderFilter = ref(initialLibraryQuery())
-const expandedIds = ref(new Set(initialChrome.expandedIds))
+const folderFilter = ref('')
+const expandedIds = ref(new Set(intents?.readTreeChrome?.().expandedIds ?? []))
 const filesFilter = ref('')
 /** Follows the filter after a debounce: the whole tree is painted again for each query. */
-const treeFilterQuery = ref(folderFilter.value)
+const treeFilterQuery = ref('')
 const rootEl = ref<HTMLElement | null>(null)
 const modeHost = ref<HTMLElement | null>(null)
 const folderSearch = ref<HTMLInputElement | null>(null)
@@ -144,11 +127,6 @@ function rememberExpanded(): void {
   intents?.writeExpanded?.([...expandedIds.value])
 }
 
-function rememberLibraryQuery(query: string): void {
-  intents?.writeLibraryQuery?.(query)
-  persistFolderFilter(query)
-}
-
 function scheduleOwnerGlance(): void {
   intents?.scheduleGlance(rootEl.value, {
     folders: folders.value,
@@ -168,14 +146,12 @@ function paintCatalogGlance(): void {
 const applyFolderFilter = useDebounceFn((query: string, epoch: number) => {
   if (epoch !== folderFilterEpoch || !surfaceStillOwned()) return
   treeFilterQuery.value = query
-  rememberLibraryQuery(query)
   syncLegacyDashboardState()
 }, 150)
 
 function applyFolderFilterNow(): void {
   folderFilterEpoch += 1
   treeFilterQuery.value = folderFilter.value
-  rememberLibraryQuery(folderFilter.value)
   syncLegacyDashboardState()
 }
 
@@ -336,7 +312,6 @@ function onFolderSearchClear(): void {
   folderFilterEpoch += 1
   folderFilter.value = ''
   treeFilterQuery.value = ''
-  rememberLibraryQuery('')
   syncLegacyDashboardState()
 }
 
@@ -360,18 +335,13 @@ function paintBrowseMode(): void {
   window.prksBindWorkBrowseMode?.(rootEl.value)
 }
 
-/**
- * Brand-home clears session storage then retain-refreshes with
- * `__prksFolderLibraryBrandHomeReset`. Adopt that intentional clear without
- * clobbering an in-progress typed filter on ordinary projection refreshes.
- */
+/** The app name in the sidebar opens the Folder Library without a filter. Any other refresh keeps the typed text. */
 function syncFiltersFromBrandHomeReset(): void {
   if (!window.__prksFolderLibraryBrandHomeReset) return
   window.__prksFolderLibraryBrandHomeReset = false
   folderFilterEpoch += 1
   folderFilter.value = ''
   treeFilterQuery.value = ''
-  rememberLibraryQuery('')
 }
 
 function paintExpandIcon(): void {
@@ -405,8 +375,6 @@ onMounted(() => {
 watch(
   () => props.projection.generation,
   async () => {
-    // Brand-home may clear storage + legacy filter while the Vue surface is
-    // retained — adopt that reset without wiping ordinary typed filters.
     syncFiltersFromBrandHomeReset()
     syncLegacyDashboardState()
     await nextTick()

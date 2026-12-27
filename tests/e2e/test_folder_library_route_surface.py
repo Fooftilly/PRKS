@@ -142,64 +142,30 @@ class FolderLibraryRouteSurfaceTests(unittest.TestCase):
             0,
         )
 
-    def test_restored_filter_survives_folder_round_trip(self):
-        """#1034: a claimed session filter stays on the pane after leave/return, and tree icons hydrate."""
+    def test_back_restores_the_folder_filter_and_the_sidebar_starts_without_one(self):
+        from playwright.sync_api import expect
+
         server = AppServer(seed_fn=seed_folders_library)
         self.addCleanup(server.stop_later)
         server.start()
-        page, context, collector = open_app_page(
-            _BROWSER, server.origin, service_workers="allow"
-        )
+        page, context, collector = open_app_page(_BROWSER, server.origin)
         self.addCleanup(context.close)
         self.addCleanup(lambda: self.assertEqual(collector.pageerrors, []))
-        page.evaluate(
-            "() => sessionStorage.setItem('prks-folder-library-filter', 'E2E Parent')"
-        )
-        page.reload()
-        page.wait_for_function(
-            """() => {
-                const input = document.querySelector('#prks-folder-library-search');
-                const host = document.querySelector('.prks-tile--main [data-prks-folder-tree-host]');
-                return !!(
-                    input && input.value === 'E2E Parent' &&
-                    host && host.querySelector('.prks-folder-tree__icon svg, .prks-folder-tree__toggle svg')
-                );
-            }""",
-            timeout=15000,
-        )
-        parent_id = server.ids["folder_parent"]
-        href = page.evaluate(
-            "id => '#/folders/' + encodeURIComponent(id)",
-            parent_id,
-        )
-        page.locator(
-            f'.prks-tile--main [data-prks-folder-tree-host] a[href="{href}"]'
-        ).click()
-        page.wait_for_function(
-            """() => {
-                const host = document.querySelector(
-                    '.prks-tile--main [data-prks-folder-detail-tree-host]'
-                );
-                return !!(
-                    host &&
-                    host.querySelector('.prks-folder-tree__row') &&
-                    host.querySelector('.prks-folder-tree__icon svg, .prks-folder-tree__toggle svg')
-                );
-            }""",
-            timeout=15000,
-        )
-        page.locator(".prks-tile--main .prks-folder-detail__tree-all").click()
-        page.wait_for_function(
-            """() => {
-                const input = document.querySelector('#prks-folder-library-search');
-                const host = document.querySelector('.prks-tile--main [data-prks-folder-tree-host]');
-                return !!(
-                    input && input.value === 'E2E Parent' &&
-                    host && host.querySelector('.prks-folder-tree__icon svg, .prks-folder-tree__toggle svg')
-                );
-            }""",
-            timeout=15000,
-        )
+        main = page.locator(".prks-tile--main")
+        search = main.locator("#prks-folder-library-search")
+        tree = main.locator("[data-prks-folder-tree-host]")
+        parent = tree.locator("a.prks-folder-tree__link", has_text="E2E Parent")
+        icons = tree.locator(".prks-folder-tree__icon svg, .prks-folder-tree__toggle svg")
+        search.fill("E2E Parent")
+        parent.click()
+        expect(main.locator("[data-prks-folder-detail-tree-host] .prks-folder-tree__row").first).to_be_visible()
+        page.go_back()
+        expect(search).to_have_value("E2E Parent")
+        expect(icons.first).to_be_visible()
+        parent.click()
+        expect(main.locator("[data-prks-folder-detail-tree-host] .prks-folder-tree__row").first).to_be_visible()
+        page.locator('#sidebar a.nav-link[href="#/folders"]').click()
+        expect(search).to_have_value("")
 
     def test_filters_find_accented_names_typed_without_accents(self):
         """The page filters fold names as Search does, and offer the spelling typed first."""

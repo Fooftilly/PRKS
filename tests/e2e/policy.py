@@ -362,6 +362,7 @@ FEATURES = {
             "tests.e2e.test_work_browsing",
             "tests.e2e.test_progress_route_surface",
             "tests.e2e.test_search_saved_views_route_surface",
+            "tests.e2e.test_undo_changes",
         ),
     },
     "projects": {

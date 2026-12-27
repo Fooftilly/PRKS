@@ -48,8 +48,26 @@ interface PrksStoreRequest {
   ): Promise<R>
 }
 
+/** Kept in the local context of an undo, for when it is answered. */
+interface PrksUndoContext {
+  readonly undo: true
+  /** The files around a file that goes back to a Playlist, itself included. */
+  readonly order?: readonly string[]
+}
+
+/** How `asUndo` writes. */
+interface PrksUndoWrite {
+  /** Whether the queue still is what the undo was measured against. */
+  readonly holds: (operations: readonly PrksStoredOperation[]) => boolean
+  readonly order?: readonly string[]
+  /** A change of the user comes back that the server never had, so a refusal of it is a conflict. */
+  readonly ordinary?: boolean
+}
+
 /** A request that names the Library epoch of the rows it writes. */
 interface PrksEpochRequest extends PrksStoreRequest {
+  /** The change takes back an earlier one (`asUndo`). */
+  readonly undo?: PrksUndoContext | null
   libraryEpoch: string
 }
 

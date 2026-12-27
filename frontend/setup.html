@@ -14,7 +14,7 @@
 <body class="prks-setup-body">
     <!-- First-run setup (#612). A web process waiting for setup serves this page
          instead of the application shell; the Vue bundle mounts the setup flow
-         here (frontend-app/src/features/setup/). No service worker, no Library. -->
+         here (frontend-app/src/features/setup/); sign-in.js gives it the passkey step. No service worker, no Library. -->
     <main id="prks-setup-root" class="prks-setup">
         <noscript>
             <!-- i18n-exempt: shown only without JavaScript, so the runtime cannot translate it -->
@@ -23,6 +23,7 @@
         </noscript>
     </main>
     <script src="/js/i18n.js"></script>
+    <script src="/js/sign-in.js"></script>
     <script type="module" src="/vue/prks-vue.js"></script>
 </body>
 

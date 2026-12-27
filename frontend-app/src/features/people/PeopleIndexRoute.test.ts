@@ -11,7 +11,6 @@ const original = window.prksI18n
 const mounted: VueWrapper[] = []
 
 beforeEach(() => {
-  window.sessionStorage.removeItem('prks-people-library-filter')
   window.localStorage.clear()
   const runtime = createI18nRuntime({
     catalogs: { en: bundledCatalogs().en!, de: { common: { role: { author: 'Verfasser' } } } },

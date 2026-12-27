@@ -85,7 +85,10 @@ class BulkTestCase(FolderTestCase):
 
     def held_bulk(self, action: str, work_ids: list[str], **body: Any) -> Any:
         """A race holder running the bulk action in the race's open transaction."""
-        return lambda scope: bulk.apply(scope, action, work_ids, **body)
+        def hold(scope: Any) -> None:
+            bulk.apply(scope, action, work_ids, **body)
+
+        return hold
 
 
 class ActionTests(BulkTestCase):
@@ -97,7 +100,9 @@ class ActionTests(BulkTestCase):
         before = self.sql("SELECT id, updated_at FROM prks.works WHERE id IN (%s, %s)", (done, other))
         result = self.bulk("set_status", [b, a, done, a], status="Completed")
         self.assertEqual(result, {"status": "updated", "action": "set_status", "requested": 3, "updated": 3,
-                                  "target_count": 1})
+                                  "target_count": 1,
+                                  "changes": [{"work_id": w, "previous": "Paused", "revision": 1}
+                                              for w in sorted((a, b))]})
         self.assertEqual([self.status_of(w) for w in (a, b, done, other)],
                          [("Completed", 1), ("Completed", 1), ("Completed", 0), ("Paused", 0)])
         # A Work already there and an unselected one are not touched, and leave no scope row.
@@ -109,7 +114,7 @@ class ActionTests(BulkTestCase):
                                                         metadata.scope_id(b, "status"): 1,
                                                         metadata.scope_id(done, "status"): 0})
         # Again: a no-op everywhere.
-        self.bulk("set_status", [a, b, done], status="Completed")
+        self.assertEqual(self.bulk("set_status", [a, b, done], status="Completed")["changes"], [])
         self.assertEqual([self.status_of(w)[1] for w in (a, b, done)], [1, 1, 0])
 
     def test_move_folder_files_moves_and_clears_through_the_work_folder_scope(self) -> None:
@@ -120,20 +125,26 @@ class ActionTests(BulkTestCase):
         folder_commands.move_work(self.db, self.ctx, b, y)
         result = self.bulk("move_folder", [a, b], folder_id=f"  {y}  ")
         self.assertEqual(result, {"action": "move_folder", "requested": 2, "status": "updated",
-                                  "target_count": 1, "updated": 2})
+                                  "target_count": 1, "updated": 2,
+                                  "changes": [{"work_id": a, "previous": x, "revision": 2}]})
         self.assertEqual([(row["title"], row["work_count"]) for row in folder_commands.catalog(self.db, self.ctx)],
                          [("X", 1), ("Y", 2)])
         self.assertEqual(self.filed(), sorted([(a, y), (b, y), (c, x)]))
         self.assertEqual([self.work_folder(w) for w in (a, b, c)], [(y, 2), (y, 2), (x, 1)])
         self.assertEqual(self.bulk("move_folder", [a, b, c], folder_id=None),
                          {"action": "move_folder", "requested": 3, "status": "updated", "target_count": 1,
-                          "updated": 3})
+                          "updated": 3,
+                          "changes": [{"work_id": w, "previous": folder, "revision": revision} for w, folder, revision
+                                      in sorted([(a, y, 3), (b, y, 3), (c, x, 2)])]})
         self.assertEqual(self.filed(), [])
         self.assertEqual([(row["title"], row["work_count"]) for row in folder_commands.catalog(self.db, self.ctx)],
                          [("X", 0), ("Y", 0)])
         self.assertEqual([self.work_folder(w) for w in (a, b, c)], [("", 3), ("", 3), ("", 2)])
-        self.bulk("move_folder", [a, b], folder_id=None)  # nothing to clear
-        self.assertEqual([self.work_folder(w)[1] for w in (a, b)], [3, 3])
+        self.assertEqual(self.bulk("move_folder", [a, b], folder_id=None)["changes"], [])  # nothing to clear
+        self.assertEqual(self.bulk("move_folder", [a], folder_id=x)["changes"],
+                         [{"work_id": a, "previous": "", "revision": 4}])
+        self.bulk("move_folder", [a], folder_id=None)
+        self.assertEqual([self.work_folder(w)[1] for w in (a, b)], [5, 3])
 
     def test_tag_actions_are_idempotent_and_advance_only_changed_links(self) -> None:
         a, b, c = (works_fixtures.add_work(self.db, self.ctx, self.storage, t) for t in "ABC")
@@ -142,7 +153,9 @@ class ActionTests(BulkTestCase):
         tag_commands.tag_work(self.db, self.ctx, c, t1)
         result = self.bulk("add_tags", [a, b], tag_ids=[t2, t1, t2])
         self.assertEqual(result, {"action": "add_tags", "requested": 2, "status": "updated", "target_count": 2,
-                                  "updated": 2})
+                                  "updated": 2,
+                                  "changes": [{"work_id": w, "tag_id": t, "revision": 1}
+                                              for w, t in sorted([(a, t2), (b, t1), (b, t2)])]})
         self.assertEqual([self.tag_ids(w) for w in (a, b, c)], [sorted([t1, t2]), sorted([t1, t2]), [t1]])
         self.assertEqual(self.revisions("work-tag"), {
             links.WORK.scope_id(a, t1): 1, links.WORK.scope_id(a, t2): 1,
@@ -150,7 +163,7 @@ class ActionTests(BulkTestCase):
         self.bulk("add_tags", [a, b], tag_ids=[t1, t2])  # all present: nothing moves
         self.assertEqual(self.bulk("remove_tags", [a, c], tag_ids=[t2]),  # c never had t2: no scope row for it
                          {"action": "remove_tags", "requested": 2, "status": "updated", "target_count": 1,
-                          "updated": 2})
+                          "updated": 2, "changes": [{"work_id": a, "tag_id": t2, "revision": 2}]})
         self.assertEqual([(row["name"], row["work_count"]) for row in tag_commands.usage(self.db, self.ctx)],
                          [("T1", 3), ("T2", 1)])
         self.assertEqual([self.tag_ids(w) for w in (a, b, c)], [[t1], sorted([t1, t2]), [t1]])
@@ -296,7 +309,9 @@ class IsolationAndRoleTests(BulkTestCase):
         self.assertEqual(self.snapshot(), before)
         # Their own action changes their Works only.
         with facade_context.acting_as(other.context):
-            work_commands.bulk_update(self.db, self.ctx, {"action": "set_status", "work_ids": [theirs], "status": "Completed"})
+            answer = work_commands.bulk_update(
+                self.db, self.ctx, {"action": "set_status", "work_ids": [theirs], "status": "Completed"})
+            self.assertEqual(answer["changes"], [{"work_id": theirs, "previous": "Paused", "revision": 1}])
             self.assertEqual(self.status_of(theirs), ("Completed", 1))
             self.refused_bulk(404, "One or more selected files no longer exist.", "add_tags", [mine],
                               tag_ids=[their_tag])
