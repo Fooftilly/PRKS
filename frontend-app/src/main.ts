@@ -28,6 +28,7 @@ import { registerWorkMetadataEditorBridge } from './features/work/metadata-sessi
 import { registerPageLeaveGuardBridge } from './lifecycle/page-leave-guard'
 import { registerLibraryFilterNames } from './lifecycle/library-filter-names'
 import { registerWorkPrivateNotesBridge } from './features/work/private-note-session'
+import { watchNotesFreshness } from './features/work/notes-freshness'
 import { registerWorkResearchNotesBridge } from './features/work/research-note-session'
 import { registerResearchNotesRecoveryBridge } from './features/work/research-notes-recovery'
 import { registerPrivateNotesRecoveryBridge } from './features/work/private-notes-recovery'
@@ -81,6 +82,7 @@ registerPageLeaveGuardBridge(window)
 registerLibraryFilterNames(window)
 registerWorkPrivateNotesBridge(window)
 registerWorkResearchNotesBridge(window)
+watchNotesFreshness(window)
 registerResearchNotesRecoveryBridge(window)
 registerPrivateNotesRecoveryBridge(window)
 registerFolderPrivateNotesRecoveryBridge(window)

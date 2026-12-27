@@ -813,6 +813,11 @@ interface PrksClassicGlobals {
   prksReadRoleCreditName?: (prefix: string) => string
   prksRefreshFolderPrivateNotesRecovery?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['refresh']
   prksRefreshPendingWorkNotes?: unknown
+  prksForEachLiveTabContext?: (visit: (ctx: import('./src/features/work/notes-freshness').NoteOwner) => void) => void
+  prksPendingWorkNoteRows?: (workId: string, kind: import('./src/features/work/notes-freshness').NoteKind) => unknown[]
+  prksWorkNoteObserved?: (ctx: import('./src/features/work/notes-freshness').NoteOwner, kind: import('./src/features/work/notes-freshness').NoteKind) => import('./src/features/work/notes-freshness').NoteBase | null
+  prksTakeNewerResearchNote?: (ctx: import('./src/features/work/notes-freshness').NoteOwner, workId: string, base: import('./src/features/work/notes-freshness').NoteBase) => void
+  prksTakeNewerReminders?: (ctx: import('./src/features/work/notes-freshness').NoteOwner, workId: string, base: import('./src/features/work/notes-freshness').NoteBase) => void
   prksRefreshPendingWorkSources?: unknown
   prksRefreshResearchNotesRecovery?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['refresh']
   prksRefreshRoleCreditPicker?: (prefix: string, person: import('./src/features/create-forms/new-file/runtime').PersonRow | null) => void

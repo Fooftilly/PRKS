@@ -14461,6 +14461,14 @@ textarea[data-prks-autosize="1"] {
     resize: vertical;
 }
 
+.prks-private-notes-input--measure {
+    position: absolute;
+    visibility: hidden;
+    width: var(--measure-width);
+    height: 0;
+    min-height: 0;
+}
+
 .prks-private-notes-input:focus {
     outline: 2px solid var(--focus-ring);
     outline-offset: 1px;
