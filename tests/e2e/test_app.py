@@ -20952,11 +20952,15 @@ class SettingsCategoryWorkflowTests(_BrowserE2E):
 
     def test_system_can_be_chosen_again_when_storage_is_refused(self):
         _server, page, _collector = self._start_app()
+        page.emulate_media(color_scheme="light")
+        page.evaluate("() => { localStorage.setItem('prks-theme', 'dark'); }")
         page.evaluate("() => { Storage.prototype.setItem = () => { throw new DOMException('refused'); }; }")
         _open_settings(page)
         page.locator('[data-prks-theme="dark"]').click()
         page.locator('[data-prks-theme="system"]').click()
         self.assertIsNone(page.evaluate("() => document.documentElement.getAttribute('data-theme')"))
+        page.emulate_media(color_scheme="dark")
+        page.wait_for_function("() => document.querySelector('meta[name=\"theme-color\"]').content === '#818cf8'")
 
     def test_click_navigation_switches_categories_and_state_retained(self):
         _server, page, _collector = self._start_app()
