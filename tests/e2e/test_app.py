@@ -20510,7 +20510,8 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         page.fill("#person-lname", first)
         page.click("#save-person-btn")
         page.locator("#prks-modal-confirm-ok", has_text=PERSON_DISPLAY).click()
-        page.locator(".person-profile", has_text=PERSON_DISPLAY).wait_for()
+        page.wait_for_url("**/#/people/" + server.ids["person"])
+        page.locator(".prks-tile--main .prks-page-title", has_text=PERSON_DISPLAY).wait_for()
         self.assertTrue(page.locator("#person-modal").is_hidden())
         self.assertEqual(page.evaluate(count), before)
 
