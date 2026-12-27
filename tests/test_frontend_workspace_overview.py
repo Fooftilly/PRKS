@@ -63,6 +63,7 @@ class WorkspaceOverviewVisiblePanesTests(unittest.TestCase):
                     { id: 'p1', title: 'Parked', route: '#/people' }
                 ]
             };
+            prksRouteTitle = function () { return 'Page'; };
             prksWorkspaceVisualTiled = function () { return false; };
             prksPageSummaryHtml = function (opts) {
                 var parts = (opts && opts.parts) || [];

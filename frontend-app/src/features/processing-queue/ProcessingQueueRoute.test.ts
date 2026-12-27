@@ -97,6 +97,19 @@ describe('Processing queue page', () => {
     wrapper.unmount()
   })
 
+  it.each([1, 2])('gives each of %i files one checkbox', async (count) => {
+    const { api } = deferredImports()
+    vi.mocked(api.list).mockResolvedValue({
+      items: ['a', 'b'].slice(0, count).map((id) => processingItemRow({ id })), nextCursor: null,
+    })
+    const wrapper = mount(ProcessingQueueRoute, { props: { queue: new ProcessingQueue(api), folders: [], docTypes: [] } })
+    await flushPromises()
+    const boxes = wrapper.findAll('input[type=checkbox]').filter((box) => box.attributes('data-processing-select-all') === undefined)
+    expect(boxes).toHaveLength(count)
+    expect(wrapper.find('[data-processing-select-all]').exists()).toBe(count > 1)
+    wrapper.unmount()
+  })
+
   it('names the queued PDF and preserves the unsaved draft on cancel', async () => {
     const { api } = deferredImports()
     const confirm = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true)
@@ -460,7 +473,7 @@ describe('Processing queue page', () => {
       expect(wrapper.get('[data-processing-remove]').attributes('aria-busy')).toBeUndefined()
       if (mode !== 'single') {
         expect(wrapper.get('[data-processing-import-selected]').text()).toBe('Importing…')
-        expect(wrapper.get('[data-processing-select-all]').attributes('disabled')).toBeDefined()
+        expect(wrapper.get('[data-processing-select]').attributes('disabled')).toBeDefined()
       }
       // Sent, not answered: no edit can be typed that the import would discard.
       expect(fields(wrapper).every((field) => field.attributes('disabled') !== undefined)).toBe(true)

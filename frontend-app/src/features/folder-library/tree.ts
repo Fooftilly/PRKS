@@ -1,6 +1,6 @@
 import { t } from '../../i18n'
 import { hierarchyAround, placeInHierarchy, type Hierarchy } from '../hierarchy'
-import { nameFilterKey } from '../name-filter'
+import { nameFilterKey, similarNames } from '../name-filter'
 import type { FolderRow } from './types'
 
 /** One visible folder-tree row. Children are indexed once per build. */
@@ -22,6 +22,8 @@ export interface FolderTreeView {
   readonly nodes: readonly FolderTreeNode[]
   readonly empty: boolean
   readonly emptySearch: boolean
+  /** No title holds the query: the rows are Folders with a title close to it. */
+  readonly similar: boolean
   readonly matchCount: number
   readonly hasCollapsible: boolean
   /** Stored expand set, independent of a filter that forces branches open. */
@@ -68,7 +70,9 @@ export function buildFolderTree(
   options: FolderTreeBuildOptions = {},
 ): FolderTreeView {
   const placed = placeFolders(folders)
-  const matches = titleMatches(folders, query)
+  const titled = titleMatches(folders, query)
+  const similar = titled?.length === 0
+  const matches = similar ? similarNames(folders, query, (folder) => [String(folder.title || '')]) : titled
   const visible = matches && hierarchyAround(matches.map((folder) => folder.id), placed)
   const filtering = visible !== null
   const hasRowsUnder = (folder: FolderRow) => Number(folder.child_count) > 0 && placed.childrenOf.has(folder.id)
@@ -77,10 +81,10 @@ export function buildFolderTree(
   const allCollapsed = hasCollapsible && collapsibleIds.every((id) => !expandedIds.has(id))
   const selectedId = options.selectedId == null || options.selectedId === '' ? null : String(options.selectedId)
   if (!folders.length && !filtering) {
-    return { nodes: [], matchCount: 0, empty: true, emptySearch: false, hasCollapsible, allCollapsed, collapsibleIds }
+    return { nodes: [], matchCount: 0, empty: true, emptySearch: false, similar: false, hasCollapsible, allCollapsed, collapsibleIds }
   }
   if (filtering && visible.size === 0) {
-    return { nodes: [], matchCount: 0, empty: false, emptySearch: true, hasCollapsible, allCollapsed, collapsibleIds }
+    return { nodes: [], matchCount: 0, empty: false, emptySearch: true, similar: false, hasCollapsible, allCollapsed, collapsibleIds }
   }
   const matchIds = new Set((matches ?? []).map((folder) => folder.id))
 
@@ -108,9 +112,10 @@ export function buildFolderTree(
   const roots = (placed.childrenOf.get('') || []).filter((folder) => !filtering || visible.has(folder.id))
   return {
     nodes: roots.map((folder) => renderNode(folder, 0)),
-    matchCount: matchIds.size,
+    matchCount: similar ? 0 : matchIds.size,
     empty: false,
     emptySearch: false,
+    similar,
     hasCollapsible,
     allCollapsed,
     collapsibleIds,

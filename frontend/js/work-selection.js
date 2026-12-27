@@ -592,7 +592,7 @@
         if (state.sheetKind && e.key === 'Tab') {
             const sheet = document.getElementById('prks-bulk-sheet');
             if (!sheet) return;
-            const controls = Array.from(sheet.querySelectorAll('input:enabled, button:enabled'))
+            const controls = Array.from(sheet.querySelectorAll('input:enabled, button:enabled, a[href]'))
                 .filter(el => !el.closest('[inert]') && el.getClientRects().length);
             const first = controls[0];
             const last = controls[controls.length - 1];
@@ -672,7 +672,7 @@
             confirm: sheet.querySelector('.prks-bulk-sheet__confirm'),
             error: sheet.querySelector('.prks-bulk-sheet__error'),
             apply: sheet.querySelector('[data-bulk-apply]'),
-            cancel: sheet.querySelector('[data-bulk-cancel]'),
+            cancel: sheet.querySelector('button[data-bulk-cancel]'),
         };
     }
 
@@ -861,11 +861,12 @@
         }
         const choices = Array.from(list.querySelectorAll('label'), label => {
             const input = label.querySelector('input');
-            const name = choiceKey(label.querySelector('.prks-bulk-folder-label, .prks-bulk-tag-label')?.textContent || label.textContent);
+            const title = label.querySelector('.prks-bulk-folder-label, .prks-bulk-tag-label')?.textContent || label.textContent;
+            const name = choiceKey(title);
             const path = choiceKey(input.getAttribute('data-folder-path') || '');
             const aliases = aliasesByTag.get(input.value) || [];
             const detail = label.querySelector('[data-tag-alias]');
-            return { label, input, name, path, aliases, detail };
+            return { label, input, title, name, path, aliases, detail };
         });
         let selectedOnly = false;
 
@@ -876,7 +877,7 @@
             const visible = [];
             let matches = 0;
             for (const choice of choices) {
-                const { label, input, name, path } = choice;
+                const { label, input, title, name, path } = choice;
                 const unfile = folders && input.value === '';
                 let rank = query ? nameRank(name, query) : 0;
                 let hint = '';
@@ -894,7 +895,9 @@
                 // A hidden destination must never remain actionable.
                 if (folders && !shown) input.checked = false;
                 if (shown && !unfile) matches++;
-                if (shown) visible.push({ label, rank });
+                const spelled = !!query && !rank &&
+                    [title, ...choice.aliases.map(alias => alias.text)].some(text => root.prksSameSpelling(text, search.value));
+                if (shown) visible.push({ label, rank: spelled ? -1 : rank });
             }
             // Move only out-of-order rows so checking a tag keeps focus.
             visible.sort((a, b) => a.rank - b.rank);
@@ -1002,6 +1005,12 @@
         ['csl-json-file', 'bulk.cite.cslJsonFile'],
     ];
 
+    const CITE_WITHOUT = {
+        author: 'bulk.cite.without.author',
+        year: 'bulk.cite.without.year',
+        title: 'bulk.cite.without.title',
+    };
+
     function renderCiteBody() {
         const style = citeStyleText();
         return (
@@ -1011,8 +1020,36 @@
                     pair[0] + '">' + esc(T(pair[1])) + '</button>';
             }).join('') +
             '</div>' +
-            (style ? '<p class="meta-row" data-bulk-cite-style>' + esc(style) + '</p>' : '')
+            (style ? '<p class="meta-row" data-bulk-cite-style>' + esc(style) + '</p>' : '') +
+            '<div data-bulk-cite-incomplete role="status"></div>'
         );
+    }
+
+    /* The check needs the server, as every citation does. When it fails, the
+     * sheet says nothing: the export itself reports the connection. */
+    async function showIncompleteCitations(parts, loadId) {
+        const ids = selectedIds();
+        const read = root.prksCitations?.incompleteSelection;
+        if (typeof read !== 'function') return;
+        const rows = await read(ids).catch(() => []);
+        if (state.sheetKind !== 'cite' || state.catalogueLoadId !== loadId || !rows.length) return;
+        const host = parts.body.querySelector('[data-bulk-cite-incomplete]');
+        if (!host) return;
+        const make = (tag, text, className) => {
+            const el = document.createElement(tag);
+            if (text) el.textContent = text;
+            if (className) el.className = className;
+            return el;
+        };
+        host.appendChild(make('p',
+            T('bulk.cite.incomplete', { count: rows.length, files: filesText(ids.length) }), 'prks-bulk-cite-note'));
+        const list = host.appendChild(make('ul', '', 'prks-bulk-cite-incomplete'));
+        for (const row of rows) {
+            const item = list.appendChild(make('li'));
+            const link = item.appendChild(make('a', row.title || T('common.untitled')));
+            link.setAttribute('href', '#/works/' + encodeURIComponent(row.id));
+            item.appendChild(make('span', row.missing.map(field => T(CITE_WITHOUT[field])).join(' · '), 'meta-row'));
+        }
     }
 
     function citeStyleText() {
@@ -1136,11 +1173,14 @@
             parts.title.textContent = T('bulk.cite.title', { files: filesText(state.ids.size) });
             parts.body.innerHTML = renderCiteBody();
             if (parts.apply) parts.apply.hidden = true;
+            if (parts.cancel) parts.cancel.textContent = T('common.action.close');
             parts.confirm.textContent = '';
             if (parts.title.focus) parts.title.focus();
+            await showIncompleteCitations(parts, loadId);
             return;
         }
         if (parts.apply) parts.apply.hidden = false;
+        if (parts.cancel) parts.cancel.textContent = T('common.action.cancel');
         if (kind === 'review') {
             renderSelectionReview(parts);
             if (parts.title.focus) parts.title.focus();

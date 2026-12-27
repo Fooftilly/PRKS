@@ -288,6 +288,7 @@ FEATURES = {
         "description": "PDF viewer navigation: outline panel, find in document and page labels",
         "selectors": (
             "tests.e2e.test_pdf_viewer_navigation",
+            "tests.e2e.test_pdf_reading_aids",
             "tests.e2e.test_pdf_page_labels",
             "tests.e2e.test_app.PdfTouchSelectionTests",
             "tests.e2e.test_app.PdfAnnotationUndoTests",

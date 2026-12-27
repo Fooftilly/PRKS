@@ -157,10 +157,11 @@ For each survivor, read the diff first. If it can change behaviour, add an asser
 [`deployment-validation.yml`](https://github.com/Fooftilly/PRKS/blob/master/.github/workflows/deployment-validation.yml) starts on every pull request to `master`. Its required check is **Deployment validation gate**.
 
 - **Deployment scope** runs [`scripts/ci/deploy_scope.py`](https://github.com/Fooftilly/PRKS/blob/master/scripts/ci/deploy_scope.py) from the pull request's base commit, so a pull request cannot narrow its own scope. A change is in scope when an old or new path is a source that the Dockerfile copies into an image stage or bind-mounts into a `RUN` step, or a deployment file (Dockerfile, `.dockerignore`, `Dockerfile.dockerignore`, Compose file, `docker/`, entry points, the harness and the classifier). A renamed file counts at both paths.
-- Every doubt runs both jobs: a base without the classifier, an empty or unreadable diff, an unknown diff status, a missing Dockerfile, or a copy source it cannot bound (`.`, a glob, a variable, a URL).
+- A change in scope waits for the label `full-e2e`. Until then both jobs skip and the required check stays missing, which blocks the merge. Dependabot pull requests and manual runs need no label.
+- Every doubt counts as in scope: a base without the classifier, an empty or unreadable diff, an unknown diff status, a missing Dockerfile, or a copy source it cannot bound (`.`, a glob, a variable, a URL).
 - **Docker runtime startup and API smoke** builds the production image and checks first-run setup, sign-in, the works API and the served bundles byte for byte.
 - **PostgreSQL Compose acceptance** runs the Compose stack through `scripts/ci/test_postgres_compose.sh`, one job for each part of the script: `restarts` (with the Caddy proxy check) and `credentials`.
-- **Deployment validation gate** passes only when the scope job succeeded and both jobs passed, or when the scope proved the change out of scope and both jobs skipped. A failed, cancelled or missing job fails it.
+- **Deployment validation gate** reports only when no job waits for the label. It passes only when the scope job succeeded and both jobs passed, or when the scope proved the change out of scope and both jobs skipped. A failed, cancelled or missing job fails it.
 
 Master CI runs deployment validation every night after merges.
 

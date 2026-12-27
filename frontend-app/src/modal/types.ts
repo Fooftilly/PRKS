@@ -18,6 +18,8 @@ export interface ModalPromptOptions {
   unsaved?: boolean
   title?: string
   message?: string
+  /** The label of a value that a new record needs: an empty one is refused, and typed text is not lost without a question. */
+  requiredField?: string
   defaultValue?: string
   okLabel?: string
   cancelLabel?: string

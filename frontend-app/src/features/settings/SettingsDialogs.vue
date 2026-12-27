@@ -1,7 +1,12 @@
 <script setup lang="ts">
+import { nextTick, onMounted } from 'vue'
 import { t } from '../../i18n'
 import ModalDialog from '../../modal/ModalDialog.vue'
 import RestoreConfirmForm from './RestoreConfirmForm.vue'
+import { showRestoreResult } from './restore-result'
+
+// ModalHost, which shows the message, mounts right after its dialogs.
+onMounted(() => void nextTick(showRestoreResult))
 </script>
 
 <template>

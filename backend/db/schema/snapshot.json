@@ -1255,6 +1255,11 @@
           "type": "text"
         },
         {
+          "name": "requested_by",
+          "not_null": false,
+          "type": "text"
+        },
+        {
           "default": "'running'::text",
           "name": "state",
           "not_null": true,
@@ -1311,6 +1316,7 @@
         "backup_runs_locked_until_not_null": "NOT NULL locked_until",
         "backup_runs_pkey": "PRIMARY KEY (id)",
         "backup_runs_published_check": "CHECK ((state = 'published'::text) = (archive_bytes IS NOT NULL AND archive_sha256 IS NOT NULL))",
+        "backup_runs_requested_by_fkey": "FOREIGN KEY (requested_by) REFERENCES prks.users(id) ON DELETE SET NULL",
         "backup_runs_started_at_not_null": "NOT NULL started_at",
         "backup_runs_state_check": "CHECK (state = ANY (ARRAY['running'::text, 'published'::text, 'failed'::text]))",
         "backup_runs_state_not_null": "NOT NULL state"

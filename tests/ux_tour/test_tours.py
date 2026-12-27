@@ -33,7 +33,6 @@ from tests.e2e.test_app import (
     _click_workspace_menu,
     _diagnostics_requests,
     _drag_divider,
-    _expand_research,
     _open_focused_pdf_annotation_drawer,
     _open_pane_actions,
     _open_settings,
@@ -178,18 +177,16 @@ class ShellNavigationTourTest(_UXTour):
                 page.locator('#sidebar a.nav-link[href="%s"]' % href).click()
                 page.wait_for_function("(h) => location.hash === h", arg=wait_hash)
 
-            # Research disclosure: Concepts, Positions, Arguments, Graph.
-            tour.step("Expand Research disclosure (stacked)")
-            _expand_research(page)
+            tour.step("Visit the Research destinations")
             for href, wait_hash in (
                 ('#/concepts', "#/concepts"),
                 ('#/positions', "#/positions"),
                 ('#/arguments', "#/arguments"),
             ):
-                page.locator('#prks-nav-research-children a.nav-link[href="%s"]' % href).click()
+                page.locator('#sidebar .nav-menu a.nav-link[href="%s"]' % href).click()
                 page.wait_for_function("(h) => location.hash === h", arg=wait_hash)
             tour.step("Open Research Graph")
-            page.locator('#prks-nav-research-children a.nav-link[href="#/graph"]').click()
+            page.locator('#sidebar .nav-menu a.nav-link[href="#/graph"]').click()
             page.wait_for_function("() => location.hash.indexOf('#/graph') === 0")
             page.locator("h1", has_text="Research Graph").wait_for()
 
@@ -237,24 +234,6 @@ class ShellNavigationTourTest(_UXTour):
             canvas = page.locator(".prks-workspace-canvas")
             before_width = canvas.evaluate("el => el.getBoundingClientRect().width")
             tour.checkpoint(page, "compact-navigation-rail")
-
-            tour.step("Open Research disclosure overlay from the compact rail")
-            research_toggle = page.locator('[data-nav-disclosure-toggle="research"]')
-            research_toggle.click()
-            page.wait_for_function("() => document.body.classList.contains('prks-sidebar-open')")
-            self.assertEqual(research_toggle.get_attribute("aria-expanded"), "true")
-            self.assertTrue(page.locator("#prks-nav-research-children").is_visible())
-            tour.checkpoint(page, "research-overlay-open")
-            research_overlay_width = canvas.evaluate("el => el.getBoundingClientRect().width")
-            self.assertAlmostEqual(before_width, research_overlay_width, delta=1)
-            no_dead_icon = page.evaluate(
-                "() => !!document.querySelector('[data-nav-disclosure-toggle=\"research\"] .nav-disclosure__chevron')"
-            )
-            self.assertTrue(no_dead_icon)
-
-            tour.step("Close navigation overlay with Escape")
-            page.keyboard.press("Escape")
-            page.wait_for_function("() => !document.body.classList.contains('prks-sidebar-open')")
 
             tour.step("Open Progress disclosure overlay from the compact rail")
             page.locator('[data-nav-disclosure-toggle="progress"]').click()
@@ -818,8 +797,7 @@ class ResearchGraphTourTest(_UXTour):
     def test_research_and_graph_tour(self):
         with self.open_tour("research") as (page, _collector, tour):
             tour.step("Open the Concept index and search")
-            _expand_research(page)
-            page.locator('#prks-nav-research-children a.nav-link[href="#/concepts"]').click()
+            page.locator('#sidebar .nav-menu a.nav-link[href="#/concepts"]').click()
             page.wait_for_function("() => location.hash === '#/concepts'")
             page.locator("#prks-concept-rows .prks-research-row").first.wait_for()
             page.locator("#prks-concept-search").fill(CONCEPT_PARENT_NAME)

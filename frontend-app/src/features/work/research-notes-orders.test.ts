@@ -15,10 +15,12 @@ import tabContextSource from '../../../../frontend/js/tab-context.js?raw'
 import worksSource from '../../../../frontend/js/components/works.js?raw'
 import noteSaveSource from '../../../../frontend/js/note-save.js?raw'
 import workNotesStateClassic from '../../../../frontend/js/work-notes-state.js?raw'
+import syncDiagnosticsSource from '../../../../frontend/js/sync-diagnostics.js?raw'
 import syncReconcileSource from '../../../../frontend/js/sync-reconcile.js?raw'
 import workNoteRecoverySource from '../../../../frontend/js/work-note-recovery.js?raw'
 import { TEST_NAMES, createFakeBrowser } from '../../lifecycle/editor-recovery/test-support/fake-env'
 import { createFakeIdb, settle } from '../../lifecycle/editor-recovery/test-support/fake-idb'
+import { codeMirrorOptions, type CodeMirrorOptions } from './test-support/codemirror-options'
 import { createNoteQueue, memoryStorage, startRecoveryPage, type NoteRow, type RecoveryPage } from './test-support/work-note-harness'
 
 const workNotesStateSource = syncReconcileSource + '\n' + workNotesStateClassic
@@ -95,12 +97,13 @@ function readAnswer(type: string, workId: string) {
 type Mde = { text: string; handlers: Map<string, () => void> }
 class FakeEasyMDE {
   record: Mde
-  codemirror: { getInputField: () => HTMLElement; on: (e: string, h: () => void) => void; off: (e: string, h: () => void) => void }
+  codemirror: { getInputField: () => HTMLElement; on: (e: string, h: () => void) => void; off: (e: string, h: () => void) => void } & CodeMirrorOptions
   constructor(options: { element: HTMLTextAreaElement }) {
     const record: Mde = { text: options.element.value, handlers: new Map() }
     this.record = record
     const input = document.createElement('textarea')
     this.codemirror = {
+      ...codeMirrorOptions(),
       getInputField: () => input,
       on: (event, handler) => { record.handlers.set(event, handler) },
       off: (event, handler) => { if (record.handlers.get(event) === handler) record.handlers.delete(event) },
@@ -541,6 +544,8 @@ beforeAll(() => {
   win.eval(workNotesStateSource)
   win.eval(workNoteRecoverySource)
   win.eval(noteSaveSource)
+  win.prksOfflineRuntimeState = () => 'online'
+  win.eval(syncDiagnosticsSource)
   win.eval(worksSource)
 })
 
@@ -597,6 +602,33 @@ describe('Research Notes defect sequences', () => {
   // The refusal arrives while the save call still settles; the settle paint must not hide it.
   it('#609 says a body refused before its save settled is not saved', async () => {
     await runOrder(fixed(['edit', 'autosave', 'conflict']))
+    expect(observe().status).toBe(REFUSED)
+  })
+  // The refusal arrives after the save's last read of the queue has started.
+  it('#609 says a body refused behind the last read of its save is not saved', async () => {
+    const w = await runOrder(fixed([]))
+    const store = (win.prksSync as { store: { listOperations(): Promise<unknown> } }).store
+    const list = store.listOperations
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    let reads = 0
+    try {
+      await EVENTS.edit.run(w)
+      store.listOperations = async () => {
+        const rows = await list.call(store)
+        if (sync.rows().some((r) => r.status === 'pending') && ++reads === 3) await gate
+        return rows
+      }
+      await EVENTS.autosave.run(w)
+      await settle()
+      expect(reads).toBe(3)
+      sync.conflict(oldestRow((r) => r.status === 'pending')!.op_id)
+      await settle()
+      release()
+      await settle()
+    } finally {
+      store.listOperations = list
+    }
     expect(observe().status).toBe(REFUSED)
   })
   // The same, with a same-Work remount while the save settles: the new editor must not keep the save's status.

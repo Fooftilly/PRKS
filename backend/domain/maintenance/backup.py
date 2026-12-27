@@ -135,8 +135,8 @@ class BackupResult:
 
 _START_SQL: LiteralString = "SELECT maintenance FROM prks.libraries WHERE id = %s FOR NO KEY UPDATE"
 _INSERT_RUN_SQL: LiteralString = (
-    "INSERT INTO prks.backup_runs (library_id, locked_until) "
-    "VALUES (%s, now() + make_interval(secs => %s)) RETURNING id"
+    "INSERT INTO prks.backup_runs (library_id, requested_by, locked_until) "
+    "VALUES (%s, %s, now() + make_interval(secs => %s)) RETURNING id"
 )
 _RENEW_SQL: LiteralString = (
     "UPDATE prks.backup_runs SET locked_until = now() + make_interval(secs => %s) "
@@ -155,7 +155,8 @@ _OBJECTS_LOCK_SHARED_SQL: LiteralString = (
 )
 
 
-def _start_run(conn: psycopg.Connection[Any], library_id: str, lease_seconds: int) -> uuid.UUID:
+def _start_run(conn: psycopg.Connection[Any], library_id: str, originator: Optional[str],
+               lease_seconds: int) -> uuid.UUID:
     with conn.transaction():
         enter_library(conn, library_id)
         row = conn.execute(_START_SQL, (library_id,)).fetchone()
@@ -163,7 +164,7 @@ def _start_run(conn: psycopg.Connection[Any], library_id: str, lease_seconds: in
             raise BackupFailed("library_missing", "The Library does not exist.")
         if row[0] is not None:
             raise BackupFailed("MAINTENANCE", "The Library is under maintenance; try the backup again later.")
-        run = conn.execute(_INSERT_RUN_SQL, (library_id, lease_seconds)).fetchone()
+        run = conn.execute(_INSERT_RUN_SQL, (library_id, originator, lease_seconds)).fetchone()
         assert run is not None
         return run[0]
 
@@ -471,7 +472,7 @@ def write_backup(
     hooks = hooks or {}
     with tls_check.tls_failures_once(set()), \
             maintenance_connection(conninfo, actor=originator, library_id=library_id) as conn:
-        run_id = _start_run(conn, library_id, lease_seconds)
+        run_id = _start_run(conn, library_id, originator, lease_seconds)
         path = os.path.join(dest_dir, f"{run_id}{BACKUP_EXTENSION}")
         try:
             result = _run(conn, conninfo, storage, library_id, run_id, path, prks_version=prks_version,

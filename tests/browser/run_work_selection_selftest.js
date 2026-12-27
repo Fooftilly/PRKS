@@ -889,8 +889,20 @@ root.prksWorkSelectionSubmitPayload({
             return citeResult;
         },
         libraryStyleLabel: () => citeStyle,
+        incompleteSelection: async () => [{ id: 'W-2', title: 'okafor<b>', missing: ['author', 'year'] }],
     };
+    const citeMissing = document.createElement('div');
+    const sheetBody = document.getElementById('prks-bulk-sheet').querySelector('.prks-bulk-sheet__body');
+    const bodyQuery = sheetBody.querySelector;
+    sheetBody.querySelector = sel => (sel === '[data-bulk-cite-incomplete]' ? citeMissing : bodyQuery.call(sheetBody, sel));
     await root.prksWorkSelectionOpenSheet('cite');
+    sheetBody.querySelector = bodyQuery;
+    const [citeNote, citeList] = citeMissing.children;
+    const [citeLink, citeWithout] = citeList.children[0].children;
+    assertEq('Cite counts the files without details before a copy', citeNote.textContent,
+        '1 of 2 files has missing details. You can still cite it.');
+    assertEq('Cite links such a file', citeLink.getAttribute('href') + ' ' + citeLink.textContent, '#/works/W-2 okafor<b>');
+    assertEq('Cite says what is missing', citeWithout.textContent, 'No author · No year');
     const citeSheet = document.getElementById('prks-bulk-sheet');
     if (!citeSheet) throw new Error('the bulk sheet fixture is missing');
     const citeBody = citeSheet.querySelector('.prks-bulk-sheet__body');

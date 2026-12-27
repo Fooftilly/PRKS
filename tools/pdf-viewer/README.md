@@ -24,13 +24,21 @@ The viewer reports every annotation change the engine commits to the host, excep
 
 Viewer-shell KEEP / INTENTIONALLY_REMOVED / PRKS_REPLACEMENT lives in `tests/PDF_VIEWER_PARITY.md`. Manual UX checks live in `tests/PDF_VIEWER_MANUAL.md`. Highlight and underline colors come from `src/markup.ts` through the tool defaults of the annotation plugin. The toolbar tools and the selection menu use the same tools. Application JS talks only through `PrksPdfViewerHandle`.
 
-The outline panel reads bookmarks from the outline plugin. It ignores the destination zoom so the reader keeps theirs.
+The outline panel reads bookmarks from the outline plugin. It ignores the destination zoom so the reader keeps theirs. `src/outline.ts` finds the entry of the place in view.
 
 Page labels come from the application through `setPageLabels`. The viewer does not read `/PageLabels` from the document. `src/page-labels.ts` holds the page-box rules and has no imports, so Node can test it alone.
 
 The application passes the names of the page, zoom, markup and history controls in `toolbarLabels`, from its message catalog (`pdfViewer.*`). `src/toolbar-labels.ts` holds the English names for a host that passes none.
 
-The zoom percentage is a PRKS menu (presets plus Fit width/page). Narrow panes hide Highlight/Underline/Undo/Redo behind More tools using a container query at 750px. The toolbar wraps to a second row at any width where its controls do not fit, so every control stays in reach. A pane of 520px or less moves Zoom in and Zoom out into the zoom menu. In Work mode it also moves Previous and Next page into More tools. The other modes have no More tools menu and keep both in the toolbar.
+The zoom percentage is a PRKS menu (presets plus Fit width/page). Narrow panes hide Highlight/Underline/Undo/Redo behind More tools using a container query at 750px. The toolbar wraps to a second row at any width where its controls do not fit, so every control stays in reach. A pane of 520px or less moves Zoom in and Zoom out into the zoom menu. In Work mode it also moves Previous and Next page into More tools, and Pointer and Pan on a touch screen. The other modes have no More tools menu and keep both in the toolbar.
+
+`src/reading-keys.ts` maps the reading keys to a move of the camera. It has no imports, so Node can test it alone. `onZoomChange` tells the zoom that the reader chose, as a fit or a level, and `initialZoom` takes it back.
+
+`src/place-history.ts` holds the places that jumps left. Every command that moves the reader to another place goes through `ReadingPlaces.jump`. A host asks for it with `goToPage(page, { jump: true })`; a restore of the last page is not a jump.
+
+`src/reader-fit.ts` fits the width by the usual page width (`src/page-width.ts`). The engine fits the widest page.
+
+The host passes `pageColor` (a store with `read`, `write` and `subscribe`) when it keeps the page color. `src/text-gap.ts` reads which pages have no text, only after a drag over an empty page or for an open Find. `onTranscribeRegionRequest` adds the way to type the text.
 
 The stage owns scrolling, Ctrl/Cmd+wheel zoom, pinch zoom, pan, word snapping and selection handles. The page area is a camera, not a scroll element: move it with the handle (`goToPage`) or with wheel events on `.prks-pdf-stage-view`, never with `scrollTop`.
 

@@ -1,7 +1,7 @@
 import '../../../../frontend/js/research-links.js'
 import { describe, expect, it } from 'vitest'
 import { vectors } from '../../../../tests/fixtures/text_identity_vectors.json'
-import { filterNames } from '../name-filter'
+import { directoryMatches, filterNames } from '../name-filter'
 import { publisherRows, publisherSearchHash, publisherStatsLabel } from './projection'
 
 describe('Publishers projection', () => {
@@ -19,13 +19,13 @@ describe('Publishers projection', () => {
     })
   })
 
-  it('normalizes queries with the shared name identity vectors', () => {
+  it('finds a name by every spelling with the same server identity', () => {
     for (const { input, key, note } of vectors) {
-      expect(filterNames([], input).needle, note).toBe(key)
+      expect(filterNames([], input).needle, note).toBe(filterNames([], key).needle)
     }
   })
 
-  it('matches equivalent names and aliases in server order without stripping accents', () => {
+  it('matches equivalent names and aliases in server order', () => {
     const rows = publisherRows([
       { id: 'z', name: 'Straße Verlag', work_count: 0, aliases: ['Straße'] },
       { id: 'a', name: 'Éditions du Seuil', work_count: 1, aliases: ['Die Straße', 'ΟΔΟΣ'] },
@@ -35,8 +35,19 @@ describe('Publishers projection', () => {
       { row: rows[1], matchedAlias: 'Die Straße' },
     ])
     expect(filterNames(rows, ' E\u0301DITIONS\u00a0 du ').matches).toEqual([{ row: rows[1] }])
-    expect(filterNames(rows, 'Editions').matches).toEqual([])
+    expect(filterNames(rows, 'Editions').matches).toEqual([{ row: rows[1] }])
     expect(filterNames(rows, 'σ').matches).toEqual([{ row: rows[1], matchedAlias: 'ΟΔΟΣ' }])
+  })
+
+  it('opens the spelling typed when names differ only in accents', () => {
+    const rows = publisherRows(['Škola', 'Skola', 'Skolastika'].map(
+      (name) => ({ id: name, name, work_count: 0, aliases: [] })))
+    const names = (query: string) => directoryMatches(rows, query).matches.map(({ row }) => row.id)
+    expect(names('skola')).toEqual(['Skola', 'Škola', 'Skolastika'])
+    expect(directoryMatches(rows, 'skola').target?.id).toBe('Skola')
+    expect(names('škola')).toEqual(['Škola', 'Skola', 'Skolastika'])
+    expect(directoryMatches(rows, 'škola').target?.id).toBe('Škola')
+    expect(directoryMatches(rows.filter(row => row.id !== 'Skola'), 'skola').target?.id).toBe('Škola')
   })
 
   it('formats the legacy file and alias line', () => {

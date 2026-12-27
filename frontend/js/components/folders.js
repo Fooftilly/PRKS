@@ -39,19 +39,20 @@ function prksFolderChoices(rows, excluded) {
         const path = paths.get(parent) || '';
         choices.push({ id: row.id, title, path, name: prksNameFilterKey(title), ancestor: prksNameFilterKey(path) });
     }
-    return function matches(query, limit, selected) {
+    return function matches(raw, limit, selected) {
+        const query = prksNameFilterKey(raw);
         if (!query) {
             const current = selected && choices.find(item => item.id === selected);
             return current
                 ? [current, ...choices.filter(item => item !== current).slice(0, limit - 1)]
                 : choices.slice(0, limit);
         }
-        const groups = [[], [], [], []];
+        const groups = [[], [], [], [], []];
         for (const item of choices) {
-            if (item.name === query) groups[0].push(item);
-            else if (item.name.startsWith(query)) groups[1].push(item);
-            else if (item.name.includes(query)) groups[2].push(item);
-            else if (item.ancestor.includes(query) || (item.ancestor + ' → ' + item.name).includes(query)) groups[3].push(item);
+            if (item.name === query) groups[prksSameSpelling(item.title, raw) ? 0 : 1].push(item);
+            else if (item.name.startsWith(query)) groups[2].push(item);
+            else if (item.name.includes(query)) groups[3].push(item);
+            else if (item.ancestor.includes(query) || (item.ancestor + ' → ' + item.name).includes(query)) groups[4].push(item);
         }
         return groups.flat().slice(0, limit);
     };
@@ -85,8 +86,7 @@ function prksBindFolderDestination(input, hidden, results, choices, options) {
         if (input.disabled || !input.isConnected) return;
         // The chosen destination is a draft, not a filter on the next open.
         const raw = hidden.value ? '' : input.value.trim();
-        const key = prksNameFilterKey(raw);
-        const matches = choices(key, options.limit, hidden.value);
+        const matches = choices(raw, options.limit, hidden.value);
         results.replaceChildren();
         for (const item of matches) {
             const row = document.createElement('div');
@@ -105,7 +105,7 @@ function prksBindFolderDestination(input, hidden, results, choices, options) {
             };
             results.appendChild(row);
         }
-        if (options.create && key && !matches.some(item => item.name === key)) options.create(raw);
+        if (options.create && raw && !matches.some(item => prksSameSpelling(item.title, raw))) options.create(raw);
         if (!results.childElementCount && options.unavailable?.()) {
             close();
             return;

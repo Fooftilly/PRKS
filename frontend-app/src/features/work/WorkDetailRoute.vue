@@ -27,6 +27,5 @@ defineProps<{
     :kind="surface.kind"
     :has-file="surface.hasFile"
     :video="surface.video"
-    :editor-region-id="surface.editorRegionId"
   />
 </template>

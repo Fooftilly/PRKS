@@ -470,6 +470,7 @@
             if (ctx.destroyed) return ctx.generation;
             teardownRuntime();
             ctx.generation += 1;
+            ctx.routeBegunAt = Date.now();
             // Invalidate in-flight hierarchy refills without resetting to zero —
             // a zero reset would reuse token gen=1 on consecutive routes when the
             // AbortController stub never aborts (no-AbortController environments).
@@ -502,12 +503,6 @@
 
         ctx.suspend = function (host) {
             if (ctx.destroyed || !ctx.mounted || !ctx.root) return false;
-            // Body-mounted quick preview is keyed to thumbs in this pane. Warm
-            // parking keeps the source connected inside #prks-tab-warm-parking,
-            // so detached-source prune would not clear it — dismiss before move.
-            if (typeof root.prksReleaseWorkThumbPreview === 'function') {
-                safeCall(() => root.prksReleaseWorkThumbPreview(ctx.root), 'thumbPreview');
-            }
             if (!moveRoot(ctx.root, host)) return false;
             if (ctx.resourceRegistry) ctx.resourceRegistry.warmSuspend();
             ctx.host = host;
@@ -545,12 +540,6 @@
                 const releaseHost = ctx.root || ctx.host;
                 if (releaseHost) {
                     safeCall(() => root.prksReleaseLazyWorkThumbs(releaseHost), 'lazyThumbs');
-                }
-            }
-            if (typeof root.prksReleaseWorkThumbPreview === 'function') {
-                const releaseHost = ctx.root || ctx.host;
-                if (releaseHost) {
-                    safeCall(() => root.prksReleaseWorkThumbPreview(releaseHost), 'thumbPreview');
                 }
             }
             if (ctx.root && ctx.root.parentNode && typeof ctx.root.parentNode.removeChild === 'function') {

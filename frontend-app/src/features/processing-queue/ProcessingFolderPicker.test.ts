@@ -1,6 +1,7 @@
 import '../../../../frontend/js/research-links.js'
 import { mount } from '@vue/test-utils'
 import { beforeAll, describe, expect, it } from 'vitest'
+import { closeTopLayer, topLayer } from '../../app-shell/top-layer'
 import ProcessingFolderPicker from './ProcessingFolderPicker.vue'
 
 const folders = [
@@ -65,6 +66,22 @@ describe('Processing folder destinations', () => {
       await view.get(input).trigger('keydown', { key: 'Enter' })
       expect(view.emitted('choose')).toEqual([['g']])
       expect(document.activeElement).toBe(button.element)
+    } finally {
+      view.unmount()
+    }
+  })
+
+  it('closes with the Back of the browser, with and without the focus in its search', async () => {
+    const view = mount(ProcessingFolderPicker, { props, attachTo: document.body })
+    try {
+      for (const leave of [false, true]) {
+        await view.get(trigger).trigger('click')
+        if (leave) (document.activeElement as HTMLElement).blur()
+        closeTopLayer()
+        await view.vm.$nextTick()
+        expect(view.find(input).exists()).toBe(false)
+        expect(topLayer()).toBeNull()
+      }
     } finally {
       view.unmount()
     }

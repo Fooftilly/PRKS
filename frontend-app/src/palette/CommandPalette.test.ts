@@ -299,9 +299,11 @@ describe('command palette dialog with the real engine', () => {
     prksInitCommandPalette?: () => void
     prksCommandPaletteResetForTests?: () => void
     prksCommandPaletteIsOpen?: () => boolean
+    prksWorkspaceCanReopenTab?: () => boolean
   }
 
   beforeAll(() => {
+    engine.prksWorkspaceCanReopenTab = () => false
     const run = new Function(engineSource) as () => void
     run()
     engine.prksInitCommandPalette?.()

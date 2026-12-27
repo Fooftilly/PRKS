@@ -137,15 +137,14 @@ function installDom() {
     });
 
     const people = makeDisclosureFixture('people', 'prks-nav-people-children', true);
-    const research = makeDisclosureFixture('research', 'prks-nav-research-children', false);
     const progress = makeDisclosureFixture('progress', 'prks-nav-progress-children', false);
-    const disclosures = { people: people, research: research, progress: progress };
+    const disclosures = { people: people, progress: progress };
 
     const main = { id: 'main-content', scrollTop: 0 };
     const app = makeDisclosureEl({ id: 'app-container' }, '');
     const body = makeDisclosureEl({}, '');
     const all = links.slice();
-    const toggleButtons = [people.btn, research.btn, progress.btn];
+    const toggleButtons = [people.btn, progress.btn];
 
     global.document = {
         title: 'PRKS - Personal Research Knowledge System',

@@ -118,6 +118,22 @@ in the frontend directory is 404. An unknown path whose last segment has an
 extension (`/vendor/missing.pdf`) is 404, not the application shell, so the
 service worker never caches the shell under a file's name.
 
+A client that accepts gzip gets every text file and the PDF engine
+(`.wasm`) gzipped. Images, fonts and files that gzip does not shrink are sent
+as they are. The server compresses a file at its first request and keeps the
+result in memory (`static.StaticVersions`): about 8 MB for the whole
+frontend, about 40 ms for the largest script. The build writes no compressed
+copies, so a checkout never serves an old copy of an edited file, and the
+file inventory of a distribution does not change. gzip needs no dependency.
+Brotli would save about a fifth more, but Python has no Brotli encoder.
+Each answer has a strong `ETag` of the content hash and the encoding, and
+`Vary: Accept-Encoding`. The tag decides before the date, so a release that
+holds an older file is not taken for the one the browser has.
+
+The first visit to Folders transfers less than 3 MB, the offline copy of the
+service worker included. `index.html` holds the message "Loading PRKS…",
+which shows until the scripts paint the page.
+
 **JSON bodies.** The dispatcher reads a JSON route's body once, before the
 route runs. Each chunk has a 30 s idle timeout, and the whole body has an
 absolute monotonic deadline of 60 s grace plus its declared length at 256
@@ -139,7 +155,7 @@ This replaced per-route body handling on purpose (#1424). Routes that took a
 non-object body now refuse it: the bare-array form of `PUT
 /api/arguments/{id}/sources|targets` and `PUT /api/concepts/{id}/parents|aliases`
 (send `{"sources": [...]}` and so on; the app writes these through sync),
-the ignored body of `POST /api/processing-items/{id}/import` (send `{}`), and
+the body of `POST /api/processing-items/{id}/import` (send at least `{}`), and
 the Processing PATCH and batch import, which answered `VALIDATION_ERROR`
 for a non-object body. A known path asked with a method it does not serve is
 405 with `Allow`, where some families answered 404.

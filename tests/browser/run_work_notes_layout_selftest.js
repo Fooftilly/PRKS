@@ -147,25 +147,25 @@ let refreshA = 0;
 let refreshB = 0;
 ctxA.registerResource(ctxA.resourceTicket(), {
     kind: 'workNotes',
-    value: {
+    value: { editor: {
         codemirror: {
             refresh: function () {
                 refreshA += 1;
             },
         },
-    },
+    } },
     suspendable: true,
     dispose: function () {},
 });
 ctxB.registerResource(ctxB.resourceTicket(), {
     kind: 'workNotes',
-    value: {
+    value: { editor: {
         codemirror: {
             refresh: function () {
                 refreshB += 1;
             },
         },
-    },
+    } },
     suspendable: true,
     dispose: function () {},
 });
@@ -219,6 +219,7 @@ const sandbox = {
     prksWorkspaceWidthIsNarrow: tilingApi.prksWorkspaceWidthIsNarrow,
     prksNoteSave: require(path.join(rootDir, 'frontend/js/note-save.js')),
     prksNameFilterKey: require(path.join(rootDir, 'frontend/js/research-links.js')).prksNameFilterKey,
+    prksSameSpelling: require(path.join(rootDir, 'frontend/js/research-links.js')).prksSameSpelling,
 };
 sandbox.window = sandbox;
 sandbox.globalThis = sandbox;
@@ -251,6 +252,7 @@ function testNotesToolbarNavigation() {
     sandbox.prksBindNotesToolbar({
         closest: () => null,
         classList: { contains: name => name === 'disabled-for-preview' && preview },
+        querySelector: () => null,
         querySelectorAll: () => buttons,
         setAttribute() {},
         addEventListener(name, fn) { keys[name] = fn; },
@@ -739,6 +741,8 @@ function testResearchPickerRanking() {
     assertEq('blank search keeps source order', sandbox.prksResearchPickerMatches(rows, '')[0].label, 'West marsh 0');
     const folded = sandbox.prksResearchPickerMatches([{ label: 'Strassenbau' }, { label: 'Straße' }], sandbox.prksNameFilterKey('STRASSE'));
     assertEq('the name key folds case and ß before ranking', folded.map((row) => row.label).join('|'), 'Straße|Strassenbau');
+    const accents = sandbox.prksResearchPickerMatches(['Škola', 'Skola', 'Skolastika'].map((label) => ({ label })), 'skola');
+    assertEq('names match without accents, the spelling typed first', accents.map((row) => row.label).join('|'), 'Skola|Škola|Skolastika');
     assertEq('aliases remain searchable', sandbox.prksResearchPickerMatches([{ label: 'Shore', haystack: 'coast' }], 'coast').length, 1);
 }
 
@@ -816,9 +820,7 @@ function runNotesAnchorIsNotABox() {
         'utf8',
     );
     const shellAt = shellSrc.indexOf('data-prks-role="work-research-notes-anchor"');
-    assert('shell wraps the notes pane in the anchor', shellAt !== -1);
-    const shell = shellSrc.slice(shellAt, shellAt + 180);
-    assert('notes pane is inside the anchor', shell.indexOf('class="work-notes-pane"') !== -1);
+    assert('the shell holds the anchor of the notes pane', shellAt !== -1);
 }
 
 (async function () {

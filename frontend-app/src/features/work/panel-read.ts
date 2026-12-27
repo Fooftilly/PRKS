@@ -44,6 +44,7 @@ export interface WorkPanelEditorBase {
   readonly playlistTitle: string
   readonly sourceKind: string
   readonly filePath: string
+  readonly pdfWithoutText: boolean
 }
 
 export interface WorkPanelDisplay {
@@ -330,6 +331,7 @@ export function projectWorkPanelRead(input: WorkPanelReadInput): WorkPanelReadMo
     playlistTitle: playlist?.title ?? '',
     sourceKind,
     filePath: text(work?.file_path).trim(),
+    pdfWithoutText: work?.pdf_without_text === true,
   })
   return Object.freeze({
     ownerTabId: text(input.ownerTabId),
@@ -442,6 +444,7 @@ export function refreshWorkPanelDisplay(
       playlist_id: current.editor.playlistId,
       playlist_title: current.editor.playlistTitle,
       file_path: current.editor.filePath,
+      pdf_without_text: current.editor.pdfWithoutText,
     },
     effectiveWork,
     tags: patch.tags != null ? patch.tags : current.display.tags,

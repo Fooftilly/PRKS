@@ -19,6 +19,7 @@ import os
 import time
 import unittest
 
+from backend.domain.works import work_commands
 from backend.storage.config import StorageConfig
 from tests.acting_context import current_context
 from tests.e2e import test_offline as o
@@ -263,7 +264,6 @@ class _JourneyPage(unittest.TestCase):
             .map(r => ({ text: r.payload.text, status: r.status, code: r.server_result && r.server_result.code })))""")
 
     def server_note(self, server, work_id):
-        from backend.domain.works import work_commands
         return require(library_for(server).run(work_commands.detail, work_id))["text_content"]
 
     def wait_server_note(self, page, work_id, text):
@@ -664,6 +664,8 @@ class ResearchJourneyFailureTests(_JourneyPage):
         other.goto(page.url, wait_until="domcontentloaded")
         other.wait_for_selector(".CodeMirror")
         other.wait_for_function("() => !!prksGetFocusedTabContext().getResource('workNotesObserved')")
+        # A tab that hears of the newer note takes it, so this one must not hear of it.
+        other.route("**/notes-state", lambda route: route.abort())
 
         first = self.linked_note(ann_id, "The first tab's reading.")
         self.mark(page, "first tab")
@@ -681,6 +683,111 @@ class ResearchJourneyFailureTests(_JourneyPage):
         self.assertEqual(self.claims(log[since:], "note"), [])
         self.assert_no_unproven_claim(log)
         self.assert_no_unproven_claim(self.log(page))
+
+
+class ResearchNoteReadingTests(_JourneyPage):
+    """A note is read, linked and printed as a text (#2319, #2234, #2327)."""
+
+    def preview(self, page):
+        page.locator(".work-notes-editor-wrap .editor-toolbar button.preview").click()
+        return page.locator(".work-notes-editor-wrap .editor-preview-active")
+
+    def test_a_link_picked_from_the_list_follows_a_new_title(self):
+        server, page, _context = self.start()
+        work_id, target = server.ids["work_a"], server.ids["work_b"]
+        title = server.ids["work_b_title"]
+        self.open_work(page, work_id)
+        self.write_note(page, "")
+        page.locator(".CodeMirror").click()
+        page.keyboard.type("Compare [[" + title[:8].lower())
+        page.locator(".CodeMirror-hints .CodeMirror-hint", has_text=title).click()
+        note = page.evaluate("() => prksGetFocusedTabContext().getResource('workNotes').editor.value()")
+        self.assertEqual(note.strip(), "Compare [[work:%s|%s]]" % (target, title))
+        page.evaluate("() => prksFlushPendingWorkResearchNotes(prksGetFocusedTabContext())")
+        self.wait_server_note(page, work_id, note)
+
+        library_for(server).run(work_commands.update_metadata, target, {"title": "A title given later"})
+        page.reload(wait_until="domcontentloaded")
+        self.open_work(page, work_id)
+        link = self.preview(page).get_by_role("link", name="A title given later")
+        link.click()
+        page.wait_for_function("id => decodeURIComponent(location.hash) === '#/works/' + id", arg=target)
+
+    def printed(self, page):
+        import pymupdf
+
+        with pymupdf.open(stream=page.pdf(format="A4", print_background=True), filetype="pdf") as paper:
+            corner = paper[0].get_pixmap().pixel(5, 5)
+            return paper.page_count, "\n".join(str(sheet.get_text()) for sheet in paper), corner
+
+    def test_paper_gets_the_whole_note_and_nothing_of_the_app(self):
+        server, page, _context = self.start()
+        page.emulate_media(color_scheme="dark")
+        self.open_work(page, server.ids["work_a"])
+        self.write_note(page, "# Reading\n\n" + "\n\n".join("Paragraph %d of the note." % n for n in range(1, 121)))
+        sheets, text, corner = self.printed(page)
+        self.assertGreater(sheets, 2)
+        self.assertIn("Paragraph 1 of", text)
+        self.assertIn("Paragraph 120 of", text)
+        self.assertTrue(text.startswith(server.ids["work_a_title"]), text[:80])
+        self.assertEqual([word for word in ("Folders", "Reminders", "New File", "Settings") if word in text], [])
+        self.assertEqual(corner, (255, 255, 255))
+        # The page is the reader's again.
+        self.assertEqual(page.locator(".work-print").count(), 0)
+        self.assertTrue(page.locator(".CodeMirror").is_visible())
+
+    def test_paper_gets_the_note_before_its_editor_started(self):
+        server, page, _context = self.start()
+        self.open_work(page, server.ids["work_a"])
+        self.write_note(page, "Kept **on the server**.")
+        page.evaluate("() => prksFlushPendingWorkResearchNotes(prksGetFocusedTabContext())")
+        self.wait_server_note(page, server.ids["work_a"], "Kept **on the server**.")
+        # The editor waits for the People list.
+        page.route("**/api/persons*", lambda _route: None)
+        page.reload(wait_until="domcontentloaded")
+        page.locator(".work-detail").wait_for()
+        text = self.printed(page)[1]
+        self.assertEqual(page.locator(".CodeMirror").count(), 0)
+        self.assertIn("Kept on the server.", text)
+
+    def test_paper_gets_only_the_focused_one_of_three_panes(self):
+        server, page, _context = self.start()
+        page.set_viewport_size({"width": 1700, "height": 900})
+        page.evaluate("id => { prksNavigate('#/works/' + id); }", server.ids["work_a"])
+        page.wait_for_selector(".CodeMirror")
+        for number, target in enumerate(("#/people/" + server.ids["person"], "#/folders/" + server.ids["folder"]), 1):
+            page.evaluate("h => { prksNavigate(h, { target: 'tile' }); }", target)
+            page.wait_for_function("n => document.querySelectorAll('.prks-workspace-canvas .prks-tile').length === n",
+                                   arg=number + 1)
+        page.locator(".prks-tile--focused h1, .prks-tile--focused h2", has_text=FOLDER_TITLE).first.wait_for()
+        _sheets, text, _corner = self.printed(page)
+        self.assertTrue(text.startswith(FOLDER_TITLE), text[:80])
+        self.assertNotIn(server.ids["work_a_title"], text)
+        self.assertNotIn("About", text)
+
+    def test_the_look_of_the_preview_applies_at_once_and_stays_on_the_device(self):
+        server, page, _context = self.start()
+        self.open_work(page, server.ids["work_a"])
+        self.write_note(page, "Čitanje. Љубав и њен ђак.")
+        style = "e => { const s = getComputedStyle(e); return [parseFloat(s.fontSize), s.fontFamily.split(',')[0]]; }"
+        before = self.preview(page).evaluate(style)
+        look = page.locator(".prks-notes-look")
+        if not look.is_visible():
+            page.locator(".prks-notes-more").click()
+        look.click()
+        menu = page.get_by_role("group", name="Text of the preview")
+        menu.get_by_role("radio", name="Serif").check()
+        menu.get_by_role("radio", name="Large").check()
+        after = page.locator(".editor-preview-active").evaluate(style)
+        self.assertEqual(after[1], "Georgia")
+        self.assertGreater(after[0], before[0] * 1.1)
+        self.assertEqual(page.locator(".editor-preview-side").evaluate(style), after)
+        page.keyboard.press("Escape")
+        self.assertFalse(menu.is_visible())
+
+        page.reload(wait_until="domcontentloaded")
+        self.open_work(page, server.ids["work_a"])
+        self.assertEqual(self.preview(page).evaluate(style), after)
 
 
 if __name__ == "__main__":

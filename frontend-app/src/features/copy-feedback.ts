@@ -2,7 +2,7 @@ import { computed, onScopeDispose, shallowRef } from 'vue'
 import { t } from '../i18n'
 
 /** Use the same clipboard fallback on LAN and HTTPS. Only the most recent
- * attempt can publish a result. Never keep the copied text in feedback.
+ * attempt can publish a result; every attempt answers with its own. Never keep the copied text in feedback.
  * `message` is for one status region that stays mounted with the view. */
 export function useCopyFeedback(
   copied: () => string = () => t('common.status.copied'),
@@ -19,7 +19,7 @@ export function useCopyFeedback(
     result.value = null
   }
 
-  async function copyText(id: string, text: string): Promise<void> {
+  async function copyText(id: string, text: string): Promise<boolean> {
     clear()
     const attempt = sequence
     let ok = false
@@ -31,9 +31,11 @@ export function useCopyFeedback(
     } catch {
       // Report failure even when the browser refuses both copy methods.
     }
-    if (attempt !== sequence) return
-    result.value = { id, ok }
-    timer = setTimeout(clear, 2500)
+    if (attempt === sequence) {
+      result.value = { id, ok }
+      timer = setTimeout(clear, 2500)
+    }
+    return ok
   }
 
   const message = computed(() => result.value ? (result.value.ok ? copied() : failed()) : '')

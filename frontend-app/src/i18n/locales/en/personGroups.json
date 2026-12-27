@@ -2,7 +2,7 @@
   "index": {
     "unavailable": "Person Groups not available offline",
     "title": "People groups",
-    "new": "New group",
+    "new": "New Group",
     "newEmpty": "New Group",
     "intro": "Organize people into hierarchical groups. A person can belong to multiple groups.",
     "search": "Search groups…",

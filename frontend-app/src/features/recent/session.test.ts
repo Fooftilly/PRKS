@@ -11,10 +11,8 @@ afterEach(() => {
   delete window.prksVueDismissRoute
   delete window.prksWorkBrowseModeToggleHtml
   delete window.prksBindWorkBrowseMode
-  delete window.prksReleaseWorkThumbPreview
   delete window.prksReleaseLazyWorkThumbs
   delete window.prksInitLazyWorkThumbs
-  delete (window as Window & { __prksWorkThumbPreviewSource?: unknown }).__prksWorkThumbPreviewSource
   delete (window as Window & { prksSyncSidebarActive?: unknown }).prksSyncSidebarActive
 })
 
@@ -181,14 +179,8 @@ describe('Recent route bridge', () => {
     expect(secondaryHost.querySelector('[data-work-id="side"]')).not.toBeNull()
   })
 
-  it('releases preview and lazy thumbs while they are still under the Recent root', async () => {
-    const preview = window as Window & { __prksWorkThumbPreviewSource?: Element | null }
+  it('releases lazy thumbs while they are still under the Recent root', async () => {
     const releaseLog: Array<{ id: string | null; connected: boolean; underRecent: boolean }> = []
-    window.prksReleaseWorkThumbPreview = (root) => {
-      const src = preview.__prksWorkThumbPreviewSource
-      if (!src || !root || typeof root.contains !== 'function' || !root.contains(src)) return
-      preview.__prksWorkThumbPreviewSource = null
-    }
     window.prksReleaseLazyWorkThumbs = (root) => {
       const img = root?.querySelector?.('img[data-prks-thumb-lazy]') ?? null
       if (!img || !root || typeof root.contains !== 'function' || !root.contains(img)) return
@@ -214,7 +206,6 @@ describe('Recent route bridge', () => {
     const first = el.querySelector('img[data-prks-thumb-lazy]')
     expect(first?.closest('[data-work-id]')?.getAttribute('data-work-id')).toBe('a')
     expect(inits).toEqual(['a'])
-    preview.__prksWorkThumbPreviewSource = first
     presentRecent({
       owner: pane,
       host: el,
@@ -224,15 +215,11 @@ describe('Recent route bridge', () => {
     })
     await nextTick()
     expect(releaseLog).toContainEqual({ id: 'a', connected: true, underRecent: true })
-    expect(preview.__prksWorkThumbPreviewSource).toBeNull()
     expect(el.querySelector('[data-work-id="b"]')).not.toBeNull()
     expect(el.querySelector('[data-work-id="a"]')).toBeNull()
     expect(inits).toEqual(['a', 'b'])
-    const live = el.querySelector('img[data-prks-thumb-lazy]')
-    preview.__prksWorkThumbPreviewSource = live
     dismissRouteSurface(pane)
     expect(releaseLog).toContainEqual({ id: 'b', connected: true, underRecent: true })
-    expect(preview.__prksWorkThumbPreviewSource).toBeNull()
     expect(el.querySelector('[data-prks-recent-view]')).toBeNull()
     presentRecent({
       owner: pane,

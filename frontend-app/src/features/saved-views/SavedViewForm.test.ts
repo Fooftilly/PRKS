@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PrksApiError } from '../../api/http'
 import SavedViewForm from './SavedViewForm.vue'
 import { savedViewActionMessage, type SavedViewRecords } from './records'
-import { dialogsClosed, provideDialogId, resetDialogsForTest } from '../../modal/dialogs'
+import { beginOpening, dialogsClosed, isDialogDirty, provideDialogId, registerDialog, resetDialogsForTest, showDialog } from '../../modal/dialogs'
 
 interface Harness {
   records: {
@@ -58,7 +58,7 @@ async function clickSave(): Promise<void> {
 beforeEach(() => {
   document.body.innerHTML =
     '<div id="saved-view-modal" class="modal hidden">' +
-    '<div id="saved-view-modal-vue" class="modal-body"></div></div><div id="app"></div>'
+    '<div id="saved-view-modal-vue" class="modal-body"></div><div id="saved-view-modal-footer"></div></div><div id="app"></div>'
   h = {
     records: {
       create: vi.fn(async () => ({ id: 'SV-NEW' })),
@@ -417,6 +417,28 @@ describe('Saved View form', () => {
       expect(status()).toBe('')
       await clickSave()
       expect(h.records.create.mock.calls[1][1]).not.toBe(key)
+    })
+
+    it('compares with the fields of this opening, not with the create it waited for', async () => {
+      let answer: (view: { id: string } | null) => void = () => {}
+      h.records.closeCreate.mockImplementationOnce(() => new Promise((r) => (answer = r)))
+      await leaveUnanswered('Left')
+      const id = 'saved-view-modal'
+      registerDialog(id)
+      window.openModal = () => {
+        shell().classList.remove('hidden')
+        showDialog(id)
+        beginOpening(id)
+      }
+      window.prksOpenSavedViewModal?.({ name: 'Next', definition: { mode: 'all', q: 'y' } })
+      await flush()
+      expect(isDialogDirty(id)).toBe(false)
+      answer(null)
+      await flush()
+      expect(input('saved-view-name').value).toBe('Next')
+      expect(isDialogDirty(id)).toBe(false)
+      await type('saved-view-name', 'Next one')
+      expect(isDialogDirty(id)).toBe(true)
     })
 
     it('reports a left create that PRKS committed', async () => {
