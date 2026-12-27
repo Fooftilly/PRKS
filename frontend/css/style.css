@@ -893,6 +893,15 @@ body {
     scrollbar-width: thin;
 }
 
+/* The phone top bar has room for a line, not for a gap, and this line would not show on its fill. */
+@media (max-width: 900px) {
+    #prks-top-ribbon :focus-visible { outline-offset: 0; }
+    #prks-top-ribbon .prks-btn--primary:focus-visible {
+        outline-color: var(--text-inverse);
+        outline-offset: -4px;
+    }
+}
+
 /* These reach the edge that clips them. */
 :is(#prks-workspace-new-tab, .work-detail .prks-nav-back, .work-notes-toggle-btn):focus-visible {
     outline-offset: -4px;
@@ -3152,7 +3161,7 @@ body.prks-workspace-dragging * {
     #prks-top-ribbon #prks-ribbon-new-file {
         min-height: 44px;
     }
-    #prks-top-ribbon { padding-block: var(--space-xs); }
+    #prks-top-ribbon { padding-block: 2px; }
     #prks-top-ribbon + .prks-workspace-tabs-shell { top: 49px; }
     #app-container > .prks-quick-nav { display: flex; }
 }

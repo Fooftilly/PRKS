@@ -330,8 +330,8 @@ class AppShellAndNavigationTests(_BrowserE2E):
         _expand_research(page)
         page.locator('#prks-nav-research-children a.nav-link[href="#/concepts"]').click()
         page.wait_for_function("() => location.hash === '#/concepts'")
-        page.locator("h1", has_text="Concepts").wait_for()
-        page.locator('#prks-nav-research-children a.nav-link[href="#/graph"]').click()
+        page.locator(".prks-page-title", has_text="Concepts").wait_for()
+        page.locator('#sidebar .nav-menu a.nav-link[href="#/graph"]').click()
         page.wait_for_function("() => location.hash === '#/graph' || location.hash.indexOf('#/graph?') === 0")
         page.locator("h1", has_text="Research Graph").wait_for()
 
