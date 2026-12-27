@@ -71,6 +71,15 @@ describe('a long file list', () => {
     expect(workListsIn(document.body)).toEqual([])
   })
 
+  it('names the lists of a page in their order on it, also when an earlier one mounts later', () => {
+    const later = list()
+    const earlier = list()
+    document.body.prepend(earlier.element)
+    expect(workListsIn(document.body).map((found) => earlier.element.contains(found.el))).toEqual([true, false])
+    earlier.unmount()
+    later.unmount()
+  })
+
   it('tells the page once when a list that it waits for is there', async () => {
     const come = vi.fn((found: WorkList) => found.draw(100))
     onWorkList(document.body, come)
