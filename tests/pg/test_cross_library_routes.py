@@ -561,6 +561,9 @@ NOT_LIBRARY_INPUTS: dict[str, dict[str, str]] = {
         name: "an envelope field: tests/pg/test_cross_library_sync.py sends every operation's ids"
         for name in ("body.op_id", "body.device_id", "body.entity_id")},
     "GET /api/projects/references": {"query.type": "the record type vocabulary"},
+    "POST /api/backups/bring-back": {
+        "body.entries[].id": "an entry of the uploaded archive, which must be the caller's Library's: "
+                             "tests/pg/test_bring_back.py"},
     "POST /api/client-errors": {"body.request_id": "the browser's own request id, stored nowhere"},
     "POST /api/request-outcomes/{request_key}/close": {"path.request_key": _REQUEST_KEY},
     "POST /api/works": {"body.provider_id": "the video provider's id of the video"},
