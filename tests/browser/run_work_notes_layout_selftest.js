@@ -334,8 +334,12 @@ function runLayoutModeMatrix() {
     assertEq('default notes width follows the pane', wsL._vars['--work-notes-width'], '304px');
     assertEq('wide sidecar has a readable minimum', sandbox.prksClampWorkNotesSideWidth(wsL, wsL._handle, 160), 280);
     assertEq('saved width wins over the default', sandbox.prksWorkNotesPreferredWidth(wsL, '360'), 360);
-    assertEq('a saved width below the minimum becomes the minimum', sandbox.prksWorkNotesPreferredWidth({ clientWidth: 1600 }, '160'), 280);
-    assertEq('large default leaves room for the PDF', sandbox.prksWorkNotesPreferredWidth({ clientWidth: 1600 }, null), 420);
+    const paneOf = shown => ({ clientWidth: 1600, querySelector: selector => (selector === shown ? {} : null) });
+    assertEq('a saved width below the minimum becomes the minimum', sandbox.prksWorkNotesPreferredWidth(paneOf(null), '160'), 280);
+    assertEq('large default leaves room for the PDF', sandbox.prksWorkNotesPreferredWidth(paneOf(null), null), 420);
+    const video = paneOf('.work-video-pane');
+    video.clientWidth = 1200;
+    assertEq('notes beside a video start narrower', sandbox.prksWorkNotesPreferredWidth(video, null), 360);
     assertEq('drag limit matches the largest restorable width', sandbox.prksClampWorkNotesSideWidth(wsL, wsL._handle, 700), 600);
     assert('stacked wide uses side sidecar', wsL._classes.has('work-workspace--side'));
     assert('stacked wide does not use drawer', !wsL._classes.has('work-workspace--notes-drawer'));

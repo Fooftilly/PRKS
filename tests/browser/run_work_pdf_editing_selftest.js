@@ -420,7 +420,7 @@ async function aReplacementViewerKeepsTheControlsOfTheReader() {
             assert.deepEqual(viewer.labels, ['i', 'ii']);
             viewer.options.onPageLabelsRequest({ pageNumber: 3 });
             assert.deepEqual(opened.pop(), [WORK, 3]);
-            assert.equal(await viewer.options.onPassageCaptureRequest()({ text: ['words'] }), true);
+            assert.equal(await viewer.options.onPassageCaptureRequest()({ text: 'words' }), true);
             assert.deepEqual(captured.pop(), [WORK, 'AS-2'], 'a capture names the document the reader shows');
         }
     });

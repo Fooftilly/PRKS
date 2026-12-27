@@ -2618,11 +2618,11 @@ function prksWorkWorkspaceIsNarrow(width) {
 const PRKS_FILE_NOTES_PREF_KEY = 'prks.ui.fileNotes';
 const PRKS_WORK_NOTES_COLLAPSED_PREFIX = 'prks.workNotesCollapsed.';
 
-/** The choice for this file, else the layout of this device. A small window starts with the file alone. */
-function prksWorkNotesStartCollapsed(workId) {
+/** The choice for this file, else the layout of this device. In a small window open notes cover a PDF, but they stand under a video. */
+function prksWorkNotesStartCollapsed(workId, kind) {
     const own = prksReadWorkLayoutPref(PRKS_WORK_NOTES_COLLAPSED_PREFIX + workId);
     if (own != null) return own === '1';
-    return prksIsSmallScreen() || prksReadWorkLayoutPref(PRKS_FILE_NOTES_PREF_KEY) === 'closed';
+    return (prksIsSmallScreen() && kind !== 'video') || prksReadWorkLayoutPref(PRKS_FILE_NOTES_PREF_KEY) === 'closed';
 }
 window.prksWorkNotesStartCollapsed = prksWorkNotesStartCollapsed;
 
@@ -2701,6 +2701,9 @@ function prksShowWorkNotes(ws, notes) {
 }
 
 function prksForgetWorkNotesChoices() {
+    for (const key of prksUnsavedLayoutPrefs.keys()) {
+        if (key.startsWith(PRKS_WORK_NOTES_COLLAPSED_PREFIX)) prksUnsavedLayoutPrefs.delete(key);
+    }
     try {
         Object.keys(localStorage)
             .filter((key) => key.startsWith(PRKS_WORK_NOTES_COLLAPSED_PREFIX))
@@ -2742,7 +2745,9 @@ function prksWorkNotesPreferredWidth(ws, saved) {
     const width = Number.parseInt(saved, 10);
     if (Number.isFinite(width) && width >= PRKS_NOTES_SIDE_MIN && width <= 600) return width;
     if (Number.isFinite(width) && width > 0 && width < PRKS_NOTES_SIDE_MIN) return PRKS_NOTES_SIDE_MIN;
-    return Math.max(PRKS_NOTES_SIDE_MIN, Math.min(420, Math.round(ws.clientWidth * 0.38)));
+    // The size of a video follows the width of its column.
+    const share = ws.querySelector('.work-video-pane') ? 0.3 : 0.38;
+    return Math.max(PRKS_NOTES_SIDE_MIN, Math.min(420, Math.round(ws.clientWidth * share)));
 }
 
 function prksClampWorkNotesSideWidth(ws, handle, px) {

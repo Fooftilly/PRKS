@@ -205,7 +205,7 @@ export async function mountWorkDetail(
     if (!isCurrent()) return
     presentWorkResearchNotes(ctx, current)
     const workspace = contentDiv.querySelector('.work-workspace')
-    if (workspace && classic('prksWorkNotesStartCollapsed')?.(String(current.id ?? ''))) workspace.classList.add('work-workspace--notes-collapsed')
+    if (workspace && classic('prksWorkNotesStartCollapsed')?.(String(current.id ?? ''), described.kind)) workspace.classList.add('work-workspace--notes-collapsed')
     classic('setupWorkNotesSplitResize')?.(ctx, current.id)
     classic('setupWorkNotesCollapseToggle')?.(ctx, current.id)
     contentDiv.querySelectorAll('.prks-person-chip').forEach((el) => {

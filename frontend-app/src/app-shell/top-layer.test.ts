@@ -109,4 +109,11 @@ describe('the topmost layer of the page', () => {
     document.querySelector('.work-workspace')!.classList.add('work-workspace--notes-collapsed')
     expect(topLayer()).toBeNull()
   })
+
+  it('leaves the notes under a video to the page', () => {
+    small(true)
+    document.body.innerHTML = `<div class="prks-tile--main"><div class="work-workspace work-workspace--notes-drawer">
+      <div class="work-video-pane"></div></div></div>`
+    expect(topLayer()).toBeNull()
+  })
 })

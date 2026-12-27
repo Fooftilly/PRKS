@@ -141,6 +141,12 @@ class PublisherTests(ServerApiTestCase):
         self.assertEqual((status, missing["error"]), (404, "alias not found"))
         self.assertEqual(self.publishers("DELETE", f"/api/publishers/{quoted}"), (200, {"status": "deleted"}))
 
+    def test_a_publisher_that_a_work_uses_is_not_deleted(self) -> None:
+        _, created = self.publishers("POST", "/api/publishers", {"name": "UsedApiPublisher"})
+        self.create_work("UsedPublisherWork", publisher="usedapipublisher")
+        self.assertEqual(self.publishers("DELETE", f"/api/publishers/{created['id']}"),
+                         (409, {"error": "A file uses this publisher.", "code": "publisher_in_use"}))
+
     def test_wrong_types_are_refused_and_domain_messages_are_kept(self) -> None:
         for payload in ({"name": 7}, {}):
             status, body = self.publishers("POST", "/api/publishers", payload, schema_valid=False)

@@ -176,9 +176,12 @@ DEFAULT_E2E_MODULES = (
     "tests.e2e.test_person_edit_offline",
     "tests.e2e.test_modal_lifecycle",
     "tests.e2e.test_page_states",
+    "tests.e2e.test_work_video",
     "tests.e2e.test_wait_for_async",
     # Undo of a change to files, also offline (#2330).
     "tests.e2e.test_undo_changes",
+    # The status of an open file with one click (#588).
+    "tests.e2e.test_work_status",
     # PG-C1 flows: restore through Settings, the Processing upload queue, the
     # Research-ACK fence.
     "tests.e2e.test_postgres_library_flows",

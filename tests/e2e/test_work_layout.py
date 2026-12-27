@@ -197,6 +197,45 @@ class WorkLayoutTests(unittest.TestCase):
         page.get_by_role("tab", name=WORK_B_TITLE).click()
         self.expect_layout("Read + notes")
 
+    def test_the_details_button_is_the_newer_choice_after_a_layout(self):
+        from playwright.sync_api import expect
+
+        page = self.start()
+        self.layouts.get_by_role("button", name="Read + notes").click()
+        self.layouts.get_by_role("button", name="Everything").click()
+        page.evaluate("id => { prksNavigate('#/people/' + id); }", self.server.ids["person"])
+        page.locator(".person-profile__summary").wait_for()
+        self.button.click()
+        self.open("work_b", WORK_B_TITLE)
+        expect(self.panel).to_be_hidden()
+
+    def test_layouts_work_when_the_browser_refuses_to_store_them(self):
+        from playwright.sync_api import expect
+
+        page = self.start()
+        page.evaluate("""() => {
+            const refuse = () => { throw new DOMException('no storage', 'QuotaExceededError'); };
+            Storage.prototype.setItem = refuse;
+            Storage.prototype.removeItem = refuse;
+        }""")
+        self.layouts.get_by_role("button", name="Read", exact=True).click()
+        self.expect_layout("Read")
+        self.open("work_b", WORK_B_TITLE)
+        self.expect_layout("Read")
+        self.layouts.get_by_role("button", name="Read + notes").click()
+        self.expect_layout("Read + notes")
+        self.button.click()
+        expect(self.panel).to_be_visible()
+
+    def test_f8_does_not_reach_the_file_under_the_command_palette(self):
+        page = self.start()
+        page.keyboard.press("Control+k")
+        page.locator(".prks-command-palette").wait_for()
+        page.keyboard.press("F8")
+        page.keyboard.press("Escape")
+        page.locator(".prks-command-palette").wait_for(state="hidden")
+        self.expect_layout("Everything")
+
     def test_in_split_view_the_layout_is_for_the_focused_pane(self):
         page = self.start()
         page.evaluate("id => prksNavigate('#/works/' + id, { target: 'tile' })", self.server.ids["work_b"])

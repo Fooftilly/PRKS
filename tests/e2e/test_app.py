@@ -4460,14 +4460,6 @@ class WorkDetailsPolishTests(_BrowserE2E):
         panel.locator(".card-title", has_text=WORK_A_TITLE).wait_for()
         focused = "sel => { const el = document.activeElement; return !!el && el.matches(sel); }"
 
-        status = panel.locator(".work-status-shortcut")
-        self.assertTrue(status.get_attribute("title"))
-        self.assertIn("Edit status", status.inner_text())
-        status.click()
-        page.wait_for_function(
-            focused, arg='[data-prks-role="work-status-editor"] [aria-checked="true"]')
-        panel.locator(".work-meta-editor__sticky-actions").get_by_role("button", name="Close", exact=True).click()
-
         people = panel.get_by_role("button", name="Manage relationships", exact=True)
         people.click()
         page.wait_for_function(focused, arg="#panel-content .work-link-person-btn:enabled")

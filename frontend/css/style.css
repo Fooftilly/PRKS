@@ -2829,16 +2829,42 @@ body.prks-workspace-dragging * {
 }
 
 .prks-work-video-frame {
-    width: 100%;
-    height: 100%;
+    flex: 0 1 auto;
+    min-height: 0;
+    display: flex;
+    justify-content: center;
     padding: var(--space-md);
 }
 
 .prks-work-video-frame iframe {
     width: 100%;
-    height: 100%;
+    max-height: 100%;
+    aspect-ratio: 16 / 9;
     border: 0;
     background: var(--surface);
+}
+
+.work-video-pane__offline {
+    padding-inline: var(--space-md);
+    overflow: auto;
+    background: var(--surface);
+}
+
+.work-video-pane .work-video-pane__offline .prks-picture-state__body {
+    gap: var(--space-md);
+    padding-block: var(--space-lg);
+}
+
+.work-video-original {
+    display: inline-flex;
+    align-items: center;
+    font-size: var(--text-sm);
+}
+
+@media (any-pointer: coarse) {
+    .work-video-original {
+        min-height: 44px;
+    }
 }
 
 .prks-panel-heading-row {
@@ -4903,6 +4929,13 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     padding: var(--space-xs) var(--space-md);
 }
 
+.tags-page-alias-modal__actions {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: var(--space-xs);
+}
+
 .tags-page-alias-modal .tags-page-alias-modal__body {
     padding: var(--space-md);
 }
@@ -5028,16 +5061,6 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
 .tags-page-alias-add__submit:hover {
     border-color: var(--accent);
     color: var(--accent-text);
-}
-
-.tags-page-alias-delete {
-    margin-top: var(--space-lg);
-    padding-top: var(--space-md);
-    border-top: 1px solid var(--border);
-}
-
-.tags-page-alias-delete .prks-btn--danger {
-    width: 100%;
 }
 
 .tag {
@@ -12676,8 +12699,126 @@ textarea[data-prks-autosize="1"] {
     padding-inline: var(--space-xs);
 }
 
+/* The status opens over its own row: the right edge stays, and nothing else moves. */
+.work-status-control {
+    --work-status-cell: 34px;
+    position: relative;
+    margin-left: auto;
+}
+
+.work-status-control .work-status-shortcut {
+    transition: opacity var(--duration-fast) var(--ease-standard);
+}
+
+.work-status-control--open .work-status-shortcut {
+    opacity: 0;
+}
+
+.card-heading-row > .meta-row:has(+ .work-status-control) {
+    transition: opacity var(--duration-fast) var(--ease-standard);
+}
+
+.card-heading-row > .meta-row:has(+ .work-status-control--open) {
+    opacity: 0;
+}
+
+.work-status-control__row {
+    position: absolute;
+    z-index: 1;
+    top: 50%;
+    right: 0;
+    display: grid;
+    grid-template-columns: repeat(5, var(--work-status-cell));
+    transform: translateY(-50%);
+    background: var(--surface-inset);
+    box-shadow: inset 0 0 0 1px var(--border);
+    border-radius: var(--radius-sm);
+}
+
+.work-status-control__choice {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    height: var(--control-height-sm);
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+}
+
+.work-status-control__choice:hover {
+    color: var(--text-primary);
+}
+
+.work-status-control__choice:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+}
+
+.work-status-control__mark {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: var(--work-status-cell);
+    transform: translateX(calc(var(--at) * 100%));
+    border: 1px solid var(--mark-border);
+    border-radius: var(--radius-sm);
+    background: var(--mark-fill);
+    transition: transform 150ms var(--ease-out-soft), background-color 150ms var(--ease-standard), border-color 150ms var(--ease-standard);
+}
+
+.work-status-control [data-status="Not Started"] { --mark-fill: var(--status-not-started); --mark-border: var(--status-not-started-border); --mark-text: var(--status-not-started-text); }
+.work-status-control [data-status="Planned"] { --mark-fill: var(--status-planned); --mark-border: var(--status-planned-border); --mark-text: var(--status-planned-text); }
+.work-status-control [data-status="In Progress"] { --mark-fill: var(--status-progress); --mark-border: var(--status-progress-border); --mark-text: var(--status-progress-text); }
+.work-status-control [data-status="Completed"] { --mark-fill: var(--status-completed); --mark-border: var(--status-completed-border); --mark-text: var(--status-completed-text); }
+.work-status-control [data-status="Paused"] { --mark-fill: var(--status-paused); --mark-border: var(--status-paused-border); --mark-text: var(--status-paused-text); }
+
+.work-status-control__choice[data-status] {
+    color: var(--mark-text);
+}
+
+.work-status-control__name {
+    position: absolute;
+    z-index: 1;
+    right: calc((4.5 - var(--at)) * var(--work-status-cell));
+    bottom: calc(50% + var(--work-status-cell) / 2 + var(--space-xs));
+    transform: translateX(50%);
+    padding: var(--space-xs) var(--space-sm);
+    border-radius: var(--radius-sm);
+    background: var(--text-primary);
+    color: var(--surface);
+    font-size: var(--text-xs);
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+.work-status-control-enter-active {
+    animation: work-status-open 250ms var(--ease-out-soft);
+}
+
+/* The mark slides first, then the row closes. */
+.work-status-control-leave-active {
+    pointer-events: none;
+    animation: work-status-close 400ms var(--ease-standard) forwards;
+}
+
+@keyframes work-status-open {
+    from { clip-path: inset(0 0 0 calc(100% - var(--work-status-closed))); }
+    to { clip-path: inset(0); }
+}
+
+@keyframes work-status-close {
+    0%, 38% { clip-path: inset(0); opacity: 1; }
+    80% { opacity: 1; }
+    100% { clip-path: inset(0 0 0 calc(100% - var(--work-status-closed))); opacity: 0; }
+}
+
 @media (max-width: 900px), (any-pointer: coarse) {
     .work-status-shortcut { min-height: 44px; }
+    .work-status-control { --work-status-cell: 44px; }
+    .work-status-control__choice { height: 44px; }
 }
 
 .prks-work-folder-card--compact {
@@ -14169,6 +14310,18 @@ textarea[data-prks-autosize="1"] {
     background: var(--surface);
 }
 
+/* A video leaves room, so expanded Notes stand under it instead of over it. */
+.document-view--work .work-workspace--notes-drawer:not(.work-workspace--notes-collapsed) .work-pdf-pane.work-video-pane {
+    flex: 0 1 auto;
+}
+
+.document-view--work .work-workspace--notes-drawer:not(.work-workspace--notes-collapsed):has(.work-video-pane) .work-notes-pane:not([data-notes-keyboard]) {
+    position: relative;
+    flex: 1 1 160px;
+    height: auto;
+    max-height: none;
+}
+
 /* An open PDF toolbar menu reaches over the Research Notes and annotation drawers. */
 .document-view--work .prks-pdf-toolbar:has(.prks-pdf-toolbar__menu) {
     z-index: calc(var(--z-overlay) + 1);
@@ -14523,6 +14676,17 @@ textarea[data-prks-autosize="1"] {
     font-size: var(--text-xs);
     color: var(--text-secondary);
     line-height: 1.5;
+}
+
+/* The status line of a Details editor: its text arrives after the first paint. */
+[data-folder-tag-sync],
+[data-work-tag-sync],
+[data-prks-role="work-people-sync"],
+[data-prks-role="work-identity-sync"],
+[data-prks-role="work-status-sync"],
+[data-prks-role="work-source-sync"],
+[data-prks-role="work-bib-sync"] {
+    min-height: 1lh;
 }
 
 .meta-row--hint {

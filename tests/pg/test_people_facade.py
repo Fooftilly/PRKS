@@ -1050,6 +1050,13 @@ class AnswerTests(AnswerAssertions, PeopleFacadeTestCase):
         self.assertIs(publisher_commands.delete_alias(self.db, self.ctx, verso, "Verso Books"), False)
         self.assertIs(publisher_commands.delete_alias(self.db, self.ctx, verso, "  "), False)
         publisher_commands.add_alias(self.db, self.ctx, verso, "Verso Books")
+        with self.assertRaises(publisher_commands.PublisherInUse):
+            publisher_commands.delete(self.db, self.ctx, verso)
+        self.sql("UPDATE prks.manifestations SET publisher = 'Verso Books' WHERE publisher <> ''")
+        with self.assertRaises(publisher_commands.PublisherInUse):
+            publisher_commands.delete(self.db, self.ctx, verso)
+        self.assertEqual(publisher_commands.in_use(self.db, self.ctx)[1]["aliases"], ["Verso Books"])
+        self.sql("UPDATE prks.manifestations SET publisher = 'Unknown'")
         self.assertIsNone(publisher_commands.delete(self.db, self.ctx, verso))
         self.assertIsNone(publisher_commands.delete(self.db, self.ctx, verso))
         # The alias went with its publisher, so another may take it.

@@ -309,6 +309,7 @@ FEATURES = {
         ),
         "selectors": (
             "tests.e2e.test_work_layout",
+            "tests.e2e.test_work_video",
             "tests.e2e.test_app.WorkDetailsPolishTests",
             "tests.e2e.test_app.RightPanelNavigationOwnershipTests",
             "tests.e2e.test_app.PdfPersistenceTests",
@@ -364,6 +365,7 @@ FEATURES = {
             "tests.e2e.test_progress_route_surface",
             "tests.e2e.test_search_saved_views_route_surface",
             "tests.e2e.test_undo_changes",
+            "tests.e2e.test_work_status",
         ),
     },
     "projects": {
