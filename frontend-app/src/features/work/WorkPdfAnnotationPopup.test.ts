@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
 import { h, render } from 'vue'
+import { readOnly } from '../library-role/role'
 import WorkPdfAnnotationPopup from './WorkPdfAnnotationPopup.vue'
 
 const state = {
@@ -154,6 +155,28 @@ describe('annotation popup escape', () => {
     await field.trigger('keydown', { key: 'Enter', metaKey: true })
     const save = ['New comment', { generation: 1, annId: 'A', epoch: 1 }]
     expect(saves).toEqual([save, save])
+  })
+
+  it('keeps the text of a former Editor without an action that changes the annotation', async () => {
+    const saved: string[] = []
+    const wrapper = mount(WorkPdfAnnotationPopup, {
+      props: {
+        state, tabId: 'tab-a', anchor: () => null, boundary: () => null,
+        onSave: (text: string) => { saved.push(text) }, onClose: () => {}, onDelete: () => {}, onPassage: () => {},
+      },
+    })
+    const text = wrapper.get<HTMLTextAreaElement>('textarea')
+    await text.setValue('Typed before')
+    expect(wrapper.findAll('button')).toHaveLength(4)
+    readOnly.value = true
+    await flushPromises()
+    expect(wrapper.findAll('button').map((button) => button.attributes('aria-label') ?? button.text())).toEqual(['Cancel'])
+    expect(text.element.value).toBe('Typed before')
+    expect(text.element.readOnly).toBe(true)
+    await text.trigger('keydown', { key: 'Enter', ctrlKey: true })
+    expect(saved).toEqual([])
+    readOnly.value = false
+    wrapper.unmount()
   })
 
   it('closes only the popup whose textarea received Escape', async () => {

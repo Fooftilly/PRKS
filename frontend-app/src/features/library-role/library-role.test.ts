@@ -165,6 +165,27 @@ describe('the role of the account', () => {
     expect(field.element.value).toBe('Typed')
   })
 
+  it('sends no form by Enter when its save is hidden', async () => {
+    const at = page('editor')
+    role.registerLibraryRole(window)
+    await flushPromises()
+    const sent = vi.fn((event: Event) => { event.preventDefault() })
+    const form = document.createElement('form')
+    form.innerHTML = '<input><button type="submit">Save</button>'
+    form.addEventListener('submit', sent)
+    document.body.append(form)
+    const save = form.querySelector('button')!
+    save.checkVisibility = () => window.prksLibraryReadOnly?.() !== true
+    form.requestSubmit()
+    expect(sent).toHaveBeenCalledOnce()
+    await at.become('reader')
+    form.requestSubmit()
+    expect(sent).toHaveBeenCalledOnce()
+    save.remove()
+    form.requestSubmit()
+    expect(sent).toHaveBeenCalledTimes(2)
+  })
+
   it('loads the page of a hidden tab again when it is chosen, unless its note is not saved', async () => {
     const at = page('editor')
     const editor = { codemirror: { setOption: vi.fn() }, value: () => 'Mine', isPreviewActive: () => false, togglePreview: vi.fn() }

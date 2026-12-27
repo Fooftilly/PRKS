@@ -121,10 +121,20 @@ function follow(refresh: boolean): void {
   turn = turn.then(() => followOnce(refresh))
 }
 
+/** Enter still submits a form whose Save button the read-only rule hides. */
+function holdHiddenSave(event: Event): void {
+  if (!readOnly.value || !(event.target instanceof HTMLFormElement)) return
+  const save = event.target.querySelector('button[type="submit"]')
+  if (!save || save.checkVisibility?.() !== false) return
+  event.preventDefault()
+  event.stopImmediatePropagation()
+}
+
 export function registerLibraryRole(target: Window): void {
   const scope = target.prksBrowserScope
   if (!scope?.subscribe || !scope.resolve) return
   target.prksApplyNotesRole = applyNotesRole
+  target.document.addEventListener('submit', holdHiddenSave, true)
   scope.subscribe((event) => {
     if (event?.type === 'role') follow(true)
   })
