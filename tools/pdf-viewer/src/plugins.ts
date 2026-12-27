@@ -13,6 +13,7 @@ import type { ReaderZoom, ViewerSrc } from './types';
 import { PRKS_TOOL_DEFAULTS } from './markup';
 import { prksTextPlugin } from './text-plugin';
 import { prksSyncPlugin } from './sync-plugin';
+import { prksMarkupPlugin } from './markup-plugin';
 
 /**
  * Every engine file comes from the viewer's own asset folder. Explicit
@@ -44,12 +45,13 @@ export async function srcToOpenInput(src: ViewerSrc): Promise<OpenInput> {
     return { kind: 'bytes', bytes: new Uint8Array(await src.arrayBuffer()) };
 }
 
-export function buildPlugins(initialZoom: ReaderZoom) {
+export function buildPlugins(initialZoom: ReaderZoom, author: string | null) {
     return [
         stagePlugin({ zoom: typeof initialZoom === 'number' ? { level: initialZoom } : { mode: initialZoom === 'auto' ? 'fit-width' : initialZoom }, scrollBehavior: 'instant', scrollChaining: false }),
         renderPlugin(),
         interactionPlugin(),
         selectionPlugin(),
+        prksMarkupPlugin(author),
         annotationPlugin({
             tools: [
                 { id: 'highlight', defaults: PRKS_TOOL_DEFAULTS.highlight },
