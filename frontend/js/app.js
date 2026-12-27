@@ -575,7 +575,7 @@ function prksRepaintAfterUndo() {
         if (!route || !route.canonicalHash || PRKS_UNDO_ROUTES.indexOf(route.name) === -1) return;
         const editing = Object.keys(ctx.ui || {}).filter(key => key.endsWith('Editing') && ctx.ui[key] === true);
         if (route.name === 'playlist-detail') void prksReloadPlaylistDetail(ctx, route.params.playlistId);
-        else if (editing.some(key => key !== 'personGroupMembersEditing')) return;
+        else if (editing.some(key => key !== 'personGroupMembersEditing') || window.prksTabHasUnsavedEdit?.(String(ctx.tabId))) return;
         else if (route.name === 'person-group-detail') void prksRerenderPersonGroupDetail(ctx, route.params.groupId);
         else void prksRenderTabRoute(ctx, route.canonicalHash, { leaveApproved: true, internalRefresh: true });
     });
