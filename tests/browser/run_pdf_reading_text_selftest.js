@@ -9,6 +9,7 @@ const modulePath = path.join(rootDir, 'tools/pdf-viewer/src/reading-text.ts');
 
 const runner = `
 import { readingText } from ${JSON.stringify(modulePath)};
+import { charRangesUnder } from ${JSON.stringify(path.join(rootDir, 'tools/pdf-viewer/src/passage-selection.ts'))};
 const rows = [];
 const check = (name, got, want) => rows.push({ name, got, want });
 
@@ -133,6 +134,10 @@ const whole = page(first);
 const from = 'The harbour '.length;
 check('a part of a paragraph reads like the whole one',
     readingText([{ page: whole, ranges: [{ start: from, count: 80 }] }]).startsWith('records were kept by a small number of clerks'), true);
+const cut = page(lines(['The harbour clerks understood the consti-', 'tution of the old port and its rules.']));
+check('text under rectangles reads like the selected text',
+    readingText([{ page: cut, ranges: charRangesUnder(cut.charCount, cut.charQuad, [[0, -5, 700, 100]]) }]),
+    'The harbour clerks understood the constitution of the old port and its rules.');
 check('characters in separate ranges keep their order',
     readingText([{ page: page(lines(['one two three four', 'five six seven', 'eight nine'])),
         ranges: [{ start: 0, count: 3 }, { start: 8, count: 5 }, { start: 36, count: 5 }] }]), 'one three\\neight');

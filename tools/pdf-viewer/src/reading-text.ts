@@ -21,6 +21,9 @@ type Line = {
     /** The characters from `start` up to `end`, without the line break. */
     start: number;
     end: number;
+    /** The first character one can see, and the place after the last one. */
+    from: number;
+    to: number;
     text: string;
     /** The engine took a hyphen away at the end of this line. */
     hyphen: boolean;
@@ -78,6 +81,8 @@ function lineOf(page: PageChars, start: number, end: number, hyphen: boolean): L
     let spaced = false;
     let words = 0;
     let firstWord = 0;
+    let from = end;
+    let to = start;
     for (let index = start; index < end; index += 1) {
         const char = page.charText(index);
         text += char;
@@ -87,6 +92,8 @@ function lineOf(page: PageChars, start: number, end: number, hyphen: boolean): L
         }
         const quad = page.charQuad(index);
         if (!quad) continue;
+        from = Math.min(from, index);
+        to = index + 1;
         if (!along) {
             const x = quad.upperRight.x - quad.upperLeft.x;
             const y = quad.upperRight.y - quad.upperLeft.y;
@@ -106,7 +113,7 @@ function lineOf(page: PageChars, start: number, end: number, hyphen: boolean): L
     if (!along || !text.trim()) return null;
     const height = median(boxes.map((box) => box.bottom - box.top));
     return {
-        start, end, text, hyphen, along, height, firstWord,
+        start, end, from, to, text, hyphen, along, height, firstWord,
         left: Math.min(...boxes.map((box) => box.left)),
         right: Math.max(...boxes.map((box) => box.right)),
         top: median(boxes.map((box) => box.top)),
@@ -364,6 +371,6 @@ function separatorBetween(last: { page: Page; at: number; end: number }, page: P
     if (last.at === at) return ' ';
     if (last.at + 1 !== at) return '\n';
     const separator = page.separators[last.at];
-    const whole = last.end === page.lines[last.at].end && start === page.lines[at].start;
+    const whole = last.end >= page.lines[last.at].to && start <= page.lines[at].from;
     return whole || separator.trim() !== separator ? separator : ' ';
 }
