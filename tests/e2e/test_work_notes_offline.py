@@ -571,6 +571,21 @@ class NewestNoteTests(_WorkNotesPage, unittest.TestCase):
     STATUS = '[data-prks-role="editor-status"]'
     REMINDERS = '.prks-private-notes-input'
 
+    # The text at the top of the field and how far it is scrolled past the start of its line.
+    TOP_LINE = """s => {
+        const field = document.querySelector(s);
+        const copy = field.cloneNode(false);
+        copy.style.cssText = `position:absolute;height:0;min-height:0;width:${field.offsetWidth}px`;
+        field.after(copy);
+        const height = text => { copy.value = text; return copy.scrollHeight; };
+        const lines = field.value.split('\\n');
+        let at = 0;
+        while (at < lines.length - 1 && height(lines.slice(0, at + 1).join('\\n') + '\\n') - height('') <= field.scrollTop) at += 1;
+        const start = at ? height(lines.slice(0, at).join('\\n') + '\\n') - height('') : 0;
+        copy.remove();
+        return [lines[at], Math.round(field.scrollTop - start)];
+    }"""
+
     def other_window(self, page, context):
         other = context.new_page()
         other.goto(page.url, wait_until='domcontentloaded')
@@ -666,6 +681,19 @@ class NewestNoteTests(_WorkNotesPage, unittest.TestCase):
         page.wait_for_function("([s, t]) => document.querySelector(s).value === t",
                                arg=[self.REMINDERS, 'Call Ana.\nReturn the book.'])
         self.assertEqual(page.evaluate(place, self.REMINDERS), 'the book.')
+
+        # The line at the top stays there when lines come in and go above it.
+        lines = ['Line %d' % n for n in range(40)]
+        for text in (lines, ['New line'] * 3 + ['word ' * 60] + lines, lines[5:]):
+            top = page.evaluate(self.TOP_LINE, self.REMINDERS)
+            self.other_device_writes_reminder(server, work, '\n'.join(text))
+            self.look(page)
+            page.wait_for_function("([s, t]) => document.querySelector(s).value === t", arg=[self.REMINDERS, '\n'.join(text)])
+            if text is lines:
+                page.evaluate("s => { const f = document.querySelector(s); f.scrollTop = 300; }", self.REMINDERS)
+            else:
+                self.assertEqual(page.evaluate(self.TOP_LINE, self.REMINDERS), top)
+        self.assertEqual(page.locator(self.REMINDERS).evaluate('field => field.parentElement.querySelectorAll("textarea").length'), 1)
 
         self.offline(page, context)
         self.other_device_writes_research(server, work, 'Written while this window was offline.')

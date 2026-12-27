@@ -2847,6 +2847,35 @@ function prksRetireCleanPrivateNote(family, ctx, id, text) {
 }
 
 /** Another window or device saved these Reminders: a field without own changes takes that text. */
+/** Lets `use` ask how far below the top of the field a line starts, for any text at the field's width. */
+function prksWithReminderLineTops(field, use) {
+    const copy = field.cloneNode(false);
+    copy.removeAttribute('id');
+    copy.classList.add('prks-private-notes-input--measure');
+    copy.style.setProperty('--measure-width', field.offsetWidth + 'px');
+    field.after(copy);
+    const height = text => { copy.value = text; return copy.scrollHeight; };
+    const empty = height('');
+    try { return use((text, at) => height(text.slice(0, at)) - empty); } finally { copy.remove(); }
+}
+
+/** The scroll position that keeps the line at the top of the field there after `changes`. */
+function prksReminderScrollAfter(field, before, changes, top) {
+    if (!top) return 0;
+    return prksWithReminderLineTops(field, lineTop => {
+        const starts = [0];
+        for (let at = before.indexOf('\n'); at !== -1; at = before.indexOf('\n', at + 1)) starts.push(at + 1);
+        let low = 0;
+        for (let high = starts.length - 1; low < high;) {
+            const middle = Math.ceil((low + high) / 2);
+            if (lineTop(before, starts[middle]) <= top) low = middle;
+            else high = middle - 1;
+        }
+        const line = starts[low];
+        return lineTop(field.value, window.prksNoteSave.placeAfter(changes, line)) + top - lineTop(before, line);
+    });
+}
+
 function prksTakeNewerReminders(ctx, workId, base) {
     const family = PRKS_PRIVATE_NOTE_FAMILIES.work;
     const editor = ctx.getResource('privateNotesEditor');
@@ -2866,12 +2895,12 @@ function prksTakeNewerReminders(ctx, workId, base) {
             const top = field.scrollTop;
             prksRepaintCleanPrivateNotes(family, ctx, workId);
             if (field.value === before) return;
+            const changes = window.prksNoteSave.textChanges(before, field.value);
             // Safari moves the focus to a field whose selection is set.
             if (document.activeElement === field) {
-                const changes = window.prksNoteSave.textChanges(before, field.value);
                 field.setSelectionRange(window.prksNoteSave.placeAfter(changes, start), window.prksNoteSave.placeAfter(changes, end));
             }
-            field.scrollTop = top;
+            field.scrollTop = prksReminderScrollAfter(field, before, changes, top);
             prksPrivateNotesSetStatus(live, 'notes.reminders.updated');
             ctx.setTimer('remindersUpdatedStatus', setTimeout(function () {
                 if (prksPrivateNotesShownStatus(live) === 'notes.reminders.updated') prksPrivateNotesSetStatus(live, '');
