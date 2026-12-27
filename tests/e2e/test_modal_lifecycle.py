@@ -787,14 +787,14 @@ class ModalLifecycleTests(unittest.TestCase):
         """No other page was shown and the address is the one of the page."""
         self.assertEqual(page.evaluate("() => window.__pages"), [])
         page.wait_for_function("hash => location.hash === hash", arg=self.here)
-        self.assertEqual(page.locator(".prks-tile--main h2", has_text=title).count(), 1)
+        self.assertEqual(page.locator(".prks-tile--main h1", has_text=title).count(), 1)
 
     def _on_a_person(self, page):
         page.set_viewport_size({"width": 390, "height": 844})
         page.evaluate("() => { prksNavigate('#/people'); }")
         page.locator(".prks-people-list__title", has_text=PERSON_DISPLAY).wait_for()
         page.locator(".prks-people-list__title", has_text=PERSON_DISPLAY).click()
-        page.locator(".prks-tile--main h2", has_text=PERSON_DISPLAY).wait_for()
+        page.locator(".prks-tile--main h1", has_text=PERSON_DISPLAY).wait_for()
         self.here = page.evaluate(self.HASH)
         self.length = page.evaluate("() => history.length")
         page.evaluate("""() => {
