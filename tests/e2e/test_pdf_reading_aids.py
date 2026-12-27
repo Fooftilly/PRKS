@@ -59,6 +59,12 @@ def _book(path: str) -> None:
         doc.close()
 
 
+def _box(locator):
+    box = locator.bounding_box()
+    assert box is not None, "the element is not shown"
+    return box
+
+
 def _scan(text_pages: int):
     """Three pages: the first `text_pages` have text, the others are a picture of a page."""
     def make(path: str) -> None:
@@ -112,8 +118,7 @@ class PdfReadingAidsTests(unittest.TestCase):
         expect(self.viewer.get_by_role("textbox", name="Page number")).to_have_value(str(number))
 
     def drag_over_text(self, page):
-        box = self.pages.locator(".prks-pdf-page").first.bounding_box()
-        self.assertIsNotNone(box)
+        box = _box(self.pages.locator(".prks-pdf-page").first)
         x, y = box["x"] + box["width"] * 0.2, box["y"] + box["height"] * 0.3
         page.mouse.move(x, y)
         page.mouse.down()
@@ -133,13 +138,13 @@ class PdfReadingAidsTests(unittest.TestCase):
         back = self.viewer.get_by_role("button", name="Back to page 1")
         expect(back).to_have_count(0)
         first = self.pages.locator(".prks-pdf-page").first
-        before = first.bounding_box()
+        before = _box(first)
         self.pages.get_by_role("link").first.click()
         self.expect_page(LINKED_PAGE)
         expect(back).to_be_visible()
         page.keyboard.press("Alt+ArrowLeft")
         self.expect_page(1)
-        self.assertAlmostEqual(first.bounding_box()["y"], before["y"], delta=2)
+        self.assertAlmostEqual(_box(first)["y"], before["y"], delta=2)
         page.keyboard.press("Alt+ArrowRight")
         self.expect_page(LINKED_PAGE)
         back.click()
@@ -175,8 +180,8 @@ class PdfReadingAidsTests(unittest.TestCase):
 
     def test_fit_width_uses_the_width_of_most_pages(self):
         self.start(_book)
-        view = self.pages.bounding_box()
-        page_box = self.pages.locator(".prks-pdf-page").first.bounding_box()
+        view = _box(self.pages)
+        page_box = _box(self.pages.locator(".prks-pdf-page").first)
         self.assertGreater(page_box["width"], view["width"] * 0.85)
         self.assertLessEqual(page_box["width"], view["width"])
 
@@ -257,7 +262,7 @@ class PdfReadingAidsTests(unittest.TestCase):
         expect(details.get_by_text("A line that is only a picture")).to_be_visible()
 
     def drag_region(self, page):
-        box = self.pages.locator(".prks-pdf-page").first.bounding_box()
+        box = _box(self.pages.locator(".prks-pdf-page").first)
         page.mouse.move(box["x"] + 60, box["y"] + 80)
         page.mouse.down()
         page.mouse.move(box["x"] + 300, box["y"] + 160, steps=5)
