@@ -435,6 +435,8 @@ interface PrksClassicGlobals {
   prksReleaseLazyWorkThumbs?: (root: ParentNode | null) => void
   /** `returnFocus` names the opener when it no longer holds focus (a busy button). */
   openModal?: (id: string, options?: { returnFocus?: HTMLElement | null; personId?: string }) => void
+  /** Shows the sign-in dialog again on a page whose session ended. */
+  prksOpenSignIn?: () => void
   __prksFolderDashboardState?: {
     vueOwned?: boolean
     container?: HTMLElement | null
@@ -930,6 +932,8 @@ interface PrksVueGlobals {
   prksHoldSettingsClose?: (close: () => void) => boolean
   /** Set by the Settings surface. ui.js calls it when the dialogs close. */
   prksSettingsClosed?: () => void
+  /** Unsaved Passage titles of a pane, for the copy that the sign-in dialog offers. */
+  prksChangedPassageTitles?: (pane: unknown) => string[]
   prksLibraryFilterStoredNames?: () => { keys: string[] }
   prksVueAcceptWorkMetadataField?: (ctx: object, field: string, value: unknown, replace?: boolean) => boolean
   prksVuePresentRoute?: (request: unknown) => boolean
@@ -1018,6 +1022,7 @@ interface PrksVueGlobals {
   prksSyncPageLeave?: (key: string, dirty: boolean, stillDirty: () => boolean) => void
   prksReleasePageLeave?: (key: string) => void
   prksReleasePageLeaveTab?: (tabId: string) => void
+  prksTabHasUnsavedEdit?: (tabId: string) => boolean
   /** Done of a Playlist with unsaved fields (`src/features/playlists/leave.ts`): saves them and answers true. */
   prksSavePlaylistEditForm?: (ctx: unknown) => boolean
   prksVueSyncWorkMetadataLeaveGuard?: (ctx: import('./src/features/work/metadata-session').WorkMetadataOwner | null | undefined) => void

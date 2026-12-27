@@ -319,7 +319,11 @@ function prksSyncLiveResearchDraft(workId, entry, generation, result) {
         if (status) prksSetResearchNotesStatus(status, prksLiveResearchDraftStatus(entry, result));
         /* A refusal that arrived while this save settled wins over its result,
          * also in an editor a same-Work refresh mounted meanwhile. */
-        if (notes && notes.workId === String(workId)) prksPaintResearchNotesRefused(ctx, notes);
+        if (notes && notes.workId === String(workId)) {
+            prksPaintResearchNotesRefused(ctx, notes);
+            /* One that came after the save read the queue is in the queue only. */
+            void prksCheckResearchNotesRefused(ctx, notes, ctx.generation).catch(function () {});
+        }
         if (ctx.tabId && typeof window.prksWorkspaceRefreshTabStatus === 'function') {
             window.prksWorkspaceRefreshTabStatus(ctx.tabId);
         }
@@ -616,6 +620,9 @@ function prksRestoreResearchNotesRecovery(ctx, work, options) {
 }
 
 window.prksResearchNotesRecoveryView = prksResearchNotesRecoveryView;
+/** Research Notes bodies that no queued change carries yet, of every tab. */
+window.prksUnsavedResearchNotes = () => Array.from(prksWorkResearchDrafts.values())
+    .filter((entry) => entry.state !== 'committed').map((entry) => entry.text);
 window.prksResearchNotesRecoveryDetails = function (ctx, workId) {
     const adapter = prksResearchNotesRecovery();
     return adapter ? adapter.details(ctx, workId) : Promise.resolve(null);
@@ -2316,9 +2323,7 @@ window.prksScheduleWorkResearchNotesSave = prksScheduleWorkResearchNotesSave;
 function prksResearchNotesStatusForResult(code, pending) {
     if (code === 'saved') {
         if (!pending) return prksI18n.t('work.notes.saved');
-        return (typeof prksOfflineRuntimeState === 'function' && prksOfflineRuntimeState() !== 'online')
-            ? prksI18n.t('sync.status.offline')
-            : prksI18n.t('sync.status.waiting');
+        return prksUnsentStatus([]);
     }
     if (code === 'scope_busy') return prksI18n.t('work.notes.scopeBusy');
     if (code === 'unknown_base') return prksI18n.t('work.notes.unknownBase');

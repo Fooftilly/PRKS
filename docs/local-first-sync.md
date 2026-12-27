@@ -144,7 +144,11 @@ The coordinator names no family: adding one is a registration.
   (visible again, focus, online, page show, once a minute while visible), so
   an idle page with an empty queue notices too. The session expired (401,
   no explicit sign-out): delivery holds, rows stay pending, and it retries
-  every 30 s; the same account signing in again resumes the page. Signed
+  every 30 s; the same account signing in again resumes the page. Every
+  401 answer also prompts that session read (`noteUnauthorized()`), and the
+  page asks for the sign-in over what it shows (`prksWatchSession`,
+  `sign-in.js`). A sign-in is broadcast, so every open page of the account
+  resumes; another account's sign-in retires them. Signed
   out on purpose (`prksBrowserScope.signOut()`, in this tab or another):
   the sign-out is broadcast and recorded with the time it took effect, and
   every open page of that account retires. A session answer from a read

@@ -139,6 +139,7 @@ class PendingSignIn:
 class SignedInView:
     """What the sign-in answer shows of the new session, read in the transaction that made it."""
 
+    login: str
     display_name: str
     library_name: str
     role: str
@@ -726,7 +727,7 @@ def _second_factor(
 
 
 _VIEW_SQL = (
-    "SELECT u.display_name, l.name AS library_name, m.role, l.epoch FROM prks.library_memberships m"
+    "SELECT u.login_name, u.display_name, l.name AS library_name, m.role, l.epoch FROM prks.library_memberships m"
     " JOIN prks.libraries l ON l.id = m.library_id JOIN prks.users u ON u.id = m.user_id"
     " WHERE m.library_id = %s AND m.user_id = %s"
 )
@@ -773,7 +774,7 @@ def _finish(
         row = tx.execute(_VIEW_SQL, (library, pending.user_id)).fetchone()
     if row is None:  # pragma: no cover - the membership and user rows are locked above
         raise RuntimeError("signed-in view lost its rows")
-    view = SignedInView(row["display_name"], row["library_name"], row["role"], row["epoch"])
+    view = SignedInView(row["login_name"], row["display_name"], row["library_name"], row["role"], row["epoch"])
     if known_elsewhere:
         # A first browser of a new account is no surprise; another browser of a used one may be.
         account_notices.add(tx, pending.user_id, Notice.NEW_DEVICE)
