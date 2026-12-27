@@ -201,7 +201,7 @@ watch(draft, () => {
 <template>
   <article class="project-card prks-processing-card" :data-processing-item-id="item.id">
     <header class="prks-processing-card__header">
-      <label class="prks-processing-card__select">
+      <label class="prks-processing-card__select" data-prks-edit>
         <input
           type="checkbox"
           :checked="selected"
@@ -261,10 +261,10 @@ watch(draft, () => {
       <MetadataLookup kind="isbn" :value="draft.isbn" :current="draft" :accepts="LOOKUP_ACCEPTS" :disabled="locked" :id-prefix="domId" @apply="applyLookup" />
       <PrksInlineMessage v-if="error" tone="error" status data-processing-error>{{ error }}</PrksInlineMessage>
       <div class="prks-processing-card__actions">
-        <PrksButton type="submit" :icon="action === 'save' ? 'clock' : 'save'"
+        <PrksButton type="submit" data-prks-edit :icon="action === 'save' ? 'clock' : 'save'"
           :compact-label="action === 'save' ? t('processing.card.saving') : t('processing.card.saveDraft')"
           :disabled="!dirty || busy" :busy="action === 'save'" data-processing-save />
-        <PrksButton variant="primary" :disabled="busy"
+        <PrksButton data-prks-edit variant="primary" :disabled="busy"
           :busy="action === 'save-import' || action === 'import' || action === 'batch'"
           :busy-label="action === 'save-import' ? t('processing.card.saving') : t('processing.queue.importing')"
           data-processing-import @click="dirty ? save(true) : emit('import')">
@@ -277,7 +277,7 @@ watch(draft, () => {
           data-processing-preview
           @click="togglePreview"
         />
-        <PrksButton variant="quiet-danger" :icon="action === 'remove' ? 'clock' : 'trash'"
+        <PrksButton data-prks-edit variant="quiet-danger" :icon="action === 'remove' ? 'clock' : 'trash'"
           :compact-label="action === 'remove' ? t('common.status.deleting') : t('common.action.delete')"
           :disabled="busy" :busy="action === 'remove'" data-processing-remove @click="emit('remove')" />
       </div>

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PrksApiError } from '../../api/http'
 import { processingItemRow } from '../../api/processing-items.fixtures'
 import type { ProcessingItemImported } from '../../api/processing-items'
+import { readOnly } from '../library-role/role'
 import ProcessingQueueRoute from './ProcessingQueueRoute.vue'
 import { ProcessingQueue, type ProcessingQueueApi } from './queue'
 
@@ -37,6 +38,33 @@ function fields(wrapper: ReturnType<typeof mount>) {
 }
 
 describe('Processing queue page', () => {
+  it('keeps typed edits for a member who becomes a Reader, and shows a clean queue as read-only', async () => {
+    const { api } = deferredImports()
+    const wrapper = mount(ProcessingQueueRoute, { props: { queue: new ProcessingQueue(api), folders: [], docTypes: [] } })
+    try {
+      await flushPromises()
+      const title = () => wrapper.find<HTMLInputElement>('[data-processing-item-id="a"] [data-field="title"]')
+      readOnly.value = true
+      await flushPromises()
+      expect(title().exists()).toBe(false)
+      expect(wrapper.find('[data-prks-role="processing-read-only"]').exists()).toBe(true)
+      readOnly.value = false
+      await flushPromises()
+      await title().setValue('Typed title')
+      readOnly.value = true
+      await flushPromises()
+      expect(title().element.value).toBe('Typed title')
+      await wrapper.get('[data-processing-drop]').trigger('drop', { dataTransfer: { files: [new File(['%PDF'], 'b.pdf')] } })
+      expect(api.upload).not.toHaveBeenCalled()
+      readOnly.value = false
+      await flushPromises()
+      expect(title().element.value).toBe('Typed title')
+    } finally {
+      readOnly.value = false
+      wrapper.unmount()
+    }
+  })
+
   it('selects and clears idle cards while another card is saving', async () => {
     const { api } = deferredImports()
     vi.mocked(api.list).mockResolvedValue({
