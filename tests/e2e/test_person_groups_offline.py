@@ -122,9 +122,9 @@ class PersonGroupsOfflineTests(unittest.TestCase):
         self.assertTrue(parent.locator('button').evaluate(
             "el => el.offsetHeight >= 44 && el.offsetWidth >= 44"))
         parent.locator('button').click()
-        self.assertEqual(parent.get_attribute('aria-expanded'), 'true')
+        self.assertEqual(parent.get_by_role('treeitem').get_attribute('aria-expanded'), 'true')
         parent.locator('button').click()
-        self.assertEqual(parent.get_attribute('aria-expanded'), 'false')
+        self.assertEqual(parent.get_by_role('treeitem').get_attribute('aria-expanded'), 'false')
         page.locator('#prks-group-library-search').fill('Child Branch')
         page.wait_for_selector('.prks-group-tree__row--match')
         o._wait_content_contains(page, 'Parent Branch')

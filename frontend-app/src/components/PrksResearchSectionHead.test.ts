@@ -7,8 +7,8 @@ describe('PrksResearchSectionHead', () => {
     const wrapper = mount(PrksResearchSectionHead, {
       props: { title: 'Definition', headingId: 'prks-concept-def-h' },
     })
-    expect(wrapper.get('h3').attributes('id')).toBe('prks-concept-def-h')
-    expect(wrapper.get('h3').text()).toBe('Definition')
+    expect(wrapper.get('h2').attributes('id')).toBe('prks-concept-def-h')
+    expect(wrapper.get('h2').text()).toBe('Definition')
     expect(wrapper.find('button').exists()).toBe(false)
   })
 

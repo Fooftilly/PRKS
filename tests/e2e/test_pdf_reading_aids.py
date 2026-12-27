@@ -234,6 +234,22 @@ class PdfReadingAidsTests(unittest.TestCase):
         more.tap()
         expect(toolbar.get_by_role("menu").get_by_role("button", name="Pan")).to_have_attribute("aria-pressed", "true")
 
+    def test_a_phone_in_landscape_gives_its_height_to_the_page(self):
+        from playwright.sync_api import expect
+
+        page = self.start(_book, viewport=(844, 390), has_touch=True, is_mobile=True)
+        # The first paint, before the file fits the width, has a longer zoom value.
+        page.wait_for_function("""() => document.querySelector('.prks-pdf-viewport').getBoundingClientRect().top <= 100""")
+        more = page.locator(".prks-quick-nav").get_by_role("button", name="More")
+        expect(more).to_be_in_viewport(ratio=1)
+        for name in ("New File", "Open details panel", "New tab"):
+            expect(page.locator("#main-content").get_by_role("button", name=name).first).to_be_in_viewport(ratio=0.95)
+        more.tap()
+        expect(page.locator("#sidebar").get_by_role("link", name="Concepts")).to_be_visible()
+        page.keyboard.press("Escape")
+        page.locator(".prks-tile--main .prks-nav-back").tap()
+        page.wait_for_function("() => location.hash === '#/folders'")
+
     def test_a_scan_says_that_it_has_no_text(self):
         from playwright.sync_api import expect
 

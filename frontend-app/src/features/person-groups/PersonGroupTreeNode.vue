@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksIconButton from '../../components/PrksIconButton.vue'
+import { useTreeTabStop } from '../../components/tree-keys'
 import { formatters, t } from '../../i18n'
 import { inject } from 'vue'
 import { personGroupIntentsKey } from './intents'
@@ -9,6 +10,8 @@ import type { GroupTreeNode } from './projection'
 defineProps<{
   node: GroupTreeNode
   filtering: boolean
+  position: number
+  setSize: number
 }>()
 
 const emit = defineEmits<{
@@ -16,6 +19,7 @@ const emit = defineEmits<{
 }>()
 
 const intents = inject(personGroupIntentsKey)
+const tabStop = useTreeTabStop()
 
 function href(id: string): string {
   return `#/people/groups/${encodeURIComponent(id)}`
@@ -39,8 +43,7 @@ function openGroup(event: MouseEvent, id: string): void {
     class="prks-group-tree__row"
     :class="{ 'prks-group-tree__row--match': node.match }"
     :data-group-id="node.id"
-    role="treeitem"
-    :aria-expanded="node.hasChildren ? (node.collapsed ? 'false' : 'true') : undefined"
+    role="none"
     :style="{ '--depth': node.depth }"
   >
     <PrksIconButton
@@ -48,14 +51,29 @@ function openGroup(event: MouseEvent, id: string): void {
       variant="ghost"
       :label="node.collapsed ? t('personGroups.index.expand') : t('personGroups.index.collapse')"
       class="prks-group-tree__toggle"
-      :aria-expanded="node.collapsed ? 'false' : 'true'"
+      tabindex="-1"
+      aria-hidden="true"
       :title="node.collapsed ? t('personGroups.index.expand') : t('personGroups.index.collapse')"
+      @mousedown.prevent
       @click="onToggle($event, node.id)"
     >
       <PrksIcon name="chevronRight" size="nav" />
     </PrksIconButton>
     <span v-else class="prks-group-tree__toggle-spacer" aria-hidden="true"></span>
-    <a class="prks-group-tree__link" :href="href(node.id)" @click="openGroup($event, node.id)">
+    <a
+      class="prks-group-tree__link"
+      :href="href(node.id)"
+      role="treeitem"
+      :tabindex="tabStop === node.id ? 0 : -1"
+      :aria-level="node.depth + 1"
+      :aria-posinset="position"
+      :aria-setsize="setSize"
+      :aria-expanded="node.hasChildren ? !node.collapsed : undefined"
+      :data-tree-row="node.id"
+      :data-tree-label="node.name || t('personGroups.index.fallbackName')"
+      :data-tree-toggle="node.hasChildren && !filtering ? node.id : undefined"
+      @click="openGroup($event, node.id)"
+    >
       <span class="prks-group-tree__title">{{ node.name || t('personGroups.index.fallbackName') }}</span>
       <span v-if="node.meta" class="prks-group-tree__meta" :title="node.meta" aria-hidden="true">
         <span v-if="node.memberCount"><PrksIcon name="users" size="sm" />{{ formatters().number(node.memberCount) }}</span>
@@ -66,16 +84,19 @@ function openGroup(event: MouseEvent, id: string): void {
   </div>
   <div
     v-if="node.hasChildren"
+    role="none"
     class="prks-group-tree__branch"
     :inert="node.collapsed || undefined"
     :class="{ 'is-collapsed': node.collapsed }"
     :data-group-id="node.id"
   >
-    <div class="prks-group-tree__branch-inner">
+    <div class="prks-group-tree__branch-inner" role="none">
       <PersonGroupTreeNode
-        v-for="child in node.children"
+        v-for="(child, index) in node.children"
         :key="child.id"
         :node="child"
+        :position="index + 1"
+        :set-size="node.children.length"
         :filtering="filtering"
         @toggle="emit('toggle', $event)"
       />

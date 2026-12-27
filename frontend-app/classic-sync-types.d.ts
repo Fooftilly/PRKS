@@ -132,11 +132,12 @@ interface PrksSyncHandler {
 
 /** An event browser-scope.js announces to its subscribers. */
 interface PrksScopeEvent {
-  /** 'epoch', 'retired' or 'auth-mode'. */
+  /** 'epoch', 'retired', 'auth-mode', 'signed-out' or 'signed-in'. */
   readonly type?: string
   readonly reason?: string
   readonly epoch?: string
   readonly authMode?: string
+  readonly lastAnswerAt?: number
 }
 
 /** The signed-in scope (browser-scope.js). */

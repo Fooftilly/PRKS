@@ -8159,6 +8159,11 @@ export interface components {
             display_name: string;
             /** Id */
             id: string;
+            /**
+             * Login
+             * @description What the user signs in with.
+             */
+            login: string;
         };
         SetRoleRequest: {
             /**

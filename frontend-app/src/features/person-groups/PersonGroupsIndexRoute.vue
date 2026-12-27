@@ -7,6 +7,7 @@ import PrksIconButton from '../../components/PrksIconButton.vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
+import { useTreeKeys } from '../../components/tree-keys'
 import { personGroupIntentsKey } from './intents'
 import { buildGroupTree } from './projection'
 import type { PersonGroupsIndexProjection } from './projection'
@@ -46,6 +47,8 @@ function onToggle(groupId: string): void {
   expandedIds.value = next
 }
 
+const { onKeydown, onFocusin } = useTreeKeys(() => tree.value.nodes, onToggle)
+
 function onToggleAll(): void {
   if (filtering.value) return
   expandedIds.value = tree.value.allCollapsed
@@ -58,14 +61,14 @@ function onToggleAll(): void {
   <div data-prks-person-groups-index-view>
     <template v-if="unavailable">
       <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">{{ t('personGroups.index.unavailable') }}</h2>
+        <h1 class="prks-page-title">{{ t('personGroups.index.unavailable') }}</h1>
       </div>
       <PrksInlineMessage data-prks-role="offline-unavailable">{{ t('common.offline.itemUnavailable') }}</PrksInlineMessage>
     </template>
     <div v-else class="prks-group-library">
       <div class="prks-page-header page-header prks-directory-header prks-group-library__header">
         <div class="page-header__title-row">
-          <h2 class="prks-page-title"><PrksIcon name="folders" size="nav" />{{ t('personGroups.index.title') }}</h2>
+          <h1 class="prks-page-title"><PrksIcon name="folders" size="nav" />{{ t('personGroups.index.title') }}</h1>
           <PrksScopeLine v-if="groups.length" :shown="tree.matches.length" :total="groups.length" :filter="query.trim()" />
         </div>
         <PrksButton
@@ -107,11 +110,20 @@ function onToggleAll(): void {
       </div>
       <div v-else class="prks-group-library__scroll" data-prks-group-tree-host>
         <PrksInlineMessage v-if="tree.emptySearch" class="prks-group-tree__empty">{{ t('personGroups.index.noMatch') }}</PrksInlineMessage>
-        <div v-else class="prks-group-tree" role="tree">
+        <div
+          v-else
+          class="prks-group-tree"
+          role="tree"
+          :aria-label="t('personGroups.index.title')"
+          @keydown="onKeydown"
+          @focusin="onFocusin"
+        >
           <PersonGroupTreeNode
-            v-for="node in tree.nodes"
+            v-for="(node, index) in tree.nodes"
             :key="node.id"
             :node="node"
+            :position="index + 1"
+            :set-size="tree.nodes.length"
             :filtering="filtering"
             @toggle="onToggle"
           />

@@ -370,7 +370,7 @@ onBeforeUnmount(() => {
         :placeholder="t('work.annotations.find')"
         @submit="focusResults"
       />
-      <h3 v-else class="pdf-annotation-drawer__title">{{ t('work.annotations.heading') }}</h3>
+      <h2 v-else class="pdf-annotation-drawer__title">{{ t('work.annotations.heading') }}</h2>
       <PrksButton
         v-if="!finding"
         size="sm"

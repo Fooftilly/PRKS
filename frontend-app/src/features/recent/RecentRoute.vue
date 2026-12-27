@@ -37,10 +37,10 @@ useWorkCardCollection(rootEl, {
 <template>
   <div ref="rootEl" data-prks-recent-view :class="{ 'recent--empty': !rows.length }">
     <PrksWorkBrowseHeader mode-id="prks-work-browse-mode-recent" :generation="projection.generation">
-      <h2 class="prks-page-title">
+      <h1 class="prks-page-title">
         <PrksIcon name="clock" size="nav" />
         <span>{{ t('recent.title') }}</span>
-      </h2>
+      </h1>
     </PrksWorkBrowseHeader>
     <PrksCollectionFilter v-model="query" :collection="rootEl" :total="rows.length" :shown="matching?.size" />
     <div :class="collectionClass">

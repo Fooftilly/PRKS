@@ -209,7 +209,9 @@
         // more is sent from this page.
         if (deps.session && typeof deps.session.subscribe === 'function') {
             deps.session.subscribe(/** @param {PrksScopeEvent} event */ event => {
-                if (event && event.type === 'epoch') { void wake(); return; }
+                if (event && event.type === 'signed-in' && held === 'signed_out') release();
+                if (event && (event.type === 'epoch' || event.type === 'signed-in')) { void wake(); return; }
+                if (event && event.type === 'signed-out') { hold('signed_out'); return; }
                 if (!event || event.type !== 'retired') return;
                 hold(event.reason === 'logged_out' ? 'logged_out' : 'changed');
             });

@@ -206,7 +206,7 @@ describe('Person Groups session', () => {
     expect(branch.hasAttribute('inert')).toBe(true)
     const row = (id: string) => el.querySelector(`.prks-group-tree__row[data-group-id="${id}"]`)!
     expect(row('G1').querySelector('.prks-group-tree__toggle')).not.toBeNull()
-    expect(row('G2').hasAttribute('aria-expanded')).toBe(false)
+    expect(row('G2').querySelector('[aria-expanded]')).toBeNull()
     expect(row('G2').querySelector('.prks-group-tree__toggle')).toBeNull()
     const expandAll = el.querySelector<HTMLButtonElement>('#prks-group-library-expand-toggle')!
     expect([expandAll.hidden, expandAll.disabled]).toEqual([false, false])
@@ -280,7 +280,7 @@ describe('Person Groups session', () => {
 
     mainHost.querySelector('#prks-group-library-search-clear')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     await flushView()
-    const mainRow = mainHost.querySelector('[role="treeitem"][data-group-id="G1"]')
+    const mainRow = mainHost.querySelector('[role="treeitem"][data-tree-row="G1"]')
     const mainBranch = mainHost.querySelector('.prks-group-tree__branch[data-group-id="G1"]')
     expect(mainRow?.getAttribute('aria-expanded')).toBe('true')
     expect(mainBranch?.classList.contains('is-collapsed')).toBe(false)
@@ -293,7 +293,7 @@ describe('Person Groups session', () => {
     presentPersonGroupsIndex({ owner: fresh, host: freshHost, items: [parent, child], generation: 1 })
     await flushView()
     const freshSearch = freshHost.querySelector('#prks-group-library-search')
-    const freshRow = freshHost.querySelector('[role="treeitem"][data-group-id="G1"]')
+    const freshRow = freshHost.querySelector('[role="treeitem"][data-tree-row="G1"]')
     expect(freshSearch).toBeInstanceOf(HTMLInputElement)
     expect((freshSearch as HTMLInputElement).value).toBe('')
     expect(freshRow?.getAttribute('aria-expanded')).toBe('false')

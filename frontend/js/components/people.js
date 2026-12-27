@@ -957,10 +957,7 @@ async function prksSavePersonGroupIds(personId, afterIds, beforeIds, stillOwns) 
     if (steps.length) window.prksShowChange?.({ text: prksI18n.t('undo.change.groups', { count: steps.length }), steps });
     if (typeof stillOwns === 'function' && !stillOwns()) return { ok: true, message: '' };
     if (!failures.length) return { ok: true, message: '' };
-    const message = failures.length === 1
-        ? 'The profile was saved, but one group change could not be recorded. Open that group once while connected to PRKS and try again.'
-        : 'The profile was saved, but ' + failures.length + ' group changes could not be recorded. Open those groups once while connected to PRKS and try again.';
-    return { ok: false, message: message };
+    return { ok: false, message: prksI18n.t('people.detail.groupsNotSaved', { count: failures.length }) };
 }
 
 function prksFinishPersonProfileSave(ctx, person) {

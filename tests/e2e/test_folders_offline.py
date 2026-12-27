@@ -229,7 +229,7 @@ class FoldersOfflineTests(unittest.TestCase):
                     if (!branch || !parent || !child) return false;
                     const collapsed = label === 'Expand all';
                     if (branch.classList.contains('is-collapsed') !== collapsed ||
-                        parent.getAttribute('aria-expanded') !== (collapsed ? 'false' : 'true')) {
+                        parent.querySelector('[role="treeitem"]').getAttribute('aria-expanded') !== (collapsed ? 'false' : 'true')) {
                         return false;
                     }
                     const b = branch.getBoundingClientRect();

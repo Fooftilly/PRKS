@@ -189,10 +189,7 @@
     function prksSidebarHrefForRoute(route, originRoute) {
         if (!route || route.name === 'unknown') return null;
         if (route.name === 'work') {
-            if (originRoute && prksIsRecognizedRoute(originRoute) && originRoute.name !== 'work') {
-                return prksSidebarHrefForRoute(originRoute, null);
-            }
-            return '#/folders';
+            return originRoute ? prksSidebarHrefForRoute(prksParseRoute(originRoute.hash), null) : null;
         }
         if (route.name === 'search') return null;
         if (route.name === 'progress') return route.canonicalHash;
@@ -298,7 +295,8 @@
      * marker. Called only for the Main TabContext.
      */
     function prksSyncSidebarActive(route) {
-        const origin = prksReadOriginForRoute(route);
+        const main = typeof root.prksGetMainTabContext === 'function' ? root.prksGetMainTabContext() : null;
+        const origin = prksReadOriginForRoute(route, main);
         const href = prksSidebarHrefForRoute(route, origin);
         let progressStatus = null;
         if (route && route.name === 'progress' && route.params && route.params.status) {
@@ -374,6 +372,96 @@
             });
         }
         return { scrollTop: top };
+    }
+
+    /** A page without its search, filter and tab state. Each Progress state is a page of its own. */
+    function prksRoutePage(route) {
+        const hash = route.canonicalHash || '';
+        return route.name === 'progress' ? hash : hash.split('?')[0];
+    }
+
+    /**
+     * Notes where the user was when a page starts to replace another in a pane,
+     * so that the focus can follow once the page is ready.
+     */
+    function prksNoteRouteArrival(ctx, prevRoute, route, options) {
+        ctx.routeArrival = null;
+        const opts = options || {};
+        if (!prevRoute || opts.internalRefresh || opts.workspaceSwitch) return;
+        const from = prksRoutePage(prevRoute);
+        const back = !!opts.fromPopstate || ctx.backLinkTarget === route.canonicalHash;
+        ctx.backLinkTarget = null;
+        const focused = document.activeElement;
+        const samePage = from === prksRoutePage(route);
+        if (!ctx.openedLinks) ctx.openedLinks = new Map();
+        if (!back && focused && ctx.root && ctx.root.contains(focused)) ctx.openedLinks.set(from, prksLinkPlace(focused));
+        ctx.routeArrival = {
+            from: from,
+            opened: ctx.openedLinks.get(prksRoutePage(route)),
+            back: back,
+            focused: focused,
+            samePage: samePage,
+            control: samePage && focused && ctx.root && ctx.root.contains(focused) ? focused.id : '',
+        };
+    }
+
+    /** Tells the lists of a page apart: the folder tree and the subfolders beside it link to the same folder. */
+    function prksLinkPlace(link) {
+        const list = link.closest('ul, ol, nav, aside, section, [role="tree"], [role="list"]');
+        return (list ? list.className : '') + ' > ' + link.className;
+    }
+
+    function prksArrivalLink(el, from, opened) {
+        const links = el.querySelectorAll('a[href], button[data-prks-route]');
+        let first = null;
+        for (let i = 0; i < links.length; i++) {
+            const link = links[i];
+            const target = link.getAttribute('href') || link.getAttribute('data-prks-route') || '';
+            if (target.split('?')[0] !== from.split('?')[0]) continue;
+            if (link.classList.contains('prks-nav-back') || !link.getClientRects().length) continue;
+            if (prksLinkPlace(link) === opened) return link;
+            first = first || link;
+        }
+        return first;
+    }
+
+    /**
+     * Moves the focus to the title of a page that just opened, or after going
+     * back to the link that had been opened. A page that only changed its search
+     * or filter gives the focus back to the control that did it. The focus stays
+     * where it is when the user or the page itself moved it in the meantime.
+     */
+    function prksFocusRouteArrival(ctx, route, generation) {
+        const arrival = ctx.routeArrival;
+        ctx.routeArrival = null;
+        if (!arrival || !ctx.root || typeof root.requestAnimationFrame !== 'function') return;
+        root.requestAnimationFrame(function () {
+            if (!ctx.isCurrent(generation) || !ctx.root.isConnected) return;
+            if (typeof root.prksGetFocusedTabContext === 'function' && root.prksGetFocusedTabContext() !== ctx) return;
+            if (typeof root.prksAnyModalOpen === 'function' && root.prksAnyModalOpen()) return;
+            const active = document.activeElement;
+            if (active && active !== document.body && active !== arrival.focused) return;
+            if (arrival.samePage) {
+                const control = arrival.control ? document.getElementById(arrival.control) : null;
+                // On a touch screen the focus would open the keyboard over the results.
+                const touch = root.matchMedia && root.matchMedia('(pointer: coarse)').matches;
+                if (control && ctx.root.contains(control) && !touch) control.focus({ preventScroll: true });
+                return;
+            }
+            const link = arrival.back ? prksArrivalLink(ctx.root, arrival.from, arrival.opened) : null;
+            if (link) {
+                link.focus({ preventScroll: true });
+                link.scrollIntoView({ block: 'nearest' });
+                return;
+            }
+            const heading = ctx.root.querySelector('h1');
+            if (!heading) return;
+            if (!heading.hasAttribute('tabindex')) {
+                heading.setAttribute('tabindex', '-1');
+                heading.addEventListener('blur', function () { heading.removeAttribute('tabindex'); }, { once: true });
+            }
+            heading.focus({ preventScroll: true });
+        });
     }
 
     function prksValidateOriginRecord(raw) {
@@ -473,6 +561,12 @@
     }
 
     const prksBackLinkOwners = new WeakMap();
+
+    /** The next page of this pane is a return when it is the target of its Back link. */
+    function prksNoteBackLink(link, hash) {
+        const owner = prksBackLinkOwners.get(link);
+        if (owner) owner.ctx.backLinkTarget = hash;
+    }
 
     function prksRefreshContextualBackLabels() {
         if (typeof document === 'undefined' || !document.querySelectorAll) return;
@@ -771,8 +865,8 @@
     function prksRenderRouteError(contentDiv, ctx, failedHash, generation) {
         if (!contentDiv) return;
         contentDiv.innerHTML =
-            '<div class="prks-page-header page-header"><h2 class="prks-page-title">' +
-            prksEscapeNavText(T('routes.unknown.loadFailedTitle')) + '</h2></div>' +
+            '<div class="prks-page-header page-header"><h1 class="prks-page-title">' +
+            prksEscapeNavText(T('routes.unknown.loadFailedTitle')) + '</h1></div>' +
             '<p class="prks-inline-message">' + prksEscapeNavText(T('routes.unknown.loadFailed')) + '</p>' +
             '<p><button type="button" class="prks-btn prks-btn--primary" id="prks-route-retry">' +
             prksEscapeNavText(T('common.action.retry')) + '</button></p>';
@@ -807,6 +901,7 @@
 
         const restored = prksRestoreRouteState(ctx, route, generation);
         prksMountContextualBack(ctx, route, generation, contentDiv);
+        prksFocusRouteArrival(ctx, route, generation);
 
         const cd = contentDiv || (ctx && ctx.root ? ctx.root : null);
         const resolvedTitle = prksResolvedRouteTitle(route, opts);
@@ -863,6 +958,8 @@
         PRKS_NAV_DISCLOSURES: PRKS_NAV_DISCLOSURES,
         prksCaptureCurrentRouteState: prksCaptureCurrentRouteState,
         prksRestoreRouteState: prksRestoreRouteState,
+        prksNoteRouteArrival: prksNoteRouteArrival,
+        prksNoteBackLink: prksNoteBackLink,
         prksRememberOrigin: prksRememberOrigin,
         prksReadOriginForRoute: prksReadOriginForRoute,
         prksResolveBackTarget: prksResolveBackTarget,

@@ -21,11 +21,12 @@ defineProps<{
   <div class="work-detail">
     <div v-if="showHeader" class="prks-page-header page-header page-header--work">
       <div class="card-heading-row card-heading-row--wrap">
-        <h2 class="page-header--work-title">{{ title }}</h2>
+        <h1 class="page-header--work-title">{{ title }}</h1>
         <span data-prks-role="work-header-doc-type-slot" v-html="docTypeHtml"></span>
       </div>
       <PrksRelSummary :parts="relSummaryParts" />
     </div>
+    <h1 v-else class="prks-sr-only">{{ title }}</h1>
     <div class="document-view document-view--work">
       <div class="work-main-column">
         <div class="work-workspace" :data-work-id="workId">

@@ -13,7 +13,7 @@ import appSource from '../../../frontend/js/app.js?raw'
 import ownerResourceSource from '../../../frontend/js/owner-resource.js?raw'
 import tabContextSource from '../../../frontend/js/tab-context.js?raw'
 import peopleSource from '../../../frontend/js/components/people.js?raw'
-import { registerPageLeaveGuardBridge, resetPageLeaveGuardForTests } from './page-leave-guard'
+import { pageLeaveGuard, registerPageLeaveGuardBridge, resetPageLeaveGuardForTests } from './page-leave-guard'
 
 const PERSON = 'P1'
 const FIELDS = { first_name: 'Hannah', last_name: 'Synthetic', aliases: '', about: 'Writes on ethics.' }
@@ -39,6 +39,7 @@ const win = window as unknown as W
 let render: (ctx: Ctx, hash: string, options: object) => Promise<unknown>
 let releaseDetail: ((value: unknown) => void) | null
 let maybeRefresh: (owner: typeof ctx) => Promise<void>
+let watchSession: () => void
 let ctx: Ctx
 
 function person() {
@@ -93,8 +94,9 @@ beforeAll(() => {
   const load = (name: string, ...declarations: string[]) =>
     new Function('scope', 'with (scope) { ' + declarations.map(slice).join('') + ' return ' + name + '; }')(scope)
   render = load('prksCommitTabRouteRender', 'async function prksCommitTabRouteRender(')
-  maybeRefresh = load('prksOfflineMaybeRefreshRoute',
-    'async function prksOfflineMaybeRefreshRoute(', 'function prksOfflineRouteIsRefreshable(')
+  const refresh = ['async function prksOfflineMaybeRefreshRoute(', 'function prksOfflineRouteToRefresh(', 'function prksOfflineRouteIsRefreshable(']
+  maybeRefresh = load('prksOfflineMaybeRefreshRoute', ...refresh)
+  watchSession = load('initPrksConnectivityIndicator', 'function initPrksConnectivityIndicator(', ...refresh)
 })
 
 beforeEach(() => {
@@ -283,6 +285,40 @@ describe('A cached page when the connection returns', () => {
     Object.assign(ctx.ui, { [mode]: true })
     await maybeRefresh(ctx)
     expect(repaint).not.toHaveBeenCalled()
+  })
+
+  it('reads again after a sign-in when it still loads or shows a failed read, and not when it is complete', async () => {
+    let signedIn: (event: object) => void = () => undefined
+    Object.assign(window, { prksBrowserScope: { subscribe: (listener: typeof signedIn) => { signedIn = listener } } })
+    app.prksForEachMountedTabContext = (fn: (owner: typeof ctx) => void) => fn(ctx)
+    app.prksGetFocusedTabContext = () => null
+    try {
+      watchSession()
+      const event = { type: 'signed-in', lastAnswerAt: Date.now() + 1000 }
+      ctx.root.innerHTML = '<p>Complete</p>'
+      signedIn(event)
+      await Promise.resolve()
+      expect(repaint).not.toHaveBeenCalled()
+
+      ctx.root.innerHTML = '<button id="prks-route-retry"></button>'
+      pageLeaveGuard().hold('passage-title:tab-1', () => true)
+      signedIn(event)
+      await Promise.resolve()
+      expect(repaint, 'a changed Passage title stays').not.toHaveBeenCalled()
+      pageLeaveGuard().release('passage-title:tab-1')
+
+      signedIn(event)
+      await vi.waitFor(() => expect(repaint).toHaveBeenCalledOnce())
+
+      ctx.root.innerHTML = '<p>Loading</p>'
+      ctx.beginRoute(route('#/person/P2'))
+      signedIn(event)
+      await vi.waitFor(() => expect(repaint).toHaveBeenCalledTimes(2))
+      expect(repaint).toHaveBeenLastCalledWith(ctx, '#/person/P2', expect.anything())
+    } finally {
+      Reflect.deleteProperty(window, 'prksBrowserScope')
+      delete app.prksForEachMountedTabContext
+    }
   })
 
   it('stays as it is while the file details are edited', async () => {

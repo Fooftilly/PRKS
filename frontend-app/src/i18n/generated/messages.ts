@@ -955,6 +955,7 @@ export interface MessageParams {
   'folders.library.unavailable': never
   'folders.library.views': never
   'folders.nav.ancestor': never
+  'folders.nav.atThisLevel': never
   'folders.nav.browse': never
   'folders.nav.browsePath': { path: string | number }
   'folders.nav.child': never
@@ -965,6 +966,8 @@ export interface MessageParams {
   'folders.nav.folders': never
   'folders.nav.hierarchy': never
   'folders.nav.inside': never
+  'folders.nav.levelFailed': never
+  'folders.nav.levelNotCached': never
   'folders.nav.library': never
   'folders.nav.loadFailed': never
   'folders.nav.loading': never
@@ -972,6 +975,8 @@ export interface MessageParams {
   'folders.nav.location': never
   'folders.nav.locationLabel': { path: string | number }
   'folders.nav.matching': never
+  'folders.nav.moreAtLevel': { count: number }
+  'folders.nav.moreFilter': { count: number }
   'folders.nav.noMatch': never
   'folders.nav.noSubfolders': never
   'folders.nav.notCached': never
@@ -1200,6 +1205,7 @@ export interface MessageParams {
   'notes.reminders.unavailable': never
   'notes.reminders.unknownBaseFolder': never
   'notes.reminders.unknownBaseWork': never
+  'notes.reminders.updated': never
   'pageLabels.addRange': never
   'pageLabels.duplicate': { label: string | number; pages: string | number }
   'pageLabels.duplicateMore': { label: string | number; pages: string | number }
@@ -1501,6 +1507,7 @@ export interface MessageParams {
   'people.detail.groups': never
   'people.detail.groupsAdd': never
   'people.detail.groupsHelp': { add: string | number }
+  'people.detail.groupsNotSaved': { count: number }
   'people.detail.identity': never
   'people.detail.iep': never
   'people.detail.lastName': never
@@ -2876,6 +2883,7 @@ export interface MessageParams {
   'shell.ribbon.searchOrJump': never
   'shell.ribbon.searchOrJumpLabel': { shortcut: string | number }
   'shell.ribbon.searchOrJumpTitle': never
+  'shell.ribbon.signedOut': never
   'shell.searchAction': never
   'shell.settingsTitle': never
   'shell.setupTitle': never
@@ -3066,6 +3074,14 @@ export interface MessageParams {
   'signIn.recoveryInvalid': never
   'signIn.recoveryMissing': never
   'signIn.resetResultLost': never
+  'signIn.resume.accountClosed': never
+  'signIn.resume.copied': never
+  'signIn.resume.copyFailed': never
+  'signIn.resume.copyText': never
+  'signIn.resume.intro': never
+  'signIn.resume.notNow': never
+  'signIn.resume.nothingToCopy': never
+  'signIn.resume.title': never
   'signIn.setupResultLost': never
   'signIn.signInExpired': never
   'signIn.submit': never
@@ -3089,7 +3105,6 @@ export interface MessageParams {
   'sync.discardTitle': never
   'sync.editor.allSynced': never
   'sync.editor.conflict': never
-  'sync.editor.failed': never
   'sync.editor.protocol': { code: string | number }
   'sync.editor.protocolError': never
   'sync.editor.resolutionFailed': never
@@ -3322,6 +3337,7 @@ export interface MessageParams {
   'sync.status.conflict': never
   'sync.status.failed': never
   'sync.status.offline': never
+  'sync.status.signedOut': never
   'sync.status.syncing': never
   'sync.status.waiting': never
   'sync.tagEditor.addAbsent': { name: string | number }
@@ -3668,6 +3684,7 @@ export interface MessageParams {
   'work.notes.unconfirmed': never
   'work.notes.unknownBase': never
   'work.notes.unresolvedLink': never
+  'work.notes.updated': never
   'work.panel.abstract': never
   'work.panel.abstractLabel': never
   'work.panel.author': never

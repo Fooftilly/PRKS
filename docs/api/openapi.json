@@ -31931,6 +31931,11 @@
             "title": "Id",
             "type": "string"
           },
+          "login": {
+            "description": "What the user signs in with.",
+            "title": "Login",
+            "type": "string"
+          },
           "display_name": {
             "title": "Display Name",
             "type": "string"
@@ -31938,6 +31943,7 @@
         },
         "required": [
           "id",
+          "login",
           "display_name"
         ],
         "type": "object"
