@@ -2104,9 +2104,7 @@ window.prksScheduleWorkResearchNotesSave = prksScheduleWorkResearchNotesSave;
 function prksResearchNotesStatusForResult(code, pending) {
     if (code === 'saved') {
         if (!pending) return prksI18n.t('work.notes.saved');
-        return (typeof prksOfflineRuntimeState === 'function' && prksOfflineRuntimeState() !== 'online')
-            ? prksI18n.t('sync.status.offline')
-            : prksI18n.t('sync.status.waiting');
+        return prksUnsentStatus([]);
     }
     if (code === 'scope_busy') return prksI18n.t('work.notes.scopeBusy');
     if (code === 'unknown_base') return prksI18n.t('work.notes.unknownBase');

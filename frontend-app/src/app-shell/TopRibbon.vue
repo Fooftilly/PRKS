@@ -54,6 +54,10 @@ const syncBadge = computed(() => {
   return window.prksNavAttentionBadgeHtml?.({ count: queue.count, ariaLabel: syncQueueLabel(queue) }) ?? ''
 })
 
+function openSignIn(): void {
+  window.prksOpenSignIn?.()
+}
+
 function newFile(event: MouseEvent): void {
   // WebKit does not focus a clicked button, so the dialog cannot infer its return target.
   window.openModal?.('work-modal', { returnFocus: event.currentTarget as HTMLElement })
@@ -265,6 +269,10 @@ function toggleDetails(): void {
         <ShellIcon name="wifi-off" size="sm" />
       </span>
       <span class="prks-connectivity-indicator__label" id="prks-connectivity-indicator-label">{{ connectivityLabel }}</span>
+    </div>
+    <div v-if="online && chrome.signedOut" id="prks-signed-out" class="prks-signed-out">
+      <span class="prks-connectivity-indicator" role="status">{{ t('shell.ribbon.signedOut') }}</span>
+      <PrksButton size="sm" data-prks-action="sign-in" @click="openSignIn">{{ t('signIn.submit') }}</PrksButton>
     </div>
     <div class="prks-feature-notices" role="status">
       <PopoverRoot v-if="featureNotices.length">

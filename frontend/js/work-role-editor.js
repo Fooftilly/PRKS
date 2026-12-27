@@ -195,11 +195,7 @@
     function statusText(operations) {
         if (operations.some(o => o.status === 'conflict')) return T('sync.roleEditor.conflict');
         if (operations.some(o => o.status === 'syncing')) return T('sync.editor.syncing');
-        if (operations.some(o => o.last_error)) return T('sync.editor.failed');
-        if (operations.length) {
-            return root.prksOfflineRuntimeState() === 'online'
-                ? T('sync.status.waiting') : T('sync.status.offline');
-        }
+        if (operations.length) return root.prksUnsentStatus(operations);
         return T('sync.editor.allSynced');
     }
 

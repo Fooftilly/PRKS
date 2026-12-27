@@ -2839,7 +2839,8 @@ body.prks-workspace-dragging * {
     opacity: 0.85;
 }
 
-.prks-feature-notices {
+.prks-feature-notices,
+.prks-signed-out {
     display: inline-flex;
     align-items: center;
 }
@@ -9069,8 +9070,17 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 }
 
 /* Nobody is signed in, so the page behind the dialog could only show errors. */
-#prks-sign-in-backdrop {
+#prks-sign-in-backdrop:not(.prks-sign-in-backdrop--resume) {
     background: var(--surface-muted);
+}
+
+/* An open dialog of the page stays open under the sign-in dialog. */
+#prks-sign-in-backdrop.prks-sign-in-backdrop--resume {
+    z-index: var(--z-modal-confirm);
+}
+
+#prks-sign-in-backdrop.prks-sign-in-backdrop--resume + #prks-sign-in {
+    z-index: var(--z-modal-confirm);
 }
 
 .modal-backdrop:not(.hidden, #prks-sign-in-backdrop) {

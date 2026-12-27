@@ -427,6 +427,8 @@ interface PrksClassicGlobals {
   prksReleaseLazyWorkThumbs?: (root: ParentNode | null) => void
   /** `returnFocus` names the opener when it no longer holds focus (a busy button). */
   openModal?: (id: string, options?: { returnFocus?: HTMLElement | null; personId?: string }) => void
+  /** Shows the sign-in dialog again on a page whose session ended. */
+  prksOpenSignIn?: () => void
   __prksFolderDashboardState?: {
     vueOwned?: boolean
     container?: HTMLElement | null

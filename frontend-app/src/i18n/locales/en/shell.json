@@ -66,6 +66,7 @@
     "moreCreate": "More create actions",
     "offline": "Offline",
     "reconnecting": "Reconnecting…",
+    "signedOut": "Signed out",
     "noServiceWorker": "Opens online only",
     "noServiceWorkerDetail": "PRKS could not start its service worker in this browser, so PRKS cannot open while the server is unreachable.",
     "noIndexedDB": "Edits cannot be saved",

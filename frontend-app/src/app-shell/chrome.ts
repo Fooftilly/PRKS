@@ -29,6 +29,8 @@ export interface ShellChromeSnapshot {
   activeHref: string | null
   progressStatus: string | null
   connectivity: string
+  /** The session ended, and the page waits for a sign-in. */
+  signedOut: boolean
   processingCount: number | null
   syncQueue: ShellSyncQueue | null
   /** Browser features PRKS needs and this browser lacks. */
@@ -75,6 +77,7 @@ export function emptyShellChrome(): ShellChromeSnapshot {
     activeHref: null,
     progressStatus: null,
     connectivity: 'online',
+    signedOut: false,
     processingCount: null,
     syncQueue: null,
     missingFeatures: [],

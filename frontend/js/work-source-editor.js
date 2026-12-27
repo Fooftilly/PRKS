@@ -35,11 +35,7 @@
     function statusText(ops) {
         if (ops.some(o => o.status === 'conflict')) return T('sync.sourceEditor.conflict');
         if (ops.some(o => o.status === 'syncing')) return T('sync.editor.syncing');
-        if (ops.some(o => o.last_error)) return T('sync.editor.failed');
-        if (ops.length) {
-            return root.prksOfflineRuntimeState() === 'online'
-                ? T('sync.status.waiting') : T('sync.status.offline');
-        }
+        if (ops.length) return root.prksUnsentStatus(ops);
         return T('sync.editor.allSynced');
     }
 

@@ -2649,21 +2649,21 @@ function prksOfflineRefreshPanes() {
 
 /** The read waits for the queue: one that lands between sending an edit and
  * its acknowledgement cannot prove that ACK, which then drops the cached copy. */
-async function prksOfflineMaybeRefreshRoute(ctx) {
-    if (!prksOfflineRouteIsRefreshable(ctx)) return;
+async function prksOfflineMaybeRefreshRoute(ctx, lacksReads) {
+    if (!prksOfflineRouteIsRefreshable(ctx, lacksReads)) return;
     const hash = ctx.lastResolvedRoute.canonicalHash;
     const sync = window.prksSync;
     if (sync && typeof sync.settled === 'function') await sync.settled(PRKS_RECONNECT_SETTLE_MS);
-    if (!prksOfflineRouteIsRefreshable(ctx) || ctx.lastResolvedRoute.canonicalHash !== hash) return;
+    if (!prksOfflineRouteIsRefreshable(ctx, lacksReads) || ctx.lastResolvedRoute.canonicalHash !== hash) return;
     if (typeof prksOfflineRuntimeState === 'function' && prksOfflineRuntimeState() !== 'online') return;
     void prksRenderTabRoute(ctx, hash, { leaveApproved: true, internalRefresh: true });
 }
 
 /** A cached copy is replaced only in the focused pane. A page that has nothing to show loads in every pane. */
-function prksOfflineRouteIsRefreshable(ctx) {
+function prksOfflineRouteIsRefreshable(ctx, lacksReads) {
     if (!ctx || !ctx.root || ctx.destroyed || !ctx.lastResolvedRoute || typeof prksRenderTabRoute !== 'function') return false;
     if (ctx.ui && (ctx.ui.workDetailsMode === 'metadata' || ctx.ui.personDetailEditing || ctx.ui.argumentEditing || ctx.ui.positionEditing || ctx.ui.personGroupEditing || ctx.ui.personGroupMembersEditing || ctx.ui.playlistEditing)) return false;
-    if (ctx.root.querySelector('[data-prks-role="offline-unavailable"]')) return true;
+    if ((lacksReads && lacksReads()) || ctx.root.querySelector('[data-prks-role="offline-unavailable"]')) return true;
     return prksGetFocusedTabContext() === ctx && !!ctx.root.querySelector('[data-prks-role="offline-provenance-banner"]');
 }
 
@@ -2689,6 +2689,15 @@ function initPrksConnectivityIndicator() {
             __prksOfflinePrevState = state;
         });
     }
+    window.prksBrowserScope?.subscribe(function (event) {
+        if (event.type !== 'signed-out' && event.type !== 'signed-in') return;
+        prksNoteShellChrome({ signedOut: event.type === 'signed-out' });
+        if (event.type !== 'signed-in') return;
+        // The reads of a page that opened after the last good answer were refused.
+        prksForEachMountedTabContext(ctx => {
+            void prksOfflineMaybeRefreshRoute(ctx, () => ctx.routeBegunAt > event.lastAnswerAt);
+        });
+    });
 }
 
 function prksFormatBytesApprox(n) {

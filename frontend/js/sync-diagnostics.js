@@ -42,9 +42,20 @@
         const t = root.prksI18n.t;
         if (op.status === 'conflict') return t('sync.status.conflict');
         if (op.status === 'syncing') return t('sync.status.syncing');
-        if (op.last_error) return t('sync.status.failed');
-        return root.prksOfflineRuntimeState() === 'online' ? t('sync.status.waiting') : t('sync.status.offline');
+        return unsentStatus([op]);
     }
+
+    /** Why changes that wait on this device were not sent yet. */
+    function unsentStatus(ops) {
+        const t = root.prksI18n.t;
+        const online = root.prksOfflineRuntimeState() === 'online';
+        const scope = root.prksBrowserScope;
+        // The queue notes a missing session as an error of the change it held.
+        if (online && scope && typeof scope.signedOut === 'function' && scope.signedOut()) return t('sync.status.signedOut');
+        if (ops.some(op => op.last_error)) return t('sync.status.failed');
+        return online ? t('sync.status.waiting') : t('sync.status.offline');
+    }
+    root.prksUnsentStatus = unsentStatus;
 
     const DELETION_KEYS = {
         folder: ['sync.op.deleteFolder', 'sync.op.deleteFolderUnnamed'],
@@ -486,6 +497,27 @@
         if (typeof payload.text === 'string') return payload.text;
         return describe(op) + '\n' + JSON.stringify(payload, null, 2);
     }
+
+    /** Everything written here that the server does not have, as plain text, for a user who cannot sign in. */
+    root.prksUnsentText = async () => {
+        const parts = [];
+        const store = root.prksSync && root.prksSync.store;
+        const operations = store ? await store.listOperations() : [];
+        for (const op of operations) {
+            if (op.status === 'acknowledged' || op.operation === 'MARK_WORK_OPENED') continue;
+            const text = copyableText(op);
+            const label = reviewLabel(op);
+            parts.push(label ? label + '\n' + text : text);
+        }
+        // Text in a form that is still open was never queued.
+        document.querySelectorAll('textarea').forEach(field => {
+            const text = field.value.trim();
+            if (!text || field.readOnly || !field.checkVisibility() || parts.some(part => part.includes(text))) return;
+            const label = field.labels && field.labels[0] && field.labels[0].textContent.trim();
+            parts.push(label ? label + '\n' + text : text);
+        });
+        return parts.join('\n\n');
+    };
 
     /*
      * Changes made before this Library was restored on the server (§10.4).

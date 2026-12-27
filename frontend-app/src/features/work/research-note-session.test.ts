@@ -5,6 +5,7 @@ import tabContextSource from '../../../../frontend/js/tab-context.js?raw'
 import worksSource from '../../../../frontend/js/components/works.js?raw'
 import noteSaveSource from '../../../../frontend/js/note-save.js?raw'
 import workNotesStateClassic from '../../../../frontend/js/work-notes-state.js?raw'
+import syncDiagnosticsSource from '../../../../frontend/js/sync-diagnostics.js?raw'
 import syncReconcileSource from '../../../../frontend/js/sync-reconcile.js?raw'
 import easyMdeVendorSource from '../../../../frontend/vendor/easymde/easymde.min.js?raw'
 import { presentWorkResearchNotes, registerWorkResearchNotesBridge, resetWorkResearchNotesForTests } from './research-note-session'
@@ -81,6 +82,7 @@ type NotesWindow = {
   prksWorkNoteObserved?: (ctx: WorkCtx, kind: string) => { value: string; revision: number } | null
   prksPendingWorkNoteText?: (workId: string, kind: string, fallback: string) => string
   prksOfflineRuntimeState?: () => string
+  prksBrowserScope?: unknown
 }
 
 const notesWindow = window as unknown as NotesWindow
@@ -145,6 +147,7 @@ beforeAll(() => {
   notesWindow.eval(ownerResourceSource)
   notesWindow.eval(tabContextSource)
   notesWindow.eval(noteSaveSource)
+  notesWindow.eval(syncDiagnosticsSource)
   notesWindow.eval(worksSource)
   registerWorkResearchNotesBridge(window)
 })
@@ -228,11 +231,14 @@ describe('work research notes session', () => {
       refresh: notesWindow.prksRefreshPendingWorkNotes,
       ops: notesWindow.prksWorkNoteOperations,
       offline: notesWindow.prksOfflineRuntimeState,
+      scope: notesWindow.prksBrowserScope,
     }
     const cases = [
-      { queued: false, offline: false, status: 'All changes saved' },
-      { queued: true, offline: false, status: 'Waiting to sync' },
-      { queued: true, offline: true, status: 'Offline · saved locally' },
+      { queued: false, offline: false, signedOut: false, status: 'All changes saved' },
+      { queued: true, offline: false, signedOut: false, status: 'Waiting to sync' },
+      { queued: true, offline: true, signedOut: false, status: 'Offline · saved locally' },
+      { queued: true, offline: false, signedOut: true, status: 'Signed out · saved locally' },
+      { queued: true, offline: true, signedOut: true, status: 'Offline · saved locally' },
     ]
     try {
       for (const item of cases) {
@@ -242,6 +248,7 @@ describe('work research notes session', () => {
         notesWindow.prksRefreshPendingWorkNotes = async () => (item.queued ? [{}] : [])
         notesWindow.prksWorkNoteOperations = () => (item.queued ? [{}] : [])
         notesWindow.prksOfflineRuntimeState = () => (item.offline ? 'offline' : 'online')
+        notesWindow.prksBrowserScope = { signedOut: () => item.signedOut }
         const held = holdResearchNotesSave()
         expect(held.status.innerText).toBe('Saving...')
         const { started, notes } = installRefreshedNotes(held)
@@ -260,6 +267,7 @@ describe('work research notes session', () => {
       notesWindow.prksRefreshPendingWorkNotes = prior.refresh
       notesWindow.prksWorkNoteOperations = prior.ops
       notesWindow.prksOfflineRuntimeState = prior.offline
+      notesWindow.prksBrowserScope = prior.scope
     }
   })
 

@@ -2839,6 +2839,7 @@ export interface MessageParams {
   'shell.ribbon.searchOrJump': never
   'shell.ribbon.searchOrJumpLabel': { shortcut: string | number }
   'shell.ribbon.searchOrJumpTitle': never
+  'shell.ribbon.signedOut': never
   'shell.searchAction': never
   'shell.settingsTitle': never
   'shell.setupTitle': never
@@ -3026,6 +3027,14 @@ export interface MessageParams {
   'signIn.recoveryInvalid': never
   'signIn.recoveryMissing': never
   'signIn.resetResultLost': never
+  'signIn.resume.accountClosed': never
+  'signIn.resume.copied': never
+  'signIn.resume.copyFailed': never
+  'signIn.resume.copyText': never
+  'signIn.resume.intro': never
+  'signIn.resume.notNow': never
+  'signIn.resume.nothingToCopy': never
+  'signIn.resume.title': never
   'signIn.setupResultLost': never
   'signIn.signInExpired': never
   'signIn.submit': never
@@ -3049,7 +3058,6 @@ export interface MessageParams {
   'sync.discardTitle': never
   'sync.editor.allSynced': never
   'sync.editor.conflict': never
-  'sync.editor.failed': never
   'sync.editor.protocol': { code: string | number }
   'sync.editor.protocolError': never
   'sync.editor.resolutionFailed': never
@@ -3282,6 +3290,7 @@ export interface MessageParams {
   'sync.status.conflict': never
   'sync.status.failed': never
   'sync.status.offline': never
+  'sync.status.signedOut': never
   'sync.status.syncing': never
   'sync.status.waiting': never
   'sync.tagEditor.addAbsent': { name: string | number }

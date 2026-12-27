@@ -1002,9 +1002,20 @@ Application operational states:
 | offline | used | calm, not destructive; icon + “Offline” (`.prks-connectivity-indicator`) |
 | stale | used | visible but calm; cached data remains readable (`.prks-offline-banner`, “Offline · cached 18:42”) |
 | feature missing | used | the offline pill's look, one per feature, in the top bar for the whole visit: “Opens online only” (no service worker), “Edits cannot be saved” (no IndexedDB); the notices share one button that opens a popover with the full sentence of each, which is also its screen-reader text and the Settings → Diagnostics text; at least 44px tap area under `(any-pointer: coarse)` that overhangs the top bar padding, so the bar keeps its height; icon-only in a narrow main column (see Documented exceptions) (`.prks-feature-notice`, `docs/https.md` “Browser features”, gallery “Offline / PWA”) |
-| queued | used | not styled like error; “N changes queued” / “Waiting to sync” |
+| queued | used | not styled like error; “N changes queued”, and the reason it waits: “Waiting to sync”, “Offline · saved locally” or “Signed out · saved locally” (`prksUnsentStatus`) |
+| signed out | used | calm, not destructive; “Signed out” in the pill's look and a **Sign in** button in the top bar |
 | syncing | used | “Checking…” / “Syncing…” |
 | conflict | used | warning/danger with icon + “Conflict” |
+
+**Session end:** When the session of an open page ends, the sign-in dialog opens
+over the page, once in each window, after the user pauses typing. The page stays
+as it is behind the scrim: tabs, text and scroll position. The dialog fills in the
+login and offers **Not now** and **Copy my text** (everything written here that the
+server does not have). One sign-in ends the wait of every window, and the waiting
+changes are sent. Only panes that opened after the last good answer load again.
+Another account loads the page again. After a refused password the dialog also says
+whom to ask when the account was disabled or removed; the server itself does not
+tell that apart from a wrong password.
 
 Only implement operational states that exist today. Offline connectivity uses
 `offline` and `stale` for the disposable read cache. Durable local-first edits
@@ -1550,7 +1561,7 @@ Each exception states the component, the rule being broken, why, and whether it 
 | Top-ribbon `.ribbon-btn` padding `7px 9px` | Control padding tokens | Ribbon fitting at narrow widths; not a second button type scale | Permanent |
 | Work `.page-header--work` padding `4px 6px` | Page-header padding | Workspace chrome tightness around the PDF/notes split | Permanent |
 | Component gallery fixture | Production inline-style policy | Gallery `<style>` and token/swatch inline styles are test-fixture layout only | Permanent |
-| Sign-in dialog (`#prks-sign-in`, `frontend/js/sign-in.js`) | Dialogs: Escape, backdrop and close through `requestModalClose`; a pristine modal closes; no per-modal key handler | It is what a signed-out browser sees, and nothing behind it can be used, so there is nothing to close back to. It has no close control and ignores Escape and the backdrop. It stops every `keydown` at the window in the capture phase, so the inert application's document-level shortcuts never run; typing, Tab and Enter keep their default action. A successful sign-in reloads the page | Permanent |
+| Sign-in dialog (`#prks-sign-in`, `frontend/js/sign-in.js`) | Dialogs: Escape, backdrop and close through `requestModalClose`; a pristine modal closes; no per-modal key handler | It is what a signed-out browser sees, and nothing behind it can be used, so there is nothing to close back to. It has no close control and ignores Escape and the backdrop. It stops every `keydown` at the window in the capture phase, so the inert application's document-level shortcuts never run; typing, Tab and Enter keep their default action. A successful sign-in reloads the page. Over a page whose session ended (“Session end” below the state table), Escape and “Not now” close it and the page stays | Permanent |
 | CI statistics page (`scripts/ci/ci_stats_site/`) | Summary without KPI tiles; no card per section; one theme system with system/light/dark choice; new components need a gallery entry | A standalone GitHub Pages report outside the application. It loads no PRKS CSS, so it keeps its own small token set and follows the system color scheme. Three summary tiles carry the headline numbers. Each chart is a bordered section. Pointer tooltips repeat values that the keyboard reaches through each chart's table | Permanent |
 | Browser feature notices and connection pill in a main column under 720px (`.prks-feature-notice`, `.prks-connectivity-indicator__label`) | Icon + text when the state matters | With their labels, the notices push New File out of the top bar on a 320px phone. So each notice shows its icon only, and beside a notice the connection pill shows its icon only too; their text stays in the accessibility tree. The notices share one button: a tap, a click, Enter or Space opens a Reka `Popover` with the full sentence of each, and Escape closes it and returns focus. The top bar has no room for an inline disclosure panel, so this is the shell's one floating popover; it uses the overlay tokens and no shadow. Settings → Diagnostics shows the same sentences without a tap. A main column of 720px or more shows icon + text | Permanent |
 | Future overlay shadow | `--shadow-*` is `none` | If a floating overlay later needs a shadow, document it here before shipping | Reserved |

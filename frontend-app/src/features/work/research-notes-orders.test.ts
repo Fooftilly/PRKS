@@ -15,6 +15,7 @@ import tabContextSource from '../../../../frontend/js/tab-context.js?raw'
 import worksSource from '../../../../frontend/js/components/works.js?raw'
 import noteSaveSource from '../../../../frontend/js/note-save.js?raw'
 import workNotesStateClassic from '../../../../frontend/js/work-notes-state.js?raw'
+import syncDiagnosticsSource from '../../../../frontend/js/sync-diagnostics.js?raw'
 import syncReconcileSource from '../../../../frontend/js/sync-reconcile.js?raw'
 import workNoteRecoverySource from '../../../../frontend/js/work-note-recovery.js?raw'
 import { TEST_NAMES, createFakeBrowser } from '../../lifecycle/editor-recovery/test-support/fake-env'
@@ -543,6 +544,8 @@ beforeAll(() => {
   win.eval(workNotesStateSource)
   win.eval(workNoteRecoverySource)
   win.eval(noteSaveSource)
+  win.prksOfflineRuntimeState = () => 'online'
+  win.eval(syncDiagnosticsSource)
   win.eval(worksSource)
 })
 
