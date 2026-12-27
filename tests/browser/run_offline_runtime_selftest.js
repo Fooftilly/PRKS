@@ -867,6 +867,29 @@ async function run() {
             assert(fn + ' exported', typeof mod[fn] === 'function');
         }
     }
+    /* Records from a backup can be missing in every cached list and page, but in no cached Work. */
+    {
+        const store = makeFakeStore();
+        const runtime = mod.createPrksOfflineRuntime({
+            store, prksRequest: async () => { throw new TypeError('offline'); },
+            setTimeout: noopSetTimeout, clearTimeout: noopClearTimeout,
+            window: null, caches: null, navigator: null,
+        });
+        const domains = Object.keys(mod).filter(name => /^PRKS_OFFLINE_DOMAIN_/.test(name)).map(name => mod[name]);
+        const lists = Object.keys(mod).filter(name => /^PRKS_OFFLINE_.*_LIST_KEY$/.test(name)).map(name => mod[name]);
+        for (const key of lists) await store.putList(key, [{ id: 'old' }], '');
+        await store.putEntity('project-index', 'all', [], '');
+        await store.putEntity('work', '1', { id: '1' }, '');
+        const before = domains.map(d => runtime.currentDomainGeneration(d));
+        runtime.markRecordsAdded();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        assert('there are domains to change', domains.length > 10);
+        assertEq('added records change every domain',
+            domains.filter((d, i) => runtime.currentDomainGeneration(d) === before[i]), []);
+        for (const key of lists) assertEq(key + ' is dropped', await store.getList(key), null);
+        assertEq('the cached Projects are dropped', await store.getEntity('project-index', 'all'), null);
+        assert('a cached Work stays', await store.getEntity('work', '1'));
+    }
     /* A pre-mutation browse read must not repopulate an invalidated list. */
     {
         const store = makeFakeStore();

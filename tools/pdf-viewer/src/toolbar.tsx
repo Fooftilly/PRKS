@@ -10,10 +10,13 @@ import type { ViewerController } from './controller';
 import { Icon, ICONS } from './icons';
 import { pageLabel, resolvePageQuery } from './page-labels';
 import { usePageLabels } from './page-labels-context';
+import type { PageSpread } from './page-width';
 import { useReaderFit } from './reader-fit';
 import { useReadingPlaces } from './reading-places';
 
 const ZOOM_PRESETS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3] as const;
+
+const PAGE_SPREADS: readonly PageSpread[] = ['one', 'two', 'cover'];
 
 const PAGE_COLORS: readonly PageColor[] = ['white', 'warm', 'dark'];
 
@@ -180,11 +183,14 @@ function HistoryTools({
 
 function PageField({
     page,
+    lastInRow,
     total,
     onGo,
     onNumbering,
 }: {
     page: number;
+    /** The page beside it at the end of the row, or the page itself. */
+    lastInRow: number;
     total: number;
     onGo: (n: number) => void;
     onNumbering?: () => void;
@@ -200,6 +206,7 @@ function PageField({
     const editingRef = useRef(false);
     const focusedText = useRef(shown);
     const hintId = useId();
+    const pages = lastInRow > page ? `${page}–${lastInRow}` : String(page);
     const digits = Math.max(2, String(total || 0).length);
     const width = labels ? Math.min(12, Math.max(3, (editing ? draft : shown).length)) : digits;
 
@@ -316,7 +323,7 @@ function PageField({
                 onKeyUp={isolate}
             />
             <PagePosition
-                page={page}
+                pages={pages}
                 total={total}
                 onNumbering={
                     onNumbering &&
@@ -329,11 +336,12 @@ function PageField({
                 {labels ? (
                     <span className="prks-pdf-toolbar__page-total prks-pdf-toolbar__page-total--label">
                         <span className="prks-pdf-toolbar__page-wide">PDF </span>
-                        {page}
+                        {pages}
                         <span className="prks-pdf-toolbar__page-wide"> / {total || '—'}</span>
                     </span>
                 ) : (
                     <>
+                        {lastInRow > page ? <span className="prks-pdf-toolbar__page-last">–{lastInRow}</span> : null}
                         <span className="prks-pdf-toolbar__page-sep" aria-hidden="true">
                             /
                         </span>
@@ -394,18 +402,18 @@ function PageField({
 
 /** The position beside the page box. In a Work it is the control that opens Page numbering. */
 function PagePosition({
-    page,
+    pages,
     total,
     onNumbering,
     children,
 }: {
-    page: number;
+    pages: string;
     total: number;
     onNumbering?: () => void;
     children: ReactNode;
 }) {
     if (!onNumbering) return <span className="prks-pdf-toolbar__page-position">{children}</span>;
-    const position = `PDF page ${page} of ${total}`;
+    const position = `PDF ${pages.includes('–') ? 'pages' : 'page'} ${pages} of ${total}`;
     return (
         <button
             type="button"
@@ -469,11 +477,14 @@ export function Toolbar({
     const history = useHistory();
     const work = mode === 'work';
     const pct = Math.round((zoomLevel || 1) * 100);
-    const page = currentPageIndex + 1;
+    const row = stage.listCurrentPages();
+    const page = (row[0]?.index ?? currentPageIndex) + 1;
+    const lastInRow = Math.max(page, page + row.length - 1);
     const total = pageCount;
     const markupId = toolId === 'highlight' || toolId === 'underline' ? toolId : null;
     const [zoomOpen, setZoomOpen] = useState(false);
     const [moreOpen, setMoreOpen] = useState(false);
+    const noRoomId = useId();
     const zoomWrap = useRef<HTMLDivElement | null>(null);
     const moreWrap = useRef<HTMLDivElement | null>(null);
     const bar = useRef<HTMLDivElement | null>(null);
@@ -609,13 +620,14 @@ export function Toolbar({
                     className={work ? 'prks-pdf-toolbar__roomy' : ''}
                     title={labels.previousPage}
                     aria-label={labels.previousPage}
-                    disabled={page <= 1}
-                    onClick={() => go(page - 1)}
+                    disabled={!stage.canGoPrevious()}
+                    onClick={() => stage.previousPage()}
                 >
                     <Icon d={ICONS.prev} />
                 </button>
                 <PageField
                     page={page}
+                    lastInRow={lastInRow}
                     total={total}
                     onGo={(next) => places.jump(() => go(next))}
                     onNumbering={
@@ -629,8 +641,8 @@ export function Toolbar({
                     className={work ? 'prks-pdf-toolbar__roomy' : ''}
                     title={labels.nextPage}
                     aria-label={labels.nextPage}
-                    disabled={!total || page >= total}
-                    onClick={() => go(page + 1)}
+                    disabled={!stage.canGoNext()}
+                    onClick={() => stage.nextPage()}
                 >
                     <Icon d={ICONS.next} />
                 </button>
@@ -679,7 +691,7 @@ export function Toolbar({
                                     type="button"
                                     role="menuitem"
                                     onClick={() => {
-                                        stage.zoomTo(level);
+                                        fit.zoomTo(level);
                                         setZoomOpen(false);
                                     }}
                                 >
@@ -707,8 +719,34 @@ export function Toolbar({
                             >
                                 Fit page
                             </button>
+                            {total > 1 ? (
+                                <div role="group" aria-label={labels.pagesInRow} className="prks-pdf-toolbar__choices">
+                                    <span className="prks-pdf-toolbar__menu-sep" />
+                                    {PAGE_SPREADS.map((spread) => (
+                                        <button
+                                            key={spread}
+                                            type="button"
+                                            role="menuitemradio"
+                                            aria-checked={spread === fit.spread()}
+                                            aria-describedby={spread !== 'one' && !fit.canPair() ? noRoomId : undefined}
+                                            disabled={spread !== 'one' && !fit.canPair()}
+                                            onClick={() => {
+                                                fit.setSpread(spread);
+                                                setZoomOpen(false);
+                                            }}
+                                        >
+                                            {spread === 'one' ? labels.onePage : spread === 'two' ? labels.twoPages : labels.twoPagesCover}
+                                        </button>
+                                    ))}
+                                    {fit.canPair() ? null : (
+                                        <span id={noRoomId} className="prks-pdf-toolbar__page-hint">
+                                            {labels.noRoomForTwo}
+                                        </span>
+                                    )}
+                                </div>
+                            ) : null}
                             {pageColor ? (
-                                <div role="group" aria-label={labels.pageColor} className="prks-pdf-toolbar__colors">
+                                <div role="group" aria-label={labels.pageColor} className="prks-pdf-toolbar__choices">
                                     <span className="prks-pdf-toolbar__menu-sep" />
                                     <span className="prks-pdf-toolbar__page-hint" aria-hidden="true">
                                         {labels.pageColor}
@@ -781,8 +819,8 @@ export function Toolbar({
                                         type="button"
                                         title={labels.previousPage}
                                         aria-label={labels.previousPage}
-                                        disabled={page <= 1}
-                                        onClick={() => go(page - 1)}
+                                        disabled={!stage.canGoPrevious()}
+                                        onClick={() => stage.previousPage()}
                                     >
                                         <Icon d={ICONS.prev} />
                                         {labels.previousPage}
@@ -791,8 +829,8 @@ export function Toolbar({
                                         type="button"
                                         title={labels.nextPage}
                                         aria-label={labels.nextPage}
-                                        disabled={!total || page >= total}
-                                        onClick={() => go(page + 1)}
+                                        disabled={!stage.canGoNext()}
+                                        onClick={() => stage.nextPage()}
                                     >
                                         <Icon d={ICONS.next} />
                                         {labels.nextPage}

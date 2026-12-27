@@ -62,6 +62,7 @@ class HttpAccountFactorsTests(HttpAuthTestCase):
         cases = (
             ("GET", "/api/backups/download?token=" + "0" * 32, None),
             ("POST", "/api/backups/restore", {"token": "x", "confirm": "RESTORE"}),
+            ("POST", "/api/backups/bring-back", {"token": "x", "entries": [{"kind": "work", "id": "x"}]}),
             ("POST", MEMBERS, {"login": "Alice", "role": "reader"}),
             ("PATCH", f"{MEMBERS}/{member}", {"role": "reader"}),
             ("DELETE", f"{MEMBERS}/{member}", None),
@@ -137,6 +138,75 @@ class HttpAccountFactorsTests(HttpAuthTestCase):
         self.assertEqual((restored.status, restored.body.get("status")), (200, "restored"), restored.raw)
         self.assertEqual(restored.body["epoch"], epoch + 1)
         self.assertFalse(os.path.exists(path))
+
+    def new_folder(self, title: str) -> str:
+        res = self.send("POST", "/api/folders", {"title": title})
+        self.assertEqual(res.status, 200, res.raw)
+        return str(res.body["id"])
+
+    def test_a_step_up_that_runs_out_before_entries_come_back_adds_none_and_keeps_the_upload(self) -> None:
+        folder = self.new_folder("Kept in the backup")
+        token, path = self.staged_archive()
+        self.run_sql("DELETE FROM prks.folders WHERE id = %s RETURNING id", (folder,))
+        chosen = {"token": token, "entries": [{"kind": "folder", "id": folder}]}
+        held = backup_jobs.held_staged
+
+        @contextmanager
+        def slow(archive: str, root: str) -> Iterator[str]:
+            with held(archive, root) as target:
+                self.expire_step_up()
+                yield target
+
+        with mock.patch.object(backup_jobs, "held_staged", slow):
+            res = self.send("POST", "/api/backups/bring-back", chosen)
+        self.assertEqual((res.status, res.body.get("error")), (403, "step_up_required"), res.raw)
+        self.assertEqual(self.run_sql("SELECT id FROM prks.folders"), [])
+        self.assertTrue(os.path.isfile(path))
+        self.assertEqual(self.step_up().status, 200)
+        self.assertEqual(self.send("POST", "/api/backups/bring-back", chosen).body, {"added": {"folder": 1}})
+
+    def test_missing_entries_are_listed_and_brought_back_once_and_the_upload_stays(self) -> None:
+        folder = self.new_folder("Kept in the backup")
+        kept = self.new_folder("Never deleted")
+        token, path = self.staged_archive()
+        self.run_sql("DELETE FROM prks.folders WHERE id = %s RETURNING id", (folder,))
+        epoch = self.library_epoch()
+
+        def states() -> dict[str, str]:
+            res = self.send("POST", "/api/backups/contents", {"token": token})
+            self.assertEqual(res.status, 200, res.raw)
+            return {entry["id"]: entry["state"] for entry in res.body["entries"]}
+
+        self.assertEqual(states(), {folder: "missing", kept: "same"})
+        self.assertEqual([row["id"] for row in self.run_sql("SELECT id FROM prks.folders")], [kept])
+        chosen = {"token": token, "entries": [{"kind": "folder", "id": folder}]}
+        res = self.send("POST", "/api/backups/bring-back", chosen)
+        self.assertEqual((res.status, res.body), (200, {"added": {"folder": 1}}), res.raw)
+        self.assertEqual(states(), {folder: "same", kept: "same"})
+        again = self.send("POST", "/api/backups/bring-back", chosen)
+        self.assertEqual((again.status, again.body["reason"]), (409, "library_changed"), again.raw)
+        self.assertEqual(self.library_epoch(), epoch)
+        self.assertTrue(os.path.isfile(path))
+        self.assertIn(("backup.bring_back", "success", None), self.events())
+        self.assertIn(("backup.bring_back", "failure", "library_changed"), self.events())
+
+    def test_the_contents_of_a_backup_need_the_owner_who_uploaded_it(self) -> None:
+        token, _path = self.staged_archive()
+        body = {"token": token, "entries": [{"kind": "work", "id": "x"}]}
+        for wrong in ({"token": "0" * 32}, {"token": "../" + token}):
+            for path in ("contents", "bring-back"):
+                with self.subTest(path=path, wrong=wrong):
+                    res = self.send("POST", f"/api/backups/{path}", {**body, **wrong})
+                    self.assertEqual((res.status, res.body["reason"]), (400, "unknown_token"), res.raw)
+        for entries in ([], [{"kind": "tag", "id": "x"}], [{"kind": "work"}], "x"):
+            with self.subTest(entries=entries):
+                self.assertEqual(self.send("POST", "/api/backups/bring-back",
+                                           {"token": token, "entries": entries}).status, 400)
+        self.run_sql("UPDATE prks.library_memberships SET role = 'editor' WHERE user_id = %s RETURNING user_id",
+                     (self.owner,))
+        for path in ("contents", "bring-back"):
+            with self.subTest(path=path, role="editor"):
+                self.assertEqual(self.send("POST", f"/api/backups/{path}", body).status, 403)
 
     def test_a_restore_directory_that_cannot_be_made_answers_507_and_keeps_the_upload(self) -> None:
         token, path = self.staged_archive()

@@ -1339,6 +1339,8 @@ export interface MessageParams {
   'palette.context.exitSelection': never
   'palette.context.saveSearch': never
   'palette.context.selectFiles': never
+  'palette.context.setStatus': { status: string | number }
+  'palette.context.setStatusHint': never
   'palette.context.viewInGraph': never
   'palette.createPlaceholder': never
   'palette.createTitle': never
@@ -1497,17 +1499,24 @@ export interface MessageParams {
   'pdfViewer.backKeys': never
   'pdfViewer.backToPage': { page: string | number }
   'pdfViewer.blankPage': never
+  'pdfViewer.copy': never
+  'pdfViewer.copyHint': never
   'pdfViewer.drawRegion': never
   'pdfViewer.highlight': never
   'pdfViewer.nextPage': never
+  'pdfViewer.noRoomForTwo': never
+  'pdfViewer.onePage': never
   'pdfViewer.pageColor': never
   'pdfViewer.pageColorDark': never
   'pdfViewer.pageColorWarm': never
   'pdfViewer.pageColorWhite': never
+  'pdfViewer.pagesInRow': never
   'pdfViewer.pagesWithoutText': { count: number; without: string | number }
   'pdfViewer.previousPage': never
   'pdfViewer.redo': never
   'pdfViewer.scan': never
+  'pdfViewer.twoPages': never
+  'pdfViewer.twoPagesCover': never
   'pdfViewer.underline': never
   'pdfViewer.undo': never
   'pdfViewer.zoomIn': never
@@ -2137,6 +2146,7 @@ export interface MessageParams {
   'publishers.add': never
   'publishers.aliasCount': { count: number }
   'publishers.aliasHelp': never
+  'publishers.deleteBlocked': { count: number }
   'publishers.deleteConfirm.message': never
   'publishers.deleteConfirm.title': { name: string | number }
   'publishers.deletePublisher': never
@@ -2144,6 +2154,7 @@ export interface MessageParams {
   'publishers.empty': never
   'publishers.error.create': never
   'publishers.error.delete': never
+  'publishers.error.inUse': never
   'publishers.error.load': never
   'publishers.error.offline': never
   'publishers.error.refresh': never
@@ -2393,6 +2404,8 @@ export interface MessageParams {
   'settings.animations.help': never
   'settings.animations.on': never
   'settings.animations.reduced': never
+  'settings.animations.stopButton': never
+  'settings.animations.stopButtonHint': never
   'settings.animations.system': never
   'settings.backup.choose': never
   'settings.backup.chooseFirst': never
@@ -2435,6 +2448,59 @@ export interface MessageParams {
   'settings.backup.verifiedWithWarnings': { warnings: string | number }
   'settings.backup.verify': never
   'settings.backup.verifying': never
+  'settings.bringBack.busy': never
+  'settings.bringBack.changed': { kind: string | number; time: string | number }
+  'settings.bringBack.clear': never
+  'settings.bringBack.count.argument': { count: number }
+  'settings.bringBack.count.concept': { count: number }
+  'settings.bringBack.count.folder': { count: number }
+  'settings.bringBack.count.person': { count: number }
+  'settings.bringBack.count.personGroup': { count: number }
+  'settings.bringBack.count.playlist': { count: number }
+  'settings.bringBack.count.position': { count: number }
+  'settings.bringBack.count.project': { count: number }
+  'settings.bringBack.count.tag': { count: number }
+  'settings.bringBack.count.work': { count: number }
+  'settings.bringBack.dialogTitle': never
+  'settings.bringBack.done': { entries: string | number }
+  'settings.bringBack.failed': never
+  'settings.bringBack.intro': never
+  'settings.bringBack.kind.argument': never
+  'settings.bringBack.kind.concept': never
+  'settings.bringBack.kind.folder': never
+  'settings.bringBack.kind.person': never
+  'settings.bringBack.kind.personGroup': never
+  'settings.bringBack.kind.playlist': never
+  'settings.bringBack.kind.position': never
+  'settings.bringBack.kind.project': never
+  'settings.bringBack.kind.tag': never
+  'settings.bringBack.kind.work': never
+  'settings.bringBack.list': never
+  'settings.bringBack.lost': never
+  'settings.bringBack.more': never
+  'settings.bringBack.noMatch': never
+  'settings.bringBack.noneMissing': never
+  'settings.bringBack.open': never
+  'settings.bringBack.openHint': never
+  'settings.bringBack.readFailed': never
+  'settings.bringBack.reading': never
+  'settings.bringBack.retry': never
+  'settings.bringBack.search': never
+  'settings.bringBack.selectAll': { count: string | number }
+  'settings.bringBack.selected': { entries: string | number }
+  'settings.bringBack.selectedNone': never
+  'settings.bringBack.selectedWith': { entries: string | number; others: string | number }
+  'settings.bringBack.show': never
+  'settings.bringBack.showAll': { count: string | number }
+  'settings.bringBack.showMissing': { count: string | number }
+  'settings.bringBack.state.merged': never
+  'settings.bringBack.state.missing': never
+  'settings.bringBack.state.nameTaken': never
+  'settings.bringBack.state.newer': never
+  'settings.bringBack.state.older': never
+  'settings.bringBack.state.same': never
+  'settings.bringBack.submit': never
+  'settings.bringBack.unconfirmed': never
   'settings.categories': never
   'settings.category.account': never
   'settings.category.backup': never
@@ -3203,6 +3269,8 @@ export interface MessageParams {
   'sync.metadataEditor.failedBib': never
   'sync.metadataEditor.failedIdentity': never
   'sync.metadataEditor.failedStatus': never
+  'sync.metadataEditor.loadFailed': never
+  'sync.metadataEditor.loading': never
   'sync.metadataEditor.nextConflict': { count: string | number }
   'sync.metadataEditor.notFound': never
   'sync.metadataEditor.previewLabel': never
@@ -3389,6 +3457,8 @@ export interface MessageParams {
   'sync.review.server': never
   'sync.roleEditor.conflict': never
   'sync.roleEditor.link': never
+  'sync.roleEditor.loadFailed': never
+  'sync.roleEditor.loading': never
   'sync.roleEditor.unavailable': never
   'sync.sizeKb': { size: string | number }
   'sync.sourceEditor.apply': never
@@ -3397,6 +3467,8 @@ export interface MessageParams {
   'sync.sourceEditor.differs': { local: string | number; server: string | number }
   'sync.sourceEditor.discard': never
   'sync.sourceEditor.invalidUrl': never
+  'sync.sourceEditor.loadFailed': never
+  'sync.sourceEditor.loading': never
   'sync.sourceEditor.notFound': never
   'sync.sourceEditor.notVideo': never
   'sync.sourceEditor.protocol': { code: string | number }
@@ -3417,6 +3489,8 @@ export interface MessageParams {
   'sync.tagEditor.busy': never
   'sync.tagEditor.create': { name: string | number }
   'sync.tagEditor.deleted': { name: string | number }
+  'sync.tagEditor.loadFailed': never
+  'sync.tagEditor.loading': never
   'sync.tagEditor.merged': { name: string | number; target: string | number }
   'sync.tagEditor.notFoundFolder': never
   'sync.tagEditor.notFoundWork': never
@@ -3793,6 +3867,9 @@ export interface MessageParams {
   'work.panel.sourceUrl': never
   'work.panel.sourceUrlLabel': never
   'work.panel.status': never
+  'work.panel.statusButton': { status: string | number }
+  'work.panel.statusFailed': never
+  'work.panel.statusMoved': never
   'work.panel.tagCount': { count: number }
   'work.panel.tagSearch': never
   'work.panel.tagSearchLabel': never
@@ -3808,19 +3885,24 @@ export interface MessageParams {
   'work.surface.collapse': never
   'work.surface.collapseTitle': never
   'work.surface.hideKeyboard': never
+  'work.surface.newTab': never
   'work.surface.noEmbed': never
   'work.surface.noFile': never
   'work.surface.noPdf': never
   'work.surface.notFound': never
   'work.surface.notesOnly': never
   'work.surface.openLink': never
+  'work.surface.openOnYoutube': never
   'work.surface.reminders': never
   'work.surface.remindersPlaceholder': never
   'work.surface.researchNotes': never
   'work.surface.resize': never
   'work.surface.restorePdf': never
   'work.surface.untitled': never
+  'work.surface.videoOffline': never
+  'work.surface.videoOfflineText': never
   'work.surface.videoPlayer': never
+  'work.surface.videoRetry': never
   'workMerge.blocked': never
   'workMerge.compare': never
   'workMerge.excerpt': { count: string | number; shown: string | number; start: string | number }

@@ -25,6 +25,8 @@ Common Work tasks include:
 
 To merge a duplicate file, open it and choose **More → Merge into…**. Pick the file to keep. The preview shows what moves: Versions and PDFs, tags, people and citations. Answer each difference, such as which Folder or which notes to keep, then choose **Merge**. Links to the merged file open the file you kept. A merge needs a connection to PRKS. When an upload on the Processing page has the same bytes as files already in the Library, it names them. Once you import it, **Merge into…** next to each named file opens the same dialog with that file picked as the one to keep.
 
+A video plays at the top of its page, with your Research Notes beside or under it. **Open on YouTube** beside the title opens the video in a new browser tab, for example when your network blocks the player. Without a connection your notes still work.
+
 PRKS keeps source identity separate from descriptive metadata. Video identity in particular is handled as an aggregate rather than as unrelated editable columns; see the [Work source identity design report](https://github.com/Fooftilly/PRKS/blob/master/docs/work-source-identity.md).
 
 ## Folders and browse views
@@ -65,7 +67,7 @@ Use the pencil to edit alternate names. To combine tags, choose the merge icon o
 
 Open **Publishers** and type part of a name or an alias in the filter. If an alias matches, you can see it under the publisher’s name. Select the name to see its files, or press **Enter** in the filter when only one publisher matches. **Escape** clears the filter.
 
-To create a group, choose **New publisher**, enter the name and choose **Add**. Use the pencil beside a publisher to add or remove alternate spellings. Grouping spellings leaves the metadata on your files unchanged.
+To create a group, choose **New publisher**, enter the name and choose **Add**. Use the pencil beside a publisher to add or remove alternate spellings. Grouping spellings leaves the metadata on your files unchanged. The trash button at the top of the same window deletes the publisher. It works only when no file uses the publisher or one of its aliases; the window says how many files do.
 
 ## People, roles, and groups
 
@@ -147,6 +149,8 @@ On supported work-list pages (folder, recent, search, file type, progress, and S
 A bulk action is one request and one database transaction. If any selected file or target is invalid, none of the selected files are changed.
 
 ## Undo a change
+
+To change the status of an open file, click the status in Details and choose a symbol; it is saved at once. You can also type “set status” in the palette.
 
 After you change a status, folder, tag, playlist, person link or group member, a message at the bottom left says what changed. Choose **Undo** in it, or press Ctrl+Z (Cmd+Z on macOS) while you are not typing. Undo takes back the last change only, and each file gets its own earlier value. It works offline too: PRKS sends it when the connection returns. A file that somebody changed later stays as it is, and the message says so.
 

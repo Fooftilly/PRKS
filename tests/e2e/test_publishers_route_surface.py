@@ -32,6 +32,7 @@ class PublishersRouteSurfaceTests(unittest.TestCase):
         server = AppServer(seed_fn=seed_library)
         self.addCleanup(server.stop_later)
         server.start()
+        self.work_id = server.ids["work_a"]
         page, context, collector = open_app_page(
             _BROWSER, server.origin, service_workers="allow"
         )
@@ -96,7 +97,7 @@ class PublishersRouteSurfaceTests(unittest.TestCase):
                 viewport.dispatchEvent(new Event('resize'))
                 Object.defineProperty(viewport, 'offsetTop', {value: 52, configurable: true})
                 viewport.dispatchEvent(new Event('scroll'))
-                const last = dialog.querySelector('#publishers-page-delete-btn')
+                const last = [...dialog.querySelectorAll('[data-publisher-alias-remove]')].at(-1)
                 last.scrollIntoView({block: 'nearest', behavior: 'instant'})
                 const records = dialog.querySelector('.tags-page-alias-records')
                 if (records.scrollHeight <= records.clientHeight || records.scrollTop <= 0) return false
@@ -164,3 +165,27 @@ class PublishersRouteSurfaceTests(unittest.TestCase):
             "async () => (await (await fetch('/api/publishers?used=1')).json()).map((p) => p.name)"
         )
         self.assertNotIn("E2E Round Trip Press", listed)
+
+    def test_a_publisher_that_a_file_uses_cannot_be_deleted(self):
+        page = self.start()
+        page.evaluate("() => prksNavigate('#/publishers')")
+        main = ".prks-tile--main [data-prks-publishers-page]"
+        page.wait_for_selector(f"{main} #publishers-page-cloud", timeout=15000)
+        page.fill(f"{main} #publishers-page-new-name", "Synthetic Press")
+        page.click(f"{main} #publishers-page-add-btn")
+        row = page.locator(f"{main} .publishers-page__list-item", has_text="Synthetic Press")
+        row.locator(".publishers-page__alias-btn").click()
+        delete = page.locator(f"{main} #publishers-page-delete-btn")
+        self.assertTrue(delete.is_enabled())
+        # A file gets this publisher while the dialog is open.
+        self.assertEqual(page.evaluate("""async id => (await prksRequest('/api/works/' + id, {
+            method: 'PATCH', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({publisher: 'synthetic press'}),
+        })).status""", self.work_id), 200)
+        delete.click()
+        page.click("#prks-modal-confirm-ok")
+        page.locator(f"{main} #publishers-page-delete-error").wait_for()
+        page.locator(f"{main} #publishers-page-delete-blocked").wait_for()
+        self.assertTrue(delete.is_disabled())
+        self.assertIn("1 file uses it", delete.get_attribute("title") or "")
+        self.assertEqual(row.locator(".publishers-page__list-stats").inner_text(), "1 file")

@@ -5687,6 +5687,17 @@
                 return markDomainChanged(DOMAIN_TAGS, { entityKinds: [], listKeys: [TAGS_LIST_KEY] });
             }
 
+            /** A bring back from a backup adds records of every kind: each cached list or page can lack one. */
+            function markRecordsAdded() {
+                for (const [domain, entityKinds, listKeys] of WORK_SWEEP) {
+                    void markDomainChanged(domain, { entityKinds: [...entityKinds], listKeys: [...listKeys] });
+                }
+                markPositionsChanged();
+                markProjectReferencesChanged();
+                markProjectsChanged();
+                markTagsChanged();
+            }
+
             /**
              * What a Work-role change stales beyond the Work itself. Every role
              * reaches People and Person Groups; an Author also reaches cached
@@ -5866,6 +5877,7 @@
                 markProjectsChanged,
                 markRecentChanged,
                 markRecentlyAddedChanged,
+                markRecordsAdded,
                 markResearchGraphCoreChanged,
                 markResearchGraphPeopleChanged,
                 markTagsChanged,
@@ -6145,6 +6157,7 @@
             markProjectsChanged,
             markRecentChanged,
             markRecentlyAddedChanged,
+            markRecordsAdded,
             markResearchGraphCoreChanged,
             markResearchGraphPeopleChanged,
             markTagsChanged,
@@ -6954,6 +6967,7 @@
             markWorksBrowseChanged,
             markRecentChanged,
             markRecentlyAddedChanged,
+            markRecordsAdded,
             markPlaylistsChanged,
             markPlaylistsIndexChanged,
             markResearchGraphCoreChanged,
@@ -7241,6 +7255,7 @@
         PRKS_OFFLINE_DOMAIN_RECENTLY_ADDED: DOMAIN_RECENTLY_ADDED,
         PRKS_OFFLINE_RECENTLY_ADDED_LIST_KEY: RECENTLY_ADDED_LIST_KEY,
         prksOfflineMarkRecentlyAddedChanged: production.markRecentlyAddedChanged,
+        prksOfflineMarkRecordsAdded: production.markRecordsAdded,
     };
 
     Object.assign(root, api);
