@@ -48,6 +48,7 @@ global.document = {
     createElement: node,
     createTextNode: (text) => String(text),
     querySelectorAll: () => [],
+    addEventListener() {},
 };
 global.prksI18n = { t: (key) => key };
 
@@ -234,6 +235,13 @@ async function main() {
     await global.prksLoadOfflineCacheStatus();
     check('a failed queue read removes the old review', section.children.length, 0);
     check('a failed queue read is not shown as nothing waiting', host.textContent.endsWith('settings.offlineCache.unsynchronizedFailed'), true);
+    global.prksSync.store.listOperations = async () => [
+        { op_id: 'n1', operation: 'SET_WORK_RESEARCH_NOTE', entity_type: 'work', entity_id: 'w', status: 'pending', payload: { text: 'Older body' } },
+    ];
+    global.prksUnsavedResearchNotes = () => ['Older body', 'Older body and newer text'];
+    check('the copied text has a newer note body that no change carries, once',
+        (await global.prksUnsentText()).split('\n\n').map((part) => part.split('\n').pop()),
+        ['Older body', 'Older body and newer text']);
     console.log((failed ? 'FAILED ' : 'OK ') + passed + ' passed, ' + failed + ' failed');
     process.exitCode = failed ? 1 : 0;
 }

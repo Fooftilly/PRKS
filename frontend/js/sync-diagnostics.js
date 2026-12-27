@@ -542,7 +542,8 @@
             parts.push(label ? label + '\n' + text : text);
             listed.add(text);
         });
-        for (const text of editorDrafts()) if (!listed.has(text)) parts.push(text);
+        const notes = root.prksUnsavedResearchNotes ? root.prksUnsavedResearchNotes() : [];
+        for (const text of editorDrafts().concat(notes)) if (text.trim() && !listed.has(text.trim())) parts.push(text);
         return parts.join('\n\n');
     };
 

@@ -511,6 +511,9 @@ function prksRestoreResearchNotesRecovery(ctx, work, options) {
 }
 
 window.prksResearchNotesRecoveryView = prksResearchNotesRecoveryView;
+/** Research Notes bodies that no queued change carries yet, of every tab. */
+window.prksUnsavedResearchNotes = () => Array.from(prksWorkResearchDrafts.values())
+    .filter((entry) => entry.state !== 'committed').map((entry) => entry.text);
 window.prksResearchNotesRecoveryDetails = function (ctx, workId) {
     const adapter = prksResearchNotesRecovery();
     return adapter ? adapter.details(ctx, workId) : Promise.resolve(null);
