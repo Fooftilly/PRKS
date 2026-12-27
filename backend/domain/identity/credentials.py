@@ -34,7 +34,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Optional
+from typing import Any, Optional, Union
 
 from argon2 import PasswordHasher
 
@@ -277,7 +277,8 @@ def _change_password(
             if not _session_still_live(tx, session, lifetime=lifetime):
                 return ChangeResult(ChangeOutcome.NOT_AUTHENTICATED)
             _replace(tx, account, new_hash)
-            created = create_session(tx, user_id=account.user_id, library_id=session.library_id, lifetime=lifetime)
+            created = create_session(tx, user_id=account.user_id, library_id=session.library_id, lifetime=lifetime,
+                                     device=sessions.device_of_session(tx, session))
             account_notices.add(tx, account.user_id, Notice.PASSWORD_CHANGED)
             return ChangeResult(ChangeOutcome.CHANGED, session=created)
 
@@ -321,6 +322,41 @@ class EndResult:
     @property
     def http_status(self) -> int:
         return _END_STATUS[self.outcome]
+
+
+_NAME_SESSION_SQL = f"""
+UPDATE prks.sessions SET device_name = %(name)s
+ WHERE id = %(target)s AND user_id = %(user_id)s AND revoked_at IS NULL AND {sessions.DEADLINE_SQL} > clock_timestamp()
+RETURNING id, created_at, last_used_at, {sessions.DEADLINE_SQL} AS expires_at, browser, system, trusted, device_name,
+          device_sha256
+"""
+
+
+def name_own_session(
+    db: Database, session: ValidSession, target: uuid.UUID, name: Optional[str], *,
+    lifetime: SessionLifetime = DEFAULT_LIFETIME,
+) -> Union[sessions.SessionInfo, EndOutcome]:
+    """Name the device of one live session of ``session``'s user, or remove its name.
+
+    The login device keeps the name, so the next sign-in from it has the name
+    too. The write rechecks that ``session`` is live.
+    """
+
+    def write(tx: Transaction) -> Union[sessions.SessionInfo, EndOutcome]:
+        with enter_instance_scope(tx, InstanceScope.SESSION):
+            _lock_sessions(tx, session.user_id)
+            if not _session_still_live(tx, session, lifetime=lifetime):
+                return EndOutcome.NOT_AUTHENTICATED
+            row = tx.execute(_NAME_SESSION_SQL, {"name": name, "target": target, "user_id": session.user_id,
+                                                 **sessions.limit_params(lifetime)}).fetchone()
+        if row is None:
+            return EndOutcome.NOT_FOUND
+        if row["device_sha256"] is not None:
+            tx.execute("UPDATE prks.login_device_tokens SET name = %s WHERE token_sha256 = %s AND user_id = %s",
+                       (name, row["device_sha256"], session.user_id))
+        return sessions.session_info(row)
+
+    return db.command(write)
 
 
 def end_own_sessions(
@@ -393,8 +429,8 @@ def _end_own_sessions(
 # --- a member's sessions, for the Library owner (#1791, ASVS 7.4.5) ---------------------------
 
 _MEMBER_SESSIONS_SQL = f"""
-SELECT id, created_at, last_used_at, deadline AS expires_at
-  FROM (SELECT id, created_at, last_used_at, {sessions.DEADLINE_SQL} AS deadline
+SELECT id, created_at, last_used_at, deadline AS expires_at, browser, system, trusted
+  FROM (SELECT id, created_at, last_used_at, browser, system, trusted, {sessions.DEADLINE_SQL} AS deadline
           FROM prks.sessions
          WHERE user_id = %(user_id)s AND library_id = %(library_id)s AND revoked_at IS NULL) AS listed
  WHERE deadline > clock_timestamp()
@@ -428,7 +464,7 @@ def list_member_sessions(
             return None
         rows = tx.execute(_MEMBER_SESSIONS_SQL, {"user_id": member_id, "library_id": session.library_id,
                                                  **sessions.limit_params(lifetime)}).fetchall()
-        return [sessions.SessionInfo(r["id"], r["created_at"], r["last_used_at"], r["expires_at"]) for r in rows]
+        return [sessions.session_info(row) for row in rows]
 
     return db.query(read)
 

@@ -10171,6 +10171,7 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     }
     #prks-account-sessions .prks-btn { padding-inline: var(--space-sm); }
     #prks-account-passkeys .prks-form-actions { flex-wrap: wrap; }
+    #prks-account-sessions .prks-form-actions,
     #prks-account-passkeys .prks-form-actions:has(.prks-btn--compact) {
         flex: none;
         gap: var(--space-xs);
@@ -10197,6 +10198,12 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     gap: 2px;
     min-width: 0;
     font-size: var(--text-sm);
+}
+.prks-account-sessions__device {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-xs);
 }
 .prks-account-sessions__note {
     font-size: var(--text-xs);

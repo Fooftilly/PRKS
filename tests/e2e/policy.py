@@ -208,6 +208,7 @@ FEATURES = {
             "tests.e2e.test_app.ResearchGraphChromeTests",
             "tests.e2e.test_app.ResearchGraphSplitWorkspaceTests",
             "tests.e2e.test_research_graph_offline",
+            "tests.e2e.test_graph_names",
         ),
     },
     "concepts": {

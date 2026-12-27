@@ -162,6 +162,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/account/sessions/{session_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Name the device of one of the user's sessions */
+        patch: operations["nameAccountSession"];
+        trace?: never;
+    };
     "/api/account/sessions/end": {
         parameters: {
             query?: never;
@@ -3150,6 +3169,11 @@ export interface components {
         };
         /** @description One live session of the signed-in user. */
         AccountSession: {
+            /**
+             * Browser
+             * @description The browser's product name, from the User-Agent header at sign-in; null when not known.
+             */
+            browser: string | null;
             /** Created At */
             created_at: string;
             /**
@@ -3163,6 +3187,21 @@ export interface components {
             id: string;
             /** Last Used At */
             last_used_at: string;
+            /**
+             * Name
+             * @description The user's own name for the device. Only the user sees it.
+             */
+            name: string | null;
+            /**
+             * System
+             * @description The operating system or kind of device, from the same header; null when not known.
+             */
+            system: string | null;
+            /**
+             * Trusted
+             * @description True when the user signed in with Trusted device on, false with it off; null when not known.
+             */
+            trusted: boolean | null;
         };
         /** @description ``GET /api/account/sessions``: the signed-in user's live sessions, most recently used first. */
         AccountSessions: {
@@ -5255,6 +5294,11 @@ export interface components {
         };
         /** @description One live session of a member in the owner's Library. */
         MemberSession: {
+            /**
+             * Browser
+             * @description The browser's product name, from the User-Agent header at sign-in; null when not known.
+             */
+            browser: string | null;
             /** Created At */
             created_at: string;
             /** Expires At */
@@ -5263,6 +5307,16 @@ export interface components {
             id: string;
             /** Last Used At */
             last_used_at: string;
+            /**
+             * System
+             * @description The operating system or kind of device, from the same header; null when not known.
+             */
+            system: string | null;
+            /**
+             * Trusted
+             * @description True when the user signed in with Trusted device on, false with it off; null when not known.
+             */
+            trusted: boolean | null;
         };
         /** @description ``GET /api/members/{user_id}/sessions``: most recently used first. */
         MemberSessions: {
@@ -5524,6 +5578,13 @@ export interface components {
              * @description The sync wire form: always text, empty when unset.
              */
             value: string;
+        };
+        NameSessionRequest: {
+            /**
+             * Name
+             * @description Up to 60 printable characters after trimming; null or empty removes the name.
+             */
+            name: string | null;
         };
         NeededEntry: {
             /** Id */
@@ -5902,6 +5963,12 @@ export interface components {
         };
         PasskeySignInRequest: {
             credential: components["schemas"]["PasskeyCredential"];
+            /**
+             * Trusted
+             * @description The "Trusted device" choice, only for the user's list of sessions; null or left out: not known.
+             * @default null
+             */
+            trusted?: boolean | null;
         };
         PasskeyStep: {
             passkey: components["schemas"]["PasskeyRequestOptions"];
@@ -7999,6 +8066,12 @@ export interface components {
              * @description One unused recovery code; spaces and hyphens are ignored.
              */
             code: string;
+            /**
+             * Trusted
+             * @description The "Trusted device" choice, only for the user's list of sessions; null or left out: not known.
+             * @default null
+             */
+            trusted?: boolean | null;
         };
         RenamePasskeyRequest: {
             /**
@@ -9926,6 +9999,7 @@ export type MergeTags = components['schemas']['MergeTags'];
 export type MergeVersions = components['schemas']['MergeVersions'];
 export type MergeWorkRef = components['schemas']['MergeWorkRef'];
 export type MetadataFieldValue = components['schemas']['MetadataFieldValue'];
+export type NameSessionRequest = components['schemas']['NameSessionRequest'];
 export type NeededEntry = components['schemas']['NeededEntry'];
 export type NewPasskeyOptions = components['schemas']['NewPasskeyOptions'];
 export type NewPasskeyOptionsRequest = components['schemas']['NewPasskeyOptionsRequest'];
@@ -10854,6 +10928,80 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
+            /** @description The database is unavailable (unavailable). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
+    nameAccountSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NameSessionRequest"];
+            };
+        };
+        responses: {
+            /** @description Named. Later sign-ins from the same browser keep the name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountSession"];
+                };
+            };
+            /** @description The body is not an object or has no name (invalid_request), or the name is longer than 60 characters or not printable (invalid_name). Also: The body is not one JSON object, or not JSON (invalid_request). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description No live session (not_authenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The session's user is not a member, or the Origin is not allowed (origin_not_allowed). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description No live session of the user has that id (session_not_found), or loopback-owner mode. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            411: components["responses"]["LengthRequired"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
             /** @description The database is unavailable (unavailable). */
             503: {
                 headers: {

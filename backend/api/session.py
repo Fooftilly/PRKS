@@ -158,6 +158,7 @@ from backend.domain.identity.secret_tokens import (
     SESSION_COOKIE,
     SIGN_IN_COOKIE,
 )
+from backend.domain.identity.session_device import DeviceNameRefused, device_name, device_of
 from backend.domain.identity.sessions import ValidSession
 from backend.domain.identity.setup_codes import OptionsOutcome, SetOutcome
 from backend.domain.identity.web_start import AuthMode, Origin, OriginParser, WebAuth, WebAuthSettings
@@ -612,6 +613,7 @@ def _finish_sign_in(auth: WebAuth, request: HttpRequest, *, recovery: bool) -> U
     cleared = set_cookie(auth.settings, request, SIGN_IN_COOKIE, "", max_age=0)
     if not isinstance(data, dict):
         return _error(400, "invalid_request", (cleared,))
+    device = device_of(" ".join(request.all("User-Agent")), data.get("trusted"))
     presented = _read_cookie(auth, request, SIGN_IN_COOKIE)
     earlier = _read_cookie(auth, request, SESSION_COOKIE)
     if recovery:
@@ -619,11 +621,11 @@ def _finish_sign_in(auth: WebAuth, request: HttpRequest, *, recovery: bool) -> U
         if not isinstance(code, str):
             return _error(400, "invalid_request", (cleared,))
         result = login_module.finish(auth.db, presented, recovery_code=code, library_id=auth.library_id,
-                                     lifetime=auth.settings.lifetime, earlier_session=earlier)
+                                     lifetime=auth.settings.lifetime, earlier_session=earlier, device=device)
     else:
         result = login_module.finish(auth.db, presented, rp=relying_party(request, auth),
                                      passkey_answer=data.get("credential"), library_id=auth.library_id,
-                                     lifetime=auth.settings.lifetime, earlier_session=earlier)
+                                     lifetime=auth.settings.lifetime, earlier_session=earlier, device=device)
     return _signed_in(auth, request, result, cleared)
 
 
@@ -714,6 +716,16 @@ def _iso(moment: Any) -> str:
     return moment.astimezone(timezone.utc).isoformat()
 
 
+def _session_body(row: sessions.SessionInfo) -> dict[str, Any]:
+    return {"id": str(row.session_id), "created_at": _iso(row.created_at), "last_used_at": _iso(row.last_used_at),
+            "expires_at": _iso(row.expires_at), "browser": row.device.browser, "system": row.device.system,
+            "trusted": row.device.trusted}
+
+
+def _own_session_body(row: sessions.SessionInfo, session: ValidSession) -> dict[str, Any]:
+    return {**_session_body(row), "name": row.device.name, "current": row.session_id == session.session_id}
+
+
 def _list_sessions(auth: WebAuth, request: HttpRequest) -> Reply:
     session = _member_session(auth, request)
     if isinstance(session, Reply):
@@ -722,11 +734,33 @@ def _list_sessions(auth: WebAuth, request: HttpRequest) -> Reply:
         rows = sessions.list_user_sessions(auth.db, session.user_id, lifetime=auth.settings.lifetime)
     except DatabaseError as exc:
         return database_unavailable(exc, session)
-    return Reply(200, {"sessions": [
-        {"id": str(row.session_id), "created_at": _iso(row.created_at), "last_used_at": _iso(row.last_used_at),
-         "expires_at": _iso(row.expires_at), "current": row.session_id == session.session_id}
-        for row in rows
-    ]})
+    return Reply(200, {"sessions": [_own_session_body(row, session) for row in rows]})
+
+
+def _name_session(auth: WebAuth, request: HttpRequest, raw_id: str) -> Union[Reply, _Answered]:
+    session = _member_session(auth, request)
+    if isinstance(session, Reply):
+        return session
+    try:
+        session_id = uuid.UUID(unquote(raw_id))
+    except ValueError:
+        return _error(404, EndOutcome.NOT_FOUND.value)
+    data = _object_body(request, session)
+    if not isinstance(data, dict):
+        return data
+    if "name" not in data:
+        return _error(400, "invalid_request")
+    try:
+        name = device_name(data["name"])
+    except DeviceNameRefused:
+        return _error(400, "invalid_name")
+    try:
+        result = credentials.name_own_session(auth.db, session, session_id, name, lifetime=auth.settings.lifetime)
+    except DatabaseError as exc:
+        return database_unavailable(exc, session)
+    if isinstance(result, EndOutcome):
+        return _error(404 if result is EndOutcome.NOT_FOUND else 401, result.value)
+    return Reply(200, _own_session_body(result, session))
 
 
 def _end_sessions(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answered]:
@@ -824,11 +858,7 @@ def _list_member_sessions(auth: WebAuth, request: HttpRequest, member_id: str) -
         return database_unavailable(exc, session)
     if rows is None:
         return _error(404, "not_found")
-    return Reply(200, {"sessions": [
-        {"id": str(row.session_id), "created_at": _iso(row.created_at), "last_used_at": _iso(row.last_used_at),
-         "expires_at": _iso(row.expires_at)}
-        for row in rows
-    ]})
+    return Reply(200, {"sessions": [_session_body(row) for row in rows]})
 
 
 def _end_member_sessions(auth: WebAuth, request: HttpRequest, member_id: str) -> Union[Reply, _Answered]:
@@ -1081,6 +1111,7 @@ def _factor_route(auth: WebAuth, request: HttpRequest) -> Optional[Outcome]:
     return _one_passkey(auth, request, one.group(1))
 
 
+_ONE_SESSION = re.compile(r"^/api/account/sessions/([^/]+)$")
 _MEMBER_SESSIONS = re.compile(r"^/api/members/([^/]+)/sessions(/end)?$")
 
 
@@ -1108,6 +1139,13 @@ def _identity_route(auth: WebAuth, request: HttpRequest) -> Optional[Outcome]:
     factor = _factor_route(auth, request)
     if factor is not None:
         return factor
+    one_session = None if path == END_SESSIONS_PATH else _ONE_SESSION.fullmatch(path)
+    if one_session is not None:
+        if auth.mode is AuthMode.LOOPBACK_OWNER:
+            return _error(404, "not_found")
+        if method != "PATCH":
+            return _error(405, "method_not_allowed", (("Allow", "PATCH"),))
+        return _name_session(auth, request, one_session.group(1))
     if path == SESSION_PATH:
         if method not in _READ_METHODS:
             return _error(405, "method_not_allowed", (("Allow", "GET, HEAD"),))

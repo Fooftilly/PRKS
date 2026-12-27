@@ -6,6 +6,7 @@
 import { t } from '../i18n'
 import { PrksApiError, prksApiRequest, prksCoordinatedMutation } from './http'
 import { newRequestId } from './request-id'
+import { sessionDevice, type SessionDevice } from './session-device'
 
 export type MemberRole = 'owner' | 'editor' | 'reader'
 export const MEMBER_ROLES: readonly MemberRole[] = ['owner', 'editor', 'reader']
@@ -26,7 +27,7 @@ export interface IssuedCode {
   expiresAt: string | null
 }
 
-export interface MemberSession {
+export interface MemberSession extends SessionDevice {
   id: string
   createdAt: string
   lastUsedAt: string
@@ -136,6 +137,7 @@ export async function listMemberSessions(userId: string, signal?: AbortSignal): 
     const row = record(value)
     return {
       id: text(row, 'id'),
+      ...sessionDevice(row),
       createdAt: text(row, 'created_at'),
       lastUsedAt: text(row, 'last_used_at'),
       expiresAt: text(row, 'expires_at'),

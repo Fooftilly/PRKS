@@ -161,6 +161,8 @@ class LibraryEpochQueueTests(unittest.TestCase):
     # --- tests ---------------------------------------------------------------
 
     def test_a_change_queued_before_the_restore_is_refused_and_kept_for_review(self):
+        from playwright.sync_api import expect
+
         page = self.open_page()
         answers = self.watch_sends(page)
         op_id = self.queue_note(page)

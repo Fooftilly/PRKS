@@ -425,6 +425,19 @@
     "loadFailed": "Could not load offline cache status.",
     "unsynchronizedFailed": "Could not read unsynced changes."
   },
+  "sessionDevice": {
+    "browserOnSystem": "{{browser}} on {{system}}",
+    "unknown": "Unknown device",
+    "trusted": "Trusted device",
+    "shared": "Shared device",
+    "rename": "Rename",
+    "renameLabel": "Rename {{device}}, signed in {{time}}",
+    "name": "Device name",
+    "nameHelp": "For example the computer or phone. Only you see this name. Leave it empty to remove it.",
+    "nameInvalid": "Use up to 60 letters, digits, spaces and punctuation. Tabs, line breaks and special spaces are not allowed.",
+    "nameSaved": "The device name was saved.",
+    "nameFailed": "PRKS could not save the name. Try again."
+  },
   "account": {
     "title": "Account",
     "passwordHeading": "Change password",
@@ -455,7 +468,7 @@
     "lastUsedAt": "Last used {{time}}",
     "endsAt": "Ends at the latest {{time}}",
     "endOne": "Sign out",
-    "endOneLabel": "Sign out the session signed in {{time}}",
+    "endOneLabel": "Sign out {{device}}, signed in {{time}}",
     "endOthers": "Sign out all other sessions",
     "signOutHere": "Sign out of this browser",
     "ending": "Signing out…",
