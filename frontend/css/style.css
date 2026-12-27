@@ -2821,16 +2821,42 @@ body.prks-workspace-dragging * {
 }
 
 .prks-work-video-frame {
-    width: 100%;
-    height: 100%;
+    flex: 0 1 auto;
+    min-height: 0;
+    display: flex;
+    justify-content: center;
     padding: var(--space-md);
 }
 
 .prks-work-video-frame iframe {
     width: 100%;
-    height: 100%;
+    max-height: 100%;
+    aspect-ratio: 16 / 9;
     border: 0;
     background: var(--surface);
+}
+
+.work-video-pane__offline {
+    padding-inline: var(--space-md);
+    overflow: auto;
+    background: var(--surface);
+}
+
+.work-video-pane .work-video-pane__offline .prks-picture-state__body {
+    gap: var(--space-md);
+    padding-block: var(--space-lg);
+}
+
+.work-video-original {
+    display: inline-flex;
+    align-items: center;
+    font-size: var(--text-sm);
+}
+
+@media (any-pointer: coarse) {
+    .work-video-original {
+        min-height: 44px;
+    }
 }
 
 .prks-panel-heading-row {
@@ -14279,6 +14305,18 @@ textarea[data-prks-autosize="1"] {
     max-height: min(70%, 420px);
     border-top: 1px solid var(--border-strong);
     background: var(--surface);
+}
+
+/* A video leaves room, so expanded Notes stand under it instead of over it. */
+.document-view--work .work-workspace--notes-drawer:not(.work-workspace--notes-collapsed) .work-pdf-pane.work-video-pane {
+    flex: 0 1 auto;
+}
+
+.document-view--work .work-workspace--notes-drawer:not(.work-workspace--notes-collapsed):has(.work-video-pane) .work-notes-pane:not([data-notes-keyboard]) {
+    position: relative;
+    flex: 1 1 160px;
+    height: auto;
+    max-height: none;
 }
 
 /* An open PDF toolbar menu reaches over the Research Notes and annotation drawers. */

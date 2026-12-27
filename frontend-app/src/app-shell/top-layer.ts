@@ -34,7 +34,9 @@ const SMALL_SCREEN_LAYERS = [
   '.prks-pdf-outline',
 ]
 
-const NOTES_DRAWER = '.prks-tile--main .work-workspace--notes-drawer:not(.work-workspace--notes-collapsed)'
+/** Notes stand under a video, not over it. */
+const NOTES_DRAWER =
+  '.prks-tile--main .work-workspace--notes-drawer:not(.work-workspace--notes-collapsed):not(:has(.work-video-pane))'
 
 /** A closed drawer keeps its content, open disclosures included, outside the window. */
 function inClosedDrawer(el: Element): boolean {
