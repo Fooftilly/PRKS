@@ -333,6 +333,22 @@ class WorkflowTests(unittest.TestCase):
                 subprocess.run(["bash", "-eo", "pipefail", "-c", scope["run"]], env=env, check=True, capture_output=True)
                 self.assertEqual(output.read_text(encoding="utf-8"), "run=%s\nheld=%s\n" % expected)
 
+        for decision, expected in (("skip", ("false", "false")), ("run", ("true", "true"))):
+            with self.subTest(decision=decision), tempfile.TemporaryDirectory() as folder:
+                repo = Path(folder) / "repo"
+                (repo / "scripts/ci").mkdir(parents=True)
+                (repo / "scripts/ci/deploy_scope.py").write_text("print(%r)\n" % decision, encoding="utf-8")
+                _git(repo, "init", "-q")
+                _git(repo, "add", "-A")
+                _git(repo, "-c", "user.name=ci", "-c", "user.email=ci@example.invalid", "commit", "-q", "-m", "base")
+                _git(repo, "remote", "add", "origin", str(repo))
+                output = Path(folder) / "output"
+                env = dict(os.environ, EVENT="pull_request", BASE=_git(repo, "rev-parse", "HEAD"), WAITS_FOR_LABEL="1",
+                           RUNNER_TEMP=folder, GITHUB_OUTPUT=str(output))
+                subprocess.run(["bash", "-eo", "pipefail", "-c", scope["run"]], cwd=repo, env=env, check=True,
+                               capture_output=True)
+                self.assertEqual(output.read_text(encoding="utf-8"), "run=%s\nheld=%s\n" % expected)
+
         # The CI timing report reads this step: a run that waits tested no deployment.
         (mark,) = [step["if"] for step in self.jobs["scope"]["steps"] if step["name"] == review_gate.SCOPE_STEP]
         self.assertIn("steps.scope.outputs.held == 'true'", mark)
