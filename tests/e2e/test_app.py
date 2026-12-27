@@ -12516,6 +12516,14 @@ def _drag_divider(page, dx):
 # exercised by the drag controller on drop, exactly the way a user would trigger them. ----
 
 
+def _wait_tab_names(page):
+    """Wait until each background tab has the name of its record: a name that arrives late moves the tabs after it."""
+    page.wait_for_function(
+        """() => [...document.querySelectorAll('.prks-workspace-tab')].every(
+            tab => !['Work', 'Person', 'Position', 'Argument'].includes(tab.textContent.trim()))"""
+    )
+
+
 def _tab_box(page, tab_id):
     return page.locator('.prks-workspace-tab[data-tab-id="%s"]' % tab_id).bounding_box()
 
@@ -17752,6 +17760,7 @@ class WorkspaceDragDropTests(_BrowserE2E):
                 arg=hash_,
             )
         page.wait_for_function("() => window.prksWorkspaceSnapshot().tabs.length === 4")
+        _wait_tab_names(page)
         before = page.evaluate("() => window.prksWorkspaceSnapshot()")
         a_id, b_id, c_id, d_id = [t["id"] for t in before["tabs"]]
         self.assertIsNone(before["secondaryTree"])
@@ -18004,6 +18013,7 @@ class WorkspaceDragDropTests(_BrowserE2E):
             arg={"b": b_id, "c": c_id},
         )
 
+        _wait_tab_names(page)
         d_box = _tab_box(page, d_id)
         c_box = _tile_box(page, c_id)
         _pointer_drag(page, _tab_grab_point(d_box), _edge_point(c_box, "below"))
@@ -18296,6 +18306,7 @@ class WorkspaceDragDropTests(_BrowserE2E):
         page.wait_for_function("() => window.prksWorkspaceSnapshot().tabs.length === 5")
         e_id = page.evaluate("() => window.prksWorkspaceSnapshot().tabs[4].id")
 
+        _wait_tab_names(page)
         e_box = _tab_box(page, e_id)
         b_box = _tile_box(page, tree["b_id"])
         overlay_class_at_hover = {}
@@ -18564,6 +18575,7 @@ class WorkspaceDragDropTests(_BrowserE2E):
         strip = page.locator("#prks-workspace-tabs").bounding_box()
         scroll_before = page.evaluate("() => document.getElementById('prks-workspace-tabs').scrollLeft")
 
+        _wait_tab_names(page)
         first_box = _tab_box(page, first_id)
         _begin_pointer_drag(page, _center(first_box))
         # Hold near the right edge of the strip long enough for several autoscroll frames.
