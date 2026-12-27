@@ -82,11 +82,28 @@ class WorkVideoTests(unittest.TestCase):
         self.assertLessEqual(boxes["pane"]["bottom"], boxes["notes"]["top"] + 1)
         self.assertGreaterEqual(boxes["notes"]["height"], 160)
 
+        page.set_viewport_size({"width": 390, "height": 330})
+        boxes = self._boxes(page)
+        self.assertLess(boxes["space"]["height"], 280)
+        self.assertLessEqual(boxes["notes"]["bottom"], boxes["space"]["bottom"] + 1)
+        self.assertGreaterEqual(boxes["notes"]["top"], boxes["space"]["top"] - 1)
+
+        page.set_viewport_size({"width": 390, "height": 500})
         page.locator('[data-prks-role="work-notes-collapse-btn"]').click()
         page.locator(".work-notes-pane .CodeMirror").wait_for(state="hidden")
         page.reload()
         page.locator(".work-video-pane").wait_for()
         self.assertEqual(page.locator(".work-workspace--notes-collapsed").count(), 1)
+
+    def test_back_on_a_phone_leaves_a_video_with_open_notes(self):
+        server, page, _context = self._start()
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.evaluate("() => { void prksNavigate('#/playlists'); }")
+        page.wait_for_function("() => location.hash === '#/playlists'")
+        self._open(page, server.ids["playlist_video_one"])
+        page.go_back()
+        page.locator(".work-video-pane").wait_for(state="detached")
+        self.assertEqual(page.evaluate("() => location.hash"), "#/playlists")
 
     def test_the_way_to_youtube_and_notes_work_without_a_connection(self):
         from playwright.sync_api import expect

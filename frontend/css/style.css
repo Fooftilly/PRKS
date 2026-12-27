@@ -14192,12 +14192,11 @@ textarea[data-prks-autosize="1"] {
 /* A video leaves room, so expanded Notes stand under it instead of over it. */
 .document-view--work .work-workspace--notes-drawer:not(.work-workspace--notes-collapsed) .work-pdf-pane.work-video-pane {
     flex: 0 1 auto;
-    min-height: 120px;
 }
 
 .document-view--work .work-workspace--notes-drawer:not(.work-workspace--notes-collapsed):has(.work-video-pane) .work-notes-pane:not([data-notes-keyboard]) {
     position: relative;
-    flex: 1 0 160px;
+    flex: 1 1 160px;
     height: auto;
     max-height: none;
 }
