@@ -193,6 +193,7 @@ _FORMAT_COMMANDS = frozenset({
 _ESCAPED = set("&#$%_{}")
 # Longest first: "---" is one em dash.
 _LIGATURES = (("---", "\u2014"), ("--", "\u2013"), ("``", "\u201c"), ("''", "\u201d"))
+_DOLLAR_RE = re.compile(r"(?<!\\)\$")
 _COMMAND_RE = re.compile(r"[A-Za-z]+")
 _SPACE_RE = re.compile(r"[ \t\r\n\f\v]+")
 _PARAGRAPH_RE = re.compile(r"\n[ \t\r\f\v]*\n\s*")
@@ -227,6 +228,8 @@ class _Tex:
     raw: str
     closes: dict[int, int]
     ligatures: bool
+    #: Inside ``$…$`` or ``\(…\)``, where ``''`` is a second derivative.
+    math: bool = False
     #: Every command kept as written, in order.
     unknown: list[str] = field(default_factory=list[str])
 
@@ -328,13 +331,20 @@ def _tex_range(tex: _Tex, start: int, end: int, keep_paragraphs: bool, depth: in
                 out.append(_SYMBOL_COMMANDS.get(name, ""))
                 i = after
                 continue
+            if nxt in "()[]":
+                tex.math = nxt in "(["
             out.append(" " if nxt in " ,;:" else "")
             i += 2
             continue
-        if char in "{}$":
+        if char == "$":
+            # A dollar sign with no partner is no math.
+            i += 2 if raw.startswith("$$", i, end) else 1
+            tex.math = not tex.math and _DOLLAR_RE.search(raw, i, end) is not None
+            continue
+        if char in "{}":
             i += 1
             continue
-        if tex.ligatures and char in "-`'":
+        if tex.ligatures and not tex.math and char in "-`'":
             found = next((one for one in _LIGATURES if raw.startswith(one[0], i, end)), None)
             if found:
                 out.append(found[1])

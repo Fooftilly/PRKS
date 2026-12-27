@@ -136,6 +136,26 @@ class ImportRouteTests(ServerApiTestCase):
         entry = self.preview("@book{k, title={Linked}, author={Cruz, Ana}, year={1974}}")["entries"][0]
         self.assertEqual(entry["probable"], {"work_id": work, "title": "Linked"})
 
+    def test_a_probable_match_reads_the_author_of_the_version(self) -> None:
+        work = self.create_work("Two versions", year="1974")["id"]
+        self.sql("INSERT INTO prks.manifestations (library_id, id, work_id, year) SELECT library_id, %s, id, '1980' "
+                 "FROM prks.works WHERE id = %s", ("MF-" + "A" * 32, work))
+        for order, (name, version) in enumerate((("First", "(SELECT primary_manifestation_id FROM prks.works "
+                                                  "WHERE id = r.work_id)"), ("Second", f"'MF-{'A' * 32}'"))):
+            person = self.ok(self.send("POST", "/api/persons", {"first_name": "Ana", "last_name": name}))["id"]
+            self.ok(self.send("POST", "/api/roles", {"person_id": person, "work_id": work, "role_type": "Author",
+                                                     "order_index": order}))
+            self.sql(f"UPDATE prks.roles r SET manifestation_id = {version} WHERE person_id = %s", (person,))
+        found = {(name, year): self.preview(f"@book{{k, title={{Two versions}}, author={{{name}, Ana}}, "
+                                            f"year={{{year}}}}}")["entries"][0]["probable"] is not None
+                 for name in ("First", "Second") for year in (1974, 1980)}
+        self.assertEqual(found, {("First", 1974): True, ("First", 1980): False,
+                                 ("Second", 1974): False, ("Second", 1980): True})
+
+    def test_early_years_are_told_apart(self) -> None:
+        text = "@book{a, title={Annals}, year={850}}\n@book{b, title={Annals}, year={950}}\n@book{c, title={Annals}, year={850}}"
+        self.assertEqual([e["probable_of_entry"] for e in self.preview(text)["entries"]], [None, None, 1])
+
     def test_a_probable_match_inside_one_file_names_the_earlier_entry(self) -> None:
         text = ("@book{a, title={One book}, author={Doe, Jane}, year={2001}}\n"
                 "@book{a, title={Another}, author={Doe, Jane}, year={2001}}\n"
@@ -281,6 +301,20 @@ _IMPORT_ROUTE = "POST /api/works/import"
 
 
 class ImportIsolationTests(WorksFacadeTestCase):
+    def test_a_probable_match_never_names_another_librarys_work(self) -> None:
+        from backend.domain.works import bib_import
+
+        request = {"format": "bibtex", "text": "@book{a, title={Shared title}, author={Doe, Jane}, year={2001}}"}
+        mine = works_fixtures.add_work(self.db, self.ctx, self.storage, "Shared title", year="2001",
+                                       author_text="Doe, Jane")
+        self.assertEqual(bib_import.preview(self.db, self.ctx, request)["entries"][0]["probable"],
+                         {"work_id": mine, "title": "Shared title"})
+        other = self.other_actor()
+        with facade_context.acting_as(other.context):
+            answer = bib_import.preview(self.db, self.ctx, request)
+        self.assertIsNone(answer["entries"][0]["probable"])
+        self.assertNotIn(mine, str(answer))
+
     def test_another_librarys_works_are_not_duplicates_and_its_import_is_its_own(self) -> None:
         from backend.domain.works import bib_import
 

@@ -321,6 +321,10 @@ class BibtexTests(unittest.TestCase):
             "volume": "1--2", "issue": "3--4", "doi": "10.1/a--b", "source_url": "https://e.org/a--b''",
             "doc_type": "article"})
         self.assertEqual(only(parse_bibtex("@misc{k, title={a-{}-b '{}' \\'e'}}")).fields["title"], "a--b '' é'")
+        for written, text in (("On $f''(x)$ -- a", "On f''(x) – a"), ("$$a--b$$ ``c''", "a--b “c”"),
+                              ("\\(f''\\) ''", "f'' ”"), ("$f^{''}$ --", "f^'' –"), ("5\\$ or $5 -- a", "5$ or 5 – a")):
+            with self.subTest(written=written):
+                self.assertEqual(only(parse_bibtex(f"@misc{{k, title={{{written}}}}}")).fields["title"], text)
 
     def test_a_command_prks_does_not_know_is_kept_and_named(self) -> None:
         entry = only(parse_bibtex("@book{k, title={\\foo{a \\bar} \\emph{b} \\foo}, abstract={$\\alpha$},\n"

@@ -65,6 +65,7 @@ LEFT JOIN LATERAL (
   FROM prks.roles r
   JOIN prks.persons p ON p.library_id = r.library_id AND p.id = r.person_id
   WHERE r.library_id = w.library_id AND r.work_id = w.id AND r.role_type = 'Author'
+    AND (r.manifestation_id IS NULL OR r.manifestation_id = m.id)
   ORDER BY r.order_index, r.seq
   LIMIT 1
 ) a ON true
@@ -135,9 +136,10 @@ class _Citation:
 
     @classmethod
     def read(cls, title: Optional[str], fields: dict[str, Optional[str]], *linked: Optional[str]) -> _Citation:
-        year = _YEAR_RE.search(fields.get("year") or fields.get("published_date") or "")
+        written = fields.get("year") or fields.get("published_date") or ""
+        year = _YEAR_RE.search(written)
         names = ((fields.get("author_text") or "").split(";")[0], *linked)
-        return cls(_words(title), year.group() if year else "", frozenset(filter(None, map(_family, names))),
+        return cls(_words(title), year.group() if year else _words(written), frozenset(filter(None, map(_family, names))),
                    (doi_key(fields.get("doi")) or "", _words(fields.get("volume")), _words(fields.get("issue"))))
 
     def matches(self, other: _Citation) -> bool:
@@ -149,7 +151,8 @@ class _Citation:
 
 def _library_citations(scope: LibraryScope) -> list[tuple[_Citation, dict[str, str]]]:
     found: list[tuple[_Citation, dict[str, str]]] = []
-    for row in scope.execute(_CITATIONS).fetchall():
+    for raw in scope.execute(_CITATIONS).fetchall():
+        row = cast(dict[str, Optional[str]], raw)
         work = {"work_id": str(row["work_id"]), "title": str(row["title"] or "")}
         for title in dict.fromkeys(filter(None, (row["title"], row["version_title"]))):
             found.append((_Citation.read(title, row, row["linked_author"]), work))
