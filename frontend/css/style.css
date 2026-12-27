@@ -841,6 +841,10 @@ body {
     scrollbar-width: thin;
 }
 
+.prks-workspace-tabs-shell > button {
+    flex-shrink: 0;
+}
+
 .prks-workspace-tabs-shell #prks-workspace-new-tab,
 .prks-workspace-tabs-shell #prks-workspace-tile-layout,
 .prks-workspace-tabs-shell #prks-workspace-tab-overflow {
@@ -900,10 +904,10 @@ body {
 .prks-workspace-tab {
     display: inline-flex;
     align-items: stretch;
-    flex: 0 1 auto;
+    flex: 0 0 auto;
     width: auto;
     max-width: 14rem;
-    min-width: 6.25rem;
+    min-width: 7.5rem;
     height: var(--tab-height);
     min-height: var(--tab-height);
     max-height: var(--tab-height);
@@ -1041,18 +1045,23 @@ body {
     font-weight: var(--weight-semibold);
 }
 
-/* The current tab keeps at least 12 characters of its title. */
-.prks-workspace-tab.is-main {
-    min-width: 11.5rem;
-}
-
-/* On other tabs Split and Close lie over the end of the title while the tab is used. */
+/* Tabs that do not fit get narrower. Their Close lies over the end of the title while the tab is in use.
+   Split comes with keyboard focus only: over a narrow tab it would take the clicks that open the tab. */
 @media (hover: hover) and (min-width: 901px) and (not (any-pointer: coarse)) {
-    .prks-workspace-tab.is-parked {
+    .prks-workspace-tabs.is-tight .prks-workspace-tab {
+        flex-shrink: 1;
+        min-width: 6rem;
+    }
+
+    .prks-workspace-tabs.is-tight .prks-workspace-tab.is-main {
+        min-width: 11.5rem;
+    }
+
+    .prks-workspace-tabs.is-tight .prks-workspace-tab.is-parked {
         position: relative;
     }
 
-    .prks-workspace-tab.is-parked :is(.prks-workspace-tab__split, .prks-workspace-tab__close) {
+    .prks-workspace-tabs.is-tight .is-parked :is(.prks-workspace-tab__split, .prks-workspace-tab__close) {
         position: absolute;
         inset-block: 0;
         inset-inline-end: 0;
@@ -1061,11 +1070,13 @@ body {
         opacity: 0;
     }
 
-    .prks-workspace-tab.is-parked .prks-workspace-tab__split {
+    .prks-workspace-tabs.is-tight .is-parked .prks-workspace-tab__split {
         inset-inline-end: var(--control-height-sm);
+        pointer-events: none;
     }
 
-    .prks-workspace-tab.is-parked:is(:hover, :focus-within) :is(.prks-workspace-tab__split, .prks-workspace-tab__close) {
+    .prks-workspace-tabs.is-tight .is-parked:is(:hover, :focus-within) .prks-workspace-tab__close,
+    .prks-workspace-tabs.is-tight .is-parked:has(:focus-visible) .prks-workspace-tab__split {
         opacity: 1;
     }
 }
@@ -1223,6 +1234,7 @@ body {
 @container prks-main (max-width: 720px) {
     .prks-workspace-tab {
         max-width: 11.5rem;
+        min-width: 6.5rem;
     }
 
     .prks-workspace-split-btn__label {

@@ -11196,7 +11196,9 @@ class WorkspaceTabsTests(_BrowserE2E):
         )
         self.assertEqual(page.evaluate("() => location.hash"), "#/people")
         self.assertEqual(page.locator(".person-profile").count(), 0)
-        self.assertEqual(person_gets, [])
+        # Only the name of the tab is read. The page of the person does not load.
+        page.locator(".prks-workspace-tab").nth(before).get_by_text(PERSON_DISPLAY).wait_for()
+        self.assertEqual(len(person_gets), 1)
         self.assertEqual(extra_pages, [])
         self.assertEqual(len(page.context.pages), 1)
 
@@ -11534,7 +11536,8 @@ class WorkspaceTabsTests(_BrowserE2E):
         self.assertEqual(_workspace_tab_count(page), tabs_before + 1)
         self.assertGreaterEqual(page.locator(".work-detail").count(), 1)
         self.assertEqual(page.locator(".person-profile").count(), 0)
-        self.assertEqual(person_gets, [])
+        page.locator(".prks-workspace-tab").nth(1).get_by_text(PERSON_DISPLAY).wait_for()
+        self.assertEqual(len(person_gets), 1, "only the name of the tab is read")
         self.assertEqual(len(dialogs), 1)
 
         page.locator(".prks-workspace-tab").nth(1).locator(".prks-workspace-tab__activate").click()
@@ -11543,7 +11546,7 @@ class WorkspaceTabsTests(_BrowserE2E):
         self.assertEqual(_workspace_tab_count(page), tabs_before + 1)
         self.assertGreaterEqual(page.locator(".work-detail").count(), 1)
         self.assertEqual(page.locator(".person-profile").count(), 0)
-        self.assertEqual(person_gets, [])
+        self.assertEqual(len(person_gets), 1)
 
 
 _ONE_STACKED_ROOT = """() => document.querySelectorAll('.prks-tab-root').length === 1"""

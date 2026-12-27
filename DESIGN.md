@@ -693,7 +693,7 @@ Main is not the same state as focus. Main owns the browser route. Focus marks th
 
 ### Workspace interaction invariants
 
-Tab strip: one row, fixed height, titles ellipsize. Tabs do not shrink below a usable width: Main keeps its title, its actions and room to read them, and other tabs keep an icon and a few words. With a mouse, Split and Close of a parked tab lie over the end of its title and show on hover or focus, so that they take no width; with a touch pointer they always show. Overflow scrolls horizontally; Main (and focused Secondary) are revealed when they change. A compact overflow menu lists open tabs with Main/Split markers when the strip overflows.
+Tab strip: one row, fixed height, titles ellipsize. While all tabs fit, each has its full width with Split and Close in the row. When they do not fit and the window has a mouse, tabs get narrower first: Main keeps room for 12 characters and Close, and other tabs keep an icon and a few words. Close of a narrow tab lies over the end of its title on hover or focus. Its Split shows with keyboard focus and is in the tab menu, because over a narrow tab it would take the clicks that open the tab. Touch screens keep the full width and 44 px controls. Overflow scrolls horizontally; Main (and focused Secondary) are revealed when they change. A compact overflow menu lists open tabs with Main/Split markers when the strip overflows.
 
 A tab that opens in the background gets the name of its record at once, from a read of the record, and not only when it is first shown. A general name such as "Work" stays only while the name is unknown. The Workspace overview names each page by its title and its kind; it never shows an address.
 

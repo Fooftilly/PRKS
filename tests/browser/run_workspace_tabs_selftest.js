@@ -1930,6 +1930,18 @@ async function run() {
         await reopenH.ws.reopenClosed();
         assert('the last closed tab comes back first', tabs().includes(c) && !tabs().includes(b));
 
+        await reopenH.ws.reopenClosed();
+        await reopenH.ws.closeOtherTabs(c);
+        for (let i = 0; i < 3; i++) await reopenH.ws.reopenClosed();
+        assertEq('one by one the tabs of a batch come back in their order', tabs().join(), all.join());
+
+        await reopenH.ws.activateTab(a);
+        await reopenH.ws.tileTab(b);
+        await reopenH.ws.setMode('stacked');
+        await reopenH.ws.closeTab(b);
+        await reopenH.ws.reopenClosed();
+        assertEq('a tab of a hidden split comes back in view', reopenH.ws.snapshot().mainTabId, b);
+
         const count = tabs().length;
         reopenH.setCanLeave(false);
         await reopenH.ws.closeTab(reopenH.ws.snapshot().mainTabId);
@@ -3231,6 +3243,15 @@ async function run() {
 
     {
         const asked = [];
+        let late;
+        const newer = makeHarness({ hash: '#/works/WA', recordTitle: () => new Promise(resolve => { late = resolve; }) });
+        await newer.ws.navigate('#/people/P1', { target: 'new-tab', activate: false });
+        const personTab = newer.ws.snapshot().tabs[1].id;
+        newer.ws.setResolvedTitleForTab(personTab, '#/people/P1', 'Ada Lovelace', null);
+        late('Ada');
+        await new Promise(resolve => setTimeout(resolve, 0));
+        assertEq('a late read does not replace a newer name', newer.ws.snapshot().tabs[1].title, 'Ada Lovelace');
+
         const named = makeHarness({
             hash: '#/works/WA',
             recordTitle: route => { asked.push(route); return Promise.resolve(route === '#/people/P1' ? 'Ada' : ''); },

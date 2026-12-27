@@ -1288,14 +1288,19 @@
             if (!recordTitle || tab.titleBuiltIn !== 'loading' || contextMounted(tab.id)) return Promise.resolve(false);
             const route = tab.route;
             return Promise.resolve(recordTitle(route)).then(function (title) {
-                return !!title && retitleRecord(route, title);
+                if (!title || getTab(tab.id) !== tab || tab.route !== route || tab.titleBuiltIn !== 'loading') return false;
+                return setResolvedTitleForTab(tab.id, route, title, null);
             }, function () {
                 return false;
             });
         }
 
+        function paneKey() {
+            return JSON.stringify([state.mode, state.secondaryTree]);
+        }
+
         function layoutKey() {
-            return JSON.stringify([state.mainTabId, state.mode, state.secondaryTree]);
+            return state.mainTabId + paneKey();
         }
 
         /** Runs `close` and keeps the tabs it takes away, so that they can come back. */
@@ -1344,16 +1349,21 @@
             const sameLayout = !group.tabs.length && layoutKey() === group.after;
             if (!group.tabs.length) closedGroups.splice(at, 1);
             entries.forEach(function (entry) {
-                state.tabs.splice(Math.min(entry.at, state.tabs.length), 0, entry.tab);
+                // The other tabs of this close that were before it are still missing.
+                const missing = group.tabs.filter(function (other) { return other.at < entry.at; }).length;
+                state.tabs.splice(Math.min(entry.at - missing, state.tabs.length), 0, entry.tab);
                 if (entry.places) reopenedPlaces[entry.tab.id] = entry.places;
             });
             const layout = group.layout;
             const last = entries[entries.length - 1].tab.id;
-            const wasPane = sameLayout && root.containsTab(layout.secondaryTree, last);
+            const wasPane = sameLayout && layout.mode === MODE_TILED && !narrowFallback && root.containsTab(layout.secondaryTree, last);
             const main = all || wasPane ? (sameLayout ? layout.mainTabId : state.mainTabId) : last;
             paint();
+            const panes = paneKey();
             return Promise.resolve(main === state.mainTabId ? true : activateTab(main)).then(function (activated) {
                 if (activated === false || !sameLayout || !layout.secondaryTree || state.mainTabId !== layout.mainTabId) return true;
+                // The user made another layout while the page loaded.
+                if (paneKey() !== panes) return true;
                 state.secondaryTree = layout.secondaryTree;
                 state.mode = layout.mode;
                 enforceInvariants();
@@ -2866,7 +2876,11 @@
         const list = document.getElementById('prks-workspace-tabs');
         const btn = document.getElementById('prks-workspace-tab-overflow');
         if (!list || !btn) return;
-        const overflow = list.clientWidth > 0 && list.scrollWidth > list.clientWidth + 2;
+        const overflows = function () { return list.clientWidth > 0 && list.scrollWidth > list.clientWidth + 2; };
+        // Tabs that do not fit at their full width get narrow first, and only then need the menu.
+        list.classList.remove('is-tight');
+        list.classList.toggle('is-tight', overflows());
+        const overflow = overflows();
         // On a phone the menu also holds the workspace actions that the strip has no room for.
         btn.hidden = !overflow && prksWorkspaceSplitFits();
         if (btn.hidden) btn.setAttribute('aria-expanded', 'false');
@@ -2915,7 +2929,6 @@
             },
             { passive: false }
         );
-        list.addEventListener('scroll', updateTabOverflow);
         list.addEventListener('focusin', function (event) {
             syncTrailingTabStops();
             const target = event.target;
