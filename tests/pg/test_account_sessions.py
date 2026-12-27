@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import Any
+from typing import Any, Optional
 from unittest import mock
 
 from backend.domain.identity import passwords
@@ -13,6 +13,97 @@ from tests.pg.identity_fixtures import PASSWORD
 
 LIST = "/api/account/sessions"
 END = "/api/account/sessions/end"
+
+
+PHONE = ("Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) "
+         "Version/26.1 Mobile/15E148 Safari/604.1")
+
+
+class SessionDeviceTests(HttpAuthTestCase):
+    """What the list says about the device of a session, and the user's own name for it (#2296)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.serve()
+
+    def enter(self, login: str = "Owner", *, trusted: Any = None, agent: str = PHONE,
+              device: Optional[str] = None) -> dict[str, str]:
+        """Signs in; the session and login-device cookies."""
+        kwargs: dict[str, Any] = {"headers": [("User-Agent", agent)]}
+        if device is not None:
+            kwargs["cookies"] = {"prks_login_device": device}
+        res = self.answer_passkey(self.sign_in_password(login, **kwargs), trusted=trusted, **kwargs)
+        self.assertEqual(res.status, 200, res.raw)
+        return {name: res.cookies[name]["value"] for name in ("prks_session", "prks_login_device")}
+
+    def own(self, cookies: dict[str, str]) -> dict[str, Any]:
+        rows = self.call("GET", LIST, cookies=cookies).body["sessions"]
+        return next(row for row in rows if row["current"])
+
+    def rename(self, cookies: dict[str, str], session_id: str, body: Any):
+        return self.call("PATCH", f"{LIST}/{session_id}", body=body, cookies=cookies)
+
+    def test_a_session_names_its_browser_system_and_trust_and_never_the_header(self) -> None:
+        for trusted, stored in ((True, True), (False, False), (None, None)):
+            with self.subTest(trusted=trusted):
+                row = self.own(self.enter(trusted=trusted))
+                self.assertEqual((row["browser"], row["system"], row["trusted"], row["name"]),
+                                 ("Safari", "iPhone", stored, None))
+        unknown = self.own(self.enter(agent="curl/8.0"))
+        self.assertEqual((unknown["browser"], unknown["system"]), (None, None))
+        dump = str(self.run_sql("SELECT * FROM prks.sessions")) + str(self.run_sql("SELECT * FROM prks.login_device_tokens"))
+        self.assertNotIn("AppleWebKit", dump)
+        self.assertNotIn("26_1", dump)
+
+    def test_a_name_stays_for_the_next_sign_in_from_the_same_browser_only(self) -> None:
+        first = self.enter()
+        named = self.rename(first, self.own(first)["id"], {"name": "  My phone "})
+        self.assertEqual((named.status, named.body["name"], named.body["current"]), (200, "My phone", True))
+        again = self.enter(device=first["prks_login_device"])
+        self.assertEqual(self.own(again)["name"], "My phone")
+        self.assertIsNone(self.own(self.enter())["name"])
+        removed = self.rename(again, self.own(again)["id"], {"name": ""})
+        self.assertEqual((removed.status, removed.body["name"]), (200, None))
+        self.assertIsNone(self.own(self.enter(device=again["prks_login_device"]))["name"])
+
+    def test_a_password_change_keeps_the_device_of_this_browser(self) -> None:
+        cookies = self.enter(trusted=True)
+        self.rename(cookies, self.own(cookies)["id"], {"name": "My phone"})
+        changed = self.call("POST", "/api/account/password", cookies=cookies,
+                            body={"current_password": PASSWORD, "new_password": "another long pass phrase 7"})
+        self.assertEqual(changed.status, 200, changed.raw)
+        row = self.own({"prks_session": changed.cookies["prks_session"]["value"]})
+        self.assertEqual((row["browser"], row["system"], row["trusted"], row["name"]),
+                         ("Safari", "iPhone", True, "My phone"))
+
+    def test_a_name_is_checked_and_belongs_to_the_users_own_live_session(self) -> None:
+        mine = self.enter()
+        own_id = self.own(mine)["id"]
+        for body, status, error in (({"name": "x" * 61}, 400, "invalid_name"), ({"name": "a\nb"}, 400, "invalid_name"),
+                                    ({"name": 7}, 400, "invalid_name"), ({}, 400, "invalid_request")):
+            with self.subTest(body=body):
+                res = self.rename(mine, own_id, body)
+                self.assertEqual((res.status, res.body["error"]), (status, error))
+        self.user("Reader", library=self.lib, role="reader")
+        reader = self.enter("Reader")
+        self.assertEqual(self.rename(reader, self.own(reader)["id"], {"name": "Tablet"}).status, 200)
+        for cookies, target in ((reader, own_id), (mine, self.own(reader)["id"]), (mine, str(uuid.uuid4())), (mine, "x")):
+            with self.subTest(target=target):
+                res = self.rename(cookies, target, {"name": "Not mine"})
+                self.assertEqual((res.status, res.body), (404, {"error": "session_not_found"}))
+        self.assertIsNone(self.own(mine)["name"])
+        self.assertEqual(self.own(reader)["name"], "Tablet")
+        self.run_sql("UPDATE prks.sessions SET revoked_at = now() WHERE id = %s", (own_id,))
+        self.assertEqual(self.rename(mine, own_id, {"name": "Late"}).status, 401)
+
+    def test_the_owner_sees_the_device_of_a_member_but_not_the_members_name_for_it(self) -> None:
+        member = self.user("Reader", library=self.lib, role="reader")
+        reader = self.enter("Reader", trusted=False)
+        self.rename(reader, self.own(reader)["id"], {"name": "Private name"})
+        res = self.call("GET", f"/api/members/{member}/sessions", cookies=self.enter())
+        self.assertNotIn(b"Private name", res.raw)
+        row = res.body["sessions"][0]
+        self.assertEqual((row["browser"], row["system"], row["trusted"]), ("Safari", "iPhone", False))
 
 
 class AccountSessionsTests(HttpAuthTestCase):
@@ -51,7 +142,8 @@ class AccountSessionsTests(HttpAuthTestCase):
         rows = self.listed(mine)
         self.assertEqual(len(rows), 2)
         self.assertEqual(sorted(r["current"] for r in rows), [False, True])
-        self.assertEqual(set(rows[0]), {"id", "created_at", "last_used_at", "expires_at", "current"})
+        self.assertEqual(set(rows[0]), {"id", "created_at", "last_used_at", "expires_at", "current",
+                                        "browser", "system", "trusted", "name"})
         self.assertNotIn(other["prks_session"], str(rows))
         self.assertFalse(self.alive(idle))
 

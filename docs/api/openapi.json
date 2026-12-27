@@ -1183,6 +1183,115 @@
         ]
       }
     },
+    "/api/account/sessions/{session_id}": {
+      "parameters": [
+        {
+          "name": "session_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "patch": {
+        "operationId": "nameAccountSession",
+        "summary": "Name the device of one of the user's sessions",
+        "tags": [
+          "identity"
+        ],
+        "x-prks-outcome": "idempotent",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NameSessionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Named. Later sign-ins from the same browser keep the name.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountSession"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not an object or has no name (invalid_request), or the name is longer than 60 characters or not printable (invalid_name). Also: The body is not one JSON object, or not JSON (invalid_request).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No live session (not_authenticated).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The session's user is not a member, or the Origin is not allowed (origin_not_allowed).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No live session of the user has that id (session_not_found), or loopback-owner mode.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "description": "The database is unavailable (unavailable).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
     "/api/account/setup": {
       "post": {
         "operationId": "setPasswordWithCode",
@@ -18556,6 +18665,54 @@
             "title": "Expires At",
             "type": "string"
           },
+          "browser": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The browser's product name, from the User-Agent header at sign-in; null when not known.",
+            "title": "Browser"
+          },
+          "system": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The operating system or kind of device, from the same header; null when not known.",
+            "title": "System"
+          },
+          "trusted": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "True when the user signed in with Trusted device on, false with it off; null when not known.",
+            "title": "Trusted"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The user's own name for the device. Only the user sees it.",
+            "title": "Name"
+          },
           "current": {
             "description": "True for the session that made this request.",
             "title": "Current",
@@ -18567,6 +18724,10 @@
           "created_at",
           "last_used_at",
           "expires_at",
+          "browser",
+          "system",
+          "trusted",
+          "name",
           "current"
         ],
         "type": "object"
@@ -23514,13 +23675,52 @@
           "expires_at": {
             "title": "Expires At",
             "type": "string"
+          },
+          "browser": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The browser's product name, from the User-Agent header at sign-in; null when not known.",
+            "title": "Browser"
+          },
+          "system": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The operating system or kind of device, from the same header; null when not known.",
+            "title": "System"
+          },
+          "trusted": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "True when the user signed in with Trusted device on, false with it off; null when not known.",
+            "title": "Trusted"
           }
         },
         "required": [
           "id",
           "created_at",
           "last_used_at",
-          "expires_at"
+          "expires_at",
+          "browser",
+          "system",
+          "trusted"
         ],
         "type": "object"
       },
@@ -24227,6 +24427,26 @@
         "required": [
           "revision",
           "value"
+        ],
+        "type": "object"
+      },
+      "NameSessionRequest": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Up to 60 printable characters after trimming; null or empty removes the name.",
+            "title": "Name"
+          }
+        },
+        "required": [
+          "name"
         ],
         "type": "object"
       },
@@ -24964,6 +25184,19 @@
         "properties": {
           "credential": {
             "$ref": "#/components/schemas/PasskeyCredential"
+          },
+          "trusted": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The \"Trusted device\" choice, only for the user's list of sessions; null or left out: not known.",
+            "title": "Trusted"
           }
         },
         "required": [
@@ -31369,6 +31602,19 @@
             "description": "One unused recovery code; spaces and hyphens are ignored.",
             "title": "Code",
             "type": "string"
+          },
+          "trusted": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The \"Trusted device\" choice, only for the user's list of sessions; null or left out: not known.",
+            "title": "Trusted"
           }
         },
         "required": [

@@ -25,11 +25,12 @@ import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import LiteralString, Optional
+from typing import Any, LiteralString, Optional
 
 from backend.db.database import Database, Transaction
 from backend.db.library_isolation import InstanceScope, enter_instance_scope
 from backend.domain.identity.secret_tokens import SessionToken
+from backend.domain.identity.session_device import UNKNOWN_DEVICE, SessionDevice
 
 IDLE_ENV = "PRKS_SESSION_IDLE_MINUTES"
 MAX_ENV = "PRKS_SESSION_MAX_HOURS"
@@ -121,6 +122,7 @@ def create_session(
     library_id: str,
     lifetime: SessionLifetime = DEFAULT_LIFETIME,
     stepped_up: bool = False,
+    device: SessionDevice = UNKNOWN_DEVICE,
 ) -> NewSession:
     """Insert a session for an existing membership, inside the caller's transaction.
 
@@ -129,10 +131,13 @@ def create_session(
     token = SessionToken.new()
     with enter_instance_scope(tx, InstanceScope.SESSION):
         row = tx.execute(
-            "INSERT INTO prks.sessions (token_sha256, user_id, library_id, expires_at, stepped_up_at) "
-            "VALUES (%s, %s, %s, now() + make_interval(secs => %s), CASE WHEN %s THEN clock_timestamp() END) "
+            "INSERT INTO prks.sessions (token_sha256, user_id, library_id, expires_at, stepped_up_at,"
+            " browser, system, trusted, device_name, device_sha256) "
+            "VALUES (%s, %s, %s, now() + make_interval(secs => %s), CASE WHEN %s THEN clock_timestamp() END,"
+            " %s, %s, %s, %s, %s) "
             "RETURNING id, expires_at",
-            (token.digest, user_id, library_id, lifetime.idle.total_seconds(), stepped_up),
+            (token.digest, user_id, library_id, lifetime.idle.total_seconds(), stepped_up,
+             device.browser, device.system, device.trusted, device.name, device.token_digest),
         ).fetchone()
     if row is None:  # pragma: no cover - INSERT … RETURNING always returns the row
         raise RuntimeError("session insert returned no row")
@@ -332,19 +337,39 @@ def revoke_user_sessions(tx: Transaction, user_id: str) -> int:
     return cursor.rowcount
 
 
+def device_of_session(tx: Transaction, session_id: uuid.UUID) -> SessionDevice:
+    """The device of a session, for the session that takes its place in the same browser."""
+    with enter_instance_scope(tx, InstanceScope.SESSION):
+        row = tx.execute(
+            "SELECT browser, system, trusted, device_name, device_sha256 FROM prks.sessions WHERE id = %s",
+            (session_id,),
+        ).fetchone()
+    if row is None:
+        return UNKNOWN_DEVICE
+    digest = row["device_sha256"]
+    return SessionDevice(row["browser"], row["system"], row["trusted"], row["device_name"],
+                         None if digest is None else bytes(digest))
+
+
 @dataclass(frozen=True)
 class SessionInfo:
-    """A live session as its user sees it in Settings > Account."""
+    """A live session as Settings lists it. ``device.name`` is only for the session's own user."""
 
     session_id: uuid.UUID
     created_at: datetime
     last_used_at: datetime
     expires_at: datetime
+    device: SessionDevice
+
+
+def session_info(row: Mapping[str, Any]) -> SessionInfo:
+    return SessionInfo(row["id"], row["created_at"], row["last_used_at"], row["expires_at"],
+                       SessionDevice(row["browser"], row["system"], row["trusted"], row.get("device_name")))
 
 
 _USER_SESSIONS_SQL = f"""
-SELECT id, created_at, last_used_at, deadline AS expires_at
-  FROM (SELECT id, created_at, last_used_at, {DEADLINE_SQL} AS deadline
+SELECT id, created_at, last_used_at, deadline AS expires_at, browser, system, trusted, device_name
+  FROM (SELECT id, created_at, last_used_at, browser, system, trusted, device_name, {DEADLINE_SQL} AS deadline
           FROM prks.sessions
          WHERE user_id = %(user_id)s AND revoked_at IS NULL) AS listed
  WHERE deadline > clock_timestamp()
@@ -363,9 +388,40 @@ def list_user_sessions(
                 _USER_SESSIONS_SQL,
                 {"user_id": user_id, **limit_params(lifetime)},
             ).fetchall()
-        return [SessionInfo(r["id"], r["created_at"], r["last_used_at"], r["expires_at"]) for r in rows]
+        return [session_info(row) for row in rows]
 
     return db.query(run)
+
+
+_NAME_SESSION_SQL = f"""
+UPDATE prks.sessions SET device_name = %(name)s
+ WHERE id = %(id)s AND user_id = %(user_id)s AND revoked_at IS NULL AND {DEADLINE_SQL} > clock_timestamp()
+RETURNING id, created_at, last_used_at, {DEADLINE_SQL} AS expires_at, browser, system, trusted, device_name,
+          device_sha256
+"""
+
+
+def name_session_device(
+    db: Database, user_id: str, session_id: uuid.UUID, name: Optional[str], *,
+    lifetime: SessionLifetime = DEFAULT_LIFETIME,
+) -> Optional[SessionInfo]:
+    """Name the device of one of the user's live sessions, or remove its name; ``None`` when there is no such session.
+
+    The login device keeps the name, so the next sign-in from it has the name too.
+    """
+
+    def run(tx: Transaction) -> Optional[SessionInfo]:
+        with enter_instance_scope(tx, InstanceScope.SESSION):
+            row = tx.execute(_NAME_SESSION_SQL, {"name": name, "id": session_id, "user_id": user_id,
+                                                 **limit_params(lifetime)}).fetchone()
+        if row is None:
+            return None
+        if row["device_sha256"] is not None:
+            tx.execute("UPDATE prks.login_device_tokens SET name = %s WHERE token_sha256 = %s AND user_id = %s",
+                       (name, row["device_sha256"], user_id))
+        return session_info(row)
+
+    return db.command(run)
 
 
 def lock_unrevoked_sessions(tx: Transaction, user_id: Optional[str]) -> None:

@@ -14,6 +14,7 @@ from backend.api_contract.identity import (
     AccountFactors,
     AccountNotices,
     AccountPasskey,
+    AccountSession,
     AccountSessions,
     AddPasskeyRequest,
     DismissNoticesRequest,
@@ -22,6 +23,7 @@ from backend.api_contract.identity import (
     LoginRequest,
     MemberSessions,
     MemberSessionsEnded,
+    NameSessionRequest,
     NewPasskeyOptions,
     NewPasskeyOptionsRequest,
     NoticesDismissed,
@@ -249,6 +251,16 @@ IDENTITY_ROUTES = (
          429: _throttled("Too many attempts (too_many_attempts)."),
          503: _UNAVAILABLE},
         request=body(EndSessionsRequest), session="required")),
+    route("PATCH", "/api/account/sessions/{session_id}", _answered_by_admission, outcome=Outcome.IDEMPOTENT,
+          contract=Operation(
+        "nameAccountSession", "Name the device of one of the user's sessions", _TAG,
+        {200: ok(AccountSession, "Named. Later sign-ins from the same browser keep the name."),
+         400: error("The body is not an object or has no name (invalid_request), or the name is longer than 60 "
+                    "characters or not printable (invalid_name)."),
+         401: _SIGNED_OUT, 403: _NOT_MEMBER_OR_ORIGIN,
+         404: error("No live session of the user has that id (session_not_found), or loopback-owner mode."),
+         503: _UNAVAILABLE},
+        request=body(NameSessionRequest), session="required")),
     route("GET", "/api/account/passkeys", _answered_by_admission, contract=Operation(
         "listAccountPasskeys", "List the signed-in user's passkeys and recovery codes left", _TAG,
         {200: ok(AccountFactors, "The passkeys, the recovery codes left and the step-up time left; not cached."),

@@ -277,7 +277,8 @@ def _change_password(
             if not _session_still_live(tx, session, lifetime=lifetime):
                 return ChangeResult(ChangeOutcome.NOT_AUTHENTICATED)
             _replace(tx, account, new_hash)
-            created = create_session(tx, user_id=account.user_id, library_id=session.library_id, lifetime=lifetime)
+            created = create_session(tx, user_id=account.user_id, library_id=session.library_id, lifetime=lifetime,
+                                     device=sessions.device_of_session(tx, session.session_id))
             account_notices.add(tx, account.user_id, Notice.PASSWORD_CHANGED)
             return ChangeResult(ChangeOutcome.CHANGED, session=created)
 
@@ -393,8 +394,8 @@ def _end_own_sessions(
 # --- a member's sessions, for the Library owner (#1791, ASVS 7.4.5) ---------------------------
 
 _MEMBER_SESSIONS_SQL = f"""
-SELECT id, created_at, last_used_at, deadline AS expires_at
-  FROM (SELECT id, created_at, last_used_at, {sessions.DEADLINE_SQL} AS deadline
+SELECT id, created_at, last_used_at, deadline AS expires_at, browser, system, trusted
+  FROM (SELECT id, created_at, last_used_at, browser, system, trusted, {sessions.DEADLINE_SQL} AS deadline
           FROM prks.sessions
          WHERE user_id = %(user_id)s AND library_id = %(library_id)s AND revoked_at IS NULL) AS listed
  WHERE deadline > clock_timestamp()
@@ -428,7 +429,7 @@ def list_member_sessions(
             return None
         rows = tx.execute(_MEMBER_SESSIONS_SQL, {"user_id": member_id, "library_id": session.library_id,
                                                  **sessions.limit_params(lifetime)}).fetchall()
-        return [sessions.SessionInfo(r["id"], r["created_at"], r["last_used_at"], r["expires_at"]) for r in rows]
+        return [sessions.session_info(row) for row in rows]
 
     return db.query(read)
 

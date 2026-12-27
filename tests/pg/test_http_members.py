@@ -268,7 +268,7 @@ class MemberSessionsTests(HttpAuthTestCase):
         first, second = self.session_cookie("Editor"), self.session_cookie("Editor")
         rows = self.listed(self.editor).body["sessions"]
         self.assertEqual(len(rows), 2)
-        self.assertEqual(set(rows[0]), {"id", "created_at", "last_used_at", "expires_at"})
+        self.assertEqual(set(rows[0]), {"id", "created_at", "last_used_at", "expires_at", "browser", "system", "trusted"})
         res = self.end(self.editor, session_id=rows[0]["id"])
         self.assertEqual((res.status, res.body), (200, {"ended": 1}))
         self.assertEqual(sorted([self.alive(first), self.alive(second)]), [False, True])

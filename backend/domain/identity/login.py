@@ -54,7 +54,7 @@ from __future__ import annotations
 import functools
 import secrets
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from enum import Enum
 from typing import Any, Optional, Union
@@ -72,6 +72,7 @@ from backend.domain.identity.passkeys import PasskeyRefused, RelyingParty, Store
 from backend.domain.identity.secret_tokens import LoginDeviceToken, SignInToken
 from backend.runtime import security_events
 from backend.runtime.security_events import Event, Outcome
+from backend.domain.identity.session_device import UNKNOWN_DEVICE, SessionDevice
 from backend.domain.identity.sessions import (
     DEFAULT_LIFETIME,
     NewSession,
@@ -268,25 +269,32 @@ def _known_device(
 def issue_device_token(
     tx: Transaction, user_id: str, *, replacing: Optional[bytes] = None
 ) -> Optional[LoginDeviceToken]:
-    """Store a new device token for ``user_id``, consuming the token whose digest is ``replacing``.
+    """Store a new device token for ``user_id``, consuming the token whose digest is ``replacing`` and keeping its name.
 
     ``None``, with nothing written, when ``replacing`` is no longer stored
     (a concurrent login consumed it, or it was revoked): a token is consumed
     at most once, so it never gets two successors.
     """
+    name = None
     if replacing is not None:
         consumed = tx.execute(
-            "DELETE FROM prks.login_device_tokens WHERE token_sha256 = %s AND user_id = %s",
+            "DELETE FROM prks.login_device_tokens WHERE token_sha256 = %s AND user_id = %s RETURNING name",
             (replacing, user_id),
-        ).rowcount
-        if consumed == 0:
+        ).fetchone()
+        if consumed is None:
             return None
+        name = consumed["name"]
     token = LoginDeviceToken.new()
     tx.execute(
-        "INSERT INTO prks.login_device_tokens (token_sha256, user_id) VALUES (%s, %s)",
-        (token.digest, user_id),
+        "INSERT INTO prks.login_device_tokens (token_sha256, user_id, name) VALUES (%s, %s, %s)",
+        (token.digest, user_id, name),
     )
     return token
+
+
+def _device_name(tx: Transaction, digest: bytes) -> Optional[str]:
+    row = tx.execute("SELECT name FROM prks.login_device_tokens WHERE token_sha256 = %s", (digest,)).fetchone()
+    return None if row is None else row["name"]
 
 
 def revoke_device_tokens(tx: Transaction, user_id: str) -> int:
@@ -736,7 +744,7 @@ _VIEW_SQL = (
 def _finish(
     tx: Transaction, *, pending: _Pending, rp: Optional[RelyingParty], answer: object,
     recovery_code: Optional[str], library_id: Optional[str], lifetime: SessionLifetime,
-    earlier_session: object,
+    earlier_session: object, device: SessionDevice,
 ) -> LoginResult:
     # Sessions lock before the user row, as in a password change. The browser's earlier session ends only on success.
     earlier = lock_presented_session(tx, earlier_session)
@@ -766,7 +774,9 @@ def _finish(
         # The device that gated the attempt is gone: undo the counter update or the spent code too.
         raise _DeviceGone()
     login_limiter.reset(tx, pending.gating_key)
-    session = create_session(tx, user_id=pending.user_id, library_id=library, lifetime=lifetime, stepped_up=True)
+    device = replace(device, name=_device_name(tx, token.digest), token_digest=token.digest)
+    session = create_session(tx, user_id=pending.user_id, library_id=library, lifetime=lifetime, stepped_up=True,
+                             device=device)
     if earlier is not None:
         revoke_session_id(tx, earlier)
     # Read here, so a failure rolls back the spent recovery code with the session it would have made.
@@ -796,6 +806,7 @@ def finish(
     library_id: Optional[str] = None,
     lifetime: SessionLifetime = DEFAULT_LIFETIME,
     earlier_session: object = None,
+    device: SessionDevice = UNKNOWN_DEVICE,
 ) -> LoginResult:
     """The second step of a sign-in: a passkey answer (with ``rp``) or a recovery code.
 
@@ -806,7 +817,7 @@ def finish(
     commits what step 6 of the module notes describes, and a recovery code is spent.
     """
     result, actor = _finish_attempt(db, sign_in_cookie, rp, passkey_answer, recovery_code, library_id, lifetime,
-                                    earlier_session)
+                                    earlier_session, device)
     method = "recovery_code" if recovery_code is not None else "passkey"
     if result.outcome is LoginOutcome.SUCCEEDED:
         assert result.session is not None
@@ -820,7 +831,7 @@ def finish(
 def _finish_attempt(
     db: Database, sign_in_cookie: object, rp: Optional[RelyingParty], passkey_answer: object,
     recovery_code: Optional[object], library_id: Optional[str], lifetime: SessionLifetime,
-    earlier_session: object,
+    earlier_session: object, device: SessionDevice,
 ) -> tuple[LoginResult, Optional[str]]:
     token = SignInToken.parse(sign_in_cookie)
     if token is None:
@@ -837,7 +848,7 @@ def _finish_attempt(
     try:
         return db.command(functools.partial(
             _finish, pending=pending, rp=rp, answer=passkey_answer, recovery_code=recovery_code,
-            library_id=library_id, lifetime=lifetime, earlier_session=earlier_session,
+            library_id=library_id, lifetime=lifetime, earlier_session=earlier_session, device=device,
         )), pending.user_id
     except _DeviceGone:
         return LoginResult(LoginOutcome.DEVICE_REPLACED), pending.user_id
