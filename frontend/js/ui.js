@@ -5007,17 +5007,20 @@ async function prksSetWorkDetailsMode(mode, focusTarget) {
     if (!focusTarget) return;
     // Let the active panel mount its Vue controls before transferring focus.
     requestAnimationFrame(() => {
-        if (ownerCtx.destroyed || !prksOwnerTabIsFocused(ownerCtx) || ownerCtx.ui.workDetailsMode !== next ||
-            ownerCtx.getEntity('work')?.id !== work.id) return;
         const panel = document.getElementById('panel-content');
-        if (!panel || (document.activeElement && document.activeElement !== document.body && !panel.contains(document.activeElement))) return;
-        const target = focusTarget === 'status'
+        const wanted = () => !ownerCtx.destroyed && prksOwnerTabIsFocused(ownerCtx) &&
+            ownerCtx.ui.workDetailsMode === next && ownerCtx.getEntity('work')?.id === work.id;
+        const targetOf = () => focusTarget === 'status'
             ? panel.querySelector('[data-prks-role="work-status-editor"] [aria-checked="true"]:enabled') ||
                 panel.querySelector('[data-prks-role="work-status-editor"]')
             : focusTarget === 'tags' ? panel.querySelector('#work-tag-search')
             : focusTarget === 'people' ? panel.querySelector('.work-link-person-btn')
             : focusTarget === 'back-tags' ? panel.querySelector('[data-work-focus="tags"]')
             : panel.querySelector('[data-work-focus="people"]');
+        if (!panel || !wanted()) return;
+        const active = document.activeElement;
+        if (active && active !== document.body && !panel.contains(active)) return;
+        const target = targetOf();
         if (!target) return;
         target.scrollIntoView({ block: 'nearest' });
         if (!target.disabled) {
@@ -5025,19 +5028,34 @@ async function prksSetWorkDetailsMode(mode, focusTarget) {
             return;
         }
 
-        // People and tags need their revision before accepting input. Wait
-        // on the same card and stop if the user tabs away or closes it.
-        const card = target.closest('.doc-meta-card');
+        // People and tags need their revision before accepting input. Wait on
+        // their card, also when the panel is painted again in the meantime, and
+        // stop if the user tabs away or closes it.
+        let card = null;
+        const waitOnCard = control => {
+            card = control.closest('.doc-meta-card');
+            if (!card) return;
+            card.tabIndex = -1;
+            card.focus({ preventScroll: true });
+        };
+        waitOnCard(target);
         if (!card) return;
-        card.tabIndex = -1;
-        card.focus({ preventScroll: true });
         const ready = new MutationObserver(() => {
-            if (target.disabled) return;
+            const repainted = !card.isConnected && document.activeElement === document.body;
+            if (!wanted() || (document.activeElement !== card && !repainted)) {
+                ready.disconnect();
+                return;
+            }
+            const control = targetOf();
+            if (!control) return;
+            if (control.disabled) {
+                if (repainted) waitOnCard(control);
+                return;
+            }
             ready.disconnect();
-            if (document.activeElement === card && prksOwnerTabIsFocused(ownerCtx)) target.focus();
+            control.focus();
         });
-        ready.observe(target, { attributes: true, attributeFilter: ['disabled'] });
-        card.addEventListener('blur', () => ready.disconnect(), { once: true });
+        ready.observe(panel, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
     });
 }
 window.prksSetWorkDetailsMode = prksSetWorkDetailsMode;
