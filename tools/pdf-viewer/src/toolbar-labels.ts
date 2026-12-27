@@ -6,6 +6,8 @@ export const TOOLBAR_LABELS = {
     zoomOut: 'Zoom out',
     highlight: 'Highlight',
     underline: 'Underline',
+    copy: 'Copy',
+    copyHint: 'Copy (with Shift: the lines as they are on the page)',
     undo: 'Undo',
     redo: 'Redo',
     backToPage: (page: string) => `Back to page ${page}`,

@@ -1101,6 +1101,8 @@ function prksPdfToolbarLabels() {
         zoomOut: prksI18n.t('pdfViewer.zoomOut'),
         highlight: prksI18n.t('pdfViewer.highlight'),
         underline: prksI18n.t('pdfViewer.underline'),
+        copy: prksI18n.t('pdfViewer.copy'),
+        copyHint: prksI18n.t('pdfViewer.copyHint'),
         undo: prksI18n.t('pdfViewer.undo'),
         redo: prksI18n.t('pdfViewer.redo'),
         backToPage: page => prksI18n.t('pdfViewer.backToPage', { page }),

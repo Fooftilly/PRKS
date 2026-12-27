@@ -5,6 +5,8 @@
   "zoomOut": "Zoom out",
   "highlight": "Highlight",
   "underline": "Underline",
+  "copy": "Copy",
+  "copyHint": "Copy (with Shift: the lines as they are on the page)",
   "undo": "Undo",
   "redo": "Redo",
   "backToPage": "Back to page {{page}}",

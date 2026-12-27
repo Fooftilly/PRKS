@@ -415,7 +415,7 @@ def reading_text_end() -> tuple[float, float]:
     doc = _reading_document()
     try:
         page = doc[1]
-        _x0, y0, x1, y1, *_ = page.get_text("words")[-1]
+        _x0, y0, x1, y1 = (float(edge) for edge in page.get_text("words")[-1][:4])
         return x1 / page.rect.width, (y0 + y1) / 2 / page.rect.height
     finally:
         doc.close()

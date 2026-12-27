@@ -1500,6 +1500,8 @@ export interface MessageParams {
   'pdfViewer.backKeys': never
   'pdfViewer.backToPage': { page: string | number }
   'pdfViewer.blankPage': never
+  'pdfViewer.copy': never
+  'pdfViewer.copyHint': never
   'pdfViewer.drawRegion': never
   'pdfViewer.highlight': never
   'pdfViewer.nextPage': never

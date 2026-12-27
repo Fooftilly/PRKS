@@ -610,6 +610,7 @@ function Overlay({
                             passageCaptureBusyLabel={options.passageCaptureBusyLabel}
                             onPassageProjectRequest={options.onPassageProjectRequest}
                             passageProjectLabel={options.passageProjectLabel}
+                            labels={options.toolbarLabels}
                         />
                     </SelectionMenu>
                     <AnnotationMenu>

@@ -6,6 +6,7 @@ import { Icon, ICONS } from './icons';
 import { captureSelection, oneCaptureAtATime, type CaptureStart } from './passage-selection';
 import { selectionScope } from './selection-model';
 import { useReadingSelection } from './selection-clipboard';
+import { TOOLBAR_LABELS, type ToolbarLabels } from './toolbar-labels';
 import type { ViewerController } from './controller';
 
 export function SelectionActions({
@@ -15,6 +16,7 @@ export function SelectionActions({
     passageCaptureBusyLabel,
     onPassageProjectRequest,
     passageProjectLabel,
+    labels = TOOLBAR_LABELS,
 }: {
     controller: ViewerController;
     onPassageCaptureRequest?: CaptureStart;
@@ -22,6 +24,7 @@ export function SelectionActions({
     passageCaptureBusyLabel?: string;
     onPassageProjectRequest?: CaptureStart;
     passageProjectLabel?: string;
+    labels?: ToolbarLabels;
 }) {
     const annotation = useAnnotation();
     const selection = useSelection();
@@ -47,10 +50,10 @@ export function SelectionActions({
 
     return (
         <MenuBar className="prks-pdf-selection-popup" onEscape={() => selection.clear()}>
-            <MenuButton title="Highlight" aria-label="Highlight" onActivate={() => apply('highlight')}>
+            <MenuButton title={labels.highlight} aria-label={labels.highlight} onActivate={() => apply('highlight')}>
                 <Icon d={ICONS.highlight} size={18} />
             </MenuButton>
-            <MenuButton title="Underline" aria-label="Underline" onActivate={() => apply('underline')}>
+            <MenuButton title={labels.underline} aria-label={labels.underline} onActivate={() => apply('underline')}>
                 <Icon d={ICONS.underline} size={18} />
             </MenuButton>
             {onPassageCaptureRequest && passageCaptureLabel ? (
@@ -74,8 +77,8 @@ export function SelectionActions({
                 </MenuButton>
             ) : null}
             <MenuButton
-                title="Copy (with Shift: the lines as they are on the page)"
-                aria-label="Copy"
+                title={labels.copyHint}
+                aria-label={labels.copy}
                 onActivate={({ shiftKey }) =>
                     void copySelection(shiftKey ? selection : reading).catch(controller.reportError)
                 }
