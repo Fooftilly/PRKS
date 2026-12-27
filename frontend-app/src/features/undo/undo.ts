@@ -22,6 +22,8 @@ const state = reactive({
   shown: 0,
   text: '',
   target: '',
+  /** Why Undo could not finish. */
+  note: '',
   undoable: false,
   busy: false,
 })
@@ -41,12 +43,12 @@ const MAX_ANSWERS = 200
 let sent = new Set<string>()
 let kept = 0
 
-function show(text: string, options: { target?: string; undoable?: boolean; busy?: boolean } = {}): void {
+function show(text: string, options: { target?: string; undoable?: boolean; note?: string } = {}): void {
   state.shown += 1
   state.text = text
   state.target = options.target ?? ''
   state.undoable = !!options.undoable
-  state.busy = !!options.busy
+  state.note = options.note ?? ''
 }
 
 export function hideMessage(): void {
@@ -191,7 +193,9 @@ export async function undoLast(): Promise<void> {
   last = null
   sent = new Set()
   kept = 0
-  show(t('undo.working'), { busy: true })
+  state.busy = true
+  if (!state.text) show(change.text, { target: change.target, undoable: true })
+  state.note = ''
   const left: ChangeStep[] = []
   let outcome: Outcome = 'done'
   try {
@@ -220,7 +224,9 @@ export async function undoLast(): Promise<void> {
   }
   if (left.length) {
     last = { ...change, steps: left }
-    show(t(outcome === 'busy' ? 'undo.busy' : 'undo.unavailable'), { undoable: true })
+    show(change.text, {
+      target: change.target, undoable: true, note: t(outcome === 'busy' ? 'undo.busy' : 'undo.unavailable'),
+    })
   } else showResult(change)
 }
 

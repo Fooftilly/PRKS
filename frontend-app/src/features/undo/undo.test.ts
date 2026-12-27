@@ -150,7 +150,7 @@ it('waits for a save that is being sent', async () => {
   await vi.waitFor(() => expect(listeners.size).toBe(2))
   expect(message.busy).toBe(true)
   hideMessage()
-  expect(message.text).not.toBe('')
+  expect(message).toMatchObject({ text: 'one', undoable: true })
   busy = false
   emit()
   await undone
@@ -162,7 +162,9 @@ it('keeps Undo for what this device cannot undo now', async () => {
   fields.set('A', { value: 'Planned', revision: 5 })
   showChange({ text: 'two', steps: [status('A', 'Paused', 'Planned'), status('B', 'Paused', 'Planned')] })
   await undoLast()
-  expect(message).toMatchObject({ undoable: true, text: 'Undo is not ready offline for this change. Try again when PRKS is connected' })
+  expect(message).toMatchObject({
+    undoable: true, text: 'two', note: 'Undo is not ready offline for this change. Try again when PRKS is connected',
+  })
   fields.set('B', { value: 'Planned', revision: 2 })
   await undoLast()
   expect(writes.map(([id]) => id)).toEqual(['A', 'B'])

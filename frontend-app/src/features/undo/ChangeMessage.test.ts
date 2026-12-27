@@ -117,3 +117,17 @@ it('takes Ctrl+Z only from the page itself', async () => {
   expect(saved).toHaveBeenCalledOnce()
   expect(press(page).defaultPrevented).toBe(false)
 })
+
+it('keeps what changed on the screen when Undo cannot finish', async () => {
+  saved.mockRejectedValueOnce(new Error('offline'))
+  await change()
+  button().element.click()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(shown().get('.change-message__text').text()).toBe('1 file is now Paused')
+  expect(shown().get('[data-prks-role="change-note"]').text()).toContain('Undo is not ready offline')
+  await vi.advanceTimersByTimeAsync(60)
+  expect(wrapper.get('[data-prks-role="change-announcement"]').text()).toContain('Undo is not ready offline')
+  button().element.click()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(shown().text()).toBe('Undone: 1 file is now Paused')
+})

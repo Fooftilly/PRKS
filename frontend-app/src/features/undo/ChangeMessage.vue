@@ -96,13 +96,14 @@ function onKey(event: KeyboardEvent): void {
 watch(() => message.shown, () => {
   measure()
   restart()
-  const spoken = message.undoable
-    ? t('undo.hint', { change: message.text, keys: keys.join(' + ') }) : message.text
+  const spoken = message.note || (message.undoable
+    ? t('undo.hint', { change: message.text, keys: keys.join(' + ') }) : message.text)
   // Emptied first, so that the same sentence twice is read twice.
   announced.value = ''
   clearTimeout(speaking)
   speaking = setTimeout(() => { announced.value = spoken }, 50)
 })
+watch(() => message.busy, restart)
 
 onMounted(() => {
   document.addEventListener('keydown', onKey)
@@ -141,11 +142,13 @@ onBeforeUnmount(() => {
         type="button"
         class="change-message__undo"
         data-prks-role="change-undo"
+        :aria-disabled="message.busy || undefined"
         :aria-keyshortcuts="mac ? 'Meta+Z' : 'Control+Z'"
         @click="undo"
       >
-        {{ t('undo.action') }}<span class="change-message__keys" aria-hidden="true">{{ keys.join(' + ') }}</span>
+        {{ t(message.busy ? 'undo.working' : 'undo.action') }}<span v-if="!message.busy" class="change-message__keys" aria-hidden="true">{{ keys.join(' + ') }}</span>
       </button>
+      <span v-if="message.note" class="change-message__note" data-prks-role="change-note">{{ message.note }}</span>
     </div>
   </Teleport>
 </template>
@@ -178,6 +181,22 @@ onBeforeUnmount(() => {
   min-height: 24px;
   padding-block: 4px;
   overflow-wrap: anywhere;
+}
+
+.change-message__note {
+  flex: 1 0 100%;
+  max-width: 100%;
+  padding-block-end: 4px;
+  color: var(--nav-text-secondary);
+}
+
+.change-message:has(.change-message__note) {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.change-message:has(.change-message__note) .change-message__text {
+  flex: 1;
 }
 
 .change-message:not(:has(button)) .change-message__text {

@@ -373,7 +373,7 @@ async function prksSetWorkPlaylist(workId, playlistIdOrNull, knownObserved, stil
     const step = { kind: 'playlist', id: workId, after: playlistIdOrNull == null ? '' : String(playlistIdOrNull) };
     if (observed && window.prksValueBeforeChange) {
         step.before = await window.prksValueBeforeChange(step, observed.playlist_id);
-        step.order = prksShownPlaylistOrder(step.before);
+        step.order = await prksPlaylistOrderBefore(step.before);
     }
     /* Recheck the caller's session after the acknowledged-base read, immediately
      * before the durable write. A failed fence is a silent stale no-op, not an
@@ -400,6 +400,20 @@ async function prksSetWorkPlaylist(workId, playlistIdOrNull, knownObserved, stil
         text: prksI18n.t(key, { target: title }), target: title, steps: [step],
     });
     return null;
+}
+
+/** The order the user has now: of an open page, or else as read with a waiting reorder. Null when neither is known. */
+async function prksPlaylistOrderBefore(playlistId) {
+    const shown = prksShownPlaylistOrder(playlistId);
+    if (shown || !playlistId || typeof prksOfflineReadEntity !== 'function') return shown;
+    try {
+        const held = await prksOfflineReadEntity('playlist', playlistId, '/api/playlists/' + encodeURIComponent(playlistId));
+        const items = held && held.value && held.value.items;
+        if (!Array.isArray(items)) return null;
+        return await window.prksValueBeforeChange({ kind: 'order', id: playlistId }, items.map(item => String(item.id)));
+    } catch (_error) {
+        return null;
+    }
 }
 
 /** The order an open page of this Playlist shows, or null when none is open. */

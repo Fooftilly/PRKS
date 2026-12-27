@@ -400,6 +400,20 @@ class DurablePlaylistTests(unittest.TestCase):
         self.settled(page)
         self.assertEqual(self.order_in_db(server, playlist), [first, second])
 
+    def test_undo_on_the_work_page_gives_a_video_its_place_back(self):
+        server, page, _ = self.start()
+        playlist, first, second = (server.ids[key] for key in ('playlist', 'video_a', 'video_b'))
+        page.evaluate("id => { prksNavigate('#/works/' + id); }", first)
+        page.locator('#panel-content').wait_for()
+        page.evaluate("([list, id]) => { void removeWorkFromPlaylist(list, id); }", [playlist, first])
+        page.locator('[data-prks-role="change-message"]', has_text='1 file removed from its playlist').wait_for()
+        self.settled(page)
+        self.assertEqual(self.order_in_db(server, playlist), [second])
+        page.locator('[data-prks-role="change-undo"]').click()
+        page.locator('[data-prks-role="change-message"]', has_text='Undone').wait_for()
+        wait_for_async(page, "([list, wanted]) => fetch('/api/playlists/' + list).then(r => r.json())"
+                       ".then(p => p.items.map(i => i.id).join() === wanted)", arg=[playlist, f'{first},{second}'])
+
     # ---- order --------------------------------------------------------------
 
     def test_a_drag_offline_is_one_aggregate_that_survives_reload(self):
