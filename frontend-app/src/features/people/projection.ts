@@ -188,12 +188,17 @@ function worksFrom(record: Record<string, unknown>): PersonWorkItem[] {
 /** The credit line of a file card on this person's page: it names other people only. */
 export function personWorkCredit(work: PersonWorkItem, personId: string): string {
   const own = work.people.filter((credit) => credit.personId === personId)
+  const others = (role: string) => work.people
+    .filter((credit) => credit.role === role && credit.personId !== personId && credit.name)
+    .map((credit) => credit.name)
   if (own.some((credit) => credit.role === 'Author')) {
-    const others = work.people.filter((credit) => credit.role === 'Author' && credit.personId !== personId && credit.name)
-    return others.length ? t('people.detail.coauthors', { names: formatters().list(others.map((credit) => credit.name)) }) : ''
+    const names = others('Author')
+    return names.length ? t('people.detail.coauthors', { names: formatters().list(names) }) : ''
   }
-  // Without an author the card names the editors, and this person is one of them.
-  if (!work.linkedAuthors && !work.authorText && own.some((credit) => credit.role === 'Editor')) return ''
+  // Without an author the card names its first editor.
+  if (!work.linkedAuthors && !work.authorText && own.some((credit) => credit.role === 'Editor')) {
+    return workCardCreditText({ primary_editor: others('Editor')[0] })
+  }
   return workCardCreditText({
     linked_authors: work.linkedAuthors,
     primary_author: work.primaryAuthor,

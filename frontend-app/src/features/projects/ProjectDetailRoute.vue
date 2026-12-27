@@ -28,7 +28,7 @@ import ProjectRecoveredDrafts from './ProjectRecoveredDrafts.vue'
 import ProjectRefusedChanges from './ProjectRefusedChanges.vue'
 import ProjectStrandedDrafts from './ProjectStrandedDrafts.vue'
 import { useProjectDetail } from './records'
-import { matchesProjectLink, projectEditorDomId, projectLinkGroups, projectStateLabel, questionForest, targetTypeLabel } from './view'
+import { matchesProjectLink, projectEditorDomId, projectLinkGroups, projectStateLabel, questionForest, questionTreeSize, targetTypeLabel } from './view'
 import { jumpToSection } from '../../components/sectionJump'
 
 const props = defineProps<{
@@ -218,11 +218,11 @@ provide(projectFindKey, {
   },
 })
 
-const questionCounts = computed(() => {
-  const all = project.value?.questions ?? []
-  const questions = all.filter((q) => q.kind === 'question').length
-  return { questions, problems: all.length - questions }
-})
+/** Every record that a section shows, nested ones too, so the header and the sections agree. */
+const questionCounts = computed(() => ({
+  questions: questionTreeSize(forest.value.questions),
+  problems: questionTreeSize(forest.value.openProblems),
+}))
 
 const headerIcon = computed(() => window.prksPageHeaderIconHtml?.('telescope') ?? '')
 

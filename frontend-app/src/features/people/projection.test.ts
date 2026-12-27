@@ -122,6 +122,7 @@ describe('the credit line of a file on a person page', () => {
     expect(credit([by('P1', 'Translator', 'Ada Lovelace'), babbage], { linked_authors: 'Babbage, Jr., Charles' })).toBe('Author: Babbage, Jr., Charles')
     expect(credit([by('P1', 'Editor', 'Ada Lovelace')], { author_text: 'Luigi Menabrea' })).toBe('Author: Luigi Menabrea')
     expect(credit([by('P1', 'Editor', 'Ada Lovelace')], { primary_editor: 'Ada Lovelace' })).toBe('')
+    expect(credit([by('P2', 'Editor', 'Richard Taylor'), by('P1', 'Editor', 'Ada Lovelace')], { primary_editor: 'Richard Taylor' })).toBe('Editor: Richard Taylor')
     expect(credit([by('P1', 'Reviewer', 'Ada Lovelace')], { primary_editor: 'Richard Taylor' })).toBe('Editor: Richard Taylor')
   })
 })

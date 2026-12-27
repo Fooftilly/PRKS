@@ -163,6 +163,10 @@ function byOrder(a: ProjectQuestion, b: ProjectQuestion): number {
  * The Project's questions as trees, one list per kind. A subquestion stays
  * under its parent whatever its own kind.
  */
+export function questionTreeSize(nodes: readonly QuestionNode[]): number {
+  return nodes.reduce((size, node) => size + 1 + questionTreeSize(node.children), 0)
+}
+
 export function questionForest(project: Pick<ProjectDetail, 'questions' | 'links'>): {
   questions: QuestionNode[]
   openProblems: QuestionNode[]
