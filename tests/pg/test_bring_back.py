@@ -9,7 +9,7 @@ from unittest import mock
 
 from backend.domain.annotations import annotation_commands, materialize
 from backend.domain.identity.authorization import Capability
-from backend.domain.identity.library_scope import library_command
+from backend.domain.identity.library_scope import library_command, library_query
 from backend.domain.maintenance import bring_back, missing, tables
 from backend.domain.maintenance.archive import ArchiveRefused
 from backend.domain.maintenance.restore import RestoreFailed
@@ -17,7 +17,7 @@ from backend.domain.organization import folder_commands, playlist_commands, tag_
 from backend.domain.people import group_commands, person_commands, role_commands
 from backend.domain.projects import commands as project_commands
 from backend.domain.projects.rules import ProjectError
-from backend.domain.research import argument_commands, concept_commands, note_commands, position_commands
+from backend.domain.research import argument_commands, concept_commands, note_commands, position_commands, reindex
 from backend.domain.works import work_commands
 from backend.storage.objects import StorageKey
 from tests.pg.test_annotations import HIGHLIGHT
@@ -50,6 +50,12 @@ class BringBackTests(EveryTableRoundTripTests):
         with self.assertRaises(RestoreFailed) as caught:
             self.bring(path, *chosen)
         self.assertEqual(caught.exception.reason, reason, caught.exception.message)
+
+    def reindexes(self, work_id: str) -> int:
+        rows = library_query(self.db, self.ctx, lambda scope: scope.execute(
+            "SELECT id FROM prks.jobs WHERE library_id = %(library_id)s AND kind = %(kind)s"
+            " AND payload->>'work_id' = %(work)s", {"kind": reindex.KIND, "work": work_id}).fetchall())
+        return len(rows)
 
     def ids(self, kind_table: str) -> list[str]:
         return [row["id"] for row in self.sql(f"SELECT id FROM prks.{kind_table} ORDER BY id")]
@@ -285,6 +291,18 @@ class BringBackTests(EveryTableRoundTripTests):
         self.assertEqual(self.contents(archive.path)[second]["needs"],
                          [{"kind": "argument", "id": argument}, {"kind": "concept", "id": concept}])
         self.assertEqual(self.bring(archive.path, second), {"work": 1, "argument": 1, "concept": 1})
+
+    def test_a_note_that_stayed_finds_a_returned_concept_again(self) -> None:
+        ids = self.populate()
+        concept = concept_commands.create(self.db, self.ctx, "Embodied  Mind")["id"]
+        concept_commands.replace_aliases(self.db, self.ctx, concept, ["Felt sense"])
+        note_commands.save(self.db, self.ctx, ids["second"], "See [[concept:felt sense]]")
+        archive = self.backup()
+        concept_commands.replace_aliases(self.db, self.ctx, concept, [])
+        concept_commands.delete(self.db, self.ctx, concept)
+        waiting = self.reindexes(ids["second"])
+        self.bring(archive.path, ("concept", concept))
+        self.assertEqual(self.reindexes(ids["second"]), waiting + 1)
 
     def test_only_the_objects_of_the_chosen_entries_are_staged(self) -> None:
         ids = self.populate()

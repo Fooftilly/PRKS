@@ -44,7 +44,7 @@ from backend.domain.maintenance.restore import RestoreFailed
 from backend.domain.maintenance.staging import stage, stage_objects, staging_schema
 from backend.domain.organization import folder_rules, playlist_rules
 from backend.domain.page_labels import materialize as page_labels
-from backend.domain.research import argument_rules, reindex
+from backend.domain.research import argument_rules, concepts, reindex
 from backend.domain.search import refresh as search_refresh
 from backend.domain.search import text as search_text
 from backend.domain.works import revisions
@@ -380,6 +380,8 @@ class _Rows:
         self._scope.execute_unscoped(_ENTRY_TABLE)
         self._scope.execute_unscoped(_FILL_ENTRIES, {
             "kinds": list(kinds), "ids": list(ids), "others": list(others), "added": list(added)})
+        if plan.added[missing.CONCEPT]:
+            concepts.lock_keys(self._scope)
         self._scope.execute(_WORKS_ARE_BACK)
         self._scope.execute(_PERSONS_ARE_BACK)
         self._scope.execute(_TAGS_ARE_BACK)
@@ -399,6 +401,7 @@ class _Rows:
             self._scope, [str(row["work_id"]) for row in self._scope.execute(_SEARCH_ROWS).fetchall()])
         for work_id in sorted(plan.added[missing.WORK]):
             reindex.enqueue(self._scope, work_id)
+        concepts.reindex_notes_naming_returned(self._scope, sorted(plan.added[missing.CONCEPT]))
         for asset in self._scope.execute(_ADDED_ASSETS).fetchall():
             if asset["kind"] == "managed_file":
                 search_text.content_changed(self._scope, str(asset["id"]), asset["content_sha256"])
