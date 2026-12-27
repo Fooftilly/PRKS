@@ -5,9 +5,10 @@ import { computed, inject, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
+import PrksWorkList from '../../components/PrksWorkList.vue'
 import { useWorkSort } from '../../components/work-sort'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
-import { workCardCollectionFingerprint, workCardThumbOptions, type PrksWorkCardOptions } from '../../components/work-card'
+import { workCardCollectionFingerprint, workCardId, workCardThumbOptions, type PrksWorkCardOptions } from '../../components/work-card'
 import { folderLibraryIntentsKey } from './intents'
 import {
   effectiveRecentlyAddedRows,
@@ -119,12 +120,9 @@ defineExpose({ releaseThumbs: () => release() })
         >{{ t('common.action.retry') }}</PrksButton>
       </div>
       <template v-else>
-        <PrksWorkCard
-          v-for="work in sorted"
-          :key="String(work.id ?? '')"
-          :work="work"
-          :options="workCardThumbOptions(offlineCached, cardContext(work))"
-        />
+        <PrksWorkList v-slot="{ row: work }" :rows="sorted" :scope="filterQuery" :row-key="workCardId" :suppress-thumbs="offlineCached">
+          <PrksWorkCard :work="work" :options="workCardThumbOptions(offlineCached, cardContext(work))" />
+        </PrksWorkList>
         <div v-if="!filtered.length && filterQuery.trim()" class="added-feedback">
           <PrksInlineMessage status>{{ t('folders.recent.noMatch') }}</PrksInlineMessage>
           <PrksButton icon="x" data-prks-role="added-clear" @click="emit('clear')">

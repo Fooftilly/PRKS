@@ -3,11 +3,12 @@ import { computed, inject, onMounted, onUnmounted, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
+import PrksWorkList from '../../components/PrksWorkList.vue'
 import PrksWorkSort from '../../components/PrksWorkSort.vue'
 import { useWorkSort } from '../../components/work-sort'
 import { formatters, t } from '../../i18n'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
-import { workCardCollectionFingerprint, workCardThumbOptions, workCardMatchesFilter, type PrksWorkCardWork } from '../../components/work-card'
+import { workCardCollectionFingerprint, workCardId, workCardThumbOptions, workCardMatchesFilter, type PrksWorkCardWork } from '../../components/work-card'
 import { nameFilterKey } from '../name-filter'
 import FolderTree from '../folder-library/FolderTree.vue'
 import { acceptFolderRows } from '../folder-library/projection'
@@ -100,8 +101,6 @@ function clearFileSearch(): void {
   fileSearch.value?.focus()
 }
 watch(() => folder.value?.id, () => { fileQuery.value = '' })
-// Keep every card mounted. Selection owns the card's checkbox, focus and
-// selected styling, and its Select all action already ignores hidden cards.
 const works = computed(() => props.projection.effectiveWorks as readonly PrksWorkCardWork[])
 const sorted = useWorkSort('folder', works)
 const matching = computed(() => {
@@ -355,13 +354,9 @@ watch(
         </PrksButton>
       </div>
       <div :class="collectionClass">
-        <PrksWorkCard
-          v-for="work in sorted"
-          v-show="!matching || matching.has(work)"
-          :key="String(work.id ?? '')"
-          :work="work"
-          :options="workCardThumbOptions(projection.offlineCached)"
-        />
+        <PrksWorkList v-slot="{ row: work }" :rows="sorted" :matching="matching" :scope="`${folder?.id} ${fileQuery}`" :row-key="workCardId" :suppress-thumbs="projection.offlineCached">
+          <PrksWorkCard :work="work" :options="workCardThumbOptions(projection.offlineCached)" />
+        </PrksWorkList>
       </div>
       <div class="prks-folder-detail__delete">
         <p v-if="deleteBlockedReason" :id="deleteReasonId" class="meta-row meta-row--hint">

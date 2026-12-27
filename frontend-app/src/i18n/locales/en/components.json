@@ -23,6 +23,11 @@
     "total": "{{count}} {{label}}",
     "unavailable": "Not available offline"
   },
+  "fileList": {
+    "drawn_one": "{{drawn}} of {{count}} file",
+    "drawn_other": "{{drawn}} of {{count}} files",
+    "more": "Show more files"
+  },
   "fileOrder": {
     "label": "Sort by",
     "match": "Best match",

@@ -171,6 +171,7 @@ interface PrksClassicGlobals {
   prksBindWorkBrowseMode?: (root: ParentNode | null) => void
   prksTagSearchIconHtml?: () => string
   prksInitLazyWorkThumbs?: (root: ParentNode | null) => void
+  prksWorkSelectionDecorate?: () => void
   prksRegisterWorkThumbUrl?: (workId: string, rawSrc: string) => string
   prksRefreshIcons?: (root: ParentNode | Document | null) => void
   prksBindAutosizeTextareas?: (root: ParentNode | null) => void
@@ -905,6 +906,7 @@ interface PrksVueGlobals {
   __prksPerformanceDiagnosticsRequested?: boolean
   prksOpenSettingsToLastCategory?: () => void
   prksLibraryFilterStoredNames?: () => { keys: string[] }
+  prksWorkListsIn?: (root: Node | null | undefined) => import('./src/components/work-lists').WorkList[]
   prksVueAcceptWorkMetadataField?: (ctx: object, field: string, value: unknown, replace?: boolean) => boolean
   prksVuePresentRoute?: (request: unknown) => boolean
   prksVueDismissRoute?: (owner: object) => void

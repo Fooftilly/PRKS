@@ -380,6 +380,14 @@ function addCard(id, title, hidden) {
     return card;
 }
 
+/* The Vue lists of a page. This one holds every card of the page. */
+root.prksWorkListsIn = () => [{
+    el: { parentElement: page },
+    works: () => page.children.filter((el) => el.getAttribute && el.getAttribute('data-work-id')).map((card) => ({
+        id: card.getAttribute('data-work-id'), title: card.textContent.trim(), meta: '', shown: !card.hidden,
+    })),
+}];
+
 const rows = [];
 let passed = 0;
 let failed = 0;

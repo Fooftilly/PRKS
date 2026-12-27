@@ -330,33 +330,52 @@
         });
     }
 
-    function prksRouteScrollElement(ctx) {
-        if (typeof document === 'undefined' || !document.querySelector) return null;
+    /** The boxes that can scroll a page, from the inside out. The layout decides which of them does. */
+    function prksRouteScrollBoxes(ctx) {
+        if (typeof document === 'undefined' || !document.querySelector) return [];
         const scope = ctx && ctx.root && typeof ctx.root.querySelector === 'function' ? ctx.root : document;
-        const inner = scope.querySelector(
-            '.prks-folder-library__pane:not(.is-hidden) .prks-folder-library__scroll, ' +
-                '.prks-people-library__scroll:not(.prks-people-library__scroll--embedded), ' +
-                '.prks-group-library__scroll'
-        );
-        if (inner) return inner;
-        if (ctx && ctx.root && typeof ctx.root.closest === 'function') {
-            const tileBody = ctx.root.closest('.prks-tile__body');
-            if (tileBody) return tileBody;
-        }
-        return document.getElementById('main-content');
+        return [
+            scope.querySelector(
+                '.prks-folder-library__pane:not(.is-hidden) .prks-folder-library__scroll, ' +
+                    '.prks-folder-detail__main, .prks-people-library__scroll, .prks-group-library__scroll'
+            ),
+            ctx && ctx.root && typeof ctx.root.closest === 'function' ? ctx.root.closest('.prks-tile__body') : null,
+            document.getElementById('main-content'),
+        ];
+    }
+
+    function prksSetScrollTops(ctx, tops) {
+        prksRouteScrollBoxes(ctx).forEach(function (box, index) {
+            if (box) box.scrollTop = tops[index];
+        });
+    }
+
+    /** The filter fields of a page. The fields of the search form belong to its address. */
+    function prksPageFilterFields(ctx) {
+        const fields = ctx.root && ctx.root.querySelectorAll
+            ? Array.from(ctx.root.querySelectorAll('input[type="search"], input[data-prks-page-filter]'))
+            : [];
+        return fields.filter(function (field) { return !field.closest('[role="search"]'); });
+    }
+
+    function prksWorkListsOf(ctx) {
+        return typeof root.prksWorkListsIn === 'function' ? root.prksWorkListsIn(ctx.root) : [];
     }
 
     function prksCaptureCurrentRouteState(prevRoute, ctx) {
         if (!prevRoute || !prksIsRecognizedRoute(prevRoute)) return;
-        const el = prksRouteScrollElement(ctx);
-        const scrollTop = el && Number.isFinite(el.scrollTop) ? el.scrollTop : 0;
+        const tops = prksRouteScrollBoxes(ctx).map(function (box) { return (box && Number(box.scrollTop)) || 0; });
         const key = prevRoute.canonicalHash;
         if (ctx && ctx.navigation && ctx.navigation.routeStates && typeof ctx.navigation.routeStates.set === 'function') {
-            ctx.navigation.routeStates.set(key, { scrollTop: scrollTop });
+            ctx.navigation.routeStates.set(key, {
+                tops: tops,
+                filters: prksPageFilterFields(ctx).map(function (field) { return field.value; }),
+                drawn: Math.max.apply(null, [0].concat(prksWorkListsOf(ctx).map(function (list) { return list.drawn(); }))),
+            });
             return;
         }
         const store = prksReadStore();
-        store.states[key] = { scrollTop: scrollTop };
+        store.states[key] = { tops: tops };
         prksTouchOrder(store, key);
         prksPruneOrphans(store);
         prksWriteStore(store);
@@ -379,20 +398,33 @@
             saved = store.states[key];
         }
         if (!saved || typeof saved !== 'object') return null;
-        const top = Number(saved.scrollTop);
-        if (!Number.isFinite(top) || top < 0) return null;
-        const el = prksRouteScrollElement(ctx);
-        if (!el) return null;
-        el.scrollTop = top;
+        const tops = saved.tops;
+        if (!Array.isArray(tops) || !tops.every(Number.isFinite)) return null;
+        prksRestorePageFilters(ctx, saved.filters);
+        // After Vue has applied the filter text, which starts a list at its first files.
+        if (saved.drawn) {
+            void Promise.resolve().then(function () {
+                prksWorkListsOf(ctx).forEach(function (list) { list.draw(saved.drawn); });
+            });
+        }
+        prksSetScrollTops(ctx, tops);
         if (typeof root.requestAnimationFrame === 'function') {
             root.requestAnimationFrame(function () {
                 if (ctx && typeof ctx.isCurrent === 'function' && typeof generation === 'number' && !ctx.isCurrent(generation)) return;
                 if (ctx && ctx.lastResolvedRoute && ctx.lastResolvedRoute.canonicalHash !== route.canonicalHash) return;
-                const again = prksRouteScrollElement(ctx);
-                if (again) again.scrollTop = top;
+                prksSetScrollTops(ctx, tops);
             });
         }
-        return { scrollTop: top };
+        return { scrollTop: Math.max.apply(null, tops) };
+    }
+
+    function prksRestorePageFilters(ctx, values) {
+        if (!values || !values.some(Boolean)) return;
+        prksPageFilterFields(ctx).forEach(function (field, index) {
+            if (values[index] == null || field.value === values[index]) return;
+            field.value = values[index];
+            field.dispatchEvent(new Event('input', { bubbles: true }));
+        });
     }
 
     /** A page without its search, filter and tab state. Each Progress state is a page of its own. */
@@ -412,6 +444,8 @@
         const from = prksRoutePage(prevRoute);
         const back = !!opts.fromPopstate || ctx.backLinkTarget === route.canonicalHash;
         ctx.backLinkTarget = null;
+        // Only going back returns to the place in a list. Another way to it starts at the top.
+        if (!back && prevRoute.canonicalHash !== route.canonicalHash) ctx.navigation.routeStates.delete(route.canonicalHash);
         const focused = document.activeElement;
         const samePage = from === prksRoutePage(route);
         if (!ctx.openedLinks) ctx.openedLinks = new Map();
@@ -1007,7 +1041,6 @@
         prksSidebarHrefForRoute: prksSidebarHrefForRoute,
         prksIsRecognizedRoute: prksIsRecognizedRoute,
         prksValidateOriginRecord: prksValidateOriginRecord,
-        prksRouteScrollElement: prksRouteScrollElement,
         /** The tab's names that hold routes it visited (search text included): an account's removal clears them. */
         prksNavigationStoredNames: function () {
             return { keys: [PRKS_ROUTE_STATES_KEY] };

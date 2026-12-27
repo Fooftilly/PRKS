@@ -305,6 +305,8 @@ export interface MessageParams {
   'components.dialog.unsavedTitle': never
   'components.editStatus.conflict': never
   'components.editStatus.error': never
+  'components.fileList.drawn': { count: number; drawn: string | number }
+  'components.fileList.more': never
   'components.fileOrder.added': never
   'components.fileOrder.author': never
   'components.fileOrder.direction': { order: string | number }

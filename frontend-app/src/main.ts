@@ -27,6 +27,7 @@ import { registerWorkPanelReadBridge } from './features/work/panel-session'
 import { registerWorkMetadataEditorBridge } from './features/work/metadata-session'
 import { registerPageLeaveGuardBridge } from './lifecycle/page-leave-guard'
 import { registerLibraryFilterNames } from './lifecycle/library-filter-names'
+import { registerWorkLists } from './components/work-lists'
 import { registerWorkPrivateNotesBridge } from './features/work/private-note-session'
 import { registerWorkResearchNotesBridge } from './features/work/research-note-session'
 import { registerResearchNotesRecoveryBridge } from './features/work/research-notes-recovery'
@@ -78,6 +79,7 @@ registerWorkPanelReadBridge(window)
 registerWorkMetadataEditorBridge(window)
 registerPageLeaveGuardBridge(window)
 registerLibraryFilterNames(window)
+registerWorkLists(window)
 registerWorkPrivateNotesBridge(window)
 registerWorkResearchNotesBridge(window)
 registerResearchNotesRecoveryBridge(window)
