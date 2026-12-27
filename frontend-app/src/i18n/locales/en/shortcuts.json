@@ -44,6 +44,8 @@
     "bulletList": "Bulleted list",
     "numberedList": "Numbered list",
     "checkList": "Checklist",
+    "indent": "Indent the line or list item",
+    "outdent": "Move the line or list item back",
     "quote": "Quote",
     "code": "Code",
     "image": "Insert an image",

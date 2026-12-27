@@ -226,6 +226,10 @@
     "createArgument": "Create Argument “{{name}}”",
     "createStance": "Create Stance “{{name}}”",
     "help": {
+      "keyboard": "Keyboard",
+      "leave": "{{keys}} leaves the editor.",
+      "indent": "{{keys}} indents the line or the list item.",
+      "outdent": "{{keys}} moves it back.",
       "workLinks": "Work links",
       "openWork": "{{markup}} opens the file",
       "openWorkLabel": "{{markup}} opens the file and shows the label",

@@ -788,6 +788,10 @@ Tiling:
 
 ### Find in Research Notes
 
+Tab and Shift+Tab leave the editor and never change the note. Ctrl/Cmd+] and Ctrl/Cmd+[ indent a line or a list item. The Notes help and the list of keyboard shortcuts name these keys.
+
+Headings in the source stay close to the text: 20px for level 1, 17px for level 2, bold text for the rest. The Notes preview and the text of a Concept, Position or Argument share one style for rendered Markdown.
+
 The magnifying glass in the expanded Notes header opens Find in the current pane and temporarily leaves Markdown preview. It uses the live draft, including unsaved text. Keep the editor mounted throughout.
 
 - With an empty query, show the outline in place of the draft on all screen sizes. A desktop side pane can be as narrow as a phone. List the editor’s nonempty hash headings in document order. Indent nested headings, mark the section containing the caret and show line numbers to distinguish repeated titles. Skip code samples. When a finger or pen opens Find, let the user choose a heading without opening the keyboard. A mouse or keyboard opening focuses the search field, also on a touch laptop. Down and Up move between the field and headings.

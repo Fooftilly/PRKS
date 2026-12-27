@@ -1598,7 +1598,14 @@ function prksWorkNotesSessionLive(ctx, notes, generation) {
 /** The syntax samples are part of the note format and are not translated. */
 function prksNotesHelpHtml() {
     const sample = markup => ({ markup: '<code>' + prksEscapeHtmlLite(markup) + '</code>' });
+    const mod = /Mac|iPhone|iPad|iPod/.test(navigator.platform) ? '⌘' : 'Ctrl+';
+    const keys = key => ({ keys: '<kbd>' + mod + key + '</kbd>' });
     return [
+        [prksTHtml('work.notes.help.keyboard'), [
+            prksTHtml('work.notes.help.leave', { keys: '<kbd>Tab</kbd>' }),
+            prksTHtml('work.notes.help.indent', keys(']')),
+            prksTHtml('work.notes.help.outdent', keys('[')),
+        ]],
         [prksTHtml('work.notes.help.workLinks'), [
             prksTHtml('work.notes.help.openWork', sample('[[Work Title]]')),
             prksTHtml('work.notes.help.openWorkLabel', sample('[[Work Title|Label]]')),
@@ -1722,6 +1729,11 @@ function initEasyMDE(ctx, work, ticket) {
                 ctx.getResource('wikiPersonMap'));
             return prksSanitizeMarkdownPreviewHtml(easyMDE.markdown(t));
         },
+    });
+
+    // Tab belongs to the page: it leaves the editor. Ctrl/Cmd+] and [ indent (CodeMirror's own keys).
+    easyMDE.codemirror.setOption('extraKeys', {
+        ...easyMDE.codemirror.getOption('extraKeys'), Tab: false, 'Shift-Tab': false,
     });
 
     const cmInput = easyMDE.codemirror && typeof easyMDE.codemirror.getInputField === 'function'
