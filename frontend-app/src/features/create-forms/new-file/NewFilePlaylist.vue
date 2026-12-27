@@ -6,6 +6,7 @@ import PrksButton from '../../../components/PrksButton.vue'
 import FilePickerOption from './FilePickerOption.vue'
 import { nameFilterKey, sameSpelling } from '../../name-filter'
 import { rankOptions } from './rank-options'
+import { useHeldChoice } from '../held-choice'
 import { useInlineCombobox } from './combobox'
 import { alertMessage, loadList, runtime, type PlaylistRow } from './runtime'
 import { useNewFileState } from './state'
@@ -42,8 +43,14 @@ function render(): void {
   combobox.shown()
 }
 
+const held = useHeldChoice('work-video-playlist-search', {
+  read: () => (state.playlistId.value ? { id: state.playlistId.value, title: fieldValue('work-video-playlist-search') } : null),
+  restore: choose,
+})
+
 const combobox = useInlineCombobox('work-video-playlist-search', 'work-video-playlist-results', {
   onOpen: onFocus,
+  onEscape: held.putBack,
   enterCreates: true,
 })
 
@@ -61,6 +68,7 @@ async function loadPlaylists(): Promise<boolean> {
 
 async function onFocus(): Promise<void> {
   combobox.cancelBlur()
+  held.onFocus()
   loading.value = true
   render()
   if (!await loadPlaylists()) return
@@ -71,6 +79,8 @@ async function onFocus(): Promise<void> {
 function clearPlaylist(): void {
   const input = document.getElementById('work-video-playlist-search')
   setFieldValue('work-video-playlist-search', '')
+  state.playlistId.value = ''
+  held.drop()
   onInput()
   input?.focus()
 }
@@ -81,10 +91,20 @@ function onInput(): void {
   render()
 }
 
-function pick(row: PlaylistRow): void {
+function choose(choice: { id: string; title: string }): void {
   edit += 1
-  setFieldValue('work-video-playlist-search', String(row.title || ''))
-  state.playlistId.value = String(row.id)
+  setFieldValue('work-video-playlist-search', choice.title)
+  state.playlistId.value = choice.id
+}
+
+function onBlur(): void {
+  combobox.onBlur()
+  held.onBlur(() => {})
+}
+
+function pick(row: PlaylistRow): void {
+  choose({ id: String(row.id), title: String(row.title || '') })
+  held.picked()
   combobox.hide()
 }
 
@@ -94,6 +114,7 @@ const creating = ref(false)
 function create(): void {
   const title = createTitle.value
   if (!title || creating.value) return
+  held.drop()
   creating.value = true
   const startedAt = edit
   const w = runtime()
@@ -134,6 +155,7 @@ function create(): void {
 }
 
 function reset(): void {
+  held.drop()
   loadSeq += 1
   playlists = []
   loading.value = false
@@ -164,7 +186,7 @@ defineExpose({ reset, close: combobox.close })
           @focus="onFocus"
           @click="!combobox.open.value && onFocus()"
           @input="onInput"
-          @blur="combobox.onBlur"
+          @blur="onBlur"
         >
         <PrksButton
           class="prks-file-picker__clear"

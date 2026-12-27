@@ -275,6 +275,72 @@ describe('create form keyboard completion', () => {
     expect(input('folder-parent-id').value).toBe('survey')
   })
 
+  describe('a Parent field that holds a choice', () => {
+    async function openWithParent(): Promise<HTMLInputElement> {
+      install()
+      const w = stubs()
+      w.fetchFolders = async () => [
+        { id: 'mind', title: 'The hard problem' },
+        { id: 'epi', title: 'Epistemology' },
+      ]
+      await window.prksRefreshFolderModalValidation?.()
+      show('folder-modal')
+      input('folder-parent-id').value = 'mind'
+      const search = input('folder-parent-search')
+      search.value = 'The hard problem'
+      search.focus()
+      await flush()
+      return search
+    }
+    const leave = async (to: string) => {
+      document.getElementById(to)?.focus()
+      await new Promise((resolve) => setTimeout(resolve, 230))
+    }
+    const parent = () => [input('folder-parent-id').value, input('folder-parent-search').value]
+
+    it('selects its text and lists every folder, the present one marked', async () => {
+      const search = await openWithParent()
+      expect([search.selectionStart, search.selectionEnd]).toEqual([0, search.value.length])
+      const rows = [...document.querySelectorAll('#folder-parent-results .result-item')]
+      expect(rows.map((row) => [row.textContent, row.getAttribute('aria-current')])).toEqual([['The hard problem', 'true'], ['Epistemology', null]])
+    })
+
+    it('gets the choice back on Escape, and when it is left without a pick', async () => {
+      const search = await openWithParent()
+      type(search, 'Epi')
+      await flush()
+      key(search, 'Escape')
+      expect(parent()).toEqual(['mind', 'The hard problem'])
+      expect([search.selectionStart, search.selectionEnd]).toEqual([0, search.value.length])
+      type(search, 'Nothing like it')
+      await leave('folder-description')
+      expect(parent()).toEqual(['mind', 'The hard problem'])
+      expect(document.getElementById('folder-parent-search-error')).toBeNull()
+    })
+
+    it('stays empty after the clear button, and when it is left empty', async () => {
+      const search = await openWithParent()
+      document.querySelector<HTMLElement>('#folder-modal .prks-parent-clear')?.click()
+      await leave('folder-description')
+      expect(parent()).toEqual(['', ''])
+      type(search, 'Epi')
+      await flush()
+      key(search, 'Enter')
+      expect(parent()).toEqual(['epi', 'Epistemology'])
+      type(search, '')
+      await leave('folder-description')
+      expect(parent()).toEqual(['', ''])
+    })
+
+    it('refuses a typed name on Save, and never uses the held parent for it', async () => {
+      const search = await openWithParent()
+      type(search, 'Epi')
+      await leave('save-folder-btn')
+      expect(parent()).toEqual(['', 'Epi'])
+      expect(document.getElementById('folder-parent-search-error')?.textContent).toContain('Pick a parent folder')
+    })
+  })
+
   it('picks a parent folder with ArrowDown and Enter, and refuses an unpicked query (#467)', async () => {
     install()
     const w = stubs()

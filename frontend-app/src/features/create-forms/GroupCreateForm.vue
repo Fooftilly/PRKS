@@ -10,6 +10,7 @@ import PrksField from '../../components/PrksField.vue'
 import { useDialogLifecycle } from '../../modal/dialogs'
 import { useComboboxPanel } from './combobox-panel'
 import { fieldValue, setFieldValue } from './dom'
+import { useHeldChoice } from './held-choice'
 import { createGroupSaveGate } from './group-save'
 import { serverRuleRefusal } from './server-rules'
 import { bindComboboxKeys, createSubmitKeyHandler, focusField, focusInvalidField, focusInitialField, markComboboxRendered } from './keyboard'
@@ -37,6 +38,7 @@ const loading = ref(false)
 let catalogueEpoch = 0
 const groupBusy = ref(false)
 const parentRows = ref<ParentRow[]>([])
+const parentId = ref('')
 const parentPath = ref('')
 const parentError = ref<string | null>(null)
 const nameError = ref<string | null>(null)
@@ -53,9 +55,30 @@ function runtime(): GroupWindow {
   return window as unknown as GroupWindow
 }
 
+interface ParentChoice { id: string; name: string; path: string; createName: string }
+
+/** Shows `choice` in the Parent field. */
+function setParent(choice: ParentChoice): void {
+  setFieldValue('group-parent-id', choice.id)
+  setFieldValue('group-parent-search', choice.name)
+  parentPath.value = choice.path
+  parentCreateName = choice.createName
+  parentError.value = null
+}
+
+const heldParent = useHeldChoice('group-parent-search', {
+  read: (): ParentChoice | null => {
+    const id = fieldValue('group-parent-id').trim()
+    if (!id && !parentCreateName) return null
+    return { id, name: fieldValue('group-parent-search'), path: parentPath.value, createName: parentCreateName }
+  },
+  restore: setParent,
+})
+
 function renderParents(): void {
-  const typed = fieldValue('group-parent-search').trim()
-  const rows: ParentRow[] = parentOptions(groups, typed, group => String(group.name || ''), { pickedId: fieldValue('group-parent-id') })
+  const id = parentId.value = fieldValue('group-parent-id')
+  const typed = id || parentCreateName ? '' : fieldValue('group-parent-search').trim()
+  const rows: ParentRow[] = parentOptions(groups, typed, group => String(group.name || ''), { pickedId: id })
   const exact = !!typed && !!rows[0] && sameSpelling(rows[0].name, typed)
   if (typed && !exact && !loading.value) rows.unshift({ name: typed, create: true })
   parentRows.value = rows
@@ -72,7 +95,7 @@ function parentNotPicked(): boolean {
 function bindParentKeys(): void {
   bindComboboxKeys('group-parent-search', 'group-parent-results', {
     onOpen: onParentFocus,
-    onEscape: hideParentNow,
+    onEscape: closeParentList,
     enterCreates: true,
   })
 }
@@ -100,6 +123,7 @@ async function loadGroups(): Promise<void> {
 }
 
 function prepare(): void {
+  heldParent.drop()
   setFieldValue('group-parent-search', '')
   setFieldValue('group-parent-id', '')
   parentCreateName = ''
@@ -115,12 +139,16 @@ function prepare(): void {
 function onParentFocus(): void {
   cancelBlurCollapse()
   bindParentKeys()
+  heldParent.onFocus()
   if (!loading.value) void loadGroups()
   renderParents()
 }
 
 function clearParent(): void {
   cancelBlurCollapse()
+  setFieldValue('group-parent-id', '')
+  parentCreateName = ''
+  heldParent.drop()
   setFieldValue('group-parent-search', '')
   focusField('group-parent-search')
   onParentInput()
@@ -149,16 +177,17 @@ function onParentBlur(): void {
     blurTimer = null
     hideParent()
   }, 200)
-  if (parentNotPicked()) parentError.value = t('createForms.group.parentNotPicked')
-  else parentError.value = parentCreateName ? serverRuleRefusal('CREATE_PERSON_GROUP', { name: parentCreateName.trim() }) : null
+  parentError.value = parentCreateName ? serverRuleRefusal('CREATE_PERSON_GROUP', { name: parentCreateName.trim() }) : null
+  heldParent.onBlur(() => {
+    if (parentNotPicked()) parentError.value = t('createForms.group.parentNotPicked')
+  })
 }
 
 function pickParent(row: ParentRow): void {
-  setFieldValue('group-parent-id', row.create ? '' : String(row.item.id || ''))
-  setFieldValue('group-parent-search', row.name)
-  parentPath.value = row.create ? '' : row.path
-  parentCreateName = row.create ? row.name : ''
-  parentError.value = null
+  setParent(row.create
+    ? { id: '', name: row.name, path: '', createName: row.name }
+    : { id: String(row.item.id || ''), name: row.name, path: row.path, createName: '' })
+  heldParent.picked()
   hideParentNow()
 }
 
@@ -232,6 +261,7 @@ function resetFields(): void {
   parentPath.value = ''
   catalogueEpoch += 1
   cancelBlurCollapse()
+  heldParent.drop()
   setFieldValue('group-name', '')
   setFieldValue('group-description', '')
   setFieldValue('group-parent-search', '')
@@ -247,6 +277,7 @@ function resetFields(): void {
 function closeParentList(): boolean {
   if (!parentOpen.value) return false
   cancelBlurCollapse()
+  heldParent.putBack()
   hideParentNow()
   return true
 }
@@ -322,6 +353,7 @@ useDialogLifecycle({
             :key="row.create ? `create:${row.name}` : row.item.id"
             class="result-item"
             :class="{ 'result-item--create': row.create }"
+            :aria-current="!row.create && parentId && row.item.id === parentId ? 'true' : undefined"
             @mousedown.left.prevent="pickParent(row)"
           >
             <span v-if="row.create" class="prks-parent-option">
@@ -329,6 +361,7 @@ useDialogLifecycle({
               <span>{{ t('createForms.group.createRow', { name: row.name }) }}</span>
             </span>
             <ParentOptionLabel v-else :name="row.name" :path="row.path" icon="users" />
+            <PrksIcon v-if="!row.create && parentId && row.item.id === parentId" class="prks-current-option" name="check" size="nav" />
           </div>
         </div>
       </div>
