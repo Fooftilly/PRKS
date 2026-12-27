@@ -192,6 +192,11 @@ class PdfReadingAidsTests(unittest.TestCase):
         expect(self.pages).to_have_attribute("data-prks-page-color", "white")
         self.choose_color("Dark")
         expect(self.pages).to_have_attribute("data-prks-page-color", "dark")
+        sheet = self.pages.locator(".prks-pdf-page").first
+        expect(sheet).not_to_have_css("filter", "none")
+        page.emulate_media(media="print")
+        expect(sheet).to_have_css("filter", "none")
+        page.emulate_media(media="screen")
         self.open(page, "work_a", WORK_A_TITLE)
         expect(self.pages).to_have_attribute("data-prks-page-color", "dark")
         page.evaluate("() => { document.documentElement.dataset.theme = 'light'; }")

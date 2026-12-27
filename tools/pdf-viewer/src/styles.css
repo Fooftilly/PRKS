@@ -910,32 +910,24 @@
 
 /* The page colors change only what the screen shows. One layer or filter for the whole page keeps text, markup and
    results of Find in the contrast that they have on white. */
-.prks-pdf-viewport[data-prks-page-color='warm'] .prks-pdf-page {
-    background: #fff;
-    isolation: isolate;
-}
-
-.prks-pdf-viewport[data-prks-page-color='warm'] .prks-pdf-page::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    background: #f6ead3;
-    mix-blend-mode: multiply;
-}
-
-.prks-pdf-viewport[data-prks-page-color='dark'] .prks-pdf-page {
-    background: #fff;
-    filter: invert(0.88) hue-rotate(180deg);
-}
-
-@media print {
-    .prks-pdf-viewport .prks-pdf-page {
-        filter: none;
+@media screen {
+    .prks-pdf-viewport[data-prks-page-color='warm'] .prks-pdf-page {
+        background: #fff;
+        isolation: isolate;
     }
 
-    .prks-pdf-viewport .prks-pdf-page::after {
-        display: none;
+    .prks-pdf-viewport[data-prks-page-color='warm'] .prks-pdf-page::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        background: #f6ead3;
+        mix-blend-mode: multiply;
+    }
+
+    .prks-pdf-viewport[data-prks-page-color='dark'] .prks-pdf-page {
+        background: #fff;
+        filter: invert(0.88) hue-rotate(180deg);
     }
 }
 
