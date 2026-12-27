@@ -2,7 +2,7 @@
 import os
 import unittest
 
-from backend.domain.organization import folder_commands
+from backend.domain.organization import folder_commands, tag_commands
 from backend.domain.works import work_commands
 from backend.storage.config import StorageConfig
 from tests.acting_context import current_context
@@ -28,6 +28,8 @@ def seed(root):
     folders = [folder_commands.create(db.database, ctx, title, '', None) for title in ('Field notes', 'Linguistics')]
     for work in works:
         folder_commands.file_work(db.database, ctx, folders[0], work)
+    tag = tag_commands.create(db.database, ctx, 'Orthography', '#556677')['id']
+    work_commands.bulk_update(db.database, ctx, {'action': 'add_tags', 'work_ids': works, 'tag_ids': [tag]})
     return {'works': works, 'folders': folders}
 
 
@@ -133,6 +135,24 @@ class UndoChangesTests(unittest.TestCase):
         context.set_offline(False)
         self.synced(page)
         self.assertEqual(self.values(server, 'folder_id'), [first] * 3)
+
+    def test_removed_tags_are_shown_again_offline(self):
+        server, page, context = self.start()
+        work = server.ids['works'][0]
+        self.change_all(page, 'tags', lambda body: (
+            body.locator('[data-tag-op="remove"]').click(), body.get_by_text('Orthography', exact=True).click()))
+        page.locator(MESSAGE, has_text='Orthography').wait_for()
+        page.locator('#prks-bulk-toolbar').wait_for(state='hidden')
+        page.evaluate("id => { prksNavigate('#/works/' + id); }", work)
+        page.locator('#work-tags-list').wait_for(state='attached')
+        self.assertEqual(page.locator('#work-tags-list', has_text='Orthography').count(), 0)
+        wait_for_async(page, 'id => prksReadWorkTagOptions(id)', arg=work)
+        context.set_offline(True)
+        page.evaluate('() => prksOfflineNoteRequestFailure()')
+        page.wait_for_function("() => prksOfflineRuntimeState() !== 'online'")
+        page.locator(UNDO).click()
+        page.locator(MESSAGE, has_text='Undone').wait_for()
+        page.locator('#work-tags-list', has_text='Orthography').wait_for()
 
     def test_a_refused_undo_shows_the_folder_that_another_device_chose(self):
         server, page, context = self.start()
