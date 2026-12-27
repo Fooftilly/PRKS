@@ -414,8 +414,11 @@
         ctx.backLinkTarget = null;
         const focused = document.activeElement;
         const samePage = from === prksRoutePage(route);
+        if (!ctx.openedLinks) ctx.openedLinks = new Map();
+        if (!back && focused && ctx.root && ctx.root.contains(focused)) ctx.openedLinks.set(from, prksLinkPlace(focused));
         ctx.routeArrival = {
             from: from,
+            opened: ctx.openedLinks.get(prksRoutePage(route)),
             back: back,
             focused: focused,
             samePage: samePage,
@@ -423,16 +426,24 @@
         };
     }
 
-    function prksArrivalLink(el, from) {
+    /** Tells the lists of a page apart: the folder tree and the subfolders beside it link to the same folder. */
+    function prksLinkPlace(link) {
+        const list = link.closest('ul, ol, nav, aside, section, [role="tree"], [role="list"]');
+        return (list ? list.className : '') + ' > ' + link.className;
+    }
+
+    function prksArrivalLink(el, from, opened) {
         const links = el.querySelectorAll('a[href], button[data-prks-route]');
+        let first = null;
         for (let i = 0; i < links.length; i++) {
             const link = links[i];
             const target = link.getAttribute('href') || link.getAttribute('data-prks-route') || '';
             if (target.split('?')[0] !== from.split('?')[0]) continue;
             if (link.classList.contains('prks-nav-back') || !link.getClientRects().length) continue;
-            return link;
+            if (prksLinkPlace(link) === opened) return link;
+            first = first || link;
         }
-        return null;
+        return first;
     }
 
     /**
@@ -458,7 +469,7 @@
                 if (control && ctx.root.contains(control) && !touch) control.focus({ preventScroll: true });
                 return;
             }
-            const link = arrival.back ? prksArrivalLink(ctx.root, arrival.from) : null;
+            const link = arrival.back ? prksArrivalLink(ctx.root, arrival.from, arrival.opened) : null;
             if (link) {
                 link.focus({ preventScroll: true });
                 link.scrollIntoView({ block: 'nearest' });

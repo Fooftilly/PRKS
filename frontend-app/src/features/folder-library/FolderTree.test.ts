@@ -90,6 +90,11 @@ describe('FolderTree presentation', () => {
     expect(await press('Home')).toBe('a')
     expect(await press('d')).toBe('d')
     expect(await press('ArrowRight', 'ArrowRight', 'ArrowLeft', 'z')).toBe('z')
+    for (const key of ['/', '?']) {
+      const shortcut = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+      document.activeElement?.dispatchEvent(shortcut)
+      expect(shortcut.defaultPrevented, `${key} belongs to the page`).toBe(false)
+    }
     wrapper.unmount()
   })
 

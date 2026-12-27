@@ -10658,7 +10658,7 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 .person-external-links {
     margin-bottom: 24px;
 }
-.person-external-links h3 {
+.person-external-links h2 {
     font-size: var(--text-md);
     font-weight: 600;
     color: var(--text-secondary);
@@ -10756,7 +10756,7 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 }
 
 .person-profile__about h2,
-.person-external-links h3 {
+.person-external-links h2 {
     margin: 0 0 var(--space-xs);
     font-size: var(--text-sm);
     font-weight: var(--weight-semibold);
@@ -13197,7 +13197,6 @@ textarea[data-prks-autosize="1"] {
 .document-view--work .work-split-handle:hover,
 .document-view--work .work-split-handle.dragging {
     background: var(--surface-muted);
-    outline: none;
 }
 
 .document-view--work .work-split-handle:focus-visible {

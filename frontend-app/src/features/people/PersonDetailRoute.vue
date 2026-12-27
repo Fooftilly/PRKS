@@ -504,7 +504,7 @@ useWorkCardCollection(worksHost, {
                 <p class="person-profile__about-text">{{ person.about }}</p>
               </section>
               <div v-if="person.links.length" class="person-external-links">
-                <h3>{{ t('people.detail.references') }}</h3>
+                <h2>{{ t('people.detail.references') }}</h2>
                 <ul class="person-link-list">
                   <li v-for="link in person.links" :key="link.href">
                     <a :href="link.href" target="_blank" rel="noopener noreferrer">

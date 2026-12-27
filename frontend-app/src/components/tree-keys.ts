@@ -69,7 +69,8 @@ export function useTreeKeys(rows: () => readonly TreeRow[], toggle: (id: string)
         item.click()
         break
       default:
-        if (event.key.length !== 1) return
+        // The page's own shortcuts: find on this page, and the list of shortcuts.
+        if (event.key.length !== 1 || event.key === '/' || event.key === '?') return
         next = typeAhead(items, index, event)
     }
     if (event.key.length > 1) typed = ''

@@ -2641,6 +2641,7 @@ class FolderPanelFilingTests(_BrowserE2E):
         search = page.locator("#prks-folder-library-add-search")
         results = page.locator("#prks-folder-library-results")
         page.set_viewport_size({"width": 320, "height": 720})
+        page.locator("#prks-mobile-details-btn").click()
         add = results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE)))
         search.fill("E2E")
         add.wait_for()
@@ -5964,7 +5965,7 @@ class ResearchGraphChromeTests(_BrowserE2E):
         page.wait_for_function(_GRAPH_HAS_NODES)
         work_node = "work:" + work_id
         page.evaluate("(wid) => { window.selectGraphNode(wid, { center: false }); }", arg=work_node)
-        page.locator("#prks-graph-inspector-title").wait_for()
+        page.locator("#prks-graph-inspector-title").wait_for(state="attached")
 
         self.assertFalse(page.evaluate("() => document.body.classList.contains('prks-right-panel-open')"))
         details_btn = page.locator("#prks-mobile-details-btn")
@@ -6029,7 +6030,7 @@ class ResearchGraphSplitWorkspaceTests(_BrowserE2E):
         page.evaluate("(id) => window.prksWorkspaceFocusTab(id)", arg=graph_id)
         page.wait_for_function("(id) => window.prksWorkspaceSnapshot().focusedTabId === id", arg=graph_id)
         page.evaluate("(nid) => { window.selectGraphNode(nid, { center: false }); }", arg=node_id)
-        page.locator("#prks-graph-inspector-title").wait_for()
+        page.locator("#prks-graph-inspector-title").wait_for(state="attached")
         page.wait_for_function(
             "() => !document.getElementById('app-container').classList.contains('app-container--hide-right-panel')"
         )
@@ -6076,7 +6077,7 @@ class ResearchGraphSplitWorkspaceTests(_BrowserE2E):
         page.wait_for_function(
             "() => !document.getElementById('app-container').classList.contains('app-container--hide-right-panel')"
         )
-        page.locator("#prks-graph-inspector-title").wait_for()
+        page.locator("#prks-graph-inspector-title").wait_for(state="attached")
         self.assertEqual(page.evaluate("() => window.getSelectedGraphNodeId()"), node_id)
 
         same_cy = page.evaluate(
@@ -6119,7 +6120,7 @@ class ResearchGraphSplitWorkspaceTests(_BrowserE2E):
         page.locator("#app-container.app-container--hide-right-panel").wait_for()
 
         page.evaluate("(nid) => { window.selectGraphNode(nid, { center: false }); }", arg=node_id)
-        page.locator("#prks-graph-inspector-title").wait_for()
+        page.locator("#prks-graph-inspector-title").wait_for(state="attached")
         page.locator("#app-container:not(.app-container--hide-right-panel)").wait_for()
 
         page.locator("#prks-mobile-details-btn").click()
@@ -10745,6 +10746,7 @@ class WorkspaceTabsTests(_BrowserE2E):
             arg=ids["a"],
         )
         selector = "#prks-private-notes-work-" + work_a
+        _open_details_drawer_if_tiled(page)
         page.locator(selector).wait_for()
         # Snapshot the *pre-edit* server Work. A delayed delivery of this GET
         # after the acknowledgement reproduces the cold-park race reliably.
@@ -10836,6 +10838,7 @@ class WorkspaceTabsTests(_BrowserE2E):
                     && snap.secondaryTree.type === 'leaf');
             }"""
         )
+        _open_details_drawer_if_tiled(page)
         page.locator(selector).wait_for()
         page.wait_for_function(
             """(args) => {
@@ -12335,7 +12338,7 @@ def _logical_workspace(page):
 def _reload_workspace(page):
     _flush_workspace(page)
     page.reload(wait_until="domcontentloaded")
-    page.wait_for_selector("#sidebar")
+    page.wait_for_selector("#sidebar", state="attached")
     page.wait_for_function("() => window.__prksWorkspaceReady === true")
 
 
@@ -12345,7 +12348,7 @@ def _open_workspace_at_hash(page, origin, hash_route):
         hash_route = "#" + hash_route
     page.goto("about:blank", wait_until="domcontentloaded")
     page.goto(origin + "/" + hash_route, wait_until="domcontentloaded")
-    page.wait_for_selector("#sidebar")
+    page.wait_for_selector("#sidebar", state="attached")
     page.wait_for_function("() => window.__prksWorkspaceReady === true")
 
 
@@ -13751,6 +13754,7 @@ class WorkspaceTilingTests(_BrowserE2E):
                 "id => document.getElementById('panel-content').dataset.prksOwnerTabId === id",
                 arg=ids["secondaryTabId"],
             )
+            _open_details_drawer_if_tiled(page)
             # Work Details paints durable metadata status asynchronously
             # ("All changes synced"). Snapshot only after that settles so a
             # late paint is not mistaken for Main's deferred playlist mount

@@ -57,9 +57,22 @@ _CLIPPED_OUTLINE = """() => {
 }"""
 
 
+def _seed(storage_root: str) -> dict:
+    from backend.storage.config import StorageConfig
+    from tests import people_fixtures
+    from tests.acting_context import current_context
+    from tests.e2e.fixtures import open_library
+
+    ids = seed_folders_library(storage_root)
+    db = open_library(StorageConfig.for_testing(storage_root))
+    ids["person_without_biography"] = people_fixtures.add_person(
+        db.database, current_context(), "Only", "References", link_wikipedia="https://example.com/wiki/only")
+    return ids
+
+
 class KeyboardNavigationTests(unittest.TestCase):
     def start(self, width=1440, height=900):
-        server = AppServer(seed_fn=seed_folders_library)
+        server = AppServer(seed_fn=_seed)
         self.addCleanup(server.stop_later)
         server.start()
         page, browser_context, collector = open_app_page(_BROWSER, server.origin)
@@ -95,6 +108,14 @@ class KeyboardNavigationTests(unittest.TestCase):
         heading = main.locator("h1", has_text=FOLDER_CHILD_TITLE)
         expect(heading).to_be_focused()
         self.assertFalse(heading.evaluate("el => el.matches(':focus-visible')"), "a click shows no outline")
+
+        # The folder tree and the list of subfolders both link to this folder.
+        self.open(page, "#/folders/" + ids["folder_parent"], FOLDER_PARENT_TITLE)
+        subfolder = main.locator(".prks-folder-tree--detail-subfolders a[href='#/folders/%s']" % ids["folder_child"])
+        subfolder.click()
+        expect(heading).to_be_focused()
+        page.go_back()
+        expect(subfolder).to_be_focused()
 
         self.open(page, "#/people", "People")
         person = main.locator("a[href='#/people/%s']" % ids["person"]).first
@@ -133,6 +154,7 @@ class KeyboardNavigationTests(unittest.TestCase):
             "#/works/" + ids["work_a"]: WORK_A_TITLE,
             "#/people": "People",
             "#/people/" + ids["person"]: "",
+            "#/people/" + ids["person_without_biography"]: "Only References",
             "#/recent": "Recent",
             "#/types/book": "Files",
             "#/progress?status=In%20Progress": "In Progress",
