@@ -480,9 +480,9 @@ class LibraryNavFolderSwitcherTests(unittest.TestCase):
             }""",
             timeout=10000,
         )
-        # Sibling chip → Epistemology
+        # A row at this level → Epistemology
         page.locator(
-            '.prks-tile--main .prks-folder-nav__chip[data-prks-folder-nav-goto]',
+            '.prks-tile--main .prks-folder-nav__level [data-prks-folder-nav-goto]',
             has_text=LIBRARY_NAV_EPISTEMOLOGY,
         ).first.click()
         self.wait_folder_title(page, LIBRARY_NAV_EPISTEMOLOGY, ids["epistemology"])
@@ -502,18 +502,9 @@ class LibraryNavFolderSwitcherTests(unittest.TestCase):
         ).first.click()
         self.wait_folder_title(page, LIBRARY_NAV_PHILOSOPHY, ids["philosophy"])
         self.force_narrow_folder_layout(page)
-        # Inside chip → Ethics
-        page.wait_for_function(
-            """() => {
-                const nearby = document.querySelector(
-                    '.prks-tile--main [data-prks-role="folder-nav-nearby"]'
-                );
-                return nearby && (nearby.textContent || '').includes('Ethics');
-            }""",
-            timeout=10000,
-        )
+        # The subfolders of the page → Ethics
         page.locator(
-            '.prks-tile--main .prks-folder-nav__chip[data-prks-folder-nav-goto]',
+            '.prks-tile--main .prks-folder-tree--detail-subfolders .prks-folder-tree__link',
             has_text=LIBRARY_NAV_ETHICS,
         ).first.click()
         self.wait_folder_title(page, LIBRARY_NAV_ETHICS, ids["ethics"])

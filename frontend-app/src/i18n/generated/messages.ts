@@ -951,6 +951,7 @@ export interface MessageParams {
   'folders.library.unavailable': never
   'folders.library.views': never
   'folders.nav.ancestor': never
+  'folders.nav.atThisLevel': never
   'folders.nav.browse': never
   'folders.nav.browsePath': { path: string | number }
   'folders.nav.child': never
@@ -961,6 +962,8 @@ export interface MessageParams {
   'folders.nav.folders': never
   'folders.nav.hierarchy': never
   'folders.nav.inside': never
+  'folders.nav.levelFailed': never
+  'folders.nav.levelNotCached': never
   'folders.nav.library': never
   'folders.nav.loadFailed': never
   'folders.nav.loading': never
@@ -968,6 +971,8 @@ export interface MessageParams {
   'folders.nav.location': never
   'folders.nav.locationLabel': { path: string | number }
   'folders.nav.matching': never
+  'folders.nav.moreAtLevel': { count: number }
+  'folders.nav.moreFilter': { count: number }
   'folders.nav.noMatch': never
   'folders.nav.noSubfolders': never
   'folders.nav.notCached': never
@@ -1496,6 +1501,7 @@ export interface MessageParams {
   'people.detail.groups': never
   'people.detail.groupsAdd': never
   'people.detail.groupsHelp': { add: string | number }
+  'people.detail.groupsNotSaved': { count: number }
   'people.detail.identity': never
   'people.detail.iep': never
   'people.detail.lastName': never
