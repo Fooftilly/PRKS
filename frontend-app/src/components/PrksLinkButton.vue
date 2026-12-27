@@ -1,5 +1,5 @@
 <script setup lang="ts">
-type Variant = 'secondary'
+type Variant = 'primary' | 'secondary'
 type Size = 'sm' | 'md'
 
 withDefaults(
@@ -18,6 +18,7 @@ withDefaults(
   <a
     class="prks-btn"
     :class="{
+      'prks-btn--primary': variant === 'primary',
       'prks-btn--secondary': variant === 'secondary',
       'prks-btn--sm': size === 'sm',
       'prks-btn--md': size === 'md',

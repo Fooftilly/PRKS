@@ -6,6 +6,7 @@ let fileFilterSequence = 0
 <script setup lang="ts">
 import { t, type LiveText } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
+import PrksPageState from '../../components/PrksPageState.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import { revealAboveStickyActions } from '../../components/stickyActions'
 import { roleLabel } from '../../domain/labels'
@@ -350,17 +351,14 @@ useWorkCardCollection(worksHost, {
 
 <template>
   <div ref="rootEl" data-prks-person-detail-view>
-    <template v-if="unavailable">
-      <div class="prks-page-header page-header">
-        <h1 class="prks-page-title">{{ t('people.detail.unavailable') }}</h1>
-      </div>
-      <PrksInlineMessage data-prks-role="offline-unavailable">{{ t('common.offline.itemUnavailable') }}</PrksInlineMessage>
-    </template>
-    <template v-else-if="notFound">
-      <div class="prks-page-header page-header">
-        <h1 class="prks-page-title">{{ t('people.detail.notFound') }}</h1>
-      </div>
-    </template>
+    <PrksPageState v-if="unavailable" kind="unsaved" :reason="t('people.detail.unavailable')" />
+    <PrksPageState
+      v-else-if="notFound"
+      kind="missing"
+      :reason="t('people.detail.notFound')"
+      record="person"
+      :list="{ label: t('routes.people.title'), href: '#/people' }"
+    />
     <template v-else-if="person">
       <div class="prks-page-header page-header page-header--split">
         <h1 class="prks-page-title">{{ displayName }}</h1>

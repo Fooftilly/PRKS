@@ -592,7 +592,7 @@ describe('Research Projects session', () => {
     const el = host()
     presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-9', generation: 1 })
     await flush()
-    expect(el.textContent).toContain('Research Project not found.')
+    expect(el.textContent).toContain('Research Project not found')
   })
 
   it('answers no title once PRKS answers that the Project is gone', async () => {
@@ -1118,19 +1118,20 @@ describe('Research Projects session', () => {
     const detail = host()
     presentProjectDetail({ owner: owner('project-detail'), host: detail, projectId: 'p-1', generation: 1 })
     await flush();
-    expect(list.querySelector('h1')?.textContent).toContain('Research Projects not available offline')
-    expect(list.querySelector('[data-prks-projects-unavailable]')).not.toBeNull()
+    expect(list.querySelector('[data-prks-page-state="offline"]')?.textContent).toContain('Research Projects not available offline')
+    // Its own read starts again on the reconnect, so the pane is not rendered again.
+    expect(list.querySelector('[data-prks-role="offline-unavailable"]')).toBeNull()
     expect(list.textContent).not.toContain('Could not load')
     expect(list.textContent).not.toContain('No Research Projects yet')
-    expect(detail.querySelector('h1')?.textContent).toBe('Research Project not available offline')
+    expect(detail.querySelector('[data-prks-page-state="unsaved"]')?.textContent).toContain('Research Project not available offline')
     expect(detail.textContent).not.toContain('Could not load')
 
     answers = true
     for (const listener of listeners) listener('online')
     await flush()
-    expect(list.querySelector('[data-prks-projects-unavailable]')).toBeNull()
+    expect(list.querySelector('[data-prks-page-state]')).toBeNull()
     expect(list.textContent).toContain('No Research Projects yet')
-    expect(detail.querySelector('h1')?.textContent).toBe('Research Project not found.')
+    expect(detail.querySelector('[data-prks-page-state="missing"]')?.textContent).toContain('Research Project not found')
   })
 
   it('lists a Project made on this device while PRKS does not answer', async () => {
@@ -1141,7 +1142,7 @@ describe('Research Projects session', () => {
     presentProjectsIndex({ owner: owner('projects'), host: el, generation: 1 })
     await flush()
     expect(el.querySelector('[data-prks-role="project-row"]')?.textContent).toContain('Offline idea')
-    expect(el.querySelector('[data-prks-projects-load-error]')).toBeNull()
+    expect(el.querySelector('[data-prks-page-state]')).toBeNull()
   })
 
   it('opens a Project made on this device before the server has it, and names its tab', async () => {
@@ -1201,7 +1202,7 @@ describe('Research Projects session', () => {
     const other = host()
     presentProjectDetail({ owner: { ...owner('project-detail'), tabId: 'tab-2' }, host: other, projectId: 'RP-9', generation: 1 })
     await flush()
-    expect(other.textContent).toContain('Could not load this Research Project.')
+    expect(other.textContent).toContain('Could not load this Research Project')
   })
 
   async function openDetail(served: () => unknown = () => detail(4)) {

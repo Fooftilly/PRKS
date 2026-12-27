@@ -459,7 +459,11 @@ interface PrksClassicGlobals {
       listOperations?: () => Promise<unknown>
       /** Changes kept for review after the Library was restored: never sent, kept until the user discards them. */
       listRestored?: () => Promise<unknown>
+      discardRestored?: (opId: string) => Promise<unknown>
+      /** Returns the changes held for the role to the queue. */
+      resumeHeld?: () => Promise<number>
     }
+    wake?: () => Promise<void>
     /** Replaces or removes a refused operation; a discard stales its cache first. */
     resolveConflict?: (op: unknown, choice: 'apply' | 'discard' | 'adopted') => Promise<void>
     /** Tells sync the queue changed. */
@@ -538,6 +542,15 @@ interface PrksClassicGlobals {
     options?: { signal?: AbortSignal; preferCacheWhenOffline?: boolean; validate?: (value: unknown) => unknown; domain?: string; requestPolicy?: { dedupe?: boolean } },
   ) => Promise<{ value: unknown; source: 'server' | 'cache' | 'unavailable' }>
   prksRefusedChange?: (op: unknown) => { what: string; why: string }
+  /** The text a kept change carries, for copying out. */
+  prksChangeText?: (op: unknown) => string
+  /** A queued note left the queue: a clean editor that shows its text takes the server's note. */
+  prksResearchNotesConflictDiscarded?: (op: unknown) => void
+  prksWorkPrivateNoteConflictDiscarded?: (op: unknown) => void
+  /** True when the account is a Reader of the Library (`browser-scope.js`). */
+  prksLibraryReadOnly?: () => boolean
+  prksRenderTabRoute?: (ctx: unknown, hash: string, options?: { leaveApproved?: boolean; internalRefresh?: boolean }) => Promise<unknown>
+  prksApplyPdfAnnotationCapability?: (ctx: unknown, runtime: unknown) => Promise<unknown>
   prksRefusedEdit?: (op: unknown) => boolean
   prksServerRuleRefusal?: (operation: string, payload: Record<string, unknown>) => string | null
   prksCreateConceptFlow?: (
@@ -565,6 +578,7 @@ interface PrksClassicGlobals {
   prksConfirmDestructive?: (opts: PrksConfirmDestructiveOptions) => Promise<boolean>
   prksAlertDialog?: (opts: PrksAlertOptions) => Promise<void>
   prksNavigate?: (hash: string, options?: PrksNavigateOptions) => void
+  prksContextFromElement?: (element: Element | null) => { tabId: string; lastResolvedRoute?: { canonicalHash?: string } | null } | null
   prksGraphFocusHash?: (kind: string, id: string) => string
   prksTabContextOwnsEntityRoute?: (
     ctx: unknown,
@@ -821,7 +835,7 @@ interface PrksClassicGlobals {
   prksPreviewAnnotationDrawerWidth?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner, width: number) => boolean
   prksReadRoleCreditName?: (prefix: string) => string
   prksRefreshFolderPrivateNotesRecovery?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['refresh']
-  prksRefreshPendingWorkNotes?: unknown
+  prksRefreshPendingWorkNotes?: () => Promise<unknown>
   prksForEachLiveTabContext?: (visit: (ctx: import('./src/features/work/notes-freshness').NoteOwner) => void) => void
   prksPendingWorkNoteRows?: (workId: string, kind: import('./src/features/work/notes-freshness').NoteKind) => unknown[]
   prksWorkNoteObserved?: (ctx: import('./src/features/work/notes-freshness').NoteOwner, kind: import('./src/features/work/notes-freshness').NoteKind) => import('./src/features/work/notes-freshness').NoteBase | null
@@ -926,6 +940,7 @@ interface PrksClassicGlobals {
  * in another Vue file. A Vue write of an undeclared window name fails.
  */
 interface PrksVueGlobals {
+  prksApplyNotesRole?: (ctx: unknown) => void
   prksModalHost?: import('./src/modal/types').PrksModalHostApi
   /**
    * Teleport adapter for Folder, Person, Group, and Playlist create forms.

@@ -282,7 +282,7 @@ class AppShellAndNavigationTests(_BrowserE2E):
         go(folder)
         content.get_by_text(FOLDER_TAG_NAME).wait_for()
         go("no-such-page")
-        page.locator(".prks-not-found-path").wait_for()
+        page.locator("[data-prks-page-state='missing']").wait_for()
         self.assertFalse(panel.is_visible())
         self.assertNotIn(FOLDER_TAG_NAME, content.text_content())
 
@@ -3962,7 +3962,7 @@ class FolderPanelFilingTests(_BrowserE2E):
             self._refuse_unsent_tidal(page, collector, hold_sync, held, folder_id)
             reloads = page.evaluate("async () => { window.__continueBase(); return await Promise.all(window.__reloads); }")
             self.assertEqual(set(reloads), {"ok"})
-            page.get_by_text("Folder not found.").first.wait_for()
+            page.get_by_text("Folder not found").first.wait_for()
             self._drop_missing_folder_reads(collector, folder_id)
             self.assertIsNone(page.evaluate("() => prksGetFocusedTabContext().getEntity('folder')"))
             self.assertEqual(page.locator("#prks-folder-library-add-search").count(), 0)
@@ -3987,7 +3987,7 @@ class FolderPanelFilingTests(_BrowserE2E):
             page.wait_for_function("() => typeof window.__continueBase === 'function'")
             self._refuse_unsent_tidal(page, collector, hold_sync, held, folder_id)
             page.evaluate("() => window.__continueBase()")
-            page.get_by_text("Folder not found.").first.wait_for()
+            page.get_by_text("Folder not found").first.wait_for()
             self.assertIsNone(page.evaluate("() => prksGetFocusedTabContext().getEntity('folder')"))
             self._drop_missing_folder_reads(collector, folder_id)
             self.assertEqual(page.locator("#prks-folder-library-edit-btn").count(), 0)
@@ -17861,8 +17861,7 @@ class WorkspacePersistenceTests(_BrowserE2E):
         )
         page.wait_for_function("() => window.prksWorkspaceSnapshot().tabs.length === 2")
         page.evaluate("() => window.prksNavigate('#/no-such-page')")
-        page.wait_for_selector("text=Page not found")
-        self.assertEqual(page.locator(".prks-not-found-path").count(), 1)
+        page.locator("[data-prks-page-state='missing']", has_text="#/no-such-page").wait_for()
         saved_main = """() => {
             const saved = window.prksLoadWorkspaceSnapshot();
             return saved && saved.tabs.find(function (t) { return t.id === saved.mainTabId; }).route;

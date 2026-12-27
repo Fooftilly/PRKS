@@ -1,9 +1,13 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
+import { readOnly } from '../library-role/role'
 import ProcessingActivity from './ProcessingActivity.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
+import PrksState from '../../components/PrksState.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
+import PrksPictureState from '../../components/PrksPictureState.vue'
+import { useLibraryEmpty } from '../../components/use-library-empty'
 import type { ProcessingItem } from '../../api/processing-items'
 import type { ProcessingQueue, ProcessingQueueOption } from './queue'
 import type { MergeOpener } from '../work-merge/model'
@@ -86,6 +90,10 @@ watch(() => active.value?.id, () => {
   else if (rect.bottom > bounds.top + list.clientHeight) list.scrollTop += rect.bottom - bounds.top - list.clientHeight
 }, { flush: 'post' })
 
+/** Edits a role change stopped stay on the page, to copy. */
+const keptEdits = ref(false)
+watch(readOnly, (on) => { keptEdits.value = on && state.dirty.size > 0 }, { flush: 'sync' })
+
 const selectedCount = computed(() => state.items.filter((one) => state.selected.has(one.id)).length)
 const selectedUnsaved = computed(() => state.items.filter((one) => state.selected.has(one.id) && state.dirty.has(one.id)))
 const cards = ref<InstanceType<typeof ProcessingQueueCard>[]>([])
@@ -130,6 +138,11 @@ let mounted = true
 onBeforeUnmount(() => { mounted = false })
 
 const activity = ref<InstanceType<typeof ProcessingActivity> | null>(null)
+
+const emptyQueue = computed(() => state.loaded && !state.items.length)
+const libraryEmpty = useLibraryEmpty(() => emptyQueue.value && !state.imported.length, () => state.items)
+const allDone = computed(() => emptyQueue.value && !state.loadError() && !state.uploading && !activity.value?.attention &&
+  (state.imported.length > 0 || libraryEmpty.value !== null))
 
 /** An import removes the focused control. Focus goes to the new Work's link, unless the person went on. */
 async function followImport(run: () => Promise<void>): Promise<void> {
@@ -192,7 +205,7 @@ function dropped(event: DragEvent): void {
   dragDepth = 0
   dragging.value = false
   const files = event.dataTransfer?.files ? Array.from(event.dataTransfer.files) : []
-  if (files.length) void props.queue.upload(files)
+  if (files.length && !readOnly.value) void props.queue.upload(files)
 }
 
 function mergeInto(sourceId: string, target: { id: string, title: string }, event: MouseEvent): void {
@@ -213,7 +226,11 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="prks-processing-page" data-prks-processing-queue>
+  <div v-if="readOnly && !keptEdits" class="prks-processing-page" data-prks-processing-queue>
+    <h2 class="prks-page-title" tabindex="-1" data-processing-heading>{{ t('processing.queue.title') }}</h2>
+    <PrksState kind="empty" data-prks-role="processing-read-only" :heading="t('libraryRole.reader')" :message="t('libraryRole.noImport')" />
+  </div>
+  <div v-else class="prks-processing-page" data-prks-processing-queue>
     <div
       class="prks-processing-drop"
       :class="{ 'prks-processing-drop--active': dragging }"
@@ -227,7 +244,7 @@ onMounted(() => {
         <h1 ref="heading" class="prks-page-title" tabindex="-1" data-processing-heading>{{ t('processing.queue.title') }}</h1>
         <div class="page-header__actions">
           <PrksButton icon="refresh-cw" :compact-label="t('common.action.refresh')" :busy="state.loading" :busy-label="t('common.status.loading')" data-processing-refresh @click="queue.load()" />
-          <PrksButton ref="uploadButton" icon="upload" variant="primary" :compact-label="t('processing.queue.upload')" :busy="state.uploading > 0" :busy-label="t('common.status.uploading')" data-processing-upload @click="pick" />
+          <PrksButton ref="uploadButton" data-prks-edit icon="upload" variant="primary" :compact-label="t('processing.queue.upload')" :busy="state.uploading > 0" :busy-label="t('common.status.uploading')" data-processing-upload @click="pick" />
         </div>
         <input
           ref="picker"
@@ -240,11 +257,11 @@ onMounted(() => {
           @change="picked"
         >
       </div>
-      <p v-if="!state.items.length || dragging" class="meta-row">
+      <p v-if="!state.items.length || dragging" class="meta-row" data-prks-edit>
         {{ t('processing.queue.drop') }}
       </p>
     </div>
-    <CitationImport />
+    <CitationImport data-prks-edit />
     <ProcessingActivity ref="activity" v-show="!finder" :state="state" @choose="showFile" @merge="mergeInto" />
     <PrksInlineMessage v-if="state.loadError()" tone="error" status data-processing-load-error>{{ state.loadError() }}</PrksInlineMessage>
     <ProcessingQueueFinder
@@ -253,7 +270,7 @@ onMounted(() => {
     />
     <div v-if="state.items.length" v-show="!finder" ref="batchBar" class="prks-processing-batch" tabindex="-1">
       <strong>{{ t('processing.queueLabel') }}<template v-if="state.items.length === 1"> · {{ state.items.length }}</template></strong>
-      <label v-if="state.items.length > 1" class="meta-row">
+      <label v-if="state.items.length > 1" class="meta-row" data-prks-edit>
         <input type="checkbox" :checked="allSelected" :indeterminate="selectedCount > 0 && !allSelected" :disabled="queue.batchPending || !selectable.length" data-processing-select-all @change="selectAll(($event.target as HTMLInputElement).checked)">
         {{ t('processing.queue.selectAll') }}
       </label>
@@ -278,7 +295,7 @@ onMounted(() => {
           :disabled="!canStep.next" data-processing-next @click="step(1)"
         />
       </div>
-      <PrksButton v-if="selectedCount" variant="primary" :disabled="selectedUnsaved.length > 0 || selectedBusy"
+      <PrksButton v-if="selectedCount" data-prks-edit variant="primary" :disabled="selectedUnsaved.length > 0 || selectedBusy"
         :busy="queue.batchPending" :busy-label="t('processing.queue.importing')" data-processing-import-selected @click="followImport(() => queue.importSelected())">
         {{ t('processing.queue.importSelected', { count: selectedCount }) }}
       </PrksButton>
@@ -306,7 +323,14 @@ onMounted(() => {
         </div>
       </nav>
       <div class="list-view" data-processing-list>
-        <p v-if="state.loaded && !state.items.length" class="meta-row" data-processing-empty>{{ t('processing.queue.empty') }}</p>
+        <PrksPictureState
+          v-if="allDone"
+          picture="tray"
+          :heading="t(libraryEmpty ? 'processing.queue.nothingYet' : 'processing.queue.allDone')"
+          :message="t(libraryEmpty ? 'processing.queue.nothingText' : 'processing.queue.doneText')"
+          data-processing-empty
+        />
+        <p v-else-if="emptyQueue && !state.loadError()" class="meta-row" data-processing-empty>{{ t('processing.queue.empty') }}</p>
         <ProcessingQueueCard
           ref="cards"
           v-for="item in state.items"

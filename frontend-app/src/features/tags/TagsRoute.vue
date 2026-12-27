@@ -6,6 +6,7 @@ import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import I18nText from '../../i18n/I18nText'
 import { formatters, NO_TEXT, t, type LiveText } from '../../i18n'
 import { usePendingAction } from '../../route-surface/pending-action'
+import { readOnly } from '../library-role/role'
 import { registerTagsAliasCloser, registerTagsMergeCloser } from './closers'
 import type { TagsIntents } from './intents'
 import type { TagsDialogKind, TagsDialogState, TagsRefreshSink } from './session'
@@ -380,7 +381,7 @@ onUnmounted(() => {
     </PrksInlineMessage>
     <div id="tags-page-cloud" class="tags-page__list">
       <p v-if="!rows.length" class="tags-page__empty">
-        {{ t('tags.empty') }}
+        {{ t(readOnly ? 'libraryRole.noTags' : 'tags.empty') }}
       </p>
       <p v-else-if="!results.matches.length" class="tags-page__empty">{{ aliasesOnly ? t('aliases.noMatches') : t('tags.noResults') }}</p>
       <template v-for="(group, index) in groups" :key="index">

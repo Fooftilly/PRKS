@@ -45,6 +45,13 @@
  * before the restore) records nothing: its writes are refused
  * `library_restored` until a reload.
  *
+ * Role. A Reader of the Library records no change: a write is refused
+ * `read_only`. Changes that wait when the account becomes a Reader leave the
+ * queue for `restored` too, marked `held_for: 'role'` (`holdForRole`). They
+ * return to the queue only when the user asks for it (`resumeHeld`), and only
+ * under the epoch they were made under. A Work a Reader opens is kept in
+ * metadata (`opened-here:<work id>`) for the Recent list of this device.
+ *
  * Milestone 2A: persistence foundation only. No mutation UI consumes this yet;
  * PRKS remains read-only while the server is unreachable.
  */
@@ -69,6 +76,10 @@
      * Value is `{ kind, op_id }` so retirement/conflict clears only the marker
      * that operation owns — CREATE ACK must not erase a later DELETE tombstone. */
     const META_WORK_LIFECYCLE_PREFIX = 'work-lifecycle:';
+    const META_OPENED_HERE_PREFIX = 'opened-here:';
+    /* The Recent list shows this many (PRKS_RECENT_OVERLAY_LIMIT). */
+    const OPENED_HERE_LIMIT = 30;
+    const HELD_FOR_ROLE = 'role';
     const WORK_LIFECYCLE_CREATE = 'create';
     const WORK_LIFECYCLE_DELETE = 'delete';
     const WORK_LIFECYCLE_KINDS = Object.freeze([WORK_LIFECYCLE_CREATE, WORK_LIFECYCLE_DELETE]);
@@ -1972,6 +1983,7 @@
             : options.dbName
                 ? function () { return '1'; }
                 : function () { return scope && typeof scope.pageEpoch === 'function' ? scope.pageEpoch() : null; };
+        const readOnly = function () { return !!scope && typeof scope.readOnly === 'function' && scope.readOnly(); };
 
         /** @type {Promise<IDBDatabase> | null} */
         let dbPromise = null;
@@ -2270,6 +2282,29 @@
                 }
                 await request(STORE_OPERATIONS, s => s.delete(row.op_id));
             }
+            const held = await request(STORE_RESTORED, s => s.getAll());
+            for (const row of (Array.isArray(held) ? held : [])) {
+                if (!row || row.held_for !== HELD_FOR_ROLE) continue;
+                if (isHeldOpen(row)) {
+                    await request(STORE_RESTORED, s => s.delete(row.op_id));
+                    continue;
+                }
+                const { held_for: _reason, held_at: _at, ...change } = row;
+                await request(STORE_RESTORED, s => s.put(Object.assign(change, {
+                    restored_at: at, superseded_by_epoch: epoch,
+                })));
+                kept += 1;
+            }
+            await dropOrphanLifecycleIn(request);
+            await request(STORE_METADATA, s => s.put({ key: META_LIBRARY_EPOCH, value: epoch }));
+            return kept;
+        }
+
+        /** Removes each Work lifecycle marker whose operation left the queue.
+         * @param {PrksStoreRequest} request
+         * @returns {Promise<void>}
+         */
+        async function dropOrphanLifecycleIn(request) {
             const meta = await request(STORE_METADATA, s => s.getAll());
             for (const entry of (Array.isArray(meta) ? meta : [])) {
                 if (entry && typeof entry.key === 'string' && entry.key.indexOf(META_WORK_LIFECYCLE_PREFIX) === 0) {
@@ -2279,8 +2314,190 @@
                     }
                 }
             }
-            await request(STORE_METADATA, s => s.put({ key: META_LIBRARY_EPOCH, value: epoch }));
-            return kept;
+        }
+
+        /**
+         * The account is a Reader now: every change that waits leaves the
+         * queue. A row a send holds stays until its answer or its lease ends.
+         * An open is not a change of the user's, so it is dropped, unless a
+         * change waits for it.
+         * Resolves the number of changes held.
+         * @returns {Promise<number>}
+         */
+        function holdForRole() {
+            return runTransaction([STORE_OPERATIONS, STORE_METADATA, STORE_RESTORED], 'readwrite', async (request, setResult) => {
+                const at = nowIso();
+                const rows = await request(STORE_OPERATIONS, s => s.getAll());
+                const leaving = (Array.isArray(rows) ? rows : []).filter(row => row &&
+                    row.status !== STATUS_ACKNOWLEDGED && row.status !== STATUS_SYNCING);
+                const needed = prerequisitesOf(leaving);
+                let held = 0;
+                for (const row of leaving) {
+                    const change = row.operation !== 'MARK_WORK_OPENED';
+                    if (change || needed.has(row.op_id)) {
+                        await request(STORE_RESTORED, s => s.put(Object.assign({}, row, {
+                            held_for: HELD_FOR_ROLE, held_at: at,
+                        })));
+                    }
+                    if (change) held += 1;
+                    await request(STORE_OPERATIONS, s => s.delete(row.op_id));
+                }
+                await dropOrphanLifecycleIn(request);
+                setResult(held);
+            }).then(held => { if (held) heldChanged(); return held; });
+        }
+
+        /** Stored rows in the order the user made them.
+         * @param {unknown} rows
+         * @returns {any[]}
+         */
+        function inSequence(rows) {
+            const sequence = (/** @type {any} */ row) => (Number.isInteger(row.sequence) ? row.sequence : 0);
+            return (Array.isArray(rows) ? rows : []).filter(Boolean).sort((a, b) =>
+                sequence(a) - sequence(b) || String(a.op_id).localeCompare(String(b.op_id)));
+        }
+
+        /** An open held only because a held change waits for it.
+         * @param {any} row
+         */
+        function isHeldOpen(row) {
+            return !!row && row.held_for === HELD_FOR_ROLE && row.operation === 'MARK_WORK_OPENED';
+        }
+
+        /** The op ids that these changes wait for.
+         * @param {any[]} rows
+         * @returns {Set<string>}
+         */
+        function prerequisitesOf(rows) {
+            return new Set(rows.flatMap(row => (row.operation !== 'MARK_WORK_OPENED' &&
+                Array.isArray(row.depends_on) ? row.depends_on : [])));
+        }
+
+        /**
+         * The user asked to send the changes held for the role. They return
+         * to the queue as they were and in their own order: a change that
+         * was sent before must be sent again unaltered.
+         * Resolves the number of changes that returned.
+         * @returns {Promise<number>}
+         */
+        function resumeHeld() {
+            return runIntent(async (request, setResult) => {
+                const rows = await request(STORE_RESTORED, s => s.getAll());
+                let sent = 0;
+                // The last lifecycle change of a Work owns its marker.
+                for (const row of inSequence(rows)) {
+                    if (row.held_for !== HELD_FOR_ROLE) continue;
+                    const { held_for: _reason, held_at: _at, ...change } = row;
+                    await request(STORE_OPERATIONS, s => s.put(Object.assign(change, { last_error: null })));
+                    await request(STORE_RESTORED, s => s.delete(row.op_id));
+                    if (change.operation === 'CREATE_WORK' && change.status !== STATUS_CONFLICT) {
+                        await putWorkLifecycleIn(request, change.entity_id, WORK_LIFECYCLE_CREATE, change.op_id);
+                    } else if (change.operation === 'DELETE_WORK' && change.status !== STATUS_CONFLICT) {
+                        await putWorkLifecycleIn(request, change.entity_id, WORK_LIFECYCLE_DELETE, change.op_id);
+                    }
+                    if (change.operation !== 'MARK_WORK_OPENED') sent += 1;
+                }
+                setResult(sent);
+            }).then(sent => { if (sent) heldChanged(); return sent; });
+        }
+
+        /** Keeps one open per Work on this device, for a Reader. A page loaded
+         * before a restore keeps none: its Work can be gone, and the opens of
+         * the restored Library stay.
+         * @param {string} workId
+         * @param {string} occurredAt
+         * @param {Readonly<Record<string, unknown>> | null} [localContext]
+         * @returns {Promise<boolean>}
+         */
+        function keepOpenedHere(workId, occurredAt, localContext) {
+            if (localContext != null && jsonByteLength(localContext) > 4096) {
+                return Promise.reject(localStoreError('invalid_context', 'Local context too large.'));
+            }
+            return runTransaction(STORE_METADATA, 'readwrite', async (request, setResult) => {
+                const epoch = epochOf(pageEpoch());
+                const before = await request(STORE_METADATA, s => s.getAll());
+                const known = (Array.isArray(before) ? before : []).filter(isOpenedHere)
+                    .map(entry => epochOf(isPlainObject(entry.value) ? entry.value.library_epoch : null))
+                    .concat(await storeEpochIn(request));
+                if (known.some(one => one && (!epoch || compareEpochs(epoch, one) < 0))) {
+                    setResult(false);
+                    return;
+                }
+                await request(STORE_METADATA, s => s.put({
+                    key: META_OPENED_HERE_PREFIX + workId,
+                    value: {
+                        work_id: workId, occurred_at: occurredAt, local_context: localContext || null,
+                        library_epoch: epoch,
+                    },
+                }));
+                const meta = await request(STORE_METADATA, s => s.getAll());
+                const kept = new Set(openedHereOf(meta).slice(0, OPENED_HERE_LIMIT)
+                    .map(open => META_OPENED_HERE_PREFIX + open.entity_id));
+                for (const entry of (Array.isArray(meta) ? meta : [])) {
+                    if (isOpenedHere(entry) && !kept.has(entry.key)) {
+                        await request(STORE_METADATA, s => s.delete(entry.key));
+                    }
+                }
+                setResult(true);
+            });
+        }
+
+        /** @param {any} entry */
+        function isOpenedHere(entry) {
+            return !!entry && typeof entry.key === 'string' && entry.key.indexOf(META_OPENED_HERE_PREFIX) === 0;
+        }
+
+        /** The opens kept here as open events, latest first. One made before
+         * the Library was restored can name a Work that is gone.
+         * @param {unknown} meta
+         */
+        function openedHereOf(meta) {
+            const epoch = epochOf(pageEpoch());
+            return (Array.isArray(meta) ? meta : [])
+                .filter(entry => isOpenedHere(entry) && isPlainObject(entry.value) &&
+                    epochOf(entry.value.library_epoch) === epoch)
+                .map(entry => ({
+                    operation: 'MARK_WORK_OPENED', entity_type: 'work', entity_id: String(entry.value.work_id),
+                    occurred_at: String(entry.value.occurred_at), local_context: entry.value.local_context,
+                }))
+                .sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at));
+        }
+
+        /** The Works a Reader opened on this device, as open events for the Recent list. */
+        function listOpenedHere() {
+            return runTransaction(STORE_METADATA, 'readonly', async (request, setResult) => {
+                setResult(openedHereOf(await request(STORE_METADATA, s => s.getAll())));
+            });
+        }
+
+        /** The card of a kept open as the server has it now; the open keeps its time.
+         * @param {string} workId
+         * @param {Readonly<Record<string, unknown>> | null} localContext
+         * @returns {Promise<boolean>}
+         */
+        function refreshOpenedHere(workId, localContext) {
+            if (localContext != null && jsonByteLength(localContext) > 4096) {
+                return Promise.reject(localStoreError('invalid_context', 'Local context too large.'));
+            }
+            return runTransaction(STORE_METADATA, 'readwrite', async (request, setResult) => {
+                const entry = await request(STORE_METADATA, s => s.get(META_OPENED_HERE_PREFIX + workId));
+                if (entry && isPlainObject(entry.value)) {
+                    const value = Object.assign({}, entry.value, { local_context: localContext });
+                    await request(STORE_METADATA, s => s.put({ key: entry.key, value }));
+                }
+                setResult(!!entry);
+            });
+        }
+
+        /** The server has no such Work any more: the Recent list must not name it.
+         * @param {string} workId
+         * @returns {Promise<boolean>}
+         */
+        function forgetOpenedHere(workId) {
+            return runTransaction(STORE_METADATA, 'readwrite', async (request, setResult) => {
+                await request(STORE_METADATA, s => s.delete(META_OPENED_HERE_PREFIX + workId));
+                setResult(true);
+            });
         }
 
         /**
@@ -2292,13 +2509,19 @@
             return row ? epochOf(row.value) : null;
         }
 
-        /**
-         * A transaction that records the user's intent. It runs under the
-         * page's epoch: a newer one first moves the older operations out of
-         * the queue; an older one (a page loaded before a restore) is
-         * refused. `request.libraryEpoch` names it for the rows written.
-         */
         const conflictListeners = new Set();
+        const heldListeners = new Set();
+        /** The changes kept outside the queue are others now: each page that lists them reads them again.
+         * @param {() => void} fn
+         * @returns {() => boolean}
+         */
+        function onHeldChanged(fn) {
+            heldListeners.add(fn);
+            return () => heldListeners.delete(fn);
+        }
+        function heldChanged() {
+            heldListeners.forEach(listener => { try { listener(); } catch (_) { /* the next read shows it */ } });
+        }
         /** Another tab learns of a refusal made here only through this signal.
          * @param {() => void} fn
          * @returns {() => boolean}
@@ -2318,6 +2541,10 @@
         }
 
         /**
+         * A transaction that records the user's intent. It runs under the
+         * page's epoch: a newer one first moves the older operations out of
+         * the queue; an older one (a page loaded before a restore) is
+         * refused. `request.libraryEpoch` names it for the rows written.
          * @template T
          * @param {(request: PrksIntentRequest, setResult: (value: T) => void) => unknown} fn
          * @returns {Promise<T>}
@@ -2327,6 +2554,7 @@
             return runTransaction([STORE_OPERATIONS, STORE_METADATA, STORE_RESTORED], 'readwrite', async (request, setResult) => {
                 const epoch = epochOf(pageEpoch());
                 if (!epoch) throw localStoreError('unavailable', 'Sign in to keep changes on this device.');
+                if (readOnly()) throw localStoreError('read_only', 'You can only read this library.');
                 const stored = await storeEpochIn(request);
                 if (stored && compareEpochs(epoch, stored) < 0) {
                     throw localStoreError('library_restored',
@@ -2361,17 +2589,13 @@
             });
         }
 
-        /** The operations kept for review after a restore, oldest first.
+        /** The changes kept for review, oldest first. A held open is not one.
          * @returns {Promise<PrksRestoredOperation[]>}
          */
         function listRestored() {
             return runTransaction(STORE_RESTORED, 'readonly', async (request, setResult) => {
                 const rows = await request(STORE_RESTORED, s => s.getAll());
-                setResult((Array.isArray(rows) ? rows : []).filter(Boolean).sort(function (a, b) {
-                    const sa = Number.isInteger(a.sequence) ? a.sequence : 0;
-                    const sb = Number.isInteger(b.sequence) ? b.sequence : 0;
-                    return sa !== sb ? sa - sb : String(a.op_id).localeCompare(String(b.op_id));
-                }));
+                setResult(inSequence(rows).filter(row => !isHeldOpen(row)));
             });
         }
 
@@ -2380,12 +2604,20 @@
          * @returns {Promise<boolean>}
          */
         function discardRestored(opId) {
-            return runTransaction(STORE_RESTORED, 'readwrite', async (request, setResult) => {
+            return runTransaction([STORE_OPERATIONS, STORE_RESTORED], 'readwrite', async (request, setResult) => {
                 const row = await request(STORE_RESTORED, s => s.get(String(opId)));
                 if (!row) throw localStoreError('not_restored', 'That change is no longer kept.');
                 await request(STORE_RESTORED, s => s.delete(row.op_id));
+                if (row.held_for === HELD_FOR_ROLE) {
+                    await failDependentsIn(request, row.op_id);
+                    const left = await request(STORE_RESTORED, s => s.getAll());
+                    const needed = prerequisitesOf(left);
+                    for (const open of left.filter(isHeldOpen)) {
+                        if (!needed.has(open.op_id)) await request(STORE_RESTORED, s => s.delete(open.op_id));
+                    }
+                }
                 setResult(true);
-            });
+            }).then(done => { heldChanged(); return done; });
         }
 
         /** The store's Library epoch, or null before the first write.
@@ -7529,35 +7761,53 @@
          * @returns {Promise<string[]>}
          */
         function markDependentsFailed(opId) {
-            return runTransaction(STORE_OPERATIONS, 'readwrite', function (request, setResult) {
-                return request(STORE_OPERATIONS, function (store) {
-                    return store.getAll();
-                }).then(function (rows) {
-                    const doomed = unresolvedDependentClosure(rows, String(opId));
-                    /** @type {string[]} */
-                    const marked = [];
-                    /** @type {Promise<unknown>} */
-                    const start = Promise.resolve();
-                    return doomed.reduce(function (chain, row) {
-                        return chain.then(function () {
-                            // Its own conflict already says something more
-                            // specific than "something upstream failed".
-                            if (row.status === STATUS_CONFLICT) return null;
-                            const next = Object.assign({}, row, {
-                                status: STATUS_CONFLICT,
-                                last_error: null,
-                                server_result: { code: DEPENDENCY_FAILED },
-                            });
-                            marked.push(row.op_id);
-                            return request(STORE_OPERATIONS, function (store) {
-                                return store.put(next);
-                            });
-                        });
-                    }, start).then(function () {
-                        setResult(marked);
-                    });
-                });
-            });
+            let held = false;
+            return runTransaction([STORE_OPERATIONS, STORE_RESTORED], 'readwrite', async (request, setResult) => {
+                const marked = await failDependentsIn(request, opId);
+                held = marked.some(row => row.held_for === HELD_FOR_ROLE);
+                setResult(marked.map(row => row.op_id));
+            }).then(marked => { if (held) heldChanged(); return marked; });
+        }
+
+        /** The queue and the changes held for the role: a prerequisite and its
+         * dependent can be on either side.
+         * @param {PrksStoreRequest} request
+         * @returns {Promise<any[]>}
+         */
+        async function queuedAndHeldIn(request) {
+            const queued = await request(STORE_OPERATIONS, s => s.getAll());
+            const kept = await request(STORE_RESTORED, s => s.getAll());
+            return (Array.isArray(queued) ? queued : [])
+                .concat((Array.isArray(kept) ? kept : []).filter(row => row && row.held_for === HELD_FOR_ROLE));
+        }
+
+        /** Writes a row back to the side it was read from.
+         * @param {PrksStoreRequest} request
+         * @param {any} row
+         * @returns {Promise<unknown>}
+         */
+        function putQueuedOrHeldIn(request, row) {
+            return request(row.held_for === HELD_FOR_ROLE ? STORE_RESTORED : STORE_OPERATIONS, s => s.put(row));
+        }
+
+        /**
+         * @param {PrksStoreRequest} request
+         * @param {string} opId
+         * @returns {Promise<any[]>} The rows it marked.
+         */
+        async function failDependentsIn(request, opId) {
+            /** @type {any[]} */
+            const marked = [];
+            for (const row of unresolvedDependentClosure(await queuedAndHeldIn(request), String(opId))) {
+                // Its own conflict already says something more specific than
+                // "something upstream failed".
+                if (row.status === STATUS_CONFLICT) continue;
+                await putQueuedOrHeldIn(request, Object.assign({}, row, {
+                    status: STATUS_CONFLICT, last_error: null, server_result: { code: DEPENDENCY_FAILED },
+                }));
+                marked.push(row);
+            }
+            return marked;
         }
 
         /** The opposite terminal outcome, and the ONE definition of it.
@@ -7717,8 +7967,7 @@
             return runIntent(async (request, setResult) => {
                 const row = await request(STORE_OPERATIONS, s => s.get(opId));
                 if (!row || row.status !== STATUS_CONFLICT) throw localStoreError('not_conflict', 'Conflict no longer available.');
-                const all = await request(STORE_OPERATIONS, s => s.getAll());
-                const waiting = (Array.isArray(all) ? all : []).filter(
+                const waiting = (await queuedAndHeldIn(request)).filter(
                     r => r && Array.isArray(r.depends_on) && r.depends_on.indexOf(opId) !== -1);
                 /** @type {PrksStoredOperation | null} */
                 let reapplied = null;
@@ -7751,23 +8000,16 @@
                     for (const dependent of waiting) {
                         const next = Object.assign({}, dependent, {
                             depends_on: dependent.depends_on.map(
-                                dep => (dep === opId ? replacement.op_id : dep)),
+                                /** @param {string} dep */ dep => (dep === opId ? replacement.op_id : dep)),
                         });
-                        await request(STORE_OPERATIONS, s => s.put(next));
+                        await putQueuedOrHeldIn(request, next);
                     }
                 } else {
                     if (beforeDiscard) beforeDiscard(row);
                     /* Read AFTER the delete would be too late and before it is
                      * too early: the walk must not stop at this row merely
                      * because it is itself a conflict. */
-                    const doomed = unresolvedDependentClosure(all, opId);
-                    for (const dependent of doomed) {
-                        if (dependent.status === STATUS_CONFLICT) continue;
-                        await request(STORE_OPERATIONS, s => s.put(Object.assign({}, dependent, {
-                            status: STATUS_CONFLICT, last_error: null,
-                            server_result: { code: DEPENDENCY_FAILED },
-                        })));
-                    }
+                    await failDependentsIn(request, opId);
                 }
                 await request(STORE_OPERATIONS, s => s.delete(opId));
                 request.conflictsChanged();
@@ -8032,12 +8274,19 @@
         /**
          * Removes an operation the server has acknowledged. Refuses anything
          * else: dropping a pending or conflicted operation would silently
-         * discard the user's change.
+         * discard the user's change. Resolves false while a held change
+         * depends on it: that change must find it when it returns.
          * @param {string} opId
          * @returns {Promise<boolean>}
          */
         function deleteAcknowledgedOperation(opId) {
-            return runTransaction([STORE_OPERATIONS, STORE_METADATA], 'readwrite', function (request, setResult) {
+            return runTransaction([STORE_OPERATIONS, STORE_METADATA, STORE_RESTORED], 'readwrite', async function (request, setResult) {
+                const waiting = await request(STORE_RESTORED, s => s.getAll());
+                if ((Array.isArray(waiting) ? waiting : []).some(row => row && row.held_for === HELD_FOR_ROLE &&
+                    Array.isArray(row.depends_on) && row.depends_on.indexOf(String(opId)) !== -1)) {
+                    setResult(false);
+                    return undefined;
+                }
                 return request(STORE_OPERATIONS, function (store) {
                     return store.get(String(opId));
                 }).then(function (row) {
@@ -8178,7 +8427,7 @@
             savePersonGroupFields: savePersonGroupFields,
             setPersonGroupMember: setPersonGroupMember,
             deletePersonGroup: deletePersonGroup,
-            resolveConflict, onConflictsChanged, claimOperation, releaseClaimBeforeDispatch, holdsClaim, recoverLapsedClaim,
+            resolveConflict, onConflictsChanged, onHeldChanged, claimOperation, releaseClaimBeforeDispatch, holdsClaim, recoverLapsedClaim,
             markDependentsFailed: markDependentsFailed,
             getOperation: getOperation,
             listOperations: listOperations,
@@ -8186,6 +8435,12 @@
             deleteAcknowledgedOperation: deleteAcknowledgedOperation,
             stats: stats,
             advanceEpoch: advanceEpoch,
+            holdForRole: holdForRole,
+            resumeHeld: resumeHeld,
+            keepOpenedHere: keepOpenedHere,
+            listOpenedHere: listOpenedHere,
+            refreshOpenedHere: refreshOpenedHere,
+            forgetOpenedHere: forgetOpenedHere,
             libraryEpoch: libraryEpoch,
             listRestored: listRestored,
             discardRestored: discardRestored,

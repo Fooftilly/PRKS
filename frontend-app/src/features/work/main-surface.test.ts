@@ -266,7 +266,7 @@ describe('work main surface', () => {
       attach: () => { attached = true },
     })).toBe(true)
     expect(attached).toBe(false)
-    expect(ctx.root.querySelector('.prks-inline-message')?.textContent).toBe('File not found.')
+    expect(ctx.root.querySelector('[data-prks-page-state="missing"]')?.textContent).toContain('File not found')
     expect(ctx.root.querySelector('.work-detail')).toBeNull()
   })
 

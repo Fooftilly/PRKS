@@ -21,7 +21,6 @@
   "detail": {
     "unavailable": "Concept not available offline",
     "notFound": "Concept not found.",
-    "back": "Back to Concepts",
     "definition": "Definition",
     "noDefinition": "No definition yet.",
     "aliases": "Search keys / aliases",

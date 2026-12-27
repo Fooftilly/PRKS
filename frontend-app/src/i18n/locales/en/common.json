@@ -78,7 +78,6 @@
   "required": "Required",
   "unnamedPerson": "Unnamed person",
   "offline": {
-    "itemUnavailable": "This item is not available offline.",
     "listNotCached": "This list has not been cached on this device."
   },
   "clearSearch": "Clear search",

@@ -7,6 +7,7 @@ let memberPickerSequence = 0
 import { revealAboveStickyActions } from '../../components/stickyActions'
 import { t } from '../../i18n'
 import { computed, inject, nextTick, onMounted, onUpdated, ref, watch } from 'vue'
+import PrksPageState from '../../components/PrksPageState.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import type { EditStatus } from '../../components/edit-status'
@@ -16,7 +17,6 @@ import { nameFilterKey } from '../name-filter'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksField from '../../components/PrksField.vue'
-import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { useDetailEditLeave } from '../detail-edit-leave'
 import { personGroupIntentsKey, type PersonGroupSaveResult } from './intents'
 import { usePersonGroupPendingAction } from './pending-action'
@@ -261,18 +261,14 @@ onUpdated(stampEditor)
 
 <template>
   <div ref="rootEl" data-prks-person-group-detail-view>
-    <template v-if="unavailable">
-      <div class="prks-page-header page-header">
-        <h1 class="prks-page-title">{{ t('personGroups.detail.unavailable') }}</h1>
-      </div>
-      <PrksInlineMessage data-prks-role="offline-unavailable">{{ t('common.offline.itemUnavailable') }}</PrksInlineMessage>
-    </template>
-    <template v-else-if="notFound">
-      <div class="prks-page-header page-header">
-        <h1 class="prks-page-title">{{ t('personGroups.detail.notFound') }}</h1>
-      </div>
-      <p class="meta-row"><a href="#/people/groups" class="route-sidebar__link">{{ t('personGroups.detail.back') }}</a></p>
-    </template>
+    <PrksPageState v-if="unavailable" kind="unsaved" :reason="t('personGroups.detail.unavailable')" />
+    <PrksPageState
+      v-else-if="notFound"
+      kind="missing"
+      :reason="t('personGroups.detail.notFound')"
+      record="group"
+      :list="{ label: t('routes.peopleGroups.title'), href: '#/people/groups' }"
+    />
     <template v-else-if="group">
       <div class="prks-page-header page-header group-detail__header">
         <div class="group-detail__title">

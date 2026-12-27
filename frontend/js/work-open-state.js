@@ -82,7 +82,7 @@
     }
 
     /* The latest open of each Work that this device knows: the cached Recent
-     * list and the open events not acknowledged yet. */
+     * list, the open events not acknowledged yet and the opens kept only here. */
     let openTimes = new Map();
 
     async function refreshOpenTimes() {
@@ -95,8 +95,10 @@
             if (Array.isArray(recent)) recent.forEach(row => row && note(row.id, row.last_opened_at));
         }
         if (root.prksSync) {
-            const operations = await root.prksSync.store.listOperations().catch(() => []);
-            openEvents(operations).forEach(op => note(op.entity_id, moment(op.occurred_at)));
+            const store = root.prksSync.store;
+            const operations = await store.listOperations().catch(() => []);
+            const here = store.listOpenedHere ? await store.listOpenedHere().catch(() => []) : [];
+            openEvents(operations.concat(here)).forEach(op => note(op.entity_id, moment(op.occurred_at)));
         }
         openTimes = next;
     }
@@ -148,9 +150,27 @@
         if (Array.isArray(work.roles) && typeof root.prksFlattenedWorkCredit === 'function') {
             const links = linkedPeople(work.roles);
             Object.assign(row, { linked_people: links }, root.prksFlattenedWorkCredit(links));
+        } else if (Array.isArray(work.linked_people)) {
+            row.linked_people = work.linked_people;
         }
         return typeof root.prksIsRecentRowShape === 'function' && root.prksIsRecentRowShape(row)
             ? row : null;
+    }
+
+    /** Writes a card's bounded context: an oversized card costs its links, then the card, never the event. */
+    async function withCard(recent_item, write) {
+        const contexts = [{ recent_item }, null];
+        if (recent_item && recent_item.linked_people) {
+            const { linked_people: _links, ...card } = recent_item;
+            contexts.splice(1, 0, { recent_item: card });
+        }
+        for (const context of contexts) {
+            try {
+                return await write(context);
+            } catch (error) {
+                if (!context || !error || error.prksLocalStoreCode !== 'invalid_context') throw error;
+            }
+        }
     }
 
     /**
@@ -167,21 +187,10 @@
         if (!sync || !work || typeof work.id !== 'string' || !work.id) return false;
         const at = new Date().toISOString();
         try {
-            const recent_item = recentSnapshot(work, moment(at));
-            // An oversized display snapshot must not cost us the event.
-            const contexts = [{ recent_item }, null];
-            if (recent_item && recent_item.linked_people) {
-                const { linked_people: _links, ...card } = recent_item;
-                contexts.splice(1, 0, { recent_item: card });
-            }
-            for (const context of contexts) {
-                try {
-                    await sync.store.recordWorkOpened(work.id, at, context);
-                    break;
-                } catch (error) {
-                    if (!context || !error || error.prksLocalStoreCode !== 'invalid_context') throw error;
-                }
-            }
+            /* The server refuses an open from a Reader, so this device keeps it. */
+            const record = root.prksLibraryReadOnly && root.prksLibraryReadOnly()
+                ? sync.store.keepOpenedHere : sync.store.recordWorkOpened;
+            await withCard(recentSnapshot(work, moment(at)), context => record(work.id, at, context));
             sync.changed();
             return true;
         } catch (_) {
@@ -190,6 +199,46 @@
             }
             return false;
         }
+    }
+
+    /** The server answered that it has no such Work: a Reader's own Recent entry goes with it. */
+    async function forgetOpened(workId) {
+        const store = root.prksSync && root.prksSync.store;
+        if (!store || typeof store.forgetOpenedHere !== 'function') return;
+        await store.forgetOpenedHere(workId).catch(() => undefined);
+    }
+
+    /**
+     * The opens kept on this device. The server knows nothing of them, so when
+     * it answers, the card of each Work its Recent list lacks is read again: a
+     * change made elsewhere shows, and a deleted Work goes. Without an answer
+     * the cards stay as they were.
+     */
+    async function openedHere(rows, online, signal) {
+        const store = root.prksSync.store;
+        const opened = await store.listOpenedHere();
+        const listed = new Set((rows || []).map(row => row.id));
+        const own = opened.filter(op => !listed.has(op.entity_id));
+        if (!online || !own.length) return opened;
+        let cards;
+        try {
+            const response = await root.prksRequest('/api/works?projection=browse&ids=' +
+                own.map(op => encodeURIComponent(op.entity_id)).join(','), { signal });
+            cards = response.ok ? await response.json() : null;
+        } catch (_) {
+            cards = null;
+        }
+        if (!Array.isArray(cards)) return opened;
+        const byId = new Map(cards.map(card => [card.id, card]));
+        for (const op of own) {
+            const card = byId.get(op.entity_id);
+            const recent_item = card && recentSnapshot(card, moment(op.occurred_at));
+            if (!card) await forgetOpened(op.entity_id);
+            else if (recent_item && JSON.stringify(recent_item) !== JSON.stringify(op.local_context?.recent_item)) {
+                await withCard(recent_item, context => store.refreshOpenedHere(op.entity_id, context)).catch(() => undefined);
+            }
+        }
+        return store.listOpenedHere();
     }
 
     /* ---- sync handler ---- */
@@ -221,12 +270,14 @@
     Object.assign(root, {
         PRKS_RECENT_OVERLAY_LIMIT: RECENT_LIMIT,
         prksRecentMoment: moment,
+        prksForgetWorkOpened: forgetOpened,
         prksOrderRecentRows: order,
         prksEffectiveRecent: effectiveRecent,
         prksMergeRecentOpen: mergeRecentOpen,
         prksRecentShowsOpen: showsOpen,
         prksRecentSnapshot: recentSnapshot,
         prksRecordWorkOpened: recordOpened,
+        prksOpenedHere: openedHere,
         prksRefreshOpenTimes: refreshOpenTimes,
         prksApplyOpenTimes: applyOpenTimes,
         prksWorkOpenSyncHandler: handler,

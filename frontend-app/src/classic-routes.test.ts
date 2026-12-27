@@ -37,17 +37,17 @@ const RECORDS = [
   {
     record: 'argument' as const, index: 'arguments', retain: ARGUMENTS_RETAIN_SURFACE_KEY, label: 'name', row: argument, detail: argumentPage,
     create: () => queue().createArgument!({ name: 'New', kind: 'stance' }), remove: (id: string) => queue().deleteArgument!(id, 'Old'),
-    noList: 'Arguments & Stances not available offline', noRecord: 'Argument or Stance not available offline', missing: 'Argument not found',
+    page: 'Arguments & Stances', noRecord: 'Argument or Stance not available offline', missing: 'Argument not found',
   },
   {
     record: 'position' as const, index: 'positions', retain: POSITIONS_RETAIN_SURFACE_KEY, label: 'name', row: position, detail: position,
     create: () => queue().createPosition!({ name: 'New' }), remove: (id: string) => queue().deletePosition!(id, 'Old'),
-    noList: 'Positions not available offline', noRecord: 'Position not available offline', missing: 'Position not found',
+    page: 'Positions', noRecord: 'Position not available offline', missing: 'Position not found',
   },
   {
     record: 'playlist' as const, index: 'playlists', retain: PLAYLISTS_RETAIN_SURFACE_KEY, label: 'title', row: playlist, detail: playlistPage,
     create: () => queue().createPlaylist!({ title: 'New' }), remove: (id: string) => queue().deletePlaylist!(id, 'Old'),
-    noList: 'Playlists not available offline', noRecord: 'Playlist not available offline', missing: 'Playlist not found',
+    page: 'Playlists', noRecord: 'Playlist not available offline', missing: 'Playlist not found',
   },
 ]
 
@@ -70,7 +70,7 @@ describe('the Recent page', () => {
   })
 })
 
-describe.each(RECORDS)('the $index pages', ({ record, index, retain, label, row, detail, create, remove, noList, noRecord, missing }) => {
+describe.each(RECORDS)('the $index pages', ({ record, index, retain, label, row, detail, create, remove, page: title, noRecord, missing }) => {
   const names = (request: Record<string, unknown>) => (request.items as Row[]).map((item) => item[label])
   const open = (id: string, options?: object) => render(ctx, `#/${index}/${id}`, options)
 
@@ -96,7 +96,8 @@ describe.each(RECORDS)('the $index pages', ({ record, index, retain, label, row,
   it('show a record that was made offline before any list was read', async () => {
     setReachable(false)
     expect(await render(ctx, `#/${index}`)).toMatchObject({ feature: index, availability: 'unavailable', items: [] })
-    expect(document.title).toContain(noList)
+    // The tab keeps the name of the page, which can fill as soon as PRKS is reached.
+    expect(document.title).toBe(`${title} — PRKS`)
     const { entity_id: id } = await create()
     expect(names(await render(ctx, `#/${index}`))).toEqual(['New'])
     expect(await open(id)).toMatchObject({ availability: 'ready', [record]: { id, [label]: 'New' } })
@@ -159,11 +160,10 @@ describe.each(RECORDS)('the $index pages', ({ record, index, retain, label, row,
     answers.set(`/api/${index}`, [row('R1', 'Old')])
     const { host } = await render(ctx, `#/${index}`)
     host.innerHTML = `<div data-prks-${index}-index-view></div>`
-    dismissRoute.mockClear()
     answers.set(`/api/${index}`, 500)
     await render(ctx, `#/${index}`)
-    expect(dismissRoute).toHaveBeenCalledWith(ctx)
-    expect(ctx.root.querySelector('#prks-route-retry')).not.toBeNull()
+    expect(presented.at(-1)).toMatchObject({ feature: 'page-state', state: { kind: 'failed', reason: expect.stringContaining('500') } })
+    expect(ctx.root.querySelector(`[data-prks-${index}-index-view]`)).toBeNull()
   })
 })
 
@@ -277,9 +277,8 @@ describe('the Types pages', () => {
     setReachable(false)
     for (const hash of ['#/types', '#/types/book']) {
       await page.prksRenderTabRoute(ctx, hash, { leaveApproved: true })
-      expect(presented).toEqual([])
-      expect(document.title).toContain('Types not available offline')
-      expect(ctx.root.querySelector('[data-prks-role="offline-unavailable"]')).not.toBeNull()
+      expect(presented.splice(0)).toMatchObject([{ feature: 'page-state', state: { kind: 'offline', reason: 'Types not available offline' } }])
+      expect(document.title).toBe(hash === '#/types' ? 'File Types — PRKS' : 'File Type — PRKS')
     }
     setReachable(true)
     read()
@@ -355,6 +354,6 @@ it('the Publishers page needs a connection', async () => {
   await render(ctx, '#/types')
   presented.length = 0
   await render(ctx, '#/publishers')
-  expect(presented).toEqual([])
-  expect(document.title).toContain('Publishers require a connection')
+  expect(presented).toMatchObject([{ feature: 'page-state', state: { kind: 'offline', page: 'Publishers' } }])
+  expect(document.title).toBe('Publishers — PRKS')
 })

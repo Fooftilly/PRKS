@@ -1,6 +1,14 @@
 {
   "findSetting": "Find a setting",
   "noMatches": "No matching settings",
+  "animations": {
+    "heading": "Animations",
+    "choose": "Choose how much moves",
+    "system": "Follow the system",
+    "on": "On",
+    "reduced": "Reduced",
+    "help": "Reduced keeps pictures still and changes pages without movement."
+  },
   "language": {
     "legend": "Language",
     "label": "Display language",

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import PrksPageState from '../../components/PrksPageState.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
@@ -288,13 +289,8 @@ watch(
 </script>
 
 <template>
-  <template v-if="unavailable">
-    <div class="prks-page-header page-header">
-      <h1 class="prks-page-title">{{ t('folders.detail.unavailable') }}</h1>
-    </div>
-    <PrksInlineMessage data-prks-role="offline-unavailable">{{ t('common.offline.itemUnavailable') }}</PrksInlineMessage>
-  </template>
-  <PrksInlineMessage v-else-if="!ready" tone="error">{{ t('folders.detail.notFound') }}</PrksInlineMessage>
+  <PrksPageState v-if="unavailable" kind="unsaved" :reason="t('folders.detail.unavailable')" />
+  <PrksPageState v-else-if="!ready" kind="missing" :reason="t('folders.detail.notFound')" record="folder" />
   <div
     v-else
     ref="rootEl"
@@ -351,6 +347,7 @@ watch(
             size="sm"
             icon="pencil"
             :compact-label="t('folders.edit.open')"
+            data-prks-edit
             data-prks-role="folder-detail-edit"
             @click="editing = true"
           />

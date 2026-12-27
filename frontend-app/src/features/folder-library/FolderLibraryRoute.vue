@@ -6,8 +6,8 @@ let librarySequence = 0
 <script setup lang="ts">
 import { t } from '../../i18n'
 import { useDebounceFn } from '@vueuse/core'
+import PrksPageState from '../../components/PrksPageState.vue'
 import PrksButton from '../../components/PrksButton.vue'
-import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksWorkSort from '../../components/PrksWorkSort.vue'
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -452,14 +452,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div ref="rootEl" class="prks-folder-library" data-prks-folder-library-view>
-    <template v-if="unavailable">
-      <div class="prks-page-header page-header">
-        <h1 class="prks-page-title">{{ t('folders.library.unavailable') }}</h1>
-      </div>
-      <PrksInlineMessage data-prks-role="offline-unavailable">
-        {{ t('common.offline.listNotCached') }}
-      </PrksInlineMessage>
-    </template>
+    <PrksPageState v-if="unavailable" kind="offline" :reason="t('folders.library.unavailable')" :page="t('routes.folders.title')" />
     <template v-else>
       <div class="prks-page-header page-header prks-folder-library__header">
         <h1 class="prks-page-title">{{ t('folders.library.title') }}</h1>
@@ -609,7 +602,6 @@ onBeforeUnmount(() => {
               :expanded-ids="expandedIds"
               @toggle="onToggleFolder"
               @create="onCreateFolder"
-              @new-file="intents?.openWorkModal($event)"
               @clear="onFolderSearchClear"
             />
           </div>
