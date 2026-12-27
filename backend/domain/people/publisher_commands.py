@@ -22,6 +22,8 @@ from backend.domain.entity_ids import generate
 
 T = TypeVar("T")
 
+PublisherInUse = publishers.PublisherInUse
+
 PUBLISHER_ID_PREFIX = "R"
 ALIAS_ID_PREFIX = "M"
 
@@ -58,5 +60,5 @@ def delete_alias(db: Database, ctx: RequestContext, publisher_id: str, alias: Op
 
 
 def delete(db: Database, ctx: RequestContext, publisher_id: str) -> None:
-    """The publisher, its aliases and its keys; an absent one is a no-op."""
+    """The publisher, its aliases and its keys; an absent one is a no-op, a used one raises ``PublisherInUse``."""
     _command(db, ctx, lambda scope: publishers.delete_publisher(scope, publisher_id))
