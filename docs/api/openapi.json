@@ -2923,6 +2923,228 @@
         ]
       }
     },
+    "/api/backups/bring-back": {
+      "post": {
+        "operationId": "bringBackEntries",
+        "summary": "Add missing entries of a staged archive to the Library",
+        "tags": [
+          "backups"
+        ],
+        "description": "Entries that the Library has are never changed. All entries are added, or none. Sent again, it is refused (library_changed): the entries are not missing any more.",
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BringBackRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Added, with the entries they need.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BroughtBack"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A body of the wrong shape, or an unknown token (unknown_token). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BackupRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/ForbiddenOrStepUp"
+          },
+          "409": {
+            "description": "Nothing was added (`reason`); library_changed: an entry is not missing any more. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BackupRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          },
+          "507": {
+            "description": "The staged archive could not be prepared, or could not be kept (staged_lost: the token is gone); nothing was added.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupRefusal"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/backups/contents": {
+      "post": {
+        "operationId": "backupContents",
+        "summary": "List a staged archive's entries beside the Library",
+        "tags": [
+          "backups"
+        ],
+        "description": "Changes nothing.",
+        "x-prks-outcome": "no_effect",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContentsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Every entry of the archive with its state in the Library.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupEntries"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A body of the wrong shape, or an unknown token (unknown_token). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BackupRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "An archive of another Library (other_library), or one this PRKS version cannot read (`reason`). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BackupRefusal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ApiErrorEnvelope"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
     "/api/backups/download": {
       "get": {
         "operationId": "downloadBackup",
@@ -12273,7 +12495,7 @@
         "tags": [
           "publishers"
         ],
-        "description": "Works keep their publisher text. Deleting a missing id is not an error.",
+        "description": "Deleting a missing id is not an error.",
         "x-prks-outcome": "idempotent",
         "parameters": [
           {
@@ -12309,7 +12531,14 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "409": {
-            "$ref": "#/components/responses/EpochChanged"
+            "description": "A Work has the Publisher's name or one of its aliases (code `publisher_in_use`). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
           },
           "503": {
             "$ref": "#/components/responses/UnavailableOrMaintenance"
@@ -19810,6 +20039,93 @@
         ],
         "type": "object"
       },
+      "BackupEntries": {
+        "additionalProperties": false,
+        "description": "``POST /api/backups/contents``.",
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/BackupEntry"
+            },
+            "title": "Entries",
+            "type": "array"
+          }
+        },
+        "required": [
+          "entries"
+        ],
+        "type": "object"
+      },
+      "BackupEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "work",
+                  "folder",
+                  "playlist",
+                  "person",
+                  "person_group",
+                  "concept",
+                  "position",
+                  "argument",
+                  "project"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "tag",
+                "type": "string"
+              }
+            ],
+            "title": "Kind"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "changed_at": {
+            "title": "Changed At",
+            "type": "string"
+          },
+          "state": {
+            "description": "The backup's entry beside the Library's. merged and name_taken: the Library lacks the id, and another entry stands for it.",
+            "enum": [
+              "missing",
+              "same",
+              "older",
+              "newer",
+              "merged",
+              "name_taken"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "needs": {
+            "description": "Missing entries it names, which come back with it.",
+            "items": {
+              "$ref": "#/components/schemas/NeededEntry"
+            },
+            "title": "Needs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "title",
+          "changed_at",
+          "state",
+          "needs"
+        ],
+        "type": "object"
+      },
       "BackupFailed": {
         "additionalProperties": false,
         "properties": {
@@ -20214,6 +20530,45 @@
         },
         "type": "object"
       },
+      "BringBackRequest": {
+        "properties": {
+          "token": {
+            "description": "The staged archive's token.",
+            "title": "Token",
+            "type": "string"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/ChosenEntry"
+            },
+            "minItems": 1,
+            "title": "Entries",
+            "type": "array"
+          }
+        },
+        "required": [
+          "token",
+          "entries"
+        ],
+        "type": "object"
+      },
+      "BroughtBack": {
+        "additionalProperties": false,
+        "description": "``POST /api/backups/bring-back``: how many entries were added, by kind.",
+        "properties": {
+          "added": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Added",
+            "type": "object"
+          }
+        },
+        "required": [
+          "added"
+        ],
+        "type": "object"
+      },
       "BulkMoveFolder": {
         "properties": {
           "work_ids": {
@@ -20386,6 +20741,36 @@
           "requested",
           "updated",
           "changes"
+        ],
+        "type": "object"
+      },
+      "ChosenEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "work",
+              "folder",
+              "playlist",
+              "person",
+              "person_group",
+              "concept",
+              "position",
+              "argument",
+              "project"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "id": {
+            "maxLength": 64,
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
         ],
         "type": "object"
       },
@@ -21035,6 +21420,19 @@
           "identity_revision",
           "parent_ids",
           "parents_revision"
+        ],
+        "type": "object"
+      },
+      "ContentsRequest": {
+        "properties": {
+          "token": {
+            "description": "The staged archive's token.",
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
         ],
         "type": "object"
       },
@@ -24447,6 +24845,43 @@
         },
         "required": [
           "name"
+        ],
+        "type": "object"
+      },
+      "NeededEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "work",
+                  "folder",
+                  "playlist",
+                  "person",
+                  "person_group",
+                  "concept",
+                  "position",
+                  "argument",
+                  "project"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "tag",
+                "type": "string"
+              }
+            ],
+            "title": "Kind"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
         ],
         "type": "object"
       },

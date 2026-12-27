@@ -498,8 +498,10 @@ OWNED_SQL_WRITES = (
 )
 # Modules that MAY write a table whose name Python composes. A Library
 # restore stages the archive in a private schema, then replaces every Library
-# row with its archived value, owned state included.
+# row with its archived value, owned state included. bring_back adds the
+# archived rows of missing entries from the same staged tables.
 COMPOSED_SQL_WRITERS = frozenset({
+    "backend/domain/maintenance/bring_back.py",
     "backend/domain/maintenance/restore.py",
     "backend/domain/maintenance/staging.py",
 })

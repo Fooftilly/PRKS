@@ -53,7 +53,7 @@ from __future__ import annotations
 
 import hashlib
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any, LiteralString, Optional
 
@@ -428,10 +428,12 @@ _STAGE_OBJECT_SQL: LiteralString = (
 )
 
 
-def _stage_objects(conn: psycopg.Connection[Any], archive: Archive, run_id: uuid.UUID, target_library_id: str,
-                   storage: StorageBackend, renew: Callable[[], None]) -> tuple[int, int]:
+def stage_objects(conn: psycopg.Connection[Any], archive: Archive, run_id: uuid.UUID, target_library_id: str,
+                  storage: StorageBackend, renew: Callable[[], None], keys: Iterable[StorageKey]) -> tuple[int, int]:
+    """Give the data root the archive's objects under ``keys``: ``(written, reused)``."""
     written = reused = 0
-    for obj_key, member in sorted(archive.objects.items(), key=lambda item: str(item[0])):
+    for obj_key in sorted(keys, key=str):
+        member = archive.objects[obj_key]
         with conn.transaction(), enter_instance_scope(conn, InstanceScope.RESTORE):
             conn.execute(OBJECT_LOCK_SQL, (str(obj_key),))
             # adopt()'s rule: a key another Library names, released or is
@@ -528,7 +530,7 @@ def stage(conn: psycopg.Connection[Any], archive: Archive, *, run_id: uuid.UUID,
         _check_hierarchies(conn, schema)
     written = reused = 0
     if storage is not None:
-        written, reused = _stage_objects(conn, archive, run_id, target_library_id, storage, renew)
+        written, reused = stage_objects(conn, archive, run_id, target_library_id, storage, renew, archive.objects)
     return Staged(run_id=run_id, schema=schema, target_library_id=target_library_id, new_devices=new_devices,
                   objects_written=written, objects_reused=reused)
 

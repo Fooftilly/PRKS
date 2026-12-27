@@ -212,7 +212,7 @@ class LibraryEpochQueueTests(unittest.TestCase):
         row.get_by_role("button", name="Discard", exact=True).click()
         confirm.get_by_role("button", name="Discard change", exact=True).click()
         wait_for_async(page, "async () => (await prksSync.store.listRestored()).length === 0")
-        expect(panel.locator('[data-prks-role="restored-change"]')).to_have_count(0)
+        row.wait_for(state="detached")
 
     def test_a_page_loaded_after_the_restore_sends_nothing_from_before_it(self):
         page = self.open_page()

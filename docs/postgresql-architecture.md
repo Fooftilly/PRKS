@@ -2462,6 +2462,38 @@ type change.
 a copy of the data root is documented for administrators, but it is not the
 user-facing backup and restoring it does not go through PRKS.
 
+#### Bringing back missing entries
+
+`POST /api/backups/contents` lists the entries of a staged archive (Works,
+Folders, Playlists, Persons, People groups, Concepts, Positions, Arguments and
+Projects) with their state in the Library, and changes nothing.
+`POST /api/backups/bring-back` adds chosen entries that the Library lacks
+(`backend/domain/maintenance/missing.py` and `bring_back.py`). Both need
+`ADMIN_LIBRARY`, the second also a step-up, and both refuse an archive of
+another Library.
+
+- A run is a `restore_runs` row: R0 and R1 are those of a restore, but R1
+  stages only the objects of the added entries.
+- The rows are added in one SERIALIZABLE command, which compares the archive
+  with the Library again. An entry that is not missing any more refuses the
+  whole run (`library_changed`). There is no maintenance state, and the epoch
+  stays, so devices keep their queued changes.
+- Entries keep their ids, so links in notes work again. An entry brings the
+  missing entries it names, also those that its Research Note links to. A row the Library has is never updated, except the
+  revisions of the lists that gain a member.
+- A link comes back when both its ends are in the Library afterwards and one of
+  them was added. A credit or an Argument source on one version of a Work needs that version. A Tag, a Concept parent and an Argument target come back only
+  with the entry that carries them.
+- An id that was merged away, or whose unique name another entry holds now,
+  stands for that entry and is not offered.
+- Every revision scope that names an added id continues above both the
+  Library's tombstone and the archive's count, so a change that a device made
+  before the deletion is refused and not applied to the returned entry. The
+  revision of a Project, question, Project link or Passage is in its own row,
+  so the deletion leaves none: it starts again at the milliseconds of the
+  clock, which no count of edits reaches.
+- Jobs rebuild the search text, research references and page labels.
+
 ### 11.5 Processing queue
 
 Files for Processing is a **managed upload queue** (decision 12, §16).

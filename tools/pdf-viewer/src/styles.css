@@ -931,17 +931,17 @@
     }
 }
 
-.prks-pdf-toolbar__colors {
+.prks-pdf-toolbar__choices {
     display: flex;
     flex-direction: column;
     gap: 2px;
 }
 
-.prks-pdf-toolbar__colors button {
+.prks-pdf-toolbar__choices button {
     gap: 8px;
 }
 
-.prks-pdf-toolbar__colors button[aria-checked='true'] {
+.prks-pdf-toolbar__choices button[aria-checked='true'] {
     border-color: var(--accent, #6d6cf7);
     background: var(--surface-selected, #e0e7ff);
     font-weight: 600;

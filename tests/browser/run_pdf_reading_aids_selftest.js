@@ -79,10 +79,14 @@ async function outline() {
 }
 
 async function widths() {
-    const { usualWidth } = await load('page-width.ts');
+    const { pageRows, pairIsReadable, usualWidth } = await load('page-width.ts');
     check('one wide page does not count', usualWidth([595, 595.2, 1190, 595]), 595);
     check('the widest of the usual widths', [usualWidth([595, 842]), usualWidth([595, 595, 612, 612, 1684]), usualWidth([])], [842, 612, 0]);
     check('one width', usualWidth([612]), 612);
+    check('one page in a row', pageRows(3, 'one'), [[0], [1], [2]]);
+    check('two pages in a row', [pageRows(4, 'two'), pageRows(5, 'two')], [[[0, 1], [2, 3]], [[0, 1], [2, 3], [4]]]);
+    check('a cover stands alone', [pageRows(5, 'cover'), pageRows(4, 'cover'), pageRows(0, 'cover')], [[[0], [1, 2], [3, 4]], [[0], [1, 2], [3]], []]);
+    check('two pages need room', [pairIsReadable(1200, 794, 16), pairIsReadable(1000, 794, 16), pairIsReadable(1200, 0, 16)], [true, false, false]);
 }
 
 async function text() {

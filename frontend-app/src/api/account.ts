@@ -227,6 +227,10 @@ export interface BrowserScopeSignOut {
   authMode?: () => string | null
   trustedDevice?: () => Promise<boolean | null>
   resolve?: () => Promise<unknown>
+  /** The account whose data this page shows; null without one. */
+  current?: () => unknown
+  /** The session of this page's account ended while the page was open. */
+  signedOut?: () => boolean
   subscribe?: (listener: (event: { type?: string }) => void) => () => void
 }
 

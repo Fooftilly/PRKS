@@ -102,7 +102,10 @@ def delete_alias(req: Request) -> Response:
 def delete(req: Request) -> Response:
     from backend.domain.people import publisher_commands
 
-    publisher_commands.delete(*req.actor, req.params["publisher_id"])
+    try:
+        publisher_commands.delete(*req.actor, req.params["publisher_id"])
+    except publisher_commands.PublisherInUse:
+        return json_response(req, 409, {"error": "A file uses this publisher.", "code": "publisher_in_use"})
     return json_response(req, 200, dump_response(PublisherDeleted, {"status": "deleted"}))
 
 
@@ -130,8 +133,9 @@ ROUTES = (
                     "searches for, becomes an alias. The new name can be one of the Publisher's own aliases.")),
     route("DELETE", "/api/publishers/{publisher_id}", delete, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "deletePublisher", "Delete a Publisher group and its aliases", _TAG,
-        {200: ok(PublisherDeleted, "Deleted.")},
-        description="Works keep their publisher text. Deleting a missing id is not an error.")),
+        {200: ok(PublisherDeleted, "Deleted."),
+         409: error("A Work has the Publisher's name or one of its aliases (code `publisher_in_use`).")},
+        description="Deleting a missing id is not an error.")),
     route("POST", _ALIASES, add_alias, outcome=Outcome.UNPROTECTED, contract=Operation(
         "addPublisherAlias", "Add an alternate spelling to a Publisher", _TAG,
         {200: ok(PublisherAliasAdded, "Added, or already an alias of this Publisher."),

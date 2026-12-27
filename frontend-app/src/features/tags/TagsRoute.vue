@@ -452,16 +452,37 @@ onUnmounted(() => {
       >
         <div class="modal-header">
           <h2 id="tags-page-alias-heading">{{ t('tags.editTitle') }}</h2>
-          <PrksIconButton
-            id="tags-page-alias-modal-close"
-            class="close-btn"
-            :label="t('common.action.close')"
-            @click="closeAlias"
-          >
-            <PrksIcon name="x" size="nav" />
-          </PrksIconButton>
+          <div class="tags-page-alias-modal__actions">
+            <PrksButton
+              id="tags-page-alias-delete-btn"
+              icon="trash"
+              variant="quiet-danger"
+              :compact-label="t('tags.deleteTag')"
+              :busy="actionBusy('alias-delete')"
+              :disabled="actionBlocked('alias-delete')"
+              :busy-label="t('common.status.deleting')"
+              @click="removeTag"
+            />
+            <PrksIconButton
+              id="tags-page-alias-modal-close"
+              class="close-btn"
+              :label="t('common.action.close')"
+              @click="closeAlias"
+            >
+              <PrksIcon name="x" size="nav" />
+            </PrksIconButton>
+          </div>
         </div>
         <div class="modal-body modal-body--scroll tags-page-alias-modal__body">
+          <PrksInlineMessage
+            v-if="aliasDeleteError()"
+            id="tags-page-alias-delete-error"
+            tone="error"
+            status
+            data-tags-alias-delete-error
+          >
+            {{ aliasDeleteError() }}
+          </PrksInlineMessage>
           <I18nText tag="p" class="tags-page-alias-panel__for" keypath="aliases.canonical">
             <template #name><strong id="tags-page-alias-canonical">{{ aliasTag.name }}</strong></template>
           </I18nText>
@@ -532,28 +553,6 @@ onUnmounted(() => {
             >
               {{ aliasRemoveError() }}
             </PrksInlineMessage>
-            <div class="tags-page-alias-delete">
-              <PrksButton
-                id="tags-page-alias-delete-btn"
-                icon="trash"
-                variant="quiet-danger"
-                :busy="actionBusy('alias-delete')"
-                :disabled="actionBlocked('alias-delete')"
-                :busy-label="t('common.status.deleting')"
-                @click="removeTag"
-              >
-                {{ t('tags.deleteTag') }}
-              </PrksButton>
-              <PrksInlineMessage
-                v-if="aliasDeleteError()"
-                id="tags-page-alias-delete-error"
-                tone="error"
-                status
-                data-tags-alias-delete-error
-              >
-                {{ aliasDeleteError() }}
-              </PrksInlineMessage>
-            </div>
           </div>
         </div>
       </div>
