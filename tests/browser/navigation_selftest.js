@@ -361,6 +361,7 @@
 
                         const localA = { scrollTop: 111 };
                         const localB = { scrollTop: 777 };
+                        let typeIn;
                         function tileCtx(id, local) {
                             return {
                                 tabId: id,
@@ -368,6 +369,8 @@
                                 generation: 1,
                                 isCurrent: function (g) { return g === 1; },
                                 root: {
+                                    addEventListener: function (type, typed) { if (type === 'input') typeIn = typed; },
+                                    contains: function () { return true; },
                                     querySelector: function () { return null; },
                                     closest: function (sel) { return sel === '.prks-tile__body' ? local : null; },
                                 },
@@ -384,6 +387,84 @@
                         assertEq('tile A restore leaves B scroller', localB.scrollTop, 0);
                         root.prksRestoreRouteState(ctxB, a, 1);
                         assertEq('tile B restores own scroller', localB.scrollTop, 777);
+
+                        const filter = function (value) {
+                            return { value: value, closest: function () { return null; }, dispatchEvent: function () {} };
+                        };
+                        let kept = filter('old');
+                        const listBox = Object.assign(new EventTarget(), { scrollTop: 300, scrollHeight: 2500, clientHeight: 500 });
+                        const scrollList = function (top) {
+                            listBox.scrollTop = top;
+                            listBox.dispatchEvent(new Event('scroll'));
+                        };
+                        const filterCtx = tileCtx('tile-filter', listBox);
+                        filterCtx.root.querySelectorAll = function () { return [kept]; };
+                        filterCtx.mounted = true;
+                        let endOwner;
+                        filterCtx.registerCleanup = function (cleanup) { endOwner = cleanup; };
+                        const refresh = function () {
+                            root.prksCaptureCurrentRouteState(b, filterCtx, { refresh: true });
+                            root.prksNoteRouteArrival(filterCtx, b, b, { internalRefresh: true });
+                            root.prksFollowPlace(filterCtx);
+                        };
+                        refresh();
+                        kept.value = 'new';
+                        root.prksRestoreRouteState(filterCtx, b, 1);
+                        assertEq('a filter changed during a refresh stays', kept.value, 'new');
+                        refresh();
+                        kept = filter('');
+                        root.prksRestoreRouteState(filterCtx, b, 1);
+                        assertEq('a page drawn again gets its filter back', kept.value, 'new');
+
+                        refresh();
+                        scrollList(900);
+                        root.prksRestoreRouteState(filterCtx, b, 1);
+                        assertEq('a place chosen during a refresh stays', listBox.scrollTop, 900);
+                        refresh();
+                        scrollList(1200);
+                        listBox.scrollHeight = 500;
+                        scrollList(0);
+                        listBox.scrollHeight = 2500;
+                        root.prksRestoreRouteState(filterCtx, b, 1);
+                        assertEq('a page drawn again gets the last place of the user back', listBox.scrollTop, 1200);
+                        scrollList(100);
+                        root.prksRestoreRouteState(filterCtx, b, 1);
+                        assertEq('the place is not followed after the refresh', listBox.scrollTop, 1200);
+                        const placeOf = function () { return Array.from(filterCtx.navigation.routeStates.values())[0].tops[1]; };
+                        refresh();
+                        filterCtx.mounted = false;
+                        scrollList(700);
+                        assertEq('a scroll under another tab is not the place of this one', placeOf(), 1200);
+                        filterCtx.mounted = true;
+                        endOwner();
+                        scrollList(600);
+                        assertEq('a closed tab does not follow the box', placeOf(), 1200);
+
+                        const backTo = function () {
+                            root.prksNoteRouteArrival(filterCtx, a, b, { fromPopstate: true });
+                            root.prksFollowPlace(filterCtx);
+                        };
+                        kept.value = 'saved';
+                        refresh();
+                        document.activeElement = kept;
+                        kept.value = '';
+                        backTo();
+                        root.prksRestoreRouteState(filterCtx, b, 1);
+                        assertEq('back restores a filter that kept the focus', kept.value, 'saved');
+                        backTo();
+                        kept.value = 'typed';
+                        typeIn({ target: kept });
+                        root.prksRestoreRouteState(filterCtx, b, 1);
+                        assertEq('text typed while the page loads stays', kept.value, 'typed');
+                        document.activeElement = null;
+
+                        const pane = { scrollTop: 900 };
+                        const personCtx = tileCtx('tile-person', pane);
+                        const person = function (id) { return parse('#/people/' + id); };
+                        root.prksCaptureCurrentRouteState(person('P-1'), personCtx);
+                        root.prksNoteRouteArrival(personCtx, person('P-1'), person('P-2'), {});
+                        root.prksRestoreRouteState(personCtx, person('P-2'), 1);
+                        assertEq('the page of the next person starts at the top', pane.scrollTop, 0);
                     }
                 }
             }

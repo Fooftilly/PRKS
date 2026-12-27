@@ -6,10 +6,11 @@ import PrksCollectionFilter from '../../components/PrksCollectionFilter.vue'
 import { useCollectionFilter } from '../../components/use-collection-filter'
 import type { KeptFilter } from '../../route-surface/kept-filter'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
+import PrksWorkList from '../../components/PrksWorkList.vue'
 import { useWorkSort } from '../../components/work-sort'
 import { t } from '../../i18n'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
-import { workCardCollectionFingerprint, workCardThumbOptions } from '../../components/work-card'
+import { workCardCollectionFingerprint, workCardId, workCardThumbOptions } from '../../components/work-card'
 import { recentOpenedContext, type RecentProjection } from './projection'
 
 const props = defineProps<{
@@ -46,13 +47,9 @@ useWorkCardCollection(rootEl, {
     </PrksWorkBrowseHeader>
     <PrksCollectionFilter v-model="query" :collection="rootEl" :total="rows.length" :shown="matching?.size" />
     <div :class="collectionClass">
-      <PrksWorkCard
-        v-for="work in sorted"
-        v-show="!matching || matching.has(work)"
-        :key="String(work.id ?? '')"
-        :work="work"
-        :options="workCardThumbOptions(offlineCached, recentOpenedContext(work.last_opened_at))"
-      />
+      <PrksWorkList v-slot="{ row: work }" :rows="sorted" :matching="matching" :scope="query" :row-key="workCardId" :suppress-thumbs="offlineCached">
+        <PrksWorkCard :work="work" :options="workCardThumbOptions(offlineCached, recentOpenedContext(work.last_opened_at))" />
+      </PrksWorkList>
       <div v-if="!rows.length" class="recent-empty">
         <p class="prks-inline-message">{{ t('recent.empty') }}</p>
         <a href="#/folders" class="prks-btn prks-btn--secondary">

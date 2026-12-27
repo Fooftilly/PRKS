@@ -187,6 +187,7 @@ interface PrksClassicGlobals {
   prksBindWorkBrowseMode?: (root: ParentNode | null) => void
   prksTagSearchIconHtml?: () => string
   prksInitLazyWorkThumbs?: (root: ParentNode | null) => void
+  prksWorkSelectionDecorate?: () => void
   prksRegisterWorkThumbUrl?: (workId: string, rawSrc: string) => string
   prksRefreshIcons?: (root: ParentNode | Document | null) => void
   prksBindAutosizeTextareas?: (root: ParentNode | null) => void
@@ -940,6 +941,8 @@ interface PrksVueGlobals {
   /** Unsaved Passage titles of a pane, for the copy that the sign-in dialog offers. */
   prksChangedPassageTitles?: (pane: unknown) => string[]
   prksLibraryFilterStoredNames?: () => { keys: string[] }
+  prksOnWorkList?: (root: Node, come: (list: import('./src/components/work-lists').WorkList) => void) => void
+  prksWorkListsIn?: (root: Node | null | undefined) => import('./src/components/work-lists').WorkList[]
   prksVueAcceptWorkMetadataField?: (ctx: object, field: string, value: unknown, replace?: boolean) => boolean
   prksVuePresentRoute?: (request: unknown) => boolean
   prksVueDismissRoute?: (owner: object) => void

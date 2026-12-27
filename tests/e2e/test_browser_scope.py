@@ -172,7 +172,6 @@ _RECORD_SENDS_ONCE_RETIRED = """
 # sessionStorage names that hold text the person typed or routes the tab visited.
 _TAB_TEXT_NAMES = [
     "prks-folder-library-filter",
-    "prks-folder-library-files-filter",
     "prks-people-library-filter",
     "prks-concept-index-filter",
     "prks-position-index-filter",
@@ -533,10 +532,10 @@ class BrowserScopeTests(unittest.TestCase):
         page.evaluate("() => { prksNavigate('#/folders', { target: 'new-tab' }); }")
         page.wait_for_function("() => prksWorkspaceSnapshot().tabs.length === 2")
         tabs = page.evaluate(_TAB_ROUTES)
-        self.expire_session()
-        # The first save after the end finds it. More text follows before its answer is there.
+        # Any request can find the end of the session. More text follows before its answer is there.
         held = []
         page.route("**/api/**", held.append)
+        self.expire_session()
         page.fill(self.reminders, "Typed before the end.")
         page.locator(self.reminders).press("End")
         page.locator(self.reminders).press_sequentially(" Typed after it.")

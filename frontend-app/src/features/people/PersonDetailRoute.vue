@@ -20,6 +20,7 @@ import { nameFilterKey } from '../name-filter'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
+import PrksWorkList from '../../components/PrksWorkList.vue'
 import PrksWorkSort from '../../components/PrksWorkSort.vue'
 import { useWorkSort } from '../../components/work-sort'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
@@ -335,6 +336,7 @@ function personWorkAsCard(work: PersonWorkItem): PrksWorkCardWork {
   }
 }
 
+const personWorkKey = (work: PersonWorkItem): string => `${work.id}:${work.roleType}:${work.orderIndex}`
 const sortedWorks = useWorkSort('person', computed(() => person.value?.works ?? []), personWorkAsCard)
 
 useWorkCardCollection(worksHost, {
@@ -579,10 +581,16 @@ useWorkCardCollection(worksHost, {
               class="person-profile__works-list"
               :class="worksLayout()"
             >
+              <PrksWorkList
+                v-slot="{ row: work }"
+                :rows="sortedWorks"
+                :matching="matchingFiles"
+                :scope="`${person.id} ${fileQuery}`"
+                :row-key="personWorkKey"
+                :work-of="personWorkAsCard"
+                :suppress-thumbs="projection.offlineCached"
+              >
               <div
-                v-for="work in sortedWorks"
-                :key="`${work.id}:${work.roleType}:${work.orderIndex}`"
-                v-show="!matchingFiles || matchingFiles.has(work)"
                 :data-file-match="matchingFiles?.has(work) ? '' : undefined"
                 class="person-profile__work-card-wrap"
               >
@@ -606,6 +614,7 @@ useWorkCardCollection(worksHost, {
                   <PrksIcon name="x" size="nav" />
                 </PrksIconButton>
               </div>
+              </PrksWorkList>
             </div>
           </section>
         </div>
