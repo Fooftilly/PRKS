@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { openSyncDiagnostics } from '../features/settings/open-sync-diagnostics'
-import LibraryRoleStatus from '../features/library-role/LibraryRoleStatus.vue'
 import { computed, nextTick, ref } from 'vue'
 import {
   DropdownMenuContent,
@@ -14,6 +13,7 @@ import {
   PopoverTrigger,
 } from 'reka-ui'
 import PrksButton from '../components/PrksButton.vue'
+import LibraryRoleStatus from '../features/library-role/LibraryRoleStatus.vue'
 import PrksIconButton from '../components/PrksIconButton.vue'
 import { CREATE_ACTIONS, paletteShortcutHint, syncQueueLabel, useAppChrome } from './chrome'
 import { t } from '../i18n'
