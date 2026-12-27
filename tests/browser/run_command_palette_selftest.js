@@ -1025,8 +1025,20 @@ Promise.resolve()
         root.prksCommandPaletteSetQuery('STRASSE');
         await new Promise(function (r) { setTimeout(r, 0); });
         assertEq('a name matches a query that folds to it', ids()[0], 'open-person-P-SS');
-        root.fetchPersons = persons;
         root.prksCloseCommandPalette();
+        root.fetchPersons = function () {
+            return Promise.resolve([1, 2, 3, 4].map(function (n) {
+                return { id: 'P-S' + n, first_name: 'Skola', last_name: '' };
+            }).concat([{ id: 'P-SH', first_name: 'Škola', last_name: '' }]));
+        };
+        for (const [query, first] of [['škola', 'open-person-P-SH'], ['skola', 'open-person-P-S1']]) {
+            root.prksOpenCommandPalette();
+            root.prksCommandPaletteSetQuery(query);
+            await new Promise(function (r) { setTimeout(r, 0); });
+            assertEq('the name spelled as in "' + query + '" leads', ids()[0], first);
+            root.prksCloseCommandPalette();
+        }
+        root.fetchPersons = persons;
         delete root.fetchConcepts;
         root.prksOpenCommandPalette();
         root.prksCommandPaletteSetQuery('adorno');

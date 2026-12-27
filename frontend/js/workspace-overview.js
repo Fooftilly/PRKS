@@ -228,15 +228,15 @@
         const empty = body.querySelector('[data-prks-tab-empty]');
         let firstMatch = null;
         input.oninput = function () {
-            const query = input.value.trim().toLowerCase();
+            const query = root.prksNameFilterKey(input.value);
             firstMatch = null;
             for (const section of body.querySelectorAll('.prks-workspace-overview__section')) {
                 let count = 0;
                 for (const row of section.querySelectorAll('[data-prks-overview-tab]')) {
                     const title = row.querySelector('.prks-workspace-overview__title');
                     const route = row.querySelector('.prks-workspace-overview__route');
-                    row.hidden = !title.textContent.toLowerCase().includes(query) &&
-                        !(route && route.textContent.toLowerCase().includes(query));
+                    row.hidden = !root.prksNameFilterKey(title.textContent).includes(query) &&
+                        !(route && root.prksNameFilterKey(route.textContent).includes(query));
                     if (row.hidden) continue;
                     count += 1;
                     if (!firstMatch) firstMatch = row;

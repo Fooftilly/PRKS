@@ -55,6 +55,8 @@ interface PrksClassicGlobals {
   prksNormalizeConceptKey?: (text: string) => string
   prksCanonicalConceptName: (text: string) => string
   prksNameFilterKey: (text: string) => string
+  prksSameSpelling: (a: string, b: string) => boolean
+  prksSpelledFirst: <T>(rows: T[], query: string, nameOf: (row: T) => string) => T[]
   prksChangedSpan: (value: string, other: string) => { prefix: string; change: string; suffix: string }
   requestModalClose?: (reason?: string) => boolean
   prksDismissModalInnerEscapeLayer?: () => boolean
