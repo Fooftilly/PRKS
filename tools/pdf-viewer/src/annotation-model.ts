@@ -333,6 +333,19 @@ export function toPrks(
     return out;
 }
 
+/**
+ * The stored object to apply a patch to, and the engine fields it stands for.
+ * The engine moves markup by itself when it joins or undoes, so the lines come
+ * from the record then.
+ */
+export function baseOf(record: EngineRecord, pageIndex: number, written: Written | null, idOf?: (ref: Ref) => string | null): Written {
+    const now = toPrks(record, pageIndex, written, idOf);
+    const fields = { ...written?.fields, ...(record.quadPoints ? { quadPoints: record.quadPoints } : {}) };
+    if (!written) return { stored: now, fields };
+    const moved = !!record.quadPoints && !!written.fields.quadPoints && !nearQuads(record.quadPoints, written.fields.quadPoints);
+    return { stored: moved ? { ...written.stored, rect: now.rect, segmentRects: now.segmentRects } : written.stored, fields };
+}
+
 /** Stored objects hold the blend mode as the v2 number or as the PDF name. */
 function blendOf(value: unknown): (typeof BLEND)[number] | undefined {
     return named(BLEND, value);

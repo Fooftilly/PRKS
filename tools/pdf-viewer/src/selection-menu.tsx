@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react';
-import { useAnnotation } from '@embedpdf/react/annotation';
+import { useCapability } from '@embedpdf/react/runtime';
 import { copySelection, useSelection } from '@embedpdf/react/selection';
 import { MenuBar, MenuButton } from './floating-menu';
 import { Icon, ICONS } from './icons';
 import { captureSelection, oneCaptureAtATime, type CaptureStart } from './passage-selection';
+import { PrksMarkupToken } from './markup-plugin';
 import { selectionScope } from './selection-model';
 import { useReadingSelection } from './selection-clipboard';
 import { TOOLBAR_LABELS, type ToolbarLabels } from './toolbar-labels';
@@ -26,7 +27,7 @@ export function SelectionActions({
     passageProjectLabel?: string;
     labels?: ToolbarLabels;
 }) {
-    const annotation = useAnnotation();
+    const markup = useCapability(PrksMarkupToken);
     const selection = useSelection();
     const reading = useReadingSelection();
     const [capturing, setCapturing] = useState(false);
@@ -34,10 +35,7 @@ export function SelectionActions({
 
     const apply = (tool: 'highlight' | 'underline') => {
         if (!controller.allowsUserAnnotationMutation()) return;
-        void annotation.createFromSelection(tool, { clear: true }).then(({ annotations }) => {
-            const last = annotations[annotations.length - 1];
-            if (last) annotation.selection.select([last.ref]);
-        }, controller.reportError);
+        void markup.markSelection(tool).catch(controller.reportError);
     };
 
     const handOver = (start: CaptureStart | undefined) => {
