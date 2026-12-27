@@ -330,6 +330,9 @@ interface PrksClassicGlobals {
   prksToggleSidebarDrawer?: (forceOpen?: boolean) => void
   prksOpenSidebarDrawer?: () => void
   prksToggleRightPanelOverlay?: (forceOpen?: boolean) => void
+  prksWorkNotesStartCollapsed?: (workId: string) => boolean
+  prksSetWorkLayout?: (layout: import('./src/app-shell/chrome').WorkLayout) => void
+  prksStepWorkLayout?: (step: 1 | -1) => import('./src/app-shell/chrome').WorkLayout | null
   prksNavAttentionBadgeHtml?: (options: { count?: number | null; ariaLabel?: string }) => string
   prksRoleTypeIconHtml?: (role: string, opts?: { size?: string; className?: string }) => string
   prksEffectiveFolderDetailWorks?: (folder: unknown) => unknown[]

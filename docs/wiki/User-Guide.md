@@ -25,6 +25,8 @@ Common Work tasks include:
 
 To merge a duplicate file, open it and choose **More → Merge into…**. Pick the file to keep. The preview shows what moves: Versions and PDFs, tags, people and citations. Answer each difference, such as which Folder or which notes to keep, then choose **Merge**. Links to the merged file open the file you kept. A merge needs a connection to PRKS. When an upload on the Processing page has the same bytes as files already in the Library, it names them. Once you import it, **Merge into…** next to each named file opens the same dialog with that file picked as the one to keep.
 
+The three buttons beside **Split** choose what stands beside an open file: **Read** shows only the file, **Read + notes** adds its notes, and **Everything** adds the Details panel too. F8 goes to the next layout and Shift+F8 to the one before. PRKS remembers the layout for all files on this device. In a small window a file opens alone; on a phone the layouts are in the **More tabs** menu. The **Details panel** button at the top right closes and opens the Details panel on every page that has one. If you never used these buttons, PRKS closes Details by itself where the notes then fit beside the file.
+
 PRKS keeps source identity separate from descriptive metadata. Video identity in particular is handled as an aggregate rather than as unrelated editable columns; see the [Work source identity design report](https://github.com/Fooftilly/PRKS/blob/master/docs/work-source-identity.md).
 
 ## Folders and browse views

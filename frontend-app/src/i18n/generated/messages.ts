@@ -2906,6 +2906,13 @@ export interface MessageParams {
   'shell.create.newPerson': never
   'shell.documentTitle': never
   'shell.imports': never
+  'shell.layout.all': never
+  'shell.layout.allTitle': never
+  'shell.layout.label': never
+  'shell.layout.notes': never
+  'shell.layout.notesTitle': never
+  'shell.layout.read': never
+  'shell.layout.readTitle': never
   'shell.loadingApp': never
   'shell.nav.arguments': never
   'shell.nav.collapse': never
@@ -2948,6 +2955,7 @@ export interface MessageParams {
   'shell.ribbon.changesNeedAttention': { count: number }
   'shell.ribbon.changesQueued': { count: number }
   'shell.ribbon.details': never
+  'shell.ribbon.detailsPanel': never
   'shell.ribbon.menu': never
   'shell.ribbon.more': never
   'shell.ribbon.moreCreate': never
@@ -2957,7 +2965,6 @@ export interface MessageParams {
   'shell.ribbon.noServiceWorker': never
   'shell.ribbon.noServiceWorkerDetail': never
   'shell.ribbon.offline': never
-  'shell.ribbon.openDetails': never
   'shell.ribbon.openDiagnostics': never
   'shell.ribbon.openNavigation': never
   'shell.ribbon.paletteShortcut': never
@@ -3007,6 +3014,8 @@ export interface MessageParams {
   'shortcuts.action.image': never
   'shortcuts.action.indent': never
   'shortcuts.action.italic': never
+  'shortcuts.action.layoutNext': never
+  'shortcuts.action.layoutPrevious': never
   'shortcuts.action.newTab': never
   'shortcuts.action.numberedList': never
   'shortcuts.action.open': never

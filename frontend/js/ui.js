@@ -869,10 +869,76 @@ function prksSetOverlayBackdropVisible(visible) {
 
 function prksSyncMobileToggleButtons() {
     const sbOpen = document.body.classList.contains('prks-sidebar-open');
-    const rpOpen = document.body.classList.contains('prks-right-panel-open');
     if (typeof window.prksNoteShellChrome === 'function') {
-        window.prksNoteShellChrome({ sidebarOpen: sbOpen, detailsOpen: rpOpen });
+        window.prksNoteShellChrome({
+            sidebarOpen: sbOpen,
+            detailsOpen: prksDetailsPanelOpen(),
+            workLayout: typeof prksWorkLayout === 'function' ? prksWorkLayout() : null,
+        });
     }
+}
+
+/** Beside the page. In a small window and in split view the panel lies over it instead. */
+function prksDetailsPanelDocked() {
+    return !prksIsSmallScreen() && !prksIsTiledWorkspace();
+}
+
+function prksDetailsPanelOpen() {
+    if (!prksDetailsPanelDocked()) return document.body.classList.contains('prks-right-panel-open');
+    return !document.getElementById('app-container')?.classList.contains('app-container--details-closed');
+}
+
+// A browser that denies site storage throws on any localStorage access; the layout then keeps its defaults.
+function prksReadWorkLayoutPref(key) {
+    try {
+        return localStorage.getItem(key);
+    } catch (_e) {
+        return null;
+    }
+}
+
+function prksWriteWorkLayoutPref(key, value) {
+    try {
+        if (value == null) localStorage.removeItem(key);
+        else localStorage.setItem(key, value);
+    } catch (_e) {}
+}
+
+const PRKS_DETAILS_PREF_KEY = 'prks.ui.detailsPanel';
+/** The part of the file layout that is about the panel. It wins on file pages only. */
+const PRKS_FILE_DETAILS_PREF_KEY = 'prks.ui.fileDetailsPanel';
+
+function prksFileHasFocus() {
+    const ctx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
+    return !!(ctx && ctx.route && ctx.route.name === 'work');
+}
+
+/** The user's choice wins. Without one, the panel leaves its place to a note that then fits beside its file. */
+function prksSyncDockedDetails() {
+    const app = document.getElementById('app-container');
+    if (!app) return;
+    let closed = false;
+    if (prksDetailsPanelDocked()) {
+        const chosen =
+            (prksFileHasFocus() && prksReadWorkLayoutPref(PRKS_FILE_DETAILS_PREF_KEY)) ||
+            prksReadWorkLayoutPref(PRKS_DETAILS_PREF_KEY);
+        closed = chosen ? chosen === 'closed' : typeof prksWorkNotesNeedDetailsWidth === 'function' && prksWorkNotesNeedDetailsWidth();
+    }
+    if (closed && document.getElementById('right-panel')?.contains(document.activeElement)) {
+        document.getElementById('prks-mobile-details-btn')?.focus();
+    }
+    app.classList.toggle('app-container--details-closed', closed);
+    prksSyncMobileToggleButtons();
+}
+
+/** A choice that equals the automatic state is not stored, so the panel can still make room later. */
+function prksChooseDockedDetails(open) {
+    if (prksFileHasFocus()) prksWriteWorkLayoutPref(PRKS_FILE_DETAILS_PREF_KEY, null);
+    prksWriteWorkLayoutPref(PRKS_DETAILS_PREF_KEY, null);
+    prksSyncDockedDetails();
+    if (prksDetailsPanelOpen() === open) return;
+    prksWriteWorkLayoutPref(PRKS_DETAILS_PREF_KEY, open ? 'open' : 'closed');
+    prksSyncDockedDetails();
 }
 
 function prksIsTiledWorkspace() {
@@ -887,7 +953,7 @@ function prksSyncDenseWorkspaceShell(tiled) {
     const dense = !!tiled && !prksIsSmallScreen();
     app.classList.toggle('app-container--tiled', dense);
     if (wasTiled && !dense) prksCloseOverlays();
-    prksSyncMobileToggleButtons();
+    prksSyncDockedDetails();
 }
 
 function prksCloseOverlays() {
@@ -936,10 +1002,9 @@ function prksToggleSidebarDrawer(forceOpen) {
 }
 
 function prksToggleRightPanelOverlay(forceOpen) {
-    if (!prksIsSmallScreen() && !prksIsTiledWorkspace()) return;
-    const open = document.body.classList.contains('prks-right-panel-open');
-    const want = forceOpen === undefined ? !open : !!forceOpen;
-    if (want) prksOpenRightPanelOverlay();
+    const want = forceOpen === undefined ? !prksDetailsPanelOpen() : !!forceOpen;
+    if (prksDetailsPanelDocked()) prksChooseDockedDetails(want);
+    else if (want) prksOpenRightPanelOverlay();
     else prksCloseOverlays();
 }
 
@@ -995,7 +1060,7 @@ function initMobileShell() {
         });
     }
 
-    prksSyncMobileToggleButtons();
+    prksSyncDockedDetails();
 }
 
 function isNameInitialToken(token) {
@@ -1842,6 +1907,7 @@ function prksApplyRightPanelVisibility(hash) {
     if (hide && document.body.classList.contains('prks-right-panel-open')) {
         prksCloseOverlays();
     }
+    prksSyncDockedDetails();
 }
 
 /** Leave nothing of the previous page in the Details panel while the next one loads. */

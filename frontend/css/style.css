@@ -384,7 +384,7 @@ body {
     min-width: 0;
 }
 
-#app-container.app-container--hide-right-panel #right-panel {
+#app-container:is(.app-container--hide-right-panel, .app-container--details-closed) #right-panel {
     display: none;
 }
 
@@ -1054,6 +1054,10 @@ body {
     padding: 0 var(--space-sm);
 }
 
+.prks-workspace-tabs-shell #prks-work-layout-host {
+    display: contents;
+}
+
 .prks-workspace-tabs-shell #prks-workspace-tab-overflow {
     margin-left: 0;
 }
@@ -1349,6 +1353,10 @@ body {
 .prks-workspace-menu__item[data-highlighted] {
     background: var(--hover-overlay);
     outline: none;
+}
+
+.prks-workspace-menu__item[aria-checked="true"] {
+    background: var(--surface-selected);
 }
 
 .prks-workspace-menu__item:focus-visible {
@@ -5201,9 +5209,8 @@ a.tag {
     border-radius: var(--radius-sm);
 }
 
-/* Mobile-only controls (hamburger + details). Hidden on desktop by default. */
-#prks-mobile-nav-btn,
-#prks-mobile-details-btn {
+/* The hamburger is for small windows. */
+#prks-mobile-nav-btn {
     display: none;
 }
 
@@ -8748,8 +8755,7 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 
 /* Discoverable Close for the dismissible overlay panel (tiled desktop / mobile drawer).
    Escape and the Details ribbon toggle still work; this is an extra, more visible path.
-   Hidden in the normal permanently-docked single-pane desktop layout, where the panel
-   isn't dismissible and prksToggleRightPanelOverlay() is a no-op. */
+   Hidden where the panel is docked beside the page. */
 .prks-right-panel-close {
     display: none;
     position: absolute;
