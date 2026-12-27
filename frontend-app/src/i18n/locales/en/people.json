@@ -71,10 +71,7 @@
     "long": "{{day}} {{month}} {{year}}"
   },
   "requiresConnection": "Requires a connection to PRKS",
-  "discard": {
-    "title": "Discard profile changes?",
-    "message": "Your unsaved Person profile changes will be discarded."
-  },
+  "discardMessage": "Your unsaved Person profile changes will be discarded.",
   "delete": {
     "hasLinks": "Cannot delete person with linked files. Unlink all files first.",
     "notAllowed": "Not allowed",

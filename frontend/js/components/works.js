@@ -1359,22 +1359,29 @@ function prksOpenArgumentPicker(cm, work) {
     });
 }
 
+function prksWorkDeleteMessage(work, passages, noteDrafts) {
+    const t = prksI18n.t;
+    let what = t('work.delete.other');
+    if (passages > 0) what = t('work.delete.pdfPassages', { count: passages });
+    else if (prksInferWorkSourceKind(work) === 'pdf') what = t(passages == null ? 'work.delete.pdfPassagesUnknown' : 'work.delete.pdf');
+    return [what, t('work.delete.final'), noteDrafts ? t('work.delete.drafts') : ''].filter(Boolean).join(' ');
+}
+
 async function deleteWork(w_id, ownerCtx) {
     const ctx = ownerCtx || (typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null);
     const generation = ctx && ctx.generation;
-    const passages = typeof prksCountWorkPassages === 'function' ? await prksCountWorkPassages(w_id) : null;
+    const [passages, noteDrafts] = await Promise.all([
+        typeof prksCountWorkPassages === 'function' ? prksCountWorkPassages(w_id) : null,
+        typeof prksWorkHasNoteDrafts === 'function' ? prksWorkHasNoteDrafts(w_id) : false,
+    ]);
     if (
         typeof prksTabContextOwnsEntityRoute === 'function' &&
         !prksTabContextOwnsEntityRoute(ctx, generation, 'work', w_id, 'work')
     ) return;
-    let message = prksI18n.t('work.delete.message');
-    if (passages == null) message += ' ' + prksI18n.t('work.delete.passagesUnknown');
-    else if (passages > 0) message += ' ' + prksI18n.t('work.delete.passages', { count: passages });
+    const work = ctx && typeof ctx.getEntity === 'function' ? ctx.getEntity('work') : null;
     const confirmed = await prksConfirmDestructive({
         title: prksI18n.t('work.delete.title'),
-        /* #533: drafts are removed only once the server confirms the deletion,
-         * and only where no tab may still hold them. */
-        message: message,
+        message: prksWorkDeleteMessage(work, passages, noteDrafts),
         confirmLabel: prksI18n.t('work.delete.confirm'),
     });
     if (!confirmed) return;

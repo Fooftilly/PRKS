@@ -1276,7 +1276,7 @@ class PersonProfileDraftOwnershipTests(_BrowserE2E):
                 arg=server.ids["person_b"],
             )
             page.locator(
-                "#prks-modal-confirm:not(.hidden)", has_text="Discard profile changes?"
+                "#prks-modal-confirm:not(.hidden)", has_text="Discard unsaved changes?"
             ).wait_for()
             page.locator("#prks-modal-confirm-cancel").click()
             self.assertEqual(page.locator("#pd-about").input_value(), "Draft survives failed save")
@@ -1352,7 +1352,7 @@ class DirtyNavigationGuardTests(_BrowserE2E):
         page.locator("#pd-about").fill("Back must wait")
 
         page.evaluate("() => history.back()")
-        page.locator("#prks-modal-confirm:not(.hidden)", has_text="Discard profile changes?").wait_for()
+        page.locator("#prks-modal-confirm:not(.hidden)", has_text="Discard unsaved changes?").wait_for()
         self.assertEqual(
             page.evaluate("id => window.prksGetTabContext(id).getEntity('person').id", arg=tab_id),
             person_a,
@@ -1387,7 +1387,7 @@ class DirtyNavigationGuardTests(_BrowserE2E):
         page.evaluate("id => { void window.prksNavigate('#/people/' + id); }", arg=person_b)
         modal = page.locator("#prks-modal-confirm:not(.hidden)")
         modal.wait_for()
-        self.assertEqual(page.locator("#prks-modal-confirm-title").inner_text(), "Discard profile changes?")
+        self.assertEqual(page.locator("#prks-modal-confirm-title").inner_text(), "Discard unsaved changes?")
         self.assertEqual(page.locator("#prks-modal-confirm-cancel").inner_text(), "Keep editing")
         self.assertEqual(page.locator("#prks-modal-confirm-ok").inner_text(), "Discard changes")
         page.locator("#prks-modal-confirm-cancel").click()
@@ -1510,7 +1510,7 @@ class DirtyNavigationGuardTests(_BrowserE2E):
         page.locator(
             '.prks-workspace-tab[data-tab-id="%s"] .prks-workspace-tab__close' % person_tab
         ).click()
-        page.locator("#prks-modal-confirm:not(.hidden)", has_text="Discard profile changes?").wait_for()
+        page.locator("#prks-modal-confirm:not(.hidden)", has_text="Discard unsaved changes?").wait_for()
         page.locator("#prks-modal-confirm-cancel").click()
         self.assertEqual(
             page.evaluate("id => window.prksGetTabContext(id).ui.workMetaDraft.title", arg=work_tab),
@@ -1521,7 +1521,7 @@ class DirtyNavigationGuardTests(_BrowserE2E):
         page.locator(
             '.prks-workspace-tab[data-tab-id="%s"] .prks-workspace-tab__close' % work_tab
         ).click()
-        page.locator("#prks-modal-confirm:not(.hidden)", has_text="Discard metadata changes?").wait_for()
+        page.locator("#prks-modal-confirm:not(.hidden)", has_text="Discard unsaved changes?").wait_for()
         page.locator("#prks-modal-confirm-cancel").click()
         self.assertEqual(
             page.evaluate("id => window.prksGetTabContext(id).ui.personProfileDraft.about", arg=person_tab),
@@ -4340,7 +4340,7 @@ class WorkDetailsPolishTests(_BrowserE2E):
         page.locator("#panel-content button", has_text="Edit metadata").click()
         page.locator("#meta-title").fill("Only Work A Draft")
         page.evaluate("id => { void window.prksNavigate('#/works/' + id); }", server.ids["work_b"])
-        page.locator("#prks-modal-confirm:not(.hidden)", has_text="Discard metadata changes?").wait_for()
+        page.locator("#prks-modal-confirm:not(.hidden)", has_text="Discard unsaved changes?").wait_for()
         page.locator("#prks-modal-confirm-ok").click()
         page.wait_for_function("id => location.hash.indexOf('#/works/' + id) === 0", arg=server.ids["work_b"])
         page.locator("#panel-content .card-title", has_text=WORK_B_TITLE).wait_for()
@@ -9437,7 +9437,7 @@ class PdfAnnotationCommentEditTests(_BrowserE2E):
         text.fill("A long unsaved note")
 
         page.evaluate("() => { void window.prksNavigate('#/recent'); }")
-        confirm = page.locator("#prks-modal-confirm:not(.hidden)", has_text="Discard comment?")
+        confirm = page.locator("#prks-modal-confirm:not(.hidden)", has_text="Discard unsaved changes?")
         confirm.wait_for()
         page.locator("#prks-modal-confirm-cancel").click()
         confirm.wait_for(state="hidden")
@@ -9523,7 +9523,7 @@ class PdfAnnotationCommentEditTests(_BrowserE2E):
         page.wait_for_function("() => window.__prksPdfSyncProbed === true")
         page.evaluate("() => { %s._annotationMaterializationGate = null; }" % _FOCUSED_PDF)
 
-        confirm = page.locator("#prks-modal-confirm:not(.hidden)", has_text="Discard comment?")
+        confirm = page.locator("#prks-modal-confirm:not(.hidden)", has_text="Discard unsaved changes?")
         confirm.wait_for()
         page.locator("#prks-modal-confirm-cancel").click()
         confirm.wait_for(state="hidden")
@@ -9549,7 +9549,7 @@ class PdfAnnotationCommentEditTests(_BrowserE2E):
         popup.locator('[data-prks-role="pdf-annotation-popup-text"]').fill("Discard me")
 
         page.evaluate("() => { void window.prksWorkspaceOpenTab('#/folders', { activate: true }); }")
-        page.locator("#prks-modal-confirm:not(.hidden)", has_text="Discard comment?").wait_for()
+        page.locator("#prks-modal-confirm:not(.hidden)", has_text="Discard unsaved changes?").wait_for()
         page.locator("#prks-modal-confirm-ok").click()
         page.wait_for_function(
             "(id) => window.prksWorkspaceSnapshot().mainTabId !== id", arg=work_tab)

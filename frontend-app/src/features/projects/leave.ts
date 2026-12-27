@@ -83,7 +83,7 @@ export async function assessProjectDraftLeave(ctx: unknown): Promise<LeaveAssess
   const blocked = { status: 'rejected-unsaved-edit', feature: PROJECT_DRAFT_FEATURE } as const
   const confirm = window.prksConfirmUnsavedRouteLeave
   if (typeof confirm !== 'function') return blocked
-  const ok = await confirm({ title: t('projects.leave.title'), message: t('projects.leave.message') })
+  const ok = await confirm({ message: t('projects.leaveMessage') })
   return ok ? null : blocked
 }
 

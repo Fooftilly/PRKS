@@ -563,8 +563,7 @@ function prksAssessPersonProfileLeave(ctx) {
         return { status: 'rejected-unsaved-edit', feature: 'person-profile' };
     }
     return prksConfirmUnsavedRouteLeave({
-        title: prksI18n.t('people.discard.title'),
-        message: prksI18n.t('people.discard.message'),
+        message: prksI18n.t('people.discardMessage'),
     }).then(function (ok) {
         return ok ? null : { status: 'rejected-unsaved-edit', feature: 'person-profile' };
     });

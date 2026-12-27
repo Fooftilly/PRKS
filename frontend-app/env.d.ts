@@ -59,6 +59,7 @@ interface PrksClassicGlobals {
   prksSpelledFirst: <T>(rows: T[], query: string, nameOf: (row: T) => string) => T[]
   prksChangedSpan: (value: string, other: string) => { prefix: string; change: string; suffix: string }
   requestModalClose?: (reason?: string) => boolean
+  prksModalHasUnsavedChanges?: (modalId: string) => boolean
   prksDismissModalInnerEscapeLayer?: () => boolean
   prksCloseStandalonePageModal?: (modal: Element) => boolean
   prksWorkspaceSnapshot?: () => { focusedTabId?: string | null } | null | undefined
@@ -720,7 +721,7 @@ interface PrksClassicGlobals {
   prksCloseAnnotationDrawer?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner) => boolean
   prksConfirmCreateAnotherPerson?: (name: string, stillApplies?: () => boolean) => Promise<boolean>
   prksConfirmDialog?: (options: import('./src/modal/types').ModalConfirmOptions & { title: string; message: string; confirmLabel: string; danger: boolean }) => Promise<boolean>
-  prksConfirmUnsavedRouteLeave?: (options: { title: string; message: string }) => Promise<boolean> | boolean
+  prksConfirmUnsavedRouteLeave?: (options: { message: string }) => Promise<boolean> | boolean
   prksCopyTextToClipboard?: (text: string) => Promise<void>
   prksCreatePersonDurably?: unknown
   prksCreatePersonGroupDurably?: unknown

@@ -2839,7 +2839,7 @@ async function run() {
         let personKept = 0;
         person.prksConfirmUnsavedRouteLeave = function (options) {
             personKept += 1;
-            person.lastTitle = options.title;
+            person.lastMessage = options.message;
             return Promise.resolve(false);
         };
         work.prksCaptureWorkMetaDraft = function () {};
@@ -2847,7 +2847,7 @@ async function run() {
         let workKept = 0;
         work.prksConfirmUnsavedRouteLeave = function (options) {
             workKept += 1;
-            work.lastTitle = options.title;
+            work.lastMessage = options.message;
             return Promise.resolve(false);
         };
         const owner = { id: 'draft-owner', generation: 1, destroyed: false, route: '#/people/P1' };
@@ -2880,7 +2880,8 @@ async function run() {
         const personDenied = await draftAttempt(personCtx, '#/folders');
         assertEq('dirty person profile rejects', personDenied.status, 'rejected-unsaved-edit');
         assertEq('dirty person profile keeps the route', owner.route, '#/people/P1');
-        assertEq('dirty person profile uses the styled confirm', person.lastTitle, 'Discard profile changes?');
+        assertEq('dirty person profile uses the styled confirm', person.lastMessage,
+            'Your unsaved Person profile changes will be discarded.');
         assertEq('dirty person profile asked once', personKept, 1);
 
         person.prksConfirmUnsavedRouteLeave = function () { return Promise.resolve(true); };
@@ -2897,7 +2898,8 @@ async function run() {
         const workDenied = await draftAttempt(workCtx, '#/folders');
         assertEq('dirty work metadata rejects', workDenied.status, 'rejected-unsaved-edit');
         assertEq('dirty work metadata keeps the route', owner.route, '#/works/W1');
-        assertEq('dirty work metadata uses the styled confirm', work.lastTitle, 'Discard metadata changes?');
+        assertEq('dirty work metadata uses the styled confirm', work.lastMessage,
+            'Your unsaved Work metadata changes will be discarded.');
         assertEq('dirty work metadata asked once', workKept, 1);
         assertEq('person probe does not run for a work draft', personKept, 1);
     }
