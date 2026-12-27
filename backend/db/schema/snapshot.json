@@ -29,8 +29,14 @@
       "strict": true,
       "volatility": "i"
     },
+    "prks.search_dj(text)": {
+      "definition": "CREATE OR REPLACE FUNCTION prks.search_dj(s text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT replace(prks.search_fold(s), 'đ'::text, 'dj'::text) AS replace;\nEND\n",
+      "parallel": "s",
+      "strict": true,
+      "volatility": "i"
+    },
     "prks.search_fold(text)": {
-      "definition": "CREATE OR REPLACE FUNCTION prks.search_fold(s text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT casefold((NORMALIZE(s, NFC) COLLATE pg_unicode_fast)) AS casefold;\nEND\n",
+      "definition": "CREATE OR REPLACE FUNCTION prks.search_fold(s text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT replace(replace(replace(translate(casefold((NORMALIZE(s, NFC) COLLATE pg_unicode_fast)), 'абвгдђежзијклмнопрстћуфхцчшёѐѝ'::text, 'abvgdđezzijklmnoprstcufhccseei'::text), 'љ'::text, 'lj'::text), 'њ'::text, 'nj'::text), 'џ'::text, 'dz'::text) AS replace;\nEND\n",
       "parallel": "s",
       "strict": true,
       "volatility": "i"
@@ -42,13 +48,25 @@
       "volatility": "s"
     },
     "prks.search_norm(text)": {
-      "definition": "CREATE OR REPLACE FUNCTION prks.search_norm(s text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT ext.unaccent('prks.search_unaccent'::regdictionary, casefold((NORMALIZE(s, NFC) COLLATE pg_unicode_fast))) AS unaccent;\nEND\n",
+      "definition": "CREATE OR REPLACE FUNCTION prks.search_norm(s text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT ext.unaccent('prks.search_unaccent'::regdictionary, prks.search_fold(s)) AS unaccent;\nEND\n",
+      "parallel": "s",
+      "strict": true,
+      "volatility": "i"
+    },
+    "prks.search_spellings(text)": {
+      "definition": "CREATE OR REPLACE FUNCTION prks.search_spellings(s text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT (prks.search_norm(s) ||\n         CASE\n             WHEN (strpos(prks.search_fold(s), 'đ'::text) > 0) THEN ('\n'::text || prks.search_norm(prks.search_dj(s)))\n             ELSE ''::text\n         END);\nEND\n",
       "parallel": "s",
       "strict": true,
       "volatility": "i"
     },
     "prks.search_token(text)": {
       "definition": "CREATE OR REPLACE FUNCTION prks.search_token(t text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT regexp_replace(prks.search_norm(t), '[[:punct:]]+'::text, ''::text, 'g'::text) AS regexp_replace;\nEND\n",
+      "parallel": "s",
+      "strict": true,
+      "volatility": "i"
+    },
+    "prks.search_words(text)": {
+      "definition": "CREATE OR REPLACE FUNCTION prks.search_words(s text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT (folded.f ||\n         CASE\n             WHEN (strpos(folded.f, 'đ'::text) > 0) THEN (' '::text || ( SELECT string_agg(replace(word.word, 'đ'::text, 'dj'::text), ' '::text) AS string_agg\n                FROM unnest(string_to_array(regexp_replace(folded.f, '[[:space:]]+'::text, ' '::text, 'g'::text), ' '::text)) word(word)\n               WHERE (strpos(word.word, 'đ'::text) > 0)))\n             ELSE ''::text\n         END)\n    FROM ( SELECT prks.search_fold(search_words.s) AS f) folded;\nEND\n",
       "parallel": "s",
       "strict": true,
       "volatility": "i"
@@ -60,13 +78,13 @@
       "volatility": "i"
     },
     "prks.work_search_doc(text,text,text,text,text)": {
-      "definition": "CREATE OR REPLACE FUNCTION prks.work_search_doc(title text, people text, author_text text, abstract text, notes text)\n RETURNS tsvector\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT (((setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_fold(\"left\"(title, 50000))), 'A'::\"char\") || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_fold(\"left\"(((people || ' '::text) || author_text), 50000))), 'B'::\"char\")) || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_fold(\"left\"(abstract, 50000))), 'C'::\"char\")) || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_fold(\"left\"(notes, 50000))), 'D'::\"char\"));\nEND\n",
+      "definition": "CREATE OR REPLACE FUNCTION prks.work_search_doc(title text, people text, author_text text, abstract text, notes text)\n RETURNS tsvector\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT (((setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(\"left\"(title, 50000))), 'A'::\"char\") || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(\"left\"(((people || ' '::text) || author_text), 50000))), 'B'::\"char\")) || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(\"left\"(abstract, 50000))), 'C'::\"char\")) || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(\"left\"(notes, 50000))), 'D'::\"char\"));\nEND\n",
       "parallel": "s",
       "strict": true,
       "volatility": "i"
     },
     "prks.work_search_text(text,text,text,text)": {
-      "definition": "CREATE OR REPLACE FUNCTION prks.work_search_text(title text, author_text text, abstract text, notes text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT prks.search_norm(concat_ws(' '::text, NULLIF(title, ''::text), NULLIF(author_text, ''::text), NULLIF(abstract, ''::text), NULLIF(notes, ''::text))) AS search_norm;\nEND\n",
+      "definition": "CREATE OR REPLACE FUNCTION prks.work_search_text(title text, author_text text, abstract text, notes text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT prks.search_norm(prks.search_words(concat_ws(' '::text, NULLIF(title, ''::text), NULLIF(author_text, ''::text), NULLIF(abstract, ''::text), NULLIF(notes, ''::text)))) AS search_norm;\nEND\n",
       "parallel": "s",
       "strict": true,
       "volatility": "i"

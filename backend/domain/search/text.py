@@ -139,7 +139,7 @@ _UPSERT: LiteralString = """
 INSERT INTO derived.asset_text AS t
   (library_id, asset_id, content_sha256, extractor_version, status, truncated, text, doc)
 VALUES (%(library_id)s, %(asset_id)s, %(sha256)s, %(version)s, %(status)s, %(truncated)s, %(text)s,
-        strip(to_tsvector('prks.prks_search'::regconfig, prks.search_fold(%(text)s))))
+        strip(to_tsvector('prks.prks_search'::regconfig, prks.search_words(%(text)s))))
 ON CONFLICT (asset_id, content_sha256) DO UPDATE
 SET extractor_version = EXCLUDED.extractor_version, status = EXCLUDED.status,
     truncated = EXCLUDED.truncated, text = EXCLUDED.text, doc = EXCLUDED.doc, updated_at = now()
@@ -257,7 +257,10 @@ def without_text(scope: LibraryScope, asset_id: str) -> bool:
 _PDF_TEXT_SQL: LiteralString = """
 WITH q AS (
   SELECT to_tsquery('prks.prks_search'::regconfig,
-                    string_agg(prks.tsquery_prefix(prks.search_fold(t)), ' & ' ORDER BY i)) AS query
+                    string_agg(prks.tsquery_prefix(prks.search_fold(t)), ' & ' ORDER BY i)
+                    || CASE WHEN bool_or(prks.search_dj(t) <> prks.search_fold(t))
+                            THEN ' | ' || string_agg(prks.tsquery_prefix(prks.search_dj(t)), ' & ' ORDER BY i)
+                            ELSE '' END) AS query
   FROM unnest(%(tokens)s::text[]) WITH ORDINALITY AS u(t, i)
 )
 SELECT w.id AS work_id

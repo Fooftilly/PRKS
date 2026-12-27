@@ -87,16 +87,26 @@ WITH terms AS (
 ),
 q AS (
   SELECT to_tsquery('prks.prks_search'::regconfig,
-                    string_agg(prks.tsquery_prefix(prks.search_fold(t)), ' & ' ORDER BY i)) AS query
+                    string_agg(prks.tsquery_prefix(prks.search_fold(t)), ' & ' ORDER BY i)
+                    || CASE WHEN bool_or(prks.search_dj(t) <> prks.search_fold(t))
+                            THEN ' | ' || string_agg(prks.tsquery_prefix(prks.search_dj(t)), ' & ' ORDER BY i)
+                            ELSE '' END) AS query
   FROM terms
 ),
+-- One row for each spelling of the query: "đ" as "d" and as "dj" (§8.3).
+-- UNION leaves one row for a query without it.
 needles AS (
   SELECT array_agg('%%' || prks.like_escape(n) || '%%' ORDER BY i) AS p
   FROM (SELECT prks.search_token(t) AS n, i FROM terms) cleaned
   WHERE n <> ''
+  UNION
+  SELECT array_agg('%%' || prks.like_escape(n) || '%%' ORDER BY i)
+  FROM (SELECT prks.search_token(prks.search_dj(t)) AS n, i FROM terms) cleaned
+  WHERE n <> ''
 ),
 phrase AS (
-  SELECT '%%' || prks.like_escape(prks.search_norm(%(phrase)s)) || '%%' AS p
+  SELECT '%%' || prks.like_escape(prks.search_norm(spelling)) || '%%' AS p
+  FROM (VALUES (%(phrase)s), (prks.search_dj(%(phrase)s))) AS spellings(spelling)
   WHERE %(phrase)s <> ''
 ),
 -- Which Works a query finds is unchanged from Phase 1 (L-S-1): a full-text
@@ -124,9 +134,11 @@ found AS (
 -- Each token on its own: its prefix query and its substring needle.
 token AS (
   SELECT i,
-         to_tsquery('prks.prks_search'::regconfig, prks.tsquery_prefix(prks.search_fold(t))) AS tq,
+         to_tsquery('prks.prks_search'::regconfig,
+                    prks.tsquery_prefix(prks.search_fold(t)) || ' | ' || prks.tsquery_prefix(prks.search_dj(t))) AS tq,
          CASE WHEN prks.search_token(t) <> ''
-              THEN '%%' || prks.like_escape(prks.search_token(t)) || '%%' END AS needle
+              THEN ARRAY['%%' || prks.like_escape(prks.search_token(t)) || '%%',
+                         '%%' || prks.like_escape(prks.search_token(prks.search_dj(t))) || '%%'] END AS needle
   FROM terms
 ),
 -- A token's weight is the best field it matches in, counted once however
@@ -135,11 +147,11 @@ token_weight AS (
   SELECT f.work_id, k.i,
          CASE WHEN ts_filter(s.doc, '{a}') @@ k.tq THEN 1.0
               WHEN ts_filter(s.doc, '{b}') @@ k.tq THEN 0.9
-              WHEN s.title_norm LIKE k.needle THEN 0.8
-              WHEN s.people_norm LIKE k.needle THEN 0.6
+              WHEN s.title_norm LIKE ANY (k.needle) THEN 0.8
+              WHEN s.people_norm LIKE ANY (k.needle) THEN 0.6
               WHEN ts_filter(s.doc, '{c}') @@ k.tq THEN 0.4
               WHEN ts_filter(s.doc, '{d}') @@ k.tq THEN 0.2
-              WHEN s.text_norm LIKE k.needle THEN 0.15
+              WHEN s.text_norm LIKE ANY (k.needle) THEN 0.15
               ELSE 0.0 END AS w
   FROM found f
   JOIN derived.work_search s ON s.library_id = %(library_id)s AND s.work_id = f.work_id
@@ -151,7 +163,7 @@ base AS (
 scored AS (
   SELECT b.work_id,
          b.w
-         + 0.3 * ext.similarity(s.title_norm, prks.search_norm(%(phrase)s)) AS score,
+         + 0.3 * ext.similarity(split_part(s.title_norm, E'\n', 1), prks.search_norm(%(phrase)s)) AS score,
          ts_rank_cd(s.doc, q.query, 32) AS density
   FROM base b
   JOIN derived.work_search s ON s.library_id = %(library_id)s AND s.work_id = b.work_id
@@ -176,10 +188,13 @@ def keyword_work_ids(scope: LibraryScope, text: str) -> list[str]:
 # A whole-string filter keeps punctuation on both sides (§8.3): the needle is
 # search_norm of the trimmed filter, escaped after folding.
 _AUTHOR_SQL: LiteralString = r"""
-WITH needle AS (SELECT '%%' || prks.like_escape(prks.search_norm(%(author)s)) || '%%' AS p)
+WITH needle AS (
+  SELECT '%%' || prks.like_escape(prks.search_norm(spelling)) || '%%' AS p
+  FROM (VALUES (%(author)s), (prks.search_dj(%(author)s))) AS spellings(spelling)
+)
 SELECT w.id AS work_id
 FROM prks.works w, needle
-WHERE w.library_id = %(library_id)s AND prks.search_norm(w.author_text) LIKE needle.p ESCAPE '\'
+WHERE w.library_id = %(library_id)s AND prks.search_spellings(w.author_text) LIKE needle.p ESCAPE '\'
 UNION
 SELECT s.work_id
 FROM derived.work_search s, needle
@@ -205,13 +220,17 @@ def author_work_ids(scope: LibraryScope, author: str) -> list[str]:
 # displayed publisher has the identity key of one of that record's labels.
 # The identity key collapses spaces, so labels that are the same name match alike.
 _PUBLISHER_SQL: LiteralString = r"""
-WITH needle AS (SELECT '%%' || prks.like_escape(prks.search_norm(prks.identity_key(%(publisher)s))) || '%%' AS p),
+WITH needle AS (
+  SELECT array_agg('%%' || prks.like_escape(prks.search_norm(spelling)) || '%%') AS p
+  FROM (VALUES (prks.identity_key(%(publisher)s)),
+               (prks.search_dj(prks.identity_key(%(publisher)s)))) AS spellings(spelling)
+),
 named AS (
   SELECT p.id FROM prks.publishers p, needle
-  WHERE p.library_id = %(library_id)s AND prks.search_norm(prks.identity_key(p.name)) LIKE needle.p ESCAPE '\'
+  WHERE p.library_id = %(library_id)s AND prks.search_spellings(prks.identity_key(p.name)) LIKE ANY (needle.p)
   UNION
   SELECT a.publisher_id FROM prks.publisher_aliases a, needle
-  WHERE a.library_id = %(library_id)s AND prks.search_norm(prks.identity_key(a.alias)) LIKE needle.p ESCAPE '\'
+  WHERE a.library_id = %(library_id)s AND prks.search_spellings(prks.identity_key(a.alias)) LIKE ANY (needle.p)
 ),
 labels AS (
   SELECT k.key FROM prks.publisher_keys k
@@ -222,7 +241,7 @@ FROM prks.works w
 JOIN prks.manifestations m ON m.library_id = w.library_id AND m.id = w.primary_manifestation_id
 CROSS JOIN needle
 WHERE w.library_id = %(library_id)s
-  AND (prks.search_norm(prks.identity_key(m.publisher)) LIKE needle.p ESCAPE '\'
+  AND (prks.search_spellings(prks.identity_key(m.publisher)) LIKE ANY (needle.p)
        OR prks.identity_key(m.publisher) IN (SELECT key FROM labels))
 """
 

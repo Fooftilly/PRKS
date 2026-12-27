@@ -3,7 +3,7 @@ import { t } from '../../i18n'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
-import { nameFilterKey } from '../name-filter'
+import { keyHas, keyIs, nameFilterKey } from '../name-filter'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksDisclosureButton from '../../components/PrksDisclosureButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -58,8 +58,8 @@ const links = computed(() => {
   const partial: typeof edges = []
   for (const edge of edges) {
     const fields = [records.value.get(edge.source)?.label ?? '', records.value.get(edge.target)?.label ?? '', edge.label].map(nameFilterKey)
-    if (fields.includes(query.value)) exact.push(edge)
-    else if (words.every(word => fields.some(field => field.includes(word)))) partial.push(edge)
+    if (fields.some(field => keyIs(field, query.value))) exact.push(edge)
+    else if (words.every(word => fields.some(field => keyHas(field, word)))) partial.push(edge)
   }
   return exact.concat(partial)
 })

@@ -5,7 +5,7 @@ import { roleLabel } from '../../domain/labels'
 import { computed, inject } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import { matchingExcerpt } from '../../research-index/matchingExcerpt'
-import { nameFilterKey } from '../name-filter'
+import { keyHas, keyIs, keyStarts, nameFilterKey, nameHasWords } from '../name-filter'
 import { PEOPLE_LIBRARY_FILTER_KEY, useStoredFilter } from '../stored-filter'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
@@ -42,14 +42,15 @@ const shown = computed(() => {
   const rows = rolePeople.value.flatMap(person => {
     const name = nameFilterKey(`${person.firstName} ${person.lastName}`)
     const alias = matchingAlias(person, q)
-    const inBio = !!q && nameFilterKey(person.about).includes(q)
+    const inBio = !!q && keyHas(nameFilterKey(person.about), q)
     const roles = visibleRoles(person)
     // Match both stored roles and their translated labels, including the active role.
-    if (q && !name.includes(q) && !alias && !inBio &&
-        !person.roles.some(role => nameFilterKey(role).includes(q) || nameFilterKey(roleLabel(role)).includes(q)) &&
-        !person.groups.some(group => nameFilterKey(group.name).includes(q))) return []
+    const named = keyHas(name, q) || nameHasWords(`${person.firstName} ${person.lastName}`, query.value)
+    if (q && !named && !alias && !inBio &&
+        !person.roles.some(role => keyHas(nameFilterKey(role), q) || keyHas(nameFilterKey(roleLabel(role)), q)) &&
+        !person.groups.some(group => keyHas(nameFilterKey(group.name), q))) return []
 
-    const rank = !q || name === q ? 0 : name.startsWith(q) ? 1 : name.includes(q) ? 2 : alias ? 3 : 4
+    const rank = !q || keyIs(name, q) ? 0 : keyStarts(name, q) ? 1 : named ? 2 : alias ? 3 : 4
     const excerpt = inBio && rank === 4 ? matchingExcerpt(person.about, query.value) : ''
     return [{ person, alias, roles, rank, about: excerpt || preview(person.about), excerpt }]
   })
@@ -87,8 +88,11 @@ function groupHref(id: string): string {
 }
 
 function matchingAlias(person: PersonIndexItem, q: string): string | undefined {
-  if (!q || nameFilterKey(`${person.firstName} ${person.lastName}`).includes(q)) return
-  return person.aliases.split(',').map(alias => alias.trim()).find(alias => nameFilterKey(alias).includes(q))
+  const name = `${person.firstName} ${person.lastName}`
+  if (!q || keyHas(nameFilterKey(name), q)) return
+  const aliases = person.aliases.split(',').map(alias => alias.trim())
+  return aliases.find(alias => keyHas(nameFilterKey(alias), q))
+    ?? (nameHasWords(name, query.value) ? undefined : aliases.find(alias => nameHasWords(alias, query.value)))
 }
 
 function openMatch(): void {

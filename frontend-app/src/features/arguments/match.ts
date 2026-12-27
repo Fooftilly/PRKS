@@ -1,5 +1,5 @@
 import { rankNames } from '../../research-index/rankNames'
-import { nameFilterKey } from '../name-filter'
+import { keyHas, nameFilterKey } from '../name-filter'
 import { matchingExcerpt } from '../../research-index/matchingExcerpt'
 import { t, type PlainMessageKey } from '../../i18n'
 import type { ArgumentIndexItem, ArgumentKind, ArgumentKindFilter } from './types'
@@ -11,14 +11,14 @@ type ArgumentHit =
 // Match only loaded fields. Rendering an excerpt must never decide membership.
 function findArgumentHit(item: ArgumentIndexItem, query: string): ArgumentHit | undefined {
   const key = nameFilterKey(query)
-  if (!key || nameFilterKey(item.name).includes(key) || nameFilterKey(item.kind).includes(key)) {
+  if (!key || keyHas(nameFilterKey(item.name), key) || keyHas(nameFilterKey(item.kind), key)) {
     return { field: 'visible' }
   }
-  const target = item.targets.find(target => nameFilterKey(target.name).includes(key))
+  const target = item.targets.find(target => keyHas(nameFilterKey(target.name), key))
   if (target) return { field: 'target', text: target.name }
-  const source = item.sources.find(source => nameFilterKey(source.work_title).includes(key))
+  const source = item.sources.find(source => keyHas(nameFilterKey(source.work_title), key))
   if (source) return { field: 'source', text: source.work_title }
-  if (nameFilterKey(item.main_text).includes(key)) return { field: 'body', text: item.main_text }
+  if (keyHas(nameFilterKey(item.main_text), key)) return { field: 'body', text: item.main_text }
 }
 
 export function matchArgumentIndexItem(item: ArgumentIndexItem, query: string): boolean {

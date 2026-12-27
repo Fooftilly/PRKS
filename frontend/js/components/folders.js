@@ -49,10 +49,10 @@ function prksFolderChoices(rows, excluded) {
         }
         const groups = [[], [], [], [], []];
         for (const item of choices) {
-            if (item.name === query) groups[prksSameSpelling(item.title, raw) ? 0 : 1].push(item);
-            else if (item.name.startsWith(query)) groups[2].push(item);
-            else if (item.name.includes(query)) groups[3].push(item);
-            else if (item.ancestor.includes(query) || (item.ancestor + ' → ' + item.name).includes(query)) groups[4].push(item);
+            if (prksKeyIs(item.name, query)) groups[prksSameSpelling(item.title, raw) ? 0 : 1].push(item);
+            else if (prksKeyStarts(item.name, query)) groups[2].push(item);
+            else if (prksKeyHas(item.name, query)) groups[3].push(item);
+            else if (prksKeyHas(item.ancestor, query) || prksKeyHas(item.ancestor + ' → ' + item.name, query)) groups[4].push(item);
         }
         return groups.flat().slice(0, limit);
     };

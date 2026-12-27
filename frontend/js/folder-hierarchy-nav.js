@@ -263,10 +263,10 @@
     }
 
     function filterMatchRank(titleLower, pathLower, q) {
-        if (titleLower === q) return 0;
-        if (titleLower.indexOf(q) === 0) return 1;
-        if (titleLower.indexOf(q) !== -1) return 2;
-        if (pathLower.indexOf(q) !== -1) return 3;
+        if (root.prksKeyIs(titleLower, q)) return 0;
+        if (root.prksKeyStarts(titleLower, q)) return 1;
+        if (root.prksKeyHas(titleLower, q)) return 2;
+        if (root.prksKeyHas(pathLower, q)) return 3;
         return 4;
     }
 

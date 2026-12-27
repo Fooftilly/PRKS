@@ -9,7 +9,7 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
-import { nameFilterKey } from '../name-filter'
+import { keyHas, nameFilterKey } from '../name-filter'
 import PrksState from '../../components/PrksState.vue'
 import { t, type LiveText } from '../../i18n'
 import { usePendingAction } from '../../route-surface/pending-action'
@@ -35,7 +35,7 @@ const matches = computed(() => {
   if (!filter.value.trim()) return rows.value
   const needle = nameFilterKey(filter.value.trim())
   return rows.value.filter(row =>
-    nameFilterKey(row.name).includes(needle) || nameFilterKey(row.summary).includes(needle),
+    keyHas(nameFilterKey(row.name), needle) || keyHas(nameFilterKey(row.summary), needle),
   )
 })
 

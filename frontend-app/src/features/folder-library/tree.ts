@@ -1,6 +1,6 @@
 import { t } from '../../i18n'
 import { hierarchyAround, placeInHierarchy, type Hierarchy } from '../hierarchy'
-import { nameFilterKey, similarNames } from '../name-filter'
+import { keyHas, nameFilterKey, nameHasWords, similarNames } from '../name-filter'
 import type { FolderRow } from './types'
 
 /** One visible folder-tree row. Children are indexed once per build. */
@@ -62,7 +62,8 @@ function placeFolders(folders: readonly FolderRow[]): Hierarchy<FolderRow> {
 function titleMatches(folders: readonly FolderRow[], query: string): FolderRow[] | null {
   if (!query.trim()) return null
   const needle = nameFilterKey(query)
-  return folders.filter((folder) => nameFilterKey(String(folder.title || '')).includes(needle))
+  return folders.filter((folder) => keyHas(nameFilterKey(String(folder.title || '')), needle)
+    || nameHasWords(String(folder.title || ''), query))
 }
 
 export function buildFolderTree(

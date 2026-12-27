@@ -59,6 +59,10 @@ interface PrksClassicGlobals {
   prksNormalizeConceptKey?: (text: string) => string
   prksCanonicalConceptName: (text: string) => string
   prksNameFilterKey: (text: string) => string
+  prksKeySpellings: (key: string) => string[]
+  prksKeyHas: (key: string, needle: string) => boolean
+  prksKeyStarts: (key: string, needle: string) => boolean
+  prksKeyIs: (key: string, needle: string) => boolean
   prksSameSpelling: (a: string, b: string) => boolean
   prksNameHasWords: (name: string, query: string) => boolean
   prksNameDistance: (name: string, query: string) => number

@@ -11,6 +11,19 @@ export function nameFilterKey(value: string): string {
   return window.prksNameFilterKey(value)
 }
 
+/** Compare two filter keys: "đ" is the same as "d" and as "dj". */
+export function keyHas(key: string, needle: string): boolean {
+  return window.prksKeyHas(key, needle)
+}
+
+export function keyStarts(key: string, needle: string): boolean {
+  return window.prksKeyStarts(key, needle)
+}
+
+export function keyIs(key: string, needle: string): boolean {
+  return window.prksKeyIs(key, needle)
+}
+
 /** Whether two texts are one name to the server, which keeps "Skola" apart from "Škola". */
 export function sameSpelling(a: string, b: string): boolean {
   return window.prksSameSpelling(a, b)
@@ -46,9 +59,9 @@ export function indexName(name: string, aliases: readonly string[]) {
 
 /** Exact name, name prefix, other name hit, then a hit elsewhere in the record. */
 export function nameRank(nameKey: string, needle: string): number {
-  if (nameKey === needle) return 0
-  if (nameKey.startsWith(needle)) return 1
-  return nameKey.includes(needle) ? 2 : 3
+  if (keyIs(nameKey, needle)) return 0
+  if (keyStarts(nameKey, needle)) return 1
+  return keyHas(nameKey, needle) ? 2 : 3
 }
 
 /** Match the loaded directory in server order. Explain hits on alternate spellings. */
@@ -57,11 +70,11 @@ export function filterNames<Row extends IndexedName>(rows: readonly Row[], query
   const matches: { row: Row; matchedAlias?: string }[] = []
   for (const row of rows) {
     if (row.id === excludeId) continue
-    if (!needle || row.nameKey.includes(needle)) {
+    if (!needle || keyHas(row.nameKey, needle)) {
       matches.push({ row })
       continue
     }
-    const index = row.aliasKeys.findIndex(key => key.includes(needle))
+    const index = row.aliasKeys.findIndex(key => keyHas(key, needle))
     if (index !== -1) matches.push({ row, matchedAlias: row.aliases[index] })
   }
   return { needle, matches }

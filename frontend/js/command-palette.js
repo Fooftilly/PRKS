@@ -558,13 +558,14 @@
     function scoreText(text, q) {
         const t = normalizeQuery(text);
         if (!q || !t) return 0;
-        if (t === q) return 1000;
-        if (t.startsWith(q)) return 800;
+        if (root.prksKeyIs(t, q)) return 1000;
+        if (root.prksKeyStarts(t, q)) return 800;
         const words = t.split(' ');
         for (let i = 0; i < words.length; i++) {
-            if (words[i].startsWith(q)) return 600;
+            if (root.prksKeyStarts(words[i], q)) return 600;
         }
-        if (t.indexOf(q) >= 0) return 400;
+        if (root.prksKeyHas(t, q)) return 400;
+        if (root.prksNameHasWords(text, q)) return 350;
         return 0;
     }
 
@@ -576,8 +577,8 @@
         for (let i = 0; i < kws.length; i++) {
             const t = normalizeQuery(kws[i]);
             if (!t) continue;
-            if (t.startsWith(q)) kwScore = Math.max(kwScore, 300);
-            else if (t.indexOf(q) >= 0) kwScore = Math.max(kwScore, 100);
+            if (root.prksKeyStarts(t, q)) kwScore = Math.max(kwScore, 300);
+            else if (root.prksKeyHas(t, q)) kwScore = Math.max(kwScore, 100);
         }
         return Math.max(labelScore, kwScore);
     }
@@ -1329,7 +1330,7 @@
         const exact = [];
         const related = [];
         for (const row of entities) {
-            if (normalizeQuery(row.label) === q) exact.push(row);
+            if (root.prksKeyIs(normalizeQuery(row.label), q)) exact.push(row);
             else related.push(row);
         }
         take(root.prksSpelledFirst(exact, qRaw, function (row) { return row.label; }), budget);

@@ -4,7 +4,7 @@ import I18nText from '../../i18n/I18nText'
 import { computed, ref, useId, watch } from 'vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
-import { nameFilterKey } from '../name-filter'
+import { keyHas, nameFilterKey } from '../name-filter'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { PrksApiError, serverExplanation } from '../../api/http'
@@ -70,7 +70,7 @@ const results = computed(() => {
   const entries = (loaded.value?.preview.entries ?? [])
     .filter(entry => !onlyNew.value || standing(entry) === 'fresh' || conflicts.value.has(entry.number))
   if (!query.value) return entries
-  return entries.filter(entry => entryKeys.value.get(entry.number)?.some(key => key.includes(query.value)))
+  return entries.filter(entry => entryKeys.value.get(entry.number)?.some(key => keyHas(key, query.value)))
 })
 const importable = computed(() => results.value.filter(entry => !blocked(entry)))
 const fresh = computed(() => importable.value.filter(entry => standing(entry) === 'fresh'))

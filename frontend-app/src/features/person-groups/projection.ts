@@ -1,6 +1,6 @@
 import { t } from '../../i18n'
 import { hierarchyAround, placeInHierarchy, type Hierarchy } from '../hierarchy'
-import { nameFilterKey } from '../name-filter'
+import { keyHas, nameFilterKey } from '../name-filter'
 import type {
   PersonGroupChildItem,
   PersonGroupDetail,
@@ -198,7 +198,7 @@ export function buildGroupTree(
   expandedIds: ReadonlySet<string>,
 ): GroupTreeView {
   const q = nameFilterKey(query)
-  const matches = q ? groups.filter(group => nameFilterKey(group.name).includes(q)).map(group => group.id) : []
+  const matches = q ? groups.filter(group => keyHas(nameFilterKey(group.name), q)).map(group => group.id) : []
   const placed = placeGroups(groups)
   const visible = q ? hierarchyAround(matches, placed) : null
   const filtering = visible !== null

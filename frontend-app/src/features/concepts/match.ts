@@ -1,5 +1,5 @@
 import { rankNames } from '../../research-index/rankNames'
-import { nameFilterKey } from '../name-filter'
+import { keyHas, nameFilterKey } from '../name-filter'
 import type { ConceptIndexItem } from './types'
 
 /** Client-side match over an already-loaded effective index row. No network. */
@@ -11,9 +11,9 @@ export function matchConceptIndexItem(item: ConceptIndexItem, query: string): bo
 export function matchedConceptAlias(item: ConceptIndexItem, query: string): string | undefined {
   if (!query) return ''
   const key = nameFilterKey(query)
-  if (!key || nameFilterKey(item.name).includes(key)
-    || item.parents.some(parent => nameFilterKey(parent.name).includes(key))) return ''
-  return item.aliases.find(alias => nameFilterKey(alias).includes(key))
+  if (!key || keyHas(nameFilterKey(item.name), key)
+    || item.parents.some(parent => keyHas(nameFilterKey(parent.name), key))) return ''
+  return item.aliases.find(alias => keyHas(nameFilterKey(alias), key))
 }
 
 export function filterConceptIndexItems(

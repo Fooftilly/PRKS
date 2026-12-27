@@ -9,6 +9,11 @@ describe('matching passage', () => {
     ['œuvre parfaite x̌ été', 'ete', 'été'],
     ['Große Straße', 'strasse', 'Straße'],
     ['Свест и језик', 'језик', 'језик'],
+    ['Свест и језик', 'jezik', 'језик'],
+    ['Đurđevdan i Đorđe', 'djordje', 'Đorđe'],
+    ['Đurđevdan i Đorđe', 'dorde', 'Đorđe'],
+    ['Pismo za Djordja', 'đorđ', 'Djordj'],
+    ['Њежна љубав', 'ljubav', 'љубав'],
     ['Plain English text', 'english', 'English'],
   ])('marks the written letters in %s for %s', (text, query, hit) => {
     const range = matchRange(text, query)!
