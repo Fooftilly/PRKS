@@ -5,6 +5,7 @@ import routeSource from '../../../frontend/js/route-model.js?raw'
 import navSource from '../../../frontend/js/navigation.js?raw'
 import AppChrome from './AppChrome.vue'
 import * as projectRecords from '../features/projects/records'
+import { PEOPLE_ROLES } from '../domain/people-roles'
 import { isRecognizedRoute, parseRoute } from '../routing/route-model'
 import { activeNavHref, emptyShellChrome } from './chrome'
 import { resetSettingsNavigationForTests, settingsActiveCategory, settingsSignOutRequested } from '../features/settings/navigation'
@@ -230,6 +231,11 @@ describe('app chrome presentation', () => {
     const rail = Array.from(document.querySelectorAll('.prks-quick-nav > a'), (link) => link.textContent?.trim() ?? '')
     expect(rail.length).toBeGreaterThan(5)
     expect(rail).toEqual(order.filter((name) => rail.includes(name)))
+  })
+
+  it('lists every people role below People, in the order of the domain registry', () => {
+    const hrefs = [...document.querySelectorAll('#prks-nav-people-children a')].map((link) => link.getAttribute('href'))
+    expect(hrefs).toEqual([...PEOPLE_ROLES.map((role) => `#/people/role/${role}`), '#/people/groups'])
   })
 
   it('marks one sidebar destination from the published Main route', async () => {

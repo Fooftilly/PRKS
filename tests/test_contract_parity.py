@@ -648,7 +648,6 @@ class ContractParityTests(unittest.TestCase):
         # Sidebar role shortcuts are generated from PEOPLE_ROLES. A second
         # literal href list would be able to drift from the registry.
         catalog = read("frontend-app/src/app-shell/catalog.ts")
-        sidebar = read("frontend-app/src/app-shell/SidebarNav.vue")
         self.assertIn("from '../domain/people-roles'", catalog)
         self.assertIn("return PEOPLE_ROLES.map((role)", catalog)
         self.assertIn("href: '#/people/role/' + role", catalog)
@@ -657,9 +656,6 @@ class ContractParityTests(unittest.TestCase):
             r"href:\s*'#/people/role/[A-Za-z]+'",
             "sidebar catalog must not hard-code people-role hrefs",
         )
-        self.assertIn("const peopleChildren = [...peopleRoleLinks(), GROUP_LINK]", sidebar)
-        self.assertIn('v-for="child in peopleChildren"', sidebar)
-        self.assertIn(':href="link.href"', read("frontend-app/src/app-shell/SidebarLink.vue"))
 
         palette_active = active_js_source(read("frontend/js/command-palette.js"))
         palette_hrefs = re.findall(
