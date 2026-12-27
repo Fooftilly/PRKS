@@ -38,6 +38,8 @@ const failure = shallowRef<LiveText>(NO_TEXT)
 const done = shallowRef<LiveText>(NO_TEXT)
 const list = useTemplateRef('list')
 let reading: AbortController | null = null
+/** Another value for each opening: an answer to an earlier one must not change this one. */
+let opening = 0
 
 const matches = computed(() => (show.value === 'missing' ? missing.value : listed.value)
   .filter((entry) => !query.value.trim() || nameHasWords(entry.title, query.value)))
@@ -60,9 +62,10 @@ watch([query, show], () => {
 async function read(): Promise<void> {
   reading?.abort()
   const request = reading = new AbortController()
+  const token = restoreSession.token
   if (!entries.value.length) phase.value = 'reading'
   try {
-    const found = await readBackupEntries(restoreSession.token, request.signal)
+    const found = await readBackupEntries(token, request.signal)
     if (reading !== request) return
     entries.value = byKindAndTitle(found)
     chosen.value = new Set([...chosen.value].filter((key) => byKey.value.get(key)?.state === 'missing'))
@@ -71,13 +74,13 @@ async function read(): Promise<void> {
     if (reading !== request) return
     entries.value = []
     phase.value = 'failed'
-    explain(error, () => t('settings.bringBack.readFailed'))
+    explain(error, token, () => t('settings.bringBack.readFailed'))
   }
 }
 
-function explain(error: unknown, otherwise: LiveText): void {
+function explain(error: unknown, token: string, otherwise: LiveText): void {
   if (['unknown_token', 'staged_lost'].includes(backupRefusal(error))) {
-    restoreSession.token = ''
+    if (restoreSession.token === token) restoreSession.token = ''
     entries.value = []
     phase.value = 'failed'
     failure.value = () => t('settings.bringBack.lost')
@@ -111,23 +114,33 @@ async function showMore(): Promise<void> {
   list.value?.querySelectorAll<HTMLInputElement>('li')[next]?.querySelector('input')?.focus()
 }
 
+function refreshPages(): void {
+  window.prksOfflineMarkRecordsAdded?.()
+  void queryClient.invalidateQueries()
+  window.prksRefreshOpenPages?.()
+}
+
 async function submit(): Promise<void> {
   if (busy.value || !chosenEntries.value.length) return
   busy.value = true
   failure.value = done.value = NO_TEXT
   const token = restoreSession.token
+  const own = opening
   try {
     const added = await withStepUp(() => bringBackEntries(token, chosenEntries.value))
+    refreshPages()
+    if (own !== opening) return
     chosen.value = new Set()
     done.value = () => t('settings.bringBack.done', { entries: countsText(added) })
-    void queryClient.invalidateQueries()
-    window.prksRefreshOpenPages?.()
   } catch (error) {
-    if (stepUpFailure(error)) explain(error, NO_TEXT)
-    else if (outcomeUnknown(error)) failure.value = () => t('settings.bringBack.unconfirmed')
-    else explain(error, () => t('settings.bringBack.failed'))
+    const unknown = !stepUpFailure(error) && outcomeUnknown(error)
+    if (unknown) refreshPages()
+    if (own !== opening) return
+    if (unknown) failure.value = () => t('settings.bringBack.unconfirmed')
+    else explain(error, token, () => t('settings.bringBack.failed'))
   }
   if (restoreSession.token) await read()
+  if (own !== opening) return
   busy.value = false
   await nextTick()
   if (document.activeElement === document.body) focusField('prks-bring-back-search')
@@ -135,6 +148,8 @@ async function submit(): Promise<void> {
 
 useDialogLifecycle({
   opened: () => {
+    opening += 1
+    busy.value = false
     entries.value = []
     chosen.value = new Set()
     query.value = ''
@@ -144,6 +159,7 @@ useDialogLifecycle({
     void read()
   },
   closed: () => {
+    opening += 1
     reading?.abort()
     reading = null
     entries.value = []

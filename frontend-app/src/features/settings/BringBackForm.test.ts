@@ -52,6 +52,7 @@ beforeEach(async () => {
     return answers[path.split('/').pop()!]!()
   }))
   window.prksRefreshOpenPages = vi.fn()
+  window.prksOfflineMarkRecordsAdded = vi.fn()
   restoreSession.token = 'uploaded'
   wrapper = mount(SettingsDialogs, {
     attachTo: document.body, global: { plugins: [[VueQueryPlugin, { queryClient: createPrksQueryClient() }]] },
@@ -64,6 +65,7 @@ afterEach(() => {
   hideDialogs()
   restoreSession.token = ''
   delete window.prksRefreshOpenPages
+  delete window.prksOfflineMarkRecordsAdded
   vi.unstubAllGlobals()
 })
 
@@ -99,6 +101,7 @@ it('brings the choice back, says so, and reads the list and the open pages again
   expect(by('done').text()).toBe('Back in your library: 1 file, 1 person, and 1 tag.')
   expect(wrapper.text()).toContain('Nothing is missing.')
   expect(window.prksRefreshOpenPages).toHaveBeenCalledOnce()
+  expect(window.prksOfflineMarkRecordsAdded).toHaveBeenCalledOnce()
 })
 
 it('selects every match, not only the rows on screen', async () => {
@@ -134,6 +137,7 @@ it('says that the answer was lost instead of that nothing was added', async () =
   await by('submit').trigger('click')
   await flushPromises()
   expect(by('failure').text()).toBe('PRKS did not answer. The list shows what is in your library now.')
+  expect(window.prksOfflineMarkRecordsAdded).toHaveBeenCalledOnce()
 })
 
 it('asks for the file again once the upload is gone, and offers a retry for another failure', async () => {
@@ -146,4 +150,27 @@ it('asks for the file again once the upload is gone, and offers a retry for anot
   expect(by('failure').text()).toContain('verify the file again')
   expect(restoreSession.token).toBe('')
   expect(wrapper.find('#prks-bring-back-retry').exists()).toBe(false)
+})
+
+it.each([
+  ['a refusal', () => json({ error: 'Gone.', reason: 'unknown_token' }, 400), 0],
+  ['a success', () => json({ added: { work: 1 } }), 1],
+])('keeps another verified backup when %s arrives after the dialog closed', async (_name, answer, refreshed) => {
+  let arrive = (_response: Response) => {}
+  const late = new Promise<Response>((resolve) => { arrive = resolve })
+  answers['bring-back'] = () => late as unknown as Response
+  await boxes()[0]!.setValue(true)
+  await by('submit').trigger('click')
+  hideDialogs()
+  restoreSession.token = 'another'
+  await open()
+  await boxes()[1]!.setValue(true)
+  arrive(answer())
+  await flushPromises()
+  expect(restoreSession.token).toBe('another')
+  expect(titles()).toHaveLength(3)
+  expect(boxes()[1]!.element.checked).toBe(true)
+  expect(wrapper.find('#prks-bring-back-failure').exists()).toBe(false)
+  expect(wrapper.find('#prks-bring-back-done').exists()).toBe(false)
+  expect(window.prksOfflineMarkRecordsAdded).toHaveBeenCalledTimes(refreshed)
 })

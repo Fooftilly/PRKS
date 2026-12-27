@@ -154,6 +154,7 @@ interface PrksClassicGlobals {
   prksOfflineClearCache?: () => Promise<boolean>
   prksStartBackupProgress?: (signal: AbortSignal) => Promise<ReadableStreamDefaultReader<Uint8Array>>
   prksRefreshOpenPages?: () => void
+  prksOfflineMarkRecordsAdded?: () => void
   prksStageBackup?: (file: File) => Promise<{
     token?: string
     summary?: Record<string, unknown>
