@@ -5,6 +5,7 @@ import glob
 import os
 import re
 import unittest
+from pathlib import Path
 
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _CSS = os.path.join(_PROJECT_DIR, "frontend", "css", "style.css")
@@ -131,6 +132,19 @@ class DesignSystemContractTests(unittest.TestCase):
             path for path, css in _stylesheets().items() if re.search(r"@media[^{]*(?<!any-)\(pointer: coarse\)", css)
         ]
         self.assertEqual(primary_only, [], "a mouse-first touchscreen needs (any-pointer: coarse)")
+
+    def test_shortcut_letters_come_from_the_shared_function(self):
+        direct = re.compile(
+            r"""\.key(?:\.to(?:Lower|Upper)Case\(\))?\s*[!=]==?\s*['"][a-z]['"]|@key(?:down|up)[a-z.]*\.[a-z]="""
+            r"""|\bcode\s*[!=]==?\s*['"]Key[A-Z]""", re.IGNORECASE)
+        found = [
+            str(path.relative_to(_PROJECT_DIR))
+            for folder in (_FRONTEND_JS, _FRONTEND_APP_SRC, _PDF_VIEWER_SRC)
+            for path in Path(folder).rglob("*")
+            if path.suffix in {".js", ".ts", ".tsx", ".vue"} and not path.name.endswith(".test.ts")
+            and direct.search(path.read_text(encoding="utf-8"))
+        ]
+        self.assertEqual(found, [], "use prksShortcutLetter(event)")
 
     def test_inline_style_policy(self):
         violations = []

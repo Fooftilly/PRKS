@@ -218,6 +218,17 @@ def tearDownModule():
         _BROWSER = None
 
 
+def press_cyrillic(page, key, code):
+    """Ctrl and a letter key, as Chrome reports them for a Cyrillic layout."""
+    session = page.context.new_cdp_session(page)
+    try:
+        for kind in ("rawKeyDown", "keyUp"):
+            session.send("Input.dispatchKeyEvent", {
+                "type": kind, "key": key, "code": code, "modifiers": 2, "windowsVirtualKeyCode": ord(code[-1])})
+    finally:
+        session.detach()
+
+
 class _BrowserE2E(unittest.TestCase):
     def _start_app(self, seed_fn=seed_library, *, install_clock=False):
         server = AppServer(seed_fn=seed_fn)
@@ -380,7 +391,7 @@ class AppShellAndNavigationTests(_BrowserE2E):
         page.keyboard.press("?")
         page.keyboard.press("/")
         self.assertTrue(opener.evaluate("el => el === document.activeElement"))
-        page.keyboard.press("Control+k")
+        press_cyrillic(page, "к", "KeyK")
         page.locator("#prks-command-palette-input").fill("keyboard shortcuts")
         page.locator('[role="option"][aria-selected="true"]', has_text="Keyboard shortcuts").wait_for()
         page.keyboard.press("Enter")
@@ -5169,7 +5180,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
             window.prksWorkspaceApplyRestoredFocus(tile.getAttribute('data-prks-tab-id'));
         }""")
         self.assertTrue(page.evaluate("() => document.activeElement.matches('.prks-tile')"))
-        page.keyboard.press("Control+f")
+        press_cyrillic(page, "ф", "KeyF")
         query = page.locator('[data-prks-role="pdf-viewer"] [data-prks-role="pdf-search-query"]')
         query.wait_for(state="visible")
         self._assert_pdf_shown(page)

@@ -86,7 +86,7 @@ function preview(returnFocus: HTMLElement): boolean {
 }
 
 function onPreviewKey(event: KeyboardEvent): void {
-  if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return
+  if (window.prksShortcutLetter?.(event) !== 'p' || event.metaKey || event.ctrlKey || event.altKey || event.repeat) return
   const link = card.value?.querySelector<HTMLElement>('.work-card__link')
   if (link && preview(link)) event.preventDefault()
 }
@@ -99,7 +99,7 @@ function onPreviewKey(event: KeyboardEvent): void {
     :data-work-id="workId"
     :data-prks-route="href || undefined"
     data-prks-middleclick-nav="1"
-    @keydown.p="onPreviewKey"
+    @keydown="onPreviewKey"
   >
     <a v-if="href" class="work-card__link" :href="href" :data-prks-record-title="title" :aria-label="title" :aria-description="options.timestamp ? subtitle : undefined" :aria-keyshortcuts="thumbSrc ? 'P' : undefined">
       <div

@@ -1,3 +1,4 @@
+import '../../../frontend/js/shortcut-letter.js'
 import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import PrksWorkCard from './PrksWorkCard.vue'
@@ -288,7 +289,7 @@ describe('PrksWorkCard preview', () => {
     expect(link.attributes('aria-keyshortcuts')).toBe('P')
     await link.trigger('keydown', { key: 'p', ctrlKey: true })
     expect(openModal).toHaveBeenCalledTimes(1)
-    await link.trigger('keydown', { key: 'p' })
+    await link.trigger('keydown', { key: 'п', code: 'KeyP' })
     expect(openModal).toHaveBeenLastCalledWith('work-preview-modal', { returnFocus: link.element })
   })
 

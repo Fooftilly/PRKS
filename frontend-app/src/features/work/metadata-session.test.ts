@@ -1,3 +1,4 @@
+import '../../../../frontend/js/shortcut-letter.js'
 import { nextTick } from 'vue'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import docTypesSource from '../../../../frontend/js/doc-types.js?raw'
