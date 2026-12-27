@@ -1,6 +1,7 @@
 import { computed, shallowRef } from 'vue'
 import { t } from '../../i18n'
 import { pageLeaveGuard } from '../../lifecycle/page-leave-guard'
+import { isDialogDirty, openEditDialog } from '../../modal/dialogs'
 import { applyNotesRole, hasUnsavedNotes } from './notes-reading'
 
 /** A change that left the queue because the account can only read the Library. */
@@ -39,11 +40,23 @@ interface Pane {
  * Every open pane follows the role: note editors, PDF tools, then the page
  * itself, without the changes that left the queue. A page with typed text that
  * was never saved stays as it is, because a new render would drop that text.
+ * So does a form in a dialog; an untouched one closes.
  * The page of a tab that is not on screen loads again when the tab is chosen.
  */
 async function applyToPanes(refresh: boolean): Promise<void> {
   const renders: unknown[] = []
   let unsaved = false
+  if (refresh && readOnly.value) {
+    // New Playlist can cover New File, which is then the open one.
+    let open = openEditDialog()
+    while (open && !isDialogDirty(open)) {
+      window.closeModals?.()
+      const under = openEditDialog()
+      if (under === open) break
+      open = under
+    }
+    unsaved = !!open
+  }
   window.prksForEachLiveTabContext?.((pane) => {
     const ctx = pane as Pane
     const typed = pageLeaveGuard().unsaved(String(ctx.tabId ?? ''))

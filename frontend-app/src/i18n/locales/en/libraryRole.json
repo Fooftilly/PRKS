@@ -12,7 +12,7 @@
   },
   "unsaved": {
     "title": "Your text is not saved",
-    "message": "You can only read this library now. The text you typed on the open page cannot be saved. Copy it before you leave the page."
+    "message": "You can only read this library now. The text you typed cannot be saved. Copy it before you leave this page."
   },
   "held": {
     "open_one": "{{count}} change on hold",

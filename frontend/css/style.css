@@ -330,6 +330,7 @@ body {
  * or match a selector here; ReaderRoleTests walks the main pages. */
 [data-prks-read-only] :is(
     [data-prks-edit],
+    [data-prks-edit-dialog] :is(.prks-btn--primary, .prks-btn--danger),
     [data-prks-role$="-mutation-control"],
     [data-prks-role$="-edit-control"],
     [data-prks-role$="-create-control"],

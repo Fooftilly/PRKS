@@ -25,6 +25,7 @@ const savedViewTitle = computed(() => savedViewRef.value?.title ?? '')
     window.prksModalHost. Settings keeps its classic shell.
   -->
   <ModalDialog
+    edits
     id="work-modal"
     :title="t('createForms.title.newFile')"
     dialog-class="modal-wide modal--create-file"
@@ -33,19 +34,20 @@ const savedViewTitle = computed(() => savedViewRef.value?.title ?? '')
   >
     <NewFileForm />
   </ModalDialog>
-  <ModalDialog id="folder-modal" dialog-class="modal--create-record" title-icon="folder" :title="t('createForms.title.newFolder')">
+  <ModalDialog edits id="folder-modal" dialog-class="modal--create-record" title-icon="folder" :title="t('createForms.title.newFolder')">
     <FolderCreateForm />
   </ModalDialog>
-  <ModalDialog id="playlist-modal" dialog-class="modal--create-record" title-icon="list-video" :title="t('createForms.title.newPlaylist')">
+  <ModalDialog edits id="playlist-modal" dialog-class="modal--create-record" title-icon="list-video" :title="t('createForms.title.newPlaylist')">
     <PlaylistCreateForm />
   </ModalDialog>
-  <ModalDialog id="saved-view-modal" :title="savedViewTitle">
+  <ModalDialog edits id="saved-view-modal" :title="savedViewTitle">
     <SavedViewForm ref="savedViewRef" />
   </ModalDialog>
-  <ModalDialog id="group-modal" dialog-class="modal--create-record" title-icon="users" :title="t('createForms.title.newGroup')">
+  <ModalDialog edits id="group-modal" dialog-class="modal--create-record" title-icon="users" :title="t('createForms.title.newGroup')">
     <GroupCreateForm />
   </ModalDialog>
   <ModalDialog
+    edits
     id="person-modal"
     dialog-class="modal--create-record"
     body-class="modal-body--scroll"
@@ -55,10 +57,10 @@ const savedViewTitle = computed(() => savedViewRef.value?.title ?? '')
   >
     <PersonCreateForm />
   </ModalDialog>
-  <ModalDialog id="person-template-modal" dialog-class="modal--create-record" title-icon="file-text" :title="t('createForms.title.personTemplate')">
+  <ModalDialog edits id="person-template-modal" dialog-class="modal--create-record" title-icon="file-text" :title="t('createForms.title.personTemplate')">
     <PersonTemplateForm />
   </ModalDialog>
-  <ModalDialog id="role-modal" dialog-class="modal--create-record" body-class="modal-body--scroll" title-icon="link" :title="t('createForms.title.roleLink')" with-footer>
+  <ModalDialog edits id="role-modal" dialog-class="modal--create-record" body-class="modal-body--scroll" title-icon="link" :title="t('createForms.title.roleLink')" with-footer>
     <RoleLinkForm />
   </ModalDialog>
 </template>

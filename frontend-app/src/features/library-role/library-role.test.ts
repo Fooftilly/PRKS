@@ -1,5 +1,6 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { h } from 'vue'
 import HeldChangesDialog from './HeldChangesDialog.vue'
 import LibraryRoleStatus from './LibraryRoleStatus.vue'
 import { applyNotesRole } from './notes-reading'
@@ -124,6 +125,44 @@ describe('the role of the account', () => {
     await at.become('reader')
     expect(at.pane.endEdits).toHaveBeenCalledOnce()
     expect(window.prksAlertMessage).toHaveBeenCalledOnce()
+  })
+
+  it('closes an untouched form in a dialog, and keeps one with typed text but not its save', async () => {
+    const at = page('editor')
+    const dialogs = await import('../../modal/dialogs')
+    const { default: ModalDialog } = await import('../../modal/ModalDialog.vue')
+    vi.mocked(window.closeModals!).mockImplementation(() => { dialogs.hideDialogs() })
+    const save = vi.fn()
+    const wrapper = mount(ModalDialog, {
+      props: { id: 'folder-modal', title: 'New Folder', edits: true },
+      slots: { default: () => h('input', { onKeydown: save }) },
+      attachTo: document.body,
+    })
+    mounted.push(wrapper)
+    role.registerLibraryRole(window)
+    await flushPromises()
+    const open = async () => {
+      dialogs.showDialog('folder-modal')
+      await flushPromises()
+      dialogs.captureDialogBaseline('folder-modal')
+    }
+    await open()
+    await at.become('reader')
+    expect(dialogs.dialogState.active).toBeNull()
+    expect(window.prksAlertMessage).not.toHaveBeenCalled()
+
+    await at.become('editor')
+    await open()
+    const field = wrapper.get('input')
+    await field.setValue('Typed')
+    await field.trigger('keydown', { key: 'Enter' })
+    expect(save).toHaveBeenCalledOnce()
+    await at.become('reader')
+    expect(dialogs.dialogState.active).toBe('folder-modal')
+    expect(window.prksAlertMessage).toHaveBeenCalledOnce()
+    await field.trigger('keydown', { key: 'Enter' })
+    expect(save).toHaveBeenCalledOnce()
+    expect(field.element.value).toBe('Typed')
   })
 
   it('loads the page of a hidden tab again when it is chosen, unless its note is not saved', async () => {

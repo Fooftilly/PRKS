@@ -1702,10 +1702,35 @@ class ReaderRoleTests(_AccountPages):
         title.fill("Typed by a former Editor")
         self.set_role("reader")
         self.wait_role(page, "reader")
-        page.get_by_text("The text you typed on the open page cannot be saved").wait_for()
+        page.get_by_text("The text you typed cannot be saved").wait_for()
         page.keyboard.press("Escape")
         self.assertEqual(title.input_value(), "Typed by a former Editor")
         self.assertFalse(page.locator("#save-work-metadata-btn").is_visible())
+
+    def test_an_open_dialog_closes_for_a_new_reader_and_typed_text_stays(self):
+        page = self.open_as("editor")
+        page.evaluate("() => { window.openModal('folder-modal'); }")
+        dialog = page.locator("#folder-modal")
+        page.locator("#folder-modal[data-prks-dialog-ready]").wait_for()
+        self.set_role("reader")
+        self.wait_role(page, "reader")
+        dialog.wait_for(state="hidden")
+
+        self.set_role("editor")
+        self.wait_role(page, "editor")
+        page.evaluate("() => { window.openModal('folder-modal'); }")
+        page.locator("#folder-modal[data-prks-dialog-ready]").wait_for()
+        name = page.locator("#folder-title")
+        name.fill("Typed by a former Editor")
+        self.set_role("reader")
+        self.wait_role(page, "reader")
+        page.get_by_text("The text you typed cannot be saved").wait_for()
+        page.keyboard.press("Escape")
+        self.assertEqual(name.input_value(), "Typed by a former Editor")
+        page.locator("#save-folder-btn").wait_for(state="hidden")
+        name.press("Enter")
+        self.assertTrue(dialog.is_visible())
+        self.assertEqual(name.input_value(), "Typed by a former Editor")
 
 
 class BrowserScopePdfCacheTests(unittest.TestCase):
