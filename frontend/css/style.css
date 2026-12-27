@@ -11169,7 +11169,6 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     gap: var(--space-sm);
 }
 .prks-current-option {
-    color: var(--accent-text);
     flex: none;
 }
 #work-modal.modal--create-file .form-pane {
