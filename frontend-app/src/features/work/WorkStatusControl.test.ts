@@ -85,7 +85,11 @@ it('reads what a save is measured against when it appears, but not of a file the
   expect(target.prksReadWorkMetadataState).toHaveBeenCalledTimes(1)
 })
 
-it('saves nothing once the file left the page', async () => {
+it.each([
+  ['saves it without a message', 'In Progress', 1, ''],
+  ['says that nothing was saved over a change of another device', 'Planned', 0, 'changed somewhere else'],
+])('keeps a choice when the file is left before it is saved: %s', async (_name, value, saved, text) => {
+  base = { value, revision: 4 }
   let answer: (() => void) | undefined
   target.prksObservedWorkField = () => new Promise((resolve) => { answer = () => resolve(base) })
   await wrapper.get('.work-status-shortcut').trigger('click')
@@ -93,8 +97,9 @@ it('saves nothing once the file left the page', async () => {
   wrapper.unmount()
   answer?.()
   await flushPromises()
-  expect(writes).toEqual([])
-  expect(message.text).toBe('')
+  expect(writes).toHaveLength(saved)
+  if (text) expect(message.text).toContain(text)
+  else expect(message.text).toBe('')
 })
 
 it('saves two quick choices in the order of the user', async () => {

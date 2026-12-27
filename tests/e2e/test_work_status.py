@@ -126,6 +126,19 @@ class WorkStatusTests(unittest.TestCase):
         self.synced(page)
         self.assertEqual(self.stored(server), 'In Progress')
 
+    def test_an_offline_choice_is_kept_when_the_file_is_left_at_once(self):
+        server, page, context = self.start()
+        o._wait_entity_cached(page, 'work-metadata-state', server.ids['works'][0])
+        context.set_offline(True)
+        page.locator(STATUS).click()
+        page.locator(ROW).get_by_role('button', name='Completed', exact=True).click()
+        page.evaluate("() => { prksNavigate('#/recent'); }")
+        page.locator(STATUS).wait_for(state='detached')
+        wait_for_async(page, "() => prksSync.store.listOperations().then(rows => rows.length === 1)")
+        context.set_offline(False)
+        self.synced(page)
+        self.assertEqual(self.stored(server), 'Completed')
+
     def test_the_palette_changes_the_file_in_the_focused_pane(self):
         server, page, _context = self.start()
         other = server.ids['works'][1]

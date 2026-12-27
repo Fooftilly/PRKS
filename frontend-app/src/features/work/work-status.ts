@@ -10,7 +10,7 @@ function storeCode(error: unknown): unknown {
 
 /** Where the user chose a status. */
 export interface StatusPlace {
-  /** False once the file left it. */
+  /** False once the user left the file. */
   readonly live: () => boolean
   /** The statuses it showed when the user chose, and shows now. */
   readonly shown: () => readonly string[]
@@ -20,7 +20,8 @@ let latest: Promise<unknown> = Promise.resolve()
 
 /**
  * Saves the status of a file at once, also offline, and offers Undo. False: nothing was saved, and a message says so.
- * Choices are saved one after the other. Nothing happens once the file left `place`.
+ * Choices are saved one after the other. A choice is finished when it is made, so it is saved, or its failure is
+ * said, also after the user left the file; only the message with Undo stays away then, so that it replaces no newer one.
  */
 export function setWorkStatus(workId: string, status: WorkStatus, place: StatusPlace): Promise<boolean> {
   const saved = latest.then(() => save(workId, status, place))
@@ -35,7 +36,6 @@ async function save(workId: string, status: WorkStatus, place: StatusPlace): Pro
       if (saved !== 'again') return saved
     }
   } catch (error) {
-    if (!place.live()) return false
     showProblem(storeCode(error) === 'scope_busy' ? t('sync.metadataEditor.stillSyncing') : t('work.panel.statusFailed'))
     return false
   }
@@ -48,7 +48,6 @@ async function attempt(workId: string, status: WorkStatus, { live, shown }: Stat
   const holds = (operations: readonly QueuedOperation[]) => queuedChange(scope, operations)?.op.op_id === waiting?.op.op_id
   const observed = await readScope(scope, [])
   const settled = holds(await queue())
-  if (!live()) return true
   if (!settled) return 'again'
   if (!observed) throw new Error('The saved status is not known.')
   const before = waiting ? waiting.value : observed.value
@@ -71,6 +70,7 @@ async function attempt(workId: string, status: WorkStatus, { live, shown }: Stat
     throw error
   }
   window.prksSync?.changed?.()
+  if (!live()) return true
   const target = workStatusLabel(status)
   showChange({
     text: t('undo.change.status', { count: 1, target }), target,
