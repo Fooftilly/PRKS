@@ -235,7 +235,7 @@ function during(name: 'adopt' | 'claimReviewed', hook: () => unknown) {
 
 beforeAll(() => {
   win.prksSync = sync
-  win.prksWorkspaceSnapshot = () => ({ focusedTabId: focused, mainTabId: 'tab-1' })
+  win.prksWorkspaceSnapshot = () => ({ focusedTabId: focused, mainTabId: 'tab-1', tabs: [] })
   win.prksOfflineReadEntity = async (type: string, workId: string) => ({
     value: type === 'work'
       ? { ...work(), id: workId }

@@ -507,7 +507,7 @@ const LENGTH = 12
 /* ---- lifecycle ---- */
 
 beforeAll(() => {
-  win.prksWorkspaceSnapshot = () => ({ focusedTabId: 'tab-1', mainTabId: 'tab-1' })
+  win.prksWorkspaceSnapshot = () => ({ focusedTabId: 'tab-1', mainTabId: 'tab-1', tabs: [] })
   win.eval(ownerResourceSource)
   win.eval(tabContextSource)
   win.eval(tabLeaveSource)
