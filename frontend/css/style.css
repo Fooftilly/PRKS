@@ -2845,6 +2845,10 @@ body.prks-workspace-dragging * {
     align-items: center;
 }
 
+.prks-signed-out {
+    margin-right: var(--space-xs);
+}
+
 .prks-feature-notices:empty {
     display: none;
 }
@@ -2911,14 +2915,18 @@ body.prks-workspace-dragging * {
     .prks-feature-notice__label {
         display: none;
     }
+    /* Its Sign in button says enough. */
+    .prks-signed-out .prks-connectivity-indicator,
     .top-ribbon__right:has(.prks-feature-notice) .prks-connectivity-indicator__label {
         position: absolute;
         width: 1px;
         height: 1px;
         margin: -1px;
+        padding: 0;
         overflow: hidden;
         clip: rect(0, 0, 0, 0);
         white-space: nowrap;
+        border: 0;
     }
 }
 

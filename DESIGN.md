@@ -1003,7 +1003,7 @@ Application operational states:
 | stale | used | visible but calm; cached data remains readable (`.prks-offline-banner`, “Offline · cached 18:42”) |
 | feature missing | used | the offline pill's look, one per feature, in the top bar for the whole visit: “Opens online only” (no service worker), “Edits cannot be saved” (no IndexedDB); the notices share one button that opens a popover with the full sentence of each, which is also its screen-reader text and the Settings → Diagnostics text; at least 44px tap area under `(any-pointer: coarse)` that overhangs the top bar padding, so the bar keeps its height; icon-only in a narrow main column (see Documented exceptions) (`.prks-feature-notice`, `docs/https.md` “Browser features”, gallery “Offline / PWA”) |
 | queued | used | not styled like error; “N changes queued”, and the reason it waits: “Waiting to sync”, “Offline · saved locally” or “Signed out · saved locally” (`prksUnsentStatus`) |
-| signed out | used | calm, not destructive; “Signed out” in the pill's look and a **Sign in** button in the top bar |
+| signed out | used | calm, not destructive; “Signed out” in the pill's look and a **Sign in** button in the top bar; in a main column under 720px only the button shows |
 | syncing | used | “Checking…” / “Syncing…” |
 | conflict | used | warning/danger with icon + “Conflict” |
 
