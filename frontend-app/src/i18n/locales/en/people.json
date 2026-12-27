@@ -2,8 +2,6 @@
   "linkFile": "Link file",
   "index": {
     "unavailable": "People not available offline",
-    "title": "People",
-    "titleRole": "People — {{role}}",
     "unknownRole": "Unknown role filter.",
     "newPerson": "New Person",
     "search": "Search people…",
@@ -11,16 +9,7 @@
     "person": "Person",
     "empty": "No people yet.",
     "roleEmpty": "No people with the {{role}} role yet. To give a person a role, open a file and choose {{file}} in Details, or open the person and choose {{person}}.",
-    "noMatch": "No people match your search.",
-    "rolePlural": {
-      "author": "Authors",
-      "editor": "Editors",
-      "reviewer": "Reviewers",
-      "translator": "Translators",
-      "introduction": "Introduction writers",
-      "foreword": "Foreword writers",
-      "afterword": "Afterword writers"
-    }
+    "noMatch": "No people match your search."
   },
   "detail": {
     "unavailable": "Person not available offline",

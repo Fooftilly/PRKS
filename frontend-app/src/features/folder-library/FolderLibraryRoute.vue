@@ -8,6 +8,11 @@ import { t } from '../../i18n'
 import { useDebounceFn } from '@vueuse/core'
 import PrksPageState from '../../components/PrksPageState.vue'
 import PrksButton from '../../components/PrksButton.vue'
+import PrksListHeader from '../../components/PrksListHeader.vue'
+import { FOLDERS_LINK } from '../../app-shell/catalog'
+import PrksIcon from '../../components/PrksIcon.vue'
+import PrksIconButton from '../../components/PrksIconButton.vue'
+import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksWorkSort from '../../components/PrksWorkSort.vue'
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -20,7 +25,6 @@ import {
 } from './intents'
 import type { FolderLibraryProjection } from './projection'
 import { buildFolderTree, normalizeGlanceParts, type GlancePart } from './tree'
-import { refreshFolderIcons } from './tree-icons'
 import type { FolderLibraryTab, RecentlyAddedWork } from './types'
 import { initLazyWorkThumbs, releaseWorkThumbResources } from './work-thumb-lifecycle'
 
@@ -39,11 +43,6 @@ const filesFilter = ref('')
 const treeFilterQuery = ref('')
 const rootEl = ref<HTMLElement | null>(null)
 const modeHost = ref<HTMLElement | null>(null)
-const folderSearch = ref<HTMLInputElement | null>(null)
-const folderSearchIcon = ref<HTMLElement | null>(null)
-const filesSearch = ref<HTMLInputElement | null>(null)
-const filesSearchIcon = ref<HTMLElement | null>(null)
-const expandToggleBtn = ref<HTMLElement | null>(null)
 const recentlyAddedPane = ref<InstanceType<typeof RecentlyAddedPane> | null>(null)
 const glanceParts = ref<GlancePart[]>([])
 /** Bumped when pending work-metadata overlay changes while Recently Added is mounted. */
@@ -155,11 +154,9 @@ function applyFolderFilterNow(): void {
   syncLegacyDashboardState()
 }
 
-watch(hasCollapsible, () => {
-  paintExpandIcon()
-}, { flush: 'post' })
-
 watch(folderFilter, (q) => {
+  // An empty filter shows the whole tree at once.
+  if (!q) return applyFolderFilterNow()
   const epoch = ++folderFilterEpoch
   applyFolderFilter(q, epoch)
 })
@@ -287,16 +284,8 @@ function newFolder(event: MouseEvent): void {
   if (event.currentTarget instanceof HTMLElement) onCreateFolder('', event.currentTarget)
 }
 
-async function onFolderSearchKey(event: KeyboardEvent): Promise<void> {
-  if (event.isComposing || event.defaultPrevented || !folderFilter.value) return
-  if (event.key === 'Escape') {
-    event.preventDefault()
-    event.stopPropagation()
-    onFolderSearchClear()
-    return
-  }
-  if (event.key !== 'Enter' || event.repeat || !folderFilter.value.trim()) return
-  event.preventDefault()
+async function openFirstMatch(): Promise<void> {
+  if (!folderFilter.value.trim()) return
   // A quick Enter can arrive before the debounced paint.
   const query = folderFilter.value
   if (query !== treeFilterQuery.value) {
@@ -307,24 +296,10 @@ async function onFolderSearchKey(event: KeyboardEvent): Promise<void> {
   rootEl.value?.querySelector<HTMLAnchorElement>('.prks-folder-tree__row--match .prks-folder-tree__link')?.focus()
 }
 
-function onFolderSearchClear(): void {
-  folderSearch.value?.focus()
-  folderFilterEpoch += 1
-  folderFilter.value = ''
-  treeFilterQuery.value = ''
-  syncLegacyDashboardState()
-}
-
-function onFilesSearchClear(): void {
-  filesSearch.value?.focus()
-  filesFilter.value = ''
-}
-
-function paintSearchIcons(): void {
-  const html =
-    typeof window.prksTagSearchIconHtml === 'function' ? window.prksTagSearchIconHtml() : ''
-  if (folderSearchIcon.value) folderSearchIcon.value.innerHTML = html
-  if (filesSearchIcon.value) filesSearchIcon.value.innerHTML = html
+function clearFilter(): void {
+  if (foldersActive.value) folderFilter.value = ''
+  else filesFilter.value = ''
+  rootEl.value?.querySelector<HTMLInputElement>('.prks-directory-header__tools input')?.focus()
 }
 
 function paintBrowseMode(): void {
@@ -344,16 +319,10 @@ function syncFiltersFromBrandHomeReset(): void {
   treeFilterQuery.value = ''
 }
 
-function paintExpandIcon(): void {
-  refreshFolderIcons(expandToggleBtn.value)
-}
-
 onMounted(() => {
   surfaceAlive = true
   syncLegacyDashboardState()
   paintCatalogGlance()
-  paintSearchIcons()
-  paintExpandIcon()
   scheduleOwnerGlance()
   offlineDispose = intents?.bindFolderOfflineState(props.contentRoot ?? null) ?? null
   overlayDispose =
@@ -380,7 +349,6 @@ watch(
     await nextTick()
     if (!surfaceStillOwned()) return
     paintCatalogGlance()
-    paintSearchIcons()
     scheduleOwnerGlance()
     paintBrowseMode()
     if (activeTab.value === 'recently-added') {
@@ -422,18 +390,58 @@ onBeforeUnmount(() => {
   <div ref="rootEl" class="prks-folder-library" data-prks-folder-library-view>
     <PrksPageState v-if="unavailable" kind="offline" :reason="t('folders.library.unavailable')" :page="t('routes.folders.title')" />
     <template v-else>
-      <div class="prks-page-header page-header prks-folder-library__header">
-        <h1 class="prks-page-title">{{ t('folders.library.title') }}</h1>
-        <div data-prks-role="folder-library-glance-host">
-          <p v-if="glanceParts.length" class="prks-page-summary" :aria-label="t('folders.library.glance')">
-            <template v-for="(part, index) in glanceParts" :key="`${part.text}:${index}`">
-              <span v-if="index > 0" class="prks-summary-sep" aria-hidden="true"> · </span>
-              <a v-if="part.href" class="prks-summary-link" :href="part.href">{{ part.text }}</a>
-              <template v-else>{{ part.text }}</template>
-            </template>
-          </p>
-        </div>
-      </div>
+      <PrksListHeader :link="FOLDERS_LINK">
+        <template #count>
+          <div data-prks-role="folder-library-glance-host">
+            <PrksScopeLine :shown="treeView.matchCount" :filter="foldersActive && filteringFolders" />
+            <p v-if="glanceParts.length && !(foldersActive && filteringFolders)" class="prks-page-summary" :aria-label="t('folders.library.glance')">
+              <template v-for="(part, index) in glanceParts" :key="`${part.text}:${index}`">
+                <span v-if="index > 0" class="prks-summary-sep" aria-hidden="true"> · </span>
+                <a v-if="part.href" class="prks-summary-link" :href="part.href">{{ part.text }}</a>
+                <template v-else>{{ part.text }}</template>
+              </template>
+            </p>
+          </div>
+        </template>
+        <template #search>
+          <PrksNameFilter
+            v-show="foldersActive"
+            v-model="folderFilter"
+            input-id="prks-folder-library-search"
+            :placeholder="t('folders.library.searchFolders')"
+            :label="t('folders.library.filterFolders')"
+            :maxlength="300"
+            @submit="openFirstMatch"
+            @restored="applyFolderFilterNow"
+          />
+          <PrksNameFilter
+            v-show="!foldersActive"
+            v-model="filesFilter"
+            input-id="prks-folder-library-files-search"
+            :placeholder="t('folders.library.searchFiles')"
+            :label="t('folders.library.filterFiles')"
+            :maxlength="300"
+          />
+          <PrksIconButton
+            v-if="foldersActive && hasCollapsible"
+            id="prks-folder-library-expand-toggle"
+            :label="expandToggleLabel"
+            :title="expandToggleLabel"
+            @click="onExpandAll"
+          >
+            <PrksIcon :name="expandAllCollapsed ? 'chevronDown' : 'chevronUp'" size="nav" />
+          </PrksIconButton>
+        </template>
+        <template #actions>
+          <PrksButton
+            icon="folder-plus"
+            variant="primary"
+            :compact-label="t('folders.tree.new')"
+            data-prks-role="folder-library-new-folder"
+            @click="newFolder"
+          />
+        </template>
+      </PrksListHeader>
       <div class="tabs prks-folder-library__tabs" role="tablist" @keydown="onTabKeydown" :aria-label="t('folders.library.views')">
         <button
           type="button"
@@ -466,90 +474,7 @@ onBeforeUnmount(() => {
           {{ t('folders.library.tabRecent') }}
         </button>
       </div>
-      <div class="prks-folder-library__folders-toolbar" :class="{ 'is-hidden': !foldersActive }">
-        <div class="tag-add-shell tag-add-shell--flush prks-folder-library__search">
-          <div class="tag-add-shell__field">
-            <span ref="folderSearchIcon" aria-hidden="true"></span>
-            <input
-              ref="folderSearch"
-              id="prks-folder-library-search"
-              data-prks-page-filter
-              enterkeyhint="search"
-              @keydown="onFolderSearchKey"
-              @prks-filter-restored="applyFolderFilterNow"
-              v-model="folderFilter"
-              type="text"
-              class="tag-add-shell__input"
-              :placeholder="t('folders.library.searchFolders')"
-              maxlength="300"
-              autocomplete="off"
-              :aria-label="t('folders.library.filterFolders')"
-            >
-            <button
-              v-show="folderFilter.trim()"
-              type="button"
-              class="tag-add-shell__clear"
-              id="prks-folder-library-search-clear"
-              :aria-label="t('common.clearSearch')"
-              :title="t('common.clearSearch')"
-              @click="onFolderSearchClear"
-            >
-              &times;
-            </button>
-          </div>
-        </div>
-        <PrksScopeLine :shown="treeView.matchCount" :filter="filteringFolders" />
-        <div class="prks-folder-library__toolbar-actions">
-          <PrksButton
-            icon="folder-plus"
-            :compact-label="t('folders.tree.new')"
-            data-prks-role="folder-library-new-folder"
-            @click="newFolder"
-          />
-          <button
-            v-if="hasCollapsible"
-            ref="expandToggleBtn"
-            type="button"
-            id="prks-folder-library-expand-toggle"
-            class="prks-btn prks-btn--secondary prks-folder-library__toolbar-btn"
-            :class="{ 'is-collapse-all': !expandAllCollapsed }"
-            :aria-label="expandToggleLabel"
-            :title="expandToggleLabel"
-            @click="onExpandAll"
-          >
-            <span class="ribbon-btn__icon"><FolderIcon name="chevron-down" size="sm" /></span>
-          </button>
-        </div>
-      </div>
       <div class="prks-folder-library__recently-added-toolbar" :class="{ 'is-hidden': foldersActive }">
-        <div class="tag-add-shell tag-add-shell--flush prks-folder-library__search">
-          <div class="tag-add-shell__field">
-            <span ref="filesSearchIcon" aria-hidden="true"></span>
-            <input
-              ref="filesSearch"
-              id="prks-folder-library-files-search"
-              data-prks-page-filter
-              v-model="filesFilter"
-              type="text"
-              class="tag-add-shell__input"
-              :placeholder="t('folders.library.searchFiles')"
-              maxlength="300"
-              autocomplete="off"
-              :aria-label="t('folders.library.filterFiles')"
-            >
-            <button
-              v-show="filesFilter.trim()"
-              type="button"
-              class="tag-add-shell__clear"
-              id="prks-folder-library-files-search-clear"
-              :aria-label="t('common.clearSearch')"
-              :title="t('common.clearSearch')"
-              @click="onFilesSearchClear"
-            >
-              &times;
-            </button>
-          </div>
-        </div>
         <PrksWorkSort list="added" :count="recentlyAddedWorks?.length ?? 0" />
         <div ref="modeHost" data-prks-folder-library-mode-host style="display: contents"></div>
       </div>
@@ -570,7 +495,7 @@ onBeforeUnmount(() => {
               :expanded-ids="expandedIds"
               @toggle="onToggleFolder"
               @create="onCreateFolder"
-              @clear="onFolderSearchClear"
+              @clear="clearFilter"
             />
           </div>
         </div>
@@ -585,7 +510,7 @@ onBeforeUnmount(() => {
         >
           <RecentlyAddedPane
             ref="recentlyAddedPane"
-            @clear="onFilesSearchClear"
+            @clear="clearFilter"
             @retry="!recentlyAddedLoading && loadRecentlyAdded(true)"
             :folders="folders"
             :filter-query="filesFilter"

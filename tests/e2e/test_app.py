@@ -729,7 +729,7 @@ class PersonGraphFocusTests(_BrowserE2E):
         _server, page, _collector = self._start_app()
         page.locator('#sidebar a.nav-link[href="#/people"]').click()
         page.wait_for_function("() => location.hash === '#/people'")
-        page.locator(".prks-people-library__header .prks-btn", has_text="New Person").click()
+        page.locator(".prks-people-library .prks-list-header .prks-btn", has_text="New Person").click()
         page.locator("#person-modal:not(.hidden)").wait_for()
         self.assertTrue(page.locator("#person-modal #person-lname").count() >= 1)
 
@@ -949,7 +949,7 @@ class PersonProfileDraftOwnershipTests(_BrowserE2E):
         )
         # A wide desktop can still have a narrow directory in its secondary pane.
         page.set_viewport_size({"width": 1400, "height": 900})
-        header = page.locator(".prks-tile--secondary .prks-people-library__header")
+        header = page.locator(".prks-tile--secondary .prks-list-header")
         self.assertTrue(header.evaluate("""el => {
             const title = el.querySelector('h1').getBoundingClientRect()
             const search = el.querySelector('input').getBoundingClientRect()
@@ -5594,7 +5594,7 @@ class PersonGroupPolishTests(_BrowserE2E):
 
         page.evaluate("() => window.prksNavigate('#/people/groups')")
         page.wait_for_function("() => location.hash === '#/people/groups'")
-        page.locator(".prks-group-library__header .prks-btn", has_text="New group").click()
+        page.locator(".prks-group-library .prks-list-header .prks-btn", has_text="New group").click()
         page.locator("#group-modal:not(.hidden)").wait_for()
         page.fill("#group-name", "E2E Members Group B")
         page.locator("#save-group-btn").click()

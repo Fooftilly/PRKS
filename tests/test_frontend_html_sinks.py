@@ -250,7 +250,6 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
         ('v-html="legendIcon(\'telescope\')"', ICON),
     ),
     "frontend-app/src/features/saved-views/SavedViewsIndexRoute.vue": (
-        ('v-html="headerIcon"', ICON),
         ('v-html="openIcon"', ICON),
     ),
     "frontend-app/src/features/types/TypeDetailRoute.vue": (
@@ -273,9 +272,6 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
         ('v-html="iconHtml(\'search\')"', ICON),
         ('v-html="iconHtml(row.icon)"', ICON),
     ),
-    "frontend-app/src/research-index/useResearchIndexList.ts": (
-        ('host.innerHTML =', ICON),
-    ),
     "frontend-app/src/workspace-dnd/adapter.ts": (
         ("icon.innerHTML = win.prksIcon(iconFor(snap, tabId), { size: 'sm' })", ICON),
     ),
@@ -285,7 +281,7 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
     "frontend-app/src/components/PrksIcon.vue": (
         ('node.innerHTML = html', ICON),
     ),
-    "frontend-app/src/components/PrksWorkBrowseHeader.vue": (
+    "frontend-app/src/components/PrksWorkBrowseControls.vue": (
         ("host.innerHTML = window.prksWorkBrowseModeToggleHtml?.(props.modeId) ?? ''", ICON),
     ),
     "frontend-app/src/features/folder-detail/FolderDetailNav.vue": (
@@ -293,8 +289,6 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
     ),
     "frontend-app/src/features/folder-library/FolderLibraryRoute.vue": (
         ('host.innerHTML =', ICON),
-        ('if (filesSearchIcon.value) filesSearchIcon.value.innerHTML = html', ICON),
-        ('if (folderSearchIcon.value) folderSearchIcon.value.innerHTML = html', ICON),
     ),
     "frontend-app/src/features/people/PersonDetailRoute.vue": (
         ("host.innerHTML = window.prksWorkBrowseModeToggleHtml?.('prks-person-mode-' + modeId) ?? ''", ICON),

@@ -9,11 +9,13 @@ import PrksButton from '../../components/PrksButton.vue'
 import { matchingExcerpt } from '../../research-index/matchingExcerpt'
 import { keyHas, keyIs, keyStarts, nameFilterKey, nameHasWords, nameMatches } from '../name-filter'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
+import PrksListHeader from '../../components/PrksListHeader.vue'
+import { PEOPLE_INDEX, peopleRoleLinks } from '../../app-shell/catalog'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import { peopleIntentsKey } from './intents'
-import { roleLabel as peopleRoleLabel, type PeopleIndexProjection } from './projection'
+import type { PeopleIndexProjection } from './projection'
 import type { PersonIndexItem } from './types'
 
 
@@ -30,10 +32,7 @@ const unknownRole = computed(() => props.projection.availability === 'unknown-ro
 const roleFilter = computed(() => props.projection.roleFilter)
 // Each role is a list of its own.
 watch(roleFilter, () => { query.value = '' })
-const title = computed(() => {
-  const role = peopleRoleLabel(props.projection.roleFilter)
-  return role ? t('people.index.titleRole', { role }) : t('people.index.title')
-})
+const link = computed(() => peopleRoleLinks().find((item) => item.role === roleFilter.value) ?? PEOPLE_INDEX)
 
 const rolePeople = computed(() => {
   const role = roleFilter.value
@@ -124,26 +123,15 @@ function openRow(event: MouseEvent, id: string): void {
   <div data-prks-people-index-view>
     <PrksPageState v-if="unavailable" kind="offline" :reason="t('people.index.unavailable')" :page="t('routes.people.title')" />
     <template v-else-if="unknownRole">
-      <div class="prks-page-header page-header">
-        <h1 class="prks-page-title">{{ t('people.index.title') }}</h1>
-      </div>
+      <PrksListHeader :link="PEOPLE_INDEX" />
       <PrksInlineMessage>{{ t('people.index.unknownRole') }}</PrksInlineMessage>
     </template>
     <div v-else class="prks-people-library">
-      <div class="prks-page-header page-header prks-directory-header prks-people-library__header">
-        <div class="page-header__title-row">
-          <h1 class="prks-page-title"><PrksIcon name="users" size="nav" />{{ title }}</h1>
-          <PrksScopeLine v-if="rolePeople.length" :shown="shown.length" :total="rolePeople.length" :filter="query.trim()" />
-        </div>
-        <PrksButton
-          icon="plus"
-          id="prks-people-header-new"
-          :compact-label="t('people.index.newPerson')"
-          :variant="collectionEmpty ? 'secondary' : 'primary'"
-          :data-prks-role="collectionEmpty ? undefined : 'person-create-control'"
-          @click="onCreate"
-        />
-        <div v-if="rolePeople.length" class="prks-directory-header__tools">
+      <PrksListHeader :link="link">
+        <template v-if="rolePeople.length" #count>
+          <PrksScopeLine :shown="shown.length" :total="rolePeople.length" :filter="query.trim()" />
+        </template>
+        <template v-if="rolePeople.length" #search>
           <PrksNameFilter
             v-model="query"
             input-id="prks-people-library-search"
@@ -152,8 +140,18 @@ function openRow(event: MouseEvent, id: string): void {
             :maxlength="300"
             @submit="openMatch"
           />
-        </div>
-      </div>
+        </template>
+        <template #actions>
+          <PrksButton
+            icon="plus"
+            id="prks-people-header-new"
+            :compact-label="t('people.index.newPerson')"
+            :variant="collectionEmpty ? 'secondary' : 'primary'"
+            :data-prks-role="collectionEmpty ? undefined : 'person-create-control'"
+            @click="onCreate"
+          />
+        </template>
+      </PrksListHeader>
       <div v-if="shown.length" class="prks-people-library__scroll" data-prks-people-list-host>
         <div class="prks-people-list" role="list">
           <div
