@@ -693,6 +693,8 @@ class BrowserScopeTests(_AccountPages):
         self.wait_delivered(page)
 
     def test_the_account_menu_works_with_the_keyboard_and_in_the_phone_drawer(self):
+        from playwright.sync_api import expect
+
         self.sign_in(OWNER_LOGIN)
         page = self.open_page()
         account = page.locator("#prks-account-btn")
@@ -703,14 +705,16 @@ class BrowserScopeTests(_AccountPages):
         menu.get_by_text("Signed in as ").wait_for()
         page.keyboard.press("Escape")
         menu.wait_for(state="hidden")
-        self.assertTrue(account.evaluate("el => el === document.activeElement"))
+        expect(account).to_be_focused()
         for key in ("Tab", "Shift+Tab"):
             page.keyboard.press("Enter")
             menu.wait_for(state="visible")
             page.keyboard.press(key)
             menu.wait_for(state="hidden")
-            at_button = account.evaluate("el => el === document.activeElement")
-            self.assertEqual(at_button, key == "Shift+Tab", "Tab goes on, Shift+Tab goes back to the button")
+            if key == "Tab":
+                expect(account).not_to_be_focused()
+            else:
+                expect(account).to_be_focused()
             self.assertTrue(page.evaluate("() => document.activeElement !== document.body"))
             account.focus()
         page.keyboard.press("Enter")
