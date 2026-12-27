@@ -132,8 +132,8 @@ describe('create form host', () => {
     expect(document.querySelector('#saved-view-modal .modal-body #save-saved-view-btn')).not.toBeNull()
     expect(document.getElementById('saved-view-modal-title')?.textContent).toBe('Save View')
     open(document.getElementById('saved-view-modal'))
+    await flush()
     expect(document.activeElement?.id).toBe('saved-view-name')
-    // No unsaved-changes confirm and no inner layer, as before.
     expect(dismissDialogInnerLayer('saved-view-modal')).toBe(false)
   })
 

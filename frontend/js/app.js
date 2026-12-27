@@ -3469,15 +3469,6 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
     ) {
         window.prksReleaseLazyWorkThumbs(contentDiv);
     }
-    // Keyboard/hover quick preview is body-mounted but keyed to a thumb in this
-    // pane — dismiss whenever this pane's paint will replace those thumbs
-    // (including Folder→Folder preserve, which keeps contentDiv/shell but swaps
-    // the card subtree). Scoped release leaves another tile's preview alone.
-    // Unlike lazy thumbs, preview has no prune-on-init, so do not skip this on
-    // sameFolderWorkspace.
-    if (typeof window.prksReleaseWorkThumbPreview === 'function') {
-        window.prksReleaseWorkThumbPreview(contentDiv);
-    }
     if (!sameFolderWorkspace && !sameConceptsWorkspace && !sameFolderLibraryWorkspace && !samePositionsWorkspace && !sameArgumentsWorkspace && !samePlaylistsWorkspace && !samePeopleWorkspace && !samePersonGroupsWorkspace && !sameSearchWorkspace) {
         // One route-surface session per owner, so one dismiss covers every
         // route feature this context painted.

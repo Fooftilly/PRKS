@@ -92,8 +92,8 @@
         let rows = '';
         function row(tab, role) {
             if (!tab) return '';
-            const title = String(tab.title || tab.route || '').trim() || T('common.untitled');
-            const hash = String(tab.route || tab.hash || '').trim();
+            const title = String(tab.title || '').trim() || T('common.untitled');
+            const kind = root.prksRouteTitle(tab.route);
             const focused = String(snap.focusedTabId) === String(tab.id);
             const cls =
                 'prks-workspace-overview__row' +
@@ -111,8 +111,8 @@
                 '<span class="prks-workspace-overview__title">' +
                 esc(title) +
                 '</span>' +
-                (hash
-                    ? '<span class="prks-workspace-overview__route meta-row">' + esc(hash) + '</span>'
+                (kind !== title
+                    ? '<span class="prks-workspace-overview__route meta-row">' + esc(kind) + '</span>'
                     : '') +
                 '</button>'
             );
@@ -228,15 +228,15 @@
         const empty = body.querySelector('[data-prks-tab-empty]');
         let firstMatch = null;
         input.oninput = function () {
-            const query = input.value.trim().toLowerCase();
+            const query = root.prksNameFilterKey(input.value);
             firstMatch = null;
             for (const section of body.querySelectorAll('.prks-workspace-overview__section')) {
                 let count = 0;
                 for (const row of section.querySelectorAll('[data-prks-overview-tab]')) {
                     const title = row.querySelector('.prks-workspace-overview__title');
                     const route = row.querySelector('.prks-workspace-overview__route');
-                    row.hidden = !title.textContent.toLowerCase().includes(query) &&
-                        !(route && route.textContent.toLowerCase().includes(query));
+                    row.hidden = !root.prksNameFilterKey(title.textContent).includes(query) &&
+                        !(route && root.prksNameFilterKey(route.textContent).includes(query));
                     if (row.hidden) continue;
                     count += 1;
                     if (!firstMatch) firstMatch = row;

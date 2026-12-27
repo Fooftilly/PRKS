@@ -56,10 +56,7 @@
     "titleTooLong": "Title too long",
     "renameUnavailableTitle": "Rename unavailable"
   },
-  "leave": {
-    "title": "Discard playlist changes?",
-    "message": "Your unsaved Playlist changes will be discarded."
-  },
+  "leaveMessage": "Your unsaved Playlist changes will be discarded.",
   "delete": {
     "thisPlaylist": "this playlist",
     "withItems_one": "Delete “{{title}}”? The {{count}} video in it will stay in your library; only the playlist is removed.",

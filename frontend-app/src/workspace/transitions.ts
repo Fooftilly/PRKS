@@ -330,6 +330,36 @@ export function planCloseTab(state: WorkspaceState, tabId: string, homeTab: Work
   }
 }
 
+/** A closed tab and its index in the tab list once every tab that closed with it is back. */
+export interface ReopenedTab {
+  tab: WorkspaceTab
+  index: number
+}
+
+/** Puts closed tabs back, in the order of their index. The panes and Main do not change. */
+export function planReopenTabs(state: WorkspaceState, reopened: readonly ReopenedTab[]): { ok: boolean; state: WorkspaceState } {
+  const tabs = state.tabs.slice()
+  for (const { tab, index } of reopened) {
+    if (findTab(state, tab.id)) return { ok: false, state }
+    tabs.splice(Math.min(index, tabs.length), 0, tab)
+  }
+  return { ok: reopened.length > 0, state: patchState(state, { tabs }) }
+}
+
+/** Puts back the panes that a close took away. It never drops a pane that is there now. */
+export function planReopenPanes(
+  state: WorkspaceState,
+  panes: { mode: WorkspaceMode; secondaryTree: WorkspacePaneNode | null },
+): { ok: boolean; state: WorkspaceState } {
+  const leaves = collectLeafTabIds(panes.secondaryTree)
+  const usable = leaves.length > 0 && leaves.every((id) => id !== state.mainTabId && findTab(state, id))
+  if (!usable || collectLeafTabIds(state.secondaryTree).some((id) => leaves.indexOf(id) === -1)) return { ok: false, state }
+  return {
+    ok: true,
+    state: patchState(state, { mode: panes.mode, secondaryTree: normalizeTree(panes.secondaryTree), focusedTabId: state.mainTabId }),
+  }
+}
+
 export type ActivatePlan =
   | { ok: false; state: WorkspaceState }
   | { ok: true; kind: 'focus-main'; changed: boolean; state: WorkspaceState }

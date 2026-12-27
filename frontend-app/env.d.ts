@@ -55,8 +55,11 @@ interface PrksClassicGlobals {
   prksNormalizeConceptKey?: (text: string) => string
   prksCanonicalConceptName: (text: string) => string
   prksNameFilterKey: (text: string) => string
+  prksSameSpelling: (a: string, b: string) => boolean
+  prksSpelledFirst: <T>(rows: T[], query: string, nameOf: (row: T) => string) => T[]
   prksChangedSpan: (value: string, other: string) => { prefix: string; change: string; suffix: string }
   requestModalClose?: (reason?: string) => boolean
+  prksModalHasUnsavedChanges?: (modalId: string) => boolean
   prksDismissModalInnerEscapeLayer?: () => boolean
   prksCloseStandalonePageModal?: (modal: Element) => boolean
   prksWorkspaceSnapshot?: () => { focusedTabId?: string | null } | null | undefined
@@ -153,6 +156,11 @@ interface PrksClassicGlobals {
   prksCreatePasskey?: (options: Record<string, unknown>) => Promise<Record<string, unknown>>
   /** Why a WebAuthn call failed: `passkey_unsupported` or `passkey_cancelled`. */
   prksPasskeyFailure?: (error: unknown) => 'passkey_unsupported' | 'passkey_cancelled'
+  /** Copy, download and print a new set of recovery codes (`frontend/js/sign-in.js`). */
+  prksCopyRecoveryCodes?: (codes: readonly string[]) => Promise<void>
+  prksDownloadRecoveryCodes?: (codes: readonly string[], login: string) => void
+  prksPrintRecoveryCodes?: (codes: readonly string[], login: string) => void
+  prksForgetPrintedRecoveryCodes?: () => void
   prksReindexPdfText?: () => Promise<Record<string, unknown>>
   prksRequestCoordinatorSnapshot?: () => {
     counts?: Record<string, unknown>
@@ -413,7 +421,9 @@ interface PrksClassicGlobals {
   prksHydratePendingWorkMetadata?: () => Promise<void>
   prksEffectiveBrowseRows?: (rows: unknown[], projection: string) => unknown[]
   prksPendingWorkMetadataGeneration?: () => unknown
-  prksReleaseWorkThumbPreview?: (root: ParentNode | null) => void
+  /** The URL when a Work thumbnail may load from it, else ''. */
+  prksSafeWorkThumbSrc?: (raw: string) => string
+  prksWorkSelectionIsActive?: () => boolean
   prksReleaseLazyWorkThumbs?: (root: ParentNode | null) => void
   /** `returnFocus` names the opener when it no longer holds focus (a busy button). */
   openModal?: (id: string, options?: { returnFocus?: HTMLElement | null; personId?: string }) => void
@@ -711,7 +721,7 @@ interface PrksClassicGlobals {
   prksCloseAnnotationDrawer?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner) => boolean
   prksConfirmCreateAnotherPerson?: (name: string, stillApplies?: () => boolean) => Promise<boolean>
   prksConfirmDialog?: (options: import('./src/modal/types').ModalConfirmOptions & { title: string; message: string; confirmLabel: string; danger: boolean }) => Promise<boolean>
-  prksConfirmUnsavedRouteLeave?: (options: { title: string; message: string }) => Promise<boolean> | boolean
+  prksConfirmUnsavedRouteLeave?: (options: { message: string }) => Promise<boolean> | boolean
   prksCopyTextToClipboard?: (text: string) => Promise<void>
   prksCreatePersonDurably?: unknown
   prksCreatePersonGroupDurably?: unknown
@@ -903,6 +913,8 @@ interface PrksVueGlobals {
   _personAliasesManual?: boolean
   __prksPerformanceDiagnosticsRequested?: boolean
   prksOpenSettingsToLastCategory?: () => void
+  /** Set by the Settings surface. ui.js calls it when the dialogs close. */
+  prksSettingsClosed?: () => void
   prksLibraryFilterStoredNames?: () => { keys: string[] }
   prksVueAcceptWorkMetadataField?: (ctx: object, field: string, value: unknown, replace?: boolean) => boolean
   prksVuePresentRoute?: (request: unknown) => boolean

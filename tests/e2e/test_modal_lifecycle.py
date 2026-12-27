@@ -668,3 +668,58 @@ class ModalLifecycleTests(unittest.TestCase):
         page.locator("#person-modal").wait_for(state="hidden")
         self.assertEqual(page.locator("#pd-first-name").input_value(), "E2E Edited")
         self.assertEqual(page.locator("#pd-last-name").input_value(), "Author")
+
+    def _warns_before_leave(self, page):
+        return page.evaluate("""() => {
+            const event = new Event('beforeunload', { cancelable: true });
+            window.dispatchEvent(event);
+            return event.defaultPrevented;
+        }""")
+
+    def test_a_create_dialog_with_text_asks_before_the_tab_closes(self):
+        page = self._start()
+        cases = (
+            ("work-modal", "#work-title"),
+            ("folder-modal", "#folder-title"),
+            ("person-modal", "#person-lname"),
+            ("group-modal", "#group-name"),
+            ("playlist-modal", "#playlist-title"),
+        )
+        for modal, field in cases:
+            with self.subTest(modal=modal):
+                page.evaluate("id => openModal(id)", modal)
+                _wait_baseline(page, modal)
+                self.assertFalse(self._warns_before_leave(page), "an untouched dialog asked")
+                page.locator(field).fill("Typed, not saved")
+                with page.expect_event("dialog", timeout=10000) as prompt:
+                    page.close(run_before_unload=True)
+                self.assertEqual(prompt.value.type, "beforeunload")
+                prompt.value.dismiss()
+                self.assertEqual(page.locator(field).input_value(), "Typed, not saved")
+                # The warning covers what is typed after a leave the user cancelled.
+                page.locator(field).fill("")
+                self.assertFalse(self._warns_before_leave(page), "a cleared dialog asked")
+                page.locator(field).fill("Typed again")
+                self.assertTrue(self._warns_before_leave(page))
+                page.keyboard.press("Escape")
+                confirm = page.locator("#prks-modal-unsaved-confirm:not(.hidden)")
+                confirm.wait_for()
+                self.assertEqual(
+                    confirm.locator("h3, button").all_inner_texts(),
+                    ["Discard unsaved changes?", "Keep editing", "Discard changes"],
+                )
+                page.locator("#prks-modal-unsaved-confirm-discard").click()
+                page.locator("#" + modal).wait_for(state="hidden")
+                self.assertFalse(self._warns_before_leave(page), "a discarded dialog asked")
+
+        self._open_menu_action(page, "new-folder")
+        _wait_baseline(page, "folder-modal")
+        page.locator("#folder-title").fill("Saved folder")
+        page.locator("#folder-title").press("Enter")
+        page.locator("#folder-modal").wait_for(state="hidden")
+        page.locator("#page-content a", has_text="Saved folder").first.wait_for()
+        dialogs = []
+        page.on("dialog", lambda dialog: (dialogs.append(dialog.type), dialog.dismiss()))
+        page.reload()
+        page.wait_for_selector("#sidebar")
+        self.assertEqual(dialogs, [])

@@ -1,5 +1,4 @@
 import { inject, onBeforeUnmount, type InjectionKey } from 'vue'
-import { t } from '../i18n'
 import { pageLeaveGuard } from '../lifecycle/page-leave-guard'
 import type { LeaveAssessResult, LeaveProbe } from '../lifecycle/tab-leave'
 
@@ -26,10 +25,7 @@ type Editor = { dirty: () => boolean; message: () => string }
 
 async function discardConfirmed(owner: object, editor: Editor): Promise<boolean> {
   if (!editor.dirty()) return true
-  const discard = await window.prksConfirmUnsavedRouteLeave?.({
-    title: t('dialogs.discard.title'),
-    message: editor.message(),
-  })
+  const discard = await window.prksConfirmUnsavedRouteLeave?.({ message: editor.message() })
   return !!discard && editors.get(owner) === editor
 }
 

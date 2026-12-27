@@ -2,6 +2,7 @@ import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
 import { defineComponent, h, nextTick } from 'vue'
 import ModalDialog from './ModalDialog.vue'
+import { pageLeaveGuard, resetPageLeaveGuardForTests } from '../lifecycle/page-leave-guard'
 import {
   beginOpening,
   dialogsClosed,
@@ -10,6 +11,7 @@ import {
   isDialogDirty,
   resetDialogBaselines,
   resetDialogsForTest,
+  restoreDialog,
   showDialog,
   useDialogLifecycle,
   type DialogLifecycle,
@@ -42,6 +44,12 @@ function field(id = 'f-field'): HTMLInputElement {
   return document.getElementById(id) as HTMLInputElement
 }
 
+function leaveWarns(): boolean {
+  const event = new Event('beforeunload', { cancelable: true })
+  window.dispatchEvent(event)
+  return event.defaultPrevented
+}
+
 function nextFrame(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => resolve()))
 }
@@ -56,6 +64,41 @@ describe('dialog lifecycle', () => {
   afterEach(() => {
     document.body.innerHTML = ''
     resetDialogsForTest()
+    resetPageLeaveGuardForTests()
+    delete window.prksModalHasUnsavedChanges
+  })
+
+  it('warns before a page leave only while the open dialog has changed fields', () => {
+    window.prksModalHasUnsavedChanges = isDialogDirty
+    mountDialog({ opened: () => { field().value = '' } })
+    open()
+    expect(leaveWarns()).toBe(false)
+    field().value = 'typed'
+    expect(leaveWarns()).toBe(true)
+    // The user stayed, cleared the field, then typed again.
+    field().value = ''
+    expect(leaveWarns()).toBe(false)
+    field().value = 'typed'
+    expect(leaveWarns()).toBe(true)
+    hideDialogs()
+    resetDialogBaselines()
+    expect(leaveWarns()).toBe(false)
+    expect(pageLeaveGuard().held()).toEqual([])
+  })
+
+  it('keeps the warning of a covered dialog and drops the one of the dialog that covered it', () => {
+    window.prksModalHasUnsavedChanges = isDialogDirty
+    mountDialog({})
+    const Inner = formWith({})
+    mount({ render: () => h(ModalDialog, { id: 'g-modal', title: 'G' }, () => h(Inner)) }, { attachTo: document.body })
+    open()
+    field().value = 'typed'
+    showDialog('g-modal')
+    beginOpening('g-modal')
+    expect(pageLeaveGuard().held()).toEqual(['dialog:f-modal', 'dialog:g-modal'])
+    restoreDialog('f-modal')
+    expect(pageLeaveGuard().held()).toEqual(['dialog:f-modal'])
+    expect(leaveWarns()).toBe(true)
   })
 
   it('runs a synchronous opening, then takes the baseline and focuses', async () => {

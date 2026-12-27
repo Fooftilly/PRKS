@@ -778,11 +778,12 @@
         }
         const choices = Array.from(list.querySelectorAll('label'), label => {
             const input = label.querySelector('input');
-            const name = choiceKey(label.querySelector('.prks-bulk-folder-label, .prks-bulk-tag-label')?.textContent || label.textContent);
+            const title = label.querySelector('.prks-bulk-folder-label, .prks-bulk-tag-label')?.textContent || label.textContent;
+            const name = choiceKey(title);
             const path = choiceKey(input.getAttribute('data-folder-path') || '');
             const aliases = aliasesByTag.get(input.value) || [];
             const detail = label.querySelector('[data-tag-alias]');
-            return { label, input, name, path, aliases, detail };
+            return { label, input, title, name, path, aliases, detail };
         });
         let selectedOnly = false;
 
@@ -793,7 +794,7 @@
             const visible = [];
             let matches = 0;
             for (const choice of choices) {
-                const { label, input, name, path } = choice;
+                const { label, input, title, name, path } = choice;
                 const unfile = folders && input.value === '';
                 let rank = query ? nameRank(name, query) : 0;
                 let hint = '';
@@ -811,7 +812,9 @@
                 // A hidden destination must never remain actionable.
                 if (folders && !shown) input.checked = false;
                 if (shown && !unfile) matches++;
-                if (shown) visible.push({ label, rank });
+                const spelled = !!query && !rank &&
+                    [title, ...choice.aliases.map(alias => alias.text)].some(text => root.prksSameSpelling(text, search.value));
+                if (shown) visible.push({ label, rank: spelled ? -1 : rank });
             }
             // Move only out-of-order rows so checking a tag keeps focus.
             visible.sort((a, b) => a.rank - b.rank);
