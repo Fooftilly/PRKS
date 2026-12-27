@@ -326,6 +326,16 @@ class BibtexTests(unittest.TestCase):
             with self.subTest(written=written):
                 self.assertEqual(only(parse_bibtex(f"@misc{{k, title={{{written}}}}}")).fields["title"], text)
 
+    def test_an_address_in_a_text_is_kept_as_it_is_written(self) -> None:
+        for written, text in (
+            ("See \\url{https://e.org/my--page} now -- or \\nolinkurl{a--b}", "See https://e.org/my--page now – or a--b"),
+            ("\\url {https://e.org/~me/a\\_b\\%20c/\\~{}d''}", "https://e.org/~me/a_b%20c/~d''"),
+            ("\\href{https://e.org/c--d}{site -- home}", "\\href{https://e.org/c--d}site – home"),
+        ):
+            with self.subTest(written=written):
+                entry = only(parse_bibtex(f"@misc{{k, title={{{written}}}, abstract={{{written}}}}}"))
+                self.assertEqual((entry.fields["title"], entry.fields["abstract"]), (text, text))
+
     def test_a_command_prks_does_not_know_is_kept_and_named(self) -> None:
         entry = only(parse_bibtex("@book{k, title={\\foo{a \\bar} \\emph{b} \\foo}, abstract={$\\alpha$},\n"
                                   "  series={\\skip}, url={https://e.org/\\x}, author={\\baz Doe, Jane}}"))

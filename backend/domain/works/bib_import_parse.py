@@ -193,6 +193,9 @@ _FORMAT_COMMANDS = frozenset({
 _ESCAPED = set("&#$%_{}")
 # Longest first: "---" is one em dash.
 _LIGATURES = (("---", "\u2014"), ("--", "\u2013"), ("``", "\u201c"), ("''", "\u201d"))
+#: Commands whose first argument is an address, which TeX reads as it is written.
+_ADDRESS_COMMANDS = frozenset({"url", "nolinkurl", "href"})
+_ADDRESS_ESCAPE_RE = re.compile(r"\\([&#$%_{}~])(?:\{\})?")
 _DOLLAR_RE = re.compile(r"(?<!\\)\$")
 _COMMAND_RE = re.compile(r"[A-Za-z]+")
 _SPACE_RE = re.compile(r"[ \t\r\n\f\v]+")
@@ -285,6 +288,10 @@ def _unknown_commands(raw: str) -> list[str]:
     return tex.unknown
 
 
+def _address(raw: str) -> str:
+    return _ADDRESS_ESCAPE_RE.sub(r"\1", raw)
+
+
 def _tex_range(tex: _Tex, start: int, end: int, keep_paragraphs: bool, depth: int) -> str:
     """Plain text of ``tex.raw[start:end]``, a group nested ``depth`` deep."""
     if depth > _MAX_TEX_DEPTH:
@@ -319,7 +326,9 @@ def _tex_range(tex: _Tex, start: int, end: int, keep_paragraphs: bool, depth: in
                 tex.unknown.append("\\" + name)
                 close = tex.closes.get(after, end) if after < end and raw[after] == "{" else end
                 if close < end:
-                    out.append("{" + _tex_range(tex, after + 1, close, False, depth + 1) + "}")
+                    inner = (_address(raw[after + 1:close]) if name in _ADDRESS_COMMANDS
+                             else _tex_range(tex, after + 1, close, False, depth + 1))
+                    out.append("{" + inner + "}")
                     after = close + 1
                 i = after
                 continue
@@ -328,6 +337,10 @@ def _tex_range(tex: _Tex, start: int, end: int, keep_paragraphs: bool, depth: in
                     after += 1
                 if raw.startswith("{}", after, end):
                     after += 2
+                close = tex.closes.get(after, end) if name in _ADDRESS_COMMANDS else end
+                if close < end:
+                    out.append(_address(raw[after + 1:close]))
+                    after = close + 1
                 out.append(_SYMBOL_COMMANDS.get(name, ""))
                 i = after
                 continue
