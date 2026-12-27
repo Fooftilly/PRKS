@@ -8,6 +8,7 @@ from pathlib import Path
 from backend.domain.organization import folder_commands, tag_commands
 from backend.domain.people import group_commands, person_commands
 from backend.domain.research import argument_commands, concept_commands, position_commands
+from tests import acting_context as facade_context
 from tests.pg.test_tags import OrganizationTestCase
 
 NAMES: list[str] = json.loads(
@@ -29,6 +30,7 @@ class NameOrderTests(OrganizationTestCase):
             concept_commands.create(self.db, self.ctx, name)
             position_commands.create(self.db, self.ctx, name)
             argument_commands.create(self.db, self.ctx, name=name, kind="argument")
+        other = self.other_actor().context
         for catalog, field in (
                 (folder_commands.catalog, "title"), (tag_commands.all_tags, "name"),
                 (person_commands.catalog, "last_name"), (group_commands.catalog, "name"),
@@ -37,3 +39,5 @@ class NameOrderTests(OrganizationTestCase):
             with self.subTest(catalog=f"{catalog.__module__}.{catalog.__name__}"):
                 names = [row[field] for row in catalog(self.db, self.ctx) if row[field] in CHAPTERS]
                 self.assertEqual(names, CHAPTERS)
+                with facade_context.acting_as(other):
+                    self.assertFalse([row for row in catalog(self.db, self.ctx) if row[field] in CHAPTERS])

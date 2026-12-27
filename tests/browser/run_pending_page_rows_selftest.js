@@ -8,6 +8,7 @@ const { createFakeIndexedDBFactory } = require("./lib/fake_indexeddb.js");
 const { loadFrontendFunctions } = require("./lib/top_level_function.js");
 const { createPrksLocalStore } = require("../../frontend/js/local-store.js");
 require("../../frontend/js/work-metadata-state.js");
+require("../../frontend/js/name-order.js");
 require("../../frontend/js/work-role-state.js");
 require("../../frontend/js/person-metadata-state.js");
 require("../../frontend/js/folder-state.js");

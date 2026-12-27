@@ -16,11 +16,12 @@ Works catalog:
 
 The split exists because **opening a Work is a canonical mutation** -- an
 explicit one: `POST /api/works/:id/opened` stamps `last_opened_at`, and
-`GET /api/works/:id` is a pure read (detailed below). A single
-catalog carrying that field would mean opening one file invalidates Progress,
-Types and Recently added too -- one surface dropping four unrelated ones. So
-the stable catalog carries no `last_opened_at` at all, and only the explicit
-open event marks `recent`.
+`GET /api/works/:id` is a pure read (detailed below). Every file list carries
+`last_opened_at`, because a list can sort by it, but only the explicit open
+event of `recent` marks a domain: one opened file must not invalidate Progress,
+Types and Recently added. Their cached rows keep the time of their own read,
+and `prksApplyOpenTimes()` puts the later open from Recent or from a waiting
+`MARK_WORK_OPENED` on each row before a page shows it.
 
 `?projection=browse` is an **additive** contract: the default `/api/works`
 response is unchanged for its seven other callers (pickers, the wiki title map,
@@ -36,7 +37,7 @@ have one-second resolution, so ties are ordinary; both projections order by
 `<timestamp> DESC, id ASC` and the stable catalog by `title COLLATE NOCASE ASC,
 id ASC`. Without an explicit tie-break the server order is unspecified and no
 local projection could reproduce it. Recent and Recently added are **never**
-recomputed from the stable catalog -- it carries neither ordering key.
+recomputed from the stable catalog: an open does not refresh it.
 
 All three ETags come from `etag_for_representation()`, which hashes the
 serialized response. Two classes of defect had already shipped from

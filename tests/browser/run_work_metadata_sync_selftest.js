@@ -1910,6 +1910,7 @@ async function anAcknowledgedPageStaysAnInteger() {
 /* The rows every page renders: links first, then the fields, then names. */
 async function pageRowsCarryEveryPendingEdit() {
     const { loadFrontendFunctions } = require('./lib/top_level_function.js');
+    require('../../frontend/js/name-order.js');
     require('../../frontend/js/work-role-state.js');
     loadFrontendFunctions('js/app.js', ['prksEffectiveWorkRows', 'prksEffectiveWorkRowPersonNames', 'prksEffectiveWorkSummaryRows',
         'prksEffectiveBrowseRows', 'prksEffectiveSearchResults', 'prksEffectiveTaggedFolders',

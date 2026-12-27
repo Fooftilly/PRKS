@@ -94,7 +94,8 @@ export function sortWorks<Row>(
     .sort((a, b) => {
       if (!a.key !== !b.key) return a.key ? -1 : 1
       return direction * window.prksCompareNames(a.key, b.key)
-        || window.prksCompareNames(a.title, b.title)
+        // The server orders equal times by id alone.
+        || (sort.field === 'added' || sort.field === 'opened' ? 0 : window.prksCompareNames(a.title, b.title))
         || Number(a.id > b.id) - Number(a.id < b.id)
     })
     .map((entry) => entry.row)

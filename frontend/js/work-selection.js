@@ -505,6 +505,7 @@
 
     function clearSelected() {
         state.ids = new Set();
+        state.anchor = '';
         decorateAll();
         syncCountUi();
         updateSheetConfirm();

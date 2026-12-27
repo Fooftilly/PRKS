@@ -12,6 +12,7 @@ const readOrder = require('./lib/read_order.js');
 readOrder.install();
 /* An operation created after every cached read so far. */
 const opNow = () => readOrder.operation();
+require('../../frontend/js/name-order.js');
 require('../../frontend/js/work-role-state.js');
 require('../../frontend/js/work-metadata-state.js');
 require('../../frontend/js/person-metadata-state.js');
@@ -516,6 +517,7 @@ async function reconciliation() {
 
     const coherent = r => {
         assert.equal(r.linked_people.length, 2);
+        assert.equal(r.linked_people[1].sort_name, 'Smith Ed', 'a list can sort by the new author at once');
         assert.equal(r.primary_editor, 'Ed Smith');
         assert.equal(r.linked_authors, 'Jane Doe',
             'the flattened columns are DERIVED, so a row cannot disagree with itself');

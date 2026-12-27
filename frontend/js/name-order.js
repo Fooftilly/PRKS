@@ -17,6 +17,12 @@
         return names.compare(left, right) || Number(left > right) - Number(left < right);
     }
 
+    /** The text that orders a Person: the last name first, as the server sends it in `sort_name`. */
+    function personSortName(person) {
+        return person ? ((person.last_name || '') + ' ' + (person.first_name || '')).trim() : '';
+    }
+
     root.prksCompareNames = compareNames;
-    if (typeof module !== 'undefined' && module.exports) module.exports = { compareNames };
+    root.prksPersonSortName = personSortName;
+    if (typeof module !== 'undefined' && module.exports) module.exports = { compareNames, personSortName };
 })(typeof window === 'undefined' ? globalThis : window);
