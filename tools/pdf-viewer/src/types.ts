@@ -3,9 +3,16 @@ export type InteractionMode = 'pointer' | 'pan';
 export type MarkupTool = 'highlight' | 'underline';
 
 import type { CaptureStart, PrksPassageMarker, PrksPassageRegion, PrksPassageSelection } from './passage-selection';
-import type { ToolbarLabels } from './toolbar-labels';
+import type { PageColor, ToolbarLabels } from './toolbar-labels';
 
 export type { PrksPassageMarker, PrksPassageRegion, PrksPassageSelection };
+
+/** The host's choice of page color. `subscribe` tells when it can have changed, also from another reader. */
+export type PageColorChoice = {
+    read: () => PageColor;
+    write: (color: PageColor) => void;
+    subscribe: (listener: () => void) => () => void;
+};
 
 /** A fit that follows the size of the viewer, or a fixed level (1 = 100%). */
 export type ReaderZoom = 'fit-width' | 'fit-page' | number;
@@ -44,6 +51,8 @@ export interface PrksPdfViewerOptions {
     onAnnotationDeleteRequest?: (info: { annotationId: string; pageIndex: number }) => void;
     /** The reader activated Save as Passage. The host owns the save. */
     onPassageCaptureRequest?: CaptureStart;
+    /** Lets the user draw a region and type its text. The reader offers it where pages have no text. */
+    onTranscribeRegionRequest?: () => void;
     /** The name of that control, in the interface language. Without it the control is absent. */
     passageCaptureLabel?: string;
     passageCaptureBusyLabel?: string;
@@ -53,6 +62,8 @@ export interface PrksPdfViewerOptions {
     passageProjectLabel?: string;
     /** Names of the toolbar controls, in the interface language. */
     toolbarLabels?: ToolbarLabels;
+    /** Without it the pages are white and the zoom menu offers no color. */
+    pageColor?: PageColorChoice;
     /** Toolbar control. Does not own the drawer session. */
     onAnnotationDrawerToggle?: () => void;
     /** The toolbar has a size, or a new one: its controls can wrap. */
@@ -107,7 +118,8 @@ export interface PrksPdfViewerHandle {
     fitWidth(): void;
     fitPage(): void;
     setZoom(zoom: ReaderZoom): void;
-    goToPage(pageNumber: number): void;
+    /** With `jump`, the reader can go back to the place before it. */
+    goToPage(pageNumber: number, options?: { jump?: boolean }): void;
     getCurrentPage(): number;
     getPageCount(): number;
     setInteractionMode(mode: InteractionMode): void;
@@ -186,4 +198,10 @@ export interface PrksPdfSearchSettled {
     epoch: number;
     total: number;
     activeIndex: number;
+}
+
+declare global {
+    interface Window {
+        prksAnimationsReduced?: () => boolean;
+    }
 }

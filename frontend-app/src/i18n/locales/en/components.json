@@ -51,6 +51,7 @@
     "more_other": "{{count}} more changes were not saved.",
     "review": "Review in Diagnostics"
   },
+  "similarName": "similar name",
   "sameName": {
     "open": "Open existing",
     "another": "Create another"

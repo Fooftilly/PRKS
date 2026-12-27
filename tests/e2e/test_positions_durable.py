@@ -282,6 +282,7 @@ class DurablePositionTests(unittest.TestCase):
         page.locator('#prks-position-new-argument').click()
         page.locator('.prks-modal-prompt__input').fill('Answered offline')
         page.locator('#prks-modal-confirm-ok').click()
+        page.locator('#prks-arg-cancel').click()
         targets = page.locator(
             "[data-prks-argument-detail-view] section[aria-labelledby='prks-arg-targets-h'] .prks-research-row")
         expect(targets).to_contain_text(server.ids['position_a_name'])

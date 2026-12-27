@@ -113,8 +113,8 @@ describe('SettingsStorage', () => {
     answer(200, BODY)
     retry.click()
     await flushPromises()
-    // Check again comes back before the place Try again had, so focus stays on the panel.
-    expect(document.activeElement).toBe(document.querySelector('[role="tabpanel"]'))
+    // Check again comes back before the place Try again had, so focus goes to the next control.
+    expect(document.activeElement?.id).toBe('prks-storage-details')
   })
 
   it('warns about missing files and a network filesystem', async () => {

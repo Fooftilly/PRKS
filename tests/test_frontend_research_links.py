@@ -31,7 +31,7 @@ class FrontendResearchLinksTests(unittest.TestCase):
             function("prksWikiLinkTarget"),
             function("prksReplaceWikiMarkersWithLinks"),
             "process.stdout.write(prksReplaceWikiMarkersWithLinks(",
-            "  'See [[Odd|label]]. [[concept:C-1|C]] [[concept-encoded:C%2D1]] [[argument:A-1|A]] [[pdf:p=3]]', { odd: 'w\" data-x=\"1&#' }));",
+            "  'See [[Odd|label]]. [[concept:C-1|C]] [[concept-encoded:C%2D1]] [[argument:A-1|A]] [[pdf:p=3]]', { titles: new Map([['odd', ['w\" data-x=\"1&#']]]) }));",
         ])
         proc = subprocess.run(
             ["node", "-e", script], cwd=_PROJECT_DIR, capture_output=True, text=True, timeout=60

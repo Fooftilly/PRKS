@@ -133,7 +133,7 @@ describe('New File form', () => {
       title: 'Lecture',
       urldate: '2026-11-17',
     })
-    expect(create.mock.calls[0][1]).toEqual({ tags: [{ id: 'T-1', name: 'Marsh' }] })
+    expect(create.mock.calls[0][1]).toEqual({ tags: [{ id: 'T-1', name: 'Marsh' }], people: [] })
   })
 
   it('saves the file only after its new tag and playlist exist, and with both', async () => {

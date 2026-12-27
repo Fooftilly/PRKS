@@ -297,6 +297,52 @@ class BibtexTests(unittest.TestCase):
             with self.subTest(written=written):
                 self.assertEqual(only(parse_bibtex(f"@misc{{k, title={{{written}}}}}")).fields["title"], text)
 
+    def test_tex_letters_of_other_languages(self) -> None:
+        for written, text in (
+            ("{\\DJ}uri{\\'c}", "Đurić"), ("\\DJ{}or\\dj{}evi\\'c", "Đorđević"),
+            ("\\DJ or\\dj evi\\'{c}", "Đorđević"), ("{\\dj}aci", "đaci"), ("\\dj{}aci", "đaci"), ("\\dj aci", "đaci"),
+            ("\\v{C}a\\v{c}ak, \\v{S}i{\\v s}, \\v{Z}i\\v{z}a", "Čačak, Šiš, Žiža"),
+            ("P\\v{r}\\'{\\i}li\\v{s} \\v{z}lu\\v{t}ou\\v{c}k\\'y k\\r{u}\\v{n} \\'up\\v{e}l", "Příliš žluťoučký kůň úpěl"),
+            ("Za\\.z\\'o\\l\\'c g\\k{e}\\'sl\\k{a} ja\\'z\\'n {\\L}\\'od\\'z", "Zażółć gęślą jaźń Łódź"),
+            ("\\OE uvres, c\\oe ur, gar\\c{c}on, na\\\"{\\i}f, o\\`u, \\^{\\i}le, \\'Ecole",
+             "Œuvres, cœur, garçon, naïf, où, île, École"),
+        ):
+            with self.subTest(written=written):
+                self.assertEqual(only(parse_bibtex(f"@misc{{k, title={{{written}}}}}")).fields["title"], text)
+        entry = only(parse_bibtex("@book{k, author={{\\DJ}uri{\\'c}, Slavko and Ana \\DJ{}or\\dj{}evi\\'c}, title={T}}"))
+        self.assertEqual(entry.fields["author_text"], "Đurić, Slavko; Ana Đorđević")
+
+    def test_dashes_and_quotation_marks_only_in_text(self) -> None:
+        entry = only(parse_bibtex(
+            "@article{k, title={``War'' --- a history, 1914--18}, journal={Jean--Luc}, year={1990--1991},\n"
+            "  pages={12--34}, volume={1--2}, number={3--4}, doi={10.1/a--b}, url={https://e.org/a--b''}}"))
+        self.assertEqual(entry.fields, {
+            "title": "“War” — a history, 1914–18", "journal": "Jean–Luc", "year": "1990--1991", "pages": "12--34",
+            "volume": "1--2", "issue": "3--4", "doi": "10.1/a--b", "source_url": "https://e.org/a--b''",
+            "doc_type": "article"})
+        self.assertEqual(only(parse_bibtex("@misc{k, title={a-{}-b '{}' \\'e'}}")).fields["title"], "a--b '' é'")
+        for written, text in (("On $f''(x)$ -- a", "On f''(x) – a"), ("$$a--b$$ ``c''", "a--b “c”"),
+                              ("\\(f''\\) ''", "f'' ”"), ("$f^{''}$ --", "f^'' –"), ("5\\$ or $5 -- a", "5$ or 5 – a")):
+            with self.subTest(written=written):
+                self.assertEqual(only(parse_bibtex(f"@misc{{k, title={{{written}}}}}")).fields["title"], text)
+
+    def test_an_address_in_a_text_is_kept_as_it_is_written(self) -> None:
+        for written, text in (
+            ("See \\url{https://e.org/my--page} now -- or \\nolinkurl{a--b}", "See https://e.org/my--page now – or a--b"),
+            ("\\url {https://e.org/~me/a\\_b\\%20c/\\~{}d''}", "https://e.org/~me/a_b%20c/~d''"),
+            ("\\href{https://e.org/c--d}{site -- home}", "\\href{https://e.org/c--d}site – home"),
+        ):
+            with self.subTest(written=written):
+                entry = only(parse_bibtex(f"@misc{{k, title={{{written}}}, abstract={{{written}}}}}"))
+                self.assertEqual((entry.fields["title"], entry.fields["abstract"]), (text, text))
+
+    def test_a_command_prks_does_not_know_is_kept_and_named(self) -> None:
+        entry = only(parse_bibtex("@book{k, title={\\foo{a \\bar} \\emph{b} \\foo}, abstract={$\\alpha$},\n"
+                                  "  series={\\skip}, url={https://e.org/\\x}, author={\\baz Doe, Jane}}"))
+        self.assertEqual(entry.fields["title"], "\\foo{a \\bar} b \\foo")
+        self.assertEqual(entry.unknown, ("\\foo", "\\bar", "\\alpha", "\\baz"))
+        self.assertEqual(only(parse_bibtex("@book{k, title={\\DJ}}")).unknown, ())
+
     def test_an_entry_refused_after_it_was_read_does_not_hide_the_next_one_on_its_line(self) -> None:
         result = parse_bibtex("@book{bad,title={One},title={Two}} @book{good,title={Good}}\n"
                               "@book{third,title={Third}}\n")

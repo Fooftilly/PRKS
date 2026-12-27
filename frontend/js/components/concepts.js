@@ -39,7 +39,7 @@
 
     /**
      * @param {string} [initialName]
-     * @param {{ tabId?: string, generation?: number, isCurrent?: (g: number) => boolean }} [ownerOpts]
+     * @param {{ tabId?: string, generation?: number, isCurrent?: (g: number) => boolean, open?: (hash: string) => void }} [ownerOpts]
      *        Optional owning-tab context from the Vue Concepts intent. Callers that omit
      *        it keep the prior focused-tab navigation behavior (notes markup, etc.).
      */
@@ -49,8 +49,9 @@
          * the Work Research Notes markup flow. */
         const name = await promptText({
             title: T('concepts.index.new'),
+            requiredField: T('common.field.name'),
             defaultValue: initialName || '',
-            okLabel: T('shell.ribbon.create'),
+            okLabel: T('arguments.dialog.create'),
         });
         if (name == null || !String(name).trim()) return null;
         if (typeof root.createConcept !== 'function') return null;
@@ -72,9 +73,11 @@
                     typeof opts.isCurrent !== 'function' ||
                     (typeof gen === 'number' && opts.isCurrent(gen));
                 if (stillCurrent) {
+                    const hash = '#/concepts/' + encodeURIComponent(created.id);
                     const navOpts = {};
                     if (opts.tabId != null && opts.tabId !== '') navOpts.tabId = opts.tabId;
-                    root.prksNavigate('#/concepts/' + encodeURIComponent(created.id), navOpts);
+                    if (typeof opts.open === 'function') opts.open(hash);
+                    else root.prksNavigate(hash, navOpts);
                 }
             }
             return created;

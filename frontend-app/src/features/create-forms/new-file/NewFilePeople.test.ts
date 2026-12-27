@@ -82,29 +82,28 @@ it('matches and ranks an alias that differs only by case folding like an exact a
   wrapper.unmount()
 })
 
-it('holds the search while a typed person is created, then adds them', async () => {
+it('keeps a typed person in the form, marked as new, until the form is saved', async () => {
   const state = createNewFileState()
   const modal = document.createElement('div')
   modal.id = 'work-modal'
   document.body.appendChild(modal)
   state.persons.value = [{ id: 'lee', first_name: 'Ann', last_name: 'Lee' }]
-  let finish!: (id: string) => void
+  let answer!: (create: boolean) => void
   let stillApplies!: () => boolean
-  vi.stubGlobal('prksQuickCreatePersonForSearchField', (_name: string, _search: string, idField: string, _note: string,
-    options: { stillApplies: () => boolean }) => new Promise<void>(resolve => {
-    stillApplies = options.stillApplies
-    finish = (id) => {
-      ;(document.getElementById(idField) as HTMLInputElement).value = id
-      resolve()
-    }
-  }))
+  vi.stubGlobal('prksGenerateEntityId', () => 'novel')
+  vi.stubGlobal('prksConfirmCreateAnotherPerson', (_name: string, applies: () => boolean) =>
+    new Promise<boolean>(resolve => {
+      stillApplies = applies
+      answer = resolve
+    }))
   const wrapper = mount(NewFilePeople, { attachTo: modal, global: { provide: { [NEW_FILE_STATE]: state } } })
   const input = wrapper.get<HTMLInputElement>('#upload-person-search')
+  const enter = () => input.element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
   input.element.focus()
   await input.setValue('Lee')
   const listed = wrapper.get('.result-item--person-pick')
   await input.setValue('Novel Person')
-  input.element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+  enter()
   await nextTick()
   expect(input.element.readOnly).toBe(true)
   await listed.trigger('mousedown')
@@ -117,18 +116,22 @@ it('holds the search while a typed person is created, then adds them', async () 
   expect(pending).not.toBeNull()
   expect(state.pendingPerson('another opening')).toBeNull()
   expect(stillApplies()).toBe(true)
-  finish('novel')
+  answer(true)
   expect(await pending).toBe(true)
   await nextTick()
-  expect(state.roles.value.map(role => role.person_id)).toEqual(['novel'])
+  expect(state.roles.value).toMatchObject([{
+    person_id: 'novel', new_person: { id: 'novel', first_name: 'Novel', last_name: 'Person' },
+  }])
+  expect(wrapper.text()).toContain('New')
   expect(input.element.readOnly).toBe(false)
   expect(state.pendingPerson(opening)).toBeNull()
 
   await input.setValue('Late Person')
-  input.element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+  enter()
   modal.dataset.prksOpenGeneration = 'next'
   state.reset()
   expect(state.personLocked.value).toBe(false)
   expect(stillApplies()).toBe(false)
+  expect(state.roles.value).toEqual([])
   wrapper.unmount()
 })

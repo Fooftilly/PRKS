@@ -8,6 +8,9 @@ import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
 import SettingsSwitch from './SettingsSwitch.vue'
 import LanguagePicker from './LanguagePicker.vue'
 
+/** Whether this session's role may change what the whole Library uses. */
+withDefaults(defineProps<{ owns?: boolean }>(), { owns: true })
+
 const THEMES = [
   { id: 'system', icon: 'monitor', label: 'settings.general.theme.system', title: 'settings.general.theme.systemTitle', aria: 'settings.general.theme.systemAria' },
   { id: 'light', icon: 'sun', label: 'settings.general.theme.light', title: 'settings.general.theme.lightTitle', aria: 'settings.general.theme.lightTitle' },
@@ -156,6 +159,7 @@ onBeforeUnmount(() => {
       type="text"
       class="prks-settings-text-input"
       autocomplete="name"
+      :readonly="!owns"
       aria-describedby="prks-author-hint prks-author-status"
       :placeholder="t('settings.general.author.label')"
       @input="onAuthorInput"
@@ -171,7 +175,7 @@ onBeforeUnmount(() => {
         <PrksIcon name="check" size="nav" />{{ t('settings.general.author.saved') }}
       </template>
     </div>
-    <p id="prks-author-hint" class="prks-settings-hint">{{ t('settings.general.author.hint') }}</p>
+    <p id="prks-author-hint" class="prks-settings-hint">{{ t(owns ? 'settings.general.author.hint' : 'settings.scope.ownerChanges') }}</p>
   </section>
   <section class="prks-settings-section" aria-labelledby="prks-settings-help-heading">
     <PrksSectionHeader id="prks-settings-help-heading">

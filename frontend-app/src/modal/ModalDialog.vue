@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * One feature dialog shell: header, title, close button, body and an
- * optional footer. ModalHost renders these for the create forms (#1036).
+ * optional footer with Cancel, where the form teleports its save button.
+ * ModalHost renders these for the create forms (#1036).
  *
  * The root keeps the classic `.modal` contract (`hidden` when closed, the
  * opening's `data-prks-open-generation`, `inert` while it prepares) and adds
@@ -14,6 +15,7 @@
  * `useDialogLifecycle`, which finds this dialog's id.
  */
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import PrksButton from '../components/PrksButton.vue'
 import PrksIcon from '../components/PrksIcon.vue'
 import PrksIconButton from '../components/PrksIconButton.vue'
 import { t } from '../i18n'
@@ -135,6 +137,8 @@ function onClose(): void {
       v-if="withFooter"
       :id="`${id}-footer`"
       class="modal-footer modal-footer--sticky prks-form-actions"
-    ></div>
+    >
+      <PrksButton :id="`${id}-cancel`" variant="secondary" @click="onClose">{{ t('common.action.cancel') }}</PrksButton>
+    </div>
   </div>
 </template>

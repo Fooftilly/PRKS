@@ -235,6 +235,20 @@ def attach(registry: HandlerRegistry, storage: StorageBackend) -> TextExtraction
 
 # -- reads -----------------------------------------------------------------------------
 
+_WITHOUT_TEXT_SQL: LiteralString = """
+SELECT 1
+FROM prks.assets a
+JOIN derived.asset_text t ON t.library_id = a.library_id AND t.asset_id = a.id
+WHERE a.library_id = %(library_id)s AND a.id = %(asset_id)s
+  AND t.status = 'empty' AND NOT t.truncated AND """ + CURRENT_ROW
+
+
+def without_text(scope: LibraryScope, asset_id: str) -> bool:
+    """True when the Asset's current bytes were read to the end and hold no text, as a scan does."""
+    return scope.execute(_WITHOUT_TEXT_SQL, {
+        "asset_id": asset_id, "version": EXTRACTOR_VERSION, "max_chars": MAX_CHARS}).fetchone() is not None
+
+
 # The Works whose primary managed PDF's current bytes, read by this
 # extractor version, hold every token as a prefix (``/api/search``'s any
 # mode, through ``search_commands``).

@@ -1,4 +1,4 @@
-"""BibTeX and RIS files read as new-Work metadata (#1597).
+r"""BibTeX and RIS files read as new-Work metadata (#1597).
 
 :func:`parse_bibtex` and :func:`parse_ris` read a whole file and answer a
 :class:`ParseResult`: each entry PRKS can import as the fields of a new Work
@@ -7,20 +7,21 @@ each entry it cannot, as an :class:`EntryError` naming the entry, its key and
 the line. One bad entry never hides the others, and a field PRKS has no place
 for is listed in :attr:`ParsedEntry.skipped` rather than dropped unseen.
 
-BibTeX text is read as TeX: braces group, ``\\&`` and the other escapes
-``bibtex_format`` writes are their characters, accents are combined
-characters, styling commands give their text, a command PRKS does not know
-is kept as written, and whitespace runs are one space. ``url`` and ``doi`` are
-verbatim. Name lists (``author``) and place lists (``location``,
-``address``) are split at ``and`` outside braces and stored ``;``-separated,
-as ``author_text`` and ``location`` are. ``author_text`` holds only personal
-names as ``Family, Given`` or ``Given Family``. A braced family name of
-several words (``Gabriel {García Márquez}``) is stored as ``Family, Given``,
-and an author list with a
-name it cannot hold is skipped, not stored wrongly: a corporate name
-(``{World Health Organization}``), a name with a suffix part (``Smith, Jr,
-John``) or a name holding ``;``. A ``%`` outside a value starts a comment
-that runs to the end of its line.
+BibTeX text is read as TeX: braces group, ``\&`` and the other escapes
+``bibtex_format`` writes are their characters, accents are combined characters,
+styling commands give their text, and whitespace runs are one space. A command
+PRKS does not know is kept as written and named in :attr:`ParsedEntry.unknown`.
+``--``, ``---`` and the TeX quotation marks are their character,
+except in the number and date fields (``_BIB_PLAIN_FIELDS``). ``url`` and
+``doi`` are verbatim. Name lists (``author``) and place lists (``location``,
+``address``) are split at ``and`` outside braces and stored ``;``-separated, as
+``author_text`` and ``location`` are. ``author_text`` holds only personal names
+as ``Family, Given`` or ``Given Family``. A braced family name of several words
+(``Gabriel {García Márquez}``) is stored as ``Family, Given``, and an author
+list with a name it cannot hold is skipped, not stored wrongly: a corporate
+name (``{World Health Organization}``), a name with a suffix part (``Smith, Jr,
+John``) or a name holding ``;``. A ``%`` outside a value starts a comment that
+runs to the end of its line.
 
 When several BibTeX fields give one Work field, the first with a value is kept
 and the others are skipped. ``journal`` reads ``booktitle``, ``journal``,
@@ -64,6 +65,8 @@ class ParsedEntry:
     entry_type: str
     fields: dict[str, str]
     skipped: tuple[str, ...] = ()
+    #: The TeX commands kept as written in ``fields``, each once.
+    unknown: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -128,13 +131,13 @@ def _refusal(fields: dict[str, str]) -> Optional[str]:
 
 
 def _entry_or_error(number: int, line: int, key: str, entry_type: str, fields: dict[str, str],
-                    skipped: list[str]) -> ParsedEntry | EntryError:
+                    skipped: list[str], unknown: tuple[str, ...] = ()) -> ParsedEntry | EntryError:
     kept = {name: value for name, value in fields.items() if value}
     kept["doc_type"] = fields.get("doc_type") or metadata_rules.DEFAULT_DOC_TYPE
     refused = _refusal(kept)
     if refused is not None:
         return EntryError(number, line, key, refused)
-    return ParsedEntry(number, line, key, entry_type, kept, tuple(sorted(set(skipped))))
+    return ParsedEntry(number, line, key, entry_type, kept, tuple(sorted(set(skipped))), unknown)
 
 
 _MONTHS = {name.lower(): index for index, name in enumerate(calendar.month_name) if name}
@@ -163,7 +166,16 @@ _SYMBOL_COMMANDS = {
     "textquotedblright": "\u201d", "textellipsis": "\u2026", "ldots": "\u2026", "dots": "\u2026",
     "ss": "\u00df", "o": "\u00f8", "O": "\u00d8", "ae": "\u00e6", "AE": "\u00c6", "oe": "\u0153",
     "OE": "\u0152", "aa": "\u00e5", "AA": "\u00c5", "l": "\u0142", "L": "\u0141", "i": "\u0131",
-    "j": "\u0237", "S": "\u00a7", "P": "\u00b6", "copyright": "\u00a9", "pounds": "\u00a3",
+    "j": "\u0237", "DJ": "\u0110", "dj": "\u0111", "DH": "\u00d0", "dh": "\u00f0", "TH": "\u00de",
+    "th": "\u00fe", "NG": "\u014a", "ng": "\u014b", "SS": "\u1e9e",
+    "guillemotleft": "\u00ab", "guillemotright": "\u00bb", "guillemetleft": "\u00ab",
+    "guillemetright": "\u00bb", "guilsinglleft": "\u2039", "guilsinglright": "\u203a",
+    "quotedblbase": "\u201e", "quotesinglbase": "\u201a", "textquotedbl": '"', "textquotesingle": "'",
+    "textbar": "|", "textless": "<", "textgreater": ">", "textasteriskcentered": "*",
+    "textperiodcentered": "\u00b7", "textexclamdown": "\u00a1", "textquestiondown": "\u00bf",
+    "textdegree": "\u00b0", "texteuro": "\u20ac", "textcopyright": "\u00a9",
+    "textregistered": "\u00ae", "texttrademark": "\u2122", "textsection": "\u00a7",
+    "textparagraph": "\u00b6", "S": "\u00a7", "P": "\u00b6", "copyright": "\u00a9", "pounds": "\u00a3",
     "LaTeX": "LaTeX", "TeX": "TeX", "par": "\n\n",
 }
 _ACCENTS = {
@@ -179,6 +191,12 @@ _FORMAT_COMMANDS = frozenset({
     "it", "bf", "sc", "tt", "rm", "sf", "em", "normalfont",
 })
 _ESCAPED = set("&#$%_{}")
+# Longest first: "---" is one em dash.
+_LIGATURES = (("---", "\u2014"), ("--", "\u2013"), ("``", "\u201c"), ("''", "\u201d"))
+#: Commands whose first argument is an address, which TeX reads as it is written.
+_ADDRESS_COMMANDS = frozenset({"url", "nolinkurl", "href"})
+_ADDRESS_ESCAPE_RE = re.compile(r"\\([&#$%_{}~])(?:\{\})?")
+_DOLLAR_RE = re.compile(r"(?<!\\)\$")
 _COMMAND_RE = re.compile(r"[A-Za-z]+")
 _SPACE_RE = re.compile(r"[ \t\r\n\f\v]+")
 _PARAGRAPH_RE = re.compile(r"\n[ \t\r\f\v]*\n\s*")
@@ -212,6 +230,11 @@ class _Tex:
 
     raw: str
     closes: dict[int, int]
+    ligatures: bool
+    #: Inside ``$…$`` or ``\(…\)``, where ``''`` is a second derivative.
+    math: bool = False
+    #: Every command kept as written, in order.
+    unknown: list[str] = field(default_factory=list[str])
 
 
 def _accent_argument(tex: _Tex, i: int, end: int, depth: int) -> tuple[str, int]:
@@ -251,9 +274,22 @@ def _group_end(raw: str, start: int) -> Optional[int]:
     return None
 
 
-def _tex_text(raw: str, *, keep_paragraphs: bool) -> str:
+def _tex_text(raw: str, *, keep_paragraphs: bool, ligatures: bool = True) -> str:
     """Plain text of a TeX field value."""
-    return _tex_range(_Tex(raw, _group_closes(raw)), 0, len(raw), keep_paragraphs, 0)
+    return _tex_range(_Tex(raw, _group_closes(raw), ligatures), 0, len(raw), keep_paragraphs, 0)
+
+
+def _unknown_commands(raw: str) -> list[str]:
+    """The commands :func:`_tex_text` keeps as written."""
+    if "\\" not in raw:
+        return []
+    tex = _Tex(raw, _group_closes(raw), True)
+    _tex_range(tex, 0, len(raw), False, 0)
+    return tex.unknown
+
+
+def _address(raw: str) -> str:
+    return _ADDRESS_ESCAPE_RE.sub(r"\1", raw)
 
 
 def _tex_range(tex: _Tex, start: int, end: int, keep_paragraphs: bool, depth: int) -> str:
@@ -287,9 +323,12 @@ def _tex_range(tex: _Tex, start: int, end: int, keep_paragraphs: bool, depth: in
             if command and name not in _SYMBOL_COMMANDS and name not in _FORMAT_COMMANDS:
                 # Kept as written: a command PRKS cannot show is not deleted.
                 out.append("\\" + name)
+                tex.unknown.append("\\" + name)
                 close = tex.closes.get(after, end) if after < end and raw[after] == "{" else end
                 if close < end:
-                    out.append("{" + _tex_range(tex, after + 1, close, False, depth + 1) + "}")
+                    inner = (_address(raw[after + 1:close]) if name in _ADDRESS_COMMANDS
+                             else _tex_range(tex, after + 1, close, False, depth + 1))
+                    out.append("{" + inner + "}")
                     after = close + 1
                 i = after
                 continue
@@ -298,15 +337,32 @@ def _tex_range(tex: _Tex, start: int, end: int, keep_paragraphs: bool, depth: in
                     after += 1
                 if raw.startswith("{}", after, end):
                     after += 2
+                close = tex.closes.get(after, end) if name in _ADDRESS_COMMANDS else end
+                if close < end:
+                    out.append(_address(raw[after + 1:close]))
+                    after = close + 1
                 out.append(_SYMBOL_COMMANDS.get(name, ""))
                 i = after
                 continue
+            if nxt in "()[]":
+                tex.math = nxt in "(["
             out.append(" " if nxt in " ,;:" else "")
             i += 2
             continue
-        if char in "{}$":
+        if char == "$":
+            # A dollar sign with no partner is no math.
+            i += 2 if raw.startswith("$$", i, end) else 1
+            tex.math = not tex.math and _DOLLAR_RE.search(raw, i, end) is not None
+            continue
+        if char in "{}":
             i += 1
             continue
+        if tex.ligatures and not tex.math and char in "-`'":
+            found = next((one for one in _LIGATURES if raw.startswith(one[0], i, end)), None)
+            if found:
+                out.append(found[1])
+                i += len(found[0])
+                continue
         out.append(" " if char == "~" else char)
         i += 1
     text = "".join(out)
@@ -450,6 +506,8 @@ _NUMBER_RE = re.compile(r"[0-9]+")
 _ENTRY_START_RE = re.compile(r"^[ \t]*@", re.MULTILINE)
 # What ends a quoted value's text: an escape (skipped), a brace, or the closing quote.
 _QUOTED_STOP_RE = re.compile(r'\\.|[{}"]', re.DOTALL)
+# Numbers, codes and dates: "12--34" is a range, not text with a dash.
+_BIB_PLAIN_FIELDS = frozenset({"pages", "volume", "number", "issue", "isbn", "year", "date", "urldate"})
 _VERBATIM_FIELDS = frozenset({"url", "doi", "file", "eprint", "urlraw", "pdf"})
 _BIB_DOC_TYPES = {
     "conference": "inproceedings", "www": "online", "electronic": "online", "webpage": "online",
@@ -644,7 +702,9 @@ def _iso_date_key(value: str) -> Optional[str]:
     return value
 
 
-def _bib_fields(entry_type: str, raw_fields: list[tuple[str, str, int]]) -> tuple[dict[str, str], list[str]]:
+def _bib_fields(entry_type: str, raw_fields: list[tuple[str, str, int]],
+                ) -> tuple[dict[str, str], list[str], tuple[str, ...]]:
+    """The Work fields, the skipped field names and the commands kept as written."""
     seen: dict[str, str] = {}
     for name, raw, pos in raw_fields:
         if name in seen:
@@ -660,7 +720,7 @@ def _bib_fields(entry_type: str, raw_fields: list[tuple[str, str, int]]) -> tupl
         used.add(name)
         if name in _VERBATIM_FIELDS:
             return _SPACE_RE.sub(" ", seen[name]).strip()
-        return _tex_text(seen[name], keep_paragraphs=name == "abstract")
+        return _tex_text(seen[name], keep_paragraphs=name == "abstract", ligatures=name not in _BIB_PLAIN_FIELDS)
 
     for name in [n for n in priority if n in seen] + [n for n in seen if n not in priority]:
         target = _BIB_TEXT_FIELDS.get(name)
@@ -699,7 +759,7 @@ def _bib_fields(entry_type: str, raw_fields: list[tuple[str, str, int]]) -> tupl
         fields[target] = text(name)
     if "date" in seen:
         # A whole day is the published date; a year, a month or a range is what Year holds.
-        date = _tex_text(seen["date"], keep_paragraphs=False)
+        date = _tex_text(seen["date"], keep_paragraphs=False, ligatures=False)
         key = _iso_date_key(date)
         year = fields.get("year")
         if key is not None:
@@ -722,7 +782,9 @@ def _bib_fields(entry_type: str, raw_fields: list[tuple[str, str, int]]) -> tupl
         used.add("type")
     fields["doc_type"] = doc_type
     skipped.extend(name for name in seen if name not in used)
-    return fields, skipped
+    unknown = dict.fromkeys(command for name in seen if name in used and name not in _VERBATIM_FIELDS
+                            for command in _unknown_commands(seen[name]))
+    return fields, skipped, tuple(unknown)
 
 
 def parse_bibtex(text: str, max_entries: Optional[int] = None) -> ParseResult:
@@ -793,10 +855,10 @@ def parse_bibtex(text: str, max_entries: Optional[int] = None) -> ParseResult:
             raw_fields, pos = reader.fields(body_pos, close)
             read_to = pos
             try:
-                fields, skipped = _bib_fields(kind.group(), raw_fields)
+                fields, skipped, unknown = _bib_fields(kind.group(), raw_fields)
             except RecursionError:
                 raise _Failure("A field nests TeX commands too deeply.", at) from None
-            done = _entry_or_error(number, reader.lines.at(at), key, kind.group(), fields, skipped)
+            done = _entry_or_error(number, reader.lines.at(at), key, kind.group(), fields, skipped, unknown)
         except _Failure as failure:
             errors.append(EntryError(number if is_entry else None, reader.lines.at(failure.pos), key,
                                      failure.message if is_entry

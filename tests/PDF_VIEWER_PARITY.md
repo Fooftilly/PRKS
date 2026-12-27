@@ -57,6 +57,8 @@ Comma-separated tokens are allowed. Future viewer changes that keep, drop, or re
 | Selection adjustment handles | KEEP | browser:selection-handles, manual:selection-handles, manual:touch-selection |
 | Zoom percentage control | KEEP | browser:zoom-menu, manual:zoom-menu |
 | Fit width and fit page | KEEP | browser:zoom-menu, manual:fit-commands |
+| Page color | PRKS_REPLACEMENT | manual:page-color |
+| Way back after a jump | PRKS_REPLACEMENT | manual:way-back |
 | Responsive toolbar | KEEP | browser:responsive-toolbar, e2e:phone-toolbar, manual:responsive-toolbar |
 | Selection release outside the page | KEEP | playwright:selection-outside-release, browser:selection-in-page |
 | Pan release outside the viewport | KEEP | playwright:pan-outside-release |

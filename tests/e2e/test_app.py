@@ -411,7 +411,7 @@ class AppShellAndNavigationTests(_BrowserE2E):
             "#/concepts": ["New Concept"],
             f"#/concepts/{concept}": ["Rename", "Edit"],
             "#/views": ["Edit"],
-            "#/playlists": ["New playlist"],
+            "#/playlists": ["New Playlist"],
             "#/people": ["New Person"],
             "#/people/groups": ["New Group"],
         }
@@ -7026,8 +7026,10 @@ def _commit_pdf_highlight(page, band=None):
     """Pointer mode → real mouse text selection → selection popup Highlight."""
     _wait_pdf_viewer(page)
     pointer = page.locator('[data-prks-role="pdf-viewer"] .prks-pdf-toolbar [aria-label="Pointer"]')
-    pointer.wait_for(state="visible")
-    pointer.click()
+    pointer.wait_for(state="attached")
+    # On a phone with a touch screen it is in More tools, and it is the first choice.
+    if pointer.is_visible():
+        pointer.click()
     page.wait_for_function(
         """() => {
             const b = document.querySelector('[data-prks-role="pdf-viewer"] .prks-pdf-toolbar [aria-label="Pointer"]');
@@ -8812,12 +8814,12 @@ class PdfTouchSelectionTests(_BrowserE2E):
         finally:
             doc.close()
         self.assertEqual(word, "page")
+        cdp = page.context.new_cdp_session(page)
+        cdp.send("Emulation.setTouchEmulationEnabled", {"enabled": True, "maxTouchPoints": 5})
         geo = _pdf_selection_geometry(page, _pdf_text_band_fractions(1, 1))
         scale = geo["host"]["w"] / width
         x = geo["host"]["x"] + (x0 + x1) / 2 * scale
         y = geo["sy"]
-        cdp = page.context.new_cdp_session(page)
-        cdp.send("Emulation.setTouchEmulationEnabled", {"enabled": True, "maxTouchPoints": 5})
         cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y, "id": 1}]})
         # prks-allow-wait-for-timeout: a long press is a finger held still for this long
         page.wait_for_timeout(900)
@@ -10738,7 +10740,6 @@ _GALLERY_SECTIONS = (
     "typography",
     "surfaces",
     "buttons",
-    "entity-choice",
     "icon-buttons",
     "fields",
     "segmented",
@@ -18939,7 +18940,10 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         page.locator("#prks-ribbon-new-more").click()
         page.wait_for_selector("#prks-create-menu:not([hidden])")
         labels = [t.strip() for t in page.locator("#prks-create-menu [role='menuitem']").all_text_contents()]
-        self.assertEqual(labels, ["New File", "New Folder", "New Person", "New Group", "New Project", "Import PDFs or citations"])
+        self.assertEqual(labels, [
+            "New File", "New Folder", "New Playlist", "New Person", "New Group", "New Project", "New Concept",
+            "New Position", "New Argument", "Import PDFs or citations",
+        ])
         page.keyboard.press("ArrowDown")
         page.keyboard.press("Enter")
         page.wait_for_selector("#folder-modal:not(.hidden)")
@@ -19644,7 +19648,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         page.locator("#upload-selected-file-name").wait_for(state="visible")
         page.fill("#work-title", "E2E Enriched Work")
 
-        # Keyboard pick: the first ArrowDown skips "Quick-create" and lands on a match.
+        # Keyboard pick: the first ArrowDown lands on a match.
         page.locator("#upload-person-search").click()
         page.keyboard.type("E2E Auth")
         page.wait_for_selector("#person-results.is-open .result-item--person-pick")
@@ -20155,22 +20159,36 @@ class WorkCreateWorkflowTests(_BrowserE2E):
             "title": "Title B", "channel": "Channel B", "embed": "https://www.youtube.com/embed/9bZkp7q19f0",
         })
 
+    def _hold_same_name_check(self, page):
+        """A typed person joins the form once PRKS knows who has the same name."""
+        page.evaluate(
+            """() => {
+                const real = window.prksConfirmCreateAnotherPerson;
+                window.__e2eReleasePerson = null;
+                window.prksConfirmCreateAnotherPerson = (...args) => new Promise((resolve, reject) => {
+                    window.__e2eReleasePerson = () => real(...args).then(resolve, reject);
+                });
+            }"""
+        )
+
+    def _people_everywhere(self, page):
+        """Full names on the server, and those of creates that wait on this device."""
+        return page.evaluate(
+            """async () => {
+                const name = (p) => `${p.first_name || ''} ${p.last_name || ''}`.trim();
+                const saved = await (await prksRequest('/api/persons')).json();
+                const waiting = (await prksSync.store.listOperations()).filter((op) => op.operation === 'CREATE_PERSON');
+                return [...saved.map(name), ...waiting.map((op) => name(op.payload))];
+            }""")
+
     def test_create_waits_for_an_in_flight_quick_create(self):
         server, page, _collector = self._start_app()
         self._open_new_file_ready(page)
         page.set_input_files("#work-file", str(MINIMAL_PDF))
         page.locator("#upload-selected-file-name").wait_for(state="visible")
         page.fill("#work-title", "E2E Quick Create Race")
-        # Hold the durable person create so Create is pressed while it is pending.
-        page.evaluate(
-            """() => {
-                const real = window.prksCreatePersonDurably;
-                window.__e2eReleasePerson = null;
-                window.prksCreatePersonDurably = (fields) => new Promise((resolve, reject) => {
-                    window.__e2eReleasePerson = () => real(fields).then(resolve, reject);
-                });
-            }"""
-        )
+        # Create is pressed while the typed person is not in the form yet.
+        self._hold_same_name_check(page)
         page.fill("#upload-person-search", "Zed Quickmade")
         page.locator("#person-results .result-item--create").click()
         page.wait_for_function("() => typeof window.__e2eReleasePerson === 'function'")
@@ -20251,15 +20269,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         neither locks, fills nor refuses the freshly reopened one."""
         server, page, _collector = self._start_app()
         self._open_new_file_ready(page)
-        page.evaluate(
-            """() => {
-                const real = window.prksCreatePersonDurably;
-                window.__e2eReleasePerson = null;
-                window.prksCreatePersonDurably = (fields) => new Promise((resolve, reject) => {
-                    window.__e2eReleasePerson = () => real(fields).then(resolve, reject);
-                });
-            }"""
-        )
+        self._hold_same_name_check(page)
         page.fill("#upload-person-search", "Old Leftover")
         page.locator("#person-results .result-item--create").click()
         page.wait_for_function("() => typeof window.__e2eReleasePerson === 'function'")
@@ -20274,11 +20284,9 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         page.locator("#upload-selected-file-name").wait_for(state="visible")
         page.fill("#work-title", "E2E Fresh After Discard")
         page.fill("#upload-person-search", "Fresh Typing")
-        # The old create finishes now: the new form's People field is left alone.
-        page.evaluate("() => window.__e2eReleasePerson()")
-        page.wait_for_function(
-            "() => (window.allPersons || []).some((p) => p.last_name === 'Leftover')"
-        )
+        # The old answer arrives now: the new form's People field is left alone.
+        page.evaluate("async () => { await window.__e2eReleasePerson(); }")
+        self.assertNotIn("Old Leftover", self._people_everywhere(page))
         self.assertEqual(page.locator("#upload-person-search").input_value(), "Fresh Typing")
         self.assertEqual(page.locator("#upload-person-id").input_value(), "")
         self.assertEqual(page.locator("#upload-roles-list .prks-upload-person-row").count(), 0)
@@ -20417,15 +20425,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         page.set_input_files("#work-file", str(MINIMAL_PDF))
         page.locator("#upload-selected-file-name").wait_for(state="visible")
         page.fill("#work-title", "E2E Old Submit")
-        page.evaluate(
-            """() => {
-                const real = window.prksCreatePersonDurably;
-                window.__e2eReleasePerson = null;
-                window.prksCreatePersonDurably = (fields) => new Promise((resolve, reject) => {
-                    window.__e2eReleasePerson = () => real(fields).then(resolve, reject);
-                });
-            }"""
-        )
+        self._hold_same_name_check(page)
         page.fill("#upload-person-search", "Held Person")
         page.locator("#person-results .result-item--create").click()
         page.wait_for_function("() => typeof window.__e2eReleasePerson === 'function'")
@@ -20440,10 +20440,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         page.set_input_files("#work-file", str(MINIMAL_PDF))
         page.locator("#upload-selected-file-name").wait_for(state="visible")
         page.fill("#work-title", "E2E New Form")
-        page.evaluate("() => window.__e2eReleasePerson()")
-        page.wait_for_function(
-            "() => (window.allPersons || []).some((p) => p.last_name === 'Person')"
-        )
+        page.evaluate("async () => { await window.__e2eReleasePerson(); }")
         state = page.evaluate(
             """() => ({
                 peopleErr: document.getElementById('upload-people-error').textContent.trim(),
@@ -20468,39 +20465,75 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         )
         self.assertNotIn("E2E Old Submit", titles)
 
-    def test_failed_quick_create_stops_create_instead_of_dropping_the_person(self):
-        server, page, collector = self._start_app()
-        # The simulated storage failure is logged by the quick-create on purpose.
-        self.addCleanup(lambda: collector.console_errors.__setitem__(
-            slice(None), [e for e in collector.console_errors if "store unavailable" not in e]))
+    def test_a_typed_person_exists_only_with_the_file(self):
+        """#2303: People gets nobody from a form that was closed or corrected."""
+        server, page, _collector = self._start_app()
+        before = self._people_everywhere(page)
+        rows = page.locator("#upload-roles-list .prks-upload-person-row")
+
+        def type_person(name):
+            page.fill("#upload-person-search", name)
+            page.locator("#person-results .result-item--create").click()
+            rows.filter(has_text=name).locator(".prks-badge").wait_for()
+
         self._open_new_file_ready(page)
+        type_person("Nora Unsaved")
+        page.locator("#work-modal-cancel").click()
+        page.locator("#prks-modal-unsaved-confirm:not(.hidden)").wait_for()
+        page.locator("#prks-modal-unsaved-confirm-discard").click()
+        page.locator("#work-modal").wait_for(state="hidden")
+        self.assertEqual(self._people_everywhere(page), before)
+
+        self._open_new_file_ready(page)
+        self.assertEqual(rows.count(), 0)
         page.set_input_files("#work-file", str(MINIMAL_PDF))
         page.locator("#upload-selected-file-name").wait_for(state="visible")
-        page.fill("#work-title", "E2E Failed Quick Create")
-        page.evaluate(
-            """() => {
-                window.__e2eFailPerson = null;
-                window.prksCreatePersonDurably = () => new Promise((_resolve, reject) => {
-                    window.__e2eFailPerson = () => reject(new Error('store unavailable'));
-                });
-            }"""
-        )
-        page.fill("#upload-person-search", "Nora Neverstored")
-        page.locator("#person-results .result-item--create").click()
-        page.wait_for_function("() => typeof window.__e2eFailPerson === 'function'")
+        page.fill("#work-title", "E2E With New People")
+        type_person("Nora Mistpyed")
+        page.locator("[data-upload-role-remove='0']").click()
+        type_person("Nora Mistyped")
+        self.assertEqual(self._people_everywhere(page), before, "nobody is created before Create File")
         page.locator("#save-work-btn").click()
-        page.wait_for_function("() => document.getElementById('save-work-btn').disabled === true")
-        page.evaluate("() => window.__e2eFailPerson()")
-        page.locator("#prks-modal-confirm:not(.hidden)").wait_for()
-        page.locator("#prks-modal-confirm-ok").click()
-        page.locator("#upload-people-error", has_text="file was not created").wait_for()
-        page.locator("#upload-status-msg", has_text="Nothing was saved.").wait_for()
-        self.assertTrue(page.locator("#work-modal").is_visible())
-        self.assertEqual(page.locator("#work-title").input_value(), "E2E Failed Quick Create")
-        self.assertIn("#/folders", page.evaluate("() => location.hash"))
-        titles = page.evaluate("async () => (await fetchWorks()).map(w => w.title)")
-        self.assertNotIn("E2E Failed Quick Create", titles)
-        self.assertFalse(page.evaluate("() => document.getElementById('save-work-btn').disabled"))
+        work = self._work_detail(page, self._created_work_id(page))
+        self.assertEqual([(r["first_name"], r["last_name"], r["role_type"]) for r in work["roles"]],
+                         [("Nora", "Mistyped", "Author")])
+        self.assertEqual(sorted(self._people_everywhere(page)), sorted([*before, "Nora Mistyped"]))
+
+    def test_a_similar_person_comes_before_the_offer_to_create(self):
+        """#2302: Enter picks the person that a slip of the keyboard meant."""
+        server, page, _collector = self._start_app()
+        first, last = PERSON_DISPLAY.split(" ", 1)
+        self._open_new_file_ready(page)
+        rows = page.locator("#upload-roles-list .prks-upload-person-row")
+        for typed in ("%s, %s" % (last, first), "%s %s" % (last.lower(), first), first + " " + last[:-3] + last[-2] + last[-3] + last[-1]):
+            with self.subTest(typed=typed):
+                page.fill("#upload-person-search", typed)
+                shown = page.locator("#person-results.is-open .result-item")
+                shown.first.filter(has_text=PERSON_DISPLAY).wait_for()
+                self.assertEqual(shown.last.get_attribute("class").count("result-item--create"), 1)
+                page.keyboard.press("Enter")
+                rows.first.wait_for()
+                self.assertIn(PERSON_DISPLAY, rows.first.inner_text())
+                self.assertEqual(page.locator(".prks-badge").count(), 0)
+                page.locator("[data-upload-role-remove='0']").click()
+                rows.first.wait_for(state="detached")
+
+    def test_new_person_opens_the_existing_one_the_user_picks(self):
+        """#2303: a similar name is offered, and opening it creates nobody."""
+        server, page, _collector = self._start_app()
+        first, last = PERSON_DISPLAY.split(" ", 1)
+        count = "async () => (await (await fetch('/api/persons')).json()).length"
+        before = page.evaluate(count)
+        page.evaluate("() => { window.openModal('person-modal'); }")
+        page.locator("#person-modal:not(.hidden)").wait_for()
+        page.fill("#person-fname", last)
+        page.fill("#person-lname", first)
+        page.click("#save-person-btn")
+        page.locator("#prks-modal-confirm-ok", has_text=PERSON_DISPLAY).click()
+        page.wait_for_url("**/#/people/" + server.ids["person"])
+        page.locator(".prks-tile--main .prks-page-title", has_text=PERSON_DISPLAY).wait_for()
+        self.assertTrue(page.locator("#person-modal").is_hidden())
+        self.assertEqual(page.evaluate(count), before)
 
     def test_short_viewport_scrolls_body_and_keeps_create_visible(self):
         server, page, _collector = self._start_app()
@@ -20534,11 +20567,12 @@ def _settings_nav_orientation_on_open(page, stale_orientation):
     return page.evaluate(
         """stale => {
             const nav = document.getElementById('prks-settings-nav');
-            nav.setAttribute('aria-orientation', stale);
+            const lists = [...nav.querySelectorAll('[role="tablist"]')];
+            lists.forEach(list => list.setAttribute('aria-orientation', stale));
             openModal('settings-modal');
             return {
                 flex: getComputedStyle(nav).flexDirection,
-                aria: nav.getAttribute('aria-orientation'),
+                aria: [...new Set(lists.map(list => list.getAttribute('aria-orientation')))].join(),
                 visible: !document.getElementById('settings-modal').classList.contains('hidden')
             };
         }""",
@@ -20555,7 +20589,8 @@ def _wait_settings_nav_orientation(page, orientation, direction):
             const nav = document.getElementById('prks-settings-nav');
             return nav &&
                 getComputedStyle(nav).flexDirection === expected.direction &&
-                nav.getAttribute('aria-orientation') === expected.orientation;
+                [...nav.querySelectorAll('[role="tablist"]')]
+                    .every(list => list.getAttribute('aria-orientation') === expected.orientation);
         }""",
         arg={"orientation": orientation, "direction": direction},
     )
@@ -20843,6 +20878,35 @@ class SettingsCategoryWorkflowTests(_BrowserE2E):
                 return content.scrollTop > 0 && dialog.width > 700 && dialog.top >= 0 && dialog.bottom <= innerHeight;
             }"""
         )
+
+    def test_the_window_stays_in_place_between_categories(self):
+        _server, page, _collector = self._start_app()
+        for width, height in ((1440, 900), (390, 844)):
+            with self.subTest(width=width):
+                page.set_viewport_size({"width": width, "height": height})
+                page.evaluate("() => openModal('settings-modal')")
+                places = page.evaluate(
+                    """async () => {
+                        const modal = document.getElementById('settings-modal');
+                        await Promise.all(modal.getAnimations().map(animation => animation.finished));
+                        const top = id => document.getElementById(id).getBoundingClientRect();
+                        const places = [];
+                        for (const tab of document.querySelectorAll('#prks-settings-nav [role="tab"]')) {
+                            tab.click();
+                            const panel = document.getElementById(tab.getAttribute('aria-controls'));
+                            while (panel.hidden || tab.getAttribute('aria-selected') !== 'true') {
+                                await new Promise(requestAnimationFrame);
+                            }
+                            const box = top('settings-modal');
+                            places.push([box.top, box.bottom, top('prks-settings-nav').top].map(Math.round).join());
+                        }
+                        return places;
+                    }"""
+                )
+                self.assertEqual(len(places), 10)
+                self.assertEqual(len(set(places)), 1, places)
+                if width == 390:
+                    self.assertEqual(places[0].split(",")[:2], ["0", "844"], "Settings fills a phone")
 
     def test_nav_orientation_updates_on_runtime_viewport_transition(self):
         _server, page, _collector = self._start_app()

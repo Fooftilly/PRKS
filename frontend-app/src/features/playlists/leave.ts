@@ -3,10 +3,9 @@
  *
  * The form's draft is runtime-only state of the TabContext that shows it
  * (DESIGN.md "People and profiles"). While it differs from what Edit opened
- * on, in-app leave and the right-panel Done ask with the shared
- * unsaved-changes confirmation, and a reload or tab close gets the browser's
- * own leave warning. The form's Cancel and Save are not guarded: they end the
- * session on purpose. A pressed Save is not dirty: it outlives the route and
+ * on, in-app leave asks with the shared unsaved-changes confirmation, Done
+ * saves it, and a reload or tab close gets the browser's own leave warning.
+ * The form's Cancel and Save are not guarded: they end the session on purpose. A pressed Save is not dirty: it outlives the route and
  * the form, and holds the reload warning until its write is queued.
  */
 import { t } from '../../i18n'
@@ -28,6 +27,7 @@ export interface PlaylistEditLeaveOwner {
 /** The form an owner shows: `changed` answers whether its draft differs from what Edit opened on. */
 interface PlaylistEditForm {
   changed: () => boolean
+  save: () => void
 }
 
 const forms = new WeakMap<object, PlaylistEditForm>()
@@ -57,13 +57,12 @@ export function syncPlaylistEditLeaveGuard(owner: PlaylistEditLeaveOwner | null 
   pageLeaveGuard().sync(guardKey(owner), still(), still)
 }
 
-/** Makes `changed` the form `owner` shows. The returned release forgets it, unless a newer form replaced it. */
+/** Makes `form` the form `owner` shows. The returned release forgets it, unless a newer form replaced it. */
 export function trackPlaylistEditForm(
   owner: PlaylistEditLeaveOwner | null | undefined,
-  changed: () => boolean,
+  form: PlaylistEditForm,
 ): () => void {
   if (!owner || typeof owner !== 'object') return () => undefined
-  const form: PlaylistEditForm = { changed }
   forms.set(owner, form)
   syncPlaylistEditLeaveGuard(owner)
   return () => {
@@ -91,8 +90,7 @@ export function holdPlaylistSave(active: () => boolean): () => void {
 }
 
 /**
- * `prksTabLeave` probe, also asked by the right-panel Done: a dirty form asks
- * before it is discarded. Keep editing refuses; Discard changes approves.
+ * `prksTabLeave` probe: a dirty form asks before it is discarded. Keep editing refuses; Discard changes approves.
  */
 export async function assessPlaylistEditLeave(ctx: unknown): Promise<LeaveAssessResult> {
   if (!ctx || typeof ctx !== 'object') return null
@@ -106,6 +104,15 @@ export async function assessPlaylistEditLeave(ctx: unknown): Promise<LeaveAssess
   return ok ? null : blocked
 }
 
+/** Done with unsaved fields saves them, and the save ends the session. Answers whether it did. */
+export function savePlaylistEditForm(ctx: unknown): boolean {
+  if (!ctx || typeof ctx !== 'object') return false
+  const form = forms.get(ctx)
+  if (!form || !formDirty(ctx, form)) return false
+  form.save()
+  return true
+}
+
 export function registerPlaylistEditLeave(target: Window): void {
   const root = target as Window & { prksTabLeave?: { registerProbe?: (probe: LeaveProbe) => void } }
   root.prksTabLeave?.registerProbe?.({
@@ -113,5 +120,5 @@ export function registerPlaylistEditLeave(target: Window): void {
     order: PLAYLIST_EDIT_LEAVE_ORDER,
     assess: assessPlaylistEditLeave,
   })
-  target.prksAssessPlaylistEditLeave = assessPlaylistEditLeave
+  target.prksSavePlaylistEditForm = savePlaylistEditForm
 }

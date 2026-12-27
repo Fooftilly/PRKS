@@ -9,33 +9,44 @@ function prksEscapeHtmlLite(s) {
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-function prksBuildWorkTitleLowerToIdMap(works) {
-    const map = Object.create(null);
-    const sorted = [...(works || [])].sort((a, b) => String(a.id).localeCompare(String(b.id)));
-    for (const w of sorted) {
-        const k = (w.title || '').trim().toLowerCase();
-        if (k && map[k] === undefined) map[k] = w.id;
+/** Files for `[[…]]` links: every file that has a title, and the title of each file. */
+function prksBuildWikiWorkMap(works) {
+    const map = { titles: new Map(), names: new Map() };
+    for (const w of works || []) {
+        const title = String(w.title || '').trim();
+        if (!title) continue;
+        const key = title.toLowerCase();
+        map.names.set(w.id, title);
+        map.titles.set(key, (map.titles.get(key) || []).concat(w.id));
     }
     return map;
 }
 
-/** Sorted list of { id, title } for [[…]] autocomplete in the research notes editor. */
+/** Files for [[…]] autocomplete, by title, with what tells two files of one title apart. */
 function prksBuildWikiAutocompleteWorkList(works) {
     const rows = (works || [])
-        .map((w) => ({ id: w.id, title: String(w.title || '').trim() }))
+        .map((w) => ({
+            id: w.id,
+            title: String(w.title || '').trim(),
+            author: String(w.linked_authors || w.author_text || w.primary_editor || '').trim(),
+            year: String(w.year || w.published_date || '').trim().slice(0, 4),
+            folderId: w.folder_id || '',
+            opened: String(w.last_opened_at || ''),
+        }))
         .filter((w) => w.title);
     rows.sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }));
     return rows;
 }
 
-/** People by display name and by last name, for `[[…]]` links; each name lists every Person that has it. */
+/** People by display name, by last name and by id, for `[[…]]` links; each name lists every Person that has it. */
 function prksBuildWikiPersonMap(persons) {
-    const map = { full: new Map(), last: new Map() };
+    const map = { full: new Map(), last: new Map(), names: new Map() };
     const add = function (names, name, id) {
         const key = String(name || '').trim().toLowerCase();
         if (key) names.set(key, (names.get(key) || []).concat(id));
     };
     for (const p of persons || []) {
+        map.names.set(p.id, personDisplayName(p));
         add(map.full, personDisplayName(p), p.id);
         add(map.last, p.last_name, p.id);
     }
@@ -629,24 +640,88 @@ function prksGetWikiLinkAutocompleteContext(cm) {
     const startCh = openAt + 2;
     const query = before.slice(startCh);
     if (/[\]|]/.test(query)) return null;
-    if (/^(pdf:|concept:|concept-encoded:|argument:)/i.test(query)) return null;
+    if (/^(pdf:|concept:|concept-encoded:|argument:|work:W-|person:P-)/i.test(query)) return null;
     const CM = cm.constructor;
     const from = CM.Pos(cur.line, startCh);
     const to = cur;
     return { from, to, query };
 }
 
+/** The files opened last, before the others. */
+function prksWikiRowsByLastOpened(rows) {
+    const opened = (row) => row.opened || '';
+    return rows.slice().sort((a, b) => (opened(a) < opened(b) ? 1 : opened(a) > opened(b) ? -1 : 0));
+}
+
 function prksFilterWorksForWikiHint(rows, query) {
     return prksRankNameMatches(rows, query, PRKS_WIKI_HINT_MAX, (work) => work.title);
 }
 
-/** CodeMirror hint pick: replace query with title and close wiki link. */
+/**
+ * `work:W-…|Title` or `person:P-…|Name`: the id is the target, so a new title
+ * does not break the link. The name keeps the note readable as plain Markdown.
+ */
+function prksWikiRecordMarkup(row) {
+    const name = row.title.replace(/\[/g, '(').replace(/\]/g, ')').replace(/\s+/g, ' ');
+    return (row.person ? 'person:' : 'work:') + row.id + '|' + name;
+}
+
+/** CodeMirror hint pick: replace the query with the record and close the link. */
 function prksWikiLinkCompletionPick(cm, data, completion) {
     if (!prksWorkNotesMutationAllowed(prksHintOwnerCtx(cm), cm)) return;
     const from = completion.from != null ? completion.from : data.from;
     const to = completion.to != null ? completion.to : data.to;
-    const title = typeof completion.text === 'string' ? completion.text : '';
-    cm.replaceRange(title + ']]', from, to, 'complete');
+    cm.replaceRange(completion.text + ']]', from, to, 'complete');
+}
+
+/** Draws one row of a suggestion list: its icon, its name, and what tells it from a row with the same name. */
+function prksRenderNoteHint(li, _data, completion) {
+    const icon = document.createElement('i');
+    icon.className = 'prks-icon prks-icon--sm';
+    icon.setAttribute('data-lucide', completion.icon);
+    icon.setAttribute('aria-hidden', 'true');
+    const name = document.createElement('span');
+    name.className = 'prks-note-hint__name';
+    name.textContent = completion.name;
+    li.replaceChildren(icon, name);
+    const text = completion.detail();
+    li.setAttribute('aria-label', text ? completion.name + ', ' + text : completion.name);
+    if (!text) return;
+    const detail = document.createElement('span');
+    detail.className = 'prks-note-hint__detail';
+    detail.textContent = text;
+    li.append(detail);
+}
+
+function prksNoteHints(cm, ctx, rows) {
+    if (!rows.length) return null;
+    const hints = {
+        from: ctx.from,
+        to: ctx.to,
+        list: rows.map((row) => Object.assign({ className: 'prks-note-hint', render: prksRenderNoteHint }, row)),
+    };
+    cm.constructor.on(hints, 'shown', prksRefreshIcons);
+    return hints;
+}
+
+/** Folder names for the suggestions, read once for this editor. An open list gets them when they arrive. */
+function prksWikiFolderNames(cm) {
+    const owner = prksHintOwnerCtx(cm);
+    if (!owner || typeof owner.getResource !== 'function') return new Map();
+    const held = owner.getResource('wikiFolderNames');
+    if (held) return held;
+    const names = new Map();
+    owner.setResource('wikiFolderNames', names);
+    void fetchFolders().then((folders) => {
+        for (const folder of folders || []) names.set(folder.id, String(folder.title || '').trim());
+        const open = cm.state && cm.state.completionActive;
+        if (!names.size || !open || !open.widget) return;
+        open.data.list.forEach((completion, index) => {
+            if (completion.render) completion.render(open.widget.hints.children[index], open.data, completion);
+        });
+        prksRefreshIcons();
+    });
+    return names;
 }
 
 function prksHintOwnerCtx(cm) {
@@ -662,18 +737,22 @@ function prksHintResource(cm, name) {
 function prksWikiLinkHint(cm) {
     const ctx = prksGetWikiLinkAutocompleteContext(cm);
     if (!ctx) return null;
-    const rows = (prksHintResource(cm, 'wikiWorkList') || []).concat(prksHintResource(cm, 'wikiPersonList') || []);
-    const matches = prksFilterWorksForWikiHint(rows, ctx.query);
-    if (matches.length === 0) return null;
-    return {
-        from: ctx.from,
-        to: ctx.to,
-        list: matches.map((w) => ({
-            text: w.title,
-            displayText: w.person ? prksI18n.t('work.notes.personHint', { name: w.title }) : w.title,
-            hint: prksWikiLinkCompletionPick,
-        })),
-    };
+    const notes = prksHintResource(cm, 'workNotes');
+    const own = notes && notes.workId;
+    const rows = (prksHintResource(cm, 'wikiWorkList') || []).filter((row) => row.id !== own)
+        .concat(prksHintResource(cm, 'wikiPersonList') || []);
+    const matches = prksFilterWorksForWikiHint(ctx.query.trim() ? rows : prksWikiRowsByLastOpened(rows), ctx.query);
+    if (!matches.length) return null;
+    const folders = prksWikiFolderNames(cm);
+    return prksNoteHints(cm, ctx, matches.map((row) => ({
+        text: prksWikiRecordMarkup(row),
+        name: row.title,
+        icon: row.person ? 'user' : 'file-text',
+        detail: () => row.person
+            ? prksI18n.t('work.notes.hintPerson')
+            : [row.author, row.year, folders.get(row.folderId)].filter(Boolean).join(' · '),
+        hint: prksWikiLinkCompletionPick,
+    })));
 }
 
 function prksAttachWikiLinkAutocomplete(cm, ownerCtx) {
@@ -725,14 +804,33 @@ function prksAttachWikiLinkAutocomplete(cm, ownerCtx) {
 }
 
 /**
- * What `[[target]]` names, compared without case: the first Work (lowest id)
- * with that title, or else the one Person with that display name or, when no
- * display name fits, that last name. `{ hint }` says why it names nothing.
+ * What `[[target]]` names. `work:W-…` and `person:P-…` name one record, and
+ * `name` is what it is called now. The link stays for an id that no list
+ * holds: the page of a merged file opens the one it became, and the page of a
+ * deleted one says so. Any other target is compared without case: the
+ * Work with that title, or else the one Person with that display name or, when
+ * no display name fits, that last name. For a title of several Works the link
+ * searches for it. `hint` without `href` says why the target names nothing.
  */
-function prksWikiLinkTarget(target, titleLowerToId, persons) {
+function prksWikiLinkTarget(target, works, persons) {
+    const record = /^(work|person):([WP]-[0-9A-Za-z-]{1,64})$/.exec(target);
+    if (record) {
+        const person = record[1] === 'person';
+        const names = person ? persons && persons.names : works && works.names;
+        return {
+            href: (person ? '#/people/' : '#/works/') + encodeURIComponent(record[2]),
+            name: (names && names.get(record[2])) || '',
+        };
+    }
     const key = target.toLowerCase();
-    if (titleLowerToId && Object.prototype.hasOwnProperty.call(titleLowerToId, key)) {
-        return { href: '#/works/' + encodeURIComponent(titleLowerToId[key]) };
+    const files = (works && works.titles.get(key)) || [];
+    if (files.length === 1) return { href: '#/works/' + encodeURIComponent(files[0]) };
+    if (files.length) {
+        return {
+            href: '#/search?q=' + encodeURIComponent(target),
+            hint: prksI18n.t('work.notes.sameTitleLink', { count: files.length }),
+            choice: true,
+        };
     }
     const people = (persons && (persons.full.get(key) || persons.last.get(key))) || [];
     if (people.length === 1) return { href: '#/people/' + encodeURIComponent(people[0]) };
@@ -742,7 +840,7 @@ function prksWikiLinkTarget(target, titleLowerToId, persons) {
 }
 
 /** [[target|label]] / [[target]] → internal links. */
-function prksReplaceWikiMarkersWithLinks(plainText, titleLowerToId, persons) {
+function prksReplaceWikiMarkersWithLinks(plainText, works, persons) {
     return plainText.replace(/\[\[([^\]]+)\]\]/g, (full, inner) => {
         const trimmed = String(inner).trim();
         if (/^(concept:|concept-encoded:|argument:|pdf:)/i.test(trimmed)) return full;
@@ -755,7 +853,7 @@ function prksReplaceWikiMarkersWithLinks(plainText, titleLowerToId, persons) {
         } else {
             target = label = trimmed;
         }
-        const named = prksWikiLinkTarget(target, titleLowerToId, persons);
+        const named = prksWikiLinkTarget(target, works, persons);
         if (!named.href) {
             return (
                 '<span class="wiki-link-unresolved" title="' + prksEscapeAttr(named.hint) + '">' +
@@ -764,8 +862,9 @@ function prksReplaceWikiMarkersWithLinks(plainText, titleLowerToId, persons) {
             );
         }
         return (
-            '<a href="' + prksEscapeAttr(named.href) + '" class="wiki-link-internal">' +
-            prksEscapeHtmlLite(label) +
+            '<a href="' + prksEscapeAttr(named.href) + '" class="wiki-link-internal"' +
+            (named.hint ? ' title="' + prksEscapeAttr(named.hint) + '"' : '') + '>' +
+            prksEscapeHtmlLite(named.name || label) + (named.choice ? ' (?)' : '') +
             '</a>'
         );
     });
@@ -855,18 +954,14 @@ function prksPdfAnnLinkHint(cm) {
     const ctx = prksGetPdfAnnLinkAutocompleteContext(cm);
     if (!ctx) return null;
     const rows = typeof window.prksGetPdfAnnotationHintList === 'function' ? window.prksGetPdfAnnotationHintList(prksHintOwnerCtx(cm)) : [];
-    const matches = prksFilterPdfAnnForHint(rows, ctx.query);
-    if (matches.length === 0) return null;
-    return {
-        from: ctx.from,
-        to: ctx.to,
-        list: matches.map((w) => ({
-            text: w.id,
-            displayText: w.displayText,
-            displayLabel: w.displayText,
-            hint: prksPdfAnnLinkCompletionPick,
-        })),
-    };
+    return prksNoteHints(cm, ctx, prksFilterPdfAnnForHint(rows, ctx.query).map((w) => ({
+        text: w.id,
+        name: w.displayText,
+        icon: 'message-square',
+        detail: () => '',
+        displayLabel: w.displayText,
+        hint: prksPdfAnnLinkCompletionPick,
+    })));
 }
 
 function prksGetConceptLinkAutocompleteContext(cm) {
@@ -909,9 +1004,9 @@ function prksFilterConceptsForHint(query, cm) {
  * Concept/Argument label. An encoded Concept name may itself contain [[Work]]
  * or [[pdf:id]], which otherwise becomes a nested, incorrect link.
  */
-function prksRenderResearchNotesLinks(plainText, refs, titleLowerToId, persons) {
+function prksRenderResearchNotesLinks(plainText, refs, works, persons) {
     const replacePlain = (raw) => prksReplaceWikiMarkersWithLinks(
-        prksReplacePdfAnnotationWikiMarkers(raw), titleLowerToId, persons
+        prksReplacePdfAnnotationWikiMarkers(raw), works, persons
     );
     return typeof window.prksReplaceResearchRefs === 'function'
         ? window.prksReplaceResearchRefs(plainText, refs, replacePlain)
@@ -959,6 +1054,21 @@ async function prksLoadConceptsNamedByNote(ctx, notes, work, generation) {
     if (preview) preview.innerHTML = notes.editor.options.previewRender(notes.editor.value());
 }
 
+function prksRenderResearchNotes(ctx, work, markdown) {
+    const linked = prksRenderResearchNotesLinks(markdown, prksPreviewResearchRefs(ctx, work),
+        ctx.getResource('wikiWorkMap'), ctx.getResource('wikiPersonMap'));
+    return prksSanitizeMarkdownPreviewHtml(EasyMDE.prototype.markdown.call({ options: {} }, linked));
+}
+
+/** The whole note of the pane's Work, for paper. The editor starts after several reads; until then the note is the Work's own. */
+function prksResearchNotesHtml(ctx, work) {
+    const notes = ctx.getResource('workNotes');
+    const text = notes && notes.editor ? notes.editor.value()
+        : prksResearchNotesTextForWork(work.id, work.text_content, ctx);
+    return text.trim() ? prksRenderResearchNotes(ctx, work, text) : '';
+}
+window.prksResearchNotesHtml = prksResearchNotesHtml;
+
 /** Use a distinct marker for names containing syntax delimiters. A legacy
  * [[concept:Name]] keeps its exact backslash/bracket meaning. URL encoding
  * only appears in the new marker, never in an existing Concept key. */
@@ -984,17 +1094,13 @@ function prksConceptLinkCompletionPick(cm, data, completion) {
 function prksConceptLinkHint(cm) {
     const ctx = prksGetConceptLinkAutocompleteContext(cm);
     if (!ctx) return null;
-    const matches = prksFilterConceptsForHint(ctx.query, cm);
-    if (matches.length === 0) return null;
-    return {
-        from: ctx.from,
-        to: ctx.to,
-        list: matches.map((w) => ({
-            text: w.name,
-            displayText: w.haystack === w.name ? w.name : w.name + ' (' + w.haystack + ')',
-            hint: prksConceptLinkCompletionPick,
-        })),
-    };
+    return prksNoteHints(cm, ctx, prksFilterConceptsForHint(ctx.query, cm).map((w) => ({
+        text: w.name,
+        name: w.name,
+        icon: 'lightbulb',
+        detail: () => w.haystack === w.name ? '' : prksI18n.t('work.notes.hintAlias', { name: w.haystack }),
+        hint: prksConceptLinkCompletionPick,
+    })));
 }
 
 /**
@@ -1135,7 +1241,16 @@ function prksOpenResearchPicker(opts) {
     function render() {
         overlay.__prksDisposeChoices();
         clear.hidden = !q.value;
-        const filtered = prksResearchPickerMatches(opts.items() || [], q.value);
+        const typed = (q.value || '').trim();
+        const items = opts.items() || [];
+        const matches = prksResearchPickerMatches(items, q.value);
+        const similar = typed && !matches.length && (opts.createItems || opts.createLabel)
+            ? prksSimilarNames(items, typed, function (r) { return [r.label || '']; }).slice(0, 5)
+                .map(function (r) { return Object.assign({}, r, {
+                    kind: [r.kind, prksI18n.t('components.similarName')].filter(Boolean).join(' · '),
+                }); })
+            : [];
+        const filtered = matches.concat(similar);
         let html = filtered
             .map(function (r) {
                 const kind = r.kind
@@ -1158,7 +1273,6 @@ function prksOpenResearchPicker(opts) {
                 );
             })
             .join('');
-        const typed = (q.value || '').trim();
         if (typed && typeof opts.createItems === 'function') {
             html += (opts.createItems(typed) || [])
                 .map(function (row) {
@@ -1425,13 +1539,14 @@ const PRKS_EASYMDE_TOOLBAR_ICONS = {
     preview: 'eye',
     'side-by-side': 'columns-2',
     fullscreen: 'maximize-2',
+    'prks-notes-look': 'a-large-small',
     'prks-notes-help': 'circle-help',
     'prks-notes-more': 'ellipsis',
 };
 
 /** The tools that leave a narrow toolbar for its More tools menu, the first one first. */
 const PRKS_NOTES_TOOLS_OVERFLOW = [
-    'side-by-side', 'prks-notes-help', 'image', 'ordered-list', 'quote', 'unordered-list',
+    'side-by-side', 'prks-notes-help', 'image', 'prks-notes-look', 'ordered-list', 'quote', 'unordered-list',
     'heading', 'fullscreen', 'link', 'italic', 'bold', 'prks-insert-argument', 'prks-insert-concept',
 ];
 
@@ -1457,6 +1572,8 @@ function prksBindNotesToolbar(toolbar) {
     toolbar.setAttribute('role', 'toolbar');
     toolbar.setAttribute('aria-label', prksI18n.t('work.surface.researchNotes'));
     toolbar.setAttribute('data-i18n-attr', 'aria-label:work.surface.researchNotes');
+    const look = toolbar.querySelector('.prks-notes-look');
+    if (look) look.popoverTargetElement = toolbar.closest('.work-notes-pane')?.querySelector('[data-notes-look]') || null;
     prksNotesToolbarTabStop(toolbar);
     toolbar.addEventListener('focusin', (event) => prksNotesToolbarTabStop(toolbar, event.target));
     toolbar.addEventListener('keydown', (event) => {
@@ -1615,6 +1732,7 @@ function prksNotesHelpHtml() {
         [prksTHtml('work.notes.help.workLinks'), [
             prksTHtml('work.notes.help.openWork', sample('[[Work Title]]')),
             prksTHtml('work.notes.help.openWorkLabel', sample('[[Work Title|Label]]')),
+            prksTHtml('work.notes.help.recordLink', sample('[[work:W-123|Work Title]]')),
         ]],
         [prksTHtml('work.notes.help.peopleLinks'), [
             prksTHtml('work.notes.help.openPerson', sample('[[First Last]]')),
@@ -1656,7 +1774,6 @@ function prksNotesHelpHtml() {
  */
 function initEasyMDE(ctx, work, ticket) {
     if (!ctx || !work || !ctx.resourceRegistry || !ctx.resourceRegistry.accepts(ticket)) return;
-    const titleLowerToId = (ctx && ctx.getResource ? ctx.getResource('wikiTitleMap') : null) || {};
     try {
         localStorage.removeItem('smde_work-notes-' + work.id);
     } catch (_e) {
@@ -1712,6 +1829,12 @@ function initEasyMDE(ctx, work, ticket) {
             "fullscreen",
             "|",
             {
+                // The menu is `NotesLookMenu.vue`. Preview locks the writing tools only.
+                name: "prks-notes-look",
+                className: "fa fa-font prks-notes-look no-disable",
+                title: prksI18n.t('work.notes.look.title'),
+            },
+            {
                 name: "prks-notes-help",
                 className: "fa fa-question-circle prks-notes-help",
                 title: prksI18n.t('work.notes.helpTooltip'),
@@ -1731,9 +1854,7 @@ function initEasyMDE(ctx, work, ticket) {
         status: ["lines", "words", "cursor"],
         minHeight: "120px",
         previewRender: (plainText) => {
-            const t = prksRenderResearchNotesLinks(plainText, prksPreviewResearchRefs(ctx, work), titleLowerToId,
-                ctx.getResource('wikiPersonMap'));
-            return prksSanitizeMarkdownPreviewHtml(easyMDE.markdown(t));
+            return prksRenderResearchNotes(ctx, work, plainText);
         },
     });
 
@@ -1753,9 +1874,6 @@ function initEasyMDE(ctx, work, ticket) {
     const workNotes = {
         workId: String(work.id),
         editor: easyMDE,
-        hints: {
-            wikiTitleMap: titleLowerToId,
-        },
         /* What this editor's session may claim; derived, never stored here. */
         saveView: function () {
             return window.prksNoteSave.noteSaveView(prksWorkResearchDrafts.get(prksResearchDraftKey(ctx, work.id)));
@@ -2285,7 +2403,8 @@ function prksDestroyWorkNotesEditor(ctx) {
     const owner = ctx || (typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null);
     if (!owner || typeof owner.clearResource !== 'function') return;
     owner.clearResource('workNotes');
-    owner.clearResource('wikiTitleMap');
+    owner.clearResource('wikiWorkMap');
+    owner.clearResource('wikiFolderNames');
     owner.clearResource('wikiWorkList');
     owner.clearResource('wikiPersonMap');
     owner.clearResource('wikiPersonList');
@@ -2308,7 +2427,8 @@ function prksWorkNotesMobileSideActive(ctx) {
 }
 
 function prksWorkNotesEditor(ctx) {
-    return ctx && typeof ctx.getResource === 'function' ? ctx.getResource('workNotes') : null;
+    const notes = ctx && typeof ctx.getResource === 'function' ? ctx.getResource('workNotes') : null;
+    return notes ? notes.editor : null;
 }
 
 function prksSyncWorkNotesSplitAria(ws, handle, side) {
@@ -2439,8 +2559,7 @@ function prksClampWorkNotesSideWidth(ws, handle, px) {
 function setupWorkNotesSplitResize(ctx, workId) {
     const ws = ctx && ctx.query ? ctx.query('.work-workspace[data-work-id="' + workId + '"]') : null;
     const handle = ws && ws.querySelector('.work-split-handle');
-    const notesPane = ws && ws.querySelector('.work-notes-pane');
-    if (!ws || !handle || !notesPane) return;
+    if (!ws || !handle) return;
 
     const storageKeyH = 'prks.workNotesHeight.' + workId;
     const storageKeyW = 'prks.workNotesSideWidth.' + workId;
@@ -2484,6 +2603,9 @@ function setupWorkNotesSplitResize(ctx, workId) {
         const pointerId = e.pointerId;
         const startX = e.clientX;
         const startY = e.clientY;
+        // A failed editor start replaces the pane.
+        const notesPane = ws.querySelector('.work-notes-pane');
+        if (!notesPane) return;
         const startNw = notesPane.getBoundingClientRect().width;
         const startNh = notesPane.getBoundingClientRect().height;
         let unregisterCleanup = function () {};
@@ -2800,6 +2922,7 @@ if (typeof module !== 'undefined' && module.exports) {
         prksFilterWorksForWikiHint,
         prksFormatConceptMarkup,
         prksRenderResearchNotesLinks,
+        prksResearchNotesHtml,
         prksGetConceptLinkAutocompleteContext,
         prksConceptLinkCompletionPick,
         prksConceptPickerOptions,

@@ -94,8 +94,32 @@ describe('New File tag choices', () => {
       await flushPromises()
       return wrapper.findAll('.result-item').map(row => row.text())
     }
-    expect(await shown('culno')).toEqual(['Create tag "culno"', 'Čulno', 'Čulno iskustvo', 'Čulnost → Estetika'])
+    expect(await shown('culno')).toEqual(['Čulnosimilar name', 'Čulno iskustvo', 'Čulnost → Estetika', 'Create tag "culno"'])
     expect(await shown('čulno')).toEqual(['Čulno', 'Čulno iskustvo', 'Čulnost → Estetika'])
+    wrapper.unmount()
+  })
+
+  it('lists the tag a slip of the keyboard meant before the offer to create, and Enter adds it', async () => {
+    vi.stubGlobal('fetchTags', async () => [
+      { id: 'b', name: 'Botanical illustration', aliases: ['Plant drawing'] },
+      { id: 'a', name: 'Art' },
+      { id: 'w', name: 'Watercolour' },
+    ])
+    const { state, options } = setup()
+    const wrapper = mount(NewFileTags, options)
+    const input = wrapper.get<HTMLInputElement>('#upload-tag-search')
+    input.element.focus()
+    const shown = async (query: string) => {
+      await input.setValue(query)
+      await flushPromises()
+      return wrapper.findAll('.result-item').map(row => row.text())
+    }
+    expect(await shown('Plnat drawing')).toEqual(['Botanical illustrationsimilar name', 'Create tag "Plnat drawing"'])
+    expect(await shown('Ark')).toEqual(['Create tag "Ark"'])
+    expect(await shown('Botancial illustration')).toEqual(['Botanical illustrationsimilar name', 'Create tag "Botancial illustration"'])
+    pressEnter(input.element)
+    await flushPromises()
+    expect(state.tags.value).toEqual([{ id: 'b', name: 'Botanical illustration' }])
     wrapper.unmount()
   })
 
@@ -182,7 +206,7 @@ describe('New File tag choices', () => {
     expect(wrapper.text()).toContain('Loading')
     pending.shift()!()
     await flushPromises()
-    expect(wrapper.findAll('.result-item').map(row => row.text())).toEqual(['Create tag "Mar"', 'Marsh', 'Marsh birds'])
+    expect(wrapper.findAll('.result-item').map(row => row.text())).toEqual(['Marsh', 'Marsh birds', 'Create tag "Mar"'])
     await input.setValue('Marsh b')
     expect(wrapper.text()).not.toContain('Loading')
     expect(wrapper.findAll('.result-item')).toHaveLength(3)
@@ -193,7 +217,7 @@ describe('New File tag choices', () => {
     expect(state.tags.value).toEqual([])
     pending.shift()!()
     await flushPromises()
-    expect(wrapper.findAll('.result-item').map(row => row.text())).toEqual(['Create tag "Marsh b"', 'Marsh birds'])
+    expect(wrapper.findAll('.result-item').map(row => row.text())).toEqual(['Marsh birds', 'Create tag "Marsh b"'])
     enter()
     expect(state.tags.value).toEqual([{ id: 'b', name: 'Marsh birds' }])
     wrapper.unmount()
