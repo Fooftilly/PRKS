@@ -6,7 +6,7 @@ import os
 import unittest
 from urllib.parse import urlparse
 
-from tests.e2e.fixtures import PERSON_DISPLAY, seed_library, seed_person_profile_draft_library
+from tests.e2e.fixtures import PERSON_DISPLAY, WORK_A_TITLE, seed_library, seed_person_profile_draft_library
 from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
 from tests.e2e.test_app import _open_details_drawer_if_tiled, _open_work_from_home
 
@@ -159,6 +159,7 @@ class ModalLifecycleTests(unittest.TestCase):
             size = page.locator(selector).evaluate("el => Math.min(el.offsetWidth, el.offsetHeight)")
             self.assertGreaterEqual(size, 44, selector)
         page.locator("#folder-description").press("Tab")
+        page.keyboard.press("Tab")
         # Leave room for the complete focus outline, including below the last control.
         self.assertTrue(page.locator("#save-folder-btn").evaluate("""button => {
             const style = getComputedStyle(button);
@@ -237,7 +238,7 @@ class ModalLifecycleTests(unittest.TestCase):
         ):
             with self.subTest(dialog=modal_id):
                 modal = page.locator("#" + modal_id)
-                scrollport = modal.locator(".modal-body") if modal_id == "person-modal" else modal
+                scrollport = modal.locator(".modal-body")
                 page.evaluate("id => { window.openModal(id); }", modal_id)
                 _wait_baseline(page, modal_id)
                 scrollport.evaluate("el => { el.scrollTop = el.scrollHeight; }")
@@ -364,6 +365,30 @@ class ModalLifecycleTests(unittest.TestCase):
                 bar.evaluate("el => el.getBoundingClientRect().top") + 0.5,
                 presses,
             )
+
+    def test_the_footer_of_a_create_dialog_stays_visible_in_a_short_window(self):
+        page = self._start()
+        page.set_viewport_size({"width": 700, "height": 340})
+        for modal, save in (
+            ("folder-modal", "Create Folder"),
+            ("group-modal", "Create Group"),
+            ("playlist-modal", "Create Playlist"),
+            ("saved-view-modal", "Save View"),
+        ):
+            with self.subTest(modal=modal):
+                page.evaluate("id => { window.openModal(id); }", modal)
+                _wait_baseline(page, modal)
+                dialog = page.locator("#" + modal)
+                dialog.evaluate("el => Promise.all(el.getAnimations().map((a) => a.finished))")
+                body = dialog.locator(".modal-body")
+                for top in (0, 10_000):
+                    body.evaluate("(el, top) => { el.scrollTop = top; }", top)
+                    box = dialog.get_by_role("button", name=save, exact=True).bounding_box()
+                    self.assertLessEqual(box["y"] + box["height"], 340)
+                self.assertEqual(dialog.evaluate("el => el.scrollHeight - el.clientHeight"), 0)
+                self.assertGreater(body.evaluate("el => el.scrollTop"), 0)
+                page.evaluate("() => { window.closeModals(); }")
+                dialog.wait_for(state="hidden")
 
     def test_link_person_from_a_person_shows_the_focused_file_field_in_a_short_window(self):
         server = AppServer(seed_fn=seed_person_profile_draft_library)
@@ -499,6 +524,34 @@ class ModalLifecycleTests(unittest.TestCase):
         self.assertEqual(page.locator("#person-birth-date-error").count(), 0)
         page.keyboard.press("Escape")
         page.locator("#person-modal").wait_for(state="hidden")
+
+    def test_the_create_menu_makes_an_argument_beside_an_open_work(self):
+        from playwright.sync_api import expect
+
+        page = self._start()
+        _open_work_from_home(page, WORK_A_TITLE)
+        tabs = page.locator("#prks-workspace-tabs [role='tab']")
+        before = tabs.count()
+        work_hash = page.evaluate("() => location.hash")
+        self._open_menu_action(page, "new-argument")
+        name = page.get_by_role("textbox", name="Name")
+        page.locator("#prks-modal-confirm-ok").click()
+        expect(page.locator("#prks-modal-confirm")).to_contain_text("Name is required.")
+        name.fill("Alienation is structural")
+        page.keyboard.press("Escape")
+        page.locator("#prks-modal-unsaved-confirm-cancel").click()
+        expect(name).to_have_value("Alienation is structural")
+        name.press("Enter")
+        # The form is open for the content, and what is typed at once is kept.
+        expect(page.locator("#prks-arg-text")).to_be_focused()
+        page.keyboard.type("A first draft.")
+        wait_for_async(page, "() => prksSync.store.listOperations().then(rows => rows.length === 0)")
+        expect(page.locator("#prks-arg-text")).to_have_value("A first draft.")
+        page.locator("#prks-arg-form button[type=submit]").click()
+        expect(page.locator("[data-prks-argument-detail-view]")).to_contain_text("A first draft.")
+        self.assertEqual(tabs.count(), before + 1)
+        self.assertIn(work_hash.lstrip("#").split("?")[0], page.evaluate(
+            "() => prksWorkspaceSnapshot().tabs.map(tab => tab.route).join(' ')"))
 
     def test_work_new_folder_opens_while_the_folder_catalogue_loads(self):
         """New in a Work's folder editor works before the folder list arrives.

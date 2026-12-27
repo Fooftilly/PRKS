@@ -1,6 +1,6 @@
 import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import '../../../../frontend/js/research-links.js'
 import CreateFormsHost from './CreateFormsHost.vue'
 import localStoreSource from '../../../../frontend/js/local-store.js?raw'
@@ -129,12 +129,46 @@ describe('create form host', () => {
     await nextTick()
     expect(ownsDialog('saved-view-modal')).toBe(true)
     expect(document.querySelector('#saved-view-modal .modal-body #saved-view-name')).not.toBeNull()
-    expect(document.querySelector('#saved-view-modal .modal-body #save-saved-view-btn')).not.toBeNull()
+    expect(document.querySelector('#saved-view-modal-footer #save-saved-view-btn')).not.toBeNull()
     expect(document.getElementById('saved-view-modal-title')?.textContent).toBe('Save View')
     open(document.getElementById('saved-view-modal'))
     await flush()
     expect(document.activeElement?.id).toBe('saved-view-name')
     expect(dismissDialogInnerLayer('saved-view-modal')).toBe(false)
+  })
+
+  it.each([
+    ['work-modal', 'New File', 'Create File'],
+    ['folder-modal', 'New Folder', 'Create Folder'],
+    ['playlist-modal', 'New Playlist', 'Create Playlist'],
+    ['person-modal', 'New Person', 'Create Person'],
+    ['group-modal', 'New Group', 'Create Group'],
+    ['saved-view-modal', 'Save View', 'Save View'],
+    ['role-modal', 'Link Person to Work', 'Create Link'],
+  ])('ends %s with Cancel and its one main button', async (id, title, save) => {
+    install()
+    await nextTick()
+    const dialog = document.getElementById(id)!
+    expect(dialog.querySelector('.modal-header h3')?.textContent).toBe(title)
+    const buttons = [...dialog.querySelectorAll(':scope > .modal-footer button')]
+    expect(buttons.map((button) => button.textContent?.trim())).toEqual(['Cancel', save])
+    expect([...dialog.querySelectorAll('.prks-btn--primary')]).toEqual([buttons[1]])
+    const close = vi.fn(() => true)
+    vi.stubGlobal('requestModalClose', close)
+    onTestFinished(() => { vi.unstubAllGlobals() })
+    ;(buttons[0] as HTMLButtonElement).click()
+    expect(close).toHaveBeenCalledOnce()
+  })
+
+  it('marks what a dialog needs in one way', async () => {
+    install()
+    await nextTick()
+    const marked = [...document.querySelectorAll('.modal label')]
+      .filter((label) => label.querySelector('.prks-field__required'))
+      .map((label) => label.getAttribute('for')!)
+    expect(marked.sort()).toEqual(['group-name', 'person-lname', 'playlist-title', 'role-person-search', 'role-work-search',
+      'saved-view-name', 'work-folder-search'])
+    for (const id of marked) expect(document.getElementById(id)?.getAttribute('aria-required'), id).toBe('true')
   })
 
   it('tracks a dirty folder draft from the view and blocks a duplicate title', async () => {

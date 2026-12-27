@@ -475,6 +475,7 @@ function requestModalClose(reason) {
         });
         return false;
     }
+    if (activeModalId === 'settings-modal' && window.prksHoldSettingsClose?.(closeModals)) return false;
     closeModals();
     return true;
 }
@@ -623,11 +624,11 @@ const PRKS_HINT_HTML = {
     'route-new-folder':
         '<p>Use <strong>New Folder</strong> in the top ribbon to add a folder.</p>',
     'route-new-playlist':
-        '<p>Use <strong>New playlist</strong> in the right-hand panel on this page.</p>',
+        '<p>Use <strong>New Playlist</strong> in the right-hand panel on this page.</p>',
     'route-new-person':
         '<p>Use <strong>New Person</strong> in the ribbon to add someone.</p>',
     'route-new-group':
-        '<p>Use <strong>New group</strong> on this page or in the ribbon.</p>',
+        '<p>Use <strong>New Group</strong> on this page or in the ribbon.</p>',
     'route-progress-filters':
         '<p>Use the sidebar progress links to switch status filters.</p>',
     'notes-private-file': '<p>Notes for this file (saved with your library).</p>',
@@ -814,7 +815,6 @@ const PRKS_CLICK_ACTIONS = Object.freeze({
     'work-details-mode': { run: (el) => window.prksSetWorkDetailsMode(el.dataset.prksActionArg, el.dataset.workFocus) },
     'person-group-edit': { run: () => window.openPersonGroupEdit() },
     'person-edit-open': { run: () => window.openPersonProfileEdit() },
-    'person-edit-close': { run: () => window.closePersonProfileEdit() },
     'person-delete': { run: () => window.deletePerson() },
     'person-merge': { run: (el) => window.prksOpenPersonMergeFromProfile(el) },
     'person-view-graph': { run: () => window.prksPersonViewInGraph() },
@@ -4643,14 +4643,9 @@ async function prksReopenStalePlaylistEdit(ctx, playlistId) {
     if (typeof prksRefreshPlaylistDetailMain === 'function') prksRefreshPlaylistDetailMain(ctx);
 }
 
-/* Panel Done asks as in-app leave does: a dirty form closes only after Discard changes (#400). */
-async function prksClosePlaylistEdit(ctx) {
-    const session = ctx.ui.playlistEditSession;
-    if (typeof prksAssessPlaylistEditLeave === 'function') {
-        const refused = await prksAssessPlaylistEditLeave(ctx);
-        /* The answer belongs to this edit session only; a closed or replaced one is not closed again. */
-        if (refused || ctx.destroyed || !ctx.ui.playlistEditing || ctx.ui.playlistEditSession !== session) return;
-    }
+/* Done keeps what was typed: a form with unsaved fields is saved, and its save closes it. */
+function prksClosePlaylistEdit(ctx) {
+    if (typeof prksSavePlaylistEditForm === 'function' && prksSavePlaylistEditForm(ctx)) return;
     ctx.ui.playlistEditing = false;
     if (typeof prksClearPlaylistRenameState === 'function') prksClearPlaylistRenameState(ctx);
     updatePanelContent('details');
@@ -4660,7 +4655,7 @@ async function prksClosePlaylistEdit(ctx) {
 function prksTogglePlaylistEdit(ctx) {
     if (!ctx || !ctx.ui || ctx.destroyed) return;
     if (ctx.ui.playlistEditing) {
-        void prksClosePlaylistEdit(ctx);
+        prksClosePlaylistEdit(ctx);
         return;
     }
     const pl = ctx.getEntity ? ctx.getEntity('playlist') : null;

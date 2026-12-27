@@ -302,6 +302,7 @@ defineExpose({ title })
     <PrksField
       v-slot="{ labelledBy, describedBy }"
       :label="t('savedViews.form.name')"
+      required
       for-id="saved-view-name"
       :error="nameError || null"
     >
@@ -383,6 +384,8 @@ defineExpose({ title })
         >
       </PrksField>
     </div>
+  </div>
+  <Teleport defer to="#saved-view-modal-footer">
     <PrksButton
       id="save-saved-view-btn"
       icon="bookmark"
@@ -391,5 +394,5 @@ defineExpose({ title })
       :busy-label="t('common.status.saving')"
       @click="onSave"
     >{{ saveLabel }}</PrksButton>
-  </div>
+  </Teleport>
 </template>

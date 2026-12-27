@@ -2,17 +2,24 @@
 
 export const SETTINGS_NARROW_MEDIA_QUERY = '(max-width: 640px)'
 
+/** `needs` is the least role that can use the page. */
 export const SETTINGS_CATEGORIES = [
-  { id: 'general', icon: 'settings', labelKey: 'settings.category.general' },
-  { id: 'account', icon: 'user', labelKey: 'settings.category.account' },
-  { id: 'members', icon: 'users', labelKey: 'settings.category.members' },
-  { id: 'reading', icon: 'bookOpen', labelKey: 'settings.category.reading' },
-  { id: 'export', icon: 'download', labelKey: 'settings.category.export' },
-  { id: 'backup', icon: 'archive', labelKey: 'settings.category.backup' },
-  { id: 'storage', icon: 'hard-drive', labelKey: 'settings.category.storage' },
-  { id: 'maintenance', icon: 'wrench', labelKey: 'settings.category.maintenance' },
-  { id: 'diagnostics', icon: 'activity', labelKey: 'settings.category.diagnostics' },
-  { id: 'deployment', icon: 'server', labelKey: 'settings.category.deployment' },
+  { id: 'general', group: 'you', needs: 'reader', icon: 'settings', labelKey: 'settings.category.general' },
+  { id: 'account', group: 'you', needs: 'reader', icon: 'user', labelKey: 'settings.category.account' },
+  { id: 'reading', group: 'you', needs: 'reader', icon: 'bookOpen', labelKey: 'settings.category.reading' },
+  { id: 'export', group: 'you', needs: 'reader', icon: 'download', labelKey: 'settings.category.export' },
+  { id: 'members', group: 'library', needs: 'owner', icon: 'users', labelKey: 'settings.category.members' },
+  { id: 'backup', group: 'library', needs: 'owner', icon: 'archive', labelKey: 'settings.category.backup' },
+  { id: 'storage', group: 'library', needs: 'owner', icon: 'hard-drive', labelKey: 'settings.category.storage' },
+  { id: 'maintenance', group: 'technical', needs: 'editor', icon: 'wrench', labelKey: 'settings.category.maintenance' },
+  { id: 'diagnostics', group: 'technical', needs: 'reader', icon: 'activity', labelKey: 'settings.category.diagnostics' },
+  { id: 'deployment', group: 'technical', needs: 'owner', icon: 'server', labelKey: 'settings.category.deployment' },
+] as const
+
+export const SETTINGS_GROUPS = [
+  { id: 'you', labelKey: 'settings.group.you' },
+  { id: 'library', labelKey: 'settings.group.library' },
+  { id: 'technical', labelKey: 'settings.group.technical' },
 ] as const
 
 export type SettingsCategoryId = (typeof SETTINGS_CATEGORIES)[number]['id']

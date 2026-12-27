@@ -170,7 +170,7 @@ function formChanged(): boolean {
   return differs(fieldBaseline.value) && !(submitted.value && !differs(submitted.value))
 }
 
-const releaseForm = intents?.trackForm(formChanged)
+const releaseForm = intents?.trackForm({ changed: formChanged, save: () => void onSave() })
 watch([draft, fieldBaseline, submitted, editing], () => intents?.formChanged(), { deep: true, flush: 'sync' })
 onBeforeUnmount(() => releaseForm?.())
 
