@@ -1,6 +1,7 @@
 import '../../../frontend/js/shortcut-letter.js'
 import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { h, render } from 'vue'
 import PrksWorkCard from './PrksWorkCard.vue'
 import { workPreview } from './work-preview'
 import {
@@ -310,6 +311,20 @@ describe('PrksWorkCard preview', () => {
     await wrapper.setProps({ work: { id: 'W-P', title: 'Paper' }, options: { hideDocTypeBadge: true } })
     expect(link.attributes('aria-describedby')).toBeUndefined()
     wrapper.unmount()
+  })
+
+  it('describes a card by its own facts when two tabs show cards', () => {
+    const hosts = ['First', 'Second'].map((author) => {
+      const host = document.body.appendChild(document.createElement('div'))
+      render(h(PrksWorkCard, { work: { ...work, author_text: author } }), host)
+      return host
+    })
+    for (const host of hosts) {
+      const ids = host.querySelector('.work-card__link')?.getAttribute('aria-describedby')?.split(' ') ?? []
+      expect(ids.length).toBeGreaterThan(0)
+      expect(ids.every((id) => host.contains(document.getElementById(id)))).toBe(true)
+    }
+    for (const host of hosts) { render(null, host); host.remove() }
   })
 
   it('opens nothing under the pointer, in Select mode, or for a failed thumbnail', async () => {

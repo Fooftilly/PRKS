@@ -2,7 +2,8 @@
 import { t } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
 import { roleLabel } from '../../domain/labels'
-import { computed, inject, useId } from 'vue'
+import { computed, inject } from 'vue'
+import { newDomId } from '../../components/dom-id'
 import PrksPageState from '../../components/PrksPageState.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import { matchingExcerpt } from '../../research-index/matchingExcerpt'
@@ -22,7 +23,7 @@ const props = defineProps<{
 }>()
 
 const intents = inject(peopleIntentsKey)
-const listId = useId()
+const listId = newDomId()
 const query = useStoredFilter(PEOPLE_LIBRARY_FILTER_KEY)
 
 const unavailable = computed(() => props.projection.availability === 'unavailable')

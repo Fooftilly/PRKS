@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, useId, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { newDomId } from './dom-id'
 import PrksIcon from './PrksIcon.vue'
 import PrksIconButton from './PrksIconButton.vue'
 import { t } from '../i18n'
@@ -41,7 +42,7 @@ const subtitle = computed(() => {
   const raw = options.value.subtitle
   return raw != null ? String(raw) : ''
 })
-const id = useId()
+const id = newDomId()
 /** The visible facts of the card, for the description of its link: the title alone is the name. */
 const facts = computed(() => [
   meta.value && 'meta', status.value && 'status', typeBadgeHtml.value && 'type', subtitle.value && 'context',
