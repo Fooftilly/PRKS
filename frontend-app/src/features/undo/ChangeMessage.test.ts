@@ -28,7 +28,7 @@ beforeEach(() => {
   document.body.innerHTML = '<main id="main-content"><button id="page"></button><input id="field"></main><div id="app"></div>'
   target.prksAnyModalOpen = () => false
   target.prksSync = {
-    store: { listOperations: async () => [], asUndo: (write: () => unknown) => write(), saveWorkMetadataFields: saved },
+    store: { asUndo: (write: () => unknown) => write(), saveWorkMetadataFields: saved },
   }
   stop = undo.registerUndo(window)
   wrapper = mount(ChangeMessage, { attachTo: '#app', global: { stubs: { teleport: true } } })

@@ -138,6 +138,34 @@ const FAMILIES: Readonly<Record<ChangeKind, Family>> = {
   },
 }
 
+const KIND_OF: Readonly<Record<string, ChangeKind>> = {
+  SET_WORK_FOLDER: 'folder',
+  SET_WORK_PLAYLIST: 'playlist',
+  REORDER_PLAYLIST_ITEMS: 'order',
+  ADD_WORK_TAG: 'tag',
+  REMOVE_WORK_TAG: 'tag',
+  ADD_WORK_PERSON_ROLE: 'role',
+  REMOVE_WORK_PERSON_ROLE: 'role',
+  SET_WORK_PERSON_ROLE_CREDIT: 'role',
+  ADD_PERSON_GROUP_MEMBER: 'member',
+  REMOVE_PERSON_GROUP_MEMBER: 'member',
+}
+
+/** What a queued operation changes, or null when Undo does not know it. */
+export function scopeOf(op: QueuedOperation): ChangeScope | null {
+  const { payload, entity_id: id } = op
+  if (op.operation === 'SET_WORK_METADATA_FIELD') return payload.field === 'status' ? { kind: 'status', id } : null
+  const kind = KIND_OF[op.operation]
+  if (!kind) return null
+  if (kind === 'tag') return { kind, id, part: text(payload.tag_id) }
+  if (kind === 'role') return { kind, id, part: text(payload.person_id), role: text(payload.role_type) }
+  return kind === 'member' ? { kind, id, part: text(payload.person_id) } : { kind, id }
+}
+
+export function sameScope(a: ChangeScope, b: ChangeScope): boolean {
+  return a.kind === b.kind && a.id === b.id && a.part === b.part && a.role === b.role
+}
+
 export function sameValue(a: ChangeValue, b: ChangeValue): boolean {
   if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((id, at) => id === b[at])
   return a === b

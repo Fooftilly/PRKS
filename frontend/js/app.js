@@ -553,9 +553,10 @@ function initPrksWorkPlacementSettle() {
     if (typeof prksSync === 'undefined' || !prksSync || typeof prksSync.subscribe !== 'function') return;
     window.__prksWorkPlacementSettleBound = true;
     prksSync.subscribe(function (event) {
-        const op = event && (event.refused || (event.acknowledged && event.op));
+        const refused = event && (event.refused || event.undoRefused);
+        const op = refused || (event && event.acknowledged && event.op);
         if (!op || (op.operation !== 'SET_WORK_FOLDER' && op.operation !== 'SET_WORK_PLAYLIST')) return;
-        void prksSettleWorkPlacement(op, !!event.refused).catch(function () {});
+        void prksSettleWorkPlacement(op, !!refused).catch(function () {});
     });
 }
 

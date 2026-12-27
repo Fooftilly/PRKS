@@ -2,6 +2,7 @@
 import os
 import unittest
 
+from backend.domain.organization import folder_commands
 from backend.domain.works import work_commands
 from backend.storage.config import StorageConfig
 from tests.acting_context import current_context
@@ -18,7 +19,6 @@ MESSAGE = '[data-prks-role="change-message"]'
 
 
 def seed(root):
-    from backend.domain.organization import folder_commands
     from tests import works_fixtures
 
     db = open_library(StorageConfig.for_testing(root))
@@ -133,3 +133,20 @@ class UndoChangesTests(unittest.TestCase):
         context.set_offline(False)
         self.synced(page)
         self.assertEqual(self.values(server, 'folder_id'), [first] * 3)
+
+    def test_a_refused_undo_shows_the_folder_that_another_device_chose(self):
+        server, page, context = self.start()
+        work, (first, second) = server.ids['works'][0], server.ids['folders']
+        store = library_for(server)
+        page.evaluate("id => { prksNavigate('#/works/' + id); }", work)
+        page.locator('#panel-content', has_text='Field notes').wait_for()
+        page.evaluate("([work, folder]) => { void addWorkToFolder(folder, work, undefined, 'Linguistics'); }", [work, second])
+        page.locator(MESSAGE, has_text='1 file moved to Linguistics').wait_for()
+        self.synced(page)
+        third = store.run(folder_commands.create, 'Archive', '', None)
+        store.run(work_commands.bulk_update, {'action': 'move_folder', 'work_ids': [work], 'folder_id': third})
+        page.locator(UNDO).click()
+        page.locator(MESSAGE, has_text='1 item was changed somewhere else and stays as it is').wait_for()
+        self.synced(page)
+        self.assertEqual(self.values(server, 'folder_id')[0], third)
+        page.locator('#panel-content', has_text='Archive').wait_for()

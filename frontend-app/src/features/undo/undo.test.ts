@@ -12,7 +12,7 @@ interface Row {
 
 const target = window as unknown as Record<string, unknown>
 const NAMES = [
-  'prksSync', 'prksObservedWorkField', 'prksReadWorkTagOptions', 'prksWorkTagBase', 'prksAcknowledgedWorkPlaylist',
+  'prksSync', 'prksDurableOperationsOrNone', 'prksObservedWorkField', 'prksReadWorkTagOptions', 'prksWorkTagBase', 'prksAcknowledgedWorkPlaylist',
   'prksSetWorkPlaylistDurably', 'prksAcknowledgedPlaylistOrder', 'prksReorderPlaylistItemsDurably',
   'prksRepaintAfterUndo', 'prksShowChange', 'prksValueBeforeChange',
 ]
@@ -49,7 +49,6 @@ beforeEach(() => {
   let next = 0
   target.prksSync = {
     store: {
-      listOperations: async () => rows,
       asUndo: (write: () => unknown) => { marked += 1; return write() },
       saveWorkMetadataFields: async (id: string, values: unknown, observed: unknown) => {
         writes.push([id, values, observed])
@@ -63,6 +62,7 @@ beforeEach(() => {
     },
     changed: vi.fn(),
   }
+  target.prksDurableOperationsOrNone = async () => rows
   target.prksObservedWorkField = async (id: string) => fields.get(id)
   target.prksRepaintAfterUndo = vi.fn()
   stop = registerUndo(window)
@@ -168,16 +168,30 @@ it('keeps Undo for what this device cannot undo now', async () => {
   expect(writes.map(([id]) => id)).toEqual(['A', 'B'])
 })
 
+it('takes back its own change, not an equal one that came later', async () => {
+  fields.set('A', { value: 'Planned', revision: 9 })
+  const ack = (id: string, value: string, revision: number) =>
+    ({ acknowledged: { server_revision: revision }, op: statusRow('own', id, value) })
+  emit(ack('A', 'Planned', 4))
+  emit({ relayed: ack('B', 'Planned', 6) })
+  showChange({ text: 'two', steps: [status('A', 'Paused', 'Planned'), status('B', 'Paused', 'Planned')] })
+  await undoLast()
+  expect(writes).toEqual([
+    ['A', { status: 'Paused' }, { status: { value: 'Planned', revision: 4 } }],
+    ['B', { status: 'Paused' }, { status: { value: 'Planned', revision: 6 } }],
+  ])
+})
+
 it('gives a file its old place in the playlist back', async () => {
   const placed = vi.fn()
   target.prksAcknowledgedWorkPlaylist = async () => ({ playlist_id: '', revision: 2 })
   target.prksSetWorkPlaylistDurably = async () => ({ op_id: 'back' })
-  target.prksAcknowledgedPlaylistOrder = async () => ({ work_ids: ['A', 'C', 'D', 'B'], revision: 8 })
+  target.prksAcknowledgedPlaylistOrder = async () => ({ work_ids: ['C', 'A', 'D', 'B'], revision: 8 })
   target.prksReorderPlaylistItemsDurably = placed
   showChange({ text: 'removed', steps: [{ kind: 'playlist', id: 'B', before: 'P', after: '', order: ['A', 'B', 'C'] }] })
   await undoLast()
   expect(placed).not.toHaveBeenCalled()
   emit({ acknowledged: true, op: { op_id: 'back' } })
-  await vi.waitFor(() => expect(placed).toHaveBeenCalledWith('P', ['A', 'B', 'C', 'D'],
-    { work_ids: ['A', 'C', 'D', 'B'], revision: 8 }))
+  await vi.waitFor(() => expect(placed).toHaveBeenCalledWith('P', ['C', 'A', 'B', 'D'],
+    { work_ids: ['C', 'A', 'D', 'B'], revision: 8 }))
 })

@@ -1,7 +1,7 @@
 import { reactive, readonly } from 'vue'
 import { t } from '../../i18n'
 import {
-  queuedValue, readScope, sameValue, writeBack,
+  queuedValue, readScope, sameScope, sameValue, scopeOf, writeBack,
   type ChangeKind, type ChangeScope, type ChangeStep, type ChangeValue, type Observed, type QueuedOperation,
 } from './families'
 
@@ -28,6 +28,15 @@ const state = reactive({
 export const message = readonly(state)
 
 let last: Change | null = null
+
+interface Answer {
+  readonly step: ChangeScope
+  readonly value: ChangeValue
+  readonly revision: number
+}
+/** What the server answered to the latest changes of this browser, newest last. */
+let answers: Answer[] = []
+const MAX_ANSWERS = 200
 /** The queued operations of the last undo, and how many of its records stay as they are. */
 let sent = new Set<string>()
 let kept = 0
@@ -45,8 +54,7 @@ export function hideMessage(): void {
 }
 
 async function queue(): Promise<QueuedOperation[]> {
-  const rows = await window.prksSync?.store?.listOperations?.()
-  return Array.isArray(rows) ? rows as QueuedOperation[] : []
+  return await window.prksDurableOperationsOrNone?.() as QueuedOperation[] | undefined ?? []
 }
 
 /** The value the user saw before a change: one that still waits to be sent, or `held`. */
@@ -86,17 +94,44 @@ function nextSyncEvent(ms: number): Promise<void> {
   })
 }
 
+interface Acknowledged {
+  readonly acknowledged: { readonly server_revision?: unknown; readonly changed?: unknown }
+  readonly op: QueuedOperation
+}
+
+/** The answer in a sync event, also when another tab sent the change. */
+function acknowledgedBy(event: unknown): Acknowledged | null {
+  const heard = event as { relayed?: Partial<Acknowledged> } & Partial<Acknowledged> | undefined
+  const answer = heard?.relayed ?? heard
+  return answer?.acknowledged && answer.op ? answer as Acknowledged : null
+}
+
+function remember({ acknowledged, op }: Acknowledged): void {
+  const step = scopeOf(op)
+  const revision = acknowledged.server_revision
+  if (!step || typeof revision !== 'number') return
+  const value = queuedValue(step, [{ ...op, status: 'pending' }])
+  if (value === undefined) return
+  answers = [...answers.filter((one) => !sameScope(one.step, step)), { step, value, revision }].slice(-MAX_ANSWERS)
+}
+
+function answeredRevision(step: ChangeStep): number | undefined {
+  const answer = answers.find((one) => sameScope(one.step, step))
+  return answer && sameValue(answer.value, step.after) ? answer.revision : undefined
+}
+
 type Outcome = 'done' | 'kept' | 'busy' | 'unavailable'
 
 async function undoStep(step: ChangeStep, first: readonly QueuedOperation[], deadline: number): Promise<Outcome> {
   let operations = first
   for (;;) {
     const queued = queuedValue(step, operations)
-    let observed: Observed | null
-    if (step.revision === undefined) observed = await readScope(step, operations)
-    // The change itself went past the queue, so one in it is newer.
-    else if (queued !== undefined) return 'kept'
-    else observed = { value: step.after, revision: step.revision }
+    // A bulk change went past the queue, so a change in the queue is newer.
+    if (step.revision !== undefined && queued !== undefined) return 'kept'
+    const revision = step.revision ?? (queued === undefined ? answeredRevision(step) : undefined)
+    // The revision of the change itself: the server refuses the undo of a value that was set again since.
+    const observed: Observed | null = revision === undefined
+      ? await readScope(step, operations) : { value: step.after, revision }
     if (!observed) return 'unavailable'
     if (!sameValue(queued === undefined ? observed.value : queued, step.after)) return 'kept'
     try {
@@ -116,20 +151,31 @@ async function undoStep(step: ChangeStep, first: readonly QueuedOperation[], dea
   }
 }
 
-/** A file that comes back to a Playlist lands at its end: once it is there, the order is restored too. */
+/** `order` with `id` beside the file it followed in `before`, or in front of the one that followed it. */
+function putBack(order: readonly string[], id: string, before: readonly string[]): string[] {
+  const rest = order.filter((one) => one !== id)
+  const place = before.indexOf(id)
+  const previous = before.slice(0, place).reverse().find((one) => rest.includes(one))
+  const next = before.slice(place + 1).find((one) => rest.includes(one))
+  const at = previous !== undefined ? rest.indexOf(previous) + 1 : next !== undefined ? rest.indexOf(next) : rest.length
+  return [...rest.slice(0, at), id, ...rest.slice(at)]
+}
+
+/** A file that comes back to a Playlist lands at its end: once it is there, it moves to its old place. */
 async function restoreOrder(step: ChangeStep, opIds: ReadonlySet<string>): Promise<void> {
   const playlist = typeof step.before === 'string' ? step.before : ''
   const order = step.order
-  if (!playlist || !order?.length) return
+  if (!playlist || !order?.includes(step.id)) return
   const stop = window.prksSync?.subscribe?.((event) => {
-    const op = (event as { acknowledged?: unknown; op?: QueuedOperation } | undefined)
-    if (!op?.acknowledged || !op.op || !opIds.has(op.op.op_id)) return
+    const answer = acknowledgedBy(event)
+    if (!answer || !opIds.has(answer.op.op_id)) return
     stop?.()
     void (async () => {
       const observed = await readScope({ kind: 'order', id: playlist }, await queue())
       if (!observed || !Array.isArray(observed.value)) return
       const now = observed.value as readonly string[]
-      const wanted = [...order.filter((id) => now.includes(id)), ...now.filter((id) => !order.includes(id))]
+      if (!now.includes(step.id)) return
+      const wanted = putBack(now, step.id, order)
       if (sameValue(now, wanted)) return
       await writeBack({ kind: 'order', id: playlist, before: wanted, after: now }, observed)
       window.prksSync?.changed?.()
@@ -188,6 +234,8 @@ function showResult(change: Change): void {
 
 /** The server kept a newer value: it stays, and the user learns it. */
 function onSyncEvent(event: unknown): void {
+  const answer = acknowledgedBy(event)
+  if (answer) remember(answer)
   const refused = (event as { undoRefused?: { op_id?: unknown } } | undefined)?.undoRefused
   if (!refused || !sent.delete(String(refused.op_id))) return
   kept += 1
@@ -204,6 +252,7 @@ export function registerUndo(target: Window): () => void {
     last = null
     finished = null
     sent = new Set()
+    answers = []
     state.text = ''
     state.busy = false
   }
