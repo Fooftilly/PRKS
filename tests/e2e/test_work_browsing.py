@@ -546,7 +546,8 @@ class LongListTests(unittest.TestCase):
         self.main.get_by_role("tab", name="Recently added").click()
         search = self.main.locator("#prks-folder-library-files-search")
         search.fill("study")
-        card = self.cards.nth(45).locator(".work-card__link")
+        # Files that were added in the same second come in a random order.
+        card = self.cards.filter(has_not_text="of memory").nth(45).locator(".work-card__link")
         card.scroll_into_view_if_needed()
         address, before = card.get_attribute("href"), card.bounding_box()
         card.click()
@@ -935,10 +936,15 @@ class RecordPageHeaderTests(unittest.TestCase):
                     ".work-annotation-sync-status__label")
                 label.wait_for()
                 self.assertEqual(label.text_content(), "PDF annotations saved")
-                shown = label.evaluate("""el => ({
-                    text: getComputedStyle(el, '::after').content, fits: el.scrollWidth <= el.clientWidth,
-                    end: el.getBoundingClientRect().right,
-                    rowEnd: el.closest('.work-notes-pane-header').getBoundingClientRect().right })""")
+                # The header takes the status again when the annotations settle, so an earlier label can leave the page.
+                shown = page.wait_for_function("""() => {
+                    const el = document.querySelector('.prks-tile--main .work-workspace--notes-collapsed '
+                        + '.work-annotation-sync-status--saved .work-annotation-sync-status__label');
+                    const row = el && el.closest('.work-notes-pane-header');
+                    return row && {
+                        text: getComputedStyle(el, '::after').content, fits: el.scrollWidth <= el.clientWidth,
+                        end: el.getBoundingClientRect().right, rowEnd: row.getBoundingClientRect().right };
+                }""").json_value()
                 self.assertIn('"Saved"', shown["text"])
                 self.assertTrue(shown["fits"])
                 self.assertLessEqual(shown["end"], shown["rowEnd"])
