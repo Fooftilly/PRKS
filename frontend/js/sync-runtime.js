@@ -229,9 +229,14 @@
             if (moved > 0) emit({ restored: moved });
         }
         /* A Reader sends nothing. What waits leaves the queue until the user,
-         * with a role that can edit, asks to send it. */
-        async function heldForRole() {
-            if (!deps.session || typeof deps.session.readOnly !== 'function' || !deps.session.readOnly()) return false;
+         * with a role that can edit, asks to send it. A page in the background
+         * can know an old role, and the queue is shared with every page of the
+         * account, so the server confirms the role first unless `checked`. */
+        async function heldForRole(checked = false) {
+            const reader = () => !!deps.session && typeof deps.session.readOnly === 'function' && deps.session.readOnly();
+            if (!reader()) return false;
+            if (!checked && !await sessionAllowsSend()) return true;
+            if (!reader()) return false;
             if (typeof store.holdForRole === 'function') {
                 const moved = await store.holdForRole();
                 if (moved > 0) emit({ roleHeld: moved });
@@ -529,7 +534,7 @@
                 // Checked before the claim, so a held row's attempt count
                 // stays where it was.
                 if (!await sessionAllowsSend()) break;
-                if (await heldForRole()) break;
+                if (await heldForRole(true)) break;
                 const priorAttempts = candidate.attempt_count || 0;
                 // The async IndexedDB inventory above may have begun while
                 // online and finished after a disconnection. Do not claim a
@@ -600,8 +605,7 @@
                         // a newer one sends this row to review on the next pass.
                         if (heldBy === 'epoch' && await epochMoved(op)) continue;
                         if (heldBy === 'refused' && deps.session) {
-                            await deps.session.verify();
-                            if (await heldForRole()) break;
+                            if (await deps.session.verify() === 'same' && await heldForRole(true)) break;
                         }
                         hold(heldBy);
                         break;

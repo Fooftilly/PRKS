@@ -2037,6 +2037,18 @@ async function testRole() {
     await runtime.wake();
     record('and the server gets it', sent.length === 2 && sent[1] === op.op_id && (await store.listOperations()).length === 0);
 
+    // Another page of the account, an Editor by now, wrote this; this page still knows the old role.
+    const theirs = await store.saveWorkNote('W-2', 'SET_WORK_PRIVATE_NOTE', 'Typed in the other tab', { value: '', revision: 0 });
+    const waits = async () => (await store.listOperations()).some((r) => r.op_id === theirs.op_id);
+    reader = true;
+    session.verify = async () => 'unreachable';
+    await runtime.wake();
+    record('without an answer an old role holds nothing', await waits() && sent.length === 2, String(sent.length));
+    session.verify = async () => { reader = false; return 'same'; };
+    await runtime.wake();
+    record('an old role is read again, and the change is sent', !await waits() && sent[2] === theirs.op_id
+        && (await store.listRestored()).length === 0, String(sent.length));
+
     let changes = 0;
     store.onHeldChanged(() => { changes += 1; });
     const child = async () => {
