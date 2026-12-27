@@ -147,7 +147,7 @@ function publisherHref(value: string): string {
       >
     </div>
     <p v-if="model.editor.pdfWithoutText" class="meta-row" data-prks-role="work-pdf-without-text">
-      {{ t('work.panel.pdfWithoutText') }}
+      {{ t('work.panel.missingText') }}
     </p>
   </Teleport>
 

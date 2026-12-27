@@ -3567,13 +3567,13 @@ export interface MessageParams {
   'work.panel.merge': never
   'work.panel.mergeTitle': never
   'work.panel.metadata': never
+  'work.panel.missingText': never
   'work.panel.more': never
   'work.panel.noFolder': never
   'work.panel.noMetadata': never
   'work.panel.noPeople': never
   'work.panel.noPlaylist': never
   'work.panel.noTags': never
-  'work.panel.pdfWithoutText': never
   'work.panel.person': never
   'work.panel.playlist': { title: string | number }
   'work.panel.profile': { name: string | number }
