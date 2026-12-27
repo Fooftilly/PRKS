@@ -192,13 +192,17 @@ async function restoreOrder(op: QueuedOperation): Promise<void> {
   const playlist = String(op.payload.playlist_id ?? '')
   if (!playlist || !Array.isArray(order)) return
   try {
-    const observed = await readScope({ kind: 'order', id: playlist }, await queue())
+    const scope = { kind: 'order', id: playlist } as const
+    const operations = await queue()
+    // An order that the user chose since and that still waits stays.
+    if (queuedChange(scope, operations)) return
+    const observed = await readScope(scope, operations)
     if (!observed || !Array.isArray(observed.value)) throw new Error('The order is not known.')
     const now = observed.value as readonly string[]
     if (!now.includes(op.entity_id)) return
     const wanted = putBack(now, op.entity_id, order.map(String))
     if (sameValue(now, wanted)) return
-    await writeBack({ kind: 'order', id: playlist, before: wanted, after: now }, observed)
+    await writeBack({ ...scope, before: wanted, after: now }, observed)
     window.prksSync?.changed?.()
     window.prksRepaintAfterUndo?.()
   } catch {

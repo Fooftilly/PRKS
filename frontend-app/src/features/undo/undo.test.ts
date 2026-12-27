@@ -145,6 +145,15 @@ it('undoes a change that still waits in the queue', async () => {
   expect(writes).toEqual([['A', { status: 'Not Started' }, { status: { value: 'Not Started', revision: 3 } }]])
 })
 
+it('keeps an earlier waiting change as an ordinary one', async () => {
+  rows = [statusRow('own', 'A', 'Planned')]
+  fields.set('A', { value: 'Not Started', revision: 3 })
+  showChange({ text: 'one', steps: [saved('own', 'A', 'Paused', 'Planned')] })
+  await undoLast()
+  expect(writes).toEqual([['A', { status: 'Paused' }, { status: { value: 'Not Started', revision: 3 } }]])
+  expect(marked).toBe(0)
+})
+
 it('waits for a save that is being sent', async () => {
   const store = (target.prksSync as { store: Record<string, unknown> }).store
   const save = store.saveWorkMetadataFields as (...args: unknown[]) => Promise<unknown>
@@ -274,6 +283,13 @@ describe('a file that comes back to a playlist', () => {
   it('is moved only by the tab that sent the undo', async () => {
     emit({ relayed: back(['A', 'B', 'C']) })
     emit(back())
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(placed).not.toHaveBeenCalled()
+  })
+
+  it('leaves a newer order that still waits', async () => {
+    rows = [row('drag', 'REORDER_PLAYLIST_ITEMS', 'P', { work_ids: ['C', 'A', 'B'] })]
+    emit(back(['A', 'B', 'C']))
     await new Promise((resolve) => setTimeout(resolve))
     expect(placed).not.toHaveBeenCalled()
   })

@@ -151,6 +151,28 @@ class UndoChangesTests(unittest.TestCase):
         self.assertEqual(self.values(server, 'folder_id')[0], third)
         page.locator('#panel-content', has_text='Archive').wait_for()
 
+    def test_an_earlier_waiting_move_stays_the_users_own(self):
+        server, page, context = self.start()
+        work, (_first, second) = server.ids['works'][0], server.ids['folders']
+        store = library_for(server)
+        third, fourth = (store.run(folder_commands.create, title, '', None) for title in ('Archive', 'Mistake'))
+        page.evaluate("id => { prksNavigate('#/works/' + id); }", work)
+        page.locator('#panel-content', has_text='Field notes').wait_for()
+        wait_for_async(page, 'id => prksAcknowledgedWorkFolder(id)', arg=work)
+        context.set_offline(True)
+        page.evaluate('() => prksOfflineNoteRequestFailure()')
+        page.wait_for_function("() => prksOfflineRuntimeState() !== 'online'")
+        for folder, title in ((second, 'Linguistics'), (fourth, 'Mistake')):
+            page.evaluate("([work, folder, title]) => { void addWorkToFolder(folder, work, undefined, title); }", [work, folder, title])
+            page.locator(MESSAGE, has_text='1 file moved to %s' % title).wait_for()
+        page.locator(UNDO).click()
+        page.locator(MESSAGE, has_text='Undone: 1 file moved to Mistake').wait_for()
+        store.run(work_commands.bulk_update, {'action': 'move_folder', 'work_ids': [work], 'folder_id': third})
+        context.set_offline(False)
+        wait_for_async(page, "folder => prksSync.store.listOperations().then(rows => rows.length === 1"
+                       " && rows[0].status === 'conflict' && rows[0].payload.folder_id === folder)", arg=second)
+        self.assertEqual(self.values(server, 'folder_id')[0], third)
+
     def test_an_open_project_editor_keeps_its_text(self):
         server, page, _context = self.start()
         self.status_all(page)

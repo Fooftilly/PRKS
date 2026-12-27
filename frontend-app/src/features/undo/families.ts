@@ -202,6 +202,10 @@ export function readScope(scope: ChangeScope, operations: readonly QueuedOperati
 /** The durable save starts in this call, so the store marks it as an undo. `order` stays with it until it is sent. */
 export function writeBack(step: ChangeStep, observed: Observed, order?: readonly string[]): Promise<unknown> {
   const store = window.prksSync?.store
+  // What comes back is a change that the user made and that never reached the server: a refusal of it is for the user to settle.
+  if (store && !sameValue(observed.value, step.after) && !sameValue(observed.value, step.before)) {
+    return FAMILIES[step.kind].write(step, observed)
+  }
   if (!store?.asUndo) return Promise.reject(new Error('The durable queue is not available.'))
   return store.asUndo(() => FAMILIES[step.kind].write(step, observed), order)
 }

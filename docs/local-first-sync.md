@@ -89,7 +89,9 @@ its row with `local_context.undo`. The server does not know the difference. The
 base revision is the one of the change it takes back, so the server refuses it
 when somebody changed the value later. The coordinator drops a refused undo and
 emits `undoRefused` instead of making a conflict: the newer value stays, and
-the message after the undo counts it.
+the message after the undo counts it. When the undo brings back an earlier change
+of the user that still waits, that change stays an ordinary one: a refusal of it
+is a conflict.
 
 ## Storage and ownership
 
