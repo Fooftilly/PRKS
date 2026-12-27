@@ -79,8 +79,8 @@ const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'prks-pdf-editing-'));
 process.on('exit', () => fs.rmSync(scratch, { recursive: true, force: true }));
 const scriptFile = path.join(scratch, 'works-pdf.cjs');
 fs.writeFileSync(scriptFile, worksPdfScriptSource()
-    .replace("import { createPrksPdfViewer } from '/js/pdf-viewer-runtime.js';\n",
-        'const createPrksPdfViewer = globalThis.__createPrksPdfViewer;\n')
+    .replace("import { createPrksPdfViewer, inspectPdf } from '/js/pdf-viewer-runtime.js';\n",
+        'const createPrksPdfViewer = globalThis.__createPrksPdfViewer; const inspectPdf = null;\n')
     .replace('export function initPdfViewerForWork', 'module.exports = initPdfViewerForWork;\nfunction initPdfViewerForWork'));
 const openPdf = require(scriptFile);
 

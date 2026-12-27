@@ -284,7 +284,7 @@ Everything below was read from master 02845f1, before the request layer
   - backup download.
 - **Streaming request bodies:**
   - Processing upload (`POST /api/processing-items`, up to 2 GiB);
-  - a Work's PDF (`POST /api/works/{id}/pdf`, replace or annotated rendering, up to 2 GiB);
+  - a Work's PDF (`POST /api/works/{id}/pdf`, first PDF, replacement or annotated rendering, up to 2 GiB);
   - backup stage (`POST /api/backups/stage`, up to 64 GiB by default).
 
   Each reads the socket directly through `backend.web.upload_body.TimedBody`, with a 30 s idle timeout and a deadline. A stalled client still holds its request thread until one of them ends the read. On Uvicorn, enough stalled uploads can fill the bounded `PRKS_HTTP_THREADS` pool for that long; the timeouts bound the hold, they do not prevent it.

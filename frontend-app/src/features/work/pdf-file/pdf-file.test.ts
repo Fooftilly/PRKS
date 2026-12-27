@@ -1,0 +1,174 @@
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { nextTick } from 'vue'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { processingItemRow } from '../../../api/processing-items.fixtures'
+import PrksPdfNotice from '../../../components/PrksPdfNotice.vue'
+import WorkPdfEmpty from './WorkPdfEmpty.vue'
+import WorkPdfProblem, { type PdfProblem } from './WorkPdfProblem.vue'
+
+type Answer = { status: number; body: unknown }
+let answers: Record<string, Answer>
+let sent: { url: string; method: string; body: unknown }[]
+const navigate = vi.fn()
+let wrapper: VueWrapper | null = null
+
+beforeEach(() => {
+  sent = []
+  answers = { '/api/session': { status: 200, body: { library: { role: 'editor' } } } }
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
+    sent.push({ url, method: init.method ?? 'GET', body: init.body })
+    const answer = answers[url] ?? { status: 404, body: { error: 'missing' } }
+    return new Response(JSON.stringify(answer.body), { status: answer.status })
+  }))
+  vi.stubGlobal('prksNameFilterKey', (value: string) => value.toLowerCase())
+  vi.stubGlobal('prksNavigate', navigate)
+  vi.stubGlobal('prksContextFromElement', () => ({ tabId: 'tab-2', lastResolvedRoute: { canonicalHash: '#/works/W1' } }))
+})
+afterEach(() => {
+  wrapper?.unmount()
+  wrapper = null
+  navigate.mockReset()
+  vi.unstubAllGlobals()
+})
+
+const changes = () => sent.filter((request) => request.method === 'POST')
+const pdf = () => new File(['%PDF-1.7'], 'a.pdf', { type: 'application/pdf' })
+const button = (name: string) => wrapper!.findAll('button').find((one) => one.text() === name)!
+
+async function empty() {
+  wrapper = mount(WorkPdfEmpty, { props: { workId: 'W1' }, attachTo: document.body })
+  await flushPromises()
+}
+
+async function problem(value: PdfProblem) {
+  wrapper = mount(WorkPdfProblem, { props: { workId: 'W1', problem: value }, attachTo: document.body })
+  await flushPromises()
+}
+
+async function drop(file: File) {
+  await wrapper!.trigger('drop', { dataTransfer: { files: [file], types: ['Files'] } })
+  await flushPromises()
+}
+
+describe('a Work without a file', () => {
+  it('sends a dropped PDF as the first one and shows the Work again in its own tab', async () => {
+    answers['/api/works/W1/pdf?first=true'] = { status: 200, body: { file_path: '/api/assets/A/content' } }
+    await empty()
+    const file = pdf()
+    await drop(file)
+    expect(changes()).toEqual([{ url: '/api/works/W1/pdf?first=true', method: 'POST', body: file }])
+    expect(navigate).toHaveBeenCalledWith('#/works/W1', { replace: true, tabId: 'tab-2' })
+  })
+
+  it.each([
+    ['PDF_NOT_A_PDF', 415, 'This file is not a PDF. The entry is unchanged.'],
+    ['PDF_UPLOAD_TOO_LARGE', 413, 'This PDF is larger than the upload limit. The entry is unchanged.'],
+    ['WORK_HAS_FILE', 409, 'This entry has a file already. Reload the page to see it.'],
+  ])('says why %s kept the entry as it was', async (code, status, text) => {
+    answers['/api/works/W1/pdf?first=true'] = { status, body: { error: 'refused', code } }
+    await empty()
+    await drop(pdf())
+    expect(wrapper!.get('[data-prks-pdf-file-error]').text()).toBe(text)
+    expect(navigate).not.toHaveBeenCalled()
+    expect(button('Add a PDF').attributes('disabled')).toBeUndefined()
+  })
+
+  it('gives the chosen waiting PDF to the entry', async () => {
+    const waiting = processingItemRow({ id: 'PI-1', original_filename: 'human-condition.pdf' })
+    const row = { ...waiting, draft: { ...waiting.draft, title: 'The Human Condition', author_text: 'Arendt', year: '1958' } }
+    answers['/api/processing-items?limit=50'] = { status: 200, body: { items: [row], next_cursor: null } }
+    answers['/api/processing-items/PI-1/import'] = { status: 200, body: { item_id: 'PI-1', work_id: 'W1', title: 'x', created: false } }
+    await empty()
+    await button('Files for Processing').trigger('click')
+    await flushPromises()
+    const choice = wrapper!.get('[data-prks-queued-pdfs] li button')
+    expect(choice.text()).toBe('The Human Conditionhuman-condition.pdf · Arendt · 1958')
+    await choice.trigger('click')
+    await flushPromises()
+    expect(changes()).toEqual([{ url: '/api/processing-items/PI-1/import', method: 'POST', body: '{"work_id":"W1"}' }])
+    expect(navigate).toHaveBeenCalled()
+  })
+
+  it.each([
+    ['offline', () => vi.stubGlobal('prksOfflineRuntimeState', () => 'offline'), 'The file can only be changed while PRKS is connected.'],
+    ['as a reader', () => { answers['/api/session'].body = { library: { role: 'reader' } } }, 'You can read this Library, but not change its files.'],
+  ])('says %s why nothing can be added', async (_name, arrange, text) => {
+    arrange()
+    await empty()
+    expect(wrapper!.text()).toContain(text)
+    expect(button('Add a PDF')).toBeUndefined()
+    await drop(pdf())
+    expect(changes()).toEqual([])
+  })
+})
+
+describe('a PDF that does not show', () => {
+  it('asks for the password again after a wrong one, and forgets the right one', async () => {
+    const unlock = vi.fn(async (password: string) => password === 'sesame')
+    await problem({ kind: 'locked', unlock })
+    const field = wrapper!.get<HTMLInputElement>('input[type="password"]')
+    await field.setValue('guess')
+    await wrapper!.get('form').trigger('submit')
+    await flushPromises()
+    expect(field.element.value).toBe('guess')
+    expect(field.attributes('aria-invalid')).toBe('true')
+    expect(document.getElementById(field.attributes('aria-describedby')!)?.textContent).toBe('This password is wrong. Try again.')
+    await field.setValue('sesame')
+    await wrapper!.get('form').trigger('submit')
+    await flushPromises()
+    expect(unlock.mock.calls).toEqual([['guess'], ['sesame']])
+    expect(field.element.value).toBe('')
+    expect(changes()).toEqual([])
+  })
+
+  it('repairs a damaged PDF and says how many pages it has', async () => {
+    answers['/api/works/W1/pdf/repair'] = { status: 200, body: { pages: 5 } }
+    await problem({ kind: 'damaged', file: '/api/assets/A/content' })
+    expect(wrapper!.get('a[download]').attributes('href')).toBe('/api/assets/A/content')
+    await button('Try to repair it').trigger('click')
+    await flushPromises()
+    expect(wrapper!.text()).toContain('5 pages were recovered.')
+    expect(navigate).not.toHaveBeenCalled()
+    await button('Show the PDF').trigger('click')
+    expect(navigate).toHaveBeenCalled()
+  })
+
+  it('keeps the actions when no page can be read', async () => {
+    answers['/api/works/W1/pdf/repair'] = { status: 422, body: { error: 'x', code: 'PDF_NOT_REPAIRABLE' } }
+    await problem({ kind: 'damaged', file: '/api/assets/A/content' })
+    await button('Try to repair it').trigger('click')
+    await flushPromises()
+    expect(wrapper!.get('[data-prks-pdf-file-error]').text()).toBe('No page of this PDF can be read. Replace the file.')
+    expect(button('Replace the file').attributes('disabled')).toBeUndefined()
+  })
+
+  it('leaves a reader the download of a damaged PDF', async () => {
+    answers['/api/session'].body = { library: { role: 'reader' } }
+    await problem({ kind: 'damaged', file: '/api/assets/A/content' })
+    expect(button('Try to repair it')).toBeUndefined()
+    expect(wrapper!.find('a[download]').exists()).toBe(true)
+  })
+
+  it('tries again after any other failure', async () => {
+    await problem({ kind: 'failed', file: '/api/assets/A/content' })
+    await wrapper!.get('button.prks-btn--primary').trigger('click')
+    expect(navigate).toHaveBeenCalledWith('#/works/W1', { replace: true, tabId: 'tab-2' })
+  })
+})
+
+describe('the notice before a PDF is added', () => {
+  it('names the present file only', async () => {
+    const finish: ((found: string) => void)[] = []
+    vi.stubGlobal('prksInspectPdf', () => new Promise((resolve) => { finish.push(resolve) }))
+    wrapper = mount(PrksPdfNotice, { props: { source: pdf() } })
+    await wrapper.setProps({ source: pdf() })
+    finish[1]('damaged')
+    await flushPromises()
+    finish[0]('locked')
+    await flushPromises()
+    expect(wrapper.get('[role="status"]').text()).toContain('This PDF is damaged.')
+    await wrapper.setProps({ source: null })
+    await nextTick()
+    expect(wrapper.find('[data-prks-pdf-notice]').exists()).toBe(false)
+  })
+})

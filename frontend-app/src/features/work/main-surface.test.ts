@@ -186,21 +186,31 @@ describe('work main surface', () => {
     expect(ctx.root.querySelector('[data-prks-role="pdf-annotation-popup-host"]')).toBeInstanceOf(HTMLElement)
     expect(ctx.root.querySelector('iframe')).toBeNull()
     expect(ctx.root.querySelector('.page-header--work')).toBeNull()
-    expect(ctx.root.querySelector('.work-pdf-empty')).toBeNull()
+    expect(ctx.root.querySelector('[data-prks-work-pdf-empty]')).toBeNull()
   })
 
-  it('names a PDF with no file and a Work with no source', () => {
-    const pdf = mount('pdf')
-    pdf.setEntity('work', { id: 'work-a' })
-    paintSurface(pdf, surface(pdf, { kind: 'pdf', hasFile: false, showHeader: true }))
-    expect(pdf.root.querySelector('[data-prks-role="pdf-viewer"]')).toBeNull()
-    expect(pdf.root.querySelector('.work-pdf-empty')?.textContent).toBe('No PDF file attached.')
+  it.each(['pdf', 'empty'] as const)('offers to add a PDF to a %s Work without a file', (kind) => {
+    const ctx = mount('main')
+    ctx.setEntity('work', { id: 'work-a' })
+    paintSurface(ctx, surface(ctx, { kind, hasFile: false, showHeader: true, title: 'Loose note' }))
+    expect(ctx.root.querySelector('[data-prks-role="pdf-viewer"]')).toBeNull()
+    expect(ctx.root.querySelector('[data-prks-work-pdf-empty] h2')?.textContent).toBe('No PDF yet')
+    expect(ctx.root.querySelector('.page-header--work-title')?.textContent).toBe('Loose note')
+  })
 
-    const empty = mount('empty')
-    empty.setEntity('work', { id: 'work-a' })
-    paintSurface(empty, surface(empty, { kind: 'empty', title: 'Loose note' }))
-    expect(empty.root.querySelector('.work-pdf-empty')?.textContent).toBe('No file attached.')
-    expect(empty.root.querySelector('.page-header--work-title')?.textContent).toBe('Loose note')
+  it('shows what stands in place of the PDF, and the PDF again', async () => {
+    const ctx = mount('main')
+    ctx.setEntity('work', { id: 'work-a' })
+    paintSurface(ctx, surface(ctx, { kind: 'pdf', hasFile: true }))
+    const tell = async (detail: object | null) => {
+      ctx.root.querySelector('.work-pdf-pane')!.dispatchEvent(new CustomEvent('prks-pdf-problem', { detail }))
+      await nextTick()
+    }
+    await tell({ kind: 'damaged', file: '/api/assets/a/content' })
+    expect(ctx.root.querySelector('[data-prks-pdf-problem="damaged"] h2')?.textContent).toBe('This PDF is damaged')
+    expect(ctx.root.querySelector('[data-prks-role="pdf-viewer"]')).not.toBeNull()
+    await tell(null)
+    expect(ctx.root.querySelector('[data-prks-pdf-problem]')).toBeNull()
   })
 
   it('keeps Main and Secondary shells mounted at the same time', () => {

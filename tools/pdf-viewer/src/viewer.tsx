@@ -45,6 +45,7 @@ import {
 } from './annotation-model';
 import { PrksTextToken } from './text-plugin';
 import { PrksSyncToken } from './sync-plugin';
+import { assetBase, inspectPdf, PdfOpenError } from './inspect-pdf';
 import type { PrksAnnotation, PrksPdfViewerHandle, PrksPdfViewerOptions, ViewerMode } from './types';
 import './styles.css';
 
@@ -673,11 +674,46 @@ function Reader({
 
 function Failed({ controller, error, engine = false }: { controller: ViewerController; error: unknown; engine?: boolean }) {
     useEffect(() => {
-        const failure = error instanceof Error ? error : new Error(String(error));
+        // A failed document names its error as plain data, not as an Error.
+        const failure = error instanceof Error ? error : new Error(String((error as { message?: unknown } | null)?.message ?? error));
         controller.fail(failure);
         if (engine) controller.reportError(failure);
     }, [controller, error, engine]);
     return <div className="prks-pdf-status prks-pdf-status--error">Could not open PDF.</div>;
+}
+
+function Locked({
+    controller,
+    documentId,
+    onLocked,
+}: {
+    controller: ViewerController;
+    documentId: string;
+    onLocked: PrksPdfViewerOptions['onLocked'];
+}) {
+    const documents = useDocuments();
+    const told = useRef(false);
+    useEffect(() => {
+        if (told.current) return;
+        told.current = true;
+        if (!onLocked) {
+            controller.fail(new PdfOpenError('locked', 'PDF is locked'));
+            return;
+        }
+        onLocked({
+            unlock: async (password) => {
+                try {
+                    await documents.unlock(documentId, { password });
+                    return true;
+                } catch (error) {
+                    if ((error as { code?: unknown } | null)?.code === 'permission-denied') return false;
+                    throw error;
+                }
+            },
+            close: () => controller.fail(new PdfOpenError('locked', 'PDF is locked')),
+        });
+    }, [controller, documentId, documents, onLocked]);
+    return null;
 }
 
 function ViewerTree({
@@ -714,7 +750,7 @@ function ViewerTree({
                     <DocumentGate
                         fallback={<div className="prks-pdf-status">Loading document…</div>}
                         error={(failed) => <Failed controller={controller} error={failed.error} />}
-                        locked={() => <Failed controller={controller} error={new Error('PDF is locked')} />}
+                        locked={({ id }) => <Locked controller={controller} documentId={id} onLocked={options.onLocked} />}
                     >
                         <Reader options={options} mode={mode} controller={controller} />
                     </DocumentGate>
@@ -728,8 +764,7 @@ export async function createPrksPdfViewer(options: PrksPdfViewerOptions): Promis
     const host = document.createElement('div');
     host.className = 'prks-pdf-viewer';
     host.style.height = '100%';
-    const base = new URL((options.assetBaseUrl || '/vendor/prks-pdf-viewer/').replace(/\/?$/, '/'), window.location.origin)
-        .href;
+    const base = assetBase(options.assetBaseUrl);
     host.dataset.wasmUrl = `${base}embedpdf.wasm`;
     if (options.ownerTabId) {
         host.dataset.prksOwnerTabId = String(options.ownerTabId);
@@ -798,7 +833,10 @@ export async function createPrksPdfViewer(options: PrksPdfViewerOptions): Promis
     } catch (error) {
         // The caller gets no handle to destroy a viewer whose document failed to open.
         handle.destroy();
-        throw error;
+        if (error instanceof PdfOpenError) throw error;
+        // The viewer reports no engine code, so the file is asked once more.
+        const condition = await inspectPdf(options.src, base).catch(() => 'failed' as const);
+        throw new PdfOpenError(condition === 'readable' ? 'failed' : condition, error);
     }
     options.onReady?.(handle);
     return handle;
