@@ -32,6 +32,13 @@ describe('the order of a file list', () => {
     expect(sortWorks(works, sort).map((work) => work.id)).toEqual(ids)
   })
 
+  it('puts files of the same moment in the order of the server: by id alone', async () => {
+    const { sortWorks } = await modules()
+    const same = [{ id: 'W2', title: 'A', created_at: '2026-01-01' }, { id: 'W1', title: 'B', created_at: '2026-01-01' }]
+    expect(sortWorks(same, { field: 'added', descending: true }).map((work) => work.id)).toEqual(['W1', 'W2'])
+    expect(sortWorks(same, { field: 'year', descending: true }).map((work) => work.id)).toEqual(['W2', 'W1'])
+  })
+
   it('keeps one choice for each kind of list', async () => {
     const first = await modules()
     expect(first.workSort('folder')).toEqual({ field: 'title', descending: false })

@@ -5131,7 +5131,7 @@ function prksWorkCardSummaryForRoleIntent(work, workId) {
     const fields = ['id', 'title', 'doc_type', 'status', 'year', 'published_date',
         'author_text', 'file_path', 'source_kind', 'source_url', 'thumb_url',
         'thumb_page', 'linked_authors', 'primary_author', 'primary_editor',
-        'linked_people', 'folder_id'];
+        'linked_people', 'folder_id', 'created_at', 'last_opened_at'];
     const out = {};
     fields.forEach((key) => {
         if (Object.prototype.hasOwnProperty.call(work, key)) out[key] = work[key];

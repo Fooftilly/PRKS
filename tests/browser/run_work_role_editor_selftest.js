@@ -62,6 +62,7 @@ global.prksWorkspaceSnapshot = function () {
 require(path.join(rootDir, 'frontend/js/i18n.js'));
 global.prksOwnerResource = require(path.join(rootDir, 'frontend/js/owner-resource.js'));
 require(path.join(rootDir, 'frontend/js/tab-context.js'));
+require(path.join(rootDir, 'frontend/js/name-order.js'));
 require(path.join(rootDir, 'frontend/js/work-role-state.js'));
 require('../../frontend/js/work-notes-state.js');
 (0, eval)(fs.readFileSync(path.join(rootDir, 'frontend/js/ui.js'), 'utf8'));

@@ -65,4 +65,7 @@ function reverse(): void {
   height: var(--control-height-md);
   padding-block: 0;
 }
+@media (max-width: 900px), (any-pointer: coarse) {
+  .prks-work-sort__field { height: 44px; }
+}
 </style>

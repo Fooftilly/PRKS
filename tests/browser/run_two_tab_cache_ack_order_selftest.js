@@ -11,6 +11,7 @@ const { afterCacheCall } = require('./lib/cache_faults.js');
 globalThis.prksSyncReconcile = require('../../frontend/js/sync-reconcile.js');
 const { createPrksOfflineStore, PRKS_OFFLINE_DB_VERSION } = require('../../frontend/js/offline-store.js');
 const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.js');
+require('../../frontend/js/name-order.js');
 require('../../frontend/js/work-open-state.js');
 require('../../frontend/js/person-metadata-state.js');
 require('../../frontend/js/work-source-state.js');

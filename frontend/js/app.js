@@ -2274,6 +2274,8 @@ async function prksHydratePendingWorkMetadata() {
     if (typeof prksRefreshPendingWorkPlaylists === 'function') {
         await prksRefreshPendingWorkPlaylists();
     }
+    /* And when each file was last OPENED, which any file list can sort by. */
+    if (typeof prksRefreshOpenTimes === 'function') await prksRefreshOpenTimes();
     /* And Concept NAMES. A Concept chip renders from synchronous code on
      * several surfaces, so a pending rename has to be known before the paint. */
     if (typeof prksRefreshPendingConceptNames === 'function') {
@@ -2318,6 +2320,7 @@ function prksEffectiveWorkRows(rows) {
     if (out && typeof prksApplyPendingWorkPlaylists === 'function') {
         out = prksApplyPendingWorkPlaylists(out);
     }
+    if (out && typeof prksApplyOpenTimes === 'function') out = prksApplyOpenTimes(out);
     return out;
 }
 
@@ -3965,8 +3968,8 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
             case 'recent': {
                 // Served from its OWN snapshot, never recomputed from the
                 // stable catalog: the canonical order is top-N by
-                // last_opened_at with an id tie-break, and the catalog does
-                // not carry last_opened_at at all.
+                // last_opened_at with an id tie-break, and an open refreshes
+                // only this list.
                 const offlineRecent = await prksOfflineBrowseFetch(
                     PRKS_RECENT_LIST_KEY, PRKS_RECENT_DOMAIN, '/api/recent',
                     prksIsRecentIndexShape, routeSignal, { routeDisplay: true }

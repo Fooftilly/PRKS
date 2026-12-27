@@ -20,7 +20,7 @@
     /* Exactly the compact browse-card fields `/api/recent` projects. A snapshot
      * is only a fallback for a Work the cached Recent list does not already
      * carry; derived display fields are never invented, only copied. */
-    const SNAPSHOT_FIELDS = ['id', 'title', 'status', 'doc_type', 'file_path', 'source_kind',
+    const SNAPSHOT_FIELDS = ['id', 'title', 'created_at', 'status', 'doc_type', 'file_path', 'source_kind',
         'source_url', 'thumb_url', 'thumb_page', 'author_text', 'year', 'published_date',
         'primary_author', 'primary_editor', 'linked_authors', 'file_size_bytes'];
 
@@ -81,6 +81,35 @@
         return order(Array.from(byId.values()));
     }
 
+    /* The latest open of each Work that this device knows: the cached Recent
+     * list and the open events not acknowledged yet. */
+    let openTimes = new Map();
+
+    async function refreshOpenTimes() {
+        const next = new Map();
+        const note = (id, at) => {
+            if (at && !(next.get(id) >= at)) next.set(id, at);
+        };
+        if (typeof root.prksOfflinePeekList === 'function') {
+            const recent = await root.prksOfflinePeekList('recent:index', 'recent');
+            if (Array.isArray(recent)) recent.forEach(row => row && note(row.id, row.last_opened_at));
+        }
+        if (root.prksSync) {
+            const operations = await root.prksSync.store.listOperations().catch(() => []);
+            openEvents(operations).forEach(op => note(op.entity_id, moment(op.occurred_at)));
+        }
+        openTimes = next;
+    }
+
+    /** Rows of any other list with the latest open. A cached list keeps the time of its own read. */
+    function applyOpenTimes(rows) {
+        if (!Array.isArray(rows) || !openTimes.size) return rows;
+        return rows.map(row => {
+            const at = row && openTimes.get(row.id);
+            return at && String(row.last_opened_at || '') < at ? Object.assign({}, row, { last_opened_at: at }) : row;
+        });
+    }
+
     /** Upsert one acknowledged Recent row into a cached list, canonically. */
     function mergeRecentOpen(rows, ack) {
         const item = ack && ack.recent_item;
@@ -103,7 +132,8 @@
             const credit = String(role.credit_name || '').trim();
             return {
                 person_id: role.id, role_type: role.role_type, order_index: role.order_index,
-                canonical_name: canonical, credit_name: credit, display_name: credit || canonical,
+                canonical_name: canonical, sort_name: root.prksPersonSortName(role),
+                credit_name: credit, display_name: credit || canonical,
             };
         });
     }
@@ -197,6 +227,8 @@
         prksRecentShowsOpen: showsOpen,
         prksRecentSnapshot: recentSnapshot,
         prksRecordWorkOpened: recordOpened,
+        prksRefreshOpenTimes: refreshOpenTimes,
+        prksApplyOpenTimes: applyOpenTimes,
         prksWorkOpenSyncHandler: handler,
     });
 })(typeof window === 'undefined' ? globalThis : window);

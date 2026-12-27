@@ -25,6 +25,7 @@ const reconcile = require('../../frontend/js/sync-reconcile.js');
 require('../../frontend/js/sync-runtime.js');
 require('../../frontend/js/person-state.js');
 require('../../frontend/js/person-metadata-state.js');
+require('../../frontend/js/name-order.js');
 require('../../frontend/js/work-role-state.js');
 
 let sequence = 0;

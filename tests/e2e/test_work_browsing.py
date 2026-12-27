@@ -483,6 +483,9 @@ class FileOrderTests(unittest.TestCase):
         expect(selected).to_have_count(3)
 
         page.get_by_role("button", name="Clear", exact=True).click()
+        cards.nth(0).click(modifiers=["Shift"])
+        expect(selected).to_have_count(1)
+        page.get_by_role("button", name="Clear", exact=True).click()
         cards.nth(0).locator(".work-card__checkbox").focus()
         page.keyboard.press("Shift+ArrowDown")
         expect(selected).to_have_count(2)
