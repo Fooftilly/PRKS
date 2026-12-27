@@ -939,15 +939,9 @@ function initSidebarBrandHome() {
         const hash = window.location.hash || PRKS_HOME_HASH;
         if (hash !== PRKS_HOME_HASH) return;
         e.preventDefault();
-        try {
-            sessionStorage.removeItem('prks-folder-library-filter');
-        } catch (_err) {
-            /* ignore */
-        }
         const st = window.__prksFolderDashboardState;
         if (st) st.filterQuery = '';
-        // Vue Folder Library retains across this refresh; signal an intentional
-        // filter clear so the mounted input stays in sync with storage.
+        // The Folder Library stays mounted across this refresh, with its filter text.
         window.__prksFolderLibraryBrandHomeReset = true;
         void handleRoute();
     });

@@ -269,6 +269,11 @@
     opacity: 1;
 }
 
+/* A link that no other rule colours. */
+:where(:any-link) {
+    color: var(--accent-text);
+}
+
 /* The one focus outline. A control that a scrolling or clipping parent would cut sets only the offset. */
 :where(:focus-visible) {
     outline: 2px solid var(--focus-ring);
@@ -1502,6 +1507,7 @@ body {
     .prks-workspace-tab,
     .prks-workspace-tab.is-main {
         min-width: min(14rem, 100%);
+        max-width: 100%;
     }
 
     .prks-workspace-tabs__tablist + .prks-workspace-tab:last-child {
@@ -2294,12 +2300,9 @@ body.prks-workspace-dragging * {
     color: var(--text-secondary);
     font-size: var(--text-2xs);
     font-weight: var(--weight-semibold);
+    font-variant-numeric: tabular-nums;
     line-height: 1;
     flex-shrink: 0;
-}
-
-.prks-nav-attention__count {
-    font-variant-numeric: tabular-nums;
 }
 
 .nav-link .prks-nav-attention {
@@ -3415,8 +3418,34 @@ body.prks-workspace-dragging * {
     text-decoration: none;
     text-align: center;
     white-space: normal;
-    overflow-wrap: anywhere;
     border: 0;
+}
+
+.prks-quick-nav > a {
+    padding-inline: 2px;
+}
+
+.rail-icon,
+#app-container.app-container--tiled #sidebar .nav-link {
+    position: relative;
+}
+
+/* At the corner of a symbol the count needs a contrast that also holds on the hovered and the open entry. */
+.rail-icon .prks-nav-attention,
+#app-container.app-container--tiled:not(body.prks-sidebar-open *) #sidebar .nav-link .prks-nav-attention {
+    position: absolute;
+    inset-block-start: -6px;
+    inset-inline-start: calc(100% - 8px);
+    min-width: 1rem;
+    height: 1rem;
+    border: 0;
+    background: var(--nav-text);
+    color: var(--nav-bg);
+}
+
+#app-container.app-container--tiled:not(body.prks-sidebar-open *) #sidebar .nav-link .prks-nav-attention {
+    inset-block-start: 0;
+    inset-inline: auto 0;
 }
 
 .prks-quick-nav > :is(:hover, :focus-visible) {
@@ -16530,6 +16559,22 @@ a.prks-project-link__title:focus-visible {
     margin: 0 0 var(--space-xs);
     font-size: var(--text-xs);
     color: var(--text-tertiary);
+}
+
+.prks-setup__steps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-xs) var(--space-md);
+    margin: 0 0 var(--space-lg);
+    padding: 0;
+    list-style-position: inside;
+    font-size: var(--text-xs);
+    color: var(--text-secondary);
+}
+
+.prks-setup__steps-item[aria-current="step"] {
+    font-weight: var(--weight-semibold);
+    color: var(--text-primary);
 }
 
 .prks-setup__title {

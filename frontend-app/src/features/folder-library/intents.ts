@@ -1,16 +1,12 @@
 import type { InjectionKey } from 'vue'
 import {
   readFolderTreeChrome,
-  writeFolderLibraryQuery,
   writeFolderTreeExpanded,
   type FolderTreeChromeOwner,
   type FolderTreeChromeRead,
 } from './chrome'
 import type { FolderLibraryTab, RecentlyAddedWork } from './types'
-import {
-  FOLDER_LIBRARY_FILTER_KEY,
-  FOLDER_LIBRARY_TAB_KEY,
-} from './types'
+import { FOLDER_LIBRARY_TAB_KEY } from './types'
 
 export interface FolderIntentOwner extends FolderTreeChromeOwner {
   tabId?: string
@@ -40,7 +36,6 @@ export interface FolderLibraryIntents {
   switchTab(tab: FolderLibraryTab): void
   readTreeChrome(): FolderTreeChromeRead
   writeExpanded(expandedIds: readonly string[]): void
-  writeLibraryQuery(query: string): void
   loadRecentlyAdded(
     force: boolean | undefined,
     cache: RecentlyAddedCacheHint,
@@ -97,40 +92,6 @@ export function persistFolderLibraryTab(tab: FolderLibraryTab): void {
   }
 }
 
-export function readFolderFilterFromStorage(): string {
-  try {
-    return sessionStorage.getItem(FOLDER_LIBRARY_FILTER_KEY) || ''
-  } catch {
-    return ''
-  }
-}
-
-/**
- * Session storage is one browser-tab value. The first Folder Library mount in
- * this page may restore it, and that mount must copy the value onto its
- * TabContext. Every later pane starts from its own chrome, not from a query
- * another pane already wrote.
- */
-let sessionFolderFilterClaimed = false
-
-export function claimInitialLibraryQuery(): string | null {
-  if (sessionFolderFilterClaimed) return null
-  sessionFolderFilterClaimed = true
-  return readFolderFilterFromStorage()
-}
-
-export function resetSessionFolderFilterClaimForTests(): void {
-  sessionFolderFilterClaimed = false
-}
-
-export function persistFolderFilter(query: string): void {
-  try {
-    sessionStorage.setItem(FOLDER_LIBRARY_FILTER_KEY, query)
-  } catch {
-    /* ignore */
-  }
-}
-
 /**
  * Typed intents → existing durable / navigation / offline helpers on window.
  */
@@ -166,9 +127,6 @@ export function browserFolderLibraryIntents(
       writeFolderTreeExpanded(owner, expandedIds)
     },
 
-    writeLibraryQuery(query) {
-      writeFolderLibraryQuery(owner, query)
-    },
 
     async loadRecentlyAdded(force, cache) {
       if (!ownsSurface(owner, generation)) {

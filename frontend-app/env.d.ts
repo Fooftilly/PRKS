@@ -193,6 +193,13 @@ interface PrksClassicGlobals {
   prksGetPasskey?: (options: Record<string, unknown>, signal?: AbortSignal) => Promise<Record<string, unknown>>
   /** `navigator.credentials.create` for server creation options, answered as JSON (`frontend/js/sign-in.js`). */
   prksCreatePasskey?: (options: Record<string, unknown>) => Promise<Record<string, unknown>>
+  /** Spends the owner's one-time code of first-run setup on a passkey (`frontend/js/sign-in.js`). */
+  prksCreateOwnerPasskey?: (fetchImpl: typeof fetch, code: string, password: string) => Promise<
+    | { ok: true; recoveryCodes: string[] | null; login: string }
+    | { ok: false; error: string; reason?: string | null }
+  >
+  /** The fixed message for a refused `prksCreateOwnerPasskey`. */
+  prksSetupMessage?: (result: { ok: boolean; error?: string; reason?: string | null }) => string
   /** Why a WebAuthn call failed: `passkey_unsupported` or `passkey_cancelled`. */
   prksPasskeyFailure?: (error: unknown) => 'passkey_unsupported' | 'passkey_cancelled'
   /** Copy, download and print a new set of recovery codes (`frontend/js/sign-in.js`). */
@@ -998,7 +1005,6 @@ interface PrksVueGlobals {
   prksSettingsClosed?: () => void
   /** Unsaved Passage titles of a pane, for the copy that the sign-in dialog offers. */
   prksChangedPassageTitles?: (pane: unknown) => string[]
-  prksLibraryFilterStoredNames?: () => { keys: string[] }
   prksOnWorkList?: (root: Node, come: (list: import('./src/components/work-lists').WorkList) => void) => void
   prksWorkListsIn?: (root: Node | null | undefined) => import('./src/components/work-lists').WorkList[]
   prksVueAcceptWorkMetadataField?: (ctx: object, field: string, value: unknown, replace?: boolean) => boolean
