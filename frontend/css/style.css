@@ -841,10 +841,6 @@ body {
     scrollbar-width: thin;
 }
 
-.prks-workspace-tabs-shell > button {
-    flex-shrink: 0;
-}
-
 .prks-workspace-tabs-shell #prks-workspace-new-tab,
 .prks-workspace-tabs-shell #prks-workspace-tile-layout,
 .prks-workspace-tabs-shell #prks-workspace-tab-overflow {
@@ -867,6 +863,10 @@ body {
 
 .prks-workspace-tabs-shell #prks-workspace-tab-overflow[hidden] {
     display: none !important;
+}
+
+.prks-workspace-tabs-shell > button {
+    flex-shrink: 0;
 }
 
 /* Compact sighted feedback for split refusals (narrow fallback). Visual-only companion to
