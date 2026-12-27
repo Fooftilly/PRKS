@@ -97,6 +97,14 @@ class ProjectsRouteSurfaceTests(unittest.TestCase):
         question.get_by_role("button", name="Save").click()
         question.locator("[data-prks-role=project-question-state]:has-text('Partly answered')").wait_for()
         page.set_viewport_size({"width": 1280, "height": 900})
+        question.locator("[data-prks-role=project-question-add-sub]").click()
+        self.answer_prompt(page, "Is it a period or a manner?")
+        question.locator("[data-prks-project-question]").wait_for()
+        self.assertIn("2 questions", page.locator(f"{MAIN} .prks-rel-summary").inner_text())
+        self.assertEqual(
+            page.locator(f"{MAIN} section[aria-labelledby=prks-project-questions-h] .research-entity__section-count")
+            .inner_text(), "2",
+        )
 
         page.locator(f"{MAIN} #prks-project-add-problem").click()
         self.answer_prompt(page, "No study reads the sketches")
@@ -113,7 +121,7 @@ class ProjectsRouteSurfaceTests(unittest.TestCase):
 
         page.reload()
         page.wait_for_selector(f"{MAIN} [data-prks-project-detail-view] .prks-page-title", timeout=15000)
-        self.assertEqual(page.locator(f"{MAIN} [data-prks-project-question]").count(), 2)
+        self.assertEqual(page.locator(f"{MAIN} [data-prks-project-question]").count(), 3)
         self.assertIn("Paused", page.locator(f"{MAIN} .prks-page-header").inner_text())
         self.assertIn("Partly answered", question.inner_text())
         self.assertIn("E2E Related Work", question.locator("[data-prks-evidence=related]").inner_text())

@@ -121,13 +121,6 @@ def _click_graph_node(page, node_id):
     page.wait_for_function("(id) => window.getSelectedGraphNodeId() === id", arg=node_id)
 
 
-def _expand_research(page):
-    toggle = page.locator('[data-nav-disclosure-toggle="research"]')
-    if toggle.get_attribute("aria-expanded") != "true":
-        toggle.click()
-    page.locator("#prks-nav-research-children").wait_for(state="visible")
-
-
 def _focused_back_href(page, timeout=30000):
     """Contextual-back href of the *focused* tab.
 
@@ -327,13 +320,33 @@ class AppShellAndNavigationTests(_BrowserE2E):
         self.assertTrue(page.get_by_text(WORK_A_TITLE).count() >= 1)
         page.locator(".prks-nav-back").click()
         page.wait_for_function("() => location.hash === '#/folders'")
-        _expand_research(page)
-        page.locator('#prks-nav-research-children a.nav-link[href="#/concepts"]').click()
+        page.locator('#sidebar .nav-menu a.nav-link[href="#/concepts"]').click()
         page.wait_for_function("() => location.hash === '#/concepts'")
-        page.locator("h2", has_text="Concepts").wait_for()
-        page.locator('#prks-nav-research-children a.nav-link[href="#/graph"]').click()
+        page.locator(".prks-page-title", has_text="Concepts").wait_for()
+        page.locator('#sidebar .nav-menu a.nav-link[href="#/graph"]').click()
         page.wait_for_function("() => location.hash === '#/graph' || location.hash.indexOf('#/graph?') === 0")
         page.locator("h2", has_text="Research Graph").wait_for()
+
+    def test_a_loading_message_shows_until_the_scripts_paint_the_page(self):
+        _server, page, collector = self._start_app()
+        self.collector = collector
+        for size in ({"width": 390, "height": 844}, {"width": 1280, "height": 800}):
+            with self.subTest(size=size):
+                page.set_viewport_size(size)
+                held = []
+                page.route("**/vue/prks-vue.js", held.append)
+                page.reload(wait_until="commit")
+                page.wait_for_function("""() => {
+                    const text = document.querySelector('#prks-app-loading p');
+                    const box = text?.getBoundingClientRect();
+                    return !!box && document.elementFromPoint(box.x + 5, box.y + box.height / 2) === text
+                        && text.textContent === 'Loading PRKS\u2026';
+                }""")
+                page.unroute("**/vue/prks-vue.js")
+                for route in held:
+                    route.continue_()
+                page.wait_for_selector(".prks-folder-library")
+                self.assertEqual(page.locator("#prks-app-loading").count(), 0)
 
     def test_single_key_shortcuts(self):
         server, page, _collector = self._start_app()
@@ -486,6 +499,64 @@ class AppShellAndNavigationTests(_BrowserE2E):
         title.wait_for()
         # A fractional sliver next to the type badge can pass Playwright's visibility check.
         self.assertGreaterEqual(title.evaluate("el => el.getBoundingClientRect().width"), 40)
+
+    def test_the_sidebar_has_one_grid_and_fits_a_desktop_window(self):
+        _server, page, _collector = self._start_app()
+        page.set_viewport_size({"width": 1440, "height": 900})
+        page.locator("#sidebar .nav-menu .nav-link").first.wait_for()
+        grid = page.evaluate(
+            """() => {
+                const menu = document.querySelector('#sidebar .nav-menu');
+                const shown = (el) => el.getClientRects().length > 0;
+                const rows = [...menu.querySelectorAll('.nav-link')].filter(shown);
+                const x = (el) => Math.round(el.getBoundingClientRect().left * 10) / 10;
+                return {
+                    icons: [...new Set(rows.map((row) => x(row.querySelector('.nav-link__icon'))))],
+                    labels: [...new Set(rows.map((row) => x(row.querySelector('.nav-link__label'))))],
+                    heights: [...new Set(rows.map((row) => Math.round(row.getBoundingClientRect().height)))],
+                    chevrons: [...new Set([...menu.querySelectorAll('.nav-disclosure__chevron')].filter(shown).map(x))],
+                    rows: rows.length,
+                    overflow: menu.scrollHeight - menu.clientHeight,
+                };
+            }"""
+        )
+        self.assertEqual(grid["rows"], 15)
+        for part in ("icons", "labels", "heights", "chevrons"):
+            self.assertEqual(len(grid[part]), 1, grid)
+        self.assertLessEqual(grid["overflow"], 0, grid)
+
+        page.locator("#sidebar [data-nav-disclosure-toggle='people']").click()
+        page.locator("#sidebar .nav-link--sub:visible").first.click()
+        current = page.locator("#sidebar .nav-link--sub[aria-current='page']")
+        current.wait_for()
+        self.assertEqual(current.evaluate("link => getComputedStyle(link).fontWeight"), "600")
+
+    def test_navigation_is_one_dark_surface_at_every_width(self):
+        _server, page, _collector = self._start_app()
+        page.emulate_media(color_scheme="light")
+        surface = "(sel) => getComputedStyle(document.querySelector(sel)).backgroundColor"
+        page.set_viewport_size({"width": 1440, "height": 900})
+        sidebar = page.evaluate(surface, "#sidebar")
+        self.assertEqual(sidebar, "rgb(30, 41, 59)")
+        self.assertNotEqual(page.evaluate(surface, "#right-panel"), sidebar)
+        page.locator(".ribbon-rail-toggle").click()
+        page.locator(".prks-quick-nav--compact").wait_for()
+        self.assertEqual(page.evaluate(surface, ".prks-quick-nav"), sidebar)
+        for size, names in (
+            ({"width": 820, "height": 1180}, ["Recent", "Files for Processing", "Projects", "Graph", "Folders", "People", "Tags", "Saved Views"]),
+            ({"width": 390, "height": 844}, ["Library", "Projects"]),
+        ):
+            page.set_viewport_size(size)
+            page.wait_for_function(
+                "(names) => [...document.querySelectorAll('.prks-quick-nav > a')].map((a) => a.textContent.trim()).join() === names.join()",
+                arg=names,
+            )
+            self.assertEqual(page.evaluate(surface, ".prks-quick-nav"), sidebar)
+            page.locator(".prks-quick-nav button[aria-controls='sidebar']").click()
+            page.wait_for_function("() => document.body.classList.contains('prks-sidebar-open')")
+            self.assertEqual(page.evaluate(surface, "#sidebar"), sidebar)
+            page.keyboard.press("Escape")
+            page.wait_for_function("() => !document.body.classList.contains('prks-sidebar-open')")
 
 
 class ResearchNoteConceptGraphTests(_BrowserE2E):
@@ -1255,7 +1326,7 @@ class PersonProfileDraftOwnershipTests(_BrowserE2E):
                 arg=server.ids["person_b"],
             )
             page.locator(
-                "#prks-modal-confirm:not(.hidden)", has_text="Discard profile changes?"
+                "#prks-modal-confirm:not(.hidden)", has_text="Discard unsaved changes?"
             ).wait_for()
             page.locator("#prks-modal-confirm-cancel").click()
             self.assertEqual(page.locator("#pd-about").input_value(), "Draft survives failed save")
@@ -1331,7 +1402,7 @@ class DirtyNavigationGuardTests(_BrowserE2E):
         page.locator("#pd-about").fill("Back must wait")
 
         page.evaluate("() => history.back()")
-        page.locator("#prks-modal-confirm:not(.hidden)", has_text="Discard profile changes?").wait_for()
+        page.locator("#prks-modal-confirm:not(.hidden)", has_text="Discard unsaved changes?").wait_for()
         self.assertEqual(
             page.evaluate("id => window.prksGetTabContext(id).getEntity('person').id", arg=tab_id),
             person_a,
@@ -1366,7 +1437,7 @@ class DirtyNavigationGuardTests(_BrowserE2E):
         page.evaluate("id => { void window.prksNavigate('#/people/' + id); }", arg=person_b)
         modal = page.locator("#prks-modal-confirm:not(.hidden)")
         modal.wait_for()
-        self.assertEqual(page.locator("#prks-modal-confirm-title").inner_text(), "Discard profile changes?")
+        self.assertEqual(page.locator("#prks-modal-confirm-title").inner_text(), "Discard unsaved changes?")
         self.assertEqual(page.locator("#prks-modal-confirm-cancel").inner_text(), "Keep editing")
         self.assertEqual(page.locator("#prks-modal-confirm-ok").inner_text(), "Discard changes")
         page.locator("#prks-modal-confirm-cancel").click()
@@ -1489,7 +1560,7 @@ class DirtyNavigationGuardTests(_BrowserE2E):
         page.locator(
             '.prks-workspace-tab[data-tab-id="%s"] .prks-workspace-tab__close' % person_tab
         ).click()
-        page.locator("#prks-modal-confirm:not(.hidden)", has_text="Discard profile changes?").wait_for()
+        page.locator("#prks-modal-confirm:not(.hidden)", has_text="Discard unsaved changes?").wait_for()
         page.locator("#prks-modal-confirm-cancel").click()
         self.assertEqual(
             page.evaluate("id => window.prksGetTabContext(id).ui.workMetaDraft.title", arg=work_tab),
@@ -1500,7 +1571,7 @@ class DirtyNavigationGuardTests(_BrowserE2E):
         page.locator(
             '.prks-workspace-tab[data-tab-id="%s"] .prks-workspace-tab__close' % work_tab
         ).click()
-        page.locator("#prks-modal-confirm:not(.hidden)", has_text="Discard metadata changes?").wait_for()
+        page.locator("#prks-modal-confirm:not(.hidden)", has_text="Discard unsaved changes?").wait_for()
         page.locator("#prks-modal-confirm-cancel").click()
         self.assertEqual(
             page.evaluate("id => window.prksGetTabContext(id).ui.personProfileDraft.about", arg=person_tab),
@@ -4319,7 +4390,7 @@ class WorkDetailsPolishTests(_BrowserE2E):
         page.locator("#panel-content button", has_text="Edit metadata").click()
         page.locator("#meta-title").fill("Only Work A Draft")
         page.evaluate("id => { void window.prksNavigate('#/works/' + id); }", server.ids["work_b"])
-        page.locator("#prks-modal-confirm:not(.hidden)", has_text="Discard metadata changes?").wait_for()
+        page.locator("#prks-modal-confirm:not(.hidden)", has_text="Discard unsaved changes?").wait_for()
         page.locator("#prks-modal-confirm-ok").click()
         page.wait_for_function("id => location.hash.indexOf('#/works/' + id) === 0", arg=server.ids["work_b"])
         page.locator("#panel-content .card-title", has_text=WORK_B_TITLE).wait_for()
@@ -4818,7 +4889,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
             """() => {
               const cm = document.querySelector('.CodeMirror').CodeMirror;
               const words = 'wrapped research note text '.repeat(14);
-              cm.setValue(Array.from({ length: 8 }, (_, i) => 'Paragraph ' + (i + 1) + ' ' + words).join('\\n\\n'));
+              cm.setValue(Array.from({ length: 7 }, (_, i) => 'Paragraph ' + (i + 1) + ' ' + words).join('\\n\\n'));
             }"""
         )
         page.locator(".work-notes-editor-wrap .editor-toolbar .preview").click()
@@ -4988,7 +5059,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
             """() => {
               const cm = document.querySelector('.CodeMirror').CodeMirror;
               const words = 'wrapped research note text '.repeat(14);
-              cm.setValue(Array.from({ length: 8 }, (_, i) => 'Paragraph ' + (i + 1) + ' ' + words).join('\\n\\n'));
+              cm.setValue(Array.from({ length: 7 }, (_, i) => 'Paragraph ' + (i + 1) + ' ' + words).join('\\n\\n'));
             }"""
         )
         button = page.locator(".work-notes-editor-wrap .editor-toolbar .preview")
@@ -5591,8 +5662,7 @@ class ResearchGraphContextTests(_BrowserE2E):
     def test_node_selection_names_its_relationships_and_dims_the_rest(self):
         server, page, _collector = self._start_app(seed_fn=seed_graph_context_library)
         work_id = server.ids["work_a"]
-        _expand_research(page)
-        page.locator('#prks-nav-research-children a.nav-link[href="#/graph"]').click()
+        page.locator('#sidebar .nav-menu a.nav-link[href="#/graph"]').click()
         page.wait_for_function("() => location.hash === '#/graph' || location.hash.indexOf('#/graph?') === 0")
         page.wait_for_function(_GRAPH_HAS_NODES)
         work_node = "work:" + work_id
@@ -5696,8 +5766,7 @@ class ResearchGraphContextTests(_BrowserE2E):
 
 class ResearchGraphChromeTests(_BrowserE2E):
     def _open_graph(self, page):
-        _expand_research(page)
-        page.locator('#prks-nav-research-children a.nav-link[href="#/graph"]').click()
+        page.locator('#sidebar .nav-menu a.nav-link[href="#/graph"]').click()
         page.wait_for_function("() => location.hash === '#/graph' || location.hash.indexOf('#/graph?') === 0")
         page.wait_for_function(_GRAPH_HAS_NODES)
 
@@ -8297,6 +8366,8 @@ class PdfViewerReplacementTests(_BrowserE2E):
         )
 
     def test_markup_made_after_the_viewer_is_replaced_is_saved(self):
+        from playwright.sync_api import expect
+
         server, page, collector = self._start_app()
         self.collector = collector
         work_id = server.ids["work_a"]
@@ -8317,11 +8388,28 @@ class PdfViewerReplacementTests(_BrowserE2E):
             body.pop("content_sha256", None)
             route.fulfill(response=answer, json=body)
 
+        held = []
+        held_file = re.compile(r".*/api/assets/[^/]+/content\?.*prksv=")
+
+        def hold(route):
+            held.append(route)
+
         page.route(pattern, unproven_write)
+        page.route(held_file, hold)
         try:
             _commit_pdf_highlight(page)
             first = _only_viewer_annotation_id(page)
             _wait_server_annotation(page, work_id, first)
+            page.wait_for_selector("[data-prks-role='pdf-viewer-cow-staging']", state="attached")
+            # The old reader still shows, so the user can move in it.
+            zoom = page.locator("[data-prks-role='pdf-viewer'] .prks-pdf-toolbar__zoom-pct")
+            before = zoom.text_content()
+            page.evaluate("() => %s.zoomIn()" % _FOCUSED_VIEWER)
+            expect(zoom).not_to_have_text(before)
+            chosen = zoom.text_content()
+            page.unroute(held_file, hold)
+            for route in held:
+                route.continue_()
             page.wait_for_function(
                 "() => { const v = %s; return !!v && v !== window.__prksFirstViewer; }" % _FOCUSED_VIEWER,
                 timeout=30000,
@@ -8329,6 +8417,7 @@ class PdfViewerReplacementTests(_BrowserE2E):
         finally:
             page.unroute(pattern, unproven_write)
         _wait_pdf_viewer(page)
+        expect(zoom).to_have_text(chosen)
         _wait_pdf_annotation_durable(page)
         page.wait_for_function(
             "(id) => { const v = %s; return !!v && (v.getAnnotations() || []).some(a => String(a.id) === id); }"
@@ -9396,7 +9485,7 @@ class PdfAnnotationCommentEditTests(_BrowserE2E):
         text.fill("A long unsaved note")
 
         page.evaluate("() => { void window.prksNavigate('#/recent'); }")
-        confirm = page.locator("#prks-modal-confirm:not(.hidden)", has_text="Discard comment?")
+        confirm = page.locator("#prks-modal-confirm:not(.hidden)", has_text="Discard unsaved changes?")
         confirm.wait_for()
         page.locator("#prks-modal-confirm-cancel").click()
         confirm.wait_for(state="hidden")
@@ -9482,7 +9571,7 @@ class PdfAnnotationCommentEditTests(_BrowserE2E):
         page.wait_for_function("() => window.__prksPdfSyncProbed === true")
         page.evaluate("() => { %s._annotationMaterializationGate = null; }" % _FOCUSED_PDF)
 
-        confirm = page.locator("#prks-modal-confirm:not(.hidden)", has_text="Discard comment?")
+        confirm = page.locator("#prks-modal-confirm:not(.hidden)", has_text="Discard unsaved changes?")
         confirm.wait_for()
         page.locator("#prks-modal-confirm-cancel").click()
         confirm.wait_for(state="hidden")
@@ -9508,7 +9597,7 @@ class PdfAnnotationCommentEditTests(_BrowserE2E):
         popup.locator('[data-prks-role="pdf-annotation-popup-text"]').fill("Discard me")
 
         page.evaluate("() => { void window.prksWorkspaceOpenTab('#/folders', { activate: true }); }")
-        page.locator("#prks-modal-confirm:not(.hidden)", has_text="Discard comment?").wait_for()
+        page.locator("#prks-modal-confirm:not(.hidden)", has_text="Discard unsaved changes?").wait_for()
         page.locator("#prks-modal-confirm-ok").click()
         page.wait_for_function(
             "(id) => window.prksWorkspaceSnapshot().mainTabId !== id", arg=work_tab)
@@ -11283,7 +11372,9 @@ class WorkspaceTabsTests(_BrowserE2E):
         )
         self.assertEqual(page.evaluate("() => location.hash"), "#/people")
         self.assertEqual(page.locator(".person-profile").count(), 0)
-        self.assertEqual(person_gets, [])
+        # Only the name of the tab is read. The page of the person does not load.
+        page.locator(".prks-workspace-tab").nth(before).get_by_text(PERSON_DISPLAY).wait_for()
+        self.assertEqual(len(person_gets), 1)
         self.assertEqual(extra_pages, [])
         self.assertEqual(len(page.context.pages), 1)
 
@@ -11621,7 +11712,8 @@ class WorkspaceTabsTests(_BrowserE2E):
         self.assertEqual(_workspace_tab_count(page), tabs_before + 1)
         self.assertGreaterEqual(page.locator(".work-detail").count(), 1)
         self.assertEqual(page.locator(".person-profile").count(), 0)
-        self.assertEqual(person_gets, [])
+        page.locator(".prks-workspace-tab").nth(1).get_by_text(PERSON_DISPLAY).wait_for()
+        self.assertEqual(len(person_gets), 1, "only the name of the tab is read")
         self.assertEqual(len(dialogs), 1)
 
         page.locator(".prks-workspace-tab").nth(1).locator(".prks-workspace-tab__activate").click()
@@ -11630,7 +11722,7 @@ class WorkspaceTabsTests(_BrowserE2E):
         self.assertEqual(_workspace_tab_count(page), tabs_before + 1)
         self.assertGreaterEqual(page.locator(".work-detail").count(), 1)
         self.assertEqual(page.locator(".person-profile").count(), 0)
-        self.assertEqual(person_gets, [])
+        self.assertEqual(len(person_gets), 1)
 
 
 _ONE_STACKED_ROOT = """() => document.querySelectorAll('.prks-tab-root').length === 1"""
@@ -12600,6 +12692,14 @@ def _drag_divider(page, dx):
 # exercised by the drag controller on drop, exactly the way a user would trigger them. ----
 
 
+def _wait_tab_names(page):
+    """Wait until each background tab has the name of its record: a name that arrives late moves the tabs after it."""
+    page.wait_for_function(
+        """() => [...document.querySelectorAll('.prks-workspace-tab')].every(
+            tab => !['Work', 'Person', 'Position', 'Argument'].includes(tab.textContent.trim()))"""
+    )
+
+
 def _tab_box(page, tab_id):
     return page.locator('.prks-workspace-tab[data-tab-id="%s"]' % tab_id).bounding_box()
 
@@ -12960,23 +13060,23 @@ class WorkspaceTilingTests(_BrowserE2E):
         _open_work_work_split(page, server)
         page.wait_for_function("() => document.getElementById('app-container').classList.contains('app-container--tiled')")
 
-        research = page.locator('[data-nav-disclosure-toggle="research"]')
-        research_children = page.locator("#prks-nav-research-children")
+        progress = page.locator('[data-nav-disclosure-toggle="progress"]')
+        progress_children = page.locator("#prks-nav-progress-children")
         page.evaluate(
             """() => {
-                const key = window.PRKS_NAV_DISCLOSURES.research.prefKey;
+                const key = window.PRKS_NAV_DISCLOSURES.progress.prefKey;
                 window.prksWriteNavExpandedPref(key, true);
                 window.prksSyncNavDisclosures(window.prksParseRoute(location.hash));
             }"""
         )
         before_width = page.locator("#main-content").evaluate("el => el.getBoundingClientRect().width")
         self.assertAlmostEqual(page.locator("#sidebar").evaluate("el => el.getBoundingClientRect().width"), 54, delta=1)
-        self.assertFalse(research_children.is_visible())
+        self.assertFalse(progress_children.is_visible())
 
-        research.click()
+        progress.click()
         page.wait_for_function("() => document.body.classList.contains('prks-sidebar-open')")
-        self.assertEqual(research.get_attribute("aria-expanded"), "true")
-        self.assertTrue(research_children.is_visible())
+        self.assertEqual(progress.get_attribute("aria-expanded"), "true")
+        self.assertTrue(progress_children.is_visible())
         self.assertTrue(page.locator("#prks-overlay-backdrop").is_visible())
         self.assertAlmostEqual(
             page.locator("#main-content").evaluate("el => el.getBoundingClientRect().width"),
@@ -12984,12 +13084,10 @@ class WorkspaceTilingTests(_BrowserE2E):
             delta=0.1,
         )
 
-        research_children.locator('a[href="#/concepts"]').click()
+        page.locator('#sidebar .nav-menu a[href="#/concepts"]').click()
         page.wait_for_function("() => location.hash === '#/concepts'")
         page.wait_for_function("() => !document.body.classList.contains('prks-sidebar-open')")
 
-        progress = page.locator('[data-nav-disclosure-toggle="progress"]')
-        progress_children = page.locator("#prks-nav-progress-children")
         page.evaluate(
             """() => {
                 const key = window.PRKS_NAV_DISCLOSURES.progress.prefKey;
@@ -14367,17 +14465,23 @@ class WorkspaceTilingTests(_BrowserE2E):
             )
             page.wait_for_function("route => location.hash === '#/' + route", arg=route)
 
-        opener = page.locator("#prks-workspace-overview-btn")
+        # The menu of the strip holds what a phone has no room for. A phone shows one pane, so nothing offers a split.
+        opener = page.locator("#prks-workspace-tab-overflow")
+        for hidden in ("#prks-workspace-overview-btn", "#prks-workspaces-btn", "#prks-workspace-tile-layout"):
+            self.assertFalse(page.locator(hidden).is_visible(), hidden)
+        self.assertEqual(page.locator(".prks-workspace-tab__split:visible").count(), 0)
+
+        def open_overview():
+            opener.click()
+            menu = page.get_by_role("menu")
+            self.assertEqual(menu.get_by_role("menuitem", name="split", exact=False).count(), 0)
+            menu.get_by_role("menuitem", name="Workspace overview").click()
+
         for button in (
             opener,
-            page.locator("#prks-workspaces-btn"),
             page.locator("#prks-workspace-new-tab"),
-            page.locator("#prks-workspace-tab-overflow"),
-            page.locator("#prks-workspace-tile-layout"),
             page.locator(".is-main .prks-workspace-tab__close"),
         ):
-            if not button.is_visible():
-                continue
             box = button.bounding_box()
             self.assertIsNotNone(box)
             self.assertGreaterEqual(min(box["width"], box["height"]), 44)
@@ -14386,12 +14490,11 @@ class WorkspaceTilingTests(_BrowserE2E):
         sizes = parked.evaluate("""tab => ({
             activate: tab.querySelector('.prks-workspace-tab__activate').getBoundingClientRect().width,
             title: tab.querySelector('.prks-workspace-tab__title').getBoundingClientRect().width,
-            split: tab.querySelector('.prks-workspace-tab__split').getBoundingClientRect().width,
             close: tab.querySelector('.prks-workspace-tab__close').getBoundingClientRect().width,
         })""")
         self.assertGreaterEqual(sizes["activate"], 44, sizes)
         self.assertGreaterEqual(sizes["title"], 40, sizes)
-        self.assertGreaterEqual(min(sizes["split"], sizes["close"]), 44, sizes)
+        self.assertGreaterEqual(sizes["close"], 44, sizes)
         # Every tab is wider than the strip here; arrow keys keep the focused title in view.
         title_in_view = """() => {
             const strip = document.getElementById('prks-workspace-tabs').getBoundingClientRect();
@@ -14469,7 +14572,7 @@ class WorkspaceTilingTests(_BrowserE2E):
             window.prksWorkspaceRefreshTabStatus(id);
         }""", work_tab)
         work.locator(".prks-workspace-tab__status").wait_for(state="detached")
-        # Shift+Tab back from Split and Close of a parked tab shows its title again.
+        # Shift+Tab back from Close of a parked tab shows its title again.
         main_tab = work.locator("xpath=preceding-sibling::*[@data-tab-id][1]")
         main_tab.locator(".prks-workspace-tab__activate").click()
         page.wait_for_function("() => !location.hash.startsWith('#/works/')")
@@ -14479,7 +14582,7 @@ class WorkspaceTilingTests(_BrowserE2E):
                 page.set_viewport_size({"width": width, "height": 720})
                 main_tab.locator(".prks-workspace-tab__activate").focus()
                 page.keyboard.press("ArrowRight")
-                for key in ("Tab", "Tab", "Shift+Tab", "Shift+Tab"):
+                for key in ("Tab", "Shift+Tab"):
                     page.keyboard.press(key)
                 self.assertTrue(work.locator(".prks-workspace-tab__activate").evaluate("el => el === document.activeElement"))
                 self.assertGreaterEqual(page.evaluate(title_in_view), 20)
@@ -14498,21 +14601,21 @@ class WorkspaceTilingTests(_BrowserE2E):
                 page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
                 self.assertGreaterEqual(page.evaluate(title_in_view), 20)
         page.set_viewport_size({"width": 320, "height": 720})
-        opener.click()
+        open_overview()
         search = page.locator("[data-prks-tab-filter]")
         search.fill("missing tab")
         self.assertTrue(page.locator("[data-prks-tab-empty]").is_visible())
         self.assertEqual(page.locator("[data-prks-overview-tab]:visible").count(), 0)
         search.press("Escape")
         self.assertTrue(opener.evaluate("button => button === document.activeElement"))
-        opener.click()
+        open_overview()
         self.assertEqual(search.input_value(), "")
         search.fill("  ReSeArCh WoRk ")
         self.assertEqual(page.locator("[data-prks-overview-tab]:visible").count(), 1)
         search.dispatch_event("keydown", {"key": "Escape", "isComposing": True})
         self.assertTrue(search.is_visible())
         self.assertEqual(search.input_value(), "  ReSeArCh WoRk ")
-        search.fill("#/projects")
+        search.fill("projects")
         self.assertEqual(page.locator("[data-prks-overview-tab]:visible").count(), 1)
         search.press("Enter")
         page.wait_for_function("() => location.hash === '#/projects'")
@@ -14530,6 +14633,57 @@ class WorkspaceTilingTests(_BrowserE2E):
         parked.wait_for(state="detached")
         self.assertEqual(tabs.count(), count - 1)
         self.assertEqual(page.evaluate("() => location.hash"), "#/projects")
+
+    def test_a_background_tab_has_the_name_of_its_record(self):
+        from playwright.sync_api import expect
+
+        server, page, _collector = self._start_app()
+        page.set_viewport_size({"width": 1440, "height": 900})
+        for route in ("people/" + server.ids["person"], "recent",
+                      "works/" + server.ids["work_a"], "works/" + server.ids["work_b"], "tags"):
+            page.evaluate("hash => { prksNavigate(hash, { target: 'new-tab', activate: false }); }", "#/" + route)
+        tabs = page.locator(".prks-workspace-tab")
+        names = [re.compile(name) for name in ("Folders", PERSON_DISPLAY, "Recent", WORK_A_TITLE, WORK_B_TITLE, "Tags")]
+        expect(tabs).to_have_text(names)
+        for number in range(6):
+            expect(tabs.nth(number)).to_be_in_viewport(ratio=1)
+        strip = page.locator("#prks-workspace-tabs")
+        self.assertTrue(strip.evaluate("strip => strip.scrollWidth <= strip.clientWidth + 1"))
+        page.reload(wait_until="domcontentloaded")
+        expect(tabs).to_have_text(names)
+
+        page.locator("#prks-workspace-overview-btn").click()
+        row = page.locator("[data-prks-overview-tab]", has_text=PERSON_DISPLAY)
+        expect(row).to_contain_text("Person")
+        expect(row).not_to_contain_text("#/")
+
+    def test_closed_tabs_come_back(self):
+        from playwright.sync_api import expect
+
+        server, page, _collector = self._start_app()
+        page.set_viewport_size({"width": 1440, "height": 900})
+        for work in ("work_a", "work_b"):
+            page.evaluate("hash => { prksNavigate(hash, { target: 'new-tab', activate: false }); }", "#/works/" + server.ids[work])
+        tabs = page.locator(".prks-workspace-tab")
+        names = [re.compile(name) for name in ("Folders", WORK_A_TITLE, WORK_B_TITLE)]
+        expect(tabs).to_have_text(names)
+
+        tabs.nth(1).click(button="middle")
+        expect(tabs).to_have_text([names[0], names[2]])
+        tabs.first.click(button="right")
+        page.get_by_role("menuitem", name="Reopen closed tab").click()
+        expect(tabs).to_have_text(names)
+        expect(tabs.nth(1)).to_have_class(re.compile("is-main"))
+
+        tabs.nth(1).click(button="right")
+        page.get_by_role("menuitem", name="Close other tabs").click()
+        expect(tabs).to_have_count(1)
+        status = page.locator("#prks-workspace-status")
+        expect(status).to_contain_text("2 tabs closed.")
+        status.get_by_role("button", name="Undo").click()
+        expect(tabs).to_have_text(names)
+        expect(status).to_be_hidden()
+        expect(page.locator(".prks-tile--main")).to_be_focused()
 
     def test_workspace_overview_narrow_fallback_main_only(self):
         server, page, _collector = self._start_app()
@@ -17630,6 +17784,7 @@ class WorkspacePersistenceTests(_BrowserE2E):
         )
         page.wait_for_function("() => window.prksWorkspaceSnapshot().tabs.length === 3")
         self.assertEqual(page.evaluate("() => window.prksTabContextDebugSnapshot().mountedCount"), 1)
+        _wait_tab_names(page)
         seen = []
 
         def on_request(req):
@@ -17780,6 +17935,7 @@ class WorkspaceDragDropTests(_BrowserE2E):
                 arg=hash_,
             )
         page.wait_for_function("() => window.prksWorkspaceSnapshot().tabs.length === 4")
+        _wait_tab_names(page)
         before = page.evaluate("() => window.prksWorkspaceSnapshot()")
         a_id, b_id, c_id, d_id = [t["id"] for t in before["tabs"]]
         self.assertIsNone(before["secondaryTree"])
@@ -18032,6 +18188,7 @@ class WorkspaceDragDropTests(_BrowserE2E):
             arg={"b": b_id, "c": c_id},
         )
 
+        _wait_tab_names(page)
         d_box = _tab_box(page, d_id)
         c_box = _tile_box(page, c_id)
         _pointer_drag(page, _tab_grab_point(d_box), _edge_point(c_box, "below"))
@@ -18324,6 +18481,7 @@ class WorkspaceDragDropTests(_BrowserE2E):
         page.wait_for_function("() => window.prksWorkspaceSnapshot().tabs.length === 5")
         e_id = page.evaluate("() => window.prksWorkspaceSnapshot().tabs[4].id")
 
+        _wait_tab_names(page)
         e_box = _tab_box(page, e_id)
         b_box = _tile_box(page, tree["b_id"])
         overlay_class_at_hover = {}
@@ -18592,6 +18750,7 @@ class WorkspaceDragDropTests(_BrowserE2E):
         strip = page.locator("#prks-workspace-tabs").bounding_box()
         scroll_before = page.evaluate("() => document.getElementById('prks-workspace-tabs').scrollLeft")
 
+        _wait_tab_names(page)
         first_box = _tab_box(page, first_id)
         _begin_pointer_drag(page, _center(first_box))
         # Hold near the right edge of the strip long enough for several autoscroll frames.

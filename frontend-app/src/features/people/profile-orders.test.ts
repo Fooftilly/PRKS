@@ -10,6 +10,7 @@
  * after every step; panel Done and reload are exits checked as events. Saving is outside this family's orders: it goes through
  * the durable Person field queue, which has its own tests.
  */
+import '../../../../frontend/js/research-links.js'
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import ownerResourceSource from '../../../../frontend/js/owner-resource.js?raw'
 import tabContextSource from '../../../../frontend/js/tab-context.js?raw'

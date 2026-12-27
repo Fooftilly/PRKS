@@ -63,7 +63,8 @@
 
     function canSplitRoute(tab) {
         if (!tab) return false;
-        return typeof root.prksRouteSupportsTile === 'function' && root.prksRouteSupportsTile(tab.route);
+        return typeof root.prksRouteSupportsTile === 'function' && root.prksRouteSupportsTile(tab.route) &&
+            root.prksWorkspaceSplitFits();
     }
 
     function ensureMenu() {
@@ -131,8 +132,21 @@
     }
 
     function runAction(action) {
+        const opener = restoreTarget;
         closeMenu();
         if (!action) return;
+        if (action.kind === 'reopen') {
+            void root.prksWorkspaceReopenTab();
+            return;
+        }
+        if (action.kind === 'overview') {
+            root.prksWorkspaceOverviewOpen(opener);
+            return;
+        }
+        if (action.kind === 'workspaces') {
+            root.prksOpenWorkspacesDialog();
+            return;
+        }
         if (action.kind === 'activate' && typeof root.prksWorkspaceActivateTab === 'function') {
             void root.prksWorkspaceActivateTab(action.tabId);
             return;
@@ -253,6 +267,12 @@
         const role = roleOf(snap, tab);
         const idx = tabIndexOf(snap, tabId);
         const specs = [];
+        const reopen = {
+            label: T('workspaces.closed.reopen'),
+            icon: 'rotate-ccw',
+            action: { kind: 'reopen' },
+            disabled: !root.prksWorkspaceCanReopenTab(),
+        };
         if (role === 'parked') {
             specs.push({ label: T('workspaces.tabMenu.makeMain'), icon: 'arrow-left', action: { kind: 'activate', tabId: tabId } });
             if (canSplitRoute(tab)) {
@@ -276,6 +296,7 @@
                 });
             }
             specs.push.apply(specs, moveSpecs(snap, tabId, idx));
+            specs.push(reopen);
             return specs;
         }
         if (role === 'secondary') {
@@ -302,13 +323,16 @@
             specs.push({ label: T('workspaces.tabMenu.hideFromSplit'), icon: 'eye-off', action: { kind: 'hide-leaf', tabId: tabId } });
             specs.push({ label: T('workspaces.tabMenu.close'), action: { kind: 'close', tabId: tabId } });
             specs.push.apply(specs, moveSpecs(snap, tabId, idx));
+            specs.push(reopen);
             return specs;
         }
-        specs.push({
-            label: T('workspaces.tabMenu.splitPicker'),
-            icon: 'columns-2',
-            action: { kind: 'split-picker', tabId: tabId },
-        });
+        if (root.prksWorkspaceSplitFits()) {
+            specs.push({
+                label: T('workspaces.tabMenu.splitPicker'),
+                icon: 'columns-2',
+                action: { kind: 'split-picker', tabId: tabId },
+            });
+        }
         specs.push({ label: T('workspaces.tabMenu.close'), icon: 'x', action: { kind: 'close', tabId: tabId } });
         if (snap.tabs.length > 1) {
             specs.push({
@@ -323,6 +347,7 @@
             });
         }
         specs.push.apply(specs, moveSpecs(snap, tabId, idx));
+        specs.push(reopen);
         return specs;
     }
 
@@ -488,6 +513,14 @@
             menuItems.push(close);
             menu.appendChild(host);
         });
+        if (root.prksWorkspaceCanReopenTab()) {
+            addItem(menu, { label: T('workspaces.closed.reopen'), icon: 'rotate-ccw', action: { kind: 'reopen' } });
+        }
+        if (!root.prksWorkspaceSplitFits()) {
+            // The strip of a narrow window has no room for these buttons.
+            addItem(menu, { label: T('shell.tabs.overview'), icon: 'layout-dashboard', action: { kind: 'overview' } });
+            addItem(menu, { label: T('shell.tabs.savedWorkspaces'), icon: 'layout-template', action: { kind: 'workspaces' } });
+        }
         if (typeof root.prksRefreshIcons === 'function') root.prksRefreshIcons(menu);
         const rect = btn.getBoundingClientRect();
         const x = ev && ev.clientX ? ev.clientX : rect.left;

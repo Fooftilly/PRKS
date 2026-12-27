@@ -132,7 +132,9 @@ the same rules, and the answer tells how many are left. A recovery code is
 not a password: it works only after the right password. **Settings >
 Account > Recovery codes** makes ten new codes after a step-up
 (`POST /api/account/recovery-codes`). Every earlier code stops working in
-the same transaction, and the new codes are shown once. All codes of one
+the same transaction, and the new codes are shown once. The holder can
+copy, download or print them; the browser makes the file and the page, and
+the codes leave the page when Settings closes. All codes of one
 set share an id (`recovery_codes_set` in `GET /api/account/passkeys`), and
 the request names the set it replaces. When the current set is another
 one, the server answers 409 `recovery_codes_changed` and changes nothing,

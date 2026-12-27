@@ -11,7 +11,10 @@
     "arrows": "Arrow keys",
     "shift": "Shift",
     "home": "Home",
-    "end": "End"
+    "end": "End",
+    "pageUp": "Page Up",
+    "pageDown": "Page Down",
+    "space": "Space"
   },
   "group": {
     "page": "Anywhere",
@@ -37,6 +40,11 @@
     "preview": "Show a larger thumbnail of the focused file",
     "open": "Open the selected result",
     "find": "Find in the document",
+    "pdfStep": "Move the PDF pages a little, with focus on them",
+    "pdfForward": "Read on by one screen",
+    "pdfBack": "Go back by one screen",
+    "pdfFirst": "First page",
+    "pdfLast": "Last page",
     "bold": "Bold",
     "italic": "Italic",
     "heading": "Heading, one level smaller each time",

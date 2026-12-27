@@ -109,7 +109,7 @@ rule contributes features** (union; prefer over-test). Skip rules apply only
 when no take rule matches, except `frontend-unit-tests` (the files Vitest runs,
 mirroring `test.include` in `frontend-app/vite.config.ts`), which always skips:
 those files never enter the Vue bundle. Unmapped production files fall back to **smoke**
-(not the full suite) locally; CI fails closed to **full**. Unmapped Python
+(not the full suite) locally; CI plans **full**. Unmapped Python
 under `tests/e2e/` (support modules such as `inventory.py`) is treated the
 same way. Shared core (`app.js`, `server.py`, `prks_app.py`, …) and other
 `ci_mode: "full"` rules (for example `backend/domain/research/**`) force full
@@ -294,14 +294,22 @@ E2E gate (`.github/workflows/e2e-gate.yml`) plans pull requests via
 | Mode | When | Matrix |
 | --- | --- | --- |
 | `skip` | docs/unit/ignored-only and unrelated workflow changes | no browser runners |
-| push set (`affected`, feature `push`) | a pull request without the label `full-e2e`, in place of each `full` plan | one runner; the check `Full E2E gate` stays missing |
-| `full` | any other change, `master` push, manual dispatch, discovery failure | `FULL_GATE_EXTERNAL_SHARDS` runners × `--jobs FULL_GATE_SHARD_JOBS` |
+| push set (`affected`, feature `push`) | a pull request without the label `full-e2e`, or a manual run with `push_set`, in place of each `full` plan | one runner; the check `Full E2E gate` stays missing |
+| `full` | any other change, `master` push, any other manual dispatch, discovery failure | `FULL_GATE_EXTERNAL_SHARDS` runners × `--jobs FULL_GATE_SHARD_JOBS` |
 
 The label `full-e2e` starts the plan of the whole change on the current head,
 and each later push runs it again. A merge needs it, because the ruleset
 requires `Full E2E gate`. Dependabot pull requests need no label. Add the label
 only when the work is complete, every review thread is resolved and the other
 checks pass. Remove it when review sends the pull request back to work.
+The same label starts the deployment validation and, for a packaging change, the
+packaged shards (`docs/wiki/Testing.md`, `docs/e2e-performance.md`).
+
+A pull request whose base is not `master` does not start the PRKS Test Gate, Fast
+Static Analysis (which has the Vitest suite) or this workflow. To test it,
+dispatch all three on its branch: this workflow with `push_set=true`, and the
+others without an input. Do not dispatch the full suite or the deployment
+validation: both run with the label after the base becomes `master`.
 
 The push set is `tests/e2e/push-set.json`: the smoke tests and the tests that
 add the most covered lines per second, as long as one full-suite shard. When you

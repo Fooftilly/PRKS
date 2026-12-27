@@ -1,3 +1,4 @@
+import '../../../../frontend/js/research-links.js'
 import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -241,6 +242,19 @@ describe('Link Person to Work form', () => {
     await flush()
     const rows = document.querySelectorAll('#role-work-results .result-item:not(.no-results)')
     expect(rows[0]?.textContent?.trim()).toBe('Compilers')
+  })
+
+  it('finds a file typed without its accents, with the spelling typed first', async () => {
+    stubs().prksOfflineWorksBrowseFetch = async () => ({
+      value: ['Škola mišljenja', 'Škola', 'Skola'].map(title => ({ id: title, title })),
+    })
+    await form().prepare(() => true)
+    const work = document.getElementById('role-work-search') as HTMLInputElement
+    work.value = 'skola'
+    work.dispatchEvent(new Event('input'))
+    await flush()
+    const rows = document.querySelectorAll('#role-work-results .result-item:not(.no-results)')
+    expect([...rows].map(row => row.textContent?.trim())).toEqual(['Skola', 'Škola', 'Škola mišljenja'])
   })
 
   it('picks a person and a file from their lists', async () => {

@@ -6,9 +6,9 @@
  * whose heading reads the exposed `title`. The openers (`prksOpenSavedViewModal` and the Search
  * and current-view variants) are installed while this form is mounted.
  */
-import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
-import { useDialogLifecycle } from '../../modal/dialogs'
+import { captureDialogBaseline, isDialogOpen, useDialogLifecycle } from '../../modal/dialogs'
 import PrksChoiceGroup from '../../components/PrksChoiceGroup.vue'
 import PrksField from '../../components/PrksField.vue'
 import { t } from '../../i18n'
@@ -153,11 +153,13 @@ function openWith(next?: SavedViewOpening): void {
     show({ viewId: '', baseRevision: null, draft: draftFromInput(held.input) })
     checking.value = true
     notice.value = t('savedViews.form.checkingEarlier', { name: held.input.name })
-    void settleLeftCreate(held).then(() => {
+    void settleLeftCreate(held).then(async () => {
       if (mine !== opening) return
       checking.value = false
       if (unconfirmed.value !== held) {
         show(state)
+        await nextTick()
+        if (mine === opening && isDialogOpen(MODAL_ID)) captureDialogBaseline(MODAL_ID)
         return
       }
       notice.value = ''
@@ -276,7 +278,8 @@ onBeforeUnmount(() => {
   }
 })
 
-useDialogLifecycle({ focusInitial, closed: dialogClosed })
+// The unsaved-changes baseline waits until the fields show this opening's draft.
+useDialogLifecycle({ opened: () => nextTick(), focusInitial, closed: dialogClosed })
 
 defineExpose({ title })
 </script>

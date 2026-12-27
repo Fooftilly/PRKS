@@ -82,6 +82,10 @@
     "discard": "Discard"
   },
   "panel": {
+    "peopleCount_one": "{{count}} person",
+    "peopleCount_other": "{{count}} people",
+    "tagCount_one": "{{count}} tag",
+    "tagCount_other": "{{count}} tags",
     "editStatus": "Edit status",
     "person": "Person",
     "thumbPage": "Thumbnail page",
@@ -169,7 +173,6 @@
     "commentPlaceholder": "Add a note/comment for this annotation…",
     "deleteAnnotation": "Delete annotation",
     "saveComment": "Save comment",
-    "discardTitle": "Discard comment?",
     "discardBody": "Your unsaved annotation comment will be discarded.",
     "type": {
       "highlight": "Text Highlight",
@@ -179,6 +182,8 @@
       "comment": "Comment",
       "ink": "Ink drawing"
     },
+    "count_one": "{{count}} annotation",
+    "count_other": "{{count}} annotations",
     "conflictOne": "Annotation {{id}}… needs a decision. ",
     "conflictAny": "This annotation needs a decision. ",
     "keepServer": "Keep server",
@@ -196,7 +201,17 @@
     "readOnlyPdfIncomplete_one": "Read-only · browser storage unavailable · the PDF file lacks {{count}} annotation",
     "readOnlyPdfIncomplete_other": "Read-only · browser storage unavailable · the PDF file lacks {{count}} annotations",
     "pdfScanDetected": "Saved · the PDF file was not updated: the malware scan refused it",
-    "pdfScanIncomplete": "Saved · the PDF file was not updated: the malware scan did not finish"
+    "pdfScanIncomplete": "Saved · the PDF file was not updated: the malware scan did not finish",
+    "short": {
+      "saving": "Saving…",
+      "saved": "Saved",
+      "local": "Saved locally",
+      "pdfBehind": "PDF not updated",
+      "notSaved": "Not saved",
+      "conflict": "Conflict",
+      "offline": "Offline",
+      "readOnly": "Read-only"
+    }
   },
   "notes": {
     "find": "Find in Research Notes",
@@ -293,10 +308,13 @@
   },
   "delete": {
     "title": "Delete file?",
-    "message": "This permanently deletes the file and cannot be undone, and unsaved Research Notes and Reminders text for it can be lost. Once the deletion is confirmed, drafts this browser kept for the file are removed where that is safe; a draft another open or unresponsive tab still holds stays until it can be removed safely.",
-    "passages_one": "It also deletes {{count}} Passage on its files.",
-    "passages_other": "It also deletes {{count}} Passages on its files.",
-    "passagesUnknown": "It also deletes any Passages on its files.",
+    "pdf": "This deletes the PDF, its notes and its highlights.",
+    "pdfPassages_one": "This deletes the PDF, its notes, its highlights and {{count}} Passage.",
+    "pdfPassages_other": "This deletes the PDF, its notes, its highlights and {{count}} Passages.",
+    "pdfPassagesUnknown": "This deletes the PDF, its notes, its highlights and any Passages.",
+    "other": "This deletes the file and its notes.",
+    "final": "You cannot undo it.",
+    "drafts": "Text of its notes that is not saved yet can be lost too.",
     "confirm": "Delete file",
     "failed": "Error deleting file!"
   },

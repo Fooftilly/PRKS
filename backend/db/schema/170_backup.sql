@@ -31,6 +31,8 @@ ALTER TABLE prks.restore_runs
 CREATE TABLE prks.backup_runs (
   id             uuid PRIMARY KEY DEFAULT uuidv7(),
   library_id     text NOT NULL REFERENCES prks.libraries ON DELETE CASCADE,
+  -- The account that asked for it; NULL for the host operator's `admin backup`.
+  requested_by   text REFERENCES prks.users ON DELETE SET NULL,
   state          text NOT NULL DEFAULT 'running' CHECK (state IN ('running', 'published', 'failed')),
   started_at     timestamptz NOT NULL DEFAULT now(),
   locked_until   timestamptz NOT NULL DEFAULT now() + interval '5 minutes',

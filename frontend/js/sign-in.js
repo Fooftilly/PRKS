@@ -16,7 +16,8 @@
  * The dialog uses the shared dialog family (`.modal-backdrop`, `.modal`,
  * `.modal-header`, `.modal-body`) and the field and button primitives
  * (DESIGN.md "Dialogs", "Fields and forms", "Buttons"). It has no close
- * control and ignores Escape: there is nothing behind it to return to. The
+ * control and ignores Escape: there is nothing behind it to return to. Its
+ * backdrop is opaque, so the failed reads of that page do not show. The
  * application behind it is `inert` while it is open, and its keyboard
  * handlers see no key (stopped at the window in the capture phase). Both are
  * a documented DESIGN.md exception ("Documented exceptions": sign-in dialog).
@@ -50,6 +51,7 @@
 
     const DIALOG_ID = 'prks-sign-in';
     const BACKDROP_ID = 'prks-sign-in-backdrop';
+    const PRINT_ID = 'prks-print-recovery-codes';
     const SETUP_PATH = '/api/account/setup';
     const SETUP_PASSKEY_PATH = '/api/account/setup/passkey';
     const PASSKEY_PATH = '/api/login/passkey';
@@ -230,7 +232,7 @@
     /**
      * Spends a one-time code on a new password (`POST /api/account/setup`),
      * creating the account's first passkey when the server asks for one.
-     * Resolves `{ ok: true, recoveryCodes }` or `{ ok: false, error, reason }`;
+     * Resolves `{ ok: true, recoveryCodes, login }` or `{ ok: false, error, reason }`;
      * `result_lost` when the spend may have happened but its answer did not arrive,
      * with `passkeyId`, the passkey it sent (`null` for a password reset).
      * `onSend(passkeyId)` runs just before the spend is sent.
@@ -259,7 +261,7 @@
                     if (lost) return { ok: false, error: 'result_lost', passkeyId: made.answer ? made.answer.rawId : null };
                     if (!result.ok) return result;
                     const codes = Array.isArray(result.body.recovery_codes) ? result.body.recovery_codes : null;
-                    return { ok: true, recoveryCodes: codes };
+                    return { ok: true, recoveryCodes: codes, login: (creation && creation.user && creation.user.name) || '' };
                 });
             });
         });
@@ -373,6 +375,56 @@
         Object.keys(attrs || {}).forEach(function (name) { el.setAttribute(name, attrs[name]); });
         if (text) el.textContent = text;
         return el;
+    }
+
+    /** What a saved copy of the codes says around them. `login` may be empty. */
+    function recoverySheet(codes, login) {
+        const format = root.prksI18n && root.prksI18n.format;
+        const now = new Date().toISOString();
+        const facts = [T('account.recoveryCodes.address', { address: root.location.origin })];
+        if (login) facts.push(T('account.recoveryCodes.login', { login: login }));
+        facts.push(T('account.recoveryCodes.made', { time: (format && format.dateTime(now)) || now }));
+        return {
+            title: T('account.recoveryCodes.title'), facts: facts, codes: codes, warning: T('account.recoveryCodes.warning'),
+        };
+    }
+
+    function copyRecoveryCodes(codes) {
+        return Promise.resolve().then(function () { return root.prksCopyTextToClipboard(codes.join('\n')); });
+    }
+
+    function downloadRecoveryCodes(codes, login) {
+        const doc = root.document;
+        const sheet = recoverySheet(codes, login);
+        const lines = [sheet.title].concat(sheet.facts, '', sheet.codes, '', sheet.warning, '');
+        const url = root.URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' }));
+        const link = element(doc, 'a', { href: url, download: 'prks-recovery-codes.txt', hidden: '' });
+        doc.body.appendChild(link);
+        link.click();
+        link.remove();
+        root.setTimeout(function () { root.URL.revokeObjectURL(url); }, 0);
+    }
+
+    /** Prints only the codes. The sheet leaves the page after the print, or with `prksForgetPrintedRecoveryCodes`. */
+    function printRecoveryCodes(codes, login) {
+        const doc = root.document;
+        forgetPrintedRecoveryCodes();
+        const sheet = recoverySheet(codes, login);
+        const page = element(doc, 'section', { id: PRINT_ID });
+        page.appendChild(element(doc, 'h1', {}, sheet.title));
+        sheet.facts.forEach(function (text) { page.appendChild(element(doc, 'p', {}, text)); });
+        const list = element(doc, 'ul', { class: 'prks-recovery-codes', translate: 'no' });
+        sheet.codes.forEach(function (text) { list.appendChild(element(doc, 'li', {}, text)); });
+        page.appendChild(list);
+        page.appendChild(element(doc, 'p', {}, sheet.warning));
+        doc.body.appendChild(page);
+        root.addEventListener('afterprint', forgetPrintedRecoveryCodes, { once: true });
+        root.print();
+    }
+
+    function forgetPrintedRecoveryCodes() {
+        const page = root.document.getElementById(PRINT_ID);
+        if (page) page.remove();
     }
 
     /**
@@ -523,6 +575,28 @@
         codesView.appendChild(element(doc, 'p', { class: 'prks-field__help' }, T('signIn.recoveryCodesHint')));
         const codesList = element(doc, 'ul', { id: DIALOG_ID + '-recovery-code-list', class: 'prks-recovery-codes', translate: 'no' });
         codesView.appendChild(codesList);
+        const codesCopies = element(doc, 'div', { class: 'prks-form-actions' });
+        const codesStatus = element(doc, 'p', { id: DIALOG_ID + '-recovery-codes-status', class: 'prks-field__help', role: 'status' });
+        // The codes on screen and whose they are; null once the holder closed them.
+        let shownCodes = null;
+        function saveButton(name, run) {
+            const save = element(doc, 'button', {
+                id: DIALOG_ID + '-recovery-codes-' + name, type: 'button', class: 'prks-btn prks-btn--secondary',
+            }, T('account.recoveryCodes.' + name));
+            save.addEventListener('click', function () {
+                codesStatus.textContent = '';
+                if (shownCodes) run(shownCodes.codes, shownCodes.login);
+            });
+            codesCopies.appendChild(save);
+        }
+        saveButton('copy', function (codes) {
+            copyRecoveryCodes(codes).then(function () { codesStatus.textContent = T('account.recoveryCodes.copied'); },
+                function () { codesStatus.textContent = T('account.recoveryCodes.copyFailed'); });
+        });
+        saveButton('download', downloadRecoveryCodes);
+        saveButton('print', printRecoveryCodes);
+        codesView.appendChild(codesCopies);
+        codesView.appendChild(codesStatus);
         const codesActions = element(doc, 'div', { class: 'prks-form-actions' });
         const codesDone = element(doc, 'button', { id: DIALOG_ID + '-recovery-codes-done', type: 'button', class: 'prks-btn prks-btn--primary' },
             T('signIn.recoveryCodesDone'));
@@ -723,13 +797,17 @@
         });
         passkeyBack.addEventListener('click', function () { if (!pending) leavePasskeyForm(''); });
 
-        function showRecoveryCodes(codes) {
+        function showRecoveryCodes(codes, account) {
+            shownCodes = { codes: codes, login: account };
             while (codesList.firstChild) codesList.removeChild(codesList.firstChild);
             codes.forEach(function (text) { codesList.appendChild(element(doc, 'li', {}, text)); });
             codeForm.replaceWith(codesView);
             codesDone.focus();
         }
         codesDone.addEventListener('click', function () {
+            shownCodes = null;
+            codesStatus.textContent = '';
+            forgetPrintedRecoveryCodes();
             while (codesList.firstChild) codesList.removeChild(codesList.firstChild);
             codesView.replaceWith(form);
             showNotice(T('signIn.passwordSet'));
@@ -780,7 +858,7 @@
                     if (result.recoveryCodes && result.recoveryCodes.length) {
                         [code, newPassword, again].forEach(function (input) { input.value = ''; });
                         showCodeError('');
-                        showRecoveryCodes(result.recoveryCodes);
+                        showRecoveryCodes(result.recoveryCodes, result.login);
                         return result;
                     }
                     showSignInForm(T('signIn.passwordSet'));
@@ -885,10 +963,14 @@
         prksStartSignIn: startSignIn,
     };
     Object.keys(api).forEach(function (k) { root[k] = api[k]; });
-    // Settings (Vue) proves and adds passkeys with the same WebAuthn JSON codec.
+    // Settings (Vue) proves and adds passkeys with the same WebAuthn JSON codec, and saves the same recovery codes.
     root.prksGetPasskey = function (options, signal) { return getPasskey(root, options, signal); };
     root.prksCreatePasskey = function (options) { return createPasskey(root, options); };
     root.prksPasskeyFailure = webAuthnFailure;
+    root.prksCopyRecoveryCodes = copyRecoveryCodes;
+    root.prksDownloadRecoveryCodes = downloadRecoveryCodes;
+    root.prksPrintRecoveryCodes = printRecoveryCodes;
+    root.prksForgetPrintedRecoveryCodes = forgetPrintedRecoveryCodes;
 
     if (root.document && root.prksBrowserScope) {
         const doc = root.document;

@@ -5,12 +5,16 @@ name: Deployment validation
 # the base commit's scripts/ci/deploy_scope.py and fails closed: any doubt
 # runs both jobs. "Deployment validation gate" is the one required check and
 # reports success only after both jobs pass, or after both skip on a verified
-# irrelevant change. A change of the image Python series also upgrades a
-# Library from the base image. Master runs both nightly from master-ci.yml.
+# irrelevant change. A relevant change waits for the label full-e2e: until
+# then both jobs skip and the required check stays missing. A change of the
+# image Python series also upgrades a Library from the base image. Master runs
+# both nightly from master-ci.yml.
 on:
   pull_request:
     branches:
       - master
+    # The label full-e2e starts the deployment jobs. A run for any other label skips every job.
+    types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
 
 permissions:
@@ -18,17 +22,18 @@ permissions:
 
 concurrency:
   # A re-run of an older commit gets its own group, so it cannot cancel the
-  # run of the current head.
-  group: deployment-validation-${{ github.event.pull_request.number || github.ref }}-${{ github.run_attempt > 1 && github.run_id || 'first' }}
+  # run of the current head. Another label's run has a group of its own.
+  group: deployment-validation-${{ github.event.action == 'labeled' && github.event.label.name != 'full-e2e' && format('label-{0}-', github.run_id) || '' }}${{ github.event.pull_request.number || github.ref }}-${{ github.run_attempt > 1 && github.run_id || 'first' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   review-gate:
     # Review-aware CI (docs/review-aware-ci.md). A deferral fails this job
     # and every required gate of this workflow; it never skips one. Keep
-    # this job identical in every gated workflow.
+    # this job identical in every gated workflow, but for the label condition.
     name: Review-aware CI
     if: >-
+      (github.event.action != 'labeled' || github.event.label.name == 'full-e2e') &&
       github.event_name == 'pull_request' &&
       github.event.pull_request.base.ref == 'master' &&
       (vars.PRKS_REVIEW_AWARE_CI == 'observe' || vars.PRKS_REVIEW_AWARE_CI == 'enforce')
@@ -82,10 +87,12 @@ jobs:
 
   scope:
     name: Deployment scope
+    if: ${{ github.event.action != 'labeled' || github.event.label.name == 'full-e2e' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       run: ${{ steps.scope.outputs.run }}
+      held: ${{ steps.scope.outputs.held }}
     steps:
       - name: Checkout exact code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -98,9 +105,15 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha }}
+          # Dependabot pull requests need no label: nobody works on them between pushes.
+          WAITS_FOR_LABEL: >-
+            ${{ github.event_name == 'pull_request' &&
+            !contains(github.event.pull_request.labels.*.name, 'full-e2e') &&
+            github.event.pull_request.user.login != 'dependabot[bot]' && '1' || '' }}
         run: |
           set -uo pipefail
           run=true
+          held=false
           if [[ "$EVENT" == "pull_request" && "$BASE" =~ ^[0-9a-f]{40}$ ]]; then
             # A pull request must not narrow its own scope, so the classifier
             # comes from the base commit. A base without it runs everything.
@@ -114,12 +127,14 @@ jobs:
               echo "::warning::Base classifier unavailable; running deployment validation."
             fi
           fi
+          [[ "$run" == "true" && "$WAITS_FOR_LABEL" == "1" ]] && held=true
           echo "run=$run" >> "$GITHUB_OUTPUT"
-          echo "Deployment validation runs: $run"
+          echo "held=$held" >> "$GITHUB_OUTPUT"
+          echo "Deployment validation runs: $run, waits for the label full-e2e: $held"
 
       - name: Record a scope that skips expensive jobs
-        if: steps.scope.outputs.run != 'true'
-        run: echo "This change's scope skips the deployment jobs."
+        if: steps.scope.outputs.run != 'true' || steps.scope.outputs.held == 'true'
+        run: echo "This run skips the deployment jobs."
 
   runtime:
     name: Docker runtime startup and API smoke
@@ -128,6 +143,7 @@ jobs:
       !cancelled() &&
       needs.scope.result == 'success' &&
       needs.scope.outputs.run == 'true' &&
+      needs.scope.outputs.held != 'true' &&
       needs.review-gate.outputs.defer != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -181,6 +197,7 @@ jobs:
       !cancelled() &&
       needs.scope.result == 'success' &&
       needs.scope.outputs.run == 'true' &&
+      needs.scope.outputs.held != 'true' &&
       needs.review-gate.outputs.defer != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -213,9 +230,14 @@ jobs:
         run: bash scripts/ci/test_proxy_compose.sh
 
   gate:
-    name: Deployment validation gate
+    # The ruleset requires "Deployment validation gate", and GitHub accepts a
+    # passed or a skipped job of that name. A run that waits for the label MUST
+    # use another name, so that the required check stays missing.
+    name: ${{ needs.scope.outputs.held == 'true' && 'Deployment validation (waits for the label full-e2e)' || github.event.action == 'labeled' && github.event.label.name != 'full-e2e' && 'Deployment validation (other label)' || 'Deployment validation gate' }}
     needs: [scope, review-gate, runtime, compose]
-    if: ${{ !cancelled() }}
+    if: >-
+      !cancelled() &&
+      (github.event.action != 'labeled' || github.event.label.name == 'full-e2e')
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
@@ -229,15 +251,24 @@ jobs:
         env:
           SCOPE: ${{ needs.scope.result }}
           RUN: ${{ needs.scope.outputs.run }}
+          HELD: ${{ needs.scope.outputs.held }}
           RUNTIME: ${{ needs.runtime.result }}
           COMPOSE: ${{ needs.compose.result }}
         shell: bash
         run: |
           set -euo pipefail
-          echo "scope=$SCOPE run=$RUN runtime=$RUNTIME compose=$COMPOSE"
+          echo "scope=$SCOPE run=$RUN held=$HELD runtime=$RUNTIME compose=$COMPOSE"
           if [[ "$SCOPE" != "success" ]]; then
             echo "::error::Deployment scope did not succeed: $SCOPE"
             exit 1
+          fi
+          if [[ "$HELD" == "true" ]]; then
+            if [[ "$RUNTIME" != "skipped" || "$COMPOSE" != "skipped" ]]; then
+              echo "::error::Deployment jobs that wait for the label must skip."
+              exit 1
+            fi
+            echo "::notice title=Deployment validation waits::The label full-e2e runs it. A merge requires it."
+            exit 0
           fi
           if [[ "$RUN" == "false" ]]; then
             if [[ "$RUNTIME" != "skipped" || "$COMPOSE" != "skipped" ]]; then
