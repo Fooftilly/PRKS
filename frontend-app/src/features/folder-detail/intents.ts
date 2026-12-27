@@ -11,6 +11,8 @@ export interface FolderDetailIntentOwner extends FolderTreeChromeOwner {
   generation?: number
   isCurrent?: (generation: number) => boolean
   root?: HTMLElement | null
+  destroyed?: boolean
+  ui?: FolderTreeChromeOwner['ui'] & { folderEditing?: boolean }
   getEntity?: (type: string) => { id?: string } | null
   registerCleanup?: (fn: () => void) => void
 }

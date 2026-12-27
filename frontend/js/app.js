@@ -2667,7 +2667,7 @@ function prksOfflineRouteToRefresh(ctx, lacksReads) {
 /** A cached copy is replaced only in the focused pane. A page that has nothing to show loads in every pane. */
 function prksOfflineRouteIsRefreshable(ctx, lacksReads) {
     if (!ctx || !ctx.root || ctx.destroyed || !prksOfflineRouteToRefresh(ctx, lacksReads) || typeof prksRenderTabRoute !== 'function') return false;
-    if (ctx.ui && (ctx.ui.workDetailsMode === 'metadata' || ctx.ui.personDetailEditing || ctx.ui.argumentEditing || ctx.ui.positionEditing || ctx.ui.personGroupEditing || ctx.ui.personGroupMembersEditing || ctx.ui.playlistEditing)) return false;
+    if (ctx.ui && (ctx.ui.workDetailsMode === 'metadata' || ctx.ui.personDetailEditing || ctx.ui.argumentEditing || ctx.ui.positionEditing || ctx.ui.folderEditing || ctx.ui.personGroupEditing || ctx.ui.personGroupMembersEditing || ctx.ui.playlistEditing)) return false;
     if (window.prksTabHasUnsavedEdit?.(String(ctx.tabId))) return false;
     if ((lacksReads && lacksReads()) || ctx.root.querySelector('[data-prks-role="offline-unavailable"]')) return true;
     return prksGetFocusedTabContext() === ctx && !!ctx.root.querySelector('[data-prks-role="offline-provenance-banner"]');
