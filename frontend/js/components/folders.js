@@ -1085,30 +1085,8 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
 
     // A create that outlives this editor leaves its Folder unfiled: a reopened editor holds its own draft.
     const editorStill = () => folderStill() && document.getElementById('prks-work-folder-search') === input;
-
-    // Wired before the catalog read: New and Clear need no catalog, and a click
-    // that lands while it loads must still count.
-    newBtn.onclick = () => {
-        window.__prksPendingWorkFolderAttach = {
-            workId: wid,
-            tabId: ctx && ctx.tabId != null ? String(ctx.tabId) : '',
-            generation: generation,
-        };
-        const titleEl = document.getElementById('folder-title');
-        const descEl = document.getElementById('folder-description');
-        const parentInputEl = document.getElementById('folder-parent-search');
-        const parentHiddenEl = document.getElementById('folder-parent-id');
-        const pre = String(input.value || '').trim();
-        if (titleEl) titleEl.value = pre;
-        if (descEl) descEl.value = '';
-        if (parentInputEl) parentInputEl.value = '';
-        if (parentHiddenEl) parentHiddenEl.value = '';
-        if (typeof openModal === 'function') openModal('folder-modal');
-        if (typeof window.prksRefreshFolderModalValidation === 'function') {
-            void window.prksRefreshFolderModalValidation();
-        }
-    };
-
+    // Wired before the catalog read: Clear and New need no catalog, and a click
+    // that lands while it loads must still work.
     clearBtn.onclick = async () => {
         try {
             if (!editorStill() || typeof patchWorkFolder !== 'function') return;
@@ -1130,6 +1108,27 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
             }
         } catch (e) {
             if (status) status.textContent = String((e && e.message) || prksI18n.t('folders.attach.clearFailed'));
+        }
+    };
+
+    newBtn.onclick = () => {
+        window.__prksPendingWorkFolderAttach = {
+            workId: wid,
+            tabId: ctx && ctx.tabId != null ? String(ctx.tabId) : '',
+            generation: generation,
+        };
+        const titleEl = document.getElementById('folder-title');
+        const descEl = document.getElementById('folder-description');
+        const parentInputEl = document.getElementById('folder-parent-search');
+        const parentHiddenEl = document.getElementById('folder-parent-id');
+        const pre = String(input.value || '').trim();
+        if (titleEl) titleEl.value = pre;
+        if (descEl) descEl.value = '';
+        if (parentInputEl) parentInputEl.value = '';
+        if (parentHiddenEl) parentHiddenEl.value = '';
+        if (typeof openModal === 'function') openModal('folder-modal');
+        if (typeof window.prksRefreshFolderModalValidation === 'function') {
+            void window.prksRefreshFolderModalValidation();
         }
     };
 

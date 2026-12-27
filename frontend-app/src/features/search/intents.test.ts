@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { PrksApiError } from '../../api/http'
+import { savedViewRecords } from '../saved-views/records'
 import { browserSearchIntents, type SearchIntentOwner } from './intents'
 
 afterEach(() => {
@@ -84,5 +86,72 @@ describe('search intents', () => {
     window.location.hash = '#/folders'
     browserSearchIntents(owner({ generation: 1 }), 1, '#/search?q=mine').saveView()
     expect(save).toHaveBeenCalledWith('#/search?q=mine')
+  })
+
+  it('keeps the Saved View that the search refines through every change of the criteria', () => {
+    const navigate = vi.fn()
+    window.prksNavigate = navigate
+    const intents = browserSearchIntents(owner({ generation: 1 }), 1, '#/search?q=a&view=SV+1&rev=3', { id: 'SV 1', revision: 3 })
+    const applied = { any: false, q: 'a', tag: '', author: 'b', publisher: '' }
+    intents.run({ any: false, q: 'a', author: '', publisher: 'c' })
+    intents.removeCriterion(applied, 'author')
+    intents.clear()
+    expect(navigate.mock.calls.map(([hash]) => hash)).toEqual([
+      '#/search?q=a&publisher=c&view=SV+1&rev=3', '#/search?q=a&view=SV+1&rev=3', '#/search?view=SV+1&rev=3',
+    ])
+  })
+})
+
+describe('updating the Saved View of a search', () => {
+  const view = {
+    id: 'SV 1', name: 'Theory', search: { mode: 'advanced' as const, q: 'a', tag: '', author: '', publisher: '' },
+    revision: 3, created_at: '', updated_at: '',
+  }
+  const applied = { any: false, q: 'a', tag: '', author: 'b', publisher: '' }
+  const conflict = new PrksApiError('Changed.', 409, 'revision_conflict')
+
+  function setup(state = { generation: 1 }) {
+    const records = { ...savedViewRecords(), update: vi.fn(), get: vi.fn() }
+    const navigate = vi.fn()
+    window.prksNavigate = navigate
+    return { records, navigate, state, intents: browserSearchIntents(owner(state), 1, '#/search', view, records) }
+  }
+
+  it('saves the criteria under the name and revision that were read, then shows the view', async () => {
+    const { records, navigate, intents } = setup()
+    expect(await intents.updateView(view, applied)).toEqual({ status: 'updated' })
+    expect(records.update).toHaveBeenCalledWith(
+      'SV 1', { name: 'Theory', search: { ...view.search, author: 'b' } }, 3,
+    )
+    expect(navigate).toHaveBeenCalledWith('#/views/SV%201', { tabId: 'tab-main' })
+  })
+
+  it('returns the current view when another tab changed it, unless it already runs this search', async () => {
+    const { records, navigate, intents } = setup()
+    const current = { ...view, name: 'Renamed', revision: 4 }
+    records.update.mockRejectedValue(conflict)
+    records.get.mockResolvedValueOnce(current)
+    expect(await intents.updateView(view, applied)).toEqual({ status: 'conflict', current })
+    expect(navigate).not.toHaveBeenCalled()
+    records.get.mockResolvedValueOnce({ ...current, search: { ...view.search, author: 'b' } })
+    expect(await intents.updateView(view, applied)).toEqual({ status: 'updated' })
+  })
+
+  it('reports a refusal, and nothing to a search that was left meanwhile', async () => {
+    const { records, navigate, state, intents } = setup()
+    records.update.mockRejectedValue(new Error('lost'))
+    const refused = await intents.updateView(view, applied)
+    expect(refused.status === 'error' && refused.message()).toBe('Could not update Saved View.')
+    records.update.mockImplementation(async () => { state.generation += 1 })
+    expect(await intents.updateView(view, applied)).toEqual({ status: 'quiet' })
+    expect(navigate).not.toHaveBeenCalled()
+  })
+
+  it('tells a deleted view from a refusal, also when the deletion follows a conflict', async () => {
+    const { records, intents } = setup()
+    records.update.mockRejectedValueOnce(new PrksApiError('Not found.', 404)).mockRejectedValueOnce(conflict)
+    records.get.mockResolvedValueOnce(null)
+    expect(await intents.updateView(view, applied)).toEqual({ status: 'deleted' })
+    expect(await intents.updateView(view, applied)).toEqual({ status: 'deleted' })
   })
 })

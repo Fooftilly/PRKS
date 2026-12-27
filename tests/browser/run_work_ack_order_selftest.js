@@ -287,6 +287,26 @@ async function workPlacementRestored() {
     await answer({ ...stored });
     assert.equal(page.entity.folder_id, 'F3', 'the older read is dropped');
 
+    /* A read of the queue that starts before a refusal ends after it. */
+    for (const [part, catalogue] of [['folder', 'prksEffectiveFolderCatalogue'], ['playlist', 'prksEffectivePlaylistCatalogue']]) {
+        page.entity = { ...stored };
+        const original = globalThis[catalogue];
+        let names;
+        globalThis[catalogue] = () => new Promise(resolve => { names = resolve; });
+        queueOf([move(part, 'B', 1)]);
+        const early = refreshPending();
+        await flush();
+        queueOf([]);
+        const settled = globalThis.prksSettleWorkPlacement(move(part, 'B', 1), true);
+        await flush();
+        names([]);
+        await early;
+        await answer({ ...stored });
+        await settled;
+        assert.deepEqual(page.entity, stored, 'the refused ' + part + ' does not come back');
+        globalThis[catalogue] = original;
+    }
+
     /* A Work that PRKS does not have yet goes back to where it was created. */
     page.entity = { ...stored, playlist_id: 'B' };
     await show('playlist', [{ op_id: 'create', operation: 'CREATE_WORK', entity_type: 'work', entity_id: 'W',

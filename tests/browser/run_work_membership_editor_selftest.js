@@ -78,7 +78,6 @@ const apiSource = fs.readFileSync(path.join(rootDir, 'frontend/js/api.js'), 'utf
 ));
 load('frontend/js/research-links.js');
 load('frontend/js/components/folders.js');
-require(path.join(rootDir, 'frontend/js/playlist-state.js'));
 load('frontend/js/components/playlists.js');
 load('frontend/js/work-tag-editor.js');
 load('frontend/js/folder-tag-editor.js');
@@ -108,10 +107,12 @@ global.prksAcknowledgedWorkPlaylist = async function () {
     if (playlistGate) await playlistGate;
     return { playlist_id: '', revision: 4 };
 };
-global.prksDurableOperationsOrNone = async function () { return []; };
 global.prksSetWorkPlaylistDurably = async function () {
     playlistWrites.push(Array.prototype.slice.call(arguments));
 };
+global.prksDurableOperationsOrNone = async function () { return []; };
+global.prksPendingWorkPlaylists = function () { return new Map(); };
+global.prksPendingPlaylistDeletions = function () { return new Set(); };
 global.updatePanelContent = function () { paints += 1; };
 global.prksNavigate = function () { paints += 1; };
 global.prksAlertMessage = async function () {};
@@ -353,32 +354,30 @@ async function deferredPlaylist(kind) {
     prksDestroyAllTabContexts();
 }
 
-async function clearCountsDuringTheCatalogueRead() {
+/** Clear needs no catalogue: a click that lands while one loads still counts. */
+async function clearWorksWhileTheCatalogueLoads() {
     focus('main');
-    const cards = [
-        ['folder', 'fetchFolders', mountFolder, folderWrites, { folder_id: 'north', folder_title: 'Marsh' }],
-        ['playlist', 'fetchPlaylists', mountPlaylist, playlistWrites, { playlist_id: 'pl-1', playlist_title: 'Old' }],
-    ];
-    for (const [kind, read, mount, writes, membership] of cards) {
-        resetCounts();
-        const ctx = prksMountTabContext('main', document.getElementById('main-host'));
-        const work = showWork(ctx, 'work-a', membership);
-        ownPanel(ctx);
-        const original = global[read];
-        let release;
-        global[read] = () => new Promise(resolve => { release = () => resolve([]); });
-        try {
-            const mounted = mount(ctx, work);
-            await until(() => release, kind + ' catalogue read');
-            await document.getElementById('prks-work-' + kind + '-clear-btn').onclick?.();
-            assert('Clear on the ' + kind + ' card counts while its catalogue loads', writes.length === 1,
-                'writes=' + writes.length);
-            release();
+    const main = prksMountTabContext('main', document.getElementById('main-host'));
+    ownPanel(main);
+    const folders = global.fetchFolders;
+    const playlists = global.fetchPlaylists;
+    try {
+        for (const [kind, mount, writes] of [['folder', mountFolder, folderWrites], ['playlist', mountPlaylist, playlistWrites]]) {
+            resetCounts();
+            const work = showWork(main, 'work-a', { folder_id: 'f-1', folder_title: 'Old', playlist_id: 'pl-1', playlist_title: 'Old' });
+            let answer;
+            const read = new Promise(function (resolve) { answer = resolve; });
+            global.fetchFolders = global.fetchPlaylists = function () { return read; };
+            const mounted = mount(main, work);
+            await document.getElementById('prks-work-' + kind + '-clear-btn').onclick();
+            assert(kind + ' clear works while the catalogue loads', writes.length === 1, 'writes=' + writes.length);
+            answer([]);
             await mounted;
-        } finally {
-            global[read] = original;
-            prksDestroyAllTabContexts();
         }
+    } finally {
+        global.fetchFolders = folders;
+        global.fetchPlaylists = playlists;
+        prksDestroyAllTabContexts();
     }
 }
 
@@ -843,7 +842,7 @@ async function main() {
         await deferredFolder('clear');
         await deferredPlaylist('set');
         await deferredPlaylist('clear');
-        await clearCountsDuringTheCatalogueRead();
+        await clearWorksWhileTheCatalogueLoads();
         await newRecordKeepsItsOpener();
         await tagBridgeAndOwner();
         await tagPickerBindingFollowsPanel();

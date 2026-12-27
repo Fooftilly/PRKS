@@ -4,10 +4,12 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksLinkButton from '../../components/PrksLinkButton.vue'
+import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import { NO_TEXT, t, type LiveText } from '../../i18n'
 import { usePendingAction } from '../../route-surface/pending-action'
 import type { KeptFilter } from '../../route-surface/kept-filter'
 import SearchResultsCollection from '../search/SearchResultsCollection.vue'
+import { searchResultCount } from '../search/projection'
 import type { SavedViewIntents } from './intents'
 import { savedViewSummary, type SavedViewDetailProjection } from './projection'
 
@@ -22,6 +24,7 @@ const rootEl = ref<HTMLElement | null>(null)
 const modeHost = ref<HTMLElement | null>(null)
 const deleteError = shallowRef<LiveText>(NO_TEXT)
 const view = computed(() => props.projection.view)
+const total = computed(() => searchResultCount(props.projection.results))
 
 function retry(): void {
   void withBusy('retry', () => props.intents.retryDetail(props.projection.viewId))
@@ -60,6 +63,7 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
         <div class="saved-view-detail__heading">
           <h2 class="prks-page-title">{{ view.name }}</h2>
           <p class="meta-row saved-view-detail__summary">{{ savedViewSummary(view.search) }}</p>
+          <PrksScopeLine v-if="!projection.results.failure" :total="total" :label="t('search.result', { count: total })" />
         </div>
         <div class="page-header__actions">
           <div ref="modeHost" class="work-html-slot" data-prks-saved-view-mode-host></div>
