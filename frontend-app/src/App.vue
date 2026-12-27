@@ -18,6 +18,7 @@
   </ModalHost>
   <WorkspaceShell />
   <AppChrome />
+  <ChangeMessage />
 </template>
 
 <script setup lang="ts">
@@ -34,6 +35,7 @@ import WorkPreviewDialog from './components/WorkPreviewDialog.vue'
 import WorkMergeDialog from './features/work-merge/WorkMergeDialog.vue'
 import PersonMergeDialog from './features/person-merge/PersonMergeDialog.vue'
 import PageLabelsDialog from './features/page-labels/PageLabelsDialog.vue'
+import ChangeMessage from './features/undo/ChangeMessage.vue'
 import HeldChangesDialog from './features/library-role/HeldChangesDialog.vue'
 import ShortcutsDialog from './features/shortcuts/ShortcutsDialog.vue'
 

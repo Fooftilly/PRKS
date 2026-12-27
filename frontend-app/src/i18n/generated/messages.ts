@@ -3013,6 +3013,7 @@ export interface MessageParams {
   'shortcuts.action.split': never
   'shortcuts.action.tabMenu': never
   'shortcuts.action.togglePreview': never
+  'shortcuts.action.undo': never
   'shortcuts.action.workspaceNext': never
   'shortcuts.action.workspacePrevious': never
   'shortcuts.group.file': never
@@ -3495,6 +3496,32 @@ export interface MessageParams {
   'types.fileCount': { count: number }
   'types.files': never
   'types.title': never
+  'undo.action': never
+  'undo.atEnd': never
+  'undo.busy': never
+  'undo.change.folder': { count: number; target: string | number }
+  'undo.change.folderNone': { count: number }
+  'undo.change.folderUnnamed': { count: number }
+  'undo.change.groups': { count: number }
+  'undo.change.memberAdded': never
+  'undo.change.memberRemoved': never
+  'undo.change.order': never
+  'undo.change.personCredit': never
+  'undo.change.personLinked': never
+  'undo.change.personUnlinked': never
+  'undo.change.playlist': { target: string | number }
+  'undo.change.playlistNone': never
+  'undo.change.playlistUnnamed': never
+  'undo.change.status': { count: number; target: string | number }
+  'undo.change.tagAdded': { count: number; target: string | number }
+  'undo.change.tagRemoved': { count: number; target: string | number }
+  'undo.change.tagsAdded': { count: number }
+  'undo.change.tagsRemoved': { count: number }
+  'undo.done': { change: string | number }
+  'undo.hint': { change: string | number; keys: string | number }
+  'undo.kept': { count: number }
+  'undo.unavailable': never
+  'undo.working': never
   'work.annotations.applyMine': never
   'work.annotations.comment': never
   'work.annotations.commentPlaceholder': never
