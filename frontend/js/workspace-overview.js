@@ -112,7 +112,7 @@
                 esc(title) +
                 '</span>' +
                 (kind !== title
-                    ? '<span class="prks-workspace-overview__kind meta-row">' + esc(kind) + '</span>'
+                    ? '<span class="prks-workspace-overview__route meta-row">' + esc(kind) + '</span>'
                     : '') +
                 '</button>'
             );
@@ -234,9 +234,9 @@
                 let count = 0;
                 for (const row of section.querySelectorAll('[data-prks-overview-tab]')) {
                     const title = row.querySelector('.prks-workspace-overview__title');
-                    const kind = row.querySelector('.prks-workspace-overview__kind');
+                    const route = row.querySelector('.prks-workspace-overview__route');
                     row.hidden = !title.textContent.toLowerCase().includes(query) &&
-                        !(kind && kind.textContent.toLowerCase().includes(query));
+                        !(route && route.textContent.toLowerCase().includes(query));
                     if (row.hidden) continue;
                     count += 1;
                     if (!firstMatch) firstMatch = row;

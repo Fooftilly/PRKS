@@ -2398,7 +2398,7 @@ body.prks-workspace-dragging * {
     overflow-wrap: anywhere;
 }
 
-.prks-workspace-overview__kind {
+.prks-workspace-overview__route {
     grid-column: 2;
     overflow: hidden;
     text-overflow: ellipsis;
