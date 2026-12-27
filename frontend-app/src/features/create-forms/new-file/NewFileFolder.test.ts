@@ -126,6 +126,20 @@ describe('New File destination', () => {
     expect(document.activeElement).toBe(search.element)
   })
 
+  it('puts a quick-created folder back after an abandoned search', async () => {
+    vi.stubGlobal('createFolder', vi.fn().mockResolvedValue('new'))
+    vi.stubGlobal('fetchFolders', async () => [{ id: 'new', title: 'Shore' }])
+    const { wrapper, search, id } = setup([{ id: 'coast', title: 'Coast' }])
+    search.element.focus()
+    await search.setValue('Shore')
+    await wrapper.get('.prks-file-create-folder').trigger('click')
+    await flushPromises()
+    await search.setValue('Coa')
+    expect(id.element.value).toBe('')
+    wrapper.vm.close()
+    expect([id.element.value, search.element.value]).toEqual(['new', 'Shore'])
+  })
+
   it('does not let a pending folder create replace a newer choice', async () => {
     let finish!: (id: string) => void
     vi.stubGlobal('createFolder', () => new Promise<string>(resolve => { finish = resolve }))

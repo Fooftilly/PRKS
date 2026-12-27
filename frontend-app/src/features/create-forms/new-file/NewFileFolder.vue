@@ -160,6 +160,7 @@ async function quickCreate(): Promise<void> {
         return
       }
       choose(newId, title, false)
+      held.picked()
       combobox.hide()
     } finally {
       if (stillApplies()) {

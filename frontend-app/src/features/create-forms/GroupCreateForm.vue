@@ -32,7 +32,7 @@ interface GroupWindow {
   prksAlertMessage?: (message: string, title?: string) => Promise<void> | void
 }
 
-type ParentRow = (ParentOption<GroupRow> & { create?: false }) | { create: true; name: string }
+type ParentRow = (ParentOption<GroupRow> & { create?: false }) | { create: true; name: string; picked: boolean }
 
 const loading = ref(false)
 let catalogueEpoch = 0
@@ -80,10 +80,15 @@ function renderParents(): void {
   const typed = id || parentCreateName ? '' : fieldValue('group-parent-search').trim()
   const rows: ParentRow[] = parentOptions(groups, typed, group => String(group.name || ''), { pickedId: id })
   const exact = !!typed && !!rows[0] && sameSpelling(rows[0].name, typed)
-  if (typed && !exact && !loading.value) rows.unshift({ name: typed, create: true })
+  if (parentCreateName) rows.unshift({ name: parentCreateName, create: true, picked: true })
+  else if (typed && !exact && !loading.value) rows.unshift({ name: typed, create: true, picked: false })
   parentRows.value = rows
   showParent()
   markComboboxRendered('group-parent-search', nextTick())
+}
+
+function isPicked(row: ParentRow): boolean {
+  return row.create ? row.picked : !!parentId.value && row.item.id === parentId.value
 }
 
 function parentNotPicked(): boolean {
@@ -352,8 +357,8 @@ useDialogLifecycle({
             v-for="row in parentRows"
             :key="row.create ? `create:${row.name}` : row.item.id"
             class="result-item"
-            :class="{ 'result-item--create': row.create }"
-            :aria-current="!row.create && parentId && row.item.id === parentId ? 'true' : undefined"
+            :class="{ 'result-item--create': row.create && !row.picked }"
+            :aria-current="isPicked(row) ? 'true' : undefined"
             @mousedown.left.prevent="pickParent(row)"
           >
             <span v-if="row.create" class="prks-parent-option">
@@ -361,7 +366,7 @@ useDialogLifecycle({
               <span>{{ t('createForms.group.createRow', { name: row.name }) }}</span>
             </span>
             <ParentOptionLabel v-else :name="row.name" :path="row.path" icon="users" />
-            <PrksIcon v-if="!row.create && parentId && row.item.id === parentId" class="prks-current-option" name="check" size="nav" />
+            <PrksIcon v-if="isPicked(row)" class="prks-current-option" name="check" size="nav" />
           </div>
         </div>
       </div>

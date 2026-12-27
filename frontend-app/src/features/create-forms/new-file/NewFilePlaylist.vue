@@ -9,6 +9,7 @@ import { rankOptions } from './rank-options'
 import { useHeldChoice } from '../held-choice'
 import { useInlineCombobox } from './combobox'
 import { alertMessage, loadList, runtime, type PlaylistRow } from './runtime'
+import { PLAYLIST_NOT_PICKED } from './save'
 import { useNewFileState } from './state'
 
 /** New File (YouTube): a searchable Playlist picker with inline create. */
@@ -88,6 +89,7 @@ function clearPlaylist(): void {
 function onInput(): void {
   edit += 1
   state.playlistId.value = ''
+  state.errors.playlist = ''
   render()
 }
 
@@ -95,11 +97,17 @@ function choose(choice: { id: string; title: string }): void {
   edit += 1
   setFieldValue('work-video-playlist-search', choice.title)
   state.playlistId.value = choice.id
+  state.errors.playlist = ''
 }
 
 function onBlur(): void {
   combobox.onBlur()
-  held.onBlur(() => {})
+  const opening = state.currentOpening()
+  held.onBlur(() => {
+    if (state.isOpening(opening) && !creating.value && fieldValue('work-video-playlist-search').trim()) {
+      state.errors.playlist = PLAYLIST_NOT_PICKED()
+    }
+  })
 }
 
 function pick(row: PlaylistRow): void {
@@ -139,8 +147,8 @@ function create(): void {
           if (combobox.open.value && document.activeElement === document.getElementById('work-video-playlist-search')) render()
           return true
         }
-        setFieldValue('work-video-playlist-search', title)
-        state.playlistId.value = id
+        choose({ id, title })
+        held.picked()
         combobox.hide()
         return true
       } catch {
@@ -182,7 +190,8 @@ defineExpose({ reset, close: combobox.close })
           :placeholder="t('createForms.playlist.searchPlaceholder')"
           maxlength="300"
           autocomplete="off"
-          aria-describedby="work-video-playlist-hint"
+          aria-describedby="work-video-playlist-error work-video-playlist-hint"
+          :aria-invalid="state.errors.playlist ? 'true' : undefined"
           @focus="onFocus"
           @click="!combobox.open.value && onFocus()"
           @input="onInput"
@@ -227,6 +236,13 @@ defineExpose({ reset, close: combobox.close })
         </div>
       </div>
     </div>
+    <p
+      id="work-video-playlist-error"
+      class="folder-field-error"
+      :class="{ hidden: !state.errors.playlist }"
+      data-prks-field-error="work-video-playlist"
+      role="alert"
+    >{{ state.errors.playlist }}</p>
     <p id="work-video-playlist-hint" class="meta-row meta-row--hint meta-row--compact">{{ t('createForms.playlist.hint') }}</p>
   </div>
 </template>

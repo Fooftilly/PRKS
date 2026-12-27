@@ -47,6 +47,7 @@ interface RoleLinkWindow {
   prksFocusedEntity?: (type: string) => (WorkRow & { roles?: unknown[] }) | null
   prksBindRoleCreditPicker?: (prefix: string) => void
   prksRefreshRoleCreditPicker?: (prefix: string, person: PersonRow | null) => void
+  prksSetRoleCreditPickerValue?: (prefix: string, credit: string) => void
   prksResolveRoleCreditNameForLink?: (prefix: string, personId: string, searchInputId: string) => string
   prksLinkPersonFromRoleModal?: (input: {
     person_id: string
@@ -111,7 +112,8 @@ function renderPeople(): void {
   if (personLocked.value) return
   shownPerson.value = fieldValue('role-person-id')
   createLabel.value = shownPerson.value ? '' : fieldValue('role-person-search').trim()
-  personRows.value = currentFirst(personOptions(persons(), createLabel.value), (row) => String(row.person.id) === shownPerson.value)
+  const draft = newPerson.value
+  personRows.value = currentFirst(personOptions(draft ? [draft, ...persons()] : persons(), createLabel.value), (row) => String(row.person.id) === shownPerson.value)
   people.shown()
 }
 
@@ -122,9 +124,12 @@ const heldPerson = useHeldChoice('role-person-search', {
   read: () => {
     const id = fieldValue('role-person-id')
     const person = id ? newPerson.value ?? persons().find((row) => String(row.id) === id) : undefined
-    return person ? { person, created: newPerson.value } : null
+    return person ? { person, created: newPerson.value, credit: fieldValue(`${PREFIX}-credit-input`) } : null
   },
-  restore: (choice) => choosePerson(choice.person, choice.created),
+  restore: (choice) => {
+    choosePerson(choice.person, choice.created)
+    runtime().prksSetRoleCreditPickerValue?.(PREFIX, choice.credit)
+  },
 })
 
 function refreshPicker(person: PersonRow | null): void {
@@ -141,7 +146,7 @@ function choosePerson(person: PersonRow, created: NewPerson | null = null): void
 
 function pickPerson(row: PersonOption<PersonRow>): void {
   if (personLocked.value) return
-  choosePerson(row.person)
+  if (String(row.person.id) !== fieldValue('role-person-id')) choosePerson(row.person)
   heldPerson.picked()
   people.hide()
 }
@@ -157,7 +162,10 @@ async function createPerson(): Promise<void> {
   personLocked.value = true
   try {
     const person = await newPersonFor(typedName, stillApplies)
-    if (person) choosePerson(person, person)
+    if (person) {
+      choosePerson(person, person)
+      heldPerson.picked()
+    }
   } finally {
     if (stillApplies()) personLocked.value = false
   }
