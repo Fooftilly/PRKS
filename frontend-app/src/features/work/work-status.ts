@@ -1,7 +1,7 @@
 import { workStatusLabel } from '../../domain/labels'
 import { isWorkStatus, type WorkStatus } from '../../domain/work-status'
 import { t } from '../../i18n'
-import { queuedChange, readScope, type ChangeScope } from '../undo/families'
+import { queuedChange, readScope, type ChangeScope, type QueuedOperation } from '../undo/families'
 import { queue, showChange, showProblem } from '../undo/undo'
 
 function storeCode(error: unknown): unknown {
@@ -28,37 +28,55 @@ export function setWorkStatus(workId: string, status: WorkStatus, place: StatusP
   return saved
 }
 
-async function save(workId: string, status: WorkStatus, { live, shown }: StatusPlace): Promise<boolean> {
-  const scope = { kind: 'status', id: workId } as const satisfies ChangeScope
+async function save(workId: string, status: WorkStatus, place: StatusPlace): Promise<boolean> {
   try {
-    const observed = await readScope(scope, [])
-    if (!observed) throw new Error('The saved status is not known.')
-    const waiting = queuedChange(scope, await queue())
-    const before = waiting ? waiting.value : observed.value
-    if (!live()) return true
-    if (!waiting && !shown().includes(String(observed.value))) {
-      showProblem(t('work.panel.statusMoved'))
-      window.prksShowWorkFieldValue?.(workId, 'status', String(observed.value))
-      return false
+    for (;;) {
+      const saved = await attempt(workId, status, place)
+      if (saved !== 'again') return saved
     }
-    if (before === status) return true
-    const store = window.prksSync?.store
-    if (!store?.saveWorkMetadataFields) throw new Error('The durable queue is not available.')
-    // A waiting change keeps the base it was made on, so the server still reports a change of another device.
-    const revision = Math.min(observed.revision, waiting?.op.base_revision ?? observed.revision)
-    const saved = await store.saveWorkMetadataFields(workId, { status }, { status: { ...observed, revision } })
-    window.prksSync?.changed?.()
-    const target = workStatusLabel(status)
-    showChange({
-      text: t('undo.change.status', { count: 1, target }), target,
-      steps: [{ ...scope, before, waiting: !!waiting, after: status, revision, saved }],
-    })
-    return true
   } catch (error) {
-    if (!live()) return false
+    if (!place.live()) return false
     showProblem(storeCode(error) === 'scope_busy' ? t('sync.metadataEditor.stillSyncing') : t('work.panel.statusFailed'))
     return false
   }
+}
+
+/** 'again': the waiting change of the status was sent or replaced since this began, so what was read can be old. */
+async function attempt(workId: string, status: WorkStatus, { live, shown }: StatusPlace): Promise<boolean | 'again'> {
+  const scope = { kind: 'status', id: workId } as const satisfies ChangeScope
+  const waiting = queuedChange(scope, await queue())
+  const holds = (operations: readonly QueuedOperation[]) => queuedChange(scope, operations)?.op.op_id === waiting?.op.op_id
+  const observed = await readScope(scope, [])
+  const settled = holds(await queue())
+  if (!live()) return true
+  if (!settled) return 'again'
+  if (!observed) throw new Error('The saved status is not known.')
+  const before = waiting ? waiting.value : observed.value
+  if (!waiting && !shown().includes(String(observed.value))) {
+    showProblem(t('work.panel.statusMoved'))
+    window.prksShowWorkFieldValue?.(workId, 'status', String(observed.value))
+    return false
+  }
+  if (before === status) return true
+  const store = window.prksSync?.store
+  if (!store?.saveWorkMetadataFields || !store.asUndo) throw new Error('The durable queue is not available.')
+  // A waiting change keeps the base it was made on, so the server still reports a change of another device.
+  const revision = Math.min(observed.revision, waiting?.op.base_revision ?? observed.revision)
+  const write = store.saveWorkMetadataFields
+  let saved: unknown
+  try {
+    saved = await store.asUndo(() => write(workId, { status }, { status: { ...observed, revision } }), { holds, ordinary: true })
+  } catch (error) {
+    if (storeCode(error) === 'superseded') return 'again'
+    throw error
+  }
+  window.prksSync?.changed?.()
+  const target = workStatusLabel(status)
+  showChange({
+    text: t('undo.change.status', { count: 1, target }), target,
+    steps: [{ ...scope, before, waiting: !!waiting, after: status, revision, saved }],
+  })
+  return true
 }
 
 /** Keeps what a save is measured against on this device, so that the first choice also works offline. */

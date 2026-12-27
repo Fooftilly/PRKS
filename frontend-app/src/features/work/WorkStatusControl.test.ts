@@ -1,5 +1,6 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { QueuedOperation, UndoWrite } from '../undo/families'
 import { hideMessage, message, registerUndo, undoLast } from '../undo/undo'
 import WorkStatusControl from './WorkStatusControl.vue'
 
@@ -42,6 +43,10 @@ afterEach(() => {
   for (const name of ['prksSync', 'prksReadWorkMetadataState', 'prksDurableOperationsOrNone', 'prksObservedWorkField']) Reflect.deleteProperty(target, name)
 })
 
+const store = () => (target.prksSync as { store: Record<string, unknown> }).store
+const waitingChange = (id: string, value: string): QueuedOperation => ({
+  op_id: id, operation: 'SET_WORK_METADATA_FIELD', entity_id: 'W', status: 'pending', base_revision: 4, payload: { field: 'status', value },
+})
 const opener = () => wrapper.get('.work-status-shortcut')
 const choices = () => wrapper.findAll('.work-status-control__choice')
 const openIt = async () => { await opener().trigger('click'); await flushPromises() }
@@ -97,6 +102,10 @@ it('saves two quick choices in the order of the user', async () => {
   let queued: unknown[] = []
   target.prksDurableOperationsOrNone = async () => queued
   target.prksObservedWorkField = () => new Promise((resolve) => answers.push(() => resolve(base)))
+  store().saveWorkMetadataFields = async (...args: unknown[]) => {
+    writes.push(args)
+    queued = [waitingChange('one', 'Completed')]
+  }
   await openIt()
   await choices()[3].trigger('click')
   await flushPromises()
@@ -106,10 +115,33 @@ it('saves two quick choices in the order of the user', async () => {
   expect(answers).toHaveLength(1)
   answers[0]()
   await flushPromises()
-  queued = [{ op_id: 'one', operation: 'SET_WORK_METADATA_FIELD', entity_id: 'W', status: 'pending', base_revision: 4, payload: { field: 'status', value: 'Completed' } }]
   answers[1]()
   await flushPromises()
   expect(writes.map((one) => one[1])).toEqual([{ status: 'Completed' }, { status: 'In Progress' }])
+})
+
+it.each(['while the saved status is read', 'before the write'])('saves the original status again when the waiting one is sent %s', async (when) => {
+  let queued = [waitingChange('one', 'Completed')]
+  const sent = () => {
+    queued = []
+    base = { value: 'Completed', revision: 5 }
+  }
+  await wrapper.setProps({ status: 'Completed' })
+  target.prksDurableOperationsOrNone = async () => queued
+  target.prksObservedWorkField = async () => {
+    const read = base
+    if (when !== 'before the write' && queued.length) sent()
+    return read
+  }
+  store().asUndo = (write: () => unknown, { holds }: UndoWrite) => {
+    if (when === 'before the write' && queued.length) sent()
+    return holds(queued) ? write() : Promise.reject(Object.assign(new Error('superseded'), { prksLocalStoreCode: 'superseded' }))
+  }
+  await openIt()
+  await choices()[2].trigger('click')
+  await flushPromises()
+  expect(writes).toEqual([['W', { status: 'In Progress' }, { status: { value: 'Completed', revision: 5 } }]])
+  expect(opener().attributes('aria-label')).toBe('Status: In Progress')
 })
 
 it('saves nothing over a status that another device set and the page did not show', async () => {
