@@ -263,6 +263,48 @@
         return { places, loose: blockAt(plan.loose, places, moved) };
     }
 
+    /**
+     * The names that can be drawn: Map(id -> 'below' | 'above'), the side of the record that has room. `names` is a
+     * list of `{ id, box, record: {x, y, r}, rank }` with the box of the name below its record. A name with a higher rank (compared part by part) takes its place first. No name covers another one, a record or one
+     * of the boxes in `held`.
+     */
+    function namesThatFit(names, gap, held) {
+        const inOrder = names.slice().sort((a, b) => {
+            const part = a.rank.findIndex((value, i) => value !== b.rank[i]);
+            return part < 0 ? byText(a.id, b.id) : b.rank[part] - a.rank[part];
+        });
+        const taken = names.map(({ id, record: { x, y, r } }) => ({ id, x1: x - r, x2: x + r, y1: y - r, y2: y + r }))
+            .concat(held);
+        const fits = new Map();
+        for (const { id, box: { x1, x2, y1, y2 }, record: { y } } of inOrder) {
+            const sides = { below: { id, x1, x2, y1, y2 }, above: { id, x1, x2, y1: 2 * y - y2, y2: 2 * y - y1 } };
+            const side = Object.keys(sides).find(name => !taken.some(other => other.id !== id &&
+                sides[name].x1 < other.x2 + gap && sides[name].x2 > other.x1 - gap &&
+                sides[name].y1 < other.y2 + gap && sides[name].y2 > other.y1 - gap));
+            if (!side) continue;
+            fits.set(id, side);
+            taken.push(sides[side]);
+        }
+        return fits;
+    }
+
+    function boxAround(places) {
+        const { x1, y1, w, h } = boxOf(new Map(places.map((place, i) => [i, place])));
+        return { x1, y1, x2: x1 + w, y2: y1 + h, w, h };
+    }
+
+    /** `all` holds every place of `places` ({x, y, loose}); `main` only the first row or column of the loose ones. */
+    function overviewBoxes(places) {
+        const all = boxAround(places);
+        const linked = places.filter(place => !place.loose);
+        const loose = places.filter(place => place.loose);
+        if (!linked.length || !loose.length) return { all, main: all };
+        const map = boxAround(linked);
+        const [side, step] = Math.min(...loose.map(place => place.x)) > map.x2 ? ['x', COLUMN] : ['y', LOOSE_ROW];
+        const first = Math.min(...loose.map(place => place[side]));
+        return { all, main: boxAround(linked.concat(loose.filter(place => place[side] < first + step / 2))) };
+    }
+
     /** Each account's removal generation when this page first knew the account (`prksScopeRemovalGeneration`). */
     const startGenerations = new Map();
 
@@ -326,6 +368,8 @@
         arrange: arrange,
         withMoved: withMoved,
         blockAt: blockAt,
+        namesThatFit: namesThatFit,
+        overviewBoxes: overviewBoxes,
         mode: function () {
             return read().mode;
         },

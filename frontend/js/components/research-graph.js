@@ -32,9 +32,16 @@
     /** Filters set by hand, for each TabContext. */
     const tabFilters = new WeakMap();
 
-    /** Focus never zooms past the size at which the map draws its labels. */
     const FOCUS_MAX_ZOOM = 1;
-    const FOCUS_PADDING = 80;
+    const MIN_ZOOM = 0.15;
+    /** Room at the edge of the canvas for the names of the outer records. */
+    const VIEW_PADDING = 80;
+
+    /** Names keep these sizes on the screen at every zoom. */
+    const NAME_SIZE = 12;
+    const NAME_LINES = 3;
+    const NAME_CLASS_HIDDEN = 'graph-node--no-name';
+    const NAME_CLASS_ABOVE = 'graph-node--name-above';
 
     function esc(s) {
         if (typeof root.prksEscapeHtml === 'function') return root.prksEscapeHtml(s);
@@ -216,7 +223,7 @@
                     displayLabel: inspectorLabelForEdge(e),
                     firstOfPair: pair[0] === e.id,
                     // The labels of parallel edges stand on lines of their own.
-                    labelOffset: (pair.indexOf(e.id) - (pair.length - 1) / 2) * 16,
+                    labelOffset: (pair.indexOf(e.id) - (pair.length - 1) / 2) * 20,
                 },
                 classes: edgeClasses(e),
             });
@@ -243,11 +250,13 @@
 
     /** Zoom and pan that show `box`, with padding, in a `width` by `height` canvas. */
     function focusViewport(box, width, height) {
-        const zoom = Math.min(
+        const padX = Math.min(VIEW_PADDING, width / 6);
+        const padY = Math.min(VIEW_PADDING, height / 6);
+        const zoom = Math.max(MIN_ZOOM, Math.min(
             FOCUS_MAX_ZOOM,
-            Math.max(1, width - 2 * FOCUS_PADDING) / Math.max(1, box.w),
-            Math.max(1, height - 2 * FOCUS_PADDING) / Math.max(1, box.h)
-        );
+            Math.max(1, width - 2 * padX) / Math.max(1, box.w),
+            Math.max(1, height - 2 * padY) / Math.max(1, box.h)
+        ));
         return {
             zoom: zoom,
             pan: { x: (width - zoom * (box.x1 + box.x2)) / 2, y: (height - zoom * (box.y1 + box.y2)) / 2 },
@@ -598,6 +607,24 @@
         return style;
     }
 
+    /** A length on the screen, whatever the zoom of the map. */
+    function onScreen(pixels) {
+        return function (element) {
+            return pixels / element.cy().zoom();
+        };
+    }
+
+    /** Names get narrower as the records come closer to each other. */
+    function nameWidth(zoom) {
+        return Math.min(170, Math.max(90, 150 * zoom - 10));
+    }
+
+    function shortName(node) {
+        const name = String(node.data('label') || '');
+        const letters = Math.floor(NAME_LINES * nameWidth(node.cy().zoom()) / (NAME_SIZE * 0.6));
+        return name.length > letters ? name.slice(0, letters - 1).trimEnd() + '…' : name;
+    }
+
     function cytoscapeStyle() {
         const text = token('--text-primary', '#1e293b');
         const secondary = token('--text-secondary', '#475569');
@@ -614,16 +641,21 @@
             {
                 selector: 'node',
                 style: {
-                    // i18n-exempt: Cytoscape data mapper
-                    label: 'data(label)',
+                    label: shortName,
                     color: text,
-                    'font-size': 11,
+                    'font-size': onScreen(NAME_SIZE),
                     'font-family': token('--font-family', 'Inter, sans-serif'),
                     'text-valign': 'bottom',
                     'text-halign': 'center',
-                    'text-margin-y': 8,
-                    'text-wrap': 'ellipsis',
-                    'text-max-width': 110,
+                    'text-margin-y': onScreen(6),
+                    'text-wrap': 'wrap',
+                    'text-max-width': function (node) {
+                        const zoom = node.cy().zoom();
+                        return nameWidth(zoom) / zoom;
+                    },
+                    'text-background-color': surface,
+                    'text-background-opacity': 0.85,
+                    'text-background-padding': onScreen(2),
                     'background-color': surface,
                     'border-width': 2,
                     'border-color': border,
@@ -678,13 +710,21 @@
                 },
             },
             {
+                selector: 'node.' + NAME_CLASS_ABOVE,
+                style: { 'text-valign': 'top', 'text-margin-y': onScreen(-6) },
+            },
+            {
+                selector: 'node.' + NAME_CLASS_HIDDEN,
+                style: { 'text-opacity': 0, 'text-background-opacity': 0 },
+            },
+            {
                 selector: 'node.graph-node--selected, node.graph-node--named',
                 style: {
-                    'text-wrap': 'wrap',
-                    'text-max-width': 240,
-                    'text-background-color': surface,
-                    'text-background-opacity': 0.9,
-                    'text-background-padding': 3,
+                    // i18n-exempt: Cytoscape data mapper
+                    label: 'data(label)',
+                    'text-opacity': 1,
+                    'text-max-width': onScreen(240),
+                    'text-background-opacity': 0.95,
                     'z-index': 10,
                 },
             },
@@ -701,7 +741,7 @@
                     'border-color': secondary,
                     color: secondary,
                     'text-valign': 'top',
-                    'text-margin-y': -6,
+                    'text-margin-y': onScreen(-6),
                     'text-max-width': 'data(width)',
                     'z-compound-depth': 'bottom',
                     events: 'no',
@@ -716,11 +756,11 @@
                 style: {
                     label: '',
                     color: text,
-                    'font-size': 9,
+                    'font-size': onScreen(11),
                     'text-rotation': 'none',
                     'text-background-color': muted,
                     'text-background-opacity': 1,
-                    'text-background-padding': 3,
+                    'text-background-padding': onScreen(3),
                     'text-background-shape': 'roundrectangle',
                     'curve-style': 'bezier',
                     'control-point-step-size': 80,
@@ -779,8 +819,14 @@
             },
             {
                 selector: 'edge.graph-edge--label-on',
-                // i18n-exempt: Cytoscape data mapper
-                style: { label: 'data(canvasLabel)', 'text-margin-y': 'data(labelOffset)', 'z-index': 20 },
+                style: {
+                    // i18n-exempt: Cytoscape data mapper
+                    label: 'data(canvasLabel)',
+                    'text-margin-y': function (edge) {
+                        return edge.data('labelOffset') / edge.cy().zoom();
+                    },
+                    'z-index': 20,
+                },
             },
             {
                 selector: 'edge.graph-focus',
@@ -941,6 +987,8 @@
         let arrangedProjects = false;
         /** The block of records without relationships as arranged, before a person moved a record. */
         let arrangedLoose = null;
+        let namesFrame = 0;
+        let fitWaits = false;
         let resizeFrame = 0;
         let resizeObserver = null;
         const unbinders = [];
@@ -1012,11 +1060,71 @@
             if (typeof root.requestAnimationFrame === 'function') {
                 resizeFrame = root.requestAnimationFrame(function () {
                     resizeFrame = 0;
-                    if (!destroyed && liveCy === cy && typeof cy.resize === 'function') cy.resize();
+                    if (destroyed || liveCy !== cy || typeof cy.resize !== 'function') return;
+                    cy.resize();
+                    if (fitWaits) fit();
                 }) || 0;
                 return;
             }
             cy.resize();
+        }
+
+        function scheduleNames() {
+            if (namesFrame || typeof root.requestAnimationFrame !== 'function') return;
+            namesFrame = root.requestAnimationFrame(function () {
+                namesFrame = 0;
+                if (!destroyed && liveCy) drawNames(liveCy);
+            }) || 0;
+        }
+
+        function topEdge(block) {
+            const { top, width } = block.data();
+            const x = block.position('x');
+            return { x1: x - width / 2, x2: x + width / 2, y1: top, y2: top };
+        }
+
+        /** The block of loose records reaches down to the end of their names. */
+        function coverNames(block, names, zoom) {
+            const { top, bottom } = block.data();
+            const end = names.reduce(function (low, name) {
+                return Math.max(low, name.box.y2 + 8 / zoom);
+            }, bottom);
+            block.data('height', end - top);
+            block.position('y', (top + end) / 2);
+        }
+
+        /** Sizes the names for the zoom, and hides a name that would cover another name or record. */
+        function drawNames(cy) {
+            const zoom = cy.zoom();
+            const shown = cy.nodes('.graph-node').filter(function (node) {
+                return node.style('display') !== 'none';
+            });
+            // Each name is measured below its record.
+            shown.removeClass(NAME_CLASS_ABOVE);
+            cy.style().update();
+            const block = cy.getElementById(LOOSE_ID);
+            const nameBox = function (node) {
+                return node.boundingBox({ includeNodes: false, includeEdges: false, includeOverlays: false, includeUnderlays: false });
+            };
+            const names = shown.map(function (node) {
+                return {
+                    id: node.id(),
+                    box: nameBox(node),
+                    record: Object.assign({ r: node.width() / 2 }, node.position()),
+                    rank: [node.hasClass('graph-node--selected') ? 1 : 0, node.hasClass('graph-dim') ? 0 : 1, node.degree()],
+                };
+            });
+            const readable = root.prksResearchGraphLayout.namesThatFit(names, 2 / zoom,
+                block.length && block.style('display') !== 'none' ? [nameBox(block), topEdge(block)] : []);
+            if (block.length) coverNames(block, names.filter(function (name) {
+                return readable.get(name.id) === 'below' && block.data('ids').includes(name.id);
+            }), zoom);
+            cy.batch(function () {
+                shown.forEach(function (node) {
+                    node.toggleClass(NAME_CLASS_HIDDEN, !readable.has(node.id()));
+                    node.toggleClass(NAME_CLASS_ABOVE, readable.get(node.id()) === 'above');
+                });
+            });
         }
 
         function observeCanvas(canvas) {
@@ -1035,6 +1143,8 @@
 
         function teardownCy() {
             cancelScheduledResize();
+            if (namesFrame) root.cancelAnimationFrame(namesFrame);
+            namesFrame = 0;
             disconnectResizeObserver();
             if (liveCy) {
                 try {
@@ -1120,6 +1230,7 @@
                 });
             });
             updateEdgeLabels(cy);
+            scheduleNames();
         }
 
         function centerNode(cy, id) {
@@ -1129,7 +1240,7 @@
             const shown = el.closedNeighborhood().filter(function (part) {
                 return part.style('display') !== 'none';
             });
-            const viewport = focusViewport(shown.boundingBox(), cy.width(), cy.height());
+            const viewport = focusViewport(shown.boundingBox({ includeLabels: false }), cy.width(), cy.height());
             if (window.prksAnimationsReduced?.()) {
                 cy.stop();
                 cy.viewport(viewport);
@@ -1405,8 +1516,28 @@
             return navigateToNode(node);
         }
 
+        /**
+         * Shows the map as large as it can be with one row of the loose records. The rest of their block shows
+         * where the canvas has room for it.
+         */
         function fit() {
-            if (liveCy) liveCy.fit(undefined, 40);
+            const cy = liveCy;
+            if (!cy) return;
+            // Connections can stand in front of the map, which then has no size yet.
+            fitWaits = !cy.width();
+            if (fitWaits) return;
+            const shown = cy.nodes('.graph-node').filter(function (node) {
+                return node.style('display') !== 'none';
+            });
+            if (!shown.length) return;
+            const loose = new Set(cy.getElementById(LOOSE_ID).data('ids') || []);
+            const boxes = root.prksResearchGraphLayout.overviewBoxes(shown.map(function (node) {
+                return Object.assign({ loose: loose.has(node.id()) }, node.position());
+            }));
+            const all = focusViewport(boxes.all, cy.width(), cy.height());
+            const main = focusViewport(boxes.main, cy.width(), cy.height());
+            cy.stop();
+            cy.viewport(all.zoom < main.zoom ? main : all);
         }
 
         /** Runs the force layout on one connected part, from `start`. */
@@ -1436,7 +1567,14 @@
             if (!loose) return;
             cy.add({
                 group: 'nodes',
-                data: { id: LOOSE_ID, ids: loose.ids, width: loose.width, height: loose.height },
+                data: {
+                    id: LOOSE_ID,
+                    ids: loose.ids,
+                    width: loose.width,
+                    height: loose.height,
+                    top: loose.y - loose.height / 2,
+                    bottom: loose.y + loose.height / 2,
+                },
                 position: { x: loose.x, y: loose.y },
                 classes: LOOSE_ID,
                 selectable: false,
@@ -1449,6 +1587,7 @@
             const cy = liveCy;
             const layout = root.prksResearchGraphLayout;
             layout.move(layoutMode, node.id(), node.position());
+            scheduleNames();
             if (!arrangedLoose || !arrangedLoose.ids.includes(node.id())) return;
             const places = new Map(arrangedLoose.ids.map(function (id) {
                 return [id, Object.assign({}, cy.getElementById(id).position())];
@@ -1539,6 +1678,11 @@
             liveDom = host && host.querySelector ? host.querySelector('.research-graph') : null;
             if (!liveDom) return;
             syncLayoutButton();
+            listen(root.matchMedia && root.matchMedia('(prefers-color-scheme: dark)'), 'change', function () {
+                if (!liveCy) return;
+                liveCy.style(cytoscapeStyle());
+                applySelectionContext(liveCy);
+            });
             listen(liveDom, 'click', function (ev) {
                 const t = ev.target;
                 if (!t || !t.closest) return;
@@ -1666,6 +1810,7 @@
 
         function showFilteredGraph() {
             const vis = applyGraphFilters(liveCy, snapshot, filters);
+            scheduleNames();
             updateGraphSummary(vis);
             if (arrangedProjects !== !!filters.projects) arrange();
             const selectedNodeStillVisible =
@@ -1819,7 +1964,7 @@
                 style: cytoscapeStyle(),
                 layout: { name: 'preset' },
                 wheelSensitivity: 0.35,
-                minZoom: 0.15,
+                minZoom: MIN_ZOOM,
                 maxZoom: 3,
                 boxSelectionEnabled: false,
                 autoungrabify: false,
@@ -1856,6 +2001,7 @@
             liveCy.on('mouseout', 'node', function (evt) {
                 evt.target.removeClass('graph-node--named');
             });
+            liveCy.on('zoom', scheduleNames);
             liveCy.on('dragfree', 'node', function (evt) {
                 keepMove(evt.target);
             });

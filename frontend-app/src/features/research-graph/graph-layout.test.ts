@@ -2,12 +2,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import source from '../../../../frontend/js/research-graph-layout.js?raw'
 
 type Place = { x: number; y: number }
+type Box = { x1: number; x2: number; y1: number; y2: number }
+type Name = { id: string; box: Box; record: Place & { r: number }; rank: number[] }
 type Node = { id: string; type: string; label: string }
 type Edge = { type: string; source: string; target: string }
 interface Layout {
   arrange: (nodes: Node[], edges: Edge[], mode: string, force: (ids: string[], start: Map<string, Place>) => Map<string, Place>) =>
     { places: Map<string, Place>; loose: { ids: string[]; x: number; y: number; width: number; height: number } | null }
   withMoved: (plan: ReturnType<Layout['arrange']>, moved: Map<string, Place>) => ReturnType<Layout['arrange']>
+  namesThatFit: (names: Name[], gap: number, held: Box[]) => Map<string, string>
+  overviewBoxes: (places: (Place & { loose: boolean })[]) => Record<'all' | 'main', Box & { w: number; h: number }>
   mode: () => string
   setMode: (mode: string) => void
   moved: (mode: string) => Map<string, Place>
@@ -79,6 +83,49 @@ it('has no block when every record has a relationship, and only the block when n
   expect(tree(nodes('a', 'b'), [under('a', 'b')]).loose).toBeNull()
   expect(tree(nodes('a', 'b'), []).loose!.ids).toEqual(['a', 'b'])
   expect(tree([], [])).toEqual({ places: new Map(), loose: null })
+})
+
+describe('the names that fit', () => {
+  const name = (id: string, x: number, y: number, rank = 0): Name =>
+    ({ id, box: { x1: x - 50, x2: x + 50, y1: y + 20, y2: y + 40 }, record: { x, y, r: 14 }, rank: [rank] })
+  const fit = (names: Name[], held: Box[] = []) => Object.fromEntries(layout.namesThatFit(names, 2, held))
+
+  it('gives the place to the higher rank, and the other name stands above its record', () => {
+    expect(fit([name('a', 0, 0), name('b', 60, 0, 1)])).toEqual({ b: 'below', a: 'above' })
+  })
+
+  it('leaves out a name without room on both sides', () => {
+    expect(fit([name('a', 0, 0, 2), name('b', 40, 0, 1), name('c', 80, 0)])).toEqual({ a: 'below', b: 'above' })
+  })
+
+  it('covers no record and no held box', () => {
+    expect(fit([name('a', 0, 0, 1), name('b', 0, 30)])).toEqual({ a: 'above', b: 'below' })
+    expect(fit([name('a', 0, 0)], [{ x1: -10, x2: 10, y1: 30, y2: 35 }])).toEqual({ a: 'above' })
+  })
+
+  it('does not depend on the order of the records', () => {
+    const names = [name('a', 0, 0), name('b', 60, 0), name('c', 120, 0)]
+    expect(fit([...names].reverse())).toEqual(fit(names))
+  })
+})
+
+describe('the overview', () => {
+  const at = (x: number, y: number, loose = false) => ({ x, y, loose })
+
+  it('counts one row of the loose records below the map', () => {
+    const { all, main } = layout.overviewBoxes([at(0, 0), at(600, 100), at(0, 270, true), at(150, 270, true), at(0, 350, true), at(0, 430, true)])
+    expect([all.y2, main.y2]).toEqual([430, 270])
+  })
+
+  it('counts one column of them beside the map', () => {
+    const { all, main } = layout.overviewBoxes([at(0, 0), at(100, 900), at(400, 400, true), at(550, 400, true), at(400, 480, true)])
+    expect([all.x2, main.x2, main.y2]).toEqual([550, 400, 900])
+  })
+
+  it('counts all of them when nothing else is there', () => {
+    const { all, main } = layout.overviewBoxes([at(0, 0, true), at(0, 80, true)])
+    expect(main).toEqual(all)
+  })
 })
 
 describe('a record that a person put on the place of another', () => {
