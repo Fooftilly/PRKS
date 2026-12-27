@@ -5575,7 +5575,7 @@ i.prks-icon[data-lucide="x"]::before {
 #main-content:has(.prks-workspace-canvas--stacked .work-detail) {
     display: flex;
     flex-direction: column;
-    overflow: hidden;
+    overflow: clip;
     min-height: 0;
     padding-bottom: 0;
 }
@@ -6872,7 +6872,7 @@ body.prks-bulk-selection-active .work-card__preview-btn.prks-icon-btn,
     display: flex;
     flex-direction: column;
     min-height: 0;
-    overflow: hidden;
+    overflow: clip;
 }
 
 #main-content:has(.prks-workspace-canvas--stacked .prks-folder-library) .top-ribbon {
@@ -6914,7 +6914,7 @@ body.prks-bulk-selection-active .work-card__preview-btn.prks-icon-btn,
     display: flex;
     flex-direction: column;
     min-height: 0;
-    overflow: hidden;
+    overflow: clip;
 }
 
 #main-content:has(.prks-workspace-canvas--stacked .prks-group-library) .top-ribbon {
@@ -7051,7 +7051,7 @@ body.prks-bulk-selection-active .work-card__preview-btn.prks-icon-btn,
     display: flex;
     flex-direction: column;
     min-height: 0;
-    overflow: hidden;
+    overflow: clip;
 }
 
 #main-content:has(.prks-workspace-canvas--stacked .prks-people-library) .top-ribbon {
@@ -7865,7 +7865,7 @@ body.prks-bulk-selection-active .work-card__preview-btn.prks-icon-btn,
     display: flex;
     flex-direction: column;
     min-height: 0;
-    overflow: hidden;
+    overflow: clip;
 }
 
 #main-content:has(.prks-workspace-canvas--stacked .prks-folder-detail) .top-ribbon {
@@ -15793,7 +15793,7 @@ a.prks-project-link__title:focus-visible {
 #main-content:has(.prks-workspace-canvas--stacked .research-graph) {
     display: flex;
     flex-direction: column;
-    overflow: hidden;
+    overflow: clip;
     min-height: 0;
 }
 
