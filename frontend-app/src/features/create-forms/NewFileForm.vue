@@ -3,7 +3,7 @@
  * New File (Work) create form (#1036).
  *
  * ModalHost renders it as the body of the `#work-modal` ModalDialog. The
- * footer (status, Cancel, Create File) is portalled into that dialog's own
+ * footer content (status, Create File) is portalled into that dialog's own
  * sticky `#work-modal-footer`, outside the scrolling body. Text
  * fields are uncontrolled inputs, as in the other create forms: the dirty
  * snapshot and the shared widgets (doc-type menu, status segments, credit
@@ -14,7 +14,6 @@ import { t } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { fieldValue, setFieldValue } from './dom'
-import PrksButton from '../../components/PrksButton.vue'
 import { useDialogLifecycle } from '../../modal/dialogs'
 import { createSubmitKeyHandler } from './keyboard'
 import NewFileFolder from './new-file/NewFileFolder.vue'
@@ -273,10 +272,6 @@ async function onSave(): Promise<void> {
 }
 
 const onKeydown = createSubmitKeyHandler(['work-title'], () => void onSave())
-
-function onCancel(): void {
-  runtime().requestModalClose?.('button')
-}
 
 function resetFields(): void {
   ;[
@@ -555,7 +550,6 @@ useDialogLifecycle({
 
   <Teleport defer to="#work-modal-footer">
     <p id="upload-status-msg" class="upload-status" :class="{ hidden: !state.status.value }" role="status">{{ state.status.value }}</p>
-    <PrksButton id="work-modal-cancel" variant="secondary" @click="onCancel">{{ t('common.action.cancel') }}</PrksButton>
     <!--
       Native button on purpose, like New Folder Save. PrksButton ignores a
       click while its last rendered busy prop is still set, and a same-turn

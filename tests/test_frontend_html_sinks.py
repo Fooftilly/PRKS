@@ -242,6 +242,9 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
     "frontend-app/src/features/positions/PositionDetailRoute.vue": (
         ('v-html="descriptionHtml"', SANITIZED),
     ),
+    "frontend-app/src/features/print/page-print.ts": (
+        ('if (html) notes.innerHTML = html', SANITIZED),
+    ),
     "frontend-app/src/features/projects/ProjectDetailRoute.vue": (
         ('v-html="headerIcon"', ICON),
     ),

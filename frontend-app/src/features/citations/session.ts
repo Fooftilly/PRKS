@@ -7,11 +7,13 @@
  * Details Copy BibTeX button waits on `settleBibtexProfile` the same way.
  */
 import { settleBibtexProfile } from './bibtex-profile'
-import { exportCitations, type CitationExportKind, type CitationExportResult } from './export'
+import { exportCitations, incompleteCitations, type CitationExportKind, type CitationExportResult, type IncompleteCitation } from './export'
 import { citationStyleLabel, libraryCitationStyle } from './styles'
 
 export interface CitationsBridge {
   exportSelection(workIds: readonly string[], kind: CitationExportKind): Promise<CitationExportResult>
+  /** Which of the Works have no author, year or title to cite. */
+  incompleteSelection(workIds: readonly string[]): Promise<IncompleteCitation[]>
   libraryStyleLabel(): string
   /** False when a pending BibTeX export-profile save failed. */
   settleBibtexProfile(): Promise<boolean>
@@ -26,6 +28,7 @@ export function citationsBridge(): CitationsBridge {
       const ids = Array.isArray(workIds) ? workIds.filter((id): id is string => typeof id === 'string') : []
       return exportCitations(ids, kind)
     },
+    incompleteSelection: incompleteCitations,
     libraryStyleLabel: () => citationStyleLabel(libraryCitationStyle()),
     settleBibtexProfile,
   }

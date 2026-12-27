@@ -34,7 +34,7 @@ import { NO_TEXT, t, type LiveText } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
 import { retryWithFocus } from './retryFocus'
 
-defineProps<{ selected?: string }>()
+withDefaults(defineProps<{ selected?: string; owns?: boolean }>(), { owns: true })
 const emit = defineEmits<{
   choose: [id: string]
   /** An import or a delete finished, so the style picker may need to read the settings again. */
@@ -277,11 +277,12 @@ watch(settingsActiveCategory, (category) => {
 <template>
   <div class="prks-imported-styles" data-prks-role="imported-citation-styles">
     <CitationStyleChoices
-      id="prks-citation-style" :deleting="deleting" :label="t('settings.export.style.label')" :value="selected ?? libraryCitationStyle()"
+      id="prks-citation-style" :deleting="deleting" :label="t('settings.export.style.label')" :value="selected ?? libraryCitationStyle()" :disabled="!owns"
       @choose="emit('choose', $event)"
     >
       <template #action="{ style }">
         <PrksButton
+          v-if="owns"
           size="sm"
           variant="quiet-danger" icon="trash-2"
           :disabled="deleting !== ''"
@@ -292,8 +293,9 @@ watch(settingsActiveCategory, (category) => {
       </template>
     </CitationStyleChoices>
     <slot />
-    <label for="prks-import-citation-style-file" class="prks-sr-only" aria-hidden="true">{{ t('settings.export.imported.fileLabel') }}</label>
+    <label v-if="owns" for="prks-import-citation-style-file" class="prks-sr-only" aria-hidden="true">{{ t('settings.export.imported.fileLabel') }}</label>
     <input
+      v-if="owns"
       id="prks-import-citation-style-file"
       ref="fileInput"
       type="file"
@@ -304,7 +306,7 @@ watch(settingsActiveCategory, (category) => {
       data-prks-role="import-citation-style-file"
       @change="onFile"
     >
-    <div class="prks-imported-styles__actions">
+    <div v-if="owns" class="prks-imported-styles__actions">
       <PrksButton
         icon="upload"
         data-prks-role="import-citation-style"
@@ -329,7 +331,7 @@ watch(settingsActiveCategory, (category) => {
         {{ t('settings.export.imported.help') }}
       </PrksDisclosureButton>
     </div>
-    <div v-show="helpOpen" id="prks-csl-help">
+    <div v-if="owns" v-show="helpOpen" id="prks-csl-help">
       <I18nText tag="p" class="prks-settings-hint" keypath="settings.export.imported.hint">
         <template #repository>
           <a href="https://www.zotero.org/styles" target="_blank" rel="noopener noreferrer">{{ t('settings.export.imported.repository') }}</a>
