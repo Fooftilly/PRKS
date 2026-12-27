@@ -1146,8 +1146,8 @@
     root.prksGetPasskey = function (options, signal) { return getPasskey(root, options, signal); };
     root.prksCreatePasskey = function (options) { return createPasskey(root, options); };
     /** First-run setup adds the owner's passkey with the password still in the page (features/setup). */
-    root.prksCreateOwnerPasskey = function (code, password) {
-        return spendCode(root.fetch.bind(root), root, code, password);
+    root.prksCreateOwnerPasskey = function (fetchImpl, code, password) {
+        return spendCode(fetchImpl, root, code, password);
     };
     root.prksPasskeyFailure = webAuthnFailure;
     root.prksCopyRecoveryCodes = copyRecoveryCodes;

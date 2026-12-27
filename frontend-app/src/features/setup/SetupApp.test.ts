@@ -150,7 +150,7 @@ describe('SetupApp', () => {
     expect(wrapper.findAll('input')).toHaveLength(0)
     await wrapper.get('form').trigger('submit')
     await flushPromises()
-    expect(create).toHaveBeenCalledWith('CODE-FOR-ALICE', 'correct horse battery')
+    expect(create).toHaveBeenCalledWith(expect.any(Function), 'CODE-FOR-ALICE', 'correct horse battery')
     expect(wrapper.text()).toContain('Step 5 of 5')
     expect(wrapper.findAll('#prks-setup-recovery-code-list li').map((item) => item.text())).toEqual(['AAAA-1', 'BBBB-2'])
     expect(opened.count).toBe(0)

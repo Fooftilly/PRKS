@@ -163,7 +163,7 @@ interface PrksClassicGlobals {
   /** `navigator.credentials.create` for server creation options, answered as JSON (`frontend/js/sign-in.js`). */
   prksCreatePasskey?: (options: Record<string, unknown>) => Promise<Record<string, unknown>>
   /** Spends the owner's one-time code of first-run setup on a passkey (`frontend/js/sign-in.js`). */
-  prksCreateOwnerPasskey?: (code: string, password: string) => Promise<
+  prksCreateOwnerPasskey?: (fetchImpl: typeof fetch, code: string, password: string) => Promise<
     | { ok: true; recoveryCodes: string[] | null; login: string }
     | { ok: false; error: string; reason?: string | null }
   >

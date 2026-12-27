@@ -35,6 +35,7 @@ import {
   DEFAULT_LIBRARY_NAME,
   TOKEN_PATTERN,
   chooseFolder,
+  createOwnerPasskey,
   handOffSetupCode,
   readSetupState,
   submitSetup,
@@ -365,9 +366,7 @@ async function createPasskey(): Promise<void> {
   busy.value = true
   passkeyError.value = ''
   try {
-    const result = window.prksCreateOwnerPasskey
-      ? await window.prksCreateOwnerPasskey(setupCode.value, password.value)
-      : { ok: false as const, error: 'unavailable' }
+    const result = await createOwnerPasskey(setupCode.value, password.value)
     if (!result.ok) {
       if (result.error === 'result_lost') {
         // The sign-in page says what to do next, unless the browser refused to keep the spend.
