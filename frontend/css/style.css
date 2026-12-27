@@ -170,7 +170,7 @@
     color-scheme: light;
 }
 
-@media screen and (prefers-color-scheme: dark) {
+@media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
         --cover-mat: var(--surface-muted);
         color-scheme: dark;
@@ -201,35 +201,33 @@
     }
 }
 
-@media screen {
-    :root[data-theme="dark"] {
-        --cover-mat: var(--surface-muted);
-        color-scheme: dark;
-        --bg-color: #101827;
-        --surface: #1f2937;
-        --surface-muted: #131d2b;
-        --surface-inset: #101827;
-        --surface-selected: color-mix(in srgb, var(--accent) 16%, var(--surface));
-        --sidebar-bg: #17212e;
-        --text-primary: #f9fafb;
-        --text-secondary: #acbdd1;
-        --text-tertiary: #98a9bf;
-        --text-inverse: #f8fafc;
-        --text-danger: #fca5a5;
-        --text-success: #86efac;
-        --text-warning: #fde68a;
-        --border: #2b3748;
-        --border-strong: #3d4c63;
-        --accent: #818cf8;
-        --accent-text: #a5b4fc;
-        --accent-hover: #939cfb;
-        --focus-ring: var(--accent);
-        --shadow-sm: none;
-        --shadow-md: none;
-        --status-not-started: #334155;
-        --status-not-started-border: #64748b;
-        --status-not-started-text: #e2e8f0;
-    }
+:root[data-theme="dark"] {
+    --cover-mat: var(--surface-muted);
+    color-scheme: dark;
+    --bg-color: #101827;
+    --surface: #1f2937;
+    --surface-muted: #131d2b;
+    --surface-inset: #101827;
+    --surface-selected: color-mix(in srgb, var(--accent) 16%, var(--surface));
+    --sidebar-bg: #17212e;
+    --text-primary: #f9fafb;
+    --text-secondary: #acbdd1;
+    --text-tertiary: #98a9bf;
+    --text-inverse: #f8fafc;
+    --text-danger: #fca5a5;
+    --text-success: #86efac;
+    --text-warning: #fde68a;
+    --border: #2b3748;
+    --border-strong: #3d4c63;
+    --accent: #818cf8;
+    --accent-text: #a5b4fc;
+    --accent-hover: #939cfb;
+    --focus-ring: var(--accent);
+    --shadow-sm: none;
+    --shadow-md: none;
+    --status-not-started: #334155;
+    --status-not-started-border: #64748b;
+    --status-not-started-text: #e2e8f0;
 }
 
 /* 02 Reset / base */
@@ -18165,19 +18163,7 @@ body.prks-bulk-selection-active #main-content {
     }
 }
 
-/* 15 Reduced motion */
-@media (prefers-reduced-motion: reduce) {
-    *,
-    *::before,
-    *::after {
-        animation-duration: 0.01ms !important;
-        animation-iteration-count: 1 !important;
-        transition-duration: 0.01ms !important;
-        scroll-behavior: auto !important;
-    }
-}
-
-/* 16 Print: the content of the focused page, all of it. The dark tokens are screen rules, so paper gets the light ones. */
+/* Print: the content of the focused page, all of it (`page-print.ts` sets the attribute, and the light theme). */
 @media print {
     @page {
         margin: 16mm;
@@ -18239,5 +18225,17 @@ body.prks-bulk-selection-active #main-content {
 
     .work-print .research-md pre {
         white-space: pre-wrap;
+    }
+}
+
+/* 15 Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
     }
 }

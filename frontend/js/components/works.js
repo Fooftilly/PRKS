@@ -22,21 +22,20 @@ function prksBuildWikiWorkMap(works) {
     return map;
 }
 
-function prksSortWikiRows(rows) {
-    return rows.filter((row) => row.title)
-        .sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }));
-}
-
 /** Files for [[…]] autocomplete, by title, with what tells two files of one title apart. */
 function prksBuildWikiAutocompleteWorkList(works) {
-    return prksSortWikiRows((works || []).map((w) => ({
-        id: w.id,
-        title: String(w.title || '').trim(),
-        author: String(w.linked_authors || w.author_text || w.primary_editor || '').trim(),
-        year: String(w.year || w.published_date || '').trim().slice(0, 4),
-        folderId: w.folder_id || '',
-        opened: String(w.last_opened_at || ''),
-    })));
+    const rows = (works || [])
+        .map((w) => ({
+            id: w.id,
+            title: String(w.title || '').trim(),
+            author: String(w.linked_authors || w.author_text || w.primary_editor || '').trim(),
+            year: String(w.year || w.published_date || '').trim().slice(0, 4),
+            folderId: w.folder_id || '',
+            opened: String(w.last_opened_at || ''),
+        }))
+        .filter((w) => w.title);
+    rows.sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }));
+    return rows;
 }
 
 /** People by display name, by last name and by id, for `[[…]]` links; each name lists every Person that has it. */
@@ -56,9 +55,8 @@ function prksBuildWikiPersonMap(persons) {
 
 /** Sorted list of { id, title, person } rows for [[…]] autocomplete. */
 function prksBuildWikiAutocompletePersonList(persons) {
-    return prksSortWikiRows((persons || []).map((p) => ({
-        id: p.id, title: String(personDisplayName(p) || '').trim(), person: true,
-    })));
+    return prksBuildWikiAutocompleteWorkList((persons || []).map((p) => ({ id: p.id, title: personDisplayName(p) })))
+        .map((row) => Object.assign(row, { person: true }));
 }
 
 const PRKS_WIKI_HINT_MAX = 50;
@@ -649,12 +647,15 @@ function prksGetWikiLinkAutocompleteContext(cm) {
     return { from, to, query };
 }
 
-/** Without a query: the files opened last, before the others. */
+/** The files opened last, before the others. */
+function prksWikiRowsByLastOpened(rows) {
+    const opened = (row) => row.opened || '';
+    return rows.slice().sort((a, b) => (opened(a) < opened(b) ? 1 : opened(a) > opened(b) ? -1 : 0));
+}
+
 function prksFilterWorksForWikiHint(rows, query) {
     const key = query.trim() ? prksNameFilterKey(query) : '';
-    const opened = (row) => row.opened || '';
-    const ordered = key ? rows : rows.slice().sort((a, b) => (opened(a) < opened(b) ? 1 : opened(a) > opened(b) ? -1 : 0));
-    return prksRankNameMatches(ordered, key, PRKS_WIKI_HINT_MAX, (work) => work.title);
+    return prksRankNameMatches(rows, key, PRKS_WIKI_HINT_MAX, (work) => work.title);
 }
 
 /**
@@ -741,7 +742,7 @@ function prksWikiLinkHint(cm) {
     const own = notes && notes.workId;
     const rows = (prksHintResource(cm, 'wikiWorkList') || []).filter((row) => row.id !== own)
         .concat(prksHintResource(cm, 'wikiPersonList') || []);
-    const matches = prksFilterWorksForWikiHint(rows, ctx.query);
+    const matches = prksFilterWorksForWikiHint(ctx.query.trim() ? rows : prksWikiRowsByLastOpened(rows), ctx.query);
     if (!matches.length) return null;
     const folders = prksWikiFolderNames(cm);
     return prksNoteHints(cm, ctx, matches.map((row) => ({

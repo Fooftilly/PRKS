@@ -71,10 +71,16 @@ describe('registerPagePrint', () => {
     expect(root.querySelector('.work-print')?.textContent).not.toContain('Research Notes')
   })
 
-  it('prints every other page as its own content', () => {
+  it.each(['dark', undefined])('prints every other page as its own content, light in the theme %s', (theme) => {
+    const { dataset } = document.documentElement
+    if (theme) dataset.theme = theme
     window.dispatchEvent(new Event('beforeprint'))
     expect(printing()).toBe('page')
+    expect(dataset.theme).toBe('light')
     expect(root.childElementCount).toBe(0)
+    window.dispatchEvent(new Event('afterprint'))
+    expect(dataset.theme).toBe(theme)
+    delete dataset.theme
   })
 
   it('leaves an open dialog alone', () => {

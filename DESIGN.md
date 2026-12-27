@@ -792,7 +792,7 @@ Tiling:
 
 ### Print
 
-Paper gets the content of the focused page and nothing of the app: no navigation, tabs, toolbars, buttons or fields. The content runs over as many sheets as it needs, in the light tokens also when the app is dark. A Work prints its title, a source line (authors, year, where it was published) and its whole Research Notes, saved or not, without the PDF. An open dialog prints as it is on the screen.
+Paper gets the content of the focused page and nothing of the app: no navigation, tabs, toolbars, buttons or fields. The content runs over as many sheets as it needs, in the light theme also when the app is dark. A Work prints its title, a source line (authors, year, where it was published) and its whole Research Notes, saved or not, without the PDF. An open dialog prints as it is on the screen.
 
 A new control that is not a `button`, a form field, a `nav` or a `toolbar` MUST be added to the print rules in `style.css`.
 

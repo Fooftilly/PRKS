@@ -54,22 +54,29 @@ function printedWork(page: PrintedPage, work: PrksWorkCardWork): HTMLElement {
 /**
  * Paper gets the content of the focused page (the print rules of `style.css`
  * apply while `data-prks-print` is set), and for a Work its title, source and
- * whole notes in place of the reader and the editor. An open dialog prints as
- * it is on the screen: it can hold what must be kept, such as recovery codes.
+ * whole notes in place of the reader and the editor, all in the light theme.
+ * An open dialog prints as it is on the screen: it can hold what must be kept,
+ * such as recovery codes.
  */
 export function registerPagePrint(host: Window): void {
-  const { documentElement } = host.document
+  const { dataset } = host.document.documentElement
   let printed: HTMLElement | null = null
+  let theme: string | undefined
   const clear = () => {
+    if (dataset.prksPrint == null) return
     printed?.remove()
     printed = null
-    delete documentElement.dataset.prksPrint
+    delete dataset.prksPrint
+    if (theme == null) delete dataset.theme
+    else dataset.theme = theme
   }
   host.addEventListener('beforeprint', () => {
     clear()
     const page = host.prksGetFocusedTabContext?.() as PrintedPage | null | undefined
     if (!page?.root || host.document.querySelector('.modal:not(.hidden)')) return
-    documentElement.dataset.prksPrint = 'page'
+    dataset.prksPrint = 'page'
+    theme = dataset.theme
+    dataset.theme = 'light'
     const work = page.root.querySelector('.work-detail') ? page.getEntity?.('work') as PrksWorkCardWork | null : null
     if (!work) return
     printed = printedWork(page, work)
