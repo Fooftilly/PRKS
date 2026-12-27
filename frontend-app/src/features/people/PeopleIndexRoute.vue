@@ -2,7 +2,7 @@
 import { t } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
 import { roleLabel } from '../../domain/labels'
-import { computed, inject } from 'vue'
+import { computed, inject, useId } from 'vue'
 import PrksPageState from '../../components/PrksPageState.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import { matchingExcerpt } from '../../research-index/matchingExcerpt'
@@ -22,6 +22,7 @@ const props = defineProps<{
 }>()
 
 const intents = inject(peopleIntentsKey)
+const listId = useId()
 const query = useStoredFilter(PEOPLE_LIBRARY_FILTER_KEY)
 
 const unavailable = computed(() => props.projection.availability === 'unavailable')
@@ -164,6 +165,7 @@ function openRow(event: MouseEvent, id: string): void {
                 :href="rowHref(person.id)"
                 :data-prks-route="rowHref(person.id)"
                 data-prks-middleclick-nav="1"
+                :aria-describedby="alias || about || person.groups.length || roles.length ? `${listId}-${person.id}` : undefined"
                 @click="openRow($event, person.id)"
                 @keydown.enter.prevent="activateRouteLink"
               >
@@ -175,7 +177,7 @@ function openRow(event: MouseEvent, id: string): void {
                   <span v-if="person.lifespan" class="prks-people-list__lifespan">{{ person.lifespan }}</span>
                 </span>
               </a>
-              <div v-if="alias || about || person.groups.length || roles.length" class="prks-people-list__details">
+              <div v-if="alias || about || person.groups.length || roles.length" :id="`${listId}-${person.id}`" class="prks-people-list__details">
                 <p v-if="alias" class="meta-row">{{ t('aliases.matchedAlias', { alias }) }}</p>
                 <p v-if="about" class="meta-row" :class="{ 'person-card-about': !excerpt }">{{ about }}</p>
                 <p

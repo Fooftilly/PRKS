@@ -293,6 +293,25 @@ describe('PrksWorkCard preview', () => {
     expect(openModal).toHaveBeenLastCalledWith('work-preview-modal', { returnFocus: link.element })
   })
 
+  it('names the link by its title and describes it with the facts on the card, each once', async () => {
+    vi.stubGlobal('prksDocTypeBadgeHtml', (type: string) => `<span>${type}</span>`)
+    const wrapper = mount(PrksWorkCard, {
+      attachTo: document.body,
+      props: {
+        work: { ...work, status: 'Planned', doc_type: 'article', year: '1986', author_text: 'Frank Jackson' },
+        options: { subtitle: 'Position on page 3' },
+      },
+    })
+    const link = wrapper.get('.work-card__link')
+    const described = () => (link.attributes('aria-describedby') ?? '').split(' ')
+      .map((id) => document.getElementById(id)?.textContent?.trim())
+    expect(link.attributes('aria-label')).toBe('Paper')
+    expect(described()).toEqual(['Author: Frank Jackson · 1986', 'Planned', 'article', 'Position on page 3'])
+    await wrapper.setProps({ work: { id: 'W-P', title: 'Paper' }, options: { hideDocTypeBadge: true } })
+    expect(link.attributes('aria-describedby')).toBeUndefined()
+    wrapper.unmount()
+  })
+
   it('opens nothing under the pointer, in Select mode, or for a failed thumbnail', async () => {
     const openModal = stubPreview(true)
     const wrapper = mount(PrksWorkCard, { props: { work } })
