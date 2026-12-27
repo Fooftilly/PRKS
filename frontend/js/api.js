@@ -882,8 +882,11 @@ async function createFolder(title, description = '', options = {}) {
  * revisions projection, and the difference is measured against what the caller
  * was SHOWING. Sending every field would let one syncing field refuse the whole
  * form.
+ *
+ * `shown` is what the editor opened on. A field that holds another value by now
+ * throws `changed_elsewhere` with that value as `current`.
  */
-async function patchFolder(folderId, updates) {
+async function patchFolder(folderId, updates, options) {
     const draft = {};
     Object.keys(updates || {}).forEach(function (field) {
         if ((PRKS_FOLDER_FIELDS || []).indexOf(field) === -1) return;
@@ -901,11 +904,28 @@ async function patchFolder(folderId, updates) {
         err.prksFolderUnavailable = true;
         throw err;
     }
+    const shown = (options && options.shown) || {};
+    const pending = prksPendingFolderFieldValues(ops, folderId);
+    for (const field of Object.keys(draft)) {
+        const current = pending.has(field) ? pending.get(field) : base[field].value;
+        if (typeof shown[field] === 'string' && shown[field] !== current && draft[field] !== current) {
+            throw Object.assign(new Error(prksI18n.t('folders.edit.changedElsewhere', { current: current })),
+                { code: 'changed_elsewhere', field: field, current: current });
+        }
+    }
     const changes = prksDirtyFolderFields(folderId, draft, base, ops);
     if (!Object.keys(changes).length) return;
+    const expected = {};
+    Object.keys(changes).filter(field => typeof shown[field] === 'string').forEach(function (field) {
+        const own = ops.find(op => op && op.operation === 'SET_FOLDER_FIELD' && op.entity_id === folderId &&
+            op.payload.field === field && op.status !== 'acknowledged');
+        expected[field] = own ? own.op_id : null;
+    });
     try {
-        await prksSaveFolderFieldsDurably(folderId, changes, base);
+        await prksSaveFolderFieldsDurably(folderId, changes, base, expected);
     } catch (error) {
+        // Another tab changed the queued edit since `ops` was read: measure again.
+        if (error && error.prksBusyForeign) return patchFolder(folderId, updates, options);
         throw new Error(prksFolderSaveMessage(error, 'localSave.folder.failed.save'));
     }
 }

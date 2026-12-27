@@ -1803,7 +1803,7 @@ class FolderPanelFilingTests(_BrowserE2E):
             for route in held:
                 route.continue_()
 
-    def test_work_folder_enter_creates_the_typed_folder_when_nothing_matches(self):
+    def test_work_folder_enter_creates_only_with_the_create_row_marked(self):
         server, page, _collector = self._start_app(seed_fn=self._seed_filing)
         page.evaluate("id => { void prksNavigate('#/works/' + id) }", server.ids["work_a"])
         page.locator("#prks-work-folder-edit-btn").click()
@@ -1811,6 +1811,12 @@ class FolderPanelFilingTests(_BrowserE2E):
         page.wait_for_function("() => !!document.getElementById('prks-work-folder-search')?.oninput")
         search.fill("Tidal channels")
         page.locator("#prks-work-folder-results .result-item--create", has_text="Tidal channels").wait_for()
+        search.press("Enter")
+        page.locator("#prks-work-folder-status", has_text="No folder has this name.").wait_for()
+        self.assertEqual(search.input_value(), "Tidal channels")
+        self.assertEqual(page.evaluate("""async () => (await prksReadDurableOperations() || [])
+            .filter(op => op.operation === 'CREATE_FOLDER').length"""), 0)
+        search.press("ArrowDown")
         search.press("Enter")
         wait_for_async(
             page,
@@ -1820,7 +1826,7 @@ class FolderPanelFilingTests(_BrowserE2E):
                 return folders.find(f => f.id === work.folder_id)?.title === 'Tidal channels';
             }""",
             arg=server.ids["work_a"],
-            message="Enter did not file the Work in the new folder",
+            message="the marked create row did not file the Work in the new folder",
         )
 
     def test_work_folder_enter_picks_the_empty_uncategorized_folder_the_library_hides(self):
@@ -1865,6 +1871,7 @@ class FolderPanelFilingTests(_BrowserE2E):
             page.wait_for_function("() => !!document.getElementById('prks-work-folder-search')?.oninput")
             search.fill("Uncategorized")
             page.locator("#prks-work-folder-results .result-item--create", has_text="Uncategorized").wait_for()
+            search.press("ArrowDown")
             search.press("Enter")
             folder_id = wait_for_async(
                 page,
@@ -1985,6 +1992,7 @@ class FolderPanelFilingTests(_BrowserE2E):
         search = page.locator("#prks-work-folder-search")
         search.fill("Tidal channels")
         page.locator("#prks-work-folder-results .result-item--create").wait_for()
+        search.press("ArrowDown")
         search.press("Enter")
         page.locator("#prks-work-folder-status", has_text="Folder created. Could not set it.").wait_for()
         created = page.evaluate("() => window.__creates")
@@ -2177,6 +2185,7 @@ class FolderPanelFilingTests(_BrowserE2E):
             search = page.locator("#prks-work-folder-search")
             search.fill("Tidal")
             page.locator("#prks-work-folder-results .result-item--create").wait_for()
+            search.press("ArrowDown")
             search.press("Enter")
             page.wait_for_function("() => typeof window.__releaseObserved === 'function'")
             refused = page.evaluate(
@@ -2260,6 +2269,7 @@ class FolderPanelFilingTests(_BrowserE2E):
             search = page.locator("#prks-work-folder-search")
             search.fill("Tidal")
             page.locator("#prks-work-folder-results .result-item--create").wait_for()
+            search.press("ArrowDown")
             search.press("Enter")
             page.wait_for_function("() => typeof window.__releaseObserved === 'function'")
             # The next fresh catalogue read fails.
@@ -2340,6 +2350,7 @@ class FolderPanelFilingTests(_BrowserE2E):
         search = page.locator("#prks-work-folder-search")
         search.fill("Tidal channels")
         page.locator("#prks-work-folder-results .result-item--create").wait_for()
+        search.press("ArrowDown")
         search.press("Enter")
         page.wait_for_function("() => typeof window.__releaseWork === 'function'")
         edit.click()
@@ -2436,6 +2447,7 @@ class FolderPanelFilingTests(_BrowserE2E):
             search = page.locator("#prks-work-folder-search")
             search.fill("Tidal")
             page.locator("#prks-work-folder-results .result-item--create").wait_for()
+            search.press("ArrowDown")
             search.press("Enter")
             status = page.locator("#prks-work-folder-status")
             status.filter(has_text="Folder created. Could not set it.").wait_for()
@@ -2489,6 +2501,7 @@ class FolderPanelFilingTests(_BrowserE2E):
         search = page.locator("#prks-work-folder-search")
         search.fill("Tidal channels")
         page.locator("#prks-work-folder-results .result-item--create").wait_for()
+        search.press("ArrowDown")
         search.press("Enter")
         page.wait_for_function("() => typeof window.__releaseCreate === 'function'")
         old_search = search.element_handle()
@@ -2536,6 +2549,7 @@ class FolderPanelFilingTests(_BrowserE2E):
         search = page.locator("#prks-work-folder-search")
         search.fill("Tidal channels")
         page.locator("#prks-work-folder-results .result-item--create").wait_for()
+        search.press("ArrowDown")
         search.press("Enter")
         page.wait_for_function("() => typeof window.__releaseObserved === 'function'")
         old_search = search.element_handle()
@@ -2567,6 +2581,7 @@ class FolderPanelFilingTests(_BrowserE2E):
         search = page.locator("#prks-work-folder-search")
         search.fill("Tidal channels")
         page.locator("#prks-work-folder-results .result-item--create").wait_for()
+        search.press("ArrowDown")
         search.press("Enter")
         page.wait_for_function("() => typeof window.__releaseCreate === 'function'")
         page.evaluate("() => window.__releaseCreate()")
@@ -2612,6 +2627,7 @@ class FolderPanelFilingTests(_BrowserE2E):
         search.fill("Tidal channels")
         results = page.locator("#prks-work-folder-results")
         results.locator(".result-item--create").wait_for()
+        search.press("ArrowDown")
         search.press("Enter")
         search.press("ArrowDown")
         results.locator(".result-item--create").wait_for()
