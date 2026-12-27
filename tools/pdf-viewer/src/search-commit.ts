@@ -92,7 +92,10 @@ export type PdfSearchSession = {
  * the scan ends. EmbedPDF makes the first hit active but leaves the camera
  * alone, so the count reads 1 of N and Next goes to the second.
  */
-export function searchCommitScope(session: PdfSearchSession): PdfSearchCommitScope {
+export function searchCommitScope(
+    session: PdfSearchSession,
+    reveal: (move: () => void) => void = (move) => move(),
+): PdfSearchCommitScope {
     return {
         searchAllPages: (query) => {
             const text = query.trim();
@@ -106,13 +109,13 @@ export function searchCommitScope(session: PdfSearchSession): PdfSearchCommitSco
                     const stop = session.onActiveHitChanged(({ hit }) => {
                         if (shown || !hit) return;
                         shown = true;
-                        session.revealActiveHit();
+                        reveal(() => session.revealActiveHit());
                     });
                     try {
                         const result = await session.search({ text });
                         if (result.status !== 'complete' || result.hitCount <= 0) return;
-                        if (session.getActiveHitIndex() < 0) session.goToHit(0);
-                        else if (!shown) session.revealActiveHit();
+                        if (session.getActiveHitIndex() < 0) reveal(() => void session.goToHit(0));
+                        else if (!shown) reveal(() => session.revealActiveHit());
                     } finally {
                         stop();
                     }

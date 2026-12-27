@@ -116,6 +116,7 @@
     "manageRelationships": "Manage relationships",
     "tags": "Tags",
     "manageTags": "Manage tags",
+    "missingText": "Scan without text. Search does not find its content.",
     "more": "More",
     "mergeTitle": "Merge this file into another one",
     "merge": "Merge into…",

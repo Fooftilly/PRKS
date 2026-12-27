@@ -33717,6 +33717,11 @@
             ],
             "title": "File Size Bytes"
           },
+          "pdf_without_text": {
+            "description": "True when PRKS read the managed PDF and found no text, as in a scan; false until it was read.",
+            "title": "Pdf Without Text",
+            "type": "boolean"
+          },
           "source_kind": {
             "anyOf": [
               {
@@ -34116,6 +34121,7 @@
           "private_notes",
           "file_path",
           "file_size_bytes",
+          "pdf_without_text",
           "source_kind",
           "source_url",
           "source_mime",
