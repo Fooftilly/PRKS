@@ -16,6 +16,11 @@ export function sameSpelling(a: string, b: string): boolean {
   return window.prksSameSpelling(a, b)
 }
 
+/** Matched rows with the names spelled as typed first. */
+export function spelledFirst<T>(rows: T[], query: string, nameOf: (row: T) => string): T[] {
+  return window.prksSpelledFirst(rows, query, nameOf)
+}
+
 export function indexName(name: string, aliases: readonly string[]) {
   return {
     nameKey: nameFilterKey(name),
