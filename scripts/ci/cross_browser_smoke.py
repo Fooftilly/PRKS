@@ -452,6 +452,7 @@ def password_session(browser, origin: str, passkey, *, engine: str) -> None:
             raise AssertionError("page did not bind the signed-in account")
 
         stage = "sign_out"
+        page.locator("#prks-account-btn").click()
         page.locator("#prks-sign-out-btn").click()
         page.locator("#prks-sign-in").wait_for(state="visible", timeout=20000)
         if page.evaluate(_SERVER_SESSION) != 401:

@@ -24,26 +24,7 @@ const PEOPLE_SHORTCUT_LABEL: Record<PeopleRole, PlainMessageKey> = {
   Afterword: 'shell.nav.roleShortcut.afterword',
 }
 
-export const LIBRARY_LINKS: readonly NavLinkItem[] = [
-  { href: '#/folders', labelKey: 'shell.nav.folders', icon: 'folder' },
-  { href: '#/recent', labelKey: 'shell.nav.recent', icon: 'clock' },
-  { href: '#/views', labelKey: 'shell.nav.savedViews', icon: 'bookmark' },
-  { href: '#/types', labelKey: 'shell.nav.fileTypes', icon: 'library' },
-  { href: '#/playlists', labelKey: 'shell.nav.playlists', icon: 'clapperboard' },
-]
-
-export const RESEARCH_LINKS: readonly NavLinkItem[] = [
-  { href: '#/concepts', labelKey: 'shell.nav.concepts', icon: 'network' },
-  { href: '#/positions', labelKey: 'shell.nav.positions', icon: 'flag' },
-  { href: '#/arguments', labelKey: 'shell.nav.arguments', icon: 'messages-square' },
-  { href: '#/graph', labelKey: 'shell.nav.graph', icon: 'share-2' },
-]
-
-export const ORGANIZE_LINKS: readonly NavLinkItem[] = [
-  { href: '#/tags', labelKey: 'shell.nav.tags', icon: 'tags' },
-  { href: '#/publishers', labelKey: 'shell.nav.publishers', icon: 'building-2' },
-]
-
+export const RECENT_LINK: NavLinkItem = { href: '#/recent', labelKey: 'shell.nav.recent', icon: 'clock' }
 export const PROCESSING_LINK: NavLinkItem = {
   href: '#/processing-files',
   labelKey: 'shell.nav.processing',
@@ -51,8 +32,42 @@ export const PROCESSING_LINK: NavLinkItem = {
 }
 
 export const PROJECTS_LINK: NavLinkItem = { href: '#/projects', labelKey: 'shell.nav.projects', icon: 'telescope' }
+const GRAPH_LINK: NavLinkItem = { href: '#/graph', labelKey: 'shell.nav.graph', icon: 'share-2' }
 
+export const RESEARCH_LINKS: readonly NavLinkItem[] = [
+  PROJECTS_LINK,
+  { href: '#/concepts', labelKey: 'shell.nav.concepts', icon: 'network' },
+  { href: '#/positions', labelKey: 'shell.nav.positions', icon: 'flag' },
+  { href: '#/arguments', labelKey: 'shell.nav.arguments', icon: 'messages-square' },
+  GRAPH_LINK,
+]
+
+const FOLDERS_LINK: NavLinkItem = { href: '#/folders', labelKey: 'shell.nav.folders', icon: 'folder' }
 export const PEOPLE_INDEX: NavLinkItem = { href: '#/people', labelKey: 'shell.nav.people', icon: 'users' }
+const TAGS_LINK: NavLinkItem = { href: '#/tags', labelKey: 'shell.nav.tags', icon: 'tags' }
+const SAVED_VIEWS_LINK: NavLinkItem = { href: '#/views', labelKey: 'shell.nav.savedViews', icon: 'bookmark' }
+
+export const LIBRARY_LINKS: readonly NavLinkItem[] = [
+  FOLDERS_LINK,
+  PEOPLE_INDEX,
+  { href: '#/playlists', labelKey: 'shell.nav.playlists', icon: 'clapperboard' },
+  TAGS_LINK,
+  { href: '#/publishers', labelKey: 'shell.nav.publishers', icon: 'building-2' },
+  { href: '#/types', labelKey: 'shell.nav.fileTypes', icon: 'library' },
+  SAVED_VIEWS_LINK,
+]
+
+/** The rail shows the most used destinations, in the order of the sidebar. */
+export const RAIL_LINKS: readonly NavLinkItem[] = [
+  RECENT_LINK,
+  PROCESSING_LINK,
+  PROJECTS_LINK,
+  GRAPH_LINK,
+  FOLDERS_LINK,
+  PEOPLE_INDEX,
+  TAGS_LINK,
+  SAVED_VIEWS_LINK,
+]
 
 export const GROUP_LINK: NavLinkItem = { href: '#/people/groups', labelKey: 'shell.nav.groups', icon: 'folders' }
 
@@ -76,15 +91,13 @@ export function progressLinks(): NavLinkItem[] {
 
 export function allNavTargets(): NavTarget[] {
   return [
-    ...LIBRARY_LINKS,
-    PROJECTS_LINK,
-    PEOPLE_INDEX,
-    ...peopleRoleLinks(),
-    GROUP_LINK,
-    ...RESEARCH_LINKS,
-    ...ORGANIZE_LINKS,
+    RECENT_LINK,
     ...progressLinks(),
     PROCESSING_LINK,
+    ...RESEARCH_LINKS,
+    ...LIBRARY_LINKS,
+    ...peopleRoleLinks(),
+    GROUP_LINK,
   ]
 }
 

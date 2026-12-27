@@ -64,7 +64,15 @@
     --surface-inset: #eef2f6;
     --surface-selected: color-mix(in srgb, var(--accent) 12%, var(--surface));
     --card-bg: var(--surface);
-    --sidebar-bg: #f8fafc;
+    --panel-bg: #f8fafc;
+    --nav-bg: #1e293b;
+    --nav-text: #f8fafc;
+    --nav-text-secondary: #cbd5e1;
+    --nav-text-tertiary: #a8b8cc;
+    --nav-border: #475569;
+    --nav-hover: #2a374b;
+    --nav-selected: #3b4a61;
+    --nav-focus-ring: #c7d2fe;
     --text-primary: #1e293b;
     --text-secondary: #475569;
     --text-tertiary: #586880;
@@ -176,7 +184,15 @@
         --surface-muted: #131d2b;
         --surface-inset: #101827;
         --surface-selected: color-mix(in srgb, var(--accent) 16%, var(--surface));
-        --sidebar-bg: #17212e;
+        --panel-bg: #17212e;
+        --nav-bg: var(--panel-bg);
+        --nav-text: var(--text-primary);
+        --nav-text-secondary: var(--text-secondary);
+        --nav-text-tertiary: var(--text-tertiary);
+        --nav-border: var(--border);
+        --nav-hover: var(--surface-muted);
+        --nav-selected: var(--surface-selected);
+        --nav-focus-ring: var(--focus-ring);
         --text-primary: #f9fafb;
         --text-secondary: #acbdd1;
         --text-tertiary: #98a9bf;
@@ -206,7 +222,15 @@
     --surface-muted: #131d2b;
     --surface-inset: #101827;
     --surface-selected: color-mix(in srgb, var(--accent) 16%, var(--surface));
-    --sidebar-bg: #17212e;
+    --panel-bg: #17212e;
+    --nav-bg: var(--panel-bg);
+    --nav-text: var(--text-primary);
+    --nav-text-secondary: var(--text-secondary);
+    --nav-text-tertiary: var(--text-tertiary);
+    --nav-border: var(--border);
+    --nav-hover: var(--surface-muted);
+    --nav-selected: var(--surface-selected);
+    --nav-focus-ring: var(--focus-ring);
     --text-primary: #f9fafb;
     --text-secondary: #acbdd1;
     --text-tertiary: #98a9bf;
@@ -1134,6 +1158,14 @@ body {
 .prks-workspace-menu__item:focus-visible {
     outline: 2px solid var(--focus-ring);
     outline-offset: -2px;
+}
+
+.prks-workspace-menu__heading {
+    padding: var(--space-xs) var(--space-md);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--text-secondary);
+    font-size: var(--text-xs);
 }
 
 .prks-workspace-menu__icon {
@@ -3110,8 +3142,6 @@ body.prks-workspace-dragging * {
     flex: 0 0 72px;
     flex-direction: column;
     overflow-y: auto;
-    background: var(--text-primary);
-    color: var(--surface);
     padding-block: var(--space-sm);
 }
 
@@ -3133,9 +3163,14 @@ body.prks-workspace-dragging * {
     border: 0;
 }
 
-.prks-quick-nav > :is([aria-current], :hover, :focus-visible) {
-    background: color-mix(in srgb, currentColor 15%, transparent);
+.prks-quick-nav > :is(:hover, :focus-visible) {
+    background: var(--surface-muted);
     color: inherit;
+}
+
+.prks-quick-nav > [aria-current] {
+    background: var(--surface-selected);
+    font-weight: var(--weight-semibold);
 }
 
 #prks-ribbon-new-file {
@@ -3172,8 +3207,6 @@ body.prks-workspace-dragging * {
         z-index: var(--z-toolbar);
         flex-direction: row;
         padding: 0 0 env(safe-area-inset-bottom, 0px);
-        background: var(--surface);
-        color: var(--text-secondary);
         border-top: 1px solid var(--border);
     }
 
@@ -3201,13 +3234,6 @@ body.prks-workspace-dragging * {
         font-size: var(--text-md);
     }
 
-    .prks-quick-nav > a[aria-current] {
-        color: var(--accent-text);
-        background: var(--surface-selected);
-    }
-
-    .prks-quick-nav > .rail-only.prks-btn,
-    .prks-quick-nav > a.rail-only,
     body.prks-bulk-selection-active #app-container .prks-quick-nav {
         display: none;
     }
@@ -3223,7 +3249,7 @@ body.prks-workspace-dragging * {
         :is(.prks-btn, .prks-input, .prks-filter-toggle, .prks-settings-nav__item, .prks-segmented__btn),
     .page-header__actions .prks-btn,
     .research-entity__section-head-actions .prks-btn,
-    #prks-create-menu .prks-workspace-menu__item,
+    :is(#prks-create-menu, #prks-account-menu) .prks-workspace-menu__item,
     .work-browse-mode .prks-segmented--normal,
     .work-browse-mode .prks-segmented--normal .prks-segmented__btn {
         min-height: 44px;
@@ -3231,9 +3257,24 @@ body.prks-workspace-dragging * {
 }
 
 /* Sidebar */
+/* The navigation is dark in the light theme too: the shared text, border and
+   state tokens take their navigation values inside it. */
+#sidebar,
+.prks-quick-nav {
+    --text-primary: var(--nav-text);
+    --text-secondary: var(--nav-text-secondary);
+    --text-tertiary: var(--nav-text-tertiary);
+    --accent-text: var(--nav-text);
+    --border: var(--nav-border);
+    --surface-muted: var(--nav-hover);
+    --surface-selected: var(--nav-selected);
+    --focus-ring: var(--nav-focus-ring);
+    background: var(--nav-bg);
+    color: var(--nav-text);
+}
+
 #sidebar {
     width: 250px;
-    background-color: var(--sidebar-bg);
     border-right: 1px solid var(--border);
     display: flex;
     flex-direction: column;
@@ -3293,8 +3334,6 @@ body.prks-workspace-dragging * {
     overflow-x: hidden;
 }
 
-#app-container.app-container--tiled #sidebar .nav-menu > li.nav-disclosure--section-break,
-#app-container.app-container--tiled #sidebar .nav-menu > li.sidebar-nav-section-break,
 #app-container.app-container--tiled #sidebar .nav-menu > li.nav-section:not(:first-child) {
     margin-top: var(--space-sm);
     padding-top: var(--space-sm);
@@ -3319,7 +3358,6 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar {
     min-width: 250px;
     margin-right: -196px;
     padding: var(--space-md) var(--space-sm);
-    background: var(--sidebar-bg);
     border-right: 1px solid var(--border);
 }
 
@@ -3407,7 +3445,8 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     font-size: var(--text-2xs);
 }
 
-.sidebar-header h2 {
+.sidebar-header .sidebar-brand__name {
+    color: var(--text-primary);
     font-size: var(--text-lg);
     font-weight: var(--weight-bold);
     line-height: 1.1;
@@ -3473,18 +3512,18 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     color: var(--text-primary);
 }
 
-.nav-link.active,
-.nav-link[aria-current="page"] {
-    background-color: var(--surface-selected);
-    color: var(--text-primary);
-    font-weight: 600;
-}
-
 .nav-link.nav-link--sub {
     padding-left: 16px;
     font-size: var(--text-xs);
     font-weight: 450;
     margin-bottom: 1px;
+}
+
+.nav-link.active,
+.nav-link[aria-current="page"] {
+    background-color: var(--surface-selected);
+    color: var(--text-primary);
+    font-weight: 600;
 }
 
 .nav-disclosure {
@@ -3503,19 +3542,6 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
 .nav-disclosure__link {
     flex: 1 1 auto;
     min-width: 0;
-    margin-bottom: 2px;
-}
-
-.nav-disclosure__label {
-    flex: 1 1 auto;
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: var(--space-sm);
-    padding: 7px var(--space-md);
-    color: var(--text-primary);
-    font-size: var(--text-sm);
-    font-weight: 500;
     margin-bottom: 2px;
 }
 
@@ -3541,7 +3567,6 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     background: var(--surface-muted);
     color: var(--accent-text);
     border-color: var(--border);
-    outline: none;
 }
 
 .nav-disclosure__chevron,
@@ -3564,33 +3589,27 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     display: none !important;
 }
 
-/* Research/Progress have no useful top-level landing page, so the whole row
-   is one native button rather than a link + separate chevron hit target. */
+/* Progress has no landing page, so the whole row is one native button rather
+   than a link and a separate chevron hit target. Its chevron stands under the
+   People one: the same inset as a glyph centred in that 28px button. */
 .nav-disclosure__toggle--full {
     flex: 1 1 auto;
     width: 100%;
-    height: auto;
-    justify-content: flex-start;
-    text-align: left;
-    gap: var(--space-sm);
-    padding: 7px var(--space-md);
-    margin: 0 0 2px 0;
-    font-size: var(--text-sm);
-    font-weight: 500;
+    border: 0;
+    padding-inline-end: var(--space-sm);
+    background: transparent;
     font-family: inherit;
-    color: var(--text-primary);
+    line-height: inherit;
+    text-align: start;
+    cursor: pointer;
 }
 
-.nav-disclosure__toggle--full .nav-disclosure__chevron {
-    margin-left: auto;
+.nav-disclosure__toggle--full .nav-link__label {
+    flex: 1 1 auto;
 }
 
-.nav-disclosure__toggle--full:hover,
-.nav-disclosure__toggle--full:focus-visible {
-    background: var(--surface-muted);
-    color: var(--accent-text);
-    border-color: transparent;
-    outline: none;
+.nav-disclosure__toggle--full > :last-child {
+    display: inline-flex;
 }
 
 /* Restrained top-level indicator for a family whose current route is active
@@ -3600,21 +3619,6 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     color: var(--text-primary);
     font-weight: 600;
     background: var(--surface-selected);
-}
-
-/* Sidebar category separators — applied directly to the top-level disclosure
-   row now that the redundant standalone section headings are gone. */
-.nav-menu > li.nav-disclosure--section-break {
-    margin-top: var(--space-xs);
-    padding-top: var(--space-xs);
-}
-
-/* Files for Processing — separate from My Progress status filters */
-.nav-menu > li.sidebar-nav-section-break {
-    border-top: 1px solid var(--border);
-    margin-top: var(--space-lg);
-    padding-top: var(--space-md);
-    list-style: none;
 }
 
 .tag-cloud {
@@ -4768,31 +4772,13 @@ a.tag {
     border: 0;
 }
 
-.sidebar-progress-block {
-    list-style: none;
-    margin: 0;
-    padding: 0 2px 0 4px;
-}
-
-.progress-legend {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-}
-.progress-legend li {
-    margin: 0;
-}
-
-/* Align with Library / Recent: same row height and label style as .nav-link */
-.nav-link.progress-filter {
-    display: flex;
-    align-items: center;
-    gap: var(--space-sm);
-    text-transform: none;
-    font-weight: 500;
-}
-.nav-link.progress-filter .nav-link__icon {
-    flex-shrink: 0;
+/* The status borders are for light surfaces; the dark bar needs their lighter steps. */
+#sidebar {
+    --status-not-started-border: #94a3b8;
+    --status-planned-border: #a78bfa;
+    --status-progress-border: #facc15;
+    --status-completed-border: #4ade80;
+    --status-paused-border: #f87171;
 }
 
 /* Sidebar progress: icon style + same status colors as segmented controls */
@@ -8408,7 +8394,7 @@ button.prks-folder-nav__crumb:focus-visible {
 #right-panel {
     width: 338px;
     flex-shrink: 0;
-    background-color: var(--sidebar-bg);
+    background-color: var(--panel-bg);
     border-left: 1px solid var(--border);
     display: flex;
     flex-direction: column;
@@ -15989,7 +15975,7 @@ a.prks-project-link__title:focus-visible {
 .prks-right-panel-open .person-sidebar-summary {
     padding: 0;
     border: 0;
-    background: var(--sidebar-bg);
+    background: var(--panel-bg);
 }
 .prks-right-panel-open .person-sidebar-summary .route-sidebar__link {
     position: sticky;
@@ -15997,7 +15983,7 @@ a.prks-project-link__title:focus-visible {
     z-index: 1;
     min-height: 44px;
     padding-inline-end: 44px;
-    background: var(--sidebar-bg);
+    background: var(--panel-bg);
     outline-offset: -2px;
 }
 @media (max-width: 900px), (any-pointer: coarse) {

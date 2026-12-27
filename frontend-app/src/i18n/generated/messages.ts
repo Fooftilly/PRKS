@@ -2761,6 +2761,9 @@ export interface MessageParams {
   'setup.unreachableBody': never
   'setup.unreachableTitle': never
   'setup.useFolder': never
+  'shell.account.label': never
+  'shell.account.settings': never
+  'shell.account.signedInAs': { name: string | number }
   'shell.brand.home': never
   'shell.brand.tagline': never
   'shell.brand.taglineSecond': never
@@ -2785,7 +2788,7 @@ export interface MessageParams {
   'shell.nav.groups': never
   'shell.nav.hidePeople': never
   'shell.nav.library': never
-  'shell.nav.organize': never
+  'shell.nav.now': never
   'shell.nav.people': never
   'shell.nav.playlists': never
   'shell.nav.positions': never

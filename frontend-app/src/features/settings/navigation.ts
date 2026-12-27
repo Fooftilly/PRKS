@@ -90,10 +90,14 @@ export function activateSettingsCategory(
 /** A shared device's sign-out started outside Settings (#1784); the Account section runs it and clears this. */
 export const settingsSignOutRequested = ref(false)
 
-/** Opens Settings on Account and starts the sign-out there, where unsent work is shown first. */
-export function openSettingsToSignOut(): void {
+export function openSettingsToAccount(): void {
   settingsActiveCategory.value = 'account'
   window.openModal?.('settings-modal')
+}
+
+/** Opens Settings on Account and starts the sign-out there, where unsent work is shown first. */
+export function openSettingsToSignOut(): void {
+  openSettingsToAccount()
   // Set after the open, so the open's reset of a pending question runs first.
   settingsSignOutRequested.value = true
 }
