@@ -39,6 +39,7 @@ from backend.api_contract.annotations import (
     AnnotationsState,
     Materialization,
     MaterializationStale,
+    PdfRepaired,
     PdfWritten,
 )
 from backend.api_contract.operation import BINARY, PDF, Operation, Param, body, error, ok
@@ -160,11 +161,13 @@ def post_pdf(req: Request) -> Response:
     ``materialized_annotation_set_revision`` query parameter the bytes are
     the viewer's rendered annotations and mark the Work materialized: the
     ``source_sha256`` parameter then names the document it rendered.
-    Without it they replace the Work's PDF.
+    Without it they replace the Work's PDF. With ``first=true`` they become
+    the PDF of a Work that has no file, and never replace one.
     """
     from backend.domain.annotations import annotation_commands
     from backend.domain.objects.ingest import PdfBodyRefused, pdf_body_writer
     from backend.domain.page_labels.rules import PageLabelsRefused
+    from backend.domain.works.commands import WORK_HAS_FILE
     from backend.pdf.pdf_materialization import DOCUMENT_REPLACED_CODE, STALE_CODE
 
     query = parse_qs(req.query_string, keep_blank_values=True)
@@ -177,6 +180,9 @@ def post_pdf(req: Request) -> Response:
     keep = query.get("keep_page_labels", ["false"])
     if keep not in (["true"], ["false"]):
         return json_response(req, 400, {"error": "keep_page_labels is true or false"})
+    first = query.get("first", ["false"])
+    if first not in (["true"], ["false"]) or (first == ["true"] and (source is not None or "keep_page_labels" in query)):
+        return json_response(req, 400, {"error": "first is true or false, and stands alone"})
     try:
         content_length = pdf_content_length(req)
     except PdfHeadRefused as refused:
@@ -187,7 +193,9 @@ def post_pdf(req: Request) -> Response:
     previous_timeout = req.body.gettimeout()
     try:
         write = pdf_body_writer(TimedBody(req.body, content_length), content_length, MAX_PDF_BYTES)
-        if claimed_set_rev is None or source is None:
+        if first == ["true"]:
+            result = annotation_commands.add_pdf(database, ctx, objects(req), work_id, write)
+        elif claimed_set_rev is None or source is None:
             result = annotation_commands.replace_pdf(database, ctx, objects(req), work_id, write,
                                                      keep_page_labels=keep == ["true"])
         else:
@@ -210,6 +218,8 @@ def post_pdf(req: Request) -> Response:
     except PageLabelsRefused as e:
         return json_response(req, 400, {"error": str(e), "code": e.code})
     except ValueError as e:
+        if str(e) == WORK_HAS_FILE:
+            return json_response(req, 409, {"error": "The Work has a file already.", "code": WORK_HAS_FILE})
         if str(e) in (STALE_CODE, DOCUMENT_REPLACED_CODE):
             return json_response(req, 409, stale_materialization_body(
                 annotation_commands.materialization(database, ctx, work_id), str(e)))
@@ -217,6 +227,25 @@ def post_pdf(req: Request) -> Response:
     finally:
         req.body.settimeout(previous_timeout)
     return json_response(req, 200, {**result, "status": "success"})
+
+
+def repair_pdf(req: Request) -> Response:
+    """``POST /api/works/{id}/pdf/repair``: show a repaired copy, and keep the uploaded file as its source."""
+    from backend.domain.annotations import annotation_commands
+    from backend.pdf.pdf_materialization import DOCUMENT_REPLACED_CODE
+    from backend.pdf.pdf_repair import NotRepairable
+
+    try:
+        result = annotation_commands.repair_pdf(*req.actor, objects(req), req.params["work_id"])
+    except LookupError:
+        return json_response(req, 404, {"error": "Work has no managed PDF"})
+    except NotRepairable:
+        return json_response(req, 422, {"error": "No page of this PDF can be read.", "code": "PDF_NOT_REPAIRABLE"})
+    except ValueError as e:
+        if str(e) != DOCUMENT_REPLACED_CODE:
+            raise
+        return json_response(req, 409, {"error": "The Work's document was replaced.", "code": str(e)})
+    return json_response(req, 200, result)
 
 
 def replace_all(req: Request) -> Response:
@@ -296,19 +325,31 @@ ROUTES = (
          409: error("The bytes are known stale (ANNOTATION_MATERIALIZATION_STALE), or the Work's document was "
                     "replaced since the viewer loaded it (ANNOTATION_DOCUMENT_REPLACED).")},
         request=body(AdoptRequest))),
+    route("POST", _WORK + "/pdf/repair", repair_pdf, outcome=Outcome.IDEMPOTENT, cost=Cost.RENDER, contract=Operation(
+        "repairWorkPdf", "Replace a damaged PDF with a readable copy", _TAG,
+        {200: ok(PdfRepaired, "Repaired: what the Asset now holds, and the number of pages in it."),
+         404: error("No such Work, or it has no managed PDF."),
+         409: error("The Work's document was replaced meanwhile (ANNOTATION_DOCUMENT_REPLACED)."),
+         422: error("No page can be read; the Work keeps its file (PDF_NOT_REPAIRABLE)."),
+         503: error("No document child could start in time (DOCUMENT_PROCESSING_BUSY, with Retry-After), or this "
+                    "server cannot read documents (DOCUMENT_PROCESSING_UNAVAILABLE).")},
+        request=body({"type": "object"}, "A JSON object, ignored; may be left out.", required=False),
+        description="The copy holds each page whose content can still be read. The uploaded file stays as the "
+                    "source of the copy, and annotations and page labels stay.")),
     route("POST", _WORK + "/pdf", post_pdf, Body.STREAM, outcome=Outcome.UNPROTECTED, cost=Cost.RENDER, contract=Operation(
-        "writeWorkPdf", "Replace a Work's PDF, or store its annotated rendering", _TAG,
+        "writeWorkPdf", "Add or replace a Work's PDF, or store its annotated rendering", _TAG,
         {200: ok(PdfWritten, "Stored; what the Asset now holds."),
          400: error("An invalid materialization revision, a materialization revision or a source_sha256 "
                     "without the other, a keep_page_labels that is not true or false, a bad "
                     "Content-Length (invalid_request), a body shorter than Content-Length "
                     "(PDF_UPLOAD_INCOMPLETE), or a mapping to keep for a file that cannot be read as a PDF "
                     "(PAGE_LABELS_UNREADABLE)."),
-         404: error("No such Work, or it has no managed PDF."),
+         404: error("No such Work, or, without first, it has no managed PDF."),
          408: error("The body stalled for 30 seconds, or did not arrive within 60 seconds plus its length at "
                     "256 KiB/s (PDF_UPLOAD_TIMEOUT)."),
          409: ok(MaterializationStale, "The claimed set revision is not the current one, or the "
-                                       "Work's document was replaced since the viewer loaded it."),
+                                       "Work's document was replaced since the viewer loaded it; or, with "
+                                       "first, the Work has a file already (WORK_HAS_FILE)."),
          411: error("No Content-Length (PDF_LENGTH_REQUIRED)."),
          413: error("Larger than the upload limit (PDF_UPLOAD_TOO_LARGE)."),
          415: error("Not sent as application/pdf (unsupported_media_type), or the body does not start with "
@@ -328,6 +369,9 @@ ROUTES = (
                       description="On a replacement: keep the user's page-label mapping for the new document, "
                                   "without the ranges it has no page for. Left out or false: the mapping is "
                                   "dropped and the new document shows its own labels."),
+                Param("first", schema={"type": "boolean", "default": False},
+                      description="True: the Work has no file yet and gets this one. Its details, notes and links "
+                                  "stay. A file that is there is never replaced (WORK_HAS_FILE)."),
                 Param("Content-Length", "header", {"type": "integer", "minimum": 5}, required=True)),
         description="The body is the PDF. Any answer sent before the whole body was read carries "
                     "`Connection: close`.")),

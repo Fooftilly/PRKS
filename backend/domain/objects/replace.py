@@ -79,6 +79,10 @@ _LOCATORS: LiteralString = """
 SELECT storage_locator, source_locator FROM prks.assets
 WHERE library_id = %(library_id)s AND id = %(asset_id)s
 """
+_PRISTINE: LiteralString = """
+SELECT coalesce(source_locator, storage_locator) AS name, ingest_sha256 FROM prks.assets
+WHERE library_id = %(library_id)s AND id = %(asset_id)s
+"""
 _HAS_ANNOTATIONS: LiteralString = """
 SELECT EXISTS (SELECT 1 FROM prks.annotations
                WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s) AS present
@@ -128,10 +132,26 @@ def _keys(written: IngestedPdf) -> list[StorageKey]:
     return sorted({written.source.key, written.working.key}, key=str)
 
 
-def _refuse(scope: LibraryScope, written: IngestedPdf, code: str) -> str:
+def refuse(scope: LibraryScope, written: IngestedPdf, code: str) -> str:
+    """``code``, with the keys of the refused upload claimed for cleanup."""
     for key in _keys(written):
         lifecycle.release(scope, key)
     return code
+
+
+def pristine(scope: LibraryScope, storage: StorageBackend, work_id: str) -> Union[lifecycle.StoredObject, str]:
+    """The uploaded bytes of the Work's PDF, or a refusal code; reads only."""
+    target = annotation_store.read_target(scope, work_id)
+    if target is None or target.asset_id is None:
+        return NOT_FOUND
+    row = scope.execute(_PRISTINE, {"asset_id": target.asset_id}).fetchone()
+    if row is None:  # pragma: no cover - read in the same snapshot
+        return NOT_FOUND
+    key = StorageKey(NAMESPACE_ASSET_OBJECTS, str(row["name"]))
+    info = storage.stat(key)
+    if info is None:
+        raise lifecycle.ObjectMissing()
+    return lifecycle.StoredObject(key, info.size, str(row["ingest_sha256"]), info.version)
 
 
 def commit(scope: LibraryScope, storage: StorageBackend, work_id: str, written: IngestedPdf, *,
@@ -148,10 +168,10 @@ def commit(scope: LibraryScope, storage: StorageBackend, work_id: str, written: 
     """
     target = annotation_store.lock_for_rewrite(scope, work_id)
     if target is None or target.asset_id is None:
-        return _refuse(scope, written, NOT_FOUND)
+        return refuse(scope, written, NOT_FOUND)
     asset_id = target.asset_id
     if keep_page_labels and new_labels is None and page_labels.keeps_mapping(scope, asset_id):
-        return _refuse(scope, written, UNREADABLE)
+        return refuse(scope, written, UNREADABLE)
     for obj in sorted({written.source, written.working}, key=lambda obj: str(obj.key)):
         lifecycle.adopt(scope, storage, obj)
     old = scope.execute(_LOCATORS, {"asset_id": asset_id}).fetchone()

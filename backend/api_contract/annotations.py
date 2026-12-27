@@ -169,6 +169,12 @@ class PdfMaterialized(_PdfWritten):
 PdfWritten = Union[PdfReplaced, PdfMaterialized]
 
 
+class PdfRepaired(PdfReplaced):
+    """``POST /api/works/{id}/pdf/repair``: the repaired copy the Work now shows."""
+
+    pages: int
+
+
 class MaterializationStale(BaseModel):
     """The claimed set revision is not the current one, or the rendered document was replaced."""
 

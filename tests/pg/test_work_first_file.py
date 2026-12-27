@@ -1,0 +1,194 @@
+"""A Work without a file gets one, and a damaged file gets a readable copy (#2202, #2312).
+
+``POST /api/works/{id}/pdf?first=true`` and an import of a processing item
+into a Work give the Work its PDF and keep everything else of it. Neither
+replaces a file that is there. ``POST /api/works/{id}/pdf/repair`` shows the
+pages that can still be read, and keeps the uploaded bytes.
+"""
+
+from __future__ import annotations
+
+import io
+import os
+from typing import Any, Optional
+from unittest import mock
+
+import pymupdf
+
+from backend.domain.entity_ids import generate
+from backend.domain.objects import lifecycle
+from backend.domain.objects.lifecycle import Settled
+from backend.domain.works import commands
+from backend.pdf import pdf_repair
+from backend.runtime import restricted_process
+from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, LocalFilesystemStorage
+from tests.narrowing import require
+from tests.pg.harness import fixture_rows
+from tests.pg.http_fixtures import Response
+from tests.pg.test_http_processing import ProcessingHttpTestCase
+from tests.pg.test_objects_replace import sha
+
+
+def pages(count: int) -> bytes:
+    with pymupdf.open() as document:
+        for number in range(count):
+            page = document.new_page()
+            for line in range(40):
+                page.insert_text((72, 72 + line * 15), f"Page {number + 1}, line {line + 1} of the text")
+        out = io.BytesIO()
+        document.save(out, deflate=True)
+        return out.getvalue()
+
+
+class FirstFileTestCase(ProcessingHttpTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        patched = mock.patch.dict(os.environ, {"PRKS_PDF_LINEARIZE": "0"})
+        patched.start()
+        self.addCleanup(patched.stop)
+
+    def work(self, **fields: Any) -> str:
+        body = self.send("POST", "/api/works", {"title": "From a citation list", "year": "1781", **fields})
+        self.assertEqual(body.status, 200, body.raw)
+        return str(body.body["id"])
+
+    def video(self) -> str:
+        return self.work(source_url="https://www.youtube.com/watch?v=dQw4w9WgXcQ", source_kind="video")
+
+    def add(self, work_id: str, data: bytes, query: str = "?first=true") -> Response:
+        return self.send("POST", f"/api/works/{work_id}/pdf{query}", data)
+
+    def detail(self, work_id: str) -> dict[str, Any]:
+        return self.ok(self.get(f"/api/works/{work_id}"))
+
+    def revision(self, work_id: str) -> Optional[int]:
+        rows = self.sql("SELECT revision FROM prks.entity_revisions WHERE scope_type = 'work-source'"
+                        " AND scope_id LIKE %s", (f"%{work_id}%",))
+        return rows[0]["revision"] if rows else None
+
+    def sql(self, query: Any, params: Any = None) -> list[Any]:
+        return fixture_rows(self.db, query, params)
+
+    def objects(self) -> LocalFilesystemStorage:
+        return LocalFilesystemStorage.for_config(require(self.app.storage))
+
+    def names(self) -> set[str]:
+        return {key.name for key in self.objects().iter_keys(NAMESPACE_ASSET_OBJECTS)}
+
+    def settle_all(self) -> Any:
+        return lifecycle.retry_claims(self.db, self.objects())
+
+    def shown(self, work_id: str) -> bytes:
+        return self.get(self.detail(work_id)["file_path"]).raw
+
+
+class AddPdfTests(FirstFileTestCase):
+    def test_a_work_without_a_file_gets_the_pdf_and_keeps_its_details(self) -> None:
+        work_id, data = self.work(), pages(2)
+        before = self.detail(work_id)
+        body = self.ok(self.add(work_id, data))
+        after = self.detail(work_id)
+        self.assertEqual((after["file_path"], self.shown(work_id)), (body["file_path"], data))
+        self.assertEqual([after[name] for name in ("title", "year", "text_content")],
+                         [before[name] for name in ("title", "year", "text_content")])
+        self.assertEqual(self.revision(work_id), 1)
+        self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.jobs WHERE kind = 'text.extract'")[0]["n"], 1)
+
+    def test_a_file_that_is_there_is_never_replaced(self) -> None:
+        work_id, first = self.work(), pages(1)
+        self.ok(self.add(work_id, first))
+        for holder in (work_id, self.video()):
+            before = self.detail(holder)
+            refused = self.add(holder, pages(3))
+            self.assertEqual((refused.status, refused.body["code"]), (409, "WORK_HAS_FILE"), refused.raw)
+            self.assertEqual(self.detail(holder), before)
+        self.assertEqual(self.shown(work_id), first)
+
+    def test_a_file_added_while_the_bytes_arrive_stays_and_the_late_one_is_removed(self) -> None:
+        work_id, first = self.work(), pages(1)
+        real = commands.refuse_file
+        calls: list[None] = []
+
+        def another_session(row: Any) -> Optional[str]:
+            found = real(row)
+            if not calls:
+                calls.append(None)
+                self.ok(self.add(work_id, first))
+            return found
+
+        with mock.patch.object(commands, "refuse_file", another_session):
+            late = self.add(work_id, pages(3))
+        self.assertEqual((late.status, late.body["code"]), (409, "WORK_HAS_FILE"), late.raw)
+        self.assertEqual(self.shown(work_id), first)
+        self.assertEqual(self.settle_all(), {Settled.REMOVED: 1})
+
+    def test_a_refused_upload_leaves_the_work_unchanged(self) -> None:
+        work_id = self.work()
+        before = self.detail(work_id)
+        for data, query, status in ((b"<html>not a pdf</html>", "?first=true", 415), (pages(1), "", 404),
+                                    (pages(1), "?first=yes", 400), (pages(1), "?first=true&keep_page_labels=true", 400)):
+            self.assertEqual(self.add(work_id, data, query).status, status, query)
+        self.assertEqual(self.add(generate("W"), pages(1)).status, 404)
+        self.assertEqual(self.detail(work_id), before)
+
+
+class ProcessingItemTests(FirstFileTestCase):
+    def import_into(self, item: dict[str, Any], work_id: str) -> Response:
+        return self.send("POST", f"/api/processing-items/{item['id']}/import", {"work_id": work_id})
+
+    def test_a_work_takes_the_file_of_a_processing_item_once(self) -> None:
+        work_id, data = self.work(), pages(2)
+        item = self.upload(data)
+        for _attempt in range(2):
+            body = self.ok(self.import_into(item, work_id))
+            self.assertEqual(body, {"item_id": item["id"], "work_id": work_id, "title": "From a citation list",
+                                    "created": False})
+        self.assertEqual((self.shown(work_id), self.detail(work_id)["year"]), (data, "1781"))
+        self.assertEqual(self.ok(self.get("/api/processing-items"))["items"], [])
+        self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.works")[0]["n"], 1)
+        self.refused(self.import_into(item, self.work()), 409, "PROCESSING_ITEM_IMPORTED")
+
+    def test_an_item_stays_in_the_queue_when_the_work_cannot_take_it(self) -> None:
+        item = self.upload(pages(1))
+        self.refused(self.import_into(item, self.video()), 409, "WORK_HAS_FILE")
+        self.refused(self.import_into(item, generate("W")), 409, "WORK_NOT_FOUND")
+        self.assertEqual([one["id"] for one in self.ok(self.get("/api/processing-items"))["items"]], [item["id"]])
+
+
+class RepairTests(FirstFileTestCase):
+    def repair(self, work_id: str) -> Response:
+        return self.send("POST", f"/api/works/{work_id}/pdf/repair", {})
+
+    def test_a_repaired_copy_is_shown_and_the_uploaded_file_stays(self) -> None:
+        whole = pages(12)
+        damaged = whole[:int(len(whole) * 0.66)]
+        work_id = self.work()
+        self.ok(self.add(work_id, damaged))
+        body = self.ok(self.repair(work_id))
+        self.assertTrue(0 < body["pages"] < 12, body)
+        with pymupdf.open(stream=self.shown(work_id), filetype="pdf") as copy:
+            self.assertEqual(copy.page_count, body["pages"])
+            for number in range(copy.page_count):
+                self.assertIn(f"Page {number + 1}, line 1 ", copy.load_page(number).get_text())
+        (asset,) = self.sql("SELECT source_locator, ingest_sha256 FROM prks.assets WHERE work_id = %s", (work_id,))
+        self.assertEqual(asset["ingest_sha256"], sha(damaged))
+        self.assertIn(asset["source_locator"], self.names())
+        self.settle_all()
+        self.assertIn(asset["source_locator"], self.names())
+
+    def test_a_file_without_a_readable_page_stays_as_it_is(self) -> None:
+        damaged = pages(12)[:400]
+        work_id = self.work()
+        self.ok(self.add(work_id, damaged))
+        before = self.detail(work_id)
+        refused = self.repair(work_id)
+        self.assertEqual((refused.status, refused.body.get("code")), (422, "PDF_NOT_REPAIRABLE"), refused.raw)
+        self.assertEqual((self.detail(work_id), self.shown(work_id)), (before, damaged))
+
+    def test_a_repair_needs_a_pdf_and_a_host_that_can_read_it(self) -> None:
+        self.assertEqual(self.repair(self.work()).status, 404)
+        work_id = self.work()
+        self.ok(self.add(work_id, pages(1)))
+        with mock.patch.object(pdf_repair.restricted_process, "run",
+                               return_value=restricted_process.Outcome("unconfined", {}, None, None)):
+            self.assertEqual(self.repair(work_id).status, 503)

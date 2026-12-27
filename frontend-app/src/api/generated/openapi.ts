@@ -2700,7 +2700,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Replace a Work's PDF, or store its annotated rendering
+         * Add or replace a Work's PDF, or store its annotated rendering
          * @description The body is the PDF. Any answer sent before the whole body was read carries `Connection: close`.
          */
         post: operations["writeWorkPdf"];
@@ -2723,6 +2723,28 @@ export interface paths {
         get: operations["getPdfMaterialization"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/works/{work_id}/pdf/repair": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Replace a damaged PDF with a readable copy
+         * @description The copy holds each page whose content can still be read. The uploaded file stays as the source of the copy, and annotations and page labels stay.
+         */
+        post: operations["repairWorkPdf"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5828,6 +5850,46 @@ export interface components {
             file_path: string;
             /** Materialized Pdf Annotation Revision */
             materialized_pdf_annotation_revision: number;
+            /**
+             * Pdf Missing Annotation Ids
+             * @description Annotations of the materialized set whose name the PDF bytes do not hold.
+             */
+            pdf_missing_annotation_ids: string[];
+            /** Stale */
+            stale: boolean;
+            /**
+             * Status
+             * @constant
+             */
+            status: "success";
+            /** Work Id */
+            work_id: string;
+        };
+        /** @description ``POST /api/works/{id}/pdf/repair``: the repaired copy the Work now shows. */
+        PdfRepaired: {
+            /** Byte Size */
+            byte_size: number;
+            /** Canonical Annotation Set Revision */
+            canonical_annotation_set_revision: number;
+            /**
+             * Content Sha256
+             * @description The stored working file (linearization may rewrite it).
+             */
+            content_sha256: string;
+            /**
+             * File Path
+             * @description ``/api/assets/<id>/content?v=<version>``.
+             */
+            file_path: string;
+            /**
+             * Ingest Sha256
+             * @description The bytes as uploaded.
+             */
+            ingest_sha256: string;
+            /** Materialized Pdf Annotation Revision */
+            materialized_pdf_annotation_revision: number;
+            /** Pages */
+            pages: number;
             /**
              * Pdf Missing Annotation Ids
              * @description Annotations of the materialized set whose name the PDF bytes do not hold.
@@ -9672,6 +9734,7 @@ export type PasswordSet = components['schemas']['PasswordSet'];
 export type PasswordSetupRequest = components['schemas']['PasswordSetupRequest'];
 export type PdfAnnotation = components['schemas']['PdfAnnotation'];
 export type PdfMaterialized = components['schemas']['PdfMaterialized'];
+export type PdfRepaired = components['schemas']['PdfRepaired'];
 export type PdfReplaced = components['schemas']['PdfReplaced'];
 export type PerformanceCounters = components['schemas']['PerformanceCounters'];
 export type PerformanceDiagnosticsReset = components['schemas']['PerformanceDiagnosticsReset'];
@@ -15803,6 +15866,8 @@ export interface operations {
                     tag_ids?: string[];
                     /** @description File the Work in this Folder ("": Uncategorized) instead of the draft's target; refused when the Folder is gone. */
                     target_folder_id?: string;
+                    /** @description Give the file to this Work, which has none, instead of making a new Work. Its details stay and the draft is dropped. */
+                    work_id?: string;
                 };
             };
         };
@@ -15845,7 +15910,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProcessingItemRefusal"];
                 };
             };
-            /** @description A deleted item (PROCESSING_ITEM_DELETED), an imported item whose Work was deleted (IMPORTED_WORK_DELETED), a chosen Folder that is gone (FOLDER_NOT_FOUND), a named Person or Tag whose role or link is gone (PERSON_NOT_FOUND, TAG_NOT_FOUND), a draft changed since the named revision (REVISION_CONFLICT), or missing bytes (PROCESSING_OBJECT_MISSING). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description A deleted item (PROCESSING_ITEM_DELETED), an imported item whose Work was deleted (IMPORTED_WORK_DELETED), a chosen Folder that is gone (FOLDER_NOT_FOUND), a named Person or Tag whose role or link is gone (PERSON_NOT_FOUND, TAG_NOT_FOUND), a chosen Work that is gone (WORK_NOT_FOUND) or has a file (WORK_HAS_FILE), an item that another Work got (PROCESSING_ITEM_IMPORTED), a draft changed since the named revision (REVISION_CONFLICT), or missing bytes (PROCESSING_OBJECT_MISSING). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -19323,6 +19388,8 @@ export interface operations {
     writeWorkPdf: {
         parameters: {
             query?: {
+                /** @description True: the Work has no file yet and gets this one. Its details, notes and links stay. A file that is there is never replaced (WORK_HAS_FILE). */
+                first?: boolean;
                 /** @description On a replacement: keep the user's page-label mapping for the new document, without the ranges it has no page for. Left out or false: the mapping is dropped and the new document shows its own labels. */
                 keep_page_labels?: boolean;
                 /** @description The set revision the bytes render: they are the viewer's annotated PDF. Left out: the bytes replace the Work's PDF. */
@@ -19366,7 +19433,7 @@ export interface operations {
             };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
-            /** @description No such Work, or it has no managed PDF. */
+            /** @description No such Work, or, without first, it has no managed PDF. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -19384,7 +19451,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
-            /** @description The claimed set revision is not the current one, or the Work's document was replaced since the viewer loaded it. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description The claimed set revision is not the current one, or the Work's document was replaced since the viewer loaded it; or, with first, the Work has a file already (WORK_HAS_FILE). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -19472,6 +19539,78 @@ export interface operations {
                 };
             };
             503: components["responses"]["Unavailable"];
+        };
+    };
+    repairWorkPdf: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        /** @description A JSON object, ignored; may be left out. Left out, the request still sends Content-Type: application/json (else 415). */
+        requestBody?: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Repaired: what the Asset now holds, and the number of pages in it. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PdfRepaired"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such Work, or it has no managed PDF. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The Work's document was replaced meanwhile (ANNOTATION_DOCUMENT_REPLACED). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            411: components["responses"]["LengthRequired"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            /** @description No page can be read; the Work keeps its file (PDF_NOT_REPAIRABLE). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description No document child could start in time (DOCUMENT_PROCESSING_BUSY, with Retry-After), or this server cannot read documents (DOCUMENT_PROCESSING_UNAVAILABLE). Also: The Library is unavailable or in maintenance (unavailable, MAINTENANCE). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
         };
     };
     getWorkPeopleState: {

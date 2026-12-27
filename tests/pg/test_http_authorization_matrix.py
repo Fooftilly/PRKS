@@ -91,6 +91,8 @@ ROWS: tuple[Row, ...] = (
         verify="note_saved"),
     Row("annotations", READ, "GET", "/api/works/{work}/annotations"),
     Row("annotations", EDIT, "POST", "/api/works/{work}/annotations", {"annotations_json": "[]", "canonical_annotation_set_revision": 0}),
+    # The matrix Work's PDF holds no page.
+    Row("annotations", EDIT, "POST", "/api/works/{work}/pdf/repair", {}, allowed=(422,)),
     Row("page_labels", READ, "GET", "/api/works/{work}/page-labels"),
     # One caller's save moves the revision, so the next caller's base is stale.
     Row("page_labels", EDIT, "PUT", "/api/works/{work}/page-labels",

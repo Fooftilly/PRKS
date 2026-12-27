@@ -76,6 +76,8 @@ _MESSAGES = {
     "FOLDER_NOT_FOUND": "The chosen folder no longer exists.",
     "PERSON_NOT_FOUND": "A person on this file no longer exists.",
     "TAG_NOT_FOUND": "A tag on this file no longer exists.",
+    "WORK_NOT_FOUND": "That file no longer exists.",
+    "WORK_HAS_FILE": "That file has a PDF or a video already.",
     "PROCESSING_NOT_A_PDF": "The upload is not a PDF.",
     "PROCESSING_UPLOAD_TOO_LARGE": "The upload is larger than the upload limit.",
     "PROCESSING_UPLOAD_INCOMPLETE": "The upload ended before Content-Length bytes.",
@@ -283,11 +285,14 @@ def import_one(req: Request) -> Response:
     tag_ids = req.data.get("tag_ids", [])
     if not isinstance(tag_ids, list) or not all(isinstance(one, str) for one in tag_ids):
         return _invalid(req, "tag_ids must be an array of Tag ids.")
+    into = req.data.get("work_id")
+    if into is not None and not isinstance(into, str):
+        return _invalid(req, "work_id must be a string.")
     revision = req.data.get("revision")
     if revision is not None and (isinstance(revision, bool) or not isinstance(revision, int) or revision < 0):
         return _invalid(req, "revision must be a non-negative integer.")
     chosen = imports.Chosen(revision, None if folder_id is None else folder_id.strip(), tuple(person_ids),
-                            tuple(tag_ids))
+                            tuple(tag_ids), into)
     library = _library(req)
     try:
         done = commands.import_one(library.database, req.ctx, _storage(library), _item_id(req), chosen)
@@ -408,6 +413,8 @@ ROUTES = (
          409: _refusal("A deleted item (PROCESSING_ITEM_DELETED), an imported item whose Work was deleted "
                        "(IMPORTED_WORK_DELETED), a chosen Folder that is gone (FOLDER_NOT_FOUND), a "
                        "named Person or Tag whose role or link is gone (PERSON_NOT_FOUND, TAG_NOT_FOUND), a "
+                       "chosen Work that is gone (WORK_NOT_FOUND) or has a file (WORK_HAS_FILE), an item that "
+                       "another Work got (PROCESSING_ITEM_IMPORTED), a "
                        "draft changed since the named revision (REVISION_CONFLICT), or missing bytes "
                        "(PROCESSING_OBJECT_MISSING).")},
         request=body({"type": "object", "properties": {"target_folder_id": {
@@ -418,7 +425,9 @@ ROUTES = (
             "type": "array", "items": {"type": "string"}, "description": "Tags the draft must still link; "
             "refused when a Tag was deleted."}, "revision": {
             "type": "integer", "minimum": 0, "description": "The draft revision the caller wrote; refused "
-            "when the draft changed since, also for an item imported from another revision."}}},
+            "when the draft changed since, also for an item imported from another revision."}, "work_id": {
+            "type": "string", "description": "Give the file to this Work, which has none, instead of making a "
+            "new Work. Its details stay and the draft is dropped."}}},
             "A JSON object; may be left out.", required=False),
         description="A retry of a finished import answers with the same Work and creates nothing.")),
 )
