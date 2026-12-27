@@ -208,7 +208,7 @@
         // more is sent from this page.
         if (deps.session && typeof deps.session.subscribe === 'function') {
             deps.session.subscribe(/** @param {PrksScopeEvent} event */ event => {
-                if (event && event.type === 'epoch') { void wake(); return; }
+                if (event && (event.type === 'epoch' || event.type === 'role')) { void wake(); return; }
                 if (!event || event.type !== 'retired') return;
                 hold(event.reason === 'logged_out' ? 'logged_out' : 'changed');
             });
@@ -222,6 +222,16 @@
             if (!latest || typeof store.advanceEpoch !== 'function') return;
             const moved = await store.advanceEpoch(latest);
             if (moved > 0) emit({ restored: moved });
+        }
+        /* A Reader sends nothing. What waits leaves the queue until the user,
+         * with a role that can edit, asks to send it. */
+        async function heldForRole() {
+            if (!deps.session || typeof deps.session.readOnly !== 'function' || !deps.session.readOnly()) return false;
+            if (typeof store.holdForRole === 'function') {
+                const moved = await store.holdForRole();
+                if (moved > 0) emit({ roleHeld: moved });
+            }
+            return true;
         }
         /** @param {PrksSyncSession} session */
         function retiredReason(session) {
@@ -496,6 +506,7 @@
             if (!recovered) await retireResidue();
             if (owner) await recoverLapsedClaims();
             else await resumeOrphans();
+            if (await heldForRole()) return;
             await repairTerminalConflictDependents();
             let answered = false;
             while (deps.online()) {
@@ -513,6 +524,7 @@
                 // Checked before the claim, so a held row's attempt count
                 // stays where it was.
                 if (!await sessionAllowsSend()) break;
+                if (await heldForRole()) break;
                 const priorAttempts = candidate.attempt_count || 0;
                 // The async IndexedDB inventory above may have begun while
                 // online and finished after a disconnection. Do not claim a
@@ -582,6 +594,10 @@
                         // Another epoch: the session names the Library's, and
                         // a newer one sends this row to review on the next pass.
                         if (heldBy === 'epoch' && await epochMoved(op)) continue;
+                        if (heldBy === 'refused' && deps.session) {
+                            await deps.session.verify();
+                            if (await heldForRole()) break;
+                        }
                         hold(heldBy);
                         break;
                     }

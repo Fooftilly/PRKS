@@ -2296,6 +2296,7 @@ function renderPrksPrivateNotesCard(entityType, entityId, initialText) {
                 rows="4"
                 maxlength="8000"
                 spellcheck="true"
+                ${typeof prksLibraryReadOnly === 'function' && prksLibraryReadOnly() ? 'readonly' : ''}
                 data-prks-notes-entity="${escapeHtml(entityType)}"
                 data-prks-notes-id="${escapeHtml(String(entityId))}"
                 data-i18n-attr="placeholder:work.surface.remindersPlaceholder"

@@ -144,9 +144,12 @@
                 const { linked_people: _links, ...card } = recent_item;
                 contexts.splice(1, 0, { recent_item: card });
             }
+            /* The server refuses an open from a Reader, so this device keeps it. */
+            const record = root.prksLibraryReadOnly && root.prksLibraryReadOnly()
+                ? sync.store.keepOpenedHere : sync.store.recordWorkOpened;
             for (const context of contexts) {
                 try {
-                    await sync.store.recordWorkOpened(work.id, at, context);
+                    await record(work.id, at, context);
                     break;
                 } catch (error) {
                     if (!context || !error || error.prksLocalStoreCode !== 'invalid_context') throw error;
@@ -160,6 +163,13 @@
             }
             return false;
         }
+    }
+
+    /** The server answered that it has no such Work: a Reader's own Recent entry goes with it. */
+    async function forgetOpened(workId) {
+        const store = root.prksSync && root.prksSync.store;
+        if (!store || typeof store.forgetOpenedHere !== 'function') return;
+        await store.forgetOpenedHere(workId).catch(() => undefined);
     }
 
     /* ---- sync handler ---- */
@@ -197,6 +207,7 @@
         prksRecentShowsOpen: showsOpen,
         prksRecentSnapshot: recentSnapshot,
         prksRecordWorkOpened: recordOpened,
+        prksForgetWorkOpened: forgetOpened,
         prksWorkOpenSyncHandler: handler,
     });
 })(typeof window === 'undefined' ? globalThis : window);

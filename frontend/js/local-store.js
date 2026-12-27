@@ -45,6 +45,13 @@
  * before the restore) records nothing: its writes are refused
  * `library_restored` until a reload.
  *
+ * Role. A Reader of the Library records no change: a write is refused
+ * `read_only`. Changes that wait when the account becomes a Reader leave the
+ * queue for `restored` too, marked `held_for: 'role'` (`holdForRole`). They
+ * return to the queue only when the user asks for it (`resumeHeld`), and only
+ * under the epoch they were made under. A Work a Reader opens is kept in
+ * metadata (`opened-here:<work id>`) for the Recent list of this device.
+ *
  * Milestone 2A: persistence foundation only. No mutation UI consumes this yet;
  * PRKS remains read-only while the server is unreachable.
  */
@@ -69,6 +76,10 @@
      * Value is `{ kind, op_id }` so retirement/conflict clears only the marker
      * that operation owns — CREATE ACK must not erase a later DELETE tombstone. */
     const META_WORK_LIFECYCLE_PREFIX = 'work-lifecycle:';
+    const META_OPENED_HERE_PREFIX = 'opened-here:';
+    /* The Recent list shows this many (PRKS_RECENT_OVERLAY_LIMIT). */
+    const OPENED_HERE_LIMIT = 30;
+    const HELD_FOR_ROLE = 'role';
     const WORK_LIFECYCLE_CREATE = 'create';
     const WORK_LIFECYCLE_DELETE = 'delete';
     const WORK_LIFECYCLE_KINDS = Object.freeze([WORK_LIFECYCLE_CREATE, WORK_LIFECYCLE_DELETE]);
@@ -1972,6 +1983,7 @@
             : options.dbName
                 ? function () { return '1'; }
                 : function () { return scope && typeof scope.pageEpoch === 'function' ? scope.pageEpoch() : null; };
+        const readOnly = function () { return !!scope && typeof scope.readOnly === 'function' && scope.readOnly(); };
 
         /** @type {Promise<IDBDatabase> | null} */
         let dbPromise = null;
@@ -2270,6 +2282,25 @@
                 }
                 await request(STORE_OPERATIONS, s => s.delete(row.op_id));
             }
+            const held = await request(STORE_RESTORED, s => s.getAll());
+            for (const row of (Array.isArray(held) ? held : [])) {
+                if (!row || row.held_for !== HELD_FOR_ROLE) continue;
+                const { held_for: _reason, held_at: _at, ...change } = row;
+                await request(STORE_RESTORED, s => s.put(Object.assign(change, {
+                    restored_at: at, superseded_by_epoch: epoch,
+                })));
+                kept += 1;
+            }
+            await dropOrphanLifecycleIn(request);
+            await request(STORE_METADATA, s => s.put({ key: META_LIBRARY_EPOCH, value: epoch }));
+            return kept;
+        }
+
+        /** Removes each Work lifecycle marker whose operation left the queue.
+         * @param {PrksStoreRequest} request
+         * @returns {Promise<void>}
+         */
+        async function dropOrphanLifecycleIn(request) {
             const meta = await request(STORE_METADATA, s => s.getAll());
             for (const entry of (Array.isArray(meta) ? meta : [])) {
                 if (entry && typeof entry.key === 'string' && entry.key.indexOf(META_WORK_LIFECYCLE_PREFIX) === 0) {
@@ -2279,8 +2310,115 @@
                     }
                 }
             }
-            await request(STORE_METADATA, s => s.put({ key: META_LIBRARY_EPOCH, value: epoch }));
-            return kept;
+        }
+
+        /**
+         * The account is a Reader now: every change that waits leaves the
+         * queue. A row a send holds stays until its answer or its lease ends.
+         * An open is not a change of the user's, so it is dropped.
+         * Resolves the number of changes held.
+         * @returns {Promise<number>}
+         */
+        function holdForRole() {
+            return runTransaction([STORE_OPERATIONS, STORE_METADATA, STORE_RESTORED], 'readwrite', async (request, setResult) => {
+                const at = nowIso();
+                const rows = await request(STORE_OPERATIONS, s => s.getAll());
+                let held = 0;
+                for (const row of (Array.isArray(rows) ? rows : [])) {
+                    if (!row || row.status === STATUS_ACKNOWLEDGED || row.status === STATUS_SYNCING) continue;
+                    if (row.operation !== 'MARK_WORK_OPENED') {
+                        await request(STORE_RESTORED, s => s.put(Object.assign({}, row, {
+                            held_for: HELD_FOR_ROLE, held_at: at,
+                        })));
+                        held += 1;
+                    }
+                    await request(STORE_OPERATIONS, s => s.delete(row.op_id));
+                }
+                await dropOrphanLifecycleIn(request);
+                setResult(held);
+            });
+        }
+
+        /**
+         * The user asked to send the changes held for the role. They return
+         * to the queue under their own ids and in their own order.
+         * Resolves the number of changes that returned.
+         * @returns {Promise<number>}
+         */
+        function resumeHeld() {
+            return runIntent(async (request, setResult) => {
+                const rows = await request(STORE_RESTORED, s => s.getAll());
+                let sent = 0;
+                for (const row of (Array.isArray(rows) ? rows : [])) {
+                    if (!row || row.held_for !== HELD_FOR_ROLE) continue;
+                    const { held_for: _reason, held_at: _at, ...change } = row;
+                    await request(STORE_OPERATIONS, s => s.put(Object.assign(change, { last_error: null })));
+                    await request(STORE_RESTORED, s => s.delete(row.op_id));
+                    if (change.operation === 'CREATE_WORK' && change.status !== STATUS_CONFLICT) {
+                        await putWorkLifecycleIn(request, change.entity_id, WORK_LIFECYCLE_CREATE, change.op_id);
+                    } else if (change.operation === 'DELETE_WORK' && change.status !== STATUS_CONFLICT) {
+                        await putWorkLifecycleIn(request, change.entity_id, WORK_LIFECYCLE_DELETE, change.op_id);
+                    }
+                    sent += 1;
+                }
+                setResult(sent);
+            });
+        }
+
+        /** Keeps one open per Work on this device, for a Reader.
+         * @param {string} workId
+         * @param {string} occurredAt
+         * @param {Readonly<Record<string, unknown>> | null} [localContext]
+         * @returns {Promise<boolean>}
+         */
+        function keepOpenedHere(workId, occurredAt, localContext) {
+            if (localContext != null && jsonByteLength(localContext) > 4096) {
+                return Promise.reject(localStoreError('invalid_context', 'Local context too large.'));
+            }
+            return runTransaction(STORE_METADATA, 'readwrite', async (request, setResult) => {
+                await request(STORE_METADATA, s => s.put({
+                    key: META_OPENED_HERE_PREFIX + workId,
+                    value: { work_id: workId, occurred_at: occurredAt, local_context: localContext || null },
+                }));
+                const meta = await request(STORE_METADATA, s => s.getAll());
+                const kept = openedHereOf(meta);
+                for (const open of kept.slice(OPENED_HERE_LIMIT)) {
+                    await request(STORE_METADATA, s => s.delete(META_OPENED_HERE_PREFIX + open.entity_id));
+                }
+                setResult(true);
+            });
+        }
+
+        /** The opens kept here as open events, latest first.
+         * @param {unknown} meta
+         */
+        function openedHereOf(meta) {
+            return (Array.isArray(meta) ? meta : [])
+                .filter(entry => entry && typeof entry.key === 'string' &&
+                    entry.key.indexOf(META_OPENED_HERE_PREFIX) === 0 && isPlainObject(entry.value))
+                .map(entry => ({
+                    operation: 'MARK_WORK_OPENED', entity_type: 'work', entity_id: String(entry.value.work_id),
+                    occurred_at: String(entry.value.occurred_at), local_context: entry.value.local_context,
+                }))
+                .sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at));
+        }
+
+        /** The Works a Reader opened on this device, as open events for the Recent list. */
+        function listOpenedHere() {
+            return runTransaction(STORE_METADATA, 'readonly', async (request, setResult) => {
+                setResult(openedHereOf(await request(STORE_METADATA, s => s.getAll())));
+            });
+        }
+
+        /** The server has no such Work any more: the Recent list must not name it.
+         * @param {string} workId
+         * @returns {Promise<boolean>}
+         */
+        function forgetOpenedHere(workId) {
+            return runTransaction(STORE_METADATA, 'readwrite', async (request, setResult) => {
+                await request(STORE_METADATA, s => s.delete(META_OPENED_HERE_PREFIX + workId));
+                setResult(true);
+            });
         }
 
         /**
@@ -2327,6 +2465,7 @@
             return runTransaction([STORE_OPERATIONS, STORE_METADATA, STORE_RESTORED], 'readwrite', async (request, setResult) => {
                 const epoch = epochOf(pageEpoch());
                 if (!epoch) throw localStoreError('unavailable', 'Sign in to keep changes on this device.');
+                if (readOnly()) throw localStoreError('read_only', 'You can only read this library.');
                 const stored = await storeEpochIn(request);
                 if (stored && compareEpochs(epoch, stored) < 0) {
                     throw localStoreError('library_restored',
@@ -8169,6 +8308,11 @@
             deleteAcknowledgedOperation: deleteAcknowledgedOperation,
             stats: stats,
             advanceEpoch: advanceEpoch,
+            holdForRole: holdForRole,
+            resumeHeld: resumeHeld,
+            keepOpenedHere: keepOpenedHere,
+            listOpenedHere: listOpenedHere,
+            forgetOpenedHere: forgetOpenedHere,
             libraryEpoch: libraryEpoch,
             listRestored: listRestored,
             discardRestored: discardRestored,

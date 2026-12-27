@@ -325,6 +325,102 @@ body {
     outline-offset: 2px;
 }
 
+/* Reader: the page offers no change of the Library. browser-scope.js sets the
+ * mark. A new control that changes the Library MUST carry `data-prks-edit`,
+ * or match a selector here; ReaderRoleTests walks the main pages. */
+[data-prks-read-only] :is(
+    [data-prks-edit],
+    [data-prks-role$="-mutation-control"],
+    [data-prks-role$="-edit-control"],
+    [data-prks-role$="-create-control"],
+    #prks-ribbon-create, .quick-new, .ribbon-shortcut,
+    [data-prks-action="work-details-mode"], .work-details-advanced, #prks-work-folder-edit-btn,
+    .annotation-row__edit-comment, .annotation-row__delete,
+    [data-prks-role="work-passage-region"], [data-prks-role="work-passage-move-links"],
+    nav a[href="#/processing-files"], #sidebar a[href="#/processing-files"],
+    .prks-folder-detail__delete, .doc-meta-card:has(> .card-heading-row > #prks-folder-library-edit-btn),
+    [data-publisher-alias-edit],
+    [data-prks-role="folder-library-new-folder"], [data-prks-role="folder-detail-new-folder"],
+    #prks-folder-parent-edit-btn, #prks-folder-library-edit-btn,
+    .person-sidebar__advanced, [data-prks-action="person-template"],
+    #prks-people-header-new, #prks-playlists-empty-new, [data-prks-role="new-work-from-recently-added"],
+    #prks-project-new, #prks-project-new-empty, #prks-project-delete, #prks-project-overview-edit, #prks-project-add-question,
+    #prks-project-add-problem, #prks-project-link-record, [data-order-questions],
+    [data-prks-role="project-link-remove"], [data-prks-role^="project-add-"],
+    button[data-prks-role^="project-question-"],
+    .prks-panel-tag-picker, .tag-add-field__caption, .work-tag-remove,
+    [data-tag-alias-edit], [data-tag-merge], .publishers-page__add,
+    [data-bulk-open]:not([data-bulk-open="cite"], [data-bulk-open="review"]),
+    #prks-save-view-btn, #prks-saved-view-edit, #prks-saved-view-delete, [data-sv-index-edit], [data-sv-index-delete],
+    #prks-playlists-header-new, #prks-create-playlist-btn, .route-sidebar__hint-btn, #prks-playlist-toggle-edit,
+    #prks-playlist-edit-btn, #prks-playlist-delete-btn,
+    .editor-toolbar > button:is(.bold, .italic, .heading, .quote, .unordered-list, .ordered-list, .link, .image,
+        .preview, .side-by-side, .prks-insert-concept, .prks-insert-argument, .prks-notes-more)
+) {
+    display: none !important;
+}
+
+/* An empty reminder card only invites typing. */
+[data-prks-read-only] .prks-private-notes-card:has(.prks-private-notes-input:placeholder-shown) {
+    display: none;
+}
+
+[data-prks-read-only] .prks-private-notes-input {
+    resize: vertical;
+    background: var(--surface);
+}
+
+.prks-library-role {
+    margin: 0;
+    display: flex;
+    gap: var(--space-xs);
+    align-items: center;
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+    white-space: nowrap;
+}
+
+.prks-library-role strong {
+    color: var(--text-primary);
+}
+
+.prks-library-role:not(:empty) {
+    padding-inline: var(--space-sm);
+}
+
+@media (max-width: 1100px) {
+    .prks-library-role__detail {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+}
+
+.prks-held-changes {
+    display: grid;
+    gap: var(--space-sm);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.prks-held-changes__row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-sm);
+    align-items: center;
+    padding-block: var(--space-sm);
+    border-bottom: 1px solid var(--border);
+}
+
+.prks-held-changes__what {
+    flex: 1 1 16rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
 /* 04 Layout primitives */
 .prks-stack {
     display: flex;
@@ -3076,7 +3172,7 @@ body.prks-workspace-dragging * {
     #prks-top-ribbon #prks-ribbon-new-file {
         min-height: 44px;
     }
-    #prks-top-ribbon { padding-block: 2px; }
+    #prks-top-ribbon { padding-block: 2px; min-height: 49px; box-sizing: border-box; }
     #prks-top-ribbon + .prks-workspace-tabs-shell { top: 49px; }
     #app-container > .prks-quick-nav { display: flex; }
 }

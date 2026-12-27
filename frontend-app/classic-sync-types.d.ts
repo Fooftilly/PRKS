@@ -90,6 +90,8 @@ interface PrksSyncStore {
   markDependentsFailed(opId: string): Promise<string[]>
   /** Resolves the number of operations moved to review. */
   advanceEpoch?(epoch: string): Promise<number>
+  /** The account is a Reader: resolves the number of changes taken out of the queue. */
+  holdForRole?(): Promise<number>
   resolveConflict?(
     opId: string,
     apply: boolean,
@@ -132,11 +134,12 @@ interface PrksSyncHandler {
 
 /** An event browser-scope.js announces to its subscribers. */
 interface PrksScopeEvent {
-  /** 'epoch', 'retired' or 'auth-mode'. */
+  /** 'epoch', 'retired', 'role' or 'auth-mode'. */
   readonly type?: string
   readonly reason?: string
   readonly epoch?: string
   readonly authMode?: string
+  readonly role?: string
 }
 
 /** The signed-in scope (browser-scope.js). */
@@ -148,6 +151,7 @@ interface PrksBrowserScope {
   isRetired(): boolean
   retiredReason(): string | null
   latestEpoch(): string | null
+  readOnly(): boolean
   pageEpoch(): string | null
   subscribe(fn: (event: PrksScopeEvent) => void): unknown
   dbName(kind: string): Promise<string | null>
@@ -155,7 +159,7 @@ interface PrksBrowserScope {
 
 /** The scope reads the sync runtime makes. Node tests leave out the optional ones. */
 type PrksSyncSession = Pick<PrksBrowserScope, 'resolve' | 'verify' | 'isRetired'> &
-  Partial<Pick<PrksBrowserScope, 'retiredReason' | 'latestEpoch' | 'subscribe'>>
+  Partial<Pick<PrksBrowserScope, 'retiredReason' | 'latestEpoch' | 'readOnly' | 'subscribe'>>
 
 /** What one tab tells the other tabs of its scope. */
 interface PrksSyncRelayEvent {
@@ -177,6 +181,8 @@ interface PrksSyncEvent extends PrksSyncRelayEvent {
   readonly refused?: PrksSyncOperation
   /** The number of operations moved to review by a newer Library epoch. */
   readonly restored?: number
+  /** The number of changes that left the queue because the account is a Reader. */
+  readonly roleHeld?: number
 }
 
 /** The part of a fetch Response the runtime reads. */

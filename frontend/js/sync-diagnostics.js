@@ -495,12 +495,20 @@
      */
     async function renderRestored(section, host, current) {
         if (typeof root.prksSync.store.listRestored !== 'function') return;
-        const restored = await root.prksSync.store.listRestored();
+        const kept = await root.prksSync.store.listRestored();
         // Read before a sign-out completed after it: shown to no one.
-        if (scopeRetired() || !current() || !restored.length) return;
+        if (scopeRetired() || !current()) return;
+        const forRole = kept.filter(op => op.held_for === 'role');
+        renderKept(section, host, kept.filter(op => op.held_for !== 'role'),
+            'sync.restored.heading', 'sync.restored.discardMessage');
+        renderKept(section, host, forRole, 'libraryRole.held.heading', 'libraryRole.held.discardMessage');
+    }
+
+    function renderKept(section, host, restored, headingKey, discardMessageKey) {
+        if (!restored.length) return;
         const heading = document.createElement('p');
         heading.dataset.prksRole = 'restored-changes-heading';
-        heading.textContent = root.prksI18n.t('sync.restored.heading', { count: restored.length });
+        heading.textContent = root.prksI18n.t(headingKey, { count: restored.length });
         section.appendChild(heading);
         for (const op of restored) {
             const row = document.createElement('p');
@@ -519,7 +527,7 @@
                 // This row may be the only copy of what was typed: never on one click.
                 const confirmed = typeof root.prksConfirmDestructive === 'function' && await root.prksConfirmDestructive({
                     title: root.prksI18n.t('sync.discardTitle'),
-                    message: root.prksI18n.t('sync.restored.discardMessage'),
+                    message: root.prksI18n.t(discardMessageKey),
                     confirmLabel: root.prksI18n.t('sync.discardConfirm'),
                 });
                 if (!confirmed) return;
@@ -536,6 +544,8 @@
             section.appendChild(row);
         }
     }
+
+    root.prksChangeText = copyableText;
 
     /** A refused change in the user's words: what it was, and why it was not saved. */
     /* A page lists several refusals, so one without a name keeps its id. */

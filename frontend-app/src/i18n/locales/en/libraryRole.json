@@ -1,0 +1,28 @@
+{
+  "reader": "Reader",
+  "readerDetail": "You can read, search and cite.",
+  "noImport": "Only the owner and Editors of this library can import files.",
+  "pdfReadOnly": "Read-only",
+  "noPassages": "No passages yet.",
+  "noTags": "No tags yet.",
+  "noPublishers": "No publisher groups yet.",
+  "notes": {
+    "notSaved": "This text is not saved, because you can only read this library.",
+    "copy": "Copy text"
+  },
+  "held": {
+    "open_one": "{{count}} change not sent",
+    "open_other": "{{count}} changes not sent",
+    "readerTitle": "Changes that were not sent",
+    "readerLede": "You can only read this library now, so these changes were not saved. They are kept only in this browser. Copy what you want to keep.",
+    "askTitle_one": "Send {{count}} change from before?",
+    "askTitle_other": "Send {{count}} changes from before?",
+    "askLede": "They were not sent while you could only read this library. Check them, then send or discard them.",
+    "send_one": "Send {{count}} change",
+    "send_other": "Send {{count}} changes",
+    "later": "Not now",
+    "sendFailed": "The changes could not be prepared for sending. Try again.",
+    "heading": "Changes that were not sent because you could only read this library ({{count}}).",
+    "discardMessage": "It was never sent. Discarding removes it from this browser for good. Copy its text first if you want to keep it."
+  }
+}

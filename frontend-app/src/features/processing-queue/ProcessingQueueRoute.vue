@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
+import { readOnly } from '../library-role/role'
 import ProcessingActivity from './ProcessingActivity.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
+import PrksState from '../../components/PrksState.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import type { ProcessingItem } from '../../api/processing-items'
 import type { ProcessingQueue, ProcessingQueueOption } from './queue'
@@ -216,7 +218,11 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="prks-processing-page" data-prks-processing-queue>
+  <div v-if="readOnly" class="prks-processing-page" data-prks-processing-queue>
+    <h2 class="prks-page-title" tabindex="-1" data-processing-heading>{{ t('processing.queue.title') }}</h2>
+    <PrksState kind="empty" data-prks-role="processing-read-only" :heading="t('libraryRole.reader')" :message="t('libraryRole.noImport')" />
+  </div>
+  <div v-else class="prks-processing-page" data-prks-processing-queue>
     <div
       class="prks-processing-drop"
       :class="{ 'prks-processing-drop--active': dragging }"

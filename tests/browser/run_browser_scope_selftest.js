@@ -1954,6 +1954,96 @@ async function testMirror() {
     }
 }
 
+/** The account's role: read with the session, kept for an offline start, and followed by the queue. */
+async function testRole() {
+    const as = (role) => Object.assign({}, SESSION_A, { auth_mode: 'loopback-owner', library: Object.assign({}, SESSION_A.library, { role }) });
+    const idb = createFakeIndexedDBFactory();
+    const answers = [ok(as('editor')), ok(as('editor')), ok(as('reader')), ok(as('reader')), ok(as('owner'))];
+    const page = scopeApi.createPrksBrowserScope({ indexedDB: idb, fetchImpl: sessionFetch(answers) });
+    const heard = [];
+    page.subscribe((e) => { if (e.type === 'role') heard.push(e.previous + '>' + e.role); });
+    await page.resolve();
+    record('the session names the role', page.role() === 'editor' && !page.readOnly());
+    await page.verify();
+    record('the same role again is no news', heard.length === 0);
+    await page.verify();
+    record('a changed role is announced once', page.readOnly() && heard.join() === 'editor>reader', heard.join());
+    const offlineStart = scopeApi.createPrksBrowserScope({ indexedDB: idb, fetchImpl: sessionFetch([offline()]) });
+    await offlineStart.resolve();
+    record('an offline start keeps the last confirmed role', offlineStart.readOnly());
+    page.noteRefusal();
+    await page.verify();
+    record('a Reader does not read the session again for a refusal', heard.length === 1, heard.join());
+
+    const prompted = scopeApi.createPrksBrowserScope({
+        indexedDB: createFakeIndexedDBFactory(), fetchImpl: sessionFetch([ok(as('editor')), ok(as('reader'))]),
+    });
+    await prompted.resolve();
+    const learned = new Promise((resolve) => { prompted.subscribe((e) => { if (e.type === 'role') resolve(e.role); }); });
+    prompted.noteRefusal();
+    record('a refused request makes the page read its role', (await learned) === 'reader');
+
+    const uuid = (() => { let n = 0; return () => '00000000-0000-4000-8000-' + String(++n).padStart(12, '0'); })();
+    const session = stubScope('R');
+    let reader = false;
+    session.readOnly = () => reader;
+    const store = createPrksLocalStore({ indexedDB: createFakeIndexedDBFactory(), uuid, scope: session });
+    const note = (text) => store.saveWorkNote('W-1', 'SET_WORK_PRIVATE_NOTE', text, { value: '', revision: 0 });
+    const handler = { isResult: (d) => d.code === 'ACKNOWLEDGED', reconcile: async () => true, terminal: () => ({}) };
+    const sent = [];
+    let demoteOnSend = true;
+    const runtime = createPrksSyncRuntime({
+        store, session, online: () => true, handlers: { SET_WORK_PRIVATE_NOTE: handler, MARK_WORK_OPENED: handler },
+        request: async (url, init) => {
+            const op = JSON.parse(init.body);
+            sent.push(op.op_id);
+            if (demoteOnSend) return json({ error: 'forbidden', code: 'forbidden' }, 403);
+            return json({ code: 'ACKNOWLEDGED', server_revision: 1 });
+        },
+    });
+    const events = [];
+    runtime.subscribe((e) => { if (e.roleHeld) events.push(e.roleHeld); });
+    const op = await note('Typed as an Editor');
+    await store.recordWorkOpened('W-1', '2026-10-31T09:00:00.000Z');
+    session.verify = async () => { reader = sent.length > 0; return 'same'; };
+    await runtime.wake();
+    const held = (await store.listRestored()).filter((r) => r.held_for === 'role');
+    record('a change refused for the role leaves the queue', (await store.listOperations()).length === 0
+        && held.length === 1 && held[0].op_id === op.op_id && held[0].payload.text === 'Typed as an Editor', JSON.stringify(held));
+    record('the page hears how many changes were held', events.join() === '1', events.join());
+    record('it is sent once, not retried', sent.length === 1, String(sent.length));
+    let refused = null;
+    try { await note('Typed as a Reader'); } catch (err) { refused = err.prksLocalStoreCode; }
+    record('a Reader records no change', refused === 'read_only' && (await store.listOperations()).length === 0, refused);
+
+    await store.keepOpenedHere('W-1', '2026-10-31T09:00:00.000Z', null);
+    await store.keepOpenedHere('W-2', '2026-10-31T10:00:00.000Z', null);
+    await store.keepOpenedHere('W-1', '2026-10-31T11:00:00.000Z', null);
+    record('a Reader keeps one open per Work on this device', (await store.listOpenedHere())
+        .map((r) => r.entity_id + '@' + r.occurred_at.slice(11, 13)).join() === 'W-1@11,W-2@10' &&
+        (await store.listOperations()).length === 0);
+    await store.forgetOpenedHere('W-2');
+    for (let i = 0; i < 31; i += 1) await store.keepOpenedHere('X-' + i, '2026-11-01T00:00:' + String(i).padStart(2, '0') + '.000Z', null);
+    const opened = await store.listOpenedHere();
+    record('it keeps the latest thirty', opened.length === 30 && opened[0].entity_id === 'X-30' && opened[29].entity_id === 'X-1');
+
+    demoteOnSend = false;
+    session.verify = async () => 'same';
+    reader = false;
+    await runtime.wake();
+    record('an Editor again: a held change waits for the answer', sent.length === 1 && (await store.listRestored()).length === 1);
+    record('sending returns it to the queue under its own id', (await store.resumeHeld()) === 1
+        && (await store.listOperations())[0].op_id === op.op_id && !('held_for' in (await store.listOperations())[0]));
+    await runtime.wake();
+    record('and the server gets it', sent.length === 2 && sent[1] === op.op_id && (await store.listOperations()).length === 0);
+
+    await note('Before a restore');
+    await store.holdForRole();
+    record('a held change of an older epoch joins the restored ones', (await store.advanceEpoch('2')) === 1
+        && (await store.listRestored()).every((r) => !r.held_for && r.superseded_by_epoch === '2'));
+    runtime.stop();
+}
+
 async function main() {
     await testResolve();
     await testBoundedRead();
@@ -1965,6 +2055,7 @@ async function main() {
     await testVerify();
     await testStores();
     await testHold();
+    await testRole();
     await testEpoch();
     await testWorker();
     await testWorkerBindings();

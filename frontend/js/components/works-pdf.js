@@ -1683,6 +1683,9 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                     : runtime.annotationDocumentAwaitsComment
                         ? 'work.annotations.documentReplacedComment'
                         : 'work.annotations.documentReplaced');
+            } else if (typeof prksLibraryReadOnly === 'function' && prksLibraryReadOnly()) {
+                tone = 'offline';
+                label = prksI18n.t('libraryRole.pdfReadOnly');
             } else if (runtime.annotationMutationReason === 'online_read_only') {
                 // The saved PDF lacks these whether or not this browser can write.
                 const lacking = window.prksPdfAnnotationsMissingFromPdf(runtime).length;
@@ -2228,6 +2231,8 @@ async function prksResolveAndApplyPdfCapability(ctx, runtime, work, call) {
     }
     return cap;
 }
+
+window.prksApplyPdfAnnotationCapability = prksApplyPdfAnnotationCapability;
 
 function prksCurrentPdfPageNumber(runtime) {
     const sess = runtime && runtime.pageSession;

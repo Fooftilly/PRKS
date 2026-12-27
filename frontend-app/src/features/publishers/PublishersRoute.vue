@@ -10,6 +10,7 @@ import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksState from '../../components/PrksState.vue'
 import { formatters, NO_TEXT, t, type LiveText } from '../../i18n'
 import { usePendingAction } from '../../route-surface/pending-action'
+import { readOnly } from '../library-role/role'
 import { registerPublishersAliasCloser } from './closers'
 import type { PublishersIntents } from './intents'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
@@ -309,7 +310,7 @@ onUnmounted(() => {
     </PrksState>
     <div v-if="loaded" id="publishers-page-cloud" class="publishers-page__list">
       <p v-if="!rows.length" class="tags-page__empty publishers-page__empty">
-        {{ t('publishers.empty') }}
+        {{ t(readOnly ? 'libraryRole.noPublishers' : 'publishers.empty') }}
       </p>
       <p v-else-if="!results.matches.length" class="publishers-page__empty">{{ aliasesOnly ? t('aliases.noMatches') : t('publishers.noMatches') }}</p>
       <div

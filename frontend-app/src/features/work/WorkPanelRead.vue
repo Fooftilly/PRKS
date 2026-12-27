@@ -4,6 +4,7 @@ import WorkPassagesSection from '../passages/WorkPassagesSection.vue'
 import { assetIdOf } from '../passages/model'
 import ProjectReferencesSection from '../projects/ProjectReferencesSection.vue'
 import { t } from '../../i18n'
+import { readOnly } from '../library-role/role'
 import I18nText from '../../i18n/I18nText'
 import { roleLabel, workStatusLabel } from '../../domain/labels'
 import { isWorkStatus } from '../../domain/work-status'
@@ -118,7 +119,9 @@ function publisherHref(value: string): string {
     <p class="card-title">{{ model.display.title }}</p>
     <div class="card-heading-row card-heading-row--wrap">
       <span class="meta-row">{{ t('work.panel.status') }}</span>
+      <span v-if="readOnly" class="status-badge" :class="statusClass(model.display.status)">{{ statusText(model.display.status) }}</span>
       <button
+        v-else
         type="button" class="prks-btn prks-btn--ghost prks-btn--sm work-status-shortcut"
         data-prks-action="work-details-mode" data-prks-action-arg="metadata" data-work-focus="status"
         :title="t('work.panel.editStatus')"

@@ -3985,7 +3985,8 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 // SITS, pending edits change what it SAYS. The opens come
                 // first, because they can add a row that has edits too.
                 const rows = base && typeof prksEffectiveRecent === 'function' && window.prksSync
-                    ? prksEffectiveRecent(base, await prksSync.store.listOperations()) : base;
+                    ? prksEffectiveRecent(base, (await prksSync.store.listOperations())
+                        .concat(await prksSync.store.listOpenedHere())) : base;
                 const works = prksEffectiveBrowseRows(rows, 'recent');
                 if (stale()) return;
                 if (!works) {
@@ -4497,6 +4498,10 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     : (!internalRefresh && !!offlineWork.value);
                 if (recordWorkOpen && offlineWork.value && typeof prksRecordWorkOpened === 'function') {
                     void prksRecordWorkOpened(offlineWork.value);
+                }
+                if (!offlineWork.value && offlineWork.source === 'server' &&
+                    typeof prksForgetWorkOpened === 'function') {
+                    void prksForgetWorkOpened(workId);
                 }
                 /* Where this file has been FILED and which PLAYLIST it is in,
                  * as the user last decided -- the acknowledged record plus any
