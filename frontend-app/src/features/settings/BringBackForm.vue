@@ -172,9 +172,10 @@ useDialogLifecycle({
           <component
             :is="entry.state === 'missing' ? 'label' : 'div'" class="bring-back__entry"
             :class="{ 'bring-back__entry--missing': entry.state === 'missing' }" :data-entry-state="entry.state"
+            :for="entry.state === 'missing' ? `prks-bring-back-${entryKey(entry)}` : undefined"
           >
             <input
-              v-if="entry.state === 'missing'" type="checkbox" :checked="chosen.has(entryKey(entry))"
+              v-if="entry.state === 'missing'" :id="`prks-bring-back-${entryKey(entry)}`" type="checkbox" :checked="chosen.has(entryKey(entry))"
               :disabled="busy" @change="toggle(entry)"
             >
             <span v-else class="bring-back__no-box" />

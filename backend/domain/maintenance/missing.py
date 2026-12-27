@@ -11,7 +11,7 @@ with the Library by id. Each selectable entry gets a state:
   that has to be unique; that entry stands for it.
 
 An entry *needs* the entries it names: a file its people, tags, folder and
-playlist; a folder its parent and tags; a concept its parents; an argument its
+playlist, and the concepts and arguments its Research Note links to; a folder its parent and tags; a concept its parents; an argument its
 targets and sources; a project what it links to. :func:`plan` closes a choice
 over the needs that are missing. A need that is merged or whose name is taken
 is replaced by the entry that stands for it.
@@ -30,6 +30,7 @@ from typing import Any, LiteralString, Optional
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.maintenance.archive import Archive, ArchiveRefused, BoundedReader
 from backend.domain.maintenance.format import IO_CHUNK_SIZE
+from backend.domain.research.research_markup import parse_research_markup
 
 WORK, FOLDER, PLAYLIST, PERSON, GROUP = "work", "folder", "playlist", "person", "person_group"
 CONCEPT, POSITION, ARGUMENT, PROJECT, TAG = "concept", "position", "argument", "project", "tag"
@@ -64,6 +65,9 @@ class Contents:
 
     entries: dict[Key, Entry] = field(default_factory=dict)
     needs: dict[Key, list[Key]] = field(default_factory=lambda: defaultdict(list))
+    # The concept names in a file's Research Note, and the concept that holds each key in the backup.
+    note_concepts: dict[Key, frozenset[str]] = field(default_factory=dict)
+    concept_keys: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -166,6 +170,15 @@ def read_contents(archive: Archive) -> Contents:
             found.needs[(PROJECT, project_id)].append((WORK, passage_works[passage_id]))
         if question_id in question_projects:
             found.needs[(PROJECT, project_id)].append((PROJECT, question_projects[question_id]))
+    for work_id, kind, body in rows(archive, "prks.work_notes", ("work_id", "kind", "body")):
+        if kind != "research":
+            continue
+        markup = parse_research_markup(body)
+        found.needs[(WORK, work_id)] += [(ARGUMENT, ref.argument_id) for ref in markup.argument_refs]
+        if markup.concept_refs:
+            found.note_concepts[(WORK, work_id)] = frozenset(ref.name for ref in markup.concept_refs)
+    for key_text, concept_id in rows(archive, "prks.concept_keys", ("key", "concept_id")):
+        found.concept_keys[key_text] = concept_id
     return found
 
 
@@ -210,7 +223,8 @@ def read_present(scope: LibraryScope, contents: Contents) -> Present:
     for row in scope.execute(_NAMES).fetchall():
         present.names[(row["kind"], row["parent_id"], row["key"])] = row["id"]
     names = sorted({entry.title for key, entry in contents.entries.items()
-                    if entry.kind in _UNIQUE_NAMES and key not in present.changed})
+                    if entry.kind in _UNIQUE_NAMES and key not in present.changed}
+                   .union(*(names for key, names in contents.note_concepts.items() if key not in present.changed)))
     for row in scope.execute(_NAME_KEYS, {"names": names}).fetchall():
         present.name_keys[row["name"]] = row["key"]
     return present
@@ -263,7 +277,10 @@ class Comparison:
             raise ArchiveRefused("not_a_backup", "This file is not a readable PRKS backup.") from None
 
     def missing_needs(self, key: Key) -> list[Key]:
-        return sorted({need for need in self._contents.needs.get(key, ())
+        concepts = (self._contents.concept_keys.get(self._present.name_keys.get(name, ""))
+                    for name in self._contents.note_concepts.get(key, ()))
+        needs = [*self._contents.needs.get(key, ()), *((CONCEPT, concept) for concept in concepts if concept)]
+        return sorted({need for need in needs
                        if need != key and need in self._contents.entries and self.resolve(need)[0] == MISSING})
 
     def listing(self) -> list[dict[str, Any]]:

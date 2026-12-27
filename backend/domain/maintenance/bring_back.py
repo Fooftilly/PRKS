@@ -124,7 +124,19 @@ _WORK_ASSET: LiteralString = ("JOIN {s}.assets a ON a.id = t.asset_id "
 _WORK_MANIFESTATION: LiteralString = ("JOIN {s}.manifestations m ON m.id = t.manifestation_id "
                                       "JOIN _entry e ON e.kind = 'work' AND e.added AND e.id = m.work_id")
 _PARENT = "(SELECT p.other FROM _entry p WHERE p.kind = e.kind AND p.id = t.parent_id)"
-_NEXT_REVISION: Mapping[str, LiteralString] = {"revision": "t.revision + 1"}
+# Nothing keeps the revision these rows had when they were deleted, and a form or a queued change can still name it.
+# Edits count by one, so none has reached the milliseconds of now.
+_FRESH_REVISION: LiteralString = "greatest(t.revision + 1, floor(extract(epoch FROM now()) * 1000)::bigint)"
+_NEXT_REVISION: Mapping[str, LiteralString] = {"revision": _FRESH_REVISION}
+# The backup's remote images (``t``) that the text or the cover of an added entry shows.
+_USED_IMAGE: LiteralString = """
+WHERE EXISTS (SELECT 1 FROM {s}.work_notes n WHERE n.work_id = ANY (%(added)s) AND strpos(n.body, t.source_url) > 0)
+   OR EXISTS (SELECT 1 FROM {s}.assets a
+               WHERE a.work_id = ANY (%(added)s) AND split_part(a.thumb_url, '#', 1) = t.source_url)
+   OR EXISTS (SELECT 1 FROM {s}.concepts c WHERE c.id = ANY (%(added)s) AND strpos(c.description, t.source_url) > 0)
+   OR EXISTS (SELECT 1 FROM {s}.positions c WHERE c.id = ANY (%(added)s) AND strpos(c.description, t.source_url) > 0)
+   OR EXISTS (SELECT 1 FROM {s}.arguments c WHERE c.id = ANY (%(added)s) AND strpos(c.main_text, t.source_url) > 0)
+"""
 
 # Parents before children, as the keys that are checked at once need them.
 _ROWS: tuple[_Copy, ...] = (
@@ -148,8 +160,9 @@ _ROWS: tuple[_Copy, ...] = (
     """, {"group_id": "g.other", "person_id": "p.other"}, link=True),
     _Copy("prks.roles", """
         JOIN _entry w ON w.kind = 'work' AND w.id = t.work_id
-        JOIN _entry p ON p.kind = 'person' AND p.id = t.person_id WHERE w.added OR p.added
-    """, {"work_id": "w.other", "person_id": "p.other", "manifestation_id": _KNOWN_MANIFESTATION}, link=True),
+        JOIN _entry p ON p.kind = 'person' AND p.id = t.person_id WHERE (w.added OR p.added)
+          AND (t.manifestation_id IS NULL OR EXISTS """ + _KNOWN_MANIFESTATION + ")", {
+              "work_id": "w.other", "person_id": "p.other", "manifestation_id": _KNOWN_MANIFESTATION}, link=True),
     _own("prks.tags", "tag"),
     _Copy("prks.tag_aliases", """
         JOIN _entry e ON e.kind = 'tag' AND e.added AND e.id = t.tag_id
@@ -243,19 +256,8 @@ _ROWS: tuple[_Copy, ...] = (
           AND (t.passage_id IS NULL OR EXISTS (
             SELECT 1 FROM prks.passages q WHERE q.library_id = t.library_id AND q.id = t.passage_id))
     """, {"work_id": "w.other", "person_id": "p.other", "concept_id": "c.other", "position_id": "o.other",
-          "argument_id": "a.other", "revision": "t.revision + 1"}, link=True),
-    _Copy("prks.remote_images", """
-        WHERE EXISTS (SELECT 1 FROM {s}.work_notes n JOIN _entry e ON e.kind = 'work' AND e.added AND e.id = n.work_id
-                       WHERE strpos(n.body, t.source_url) > 0)
-           OR EXISTS (SELECT 1 FROM {s}.assets a JOIN _entry e ON e.kind = 'work' AND e.added AND e.id = a.work_id
-                       WHERE split_part(a.thumb_url, '#', 1) = t.source_url)
-           OR EXISTS (SELECT 1 FROM {s}.concepts c JOIN _entry e ON e.kind = 'concept' AND e.added AND e.id = c.id
-                       WHERE strpos(c.description, t.source_url) > 0)
-           OR EXISTS (SELECT 1 FROM {s}.positions c JOIN _entry e ON e.kind = 'position' AND e.added AND e.id = c.id
-                       WHERE strpos(c.description, t.source_url) > 0)
-           OR EXISTS (SELECT 1 FROM {s}.arguments c JOIN _entry e ON e.kind = 'argument' AND e.added AND e.id = c.id
-                       WHERE strpos(c.main_text, t.source_url) > 0)
-    """, {}, link=True),
+          "argument_id": "a.other", **_NEXT_REVISION}, link=True),
+    _Copy("prks.remote_images", _USED_IMAGE, {}, link=True),
 )
 
 _WORKS_ARE_BACK: LiteralString = """
@@ -322,8 +324,8 @@ SELECT 'asset-objects' AS namespace, k.name FROM {s}.assets a
  WHERE a.work_id = ANY (%(works)s) AND k.name IS NOT NULL
 UNION SELECT 'portraits', portrait_locator FROM {s}.persons
  WHERE id = ANY (%(persons)s) AND portrait_locator IS NOT NULL
-UNION SELECT 'remote-images', locator FROM {s}.remote_images
-"""
+UNION SELECT 'remote-images', t.locator FROM {s}.remote_images t
+""" + _USED_IMAGE
 _LIVE_RUN: LiteralString = """
 SELECT 1 FROM prks.restore_runs
 WHERE library_id = %(library_id)s AND id = %(run)s AND state = 'running' AND locked_until > now() FOR UPDATE
@@ -348,7 +350,7 @@ class _Rows:
         text = cast(LiteralString, query.as_string())
         return self._scope.execute_unscoped(text, {**(params or {}), "library_id": self._scope.library_id})
 
-    def copy(self, rows: _Copy) -> None:
+    def copy(self, rows: _Copy, added: Sequence[str]) -> None:
         live_schema, name = tables.split_name(rows.table)
         values = [sql.SQL(rows.changed[column]).format(s=self._schema) if column in rows.changed
                   else sql.SQL("t.{}").format(sql.Identifier(column)) for column in self._columns[rows.table]]
@@ -356,7 +358,7 @@ class _Rows:
                      .format(live=sql.Identifier(live_schema, name), staged=sql.Identifier(name), s=self._schema,
                              columns=sql.SQL(", ").join(sql.Identifier(c) for c in self._columns[rows.table]),
                              values=sql.SQL(", ").join(values), source=sql.SQL(rows.source).format(s=self._schema),
-                             conflict=sql.SQL("ON CONFLICT DO NOTHING" if rows.link else "")))
+                             conflict=sql.SQL("ON CONFLICT DO NOTHING" if rows.link else "")), {"added": added})
 
     def add(self, plan: missing.Plan) -> None:
         entries = [(kind, entity_id, entity_id, True) for kind, ids in plan.added.items() for entity_id in ids]
@@ -369,7 +371,7 @@ class _Rows:
         self._scope.execute(_PERSONS_ARE_BACK)
         self._scope.execute(_TAGS_ARE_BACK)
         for rows in _ROWS:
-            self.copy(rows)
+            self.copy(rows, _ids(plan))
         self.execute(sql.SQL(_RAISE_REVISIONS).format(s=self._schema))
         lists = self._scope.execute(_CHANGED_LISTS, {
             "folder": folder_rules.WORK_SCOPE_TYPE, "playlist": playlist_rules.WORK_SCOPE_TYPE,
@@ -391,9 +393,13 @@ class _Rows:
                 page_labels.enqueue(self._scope, str(asset["id"]))
 
 
+def _ids(plan: missing.Plan) -> list[str]:
+    return sorted(entity_id for ids in plan.added.values() for entity_id in ids)
+
+
 def _objects(conn: psycopg.Connection[Any], schema: str, plan: missing.Plan) -> set[StorageKey]:
     query = sql.SQL(_OBJECTS).format(s=sql.Identifier(schema))
-    found = conn.execute(query, {"works": sorted(plan.added[missing.WORK]),
+    found = conn.execute(query, {"added": _ids(plan), "works": sorted(plan.added[missing.WORK]),
                                  "persons": sorted(plan.added[missing.PERSON])}).fetchall()
     return {StorageKey(namespace, name) for namespace, name in found}
 

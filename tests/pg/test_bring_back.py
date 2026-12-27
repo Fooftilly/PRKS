@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any
 from unittest import mock
 
@@ -11,7 +12,8 @@ from backend.domain.maintenance.restore import RestoreFailed
 from backend.domain.organization import folder_commands, playlist_commands, tag_commands
 from backend.domain.people import group_commands, person_commands, role_commands
 from backend.domain.projects import commands as project_commands
-from backend.domain.research import argument_commands, concept_commands, position_commands
+from backend.domain.projects.rules import ProjectError
+from backend.domain.research import argument_commands, concept_commands, note_commands, position_commands
 from backend.domain.works import work_commands
 from backend.storage.objects import StorageKey
 from tests.pg.test_restore_round_trip import EveryTableRoundTripTests
@@ -79,6 +81,7 @@ class BringBackTests(EveryTableRoundTripTests):
         listed = self.contents(archive.path)
         gone = [key for key, entry in listed.items() if entry["state"] == "missing" and key[0] != "tag"]
         self.assertEqual({kind for kind, _ in gone}, set(missing.KINDS))
+        started = int(time.time() * 1000) - 1000
         self.bring(archive.path, *gone)
 
         after = self.snapshot()
@@ -89,8 +92,9 @@ class BringBackTests(EveryTableRoundTripTests):
             with self.subTest(table=table):
                 if table in advanced:
                     at = self.columns(table).index("revision")
-                    expected = sorted((*row[:at], str(int(row[at]) + 1), *row[at + 1:]) for row in before[table])
-                    self.assertEqual(sorted(after[table]), expected)
+                    rows, old = ([(*row[:at], *row[at + 1:]) for row in shot[table]] for shot in (after, before))
+                    self.assertEqual(sorted(rows), sorted(old))
+                    self.assertTrue(all(int(row[at]) >= started for row in after[table]))
                 else:
                     self.assertEqual(after[table], before[table])
         library = self.library_row()
@@ -161,6 +165,62 @@ class BringBackTests(EveryTableRoundTripTests):
         self.assertEqual(self.bring(archive.path, ("person", ids["ada"])), {"person": 1})
         self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.roles")[0]["n"], 1)
         self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.person_group_members")[0]["n"], 1)
+
+    def test_a_credit_on_a_version_that_is_gone_does_not_come_back(self) -> None:
+        ids = self.populate()
+        version = "MF-" + "A" * 32
+        self.sql("INSERT INTO prks.manifestations (library_id, id, work_id) VALUES (%s, %s, %s)",
+                 (self.actor.library_id, version, ids["first"]))
+        self.sql("UPDATE prks.roles SET manifestation_id = %s WHERE person_id = %s", (version, ids["ada"]))
+        archive = self.backup()
+        self.sql("DELETE FROM prks.roles WHERE person_id = %s", (ids["ada"],))
+        self.sql("DELETE FROM prks.manifestations WHERE id = %s", (version,))
+        for group in self.ids("person_groups"):
+            group_commands.remove_member(self.db, self.ctx, group, ids["ada"])
+        project_commands.delete(self.db, self.ctx, ids["project"])
+        person_commands.delete_if_unlinked(self.db, self.ctx, ids["ada"])
+        self.assertEqual(self.bring(archive.path, ("person", ids["ada"])), {"person": 1})
+        self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.roles")[0]["n"], 0)
+
+    def test_an_edit_from_before_the_deletion_does_not_change_the_returned_project(self) -> None:
+        ids = self.populate()
+        project = ids["project"]
+        archive = self.backup()
+        read = self.sql("SELECT revision FROM prks.research_projects WHERE id = %s", (project,))[0]["revision"]
+        for title in ("Second", "Third"):
+            read = project_commands.update(self.db, self.ctx, project, read, {"title": title})["revision"]
+        project_commands.delete(self.db, self.ctx, project)
+        self.bring(archive.path, ("project", project))
+        with self.assertRaises(ProjectError):
+            project_commands.update(self.db, self.ctx, project, read, {"title": "Old edit"})
+
+    def test_a_note_brings_the_concepts_and_arguments_it_links_to(self) -> None:
+        ids = self.populate()
+        argument = argument_commands.create(self.db, self.ctx, name="Cited", kind="argument")["id"]
+        concept = concept_commands.create(self.db, self.ctx, "Embodied  Mind")["id"]
+        note_commands.save(self.db, self.ctx, ids["second"],
+                           f"See [[concept:embodied mind]] and [[argument:{argument}|Cited]]")
+        archive = self.backup()
+        work_commands.delete(self.db, self.ctx, ids["second"])
+        argument_commands.delete(self.db, self.ctx, argument)
+        concept_commands.delete(self.db, self.ctx, concept)
+        second = ("work", ids["second"])
+        self.assertEqual(self.contents(archive.path)[second]["needs"],
+                         [{"kind": "argument", "id": argument}, {"kind": "concept", "id": concept}])
+        self.assertEqual(self.bring(archive.path, second), {"work": 1, "argument": 1, "concept": 1})
+
+    def test_only_the_objects_of_the_chosen_entries_are_staged(self) -> None:
+        ids = self.populate()
+        folder = folder_commands.create(self.db, self.ctx, "Empty", "", None)
+        archive = self.backup()
+        folder_commands.delete(self.db, self.ctx, folder)
+        work_commands.delete(self.db, self.ctx, ids["first"])
+        for chosen, namespaces in ((("folder", folder), set()),
+                                   (("work", ids["first"]), {"asset-objects", "remote-images"})):
+            with self.subTest(chosen=chosen[0]), \
+                    mock.patch.object(bring_back, "stage_objects", wraps=bring_back.stage_objects) as staged:
+                self.bring(archive.path, chosen)
+                self.assertEqual({key.namespace for key in staged.call_args.args[-1]}, namespaces)
 
     def test_a_failure_adds_nothing_and_ends_the_run(self) -> None:
         ids = self.populate()

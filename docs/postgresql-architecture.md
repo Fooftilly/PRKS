@@ -2465,16 +2465,19 @@ another Library.
   whole run (`library_changed`). There is no maintenance state, and the epoch
   stays, so devices keep their queued changes.
 - Entries keep their ids, so links in notes work again. An entry brings the
-  missing entries it names. A row the Library has is never updated, except the
+  missing entries it names, also those that its Research Note links to. A row the Library has is never updated, except the
   revisions of the lists that gain a member.
 - A link comes back when both its ends are in the Library afterwards and one of
-  them was added. A Tag, a Concept parent and an Argument target come back only
+  them was added. A credit on one version of a Work needs that version. A Tag, a Concept parent and an Argument target come back only
   with the entry that carries them.
 - An id that was merged away, or whose unique name another entry holds now,
   stands for that entry and is not offered.
 - Every revision scope that names an added id continues above both the
   Library's tombstone and the archive's count, so a change that a device made
-  before the deletion is refused and not applied to the returned entry.
+  before the deletion is refused and not applied to the returned entry. The
+  revision of a Project, question, Project link or Passage is in its own row,
+  so the deletion leaves none: it starts again at the milliseconds of the
+  clock, which no count of edits reaches.
 - Jobs rebuild the search text, research references and page labels.
 
 ### 11.5 Processing queue
