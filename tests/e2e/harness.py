@@ -915,6 +915,8 @@ def _response_code(res) -> str | None:
 class PageCollector:
     """Fail the scenario on unexpected page errors, console errors, 5xx, and off-origin HTTP."""
 
+    pageerror_stack = ""
+
     def __init__(self, page, origin: str, *, allow_webkit_resize_notices: bool = False,
                  allow_webkit_select_style_notices: bool = False, route_external: bool = False):
         """A request to another loopback origin is aborted before it is sent.
@@ -972,6 +974,7 @@ class PageCollector:
             if self._webkit_resize_notices <= 3:
                 return
         self.pageerrors.append(message)
+        self.pageerror_stack = self.pageerror_stack or stack
         # Keep browser-provided exception names separate from their messages,
         # which may contain private document text or URLs. Callers may report
         # only strict allow-listed names; never expose raw error strings.
@@ -1146,6 +1149,7 @@ class PageCollector:
         problems = []
         if self.pageerrors:
             problems.append("pageerror: " + "; ".join(self.pageerrors[:5]))
+            problems.append("first pageerror stack: " + self.pageerror_stack)
         if self.console_errors:
             problems.append("console error: " + "; ".join(self.console_errors[:5]))
         if self.failed_requests:
