@@ -1,6 +1,6 @@
 /** Typed client for GET /api/backups (owner only): the last backup, and what a restore would replace. */
 import { t } from '../i18n'
-import { PrksApiError, prksApiRequest } from './http'
+import { PrksApiError, prksApiRequest, prksCoordinatedMutation } from './http'
 import type { BackupEntry, BackupOverview, LibraryContents } from './generated/openapi'
 
 export type { BackupOverview, LibraryContents }
@@ -40,8 +40,9 @@ export function outcomeUnknown(error: unknown): boolean {
 
 const readReason = (payload: unknown): unknown => (payload as { reason?: unknown } | null)?.reason
 
-function post(path: string, body: unknown, signal?: AbortSignal): Promise<unknown> {
-  return prksApiRequest(path, { method: 'POST', body: JSON.stringify(body), readError: readReason, signal })
+/** In order with every write: while entries come back, the upload is held and a read of it is refused. */
+function post(path: string, body: unknown): Promise<unknown> {
+  return prksCoordinatedMutation(path, { body: JSON.stringify(body), readError: readReason })
 }
 
 function isEntry(value: unknown): value is BackupEntry {
@@ -51,8 +52,8 @@ function isEntry(value: unknown): value is BackupEntry {
 }
 
 /** The entries of the uploaded backup, each with its state in the library. Changes nothing. */
-export async function readBackupEntries(token: string, signal?: AbortSignal): Promise<BackupEntry[]> {
-  const entries = (await post('/api/backups/contents', { token }, signal) as { entries?: unknown } | null)?.entries
+export async function readBackupEntries(token: string): Promise<BackupEntry[]> {
+  const entries = (await post('/api/backups/contents', { token }) as { entries?: unknown } | null)?.entries
   if (!Array.isArray(entries) || !entries.every(isEntry)) {
     throw new PrksApiError(t('settings.bringBack.readFailed'), 200, 'invalid_response')
   }

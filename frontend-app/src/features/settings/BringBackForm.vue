@@ -37,7 +37,7 @@ const busy = ref(false)
 const failure = shallowRef<LiveText>(NO_TEXT)
 const done = shallowRef<LiveText>(NO_TEXT)
 const list = useTemplateRef('list')
-let reading: AbortController | null = null
+let reading = 0
 /** Another value for each opening: an answer to an earlier one must not change this one. */
 let opening = 0
 
@@ -60,12 +60,11 @@ watch([query, show], () => {
 })
 
 async function read(): Promise<void> {
-  reading?.abort()
-  const request = reading = new AbortController()
+  const request = reading += 1
   const token = restoreSession.token
   if (!entries.value.length) phase.value = 'reading'
   try {
-    const found = await readBackupEntries(token, request.signal)
+    const found = await readBackupEntries(token)
     if (reading !== request) return
     entries.value = byKindAndTitle(found)
     chosen.value = new Set([...chosen.value].filter((key) => byKey.value.get(key)?.state === 'missing'))
@@ -160,8 +159,7 @@ useDialogLifecycle({
   },
   closed: () => {
     opening += 1
-    reading?.abort()
-    reading = null
+    reading += 1
     entries.value = []
   },
   focusInitial: () => focusField('prks-bring-back-search'),

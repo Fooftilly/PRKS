@@ -3,6 +3,7 @@ import { VueQueryPlugin } from '@tanstack/vue-query'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { BackupEntry } from '../../api/backups'
+import { installCoordinator, removeCoordinator } from '../../api/coordinator.fixtures'
 import { beginOpening, hideDialogs, showDialog } from '../../modal/dialogs'
 import { createPrksQueryClient } from '../../query/client'
 import SettingsDialogs from './SettingsDialogs.vue'
@@ -13,7 +14,7 @@ const entry = (kind: BackupEntry['kind'], id: string, title: string, state: Back
   ({ kind, id, title, state, needs, changed_at: '2026-12-01T10:00:00+00:00' })
 
 let library: BackupEntry[]
-let answers: Record<string, () => Response>
+let answers: Record<string, () => Response | Promise<Response>>
 let sent: { path: string; body: Record<string, unknown> }[]
 let wrapper: VueWrapper
 
@@ -46,11 +47,11 @@ beforeEach(async () => {
       return json({ added: { work: 1, person: 1, tag: 1 } })
     },
   }
-  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+  installCoordinator(async (url, init) => {
     const path = String(url)
     sent.push({ path, body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown> })
     return answers[path.split('/').pop()!]!()
-  }))
+  })
   window.prksRefreshOpenPages = vi.fn()
   window.prksOfflineMarkRecordsAdded = vi.fn()
   restoreSession.token = 'uploaded'
@@ -66,7 +67,22 @@ afterEach(() => {
   restoreSession.token = ''
   delete window.prksRefreshOpenPages
   delete window.prksOfflineMarkRecordsAdded
-  vi.unstubAllGlobals()
+  removeCoordinator()
+})
+
+it('reads the backup again only after a running bring back has its answer', async () => {
+  let finish!: (answer: Response) => void
+  answers['bring-back'] = () => new Promise<Response>((resolve) => { finish = resolve })
+  await boxes()[0]!.setValue(true)
+  await by('submit').trigger('click')
+  await flushPromises()
+  hideDialogs()
+  await open()
+  expect(sent.map((one) => one.path.split('/').pop())).toEqual(['contents', 'bring-back'])
+  finish(json({ added: { work: 1 } }))
+  await flushPromises()
+  expect(sent.map((one) => one.path.split('/').pop())).toEqual(['contents', 'bring-back', 'contents'])
+  expect(restoreSession.token).toBe('uploaded')
 })
 
 it('lists what is missing, without tags, and finds an entry by its words', async () => {
@@ -158,18 +174,16 @@ it.each([
 ])('keeps another verified backup when %s arrives after the dialog closed', async (_name, answer, refreshed) => {
   let arrive = (_response: Response) => {}
   const late = new Promise<Response>((resolve) => { arrive = resolve })
-  answers['bring-back'] = () => late as unknown as Response
+  answers['bring-back'] = () => late
   await boxes()[0]!.setValue(true)
   await by('submit').trigger('click')
   hideDialogs()
   restoreSession.token = 'another'
   await open()
-  await boxes()[1]!.setValue(true)
   arrive(answer())
   await flushPromises()
   expect(restoreSession.token).toBe('another')
   expect(titles()).toHaveLength(3)
-  expect(boxes()[1]!.element.checked).toBe(true)
   expect(wrapper.find('#prks-bring-back-failure').exists()).toBe(false)
   expect(wrapper.find('#prks-bring-back-done').exists()).toBe(false)
   expect(window.prksOfflineMarkRecordsAdded).toHaveBeenCalledTimes(refreshed)
