@@ -373,7 +373,9 @@ function ApiBinder({
                 );
             }
             const enginePatch = toPatch(patch, record);
-            written.set(id, { stored, fields: { ...(before ? before.fields : {}), ...enginePatch } });
+            // The stored object has the lines of this moment. Joined markup changes them in the engine only.
+            const lines = record.quadPoints ? { quadPoints: record.quadPoints } : {};
+            written.set(id, { stored, fields: { ...(before ? before.fields : {}), ...lines, ...enginePatch } });
             if (!Object.keys(enginePatch).length) return Promise.resolve();
             if (record.nm !== id) enginePatch.nm = id;
             if (caller.echo) expectEcho(id);

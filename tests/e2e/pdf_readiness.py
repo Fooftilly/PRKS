@@ -44,3 +44,33 @@ def _wait_pdf_tab(page, tab_id):
         arg=tab_id,
         timeout=30000,
     )
+
+
+_PDF_MARKUP_TOOLS_AVAILABLE_JS = """() => {
+    const pdf = (window.prksGetFocusedTabContext &&
+        window.prksGetFocusedTabContext().getResource('pdf'));
+    // Coherent catch-up / materialization holds a gate and flips
+    // setMutationEnabled(false) — mode may still be 'work' while tools are
+    // hidden. Settlement requires the gate released AND tools reachable.
+    // Catch-up releases its gate before materialization takes its own; the
+    // handoff and the catch-up block cover that interval. A scheduled
+    // stale-snapshot retry and a catch-up waiting for the gate are catch-ups
+    // still to come. Settled means none of the PDF's annotation gates is held
+    // or about to be.
+    if (pdf && (pdf._annotationMaterializing || pdf._annotationMaterializationHandoff ||
+        pdf._annotationCatchUpBlocksMutation || pdf._annotationMaterializationGate ||
+        pdf._annotationStaleSnapshotRetryScheduled || pdf._annotationCatchUpsWaiting > 0)) return false;
+    const root = document.querySelector('[data-prks-role="pdf-viewer"] .prks-pdf-toolbar');
+    if (!root) return false;
+    const primary = root.querySelector(
+        '.prks-pdf-toolbar__group > button[aria-label="Highlight"]');
+    if (primary && primary.offsetParent !== null) return true;
+    const more = root.querySelector(
+        '.prks-pdf-toolbar__more button[aria-label="More tools"]');
+    return !!(more && more.offsetParent !== null);
+}"""
+
+
+def _wait_pdf_markup_tools_settled(page, timeout=20000):
+    """Wait until catch-up/materialization unlocks and markup tools show."""
+    page.wait_for_function(_PDF_MARKUP_TOOLS_AVAILABLE_JS, timeout=timeout)

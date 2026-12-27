@@ -35,6 +35,12 @@ opens the new file before you can annotate again. If you are writing a comment
 there, the old file stays until you close the comment, so you can copy it. If the new file cannot be
 loaded, the reader stays read-only, says so, and tries again.
 
+Text that you highlight twice stays one highlight. If the new selection is
+longer, the highlight gets longer and keeps its comment. Undo takes this back.
+Underlines work in the same way. Highlights from other programs do not change.
+To start the new selection on highlighted text, choose Highlight in the toolbar
+first. With the Pointer, a click there opens the highlight.
+
 ## PDF text search
 
 PRKS stores searchable PDF text in PostgreSQL (`derived.asset_text`). A background worker runs the rebuild job (`derived.rebuild`). Scanned or image-only PDFs may have no searchable text because PRKS does not perform OCR.

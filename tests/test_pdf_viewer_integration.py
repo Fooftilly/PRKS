@@ -162,7 +162,7 @@ class PdfViewerIntegrationTests(unittest.TestCase):
         # parity: pdf-outline-model
         # parity: pdf-page-label-rules
         for name in (
-            "annotation_model", "viewer_annotation_load", "search_reveal", "outline", "page_labels", "passage_selection",
+            "annotation_model", "markup_join", "viewer_annotation_load", "search_reveal", "outline", "page_labels", "passage_selection",
             "reading_keys", "reading_aids",
         ):
             with self.subTest(name):

@@ -13,6 +13,7 @@ import type { ReaderZoom, ViewerSrc } from './types';
 import { PRKS_TOOL_DEFAULTS } from './markup';
 import { prksTextPlugin } from './text-plugin';
 import { prksSyncPlugin } from './sync-plugin';
+import { prksMarkupPlugin } from './markup-plugin';
 
 /**
  * Every engine file comes from the viewer's own asset folder. Explicit
@@ -50,6 +51,7 @@ export function buildPlugins(initialZoom: ReaderZoom) {
         renderPlugin(),
         interactionPlugin(),
         selectionPlugin(),
+        prksMarkupPlugin,
         annotationPlugin({
             tools: [
                 { id: 'highlight', defaults: PRKS_TOOL_DEFAULTS.highlight },
