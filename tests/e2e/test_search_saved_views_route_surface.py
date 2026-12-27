@@ -243,7 +243,7 @@ class SearchSavedViewsRouteSurfaceTests(unittest.TestCase):
         self.assertTrue(clear.evaluate("el => el.getBoundingClientRect().right <= innerWidth"))
         self.assertEqual(header.locator(".search-criteria__value, [data-search-clear]").count(), 0)
         self.assertTrue(header.evaluate("""el => {
-            const title = el.querySelector('h2').getBoundingClientRect()
+            const title = el.querySelector('h1').getBoundingClientRect()
             const clear = el.querySelector('[data-search-remove]').getBoundingClientRect()
             return title.right <= clear.left && title.top < clear.bottom && clear.top < title.bottom
         }"""))
@@ -340,8 +340,8 @@ class SearchSavedViewsRouteSurfaceTests(unittest.TestCase):
         self.assertTrue(actions.evaluate("el => el.offsetHeight <= 48"))
         self.assertTrue(actions.get_by_role("link", name="Open as Search").is_visible())
         page.set_viewport_size(original)
-        # The width of the workspace decides whether the split below fits.
-        page.wait_for_function("width => document.querySelector('.prks-tile--main').clientWidth > width / 2", arg=original["width"])
+        # The workspace measures its width after the resize; until then it refuses the split below.
+        page.wait_for_function("() => !window.prksWorkspaceIsNarrowFallback()")
 
         # A Secondary navigation leaves the Main Saved View tree alone.
         page.evaluate(

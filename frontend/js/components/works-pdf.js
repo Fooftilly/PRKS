@@ -1594,14 +1594,30 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
 
     const SYNC_TONES = ['hidden', 'saving', 'saved', 'warning', 'error', 'conflict', 'local', 'materializing', 'offline'];
 
-    function paintSyncLabel(el, tone, label) {
+    /** What the collapsed Notes row has room for. */
+    const SYNC_SHORT_LABELS = {
+        saving: 'work.annotations.short.saving',
+        saved: 'work.annotations.short.saved',
+        warning: 'work.annotations.short.pdfBehind',
+        error: 'work.annotations.short.notSaved',
+        conflict: 'work.annotations.short.conflict',
+        local: 'work.annotations.short.local',
+        materializing: 'work.annotations.short.saving',
+        offline: 'work.annotations.short.offline',
+    };
+
+    function paintSyncLabel(el, tone, label, shortKey) {
         SYNC_TONES.forEach(function (t) { el.classList.remove('work-annotation-sync-status--' + t); });
         el.replaceChildren();
         el.classList.add('work-annotation-sync-status--' + (SYNC_TONES.indexOf(tone) === -1 ? 'saved' : tone));
         const labelEl = document.createElement('span');
         labelEl.className = 'work-annotation-sync-status__label';
-        labelEl.textContent = label;
         labelEl.title = label;
+        labelEl.setAttribute('data-prks-short', prksI18n.t(shortKey || SYNC_SHORT_LABELS[tone]));
+        const textEl = document.createElement('span');
+        textEl.className = 'work-annotation-sync-status__text';
+        textEl.textContent = label;
+        labelEl.appendChild(textEl);
         el.appendChild(labelEl);
     }
 
@@ -1636,6 +1652,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
 
             let tone = 'saved';
             let label;
+            let shortKey;
             if (conflicts.length) {
                 tone = 'conflict';
                 label = 'Conflict';
@@ -1645,6 +1662,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
             } else if (materializeFailed) {
                 tone = 'error';
                 label = 'Materialization failed';
+                shortKey = SYNC_SHORT_LABELS.warning;
             } else if (edits.localEditUnrecorded()) {
                 tone = 'saving';
                 label = 'Saving…';
@@ -1671,6 +1689,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
             } else if (runtime.annotationMutationReason === 'annotations_unreadable') {
                 tone = 'error';
                 label = prksI18n.t('work.annotations.unreadable');
+                shortKey = 'work.annotations.short.readOnly';
             } else if (!online) {
                 tone = 'offline';
                 label = runtime.annotationMutationAllowed === true
@@ -1678,6 +1697,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                     : 'Offline · read-only';
             } else if (runtime._annotationCatchUpBlocksMutation) {
                 tone = 'offline';
+                shortKey = 'work.annotations.short.readOnly';
                 label = prksI18n.t(!runtime.annotationDocumentReplaced
                     ? 'work.annotations.reloading'
                     : runtime.annotationDocumentAwaitsComment
@@ -1687,6 +1707,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                 // The saved PDF lacks these whether or not this browser can write.
                 const lacking = window.prksPdfAnnotationsMissingFromPdf(runtime).length;
                 tone = lacking ? 'warning' : 'offline';
+                shortKey = 'work.annotations.short.readOnly';
                 label = lacking
                     ? prksI18n.t('work.annotations.readOnlyPdfIncomplete', { count: lacking })
                     : prksI18n.t('work.annotations.readOnlyNoStorage');
@@ -1705,7 +1726,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                 label = t ? prksI18n.t('work.annotations.savedAt', { time: t }) : prksI18n.t('work.annotations.saved');
             }
 
-            paintSyncLabel(el, tone, label);
+            paintSyncLabel(el, tone, label, shortKey);
 
             for (let i = 0; i < conflicts.length; i += 1) {
                 paintAnnotationConflictRow(el, conflicts[i]);

@@ -109,10 +109,10 @@ watch(matches, refreshIcons, { flush: 'post' })
   <div ref="rootEl" class="saved-views-page">
     <div class="prks-page-header page-header saved-views-page__header">
       <div class="page-header__title-row">
-        <h2 class="prks-page-title">
+        <h1 class="prks-page-title">
           <span class="work-html-slot" v-html="headerIcon"></span>
           {{ t('savedViews.title') }}
-        </h2>
+        </h1>
         <PrksScopeLine v-if="rows.length" :total="rows.length" :shown="matches.length" :filter="filter" />
       </div>
       <PrksNameFilter

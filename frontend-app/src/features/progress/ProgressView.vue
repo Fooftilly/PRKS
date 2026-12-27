@@ -77,7 +77,7 @@ useWorkCardCollection(collectionEl, {
     :count="visible.length"
     :generation="snapshot.generation"
   >
-    <h2 class="prks-page-title">{{ title }}</h2>
+    <h1 class="prks-page-title">{{ title }}</h1>
     <PrksScopeLine v-if="matching" :shown="matching.size" :total="visible.length" :filter="filter" />
     <PrksScopeLine v-else :text="countLabel" />
   </PrksWorkBrowseHeader>

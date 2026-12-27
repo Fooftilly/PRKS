@@ -32,7 +32,7 @@ import {
 } from '../../components/work-card'
 import { peopleIntentsKey } from './intents'
 import { usePeoplePendingAction } from './pending-action'
-import type { PersonDetailProjection } from './projection'
+import { personWorkCredit, type PersonDetailProjection } from './projection'
 import type { PersonFieldDraft, PersonGroupChip, PersonWorkItem } from './types'
 
 const FIELD_KEYS = [
@@ -350,18 +350,18 @@ useWorkCardCollection(worksHost, {
   <div ref="rootEl" data-prks-person-detail-view>
     <template v-if="unavailable">
       <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">{{ t('people.detail.unavailable') }}</h2>
+        <h1 class="prks-page-title">{{ t('people.detail.unavailable') }}</h1>
       </div>
       <PrksInlineMessage data-prks-role="offline-unavailable">{{ t('common.offline.itemUnavailable') }}</PrksInlineMessage>
     </template>
     <template v-else-if="notFound">
       <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">{{ t('people.detail.notFound') }}</h2>
+        <h1 class="prks-page-title">{{ t('people.detail.notFound') }}</h1>
       </div>
     </template>
     <template v-else-if="person">
       <div class="prks-page-header page-header page-header--split">
-        <h2 class="prks-page-title">{{ displayName }}</h2>
+        <h1 class="prks-page-title">{{ displayName }}</h1>
         <PrksButton
           v-if="!showForm && person.works.length"
           icon="files"
@@ -373,11 +373,11 @@ useWorkCardCollection(worksHost, {
       </div>
       <div v-if="showForm" ref="editorEl" class="doc-meta-card person-panel-edit" :data-person-edit-id="person.id" @focusin="revealAboveStickyActions">
         <div class="card-heading-row card-heading-row--wrap">
-          <h3>{{ t('people.detail.editProfile') }}</h3>
+          <h2>{{ t('people.detail.editProfile') }}</h2>
         </div>
         <div class="form-pane person-edit-form">
           <section class="person-edit-section" aria-labelledby="person-edit-identity-heading">
-            <h4 id="person-edit-identity-heading">{{ t('people.detail.identity') }}</h4>
+            <h3 id="person-edit-identity-heading">{{ t('people.detail.identity') }}</h3>
             <div class="form-grid-2 form-grid-2--compact">
               <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.firstName')" for-id="pd-first-name">
                 <input id="pd-first-name" v-model="draft.first_name" type="text"  :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
@@ -392,13 +392,13 @@ useWorkCardCollection(worksHost, {
             </PrksField>
           </section>
           <section class="person-edit-section" aria-labelledby="person-edit-biography-heading">
-            <h4 id="person-edit-biography-heading">{{ t('people.detail.biography') }}</h4>
+            <h3 id="person-edit-biography-heading">{{ t('people.detail.biography') }}</h3>
             <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.about')" for-id="pd-about">
               <textarea id="pd-about" v-model="draft.about" class="textarea-sm" :aria-labelledby="labelledBy" :aria-describedby="describedBy"></textarea>
             </PrksField>
           </section>
           <section class="person-edit-section" aria-labelledby="person-edit-dates-heading">
-            <h4 id="person-edit-dates-heading">{{ t('people.detail.dates') }}</h4>
+            <h3 id="person-edit-dates-heading">{{ t('people.detail.dates') }}</h3>
             <div class="form-grid-2 form-grid-2--compact">
               <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.birthDate')" for-id="pd-birth-date" also-described-by="pd-date-help"
                 :error="invalidBirth ? t('people.detail.birthInvalid') : null">
@@ -413,7 +413,7 @@ useWorkCardCollection(worksHost, {
           </section>
           <section class="person-edit-section person-edit-groups" aria-labelledby="person-edit-groups-heading">
             <div class="person-edit-groups__header">
-              <h4 id="person-edit-groups-heading">{{ t('people.detail.groups') }}</h4>
+              <h3 id="person-edit-groups-heading">{{ t('people.detail.groups') }}</h3>
               <a href="#/people/groups" class="route-sidebar__link">
                 <PrksIcon name="users" size="sm" />{{ t('people.detail.browseGroups') }}
               </a>
@@ -442,13 +442,13 @@ useWorkCardCollection(worksHost, {
             </I18nText>
           </section>
           <section class="person-edit-section" aria-labelledby="person-edit-portrait-heading">
-            <h4 id="person-edit-portrait-heading">{{ t('people.detail.portrait') }}</h4>
+            <h3 id="person-edit-portrait-heading">{{ t('people.detail.portrait') }}</h3>
             <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.portraitUrl')" for-id="pd-image-url">
               <input id="pd-image-url" v-model="draft.image_url" type="url"  :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
             </PrksField>
           </section>
           <section class="person-edit-section" aria-labelledby="person-edit-references-heading">
-            <h4 id="person-edit-references-heading">{{ t('people.detail.references') }}</h4>
+            <h3 id="person-edit-references-heading">{{ t('people.detail.references') }}</h3>
             <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.wikipedia')" for-id="pd-link-wikipedia">
               <input id="pd-link-wikipedia" v-model="draft.link_wikipedia" type="url"  :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
             </PrksField>
@@ -507,11 +507,11 @@ useWorkCardCollection(worksHost, {
                 </p>
               </div>
               <section v-if="person.about" class="person-profile__about" aria-labelledby="person-profile-about-heading">
-                <h3 id="person-profile-about-heading">{{ t('people.detail.aboutHeading') }}</h3>
+                <h2 id="person-profile-about-heading">{{ t('people.detail.aboutHeading') }}</h2>
                 <p class="person-profile__about-text">{{ person.about }}</p>
               </section>
               <div v-if="person.links.length" class="person-external-links">
-                <h4>{{ t('people.detail.references') }}</h4>
+                <h2>{{ t('people.detail.references') }}</h2>
                 <ul class="person-link-list">
                   <li v-for="link in person.links" :key="link.href">
                     <a :href="link.href" target="_blank" rel="noopener noreferrer">
@@ -588,7 +588,7 @@ useWorkCardCollection(worksHost, {
               >
                 <PrksWorkCard
                   :work="personWorkAsCard(work)"
-                  :options="workCardThumbOptions(projection.offlineCached, { subtitle: work.subtitle || undefined })"
+                  :options="workCardThumbOptions(projection.offlineCached, { subtitle: work.subtitle || undefined, credit: personWorkCredit(work, person?.id ?? '') })"
                 />
                 <PrksIconButton
                   v-if="projection.worksEditing"

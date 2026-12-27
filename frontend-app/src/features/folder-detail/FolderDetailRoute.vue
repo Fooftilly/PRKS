@@ -255,7 +255,7 @@ watch(
 <template>
   <template v-if="unavailable">
     <div class="prks-page-header page-header">
-      <h2 class="prks-page-title">{{ t('folders.detail.unavailable') }}</h2>
+      <h1 class="prks-page-title">{{ t('folders.detail.unavailable') }}</h1>
     </div>
     <PrksInlineMessage data-prks-role="offline-unavailable">{{ t('common.offline.itemUnavailable') }}</PrksInlineMessage>
   </template>
@@ -299,10 +299,10 @@ watch(
     <div ref="mainEl" class="prks-folder-detail__main">
       <div class="prks-page-header page-header page-header--split prks-folder-detail__header">
         <div class="page-header__title-row">
-          <h2 class="prks-page-title">
+          <h1 class="prks-page-title">
             <span style="display: contents" v-html="headerIcon"></span>
             {{ title }}
-          </h2>
+          </h1>
           <PrksButton size="sm" icon="folder-plus" data-prks-role="folder-detail-new-folder" @click="onNewFolder">
             {{ t('folders.detail.newSubfolder') }}
           </PrksButton>
@@ -325,7 +325,7 @@ watch(
       />
       <FolderSubfolders :children="folder?.children || []" />
       <div class="prks-page-header page-header prks-folder-detail__files-header">
-        <h3>{{ t('folders.detail.files') }}</h3>
+        <h2>{{ t('folders.detail.files') }}</h2>
         <span class="meta-row" role="status" aria-atomic="true">
           {{ matching ? t('folders.detail.matches', { shown: matching.size, total: works.length }) : formatters().number(works.length) }}
         </span>

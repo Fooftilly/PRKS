@@ -637,7 +637,7 @@ class ModalLifecycleTests(unittest.TestCase):
                     && hash.indexOf('#/people/role') !== 0;
             }"""
         )
-        page.locator("h2.prks-page-title", has_text="Ada Lovelace").wait_for()
+        page.locator("h1.prks-page-title", has_text="Ada Lovelace").wait_for()
 
         page.locator('#sidebar a.nav-link[href="#/people"]').click()
         page.wait_for_function("() => location.hash === '#/people'")
@@ -651,7 +651,7 @@ class ModalLifecycleTests(unittest.TestCase):
 
         page.locator(".prks-people-list__title", has_text=PERSON_DISPLAY).click()
         page.wait_for_function("() => location.hash.indexOf('#/people/') === 0")
-        page.locator("h2.prks-page-title", has_text=PERSON_DISPLAY).wait_for()
+        page.locator("h1.prks-page-title", has_text=PERSON_DISPLAY).wait_for()
         page.locator('[data-prks-role="person-edit-control"]', has_text="Edit profile").click()
         page.locator("#pd-first-name").wait_for()
         self.assertEqual(page.locator("#pd-first-name").input_value(), "E2E")

@@ -272,7 +272,7 @@ class DurableConceptTests(unittest.TestCase):
         self.assertIn('Another concept already has that name or alias.', notice.inner_text())
         o._wait_content_contains(page, CONCEPT_CHILD_NAME)
         heading = page.evaluate(
-            "() => window.prksGetFocusedTabContext().root.querySelector('h1, h2').textContent")
+            "() => window.prksGetFocusedTabContext().root.querySelector('h1').textContent")
         self.assertIn(CONCEPT_CHILD_NAME, heading)
         self.index(page)
         page.wait_for_function(

@@ -32,6 +32,8 @@ export interface PrksWorkCardWork {
 
 export interface PrksWorkCardOptions {
   subtitle?: string
+  /** Replaces the author or editor line. Empty: no line. */
+  credit?: string
   /** Compact date next to an icon. The subtitle remains the full localized description and fallback. */
   timestamp?: { icon: 'clock' | 'calendar-plus'; text: string }
   thumbPage?: unknown

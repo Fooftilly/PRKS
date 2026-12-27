@@ -174,7 +174,7 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
         </template>
       </div>
       <div class="search-heading">
-        <h2 class="prks-page-title" :class="{ 'prks-sr-only': filtered }" :title="title">{{ title }}</h2>
+        <h1 class="prks-page-title" :class="{ 'prks-sr-only': filtered }" :title="title">{{ title }}</h1>
         <div v-if="filtered" class="search-criteria" role="group" :aria-label="t('search.applied')">
           <PrksButton
             v-for="criterion in criteria"

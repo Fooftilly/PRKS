@@ -116,7 +116,7 @@ function openRow(event: MouseEvent, id: string): void {
   <div data-prks-people-index-view>
     <template v-if="unavailable">
       <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">{{ t('people.index.unavailable') }}</h2>
+        <h1 class="prks-page-title">{{ t('people.index.unavailable') }}</h1>
       </div>
       <PrksInlineMessage data-prks-role="offline-unavailable">
         {{ t('common.offline.listNotCached') }}
@@ -124,14 +124,14 @@ function openRow(event: MouseEvent, id: string): void {
     </template>
     <template v-else-if="unknownRole">
       <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">{{ t('people.index.title') }}</h2>
+        <h1 class="prks-page-title">{{ t('people.index.title') }}</h1>
       </div>
       <PrksInlineMessage>{{ t('people.index.unknownRole') }}</PrksInlineMessage>
     </template>
     <div v-else class="prks-people-library">
       <div class="prks-page-header page-header prks-directory-header prks-people-library__header">
         <div class="page-header__title-row">
-          <h2 class="prks-page-title"><PrksIcon name="users" size="nav" />{{ title }}</h2>
+          <h1 class="prks-page-title"><PrksIcon name="users" size="nav" />{{ title }}</h1>
           <PrksScopeLine v-if="rolePeople.length" :shown="shown.length" :total="rolePeople.length" :filter="query.trim()" />
         </div>
         <PrksButton
@@ -221,7 +221,8 @@ function openRow(event: MouseEvent, id: string): void {
         <PrksInlineMessage v-else-if="roleEmpty" class="prks-people-list__empty">
           <I18nText keypath="people.index.roleEmpty">
             <template #role><strong>{{ roleLabel(roleFilter) }}</strong></template>
-            <template #action><strong>{{ t('people.index.linkAction') }}</strong></template>
+            <template #file><strong>{{ t('work.panel.manageRelationships') }}</strong></template>
+            <template #person><strong>{{ t('people.linkFile') }}</strong></template>
           </I18nText>
         </PrksInlineMessage>
         <PrksInlineMessage v-else-if="searchMiss" class="prks-people-list__empty">{{ t('people.index.noMatch') }}</PrksInlineMessage>

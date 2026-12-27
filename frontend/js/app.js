@@ -2632,9 +2632,9 @@ function prksClearRouteScopedApiWarningBanners(container) {
 function prksOfflineRenderUnavailable(container, label) {
     if (!container) return;
     container.innerHTML =
-        '<div class="prks-page-header page-header"><h2 class="prks-page-title">' +
+        '<div class="prks-page-header page-header"><h1 class="prks-page-title">' +
         prksEscapeHtmlLite(label || prksI18n.t('components.scopeLine.unavailable')) +
-        '</h2></div>' +
+        '</h1></div>' +
         '<p class="prks-inline-message" data-prks-role="offline-unavailable">' +
         prksEscapeHtmlLite(prksI18n.t('common.offline.itemUnavailable')) + '</p>';
 }
@@ -2962,7 +2962,7 @@ function prksRenderRouteLoading(contentDiv, hash) {
     const title = prksRouteTitleFromHash(hash);
     contentDiv.setAttribute('aria-busy', 'true');
     contentDiv.innerHTML = `
-        <div class="prks-page-header page-header"><h2 class="prks-page-title">${prksEscapeHtmlLite(title)}</h2></div>
+        <div class="prks-page-header page-header"><h1 class="prks-page-title">${prksEscapeHtmlLite(title)}</h1></div>
         <div class="prks-route-loading" role="status" aria-live="polite">
             <p class="meta-row">${prksEscapeHtmlLite(prksI18n.t('routes.loadingView'))}</p>
             <div class="prks-route-loading__bar"></div>
@@ -3238,6 +3238,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
         } catch (_e) {}
     }
     prksMaybeFlushPdfLastPageOnRouteChange(prevHash, route.hash);
+    if (typeof prksNoteRouteArrival === 'function') prksNoteRouteArrival(ctx, prevRoute, route, opts);
     if (prevRoute && prevRoute.canonicalHash && prevRoute.canonicalHash !== route.canonicalHash) {
         if (!routeStateCaptured && typeof prksCaptureCurrentRouteState === 'function') {
             prksCaptureCurrentRouteState(prevRoute, ctx);
@@ -3581,8 +3582,8 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     titleOpts = { skipPageEnter: samePlaylistsWorkspace };
                 } else {
                     contentDiv.innerHTML =
-                        '<div class="prks-page-header page-header"><h2 class="prks-page-title">' + prksEscapeHtmlLite(prksI18n.t('playlists.index.title')) +
-                        '</h2></div><p class="meta-row">' + prksEscapeHtmlLite(prksI18n.t('playlists.index.uiUnavailable')) + '</p>';
+                        '<div class="prks-page-header page-header"><h1 class="prks-page-title">' + prksEscapeHtmlLite(prksI18n.t('playlists.index.title')) +
+                        '</h1></div><p class="meta-row">' + prksEscapeHtmlLite(prksI18n.t('playlists.index.uiUnavailable')) + '</p>';
                 }
                 break;
             }
@@ -3673,8 +3674,8 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                         : { notFound: true, notFoundTitle: prksI18n.t('playlists.detail.notFound'), skipPageEnter: samePlaylistsWorkspace };
                 } else {
                     contentDiv.innerHTML =
-                        '<div class="prks-page-header page-header"><h2 class="prks-page-title">' + prksEscapeHtmlLite(prksI18n.t('playlists.index.title')) +
-                        '</h2></div><p class="meta-row">' + prksEscapeHtmlLite(prksI18n.t('playlists.index.uiUnavailable')) + '</p>';
+                        '<div class="prks-page-header page-header"><h1 class="prks-page-title">' + prksEscapeHtmlLite(prksI18n.t('playlists.index.title')) +
+                        '</h1></div><p class="meta-row">' + prksEscapeHtmlLite(prksI18n.t('playlists.index.uiUnavailable')) + '</p>';
                 }
                 break;
             }
@@ -5292,8 +5293,8 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     updatePanelContent('details');
                 }
                 contentDiv.innerHTML =
-                    '<div class="prks-page-header page-header"><h2 class="prks-page-title">' +
-                    prksEscapeHtmlLite(prksI18n.t('routes.unknown.title')) + '</h2></div>' +
+                    '<div class="prks-page-header page-header"><h1 class="prks-page-title">' +
+                    prksEscapeHtmlLite(prksI18n.t('routes.unknown.title')) + '</h1></div>' +
                     '<div class="prks-state prks-state--empty"><p class="prks-not-found-path"></p>' +
                     '<p><a href="#/folders">' + prksEscapeHtmlLite(prksI18n.t('routes.unknown.goToFolders')) + '</a></p></div>';
                 const pathEl = contentDiv.querySelector('.prks-not-found-path');

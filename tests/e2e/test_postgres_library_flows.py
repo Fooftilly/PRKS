@@ -258,7 +258,7 @@ class ProcessingQueueTests(unittest.TestCase):
 
         def check_layout(compact):
             layout = header.evaluate("""head => {
-                const title = head.querySelector('h2').getBoundingClientRect();
+                const title = head.querySelector('h1').getBoundingClientRect();
                 const buttons = [...head.querySelectorAll('button')];
                 return {
                     titleWidth: title.width,
@@ -278,7 +278,7 @@ class ProcessingQueueTests(unittest.TestCase):
         check_layout(compact=True)
 
         page.evaluate("() => window.prksI18n.setPreference('en-XA')")
-        header.locator("h2", has_text="⟦").wait_for()
+        header.locator("h1", has_text="⟦").wait_for()
         header.locator(".prks-btn__icon").evaluate_all("icons => icons.forEach(icon => icon.replaceChildren())")
         with self.subTest(state="missing icons"):
             check_layout(compact=False)

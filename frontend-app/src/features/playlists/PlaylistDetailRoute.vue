@@ -629,7 +629,7 @@ function onAddFocusOut(event: FocusEvent): void {
   <div ref="rootEl" data-prks-playlist-detail-view v-on="filterFocus.section">
     <template v-if="unavailable">
       <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">{{ t('playlists.detail.unavailable') }}</h2>
+        <h1 class="prks-page-title">{{ t('playlists.detail.unavailable') }}</h1>
       </div>
       <PrksInlineMessage data-prks-role="offline-unavailable">
         {{ t('common.offline.itemUnavailable') }}
@@ -637,7 +637,7 @@ function onAddFocusOut(event: FocusEvent): void {
     </template>
     <template v-else-if="notFound || !playlist">
       <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">{{ t('playlists.detail.notFound') }}</h2>
+        <h1 class="prks-page-title">{{ t('playlists.detail.notFound') }}</h1>
       </div>
     </template>
     <div
@@ -647,7 +647,7 @@ function onAddFocusOut(event: FocusEvent): void {
     >
       <div class="prks-page-header page-header prks-playlist-detail__header">
         <a class="route-sidebar__link" href="#/playlists">{{ t('playlists.detail.all') }}</a>
-        <h2 class="prks-page-title">{{ playlistTitleText(playlist.title) }}</h2>
+        <h1 class="prks-page-title">{{ playlistTitleText(playlist.title) }}</h1>
         <div class="page-header__actions">
           <PrksButton
             id="prks-playlist-toggle-edit"
@@ -729,7 +729,7 @@ function onAddFocusOut(event: FocusEvent): void {
         <PrksEditStatus id="prks-playlist-edit-status" :status="status" />
       </div>
       <div v-if="editing" class="doc-meta-card prks-playlist-detail__add">
-        <h3>{{ t('playlists.detail.addVideo') }}</h3>
+        <h2>{{ t('playlists.detail.addVideo') }}</h2>
         <div class="tag-add-shell combobox-container tag-add-shell--flush" @focusout="onAddFocusOut" @keydown="onAddKeys">
           <div class="tag-add-shell__field">
             <span class="tag-add-shell__icon"><PrksIcon name="search" size="sm" /></span>

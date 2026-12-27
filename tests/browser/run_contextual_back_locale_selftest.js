@@ -56,6 +56,7 @@ try {
     i18n.setPreference('en');
     assertEq('mounted Back label follows the language', builtIn.querySelector('.prks-nav-back__label').textContent, 'Tags');
     assertEq('mounted Back accessible name follows the language', builtIn.getAttribute('aria-label'), 'Back to Tags');
+    assertEq('mounted Back tooltip follows the language', builtIn.getAttribute('title'), 'Back to Tags');
     assertEq('the same link stays mounted', document.getElementById('pane-a').querySelectorAll('.prks-nav-back').length, 1);
     assertEq('a record name stays verbatim', record.querySelector('.prks-nav-back__label').textContent, 'Tags');
     assertEq('a record name stays in the accessible name', record.getAttribute('aria-label'), 'Back to Tags');

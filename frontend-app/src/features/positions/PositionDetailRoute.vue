@@ -104,7 +104,7 @@ watch(
   <div ref="rootEl" data-prks-position-detail-view>
     <template v-if="availability === 'unavailable'">
       <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">{{ t('positions.detail.unavailable') }}</h2>
+        <h1 class="prks-page-title">{{ t('positions.detail.unavailable') }}</h1>
       </div>
       <PrksInlineMessage data-prks-role="offline-unavailable">
         {{ t('common.offline.itemUnavailable') }}
@@ -112,18 +112,18 @@ watch(
     </template>
     <template v-else-if="availability === 'not-found' || !position">
       <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">{{ t('positions.detail.notFound') }}</h2>
+        <h1 class="prks-page-title">{{ t('positions.detail.notFound') }}</h1>
       </div>
       <p class="meta-row">
         <PrksLinkButton href="#/positions">{{ t('positions.detail.back') }}</PrksLinkButton>
       </p>
     </template>
     <template v-else-if="ready && position">
-      <div class="prks-page-header page-header">
-        <div class="page-header__title-row">
+      <div class="prks-page-header page-header prks-record-header">
+        <div class="page-header__title-row prks-record-header__title-row">
           <div>
             <p class="saved-view-detail__kicker">{{ t('common.kind.position') }}</p>
-            <h2 class="prks-page-title">{{ position.name || t('common.kind.position') }}</h2>
+            <h1 class="prks-page-title">{{ position.name || t('common.kind.position') }}</h1>
             <PrksButton
               v-if="argumentList.length"
               class="position-jump"
@@ -247,7 +247,7 @@ watch(
   overflow-wrap: anywhere;
   text-align: start;
 }
-.research-entity :deep(h3) { scroll-margin-top: 7rem; }
+.research-entity :deep(h2) { scroll-margin-top: 7rem; }
 .position-arguments { container-type: inline-size; }
 /* A grid, not flex-basis: percentage bases ignore the gap and wrap 3 + 1. */
 .position-verdicts.prks-segmented {

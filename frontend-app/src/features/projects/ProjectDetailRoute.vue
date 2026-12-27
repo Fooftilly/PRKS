@@ -28,7 +28,7 @@ import ProjectRecoveredDrafts from './ProjectRecoveredDrafts.vue'
 import ProjectRefusedChanges from './ProjectRefusedChanges.vue'
 import ProjectStrandedDrafts from './ProjectStrandedDrafts.vue'
 import { useProjectDetail } from './records'
-import { matchesProjectLink, projectEditorDomId, projectLinkGroups, projectStateLabel, questionForest, targetTypeLabel } from './view'
+import { matchesProjectLink, projectEditorDomId, projectLinkGroups, projectStateLabel, questionForest, questionTreeSize, targetTypeLabel } from './view'
 import { jumpToSection } from '../../components/sectionJump'
 
 const props = defineProps<{
@@ -218,17 +218,22 @@ provide(projectFindKey, {
   },
 })
 
+/** Every record that a section shows, nested ones too, so the header and the sections agree. */
+const questionCounts = computed(() => ({
+  questions: questionTreeSize(forest.value.questions),
+  problems: questionTreeSize(forest.value.openProblems),
+}))
+
 const headerIcon = computed(() => window.prksPageHeaderIconHtml?.('telescope') ?? '')
 
 const summaryParts = computed(() => {
   const p = project.value
   if (!p) return []
-  const questions = p.questions.filter((q) => q.kind === 'question')
-  const open = questions.filter((q) => q.state === 'open' || q.state === 'partly_answered').length
-  const problems = p.questions.length - questions.length
+  const open = p.questions.filter((q) => q.kind === 'question' && (q.state === 'open' || q.state === 'partly_answered')).length
+  const { questions, problems } = questionCounts.value
   return [
     { text: projectStateLabel(p.state) },
-    questions.length ? { text: t('projects.index.questions', { count: questions.length }) } : null,
+    questions ? { text: t('projects.index.questions', { count: questions }) } : null,
     open ? { text: t('projects.index.openQuestions', { count: open }) } : null,
     problems ? { text: t('projects.index.openProblems', { count: problems }) } : null,
     p.links.length ? { text: t('projects.index.links', { count: p.links.length }) } : null,
@@ -280,7 +285,7 @@ watch(project, refreshIcons, { flush: 'post' })
     <template v-else-if="loadFailed">
       <template v-if="!connected">
         <div class="prks-page-header page-header">
-          <h2 class="prks-page-title">{{ t('projects.detail.unavailable') }}</h2>
+          <h1 class="prks-page-title">{{ t('projects.detail.unavailable') }}</h1>
         </div>
         <PrksInlineMessage data-prks-project-unavailable>{{ t('common.offline.itemUnavailable') }}</PrksInlineMessage>
       </template>
@@ -292,7 +297,7 @@ watch(project, refreshIcons, { flush: 'post' })
     </template>
     <template v-else-if="loaded && !project">
       <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">{{ t('projects.detail.notFound') }}</h2>
+        <h1 class="prks-page-title">{{ t('projects.detail.notFound') }}</h1>
       </div>
       <p class="meta-row">
         <PrksLinkButton href="#/projects">{{ t('projects.detail.back') }}</PrksLinkButton>
@@ -302,14 +307,14 @@ watch(project, refreshIcons, { flush: 'post' })
       <ProjectStrandedDrafts v-if="!deleting" :intents="intents" />
     </template>
     <template v-else-if="project">
-      <div class="prks-page-header page-header">
-        <div class="page-header__title-row">
+      <div class="prks-page-header page-header prks-record-header">
+        <div class="page-header__title-row prks-record-header__title-row">
           <div>
             <p class="saved-view-detail__kicker">{{ t('projects.detail.kicker') }}</p>
-            <h2 class="prks-page-title">
+            <h1 class="prks-page-title">
               <span class="work-html-slot" aria-hidden="true" v-html="headerIcon"></span>
               {{ project.title }}
-            </h2>
+            </h1>
             <PrksRelSummary :parts="summaryParts" />
           </div>
           <div class="page-header__actions">
@@ -390,7 +395,7 @@ watch(project, refreshIcons, { flush: 'post' })
           <PrksResearchSectionHead
             :title="t('projects.detail.questions')"
             heading-id="prks-project-questions-h"
-            :count="forest.questions.length"
+            :count="questionCounts.questions"
             action-icon="plus"
             action-id="prks-project-add-question"
             :action-busy="adding"
@@ -424,7 +429,7 @@ watch(project, refreshIcons, { flush: 'post' })
           <PrksResearchSectionHead
             :title="t('projects.detail.openProblems')"
             heading-id="prks-project-problems-h"
-            :count="forest.openProblems.length"
+            :count="questionCounts.problems"
             :sub="t('projects.detail.openProblemHelp')"
             action-icon="plus"
             action-id="prks-project-add-problem"
@@ -516,6 +521,7 @@ watch(project, refreshIcons, { flush: 'post' })
   max-width: 46rem;
 }
 .page-header__title-row { flex-wrap: wrap; }
+.prks-page-title { flex-wrap: nowrap; }
 .page-header__title-row > :first-child { flex: 1 1 11rem; min-width: 0; }
 .page-header__actions { max-width: 100%; }
 .project-sections {
@@ -556,14 +562,6 @@ watch(project, refreshIcons, { flush: 'post' })
   margin-top: var(--space-sm);
 }
 @container project (max-width: 36rem) {
-  .page-header__title-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    row-gap: var(--space-xs);
-  }
-  .page-header__title-row > :first-child { display: contents; }
-  .page-header__actions { grid-area: 1 / 2; gap: var(--space-xs); }
-  .page-header__title-row > :first-child > :not(.saved-view-detail__kicker) { grid-column: 1 / -1; }
   .project-sections { align-items: stretch; }
   .project-sections .prks-btn {
     flex-direction: column;

@@ -31,7 +31,7 @@ const workId = computed(() => workCardId(props.work))
 const href = computed(() => workCardHref(props.work))
 const status = computed(() => workCardStatus(props.work))
 const statusClass = computed(() => workCardStatusClass(status.value))
-const credit = computed(() => workCardCreditText(props.work))
+const credit = computed(() => options.value.credit ?? workCardCreditText(props.work))
 const year = computed(() => workCardYearPlain(props.work))
 const meta = computed(() => [credit.value, year.value].filter(Boolean).join(' · '))
 const subtitle = computed(() => {
@@ -93,7 +93,7 @@ watch(
         class="work-card__thumb work-card__thumb--empty"
         :class="[thumbKindClass, { 'work-card__thumb--none': !hasFile }]"
         :data-cover-title="title"
-        :data-cover-label="hasFile ? undefined : emptyThumbTitle"
+        :data-cover-label="hasFile ? undefined : emptyTitle"
         data-prks-thumb-state="empty"
         :title="emptyTitle"
         aria-hidden="true"

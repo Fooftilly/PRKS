@@ -92,7 +92,7 @@ describe('Search route bridge', () => {
       folders: [{ id: 'F-1', title: 'Shelf → Drafts', work_count: 2 }], generation: 1,
     })
     expect(el.querySelector('.prks-scope-line')?.textContent).toBe('1 result')
-    expect([...el.querySelectorAll('h3')].map((heading) => heading.textContent)).toEqual(['Folders', 'Files'])
+    expect([...el.querySelectorAll('h2')].map((heading) => heading.textContent)).toEqual(['Folders', 'Files'])
     const link = el.querySelector('[data-folder-id="F-1"] a')
     expect(link?.getAttribute('href')).toBe('#/folders/F-1')
     expect(link?.textContent).toContain('Shelf → Drafts')
@@ -201,7 +201,7 @@ describe('Search route bridge', () => {
     const navigate = vi.fn()
     window.prksNavigate = navigate
     presentSearch({ owner: pane, host: el, request: {}, rows: [], generation: 1 })
-    expect(el.querySelector('h2')?.textContent).toBe('Search')
+    expect(el.querySelector('h1')?.textContent).toBe('Search')
     expect(el.querySelector('.prks-inline-message')).toBeNull()
     const input = el.querySelector<HTMLInputElement>('#search-q-input')!
     const submit = el.querySelector<HTMLButtonElement>('#search-run-btn')!

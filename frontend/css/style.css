@@ -236,6 +236,62 @@
     scrollbar-color: var(--border) transparent;
 }
 
+/* Browser defaults are too pale to read; opacity stops Firefox from fading the colour. */
+::placeholder {
+    color: var(--text-tertiary);
+    opacity: 1;
+}
+
+/* The one focus outline. A control that a scrolling or clipping parent would cut sets only the offset. */
+:where(:focus-visible) {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+}
+
+/* Forced colours remove the fills that mark a selected item, so the fill comes from the system colours.
+   The focus outline stays a line around the item. */
+@media (forced-colors: active) {
+    :is(
+        [aria-current]:not([aria-current="false"]),
+        [aria-selected="true"],
+        [aria-pressed="true"],
+        [aria-checked="true"]:not([role="switch"]),
+        .prks-segmented__btn--active
+    ) {
+        forced-color-adjust: none;
+        background: Highlight !important;
+        color: HighlightText !important;
+        border-color: Highlight !important;
+    }
+
+    :is(
+        [aria-current]:not([aria-current="false"]),
+        [aria-selected="true"],
+        [aria-pressed="true"],
+        [aria-checked="true"]:not([role="switch"]),
+        .prks-segmented__btn--active
+    ) * {
+        background: transparent !important;
+        color: inherit !important;
+        border-color: currentcolor !important;
+    }
+
+    :focus-visible {
+        outline-color: CanvasText !important;
+    }
+
+    /* Drawn inside the fill, where the page colour behind it does not matter. */
+    :is(
+        [aria-current]:not([aria-current="false"]),
+        [aria-selected="true"],
+        [aria-pressed="true"],
+        [aria-checked="true"]:not([role="switch"])
+    ):focus-visible {
+        outline-color: HighlightText !important;
+        outline-offset: -4px !important;
+    }
+}
+
 /* Chromium / Safari: match Firefox themed scrollbars (comboboxes, modals, panes, etc.) */
 *::-webkit-scrollbar {
     width: 6px;
@@ -319,10 +375,6 @@ body {
 
 :where(input[type="checkbox"], input[type="radio"]) {
     accent-color: var(--accent);
-}
-:where(input[type="checkbox"], input[type="radio"]):focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 2px;
 }
 
 /* 04 Layout primitives */
@@ -839,6 +891,20 @@ body {
     background: var(--surface);
     overscroll-behavior-x: contain;
     scrollbar-width: thin;
+}
+
+/* The phone top bar has room for a line, not for a gap, and this line would not show on its fill. */
+@media (max-width: 900px) {
+    #prks-top-ribbon :focus-visible { outline-offset: 0; }
+    #prks-top-ribbon .prks-btn--primary:focus-visible {
+        outline-color: var(--text-inverse);
+        outline-offset: -4px;
+    }
+}
+
+/* These reach the edge that clips them. */
+:is(#prks-workspace-new-tab, .work-detail .prks-nav-back, .work-notes-toggle-btn):focus-visible {
+    outline-offset: -4px;
 }
 
 .prks-workspace-tabs-shell #prks-workspace-new-tab,
@@ -1708,6 +1774,12 @@ body.prks-workspace-dragging * {
     overflow: hidden;
 }
 
+/* The page area clips its content, so it keeps room for a focus outline at its edge. */
+.prks-workspace-canvas--stacked :is(.prks-tile__body, .work-detail) {
+    padding: var(--space-xs);
+    margin: calc(-1 * var(--space-xs));
+}
+
 /* A split takes the page padding off #main-content, so each page brings its own.
  * The PDF, the Graph and the Folder tree reach the pane border on purpose. */
 .prks-workspace-canvas--tiled .prks-tile__body > .prks-tab-root:not(:has([data-prks-role="pdf-viewer"], .research-graph, .prks-folder-detail)) {
@@ -1842,17 +1914,6 @@ body.prks-workspace-dragging * {
     border-bottom: 1px solid var(--border);
 }
 
-.prks-page-header:has(.prks-nav-back),
-.page-header:has(.prks-nav-back) {
-    flex-wrap: wrap;
-    gap: var(--space-xs) var(--space-md);
-}
-
-.prks-page-header__context {
-    flex: 1 1 100%;
-    order: -1;
-}
-
 .prks-page-header__title-row,
 .page-header__title-row {
     display: flex;
@@ -1865,8 +1926,7 @@ body.prks-workspace-dragging * {
 }
 
 .prks-page-title,
-.page-header h2,
-.prks-page-header h2 {
+.page-header h1 {
     display: flex;
     align-items: center;
     gap: var(--space-sm);
@@ -1879,14 +1939,19 @@ body.prks-workspace-dragging * {
     color: var(--text-primary);
 }
 
+.page-header h2 {
+    font-size: var(--text-xl);
+    line-height: var(--line-compact);
+}
+
 .prks-page-title .prks-icon,
 .prks-page-title .prks-icon svg,
 .prks-page-title .prks-page-header-icon,
 .prks-page-title .prks-page-header-icon svg,
-.page-header h2 .prks-icon,
-.page-header h2 .prks-icon svg,
-.page-header h2 .prks-page-header-icon,
-.page-header h2 .prks-page-header-icon svg {
+.page-header h1 .prks-icon,
+.page-header h1 .prks-icon svg,
+.page-header h1 .prks-page-header-icon,
+.page-header h1 .prks-page-header-icon svg {
     --prks-icon-size: 22px;
     flex-shrink: 0;
 }
@@ -1898,6 +1963,23 @@ body.prks-workspace-dragging * {
     align-items: center;
     gap: var(--space-sm);
     flex: 0 0 auto;
+}
+
+/* A record name keeps the full width of a narrow page; its actions take the next row. */
+.prks-record-header {
+    container: record-header / inline-size;
+}
+
+@container record-header (max-width: 36rem) {
+    .prks-record-header__title-row.page-header__title-row {
+        flex-direction: column;
+        align-items: stretch;
+        gap: var(--space-xs);
+    }
+
+    .prks-record-header .prks-record-header__title-row.page-header__title-row > :first-child {
+        flex: none;
+    }
 }
 
 /* Wrap action groups before they squeeze the record name down to a few letters. */
@@ -2298,7 +2380,10 @@ body.prks-workspace-dragging * {
 .prks-workspace-overview__row:focus-visible {
     background: var(--surface-selected);
     border-color: var(--border);
-    outline: none;
+}
+
+.prks-workspace-overview__row:focus-visible {
+    outline-offset: -2px;
 }
 
 .prks-workspace-overview__row.is-focused {
@@ -3401,6 +3486,7 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
 }
 .nav-menu::-webkit-scrollbar { width: 4px; }
 .nav-menu::-webkit-scrollbar-thumb { background: var(--border); border-radius: var(--radius-sm); }
+.nav-menu :is(a, button):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 
 .nav-section {
     font-size: var(--text-2xs);
@@ -4018,18 +4104,12 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     }
 }
 
-/* Keep the tab's actual Back destination alongside the directory shortcut. */
-.types-page--detail .prks-work-browse-header.page-header > .prks-nav-back {
-    flex: 0 1 auto;
-    overflow-wrap: anywhere;
-}
-
 .types-page--detail .types-page__index-link {
     display: inline-flex;
     align-items: center;
     gap: var(--space-xs);
+    order: 1;
     min-height: var(--control-height-md);
-    margin-inline-start: auto;
     overflow-wrap: anywhere;
 }
 
@@ -4805,6 +4885,7 @@ a.tag {
     overflow-y: auto;
     padding: var(--space-sm) var(--space-md) var(--space-xl) var(--space-md);
     background: var(--bg-color);
+    scroll-padding-block: var(--space-sm);
     container-type: inline-size;
     container-name: prks-main;
 }
@@ -4995,7 +5076,6 @@ i.prks-icon[data-lucide="x"]::before {
     background: var(--surface);
     border-color: var(--accent);
     color: var(--text-primary);
-    outline: none;
 }
 
 .prks-palette-launch__icon {
@@ -5096,8 +5176,9 @@ i.prks-icon[data-lucide="x"]::before {
     background: var(--surface-muted);
 }
 
-.prks-command-palette__input-row:focus-within {
-    border-color: var(--focus-ring);
+.prks-command-palette__input-row:has(input:focus) {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
 }
 
 .prks-command-palette__input-icon {
@@ -5314,7 +5395,8 @@ i.prks-icon[data-lucide="x"]::before {
     .top-ribbon__center {
         flex-wrap: nowrap;
         justify-content: center;
-        overflow-x: hidden;
+        overflow: clip;
+        overflow-clip-margin: var(--space-xs);
     }
 
     .top-ribbon__center .ribbon-btn__label {
@@ -5445,7 +5527,6 @@ i.prks-icon[data-lucide="x"]::before {
     min-height: 0;
     display: flex;
     flex-direction: column;
-    overflow: hidden;
 }
 
 #page-content:has(.prks-workspace-canvas--stacked .work-detail) {
@@ -5453,7 +5534,6 @@ i.prks-icon[data-lucide="x"]::before {
     min-height: 0;
     display: flex;
     flex-direction: column;
-    overflow: hidden;
 }
 
 /* 12 Feature layouts */
@@ -5570,10 +5650,58 @@ i.prks-icon[data-lucide="x"]::before {
     text-decoration: none;
 }
 
-.page-header:has(.prks-nav-back) > .prks-nav-back {
-    flex: 1 1 100%;
-    order: -1;
-    margin-bottom: 2px;
+/* The arrow stands before the title, so the header keeps its layout beside it. */
+.page-header:has(> .prks-nav-back) {
+    --prks-back-size: var(--control-height-md);
+    --prks-back-inset: calc(var(--prks-back-size) + var(--space-xs));
+    position: relative;
+    padding-inline-start: var(--prks-back-inset);
+}
+
+/* Actions that wrap below the title have the full width, also below the arrow. */
+.page-header:has(> .prks-nav-back) .page-header__title-row {
+    margin-inline-start: calc(-1 * var(--prks-back-inset));
+}
+
+.page-header:has(> .prks-nav-back) .page-header__title-row > :first-child {
+    margin-inline-start: var(--prks-back-inset);
+}
+
+.page-header > .prks-nav-back {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    justify-content: center;
+    width: var(--prks-back-size);
+    height: var(--prks-back-size);
+    border-radius: var(--radius-sm);
+}
+
+@media (any-pointer: coarse), (max-width: 900px) {
+    .page-header:has(> .prks-nav-back) {
+        --prks-back-size: 44px;
+    }
+}
+
+.page-header:has(.saved-view-detail__kicker) > .prks-nav-back {
+    inset-block-start: calc(1rem + 4px);
+}
+
+.page-header--work > .prks-nav-back {
+    inset-block-start: 4px;
+}
+
+.page-header > .prks-nav-back:hover {
+    background: var(--surface-muted);
+}
+
+.page-header > .prks-nav-back .prks-nav-back__label {
+    display: none;
+}
+
+/* Centres the first line of the title on the arrow, also when the title wraps. */
+.page-header:has(> .prks-nav-back) h1 {
+    padding-block: calc((var(--prks-back-size) - 1lh) / 2);
 }
 
 .prks-nav-back:hover,
@@ -5582,6 +5710,7 @@ i.prks-icon[data-lucide="x"]::before {
 }
 
 .prks-nav-back__icon {
+    display: inline-flex;
     flex: 0 0 auto;
 }
 
@@ -6138,7 +6267,6 @@ i.prks-icon[data-lucide="x"]::before {
 
 .project-card--work-card .card-title {
     margin-bottom: 0;
-    padding-right: 0;
     display: -webkit-box;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
@@ -6164,7 +6292,6 @@ i.prks-icon[data-lucide="x"]::before {
     font-size: var(--text-lg);
     font-weight: 600;
     margin-bottom: 10px;
-    padding-right: 60px; /* ensure space for absolute status badge (non-work cards) */
     line-height: 1.35;
 }
 
@@ -6340,6 +6467,7 @@ i.prks-icon[data-lucide="x"]::before {
 
 .saved-view-detail__kicker {
     margin: 0 0 4px;
+    line-height: 1rem;
     font-size: 0.7rem;
     font-weight: 600;
     color: var(--text-tertiary);
@@ -6433,9 +6561,8 @@ i.prks-icon[data-lucide="x"]::before {
     grid-template-columns: minmax(0, 1fr) auto;
 }
 
-.prks-playlist-detail__header > .prks-nav-back,
 .prks-playlist-detail__header > .route-sidebar__link {
-    grid-column: 1 / -1;
+    grid-area: 2 / 1 / auto / -1;
     justify-self: start;
 }
 
@@ -6471,7 +6598,6 @@ i.prks-icon[data-lucide="x"]::before {
 
 .prks-playlist-item__title.card-title {
     margin-bottom: 2px;
-    padding-right: 0;
     font-size: var(--text-md);
     line-height: 1.35;
 }
@@ -6554,7 +6680,7 @@ i.prks-icon[data-lucide="x"]::before {
     align-items: flex-start;
 }
 
-.prks-playlist-detail__add h3 {
+.prks-playlist-detail__add h2 {
     display: flex;
     align-items: center;
     min-height: 44px;
@@ -6591,7 +6717,7 @@ i.prks-icon[data-lucide="x"]::before {
     min-width: 0;
 }
 
-.prks-playlist-detail__add > :is(h3, .meta-row) {
+.prks-playlist-detail__add > :is(h2, .meta-row) {
     margin: 0;
 }
 
@@ -6601,7 +6727,7 @@ i.prks-icon[data-lucide="x"]::before {
         align-items: stretch;
     }
 
-    .prks-playlist-detail__add h3 {
+    .prks-playlist-detail__add h2 {
         min-height: 0;
     }
 
@@ -6682,7 +6808,6 @@ i.prks-icon[data-lucide="x"]::before {
     width: 100%;
     display: flex;
     flex-direction: column;
-    overflow: hidden;
 }
 
 #page-content:has(.prks-workspace-canvas--stacked .prks-folder-library) {
@@ -6725,7 +6850,6 @@ i.prks-icon[data-lucide="x"]::before {
     width: 100%;
     display: flex;
     flex-direction: column;
-    overflow: hidden;
 }
 
 #page-content:has(.prks-workspace-canvas--stacked .prks-group-library) {
@@ -6863,7 +6987,6 @@ i.prks-icon[data-lucide="x"]::before {
     width: 100%;
     display: flex;
     flex-direction: column;
-    overflow: hidden;
 }
 
 #page-content:has(.prks-workspace-canvas--stacked .prks-people-library) {
@@ -7013,6 +7136,7 @@ i.prks-icon[data-lucide="x"]::before {
 .prks-people-list__meta-line {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: var(--space-sm);
 }
 
@@ -7147,7 +7271,7 @@ i.prks-icon[data-lucide="x"]::before {
     margin: 0;
 }
 
-.prks-folder-library .page-header h2,
+.prks-folder-library .page-header h1,
 .prks-folder-library .prks-page-title {
     margin: 0;
 }
@@ -7423,10 +7547,8 @@ i.prks-icon[data-lucide="x"]::before {
     transition: transform 0.2s ease;
 }
 
-.prks-folder-tree__toggle[aria-expanded="true"] .prks-icon,
-.prks-folder-tree__toggle[aria-expanded="true"] .prks-icon svg,
-.prks-group-tree__toggle[aria-expanded="true"] .prks-icon,
-.prks-group-tree__toggle[aria-expanded="true"] .prks-icon svg {
+:is(.prks-folder-tree__toggle, .prks-group-tree__toggle):has(+ [aria-expanded="true"]) .prks-icon,
+:is(.prks-folder-tree__toggle, .prks-group-tree__toggle):has(+ [aria-expanded="true"]) .prks-icon svg {
     transform: rotate(90deg);
 }
 
@@ -7682,7 +7804,6 @@ i.prks-icon[data-lucide="x"]::before {
     width: 100%;
     display: flex;
     flex-direction: column;
-    overflow: hidden;
 }
 
 #page-content:has(.prks-workspace-canvas--stacked .prks-folder-detail) {
@@ -7749,11 +7870,14 @@ i.prks-icon[data-lucide="x"]::before {
     container: folder-content / inline-size;
     min-width: 0;
     overflow: auto;
-    padding-left: var(--space-md, 12px);
+    padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-md);
+    margin: calc(-1 * var(--space-xs)) calc(-1 * var(--space-xs)) 0 0;
+    scroll-padding-block: var(--space-sm);
 }
 
 .prks-folder-detail[data-prks-folder-layout="narrow"] .prks-folder-detail__main {
-    padding-inline-start: 0;
+    padding-inline-start: var(--space-xs);
+    margin-inline-start: calc(-1 * var(--space-xs));
 }
 
 .prks-folder-detail__header.page-header--split {
@@ -7771,7 +7895,7 @@ i.prks-icon[data-lucide="x"]::before {
     outline-offset: -2px;
 }
 
-.prks-folder-detail__header h2.prks-page-title {
+.prks-folder-detail__header h1.prks-page-title {
     flex: 1 1 11rem;
     flex-wrap: nowrap;
 }
@@ -7837,22 +7961,8 @@ i.prks-icon[data-lucide="x"]::before {
 }
 
 @container folder-content (max-width: 36rem) {
-    /* Share the back-link row and give long folder names their own line. */
-    .prks-folder-detail__header:has(.prks-nav-back) > .prks-nav-back {
-        flex-basis: 6rem;
-    }
-
-    .prks-folder-detail__header:has(.prks-nav-back) .page-header__title-row {
-        display: contents;
-    }
-
-    .prks-folder-detail__header:has(.prks-nav-back) h2.prks-page-title {
+    .prks-folder-detail__header h1.prks-page-title {
         flex-basis: 100%;
-        order: 1;
-    }
-
-    .prks-folder-detail__description {
-        order: 1;
     }
 
     .prks-folder-detail__main .prks-folder-detail__search .tag-add-shell__clear {
@@ -8388,13 +8498,16 @@ button.prks-folder-nav__crumb:focus-visible {
     width: min(420px, 40vw);
     max-width: 92vw;
     transform: translateX(105%);
-    transition: transform 0.22s ease;
+    visibility: hidden;
+    transition: transform 0.22s ease, visibility 0s 0.22s;
     z-index: 1050;
     border-left: 1px solid var(--border);
 }
 
 body.prks-right-panel-open #app-container.app-container--tiled #right-panel {
     transform: translateX(0);
+    visibility: visible;
+    transition: transform 0.22s ease;
 }
 
 /* Tiles use isolation:isolate, so this overlay stays above the PDF toolbar.
@@ -8484,11 +8597,6 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 .sidebar-tabs {
     margin-bottom: var(--space-lg);
     padding: 0;
-}
-
-.nav-link:focus-visible {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 2px;
 }
 
 /* Floating toolbars live inside the PRKS PDF viewer bundle. */
@@ -10290,9 +10398,6 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     color: var(--text-primary);
     line-height: 1.25;
 }
-.prks-segmented__btn:focus {
-    outline: none;
-}
 
 /* Normal segmented: one framed group, quiet selected fill, shared focus ring. */
 .prks-segmented--normal {
@@ -10566,7 +10671,7 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 .person-external-links {
     margin-bottom: 24px;
 }
-.person-external-links h4 {
+.person-external-links h2 {
     font-size: var(--text-md);
     font-weight: 600;
     color: var(--text-secondary);
@@ -10663,8 +10768,8 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     margin: 0;
 }
 
-.person-profile__about h3,
-.person-external-links h4 {
+.person-profile__about h2,
+.person-external-links h2 {
     margin: 0 0 var(--space-xs);
     font-size: var(--text-sm);
     font-weight: var(--weight-semibold);
@@ -11410,10 +11515,6 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 .modal--create-record .prks-field:has(.prks-parent-clear) .prks-field__help {
     overflow-wrap: anywhere;
 }
-.modal--create-record .tag-add-shell:focus-within {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 2px;
-}
 .modal--create-record :is(input, textarea, button) { scroll-margin-block: var(--space-sm); }
 .modal--create-record .prks-btn--primary {
     min-height: 44px;
@@ -11857,7 +11958,7 @@ textarea[data-prks-autosize="1"] {
     flex-wrap: wrap;
 }
 
-.card-heading-row h3 {
+.card-heading-row :is(h2, h3) {
     margin: 0;
 }
 
@@ -12482,6 +12583,11 @@ textarea[data-prks-autosize="1"] {
     box-shadow: none;
 }
 
+/* A list that scrolls is a keyboard stop, and its field shell clips it. */
+.combobox-results:focus-visible {
+    outline-offset: -2px;
+}
+
 /* Custom BibLaTeX doc-type picker (app-styled menu, not the OS select dropdown) */
 .prks-doc-type-menu {
     width: 100%;
@@ -12623,7 +12729,7 @@ textarea[data-prks-autosize="1"] {
     border-bottom: 1px solid var(--border);
 }
 
-.group-detail__section h3 {
+.group-detail__section h2 {
     margin: 0 0 var(--space-sm);
     font-size: var(--text-md);
 }
@@ -12697,7 +12803,7 @@ textarea[data-prks-autosize="1"] {
     gap: var(--space-sm);
     margin-bottom: var(--space-sm);
 }
-.group-detail__section-head h3 { margin: 0; }
+.group-detail__section-head h2 { margin: 0; }
 .group-detail__count { color: var(--text-secondary); font-size: var(--text-sm); margin-right: auto; }
 .group-detail__member-add {
     display: grid;
@@ -12722,10 +12828,6 @@ textarea[data-prks-autosize="1"] {
     background: transparent;
     min-height: calc(var(--control-height-md) - 2px);
     outline: none;
-}
-.group-detail__member-add .tag-add-shell:focus-within {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 2px;
 }
 .group-detail__member-add .result-item { white-space: normal; overflow-wrap: anywhere; }
 .group-detail__member-add .combobox-results.combobox-results--tag-panel.is-open {
@@ -12844,10 +12946,6 @@ textarea[data-prks-autosize="1"] {
     height: var(--control-height-md);
 }
 .person-edit-groups .tag-add-shell__field { padding-inline: var(--space-sm) var(--space-xs); }
-.person-edit-groups .tag-add-shell:has(.tag-add-shell__input:focus) {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 2px;
-}
 .person-edit-groups .tag-add-shell__field .tag-add-shell__input {
     border: 0;
     background: transparent;
@@ -12922,7 +13020,7 @@ textarea[data-prks-autosize="1"] {
     border-top: 1px solid var(--border);
 }
 
-.person-edit-section h4 {
+.person-edit-section h3 {
     margin: 0 0 var(--space-xs);
     font-size: var(--text-sm);
     font-weight: var(--weight-semibold);
@@ -13112,13 +13210,11 @@ textarea[data-prks-autosize="1"] {
 .document-view--work .work-split-handle:hover,
 .document-view--work .work-split-handle.dragging {
     background: var(--surface-muted);
-    outline: none;
 }
 
 .document-view--work .work-split-handle:focus-visible {
     background: var(--surface-muted);
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 1px;
+    outline-offset: -2px;
 }
 
 /* Match the workspace splitter: a 44px touch grip around the centre only. */
@@ -13707,9 +13803,23 @@ textarea[data-prks-autosize="1"] {
 .document-view--work .work-workspace--notes-collapsed .work-annotation-sync-status {
     font-size: var(--text-2xs);
     gap: 4px;
-    max-width: 7rem;
+}
+
+/* The row has room for the short status; the full one stays for a screen reader and the tooltip. */
+.document-view--work .work-workspace--notes-collapsed .work-annotation-sync-status__label {
+    position: relative;
+}
+
+.document-view--work .work-workspace--notes-collapsed .work-annotation-sync-status__label::after {
+    content: attr(data-prks-short) / '';
+}
+
+.document-view--work .work-workspace--notes-collapsed .work-annotation-sync-status__text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
     overflow: hidden;
-    text-overflow: ellipsis;
+    clip-path: inset(50%);
 }
 
 .document-view--work .work-workspace--notes-collapsed .work-annotation-sync-status:not(.work-annotation-sync-status--hidden) {
@@ -13798,8 +13908,7 @@ textarea[data-prks-autosize="1"] {
 
 .document-view--work:has(.work-workspace--side) .work-split-handle:focus-visible {
     background: var(--surface);
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 1px;
+    outline-offset: -2px;
 }
 
 /* Wider invisible hit strip for touch / precise dragging next to the PDF viewer. */
@@ -14095,7 +14204,7 @@ textarea[data-prks-autosize="1"] {
     box-shadow: none;
 }
 
-.doc-meta-card h3 {
+.doc-meta-card :is(h2, h3) {
     font-size: var(--text-md);
     font-weight: var(--weight-bold);
 }
@@ -14382,6 +14491,11 @@ textarea[data-prks-autosize="1"] {
     border-color: var(--accent);
 }
 
+.tag-add-shell:has(.tag-add-shell__input:focus) {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+}
+
 .tag-add-shell__field {
     display: flex;
     align-items: center;
@@ -14409,7 +14523,7 @@ button.tag-add-shell__icon {
 }
 
 button.tag-add-shell__icon:focus-visible {
-    outline: none;
+    outline-offset: -2px;
     opacity: 1;
 }
 
@@ -14431,10 +14545,6 @@ button.tag-add-shell__icon:focus-visible {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-}
-
-.tag-add-shell__input::placeholder {
-    color: var(--text-tertiary);
 }
 
 .prks-panel-tag-picker .tag-add-shell__field {
@@ -15002,7 +15112,7 @@ button.prks-research-row {
     max-width: 46rem;
 }
 
-.research-entity__section h3 {
+.research-entity__section h2 {
     margin: 0 0 var(--space-sm);
     font-size: var(--text-sm);
     font-weight: var(--weight-semibold);
@@ -15017,7 +15127,7 @@ button.prks-research-row {
     gap: var(--space-sm) var(--space-md);
 }
 
-.research-entity__section-head h3 {
+.research-entity__section-head h2 {
     margin: 0;
 }
 
@@ -15152,7 +15262,7 @@ button.prks-research-row {
 
 .prks-project-question__statement {
     margin: 0;
-    font-size: var(--text-md);
+    font-size: var(--text-lg);
     font-weight: var(--weight-semibold);
     color: var(--text-primary);
     overflow-wrap: anywhere;
@@ -15219,7 +15329,8 @@ button.prks-research-row {
 
 .prks-project-link__title {
     color: var(--text-primary);
-    font-weight: var(--weight-semibold);
+    font-size: var(--text-md);
+    font-weight: var(--weight-medium);
     min-width: 0;
     overflow-wrap: anywhere;
     text-decoration: none;
@@ -15546,7 +15657,6 @@ a.prks-project-link__title:focus-visible {
     width: 100%;
     display: flex;
     flex-direction: column;
-    overflow: hidden;
 }
 
 #page-content:has(.prks-workspace-canvas--stacked .research-graph) {
@@ -16661,7 +16771,8 @@ a.prks-project-link__title:focus-visible {
         width: min(320px, 86vw);
         max-width: 86vw;
         transform: translateX(-105%);
-        transition: transform 0.22s ease;
+        visibility: hidden;
+        transition: transform 0.22s ease, visibility 0s 0.22s;
         z-index: 1050;
         box-shadow: none;
         border-right: 1px solid var(--border);
@@ -16669,6 +16780,8 @@ a.prks-project-link__title:focus-visible {
 
     body.prks-sidebar-open #sidebar {
         transform: translateX(0);
+        visibility: visible;
+        transition: transform 0.22s ease;
     }
 
     /* Right panel becomes an overlay. */
@@ -16680,7 +16793,8 @@ a.prks-project-link__title:focus-visible {
         width: min(420px, 92vw);
         max-width: 92vw;
         transform: translateX(105%);
-        transition: transform 0.22s ease;
+        visibility: hidden;
+        transition: transform 0.22s ease, visibility 0s 0.22s;
         z-index: 1050;
         box-shadow: none;
         border-left: 1px solid var(--border);
@@ -16688,6 +16802,8 @@ a.prks-project-link__title:focus-visible {
 
     body.prks-right-panel-open #right-panel {
         transform: translateX(0);
+        visibility: visible;
+        transition: transform 0.22s ease;
     }
 
     #right-panel .prks-right-panel-close {
@@ -16801,7 +16917,8 @@ html.prks-force-mobile #sidebar {
     width: min(320px, 86vw);
     max-width: 86vw;
     transform: translateX(-105%);
-    transition: transform 0.22s ease;
+    visibility: hidden;
+    transition: transform 0.22s ease, visibility 0s 0.22s;
     z-index: 1050;
     box-shadow: none;
     border-right: 1px solid var(--border);
@@ -16809,6 +16926,8 @@ html.prks-force-mobile #sidebar {
 
 html.prks-force-mobile body.prks-sidebar-open #sidebar {
     transform: translateX(0);
+    visibility: visible;
+    transition: transform 0.22s ease;
 }
 
 html.prks-force-mobile #right-panel {
@@ -16819,7 +16938,8 @@ html.prks-force-mobile #right-panel {
     width: min(420px, 92vw);
     max-width: 92vw;
     transform: translateX(105%);
-    transition: transform 0.22s ease;
+    visibility: hidden;
+    transition: transform 0.22s ease, visibility 0s 0.22s;
     z-index: 1050;
     box-shadow: none;
     border-left: 1px solid var(--border);
@@ -16827,6 +16947,8 @@ html.prks-force-mobile #right-panel {
 
 html.prks-force-mobile body.prks-right-panel-open #right-panel {
     transform: translateX(0);
+    visibility: visible;
+    transition: transform 0.22s ease;
 }
 
 html.prks-force-mobile #right-panel .prks-right-panel-close {
@@ -17155,11 +17277,6 @@ html.prks-force-mobile [data-prks-role="work-header-doc-type-slot"] {
     outline: none;
     background: transparent;
 }
-.group-sidebar-pane--edit .group-sidebar-form__section input:not(.tag-add-shell__input):focus,
-.group-sidebar-pane--edit .tag-add-shell:has(input:focus) {
-    outline: 2px solid var(--focus-ring);
-    outline-offset: 2px;
-}
 .group-sidebar-pane--edit .group-sidebar__clear:focus-visible { outline-offset: -3px; }
 .group-sidebar-pane--edit .tag-add-shell__input:placeholder-shown + .group-sidebar__clear { display: none; }
 .group-sidebar-pane--edit .group-sidebar__sticky-actions .prks-btn {
@@ -17169,7 +17286,7 @@ html.prks-force-mobile [data-prks-role="work-header-doc-type-slot"] {
 }
 @media (max-width: 900px), (any-pointer: coarse) {
     /* Name and Parent group already have visible labels. */
-    .group-sidebar-form__section:has(input) > h4 { display: none; }
+    .group-sidebar-form__section:has(input) > h3 { display: none; }
     .group-sidebar-pane :is(.prks-btn, input[type="text"], .result-item, summary) { min-height: 44px; }
     .group-sidebar-pane .combobox-results.combobox-results--tag-panel.is-open {
         max-height: min(calc(4 * 44px + 1px), 45dvh);
@@ -17253,7 +17370,7 @@ html.prks-force-mobile [data-prks-role="work-header-doc-type-slot"] {
         border-top: 0;
     }
 }
-.group-sidebar-form__section h4 { margin: 0; font-size: var(--text-sm); }
+.group-sidebar-form__section h3 { margin: 0; font-size: var(--text-sm); }
 .group-sidebar__sticky-actions {
     position: sticky;
     bottom: 0;

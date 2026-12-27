@@ -366,6 +366,10 @@ FEATURES = {
         "description": "Research Projects index/detail Vue surface + durable offline queue",
         "selectors": ("tests.e2e.test_projects_route_surface", "tests.e2e.test_projects_offline"),
     },
+    "keyboard": {
+        "description": "Focus outline, focus after navigation, headings, tree keys and forced colours",
+        "selectors": ("tests.e2e.test_keyboard_navigation",),
+    },
     "publishers": {
         "description": "Publishers vocabulary Vue route surface",
         "selectors": ("tests.e2e.test_publishers_route_surface",),

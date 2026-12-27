@@ -3093,6 +3093,7 @@
                 return;
             }
         }
+        if (typeof root.prksNoteBackLink === 'function') root.prksNoteBackLink(navEl, hash);
         e.preventDefault();
         e.stopPropagation();
         const ownerTabId = ownerTabIdFromEvent(e);

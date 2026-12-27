@@ -25,11 +25,12 @@ const notesEditorId = computed(() => `${props.editorRegionId}-field`)
   <div class="work-detail">
     <div v-if="showHeader" class="prks-page-header page-header page-header--work">
       <div class="card-heading-row card-heading-row--wrap">
-        <h2 class="page-header--work-title">{{ title }}</h2>
+        <h1 class="page-header--work-title">{{ title }}</h1>
         <span data-prks-role="work-header-doc-type-slot" v-html="docTypeHtml"></span>
       </div>
       <PrksRelSummary :parts="relSummaryParts" />
     </div>
+    <h1 v-else class="prks-sr-only">{{ title }}</h1>
     <div class="document-view document-view--work">
       <div class="work-main-column">
         <div class="work-workspace" :data-work-id="workId">
@@ -55,9 +56,9 @@ const notesEditorId = computed(() => `${props.editorRegionId}-field`)
           <div data-prks-role="work-research-notes-anchor">
             <div class="work-notes-pane">
               <div class="work-notes-pane-header">
-                <h3 class="work-notes-title">
+                <h2 class="work-notes-title">
                   <label :for="notesEditorId">{{ t('work.surface.researchNotes') }}</label>
-                </h3>
+                </h2>
                 <div class="work-notes-pane-header-actions">
                   <button
                     type="button"

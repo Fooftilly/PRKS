@@ -62,7 +62,7 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
     <div class="prks-page-header page-header">
       <div class="page-header__title-row">
         <div class="saved-view-detail__heading">
-          <h2 class="prks-page-title">{{ view.name }}</h2>
+          <h1 class="prks-page-title">{{ view.name }}</h1>
           <p class="meta-row saved-view-detail__summary">{{ savedViewSummary(view.search) }}</p>
           <PrksScopeLine v-if="!projection.results.failure" :total="total" :label="t('search.result', { count: total })" />
         </div>
@@ -106,7 +106,7 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
   </div>
   <div v-else-if="projection.availability === 'error'" data-prks-saved-view-load-error>
     <div class="prks-page-header page-header">
-      <h2 class="prks-page-title">{{ t('savedViews.loadFailed') }}</h2>
+      <h1 class="prks-page-title">{{ t('savedViews.loadFailed') }}</h1>
     </div>
     <div class="saved-view-recovery">
       <PrksButton
@@ -121,7 +121,7 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
   </div>
   <div v-else data-prks-saved-view-not-found>
     <div class="prks-page-header page-header">
-      <h2 class="prks-page-title">{{ t('savedViews.notFound') }}</h2>
+      <h1 class="prks-page-title">{{ t('savedViews.notFound') }}</h1>
     </div>
     <div class="saved-view-recovery"><PrksLinkButton href="#/views">{{ t('savedViews.back') }}</PrksLinkButton></div>
   </div>
