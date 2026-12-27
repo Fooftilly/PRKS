@@ -218,6 +218,23 @@ class BringBackTests(EveryTableRoundTripTests):
         self.assertEqual(self.bring(archive.path, ("person", ids["ada"])), {"person": 1})
         self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.roles")[0]["n"], 0)
 
+    def test_a_source_on_a_version_that_is_gone_does_not_come_back(self) -> None:
+        ids = self.populate()
+        version = "MF-" + "A" * 32
+        self.sql("INSERT INTO prks.manifestations (library_id, id, work_id) VALUES (%s, %s, %s)",
+                 (self.actor.library_id, version, ids["first"]))
+        argument = argument_commands.create(self.db, self.ctx, name="Cites a version", kind="argument")["id"]
+        self.sql("INSERT INTO prks.argument_sources (library_id, argument_id, order_index, work_id, manifestation_id, pages)"
+                 " VALUES (%s, %s, 0, %s, %s, '12'), (%s, %s, 1, %s, NULL, '3')",
+                 (self.actor.library_id, argument, ids["first"], version, self.actor.library_id, argument, ids["second"]))
+        archive = self.backup()
+        self.sql("DELETE FROM prks.arguments WHERE id = %s", (argument,))
+        self.sql("DELETE FROM prks.manifestations WHERE id = %s", (version,))
+        self.assertEqual(self.bring(archive.path, ("argument", argument)), {"argument": 1})
+        self.assertEqual(self.sql("SELECT work_id, manifestation_id, pages FROM prks.argument_sources WHERE argument_id = %s",
+                                  (argument,)),
+                         [{"work_id": ids["second"], "manifestation_id": None, "pages": "3"}])
+
     def test_an_edit_from_before_the_deletion_does_not_change_the_returned_project(self) -> None:
         ids = self.populate()
         project = ids["project"]

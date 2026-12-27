@@ -236,8 +236,9 @@ _ROWS: tuple[_Copy, ...] = (
     """, {"target_argument_id": "p.other"}, link=True),
     _Copy("prks.argument_sources", """
         JOIN _entry a ON a.kind = 'argument' AND a.id = t.argument_id
-        JOIN _entry w ON w.kind = 'work' AND w.id = t.work_id WHERE a.added OR w.added
-    """, {"argument_id": "a.other", "work_id": "w.other", "manifestation_id": _KNOWN_MANIFESTATION, "order_index": """
+        JOIN _entry w ON w.kind = 'work' AND w.id = t.work_id WHERE (a.added OR w.added)
+          AND (t.manifestation_id IS NULL OR EXISTS """ + _KNOWN_MANIFESTATION + ")", {
+              "argument_id": "a.other", "work_id": "w.other", "manifestation_id": _KNOWN_MANIFESTATION, "order_index": """
         CASE WHEN a.added THEN t.order_index ELSE
           (SELECT coalesce(max(o.order_index), -1) FROM prks.argument_sources o
             WHERE o.library_id = t.library_id AND o.argument_id = a.other)

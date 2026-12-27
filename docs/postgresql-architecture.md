@@ -2468,7 +2468,7 @@ another Library.
   missing entries it names, also those that its Research Note links to. A row the Library has is never updated, except the
   revisions of the lists that gain a member.
 - A link comes back when both its ends are in the Library afterwards and one of
-  them was added. A credit on one version of a Work needs that version. A Tag, a Concept parent and an Argument target come back only
+  them was added. A credit or an Argument source on one version of a Work needs that version. A Tag, a Concept parent and an Argument target come back only
   with the entry that carries them.
 - An id that was merged away, or whose unique name another entry holds now,
   stands for that entry and is not offered.
