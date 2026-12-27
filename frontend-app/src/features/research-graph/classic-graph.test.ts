@@ -190,12 +190,13 @@ describe('the map', () => {
   })
 
   it('writes the full name of the chosen record and the meaning of each of its relationships', async () => {
+    const longName = 'The regress argument for basic beliefs, and why a chain of reasons that never ends cannot give any of them support'
     const target = { source: 'argument:A1', target: 'position:P1' }
     const verdicts = ['supports', 'opposes', 'qualifies', 'holds']
     const map = await openGraph({
       ...snapshot,
       nodes: [
-        { id: 'argument:A1', type: 'argument', label: 'The regress argument for basic beliefs' },
+        { id: 'argument:A1', type: 'argument', label: longName },
         { id: 'position:P1', type: 'position', label: 'Foundationalism' },
         ...snapshot.nodes,
       ],
@@ -207,9 +208,9 @@ describe('the map', () => {
     const looks = verdicts.map((id) => ['line-style', 'target-arrow-shape'].map((name) => map.getElementById(id).style(name)).join(' '))
     expect(new Set(looks).size).toBe(4)
 
-    expect(map.getElementById('argument:A1').style('text-wrap')).toBe('ellipsis')
+    expect(map.getElementById('argument:A1').style('label')).toMatch(/^The regress argument.+…$/)
     map.getElementById('argument:A1').emit('tap')
-    expect(map.getElementById('argument:A1').style('text-wrap')).toBe('wrap')
+    expect(map.getElementById('argument:A1').style('label')).toBe(longName)
     expect([...verdicts, 'e1'].map((id) => map.getElementById(id).style('label'))).toEqual([...verdicts.map((id) => `${id}!`), ''])
     // Parallel labels stand on lines of their own.
     expect(new Set(verdicts.map((id) => map.getElementById(id).style('text-margin-y'))).size).toBe(4)
