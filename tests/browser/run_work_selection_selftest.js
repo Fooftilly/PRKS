@@ -485,6 +485,21 @@ document._dispatch('click', clickEv);
 assert('click again deselects', root.prksWorkSelectionGetIds().indexOf('W-1') < 0);
 assertEq('hash unchanged', location.hash, hashBefore);
 
+/* The first pane hides a file that the second one shows: a range takes the place of the shown copy. */
+const onePane = root.prksWorkListsIn;
+const listedFile = (id, shown) => ({ id: id, title: id, meta: '', shown: shown });
+root.prksWorkListsIn = () => [
+    { el: { parentElement: page }, works: () => [listedFile('W-3', false), listedFile('W-1', true)] },
+    { el: { parentElement: page }, works: () => [listedFile('W-3', true), listedFile('W-2', true)] },
+];
+root.prksWorkSelectionExit();
+root.prksWorkSelectionEnter();
+document._dispatch('click', clickEv);
+document._dispatch('click', Object.assign({}, clickEv, { target: c2, shiftKey: true }));
+assertEq('a range follows the shown copies', root.prksWorkSelectionGetIds().sort().join(','), 'W-1,W-2,W-3');
+root.prksWorkListsIn = onePane;
+root.prksWorkSelectionExit();
+
 /* Bulk selection: Enter/Space toggles; Work href is not a tab stop. */
 root.prksWorkSelectionEnter();
 const c1Link = c1.querySelector('a.work-card__link');
