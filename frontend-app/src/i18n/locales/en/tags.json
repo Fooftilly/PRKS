@@ -4,7 +4,11 @@
   "unused": "Unused",
   "title": "All tags",
   "unavailable": "Tags not available offline",
-  "empty": "No tags yet. Add tags to files or folders from the details panel.",
+  "empty": {
+    "heading": "No tags yet.",
+    "message": "Tags group files and folders by subject. Open a file or a folder and add a tag in its Details.",
+    "openFolders": "Open Folders"
+  },
   "mergeNamed": "Merge {{name}} into another tag",
   "mergeInto": "Merge into another tag",
   "editTitle": "Edit tag",

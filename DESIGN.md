@@ -584,11 +584,9 @@ Both share surface, border, selection, hover, focus, and metadata hierarchy. Wor
 
 **Similar names in pickers.** A picker that can create a record lists what exists first and its create row last, below a line. A name that is not the one typed but differs only in accents, or in one or two letters, is marked “similar name”; names under four letters allow no wrong letter. Enter takes the first row that exists, so a create is always a clear choice while a similar name is listed. The Folder search does the same: when no title matches, it shows the similar Folders before its create button.
 
-**List filters.** The Folder Library, People, Concepts, Positions, Arguments and Projects lists keep the filter text for the browser tab. Opening a row and going Back shows the same filtered rows. Clear removes the text for good.
-
 **Long file lists** draw the first 60 files and add 60 more when the end comes near. At the end stand “60 of 848 files” and the small **Show more files** button for the keyboard, which moves the focus to the first new file. The filter, the counts, Select all, a Shift range and the order work on all files of the list. The selection comes from the data of the list, not from its cards. Every file list uses `PrksWorkList`.
 
-**The place in a list.** Back and Forward return to the scroll position, the filter text and the file that was opened. Any other way to a file list starts at the top without a filter. Each visit has its own place, also when the same list is open twice in the history. Each tab and pane keeps its own places. When the opened file moved in the list, as in Recent, the list scrolls to it.
+**The place in a list.** Back and Forward return to the scroll position, the filter text and the file that was opened. Any other way to a list starts at the top without a filter: this is the rule for the file lists and for the Folder Library, People, Concepts, Positions, Arguments and Projects. Each visit has its own place, also when the same list is open twice in the history. Each tab and pane keeps its own places. When the opened file moved in the list, as in Recent, the list scrolls to it.
 
 **The folder list beside an open folder** starts with the open folder in the middle and its parents open. It moves only when that row is not in view, and never moves the page.
 

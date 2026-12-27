@@ -1175,7 +1175,6 @@ export interface MessageParams {
   'libraryRole.noImport': never
   'libraryRole.noPassages': never
   'libraryRole.noPublishers': never
-  'libraryRole.noTags': never
   'libraryRole.notes.copy': never
   'libraryRole.notes.notSaved': never
   'libraryRole.pdfReadOnly': never
@@ -3435,7 +3434,9 @@ export interface MessageParams {
   'tags.deleteConfirm.title': { name: string | number }
   'tags.deleteTag': never
   'tags.editTitle': never
-  'tags.empty': never
+  'tags.empty.heading': never
+  'tags.empty.message': never
+  'tags.empty.openFolders': never
   'tags.error.delete': never
   'tags.error.merge': never
   'tags.error.refresh': never

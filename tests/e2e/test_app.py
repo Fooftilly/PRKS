@@ -5469,19 +5469,19 @@ class ResearchNotesLayoutTests(_BrowserE2E):
 
 
 class PeopleSearchEmptyRoleTests(_BrowserE2E):
-    def test_retained_query_does_not_hide_empty_role_explanation(self):
+    def test_a_role_starts_without_the_filter_of_the_whole_list(self):
         _server, page, _collector = self._start_app()
         page.locator('#sidebar a.nav-link[href="#/people"]').click()
         page.wait_for_function("() => location.hash === '#/people'")
         page.locator("#prks-people-library-search").fill("E2E")
-        page.wait_for_timeout(200)
         page.evaluate("() => window.prksNavigate('#/people/role/Reviewer')")
         role_empty = page.locator(".prks-people-library__empty")
         role_empty.wait_for()
         self.assertIn("No people with the Reviewer role yet.", role_empty.inner_text())
         self.assertNotIn("No people match your search.", role_empty.inner_text())
         self.assertEqual(page.locator("#prks-people-library-search-clear").count(), 0)
-        self.assertEqual(page.evaluate("() => sessionStorage.getItem('prks-people-library-filter')"), "E2E")
+        page.go_back()
+        page.wait_for_function("() => document.querySelector('#prks-people-library-search')?.value === 'E2E'")
 
         page.evaluate("() => window.prksNavigate('#/people/role/Mentioned')")
         page.get_by_text("Unknown role filter.").wait_for()
