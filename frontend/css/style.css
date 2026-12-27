@@ -8078,6 +8078,10 @@ body.prks-bulk-selection-active .work-card__preview-btn.prks-icon-btn,
         flex-basis: 100%;
     }
 
+    .prks-folder-detail__header .page-header__title-row {
+        justify-content: flex-start;
+    }
+
     .prks-folder-detail__main .prks-folder-detail__search .tag-add-shell__clear {
         width: 40px;
         height: 40px;

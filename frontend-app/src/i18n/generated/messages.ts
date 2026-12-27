@@ -916,6 +916,7 @@ export interface MessageParams {
   'folders.attach.createdNotSet': never
   'folders.attach.folderLabel': never
   'folders.attach.new': never
+  'folders.attach.noMatchHint': never
   'folders.attach.none': never
   'folders.attach.nowIn': { link: string | number }
   'folders.attach.removed': never
@@ -953,6 +954,12 @@ export interface MessageParams {
   'folders.detail.notFound': never
   'folders.detail.subfolders': never
   'folders.detail.unavailable': never
+  'folders.edit.changedElsewhere': { current: string | number }
+  'folders.edit.discard': { title: string | number }
+  'folders.edit.failed': never
+  'folders.edit.hint': never
+  'folders.edit.open': never
+  'folders.edit.titleRequired': never
   'folders.glance.inProgress': { count: string | number }
   'folders.glance.moreRecent': never
   'folders.glance.processing': { count: string | number }

@@ -152,7 +152,8 @@
             out.push({
                 person_id: entry.person_id, role_type: entry.role_type,
                 order_index: null, canonical_name: entry.canonical_name,
-                sort_name: root.prksPersonSortName(entry.person),
+                first_name: (entry.person && entry.person.first_name) || '',
+                last_name: (entry.person && entry.person.last_name) || '',
                 credit_name: entry.state,
                 display_name: entry.state || entry.canonical_name,
             });

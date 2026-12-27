@@ -31,7 +31,8 @@ class LinkedPerson(BaseModel):
     canonical_name: str = Field(description="The Person's first and last name.")
     credit_name: str = Field(description="The name as credited on this Work; empty when none.")
     display_name: str = Field(description="The credit name, else the canonical name.")
-    sort_name: str = Field(description="The Person's last and first name: what a list by author sorts.")
+    first_name: str = Field(description="The Person's first name; empty when none.")
+    last_name: str = Field(description="The Person's last name: what a list by author sorts first.")
 
 
 class _WorkCard(BaseModel):

@@ -65,7 +65,7 @@ function text(value: unknown): string {
 function firstAuthor(work: PrksWorkCardWork): string {
   const people = Array.isArray(work.linked_people) ? (work.linked_people as Record<string, unknown>[]) : []
   const author = people.find((person) => person?.role_type === 'Author')
-  return text(author?.sort_name) || text(author?.display_name) || text(work.primary_author) || text(work.author_text)
+  return text(`${text(author?.last_name)} ${text(author?.first_name)}`) || text(author?.display_name) || text(work.primary_author) || text(work.author_text)
 }
 
 function sortText(work: PrksWorkCardWork, field: WorkSortField): string {
