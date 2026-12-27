@@ -574,6 +574,25 @@ class LongListTests(unittest.TestCase):
         self.main.get_by_role("tab", name="Recently added").click()
         expect(search).to_have_value("")
 
+    def test_a_tab_chosen_while_the_page_refreshes_stays(self):
+        from playwright.sync_api import expect
+
+        page = self.start("#/folders/" + self.server.ids["folder"])
+        self.go(page, "#/folders")
+        recent = self.main.get_by_role("tab", name="Recently added")
+        expect(recent).to_be_visible()
+        page.evaluate("""async () => {
+            const load = window.fetch;
+            window.fetch = (...args) => {
+                window.fetch = load;
+                document.querySelector('.prks-folder-library__tabs [data-tab="recently-added"]').click();
+                return load(...args);
+            };
+            await prksRenderTabRoute(prksGetMainTabContext(), location.hash);
+        }""")
+        expect(recent).to_have_attribute("aria-selected", "true")
+        expect(self.cards.first).to_be_visible()
+
     def test_back_opens_the_tab_of_that_visit_of_the_folder_library(self):
         from playwright.sync_api import expect
 
