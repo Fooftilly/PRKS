@@ -48,6 +48,7 @@ type MergeAttempt = ({ work_id: string, target_work_id: string } | { person_id: 
   & { attempt_id: string }
 
 interface PrksClassicGlobals {
+  prksReadWorkMetadataState?: (workId: string) => Promise<unknown>
   prksObservedWorkField?: (workId: string, field: string) => Promise<{ value: string; revision: number } | null>
   prksAcknowledgedWorkFolder?: (workId: string) => Promise<{ folder_id: string; revision: number } | null>
   prksSetWorkFolderDurably?: (workId: string, folderId: string, observed: object, context: unknown) => Promise<unknown>
@@ -959,7 +960,7 @@ interface PrksClassicGlobals {
 interface PrksVueGlobals {
   /** Says what the user just changed and offers Undo. */
   /** Saves the status of a file at once, with Undo (`features/work/work-status.ts`). */
-  prksSetWorkStatus?: (workId: string, status: string) => Promise<boolean>
+  prksSetWorkStatus?: (workId: string, status: string, live?: () => boolean) => Promise<boolean>
   prksShowChange?: (change: import('./src/features/undo/undo').Change) => void
   /** The value the user saw before a change, a queued one included. */
   prksValueBeforeChange?: (scope: import('./src/features/undo/families').ChangeScope, held: import('./src/features/undo/families').ChangeValue) => Promise<Pick<import('./src/features/undo/families').ChangeStep, 'before' | 'waiting'>>

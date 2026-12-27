@@ -14,6 +14,7 @@ beforeEach(() => {
   writes = []
   refuse = null
   base = { value: 'In Progress', revision: 4 }
+  target.prksReadWorkMetadataState = vi.fn(() => Promise.resolve(null))
   target.prksSync = {
     store: {
       asUndo: (write: () => unknown) => write(),
@@ -38,7 +39,7 @@ afterEach(() => {
   wrapper.unmount()
   hideMessage()
   stop()
-  for (const name of ['prksSync', 'prksDurableOperationsOrNone', 'prksObservedWorkField']) Reflect.deleteProperty(target, name)
+  for (const name of ['prksSync', 'prksReadWorkMetadataState', 'prksDurableOperationsOrNone', 'prksObservedWorkField']) Reflect.deleteProperty(target, name)
 })
 
 const opener = () => wrapper.get('.work-status-shortcut')
@@ -68,6 +69,22 @@ it('saves a choice at once, closes and offers Undo', async () => {
   await wrapper.setProps({ status: 'Completed' })
   await wrapper.setProps({ status: 'In Progress' })
   expect(opener().attributes('aria-label')).toBe('Status: In Progress')
+})
+
+it('reads what a save is measured against when it appears', () => {
+  expect(target.prksReadWorkMetadataState).toHaveBeenCalledWith('W')
+})
+
+it('saves nothing once the file left the page', async () => {
+  let answer: (() => void) | undefined
+  target.prksObservedWorkField = () => new Promise((resolve) => { answer = () => resolve(base) })
+  await wrapper.get('.work-status-shortcut').trigger('click')
+  await wrapper.get('[aria-label="Paused"]').trigger('click')
+  wrapper.unmount()
+  answer?.()
+  await flushPromises()
+  expect(writes).toEqual([])
+  expect(message.text).toBe('')
 })
 
 it('moves with the arrows without saving, and shows the name of the symbol', async () => {

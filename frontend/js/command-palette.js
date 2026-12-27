@@ -58,7 +58,7 @@
             if (typeof root.prksCycleNamedWorkspace === 'function') void root.prksCycleNamedWorkspace(-1);
         },
         'set-work-status': function (row) {
-            if (typeof root.prksSetWorkStatus === 'function') void root.prksSetWorkStatus(row.workId, row.status);
+            if (typeof root.prksSetWorkStatus === 'function') void root.prksSetWorkStatus(row.workId, row.status, row.live);
         },
         'reopen-tab': function () {
             void root.prksWorkspaceReopenTab();
@@ -878,15 +878,20 @@
                 });
             }
         }
+        // The file the user works in can be in Secondary, which the URL never names.
+        const pane = typeof root.prksGetFocusedTabContext === 'function' ? root.prksGetFocusedTabContext() : null;
+        const work = pane && pane.lastResolvedRoute && pane.lastResolvedRoute.name === 'work' ? pane.getEntity('work') : null;
         // Five rows would fill a palette without a query.
-        if (route && route.name === 'work' && normalizeQuery(state.query)) {
+        if (work && normalizeQuery(state.query)) {
+            const generation = pane.generation;
             (root.PRKS_PROGRESS_STATUS_VALUES || []).forEach(function (status) {
                 const label = typeof root.prksWorkStatusLabel === 'function' ? root.prksWorkStatusLabel(status) : status;
                 out.push({
                     id: 'set-status-' + status.toLowerCase().replace(/ /g, '-'),
                     kind: 'context',
                     actionId: 'set-work-status',
-                    workId: route.params.workId,
+                    workId: work.id,
+                    live: function () { return pane.isCurrent(generation); },
                     status: status,
                     label: T('palette.context.setStatus', { status: label }),
                     subtitle: T('palette.context.setStatusHint'),

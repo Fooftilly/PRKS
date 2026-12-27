@@ -103,6 +103,7 @@ class WorkStatusTests(unittest.TestCase):
 
     def test_an_offline_choice_waits_and_the_palette_sets_the_status_too(self):
         server, page, context = self.start()
+        o._wait_entity_cached(page, 'work-metadata-state', server.ids['works'][0])
         context.set_offline(True)
         page.evaluate('() => prksOfflineNoteRequestFailure()')
         page.wait_for_function("() => prksOfflineRuntimeState() !== 'online'")
@@ -122,6 +123,21 @@ class WorkStatusTests(unittest.TestCase):
         page.locator(MESSAGE, has_text='1 file is now In Progress').wait_for()
         self.synced(page)
         self.assertEqual(self.stored(server), 'In Progress')
+
+    def test_the_palette_changes_the_file_in_the_focused_pane(self):
+        server, page, _context = self.start()
+        other = server.ids['works'][1]
+        page.evaluate("id => { prksNavigate('#/works/' + id, {target: 'tile'}); }", other)
+        page.wait_for_function("id => prksGetFocusedTabContext()?.getEntity('work')?.id === id", arg=other)
+        self.assertIn(server.ids['works'][0], page.url)
+        before = require(library_for(server).run(work_commands.detail, server.ids['works'][0]))['status']
+        page.keyboard.press('Control+k')
+        page.locator('#prks-command-palette-input').fill('set status completed')
+        page.locator('.prks-command-palette__option', has_text='Set status: Completed').click()
+        page.locator(MESSAGE, has_text='1 file is now Completed').wait_for()
+        self.synced(page)
+        self.assertEqual(require(library_for(server).run(work_commands.detail, other))['status'], 'Completed')
+        self.assertEqual(self.stored(server), before)
 
     def test_touch_symbols_are_large_and_back_closes_them(self):
         _server, page, _context = self.start()

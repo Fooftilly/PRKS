@@ -3,12 +3,12 @@
  * The status of a file. A click opens it from right to left into the five
  * symbols; a choice saves at once. Arrows move without saving.
  */
-import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import { workStatusLabel } from '../../domain/labels'
 import { isWorkStatus, WORK_STATUSES, type WorkStatus } from '../../domain/work-status'
 import { t } from '../../i18n'
-import { setWorkStatus } from './work-status'
+import { keepStatusBase, setWorkStatus } from './work-status'
 
 const props = defineProps<{ workId: string; status: string }>()
 
@@ -97,10 +97,15 @@ async function choose(status: WorkStatus): Promise<void> {
   const changes = status !== current.value
   if (changes) chosen.value = status
   void close(true)
-  if (changes && !await setWorkStatus(props.workId, status) && chosen.value === status) chosen.value = null
+  if (changes && !await setWorkStatus(props.workId, status, () => mounted) && chosen.value === status) chosen.value = null
 }
 
-onBeforeUnmount(() => document.removeEventListener('pointerdown', onOutside, true))
+let mounted = true
+onMounted(() => keepStatusBase(props.workId))
+onBeforeUnmount(() => {
+  mounted = false
+  document.removeEventListener('pointerdown', onOutside, true)
+})
 </script>
 
 <template>
