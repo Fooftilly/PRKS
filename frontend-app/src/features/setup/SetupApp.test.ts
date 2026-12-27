@@ -50,6 +50,8 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   window.sessionStorage.clear()
+  delete window.prksCreateOwnerPasskey
+  delete window.prksSetupMessage
 })
 
 async function mounted(
@@ -75,13 +77,21 @@ async function fillToReview(wrapper: VueWrapper, login = 'alice'): Promise<void>
   await flushPromises()
 }
 
+async function reachPasskey(): Promise<Awaited<ReturnType<typeof mounted>>> {
+  const page = await mounted()
+  await fillToReview(page.wrapper)
+  await page.wrapper.get('form').trigger('submit')
+  await flushPromises()
+  return page
+}
+
 describe('SetupApp', () => {
-  it('walks token, owner and Library, review, then opens the application', async () => {
+  it('walks token, owner and Library, review, then the passkey', async () => {
     const { wrapper, opened } = await mounted()
-    expect(wrapper.text()).toContain('Step 1 of 3')
+    expect(wrapper.text()).toContain('Step 1 of 5')
     expect(wrapper.text()).toContain('python prks_app.py admin bootstrap issue-token')
     await fillToReview(wrapper)
-    expect(wrapper.text()).toContain('Step 3 of 3')
+    expect(wrapper.text()).toContain('Step 3 of 5')
     // Defaults shown on the review: display name is the login, Library is "Library".
     expect(wrapper.get('.prks-setup__review').text()).toContain('alice')
     expect(wrapper.get('.prks-setup__review').text()).toContain('Library')
@@ -93,7 +103,9 @@ describe('SetupApp', () => {
     expect(posts).toEqual([
       { token: TOKEN, login: 'alice', display_name: '', password: 'correct horse battery', library_name: 'Library' },
     ])
-    expect(opened.count).toBe(1)
+    expect(wrapper.text()).toContain('Step 4 of 5')
+    expect(opened.count).toBe(0)
+    // A page that closes now leaves the code to the sign-in page.
     expect(window.sessionStorage.getItem('prks-setup-code')).toBe('CODE-FOR-ALICE')
     expect(wrapper.text()).not.toContain('CODE-FOR-ALICE')
     wrapper.unmount()
@@ -110,7 +122,76 @@ describe('SetupApp', () => {
     expect(opened.count).toBe(0)
     expect(wrapper.get('[data-testid="setup-code"]').text()).toBe('CODE-FOR-ALICE')
     expect(wrapper.text()).toContain('Set up with a code')
+    window.prksCreateOwnerPasskey = async () => ({ ok: false, error: 'result_lost' })
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    // Nothing kept the spend for the sign-in page, so this page explains it.
+    expect(wrapper.text()).toContain('PRKS may have finished the setup')
+    expect(opened.count).toBe(0)
     await wrapper.get('button').trigger('click')
+    expect(opened.count).toBe(1)
+    wrapper.unmount()
+  })
+
+  it('names every step from the start', async () => {
+    const { wrapper } = await mounted()
+    const items = wrapper.findAll('.prks-setup__steps-item')
+    expect(items.map((item) => item.text())).toEqual([
+      'Setup token', 'Owner and Library', 'Review', 'Passkey', 'Recovery codes',
+    ])
+    expect(items.map((item) => item.attributes('aria-current'))).toEqual(['step', undefined, undefined, undefined, undefined])
+    wrapper.unmount()
+  })
+
+  it('adds the passkey with the password of step 2, then shows the recovery codes once', async () => {
+    const create = vi.fn(async () => ({ ok: true as const, recoveryCodes: ['AAAA-1', 'BBBB-2'], login: 'alice' }))
+    window.prksCreateOwnerPasskey = create
+    const { wrapper, opened } = await reachPasskey()
+    expect(wrapper.findAll('input')).toHaveLength(0)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(create).toHaveBeenCalledWith('CODE-FOR-ALICE', 'correct horse battery')
+    expect(wrapper.text()).toContain('Step 5 of 5')
+    expect(wrapper.findAll('#prks-setup-recovery-code-list li').map((item) => item.text())).toEqual(['AAAA-1', 'BBBB-2'])
+    expect(opened.count).toBe(0)
+    await wrapper.get('#prks-setup-recovery-codes-done').trigger('click')
+    expect(opened.count).toBe(1)
+    wrapper.unmount()
+  })
+
+  it('keeps the passkey step open after a refusal, and shows the code where passkeys cannot work', async () => {
+    window.prksSetupMessage = (result) => `message for ${result.error}`
+    const results = ['passkey_cancelled', 'passkey_unsupported']
+    window.prksCreateOwnerPasskey = async () => ({ ok: false, error: results.shift()! })
+    const { wrapper, opened } = await reachPasskey()
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.text()).toContain('message for passkey_cancelled')
+    expect(wrapper.find('[data-testid="setup-code"]').exists()).toBe(false)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.text()).toContain('message for passkey_unsupported')
+    expect(wrapper.get('[data-testid="setup-code"]').text()).toBe('CODE-FOR-ALICE')
+    expect(opened.count).toBe(0)
+    wrapper.unmount()
+  })
+
+  it('names the operator command when the code no longer works', async () => {
+    window.prksCreateOwnerPasskey = async () => ({ ok: false, error: 'setup_code_invalid' })
+    const { wrapper, opened } = await reachPasskey()
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="setup-code-expired"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="setup-reset-command"]').text()).toContain('reset-passkeys --root DATA_ROOT -- alice')
+    expect(opened.count).toBe(0)
+    wrapper.unmount()
+  })
+
+  it('opens the sign-in page when the answer to the passkey is lost', async () => {
+    window.prksCreateOwnerPasskey = async () => ({ ok: false, error: 'result_lost' })
+    const { wrapper, opened } = await reachPasskey()
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
     expect(opened.count).toBe(1)
     wrapper.unmount()
   })
@@ -315,7 +396,7 @@ describe('SetupApp', () => {
     await wrapper.get('#prks-setup-token').setValue('short')
     await wrapper.get('form').trigger('submit')
     expect(wrapper.get('#prks-setup-token-error').text()).toContain('not a setup token')
-    expect(wrapper.text()).toContain('Step 1 of 3')
+    expect(wrapper.text()).toContain('Step 1 of 5')
     wrapper.unmount()
   })
 
@@ -336,7 +417,7 @@ describe('SetupApp', () => {
     await wrapper.get('form').trigger('submit')
     expect(wrapper.get('#prks-setup-password-error').text()).toBe('')
     expect(wrapper.get('#prks-setup-password-again-error').text()).toBe('The two passwords differ.')
-    expect(wrapper.text()).toContain('Step 2 of 3')
+    expect(wrapper.text()).toContain('Step 2 of 5')
     wrapper.unmount()
   })
 
@@ -346,7 +427,7 @@ describe('SetupApp', () => {
     await fillToReview(wrapper)
     await wrapper.get('form').trigger('submit')
     await flushPromises()
-    expect(wrapper.text()).toContain('Step 1 of 3')
+    expect(wrapper.text()).toContain('Step 1 of 5')
     expect(wrapper.get('#prks-setup-token-error').text()).toContain('not valid')
     expect(opened.count).toBe(0)
     wrapper.unmount()
@@ -359,7 +440,7 @@ describe('SetupApp', () => {
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(wrapper.text()).toContain('Try again in 30 seconds.')
-    expect(wrapper.text()).toContain('Step 3 of 3')
+    expect(wrapper.text()).toContain('Step 3 of 5')
     // The button is usable again for a retry.
     expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
     wrapper.unmount()
@@ -371,7 +452,7 @@ describe('SetupApp', () => {
     await fillToReview(wrapper)
     await wrapper.get('form').trigger('submit')
     await flushPromises()
-    expect(wrapper.text()).toContain('Step 2 of 3')
+    expect(wrapper.text()).toContain('Step 2 of 5')
     expect(wrapper.get('#prks-setup-library-error').text()).toBe('This Library name is too long.')
     wrapper.unmount()
   })
@@ -399,7 +480,7 @@ describe('SetupApp', () => {
     await fillToReview(wrapper)
     await wrapper.get('form').trigger('submit')
     await flushPromises()
-    expect(wrapper.text()).toContain('Step 2 of 3')
+    expect(wrapper.text()).toContain('Step 2 of 5')
     expect(wrapper.get('#prks-setup-password-error').text()).toBe(message)
     wrapper.unmount()
   })

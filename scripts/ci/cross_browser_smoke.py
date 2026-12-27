@@ -385,21 +385,16 @@ def first_run_setup(browser, server, *, engine: str) -> None:
         page.fill("#prks-setup-library", "Synthetic setup Library")
         page.get_by_role("button", name="Continue").click()
         page.get_by_role("heading", name="Review").wait_for(timeout=15000)
-        page.get_by_role("button", name="Finish setup").click()
-        # Setup hands the owner's one-time code to the sign-in page; the code adds the first passkey.
-        page.locator("#prks-sign-in-code-form").wait_for(state="visible", timeout=30000)
+        page.get_by_role("button", name="Create Library").click()
+        page.locator("#prks-setup-create-passkey").wait_for(state="visible", timeout=30000)
         response = context.request.get(server.origin + "/api/setup")
         if response.status != 200 or response.json().get("state") != "ready":
             raise AssertionError("setup did not finish on the server")
-        if not page.input_value("#prks-sign-in-code"):
-            raise AssertionError("setup handed over no code")
-        page.fill("#prks-sign-in-new-password", password)
-        page.fill("#prks-sign-in-new-again", password)
-        page.click("#prks-sign-in-code-form button[type=submit]")
-        page.locator("#prks-sign-in-recovery-code-list li").first.wait_for(timeout=30000)
-        if page.locator("#prks-sign-in-recovery-code-list li").count() != 10:
+        page.click("#prks-setup-create-passkey")
+        page.locator("#prks-setup-recovery-code-list li").first.wait_for(timeout=30000)
+        if page.locator("#prks-setup-recovery-code-list li").count() != 10:
             raise AssertionError("first passkey gave no recovery codes")
-        page.click("#prks-sign-in-recovery-codes-done")
+        page.click("#prks-setup-recovery-codes-done")
         _sign_in(page, SETUP_LOGIN, password)
         # A reload keeps the session: it opens the Library, not setup.
         page.reload(wait_until="domcontentloaded")

@@ -2749,9 +2749,11 @@ export interface MessageParams {
   'setup.backupNote': never
   'setup.checking': never
   'setup.checkingFolder': never
+  'setup.codeExpired': { dataRoot: string | number }
   'setup.codeLost': { dataRoot: string | number }
   'setup.codeNotHandedOff': never
   'setup.codeUnavailable': { dataRoot: string | number }
+  'setup.codesNext': never
   'setup.continue': never
   'setup.displayName': never
   'setup.displayNameHelp': never
@@ -2793,6 +2795,11 @@ export interface MessageParams {
   'setup.optional': never
   'setup.ownerLoginUnconfirmed': { login: string | number }
   'setup.ownerLoginUnknown': { logins: string | number; ownerLogin: string | number }
+  'setup.passkeyCreate': never
+  'setup.passkeyCreating': never
+  'setup.passkeyLead': never
+  'setup.passkeyNext': never
+  'setup.passkeyTitle': never
   'setup.password': never
   'setup.passwordAgain': never
   'setup.reload': never
@@ -2805,7 +2812,14 @@ export interface MessageParams {
   'setup.reviewNote': never
   'setup.reviewTitle': never
   'setup.settingUp': never
+  'setup.starting': never
   'setup.step': { step: string | number; total: string | number }
+  'setup.steps.account': never
+  'setup.steps.codes': never
+  'setup.steps.label': never
+  'setup.steps.passkey': never
+  'setup.steps.review': never
+  'setup.steps.token': never
   'setup.stuckBody': never
   'setup.stuckTitle': never
   'setup.title': never
@@ -3062,6 +3076,10 @@ export interface MessageParams {
   'signIn.missing': never
   'signIn.newPassword': never
   'signIn.newPasswordAgain': never
+  'signIn.ownerHint': never
+  'signIn.ownerPassword': never
+  'signIn.ownerPasswordAgain': never
+  'signIn.ownerSubmit': never
   'signIn.passkeyBusy': never
   'signIn.passkeyCancelled': never
   'signIn.passkeyNotCreated': never
