@@ -164,8 +164,8 @@ async function prksSetPersonGroupMembership(groupId, personId, present, quiet, s
             + 'connected to PRKS so its synchronization state is prepared.', 'Unavailable');
     }
     const step = { kind: 'member', id: groupId, part: personId, after: !!present };
-    if (window.prksValueBeforeChange) Object.assign(step, await window.prksValueBeforeChange(step, observed.present));
-    if (dropped()) return false;
+    /* Asked for before the write and awaited after it: the queue answers in order, and the write does not wait. */
+    const before = window.prksValueBeforeChange?.(step, observed.present);
     try {
         step.revision = observed.revision;
         step.saved = await prksSetPersonGroupMemberDurably(groupId, personId, present, observed, stillOwns);
@@ -174,6 +174,7 @@ async function prksSetPersonGroupMembership(groupId, personId, present, quiet, s
         return await say(
             prksPersonGroupSaveMessage(error, 'membership'), prksI18n.t('common.dialogTitle.couldNotSave'));
     }
+    Object.assign(step, await before);
     if (onChange) onChange(step);
     else window.prksShowChange?.({ text: prksI18n.t(present ? 'undo.change.memberAdded' : 'undo.change.memberRemoved'), steps: [step] });
     if (dropped()) return false;

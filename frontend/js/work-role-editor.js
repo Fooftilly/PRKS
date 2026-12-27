@@ -409,8 +409,8 @@
         const known = person || (root.prksFindPersonInCache ? root.prksFindPersonInCache(personId) : null);
         const step = { kind: 'role', id: workId, part: personId, role: roleType, after: desired,
             context: known ? { person: { id: personId, first_name: known.first_name || '', last_name: known.last_name || '' } } : null };
-        if (root.prksValueBeforeChange) Object.assign(step, await root.prksValueBeforeChange(step, base.state));
-        if (typeof still === 'function' && !still()) return { code: 'stale' };
+        /* Asked for before the write and awaited after it: the queue answers in order, and the write does not wait. */
+        const before = root.prksValueBeforeChange && root.prksValueBeforeChange(step, base.state);
         try {
             step.revision = base.revision;
             step.saved = await root.prksSync.store.saveWorkPersonRole(workId,
@@ -432,6 +432,7 @@
             await safePaint(ctx, state);
         }
         root.prksSync.changed();
+        Object.assign(step, await before);
         const key = desired === null ? 'undo.change.personUnlinked'
             : step.before === null ? 'undo.change.personLinked' : 'undo.change.personCredit';
         if (root.prksShowChange) root.prksShowChange({ text: T(key), steps: [step] });
