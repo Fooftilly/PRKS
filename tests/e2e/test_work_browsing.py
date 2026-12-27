@@ -517,6 +517,31 @@ class LongListTests(unittest.TestCase):
         expect(recent).to_have_attribute("aria-selected", "true")
         expect(self.cards.first).to_be_visible()
 
+    def test_a_place_chosen_while_the_page_refreshes_stays(self):
+        page = self.start("#/folders/" + self.server.ids["folder"])
+        self.go(page, "#/folders")
+        self.main.get_by_role("tab", name="Recently added").click()
+        tops = page.evaluate("""async () => {
+            const box = () => document.querySelector('.prks-folder-library__pane:not(.is-hidden) .prks-folder-library__scroll');
+            const frame = () => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve)));
+            const scroller = () => [box(), document.getElementById('main-content')].find(el => el.scrollHeight > el.clientHeight + 900);
+            while (!scroller()) await frame();
+            scroller().scrollTop = 200;
+            await frame();
+            const load = window.fetch;
+            window.fetch = async (...args) => {
+                window.fetch = load;
+                scroller().scrollTop = 800;
+                await frame();
+                return load(...args);
+            };
+            await prksRenderTabRoute(prksGetMainTabContext(), location.hash);
+            await frame();
+            await frame();
+            return [scroller().scrollTop, window.fetch === load];
+        }""")
+        self.assertEqual(tops, [800, True])
+
     def test_back_opens_the_tab_of_that_visit_of_the_folder_library(self):
         from playwright.sync_api import expect
 

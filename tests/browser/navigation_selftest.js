@@ -363,7 +363,12 @@
                             return { value: value, closest: function () { return null; }, dispatchEvent: function () {} };
                         };
                         let kept = filter('old');
-                        const filterCtx = tileCtx('tile-filter', { scrollTop: 0 });
+                        const listBox = Object.assign(new EventTarget(), { scrollTop: 300, scrollHeight: 2500, clientHeight: 500 });
+                        const scrollList = function (top) {
+                            listBox.scrollTop = top;
+                            listBox.dispatchEvent(new Event('scroll'));
+                        };
+                        const filterCtx = tileCtx('tile-filter', listBox);
                         filterCtx.root.querySelectorAll = function () { return [kept]; };
                         const refresh = function () {
                             root.prksCaptureCurrentRouteState(b, filterCtx, { refresh: true });
@@ -377,6 +382,21 @@
                         kept = filter('');
                         root.prksRestoreRouteState(filterCtx, b, 1);
                         assertEq('a page drawn again gets its filter back', kept.value, 'new');
+
+                        refresh();
+                        scrollList(900);
+                        root.prksRestoreRouteState(filterCtx, b, 1);
+                        assertEq('a place chosen during a refresh stays', listBox.scrollTop, 900);
+                        refresh();
+                        scrollList(1200);
+                        listBox.scrollHeight = 500;
+                        scrollList(0);
+                        listBox.scrollHeight = 2500;
+                        root.prksRestoreRouteState(filterCtx, b, 1);
+                        assertEq('a page drawn again gets the last place of the user back', listBox.scrollTop, 1200);
+                        scrollList(100);
+                        root.prksRestoreRouteState(filterCtx, b, 1);
+                        assertEq('the place is not followed after the refresh', listBox.scrollTop, 1200);
 
                         const pane = { scrollTop: 900 };
                         const personCtx = tileCtx('tile-person', pane);
