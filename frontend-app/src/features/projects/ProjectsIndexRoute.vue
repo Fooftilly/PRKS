@@ -103,7 +103,8 @@ function onCreate(): void {
           @click="onCreate"
          />
       </div>
-      <div v-if="showToolbar" class="prks-directory-header__tools">
+      <!-- In the page before the Projects are read, so that Back can restore its text. -->
+      <div v-show="showToolbar" class="prks-directory-header__tools">
         <PrksNameFilter
           v-model="searchQuery"
           input-id="prks-project-search"

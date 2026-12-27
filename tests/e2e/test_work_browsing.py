@@ -875,6 +875,30 @@ class IndexFilterTests(unittest.TestCase):
                 expect(first).to_be_visible()
                 expect(search).to_have_value("")
 
+    def test_back_restores_the_filter_when_the_projects_must_load_again(self):
+        from playwright.sync_api import expect
+
+        server = AppServer(seed_fn=seed_long_lists_and_projects)
+        self.addCleanup(server.stop_later)
+        server.start()
+        page, context, _ = open_app_page(_BROWSER, server.origin)
+        self.addCleanup(context.close)
+        main = page.locator(".prks-tile--main")
+        search = main.locator(".prks-name-filter input")
+        page.clock.install()
+        page.evaluate("() => { prksNavigate('#/projects'); }")
+        search.fill("Project 02")
+        expect(main.locator("a", has_text="Project 01")).to_have_count(0)
+        page.evaluate("() => { prksNavigate('#/recent'); }")
+        expect(main.get_by_role("heading", level=1)).to_have_text("Recent")
+        # The list leaves the memory after five minutes.
+        page.clock.fast_forward("06:00")
+        with page.expect_response(lambda response: response.url.endswith("/api/projects")):
+            page.go_back()
+        expect(main.locator("a", has_text="Project 02")).to_be_visible()
+        expect(search).to_have_value("Project 02")
+        expect(main.locator("a", has_text="Project 01")).to_have_count(0)
+
 
 class LongPageScrollTests(unittest.TestCase):
     """The end of a page is in reach of the wheel, whatever box scrolls it."""
