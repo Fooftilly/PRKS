@@ -47,6 +47,42 @@ describe('Folder name and description fields', () => {
     expect(wrapper.emitted('done')).toHaveLength(1)
   })
 
+  it('names no title when only the description is saved', async () => {
+    const { wrapper, description } = open()
+    await description.setValue('New')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(patch).toHaveBeenCalledWith('F1', { description: 'New' }, expect.anything())
+    expect(show).toHaveBeenCalledWith('F1', undefined)
+  })
+
+  it('warns on a reload until the edit is stored', async () => {
+    const { wrapper, name } = open()
+    let stored!: () => void
+    patch.mockReturnValueOnce(new Promise<void>((resolve) => { stored = resolve }))
+    show.mockImplementationOnce(async () => { expect(pageLeaveGuard().held()).toEqual([]) })
+    await name.setValue('Charts')
+    await wrapper.get('form').trigger('submit')
+    expect(pageLeaveGuard().held()).toHaveLength(1)
+    stored()
+    await flushPromises()
+    expect(show).toHaveBeenCalledOnce()
+  })
+
+  it('leaves the editor of another folder in the pane alone when a late save ends', async () => {
+    const { wrapper, owner, name } = open()
+    let stored!: () => void
+    patch.mockReturnValueOnce(new Promise<void>((resolve) => { stored = resolve }))
+    await name.setValue('Charts')
+    await wrapper.get('form').trigger('submit')
+    wrapper.unmount()
+    owner.ui.folderEditing = true
+    stored()
+    await flushPromises()
+    expect(owner.ui.folderEditing).toBe(true)
+    expect(show).toHaveBeenCalledWith('F1', 'Charts')
+  })
+
   it('closes without a save when nothing changed', async () => {
     const { wrapper } = open()
     await wrapper.get('form').trigger('submit')

@@ -637,6 +637,15 @@ class FoldersOfflineTests(unittest.TestCase):
             return folder.title === 'Tidal flats' && folder.description === 'Mud and sand';
         }""", arg=ids['folder_parent'], message='the folder edit was not synchronized')
 
+        page.wait_for_function("() => prksSync.store.listOperations().then(rows => !rows.length)")
+        context.set_offline(True)
+        page.wait_for_function("() => prksOfflineRuntimeState() !== 'online'")
+        self.detail(page, ids['folder_parent'])
+        self.heading(page, 'Tidal flats')
+        self.detail(page, ids['folder_child'])
+        self.heading(page, FOLDER_CHILD_TITLE)
+        page.locator('#panel-content', has_text='Parent: Tidal flats').wait_for()
+
     def test_folder_edit_keeps_typed_text_and_refuses_a_taken_name(self):
         server, page, _context, _c = self.start()
         ids = server.ids

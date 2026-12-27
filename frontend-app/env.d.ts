@@ -309,7 +309,7 @@ interface PrksClassicGlobals {
     updates: { title?: string; description?: string },
     options: { shown: { title?: string; description?: string } },
   ) => Promise<void>
-  prksShowFolderEdit?: (folderId: string, title: string) => Promise<void>
+  prksShowFolderEdit?: (folderId: string, title?: string) => Promise<void>
   prksDeleteFolderFromDetail?: (folderId: string, still?: () => boolean) => Promise<void>
   prksOpenNewFolderFromDetail?: (folder: Record<string, unknown>, opener?: HTMLElement) => void
   prksOpenNewGroupModalFromGroupsPage?: (owner?: object) => void

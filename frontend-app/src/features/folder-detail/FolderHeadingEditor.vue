@@ -43,7 +43,7 @@ const descriptionError = computed(
 )
 
 const changed = (): boolean =>
-  !busy.value && (draft.title !== opened.title || draft.description !== opened.description)
+  draft.title !== opened.title || draft.description !== opened.description
 const leave = useDetailEditLeave('folderEditing', changed, () => t('folders.edit.discard', { title: opened.title }))
 
 function setEditing(on: boolean): void {
@@ -58,8 +58,12 @@ watch(
   },
   { immediate: true },
 )
-watch([draft, busy], leave.sync, { flush: 'sync' })
-onBeforeUnmount(() => setEditing(false))
+watch([draft, opened], leave.sync, { flush: 'sync' })
+let mounted = true
+onBeforeUnmount(() => {
+  mounted = false
+  setEditing(false)
+})
 
 onMounted(async () => {
   titleInput.value?.focus()
@@ -101,9 +105,11 @@ async function save(): Promise<void> {
     titleInput.value?.focus()
     return
   }
-  // This pane is refreshed too, and the fields close on the new text.
-  setEditing(false)
-  await window.prksShowFolderEdit?.(folderId, next.title)
+  Object.assign(opened, draft)
+  // This pane is refreshed too, and the fields close on the new text. After
+  // leaving, the flag belongs to the editor of another folder.
+  if (mounted) setEditing(false)
+  await window.prksShowFolderEdit?.(folderId, updates.title)
   emit('done')
 }
 

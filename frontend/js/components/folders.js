@@ -749,13 +749,14 @@ function prksRefreshLiveFolderDetailTrees() {
  * Folder Library Recently Added is Vue-owned (`RecentlyAddedPane` / `PrksWorkCard`).
  */
 
-/** Open pages and tabs take a Folder's new name and description. A pane that edits a Folder keeps its fields. */
+/** Open pages and tabs take a Folder's edit, and its new name when `title` is given. A pane that edits a Folder keeps its fields. */
 async function prksShowFolderEdit(folderId, title) {
-    prksRetitleRecordRoute('#/folders/' + encodeURIComponent(folderId), title);
+    const renamed = title !== undefined;
+    if (renamed) prksRetitleRecordRoute('#/folders/' + encodeURIComponent(folderId), title);
     const shown = [];
     prksForEachLiveTabContext(function (ctx) {
         const work = ctx.getEntity('work');
-        if (work && work.folder_id === folderId && work.folder_title !== title) {
+        if (renamed && work && work.folder_id === folderId && work.folder_title !== title) {
             const next = Object.assign({}, work, { folder_title: title });
             ctx.setEntity('work', next);
             prksRefreshOwnedWorkFolder(ctx, next);
