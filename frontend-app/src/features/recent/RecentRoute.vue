@@ -22,7 +22,7 @@ const props = defineProps<{
 
 const offlineCached = computed(() => props.projection.offlineCached === true)
 const rows = computed(() => props.projection.rows)
-const libraryEmpty = useLibraryEmpty(() => !rows.value.length)
+const libraryEmpty = useLibraryEmpty(() => !rows.value.length, () => rows.value)
 const sorted = useWorkSort('recent', rows)
 const { query, matching } = useCollectionFilter(rows, () => 'recent', props.kept)
 const collectionClass = computed(() => {

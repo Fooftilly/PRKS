@@ -137,7 +137,7 @@ onBeforeUnmount(() => { mounted = false })
 const activity = ref<InstanceType<typeof ProcessingActivity> | null>(null)
 
 const emptyQueue = computed(() => state.loaded && !state.items.length)
-const libraryEmpty = useLibraryEmpty(() => emptyQueue.value && !state.imported.length)
+const libraryEmpty = useLibraryEmpty(() => emptyQueue.value && !state.imported.length, () => state.items)
 const allDone = computed(() => emptyQueue.value && !state.loadError() && !state.uploading && !activity.value?.attention &&
   (state.imported.length > 0 || libraryEmpty.value !== null))
 

@@ -7,13 +7,14 @@ import PrksPageState from '../../components/PrksPageState.vue'
 import PrksPictureState from '../../components/PrksPictureState.vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import { nameFilterKey } from '../name-filter'
+import { browserConceptIntents, type ConceptIntentOwner } from '../concepts/intents'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksDisclosureButton from '../../components/PrksDisclosureButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import type { ResearchGraphChromeIds } from './session'
 
 const props = defineProps<{
-  owner: object
+  owner: ConceptIntentOwner
   focus?: string
   includePeople?: boolean
   chrome?: ResearchGraphChromeIds
@@ -92,7 +93,7 @@ const empty = computed(() => projection.value?.total === 0)
 const noGraph = computed(() => empty.value || failure.value !== null)
 
 function newConcept(): void {
-  void window.prksCreateConceptFlow?.()
+  void browserConceptIntents(props.owner, props.owner.generation ?? 0).create()
 }
 
 const linksStatus = computed(() => {

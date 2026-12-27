@@ -49,7 +49,7 @@ const tree = computed(() =>
   }),
 )
 
-const libraryEmpty = useLibraryEmpty(() => tree.value.empty && props.variant === 'library')
+const libraryEmpty = useLibraryEmpty(() => tree.value.empty && props.variant === 'library', () => props.folders)
 
 const { onKeydown, onFocusin } = useTreeKeys(() => tree.value.nodes, (id) => emit('toggle', id))
 
