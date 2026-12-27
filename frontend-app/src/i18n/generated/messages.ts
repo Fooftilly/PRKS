@@ -2368,7 +2368,7 @@ export interface MessageParams {
   'settings.account.differ': never
   'settings.account.endFailed': never
   'settings.account.endOne': never
-  'settings.account.endOneLabel': { time: string | number }
+  'settings.account.endOneLabel': { device: string | number; time: string | number }
   'settings.account.endOthers': never
   'settings.account.endedOne': never
   'settings.account.endedOthers': { count: number }
@@ -2811,6 +2811,17 @@ export interface MessageParams {
   'settings.scope.libraryWide': never
   'settings.scope.ownerChanges': never
   'settings.scope.thisDevice': never
+  'settings.sessionDevice.browserOnSystem': { browser: string | number; system: string | number }
+  'settings.sessionDevice.name': never
+  'settings.sessionDevice.nameFailed': never
+  'settings.sessionDevice.nameHelp': never
+  'settings.sessionDevice.nameInvalid': never
+  'settings.sessionDevice.nameSaved': never
+  'settings.sessionDevice.rename': never
+  'settings.sessionDevice.renameLabel': { device: string | number; time: string | number }
+  'settings.sessionDevice.shared': never
+  'settings.sessionDevice.trusted': never
+  'settings.sessionDevice.unknown': never
   'settings.stepUp.cancelled': never
   'settings.stepUp.required': never
   'settings.stepUp.unavailable': never

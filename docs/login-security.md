@@ -515,7 +515,7 @@ on their own.
 Settings > Account lists every live session of the signed-in user, in every
 Library: when it signed in, when it was last used and when it ends at the
 latest, with "This browser" on the one that asks
-(`GET /api/account/sessions`). The user can sign out one session or every
+(`GET /api/account/sessions`). Each row also names its device (below). The user can sign out one session or every
 other one (`POST /api/account/sessions/end`). This needs the current
 password, counted under the user's `reauth:` key as for a password change;
 the write rechecks that the asking session is still live. The list, the
@@ -525,6 +525,31 @@ first. A session past it is not listed, a request to end it answers 404,
 and the count of ended sessions holds only live ones; such a session is
 revoked all the same. Ending a session does not forget login devices and
 does not change the password.
+
+**What a session stores about its device.** The sign-in stores three facts
+with the session row (`backend/domain/identity/session_device.py`):
+
+- the browser: Chrome, Edge, Firefox, Opera, Safari or Samsung Internet;
+- the system: Android, ChromeOS, Linux, Windows, iPad, iPhone or macOS;
+- whether **Trusted device** was on.
+
+The browser and the system come from the `User-Agent` header. PRKS stores
+only one of these names, never the header, a version, a device model or an
+address. An unknown value stays empty, and a session with neither name shows
+"Unknown device". The facts are labels for the user: a client can send any
+header, so no rule and no refusal uses them.
+
+The user can name a device in the list (`PATCH
+/api/account/sessions/{id}` with `{"name"}`, at most 60 characters; an empty
+name removes it). The name is stored with the session and with the login
+device of that browser, so the next sign-in there shows it again. A password
+change or reset deletes the login devices: the sessions that go on keep
+their names, and the next sign-in starts without one.
+
+An owner sees the browser, the system and trusted or shared for the
+sessions of the other members of the Library (Settings > Members), not the
+names that members give. The rows go when `sessions.prune` deletes the ended
+session. Backups and logs hold none of these values.
 
 **Sign out** is an icon button in the sidebar header on every page of a
 password sign-in (in the drawer on narrow screens), and Settings > Account

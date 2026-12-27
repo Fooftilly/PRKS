@@ -7,6 +7,8 @@ import {
   endAccountSessions,
   endSessionsError,
   listAccountSessions,
+  nameAccountSession,
+  nameSessionError,
   signOutThisBrowser,
   type AccountSession,
 } from '../../api/account'
@@ -20,10 +22,13 @@ import { rereadOnReturn } from './accountRefresh'
 import { onSettingsClosed } from './onSettingsClosed'
 import { settingsActiveCategory, settingsOpenCount } from './navigation'
 import { retryWithFocus } from './retryFocus'
+import { deviceTitle } from './sessionDeviceText'
+import SettingsSessionDevice from './SettingsSessionDevice.vue'
 
 /**
  * Signed-in sessions (#1783): the user's live sessions, signing one out or
- * every other one after the current password, and signing out this browser.
+ * every other one after the current password, naming a device, and signing out
+ * this browser.
  * The password lives only in its field and is cleared after each answer.
  */
 const emit = defineEmits<{ passwordReady: []; passwordAvailable: [available: boolean | null] }>()
@@ -69,14 +74,18 @@ watch(settingsOpenCount, readTrust)
 const selected = ref<string | null>(null)
 const selectedSession = computed(() => others.value.find((row) => row.id === selected.value))
 const selectedLabel = computed(() => selectedSession.value
-  ? t('settings.account.endOneLabel', { time: when(selectedSession.value.createdAt) })
+  ? endLabel(selectedSession.value)
   : '')
 const passwordField = ref<HTMLInputElement | null>(null)
+const naming = ref<string | null>(null)
+const nameText = ref('')
+const nameError = ref('')
 let opening = 0
 
 function resetForm(): void {
   opening++
   selected.value = null
+  naming.value = null
   password.value = ''
   passwordError.value = ''
   formError.value = ''
@@ -100,6 +109,59 @@ function cancelTarget(): void {
 
 function when(value: string): string {
   return formatters().dateTime(value) || value
+}
+
+function endLabel(row: AccountSession): string {
+  return t('settings.account.endOneLabel', { device: deviceTitle(row), time: when(row.createdAt) })
+}
+
+function focusSoon(id: string): void {
+  void nextTick(() => document.getElementById(id)?.focus())
+}
+
+function startNaming(row: AccountSession): void {
+  resetForm()
+  naming.value = row.id
+  nameText.value = row.name ?? ''
+  nameError.value = ''
+  focusSoon(`prks-account-session-name-${row.id}`)
+}
+
+function closeNaming(id: string): void {
+  naming.value = null
+  focusSoon(`prks-account-name-${id}`)
+}
+
+async function saveName(row: AccountSession): Promise<void> {
+  if (busy.value) return
+  nameError.value = ''
+  formError.value = ''
+  const at = opening
+  busy.value = `name:${row.id}`
+  try {
+    await nameAccountSession(row.id, nameText.value.trim())
+    await queryClient.invalidateQueries({ queryKey: prksQueryKeys.account.sessions() })
+    if (at !== opening) return
+    status.value = t('settings.sessionDevice.nameSaved')
+    closeNaming(row.id)
+  } catch (error) {
+    if (at !== opening) return
+    const refused = nameSessionError(error)
+    if (refused.field === 'name') {
+      nameError.value = refused.message
+      focusSoon(`prks-account-session-name-${row.id}`)
+      return
+    }
+    formError.value = refused.message
+    // Without an answer, the server can still have saved the name.
+    await queryClient.invalidateQueries({ queryKey: prksQueryKeys.account.sessions() })
+    if (at !== opening || sessions.value.some((other) => other.id === row.id)) return
+    naming.value = null
+    const here = sessions.value.find((other) => other.current)
+    if (here) focusSoon(`prks-account-name-${here.id}`)
+  } finally {
+    busy.value = null
+  }
 }
 
 async function end(target: string | 'others'): Promise<void> {
@@ -196,27 +258,80 @@ async function signOutHere(): Promise<void> {
       <p class="prks-settings-hint">{{ t('settings.account.sessionsHint') }}</p>
       <ul id="prks-account-sessions" class="prks-account-sessions">
         <li v-for="row in sessions" :key="row.id" class="prks-account-sessions__row" :data-session-current="row.current ? 'true' : 'false'">
-          <div class="prks-account-sessions__facts">
-            <strong v-if="row.current">{{ t('settings.account.thisBrowser') }}</strong>
-            <span>{{ t('settings.account.signedInAt', { time: when(row.createdAt) }) }}</span>
+          <form
+            v-if="naming === row.id"
+            data-prks-escape-scope
+            class="prks-account-sessions__facts"
+            novalidate
+            @submit.prevent="saveName(row)"
+          >
+            <PrksField
+              :label="t('settings.sessionDevice.name')"
+              :for-id="`prks-account-session-name-${row.id}`"
+              :help="t('settings.sessionDevice.nameHelp')"
+              :error="nameError"
+            >
+              <template #default="{ labelledBy, describedBy }">
+                <input
+                  :id="`prks-account-session-name-${row.id}`"
+                  v-model="nameText"
+                  :aria-labelledby="labelledBy"
+                  :aria-describedby="describedBy"
+                  class="prks-input"
+                  type="text"
+                  autocomplete="off"
+                  maxlength="60"
+                  :placeholder="deviceTitle({ ...row, name: null })"
+                  :readonly="busy !== null"
+                  :aria-invalid="nameError ? 'true' : 'false'"
+                />
+              </template>
+            </PrksField>
+            <div class="prks-form-actions">
+              <PrksButton
+                type="submit"
+                variant="primary"
+                :busy="busy === `name:${row.id}`"
+                :busy-label="t('settings.passkeys.saving')"
+                :disabled="busy !== null"
+              >
+                {{ t('settings.passkeys.save') }}
+              </PrksButton>
+              <PrksButton variant="ghost" data-prks-escape-cancel :disabled="busy !== null" @click="closeNaming(row.id)">{{ t('common.action.cancel') }}</PrksButton>
+            </div>
+          </form>
+          <div v-else class="prks-account-sessions__facts">
+            <SettingsSessionDevice :device="row" :current="row.current" />
+            <span class="prks-account-sessions__note">{{ t('settings.account.signedInAt', { time: when(row.createdAt) }) }}</span>
             <span class="prks-account-sessions__note">{{ t('settings.account.lastUsedAt', { time: when(row.lastUsedAt) }) }}</span>
             <span class="prks-account-sessions__note">{{ t('settings.account.endsAt', { time: when(row.expiresAt) }) }}</span>
           </div>
-          <PrksButton
-            v-if="!row.current"
-            :id="`prks-account-end-${row.id}`"
-            icon="log-out"
-            :aria-current="selected === row.id"
-            aria-controls="prks-account-sessions-form"
-            variant="secondary"
-            :aria-label="t('settings.account.endOneLabel', { time: when(row.createdAt) })"
-            :busy="busy === row.id"
-            :busy-label="t('settings.account.ending')"
-            :disabled="busy !== null"
-            @click="end(row.id)"
-          >
-            {{ t('settings.account.endOne') }}
-          </PrksButton>
+          <div v-if="naming !== row.id" class="prks-form-actions">
+            <PrksButton
+              :id="`prks-account-name-${row.id}`"
+              icon="pencil"
+              :compact-label="t('settings.sessionDevice.rename')"
+              variant="secondary"
+              :aria-label="t('settings.sessionDevice.renameLabel', { device: deviceTitle(row), time: when(row.createdAt) })"
+              :disabled="busy !== null"
+              @click="startNaming(row)"
+            />
+            <PrksButton
+              v-if="!row.current"
+              :id="`prks-account-end-${row.id}`"
+              icon="log-out"
+              :aria-current="selected === row.id"
+              aria-controls="prks-account-sessions-form"
+              variant="secondary"
+              :aria-label="endLabel(row)"
+              :busy="busy === row.id"
+              :busy-label="t('settings.account.ending')"
+              :disabled="busy !== null"
+              @click="end(row.id)"
+            >
+              {{ t('settings.account.endOne') }}
+            </PrksButton>
+          </div>
         </li>
       </ul>
       <p v-if="others.length === 0" class="prks-settings-hint">{{ t('settings.account.noOthers') }}</p>

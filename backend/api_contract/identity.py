@@ -131,14 +131,19 @@ class PasskeyStep(BaseModel):
     passkey: PasskeyRequestOptions
 
 
+_TRUSTED_NOTE = "The \"Trusted device\" choice, only for the user's list of sessions; null or left out: not known."
+
+
 class PasskeySignInRequest(BaseModel):
     model_config = _IGNORE
     credential: PasskeyCredential
+    trusted: Optional[bool] = Field(default=None, description=_TRUSTED_NOTE)
 
 
 class RecoverySignInRequest(BaseModel):
     model_config = _IGNORE
     code: str = Field(description="One unused recovery code; spaces and hyphens are ignored.")
+    trusted: Optional[bool] = Field(default=None, description=_TRUSTED_NOTE)
 
 
 class SignedOut(BaseModel):
@@ -186,6 +191,11 @@ class PasswordChanged(BaseModel):
     changed: Literal[True]
 
 
+_BROWSER_NOTE = "The browser's product name, from the User-Agent header at sign-in; null when not known."
+_SYSTEM_NOTE = "The operating system or kind of device, from the same header; null when not known."
+_DEVICE_TRUST_NOTE = "True when the user signed in with Trusted device on, false with it off; null when not known."
+
+
 class AccountSession(BaseModel):
     """One live session of the signed-in user."""
 
@@ -194,6 +204,10 @@ class AccountSession(BaseModel):
     created_at: str
     last_used_at: str
     expires_at: str
+    browser: Optional[str] = Field(description=_BROWSER_NOTE)
+    system: Optional[str] = Field(description=_SYSTEM_NOTE)
+    trusted: Optional[bool] = Field(description=_DEVICE_TRUST_NOTE)
+    name: Optional[str] = Field(description="The user's own name for the device. Only the user sees it.")
     current: bool = Field(description="True for the session that made this request.")
 
 
@@ -202,6 +216,12 @@ class AccountSessions(BaseModel):
 
     model_config = _FORBID
     sessions: list[AccountSession]
+
+
+class NameSessionRequest(BaseModel):
+    model_config = _IGNORE
+    name: Optional[str] = Field(
+        description="Up to 60 printable characters after trimming; null or empty removes the name.")
 
 
 class AccountPasskey(BaseModel):
@@ -291,6 +311,9 @@ class MemberSession(BaseModel):
     created_at: str
     last_used_at: str
     expires_at: str
+    browser: Optional[str] = Field(description=_BROWSER_NOTE)
+    system: Optional[str] = Field(description=_SYSTEM_NOTE)
+    trusted: Optional[bool] = Field(description=_DEVICE_TRUST_NOTE)
 
 
 class MemberSessions(BaseModel):

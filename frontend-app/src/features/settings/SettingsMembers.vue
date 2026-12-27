@@ -28,6 +28,8 @@ import PrksChoiceGroup from '../../components/PrksChoiceGroup.vue'
 import PrksField from '../../components/PrksField.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
+import SettingsSessionDevice from './SettingsSessionDevice.vue'
+import { deviceTitle } from './sessionDeviceText'
 import { prksQueryKeys } from '../../query/keys'
 import { useCopyFeedback } from '../copy-feedback'
 import { setSettingsCloseGuard, settingsActiveCategory, settingsOpenCount } from './navigation'
@@ -536,12 +538,13 @@ async function end(target: string | 'all'): Promise<void> {
             <ul v-else class="prks-account-sessions">
               <li v-for="row in sessions.data.value" :key="row.id" class="prks-account-sessions__row">
                 <div class="prks-account-sessions__facts">
-                  <span>{{ t('settings.account.signedInAt', { time: when(row.createdAt) }) }}</span>
+                  <SettingsSessionDevice :device="row" />
+                  <span class="prks-account-sessions__note">{{ t('settings.account.signedInAt', { time: when(row.createdAt) }) }}</span>
                   <span class="prks-account-sessions__note">{{ t('settings.account.lastUsedAt', { time: when(row.lastUsedAt) }) }}</span>
                 </div>
                 <PrksButton
                   variant="secondary"
-                  :aria-label="t('settings.account.endOneLabel', { time: when(row.createdAt) })"
+                  :aria-label="t('settings.account.endOneLabel', { device: deviceTitle(row), time: when(row.createdAt) })"
                   :busy="ending === row.id"
                   :busy-label="t('settings.account.ending')"
                   :disabled="ending !== null"

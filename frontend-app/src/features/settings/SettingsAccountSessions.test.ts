@@ -10,9 +10,11 @@ import { settingsPanelHost } from './test-support/panel'
 const CURRENT = 'the current long passphrase'
 const ROWS = [
   { id: 'aaaa', created_at: '2026-12-01T10:00:00+00:00', last_used_at: '2026-12-10T10:00:00+00:00',
-    expires_at: '2026-12-17T10:00:00+00:00', current: true },
+    expires_at: '2026-12-17T10:00:00+00:00', current: true,
+    browser: 'Firefox', system: 'Linux', trusted: true, name: 'Office laptop' },
   { id: 'bbbb', created_at: '2026-11-20T10:00:00+00:00', last_used_at: '2026-12-02T10:00:00+00:00',
-    expires_at: '2026-12-09T10:00:00+00:00', current: false },
+    expires_at: '2026-12-09T10:00:00+00:00', current: false,
+    browser: null, system: null, trusted: null, name: null },
 ]
 
 const mounted: VueWrapper[] = []
@@ -57,11 +59,11 @@ describe('SettingsAccountSessions', () => {
     const wrapper = await mountPanel()
     const status = wrapper.get('.prks-sr-only[role="status"]')
     expect(status.text()).toBe('')
-    await wrapper.findAll('#prks-account-sessions li')[1].get('button').trigger('click')
+    await wrapper.get('#prks-account-end-bbbb').trigger('click')
     expect(ends(fetchMock)).toEqual([])
     expect(wrapper.find('#prks-account-end-others').exists()).toBe(false)
     expect(wrapper.get('.prks-sr-only[role="status"]').element).toBe(status.element)
-    expect(status.text()).toMatch(/^Sign out the session signed in /)
+    expect(status.text()).toMatch(/^Sign out Unknown device, signed in /)
     await wrapper.get('#prks-account-sessions-current').setValue(CURRENT)
     await wrapper.get('#prks-account-sessions-form').trigger('submit')
     await flushPromises()
@@ -100,7 +102,7 @@ describe('SettingsAccountSessions', () => {
     await retry.trigger('click')
     await vi.waitFor(() => expect(wrapper.find('#prks-account-sessions').exists()).toBe(true))
     await flushPromises()
-    expect(document.activeElement?.id).toBe('prks-account-end-bbbb')
+    expect(document.activeElement?.id).toBe('prks-account-name-aaaa')
   })
 
   it('lists the sessions and marks this browser', async () => {
@@ -110,9 +112,96 @@ describe('SettingsAccountSessions', () => {
     const rows = wrapper.findAll('#prks-account-sessions li')
     expect(rows).toHaveLength(2)
     expect(rows[0].text()).toContain('This browser')
-    expect(rows[0].find('button').exists()).toBe(false)
-    expect(rows[1].get('button').attributes('aria-label')).toMatch(/^Sign out the session signed in /)
+    expect(rows[0].text()).toContain('Office laptopThis browserFirefox on Linux · Trusted device')
+    expect(rows[0].find('#prks-account-end-aaaa').exists()).toBe(false)
+    expect(rows[1].text()).toContain('Unknown device')
+    expect(rows[1].text()).not.toMatch(/Trusted|Shared|This browser/)
+    expect(rows[1].get('#prks-account-end-bbbb').attributes('aria-label')).toMatch(/^Sign out Unknown device, signed in /)
     expect(wrapper.get('#prks-account-sign-out').text()).toBe('Sign out of this browser')
+  })
+
+  it.each([
+    [{ browser: 'Safari', system: 'iPhone', trusted: false }, 'Safari on iPhoneShared device'],
+    [{ browser: 'Chrome', system: null, trusted: null }, 'Chrome'],
+    [{ browser: null, system: 'Windows', trusted: null }, 'Windows'],
+    [{ browser: null, system: null, trusted: null, name: 'Phone' }, 'Phone'],
+  ])('describes the device %j', async (device, shown) => {
+    answers({ status: 200, body: {} }, [{ ...ROWS[1], ...device }])
+    const wrapper = await mountPanel()
+    expect(wrapper.get('#prks-account-sessions li').text()).toMatch(new RegExp(`^${shown}Signed in `))
+  })
+
+  async function startNaming(answer: () => Answer) {
+    const sent: { url: string; body: unknown }[] = []
+    let name: string | null = null
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method !== 'PATCH') {
+        return new Response(JSON.stringify({ sessions: [ROWS[0], { ...ROWS[1], name }] }), { status: 200 })
+      }
+      const body = JSON.parse(String(init.body)) as { name: string }
+      sent.push({ url: String(url), body })
+      const { status, body: reply } = answer()
+      if (status === 200) name = body.name
+      return new Response(JSON.stringify(reply), { status })
+    }))
+    const wrapper = await mountPanel(true)
+    await wrapper.get('#prks-account-name-bbbb').trigger('click')
+    await flushPromises()
+    const field = wrapper.get('#prks-account-session-name-bbbb')
+    expect(document.activeElement).toBe(field.element)
+    return { wrapper, field, sent }
+  }
+
+  it('names a device, shows the name and returns focus', async () => {
+    const { wrapper, field, sent } = await startNaming(() => ({ status: 200, body: {} }))
+    await field.setValue('  Tablet ')
+    await wrapper.get('#prks-account-sessions form').trigger('submit')
+    await flushPromises()
+    expect(sent).toEqual([{ url: expect.stringMatching(/\/api\/account\/sessions\/bbbb$/), body: { name: 'Tablet' } }])
+    expect(wrapper.findAll('#prks-account-sessions li')[1].text()).toContain('Tablet')
+    expect(wrapper.text()).toContain('The device name was saved.')
+    expect(document.activeElement?.id).toBe('prks-account-name-bbbb')
+  })
+
+  it('keeps a refused name in the field', async () => {
+    const { wrapper, field } = await startNaming(() => ({ status: 400, body: { error: 'invalid_name' } }))
+    await field.setValue('Tablet')
+    await wrapper.get('#prks-account-sessions form').trigger('submit')
+    await flushPromises()
+    expect((wrapper.get('#prks-account-session-name-bbbb').element as HTMLInputElement).value).toBe('Tablet')
+    expect(wrapper.get('#prks-account-session-name-bbbb-error').text()).toMatch(/^Use up to 60 letters/)
+  })
+
+  it('reads the list again when the answer to a new name was lost, and keeps the typed name', async () => {
+    const { wrapper, field } = await startNaming(() => ({ status: 500, body: {} }))
+    answers({ status: 500, body: {} }, [ROWS[0], { ...ROWS[1], name: 'Tablet' }])
+    await field.setValue('Tablet')
+    await wrapper.get('#prks-account-sessions form').trigger('submit')
+    await flushPromises()
+    expect((wrapper.get('#prks-account-session-name-bbbb').element as HTMLInputElement).value).toBe('Tablet')
+    await wrapper.get('#prks-account-sessions form [data-prks-escape-cancel]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('#prks-account-sessions li')[1].text()).toContain('Tablet')
+  })
+
+  it('closes the form of a device that has signed out in the meantime', async () => {
+    const { wrapper, field } = await startNaming(() => ({ status: 404, body: { error: 'session_not_found' } }))
+    answers({ status: 404, body: { error: 'session_not_found' } }, ROWS.slice(0, 1))
+    await field.setValue('Tablet')
+    await wrapper.get('#prks-account-sessions form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.findAll('#prks-account-sessions li')).toHaveLength(1)
+    expect(wrapper.find('#prks-account-sessions form').exists()).toBe(false)
+    expect(wrapper.text()).toContain('That session has already ended.')
+    expect(document.activeElement?.id).toBe('prks-account-name-aaaa')
+  })
+
+  it('cancels a name without a request', async () => {
+    const { wrapper, sent } = await startNaming(() => ({ status: 200, body: {} }))
+    await wrapper.get('#prks-account-sessions form [data-prks-escape-cancel]').trigger('click')
+    await flushPromises()
+    expect(sent).toEqual([])
+    expect(document.activeElement?.id).toBe('prks-account-name-bbbb')
   })
 
   it('asks for the current password before ending anything', async () => {
@@ -158,7 +247,7 @@ describe('SettingsAccountSessions', () => {
     const fetchMock = answers({ status: 200, body: { ended: 1, signed_out: false } })
     const wrapper = await mountPanel()
     await wrapper.get('#prks-account-sessions-current').setValue(CURRENT)
-    await wrapper.findAll('#prks-account-sessions li')[1].get('button').trigger('click')
+    await wrapper.get('#prks-account-end-bbbb').trigger('click')
     await flushPromises()
     expect(ends(fetchMock)).toEqual([{ current_password: CURRENT, session_id: 'bbbb' }])
     expect(wrapper.text()).toContain('The session was signed out.')

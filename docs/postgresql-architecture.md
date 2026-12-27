@@ -1420,7 +1420,8 @@ authenticated owner of a `ready` instance (§11.4).
     `SameSite=Strict`, `Path=/`, one year; `__Host-` prefix and `Secure`
     on HTTPS; only the sign-in handler reads it) and
     stores its SHA-256 in `login_device_tokens(token_sha256 bytea PRIMARY
-    KEY, user_id, created_at, last_used_at)`; each success rotates it. A
+    KEY, user_id, name, created_at, last_used_at)`; each success rotates it
+    and keeps the user's own name for the device. A
     login that presents a valid token for the account it names is counted
     only under `dev:<token hash>` (5 attempts per window), and the
     account-wide limit never blocks it.

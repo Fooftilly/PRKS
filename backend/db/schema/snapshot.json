@@ -2505,11 +2505,17 @@
           "name": "last_used_at",
           "not_null": true,
           "type": "timestamp with time zone"
+        },
+        {
+          "name": "name",
+          "not_null": false,
+          "type": "text"
         }
       ],
       "constraints": {
         "login_device_tokens_created_at_not_null": "NOT NULL created_at",
         "login_device_tokens_last_used_at_not_null": "NOT NULL last_used_at",
+        "login_device_tokens_name_check": "CHECK (char_length(name) >= 1 AND char_length(name) <= 60)",
         "login_device_tokens_pkey": "PRIMARY KEY (token_sha256)",
         "login_device_tokens_token_sha256_check": "CHECK (octet_length(token_sha256) = 32)",
         "login_device_tokens_token_sha256_not_null": "NOT NULL token_sha256",
@@ -5401,16 +5407,45 @@
           "name": "stepped_up_at",
           "not_null": false,
           "type": "timestamp with time zone"
+        },
+        {
+          "name": "browser",
+          "not_null": false,
+          "type": "text"
+        },
+        {
+          "name": "system",
+          "not_null": false,
+          "type": "text"
+        },
+        {
+          "name": "trusted",
+          "not_null": false,
+          "type": "boolean"
+        },
+        {
+          "name": "device_name",
+          "not_null": false,
+          "type": "text"
+        },
+        {
+          "name": "device_sha256",
+          "not_null": false,
+          "type": "bytea"
         }
       ],
       "constraints": {
+        "sessions_browser_check": "CHECK (browser = ANY (ARRAY['Chrome'::text, 'Edge'::text, 'Firefox'::text, 'Opera'::text, 'Safari'::text, 'Samsung Internet'::text]))",
         "sessions_created_at_not_null": "NOT NULL created_at",
+        "sessions_device_name_check": "CHECK (char_length(device_name) >= 1 AND char_length(device_name) <= 60)",
+        "sessions_device_sha256_check": "CHECK (octet_length(device_sha256) = 32)",
         "sessions_expires_at_not_null": "NOT NULL expires_at",
         "sessions_id_not_null": "NOT NULL id",
         "sessions_last_used_at_not_null": "NOT NULL last_used_at",
         "sessions_library_id_not_null": "NOT NULL library_id",
         "sessions_library_id_user_id_fkey": "FOREIGN KEY (library_id, user_id) REFERENCES prks.library_memberships(library_id, user_id) ON DELETE CASCADE",
         "sessions_pkey": "PRIMARY KEY (id)",
+        "sessions_system_check": "CHECK (system = ANY (ARRAY['Android'::text, 'ChromeOS'::text, 'Linux'::text, 'Windows'::text, 'iPad'::text, 'iPhone'::text, 'macOS'::text]))",
         "sessions_token_sha256_check": "CHECK (octet_length(token_sha256) = 32)",
         "sessions_token_sha256_key": "UNIQUE (token_sha256)",
         "sessions_token_sha256_not_null": "NOT NULL token_sha256",
