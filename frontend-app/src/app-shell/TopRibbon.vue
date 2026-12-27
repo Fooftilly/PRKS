@@ -14,7 +14,7 @@ import {
 } from 'reka-ui'
 import PrksButton from '../components/PrksButton.vue'
 import PrksIconButton from '../components/PrksIconButton.vue'
-import { CREATE_ACTIONS, paletteShortcutHint, syncQueueLabel, useAppChrome } from './chrome'
+import { CREATE_ACTIONS, paletteShortcutHint, processingName, syncQueueLabel, useAppChrome } from './chrome'
 import { t } from '../i18n'
 import { promptProject } from '../features/projects/intents'
 import { PROJECTS_LINK, PROCESSING_LINK, RAIL_LINKS, navLinkLabel } from './catalog'
@@ -352,8 +352,13 @@ function toggleDetails(): void {
       </a>
       <template v-if="!phone">
         <a v-for="link in RAIL_LINKS" :key="link.href" :href="link.href"
-          :aria-current="chrome.activeHref === link.href ? 'page' : undefined">
-          <ShellIcon :name="link.icon" size="nav" />{{ navLinkLabel(link) }}
+          :aria-current="chrome.activeHref === link.href ? 'page' : undefined"
+          :aria-label="link === PROCESSING_LINK ? processingName(chrome.processingCount) : undefined">
+          <span class="rail-icon">
+            <ShellIcon :name="link.icon" size="nav" />
+            <span v-if="link === PROCESSING_LINK && chrome.processingCount" class="prks-nav-attention" data-prks-role="rail-processing-badge">{{ chrome.processingCount }}</span>
+          </span>
+          {{ navLinkLabel(link) }}
         </a>
       </template>
       <PrksButton v-if="!phone" variant="ghost" class="rail-settings" @click="settings">
