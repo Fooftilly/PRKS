@@ -6,6 +6,7 @@ let fileFilterSequence = 0
 <script setup lang="ts">
 import { t, type LiveText } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
+import PrksPageState from '../../components/PrksPageState.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import { revealAboveStickyActions } from '../../components/stickyActions'
 import { roleLabel } from '../../domain/labels'
@@ -20,6 +21,7 @@ import { nameFilterKey } from '../name-filter'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
+import PrksWorkList from '../../components/PrksWorkList.vue'
 import PrksWorkSort from '../../components/PrksWorkSort.vue'
 import { useWorkSort } from '../../components/work-sort'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
@@ -335,6 +337,7 @@ function personWorkAsCard(work: PersonWorkItem): PrksWorkCardWork {
   }
 }
 
+const personWorkKey = (work: PersonWorkItem): string => `${work.id}:${work.roleType}:${work.orderIndex}`
 const sortedWorks = useWorkSort('person', computed(() => person.value?.works ?? []), personWorkAsCard)
 
 useWorkCardCollection(worksHost, {
@@ -348,17 +351,14 @@ useWorkCardCollection(worksHost, {
 
 <template>
   <div ref="rootEl" data-prks-person-detail-view>
-    <template v-if="unavailable">
-      <div class="prks-page-header page-header">
-        <h1 class="prks-page-title">{{ t('people.detail.unavailable') }}</h1>
-      </div>
-      <PrksInlineMessage data-prks-role="offline-unavailable">{{ t('common.offline.itemUnavailable') }}</PrksInlineMessage>
-    </template>
-    <template v-else-if="notFound">
-      <div class="prks-page-header page-header">
-        <h1 class="prks-page-title">{{ t('people.detail.notFound') }}</h1>
-      </div>
-    </template>
+    <PrksPageState v-if="unavailable" kind="unsaved" :reason="t('people.detail.unavailable')" />
+    <PrksPageState
+      v-else-if="notFound"
+      kind="missing"
+      :reason="t('people.detail.notFound')"
+      record="person"
+      :list="{ label: t('routes.people.title'), href: '#/people' }"
+    />
     <template v-else-if="person">
       <div class="prks-page-header page-header page-header--split">
         <h1 class="prks-page-title">{{ displayName }}</h1>
@@ -579,10 +579,16 @@ useWorkCardCollection(worksHost, {
               class="person-profile__works-list"
               :class="worksLayout()"
             >
+              <PrksWorkList
+                v-slot="{ row: work }"
+                :rows="sortedWorks"
+                :matching="matchingFiles"
+                :scope="`${person.id} ${fileQuery}`"
+                :row-key="personWorkKey"
+                :work-of="personWorkAsCard"
+                :suppress-thumbs="projection.offlineCached"
+              >
               <div
-                v-for="work in sortedWorks"
-                :key="`${work.id}:${work.roleType}:${work.orderIndex}`"
-                v-show="!matchingFiles || matchingFiles.has(work)"
                 :data-file-match="matchingFiles?.has(work) ? '' : undefined"
                 class="person-profile__work-card-wrap"
               >
@@ -606,6 +612,7 @@ useWorkCardCollection(worksHost, {
                   <PrksIcon name="x" size="nav" />
                 </PrksIconButton>
               </div>
+              </PrksWorkList>
             </div>
           </section>
         </div>

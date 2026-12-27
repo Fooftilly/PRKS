@@ -66,6 +66,17 @@ class FreshnessTestCase(ServerApiTestCase):
         self.ok(self.send("POST", f"/api/works/{work_id}/pdf", pdf_bytes(text)))
 
 
+class NamedCardTests(FreshnessTestCase):
+    def test_named_cards_leave_out_a_work_that_is_gone(self) -> None:
+        first, second = self.create_work("First")["id"], self.create_work("Second")["id"]
+        path = f"/api/works?projection=browse&ids={second},W-GONE,{first},{second}"
+        status, etag, cards = self.conditional(path)
+        self.assertEqual((status, [card["title"] for card in cards]), (200, ["Second", "First"]))
+        self.assertEqual(self.conditional(path, etag)[0], 304)
+        many = ",".join(["W-GONE"] * 31)
+        self.assertEqual(self.get("/api/works?projection=browse&ids=" + many).status, 400)
+
+
 class CatalogEtagTests(FreshnessTestCase):
     def test_the_tag_catalog_follows_colors_aliases_and_the_set_but_not_links(self) -> None:
         tag, target = self.tag("ETag ABCD"), self.tag("ETag Target")

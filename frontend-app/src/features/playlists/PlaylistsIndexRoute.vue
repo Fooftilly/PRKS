@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
 import { computed, inject, ref } from 'vue'
+import PrksPageState from '../../components/PrksPageState.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
-import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { matchingExcerpt } from '../../research-index/matchingExcerpt'
 import { filterNames, indexName, nameRank } from '../name-filter'
 import { playlistItemCountLabel, playlistTitleText } from './format'
@@ -53,14 +53,7 @@ function activateRouteLink(event: KeyboardEvent): void {
 
 <template>
   <div data-prks-playlists-index-view>
-    <template v-if="unavailable">
-      <div class="prks-page-header page-header">
-        <h1 class="prks-page-title">{{ t('playlists.index.unavailable') }}</h1>
-      </div>
-      <PrksInlineMessage data-prks-role="offline-unavailable">
-        {{ t('common.offline.itemUnavailable') }}
-      </PrksInlineMessage>
-    </template>
+    <PrksPageState v-if="unavailable" kind="offline" :reason="t('playlists.index.unavailable')" :page="t('routes.playlists.title')" />
     <div v-else class="playlists-page">
       <div class="prks-page-header page-header prks-directory-header">
         <div class="page-header__title-row">

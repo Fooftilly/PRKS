@@ -5,7 +5,7 @@ import PageLabelsForm from './PageLabelsForm.vue'
 </script>
 
 <template>
-  <ModalDialog fit-viewport id="page-labels-modal" :title="t('pageLabels.title')" dialog-class="modal-wide" body-class="modal-body--scroll">
+  <ModalDialog edits fit-viewport id="page-labels-modal" :title="t('pageLabels.title')" dialog-class="modal-wide" body-class="modal-body--scroll">
     <PageLabelsForm />
   </ModalDialog>
 </template>

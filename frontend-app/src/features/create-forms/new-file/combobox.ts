@@ -1,4 +1,5 @@
 import { nextTick, onBeforeUnmount, onMounted } from 'vue'
+import { animationsReduced } from '../../../motion'
 import { useComboboxPanel } from '../combobox-panel'
 import { bindComboboxKeys, markComboboxRendered } from '../keyboard'
 
@@ -47,7 +48,7 @@ export function useInlineCombobox(
       if (!el || !panel.open.value || document.activeElement !== el) return
       if (typeof el.scrollIntoView !== 'function') return
       try {
-        el.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+        el.scrollIntoView({ block: 'nearest', behavior: animationsReduced.value ? 'auto' : 'smooth' })
       } catch {
         el.scrollIntoView({ block: 'nearest' })
       }

@@ -6,8 +6,8 @@ let librarySequence = 0
 <script setup lang="ts">
 import { t } from '../../i18n'
 import { useDebounceFn } from '@vueuse/core'
+import PrksPageState from '../../components/PrksPageState.vue'
 import PrksButton from '../../components/PrksButton.vue'
-import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksWorkSort from '../../components/PrksWorkSort.vue'
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -18,9 +18,7 @@ import {
   folderLibraryIntentsKey,
   claimInitialLibraryQuery,
   persistFolderFilter,
-  persistRecentlyAddedFilter,
   readFolderLibraryTabFromStorage,
-  readRecentlyAddedFilterFromStorage,
 } from './intents'
 import type { FolderLibraryProjection } from './projection'
 import { buildFolderTree, normalizeGlanceParts, type GlancePart } from './tree'
@@ -53,10 +51,9 @@ const tabPrefix = `library-${++librarySequence}`
 const activeTab = ref<FolderLibraryTab>(readFolderLibraryTabFromStorage())
 const folderFilter = ref(initialLibraryQuery())
 const expandedIds = ref(new Set(initialChrome.expandedIds))
-const filesFilter = ref(readRecentlyAddedFilterFromStorage())
-/** Debounced queries drive expensive tree / card paints (#233 useDebounceFn). */
+const filesFilter = ref('')
+/** Follows the filter after a debounce: the whole tree is painted again for each query. */
 const treeFilterQuery = ref(folderFilter.value)
-const filesFilterQuery = ref(filesFilter.value)
 const rootEl = ref<HTMLElement | null>(null)
 const modeHost = ref<HTMLElement | null>(null)
 const folderSearch = ref<HTMLInputElement | null>(null)
@@ -80,7 +77,6 @@ let surfaceAlive = true
 let loadEpoch = 0
 /** Invalidate in-flight debounced filter writes (VueUse has no .cancel here). */
 let folderFilterEpoch = 0
-let filesFilterEpoch = 0
 
 const unavailable = computed(() => props.projection.availability === 'unavailable')
 const folders = computed(() => props.projection.folders)
@@ -124,7 +120,7 @@ function syncLegacyDashboardState(): void {
     container: content,
     activeTab: activeTab.value,
     filterQuery: treeFilterQuery.value,
-    recentlyAddedFilterQuery: filesFilterQuery.value,
+    recentlyAddedFilterQuery: filesFilter.value,
     // Rows stay on the bridge for glance extras ("N recently added").
     // vueOwned keeps legacy metadata-sync / DOM paint from owning the pane.
     recentlyAddedWorks: recentlyAddedWorks.value ? [...recentlyAddedWorks.value] : null,
@@ -176,12 +172,12 @@ const applyFolderFilter = useDebounceFn((query: string, epoch: number) => {
   syncLegacyDashboardState()
 }, 150)
 
-const applyFilesFilter = useDebounceFn((query: string, epoch: number) => {
-  if (epoch !== filesFilterEpoch || !surfaceStillOwned()) return
-  filesFilterQuery.value = query
-  persistRecentlyAddedFilter(query)
+function applyFolderFilterNow(): void {
+  folderFilterEpoch += 1
+  treeFilterQuery.value = folderFilter.value
+  rememberLibraryQuery(folderFilter.value)
   syncLegacyDashboardState()
-}, 150)
+}
 
 watch(hasCollapsible, () => {
   paintExpandIcon()
@@ -192,10 +188,7 @@ watch(folderFilter, (q) => {
   applyFolderFilter(q, epoch)
 })
 
-watch(filesFilter, (q) => {
-  const epoch = ++filesFilterEpoch
-  applyFilesFilter(q, epoch)
-})
+watch(filesFilter, syncLegacyDashboardState)
 
 function releaseRecentlyAddedResources(): void {
   recentlyAddedPane.value?.releaseThumbs?.()
@@ -331,10 +324,7 @@ async function onFolderSearchKey(event: KeyboardEvent): Promise<void> {
   // A quick Enter can arrive before the debounced paint.
   const query = folderFilter.value
   if (query !== treeFilterQuery.value) {
-    folderFilterEpoch += 1
-    treeFilterQuery.value = query
-    rememberLibraryQuery(query)
-    syncLegacyDashboardState()
+    applyFolderFilterNow()
     await nextTick()
   }
   if (!surfaceStillOwned() || !foldersActive.value || folderFilter.value !== query) return
@@ -352,11 +342,7 @@ function onFolderSearchClear(): void {
 
 function onFilesSearchClear(): void {
   filesSearch.value?.focus()
-  filesFilterEpoch += 1
   filesFilter.value = ''
-  filesFilterQuery.value = ''
-  persistRecentlyAddedFilter('')
-  syncLegacyDashboardState()
 }
 
 function paintSearchIcons(): void {
@@ -439,7 +425,6 @@ onBeforeUnmount(() => {
   surfaceAlive = false
   loadEpoch += 1
   folderFilterEpoch += 1
-  filesFilterEpoch += 1
   releaseRecentlyAddedResources()
   releaseWorkThumbResources(rootEl.value)
   offlineDispose?.()
@@ -467,14 +452,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div ref="rootEl" class="prks-folder-library" data-prks-folder-library-view>
-    <template v-if="unavailable">
-      <div class="prks-page-header page-header">
-        <h1 class="prks-page-title">{{ t('folders.library.unavailable') }}</h1>
-      </div>
-      <PrksInlineMessage data-prks-role="offline-unavailable">
-        {{ t('common.offline.listNotCached') }}
-      </PrksInlineMessage>
-    </template>
+    <PrksPageState v-if="unavailable" kind="offline" :reason="t('folders.library.unavailable')" :page="t('routes.folders.title')" />
     <template v-else>
       <div class="prks-page-header page-header prks-folder-library__header">
         <h1 class="prks-page-title">{{ t('folders.library.title') }}</h1>
@@ -530,6 +508,7 @@ onBeforeUnmount(() => {
               data-prks-page-filter
               enterkeyhint="search"
               @keydown="onFolderSearchKey"
+              @prks-filter-restored="applyFolderFilterNow"
               v-model="folderFilter"
               type="text"
               class="tag-add-shell__input"
@@ -623,7 +602,6 @@ onBeforeUnmount(() => {
               :expanded-ids="expandedIds"
               @toggle="onToggleFolder"
               @create="onCreateFolder"
-              @new-file="intents?.openWorkModal($event)"
               @clear="onFolderSearchClear"
             />
           </div>
@@ -642,7 +620,7 @@ onBeforeUnmount(() => {
             @clear="onFilesSearchClear"
             @retry="!recentlyAddedLoading && loadRecentlyAdded(true)"
             :folders="folders"
-            :filter-query="filesFilterQuery"
+            :filter-query="filesFilter"
             :works="recentlyAddedWorks"
             :offline-cached="recentlyAddedCached"
             :unavailable="recentlyAddedUnavailable"

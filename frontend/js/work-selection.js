@@ -99,19 +99,32 @@
         return true;
     }
 
-    function workCards(all) {
+    function workCards() {
         const host = pageContent();
-        if (!host || !host.querySelectorAll) return [];
-        const nodes = host.querySelectorAll('.project-card--work-card[data-work-id]');
-        const list = Array.prototype.slice.call(nodes);
-        if (all) return list;
-        return list.filter(isCardVisible);
+        return host && host.querySelectorAll
+            ? Array.from(host.querySelectorAll('.project-card--work-card[data-work-id]'))
+            : [];
     }
 
-    function cardTitle(card) {
-        const el = card && card.querySelector ? card.querySelector('.card-title') : null;
-        const t = el && el.textContent ? String(el.textContent).trim() : '';
-        return t || 'file';
+    /**
+     * Every file of the lists on the page, in their order, also those whose card is not drawn yet.
+     * The same Work can be in several panes: a shown copy wins, with its place.
+     */
+    function listedWorks() {
+        const files = new Map();
+        for (const list of root.prksWorkListsIn(pageContent())) {
+            const visible = isCardVisible(list.el.parentElement);
+            for (const work of list.works()) {
+                const shown = visible && work.shown;
+                if (shown && !files.get(work.id)?.shown) files.delete(work.id);
+                if (shown || !files.has(work.id)) files.set(work.id, { title: work.title, meta: work.meta, shown });
+            }
+        }
+        return files;
+    }
+
+    function shownIds() {
+        return Array.from(listedWorks()).filter(([, file]) => file.shown).map(([id]) => id);
     }
 
     function selectionAction(attribute, icon, label) {
@@ -263,7 +276,7 @@
             const input = document.createElement('input');
             input.type = 'checkbox';
             input.className = 'work-card__checkbox';
-            input.setAttribute('aria-label', T('bulk.selectCard', { title: cardTitle(card) }));
+            input.setAttribute('aria-label', T('bulk.selectCard', { title: card.querySelector('.card-title').textContent.trim() }));
             const mark = document.createElement('span');
             mark.className = 'work-card__select-mark';
             mark.setAttribute('aria-hidden', 'true');
@@ -304,7 +317,7 @@
     }
 
     function decorateAll() {
-        workCards(true).forEach((card) => {
+        workCards().forEach((card) => {
             if (state.active) decorateCard(card);
             else undecorateCard(card);
         });
@@ -461,13 +474,11 @@
     /** Selects from the last changed card to `id`, in the order on screen. Without a visible start, `id` alone. */
     function selectRange(id) {
         if (searchRefreshPending()) return;
-        const cards = workCards(false);
-        const place = wid => cards.findIndex(card => card.getAttribute('data-work-id') === wid);
-        const to = place(id);
-        const from = place(state.anchor);
+        const shown = shownIds();
+        const to = shown.indexOf(id);
+        const from = shown.indexOf(state.anchor);
         if (to < 0) return;
-        cards.slice(Math.min(from < 0 ? to : from, to), Math.max(from, to) + 1)
-            .forEach(card => state.ids.add(card.getAttribute('data-work-id')));
+        shown.slice(Math.min(from < 0 ? to : from, to), Math.max(from, to) + 1).forEach(wid => state.ids.add(wid));
         if (from < 0) state.anchor = id;
         decorateAll();
         syncCountUi();
@@ -479,26 +490,30 @@
         const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
         const card = e.target && e.target.closest && e.target.closest('.project-card--work-card[data-work-id]');
         if (!step || !card) return false;
-        const cards = workCards(false);
-        const at = cards.indexOf(card);
-        const next = cards[at + step];
-        if (at < 0) return false;
+        const id = card.getAttribute('data-work-id');
+        const shown = shownIds();
+        const next = shown[shown.indexOf(id) + step];
         if (next) {
-            const id = card.getAttribute('data-work-id');
             if (state.keyFrom !== id || !state.anchor) state.anchor = id;
-            state.keyFrom = next.getAttribute('data-work-id');
-            selectRange(state.keyFrom);
-            next.querySelector('.work-card__checkbox')?.focus();
+            state.keyFrom = next;
+            selectRange(next);
+            if (!focusCard(next)) {
+                root.prksWorkListsIn(pageContent()).forEach(list => list.drawFile(next));
+                void Promise.resolve().then(() => { if (state.keyFrom === next) focusCard(next); });
+            }
         }
         return true;
     }
 
+    function focusCard(id) {
+        const card = workCards().find(other => other.getAttribute('data-work-id') === id && isCardVisible(other));
+        card?.querySelector('.work-card__checkbox')?.focus();
+        return !!card;
+    }
+
     function selectAllVisible() {
         if (searchRefreshPending()) return;
-        workCards(false).forEach((card) => {
-            const id = String(card.getAttribute('data-work-id') || '').trim();
-            if (id) state.ids.add(id);
-        });
+        shownIds().forEach(id => state.ids.add(id));
         decorateAll();
         syncCountUi();
         updateSheetConfirm();
@@ -1122,22 +1137,14 @@
     }
 
     // Review a snapshot without mutating the live selection until the user confirms.
-    // Read the existing card text so this works offline and across all browse routes.
+    // The lists on the page name the files, so this works offline and across all browse routes.
     function renderSelectionReview(parts) {
-        // The same Work can have a card in several panes: a shown copy wins.
-        const cards = new Map();
-        const shown = new Set();
-        for (const card of workCards(true)) {
-            const id = card.getAttribute('data-work-id');
-            if (shown.has(id)) continue;
-            cards.set(id, card);
-            if (isCardVisible(card)) shown.add(id);
-        }
+        const files = listedWorks();
         const rows = selectedIds().map(id => {
-            const card = cards.get(id);
-            const title = card ? cardTitle(card) : id;
-            const meta = card?.querySelector('.work-card__meta')?.textContent.trim();
-            const note = !card ? T('bulk.unavailableFile') : !shown.has(id) ? T('bulk.hiddenFile') : '';
+            const file = files.get(id);
+            const title = file ? file.title : id;
+            const meta = file?.meta;
+            const note = !file ? T('bulk.unavailableFile') : !file.shown ? T('bulk.hiddenFile') : '';
             return '<label class="prks-bulk-choice prks-bulk-file">' +
                 '<input type="checkbox" name="prks-bulk-file" value="' + esc(id) + '" checked>' +
                 '<span><span class="prks-bulk-file__name">' + esc(title) + '</span>' +
@@ -1363,7 +1370,7 @@
     function refreshCurrentRoute(captured) {
         const route = captured && captured.route ? captured.route : currentRoute();
         if (typeof root.prksCaptureCurrentRouteState === 'function') {
-            root.prksCaptureCurrentRouteState(route);
+            root.prksCaptureCurrentRouteState(route, root.prksGetMainTabContext?.());
         }
         if (typeof root.prksNavigate === 'function') {
             root.prksNavigate(route.canonicalHash || route.hash, {
@@ -1452,8 +1459,7 @@
             // A background refresh can also finish while selection was already
             // active. Never keep an absent Work in the next bulk operation.
             if (route.name === 'search' && contentDiv === (root.prksGetMainTabContext?.()?.root || pageContent())) {
-                const current = new Set(Array.from(contentDiv.querySelectorAll('.project-card--work-card[data-work-id]'),
-                    (card) => card.getAttribute('data-work-id')));
+                const current = new Set(root.prksWorkListsIn(contentDiv).flatMap(list => list.works().map(work => work.id)));
                 const previousSize = state.ids.size;
                 for (const id of state.ids) {
                     if (!current.has(id)) state.ids.delete(id);

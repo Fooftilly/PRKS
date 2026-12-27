@@ -2088,6 +2088,7 @@ function initEasyMDE(ctx, work, ticket) {
     };
     easyMDE.codemirror.on("change", notesChangeHandler);
     easyMDE.__notesChangeHandler = notesChangeHandler;
+    if (typeof window.prksApplyNotesRole === 'function') window.prksApplyNotesRole(ctx);
 }
 
 window.initEasyMDE = initEasyMDE;
@@ -2329,6 +2330,7 @@ function prksResearchNotesStatusForResult(code, pending) {
     if (code === 'unknown_base') return prksI18n.t('work.notes.unknownBase');
     if (code === 'too-long') return prksI18n.t('work.notes.tooLong');
     if (code === 'unavailable') return prksI18n.t('work.notes.unavailable');
+    if (code === 'read_only') return prksI18n.t('libraryRole.notes.notSaved');
     return prksI18n.t('work.notes.saveError');
 }
 

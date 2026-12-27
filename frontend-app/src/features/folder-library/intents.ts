@@ -8,7 +8,6 @@ import {
 } from './chrome'
 import type { FolderLibraryTab, RecentlyAddedWork } from './types'
 import {
-  FOLDER_LIBRARY_FILES_FILTER_KEY,
   FOLDER_LIBRARY_FILTER_KEY,
   FOLDER_LIBRARY_TAB_KEY,
 } from './types'
@@ -37,7 +36,6 @@ export interface RecentlyAddedCacheHint {
 
 export interface FolderLibraryIntents {
   createFolder(initialTitle?: string, opener?: HTMLElement): void
-  openWorkModal(opener?: HTMLElement): void
   navigateFolder(folderId: string): void
   switchTab(tab: FolderLibraryTab): void
   readTreeChrome(): FolderTreeChromeRead
@@ -133,22 +131,6 @@ export function persistFolderFilter(query: string): void {
   }
 }
 
-export function readRecentlyAddedFilterFromStorage(): string {
-  try {
-    return sessionStorage.getItem(FOLDER_LIBRARY_FILES_FILTER_KEY) || ''
-  } catch {
-    return ''
-  }
-}
-
-export function persistRecentlyAddedFilter(query: string): void {
-  try {
-    sessionStorage.setItem(FOLDER_LIBRARY_FILES_FILTER_KEY, query)
-  } catch {
-    /* ignore */
-  }
-}
-
 /**
  * Typed intents → existing durable / navigation / offline helpers on window.
  */
@@ -160,10 +142,6 @@ export function browserFolderLibraryIntents(
     createFolder(initialTitle, opener) {
       const fn = window.prksOpenFolderModalFromLibrarySearch
       if (typeof fn === 'function') fn(initialTitle, opener)
-    },
-
-    openWorkModal(opener) {
-      window.openModal?.('work-modal', opener ? { returnFocus: opener } : undefined)
     },
 
     navigateFolder(folderId) {

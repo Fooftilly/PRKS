@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
 import { onMounted, ref } from 'vue'
+import { readOnly } from '../library-role/role'
 import EditorRecoveryNotice from '../editor-recovery/EditorRecoveryNotice.vue'
 import type { WorkPrivateNoteOwner } from './private-note-session'
 import { openPrivateNotesRecoveryReview, privateNotesRecoveryView } from './private-notes-recovery'
@@ -54,6 +55,7 @@ onMounted(() => {
       rows="4"
       maxlength="8000"
       spellcheck="true"
+      :readonly="readOnly"
       data-prks-notes-entity="work"
       :data-prks-notes-id="workId"
       :placeholder="t('work.surface.remindersPlaceholder')"

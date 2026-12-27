@@ -158,6 +158,12 @@ Saved Views are stored in the main PRKS database and included in backups. They a
 
 A Saved View is not a snapshot of matching work IDs. If files, tags, authors, publishers, or PDF text change, the next time you open the view it re-runs the current search engine.
 
+## Reading a shared Library
+
+The Library owner gives each member a role in Settings > Members. A Reader can open, search and cite everything, and cannot change the Library. PRKS shows **Reader** at the top of the window and leaves out the controls that would change something. Research Notes open in preview. Files that a Reader opens are listed in **Recent** on that device only.
+
+If your role changes to Reader while a change still waits to be sent, PRKS does not send it. The button **changes on hold** at the top lists what waits; copy the text that you want to keep, or discard it. If you can edit again later, PRKS asks before it sends these changes. Text that you typed in Research Notes and that was not saved stays on the page with **Copy text**. A form in which you typed stays open too, so that you can copy the text.
+
 ## Account
 
 Settings > Account > Change password changes your password. Enter the current password and the new one twice. A new password needs at least 15 characters; a long passphrase works well, and any characters are allowed. PRKS refuses passwords from a list of breached passwords and passwords built mostly from your login, your name, the Library's name or the word PRKS. After a change every other browser and device is signed out; the browser you changed it in stays signed in. If you forget your password, ask the Library owner (Settings > Members > Reset password) or whoever runs PRKS (`admin reset-password`) for a one-time code. On the sign-in page, choose **Set up with a code**, then enter the code and your new password ([login security](https://github.com/Fooftilly/PRKS/blob/master/docs/login-security.md), "Changing and resetting a password").

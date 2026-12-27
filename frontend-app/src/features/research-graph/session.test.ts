@@ -230,6 +230,38 @@ describe('Research Graph route bridge', () => {
     expect(alerts).toEqual([])
   })
 
+  it('shows the start of a graph without records, and a graph that cannot be read, in place of the tools', async () => {
+    window.renderResearchGraph = vi.fn(async () => undefined)
+    window.prksCreateConceptFlow = vi.fn()
+    const el = host()
+    const pane = Object.assign(owner('main'), { tabId: 'pane-2', generation: 7, isCurrent: (generation: number) => generation === 7 })
+    presentResearchGraph({ owner: pane, host: el, generation: 1, attach: {} })
+    await nextTick()
+    const graph = el.querySelector<HTMLElement>('[data-prks-research-graph]')!
+    const tools = graph.querySelector<HTMLElement>('.research-graph__toolbar')!
+    const publish = async (type: string, detail: object | null) => {
+      graph.dispatchEvent(new CustomEvent(type, { detail }))
+      await nextTick()
+    }
+    await publish('prks-connections', { changes: 0, total: 0, nodes: [], edges: [] })
+    expect(graph.querySelector('[data-prks-role="graph-empty"] h2')?.textContent).toBe('Your ideas will meet here')
+    expect(tools.style.display).toBe('none')
+    graph.querySelector<HTMLButtonElement>('[data-prks-role="graph-empty"] button')!.click()
+    // The new Concept opens in this pane, and only while the graph is still its page.
+    expect(window.prksCreateConceptFlow).toHaveBeenCalledWith(undefined, expect.objectContaining({ tabId: 'pane-2', generation: 7, isCurrent: expect.any(Function) }))
+
+    await publish('prks-connections', null)
+    await publish('prks-graph-failure', { kind: 'offline', message: 'Research Graph not available offline' })
+    expect(graph.querySelector('[data-prks-role="offline-unavailable"]')?.textContent).toContain('Research Graph not available offline')
+    await publish('prks-graph-failure', { kind: 'too-large', message: 'This graph is too large.' })
+    expect(graph.querySelector('[data-prks-page-state]')).toBeNull()
+    expect(graph.textContent).toContain('This graph is too large.')
+
+    await publish('prks-connections', { changes: 1, total: 4, nodes: [], edges: [] })
+    expect(tools.style.display).toBe('')
+    expect(graph.textContent).not.toContain('This graph is too large.')
+  })
+
   it('does not mount a stale generation over the current owner', async () => {
     window.renderResearchGraph = vi.fn(async () => undefined)
     const pane = owner('main')

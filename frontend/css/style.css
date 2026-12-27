@@ -404,6 +404,115 @@ body {
     accent-color: var(--accent);
 }
 
+/* Reader: the page offers no change of the Library. browser-scope.js sets the
+ * mark. A new control that changes the Library MUST carry `data-prks-edit`,
+ * or match a selector here; ReaderRoleTests walks the main pages. */
+[data-prks-read-only] :is(
+    [data-prks-edit],
+    [data-prks-edit-dialog] :is(.prks-btn--primary, .prks-btn--danger),
+    [data-prks-role$="-mutation-control"],
+    [data-prks-role$="-edit-control"],
+    [data-prks-role$="-create-control"],
+    #prks-ribbon-create, .quick-new, .ribbon-shortcut,
+    [data-prks-action="work-details-mode"], .work-details-advanced, #prks-work-folder-edit-btn,
+    .prks-folder-tree__empty-state .prks-btn--primary,
+    .annotation-row__edit-comment, .annotation-row__delete,
+    [data-prks-role="work-passage-region"], [data-prks-role="work-passage-move-links"],
+    nav a[href="#/processing-files"], #sidebar a[href="#/processing-files"],
+    .prks-folder-detail__delete, .doc-meta-card:has(> .card-heading-row > #prks-folder-library-edit-btn),
+    [data-publisher-alias-edit],
+    [data-prks-role="folder-library-new-folder"], [data-prks-role="folder-detail-new-folder"],
+    #prks-folder-parent-edit-btn, #prks-folder-library-edit-btn,
+    .person-sidebar__advanced, [data-prks-action="person-template"],
+    #prks-people-header-new, #prks-playlists-empty-new,
+    #prks-project-new, #prks-project-new-empty, #prks-project-delete, #prks-project-overview-edit, #prks-project-add-question,
+    #prks-project-add-problem, #prks-project-link-record, [data-order-questions],
+    [data-prks-role="project-link-remove"], [data-prks-role^="project-add-"],
+    button[data-prks-role^="project-question-"],
+    .prks-panel-tag-picker, .tag-add-field__caption, .work-tag-remove,
+    [data-tag-alias-edit], [data-tag-merge], .publishers-page__add,
+    [data-bulk-open]:not([data-bulk-open="cite"], [data-bulk-open="review"]),
+    #prks-save-view-btn, #prks-saved-view-edit, #prks-saved-view-delete, [data-sv-index-edit], [data-sv-index-delete],
+    #prks-playlists-header-new, #prks-create-playlist-btn, .route-sidebar__hint-btn, #prks-playlist-toggle-edit,
+    #prks-playlist-edit-btn, #prks-playlist-delete-btn,
+    #save-work-metadata-btn, #save-work-source-btn, #pd-save-btn, #gd-save-btn, #prks-folder-parent-save-btn,
+    #prks-playlist-edit-save, #prks-arg-form button[type="submit"], .prks-project-form button[type="submit"],
+    .prks-work-passages__edit button[type="submit"],
+    .editor-toolbar > button:is(.bold, .italic, .heading, .quote, .unordered-list, .ordered-list, .link, .image,
+        .preview, .side-by-side, .prks-insert-concept, .prks-insert-argument, .prks-notes-more)
+) {
+    display: none !important;
+}
+
+@media (max-width: 900px) {
+    /* The tabs below stick at 49px, the height of the row with New File. */
+    [data-prks-read-only] #prks-top-ribbon {
+        min-height: 49px;
+        box-sizing: border-box;
+    }
+}
+
+/* An empty reminder card only invites typing. */
+[data-prks-read-only] .prks-private-notes-card:has(.prks-private-notes-input:placeholder-shown) {
+    display: none;
+}
+
+[data-prks-read-only] .prks-private-notes-input {
+    resize: vertical;
+    background: var(--surface);
+}
+
+.prks-library-role {
+    margin: 0;
+    display: flex;
+    gap: var(--space-xs);
+    align-items: center;
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+    white-space: nowrap;
+}
+
+.prks-library-role strong {
+    color: var(--text-primary);
+}
+
+.prks-library-role:not(:empty) {
+    padding-inline: var(--space-sm);
+}
+
+@media (max-width: 1100px) {
+    .prks-library-role__detail {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+}
+
+.prks-held-changes {
+    display: grid;
+    gap: var(--space-sm);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.prks-held-changes__row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-sm);
+    align-items: center;
+    padding-block: var(--space-sm);
+    border-bottom: 1px solid var(--border);
+}
+
+.prks-held-changes__what {
+    flex: 1 1 16rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
 /* 04 Layout primitives */
 .prks-stack {
     display: flex;
@@ -6131,13 +6240,6 @@ i.prks-icon[data-lucide="x"]::before {
     }
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .work-card__thumb--loading::after {
-        animation: none;
-        background: color-mix(in srgb, var(--border) 35%, transparent);
-    }
-}
-
 /* No applicable preview (no URL / offline suppress): kind label, dashed frame. */
 .work-card__thumb--empty::before {
     content: "PDF";
@@ -8516,24 +8618,6 @@ button.prks-folder-nav__crumb:focus-visible {
 .prks-folder-tree--detail-subfolders .prks-folder-tree__row {
     grid-template-columns: minmax(0, 1fr);
     padding-inline: var(--space-sm);
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .prks-folder-tree__branch,
-    .prks-group-tree__branch {
-        transition: none;
-    }
-
-    .prks-folder-tree__toggle .prks-icon,
-    .prks-folder-tree__toggle .prks-icon svg,
-    .prks-group-tree__toggle .prks-icon,
-    .prks-group-tree__toggle .prks-icon svg,
-    #prks-folder-library-expand-toggle .prks-icon,
-    #prks-folder-library-expand-toggle .prks-icon svg,
-    #prks-group-library-expand-toggle .prks-icon,
-    #prks-group-library-expand-toggle .prks-icon svg {
-        transition: none;
-    }
 }
 
 .prks-folder-library__grid.card-grid {
@@ -14887,12 +14971,6 @@ button.tag-add-shell__icon:focus-visible {
         border-color 200ms ease;
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .combobox-results.combobox-results--tag-panel {
-        transition: none;
-    }
-}
-
 .combobox-results.combobox-results--tag-panel .result-item {
     padding-left: var(--space-md);
     padding-right: var(--space-md);
@@ -18609,15 +18687,27 @@ body.prks-bulk-selection-active #main-content {
 }
 
 /* 15 Reduced motion */
+/* The Animations setting of the device wins over the choice of the system (src/motion.ts). */
 @media (prefers-reduced-motion: reduce) {
-    *,
-    *::before,
-    *::after {
+    :root:not([data-prks-animations="on"]),
+    :root:not([data-prks-animations="on"]) *,
+    :root:not([data-prks-animations="on"]) *::before,
+    :root:not([data-prks-animations="on"]) *::after {
         animation-duration: 0.01ms !important;
         animation-iteration-count: 1 !important;
         transition-duration: 0.01ms !important;
         scroll-behavior: auto !important;
     }
+}
+
+:root[data-prks-animations="reduced"],
+:root[data-prks-animations="reduced"] *,
+:root[data-prks-animations="reduced"] *::before,
+:root[data-prks-animations="reduced"] *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
 }
 
 /* A phone in landscape: the tabs and the ribbon share one row, and the Back link

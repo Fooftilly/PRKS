@@ -97,12 +97,38 @@
     "title": "Page not found",
     "loading": "Loading",
     "back": "Folders",
-    "goToFolders": "Go to Folders",
     "noPage": "PRKS has no page at {{hash}}. Check the link, or go back.",
-    "loadFailed": "Could not load this view.",
     "partialData": "Some data could not be loaded.",
     "notFound": "Not found",
     "loadFailedTitle": "Could not load this view"
   },
-  "loadingView": "Loading view..."
+  "loadingView": "Loading view...",
+  "state": {
+    "offline": "You are offline",
+    "thisPage": "this page",
+    "offlineText": "We will load {{page}} as soon as the connection is back.",
+    "unsaved": "This page was not opened on this device before",
+    "unsavedText": "Come back to it when you are online.",
+    "back": "You are back",
+    "missing": "Nothing here",
+    "gone": {
+      "file": "This file is gone, or the link has a mistake in it.",
+      "folder": "This folder is gone, or the link has a mistake in it.",
+      "playlist": "This playlist is gone, or the link has a mistake in it.",
+      "person": "This person is gone, or the link has a mistake in it.",
+      "group": "This group is gone, or the link has a mistake in it.",
+      "concept": "This Concept is gone, or the link has a mistake in it.",
+      "position": "This Position is gone, or the link has a mistake in it.",
+      "argument": "This Argument or Stance is gone, or the link has a mistake in it.",
+      "project": "This Project is gone, or the link has a mistake in it.",
+      "savedView": "This Saved View is gone, or the link has a mistake in it.",
+      "record": "This page is gone, or the link has a mistake in it."
+    },
+    "failed": "That did not work",
+    "failedText": "We could not open {{page}} this time. Nothing was changed. Try again in a moment.",
+    "retry": "Retry now",
+    "openPage": "Open {{page}}",
+    "reason": "{{reason}} · {{time}}",
+    "serverError": "{{page}}: server error {{status}}"
+  }
 }

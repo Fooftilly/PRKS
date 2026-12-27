@@ -2,9 +2,9 @@
 import { t } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
 import { computed, inject, ref } from 'vue'
+import PrksPageState from '../../components/PrksPageState.vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksButton from '../../components/PrksButton.vue'
-import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import { useResearchIndexList } from '../../research-index/useResearchIndexList'
 import { CONCEPT_INDEX_FILTER_KEY } from '../stored-filter'
@@ -52,14 +52,7 @@ function onCreate(): void {
 
 <template>
   <div ref="rootEl" class="prks-research-directory" data-prks-concepts-index-view>
-    <template v-if="unavailable">
-      <div class="prks-page-header page-header">
-        <h1 class="prks-page-title">{{ t('concepts.index.unavailable') }}</h1>
-      </div>
-      <PrksInlineMessage data-prks-role="offline-unavailable">
-        {{ t('common.offline.listNotCached') }}
-      </PrksInlineMessage>
-    </template>
+    <PrksPageState v-if="unavailable" kind="offline" :reason="t('concepts.index.unavailable')" :page="t('routes.concepts.title')" />
     <template v-else>
       <div class="prks-page-header page-header prks-directory-header">
         <div class="page-header__title-row">

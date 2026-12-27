@@ -19,6 +19,12 @@ describe('the topmost layer of the page', () => {
     expect(topLayer()).toBeNull()
   })
 
+  it('is the sign-in over a page that waits for it', () => {
+    small(false)
+    document.body.innerHTML = '<div id="prks-sign-in" aria-modal="true"><button id="prks-sign-in-later"></button></div>'
+    expect(topLayer()?.id).toBe('prks-sign-in')
+  })
+
   it('is the question above a dialog, then the dialog, then the panel under it', () => {
     small(true)
     document.body.className = 'prks-overlay-open prks-right-panel-open'

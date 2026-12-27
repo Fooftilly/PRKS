@@ -3,6 +3,7 @@ import { t } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
 import { roleLabel } from '../../domain/labels'
 import { computed, inject } from 'vue'
+import PrksPageState from '../../components/PrksPageState.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import { matchingExcerpt } from '../../research-index/matchingExcerpt'
 import { nameFilterKey } from '../name-filter'
@@ -114,14 +115,7 @@ function openRow(event: MouseEvent, id: string): void {
 
 <template>
   <div data-prks-people-index-view>
-    <template v-if="unavailable">
-      <div class="prks-page-header page-header">
-        <h1 class="prks-page-title">{{ t('people.index.unavailable') }}</h1>
-      </div>
-      <PrksInlineMessage data-prks-role="offline-unavailable">
-        {{ t('common.offline.listNotCached') }}
-      </PrksInlineMessage>
-    </template>
+    <PrksPageState v-if="unavailable" kind="offline" :reason="t('people.index.unavailable')" :page="t('routes.people.title')" />
     <template v-else-if="unknownRole">
       <div class="prks-page-header page-header">
         <h1 class="prks-page-title">{{ t('people.index.title') }}</h1>

@@ -39,6 +39,7 @@ function routeName(route: PrksRouteInstance): PrksRouteInstance['name'] {
     case 'person-group-detail':
     case 'research-graph':
     case 'work':
+    case 'unknown':
       return route.name
     default: {
       const unreachable: never = route

@@ -1,3 +1,4 @@
+import '../../../../frontend/js/playlist-state.js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChangeStep } from './families'
 import { canUndo, hideMessage, message, registerUndo, showChange, undoLast, valueBefore } from './undo'

@@ -22,12 +22,14 @@ import { registerPlaylistsBridge } from './features/playlists/session'
 import { registerPositionsBridge } from './features/positions/session'
 import { registerPerformanceDiagnosticsBridge } from './features/performance-diagnostics/activation'
 import { registerSettingsNavigationBridge } from './features/settings/navigation'
+import { registerLibraryRole } from './features/library-role/role'
 import { registerProgressBridge } from './features/progress/session'
 import { registerWorkPanelReadBridge } from './features/work/panel-session'
 import { registerWorkMetadataEditorBridge } from './features/work/metadata-session'
 import { registerTopLayerBridge } from './app-shell/top-layer'
 import { registerPageLeaveGuardBridge } from './lifecycle/page-leave-guard'
 import { registerLibraryFilterNames } from './lifecycle/library-filter-names'
+import { registerWorkLists } from './components/work-lists'
 import { registerWorkPrivateNotesBridge } from './features/work/private-note-session'
 import { watchNotesFreshness } from './features/work/notes-freshness'
 import { registerWorkResearchNotesBridge } from './features/work/research-note-session'
@@ -41,6 +43,7 @@ import { registerWorkPdfAnnotationPopupBridge } from './features/work/pdf-annota
 import { registerPassageTitleLeave } from './features/passages/leave'
 import { registerWorkPdfAnnotationDrawerBridge } from './features/work/pdf-annotation-drawer'
 import { registerCitationsBridge } from './features/citations/session'
+import { registerPageStatePresenter } from './route-surface/page-state'
 import { registerPageLabelsBridge } from './features/page-labels/session'
 import { mountPrksSetup, PRKS_SETUP_ROOT_ID } from './features/setup/mount'
 
@@ -75,6 +78,7 @@ registerProjectsBridge(window)
 registerPositionsBridge(window)
 registerArgumentsBridge(window)
 registerDetailEditLeave(window)
+registerLibraryRole(window)
 registerPlaylistsBridge(window)
 registerPeopleBridge(window)
 registerPersonGroupsBridge(window)
@@ -83,6 +87,7 @@ registerWorkMetadataEditorBridge(window)
 registerPageLeaveGuardBridge(window)
 registerTopLayerBridge(window)
 registerLibraryFilterNames(window)
+registerWorkLists(window)
 registerWorkPrivateNotesBridge(window)
 registerWorkResearchNotesBridge(window)
 watchNotesFreshness(window)
@@ -97,3 +102,4 @@ registerPassageTitleLeave(window)
 registerWorkPdfAnnotationDrawerBridge(window)
 registerCitationsBridge(window)
 registerPageLabelsBridge(window)
+registerPageStatePresenter(window)

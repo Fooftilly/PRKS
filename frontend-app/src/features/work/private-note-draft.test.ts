@@ -76,7 +76,7 @@ describe('work private-note draft', () => {
         <div id="panel-content"></div>
       </div>
       <div id="host-a"></div>`
-    panelWindow.prksWorkspaceSnapshot = () => ({ focusedTabId: 'tab-a', mainTabId: 'tab-a' })
+    panelWindow.prksWorkspaceSnapshot = () => ({ focusedTabId: 'tab-a', mainTabId: 'tab-a', tabs: [] })
     const host = document.getElementById('host-a')
     if (!host) throw new Error('host missing')
     panelWindow.prksMountTabContext('tab-a', host)
