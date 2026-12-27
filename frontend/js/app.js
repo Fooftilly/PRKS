@@ -3426,6 +3426,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
         ctx.__prksRetainFolderDetailSurface = true;
     }
     const generation = ctx.beginRoute(route);
+    if (typeof prksFollowPlace === 'function') prksFollowPlace(ctx);
     if (sameSearchWorkspace) {
         ctx.__prksRetainSearchSurface = false;
     }
