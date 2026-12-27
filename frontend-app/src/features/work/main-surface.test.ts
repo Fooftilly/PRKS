@@ -115,6 +115,11 @@ describe('work main surface', () => {
     }
     expect(ctx.root.querySelector('.work-viewer-host')).toBeNull()
     expect(ctx.root.querySelector('.page-header--work-title')?.textContent).toBe('A & B')
+    const original = ctx.root.querySelector('.page-header--work a.work-video-original')
+    expect(original?.getAttribute('href')).toBe('https://www.youtube.com/watch?v=abcdefghijk')
+    expect(original?.getAttribute('target')).toBe('_blank')
+    expect(original?.getAttribute('rel')).toBe('noopener noreferrer')
+    expect(original?.textContent).toBe('Open on YouTube (new tab)')
     expect(ctx.root.querySelector('[data-prks-role="work-header-doc-type-slot"] .doc-type-badge')?.textContent).toBe('Video')
     expect(ctx.root.querySelector('.prks-rel-summary')?.textContent).toBe('Folder')
     expect(ctx.root.querySelector('[data-prks-role="work-research-notes-anchor"]')).toBeInstanceOf(HTMLElement)

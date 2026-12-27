@@ -308,6 +308,7 @@ FEATURES = {
             "Work detail UI: metadata, PDF/video viewer, people panel, notes chrome"
         ),
         "selectors": (
+            "tests.e2e.test_work_video",
             "tests.e2e.test_app.WorkDetailsPolishTests",
             "tests.e2e.test_app.RightPanelNavigationOwnershipTests",
             "tests.e2e.test_app.PdfPersistenceTests",

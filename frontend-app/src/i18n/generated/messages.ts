@@ -3829,19 +3829,24 @@ export interface MessageParams {
   'work.surface.collapse': never
   'work.surface.collapseTitle': never
   'work.surface.hideKeyboard': never
+  'work.surface.newTab': never
   'work.surface.noEmbed': never
   'work.surface.noFile': never
   'work.surface.noPdf': never
   'work.surface.notFound': never
   'work.surface.notesOnly': never
   'work.surface.openLink': never
+  'work.surface.openOnYoutube': never
   'work.surface.reminders': never
   'work.surface.remindersPlaceholder': never
   'work.surface.researchNotes': never
   'work.surface.resize': never
   'work.surface.restorePdf': never
   'work.surface.untitled': never
+  'work.surface.videoOffline': never
+  'work.surface.videoOfflineText': never
   'work.surface.videoPlayer': never
+  'work.surface.videoRetry': never
   'workMerge.blocked': never
   'workMerge.compare': never
   'workMerge.excerpt': { count: string | number; shown: string | number; start: string | number }

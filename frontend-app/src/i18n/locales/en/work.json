@@ -148,7 +148,12 @@
     "untitled": "Document",
     "videoPlayer": "Video player",
     "noEmbed": "No embeddable video URL.",
-    "openLink": "Open link"
+    "openLink": "Open link",
+    "openOnYoutube": "Open on YouTube",
+    "newTab": "(new tab)",
+    "videoOffline": "The video needs a connection",
+    "videoOfflineText": "Your notes still work. The player comes back when PRKS is online.",
+    "videoRetry": "Try again"
   },
   "annotations": {
     "drawer": "PDF annotations",
