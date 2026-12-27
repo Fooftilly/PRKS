@@ -664,6 +664,94 @@ class NewestNoteTests(_WorkNotesPage, unittest.TestCase):
         self.assertEqual(self.server_text(server, work), 'Written on the phone.')
 
 
+class WorkNotesOpeningTests(_WorkNotesPage, unittest.TestCase):
+    PANE = '.work-notes-pane'
+
+    def hold_opening(self, page):
+        """The next note waits for releaseNotes() before its editor starts."""
+        page.evaluate("""() => {
+            const real = window.prksEnsureWorkNotesBase;
+            const held = new Promise(resolve => { window.releaseNotes = resolve; });
+            window.prksEnsureWorkNotesBase = async (...args) => { await held; return real(...args); };
+        }""")
+
+    def test_nothing_typed_while_a_note_opens_is_lost_and_the_note_keeps_its_place(self):
+        server, page, _context = self.start()
+        work_b = server.ids['work_b']
+        for width, height in ((1440, 900), (390, 844)):
+            with self.subTest(width=width):
+                page.set_viewport_size({'width': width, 'height': height})
+                page.evaluate("id => localStorage.setItem('prks.workNotesCollapsed.' + id, '0')", work_b)
+                page.evaluate("() => { prksNavigate('#/recent'); }")
+                page.locator('.work-notes-pane').wait_for(state='detached')
+                self.hold_opening(page)
+                page.evaluate("id => { prksNavigate('#/works/' + id); }", work_b)
+                opening = page.locator('[data-prks-role="work-notes-opening"]')
+                opening.get_by_text('Opening your note…').wait_for()
+                place = page.locator(self.PANE).bounding_box()
+                field = page.locator('[data-prks-role="research-notes-editor"]')
+                field.click()
+                page.keyboard.type('Lost? ')
+                self.assertEqual(field.input_value(), '')
+                self.assertEqual(page.get_by_role('dialog').count(), 0)
+
+                page.evaluate('() => releaseNotes()')
+                page.locator('.CodeMirror-focused').wait_for()
+                self.assertEqual(page.locator(self.PANE).bounding_box(), place)
+                self.assertEqual(self.editor_text(page), 'Related notes.')
+                page.keyboard.press('Control+Home')
+                page.keyboard.type('Kept ')
+                self.assertEqual(self.editor_text(page), 'Kept Related notes.')
+                page.keyboard.press('Control+z')
+                self.pending(page, 'SET_WORK_RESEARCH_NOTE', 0)
+
+    def test_the_divider_follows_the_pointer_after_the_editor_failed_to_start(self):
+        server, page, _context = self.start()
+        page.set_viewport_size({'width': 1440, 'height': 900})
+        page.evaluate("id => localStorage.setItem('prks.workNotesCollapsed.' + id, '0')", server.ids['work_b'])
+        page.evaluate("""() => {
+            const real = window.initEasyMDE;
+            window.initEasyMDE = () => { window.initEasyMDE = real; throw new Error('no editor'); };
+        }""")
+        page.evaluate("id => { prksNavigate('#/works/' + id); }", server.ids['work_b'])
+        page.locator('[data-prks-role="work-notes-readonly"]').wait_for()
+        size = lambda: page.locator(self.PANE).bounding_box()
+        side = page.locator('.work-workspace--side').count() == 1
+        before = size()
+        grip = page.locator('.work-split-handle').bounding_box()
+        x, y = grip['x'] + grip['width'] / 2, grip['y'] + grip['height'] / 2
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + (40 if side else 0), y + (0 if side else 40))
+        page.mouse.up()
+        axis = 'width' if side else 'height'
+        self.assertAlmostEqual(abs(size()[axis] - before[axis]), 40, delta=2)
+
+    def test_a_note_opened_while_collapsed_shows_its_text_when_it_expands(self):
+        server, page, context = self.start()
+        work = server.ids['work_a']
+        shown = """text => [...document.querySelectorAll('.work-notes-pane .CodeMirror-line')]
+            .some(line => line.textContent.includes(text) && line.getBoundingClientRect().height > 0)"""
+        for width, online in ((1440, True), (885, False)):
+            with self.subTest(width=width, online=online):
+                page.set_viewport_size({'width': width, 'height': 900})
+                if not online:
+                    self.offline(page, context)
+                    self.set_notes(page, 'The cobalt lantern.\n\nInitial research notes.')
+                    self.pending(page, 'SET_WORK_RESEARCH_NOTE', 1)
+                page.evaluate("id => localStorage.setItem('prks.workNotesCollapsed.' + id, '1')", work)
+                page.reload(wait_until='domcontentloaded')
+                page.locator('.work-workspace--notes-collapsed .CodeMirror').wait_for(state='attached')
+                page.get_by_role('button', name='Expand research notes', exact=False).click()
+                text = 'Initial research notes.' if online else 'The cobalt lantern.'
+                page.wait_for_function(shown, arg=text)
+                preview = page.locator('.editor-toolbar button.preview')
+                preview.click()
+                page.locator('.editor-preview-active', has_text=text).wait_for()
+                preview.click()
+                page.wait_for_function(shown, arg=text)
+
+
 class _RecoveryPage(_WorkNotesPage):
     def start(self, without_locks=False):
         server, page, context = super().start(without_locks=without_locks)
