@@ -3609,6 +3609,9 @@ export interface MessageParams {
   'work.notes.look.width': never
   'work.notes.moreTools': never
   'work.notes.nextMatch': never
+  'work.notes.openFailed': never
+  'work.notes.openRetry': never
+  'work.notes.opening': never
   'work.notes.pickerSearch': never
   'work.notes.previousMatch': never
   'work.notes.refused': never
