@@ -76,6 +76,13 @@
  * older epoch are never sent, and this page keeps refusing new ones until a
  * reload binds the new epoch.
  *
+ * Role. A session answer names the account's role in the Library ('owner',
+ * 'editor' or 'reader'). It is recorded with the scope for an offline start,
+ * and `readOnly()` is true for a Reader. A later answer with another role
+ * emits `{ type: 'role', role, previous }`. A refused request
+ * (`noteRefusal()`) prompts a session read, so an open page learns it soon.
+ * The role only decides what the page offers: the server checks every change.
+ *
  * The page re-verifies on its own lifecycle (visible again, focus, online,
  * page show, and once a minute while visible), not only before a send, so an
  * idle page with an empty queue also notices another account.
@@ -197,6 +204,10 @@
         return a < b ? -1 : a > b ? 1 : 0;
     }
 
+    function roleOf(value) {
+        return value === 'owner' || value === 'editor' || value === 'reader' ? value : null;
+    }
+
     /** The scope a session body names, or null when it does not name one completely. */
     function scopeFromSession(body) {
         if (!body || typeof body !== 'object') return null;
@@ -255,18 +266,24 @@
             return null;
         }
         if (!value || typeof value !== 'object' || !(Number(value.at) >= 0)) return null;
-        return { key: validKey(value.key) ? value.key : null, at: Number(value.at), trusted: value.trusted === true };
+        return {
+            key: validKey(value.key) ? value.key : null,
+            at: Number(value.at),
+            trusted: value.trusted === true,
+            role: roleOf(value.role),
+        };
     }
 
     /** Copies a record change decided by a read begun at `at`; an older read never overwrites a newer copy. */
-    function writeMirror(storage, key, at) {
+    function writeMirror(storage, key, at, role) {
         if (!storage) return;
         const current = readMirror(storage);
         if (current && current.at > at) return;
         // The same account keeps its copied device choice; a page that learns a newer choice copies it.
         const trusted = !!key && !!current && current.key === key && current.trusted;
         try {
-            storage.setItem(MIRROR_KEY, JSON.stringify(trusted ? { key: key, at: at, trusted: true } : { key: key, at: at }));
+            storage.setItem(MIRROR_KEY, JSON.stringify(Object.assign({ key: key, at: at },
+                trusted ? { trusted: true } : null, key && role ? { role: role } : null)));
         } catch (_e) {
             // Storage refused: the page names no such store until a later copy succeeds.
         }
@@ -312,7 +329,8 @@
         const current = readMirror(storage);
         if (!current || current.key !== key || current.trusted === trusted) return;
         try {
-            storage.setItem(MIRROR_KEY, JSON.stringify({ key: key, at: current.at, trusted: trusted }));
+            storage.setItem(MIRROR_KEY, JSON.stringify(Object.assign({ key: key, at: current.at, trusted: trusted },
+                current.role ? { role: current.role } : null)));
         } catch (_e) {
             // Storage refused: the copy stays shared, so the next start waits for its session read.
         }
@@ -590,14 +608,14 @@
             });
         }
         return {
-            /** `{ scope, epoch }` of the last confirmed session, or null (a record without an epoch included). */
+            /** `{ scope, epoch, role }` of the last confirmed session, or null (a record without an epoch included). */
             read: function () {
                 return withStore('readonly', function (store, done) {
                     const get = store.get(POINTER_KEY);
                     get.onsuccess = function () {
                         const scope = scopeFromRecord(get.result);
                         const epoch = get.result ? epochOf(get.result.epoch) : null;
-                        done(scope && epoch ? { scope: scope, epoch: epoch } : null);
+                        done(scope && epoch ? { scope: scope, epoch: epoch, role: roleOf(get.result.role) } : null);
                     };
                 });
             },
@@ -615,7 +633,7 @@
              * One readwrite transaction, so the checks and the write cannot
              * interleave with another tab's change.
              */
-            write: function (scope, startedAt, epoch) {
+            write: function (scope, startedAt, epoch, role) {
                 const began = Number(startedAt) || 0;
                 return withStore('readwrite', function (store, done) {
                     const marker = store.get(LOGOUT_KEY);
@@ -639,6 +657,7 @@
                                 key: POINTER_KEY,
                                 scope: { instanceId: scope.instanceId, libraryId: scope.libraryId, userId: scope.userId },
                                 epoch: epoch,
+                                role: role,
                                 confirmedAt: began,
                             });
                             done('written');
@@ -780,6 +799,8 @@
         let authMode = null;
         let trustedDevice = false;
         let latestEpoch = null;
+        // The account's role in the Library; null when not known.
+        let role = null;
         let retired = false;
         let retiredReason = null;
         // The session of the bound account ended, and nobody chose to sign out.
@@ -866,6 +887,7 @@
                             ? body.auth_mode : null;
                         return scope && epoch
                             ? { kind: 'session', scope: scope, epoch: epoch, content: content, authMode: mode,
+                                role: roleOf(body.library.role),
                                 login: typeof body.user.login === 'string' ? body.user.login : '' }
                             : { kind: 'none', scope: null };
                     }, function () {
@@ -884,12 +906,12 @@
             const written = function () { return 'written'; };
             const copied = function (key) {
                 return function (outcome) {
-                    if (outcome === 'written') writeMirror(storage, key, startedAt);
+                    if (outcome === 'written') writeMirror(storage, key, startedAt, answer.role);
                     return outcome;
                 };
             };
             if (answer.kind === 'session') {
-                return pointer.write(answer.scope, startedAt, answer.epoch).then(copied(answer.scope.key), written);
+                return pointer.write(answer.scope, startedAt, answer.epoch, answer.role).then(copied(answer.scope.key), written);
             }
             if (answer.kind === 'none') return pointer.forget(startedAt).then(copied(null), written);
             return Promise.resolve('written');
@@ -933,6 +955,7 @@
                 // Only a confirmed answer names the content; a recorded scope does not.
                 libraryContent = bound && found.content ? found.content : null;
                 authMode = bound && found.authMode ? found.authMode : null;
+                role = bound && found.role ? found.role : null;
                 accountLogin = bound && found.login ? found.login : '';
                 if (pageEpoch && (!latestEpoch || compareEpochs(pageEpoch, latestEpoch) > 0)) latestEpoch = pageEpoch;
                 announce();
@@ -984,6 +1007,19 @@
             hinting = verify().catch(function () { return null; }).then(function () { hinting = null; });
         }
 
+        function changeRole(next) {
+            if (!next || next === role) return;
+            const previous = role;
+            role = next;
+            emit({ type: 'role', role: role, previous: previous });
+        }
+
+        /** The server refused a request of this page (403): the role can have changed. */
+        function noteRefusal() {
+            if (retired || !bound || hinting || role === 'reader') return;
+            hinting = verify().catch(function () { return null; }).then(function () { hinting = null; });
+        }
+
         /** Re-reads the session against the page's scope. */
         function verify() {
             return resolve().then(function (scope) {
@@ -1023,6 +1059,7 @@
                             authMode = answer.authMode;
                             emit({ type: 'auth-mode', authMode: authMode });
                         }
+                        changeRole(answer.role);
                         noteSessionEnded(false);
                         return 'same';
                     }
@@ -1265,8 +1302,13 @@
             },
             /** 'session' (password sign-in, so sign-out applies), 'loopback-owner', or null when not known. */
             authMode: function () { return retired ? null : authMode; },
+            /** 'owner', 'editor', 'reader', or null when not known. */
+            role: function () { return role; },
+            /** True for a Reader: the page offers no change of the Library. */
+            readOnly: function () { return role === 'reader'; },
             latestEpoch: function () { return retired ? null : latestEpoch; },
             noteEpoch: noteEpoch,
+            noteRefusal: noteRefusal,
             noteUnauthorized: noteUnauthorized,
             isRetired: function () { return retired; },
             /** True while the page bound nothing because the server did not answer its first session read. */
@@ -1316,7 +1358,13 @@
         };
     }
 
+    function libraryReadOnly() {
+        const scope = root.prksBrowserScope;
+        return !!scope && typeof scope.readOnly === 'function' && scope.readOnly();
+    }
+
     const api = {
+        prksLibraryReadOnly: libraryReadOnly,
         createPrksBrowserScope: createPrksBrowserScope,
         prksWatchBrowserScopeLifecycle: watchLifecycle,
         prksLastConfirmedScopeKey: lastConfirmedScopeKey,
@@ -1361,6 +1409,17 @@
         root.prksBrowserScope.subscribe(function (event) {
             if (event && event.type === 'reachable' && root.location) root.location.reload();
         });
+        // Editing controls are hidden by this mark (style.css). The copy of the
+        // last confirmed session gives it before the first paint.
+        const markRole = function (readOnly) {
+            root.document.documentElement.toggleAttribute('data-prks-read-only', readOnly);
+        };
+        const last = lastConfirmedScope();
+        markRole(!!last && last.role === 'reader');
+        root.prksBrowserScope.subscribe(function (event) {
+            if (event && event.type === 'role') markRole(event.role === 'reader');
+        });
+        root.prksBrowserScope.resolve().then(function () { markRole(root.prksBrowserScope.readOnly()); });
         watchLifecycle(root.prksBrowserScope, root, root.document);
         // Bind at once, so the service worker knows this page before it asks
         // for a PDF (an unbound page is served no cache).

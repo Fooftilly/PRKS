@@ -83,7 +83,8 @@
      * reasons must remain eligible online (or `offline_awaiting_*` with a
      * cached base) so setMutationEnabled(true) can happen only after the
      * bridge is ready — never earlier. `online_read_only` stays eligible
-     * online too: the setup loads and shows the saved annotations.
+     * online too: the setup loads and shows the saved annotations, and
+     * `offline_read_only` shows the cached ones to a Reader.
      */
     function prksPdfPersistenceSetupEligible(ctx, generation, runtime, viewer, setupToken) {
         if (!prksPdfPersistenceStillLive(ctx, generation, runtime, viewer, setupToken)) return false;
@@ -97,7 +98,7 @@
         // An unreadable viewer stays read-only, but the page still lists the saved set.
         if (runtime.annotationMutationDurable === true || onlineOnly ||
             reason === 'offline_awaiting_base' || reason === 'offline_awaiting_bridge' ||
-            reason === 'annotations_unreadable') {
+            reason === 'offline_read_only' || reason === 'annotations_unreadable') {
             if (onlineOnly) {
                 if (typeof root.prksOfflineRuntimeState === 'function' &&
                     root.prksOfflineRuntimeState() !== 'online') {

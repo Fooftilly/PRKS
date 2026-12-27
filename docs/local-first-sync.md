@@ -198,6 +198,21 @@ The coordinator names no family: adding one is a registration.
   executed, so they hold the row as pending with the attempt count from
   before the send (a never-sent row stays editable) and are never settled,
   conflicted or retired. `prksSyncDiagnostics()` reports the hold as `held`.
+- **Role** (#2293). The page reads the account's role with its session
+  (`prksBrowserScope.role()`), keeps it for an offline start, and reads it
+  again after any 403. For a Reader the store refuses every new intent
+  (`read_only`), and the runtime sends nothing: `holdForRole()` moves the
+  waiting operations to the store `restored` with `held_for: 'role'`. They
+  return to the queue unaltered only when the user asks (`resumeHeld()`), so
+  an operation that was already sent matches the envelope the server knows. An
+  acknowledged prerequisite stays in the queue while a held operation names it.
+  A refused or discarded prerequisite marks its
+  dependents `DEPENDENCY_FAILED` in both stores. A newer Library epoch turns a held operation into one
+  kept for review after a restore. An open that waits is dropped. A Reader's
+  own opens never enter the queue: the store keeps the last 30 on the device
+  (`keepOpenedHere()`) and Recent adds those of its Library epoch to the
+  server's list. Recent reads their cards from the server again when it can,
+  and forgets the open of a Work that is gone.
 - **Library epoch** (#629, §10.4 and §11.4 of `postgresql-architecture.md`).
   The page acts under the epoch its session named when it loaded
   (`prksBrowserScope.pageEpoch()`, recorded with the scope for an offline

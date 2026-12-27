@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { readOnly } from '../features/library-role/role'
 import { t } from '../i18n'
 import PrksButton from './PrksButton.vue'
 import PrksLinkButton from './PrksLinkButton.vue'
@@ -16,10 +17,10 @@ function newFile(event: MouseEvent): void {
   <PrksPictureState
     picture="first-book"
     :heading="t('components.emptyLibrary.heading')"
-    :message="t('components.emptyLibrary.message')"
+    :message="t(readOnly ? 'libraryRole.emptyLibrary' : 'components.emptyLibrary.message')"
     data-prks-empty-library
   >
-    <PrksButton variant="primary" @click="newFile">{{ t('folders.recent.newFile') }}</PrksButton>
-    <PrksLinkButton href="#/processing-files">{{ t('components.emptyLibrary.import', { bib: '.bib', ris: '.ris' }) }}</PrksLinkButton>
+    <PrksButton data-prks-edit variant="primary" @click="newFile">{{ t('folders.recent.newFile') }}</PrksButton>
+    <PrksLinkButton data-prks-edit href="#/processing-files">{{ t('components.emptyLibrary.import', { bib: '.bib', ris: '.ris' }) }}</PrksLinkButton>
   </PrksPictureState>
 </template>

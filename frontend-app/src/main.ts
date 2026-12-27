@@ -22,6 +22,7 @@ import { registerPlaylistsBridge } from './features/playlists/session'
 import { registerPositionsBridge } from './features/positions/session'
 import { registerPerformanceDiagnosticsBridge } from './features/performance-diagnostics/activation'
 import { registerSettingsNavigationBridge } from './features/settings/navigation'
+import { registerLibraryRole } from './features/library-role/role'
 import { registerProgressBridge } from './features/progress/session'
 import { registerWorkPanelReadBridge } from './features/work/panel-session'
 import { registerWorkMetadataEditorBridge } from './features/work/metadata-session'
@@ -75,6 +76,7 @@ registerProjectsBridge(window)
 registerPositionsBridge(window)
 registerArgumentsBridge(window)
 registerDetailEditLeave(window)
+registerLibraryRole(window)
 registerPlaylistsBridge(window)
 registerPeopleBridge(window)
 registerPersonGroupsBridge(window)

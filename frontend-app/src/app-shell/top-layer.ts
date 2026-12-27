@@ -11,8 +11,9 @@ const LAYERS = [
   '[data-reka-popper-content-wrapper] [data-state="open"]',
   '#prks-workspace-menu',
   '#prks-folder-nav-panel',
-  // The sign-in has no page behind it to return to.
+  // Without its "Not now", the sign-in has no page behind it to return to.
   '[aria-modal="true"]:not(#prks-sign-in)',
+  '#prks-sign-in:has(#prks-sign-in-later)',
   'details[data-prks-escape-closes][open]',
   '.folder-picker__panel',
   '[role="combobox"][aria-expanded="true"]',

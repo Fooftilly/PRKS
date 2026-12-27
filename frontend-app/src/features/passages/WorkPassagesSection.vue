@@ -9,6 +9,7 @@ import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { t } from '../../i18n'
+import { readOnly } from '../library-role/role'
 import type { ProjectReference } from '../../api/projects'
 import { passageLabel, passagePlace } from '../projects/picker'
 import { countLinkingProjects, moveLinksToCorrection, passageLinks, projectActionMessage } from '../projects/records'
@@ -617,7 +618,7 @@ async function remove(row: PassageRow, event: MouseEvent): Promise<void> {
         <span v-if="copied?.id === held.passageId" class="meta-row">{{ titleCopyMessage }}</span>
       </div>
     </div>
-    <p v-if="rows.length === 0 && refused.length === 0 && !unread" class="meta-row">{{ t('passages.hint') }}</p>
+    <p v-if="rows.length === 0 && refused.length === 0 && !unread" class="meta-row">{{ t(readOnly ? 'libraryRole.noPassages' : 'passages.hint') }}</p>
     <div v-if="rows.length >= 3 || filter || findFocus.held.value" class="prks-work-passages__find">
       <PrksNameFilter
         v-model="filter"
@@ -677,6 +678,7 @@ async function remove(row: PassageRow, event: MouseEvent): Promise<void> {
             :aria-label="t('passages.correctNamed', { name: passageName(row) })"
             :disabled="busy !== null"
             icon="scan-text"
+            data-prks-edit
             @click="correct(row, row)"
           >
             {{ t('passages.correct') }}
@@ -700,6 +702,7 @@ async function remove(row: PassageRow, event: MouseEvent): Promise<void> {
             :aria-label="t('passages.renameNamed', { name: passageName(row) })"
             icon="pencil"
             :compact-label="t('passages.rename')"
+            data-prks-edit
             @click="startEdit(row)"
           />
           <PrksButton
@@ -710,6 +713,7 @@ async function remove(row: PassageRow, event: MouseEvent): Promise<void> {
             :busy="running(row.id, 'check') || running(row.id, 'delete')"
             :icon="running(row.id, 'check') || running(row.id, 'delete') ? 'clock' : 'trash'"
             :compact-label="t('passages.delete')"
+            data-prks-edit
             @click="remove(row, $event)"
           />
         </div>

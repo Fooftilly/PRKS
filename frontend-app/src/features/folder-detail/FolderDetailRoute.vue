@@ -347,6 +347,7 @@ watch(
             size="sm"
             icon="pencil"
             :compact-label="t('folders.edit.open')"
+            data-prks-edit
             data-prks-role="folder-detail-edit"
             @click="editing = true"
           />
