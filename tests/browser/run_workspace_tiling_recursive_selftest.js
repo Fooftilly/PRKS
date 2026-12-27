@@ -422,6 +422,8 @@ function makeSandbox() {
             sandbox.__lastCloseTab = id;
         },
         prksWorkspaceMoveTabStep: function () {},
+        prksWorkspaceSplitFits: function () { return true; },
+        prksWorkspaceCanReopenTab: function () { return false; },
         prksRouteSupportsTile: function () {
             return true;
         },

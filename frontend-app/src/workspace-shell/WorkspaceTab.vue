@@ -53,6 +53,15 @@ function close(event: MouseEvent): void {
   intents?.close(props.tab.id)
 }
 
+/** A middle click. The browser starts to scroll on its press, so the press is cancelled too. */
+function onAuxClick(event: MouseEvent): void {
+  if (event.button === 1) close(event)
+}
+
+function onMiddlePress(event: MouseEvent): void {
+  if (event.button === 1) event.preventDefault()
+}
+
 function tile(event: MouseEvent): void {
   event.preventDefault()
   event.stopPropagation()
@@ -89,6 +98,8 @@ const statusLabel = computed(() => {
     :data-tab-id="tab.id"
     v-owned-class="owned"
     @contextmenu="onContextMenu"
+    @mousedown="onMiddlePress"
+    @auxclick="onAuxClick"
   >
     <button
       :id="tabActivateDomId(tab.id)"

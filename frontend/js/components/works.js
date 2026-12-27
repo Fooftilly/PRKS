@@ -637,8 +637,7 @@ function prksGetWikiLinkAutocompleteContext(cm) {
 }
 
 function prksFilterWorksForWikiHint(rows, query) {
-    const key = query.trim() ? prksNameFilterKey(query) : '';
-    return prksRankNameMatches(rows, key, PRKS_WIKI_HINT_MAX, (work) => work.title);
+    return prksRankNameMatches(rows, query, PRKS_WIKI_HINT_MAX, (work) => work.title);
 }
 
 /** CodeMirror hint pick: replace query with title and close wiki link. */
@@ -826,13 +825,13 @@ function prksGetPdfAnnLinkAutocompleteContext(cm) {
 }
 
 function prksFilterPdfAnnForHint(rows, query) {
-    const ql = query.trim().toLowerCase();
+    const ql = prksNameFilterKey(query);
     if (!ql) return rows.slice(0, PRKS_WIKI_HINT_MAX);
     const pref = [];
     const sub = [];
     for (const w of rows) {
-        const idl = String(w.id || '').toLowerCase();
-        const dl = String(w.displayText || '').toLowerCase();
+        const idl = prksNameFilterKey(w.id || '');
+        const dl = prksNameFilterKey(w.displayText || '');
         if (idl.startsWith(ql) || dl.startsWith(ql)) pref.push(w);
         else if (idl.includes(ql) || dl.includes(ql)) sub.push(w);
         if (pref.length >= PRKS_WIKI_HINT_MAX) break;
@@ -898,10 +897,9 @@ function prksConceptHintRows(cm) {
 }
 
 function prksFilterConceptsForHint(query, cm) {
-    const key = query.trim() ? prksNameFilterKey(query) : '';
     const rows = prksConceptHintRows(cm);
     const seen = new Set();
-    return prksRankNameMatches(rows, key, rows.length, (row) => row.haystack)
+    return prksRankNameMatches(rows, query, rows.length, (row) => row.haystack)
         .filter((row) => !seen.has(row.name) && seen.add(row.name))
         .slice(0, PRKS_WIKI_HINT_MAX);
 }
@@ -1060,21 +1058,23 @@ function prksCloseResearchPicker() {
     if (typeof onClose === 'function') onClose();
 }
 
-// Enter picks the first row. Check the full source for exact names before
-// applying the display cap. Keep the caller's order within each group.
+// Enter picks the first row, so the spelling typed comes before the same name
+// with other accents. Check the full source for exact names before applying the
+// display cap. Keep the caller's order within each group.
 function prksRankNameMatches(rows, query, limit, nameOf, haystackOf) {
-    if (!query) return rows.slice(0, limit);
-    const tiers = [[], [], []];
+    const key = prksNameFilterKey(query);
+    if (!key) return rows.slice(0, limit);
+    const tiers = [[], [], [], []];
     for (const row of rows) {
         const name = prksNameFilterKey(nameOf(row));
-        let tier = 2;
-        if (name === query) tier = 0;
-        else if (name.startsWith(query)) tier = 1;
-        else if (!name.includes(query) && !(haystackOf && haystackOf(row).some((text) => prksNameFilterKey(text).includes(query)))) continue;
+        let tier = 3;
+        if (name === key) tier = prksSameSpelling(nameOf(row), query) ? 0 : 1;
+        else if (name.startsWith(key)) tier = 2;
+        else if (!name.includes(key) && !(haystackOf && haystackOf(row).some((text) => prksNameFilterKey(text).includes(key)))) continue;
         if (tiers[tier].length < limit) tiers[tier].push(row);
         if (tiers[0].length === limit) break;
     }
-    return tiers[0].concat(tiers[1], tiers[2]).slice(0, limit);
+    return tiers.flat().slice(0, limit);
 }
 
 function prksResearchPickerMatches(rows, query) {
@@ -1134,9 +1134,8 @@ function prksOpenResearchPicker(opts) {
     };
     function render() {
         overlay.__prksDisposeChoices();
-        const query = (q.value || '').trim() ? prksNameFilterKey(q.value) : '';
         clear.hidden = !q.value;
-        const filtered = prksResearchPickerMatches(opts.items() || [], query);
+        const filtered = prksResearchPickerMatches(opts.items() || [], q.value);
         let html = filtered
             .map(function (r) {
                 const kind = r.kind
@@ -1183,7 +1182,7 @@ function prksOpenResearchPicker(opts) {
         list.innerHTML = html;
         status.textContent = empty ? prksI18n.t('common.noResults') : '';
         list.scrollTop = 0;
-        const first = query && list.querySelector('button[data-id]');
+        const first = typed && list.querySelector('button[data-id]');
         if (first) {
             first.classList.add('prks-research-picker__default');
             first.insertAdjacentHTML('beforeend', prksIcon('corner-down-left', { size: 'sm' }));
@@ -1605,7 +1604,14 @@ function prksWorkNotesSessionLive(ctx, notes, generation) {
 /** The syntax samples are part of the note format and are not translated. */
 function prksNotesHelpHtml() {
     const sample = markup => ({ markup: '<code>' + prksEscapeHtmlLite(markup) + '</code>' });
+    const mod = /Mac|iPhone|iPad|iPod/.test(navigator.platform) ? '⌘' : 'Ctrl+';
+    const keys = key => ({ keys: '<kbd>' + mod + key + '</kbd>' });
     return [
+        [prksTHtml('work.notes.help.keyboard'), [
+            prksTHtml('work.notes.help.leave', { keys: '<kbd>Tab</kbd>' }),
+            prksTHtml('work.notes.help.indent', keys(']')),
+            prksTHtml('work.notes.help.outdent', keys('[')),
+        ]],
         [prksTHtml('work.notes.help.workLinks'), [
             prksTHtml('work.notes.help.openWork', sample('[[Work Title]]')),
             prksTHtml('work.notes.help.openWorkLabel', sample('[[Work Title|Label]]')),
@@ -1729,6 +1735,11 @@ function initEasyMDE(ctx, work, ticket) {
                 ctx.getResource('wikiPersonMap'));
             return prksSanitizeMarkdownPreviewHtml(easyMDE.markdown(t));
         },
+    });
+
+    // Tab belongs to the page: it leaves the editor. Ctrl/Cmd+] and [ indent (CodeMirror's own keys).
+    easyMDE.codemirror.setOption('extraKeys', {
+        ...easyMDE.codemirror.getOption('extraKeys'), Tab: false, 'Shift-Tab': false,
     });
 
     const cmInput = easyMDE.codemirror && typeof easyMDE.codemirror.getInputField === 'function'

@@ -18,6 +18,13 @@ export async function getAuthMode(signal?: AbortSignal): Promise<AuthMode> {
   return mode
 }
 
+/** The signed-in user's display name. */
+export async function getAccountName(signal?: AbortSignal): Promise<string> {
+  const payload = await prksApiRequest('/api/session', { signal })
+  const name = (payload as { user?: { display_name?: unknown } } | null)?.user?.display_name
+  return typeof name === 'string' ? name : ''
+}
+
 export type LibraryRole = 'owner' | 'editor' | 'reader'
 
 /** This session's role in the served Library. */

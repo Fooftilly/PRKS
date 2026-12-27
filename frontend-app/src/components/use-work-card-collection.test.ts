@@ -37,7 +37,6 @@ describe('useWorkCardCollection', () => {
   it('does not release or re-init when only parent noise changes', async () => {
     const release = vi.fn()
     const init = vi.fn()
-    window.prksReleaseWorkThumbPreview = release
     window.prksReleaseLazyWorkThumbs = release
     window.prksInitLazyWorkThumbs = init
     window.prksRefreshIcons = () => {}
@@ -61,7 +60,6 @@ describe('useWorkCardCollection', () => {
 
   it('requests no thumbnail for a cached collection until a server read replaces it', async () => {
     const init = vi.fn()
-    window.prksReleaseWorkThumbPreview = () => {}
     window.prksReleaseLazyWorkThumbs = () => {}
     window.prksInitLazyWorkThumbs = init
     window.prksRefreshIcons = () => {}
@@ -79,7 +77,6 @@ describe('useWorkCardCollection', () => {
   it('releases then inits when the same Work changes thumb page', async () => {
     const release = vi.fn()
     const init = vi.fn()
-    window.prksReleaseWorkThumbPreview = release
     window.prksReleaseLazyWorkThumbs = release
     window.prksInitLazyWorkThumbs = init
     window.prksRefreshIcons = () => {}

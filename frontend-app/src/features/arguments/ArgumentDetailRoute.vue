@@ -320,8 +320,8 @@ watch(
       </p>
     </template>
     <template v-else-if="ready && argument">
-      <div class="prks-page-header page-header">
-        <div class="page-header__title-row">
+      <div class="prks-page-header page-header prks-record-header">
+        <div class="page-header__title-row prks-record-header__title-row">
           <div>
             <p class="saved-view-detail__kicker">{{ kindLabel }}</p>
             <h2 class="prks-page-title">{{ argument.name || argument.id }}</h2>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { openSyncDiagnostics } from '../features/settings/open-sync-diagnostics'
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onUnmounted, ref } from 'vue'
 import {
   DropdownMenuContent,
   DropdownMenuItem,
@@ -17,7 +17,7 @@ import PrksIconButton from '../components/PrksIconButton.vue'
 import { CREATE_ACTIONS, paletteShortcutHint, syncQueueLabel, useAppChrome } from './chrome'
 import { t } from '../i18n'
 import { promptProject } from '../features/projects/intents'
-import { LIBRARY_LINKS, PROJECTS_LINK, PEOPLE_INDEX, PROCESSING_LINK, RESEARCH_LINKS, ORGANIZE_LINKS, navLinkLabel } from './catalog'
+import { PROJECTS_LINK, PROCESSING_LINK, RAIL_LINKS, navLinkLabel } from './catalog'
 import type { CreateAction, MissingBrowserFeature } from './chrome'
 import ShellIcon from '../components/PrksIcon.vue'
 import { createNamedRecord, recordOpener } from './create-record'
@@ -60,7 +60,14 @@ function newFile(event: MouseEvent): void {
   window.openModal?.('work-modal', { returnFocus: event.currentTarget as HTMLElement })
 }
 
-const shortcuts = [LIBRARY_LINKS[1], LIBRARY_LINKS[2], PEOPLE_INDEX, RESEARCH_LINKS[3], ORGANIZE_LINKS[0], PROCESSING_LINK]
+// The phone bar and the rail hold different destinations, and focus follows what each one shows.
+const phoneQuery = typeof window.matchMedia === 'function' ? window.matchMedia('(max-width: 640px)') : null
+const phone = ref(!!phoneQuery?.matches)
+const onPhoneChange = () => {
+  phone.value = !!phoneQuery?.matches
+}
+phoneQuery?.addEventListener('change', onPhoneChange)
+onUnmounted(() => phoneQuery?.removeEventListener('change', onPhoneChange))
 const compact = ref(false)
 const railLabel = computed(() => compact.value ? t('shell.nav.expand') : t('shell.nav.collapse'))
 function moreNavigation(): void {
@@ -321,7 +328,7 @@ function toggleDetails(): void {
   </div>
   <Teleport v-if="hasShell" to="#app-container">
     <nav class="prks-quick-nav" :class="{ 'prks-quick-nav--compact': compact }" :aria-label="t('shell.navigation')">
-      <a href="#/folders" :aria-current="chrome.activeHref === '#/folders' ? 'page' : undefined">
+      <a v-if="phone" href="#/folders" :aria-current="chrome.activeHref === '#/folders' ? 'page' : undefined">
         <ShellIcon name="folder" size="nav" />{{ t('shell.nav.library') }}
       </a>
       <PrksButton variant="ghost" @click="openPalette"><ShellIcon name="search" size="nav" />{{ t('shell.searchAction') }}</PrksButton>
@@ -332,14 +339,16 @@ function toggleDetails(): void {
         </span>
         {{ t('shell.newAction') }}
       </PrksButton>
-      <a :href="PROJECTS_LINK.href" :aria-current="chrome.activeHref === PROJECTS_LINK.href ? 'page' : undefined">
-        <ShellIcon name="telescope" size="nav" />{{ t('shell.nav.projects') }}
+      <a v-if="phone" :href="PROJECTS_LINK.href" :aria-current="chrome.activeHref === PROJECTS_LINK.href ? 'page' : undefined">
+        <ShellIcon :name="PROJECTS_LINK.icon" size="nav" />{{ navLinkLabel(PROJECTS_LINK) }}
       </a>
-      <a v-for="link in shortcuts" :key="link.href" class="rail-only" :href="link.href"
-        :aria-current="chrome.activeHref === link.href ? 'page' : undefined">
-        <ShellIcon :name="link.icon" size="nav" />{{ navLinkLabel(link) }}
-      </a>
-      <PrksButton variant="ghost" class="rail-only rail-settings" @click="settings">
+      <template v-if="!phone">
+        <a v-for="link in RAIL_LINKS" :key="link.href" :href="link.href"
+          :aria-current="chrome.activeHref === link.href ? 'page' : undefined">
+          <ShellIcon :name="link.icon" size="nav" />{{ navLinkLabel(link) }}
+        </a>
+      </template>
+      <PrksButton v-if="!phone" variant="ghost" class="rail-settings" @click="settings">
         <ShellIcon name="settings" size="nav" />{{ t('shell.nav.settings') }}
       </PrksButton>
       <PrksButton variant="ghost" aria-controls="sidebar" :aria-expanded="chrome.sidebarOpen" @click="moreNavigation">
