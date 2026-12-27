@@ -285,7 +285,7 @@ watch(project, refreshIcons, { flush: 'post' })
     <template v-else-if="loadFailed">
       <template v-if="!connected">
         <div class="prks-page-header page-header">
-          <h2 class="prks-page-title">{{ t('projects.detail.unavailable') }}</h2>
+          <h1 class="prks-page-title">{{ t('projects.detail.unavailable') }}</h1>
         </div>
         <PrksInlineMessage data-prks-project-unavailable>{{ t('common.offline.itemUnavailable') }}</PrksInlineMessage>
       </template>
@@ -297,7 +297,7 @@ watch(project, refreshIcons, { flush: 'post' })
     </template>
     <template v-else-if="loaded && !project">
       <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">{{ t('projects.detail.notFound') }}</h2>
+        <h1 class="prks-page-title">{{ t('projects.detail.notFound') }}</h1>
       </div>
       <p class="meta-row">
         <PrksLinkButton href="#/projects">{{ t('projects.detail.back') }}</PrksLinkButton>
@@ -311,10 +311,10 @@ watch(project, refreshIcons, { flush: 'post' })
         <div class="page-header__title-row prks-record-header__title-row">
           <div>
             <p class="saved-view-detail__kicker">{{ t('projects.detail.kicker') }}</p>
-            <h2 class="prks-page-title">
+            <h1 class="prks-page-title">
               <span class="work-html-slot" aria-hidden="true" v-html="headerIcon"></span>
               {{ project.title }}
-            </h2>
+            </h1>
             <PrksRelSummary :parts="summaryParts" />
           </div>
           <div class="page-header__actions">

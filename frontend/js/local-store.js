@@ -3409,9 +3409,10 @@
          * @param {PrksWorkRoleLink} link
          * @param {{state: string | null, revision: number}} observed
          * @param {Readonly<Record<string, unknown>> | null} [localContext]
+         * @param {unknown} [newPerson] the fields of a Person to create with the link, under `id`
          * @returns {Promise<PrksStoredOperation | null>}
          */
-        function saveWorkPersonRole(workId, link, observed, localContext) {
+        function saveWorkPersonRole(workId, link, observed, localContext, newPerson) {
             const valid = link && typeof link === 'object' &&
                 isNonBlankString(link.person_id) && isNonBlankString(link.role_type) &&
                 (link.state === null || typeof link.state === 'string');
@@ -3431,6 +3432,7 @@
                 row.status !== STATUS_ACKNOWLEDGED;
             return runIntent(async (request, setResult) => {
                 const allRows = await request(STORE_OPERATIONS, s => s.getAll());
+                if (newPerson && desired !== null) allRows.push(await insertPersonIn(request, newPerson));
                 assertWorkIsNotBeingDeleted(allRows, workId, 'credited');
                 assertPersonIsNotBeingDeleted(allRows, link.person_id, 'credited on a file');
                 const rows = allRows.filter(matches)
@@ -3969,13 +3971,23 @@
          */
         function createPerson(fields) {
             return runIntent(async (request, setResult) => {
-                setResult(await insertEnvelopeIn(request, {
-                    operation: 'CREATE_PERSON',
-                    entity_type: 'person',
-                    entity_id: generateEntityId('P', uuid),
-                    payload: canonicalPersonPayload(fields),
-                    base_revision: null,
-                }));
+                setResult(await insertPersonIn(request, fields));
+            });
+        }
+
+        /** A form that creates a Person together with what credits them chooses the `id`.
+         * @param {PrksIntentRequest} request
+         * @param {unknown} fields
+         * @returns {Promise<PrksStoredOperation>}
+         */
+        function insertPersonIn(request, fields) {
+            const chosen = isPlainObject(fields) ? fields.id : null;
+            return insertEnvelopeIn(request, {
+                operation: 'CREATE_PERSON',
+                entity_type: 'person',
+                entity_id: isNonBlankString(chosen) ? chosen : generateEntityId('P', uuid),
+                payload: canonicalPersonPayload(fields),
+                base_revision: null,
             });
         }
 
@@ -4186,6 +4198,8 @@
          * `CREATE_WORK`, each depending on the new create (and on any pending
          * `CREATE_TAG` for that Tag). Sync must not wake until this Promise
          * settles — otherwise create could retire before dependents exist.
+         * `options.people` are new People the roles name by `id`: they are
+         * created in that transaction too, so none exists without the Work.
          *
          * PDF / binary construction is refused here: that path stays on
          * `POST /api/works` until durable Blob storage exists. Source identity
@@ -4193,7 +4207,7 @@
          *
          * Returns `{ create, tags }` after the whole batch commits.
          * @param {unknown} fields
-         * @param {{tags?: unknown}} [options]
+         * @param {{tags?: unknown, people?: unknown}} [options]
          * @returns {Promise<{create: PrksStoredOperation, tags: PrksStoredOperation[]}>}
          */
         function createWork(fields, options) {
@@ -4204,9 +4218,11 @@
                 return Promise.reject(e);
             }
             const tagSpecs = options && Array.isArray(options.tags) ? options.tags : [];
+            const newPeople = options && Array.isArray(options.people) ? options.people : [];
             return runIntent(
                 async (request, setResult) => {
                     const rows = await request(STORE_OPERATIONS, s => s.getAll());
+                    for (const person of newPeople) rows.push(await insertPersonIn(request, person));
                     const deps = [];
                     if (payload.folder_id) {
                         assertFolderIsNotBeingDeleted(rows, payload.folder_id, 'filed into');
@@ -4225,7 +4241,8 @@
                         assertPersonIsNotBeingDeleted(rows, personId, 'credited on a file');
                         const personOp = personCreationDependency(rows, personId,
                             'they cannot be credited on a new file');
-                        if (personOp) deps.push(personOp.op_id);
+                        // One Person can hold several roles; an envelope names each prerequisite once.
+                        if (personOp && !deps.includes(personOp.op_id)) deps.push(personOp.op_id);
                     }
                     /* Validate every selected Tag BEFORE inserting CREATE_WORK
                      * so a doomed Tag cannot leave a half-committed Work. */

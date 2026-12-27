@@ -188,7 +188,7 @@ class ShellNavigationTourTest(_UXTour):
             tour.step("Open Research Graph")
             page.locator('#sidebar .nav-menu a.nav-link[href="#/graph"]').click()
             page.wait_for_function("() => location.hash.indexOf('#/graph') === 0")
-            page.locator("h2", has_text="Research Graph").wait_for()
+            page.locator("h1", has_text="Research Graph").wait_for()
 
             # Progress disclosure: in the normal (stacked) shell this just expands an inline
             # list in the already-full-width sidebar -- no overlay involved yet.
@@ -577,7 +577,7 @@ class WorkPdfTourTest(_UXTour):
             self.assertEqual(concept_link.count(), 1)
             concept_link.click()
             page.wait_for_function("() => location.hash.indexOf('#/concepts/') === 0")
-            page.locator("h2", has_text=CONCEPT_PARENT_NAME).wait_for()
+            page.locator("h1", has_text=CONCEPT_PARENT_NAME).wait_for()
 
             tour.step("Return to the Work")
             page.go_back()
@@ -770,7 +770,7 @@ class LibraryCreationTourTest(_UXTour):
             page.locator("#save-work-btn").click()
             page.wait_for_function("() => location.hash.indexOf('#/works/') === 0")
             page.locator(
-                ".prks-pdf-toolbar__title, h2.page-header--work-title", has_text="UX Tour Created PDF Work"
+                ".prks-pdf-toolbar__title, h1.page-header--work-title", has_text="UX Tour Created PDF Work"
             ).first.wait_for()
             tour.checkpoint(page, "created-pdf")
 
@@ -787,7 +787,7 @@ class LibraryCreationTourTest(_UXTour):
             page.locator("#save-work-btn").click()
             page.wait_for_function("() => location.hash.indexOf('#/works/') === 0", timeout=15000)
             page.locator(
-                ".prks-pdf-toolbar__title, h2.page-header--work-title",
+                ".prks-pdf-toolbar__title, h1.page-header--work-title",
                 has_text="UX Tour Created YouTube Work",
             ).first.wait_for()
             tour.checkpoint(page, "created-youtube")
@@ -807,26 +807,26 @@ class ResearchGraphTourTest(_UXTour):
             # The child concept can also match here (it names its parent) -- pick the exact row.
             page.locator("#prks-concept-rows .prks-research-row", has_text=re.compile("^" + re.escape(CONCEPT_PARENT_NAME))).first.click()
             page.wait_for_function("() => location.hash.indexOf('#/concepts/') === 0")
-            page.locator("h2", has_text=CONCEPT_PARENT_NAME).wait_for()
+            page.locator("h1", has_text=CONCEPT_PARENT_NAME).wait_for()
             tour.checkpoint(page, "concept-detail")
 
             tour.step("Follow the Concept's child relationship")
             page.locator(".prks-research-row", has_text=CONCEPT_CHILD_NAME).first.click()
             page.wait_for_function("() => location.hash.indexOf('#/concepts/') === 0")
-            page.locator("h2", has_text=CONCEPT_CHILD_NAME).wait_for()
+            page.locator("h1", has_text=CONCEPT_CHILD_NAME).wait_for()
 
             tour.step("Open Positions and Arguments/Stances")
             page.locator('#sidebar a.nav-link[href="#/positions"]').click()
             page.wait_for_function("() => location.hash === '#/positions'")
             page.locator("#prks-position-rows .prks-research-row", has_text=TOUR_POSITION_NAME).first.click()
             page.wait_for_function("() => location.hash.indexOf('#/positions/') === 0")
-            page.locator("h2", has_text=TOUR_POSITION_NAME).wait_for()
+            page.locator("h1", has_text=TOUR_POSITION_NAME).wait_for()
             tour.checkpoint(page, "argument-detail")
             page.locator('#sidebar a.nav-link[href="#/arguments"]').click()
             page.wait_for_function("() => location.hash === '#/arguments'")
             page.locator("[data-prks-argument-rows] .prks-research-row", has_text=TOUR_STANCE_NAME).first.click()
             page.wait_for_function("() => location.hash.indexOf('#/arguments/') === 0")
-            page.locator("h2", has_text=TOUR_STANCE_NAME).wait_for()
+            page.locator("h1", has_text=TOUR_STANCE_NAME).wait_for()
 
             tour.step("View this Stance in the Graph")
             page.locator("#prks-arg-view-graph").click()
@@ -1003,7 +1003,7 @@ class PeopleGroupsTourTest(_UXTour):
             page.locator("#gd-name").wait_for()
             page.locator("#gd-name").fill(GROUP_PARENT_NAME + " (edited)")
             page.locator(".group-sidebar__sticky-actions button", has_text="Save").click()
-            page.locator("#panel-content .card-title, h2", has_text="(edited)").first.wait_for()
+            page.locator("#panel-content .card-title, h1", has_text="(edited)").first.wait_for()
 
             tour.step("Manage members: add and remove")
             page.locator(".group-detail__section-head button", has_text="Manage members").click()
@@ -1023,7 +1023,7 @@ class PeopleGroupsTourTest(_UXTour):
             tour.step("Open the subgroup")
             page.locator(".route-sidebar__link, a", has_text=GROUP_CHILD_NAME).first.click()
             page.wait_for_function("() => location.hash.indexOf('#/people/groups/') === 0")
-            page.locator("h2, .card-title", has_text=GROUP_CHILD_NAME).first.wait_for()
+            page.locator("h1, .card-title", has_text=GROUP_CHILD_NAME).first.wait_for()
 
 
 class OrganizationProgressTourTest(_UXTour):
@@ -1053,13 +1053,13 @@ class OrganizationProgressTourTest(_UXTour):
                 page.wait_for_function(
                     "(s) => decodeURIComponent(location.hash) === '#/progress?status=' + s", arg=status
                 )
-                page.wait_for_selector("h2, .page-header__title")
+                page.wait_for_selector("h1, .page-header__title")
             tour.checkpoint(page, "progress-completed")
 
             tour.step("Visit the Processing inbox")
             page.locator('#sidebar a.nav-link[href="#/processing-files"]').click()
             page.wait_for_function("() => location.hash === '#/processing-files'")
-            page.wait_for_selector("h2, .page-header__title")
+            page.wait_for_selector("h1, .page-header__title")
             tour.checkpoint(page, "processing-inbox")
             # Actual file ingestion (detect metadata, import/save) needs a real
             # PRKS_FOR_PROCESSING_DIR watch folder wired into AppServer -- covered

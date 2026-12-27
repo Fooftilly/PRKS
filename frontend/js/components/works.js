@@ -319,7 +319,11 @@ function prksSyncLiveResearchDraft(workId, entry, generation, result) {
         if (status) prksSetResearchNotesStatus(status, prksLiveResearchDraftStatus(entry, result));
         /* A refusal that arrived while this save settled wins over its result,
          * also in an editor a same-Work refresh mounted meanwhile. */
-        if (notes && notes.workId === String(workId)) prksPaintResearchNotesRefused(ctx, notes);
+        if (notes && notes.workId === String(workId)) {
+            prksPaintResearchNotesRefused(ctx, notes);
+            /* One that came after the save read the queue is in the queue only. */
+            void prksCheckResearchNotesRefused(ctx, notes, ctx.generation).catch(function () {});
+        }
         if (ctx.tabId && typeof window.prksWorkspaceRefreshTabStatus === 'function') {
             window.prksWorkspaceRefreshTabStatus(ctx.tabId);
         }
@@ -500,6 +504,100 @@ function prksResearchNotesApplyText(notes, text) {
     }
 }
 
+/**
+ * Changes only the parts of the open note that differ from `text`. The caret, the
+ * line at the top and the undo steps of this window stay.
+ */
+function prksResearchNotesApplyInPlace(notes, text) {
+    const editor = notes.editor;
+    const cm = editor.codemirror;
+    const next = cm.getDoc().splitLines(text).join('\n');
+    const top = cm.getScrollInfo().top;
+    const line = cm.lineAtHeight(top, 'local');
+    const handle = cm.getLineHandle(line);
+    const below = top - cm.heightAtLine(line, 'local');
+    /* Undo in this window must not take back another window's text. A change that
+     * comes from a linked document without shared history moves the undo steps and adds none. */
+    const from = cm.getDoc().linkedDoc({ sharedHist: false });
+    notes.applyingRecovery = true;
+    try {
+        cm.operation(function () {
+            for (const change of window.prksNoteSave.textChanges(cm.getValue(), next)) {
+                from.replaceRange(change.text, from.posFromIndex(change.from), from.posFromIndex(change.to));
+            }
+        });
+    } finally {
+        notes.applyingRecovery = false;
+        cm.getDoc().unlinkDoc(from);
+    }
+    const now = handle ? cm.getLineNumber(handle) : null;
+    cm.scrollTo(null, now === null ? top : cm.heightAtLine(now, 'local') + below);
+    prksRefreshResearchNotesPreview(cm.getWrapperElement(), notes);
+}
+
+function prksRefreshResearchNotesPreview(wrap, notes) {
+    const preview = wrap && wrap.querySelector('.editor-preview-active, .editor-preview-active-side');
+    const place = preview && preview.scrollTop ? prksPreviewPlace(preview) : null;
+    if (preview) preview.innerHTML = notes.editor.options.previewRender(notes.editor.value());
+    if (place) place.restore();
+}
+
+/** Keeps the block at the top of a preview there after its HTML was replaced. */
+function prksPreviewPlace(preview) {
+    const top = preview.scrollTop;
+    const edge = preview.getBoundingClientRect().top;
+    const read = function () {
+        const blocks = Array.from(preview.querySelectorAll('p, li, h1, h2, h3, h4, h5, h6, pre, tr, hr, img'));
+        const lines = blocks.map(block => block.tagName + ' ' + block.textContent.replace(/\s+/g, ' ') + '\n');
+        return { blocks, lines, text: lines.join('') };
+    };
+    const before = read();
+    let index = before.blocks.findLastIndex(block => block.getBoundingClientRect().top <= edge);
+    if (index < 0) index = 0;
+    const offset = before.blocks.length ? before.blocks[index].getBoundingClientRect().top - edge : 0;
+    return {
+        restore: function () {
+            preview.scrollTop = top;
+            const now = read();
+            if (!before.blocks.length || !now.blocks.length) return;
+            const start = before.lines.slice(0, index).join('').length;
+            let rest = window.prksNoteSave.placeAfter(window.prksNoteSave.textChanges(before.text, now.text), start);
+            let at = 0;
+            while (at < now.blocks.length - 1 && rest >= now.lines[at].length) {
+                rest -= now.lines[at].length;
+                at += 1;
+            }
+            preview.scrollTop += now.blocks[at].getBoundingClientRect().top - edge - offset;
+        },
+    };
+}
+
+const PRKS_NOTES_UPDATED_MS = 4000;
+
+/** Another window or device saved this note: an editor without own changes takes that text. */
+function prksTakeNewerResearchNote(ctx, workId, base) {
+    const notes = ctx.getResource('workNotes');
+    if (!notes || !notes.editor || String(notes.workId) !== String(workId) || notes.drafting || notes.pendingSave) return;
+    const shown = notes.editor.value();
+    if (window.prksNoteSave.noteText(shown) !== window.prksNoteSave.noteText(base.value)) return;
+    prksAdoptServerWorkNote(ctx, workId, 'work-research-note', shown, {
+        keepPlace: true,
+        accept: function () { return prksPendingWorkNoteRows(workId, 'work-research-note').length === 0; },
+        applied: function () {
+            if (notes.editor.value() === shown) return;
+            const statusEl = ctx.query('[data-prks-role="editor-status"]');
+            if (!statusEl) return;
+            prksSetResearchNotesStatusKey(statusEl, 'work.notes.updated');
+            const timer = setTimeout(function () {
+                if (statusEl.dataset.i18n === 'work.notes.updated') {
+                    prksSetResearchNotesStatus(statusEl, prksI18n.t('work.notes.saved'));
+                }
+            }, PRKS_NOTES_UPDATED_MS);
+            ctx.setTimer('notesUpdatedStatus', timer);
+        },
+    });
+}
+
 /** Status and save for a session that was just restored from recovery storage. */
 function prksResearchNotesAnnounceRestored(ctx, workId, entry) {
     const statusEl = ctx.query ? ctx.query('[data-prks-role="editor-status"]') : null;
@@ -522,6 +620,9 @@ function prksRestoreResearchNotesRecovery(ctx, work, options) {
 }
 
 window.prksResearchNotesRecoveryView = prksResearchNotesRecoveryView;
+/** Research Notes bodies that no queued change carries yet, of every tab. */
+window.prksUnsavedResearchNotes = () => Array.from(prksWorkResearchDrafts.values())
+    .filter((entry) => entry.state !== 'committed').map((entry) => entry.text);
 window.prksResearchNotesRecoveryDetails = function (ctx, workId) {
     const adapter = prksResearchNotesRecovery();
     return adapter ? adapter.details(ctx, workId) : Promise.resolve(null);
@@ -549,6 +650,8 @@ window.prksResearchNotesConflictDiscarded = prksResearchNotesConflictDiscarded;
 /* work-notes-state.js writes a corrective body through it; named here, not
  * left to classic-script globals. */
 window.prksResearchNotesApplyText = prksResearchNotesApplyText;
+window.prksResearchNotesApplyInPlace = prksResearchNotesApplyInPlace;
+window.prksTakeNewerResearchNote = prksTakeNewerResearchNote;
 window.prksResearchNotesMayPaint = prksResearchNotesMayPaint;
 window.prksResearchNotesSyncEventStatus = prksResearchNotesSyncEventStatus;
 window.prksPaintResearchNotesRefused = prksPaintResearchNotesRefused;
@@ -1049,9 +1152,7 @@ async function prksLoadConceptsNamedByNote(ctx, notes, work, generation) {
         const listed = keysOf(concepts);
         named.filter(key => listed.has(key)).forEach(key => read.add(key));
     }
-    const wrap = ctx.query('.work-notes-editor-wrap');
-    const preview = wrap && wrap.querySelector('.editor-preview-active, .editor-preview-active-side');
-    if (preview) preview.innerHTML = notes.editor.options.previewRender(notes.editor.value());
+    prksRefreshResearchNotesPreview(ctx.query('.work-notes-editor-wrap'), notes);
 }
 
 function prksRenderResearchNotes(ctx, work, markdown) {
@@ -1241,7 +1342,16 @@ function prksOpenResearchPicker(opts) {
     function render() {
         overlay.__prksDisposeChoices();
         clear.hidden = !q.value;
-        const filtered = prksResearchPickerMatches(opts.items() || [], q.value);
+        const typed = (q.value || '').trim();
+        const items = opts.items() || [];
+        const matches = prksResearchPickerMatches(items, q.value);
+        const similar = typed && !matches.length && (opts.createItems || opts.createLabel)
+            ? prksSimilarNames(items, typed, function (r) { return [r.label || '']; }).slice(0, 5)
+                .map(function (r) { return Object.assign({}, r, {
+                    kind: [r.kind, prksI18n.t('components.similarName')].filter(Boolean).join(' · '),
+                }); })
+            : [];
+        const filtered = matches.concat(similar);
         let html = filtered
             .map(function (r) {
                 const kind = r.kind
@@ -1264,7 +1374,6 @@ function prksOpenResearchPicker(opts) {
                 );
             })
             .join('');
-        const typed = (q.value || '').trim();
         if (typed && typeof opts.createItems === 'function') {
             html += (opts.createItems(typed) || [])
                 .map(function (row) {
@@ -2215,9 +2324,7 @@ window.prksScheduleWorkResearchNotesSave = prksScheduleWorkResearchNotesSave;
 function prksResearchNotesStatusForResult(code, pending) {
     if (code === 'saved') {
         if (!pending) return prksI18n.t('work.notes.saved');
-        return (typeof prksOfflineRuntimeState === 'function' && prksOfflineRuntimeState() !== 'online')
-            ? prksI18n.t('sync.status.offline')
-            : prksI18n.t('sync.status.waiting');
+        return prksUnsentStatus([]);
     }
     if (code === 'scope_busy') return prksI18n.t('work.notes.scopeBusy');
     if (code === 'unknown_base') return prksI18n.t('work.notes.unknownBase');
@@ -2421,7 +2528,8 @@ function prksWorkNotesMobileSideActive(ctx) {
 }
 
 function prksWorkNotesEditor(ctx) {
-    return ctx && typeof ctx.getResource === 'function' ? ctx.getResource('workNotes') : null;
+    const notes = ctx && typeof ctx.getResource === 'function' ? ctx.getResource('workNotes') : null;
+    return notes ? notes.editor : null;
 }
 
 function prksSyncWorkNotesSplitAria(ws, handle, side) {
@@ -2552,8 +2660,7 @@ function prksClampWorkNotesSideWidth(ws, handle, px) {
 function setupWorkNotesSplitResize(ctx, workId) {
     const ws = ctx && ctx.query ? ctx.query('.work-workspace[data-work-id="' + workId + '"]') : null;
     const handle = ws && ws.querySelector('.work-split-handle');
-    const notesPane = ws && ws.querySelector('.work-notes-pane');
-    if (!ws || !handle || !notesPane) return;
+    if (!ws || !handle) return;
 
     const storageKeyH = 'prks.workNotesHeight.' + workId;
     const storageKeyW = 'prks.workNotesSideWidth.' + workId;
@@ -2597,6 +2704,9 @@ function setupWorkNotesSplitResize(ctx, workId) {
         const pointerId = e.pointerId;
         const startX = e.clientX;
         const startY = e.clientY;
+        // A failed editor start replaces the pane.
+        const notesPane = ws.querySelector('.work-notes-pane');
+        if (!notesPane) return;
         const startNw = notesPane.getBoundingClientRect().width;
         const startNh = notesPane.getBoundingClientRect().height;
         let unregisterCleanup = function () {};

@@ -10,7 +10,11 @@ import { workCardCreditText } from '../../components/work-card'
 import { t } from '../../i18n'
 import { describeWorkDetail } from './detail-model'
 import type { WorkMainSurfaceModel } from './main-surface'
-import { presentWorkResearchNotes } from './research-note-session'
+import {
+  failWorkResearchNotes,
+  presentWorkResearchNotes,
+  readyWorkResearchNotes,
+} from './research-note-session'
 import { workVideoSourceFromWork } from './video-embed'
 
 export interface WorkDetailMountRequest {
@@ -88,6 +92,16 @@ function headerOf(work: Record<string, unknown>, inferredKind: string) {
       relSummaryParts: relSummaryParts(work, described),
     },
   }
+}
+
+function notesStartCollapsed(workId: unknown): boolean {
+  let saved: string | null = null
+  try {
+    saved = localStorage.getItem('prks.workNotesCollapsed.' + String(workId ?? ''))
+  } catch {
+    // A browser that denies site storage throws here; the notes pane keeps its default.
+  }
+  return saved === '1' || (saved == null && classic('prksIsSmallScreen')?.() === true)
 }
 
 const shells = new WeakMap<object, WorkMainSurfaceModel>()
@@ -194,19 +208,16 @@ export async function mountWorkDetail(
     showHeader: described.showHeader,
     ...fields,
     video: described.kind === 'video' ? workVideoSourceFromWork(current) : null,
-    editorRegionId: typeof ctx.domId === 'function' ? ctx.domId('work-notes-editor-region') : 'work-notes-editor-region',
   })
   shells.set(ctx, shell)
 
   const attach = () => {
     if (!isCurrent()) return
-    const notesTextFor = classic('prksResearchNotesTextForWork')
-    const notesTa = typeof ctx.query === 'function' ? ctx.query('[data-prks-role="research-notes-editor"]') : null
-    if (notesTa && notesTextFor && 'value' in notesTa) {
-      ;(notesTa as HTMLTextAreaElement).value = String(
-        notesTextFor(current.id as never, current.text_content as never, ctx as never) || '',
-      )
-    }
+    presentWorkResearchNotes(ctx, current)
+    const workspace = contentDiv.querySelector('.work-workspace')
+    if (workspace && notesStartCollapsed(current.id)) workspace.classList.add('work-workspace--notes-collapsed')
+    classic('setupWorkNotesSplitResize')?.(ctx, current.id)
+    classic('setupWorkNotesCollapseToggle')?.(ctx, current.id)
     contentDiv.querySelectorAll('.prks-person-chip').forEach((el) => {
       ;(el as HTMLElement).style.cursor = 'pointer'
     })
@@ -226,126 +237,111 @@ export async function mountWorkDetail(
     if (current.file_path && typeof initPdf === 'function' && isCurrent()) {
       initPdf(ctx, current)
     }
+    const notesText = () =>
+      String(classic('prksResearchNotesTextForWork')?.(current.id, current.text_content, ctx) || '')
+    const openNotes = async () => {
+      const fetchWorks = classic('fetchWorks')
+      try {
+        const works = fetchWorks ? await fetchWorks({ signal: routeSignal } as never) : []
+        if (!isCurrent()) return
+        const workMap = classic('prksBuildWikiWorkMap')
+        const wikiList = classic('prksBuildWikiAutocompleteWorkList')
+        if (ctx.setResource && workMap && wikiList) {
+          ctx.setResource('wikiWorkMap', workMap(works as never))
+          ctx.setResource('wikiWorkList', wikiList(works as never))
+        }
+      } catch {
+        if (!isCurrent()) return
+        if (ctx.setResource) ctx.setResource('wikiWorkList', [])
+      }
+      const fetchPeople = classic('prksOfflinePeopleFetch')
+      try {
+        const read = fetchPeople
+          ? await fetchPeople(routeSignal as never, { preferCacheWhenOffline: true } as never) as { value?: unknown } | null
+          : null
+        if (!isCurrent()) return
+        const persons = Array.isArray(read?.value) ? read.value : []
+        const personMap = classic('prksBuildWikiPersonMap')
+        const personList = classic('prksBuildWikiAutocompletePersonList')
+        if (ctx.setResource && personMap && personList) {
+          ctx.setResource('wikiPersonMap', personMap(persons as never))
+          ctx.setResource('wikiPersonList', personList(persons as never))
+        }
+      } catch {
+        // Without the People list, a name that no file has stays unresolved.
+        if (!isCurrent()) return
+      }
+      const fetchConcepts = classic('fetchConcepts')
+      try {
+        if (fetchConcepts) {
+          const concepts = await fetchConcepts({ signal: routeSignal } as never)
+          if (!isCurrent()) return
+          if (ctx.setResource) ctx.setResource('conceptHintList', concepts)
+        }
+      } catch {
+        if (!isCurrent()) return
+        if (ctx.setResource) ctx.setResource('conceptHintList', [])
+      }
+      const fetchArguments = classic('fetchArguments')
+      try {
+        if (fetchArguments) {
+          const argumentsList = await fetchArguments(undefined as never, { signal: routeSignal } as never)
+          if (!isCurrent()) return
+          if (ctx.setResource) ctx.setResource('argumentHintList', argumentsList)
+        }
+      } catch {
+        if (!isCurrent()) return
+        if (ctx.setResource) ctx.setResource('argumentHintList', [])
+      }
+      if (!isCurrent()) return
+      const refreshNotes = classic('prksRefreshPendingWorkNotes')
+      if (refreshNotes) {
+        await refreshNotes()
+        if (!isCurrent()) return
+      }
+      const ensureBase = classic('prksEnsureWorkNotesBase')
+      if (ensureBase) {
+        const canonical = ctx.getResource ? ctx.getResource('workNotesCanonical') : null
+        await ensureBase(ctx as never, (canonical || current) as never)
+        if (!isCurrent()) return
+      }
+      /* Browser-local recovery (#466): restore this pane's own unsaved text
+       * from before a reload, only where that cannot overwrite anything. */
+      const restoreNotes = classic('prksRestoreResearchNotesRecovery')
+      if (restoreNotes) {
+        await restoreNotes(ctx as never, current as never)
+        if (!isCurrent()) return
+      }
+      /* Work Reminders (#474) restore on the same base, without holding up the
+       * Research Notes editor: the Reminders field is already painted, and a
+       * restore that applies fills it only while it is still clean. */
+      const restoreReminders = classic('prksRestoreWorkPrivateNoteRecovery')
+      if (restoreReminders) void Promise.resolve(restoreReminders(ctx as never, current as never)).catch(() => undefined)
+      if (!(await readyWorkResearchNotes(ctx, notesText(), () => {
+        classic('initEasyMDE')?.(ctx, current, notesTicket)
+      }))) return
+      classic('prksRepaintPdfAnnotationSyncStatus')?.(ctx)
+    }
+    const startNotes = async (): Promise<void> => {
+      if (!isCurrent()) return
+      try {
+        await openNotes()
+      } catch (error) {
+        if (!isCurrent()) return
+        console.error('Research Notes editor did not start', error)
+        // A half-built editor could take text that nothing saves.
+        classic('prksDestroyWorkNotesEditor')?.(ctx)
+        presentWorkResearchNotes(ctx, current)
+        classic('setupWorkNotesCollapseToggle')?.(ctx, current.id)
+        classic('prksRepaintPdfAnnotationSyncStatus')?.(ctx)
+        failWorkResearchNotes(ctx, notesText(), startNotes)
+      }
+    }
     const setupTimer = globalThis.setTimeout(() => {
-      void (async () => {
-        if (ctx.timers && ctx.timers.get('workDeferredSetup') === setupTimer && ctx.clearTimer) {
-          ctx.clearTimer('workDeferredSetup')
-        }
-        if (!isCurrent()) return
-        const wsEarly = contentDiv.querySelector('.work-workspace')
-        if (wsEarly) {
-          const key = 'prks.workNotesCollapsed.' + String(current.id ?? '')
-          let saved: string | null = null
-          try {
-            saved = localStorage.getItem(key)
-          } catch {
-            // A browser that denies site storage throws here; the notes pane keeps its default.
-          }
-          const small = classic('prksIsSmallScreen')
-          const defaultCollapsed = saved == null && !!small && small() === true
-          if (saved === '1' || defaultCollapsed) wsEarly.classList.add('work-workspace--notes-collapsed')
-        }
-        const fetchWorks = classic('fetchWorks')
-        try {
-          const works = fetchWorks ? await fetchWorks({ signal: routeSignal } as never) : []
-          if (!isCurrent()) return
-          const workMap = classic('prksBuildWikiWorkMap')
-          const wikiList = classic('prksBuildWikiAutocompleteWorkList')
-          if (ctx.setResource && workMap && wikiList) {
-            ctx.setResource('wikiWorkMap', workMap(works as never))
-            ctx.setResource('wikiWorkList', wikiList(works as never))
-          }
-        } catch {
-          if (!isCurrent()) return
-          if (ctx.setResource) ctx.setResource('wikiWorkList', [])
-        }
-        const fetchPeople = classic('prksOfflinePeopleFetch')
-        try {
-          const read = fetchPeople
-            ? await fetchPeople(routeSignal as never, { preferCacheWhenOffline: true } as never) as { value?: unknown } | null
-            : null
-          if (!isCurrent()) return
-          const persons = Array.isArray(read?.value) ? read.value : []
-          const personMap = classic('prksBuildWikiPersonMap')
-          const personList = classic('prksBuildWikiAutocompletePersonList')
-          if (ctx.setResource && personMap && personList) {
-            ctx.setResource('wikiPersonMap', personMap(persons as never))
-            ctx.setResource('wikiPersonList', personList(persons as never))
-          }
-        } catch {
-          // Without the People list, a name that no file has stays unresolved.
-          if (!isCurrent()) return
-        }
-        const fetchConcepts = classic('fetchConcepts')
-        try {
-          if (fetchConcepts) {
-            const concepts = await fetchConcepts({ signal: routeSignal } as never)
-            if (!isCurrent()) return
-            if (ctx.setResource) ctx.setResource('conceptHintList', concepts)
-          }
-        } catch {
-          if (!isCurrent()) return
-          if (ctx.setResource) ctx.setResource('conceptHintList', [])
-        }
-        const fetchArguments = classic('fetchArguments')
-        try {
-          if (fetchArguments) {
-            const argumentsList = await fetchArguments(undefined as never, { signal: routeSignal } as never)
-            if (!isCurrent()) return
-            if (ctx.setResource) ctx.setResource('argumentHintList', argumentsList)
-          }
-        } catch {
-          if (!isCurrent()) return
-          if (ctx.setResource) ctx.setResource('argumentHintList', [])
-        }
-        if (!isCurrent()) return
-        const refreshNotes = classic('prksRefreshPendingWorkNotes')
-        if (refreshNotes) {
-          await refreshNotes()
-          if (!isCurrent()) return
-        }
-        const ensureBase = classic('prksEnsureWorkNotesBase')
-        if (ensureBase) {
-          const canonical = ctx.getResource ? ctx.getResource('workNotesCanonical') : null
-          await ensureBase(ctx as never, (canonical || current) as never)
-          if (!isCurrent()) return
-        }
-        /* Browser-local recovery (#466): restore this pane's own unsaved text
-         * from before a reload, only where that cannot overwrite anything. */
-        const restoreNotes = classic('prksRestoreResearchNotesRecovery')
-        if (restoreNotes) {
-          await restoreNotes(ctx as never, current as never)
-          if (!isCurrent()) return
-        }
-        /* Work Reminders (#474) restore on the same base, without holding up the
-         * Research Notes editor: the Reminders field is already painted, and a
-         * restore that applies fills it only while it is still clean. */
-        const restoreReminders = classic('prksRestoreWorkPrivateNoteRecovery')
-        if (restoreReminders) void Promise.resolve(restoreReminders(ctx as never, current as never)).catch(() => undefined)
-        const readNotes = classic('prksResearchNotesTextForWork')
-        const notesText = readNotes
-          ? String(readNotes(current.id as never, current.text_content as never, ctx as never) || '')
-          : ''
-        const vueNotes = presentWorkResearchNotes(ctx, current, notesText)
-        const repaintPdfStatus = classic('prksRepaintPdfAnnotationSyncStatus')
-        if (vueNotes && repaintPdfStatus) repaintPdfStatus(ctx as never)
-        if (!vueNotes) {
-          const notesTaLive = ctx.query ? ctx.query('[data-prks-role="research-notes-editor"]') : null
-          if (
-            notesTaLive &&
-            notesTaLive instanceof HTMLTextAreaElement &&
-            !notesTaLive.dataset.prksNotesBound
-          ) {
-            notesTaLive.value = notesText
-          }
-        }
-        const initNotes = classic('initEasyMDE')
-        if (initNotes) initNotes(ctx as never, current as never, notesTicket as never)
-        const split = classic('setupWorkNotesSplitResize')
-        if (split) split(ctx as never, current.id as never)
-        const collapse = classic('setupWorkNotesCollapseToggle')
-        if (collapse) collapse(ctx as never, current.id as never)
-      })()
+      if (ctx.timers && ctx.timers.get('workDeferredSetup') === setupTimer && ctx.clearTimer) {
+        ctx.clearTimer('workDeferredSetup')
+      }
+      void startNotes()
     }, 200)
     if (ctx.setTimer) ctx.setTimer('workDeferredSetup', setupTimer)
 

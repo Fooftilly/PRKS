@@ -224,18 +224,20 @@ interface Stranded {
   drafts: TitleDraft[]
 }
 
-/** Whether the pane holds a changed title for the route it shows now. */
-export function titleDraftChanged(pane: unknown): boolean {
+/** The changed titles the pane holds for the route it shows now. */
+export function changedTitles(pane: unknown): string[] {
   const owner = pane && typeof pane === 'object' ? (pane as OwnerPane) : null
-  if (!owner || owner.destroyed) return false
+  if (!owner || owner.destroyed) return []
   const held = owner.ui?.[DRAFT_KEY] as (TitleDraft & { generation?: unknown }) | undefined
   const stranded = owner.ui?.[STRANDED_KEY] as Stranded | undefined
-  return (!!held && held.generation === owner.generation && held.value !== held.base.title)
-    || (!!stranded && stranded.generation === owner.generation && stranded.drafts.length > 0)
+  return [
+    ...(held && held.generation === owner.generation && held.value !== held.base.title ? [held] : []),
+    ...(stranded && stranded.generation === owner.generation ? stranded.drafts : []),
+  ].map((draft) => draft.value)
 }
 
 function syncLeave(ownerTabId: string): void {
-  const still = () => titleDraftChanged(ownerPane(ownerTabId))
+  const still = () => changedTitles(ownerPane(ownerTabId)).length > 0
   pageLeaveGuard().sync(LEAVE_KEY + ownerTabId, still(), still)
 }
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, inject, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
@@ -12,6 +12,7 @@ import { acceptFolderRows } from '../folder-library/projection'
 import { folderDetailExpandIds, readFolderDetailTreeSnapshot } from '../folder-library/tree'
 import type { FolderRow } from '../folder-library/types'
 import FolderDetailNav from './FolderDetailNav.vue'
+import FolderHeadingEditor from './FolderHeadingEditor.vue'
 import FolderSubfolders from './FolderSubfolders.vue'
 import { folderDetailIntentsKey } from './intents'
 import type { FolderDetailProjection } from './projection'
@@ -40,6 +41,15 @@ const encodedId = computed(() => encodeURIComponent(String(folder.value?.id || '
 
 const subfolderCount = (count: number): string => t('folders.tree.subfolders', { count })
 const fileCount = (count: number): string => t('folders.tree.files', { count })
+
+const editing = ref(false)
+const editButton = ref<InstanceType<typeof PrksButton> | null>(null)
+watch(() => folder.value?.id, () => { editing.value = false })
+async function closeEditor(): Promise<void> {
+  editing.value = false
+  await nextTick()
+  editButton.value?.focus()
+}
 
 const deleteBlockedReason = computed(() => {
   const current = folder.value
@@ -252,7 +262,7 @@ watch(
 <template>
   <template v-if="unavailable">
     <div class="prks-page-header page-header">
-      <h2 class="prks-page-title">{{ t('folders.detail.unavailable') }}</h2>
+      <h1 class="prks-page-title">{{ t('folders.detail.unavailable') }}</h1>
     </div>
     <PrksInlineMessage data-prks-role="offline-unavailable">{{ t('common.offline.itemUnavailable') }}</PrksInlineMessage>
   </template>
@@ -295,11 +305,28 @@ watch(
     </aside>
     <div ref="mainEl" class="prks-folder-detail__main">
       <div class="prks-page-header page-header page-header--split prks-folder-detail__header">
-        <div class="page-header__title-row">
-          <h2 class="prks-page-title">
+        <FolderHeadingEditor
+          v-if="editing && folder"
+          :key="folder.id"
+          :folder="folder"
+          :generation="projection.generation"
+          :tab-id="tabId"
+          @done="closeEditor"
+        />
+        <div v-else class="page-header__title-row">
+          <h1 class="prks-page-title">
             <span style="display: contents" v-html="headerIcon"></span>
             {{ title }}
-          </h2>
+          </h1>
+          <PrksButton
+            ref="editButton"
+            size="sm"
+            icon="pencil"
+            :compact-label="t('folders.edit.open')"
+            data-prks-edit
+            data-prks-role="folder-detail-edit"
+            @click="editing = true"
+          />
           <PrksButton size="sm" icon="folder-plus" data-prks-role="folder-detail-new-folder" @click="onNewFolder">
             {{ t('folders.detail.newSubfolder') }}
           </PrksButton>
@@ -310,7 +337,7 @@ watch(
             {{ part }}
           </template>
         </p>
-        <p class="prks-folder-detail__description">{{ description }}</p>
+        <p v-if="!editing" class="prks-folder-detail__description">{{ description }}</p>
       </div>
       <FolderDetailNav
         v-if="folder"
@@ -322,7 +349,7 @@ watch(
       />
       <FolderSubfolders :children="folder?.children || []" />
       <div class="prks-page-header page-header prks-folder-detail__files-header">
-        <h3>{{ t('folders.detail.files') }}</h3>
+        <h2>{{ t('folders.detail.files') }}</h2>
         <span class="meta-row" role="status" aria-atomic="true">
           {{ matching ? t('folders.detail.matches', { shown: matching.size, total: works.length }) : formatters().number(works.length) }}
         </span>

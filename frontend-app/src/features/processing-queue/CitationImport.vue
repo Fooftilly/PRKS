@@ -64,18 +64,37 @@ const entryKeys = computed(() => new Map((loaded.value?.preview.entries ?? []).m
   entry.fields.year, entry.fields.published_date, entry.fields.journal, entry.fields.publisher,
   entry.fields.doi, entry.fields.isbn,
 ].filter((value): value is string => !!value).map(nameFilterKey)])))
+const onlyNew = ref(false)
 const results = computed(() => {
-  const entries = loaded.value?.preview.entries ?? []
+  // A refused entry stays in view with its reason.
+  const entries = (loaded.value?.preview.entries ?? [])
+    .filter(entry => !onlyNew.value || standing(entry) === 'fresh' || conflicts.value.has(entry.number))
   if (!query.value) return entries
   return entries.filter(entry => entryKeys.value.get(entry.number)?.some(key => key.includes(query.value)))
 })
 const importable = computed(() => results.value.filter(entry => !blocked(entry)))
+const fresh = computed(() => importable.value.filter(entry => standing(entry) === 'fresh'))
+const freshChosen = computed(() => fresh.value.filter(entry => chosen.value.has(entry.number)).length)
 const selectedHere = computed(() => importable.value.filter(entry => chosen.value.has(entry.number)).length)
 const hiddenCount = computed(() => chosen.value.size - selectedHere.value)
-const hiddenText = computed(() => query.value && hiddenCount.value ? t('processing.citation.hidden', { count: hiddenCount.value }) : '')
+const hiddenText = computed(() => hiddenCount.value ? t('processing.citation.hidden', { count: hiddenCount.value }) : '')
+
+const counts = computed(() => {
+  const total: Record<Standing, number> = { known: 0, probable: 0, repeated: 0, fresh: 0 }
+  for (const entry of loaded.value?.preview.entries ?? []) total[standing(entry)] += 1
+  return total
+})
+const hasOld = computed(() => counts.value.known + counts.value.probable + counts.value.repeated > 0)
+const countsText = computed(() => {
+  if (!hasOld.value) return ''
+  return counts.value.repeated
+    ? t('processing.citation.countsRepeated', counts.value)
+    : t('processing.citation.counts', counts.value)
+})
+const withUnknownCodes = computed(() => (loaded.value?.preview.entries ?? []).filter(entry => entry.unknown_codes.length).length)
 
 const entriesList = ref<HTMLElement | null>(null)
-watch(query, () => {
+watch([query, onlyNew], () => {
   if (entriesList.value) entriesList.value.scrollTop = 0
 })
 
@@ -85,12 +104,24 @@ function dismissKeyboard(): void {
 
 // The button goes away once nothing is chosen outside the matches.
 function chooseOnlyMatches(): void {
-  chosen.value = new Set(importable.value.map(entry => entry.number))
+  chosen.value = new Set(importable.value
+    .filter(entry => standing(entry) === 'fresh' || chosen.value.has(entry.number))
+    .map(entry => entry.number))
   document.getElementById(searchId)?.focus()
 }
 
 function blocked(entry: ImportEntry): boolean {
   return entry.duplicate != null || entry.duplicate_of_entry != null || conflicts.value.has(entry.number)
+}
+
+type Standing = 'known' | 'probable' | 'repeated' | 'fresh'
+
+/** Whether an entry is new, for the counts and for the choice the review starts with. */
+function standing(entry: ImportEntry): Standing {
+  const conflict = conflicts.value.get(entry.number)
+  if (entry.duplicate || conflict?.workId) return 'known'
+  if (entry.duplicate_of_entry != null || entry.probable_of_entry != null || conflict) return 'repeated'
+  return entry.probable ? 'probable' : 'fresh'
 }
 
 /**
@@ -140,7 +171,7 @@ async function picked(event: Event): Promise<void> {
     const format = importFormat(file.name)
     const preview = await previewImport(format, text)
     loaded.value = { filename: file.name, format, text, preview }
-    chosen.value = new Set(preview.entries.filter((entry) => !blocked(entry)).map((entry) => entry.number))
+    chosen.value = new Set(preview.entries.filter((entry) => standing(entry) === 'fresh').map((entry) => entry.number))
     if (!preview.entries.length && !preview.errors.length) error.value = () => t('processing.citation.noEntries', { file: file.name })
   } catch (caught) {
     error.value = requestFailureText(caught, () => t('processing.citation.needsConnection'))
@@ -157,9 +188,9 @@ function toggle(number: number, on: boolean): void {
 }
 
 function chooseAll(on: boolean): void {
-  // Entries hidden by the search keep their choice.
+  // Entries not shown keep their choice.
   const next = new Set(chosen.value)
-  for (const entry of importable.value) {
+  for (const entry of fresh.value) {
     if (on) next.add(entry.number)
     else next.delete(entry.number)
   }
@@ -200,6 +231,7 @@ async function runImport(): Promise<void> {
 
 function close(): void {
   search.value = ''
+  onlyNew.value = false
   loaded.value = null
   chosen.value = new Set()
   conflicts.value = new Map()
@@ -225,7 +257,7 @@ function byline(entry: ImportEntry): string {
 <template>
   <section class="prks-citation-import" aria-labelledby="prks-citation-import-heading" data-citation-import>
     <div class="prks-citation-import__head">
-      <h3 id="prks-citation-import-heading" class="prks-citation-import__title">{{ t('processing.citation.title') }}</h3>
+      <h2 id="prks-citation-import-heading" class="prks-citation-import__title">{{ t('processing.citation.title') }}</h2>
       <PrksButton
         variant="secondary"
         :busy="busy === 'reading'"
@@ -260,6 +292,10 @@ function byline(entry: ImportEntry): string {
       data-citation-import-review
     >
       <p class="meta-row" data-citation-import-summary>{{ summary }}</p>
+      <p v-if="countsText" class="meta-row" data-citation-import-counts>{{ countsText }}</p>
+      <p v-if="withUnknownCodes" class="meta-row" data-citation-import-unknown>
+        {{ t('processing.citation.withUnknownCodes', { count: withUnknownCodes }) }}
+      </p>
       <ul v-if="loaded.preview.errors.length" class="prks-citation-import__errors" data-citation-import-failures>
         <li v-for="failure in loaded.preview.errors" :key="`${failure.number}-${failure.line}`" class="meta-row meta-row--error">
           {{ failureText(failure) }}
@@ -277,7 +313,7 @@ function byline(entry: ImportEntry): string {
           <PrksScopeLine :shown="results.length" :total="loaded.preview.entries.length" :filter="true" />
           <p v-if="!results.length" class="meta-row">{{ t('common.noResults') }}</p>
           <PrksButton
-            v-if="hiddenCount && importable.length"
+            v-if="hiddenCount && (fresh.length || selectedHere)"
             size="sm" variant="secondary"
             data-citation-only
             :disabled="busy !== '' || unconfirmed !== null"
@@ -285,11 +321,15 @@ function byline(entry: ImportEntry): string {
           >{{ t('processing.citation.only') }}</PrksButton>
         </div>
       </div>
-      <label v-if="importable.length > 1" class="prks-citation-import__all">
+      <label v-if="onlyNew || (hasOld && counts.fresh)" class="prks-citation-import__all">
+        <input v-model="onlyNew" type="checkbox" data-citation-import-only-new>
+        {{ t('processing.citation.onlyNew') }}
+      </label>
+      <label v-if="fresh.length > 1" class="prks-citation-import__all">
         <input
           type="checkbox"
-          :checked="selectedHere === importable.length"
-          :indeterminate="selectedHere > 0 && selectedHere < importable.length"
+          :checked="freshChosen === fresh.length"
+          :indeterminate="freshChosen > 0 && freshChosen < fresh.length"
           :disabled="busy !== '' || unconfirmed !== null"
           data-citation-import-all
           @change="chooseAll(($event.target as HTMLInputElement).checked)"
@@ -327,6 +367,15 @@ function byline(entry: ImportEntry): string {
           </I18nText>
           <span v-else-if="conflicts.get(entry.number)?.entry != null" class="meta-row" data-citation-import-duplicate>
             {{ t('processing.citation.sameAsEntry', { number: String(conflicts.get(entry.number)?.entry ?? '') }) }}
+          </span>
+          <I18nText v-else-if="entry.probable" class="meta-row" data-citation-import-duplicate keypath="processing.citation.probable">
+            <template #work><a :href="`#/works/${encodeURIComponent(entry.probable.work_id)}`">{{ entry.probable.title || t('processing.citation.aWork') }}</a></template>
+          </I18nText>
+          <span v-else-if="entry.probable_of_entry != null" class="meta-row" data-citation-import-duplicate>
+            {{ t('processing.citation.probablySameAsEntry', { number: String(entry.probable_of_entry) }) }}
+          </span>
+          <span v-if="entry.unknown_codes.length" class="meta-row" data-citation-import-codes>
+            {{ t('processing.citation.unknownCodes', { codes: entry.unknown_codes.join(', ') }) }}
           </span>
           <span v-if="entry.skipped.length" class="meta-row prks-citation-import__skipped">
             {{ t('processing.citation.notImported', { fields: entry.skipped.join(', ') }) }}
@@ -416,6 +465,9 @@ function byline(entry: ImportEntry): string {
 
 .prks-citation-import__review > .meta-row {
   margin: 0;
+}
+
+.prks-citation-import__review > .meta-row:first-child {
   font-weight: 600;
 }
 
@@ -430,8 +482,9 @@ function byline(entry: ImportEntry): string {
 }
 
 .prks-citation-import__all {
-  width: fit-content;
+  display: inline-flex;
   max-width: 100%;
+  margin-inline-end: var(--space-lg);
 }
 
 .prks-citation-import__entry:has(input:enabled):hover {

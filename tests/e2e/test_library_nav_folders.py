@@ -480,9 +480,9 @@ class LibraryNavFolderSwitcherTests(unittest.TestCase):
             }""",
             timeout=10000,
         )
-        # Sibling chip → Epistemology
+        # A row at this level → Epistemology
         page.locator(
-            '.prks-tile--main .prks-folder-nav__chip[data-prks-folder-nav-goto]',
+            '.prks-tile--main .prks-folder-nav__level [data-prks-folder-nav-goto]',
             has_text=LIBRARY_NAV_EPISTEMOLOGY,
         ).first.click()
         self.wait_folder_title(page, LIBRARY_NAV_EPISTEMOLOGY, ids["epistemology"])
@@ -502,18 +502,9 @@ class LibraryNavFolderSwitcherTests(unittest.TestCase):
         ).first.click()
         self.wait_folder_title(page, LIBRARY_NAV_PHILOSOPHY, ids["philosophy"])
         self.force_narrow_folder_layout(page)
-        # Inside chip → Ethics
-        page.wait_for_function(
-            """() => {
-                const nearby = document.querySelector(
-                    '.prks-tile--main [data-prks-role="folder-nav-nearby"]'
-                );
-                return nearby && (nearby.textContent || '').includes('Ethics');
-            }""",
-            timeout=10000,
-        )
+        # The subfolders of the page → Ethics
         page.locator(
-            '.prks-tile--main .prks-folder-nav__chip[data-prks-folder-nav-goto]',
+            '.prks-tile--main .prks-folder-tree--detail-subfolders .prks-folder-tree__link',
             has_text=LIBRARY_NAV_ETHICS,
         ).first.click()
         self.wait_folder_title(page, LIBRARY_NAV_ETHICS, ids["ethics"])
@@ -978,10 +969,10 @@ class LibraryNavFolderSwitcherTests(unittest.TestCase):
             tree = page.locator('.prks-tile--main [data-prks-folder-detail-tree-host]')
             self.assertFalse(tree.evaluate("el => !!el.closest('[inert]')"))
             parent = tree.locator(f'.prks-folder-tree__row[data-folder-id="{philosophy}"]')
-            if parent.get_attribute("aria-expanded") != "true":
+            if parent.get_by_role("treeitem").get_attribute("aria-expanded") != "true":
                 parent.locator(".prks-folder-tree__toggle").click()
             tree.locator(
-                f'.prks-folder-tree__row[data-folder-id="{philosophy}"][aria-expanded="true"]'
+                f'.prks-folder-tree__link[data-tree-row="{philosophy}"][aria-expanded="true"]'
             ).wait_for()
             child = tree.locator(f'.prks-folder-tree__link[href="#/folders/{ethics}"]')
             self.assertFalse(child.evaluate("el => !!el.closest('[inert]')"))
@@ -1260,7 +1251,7 @@ class LibraryNavFolderSwitcherTests(unittest.TestCase):
                     const phil = host.querySelector(
                         '.prks-folder-tree__row[data-folder-id="' + philosophyId + '"]'
                     );
-                    if (phil && phil.getAttribute('aria-expanded') !== 'true') {
+                    if (phil && !phil.querySelector('[aria-expanded="true"]')) {
                         const toggle = phil.querySelector('.prks-folder-tree__toggle');
                         if (toggle) toggle.click();
                     }

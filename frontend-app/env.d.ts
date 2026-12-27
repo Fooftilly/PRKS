@@ -60,6 +60,10 @@ interface PrksClassicGlobals {
   prksCanonicalConceptName: (text: string) => string
   prksNameFilterKey: (text: string) => string
   prksSameSpelling: (a: string, b: string) => boolean
+  prksNameHasWords: (name: string, query: string) => boolean
+  prksNameDistance: (name: string, query: string) => number
+  prksSimilarNames: <T>(rows: readonly T[], query: string, namesOf: (row: T) => readonly string[]) => T[]
+  prksGenerateEntityId: (prefix: string, uuid: () => string) => string
   prksSpelledFirst: <T>(rows: T[], query: string, nameOf: (row: T) => string) => T[]
   prksChangedSpan: (value: string, other: string) => { prefix: string; change: string; suffix: string }
   requestModalClose?: (reason?: string) => boolean
@@ -269,9 +273,6 @@ interface PrksClassicGlobals {
     route: import('./src/app-shell/chrome').ShellChromeRoute | null,
     originRoute?: { name?: string; canonicalHash?: string; hash?: string } | null,
   ) => string | null
-  prksReadOriginForRoute?: (
-    route: import('./src/app-shell/chrome').ShellChromeRoute | null,
-  ) => { name?: string; hash?: string; label?: string } | null
   prksNavDisclosureExpanded?: (
     which: string,
     route: import('./src/app-shell/chrome').ShellChromeRoute | null,
@@ -307,6 +308,13 @@ interface PrksClassicGlobals {
     options?: { preserveFolderWorkspace?: boolean },
   ) => void
   prksMountFolderHierarchyNav?: (ctx: unknown, folder: unknown, container: ParentNode | null) => void
+  /** `shown` is what the editor opened on; another value by now throws `changed_elsewhere` with `field` and `current`. */
+  patchFolder?: (
+    folderId: string,
+    updates: { title?: string; description?: string },
+    options: { shown: { title?: string; description?: string } },
+  ) => Promise<void>
+  prksShowFolderEdit?: (folderId: string, title?: string) => Promise<void>
   prksDeleteFolderFromDetail?: (folderId: string, still?: () => boolean) => Promise<void>
   prksOpenNewFolderFromDetail?: (folder: Record<string, unknown>, opener?: HTMLElement) => void
   prksOpenNewGroupModalFromGroupsPage?: (owner?: object) => void
@@ -431,6 +439,8 @@ interface PrksClassicGlobals {
   prksReleaseLazyWorkThumbs?: (root: ParentNode | null) => void
   /** `returnFocus` names the opener when it no longer holds focus (a busy button). */
   openModal?: (id: string, options?: { returnFocus?: HTMLElement | null; personId?: string }) => void
+  /** Shows the sign-in dialog again on a page whose session ended. */
+  prksOpenSignIn?: () => void
   __prksFolderDashboardState?: {
     vueOwned?: boolean
     container?: HTMLElement | null
@@ -536,7 +546,6 @@ interface PrksClassicGlobals {
   prksWorkPrivateNoteConflictDiscarded?: (op: unknown) => void
   /** True when the account is a Reader of the Library (`browser-scope.js`). */
   prksLibraryReadOnly?: () => boolean
-  prksForEachLiveTabContext?: (fn: (ctx: unknown) => void) => void
   prksRenderTabRoute?: (ctx: unknown, hash: string, options?: { leaveApproved?: boolean; internalRefresh?: boolean }) => Promise<unknown>
   prksApplyPdfAnnotationCapability?: (ctx: unknown, runtime: unknown) => Promise<unknown>
   prksRefusedEdit?: (op: unknown) => boolean
@@ -739,7 +748,9 @@ interface PrksClassicGlobals {
   prksBuildWikiWorkMap?: unknown
   prksCapturedWorkPanelStill?: (pending: import('./src/features/create-forms/folder-effects').PendingAttach | null | undefined) => boolean
   prksCloseAnnotationDrawer?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner) => boolean
-  prksConfirmCreateAnotherPerson?: (name: string, stillApplies?: () => boolean) => Promise<boolean>
+  prksConfirmCreateAnotherPerson?: (
+    name: string, stillApplies?: () => boolean, openExisting?: (personId: string) => void,
+  ) => Promise<boolean>
   prksConfirmDialog?: (options: import('./src/modal/types').ModalConfirmOptions & { title: string; message: string; confirmLabel: string; danger: boolean }) => Promise<boolean>
   prksConfirmUnsavedRouteLeave?: (options: { message: string }) => Promise<boolean> | boolean
   prksCopyTextToClipboard?: (text: string) => Promise<void>
@@ -779,7 +790,7 @@ interface PrksClassicGlobals {
   prksGetTabContext?: unknown
   prksHasPendingWorkAnnotationSync?: (ctx?: import('./src/features/work/pdf-adapter').WorkPdfOwner) => boolean
   prksIsAbortError?: unknown
-  prksIsSmallScreen?: unknown
+  prksIsSmallScreen?: () => boolean
   prksLayoutAnnotationDrawer?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner) => boolean
   prksLibraryEpochHeaders?: () => Promise<Record<string, string>>
   /** Captured when opening Link file, before the role form reads its catalogues. */
@@ -818,16 +829,14 @@ interface PrksClassicGlobals {
   prksPersonGroupSaveMessage?: (error: unknown, action: string) => string
   prksPresentVueRoute?: unknown
   prksPreviewAnnotationDrawerWidth?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner, width: number) => boolean
-  prksQuickCreatePersonForSearchField?: (
-    typedName: string,
-    searchInputId: string,
-    hiddenInputId: string,
-    aboutText: string,
-    options: { stillApplies: () => boolean },
-  ) => Promise<unknown>
   prksReadRoleCreditName?: (prefix: string) => string
   prksRefreshFolderPrivateNotesRecovery?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['refresh']
   prksRefreshPendingWorkNotes?: () => Promise<unknown>
+  prksForEachLiveTabContext?: (visit: (ctx: import('./src/features/work/notes-freshness').NoteOwner) => void) => void
+  prksPendingWorkNoteRows?: (workId: string, kind: import('./src/features/work/notes-freshness').NoteKind) => unknown[]
+  prksWorkNoteObserved?: (ctx: import('./src/features/work/notes-freshness').NoteOwner, kind: import('./src/features/work/notes-freshness').NoteKind) => import('./src/features/work/notes-freshness').NoteBase | null
+  prksTakeNewerResearchNote?: (ctx: import('./src/features/work/notes-freshness').NoteOwner, workId: string, base: import('./src/features/work/notes-freshness').NoteBase) => void
+  prksTakeNewerReminders?: (ctx: import('./src/features/work/notes-freshness').NoteOwner, workId: string, base: import('./src/features/work/notes-freshness').NoteBase) => void
   prksRefreshPendingWorkSources?: unknown
   prksRefreshResearchNotesRecovery?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['refresh']
   prksRefreshRoleCreditPicker?: (prefix: string, person: import('./src/features/create-forms/new-file/runtime').PersonRow | null) => void
@@ -846,6 +855,7 @@ interface PrksClassicGlobals {
     selfId: null,
     stillOwns?: () => boolean,
   ) => Promise<string | undefined>
+  prksDestroyWorkNotesEditor?: unknown
   prksRepaintPdfAnnotationSyncStatus?: unknown
   prksResolveRoleCreditNameForLink?: (prefix: string, personId: string, searchInputId: string) => string
   prksRestoreAnnotationDrawerWidth?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner) => boolean
@@ -940,6 +950,8 @@ interface PrksVueGlobals {
   prksHoldSettingsClose?: (close: () => void) => boolean
   /** Set by the Settings surface. ui.js calls it when the dialogs close. */
   prksSettingsClosed?: () => void
+  /** Unsaved Passage titles of a pane, for the copy that the sign-in dialog offers. */
+  prksChangedPassageTitles?: (pane: unknown) => string[]
   prksLibraryFilterStoredNames?: () => { keys: string[] }
   prksVueAcceptWorkMetadataField?: (ctx: object, field: string, value: unknown, replace?: boolean) => boolean
   prksVuePresentRoute?: (request: unknown) => boolean
@@ -979,6 +991,9 @@ interface PrksVueGlobals {
   prksCitations?: import('./src/features/citations/session').CitationsBridge
   prksVueApplyShellChrome?: (snapshot: import('./src/app-shell/chrome').ShellChromeSnapshot) => void
   __prksWorkspaceShellOwned?: boolean
+  /** The topmost dialog, menu or covering panel, and its close, for the browser's Back (`src/app-shell/top-layer.ts`). */
+  prksTopLayer?: () => HTMLElement | null
+  prksCloseTopLayer?: () => void
   openPersonProfileTemplateModal?: () => void
   prksMountWorkDetail?: (
     ctx: import('./src/features/work/session').WorkDetailPresentOwner,
@@ -1028,6 +1043,7 @@ interface PrksVueGlobals {
   prksSyncPageLeave?: (key: string, dirty: boolean, stillDirty: () => boolean) => void
   prksReleasePageLeave?: (key: string) => void
   prksReleasePageLeaveTab?: (tabId: string) => void
+  prksTabHasUnsavedEdit?: (tabId: string) => boolean
   /** Done of a Playlist with unsaved fields (`src/features/playlists/leave.ts`): saves them and answers true. */
   prksSavePlaylistEditForm?: (ctx: unknown) => boolean
   prksVueSyncWorkMetadataLeaveGuard?: (ctx: import('./src/features/work/metadata-session').WorkMetadataOwner | null | undefined) => void

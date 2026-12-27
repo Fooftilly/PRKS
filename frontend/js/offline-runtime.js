@@ -2854,6 +2854,37 @@
                 return true;
             }
 
+            /** The cached details of the parent and the subfolders also hold this Folder's title.
+             * @param {string} id
+             * @param {string} title
+             * @param {number} ackRevision
+             * @param {PrksSyncOperation} op
+             */
+            async function patchFolderTitleInRelatives(id, title, ackRevision, op) {
+                const db = requireStore();
+                if (typeof db.getEntitiesByKind !== 'function') return true;
+                const cached = await db.getEntitiesByKind('folder').catch(function () { return null; });
+                if (!cached) return false;
+                /** @param {unknown} row */
+                const isStale = row => isRow(row) && row.id === id && row.title !== title;
+                /** @param {unknown} row */
+                const named = row => (isStale(row) ? Object.assign({}, row, { title: title }) : row);
+                /** @param {PrksRecord} folder */
+                const agrees = folder => !isStale(folder.parent) &&
+                    !(Array.isArray(folder.children) && folder.children.some(isStale));
+                for (const row of cached) {
+                    const folder = row && row.value;
+                    if (!isRow(folder) || typeof folder.id !== 'string' || agrees(folder)) continue;
+                    if (!await patchProvenEntity('folder', folder.id, ackRevision, op, agrees,
+                        function (held) {
+                            const next = Object.assign({}, held, { parent: named(held.parent) });
+                            if (Array.isArray(held.children)) next.children = held.children.map(named);
+                            return next;
+                        })) return false;
+                }
+                return true;
+            }
+
             /** One Folder field the server has applied.
              * @param {PrksRevisioned<PrksFolderAck>} result
              * @param {PrksSyncOperation} op
@@ -2934,6 +2965,7 @@
                             return next;
                         })) return false;
                 }
+                if (field === 'title' && !await patchFolderTitleInRelatives(id, String(value), ackRevision, op)) return false;
                 /* A cached Work detail embeds `folder_title`, and so does every
                  * card that names a file's folder. The answer NAMES the members
                  * rather than making this device guess, so exactly those Works

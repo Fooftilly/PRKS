@@ -29,7 +29,10 @@
  *   - 'same'         the session is still this scope.
  *   - 'signed_out'   no session (401 or similar): the session expired. Sync
  *                    holds; rows stay, and the same account signing in again
- *                    resumes this page.
+ *                    resumes this page. The page emits `{ type: 'signed-out' }`
+ *                    once, and `{ type: 'signed-in', lastAnswerAt }` when a later
+ *                    read finds this account again; what the page asked for
+ *                    after `lastAnswerAt` was refused. `signedOut()` tells which it is.
  *   - 'logged_out'   this account signed out explicitly (`signOut()`, in
  *                    this tab or another). The page's scope is retired.
  *   - 'changed'      another account signed in here. The page's scope is
@@ -801,6 +804,12 @@
         let role = null;
         let retired = false;
         let retiredReason = null;
+        // The session of the bound account ended, and nobody chose to sign out.
+        let sessionEnded = false;
+        // When the server last answered this page as signed in, and that time for the session that ended.
+        let answeredAt = 0;
+        let endedAfter = 0;
+        let accountLogin = '';
         // Each session read is numbered; only a read newer than the last one
         // recorded may change the record.
         let readSeq = 0;
@@ -879,7 +888,8 @@
                             ? body.auth_mode : null;
                         return scope && epoch
                             ? { kind: 'session', scope: scope, epoch: epoch, content: content, authMode: mode,
-                                role: roleOf(body.library.role) }
+                                role: roleOf(body.library.role),
+                                login: typeof body.user.login === 'string' ? body.user.login : '' }
                             : { kind: 'none', scope: null };
                     }, function () {
                         return { kind: 'none', scope: null };
@@ -947,6 +957,7 @@
                 libraryContent = bound && found.content ? found.content : null;
                 authMode = bound && found.authMode ? found.authMode : null;
                 role = bound && found.role ? found.role : null;
+                accountLogin = bound && found.login ? found.login : '';
                 if (pageEpoch && (!latestEpoch || compareEpochs(pageEpoch, latestEpoch) > 0)) latestEpoch = pageEpoch;
                 announce();
                 return bound;
@@ -991,6 +1002,7 @@
         let hinting = null;
         function noteEpoch(value) {
             const epoch = epochOf(value);
+            if (epoch) answeredAt = now();
             if (!epoch || retired || !bound || hinting) return;
             if (latestEpoch && compareEpochs(epoch, latestEpoch) <= 0) return;
             hinting = verify().catch(function () { return null; }).then(function () { hinting = null; });
@@ -1029,7 +1041,11 @@
                         // Expired, or signed out on purpose? Only an explicit
                         // sign-out of this scope retires the page.
                         return pointer.loggedOut(scope).catch(function () { return false; }).then(function (out) {
-                            if (!out) return 'signed_out';
+                            if (retired) return retiredReason;
+                            if (!out) {
+                                if (answer.signedOut) noteSessionEnded(true);
+                                return 'signed_out';
+                            }
                             retire('logged_out');
                             return retiredReason;
                         });
@@ -1039,17 +1055,36 @@
                         // A page bound offline learns the content from its
                         // first confirmed answer, without a reload.
                         if (answer.content) libraryContent = answer.content;
+                        if (answer.login) accountLogin = answer.login;
                         if (answer.authMode && answer.authMode !== authMode) {
                             authMode = answer.authMode;
                             emit({ type: 'auth-mode', authMode: authMode });
                         }
                         changeRole(answer.role);
+                        noteSessionEnded(false);
                         return 'same';
                     }
                     retire('changed');
                     return retiredReason;
                 });
             });
+        }
+
+        function noteSessionEnded(ended) {
+            if (sessionEnded === ended) return;
+            sessionEnded = ended;
+            if (ended) endedAfter = answeredAt;
+            emit(ended ? { type: 'signed-out' } : { type: 'signed-in', lastAnswerAt: endedAfter });
+        }
+
+        /**
+         * Some answer was a 401. It can also be a refused password or passkey,
+         * so it only prompts a session read, which decides.
+         */
+        let checkingSession = null;
+        function noteUnauthorized() {
+            if (!bound || retired || sessionEnded || checkingSession) return;
+            checkingSession = verify().catch(function () { return null; }).then(function () { checkingSession = null; });
         }
 
         function retire(reason) {
@@ -1158,8 +1193,11 @@
         }
 
         function onChannelMessage(data) {
-            if (!data || data.type !== 'logged_out' || !bound || retired) return;
-            if (data.key === bound.key) retire('logged_out');
+            if (!data || retired) return;
+            if (data.type === 'signed_in') {
+                if (sessionEnded) void verify();
+                else if (signedOutAtStart && !bound) emit({ type: 'signed-in' });
+            } else if (data.type === 'logged_out' && bound && data.key === bound.key) retire('logged_out');
         }
         if (channel) {
             channel.onmessage = function (event) { onChannelMessage(event && event.data); };
@@ -1198,14 +1236,18 @@
         }
 
         /**
-         * For a page about to reload after a sign-in: records the device
-         * choice, then one session read, recorded, so the reload names its
+         * After a sign-in: records the device
+         * choice, then one session read, recorded, so a reload names its
          * stores for the account that signed in (`prksLastConfirmedScopeKey()`).
          * `choice.signedIn` is the sign-in answer's body. The choice is
          * recorded for the account its `session` names, whatever the session
          * read finds. Without a named account, a shared choice is held for the
          * next confirmed start and a trusted one records nothing, so the
-         * account counts as shared. Never rejects.
+         * account counts as shared. The other pages of this browser that wait
+         * for a sign-in learn of it. When the answer names another account
+         * than this page, the page retires, also when the session read did not
+         * answer. Resolves whether the answer names the page's account. Never
+         * rejects.
          */
         function confirmSession(choice) {
             const trusted = !!choice && choice.trusted === true;
@@ -1220,7 +1262,15 @@
             };
             return recorded.then(function () { return true; }, function () { return false; }).then(function (saved) {
                 return readSession().then(function () { copyChoice(saved); }, function () { copyChoice(saved); });
-            }).then(function () {}, function () {});
+            }).then(function () {}, function () {}).then(function () {
+                if (!channel) return;
+                try { channel.postMessage({ type: 'signed_in' }); } catch (_e) { /* the others look on their next focus */ }
+            }).then(resolve).then(function (own) {
+                if (!own || !signedIn) return false;
+                if (sameScope(signedIn, own)) return true;
+                retire('changed');
+                return false;
+            }, function () { return false; });
         }
 
         return {
@@ -1231,6 +1281,10 @@
             signOut: signOut,
             /** True once `resolve()` found nobody signed in (its session read answered 401). */
             needsSignIn: function () { return signedOutAtStart && !bound && !retired; },
+            /** The session of this page's account ended: PRKS asks for a sign-in and keeps the page. */
+            signedOut: function () { return sessionEnded && !retired; },
+            /** The login of this page's account; empty when no session read named it. */
+            login: function () { return retired ? '' : accountLogin; },
             dbName: dbName,
             current: function () { return retired ? null : bound; },
             pageEpoch: function () { return retired ? null : pageEpoch; },
@@ -1256,6 +1310,7 @@
             latestEpoch: function () { return retired ? null : latestEpoch; },
             noteEpoch: noteEpoch,
             noteRefusal: noteRefusal,
+            noteUnauthorized: noteUnauthorized,
             isRetired: function () { return retired; },
             /** True while the page bound nothing because the server did not answer its first session read. */
             awaitingServer: function () { return awaitingServer && !retired; },

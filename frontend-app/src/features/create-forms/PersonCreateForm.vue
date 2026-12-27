@@ -103,10 +103,10 @@ async function onSave(): Promise<void> {
     },
     readPayload,
     createPerson: createPersonDurably,
-    confirmCreate: async (person, stillApplies) => {
+    confirmCreate: async (person, stillApplies, openExisting) => {
       const confirm = window.prksConfirmCreateAnotherPerson
       return typeof confirm === 'function'
-        ? confirm(`${person.first_name} ${person.last_name}`.trim(), stillApplies)
+        ? confirm(`${person.first_name} ${person.last_name}`.trim(), stillApplies, openExisting)
         : true
     },
     alert: async (message, title) => {

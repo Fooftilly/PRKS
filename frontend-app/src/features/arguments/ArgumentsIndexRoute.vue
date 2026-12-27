@@ -105,7 +105,7 @@ function onCreate(kind: ArgumentKind): void {
   <div ref="rootEl" class="prks-research-directory" data-prks-arguments-index-view>
     <template v-if="unavailable">
       <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">{{ t('arguments.index.unavailable') }}</h2>
+        <h1 class="prks-page-title">{{ t('arguments.index.unavailable') }}</h1>
       </div>
       <PrksInlineMessage data-prks-role="offline-unavailable">
         {{ t('common.offline.listNotCached') }}
@@ -114,10 +114,10 @@ function onCreate(kind: ArgumentKind): void {
     <template v-else>
       <div class="prks-page-header page-header prks-directory-header">
         <div class="page-header__title-row">
-          <h2 class="prks-page-title">
+          <h1 class="prks-page-title">
             <span ref="titleIconHost" aria-hidden="true"></span>
             {{ t('arguments.index.title') }}
-          </h2>
+          </h1>
           <PrksScopeLine v-if="showToolbar" v-bind="scopeLine" />
         </div>
         <div class="page-header__actions">

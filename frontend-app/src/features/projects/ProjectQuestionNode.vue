@@ -214,7 +214,7 @@ async function save(): Promise<void> {
           <span class="prks-summary-sep" aria-hidden="true"> · </span>
           <span data-prks-role="project-question-state">{{ questionStateLabel(question.state) }}</span>
         </p>
-        <h4 :id="headingId" class="prks-project-question__statement">{{ question.statement }}</h4>
+        <h3 :id="headingId" class="prks-project-question__statement">{{ question.statement }}</h3>
       </div>
       <div v-if="!open" ref="actionsEl" class="prks-project-question__actions">
         <template v-if="ordering && siblings.length > 1">

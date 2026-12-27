@@ -392,7 +392,7 @@ class LongPageScrollTests(unittest.TestCase):
             return page.evaluate("""() => Math.min(...['main', 'secondary'].map((pane) => {
                 const body = document.querySelector(`.prks-tile--${pane} .prks-tile__body`);
                 const left = body.getBoundingClientRect().left;
-                const text = [...body.querySelectorAll('h2, h3, a, button')]
+                const text = [...body.querySelectorAll('h1, h2, h3, a, button')]
                     .map((node) => node.getBoundingClientRect()).filter((box) => box.width > 0);
                 return Math.min(...text.map((box) => box.left - left));
             }))""")
@@ -445,7 +445,7 @@ class RecordPageHeaderTests(unittest.TestCase):
         ]
         measure = """() => {
             const arrow = document.querySelector('.prks-tile--main .page-header > .prks-nav-back');
-            const title = arrow.parentElement.querySelector('h2');
+            const title = arrow.parentElement.querySelector('h1');
             const text = document.createTreeWalker(title, NodeFilter.SHOW_TEXT, node =>
                 node.data.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP).nextNode();
             const first = document.createRange();
@@ -479,7 +479,7 @@ class RecordPageHeaderTests(unittest.TestCase):
                     page.evaluate("route => prksNavigate(route)", "#/" + route)
                     header = page.locator(".prks-tile--main .prks-record-header")
                     header.locator(".page-header__actions").wait_for()
-                    name = header.locator("h2").bounding_box()
+                    name = header.locator("h1").bounding_box()
                     actions = header.locator(".page-header__actions").bounding_box()
                     row = header.bounding_box()
                     assert name is not None and actions is not None and row is not None
@@ -492,15 +492,16 @@ class RecordPageHeaderTests(unittest.TestCase):
             page.set_viewport_size({"width": width, "height": height})
             with self.subTest(width=width):
                 page.evaluate("id => prksNavigate('#/works/' + id)", ids["work_a"])
-                label = page.locator(
-                    ".prks-tile--main .work-workspace--notes-collapsed .work-annotation-sync-status--saved "
-                    ".work-annotation-sync-status__label")
-                label.wait_for()
-                self.assertEqual(label.text_content(), "PDF annotations saved")
-                shown = label.evaluate("""el => ({
-                    text: getComputedStyle(el, '::after').content, fits: el.scrollWidth <= el.clientWidth,
-                    end: el.getBoundingClientRect().right,
-                    rowEnd: el.closest('.work-notes-pane-header').getBoundingClientRect().right })""")
+                # The status is painted again while the PDF settles, so one read finds and measures it.
+                shown = page.wait_for_function("""selector => {
+                    const el = document.querySelector(selector);
+                    return el && el.getClientRects().length && {
+                        name: el.textContent, text: getComputedStyle(el, '::after').content,
+                        fits: el.scrollWidth <= el.clientWidth, end: el.getBoundingClientRect().right,
+                        rowEnd: el.closest('.work-notes-pane-header').getBoundingClientRect().right };
+                }""", arg=".prks-tile--main .work-workspace--notes-collapsed .work-annotation-sync-status--saved "
+                          ".work-annotation-sync-status__label").json_value()
+                self.assertEqual(shown["name"], "PDF annotations saved")
                 self.assertIn('"Saved"', shown["text"])
                 self.assertTrue(shown["fits"])
                 self.assertLessEqual(shown["end"], shown["rowEnd"])

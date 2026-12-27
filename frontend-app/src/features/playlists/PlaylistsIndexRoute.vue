@@ -55,7 +55,7 @@ function activateRouteLink(event: KeyboardEvent): void {
   <div data-prks-playlists-index-view>
     <template v-if="unavailable">
       <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">{{ t('playlists.index.unavailable') }}</h2>
+        <h1 class="prks-page-title">{{ t('playlists.index.unavailable') }}</h1>
       </div>
       <PrksInlineMessage data-prks-role="offline-unavailable">
         {{ t('common.offline.itemUnavailable') }}
@@ -64,7 +64,7 @@ function activateRouteLink(event: KeyboardEvent): void {
     <div v-else class="playlists-page">
       <div class="prks-page-header page-header prks-directory-header">
         <div class="page-header__title-row">
-          <h2 class="prks-page-title"><PrksIcon name="clapperboard" size="nav" />{{ t('playlists.index.title') }}</h2>
+          <h1 class="prks-page-title"><PrksIcon name="clapperboard" size="nav" />{{ t('playlists.index.title') }}</h1>
           <PrksScopeLine v-if="items.length" :shown="results.matches.length" :total="items.length" :filter="results.needle" />
         </div>
         <PrksButton

@@ -122,9 +122,9 @@ class PersonGroupsOfflineTests(unittest.TestCase):
         self.assertTrue(parent.locator('button').evaluate(
             "el => el.offsetHeight >= 44 && el.offsetWidth >= 44"))
         parent.locator('button').click()
-        self.assertEqual(parent.get_attribute('aria-expanded'), 'true')
+        self.assertEqual(parent.get_by_role('treeitem').get_attribute('aria-expanded'), 'true')
         parent.locator('button').click()
-        self.assertEqual(parent.get_attribute('aria-expanded'), 'false')
+        self.assertEqual(parent.get_by_role('treeitem').get_attribute('aria-expanded'), 'false')
         page.locator('#prks-group-library-search').fill('Child Branch')
         page.wait_for_selector('.prks-group-tree__row--match')
         o._wait_content_contains(page, 'Parent Branch')
@@ -865,7 +865,7 @@ class PersonGroupsOfflineTests(unittest.TestCase):
         ids = server.ids
         self.cache(page, ids)
         before = self.generations(page)
-        page.evaluate("async () => { await prksQuickCreatePersonForSearchField('New Person','','',''); }")
+        page.evaluate("async () => { await prksCreatePersonDurably({ first_name: 'New', last_name: 'Person' }); }")
         # Creating a Person is durable-first now, so it RECONCILES rather than
         # invalidating: discarding the cached People index would make every
         # Person the user can already see vanish until the next successful

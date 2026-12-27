@@ -257,7 +257,7 @@ class StartupReadinessProfileTests(unittest.TestCase):
         )
         self.assertEqual(
             page.wait_for_selector.call_args_list,
-            [mock.call("#sidebar"), mock.call(".prks-folder-library")],
+            [mock.call("#sidebar", state="attached"), mock.call(".prks-folder-library")],
         )
         page.wait_for_function.assert_called_once_with(
             "() => location.hash === '#/folders'"

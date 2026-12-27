@@ -84,9 +84,6 @@ watch(() => active.value?.id, () => {
   if (!list || !row) return
   const bounds = list.getBoundingClientRect()
   const rect = row.getBoundingClientRect()
-  if (rect.left < bounds.left || rect.right > bounds.left + list.clientWidth) {
-    list.scrollLeft += rect.left - bounds.left
-  }
   if (rect.top < bounds.top) list.scrollTop += rect.top - bounds.top
   else if (rect.bottom > bounds.top + list.clientHeight) list.scrollTop += rect.bottom - bounds.top - list.clientHeight
 }, { flush: 'post' })
@@ -237,7 +234,7 @@ onMounted(() => {
       @drop="dropped"
     >
       <div class="prks-page-header page-header prks-processing-head">
-        <h2 ref="heading" class="prks-page-title" tabindex="-1" data-processing-heading>{{ t('processing.queue.title') }}</h2>
+        <h1 ref="heading" class="prks-page-title" tabindex="-1" data-processing-heading>{{ t('processing.queue.title') }}</h1>
         <div class="page-header__actions">
           <PrksButton icon="refresh-cw" :compact-label="t('common.action.refresh')" :busy="state.loading" :busy-label="t('common.status.loading')" data-processing-refresh @click="queue.load()" />
           <PrksButton ref="uploadButton" data-prks-edit icon="upload" variant="primary" :compact-label="t('processing.queue.upload')" :busy="state.uploading > 0" :busy-label="t('common.status.uploading')" data-processing-upload @click="pick" />
@@ -266,7 +263,7 @@ onMounted(() => {
     />
     <div v-if="state.items.length" v-show="!finder" ref="batchBar" class="prks-processing-batch" tabindex="-1">
       <strong>{{ t('processing.queueLabel') }}<template v-if="state.items.length === 1"> · {{ state.items.length }}</template></strong>
-      <label class="meta-row" data-prks-edit>
+      <label v-if="state.items.length > 1" class="meta-row" data-prks-edit>
         <input type="checkbox" :checked="allSelected" :indeterminate="selectedCount > 0 && !allSelected" :disabled="queue.batchPending || !selectable.length" data-processing-select-all @change="selectAll(($event.target as HTMLInputElement).checked)">
         {{ t('processing.queue.selectAll') }}
       </label>
@@ -330,7 +327,7 @@ onMounted(() => {
           :recent-folder="recentFolder"
           @folder-picked="recentFolder = $event"
           :doc-types="docTypes"
-          :selected="state.selected.has(item.id)"
+          :selected="state.items.length === 1 ? state.selected.has(item.id) : null"
           :active="item === active"
           :action="state.busy.get(item.id)"
           :batch-pending="queue.batchPending"
@@ -461,12 +458,11 @@ onMounted(() => {
   }
   .prks-processing-batch .processing-review__steps { margin-inline-start: auto; }
   .processing-review__queue {
-    display: flex;
     flex: 1 0 100%;
-    max-height: 8rem;
-    scroll-snap-type: x proximity;
+    /* Three rows and a part of the next, so that a longer queue shows that it scrolls. */
+    max-height: 10rem;
+    border-top: 1px solid var(--border);
   }
-  .processing-review__row { flex: 0 0 min(80%, 16rem); scroll-snap-align: start; }
   .processing-review > .list-view { flex-basis: 100%; }
 }
 

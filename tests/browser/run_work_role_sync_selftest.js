@@ -442,6 +442,18 @@ async function creationDependency() {
     assert.deepEqual(role.depends_on, [created.op_id],
         'the link depends on the creation that gives its Person an identity');
 
+    // A Person typed into the link form is created in the link's own transaction.
+    const typed = { id: 'P-' + 'b'.repeat(32), first_name: 'Nora', last_name: 'Novel' };
+    const linkTyped = roleType => store.saveWorkPersonRole('W-3',
+        { person_id: typed.id, role_type: roleType, state: '' }, { state: null, revision: 0 }, null, typed);
+    await assert.rejects(() => linkTyped(' '));
+    const people = async () => (await store.listOperations()).filter(row => row.operation === 'CREATE_PERSON');
+    assert.equal((await people()).length, 1, 'a refused link leaves no Person');
+    const linked = await linkTyped('Author');
+    const nora = (await people()).find(row => row.entity_id === typed.id);
+    assert.deepEqual([nora.payload.first_name, nora.payload.last_name], ['Nora', 'Novel']);
+    assert.deepEqual(linked.depends_on, [nora.op_id]);
+
     // A Person the server already knows needs no prerequisite at all.
     const existing = await store.saveWorkPersonRole('W-1',
         { person_id: 'P-' + 'a'.repeat(32), role_type: 'Editor', state: '' },

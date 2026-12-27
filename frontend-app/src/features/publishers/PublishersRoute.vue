@@ -247,7 +247,7 @@ onUnmounted(() => {
   <div ref="rootEl" class="tags-page publishers-page" data-prks-publishers-page>
     <div class="prks-page-header page-header publishers-page__header">
       <div class="page-header__title-row">
-        <h2 class="prks-page-title"><PrksIcon name="building-2" size="nav" />{{ t('publishers.title') }}</h2>
+        <h1 class="prks-page-title"><PrksIcon name="building-2" size="nav" />{{ t('publishers.title') }}</h1>
         <DirectoryAliasScope v-if="loaded"
           v-model="aliasesOnly"
           :available="!!aliased.length"
@@ -367,7 +367,7 @@ onUnmounted(() => {
         tabindex="-1"
       >
         <div class="modal-header">
-          <h3 id="publishers-page-alias-heading">{{ t('publishers.editTitle') }}</h3>
+          <h2 id="publishers-page-alias-heading">{{ t('publishers.editTitle') }}</h2>
           <PrksIconButton
             id="publishers-page-alias-modal-close"
             class="close-btn"

@@ -42,9 +42,20 @@
         const t = root.prksI18n.t;
         if (op.status === 'conflict') return t('sync.status.conflict');
         if (op.status === 'syncing') return t('sync.status.syncing');
-        if (op.last_error) return t('sync.status.failed');
-        return root.prksOfflineRuntimeState() === 'online' ? t('sync.status.waiting') : t('sync.status.offline');
+        return unsentStatus([op]);
     }
+
+    /** Why changes that wait on this device were not sent yet. */
+    function unsentStatus(ops) {
+        const t = root.prksI18n.t;
+        const online = root.prksOfflineRuntimeState() === 'online';
+        const scope = root.prksBrowserScope;
+        // The queue notes a missing session as an error of the change it held.
+        if (online && scope && typeof scope.signedOut === 'function' && scope.signedOut()) return t('sync.status.signedOut');
+        if (ops.some(op => op.last_error)) return t('sync.status.failed');
+        return online ? t('sync.status.waiting') : t('sync.status.offline');
+    }
+    root.prksUnsentStatus = unsentStatus;
 
     const DELETION_KEYS = {
         folder: ['sync.op.deleteFolder', 'sync.op.deleteFolderUnnamed'],
@@ -486,6 +497,97 @@
         if (typeof payload.text === 'string') return payload.text;
         return describe(op) + '\n' + JSON.stringify(payload, null, 2);
     }
+
+    const typedFields = new WeakSet();
+    /* Fields that save what is typed, so they do not tell what is unsent; their owners do (`editorDrafts`). */
+    const SAVING_FIELDS = '.prks-private-notes-input, [data-prks-role="research-notes-editor"], .prks-work-passages,'
+        + ' [data-prks-draft-saved], #settings-modal';
+    const TYPED_FIELDS = 'textarea, input:not([type]), input[type=text], input[type=url], input[type=number]';
+    root.document?.addEventListener('input', event => {
+        if (event.target instanceof Element && event.target.matches(TYPED_FIELDS)
+            && !event.target.closest('#prks-sign-in, [role=search], [role=toolbar], .prks-name-filter')) typedFields.add(event.target);
+    }, true);
+
+    /** What an editor that keeps its text outside its fields holds and has not saved, also in a tab behind this one. */
+    function editorDrafts() {
+        const values = [];
+        const changed = (draft, saved) => {
+            for (const name of Object.keys(draft && saved ? saved : {})) {
+                const value = String(draft[name] ?? '').trim();
+                if (value && value !== String(saved[name] ?? '').trim()) values.push(value);
+            }
+        };
+        root.prksForEachLiveTabContext?.(ctx => {
+            const ui = ctx.ui;
+            if (ui?.workDetailsMode === 'metadata') changed(ui.workMetaDraft, ui.workMetaBaseline);
+            if (ui?.personDetailEditing) changed(ui.personProfileDraft, ui.personProfileDraft?.fieldBaseline);
+            values.push(...(root.prksChangedPassageTitles?.(ctx) || []));
+        });
+        return values;
+    }
+
+    /** Text the browser keeps for editors that did not save it: of this page, its hidden tabs and earlier pages. */
+    async function keptDrafts() {
+        const parts = [];
+        try {
+            const recovery = root.prksEditorRecovery?.runtime?.();
+            if (!recovery) return parts;
+            await recovery.start();
+            await Promise.all(recovery.writers.writers().map(writer => writer.flush().catch(() => undefined)));
+            for (const record of await recovery.store.listAll()) {
+                const row = record.status === 'discarded' ? null : await recovery.store.getBody(record.draftId);
+                if (!row) continue;
+                if (record.kind !== 'project-record') {
+                    parts.push({ text: row.body });
+                    continue;
+                }
+                const { changes, fields } = JSON.parse(row.body);
+                const typed = new Set(Object.values(changes).map(value => value.trim()));
+                parts.push(...fields.filter(field => typed.has(field.value.trim())).map(field => ({ label: field.label, text: field.value })));
+            }
+        } catch (_) {
+            // Recovery storage is not available: the open editors above still give their text.
+        }
+        return parts;
+    }
+
+    /** Everything written here that the server does not have, as plain text, for a user who cannot sign in. */
+    root.prksUnsentText = async () => {
+        const parts = [];
+        const store = root.prksSync && root.prksSync.store;
+        // What a restore of the Library took out of the queue exists only here too.
+        const restored = store && typeof store.listRestored === 'function' ? await store.listRestored() : [];
+        const operations = restored.concat(store ? await store.listOperations() : []);
+        for (const op of operations) {
+            if (op.status === 'acknowledged' || op.operation === 'MARK_WORK_OPENED') continue;
+            const text = copyableText(op);
+            const label = reviewLabel(op);
+            parts.push(label ? label + '\n' + text : text);
+        }
+        // Text in a form that is still open was never queued.
+        const listed = new Set(parts.flatMap(part => [part.trim(), part.slice(part.indexOf('\n') + 1).trim()]));
+        document.querySelectorAll(TYPED_FIELDS).forEach(field => {
+            const text = field.value.trim();
+            if (!text || !typedFields.has(field) || field.readOnly || field.closest(SAVING_FIELDS)
+                || !field.checkVisibility() || listed.has(text)) return;
+            const label = field.labels && field.labels[0] && field.labels[0].textContent.trim();
+            parts.push(label ? label + '\n' + text : text);
+            listed.add(text);
+        });
+        const notes = root.prksUnsavedResearchNotes ? root.prksUnsavedResearchNotes() : [];
+        const reminders = root.prksUnsavedReminders ? root.prksUnsavedReminders() : [];
+        for (const text of editorDrafts().concat(notes, reminders)) {
+            if (!text.trim() || listed.has(text.trim())) continue;
+            parts.push(text);
+            listed.add(text.trim());
+        }
+        for (const { label, text } of await keptDrafts()) {
+            if (!text.trim() || listed.has(text.trim())) continue;
+            parts.push(label ? label + '\n' + text : text);
+            listed.add(text.trim());
+        }
+        return parts.join('\n\n');
+    };
 
     /*
      * Changes made before this Library was restored on the server (§10.4).

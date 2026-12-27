@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
+import { useTreeTabStop } from '../../components/tree-keys'
 import FolderIcon from './FolderIcon.vue'
 import type { FolderTreeNode } from './tree'
 
@@ -8,10 +9,14 @@ const props = withDefaults(
     node: FolderTreeNode
     filtering?: boolean
     role?: 'treeitem' | 'listitem'
+    position?: number
+    setSize?: number
   }>(),
   {
     filtering: false,
     role: 'treeitem',
+    position: 1,
+    setSize: 1,
   },
 )
 
@@ -30,6 +35,7 @@ function onToggle(event: Event): void {
 }
 
 const treeItem = props.role === 'treeitem'
+const tabStop = useTreeTabStop()
 </script>
 
 <template>
@@ -40,16 +46,17 @@ const treeItem = props.role === 'treeitem'
       'is-selected': node.selected,
     }"
     :data-folder-id="node.id"
-    :role="role"
-    :aria-expanded="treeItem && node.hasChildren ? (!node.collapsed ? 'true' : 'false') : undefined"
+    :role="treeItem ? 'none' : role"
     :style="{ '--depth': node.depth }"
   >
     <button
       v-if="node.hasChildren && treeItem && !filtering"
       type="button"
       class="prks-folder-tree__toggle"
-      :aria-expanded="node.collapsed ? 'false' : 'true'"
+      tabindex="-1"
+      aria-hidden="true"
       :title="node.collapsed ? t('folders.tree.expand') : t('folders.tree.collapse')"
+      @mousedown.prevent
       @click="onToggle"
     >
       <FolderIcon name="chevron-right" :size="14" />
@@ -59,6 +66,15 @@ const treeItem = props.role === 'treeitem'
       class="prks-folder-tree__link"
       :href="href(node.id)"
       :aria-current="node.selected ? 'page' : undefined"
+      :role="treeItem ? 'treeitem' : undefined"
+      :tabindex="treeItem ? (tabStop === node.id ? 0 : -1) : undefined"
+      :aria-level="treeItem ? node.depth + 1 : undefined"
+      :aria-posinset="treeItem ? position : undefined"
+      :aria-setsize="treeItem ? setSize : undefined"
+      :aria-expanded="treeItem && node.hasChildren ? !node.collapsed : undefined"
+      :data-tree-row="treeItem ? node.id : undefined"
+      :data-tree-label="treeItem ? node.title || t('folders.tree.fallbackTitle') : undefined"
+      :data-tree-toggle="treeItem && node.hasChildren && !filtering ? node.id : undefined"
     >
       <span class="prks-folder-tree__icon"><FolderIcon name="folder" /></span>
       <span class="prks-folder-tree__title">{{ node.title || t('folders.tree.fallbackTitle') }}</span>
@@ -67,18 +83,21 @@ const treeItem = props.role === 'treeitem'
   </div>
   <div
     v-if="node.hasChildren && role === 'treeitem'"
+    role="none"
     class="prks-folder-tree__branch"
     :inert="node.collapsed || undefined"
     :class="{ 'is-collapsed': node.collapsed }"
     :data-folder-id="node.id"
   >
-    <div class="prks-folder-tree__branch-inner">
+    <div class="prks-folder-tree__branch-inner" role="none">
       <FolderTreeNode
-        v-for="child in node.children"
+        v-for="(child, index) in node.children"
         :key="child.id"
         :node="child"
         :filtering="filtering"
         :role="role"
+        :position="index + 1"
+        :set-size="node.children.length"
         @toggle="emit('toggle', $event)"
       />
     </div>

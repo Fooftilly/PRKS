@@ -131,6 +131,7 @@ DEFAULT_E2E_MODULES = (
     "tests.e2e.test_offline",
     "tests.e2e.test_browse_offline",
     "tests.e2e.test_work_browsing",
+    "tests.e2e.test_keyboard_navigation",
     "tests.e2e.test_progress_route_surface",
     "tests.e2e.test_publishers_route_surface",
     "tests.e2e.test_search_saved_views_route_surface",

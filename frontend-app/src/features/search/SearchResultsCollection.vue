@@ -49,7 +49,7 @@ useWorkCardCollection(collectionEl, {
   </PrksState>
   <template v-if="projection.folders.length">
     <FolderSubfolders :children="projection.folders" :heading="t('search.folders')" />
-    <div class="prks-page-header page-header"><h3>{{ t('folders.detail.files') }}</h3></div>
+    <div class="prks-page-header page-header"><h2>{{ t('folders.detail.files') }}</h2></div>
   </template>
   <PrksCollectionFilter
     v-if="filterScope && !projection.failure"

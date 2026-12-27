@@ -86,7 +86,7 @@ const groups = computed(() => {
     data-prks-project-references
   >
     <div v-if="variant === 'card'" class="card-heading-row card-heading-row--wrap">
-      <h3 :id="headingId">{{ t('projects.references.title') }}</h3>
+      <h2 :id="headingId">{{ t('projects.references.title') }}</h2>
     </div>
     <PrksResearchSectionHead v-else :title="t('projects.references.title')" :heading-id="headingId" :count="groups.length" />
     <div class="references">
