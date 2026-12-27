@@ -526,7 +526,9 @@
     root.prksUnsentText = async () => {
         const parts = [];
         const store = root.prksSync && root.prksSync.store;
-        const operations = store ? await store.listOperations() : [];
+        // What a restore of the Library took out of the queue exists only here too.
+        const restored = store && typeof store.listRestored === 'function' ? await store.listRestored() : [];
+        const operations = restored.concat(store ? await store.listOperations() : []);
         for (const op of operations) {
             if (op.status === 'acknowledged' || op.operation === 'MARK_WORK_OPENED') continue;
             const text = copyableText(op);

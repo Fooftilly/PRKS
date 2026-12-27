@@ -238,10 +238,13 @@ async function main() {
     global.prksSync.store.listOperations = async () => [
         { op_id: 'n1', operation: 'SET_WORK_RESEARCH_NOTE', entity_type: 'work', entity_id: 'w', status: 'pending', payload: { text: 'Older body' } },
     ];
+    global.prksSync.store.listRestored = async () => [
+        { op_id: 'n0', operation: 'SET_WORK_PRIVATE_NOTE', entity_type: 'work', entity_id: 'w', status: 'pending', payload: { text: 'From before the restore' } },
+    ];
     global.prksUnsavedResearchNotes = () => ['Older body', 'Older body and newer text'];
-    check('the copied text has a newer note body that no change carries, once',
+    check('the copied text has kept changes, queued ones and a newer note body, each once',
         (await global.prksUnsentText()).split('\n\n').map((part) => part.split('\n').pop()),
-        ['Older body', 'Older body and newer text']);
+        ['From before the restore', 'Older body', 'Older body and newer text']);
     console.log((failed ? 'FAILED ' : 'OK ') + passed + ' passed, ' + failed + ' failed');
     process.exitCode = failed ? 1 : 0;
 }
