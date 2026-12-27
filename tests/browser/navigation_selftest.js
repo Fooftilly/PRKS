@@ -370,9 +370,13 @@
                         };
                         const filterCtx = tileCtx('tile-filter', listBox);
                         filterCtx.root.querySelectorAll = function () { return [kept]; };
+                        filterCtx.mounted = true;
+                        let endOwner;
+                        filterCtx.registerCleanup = function (cleanup) { endOwner = cleanup; };
                         const refresh = function () {
                             root.prksCaptureCurrentRouteState(b, filterCtx, { refresh: true });
                             root.prksNoteRouteArrival(filterCtx, b, b, { internalRefresh: true });
+                            root.prksFollowPlace(filterCtx);
                         };
                         refresh();
                         kept.value = 'new';
@@ -397,6 +401,15 @@
                         scrollList(100);
                         root.prksRestoreRouteState(filterCtx, b, 1);
                         assertEq('the place is not followed after the refresh', listBox.scrollTop, 1200);
+                        const placeOf = function () { return Array.from(filterCtx.navigation.routeStates.values())[0].tops[1]; };
+                        refresh();
+                        filterCtx.mounted = false;
+                        scrollList(700);
+                        assertEq('a scroll under another tab is not the place of this one', placeOf(), 1200);
+                        filterCtx.mounted = true;
+                        endOwner();
+                        scrollList(600);
+                        assertEq('a closed tab does not follow the box', placeOf(), 1200);
 
                         const pane = { scrollTop: 900 };
                         const personCtx = tileCtx('tile-person', pane);
