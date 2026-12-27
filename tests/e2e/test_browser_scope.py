@@ -703,7 +703,7 @@ class BrowserScopeTests(_AccountPages):
         menu.get_by_text("Signed in as ").wait_for()
         page.keyboard.press("Escape")
         menu.wait_for(state="hidden")
-        self.assertTrue(account.evaluate("el => el === document.activeElement"))
+        page.wait_for_function("() => document.activeElement?.id === 'prks-account-btn'")
         for key in ("Tab", "Shift+Tab"):
             page.keyboard.press("Enter")
             menu.wait_for(state="visible")
@@ -1908,10 +1908,11 @@ class ReaderRoleTests(_AccountPages):
         wait_for_async(page, edited, message="the reminder was never queued")
         self.set_role("reader")
         self.wait_role(page, "reader")
-        self.release_sync(page)
-        sent = self.sends(page)
         waiting = page.locator("[data-prks-role='held-changes-open']")
         waiting.wait_for()
+        # An attempt from before the role change can still be on its way until the change is held.
+        self.release_sync(page)
+        sent = self.sends(page)
         self.assertEqual(page.evaluate(_OPS), [])
         page.wait_for_function("([id]) => document.getElementById(id).value === ''", arg=["prks-private-notes-work-%s" % self.work_id])
         waiting.click()

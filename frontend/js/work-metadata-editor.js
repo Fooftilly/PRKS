@@ -7,7 +7,13 @@
  */
 (function (root) {
     'use strict';
-    const unavailable = () => root.prksI18n.t('sync.metadataEditor.unavailable');
+    const editorBase = () => root.prksEditorBase ||
+        (typeof module !== 'undefined' && module.exports && typeof require === 'function'
+            ? require('./editor-base.js') : null);
+    const BASE_TEXTS = {
+        loading: 'sync.metadataEditor.loading', loadFailed: 'sync.metadataEditor.loadFailed', unavailable: 'sync.metadataEditor.unavailable',
+    };
+    const missingText = state => editorBase().missingText(state, BASE_TEXTS);
     /* Durable storage could not be read. The editor still opens -- the
      * online-only controls above are unaffected -- but these fields must not
      * become editable from a base we cannot trust: a pending edit may exist
@@ -183,7 +189,7 @@
             ? root.prksPendingWorkMetadataState() : 'ready';
         const readable = durable !== 'unavailable';
         const editable = !!state.observed && readable;
-        const blockedText = readable ? unavailable() : unreadable();
+        const blockedText = readable ? missingText(state) : unreadable();
 
         if (typeof root.prksVueApplyWorkMetadataChrome === 'function' &&
             typeof root.prksVueWorkMetadataEditorOwns === 'function' &&
@@ -200,7 +206,7 @@
                         disabled: blocked,
                         title: blocked
                             ? (!readable ? unreadable() : (noBase ? unbasedText()
-                                : (state.observed ? root.prksI18n.t('sync.metadataEditor.busy') : unavailable())))
+                                : (state.observed ? root.prksI18n.t('sync.metadataEditor.busy') : missingText(state))))
                             : '',
                     };
                 });
@@ -226,7 +232,7 @@
                 input.disabled = blocked;
                 input.title = blocked
                     ? (!readable ? unreadable() : (noBase ? unbasedText()
-                        : (state.observed ? root.prksI18n.t('sync.metadataEditor.busy') : unavailable())))
+                        : (state.observed ? root.prksI18n.t('sync.metadataEditor.busy') : missingText(state))))
                     : '';
                 /* A segmented control's field value lives on a HIDDEN input,
                  * so disabling that alone leaves the buttons the user actually
@@ -630,6 +636,12 @@
     }
 
     async function prepare(ctx, state) {
+        const repaint = () => void safePaint(ctx, state);
+        if (await editorBase().reading(state, repaint, () => readObserved(ctx, state))) await safePaint(ctx, state);
+    }
+
+    /** True when this read settled the base, or that there is none. */
+    async function readObserved(ctx, state) {
         const readVersion = state.readVersion = (state.readVersion || 0) + 1;
         const pin = sessionPin(ctx, state.workId) || openPin(ctx, state.workId);
         adoptKnownBases(ctx, state.workId, pin);
@@ -637,7 +649,7 @@
         try {
             const result = await root.prksReadWorkMetadataState(state.workId);
             if (readVersion === state.readVersion) state.reading = false;
-            if (!live(ctx, state) || readVersion !== state.readVersion) return;
+            if (!live(ctx, state) || readVersion !== state.readVersion) return false;
             state.observed = result.value && result.value.fields
                 ? Object.assign({}, result.value, { fields: Object.assign({}, result.value.fields, pin.fields) })
                 : result.value;
@@ -646,11 +658,11 @@
              * one. Closing and reopening Edit metadata reuses this state and
              * starts a newer read; the older rejection must not clear the
              * base that newer read installed, or repaint from the failure. */
-            if (!live(ctx, state) || readVersion !== state.readVersion) return;
+            if (!live(ctx, state) || readVersion !== state.readVersion) return false;
             state.reading = false;
             state.observed = null;
         }
-        await safePaint(ctx, state);
+        return true;
     }
 
     /**
@@ -938,6 +950,16 @@
         return resolveFieldConflict(ctx, state, op, apply, group);
     };
 
+    /** Open pages of a Work take one field of it that a read of the server found. */
+    root.prksShowWorkFieldValue = function (workId, field, value) {
+        root.prksForEachLiveTabContext(function (ctx) {
+            const held = ctx.getEntity('work');
+            if (!held || String(held.id) !== String(workId)) return;
+            ctx.setEntity('work', Object.assign({}, held, { [field]: value }));
+            const state = ctx.getResource('workMetadataEditor');
+            if (state && state.workId === workId) void safePaint(ctx, state);
+        });
+    };
     root.prksMountWorkMetadataEditor = mount;
     root.prksSaveWorkMetadataFields = save;
     root.prksSaveWorkMetadataEdits = saveEdits;

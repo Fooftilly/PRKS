@@ -53,7 +53,9 @@
     "exitSelection": "Exit file selection",
     "saveSearch": "Save current search as view",
     "editSavedView": "Edit this Saved View",
-    "viewInGraph": "View this record in graph"
+    "viewInGraph": "View this record in graph",
+    "setStatus": "Set status: {{status}}",
+    "setStatusHint": "This file"
   },
   "section": {
     "goto": "Go to",

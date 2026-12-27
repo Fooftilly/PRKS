@@ -1,7 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { animationsReduced, chooseAnimations } from '../motion'
+import { animationsReduced, chooseAnimations, chooseStopButton } from '../motion'
 import { axeViolations } from '../axe-test'
 import PrksPageState from './PrksPageState.vue'
 
@@ -15,6 +15,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   chooseAnimations('system')
+  chooseStopButton(true)
   vi.unstubAllGlobals()
   document.body.innerHTML = ''
 })
@@ -74,5 +75,28 @@ describe('PrksPageState', () => {
     expect(localStorage.getItem('prks-animations')).toBe('reduced')
     expect(state.text()).not.toContain('Stop animations')
     expect(document.activeElement).toBe(state.get('h1').element)
+  })
+
+  it('has no Stop button once its switch is off, and has it again with the switch on', async () => {
+    vi.stubGlobal('prksBrowserScope', { current: () => 'scope', signedOut: () => false })
+    const state = show({ kind: 'missing', reason: 'File not found', record: 'file' })
+    expect(state.text()).toContain('Stop animations')
+    chooseStopButton(false)
+    await nextTick()
+    expect(state.text()).not.toContain('Stop animations')
+    expect(animationsReduced.value).toBe(false)
+    chooseStopButton(true)
+    await nextTick()
+    expect(state.text()).toContain('Stop animations')
+  })
+
+  it.each<[string, Window['prksBrowserScope']]>([
+    ['there is no account, as on the setup page', undefined],
+    ['nobody is signed in', { current: () => null, signedOut: () => false }],
+    ['the session ended', { current: () => 'scope', signedOut: () => true }],
+  ])('keeps the Stop button when %s', (_name, scope) => {
+    vi.stubGlobal('prksBrowserScope', scope)
+    chooseStopButton(false)
+    expect(show({ kind: 'missing', reason: 'File not found', record: 'file' }).text()).toContain('Stop animations')
   })
 })

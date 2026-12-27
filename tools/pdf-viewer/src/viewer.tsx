@@ -10,7 +10,7 @@ import {
 } from '@embedpdf/react/runtime';
 import { Stage, useStage } from '@embedpdf/react/stage';
 import { useInteraction } from '@embedpdf/react/interaction';
-import { SelectionClipboard, SelectionHandles, SelectionMenu, useSelection, useSelectionState } from '@embedpdf/react/selection';
+import { SelectionHandles, SelectionMenu, useSelection, useSelectionState } from '@embedpdf/react/selection';
 import { AnnotationMenu, useAnnotation, useAnnotationState } from '@embedpdf/react/annotation';
 import { useHistory } from '@embedpdf/react/history';
 import { useSearch } from '@embedpdf/react/search';
@@ -46,8 +46,10 @@ import {
     type Written,
 } from './annotation-model';
 import { PrksTextToken } from './text-plugin';
+import { SelectionClipboard } from './selection-clipboard';
 import { PrksSyncToken } from './sync-plugin';
 import type { PrksAnnotation, PrksPdfViewerHandle, PrksPdfViewerOptions, ReaderZoom, ViewerMode } from './types';
+import type { PageSpread } from './page-width';
 import { placeStep, readingKeyMove } from './reading-keys';
 import { BackToPlace, ReadingPlaces, ReadingPlacesContext, useReadingPlaces } from './reading-places';
 import { TOOLBAR_LABELS } from './toolbar-labels';
@@ -101,8 +103,10 @@ function ApiBinder({
     mode,
     initialPage,
     initialZoom,
+    initialSpread,
     onPageChange,
     onZoomChange,
+    onSpreadChange,
     onAnnotationSelect,
     onAnnotationCommentRequest,
     onAnnotationCommentDismiss,
@@ -112,8 +116,10 @@ function ApiBinder({
     mode: ViewerMode;
     initialPage?: number;
     initialZoom: ReaderZoom;
+    initialSpread: PageSpread;
     onPageChange?: PrksPdfViewerOptions['onPageChange'];
     onZoomChange?: PrksPdfViewerOptions['onZoomChange'];
+    onSpreadChange?: PrksPdfViewerOptions['onSpreadChange'];
     onAnnotationSelect?: PrksPdfViewerOptions['onAnnotationSelect'];
     onAnnotationCommentRequest?: PrksPdfViewerOptions['onAnnotationCommentRequest'];
     onAnnotationCommentDismiss?: PrksPdfViewerOptions['onAnnotationCommentDismiss'];
@@ -143,8 +149,8 @@ function ApiBinder({
     const loading = useRef(new Map<string, Promise<void>>()).current;
     const searchFlight = useRef<PdfSearchFlightSlot>({ current: null });
     const initialPageDone = useRef(false);
-    const callbacks = useRef({ onPageChange, onZoomChange, onAnnotationSelect, onAnnotationCommentRequest, onAnnotationCommentDismiss });
-    callbacks.current = { onPageChange, onZoomChange, onAnnotationSelect, onAnnotationCommentRequest, onAnnotationCommentDismiss };
+    const callbacks = useRef({ onPageChange, onZoomChange, onSpreadChange, onAnnotationSelect, onAnnotationCommentRequest, onAnnotationCommentDismiss });
+    callbacks.current = { onPageChange, onZoomChange, onSpreadChange, onAnnotationSelect, onAnnotationCommentRequest, onAnnotationCommentDismiss };
     const modeRef = useRef(mode);
     modeRef.current = mode;
 
@@ -277,6 +283,13 @@ function ApiBinder({
         };
         const offZoom = stage.onZoomChanged(tellZoom);
         const offSettings = stage.onSettingsChanged(tellZoom);
+        let spread = initialSpread;
+        const offFit = fit.subscribe(() => {
+            tellZoom();
+            if (fit.spread() === spread) return;
+            spread = fit.spread();
+            callbacks.current.onSpreadChange?.(spread);
+        });
         const offCreated = annotation.onCreated(({ annotation: record }) => {
             emit('create', ids.show(record as unknown as Record_));
         });
@@ -323,6 +336,7 @@ function ApiBinder({
             offPage();
             offZoom();
             offSettings();
+            offFit();
             offCreated();
             offUpdated();
             offDeleted();
@@ -331,7 +345,7 @@ function ApiBinder({
         };
     }, [controller, stage, annotation, documents, sync, fit]);
 
-    useEffect(() => fit.attach(stage), [fit, stage]);
+    useEffect(() => fit.attach(stage, initialZoom, initialSpread), [fit, stage]);
 
     useEffect(() => {
         const revealSearchResult = (index: number) => {
@@ -453,8 +467,9 @@ function ApiBinder({
                 setZoom: (zoom) => {
                     if (zoom === 'fit-width') fit.fitWidth();
                     else if (zoom === 'fit-page') stage.fitPage();
-                    else stage.zoomTo(zoom);
+                    else if (zoom !== 'auto') fit.zoomTo(zoom);
                 },
+                setSpread: (spread) => fit.setSpread(spread),
                 goToPage: (pageNumber, options) => {
                     const go = () => stage.goToPage(pageNumber - 1, { behavior: 'instant' });
                     if (options?.jump) places.jump(go);
@@ -611,6 +626,7 @@ function Overlay({
                             passageCaptureBusyLabel={options.passageCaptureBusyLabel}
                             onPassageProjectRequest={options.onPassageProjectRequest}
                             passageProjectLabel={options.passageProjectLabel}
+                            labels={options.toolbarLabels}
                         />
                     </SelectionMenu>
                     <AnnotationMenu>
@@ -657,7 +673,9 @@ function Reader({
         const move = readingKeyMove(event, stage.getViewportSize().height);
         if (!move) return;
         event.preventDefault();
-        if (move === 'first') stage.goToFirstPage();
+        if (event.key === 'PageDown' && fit.movesByRow()) stage.nextPage();
+        else if (event.key === 'PageUp' && fit.movesByRow()) stage.previousPage();
+        else if (move === 'first') stage.goToFirstPage();
         else if (move === 'last') stage.goToLastPage();
         else stage.panBy(-move.x, -move.y);
     };
@@ -715,9 +733,11 @@ function Reader({
                 ids={ids}
                 mode={mode}
                 initialPage={options.initialPage}
-                initialZoom={options.initialZoom || 'fit-width'}
+                initialZoom={options.initialZoom || 'auto'}
+                initialSpread={options.initialSpread || 'one'}
                 onPageChange={options.onPageChange}
                 onZoomChange={options.onZoomChange}
+                onSpreadChange={options.onSpreadChange}
                 onAnnotationSelect={options.onAnnotationSelect}
                 onAnnotationCommentRequest={options.onAnnotationCommentRequest}
                 onAnnotationCommentDismiss={options.onAnnotationCommentDismiss}
@@ -866,7 +886,7 @@ export async function createPrksPdfViewer(options: PrksPdfViewerOptions): Promis
     controller.setErrorSink(options.onError);
     // A thunk: the Viewer owns the engine and destroys it, with its worker, on unmount.
     const engine = () => createEngine(base);
-    const plugins = buildPlugins(options.initialZoom || 'fit-width', options.annotationAuthor || null);
+    const plugins = buildPlugins(options.initialZoom || 'auto', options.annotationAuthor || null);
     const root = createRoot(host);
     // Mode is the one live-mutable piece of viewer state. A new `mode` prop
     // is a plain React update: it never reopens the engine or the document.

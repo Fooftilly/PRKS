@@ -137,6 +137,59 @@ class RestoreRecoveryTests(unittest.TestCase):
         page.locator("#prks-settings-tab-backup").click()
         page.locator("#prks-backup-download-btn").wait_for()
 
+    def test_a_deleted_file_comes_back_from_a_backup_and_newer_work_stays(self):
+        server, page, _context = _start(self, seed_queue_library)
+        work, kept, folder = server.ids["work_a"], server.ids["work_b"], server.ids["folder"]
+        page.wait_for_function("() => !!window.prksSync && !!window.prksBrowserScope")
+        page.evaluate("() => prksBrowserScope.resolve()")
+        filed = _api(page, "POST", f"/api/folders/{folder}/works", {"work_id": work})
+        self.assertEqual(filed["status"], 200, filed)
+        self.open_settings_backup(page)
+        with page.expect_download(timeout=120000) as download_info:
+            page.locator("#prks-backup-download-btn").click()
+        archive = os.path.join(server.storage_root, os.pardir, "downloaded.prks-backup")
+        download_info.value.save_as(archive)
+        page.keyboard.press("Escape")
+
+        # The file is deleted here while another device shows it, and other work goes on.
+        other, other_context, _collector = open_app_page(_BROWSER, server.origin, service_workers="block")
+        self.addCleanup(other_context.close)
+        other.evaluate("(hash) => { void prksNavigate(hash); }", f"#/folders/{folder}")
+        other.get_by_role("link", name=WORK_A_TITLE).first.wait_for()
+        page.evaluate("(id) => prksDeleteWorkDurably(id)", work)
+        wait_for_async(page, "async (id) => (await fetch('/api/works/' + id)).status === 404", arg=work,
+                       message="the file was never deleted")
+        self.assertEqual(_api(page, "PATCH", f"/api/works/{kept}", {"title": self.RENAMED})["status"], 200)
+        page.evaluate("(hash) => { void prksNavigate(hash); }", f"#/folders/{folder}")
+        page.get_by_role("heading", name=QUEUE_FOLDER_TITLE).first.wait_for()
+        self.assertEqual(page.get_by_role("link", name=WORK_A_TITLE).count(), 0)
+
+        self.open_settings_backup(page)
+        page.locator("#prks-backup-file-input").set_input_files(archive)
+        page.locator("#prks-backup-verify-btn").click()
+        page.locator("#prks-backup-open-btn").click(timeout=60000)
+        dialog = page.get_by_role("dialog", name="Bring back from this backup")
+        page.wait_for_function("() => document.activeElement?.id === 'prks-bring-back-search'")
+        dialog.get_by_role("radio", name="Missing (1)").wait_for()
+        dialog.get_by_role("radio", name="Everything").check()
+        dialog.locator("[data-entry-state='older']", has_text="In your library, changed since").first.wait_for()
+        dialog.get_by_role("radio", name="Missing (1)").check()
+        page.keyboard.press("Tab")
+        dialog.get_by_role("checkbox", name=WORK_A_TITLE).press("Space")
+        dialog.get_by_text("Comes back: 1 file.").wait_for()
+        dialog.get_by_role("button", name="Bring back", exact=True).press("Enter")
+        dialog.get_by_text("Back in your library: 1 file.").wait_for(timeout=60000)
+        page.wait_for_function("() => !!document.activeElement.closest('#prks-bring-back-modal')")
+        page.keyboard.press("Escape")
+
+        # The open page shows it again by itself, and the other device does on its next read.
+        page.get_by_role("link", name=WORK_A_TITLE).first.wait_for(state="attached")
+        other.reload()
+        other.get_by_role("link", name=WORK_A_TITLE).first.wait_for()
+        other.evaluate("(hash) => { void prksNavigate(hash); }", f"#/works/{work}")
+        other.wait_for_function("(id) => prksGetFocusedTabContext()?.getEntity('work')?.id === id", arg=work)
+        self.assertEqual(_api(page, "GET", f"/api/works/{kept}")["body"]["title"], self.RENAMED)
+
     def test_a_restore_through_settings_undoes_later_changes_and_holds_queued_ones(self):
         server, page, context = _start(self, seed_queue_library)
         work_id = server.ids["work_a"]

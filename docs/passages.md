@@ -54,8 +54,8 @@ NOT jump to them or mark them. The Passage keeps every captured value.
   `current_page_label_start` and `current_page_label_end` are the labels the
   pages show now. They are empty for a replaced file and when the server
   cannot read the stored file; the stored Passage still reads.
-- **Text.** `quote` is the selected text, unchanged, at most 10,000
-  characters. `prefix` and `suffix` are up to 200 characters of the text
+- **Text.** `quote` is the selected text as the reader gives it, at most
+  10,000 characters. `prefix` and `suffix` are up to 200 characters of the text
   before and after it.
 - **Geometry.** A list of `{page_index, rects}` in ascending page order.
   It marks the first and the last page of the Passage. A rectangle is
@@ -171,9 +171,13 @@ says that any Passages on the Work's files go too.
 ## Reader and Work panel
 
 The selection menu of the PDF reader has **Save as Passage**. It saves the
-selected text as the quote, with `capture_method` `pdf_text`. The geometry is
-the rectangles of the selection on each page, in the space that annotations
-use. `prefix` and `suffix` stay empty. The reader reads
+selected text as the quote, the same text that Copy gives: the lines of a
+paragraph are joined, an empty line separates two paragraphs, and verse,
+lists, headings, tables and code keep their lines
+(`tools/pdf-viewer/src/reading-text.ts`). A Passage saved earlier keeps its
+text. Its place comes from its rectangles, never from its text. The capture
+is made with `capture_method` `pdf_text`. The geometry is the rectangles of
+the selection on each page, in the space that annotations use. `prefix` and `suffix` stay empty. The reader reads
 `GET /api/assets/{asset_id}/pages` when it opens the file, and each capture
 names that `document_version`. The answer also carries `content_url`, which
 serves the bytes that hold that document. The reader MUST use the answer only
@@ -182,8 +186,8 @@ on bytes that the answer does not describe, is refused with a message.
 
 The comment popup of a highlight or another text markup has **Save as
 Passage** too. The quote is the text of the page under the rectangles of the
-annotation (`readTextUnder` of the viewer), the geometry is those rectangles,
-and `annotation_id` names the annotation. The popup stays open. An annotation
+annotation, joined by the same rule (`readTextUnder` of the viewer), the
+geometry is those rectangles, and `annotation_id` names the annotation. The popup stays open. An annotation
 that PRKS has not sent yet is sent before the capture. A shape, ink or a note
 marks no text, so its popup has no Save as Passage. A highlight that PRKS
 could not save on the device is refused with a message: no row names it.

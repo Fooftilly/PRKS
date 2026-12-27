@@ -2647,7 +2647,9 @@ function prksWorkNotesPreferredWidth(ws, saved) {
     const width = Number.parseInt(saved, 10);
     if (Number.isFinite(width) && width >= PRKS_NOTES_SIDE_MIN && width <= 600) return width;
     if (Number.isFinite(width) && width > 0 && width < PRKS_NOTES_SIDE_MIN) return PRKS_NOTES_SIDE_MIN;
-    return Math.max(PRKS_NOTES_SIDE_MIN, Math.min(420, Math.round(ws.clientWidth * 0.38)));
+    // The size of a video follows the width of its column.
+    const share = ws.querySelector('.work-video-pane') ? 0.3 : 0.38;
+    return Math.max(PRKS_NOTES_SIDE_MIN, Math.min(420, Math.round(ws.clientWidth * share)));
 }
 
 function prksClampWorkNotesSideWidth(ws, handle, px) {

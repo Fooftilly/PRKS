@@ -1,12 +1,13 @@
 import { useRef, useState } from 'react';
-import { useCapability, useDocuments } from '@embedpdf/react/runtime';
+import { useCapability } from '@embedpdf/react/runtime';
 import { copySelection, useSelection } from '@embedpdf/react/selection';
-import type { PageRef } from '@embedpdf/react/runtime';
 import { MenuBar, MenuButton } from './floating-menu';
 import { Icon, ICONS } from './icons';
 import { captureSelection, oneCaptureAtATime, type CaptureStart } from './passage-selection';
 import { PrksMarkupToken } from './markup-plugin';
-import { selectionScope, type SelectionSource } from './selection-model';
+import { selectionScope } from './selection-model';
+import { useReadingSelection } from './selection-clipboard';
+import { TOOLBAR_LABELS, type ToolbarLabels } from './toolbar-labels';
 import type { ViewerController } from './controller';
 
 export function SelectionActions({
@@ -16,6 +17,7 @@ export function SelectionActions({
     passageCaptureBusyLabel,
     onPassageProjectRequest,
     passageProjectLabel,
+    labels = TOOLBAR_LABELS,
 }: {
     controller: ViewerController;
     onPassageCaptureRequest?: CaptureStart;
@@ -23,10 +25,11 @@ export function SelectionActions({
     passageCaptureBusyLabel?: string;
     onPassageProjectRequest?: CaptureStart;
     passageProjectLabel?: string;
+    labels?: ToolbarLabels;
 }) {
     const markup = useCapability(PrksMarkupToken);
     const selection = useSelection();
-    const documents = useDocuments();
+    const reading = useReadingSelection();
     const [capturing, setCapturing] = useState(false);
     const captureOnce = useRef(oneCaptureAtATime(setCapturing)).current;
 
@@ -37,9 +40,7 @@ export function SelectionActions({
 
     const handOver = (start: CaptureStart | undefined) => {
         if (!start) return;
-        const scope = selectionScope(selection as unknown as SelectionSource, (page) =>
-            documents.getPageIndex(page as PageRef),
-        );
+        const scope = selectionScope(reading.source, reading.pageIndexOf, reading.readText);
         captureSelection(captureOnce, scope, scope.getFormattedSelection() || [], start);
     };
 
@@ -47,10 +48,10 @@ export function SelectionActions({
 
     return (
         <MenuBar className="prks-pdf-selection-popup" onEscape={() => selection.clear()}>
-            <MenuButton title="Highlight" aria-label="Highlight" onActivate={() => apply('highlight')}>
+            <MenuButton title={labels.highlight} aria-label={labels.highlight} onActivate={() => apply('highlight')}>
                 <Icon d={ICONS.highlight} size={18} />
             </MenuButton>
-            <MenuButton title="Underline" aria-label="Underline" onActivate={() => apply('underline')}>
+            <MenuButton title={labels.underline} aria-label={labels.underline} onActivate={() => apply('underline')}>
                 <Icon d={ICONS.underline} size={18} />
             </MenuButton>
             {onPassageCaptureRequest && passageCaptureLabel ? (
@@ -74,9 +75,11 @@ export function SelectionActions({
                 </MenuButton>
             ) : null}
             <MenuButton
-                title="Copy"
-                aria-label="Copy"
-                onActivate={() => void copySelection(selection).catch(controller.reportError)}
+                title={labels.copyHint}
+                aria-label={labels.copy}
+                onActivate={({ shiftKey }) =>
+                    void copySelection(shiftKey ? selection : reading).catch(controller.reportError)
+                }
             >
                 <Icon d={ICONS.copy} size={18} />
             </MenuButton>

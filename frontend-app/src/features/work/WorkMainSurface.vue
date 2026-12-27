@@ -2,10 +2,11 @@
 import { t } from '../../i18n'
 import PrksRelSummary from '../../components/PrksRelSummary.vue'
 import type { RelSummaryPart } from '../../components/relSummary'
-import type { WorkVideoSource } from './video-embed'
+import { computed } from 'vue'
+import { youtubePage, type WorkVideoSource } from './video-embed'
 import WorkVideoPane from './WorkVideoPane.vue'
 
-defineProps<{
+const props = defineProps<{
   showHeader: boolean
   title: string
   docTypeHtml: string
@@ -15,6 +16,7 @@ defineProps<{
   hasFile: boolean
   video: WorkVideoSource | null
 }>()
+const original = computed(() => (props.kind === 'video' && props.video ? youtubePage(props.video) : ''))
 </script>
 
 <template>
@@ -23,6 +25,7 @@ defineProps<{
       <div class="card-heading-row card-heading-row--wrap">
         <h1 class="page-header--work-title">{{ title }}</h1>
         <span data-prks-role="work-header-doc-type-slot" v-html="docTypeHtml"></span>
+        <a v-if="original" class="work-video-original" :href="original" target="_blank" rel="noopener noreferrer">{{ t('work.surface.openOnYoutube') }}<span class="prks-sr-only">{{ ' ' + t('work.surface.newTab') }}</span></a>
       </div>
       <PrksRelSummary :parts="relSummaryParts" />
     </div>

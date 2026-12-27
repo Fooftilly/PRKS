@@ -556,3 +556,88 @@ class OfflineWorkTagTests(unittest.TestCase):
             message='attaching a Tag immediately before deleting it is work the delete undoes')
         rows = page.evaluate("() => prksSync.store.listOperations()")
         self.assertEqual(rows[0]['operation'], 'DELETE_TAG')
+
+
+def seed_with_folder(root):
+    from backend.domain.organization import folder_commands
+    ids = seed(root)
+    db = open_library(StorageConfig.for_testing(root))
+    ids['folder'] = folder_commands.create(db.database, current_context(), 'Reading room', '', None)
+    return ids
+
+
+class DetailsLoadingTests(unittest.TestCase):
+    """Details says that it loads, and "offline" only when PRKS cannot be reached (#2383)."""
+
+    READS = re.compile(r'/api/(works|folders)/[^/]+/(tag-options|people-state|metadata-state)$')
+    # Every text the panel shows from now on, and every height of its card.
+    WATCH = """(selector) => {
+        window.__seen = { texts: [], heights: [] };
+        const look = () => {
+            const panel = document.getElementById('panel-content');
+            const field = panel && panel.querySelector(selector);
+            const card = field && field.closest('.doc-meta-card');
+            if (!card) return;
+            window.__seen.texts.push(panel.innerText, ...[...panel.querySelectorAll('[placeholder], [title]')]
+                .map(el => (el.placeholder || '') + ' ' + el.title));
+            const height = Math.round(card.getBoundingClientRect().height);
+            if (window.__seen.heights.at(-1) !== height) window.__seen.heights.push(height);
+        };
+        new MutationObserver(look).observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true });
+    }"""
+
+    def start(self):
+        server = AppServer(seed_fn=seed_with_folder)
+        self.addCleanup(server.stop_later)
+        server.start()
+        page, context, collector = open_app_page(_BROWSER, server.origin, service_workers='block')
+        self.addCleanup(context.close)
+        self.addCleanup(lambda: self.assertEqual(collector.pageerrors, []))
+        return server, page
+
+    def places(self, server):
+        work = f"#/works/{server.ids['work_a']}"
+        return (
+            (f"#/folders/{server.ids['folder']}", None, '#folder-tag-search', 'Loading tag choices…', 'Tag choices could not be loaded'),
+            (work, 'tags', '#work-tag-search', 'Loading tag choices…', 'Tag choices could not be loaded'),
+            (work, 'people', '.work-link-person-btn', 'Loading link status…', 'The link status could not be loaded'),
+            (work, 'metadata', '#meta-title', 'Loading details…', 'Bibliographic details could not be loaded'),
+        )
+
+    def open(self, page, address, mode):
+        page.evaluate("() => { void prksNavigate('#/people'); }")
+        page.get_by_role('heading', name='People', exact=True).first.wait_for()
+        page.evaluate("(hash) => { void prksNavigate(hash); }", address)
+        if mode:
+            page.locator('#panel-content button', has_text='Edit metadata').wait_for()
+            page.evaluate("(mode) => { void prksSetWorkDetailsMode(mode); }", mode)
+
+    def test_a_slow_answer_shows_loading_and_never_offline(self):
+        server, page = self.start()
+        for address, mode, field, loading, _failed in self.places(server):
+            with self.subTest(field=field):
+                held = []
+                page.route(self.READS, held.append)
+                page.evaluate(self.WATCH, field)
+                self.open(page, address, mode)
+                panel = page.locator('#panel-content')
+                panel.get_by_text(loading).first.wait_for()
+                page.unroute(self.READS)
+                for route in held:
+                    route.continue_()
+                page.wait_for_function("(field) => !document.querySelector('#panel-content ' + field).disabled", arg=field)
+                panel.get_by_text('All changes synced').first.wait_for()
+                seen = page.evaluate("() => window.__seen")
+                self.assertEqual([text for text in seen['texts'] if 'offline' in text.lower()], [])
+                self.assertLessEqual(len(seen['heights']), 2, seen['heights'])
+
+    def test_a_failed_answer_is_not_called_offline(self):
+        server, page = self.start()
+        page.route(self.READS, lambda route: route.fulfill(status=500, content_type='application/json', body='{}'))
+        for address, mode, field, _loading, failed in self.places(server):
+            with self.subTest(field=field):
+                self.open(page, address, mode)
+                panel = page.locator('#panel-content')
+                panel.get_by_text(failed).first.wait_for()
+                self.assertNotIn('offline', panel.inner_text().lower())
+                self.assertTrue(page.locator(f'#panel-content {field}').is_disabled())

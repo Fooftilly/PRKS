@@ -91,6 +91,8 @@ _STATIC_API_PATHS = frozenset(
         "/api/backups/progress",
         "/api/backups/stage",
         "/api/backups/restore",
+        "/api/backups/contents",
+        "/api/backups/bring-back",
         "/api/processing-items",
         "/api/processing-items/import",
         "/api/saved-views",

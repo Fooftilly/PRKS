@@ -55,6 +55,8 @@ The Work page mounts the PRKS PDF viewer for managed PDF Works. Viewer lifecycle
 
 The Outline control in the PDF toolbar shows the PDF's bookmarks as a tree. Choosing an entry jumps to it and keeps the zoom. In a narrow pane the outline closes after the jump, and the outline and Find in document close each other. A PDF without an outline says so. Ctrl/Cmd+F in the PDF pane, or the Find in document control in the toolbar, opens Find in document. It counts matches and scrolls to each one as you step through them. Closing it returns focus to the pages.
 
+A PDF first opens at the width of the pane, but not larger than 150%. After you choose a zoom, PRKS uses that zoom for this file. In the zoom menu you can also choose One page, Two pages, or Two pages with a cover. With a cover the first page stands alone, so that the left and right pages of a book are correct. Page Up and Page Down then move by two pages. Two pages need a wide pane: a narrow one shows one page until there is room again. The choice stays with the file on this device.
+
 ### Page labels
 
 Many PDFs have a cover, a preface with Roman numbers, and a body that starts at 1. The position of a page in the file is then not the number printed on it. PRKS shows both.

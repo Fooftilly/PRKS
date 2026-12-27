@@ -118,3 +118,56 @@ class Restored(BaseModel):
     epoch: int
     objects_held: int
     warnings: list[str]
+
+
+EntryKind = Literal["work", "folder", "playlist", "person", "person_group", "concept", "position", "argument",
+                    "project"]
+
+
+class NeededEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Union[EntryKind, Literal["tag"]]
+    id: str
+
+
+class BackupEntry(NeededEntry):
+    title: str
+    changed_at: str
+    state: Literal["missing", "same", "older", "newer", "merged", "name_taken"] = Field(
+        description="The backup's entry beside the Library's. merged and name_taken: the Library lacks the id, "
+                    "and another entry stands for it.")
+    needs: list[NeededEntry] = Field(description="Missing entries it names, which come back with it.")
+
+
+class BackupEntries(BaseModel):
+    """``POST /api/backups/contents``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    entries: list[BackupEntry]
+
+
+class ContentsRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    token: str = Field(description="The staged archive's token.")
+
+
+class ChosenEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: EntryKind
+    id: str = Field(max_length=64)
+
+
+class BringBackRequest(ContentsRequest):
+    entries: list[ChosenEntry] = Field(min_length=1)
+
+
+class BroughtBack(BaseModel):
+    """``POST /api/backups/bring-back``: how many entries were added, by kind."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    added: dict[str, int]

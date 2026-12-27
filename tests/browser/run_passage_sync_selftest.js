@@ -567,7 +567,7 @@ const SOURCE = { asset_id: ASSET, document_version: "0123456789abcdef", content_
 
 async function aSelectionBecomesACapture() {
     const made = globalThis.prksPassageCaptureFromSelection(WORK, SOURCE, {
-        text: ["end of one page", "start of the next"],
+        text: "end of one page start of the next",
         pages: [{ pageIndex: 2, rects: [[20, 30, 5, 40], [10, 20, 110, 32]] }, { pageIndex: 1, rects: [[1, 2, 3, 4]] }],
     });
     assert.deepEqual(made, {
@@ -629,30 +629,30 @@ async function aMarkupAnnotationBecomesACaptureThatNamesIt() {
     assert.equal(quotable(null), false);
 
     const made = globalThis.prksPassageCaptureFromSelection(WORK, SOURCE,
-        { text: ["under the", "highlight"], pages: [{ pageIndex: 2, rects: rects }] }, "ann-1");
+        { text: "under the highlight", pages: [{ pageIndex: 2, rects: rects }] }, "ann-1");
     assert.equal(made.annotation_id, "ann-1");
     assert.equal(made.quote, "under the highlight");
     const store = newStore();
     const op = await store.createPassage(made);
     assert.equal(op.payload.annotation_id, "ann-1");
     assert.equal(globalThis.prksPassageCaptureFromSelection(WORK, SOURCE,
-        { text: ["words"], pages: [{ pageIndex: 2, rects: rects }] }).annotation_id, undefined);
+        { text: "words", pages: [{ pageIndex: 2, rects: rects }] }).annotation_id, undefined);
 }
 
 async function aSelectionWithoutTextOrPlaceIsNoCapture() {
     const from = selection => globalThis.prksPassageCaptureFromSelection(WORK, SOURCE, selection);
-    assert.equal(from({ text: ["  ", ""], pages: [{ pageIndex: 0, rects: [[1, 2, 3, 4]] }] }), null);
-    assert.equal(from({ text: ["words"], pages: [] }), null);
-    assert.equal(from({ text: ["words"], pages: [{ pageIndex: 0, rects: [] }] }), null);
+    assert.equal(from({ text: "  ", pages: [{ pageIndex: 0, rects: [[1, 2, 3, 4]] }] }), null);
+    assert.equal(from({ text: "words", pages: [] }), null);
+    assert.equal(from({ text: "words", pages: [{ pageIndex: 0, rects: [] }] }), null);
     assert.equal(from(null), null, "a selection the viewer could not read is no capture");
-    assert.equal(from({ text: ["words"], pages: [{ pageIndex: 4, rects: [[1, 2, 3, 4]] }] }), null,
+    assert.equal(from({ text: "words", pages: [{ pageIndex: 4, rects: [[1, 2, 3, 4]] }] }), null,
         "a page the document does not have");
     assert.equal(from(null), null);
     assert.equal(globalThis.prksPassageCaptureFromSelection(WORK, null,
-        { text: ["words"], pages: [{ pageIndex: 0, rects: [[1, 2, 3, 4]] }] }), null);
+        { text: "words", pages: [{ pageIndex: 0, rects: [[1, 2, 3, 4]] }] }), null);
     const unlabelled = globalThis.prksPassageCaptureFromSelection(WORK,
         Object.assign({}, SOURCE, { page_labels: [] }),
-        { text: ["words"], pages: [{ pageIndex: 3, rects: [[1, 2, 3, 4]] }] });
+        { text: "words", pages: [{ pageIndex: 3, rects: [[1, 2, 3, 4]] }] });
     assert.equal(unlabelled.page_label_start, "");
 }
 
