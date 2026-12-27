@@ -862,29 +862,11 @@ async function mountPlaylistAttachControls(work, ownerCtx) {
     const clearBtn = panel.querySelector('#prks-work-playlist-clear-btn');
     if (!input || !hidden || !results || !setBtn || !clearBtn || !newBtn) return;
 
-    // An editor already open when the connection dropped keeps its markup and
-    // draft, but must not reach for the Playlist catalog: `fetchPlaylists()`
-    // rethrows non-abort transport failures, and this function is invoked with
-    // `void`, so that would surface as an unhandled rejection as well as
-    // reaching for a catalogue that is intentionally online-only while
-    // offline (Clear / New / Done stay live without it).
-    let playlists = [];
-    if (prksPlaylistRuntimeOnline()) {
-        try {
-            playlists = await fetchPlaylists({
-                signal: ctx && ctx.abortController && ctx.abortController.signal,
-            });
-        } catch (_e) {
-            // The connection can also drop *during* this read. Degrade to an
-            // empty catalog rather than rejecting: this function is invoked
-            // with `void`, so a throw would be an unhandled rejection.
-            playlists = [];
-        }
-    }
-    if (!ownsPanel(panel)) return;
-    const rows = Array.isArray(playlists) ? playlists : [];
+    // Null until the catalogue is read. Clear and New work without it.
+    let rows = null;
 
     function renderDropdown() {
+        if (!rows) return;
         const query = String(input.value || '');
         const key = prksNameFilterKey(query);
         const matches = rows.filter((p) => prksNameFilterKey(p.title || '').includes(key));
@@ -921,9 +903,6 @@ async function mountPlaylistAttachControls(work, ownerCtx) {
     };
     window.prksBindComboboxKeys?.(input, results, { onOpen: renderDropdown });
     input.onblur = () => setTimeout(() => prksHideInlineComboboxResults(results), 200);
-    // The field can have focus, and typed text, from before the catalogue was read.
-    if (document.activeElement === input) renderDropdown();
-
     setBtn.onclick = async () => {
         const pid = String(hidden.value || '').trim();
         if (!pid || !ownsPanel(panel)) return;
@@ -979,6 +958,21 @@ async function mountPlaylistAttachControls(work, ownerCtx) {
         prksSuppressPlaylistIndexCreateOrigin();
         if (typeof openModal === 'function') openModal('playlist-modal');
     };
+
+    // The catalogue is online-only, and this function is invoked with `void`:
+    // offline, or when the connection drops during the read, it stays empty.
+    let playlists = [];
+    if (prksPlaylistRuntimeOnline()) {
+        try {
+            playlists = await fetchPlaylists({
+                signal: ctx && ctx.abortController && ctx.abortController.signal,
+            });
+        } catch (_e) { /* An empty catalogue. */ }
+    }
+    if (!ownsPanel(panel)) return;
+    rows = Array.isArray(playlists) ? playlists : [];
+    // The field can have focus, and typed text, from before the catalogue was read.
+    if (document.activeElement === input) renderDropdown();
 }
 
 window.fetchPlaylists = fetchPlaylists;

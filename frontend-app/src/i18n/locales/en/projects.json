@@ -17,6 +17,7 @@
     "previous": "Previous result"
   },
   "index": {
+    "unavailable": "Research Projects not available offline",
     "title": "Research Projects",
     "new": "New Project",
     "create": "Create",
@@ -72,6 +73,7 @@
     "notFound": "Research Project not found.",
     "back": "Back to Research Projects",
     "loading": "Loading Research Project…",
+    "unavailable": "Research Project not available offline",
     "loadError": "Could not load this Research Project.",
     "refreshError": "Could not refresh this Research Project. The page shows the last copy read.",
     "overview": "Overview",

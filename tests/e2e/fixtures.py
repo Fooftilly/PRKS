@@ -715,3 +715,51 @@ def seed_library_nav_folders(storage_root: str) -> dict:
         "networking": networking,
     }
 
+
+
+LONG_LIST_LENGTH = 30
+
+
+def seed_long_lists_library(storage_root: str) -> dict:
+    """Every list page holds more rows than one screen shows, named so that the last row is known."""
+    from backend.domain.organization import folder_commands
+    from backend.domain.organization import playlist_commands
+    from backend.domain.organization import tag_commands
+    from backend.domain.people import group_commands
+    from backend.domain.people import publisher_commands
+    from backend.domain.research import argument_commands
+    from backend.domain.research import concept_commands
+    from backend.domain.research import position_commands
+    from tests import people_fixtures
+    from tests import works_fixtures
+    db = open_library(StorageConfig.for_testing(storage_root))
+    ctx = current_context()
+    folder = folder_commands.create(db.database, ctx, "Long folder", "", None)
+    group = group_commands.create(db.database, ctx, "Long group")
+    playlist = playlist_commands.create(db.database, ctx, "Long playlist", "")
+    works: list[str] = []
+    videos: list[str] = []
+    for number in range(1, LONG_LIST_LENGTH + 1):
+        name = "%02d" % number
+        work = works_fixtures.add_work(db.database, ctx, db.storage, "Long work " + name, status="Not Started", doc_type="article")
+        works.append(work)
+        folder_commands.file_work(db.database, ctx, folder, work)
+        video_id = "longlist0%s" % name
+        video = works_fixtures.add_work(
+            db.database, ctx, db.storage, "Long video " + name, doc_type="online", source_kind="video",
+            source_url="https://www.youtube.com/watch?v=" + video_id, provider="youtube", provider_id=video_id,
+        )
+        videos.append(video)
+        playlist_commands.add_item(db.database, ctx, playlist, video)
+        person = people_fixtures.add_person(db.database, ctx, "Long", "Person " + name)
+        group_commands.add_member(db.database, ctx, group, person)
+        group_commands.create(db.database, ctx, "Group " + name)
+        playlist_commands.create(db.database, ctx, "Playlist " + name, "")
+        folder_commands.create(db.database, ctx, "Folder " + name, "", None)
+        publisher_commands.create(db.database, ctx, "Publisher " + name)
+        tag = tag_commands.create(db.database, ctx, "Tag " + name, "#556677")["id"]
+        tag_commands.tag_folder(db.database, ctx, folder, tag)
+        concept_commands.create(db.database, ctx, "Concept " + name)
+        position_commands.create(db.database, ctx, "Position " + name)
+        argument_commands.create(db.database, ctx, name="Argument " + name, kind="argument")
+    return {"folder": folder, "group": group, "playlist": playlist, "work_without_file": works[-1], "video": videos[-1]}

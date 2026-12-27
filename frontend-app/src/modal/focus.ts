@@ -48,6 +48,28 @@ export function restoreConfirmFocus(opener: HTMLElement | null, ownerTabId: stri
     if (replacement && focusStaysOnFocusedTile(replacement)) target = replacement
   }
   target?.focus()
+  if (target?.matches(':disabled')) focusWhenEnabled(target)
+}
+
+let waiting: { opener: HTMLElement; observer: MutationObserver } | null = null
+
+function focusWhenEnabled(opener: HTMLElement): void {
+  takeWaitingOpener()
+  const observer = new MutationObserver(() => {
+    if (opener.matches(':disabled')) return
+    takeWaitingOpener()
+    if (document.activeElement === document.body && focusStaysOnFocusedTile(opener)) opener.focus()
+  })
+  observer.observe(opener, { attributes: true, attributeFilter: ['disabled'] })
+  waiting = { opener, observer }
+}
+
+/** The disabled opener still owed focus: its action runs on, and may open the next dialog. */
+export function takeWaitingOpener(): HTMLElement | null {
+  const opener = waiting?.opener ?? null
+  waiting?.observer.disconnect()
+  waiting = null
+  return opener?.isConnected ? opener : null
 }
 
 const FOCUSABLE = [

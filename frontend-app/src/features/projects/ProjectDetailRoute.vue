@@ -40,7 +40,7 @@ const props = defineProps<{
 
 const { project, loaded, loading, loadFailed, refreshFailed, retry } = useProjectDetail(() => props.projectId)
 // The page does not refetch on reconnect by itself: a copy read from this device's cache is replaced then.
-useConnected(retry)
+const connected = useConnected(retry)
 
 const rootEl = ref<HTMLElement | null>(null)
 
@@ -278,7 +278,13 @@ watch(project, refreshIcons, { flush: 'post' })
     <p class="prks-sr-only" role="status" data-prks-project-arrival-status>{{ missingDestination ? t('projects.references.missing') : '' }}</p>
     <PrksState v-if="loading" kind="loading" :message="t('projects.detail.loading')" />
     <template v-else-if="loadFailed">
-      <PrksState kind="error" :message="t('projects.detail.loadError')">
+      <template v-if="!connected">
+        <div class="prks-page-header page-header">
+          <h2 class="prks-page-title">{{ t('projects.detail.unavailable') }}</h2>
+        </div>
+        <PrksInlineMessage data-prks-project-unavailable>{{ t('common.offline.itemUnavailable') }}</PrksInlineMessage>
+      </template>
+      <PrksState v-else kind="error" :message="t('projects.detail.loadError')">
         <PrksButton variant="secondary" size="sm" @click="retry">{{ t('projects.index.tryAgain') }}</PrksButton>
       </PrksState>
       <ProjectRefusedChanges :project-id="projectId" :intents="intents" />

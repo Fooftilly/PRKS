@@ -309,7 +309,16 @@
         return pendingMemberships.size;
     }
 
-    async function refreshPendingWorkPlaylists() {
+    let latestWorkPlaylistsRead = null;
+
+    /** Only the latest read counts: an earlier one can end later, with changes that are settled by then. */
+    function refreshPendingWorkPlaylists() {
+        const run = readPendingWorkPlaylists(() => latestWorkPlaylistsRead === run);
+        latestWorkPlaylistsRead = run;
+        return run;
+    }
+
+    async function readPendingWorkPlaylists(isLatest) {
         if (!root.prksSync || !root.prksSync.store) return [];
         let operations;
         try {
@@ -327,6 +336,7 @@
         if (names && typeof root.prksEffectivePlaylistCatalogue === 'function') {
             catalogue = await root.prksEffectivePlaylistCatalogue(operations) || [];
         }
+        if (!isLatest()) return latestWorkPlaylistsRead;
         setPendingWorkPlaylists(operations, catalogue);
         return operations;
     }

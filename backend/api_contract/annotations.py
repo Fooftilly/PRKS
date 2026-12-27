@@ -32,6 +32,21 @@ class PdfAnnotation(BaseModel):
     updated_at: str = omittable("When it was last stored, ``YYYY-MM-DD HH:MM:SS`` UTC.")
 
 
+class AnnotationLocation(BaseModel):
+    model_config = _FORBID
+
+    work_id: str
+    page_index: Optional[int] = Field(description="The page, from 0; null when it is not known.")
+
+
+class AnnotationLocations(BaseModel):
+    """``GET /api/annotations/{id}``: where the annotations with one id are."""
+
+    model_config = _FORBID
+
+    locations: list[AnnotationLocation]
+
+
 class AnnotationRevision(BaseModel):
     model_config = _FORBID
 

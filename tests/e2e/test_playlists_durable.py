@@ -287,6 +287,7 @@ class DurablePlaylistTests(unittest.TestCase):
         edit = page.locator('#prks-work-playlist-edit-btn')
         expect(position).to_contain_text('Item 1 of 2')
 
+        # The buttons are pressed by key: a change that is saved meanwhile can move them under a pointer.
         def choose(title):
             edit.click()
             search = page.locator('#prks-work-playlist-search')
@@ -294,7 +295,7 @@ class DurablePlaylistTests(unittest.TestCase):
             expect(page.locator('#prks-work-playlist-results .result-item')).to_have_text([title])
             search.press('ArrowDown')
             search.press('Enter')
-            page.locator('#prks-work-playlist-set-btn').click()
+            page.locator('#prks-work-playlist-set-btn').press('Enter')
 
         choose('Chosen here')
         expect(card).to_contain_text('Chosen here')
@@ -304,7 +305,7 @@ class DurablePlaylistTests(unittest.TestCase):
         self.assertEqual(self.order_in_db(server, current), [server.ids['video_a']])
 
         edit.click()
-        page.locator('#prks-work-playlist-clear-btn').click()
+        page.locator('#prks-work-playlist-clear-btn').press('Enter')
         expect(card).to_contain_text('Not in a playlist')
         expect(position).to_be_empty()
         edit.click()
@@ -312,10 +313,10 @@ class DurablePlaylistTests(unittest.TestCase):
         self.assertEqual(self.order_in_db(server, current), [])
 
         def file_in(title):
-            page.locator('#prks-work-folder-edit-btn').click()
+            page.locator('#prks-work-folder-edit-btn').press('Enter')
             page.locator('#prks-work-folder-search').fill(title)
             page.locator('#prks-work-folder-results .folder-choice:not(.result-item--create)').first.click()
-            page.locator('#prks-work-folder-set-btn').click()
+            page.locator('#prks-work-folder-set-btn').press('Enter')
 
         folder = page.locator('.prks-work-folder-summary')
         header = page.locator('.page-header--work')
@@ -336,7 +337,7 @@ class DurablePlaylistTests(unittest.TestCase):
         expect(card).to_have_text('Current: Chosen here')
         self.settled(page)
         edit.click()
-        page.locator('#prks-work-playlist-clear-btn').click()
+        page.locator('#prks-work-playlist-clear-btn').press('Enter')
         expect(card).to_have_text('Not in a playlist.')
         edit.click()
         page.locator('[data-work-focus="back-tags"]').click()
