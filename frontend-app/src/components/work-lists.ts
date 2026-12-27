@@ -30,8 +30,11 @@ export function registerWorkList(list: WorkList): () => void {
   return () => { lists.delete(list) }
 }
 
+/** The file lists in `root`, in their order on the page. */
 export function workListsIn(root: Node | null | undefined): WorkList[] {
-  return root ? [...lists].filter((list) => root.contains(list.el)) : []
+  if (!root) return []
+  return [...lists].filter((list) => root.contains(list.el))
+    .sort((a, b) => (a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1))
 }
 
 /** Calls `come` once, for the next file list that mounts in `root`. */

@@ -469,8 +469,9 @@
     function prksRestorePageFilters(ctx, values) {
         if (!values) return;
         prksPageFilterFields(ctx).forEach(function (field, index) {
-            // The user already types in a field with the focus.
-            if (values[index] == null || field.value === values[index] || field === document.activeElement) return;
+            // The user already types in a field with the focus. A field that a refresh kept can have newer text.
+            if (values[index] == null || field.value === values[index] || field === document.activeElement ||
+                (ctx.keptFilters && ctx.keptFilters.has(field))) return;
             field.value = values[index];
             field.dispatchEvent(new Event('input', { bubbles: true }));
             // A filter that waits for the end of typing applies at once, so that the page has its height again.
@@ -495,6 +496,7 @@
         const opts = options || {};
         // A refresh keeps the page, and the user can choose another tab while it runs.
         ctx.refreshed = !!prevRoute && prevRoute.canonicalHash === route.canonicalHash && !opts.workspaceSwitch;
+        ctx.keptFilters = ctx.refreshed ? new WeakSet(prksPageFilterFields(ctx)) : null;
         if (opts.internalRefresh || opts.workspaceSwitch) return;
         const backLink = ctx.backLinkTarget === route.canonicalHash;
         const back = !!opts.fromPopstate || backLink;
