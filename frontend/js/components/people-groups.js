@@ -167,7 +167,8 @@ async function prksSetPersonGroupMembership(groupId, personId, present, quiet, s
     if (window.prksValueBeforeChange) step.before = await window.prksValueBeforeChange(step, observed.present);
     if (dropped()) return false;
     try {
-        await prksSetPersonGroupMemberDurably(groupId, personId, present, observed, stillOwns);
+        step.revision = observed.revision;
+        step.saved = await prksSetPersonGroupMemberDurably(groupId, personId, present, observed, stillOwns);
     } catch (error) {
         if (dropped()) return false;
         return await say(

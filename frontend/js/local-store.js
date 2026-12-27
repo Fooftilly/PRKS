@@ -2317,17 +2317,20 @@
             return { label: Array.from(label.trim()).slice(0, 300).join('') };
         }
 
-        let undoing = false;
+        /** @type {PrksUndoContext | null} */
+        let undoing = null;
         /**
          * Every change `write` starts before it first waits is an undo. A refusal
          * of one is dropped: an undo never asks the user to settle a conflict.
+         * `order` is kept with it: the place a file had in the Playlist it goes back to.
          * @template T
          * @param {() => T} write
+         * @param {readonly string[]} [order]
          * @returns {T}
          */
-        function asUndo(write) {
-            undoing = true;
-            try { return write(); } finally { undoing = false; }
+        function asUndo(write, order) {
+            undoing = order ? { undo: true, order: order } : { undo: true };
+            try { return write(); } finally { undoing = null; }
         }
 
         /**
@@ -2658,7 +2661,7 @@
             });
             await assertDependenciesUsableIn(request, prepared);
             abandonUnownedWrite(stillOwns, true);
-            if (request.undo) localContext = Object.assign({}, localContext, { undo: true });
+            if (request.undo) localContext = Object.assign({}, localContext, request.undo);
             if (localContext != null) {
                 if (jsonByteLength(localContext) > 4096) throw localStoreError('invalid_context', 'Local context too large.');
                 prepared.local_context = JSON.parse(JSON.stringify(localContext));

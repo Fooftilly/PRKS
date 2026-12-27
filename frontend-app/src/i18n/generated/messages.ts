@@ -3409,6 +3409,7 @@ export interface MessageParams {
   'types.files': never
   'types.title': never
   'undo.action': never
+  'undo.atEnd': never
   'undo.busy': never
   'undo.change.folder': { count: number; target: string | number }
   'undo.change.folderNone': { count: number }

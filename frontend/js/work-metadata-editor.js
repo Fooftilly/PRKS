@@ -797,8 +797,9 @@
                 step.before = await root.prksValueBeforeChange(step, observed.fields.status.value);
                 if (!sessionOwned() || !live(ctx, state)) return;
             }
-            await root.prksSync.store.saveWorkMetadataFields(workId, changes, observed.fields);
+            step.saved = await root.prksSync.store.saveWorkMetadataFields(workId, changes, observed.fields);
             root.prksSync.changed();
+            if (observed.fields.status) step.revision = observed.fields.status.revision;
             if (step.after !== undefined && root.prksShowChange) {
                 const target = root.prksWorkStatusLabel ? root.prksWorkStatusLabel(step.after) : step.after;
                 root.prksShowChange({ text: root.prksI18n.t('undo.change.status', { count: 1, target }), target, steps: [step] });

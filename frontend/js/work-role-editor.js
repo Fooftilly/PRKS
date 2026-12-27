@@ -416,7 +416,8 @@
         if (root.prksValueBeforeChange) step.before = await root.prksValueBeforeChange(step, base.state);
         if (typeof still === 'function' && !still()) return { code: 'stale' };
         try {
-            await root.prksSync.store.saveWorkPersonRole(workId,
+            step.revision = base.revision;
+            step.saved = await root.prksSync.store.saveWorkPersonRole(workId,
                 { person_id: personId, role_type: roleType, state: desired },
                 base, (person || work) ? { person: person || undefined, work: work || undefined } : null,
                 newPerson || null);

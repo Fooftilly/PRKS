@@ -17,8 +17,10 @@ export type ChangeValue = string | boolean | null | readonly string[]
 export interface ChangeStep extends ChangeScope {
   readonly before: ChangeValue
   readonly after: ChangeValue
-  /** The server's revision of `after`, when the answer to the change named it. */
+  /** The server's revision of `after`: from the answer to the change, or the one it was measured against. */
   readonly revision?: number
+  /** What the durable save returned: the operation or operations that carry the change. */
+  readonly saved?: unknown
   /** The Tag (`tag`) or `{ person }` (`role`), so that it has a name before the server answers. */
   readonly context?: unknown
   /** `playlist`: the order the file left, to give it its place back. */
@@ -31,6 +33,7 @@ export interface QueuedOperation {
   readonly entity_id: string
   readonly status: string
   readonly payload: Readonly<Record<string, unknown>>
+  readonly local_context?: { readonly undo?: unknown; readonly order?: unknown } | null
 }
 
 export interface Observed {
@@ -171,12 +174,23 @@ export function sameValue(a: ChangeValue, b: ChangeValue): boolean {
   return a === b
 }
 
-/** What a change of this scope that still waits in the queue asks for. */
-export function queuedValue(scope: ChangeScope, operations: readonly QueuedOperation[]): ChangeValue | undefined {
+/** A change of this scope that still waits in the queue, and the value it asks for. */
+export function queuedChange(
+  scope: ChangeScope, operations: readonly QueuedOperation[],
+): { readonly op: QueuedOperation; readonly value: ChangeValue } | null {
   for (const op of operations) {
     if (op.entity_id !== scope.id || op.status === 'acknowledged') continue
     const value = FAMILIES[scope.kind].queued(op, scope)
-    if (value !== undefined) return value
+    if (value !== undefined) return { op, value }
+  }
+  return null
+}
+
+/** The operation among what a durable save returned that carries the change of this scope. */
+export function savedOperation(scope: ChangeScope, saved: unknown): string | undefined {
+  for (const op of (Array.isArray(saved) ? saved : [saved]) as (QueuedOperation | null | undefined)[]) {
+    const changed = op?.payload ? scopeOf(op) : null
+    if (op && changed && sameScope(changed, scope)) return op.op_id
   }
   return undefined
 }
@@ -185,9 +199,9 @@ export function readScope(scope: ChangeScope, operations: readonly QueuedOperati
   return FAMILIES[scope.kind].read(scope, operations)
 }
 
-/** The durable save starts in this call, so the store marks it as an undo. */
-export function writeBack(step: ChangeStep, observed: Observed): Promise<unknown> {
+/** The durable save starts in this call, so the store marks it as an undo. `order` stays with it until it is sent. */
+export function writeBack(step: ChangeStep, observed: Observed, order?: readonly string[]): Promise<unknown> {
   const store = window.prksSync?.store
   if (!store?.asUndo) return Promise.reject(new Error('The durable queue is not available.'))
-  return store.asUndo(() => FAMILIES[step.kind].write(step, observed))
+  return store.asUndo(() => FAMILIES[step.kind].write(step, observed), order)
 }

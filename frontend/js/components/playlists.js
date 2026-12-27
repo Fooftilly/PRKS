@@ -56,7 +56,7 @@ async function fetchPlaylistDetails(id, options) {
         try {
             const cached = await prksOfflineReadEntity('playlist', id,
                 '/api/playlists/' + encodeURIComponent(id),
-                { signal: signal, validate: v => prksIsPlaylistShape(v, id) });
+                { signal: signal, validate: v => prksIsPlaylistShape(v, id), requestPolicy: options && options.requestPolicy });
             value = cached && cached.value;
         } catch (e) {
             if (typeof prksIsAbortError === 'function' && prksIsAbortError(e)) return null;
@@ -388,7 +388,8 @@ async function prksSetWorkPlaylist(workId, playlistIdOrNull, knownObserved, stil
         throw err;
     }
     try {
-        await prksSetWorkPlaylistDurably(
+        step.revision = observed.revision;
+        step.saved = await prksSetWorkPlaylistDurably(
             workId, step.after, observed,
             title ? { playlist: { title } } : null);
     } catch (error) {
@@ -486,7 +487,8 @@ async function reorderPlaylist(playlistId, workIds) {
     const step = { kind: 'order', id: playlistId, after: workIds.map(String) };
     if (window.prksValueBeforeChange) step.before = await window.prksValueBeforeChange(step, observed.work_ids);
     try {
-        await prksReorderPlaylistItemsDurably(playlistId, workIds, observed);
+        step.revision = observed.revision;
+        step.saved = await prksReorderPlaylistItemsDurably(playlistId, workIds, observed);
     } catch (error) {
         throw new Error(prksPlaylistSaveMessage(error, 'localSave.playlist.failed.reorder'));
     }
@@ -640,10 +642,14 @@ async function prksReloadPlaylistDetail(ctx, playlistId) {
             : !!(ctx.isCurrent && ctx.isCurrent(generation));
     };
     if (!owns()) return null;
+    const read = {};
+    ctx.playlistReload = read;
     const fresh = await fetchPlaylistDetails(id, {
         signal: ctx.abortController && ctx.abortController.signal,
+        /* A read joined to one from before the change would show the older playlist. */
+        requestPolicy: { dedupe: false },
     });
-    if (!owns() || !fresh || String(fresh.id) !== id) return null;
+    if (ctx.playlistReload !== read || !owns() || !fresh || String(fresh.id) !== id) return null;
     if (typeof ctx.setEntity === 'function') ctx.setEntity('playlist', fresh);
     ctx.routeSidebar = {
         playlistTitle: fresh.title || prksI18n.t('playlists.index.fallbackTitle'),

@@ -6,6 +6,7 @@
   "kept_one": "{{count}} item was changed somewhere else and stays as it is",
   "kept_other": "{{count}} items were changed somewhere else and stay as they are",
   "busy": "The change is still being sent. Try Undo again in a moment",
+  "atEnd": "The file is back in its playlist, but at the end",
   "unavailable": "Undo is not ready offline for this change. Try again when PRKS is connected",
   "change": {
     "status_one": "{{count}} file is now {{target}}",

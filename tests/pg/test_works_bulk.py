@@ -309,7 +309,9 @@ class IsolationAndRoleTests(BulkTestCase):
         self.assertEqual(self.snapshot(), before)
         # Their own action changes their Works only.
         with facade_context.acting_as(other.context):
-            work_commands.bulk_update(self.db, self.ctx, {"action": "set_status", "work_ids": [theirs], "status": "Completed"})
+            answer = work_commands.bulk_update(
+                self.db, self.ctx, {"action": "set_status", "work_ids": [theirs], "status": "Completed"})
+            self.assertEqual(answer["changes"], [{"work_id": theirs, "previous": "Paused", "revision": 1}])
             self.assertEqual(self.status_of(theirs), ("Completed", 1))
             self.refused_bulk(404, "One or more selected files no longer exist.", "add_tags", [mine],
                               tag_ids=[their_tag])

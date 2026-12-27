@@ -568,6 +568,7 @@
                         if (!live(ctx, state) || !owns(ctx, state)) return;
                         continue;
                     }
+                    Object.assign(step, { saved: result, revision: next.revision });
                     break;
                 } catch (error) {
                     const left = deadline - Date.now();

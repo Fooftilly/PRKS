@@ -827,7 +827,8 @@ async function prksFileWorkInFolder(workId, folderIdOrNull, still, title) {
         throw err;
     }
     try {
-        await prksSetWorkFolderDurably(
+        step.revision = observed.revision;
+        step.saved = await prksSetWorkFolderDurably(
             workId, step.after, observed, title ? { folder: { title } } : null);
     } catch (error) {
         throw new Error(prksFolderSaveMessage(error, 'localSave.folder.failed.moveFile'));

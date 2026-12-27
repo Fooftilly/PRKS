@@ -55,6 +55,9 @@ def seed(root):
     playlist_commands.add_item(db.database, current_context(), ids['playlist'], ids['video_b'])
     return ids
 
+STORED_ORDER = ("([list, wanted]) => fetch('/api/playlists/' + list).then(r => r.json())"
+                ".then(p => p.items.map(i => i.id).join() === wanted)")
+
 
 class DurablePlaylistTests(unittest.TestCase):
 
@@ -389,6 +392,7 @@ class DurablePlaylistTests(unittest.TestCase):
         page.locator('[data-pl-down="%s"]' % first).click()
         page.locator('[data-prks-role="change-message"]', has_text='Order of the playlist changed').wait_for()
         page.locator('[data-prks-role="change-undo"]').click()
+        page.locator('[data-prks-role="change-message"]', has_text='Undone').wait_for()
         page.wait_for_function(shown, arg=both)
         self.settled(page)
         self.assertEqual(self.order_in_db(server, playlist), [first, second])
@@ -396,12 +400,14 @@ class DurablePlaylistTests(unittest.TestCase):
         page.locator('[data-pl-remove="%s"]' % first).click()
         page.locator('[data-prks-role="change-message"]', has_text='1 file removed from its playlist').wait_for()
         page.locator('[data-prks-role="change-undo"]').click()
+        page.locator('[data-prks-role="change-message"]', has_text='Undone').wait_for()
         page.wait_for_function(shown, arg=both)
-        self.settled(page)
-        self.assertEqual(self.order_in_db(server, playlist), [first, second])
+        # The place is a second change, sent once the server has the video back.
+        wait_for_async(page, STORED_ORDER, arg=[playlist, f'{first},{second}'])
+        page.wait_for_function(shown, arg=both)
 
-    def test_undo_on_the_work_page_gives_a_video_its_place_back(self):
-        server, page, _ = self.start()
+    def test_an_undo_on_the_work_page_gives_a_video_its_place_back_after_an_offline_reload(self):
+        server, page, context = self.start()
         playlist, first, second = (server.ids[key] for key in ('playlist', 'video_a', 'video_b'))
         page.evaluate("id => { prksNavigate('#/works/' + id); }", first)
         page.locator('#panel-content').wait_for()
@@ -409,10 +415,14 @@ class DurablePlaylistTests(unittest.TestCase):
         page.locator('[data-prks-role="change-message"]', has_text='1 file removed from its playlist').wait_for()
         self.settled(page)
         self.assertEqual(self.order_in_db(server, playlist), [second])
+        context.set_offline(True)
         page.locator('[data-prks-role="change-undo"]').click()
         page.locator('[data-prks-role="change-message"]', has_text='Undone').wait_for()
-        wait_for_async(page, "([list, wanted]) => fetch('/api/playlists/' + list).then(r => r.json())"
-                       ".then(p => p.items.map(i => i.id).join() === wanted)", arg=[playlist, f'{first},{second}'])
+        # The page that keeps the undo in its memory is gone before the server hears of it.
+        page.reload(wait_until='domcontentloaded')
+        page.wait_for_function("() => !!window.prksSync")
+        context.set_offline(False)
+        wait_for_async(page, STORED_ORDER, arg=[playlist, f'{first},{second}'])
 
     # ---- order --------------------------------------------------------------
 
