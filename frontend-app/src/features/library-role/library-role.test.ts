@@ -27,7 +27,7 @@ function page(initial: 'editor' | 'reader', kept: unknown[] = []) {
     prksBrowserScope: { resolve: async () => null, subscribe: (fn: Listener) => { state.scope = fn } },
     prksSync: { store, wake, changed, subscribe: (fn: Listener) => { state.sync = fn } },
     prksLibraryReadOnly: () => state.role === 'reader',
-    prksForEachMountedTabContext: (fn: (ctx: unknown) => void) => fn(pane),
+    prksForEachLiveTabContext: (fn: (ctx: unknown) => void) => fn(pane),
     prksRenderTabRoute: render,
     prksAnyModalOpen: () => false,
     prksRefusedChange: () => ({ what: 'Reminders', why: '' }),
@@ -118,11 +118,28 @@ describe('the role of the account', () => {
     expect(at.pane.endEdits).not.toHaveBeenCalled()
     expect(at.render).not.toHaveBeenCalled()
     expect(window.prksAlertMessage).toHaveBeenCalledOnce()
-    typed = false
     await at.become('editor')
+    expect(at.render).not.toHaveBeenCalled()
+    typed = false
     await at.become('reader')
     expect(at.pane.endEdits).toHaveBeenCalledOnce()
     expect(window.prksAlertMessage).toHaveBeenCalledOnce()
+  })
+
+  it('loads the page of a hidden tab again when it is chosen, unless its note is not saved', async () => {
+    const at = page('editor')
+    const editor = { codemirror: { setOption: vi.fn() }, value: () => 'Mine', isPreviewActive: () => false, togglePreview: vi.fn() }
+    const hidden = { tabId: 'T-2', suspended: true, unmount: vi.fn(), getResource: () => null }
+    const drafting = { tabId: 'T-3', suspended: true, unmount: vi.fn(), lastResolvedRoute: at.pane.lastResolvedRoute,
+      getResource: (kind: string) => (kind === 'workNotes' ? { editor, drafting: true } : null) }
+    window.prksForEachLiveTabContext = (fn) => { fn(hidden); fn(drafting) }
+    role.registerLibraryRole(window)
+    await flushPromises()
+    await at.become('reader')
+    expect(hidden.unmount).toHaveBeenCalledOnce()
+    expect(drafting.unmount).not.toHaveBeenCalled()
+    expect(editor.codemirror.setOption).toHaveBeenCalledWith('readOnly', true)
+    expect(at.render).not.toHaveBeenCalled()
   })
 
   it('reads the held changes again when another page or Diagnostics changed them', async () => {

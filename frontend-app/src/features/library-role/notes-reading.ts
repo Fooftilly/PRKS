@@ -44,6 +44,14 @@ function showUnsaved(pane: NotesPane, editor: NotesEditor | null): void {
   wrap.before(notice)
 }
 
+function unsavedNotes(notes: NotesSession | null | undefined): boolean {
+  return !!notes && (notes.drafting === true || notes.saveError === true)
+}
+
+export function hasUnsavedNotes(ctx: unknown): boolean {
+  return unsavedNotes((ctx as NotesPane).getResource?.('workNotes') as NotesSession | null | undefined)
+}
+
 /** Research Notes of a Reader: the preview, no typing, and a way to copy text that was not saved. */
 export function applyNotesRole(ctx: unknown): void {
   const pane = ctx as NotesPane
@@ -56,5 +64,5 @@ export function applyNotesRole(ctx: unknown): void {
   if (editor.isPreviewActive() !== reading) editor.togglePreview()
   if (reading) readingSessions.add(notes)
   else readingSessions.delete(notes)
-  showUnsaved(pane, reading && (notes.drafting || notes.saveError) ? editor : null)
+  showUnsaved(pane, reading && unsavedNotes(notes) ? editor : null)
 }

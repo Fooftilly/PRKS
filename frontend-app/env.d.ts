@@ -522,7 +522,7 @@ interface PrksClassicGlobals {
   prksWorkPrivateNoteConflictDiscarded?: (op: unknown) => void
   /** True when the account is a Reader of the Library (`browser-scope.js`). */
   prksLibraryReadOnly?: () => boolean
-  prksForEachMountedTabContext?: (fn: (ctx: unknown) => void) => void
+  prksForEachLiveTabContext?: (fn: (ctx: unknown) => void) => void
   prksRenderTabRoute?: (ctx: unknown, hash: string, options?: { leaveApproved?: boolean; internalRefresh?: boolean }) => Promise<unknown>
   prksApplyPdfAnnotationCapability?: (ctx: unknown, runtime: unknown) => Promise<unknown>
   prksRefusedEdit?: (op: unknown) => boolean

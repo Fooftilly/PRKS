@@ -1668,6 +1668,21 @@ class ReaderRoleTests(_AccountPages):
                        message="the unsaved text was not copied")
         self.assertEqual(page.evaluate(_OPS), [])
 
+    def test_a_hidden_tab_follows_the_role_when_it_is_shown_again(self):
+        route = "#/works/%s" % self.work_id
+        page = self.open_as("editor", route=route)
+        page.locator(".work-notes-editor-wrap .CodeMirror").wait_for()
+        page.wait_for_function("() => !!prksGetFocusedTabContext().getResource('pdf')?.viewer")
+        page.evaluate("() => { prksNavigate('#/folders', { target: 'new-tab', activate: true }); }")
+        page.wait_for_selector(".prks-folder-library")
+        self.assertEqual(page.locator("#prks-workspace-tabs [role='tab']").count(), 2)
+        self.set_role("reader")
+        self.wait_role(page, "reader")
+        page.locator("#prks-workspace-tabs [role='tab']").first.click()
+        page.locator(".work-notes-editor-wrap .editor-preview-active").wait_for()
+        self.assertTrue(page.evaluate(
+            "() => document.querySelector('.work-notes-editor-wrap .CodeMirror').CodeMirror.getOption('readOnly')"))
+
     def test_an_open_form_closes_for_a_new_reader_and_typed_text_stays(self):
         page = self.open_as("editor", route="#/works/%s" % self.work_id)
         edit = page.locator("[data-prks-action='work-details-mode']").first

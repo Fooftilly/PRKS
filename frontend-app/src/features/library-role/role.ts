@@ -1,7 +1,7 @@
 import { computed, shallowRef } from 'vue'
 import { t } from '../../i18n'
 import { pageLeaveGuard } from '../../lifecycle/page-leave-guard'
-import { applyNotesRole } from './notes-reading'
+import { applyNotesRole, hasUnsavedNotes } from './notes-reading'
 
 /** A change that left the queue because the account can only read the Library. */
 export interface HeldChange {
@@ -27,6 +27,9 @@ export async function readHeldChanges(): Promise<void> {
 
 interface Pane {
   readonly tabId?: unknown
+  /** The tab is not on screen, and its page waits as it was. */
+  readonly suspended?: boolean
+  unmount?(reason: string): void
   endEdits?(): void
   readonly lastResolvedRoute?: { readonly canonicalHash?: string } | null
   getResource?(kind: string): unknown
@@ -36,26 +39,31 @@ interface Pane {
  * Every open pane follows the role: note editors, PDF tools, then the page
  * itself, without the changes that left the queue. A page with typed text that
  * was never saved stays as it is, because a new render would drop that text.
+ * The page of a tab that is not on screen loads again when the tab is chosen.
  */
 async function applyToPanes(refresh: boolean): Promise<void> {
   const renders: unknown[] = []
   let unsaved = false
-  window.prksForEachMountedTabContext?.((pane) => {
+  window.prksForEachLiveTabContext?.((pane) => {
     const ctx = pane as Pane
+    const typed = pageLeaveGuard().unsaved(String(ctx.tabId ?? ''))
+    if (refresh && ctx.suspended && !typed && !hasUnsavedNotes(ctx)) {
+      ctx.unmount?.('role')
+      return
+    }
     applyNotesRole(ctx)
     const pdf = ctx.getResource?.('pdf')
     if (pdf) void window.prksApplyPdfAnnotationCapability?.(ctx, pdf)
-    if (refresh && readOnly.value) {
-      if (pageLeaveGuard().unsaved(String(ctx.tabId ?? ''))) {
-        unsaved = true
-        return
-      }
-      ctx.endEdits?.()
+    if (!refresh) return
+    if (typed) {
+      unsaved = true
+      return
     }
+    if (readOnly.value) ctx.endEdits?.()
     const hash = ctx.lastResolvedRoute?.canonicalHash
-    if (refresh && hash) renders.push(window.prksRenderTabRoute?.(ctx, hash, { leaveApproved: true, internalRefresh: true }))
+    if (hash && !ctx.suspended) renders.push(window.prksRenderTabRoute?.(ctx, hash, { leaveApproved: true, internalRefresh: true }))
   })
-  if (unsaved) void window.prksAlertMessage?.(t('libraryRole.unsaved.message'), t('libraryRole.unsaved.title'))
+  if (unsaved && readOnly.value) void window.prksAlertMessage?.(t('libraryRole.unsaved.message'), t('libraryRole.unsaved.title'))
   await Promise.allSettled(renders)
 }
 
