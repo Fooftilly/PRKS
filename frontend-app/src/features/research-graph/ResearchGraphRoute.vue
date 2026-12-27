@@ -2,15 +2,19 @@
 import { t } from '../../i18n'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue'
 import PrksIcon from '../../components/PrksIcon.vue'
+import PrksLinkButton from '../../components/PrksLinkButton.vue'
+import PrksPageState from '../../components/PrksPageState.vue'
+import PrksPictureState from '../../components/PrksPictureState.vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import { nameFilterKey } from '../name-filter'
+import { browserConceptIntents, type ConceptIntentOwner } from '../concepts/intents'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksDisclosureButton from '../../components/PrksDisclosureButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import type { ResearchGraphChromeIds } from './session'
 
 const props = defineProps<{
-  owner: object
+  owner: ConceptIntentOwner
   focus?: string
   includePeople?: boolean
   chrome?: ResearchGraphChromeIds
@@ -21,6 +25,8 @@ type NodeLabel = { id: string; label: string; type?: string; kind?: string }
 interface Connections {
   /** Filters that differ from this route's defaults, which a focus may change. */
   changes: number
+  /** Records in the graph before the filters. */
+  total: number
   nodes: NodeLabel[]
   edges: { id: string; source: string; target: string; label: string }[]
 }
@@ -76,6 +82,18 @@ watch([query, projection], () => {
 function updateConnections(event: Event): void {
   // The graph runtime owns the filters and publishes the updated projection.
   projection.value = (event as CustomEvent<Connections | null>).detail
+  failure.value = null
+}
+
+const failure = ref<{ kind: 'too-large' | 'offline' | 'failed'; message: string } | null>(null)
+function showFailure(event: Event): void {
+  failure.value = (event as CustomEvent<NonNullable<typeof failure.value>>).detail
+}
+const empty = computed(() => projection.value?.total === 0)
+const noGraph = computed(() => empty.value || failure.value !== null)
+
+function newConcept(): void {
+  void browserConceptIntents(props.owner, props.owner.generation ?? 0).create()
 }
 
 const linksStatus = computed(() => {
@@ -135,7 +153,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="rootEl" class="research-graph" @prks-connections="updateConnections" data-prks-research-graph data-prks-research-graph-page>
+  <div ref="rootEl" class="research-graph" @prks-connections="updateConnections" @prks-graph-failure="showFailure" data-prks-research-graph data-prks-research-graph-page>
     <div class="prks-page-header page-header">
       <div class="page-header__title-row">
         <h1 class="prks-page-title">
@@ -144,7 +162,7 @@ onBeforeUnmount(() => {
         </h1>
       </div>
     </div>
-    <div class="prks-toolbar research-graph__toolbar">
+    <div v-show="!noGraph" class="prks-toolbar research-graph__toolbar">
       <div class="research-graph__views">
         <div class="prks-segmented prks-segmented--normal">
           <button type="button" class="prks-segmented__btn" :aria-pressed="!list" @click="list = false">{{ t('graph.mapView') }}</button>
@@ -272,9 +290,12 @@ onBeforeUnmount(() => {
         </ul>
       </div>
     </div>
-    <div data-prks-role="graph-empty" class="prks-inline-message" hidden>
-      {{ t('graph.emptyHelp') }} <a href="#/concepts">{{ t('graph.openConcepts') }}</a>
-    </div>
+    <PrksPictureState v-if="empty" picture="connections" :heading="t('graph.empty.heading')" :message="t('graph.empty.message')" data-prks-role="graph-empty">
+      <PrksButton variant="primary" @click="newConcept">{{ t('concepts.index.new') }}</PrksButton>
+      <PrksLinkButton href="#/arguments">{{ t('routes.state.openPage', { page: t('routes.arguments.title') }) }}</PrksLinkButton>
+    </PrksPictureState>
+    <PrksInlineMessage v-else-if="failure?.kind === 'too-large'" status>{{ failure.message }}</PrksInlineMessage>
+    <PrksPageState v-else-if="failure" :kind="failure.kind" level="h2" :reason="failure.message" :page="t('graph.title')" />
     <p data-prks-role="graph-summary" class="meta-row" role="status" hidden></p>
     <div v-if="list && projection?.nodes.length" ref="rows" class="graph-links">
       <p v-if="linksStatus" class="meta-row graph-links__count" aria-hidden="true">{{ linksStatus }}</p>
@@ -292,7 +313,7 @@ onBeforeUnmount(() => {
       </div>
       <PrksButton v-if="links.length > limit" class="graph-links__more" @click="loadMore">{{ t('common.action.loadMore') }}</PrksButton>
     </div>
-    <div data-prks-role="graph-body" :class="{ 'graph-list-active': list && projection }">
+    <div v-show="!noGraph" data-prks-role="graph-body" :class="{ 'graph-list-active': list && projection }">
       <PrksInlineMessage v-if="graphUnavailable" status>{{ t('graph.unavailable') }}</PrksInlineMessage>
       <template v-else>
         <div class="research-graph__stage" data-prks-role="graph-stage">

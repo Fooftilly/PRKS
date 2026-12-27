@@ -4,8 +4,7 @@
  * Feature modules own their params. This union imports those types. It does
  * not parse hashes and it is not a second router: `parseRoute` in
  * `../routing/route-model` is the only hash parser, and every member's `name` is one
- * of its registry names. Unrecognized hashes stay on the classic runtime
- * and are not members here. Work detail is a member; the PDF runtime is not.
+ * of its registry names. `unknown` stands in for any page that cannot be shown. Work detail is a member; the PDF runtime is not.
  *
  * `app.js` route dispatch is still coordinator-owned. The search query codec
  * is `features/search/codec.ts`, not this type. Per-feature dismiss globals
@@ -30,8 +29,10 @@ import type { SearchRouteInstance } from '../features/search/route'
 import type { TagsRouteInstance } from '../features/tags/route'
 import type { TypeDetailRouteInstance, TypesIndexRouteInstance } from '../features/types/route'
 import type { WorkDetailRouteInstance } from '../features/work/route'
+import type { PageStateRouteInstance } from './page-state'
 
 export type PrksRouteInstance =
+  | PageStateRouteInstance
   | FolderLibraryRouteInstance
   | FolderDetailRouteInstance
   | RecentRouteInstance

@@ -2,9 +2,8 @@
 import { t } from '../../i18n'
 import { computed, inject, ref, watch } from 'vue'
 import ProjectReferencesSection from '../projects/ProjectReferencesSection.vue'
+import PrksPageState from '../../components/PrksPageState.vue'
 import PrksButton from '../../components/PrksButton.vue'
-import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
-import PrksLinkButton from '../../components/PrksLinkButton.vue'
 import PrksResearchRow from '../../components/PrksResearchRow.vue'
 import PrksResearchSectionHead from '../../components/PrksResearchSectionHead.vue'
 import { conceptIntentsKey } from './intents'
@@ -86,22 +85,14 @@ watch(
 
 <template>
   <div ref="rootEl" data-prks-concept-detail-view>
-    <template v-if="availability === 'unavailable'">
-      <div class="prks-page-header page-header">
-        <h1 class="prks-page-title">{{ t('concepts.detail.unavailable') }}</h1>
-      </div>
-      <PrksInlineMessage data-prks-role="offline-unavailable">
-        {{ t('common.offline.itemUnavailable') }}
-      </PrksInlineMessage>
-    </template>
-    <template v-else-if="availability === 'not-found' || !concept">
-      <div class="prks-page-header page-header">
-        <h1 class="prks-page-title">{{ t('concepts.detail.notFound') }}</h1>
-      </div>
-      <p class="meta-row">
-        <PrksLinkButton href="#/concepts">{{ t('concepts.detail.back') }}</PrksLinkButton>
-      </p>
-    </template>
+    <PrksPageState v-if="availability === 'unavailable'" kind="unsaved" :reason="t('concepts.detail.unavailable')" />
+    <PrksPageState
+      v-else-if="availability === 'not-found' || !concept"
+      kind="missing"
+      :reason="t('concepts.detail.notFound')"
+      record="concept"
+      :list="{ label: t('routes.concepts.title'), href: '#/concepts' }"
+    />
     <template v-else-if="ready && concept">
       <div class="prks-page-header page-header prks-record-header">
         <div class="page-header__title-row prks-record-header__title-row">

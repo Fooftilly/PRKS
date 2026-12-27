@@ -1,15 +1,14 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { useEventListener } from '@vueuse/core'
-import { computed, inject, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
+import PrksEmptyLibrary from '../../components/PrksEmptyLibrary.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
 import PrksWorkList from '../../components/PrksWorkList.vue'
 import { useWorkSort } from '../../components/work-sort'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
 import { workCardCollectionFingerprint, workCardId, workCardThumbOptions, type PrksWorkCardOptions } from '../../components/work-card'
-import { folderLibraryIntentsKey } from './intents'
 import {
   effectiveRecentlyAddedRows,
   recentlyAddedDateLabel,
@@ -30,7 +29,6 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{ retry: []; clear: [] }>()
-const intents = inject(folderLibraryIntentsKey)
 const collectionEl = ref<HTMLElement | null>(null)
 
 const effectiveRows = computed(() => {
@@ -86,18 +84,6 @@ const { release } = useWorkCardCollection(collectionEl, {
     workCardCollectionFingerprint(filtered.value, { suppressThumbnail: props.offlineCached }),
 })
 
-// Generic click listener with VueUse scope cleanup (#233). Preview ownership
-// stays in work-thumb-lifecycle / legacy helpers.
-useEventListener(collectionEl, 'click', (event: MouseEvent) => {
-  const btn = (event.target as HTMLElement | null)?.closest(
-    '[data-prks-role="new-work-from-recently-added"]',
-  )
-  if (btn instanceof HTMLElement) {
-    event.preventDefault()
-    intents?.openWorkModal(btn)
-  }
-})
-
 defineExpose({ releaseThumbs: () => release() })
 </script>
 
@@ -129,19 +115,7 @@ defineExpose({ releaseThumbs: () => release() })
             {{ t('common.clearSearch') }}
           </PrksButton>
         </div>
-        <div v-else-if="!filtered.length" class="prks-folder-tree__empty-state">
-          <PrksInlineMessage>{{ t('folders.recent.empty') }}</PrksInlineMessage>
-          <p class="prks-folder-tree__empty-hint">
-            {{ t('folders.recent.hint') }}
-          </p>
-          <PrksButton
-            variant="primary"
-            class="prks-folder-tree__create-btn"
-            data-prks-role="new-work-from-recently-added"
-          >
-            {{ t('folders.recent.newFile') }}
-          </PrksButton>
-        </div>
+        <PrksEmptyLibrary v-else-if="!filtered.length" />
       </template>
     </div>
   </div>

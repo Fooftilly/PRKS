@@ -5,6 +5,8 @@ import PrksIcon from '../../components/PrksIcon.vue'
 import PrksCollectionFilter from '../../components/PrksCollectionFilter.vue'
 import { useCollectionFilter } from '../../components/use-collection-filter'
 import type { KeptFilter } from '../../route-surface/kept-filter'
+import PrksEmptyLibrary from '../../components/PrksEmptyLibrary.vue'
+import { useLibraryEmpty } from '../../components/use-library-empty'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
 import PrksWorkList from '../../components/PrksWorkList.vue'
 import { useWorkSort } from '../../components/work-sort'
@@ -20,6 +22,7 @@ const props = defineProps<{
 
 const offlineCached = computed(() => props.projection.offlineCached === true)
 const rows = computed(() => props.projection.rows)
+const libraryEmpty = useLibraryEmpty(() => !rows.value.length, () => rows.value)
 const sorted = useWorkSort('recent', rows)
 const { query, matching } = useCollectionFilter(rows, () => 'recent', props.kept)
 const collectionClass = computed(() => {
@@ -50,7 +53,8 @@ useWorkCardCollection(rootEl, {
       <PrksWorkList v-slot="{ row: work }" :rows="sorted" :matching="matching" :scope="query" :row-key="workCardId" :suppress-thumbs="offlineCached">
         <PrksWorkCard :work="work" :options="workCardThumbOptions(offlineCached, recentOpenedContext(work.last_opened_at))" />
       </PrksWorkList>
-      <div v-if="!rows.length" class="recent-empty">
+      <PrksEmptyLibrary v-if="libraryEmpty" />
+      <div v-else-if="libraryEmpty === false && !rows.length" class="recent-empty">
         <p class="prks-inline-message">{{ t('recent.empty') }}</p>
         <a href="#/folders" class="prks-btn prks-btn--secondary">
           <PrksIcon name="folder" size="nav" />

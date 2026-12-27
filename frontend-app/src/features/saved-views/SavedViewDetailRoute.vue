@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef, watch } from 'vue'
+import PrksPageState from '../../components/PrksPageState.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -104,25 +105,19 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
       @retry="retry"
     />
   </div>
-  <div v-else-if="projection.availability === 'error'" data-prks-saved-view-load-error>
-    <div class="prks-page-header page-header">
-      <h1 class="prks-page-title">{{ t('savedViews.loadFailed') }}</h1>
-    </div>
-    <div class="saved-view-recovery">
-      <PrksButton
-        variant="primary"
-        icon="rotate-ccw"
-        :busy="actionBusy('retry')"
-        :busy-label="t('common.status.loading')"
-        @click="retry"
-      >{{ t('savedViews.tryAgain') }}</PrksButton>
-      <PrksLinkButton href="#/views">{{ t('savedViews.back') }}</PrksLinkButton>
-    </div>
-  </div>
-  <div v-else data-prks-saved-view-not-found>
-    <div class="prks-page-header page-header">
-      <h1 class="prks-page-title">{{ t('savedViews.notFound') }}</h1>
-    </div>
-    <div class="saved-view-recovery"><PrksLinkButton href="#/views">{{ t('savedViews.back') }}</PrksLinkButton></div>
-  </div>
+  <PrksPageState
+    v-else-if="projection.availability === 'error'"
+    data-prks-saved-view-load-error
+    kind="failed"
+    :reason="t('savedViews.loadFailed')"
+    :on-retry="retry"
+  />
+  <PrksPageState
+    v-else
+    data-prks-saved-view-not-found
+    kind="missing"
+    :reason="t('savedViews.notFound')"
+    record="savedView"
+    :list="{ label: t('routes.savedViews.title'), href: '#/views' }"
+  />
 </template>

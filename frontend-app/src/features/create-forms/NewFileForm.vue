@@ -25,6 +25,7 @@ import { defaultFolderId } from './new-file/folder'
 import { loadList, runtime } from './new-file/runtime'
 import { createWorkFromPdf, pdfUploadKeys } from '../../api/works-create'
 import { newUploadKey } from '../../api/processing-items'
+import { animationsReduced } from '../../motion'
 import { BAD_DATE, saveNewFile, type NewFileDraft, type NewFileField, type SourceKind } from './new-file/save'
 import { createNewFileState, FIELD_CONTROL_IDS, NEW_FILE_STATE } from './new-file/state'
 
@@ -127,7 +128,7 @@ function focusControl(el: HTMLElement | null): void {
   }
   try {
     el.focus({ preventScroll: false })
-    if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest', behavior: animationsReduced.value ? 'auto' : 'smooth' })
   } catch {
     el.focus()
   }

@@ -6131,13 +6131,6 @@ i.prks-icon[data-lucide="x"]::before {
     }
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .work-card__thumb--loading::after {
-        animation: none;
-        background: color-mix(in srgb, var(--border) 35%, transparent);
-    }
-}
-
 /* No applicable preview (no URL / offline suppress): kind label, dashed frame. */
 .work-card__thumb--empty::before {
     content: "PDF";
@@ -8516,24 +8509,6 @@ button.prks-folder-nav__crumb:focus-visible {
 .prks-folder-tree--detail-subfolders .prks-folder-tree__row {
     grid-template-columns: minmax(0, 1fr);
     padding-inline: var(--space-sm);
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .prks-folder-tree__branch,
-    .prks-group-tree__branch {
-        transition: none;
-    }
-
-    .prks-folder-tree__toggle .prks-icon,
-    .prks-folder-tree__toggle .prks-icon svg,
-    .prks-group-tree__toggle .prks-icon,
-    .prks-group-tree__toggle .prks-icon svg,
-    #prks-folder-library-expand-toggle .prks-icon,
-    #prks-folder-library-expand-toggle .prks-icon svg,
-    #prks-group-library-expand-toggle .prks-icon,
-    #prks-group-library-expand-toggle .prks-icon svg {
-        transition: none;
-    }
 }
 
 .prks-folder-library__grid.card-grid {
@@ -14887,12 +14862,6 @@ button.tag-add-shell__icon:focus-visible {
         border-color 200ms ease;
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .combobox-results.combobox-results--tag-panel {
-        transition: none;
-    }
-}
-
 .combobox-results.combobox-results--tag-panel .result-item {
     padding-left: var(--space-md);
     padding-right: var(--space-md);
@@ -18609,15 +18578,27 @@ body.prks-bulk-selection-active #main-content {
 }
 
 /* 15 Reduced motion */
+/* The Animations setting of the device wins over the choice of the system (src/motion.ts). */
 @media (prefers-reduced-motion: reduce) {
-    *,
-    *::before,
-    *::after {
+    :root:not([data-prks-animations="on"]),
+    :root:not([data-prks-animations="on"]) *,
+    :root:not([data-prks-animations="on"]) *::before,
+    :root:not([data-prks-animations="on"]) *::after {
         animation-duration: 0.01ms !important;
         animation-iteration-count: 1 !important;
         transition-duration: 0.01ms !important;
         scroll-behavior: auto !important;
     }
+}
+
+:root[data-prks-animations="reduced"],
+:root[data-prks-animations="reduced"] *,
+:root[data-prks-animations="reduced"] *::before,
+:root[data-prks-animations="reduced"] *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
 }
 
 /* A phone in landscape: the tabs and the ribbon share one row, and the Back link

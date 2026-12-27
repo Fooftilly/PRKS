@@ -63,7 +63,9 @@ useWorkCardCollection(collectionEl, {
     :shown="matching?.size"
   />
   <div ref="collectionEl" :class="collectionClass" data-prks-search-results>
-    <PrksInlineMessage v-if="!rows.length && !projection.failure">{{ projection.emptyMessage() }}</PrksInlineMessage>
+    <slot v-if="!rows.length && !projection.failure" name="empty">
+      <PrksInlineMessage>{{ projection.emptyMessage() }}</PrksInlineMessage>
+    </slot>
     <PrksWorkList v-slot="{ row: work }" :rows="sorted" :matching="matching" :scope="query" :row-key="workCardId">
       <PrksWorkCard :work="work" :options="{ subtitle: searchResultSubtitle(work) }" />
     </PrksWorkList>

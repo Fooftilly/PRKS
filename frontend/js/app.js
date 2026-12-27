@@ -2645,15 +2645,29 @@ function prksClearRouteScopedApiWarningBanners(container) {
     });
 }
 
-function prksOfflineRenderUnavailable(container, label) {
-    if (!container) return;
-    container.innerHTML =
-        '<div class="prks-page-header page-header"><h1 class="prks-page-title">' +
-        prksEscapeHtmlLite(label || prksI18n.t('components.scopeLine.unavailable')) +
-        '</h1></div>' +
-        '<p class="prks-inline-message" data-prks-role="offline-unavailable">' +
-        prksEscapeHtmlLite(prksI18n.t('common.offline.itemUnavailable')) + '</p>';
+/** The whole pane says why the page is not there. `state` is the props of PrksPageState.vue. */
+function prksRenderPageState(ctx, contentDiv, generation, state) {
+    if (!contentDiv) return;
+    prksPresentVueRoute(ctx, contentDiv, 'page-state', { state: state, generation: generation });
+    contentDiv.removeAttribute('aria-busy');
 }
+
+function prksRoutePageName(route) {
+    return route.detail ? undefined : prksRouteTitleFromHash(route.canonicalHash || route.hash);
+}
+
+function prksRenderRouteError(contentDiv, ctx, route, generation, error) {
+    const offline = typeof prksOfflineRuntimeState === 'function' && prksOfflineRuntimeState() !== 'online';
+    const status = error && Number(error.status);
+    prksRenderPageState(ctx, contentDiv, generation, {
+        kind: offline ? 'offline' : 'failed',
+        page: prksRoutePageName(route),
+        reason: status >= 400
+            ? prksI18n.t('routes.state.serverError', { page: prksRouteTitleFromHash(route.canonicalHash || route.hash), status: status })
+            : prksI18n.t('routes.unknown.loadFailedTitle'),
+    });
+}
+window.prksRenderRouteError = prksRenderRouteError;
 
 /* How long a reconnect refresh waits for the queue to send its offline edits. */
 const PRKS_RECONNECT_SETTLE_MS = 5000;
@@ -3019,15 +3033,19 @@ function prksStopPageEnterAnimation(contentDiv) {
     run.abort();
 }
 
+/** The Animations setting of the device, or the choice of the system while it is System. */
+function prksAnimationsReduced() {
+    const animations = document.documentElement.getAttribute('data-prks-animations');
+    if (animations) return animations === 'reduced';
+    return typeof window.matchMedia === 'function'
+        && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+window.prksAnimationsReduced = prksAnimationsReduced;
+
 function prksPlayPageEnterAnimation(contentDiv) {
     if (!contentDiv) return;
     if (contentDiv.closest && contentDiv.closest('.prks-workspace-canvas--tiled')) return;
-    if (
-        typeof window.matchMedia === 'function' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    ) {
-        return;
-    }
+    if (prksAnimationsReduced()) return;
     if (contentDiv.querySelector('.prks-route-loading')) return;
     prksStopPageEnterAnimation(contentDiv);
     contentDiv.classList.remove('prks-page-enter');
@@ -3558,7 +3576,6 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                         generation: generation,
                     });
                     prksOfflinePrependBanner(contentDiv, offlineFolders);
-                    titleOpts = { notFound: true, notFoundTitle: 'Folders not available offline' };
                     break;
                 }
                 publishSidebar({ folderCount: folders.length });
@@ -3597,11 +3614,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                             generation: generation,
                         });
                         prksOfflinePrependBanner(contentDiv, null);
-                        titleOpts = {
-                            notFound: true,
-                            notFoundTitle: 'Playlists not available offline',
-                            skipPageEnter: samePlaylistsWorkspace,
-                        };
+                        titleOpts = { skipPageEnter: samePlaylistsWorkspace };
                         break;
                     }
                     renderPlaylistsIndex(pls, contentDiv, ctx);
@@ -3794,11 +3807,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 if (!persons) {
                     renderPeopleListUnavailable(contentDiv, ctx);
                     prksOfflinePrependBanner(contentDiv, null);
-                    titleOpts = {
-                        notFound: true,
-                        notFoundTitle: 'People not available offline',
-                        skipPageEnter: samePeopleWorkspace,
-                    };
+                    titleOpts = { skipPageEnter: samePeopleWorkspace };
                     break;
                 }
                 renderPeopleList(ctx, persons, contentDiv);
@@ -3827,11 +3836,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 if (!rolePersons) {
                     renderPeopleListUnavailable(contentDiv, ctx);
                     prksOfflinePrependBanner(contentDiv, null);
-                    titleOpts = {
-                        notFound: true,
-                        notFoundTitle: 'People not available offline',
-                        skipPageEnter: samePeopleWorkspace,
-                    };
+                    titleOpts = { skipPageEnter: samePeopleWorkspace };
                     break;
                 }
                 renderPeopleList(ctx, rolePersons, contentDiv, { roleFilter });
@@ -3862,11 +3867,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                         generation: generation,
                     });
                     prksOfflinePrependBanner(contentDiv, null);
-                    titleOpts = {
-                        notFound: true,
-                        notFoundTitle: 'Person Groups not available offline',
-                        skipPageEnter: samePersonGroupsWorkspace,
-                    };
+                    titleOpts = { skipPageEnter: samePersonGroupsWorkspace };
                     break;
                 }
                 publishSidebar({ groupCount: Array.isArray(groups) ? groups.length : 0 });
@@ -4022,8 +4023,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 const works = prksEffectiveBrowseRows(rows, 'recent');
                 if (stale()) return;
                 if (!works) {
-                    prksOfflineRenderUnavailable(contentDiv, 'Recently opened not available offline');
-                    titleOpts = { notFound: true, notFoundTitle: 'Recently opened not available offline' };
+                    prksRenderPageState(ctx, contentDiv, generation, { kind: 'offline', reason: 'Recently opened not available offline', page: prksRoutePageName(route) });
                     break;
                 }
                 publishSidebar({ workCount: works.length });
@@ -4038,13 +4038,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
             case 'saved-views': {
                 if (typeof prksOfflineRuntimeState === 'function' &&
                     prksOfflineRuntimeState() !== 'online') {
-                    prksOfflineRenderUnavailable(
-                        contentDiv,
-                        'Saved Views require a connection');
-                    titleOpts = {
-                        notFound: true,
-                        notFoundTitle: 'Saved Views require a connection',
-                    };
+                    prksRenderPageState(ctx, contentDiv, generation, { kind: 'offline', reason: 'Saved Views require a connection', page: prksRoutePageName(route) });
                     break;
                 }
                 // Vue reads and writes Saved Views through its records service.
@@ -4056,9 +4050,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
             case 'saved-view-detail': {
                 if (typeof prksOfflineRuntimeState === 'function' &&
                     prksOfflineRuntimeState() !== 'online') {
-                    prksOfflineRenderUnavailable(
-                        contentDiv,
-                        'Saved View results require a connection');
+                    prksRenderPageState(ctx, contentDiv, generation, { kind: 'offline', reason: 'Saved View results require a connection', page: prksRoutePageName(route) });
                     titleOpts = {
                         notFound: true,
                         notFoundTitle: 'Saved View results require a connection',
@@ -4155,8 +4147,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 if (stale()) return;
                 const base = prksResolveOfflineWorksBrowse(offlineBrowse);
                 if (!base) {
-                    prksOfflineRenderUnavailable(contentDiv, 'Progress not available offline');
-                    titleOpts = { notFound: true, notFoundTitle: 'Progress not available offline' };
+                    prksRenderPageState(ctx, contentDiv, generation, { kind: 'offline', reason: 'Progress not available offline', page: prksRoutePageName(route) });
                     break;
                 }
                 // Acknowledged catalog + pending edits, through the projection's
@@ -4197,13 +4188,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
             }
             case 'search': {
                 if (searchOffline) {
-                    prksOfflineRenderUnavailable(
-                        contentDiv,
-                        'Search requires a connection');
-                    titleOpts = {
-                        notFound: true,
-                        notFoundTitle: 'Search requires a connection',
-                    };
+                    prksRenderPageState(ctx, contentDiv, generation, { kind: 'offline', reason: 'Search requires a connection', page: prksRoutePageName(route) });
                     break;
                 }
                 const query = route.params.q || '';
@@ -4242,8 +4227,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     if (stale()) return;
                     if (typeof prksOfflineRuntimeState !== 'function' || prksOfflineRuntimeState() === 'online') throw err;
                     const unavailable = prksI18n.t('tags.unavailable');
-                    prksOfflineRenderUnavailable(contentDiv, unavailable);
-                    titleOpts = { notFound: true, notFoundTitle: unavailable };
+                    prksRenderPageState(ctx, contentDiv, generation, { kind: 'offline', reason: unavailable, page: prksRoutePageName(route) });
                     break;
                 }
                 if (stale()) return;
@@ -4258,13 +4242,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
             case 'publishers': {
                 if (typeof prksOfflineRuntimeState === 'function' &&
                     prksOfflineRuntimeState() !== 'online') {
-                    prksOfflineRenderUnavailable(
-                        contentDiv,
-                        'Publishers require a connection');
-                    titleOpts = {
-                        notFound: true,
-                        notFoundTitle: 'Publishers require a connection',
-                    };
+                    prksRenderPageState(ctx, contentDiv, generation, { kind: 'offline', reason: 'Publishers require a connection', page: prksRoutePageName(route) });
                     break;
                 }
                 // Vue reads and writes Publishers through its typed client.
@@ -4281,8 +4259,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 const works = prksEffectiveBrowseRows(
                     prksResolveOfflineWorksBrowse(offlineBrowse), 'works-browse');
                 if (!works) {
-                    prksOfflineRenderUnavailable(contentDiv, 'Types not available offline');
-                    titleOpts = { notFound: true, notFoundTitle: 'Types not available offline' };
+                    prksRenderPageState(ctx, contentDiv, generation, { kind: 'offline', reason: 'Types not available offline', page: prksRoutePageName(route) });
                     break;
                 }
                 // Grouping stays here so the sidebar and the Vue list share one
@@ -4309,8 +4286,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 const works = prksEffectiveBrowseRows(
                     prksResolveOfflineWorksBrowse(offlineBrowse), 'works-browse');
                 if (!works) {
-                    prksOfflineRenderUnavailable(contentDiv, 'Types not available offline');
-                    titleOpts = { notFound: true, notFoundTitle: 'Types not available offline' };
+                    prksRenderPageState(ctx, contentDiv, generation, { kind: 'offline', reason: 'Types not available offline', page: prksRoutePageName(route) });
                     break;
                 }
                 const typeDetail = typeof prksTypesDetailModel === 'function'
@@ -4420,9 +4396,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                                 } else if (ctx.setEntity) {
                                     ctx.setEntity('work', null);
                                 }
-                                if (typeof prksOfflineRenderUnavailable === 'function') {
-                                    prksOfflineRenderUnavailable(contentDiv, 'File not available offline');
-                                }
+                                prksRenderPageState(ctx, contentDiv, generation, { kind: 'unsaved', reason: 'File not available offline' });
                                 return;
                             }
                             if (!prksApplyReadWorkOperations(workOps)) return;
@@ -4672,7 +4646,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     else work = null;
                 }
                 if (!work && (workDeleted || offlineWork.source === 'unavailable')) {
-                    prksOfflineRenderUnavailable(contentDiv, 'File not available offline');
+                    prksRenderPageState(ctx, contentDiv, generation, { kind: 'unsaved', reason: 'File not available offline' });
                     titleOpts = { notFound: true, notFoundTitle: 'File not available offline' };
                     break;
                 }
@@ -4739,11 +4713,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     /* Retained Concepts host keeps contentDiv; clear any prior
                      * cached-provenance banner so it cannot describe the previous route. */
                     prksOfflinePrependBanner(contentDiv, null);
-                    titleOpts = {
-                        notFound: true,
-                        notFoundTitle: 'Concepts not available offline',
-                        skipPageEnter: sameConceptsWorkspace,
-                    };
+                    titleOpts = { skipPageEnter: sameConceptsWorkspace };
                     break;
                 }
                 prksPresentVueRoute(ctx, contentDiv, 'concepts', {
@@ -4867,11 +4837,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                         generation: generation,
                     });
                     prksOfflinePrependBanner(contentDiv, null);
-                    titleOpts = {
-                        notFound: true,
-                        notFoundTitle: 'Positions not available offline',
-                        skipPageEnter: samePositionsWorkspace,
-                    };
+                    titleOpts = { skipPageEnter: samePositionsWorkspace };
                     break;
                 }
                 prksPresentVueRoute(ctx, contentDiv, 'positions', {
@@ -5016,11 +4982,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                         generation: generation,
                     });
                     prksOfflinePrependBanner(contentDiv, null);
-                    titleOpts = {
-                        notFound: true,
-                        notFoundTitle: 'Arguments & Stances not available offline',
-                        skipPageEnter: sameArgumentsWorkspace,
-                    };
+                    titleOpts = { skipPageEnter: sameArgumentsWorkspace };
                     break;
                 }
                 const argumentItems = prksFilterArgumentsByKind(allArguments, kind);
@@ -5324,13 +5286,11 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 if (typeof prksTabContextIsFocused === 'function' ? prksTabContextIsFocused(ctx) : true) {
                     updatePanelContent('details');
                 }
-                contentDiv.innerHTML =
-                    '<div class="prks-page-header page-header"><h1 class="prks-page-title">' +
-                    prksEscapeHtmlLite(prksI18n.t('routes.unknown.title')) + '</h1></div>' +
-                    '<div class="prks-state prks-state--empty"><p class="prks-not-found-path"></p>' +
-                    '<p><a href="#/folders">' + prksEscapeHtmlLite(prksI18n.t('routes.unknown.goToFolders')) + '</a></p></div>';
-                const pathEl = contentDiv.querySelector('.prks-not-found-path');
-                if (pathEl) pathEl.textContent = prksI18n.t('routes.unknown.noPage', { hash: route.hash });
+                prksRenderPageState(ctx, contentDiv, generation, {
+                    kind: 'missing',
+                    reason: prksI18n.t('routes.unknown.title'),
+                    address: route.hash,
+                });
                 break;
             }
         }
@@ -5341,25 +5301,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
         if (samePersonDetail && typeof prksRetainPersonEditAcrossRefresh === 'function') {
             prksRetainPersonEditAcrossRefresh(ctx, false, null, false);
         }
-        /* Retained Vue surfaces skip beginRoute dismiss. An error path that
-         * replaces contentDiv must still tear them down so unmount/cleanup run. */
-        const retainedRouteSurface =
-            sameFolderLibraryWorkspace ||
-            sameConceptsWorkspace ||
-            samePositionsWorkspace ||
-            sameArgumentsWorkspace ||
-            samePlaylistsWorkspace ||
-            samePeopleWorkspace ||
-            samePersonGroupsWorkspace ||
-            sameSearchWorkspace ||
-            sameFolderWorkspace;
-        if (retainedRouteSurface && typeof window.prksVueDismissRoute === 'function') {
-            window.prksVueDismissRoute(ctx);
-        }
-        if (typeof prksRenderRouteError === 'function') {
-            prksRenderRouteError(contentDiv, ctx, route.canonicalHash || route.hash, generation);
-        }
-        else contentDiv.innerHTML = '<p class="prks-inline-message">' + prksEscapeHtmlLite(prksI18n.t('routes.unknown.loadFailed')) + '</p>';
+        prksRenderRouteError(contentDiv, ctx, route, generation, _e);
         if (typeof prksTabContextIsFocused === 'function' ? prksTabContextIsFocused(ctx) : true) updatePanelContent('details');
         if (typeof prksFinishRouteRender === 'function') {
             prksFinishRouteRender(ctx, route, generation, contentDiv, titleOpts);
