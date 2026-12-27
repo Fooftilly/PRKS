@@ -8950,6 +8950,19 @@ class PdfMarkupJoinTests(_BrowserE2E):
         self._wait_server_width(page, work_id, ann_id, end - start)
         self._wait_saved(page, work_id)
 
+        _save_annotation_comment(page, ann_id, "And one more reason")
+        _wait_server_comment(page, work_id, ann_id, "And one more reason")
+        self._wait_saved(page, work_id)
+        self.assertEqual(self._marks(page), [[ann_id, 9, "And one more reason", start, end]])
+        self._wait_server_width(page, work_id, ann_id, end - start)
+        page.evaluate("() => %s.undo()" % _FOCUSED_VIEWER)
+        page.wait_for_function(
+            "([id, text]) => %s.getAnnotation(id)?.raw.contents === text" % _FOCUSED_VIEWER,
+            arg=[ann_id, "Why this matters"],
+        )
+        _wait_server_comment(page, work_id, ann_id, "Why this matters")
+        self._wait_saved(page, work_id)
+
         page.evaluate("() => %s.undo()" % _FOCUSED_VIEWER)
         ((kept, _type, text, *_edges),) = self._wait_width(page, ann_id, right - left)
         self.assertEqual((kept, text), (ann_id, "Why this matters"))
@@ -9043,7 +9056,7 @@ class PdfExternalMarkupTests(_BrowserE2E):
         self.assertTrue(stamps[0]["has_appearance"], stamps[0])
         self.assertIn(own_id, [a["name"] for a in _managed_pdf_annotations(page, work_id)])
 
-    def test_a_highlight_made_elsewhere_is_not_extended(self):
+    def test_markup_made_elsewhere_is_not_extended(self):
         work_id, page = self._open_related_work()
         self._wait_adopted(page, work_id)
         _wait_pdf_annotation_durable(page)
@@ -9053,8 +9066,25 @@ class PdfExternalMarkupTests(_BrowserE2E):
         )
         before = page.evaluate(rects)
         _commit_pdf_highlight(page, _pdf_text_band_fractions(0, 1))
+        _wait_pdf_annotation_ops_drained(page, work_id)
+        _wait_pdf_materialized(page, work_id)
+        _wait_pdf_annotation_durable(page)
+        _wait_pdf_markup_tools_settled(page)
+        _close_annotation_popup(page)
+        looks = page.evaluate(
+            "() => %s.getAnnotations().map(({ raw: a }) => [a.type, a.color, a.opacity, a.blendMode])" % _FOCUSED_VIEWER
+        )
+        self.assertIn([10, "#2563eb", 1, 0], looks)
+        page.evaluate("() => %s.activateMarkupTool('underline')" % _FOCUSED_VIEWER)
+        geo = _pdf_selection_geometry(page, _pdf_text_band_fractions(0, 1))
+        page.mouse.move(geo["ex"], geo["ey"])
+        page.mouse.down()
+        page.mouse.move(geo["sx"] + 1, geo["sy"], steps=12)
+        page.mouse.up()
+        page.wait_for_function(
+            "(n) => %s.getAnnotations().length === n" % _FOCUSED_VIEWER, arg=len(before) + 2
+        )
         after = page.evaluate(rects)
-        self.assertEqual(len(after), len(before) + 1)
         self.assertEqual({key: after.get(key) for key in before}, before)
 
 

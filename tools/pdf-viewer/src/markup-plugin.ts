@@ -23,11 +23,11 @@ const records = (list: unknown) => list as readonly PageRecord[];
 
 const isMarkupTool = (tool: string): tool is MarkupTool => Object.hasOwn(PRKS_TOOL_DEFAULTS, tool);
 
-/** Markup of another program has its own look or is locked, and stays as it is. */
-function hasLookOf(record: EngineRecord, tool: MarkupTool): boolean {
+/** The author and the look tell PRKS's markup from that of another person or program, which stays as it is. */
+function isOwn(record: EngineRecord, tool: MarkupTool, author: string | null): boolean {
     const held = heldFields(record);
     const look = PRKS_TOOL_DEFAULTS[tool];
-    return held.subtype === tool && held.color === look.color && held.opacity === look.opacity && held.blendMode === look.blendMode
+    return (record.author || null) === author && held.subtype === tool && held.color === look.color && held.opacity === look.opacity && held.blendMode === look.blendMode
         && !held.locked && !held.readOnly && !held.lockedContents;
 }
 
@@ -35,9 +35,10 @@ function hasLookOf(record: EngineRecord, tool: MarkupTool): boolean {
  * Markup over text that is marked in the same look joins the markup there, in
  * one step of the undo history. Text without such markup is left to the
  * annotation plugin. MUST stand before that plugin in the list: both hear the
- * end of a selection, and this one clears a selection it has used.
+ * end of a selection, and this one clears a selection it has used. `author`
+ * is the one that new markup gets.
  */
-export const prksMarkupPlugin = definePlugin({
+export const prksMarkupPlugin = (author: string | null) => definePlugin({
     id: 'prks-markup',
     token: PrksMarkupToken,
     scope: 'document',
@@ -54,7 +55,7 @@ export const prksMarkupPlugin = definePlugin({
             const marked = (page: { objectNumber: number }): Marked<AnnotationRef>[] =>
                 records(annotation.list())
                     .filter((record) => record.page.objectNumber === page.objectNumber && !!record.quadPoints?.length
-                        && hasLookOf(record, tool) && annotation.canUpdate(record.ref as AnnotationRef))
+                        && isOwn(record, tool, author) && annotation.canUpdate(record.ref as AnnotationRef))
                     .map((record) => ({ ref: record.ref as AnnotationRef, quads: record.quadPoints as readonly Quad[], commented: !!record.contents?.trim() }));
             const pages = selection.getSnapshot().pages.filter((entry) => entry.segments.length).map((entry) => {
                 const quads = entry.segments.map((segment) => segment.quad as Quad);

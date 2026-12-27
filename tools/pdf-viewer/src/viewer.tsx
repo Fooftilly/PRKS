@@ -35,6 +35,7 @@ import { SelectionActions } from './selection-menu';
 import { AnnotationActions, annotationActionsOf } from './annotation-menu';
 import { AnnotationIds, AnnotationIdsContext } from './annotation-ids';
 import {
+    baseOf,
     importRecord,
     mergePrks,
     subtypeName,
@@ -358,7 +359,8 @@ function ApiBinder({
             const record = find(id);
             if (!record) return Promise.resolve();
             const before = written.get(id);
-            const stored = mergePrks(before ? before.stored : toPrks(record, pageIndexOf(record), null, idOf), patch);
+            const base = baseOf(record, pageIndexOf(record), before ?? null, idOf);
+            const stored = mergePrks(base.stored, patch);
             const page = typeof patch.pageIndex === 'number' ? patch.pageIndex : pageIndexOf(record);
             if (('type' in patch && subtypeName(patch.type) !== record.subtype) || page !== pageIndexOf(record)) {
                 // The engine changes neither the kind nor the page of an annotation in place.
@@ -373,9 +375,7 @@ function ApiBinder({
                 );
             }
             const enginePatch = toPatch(patch, record);
-            // The stored object has the lines of this moment. Joined markup changes them in the engine only.
-            const lines = record.quadPoints ? { quadPoints: record.quadPoints } : {};
-            written.set(id, { stored, fields: { ...(before ? before.fields : {}), ...lines, ...enginePatch } });
+            written.set(id, { stored, fields: { ...base.fields, ...enginePatch } });
             if (!Object.keys(enginePatch).length) return Promise.resolve();
             if (record.nm !== id) enginePatch.nm = id;
             if (caller.echo) expectEcho(id);
@@ -866,7 +866,7 @@ export async function createPrksPdfViewer(options: PrksPdfViewerOptions): Promis
     controller.setErrorSink(options.onError);
     // A thunk: the Viewer owns the engine and destroys it, with its worker, on unmount.
     const engine = () => createEngine(base);
-    const plugins = buildPlugins(options.initialZoom || 'fit-width');
+    const plugins = buildPlugins(options.initialZoom || 'fit-width', options.annotationAuthor || null);
     const root = createRoot(host);
     // Mode is the one live-mutable piece of viewer state. A new `mode` prop
     // is a plain React update: it never reopens the engine or the document.

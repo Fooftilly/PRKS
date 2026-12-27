@@ -9,7 +9,7 @@ const rootDir = path.resolve(__dirname, '../..');
 const modelPath = path.join(rootDir, 'tools/pdf-viewer/src/annotation-model.ts');
 
 const runner = `
-import { annotationId, holdsWritten, importRecord, toDraft, toPatch, toPrks } from ${JSON.stringify(pathToFileURL(modelPath).href)};
+import { annotationId, baseOf, holdsWritten, importRecord, toDraft, toPatch, toPrks } from ${JSON.stringify(pathToFileURL(modelPath).href)};
 const rows = [];
 const check = (name, got, want) => rows.push({ name, got, want });
 const box = (x, y, width, height) => ({ origin: { x, y }, size: { width, height } });
@@ -77,6 +77,17 @@ check('a record that kept an older rect does not hold the written one',
 check('a link is not written', toDraft({ id: 'l', type: 2, rect: box(1, 1, 1, 1) }), null);
 const highlight = { ref: { kind: 'objectNumber', objectNumber: 12 }, nm: 'h', subtype: 'highlight', rect: { x: 1, y: 2, width: 3, height: 4 },
     quadPoints: [{ upperLeft: { x: 1, y: 6 }, upperRight: { x: 4, y: 6 }, lowerLeft: { x: 1, y: 2 }, lowerRight: { x: 4, y: 2 } }] };
+const lineAt = (x, width) => ({ upperLeft: { x, y: 10 }, upperRight: { x: x + width, y: 10 }, lowerLeft: { x, y: 20 }, lowerRight: { x: x + width, y: 20 } });
+const markOf = (width, contents = '') => ({ ref: { kind: 'objectNumber', objectNumber: 5 }, nm: 'a', subtype: 'highlight', contents,
+    rect: { x: 10, y: 10, width, height: 10 }, quadPoints: [lineAt(10, width)] });
+const commented = { stored: { id: 'a', type: 9, rect: box(10, 10, 30, 10), segmentRects: [box(10, 10, 30, 10)], contents: 'old', custom: { prksComment: 'old' } },
+    fields: { contents: 'old', quadPoints: [lineAt(10, 30)] } };
+const longer = baseOf(markOf(90, 'old'), 0, commented);
+check('a comment on a joined highlight keeps the new lines',
+    [longer.stored.rect.size.width, longer.stored.segmentRects[0].size.width, longer.stored.custom, holdsWritten(markOf(90, 'old'), longer.fields)],
+    [90, 90, { prksComment: 'old' }, true]);
+check('a highlight that did not move keeps its stored object', baseOf(markOf(30, 'old'), 0, commented).stored, commented.stored);
+check('a highlight PRKS did not write yet comes from the record', baseOf(markOf(30), 0, null).stored.rect, box(10, 10, 30, 10));
 check('a moved highlight without segments patches its quad from the rect',
     toPatch({ rect: box(10, 20, 3, 4) }, highlight).quadPoints.map((q) => q.upperLeft), [{ x: 10, y: 20 }]);
 check('a comment patch leaves the highlight where it is', 'quadPoints' in toPatch({ contents: 'x' }, highlight), false);

@@ -45,13 +45,13 @@ export async function srcToOpenInput(src: ViewerSrc): Promise<OpenInput> {
     return { kind: 'bytes', bytes: new Uint8Array(await src.arrayBuffer()) };
 }
 
-export function buildPlugins(initialZoom: ReaderZoom) {
+export function buildPlugins(initialZoom: ReaderZoom, author: string | null) {
     return [
         stagePlugin({ zoom: typeof initialZoom === 'number' ? { level: initialZoom } : { mode: initialZoom }, scrollBehavior: 'instant', scrollChaining: false }),
         renderPlugin(),
         interactionPlugin(),
         selectionPlugin(),
-        prksMarkupPlugin,
+        prksMarkupPlugin(author),
         annotationPlugin({
             tools: [
                 { id: 'highlight', defaults: PRKS_TOOL_DEFAULTS.highlight },

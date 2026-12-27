@@ -248,6 +248,8 @@ def _add_external_markup(pdf_path: str) -> None:
         page = doc[0]
         quads = page.search_for("Hello page one", quads=True)
         underline = page.add_underline_annot(quads)
+        # The look of an underline from PRKS (`PRKS_TOOL_DEFAULTS`), so only its author tells them apart.
+        underline.set_colors(stroke=(0x25 / 255, 0x63 / 255, 0xEB / 255))
         underline.set_info(content=EXTERNAL_UNDERLINE_COMMENT)
         underline.update()
         stamp = page.add_stamp_annot(pymupdf.Rect(300, 300, 420, 340), stamp=0)
