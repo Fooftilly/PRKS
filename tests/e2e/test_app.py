@@ -1321,7 +1321,7 @@ class PersonProfileDraftOwnershipTests(_BrowserE2E):
             page.locator("#pd-save-btn").click()
             status = page.locator('[data-prks-role="person-save-status"]')
             status.wait_for()
-            self.assertIn("group change could not be recorded", status.inner_text())
+            self.assertIn("1 group change was not", status.inner_text())
             self.assertTrue(page.evaluate("id => window.prksGetTabContext(id).ui.personDetailEditing", arg=tab_a))
             self.assertEqual(
                 page.evaluate("id => window.prksGetTabContext(id).ui.personProfileDraft.about", arg=tab_a),

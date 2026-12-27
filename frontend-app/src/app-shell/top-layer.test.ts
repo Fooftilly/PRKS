@@ -39,6 +39,35 @@ describe('the topmost layer of the page', () => {
     expect(topLayer()?.className).toBe('pdf-annotation-drawer')
   })
 
+  it('is a menu of the PDF viewer, and its outline only where that covers the page', () => {
+    small(false)
+    document.body.innerHTML = `<div class="prks-pdf-toolbar__menu" role="status"></div>
+      <aside class="prks-pdf-outline"></aside><div class="prks-pdf-toolbar__menu" role="menu"></div>`
+    expect(topLayer()?.getAttribute('role')).toBe('menu')
+    document.querySelector('[role="menu"]')!.className = 'prks-pdf-selection-popup'
+    expect(topLayer()?.className).toBe('prks-pdf-selection-popup')
+    topLayer()!.remove()
+    expect(topLayer()).toBeNull()
+    small(true)
+    expect(topLayer()?.className).toBe('prks-pdf-outline')
+    document.querySelector('aside')!.hidden = true
+    expect(topLayer()).toBeNull()
+  })
+
+  it('is never a disclosure inside a closed drawer', () => {
+    small(true)
+    document.body.innerHTML = `<div class="app-container--tiled"><aside id="right-panel">
+      <details data-prks-escape-closes open></details></aside></div>`
+    expect(topLayer()).toBeNull()
+    small(false)
+    expect(topLayer()).toBeNull()
+    document.body.className = 'prks-right-panel-open'
+    expect(topLayer()?.tagName).toBe('DETAILS')
+    document.body.className = ''
+    document.querySelector('div')!.className = ''
+    expect(topLayer()?.tagName).toBe('DETAILS')
+  })
+
   it('closes as Escape does, from an open list inside it when that has the focus', () => {
     document.body.innerHTML = '<div aria-modal="true"><input aria-expanded="true"></div>'
     const from: string[] = []

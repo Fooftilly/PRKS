@@ -15,6 +15,8 @@ const LAYERS = [
   '[aria-modal="true"]:not(#prks-sign-in)',
   'details[data-prks-escape-closes][open]',
   '.pdf-annotation-popup',
+  '.prks-pdf-toolbar__menu[role="menu"]',
+  '.prks-pdf-selection-popup, .prks-pdf-annotation-menu',
 ]
 
 /** Layers only where they cover the page. */
@@ -22,14 +24,24 @@ const SMALL_SCREEN_LAYERS = [
   'body.prks-overlay-open.prks-right-panel-open #right-panel',
   'body.prks-overlay-open.prks-sidebar-open #sidebar',
   '.pdf-annotation-drawer[role="dialog"]',
+  '.prks-pdf-outline',
 ]
 
 const NOTES_DRAWER = '.prks-tile--main .work-workspace--notes-drawer:not(.work-workspace--notes-collapsed)'
 
+/** A closed drawer keeps its content, open disclosures included, outside the window. */
+function inClosedDrawer(el: Element): boolean {
+  const open = document.body.classList
+  if (el.closest('#right-panel') && !open.contains('prks-right-panel-open')) {
+    return !!window.prksIsSmallScreen?.() || !!el.closest('.app-container--tiled')
+  }
+  return !!el.closest('#sidebar') && !open.contains('prks-sidebar-open') && !!window.prksIsSmallScreen?.()
+}
+
 function firstShown(selectors: readonly string[]): HTMLElement | null {
   for (const selector of selectors) {
     for (const el of document.querySelectorAll<HTMLElement>(selector)) {
-      if (!el.closest('[hidden], .hidden, [inert]')) return el
+      if (!el.closest('[hidden], .hidden, [inert]') && !inClosedDrawer(el)) return el
     }
   }
   return null

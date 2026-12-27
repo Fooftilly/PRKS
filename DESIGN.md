@@ -1222,7 +1222,7 @@ The shell is one visual system, not three.
 
 ### Back
 
-The browser's Back (the Back button or gesture of a phone) closes the topmost layer first and leaves the page as it is. A layer is a dialog, an open menu or list, the workspace menu, the folder picker, or an annotation popup. In a small window the navigation drawer, the Details panel, the annotation sheet and the notes drawer are layers too, because they cover the page. Back does what Escape does for that layer: a form with text asks first, and a list inside a dialog closes before the dialog. With no layer open, Back goes to the page before. The sign-in is not a layer: there is no page behind it to return to.
+The browser's Back (the Back button or gesture of a phone) closes the topmost layer first and leaves the page as it is. A layer is a dialog, an open menu or list, the workspace menu, the folder picker, an annotation popup, or a menu of the PDF viewer (toolbar menus, the menus beside a selection). In a small window the navigation drawer, the Details panel, the annotation sheet, the outline and the notes drawer are layers too, because they cover the page. Back does what Escape does for that layer: a form with text asks first, and a list inside a dialog closes before the dialog. With no layer open, Back goes to the page before. The sign-in is not a layer: there is no page behind it to return to.
 
 ---
 

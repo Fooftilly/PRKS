@@ -866,6 +866,19 @@ class ModalLifecycleTests(unittest.TestCase):
         self._back(page)
         page.wait_for_function("hash => location.hash === hash", arg=here)
 
+    def test_back_closes_the_menus_and_the_outline_of_the_pdf_viewer(self):
+        page = self._start()
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.evaluate("id => { prksNavigate('#/works/' + id); }", self.ids["work_a"])
+        toolbar = page.locator(".prks-pdf-toolbar")
+        here = page.evaluate(self.HASH)
+        for button, layer in (("More tools", ".prks-pdf-toolbar__menu"), ("Outline", ".prks-pdf-outline")):
+            toolbar.get_by_role("button", name=button).click()
+            page.locator(layer).wait_for()
+            self._back(page)
+            page.locator(layer).wait_for(state="hidden")
+            page.wait_for_function("hash => location.hash === hash", arg=here)
+
     def test_back_collapses_the_notes_of_a_pdf_on_a_phone(self):
         page = self._start()
         page.set_viewport_size({"width": 390, "height": 844})
