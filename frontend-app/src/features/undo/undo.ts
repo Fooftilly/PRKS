@@ -40,10 +40,13 @@ interface Undoable extends Change { readonly steps: readonly Step[] }
 let last: Undoable | null = null
 /** A change that was made while an undo waited for the server. */
 let newer: Undoable | null = null
+/** The change that an undo takes back now. */
+let running: Undoable | null = null
 
 /** The revision the server gave each of the latest changes, or null when a change found its value already there. */
 const answers = new Map<string, number | null>()
-const MAX_ANSWERS = 200
+/** More than the files of one large change, whose first answers come before it is shown. */
+const MAX_ANSWERS = 1000
 /** The queued operations of the last undo, and how many of its records stay as they are. */
 let sent = new Set<string>()
 let kept = 0
@@ -118,7 +121,13 @@ function remember({ acknowledged, op }: Acknowledged): void {
   const revision = acknowledged.server_revision
   if (typeof revision !== 'number') return
   answers.set(op.op_id, acknowledged.changed === false ? null : revision)
-  if (answers.size > MAX_ANSWERS) answers.delete(answers.keys().next().value as string)
+  if (answers.size <= MAX_ANSWERS) return
+  const needed = new Set([last, newer, running].flatMap((change) => change?.steps.map((step) => step.op) ?? []))
+  for (const id of answers.keys()) {
+    if (needed.has(id)) continue
+    answers.delete(id)
+    return
+  }
 }
 
 /**
@@ -215,6 +224,7 @@ export async function undoLast(): Promise<void> {
   const change = last
   if (!change || state.busy) return
   last = null
+  running = change
   sent = new Set()
   kept = 0
   state.busy = true
@@ -244,6 +254,7 @@ export async function undoLast(): Promise<void> {
     }
     window.prksRepaintAfterUndo?.()
   } finally {
+    running = null
     state.busy = false
   }
   if (newer) {

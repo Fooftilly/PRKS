@@ -154,6 +154,15 @@ it('keeps an earlier waiting change as an ordinary one', async () => {
   expect(marked).toBe(0)
 })
 
+it('can still undo the last change after many other changes were saved', async () => {
+  showChange({ text: 'one', steps: [saved('own', 'A', 'Paused', 'Planned')] })
+  emit(answer('own', 'A', 'Planned', 6))
+  for (let index = 0; index < 1100; index += 1) emit(answer(`other-${index}`, 'B', 'Planned', index))
+  await undoLast()
+  expect(writes).toEqual([['A', { status: 'Paused' }, { status: { value: 'Planned', revision: 6 } }]])
+  expect(message.text).toBe('Undone: one')
+})
+
 it('waits for a save that is being sent', async () => {
   const store = (target.prksSync as { store: Record<string, unknown> }).store
   const save = store.saveWorkMetadataFields as (...args: unknown[]) => Promise<unknown>
