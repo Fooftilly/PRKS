@@ -493,9 +493,8 @@ class LongListTests(unittest.TestCase):
         from playwright.sync_api import expect
 
         page = self.start("#/progress?status=Not%20Started")
-        for _ in range(3):
+        for drawn in (60, 120):
             self.main.locator(".prks-work-list-end").scroll_into_view_if_needed()
-            drawn = self.cards.count()
             expect(self.cards.nth(drawn)).to_be_attached()
         card = self.cards.nth(150).locator(".work-card__link")
         card.scroll_into_view_if_needed()
@@ -545,6 +544,8 @@ class LongListTests(unittest.TestCase):
         page = self.start("#/folders/" + self.server.ids["folder"])
         self.go(page, "#/folders")
         self.main.get_by_role("tab", name="Recently added").click()
+        search = self.main.locator("#prks-folder-library-files-search")
+        search.fill("study")
         card = self.cards.nth(45).locator(".work-card__link")
         card.scroll_into_view_if_needed()
         address, before = card.get_attribute("href"), card.bounding_box()
@@ -562,7 +563,7 @@ class LongListTests(unittest.TestCase):
         expect(back).to_be_focused()
         self.assertAlmostEqual(back.bounding_box()["y"], before["y"], delta=2)
 
-        search = self.main.locator("#prks-folder-library-files-search")
+        expect(search).to_have_value("study")
         search.fill("memory")
         expect(back).to_have_count(0)
         self.main.get_by_role("tab", name="Folders").click()

@@ -473,7 +473,7 @@
     }
 
     function prksRestorePageFilters(ctx, values) {
-        if (!values || !values.some(Boolean)) return;
+        if (!values) return;
         prksPageFilterFields(ctx).forEach(function (field, index) {
             if (values[index] == null || field.value === values[index]) return;
             field.value = values[index];

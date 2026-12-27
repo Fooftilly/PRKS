@@ -52,9 +52,8 @@ const activeTab = ref<FolderLibraryTab>(readFolderLibraryTabFromStorage())
 const folderFilter = ref(initialLibraryQuery())
 const expandedIds = ref(new Set(initialChrome.expandedIds))
 const filesFilter = ref('')
-/** Debounced queries drive expensive tree / card paints (#233 useDebounceFn). */
+/** Follows the filter after a debounce: the whole tree is painted again for each query. */
 const treeFilterQuery = ref(folderFilter.value)
-const filesFilterQuery = ref(filesFilter.value)
 const rootEl = ref<HTMLElement | null>(null)
 const modeHost = ref<HTMLElement | null>(null)
 const folderSearch = ref<HTMLInputElement | null>(null)
@@ -78,7 +77,6 @@ let surfaceAlive = true
 let loadEpoch = 0
 /** Invalidate in-flight debounced filter writes (VueUse has no .cancel here). */
 let folderFilterEpoch = 0
-let filesFilterEpoch = 0
 
 const unavailable = computed(() => props.projection.availability === 'unavailable')
 const folders = computed(() => props.projection.folders)
@@ -122,7 +120,7 @@ function syncLegacyDashboardState(): void {
     container: content,
     activeTab: activeTab.value,
     filterQuery: treeFilterQuery.value,
-    recentlyAddedFilterQuery: filesFilterQuery.value,
+    recentlyAddedFilterQuery: filesFilter.value,
     // Rows stay on the bridge for glance extras ("N recently added").
     // vueOwned keeps legacy metadata-sync / DOM paint from owning the pane.
     recentlyAddedWorks: recentlyAddedWorks.value ? [...recentlyAddedWorks.value] : null,
@@ -174,12 +172,6 @@ const applyFolderFilter = useDebounceFn((query: string, epoch: number) => {
   syncLegacyDashboardState()
 }, 150)
 
-const applyFilesFilter = useDebounceFn((query: string, epoch: number) => {
-  if (epoch !== filesFilterEpoch || !surfaceStillOwned()) return
-  filesFilterQuery.value = query
-  syncLegacyDashboardState()
-}, 150)
-
 watch(hasCollapsible, () => {
   paintExpandIcon()
 }, { flush: 'post' })
@@ -189,10 +181,7 @@ watch(folderFilter, (q) => {
   applyFolderFilter(q, epoch)
 })
 
-watch(filesFilter, (q) => {
-  const epoch = ++filesFilterEpoch
-  applyFilesFilter(q, epoch)
-})
+watch(filesFilter, syncLegacyDashboardState)
 
 function releaseRecentlyAddedResources(): void {
   recentlyAddedPane.value?.releaseThumbs?.()
@@ -349,10 +338,7 @@ function onFolderSearchClear(): void {
 
 function onFilesSearchClear(): void {
   filesSearch.value?.focus()
-  filesFilterEpoch += 1
   filesFilter.value = ''
-  filesFilterQuery.value = ''
-  syncLegacyDashboardState()
 }
 
 function paintSearchIcons(): void {
@@ -435,7 +421,6 @@ onBeforeUnmount(() => {
   surfaceAlive = false
   loadEpoch += 1
   folderFilterEpoch += 1
-  filesFilterEpoch += 1
   releaseRecentlyAddedResources()
   releaseWorkThumbResources(rootEl.value)
   offlineDispose?.()
@@ -638,7 +623,7 @@ onBeforeUnmount(() => {
             @clear="onFilesSearchClear"
             @retry="!recentlyAddedLoading && loadRecentlyAdded(true)"
             :folders="folders"
-            :filter-query="filesFilterQuery"
+            :filter-query="filesFilter"
             :works="recentlyAddedWorks"
             :offline-cached="recentlyAddedCached"
             :unavailable="recentlyAddedUnavailable"
