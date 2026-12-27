@@ -318,8 +318,18 @@ class AppShellAndNavigationTests(_BrowserE2E):
         self.assertIn(server.ids["work_a"], page.evaluate("() => location.hash"))
         page.wait_for_selector(".prks-nav-back")
         self.assertTrue(page.get_by_text(WORK_A_TITLE).count() >= 1)
+        page.locator('#sidebar a.nav-link[href="#/folders"][aria-current="page"]').wait_for()
         page.locator(".prks-nav-back").click()
         page.wait_for_function("() => location.hash === '#/folders'")
+        # The sidebar marks the page that the Back link names.
+        for origin in ("#/recent", "#/types/book", "#/search?q=research"):
+            page.evaluate("h => { prksNavigate(h); }", origin)
+            page.locator('.prks-tile--main .card-title', has_text=WORK_A_TITLE).first.click()
+            page.wait_for_selector(".prks-tile--main .prks-nav-back[href='%s']" % origin)
+            marked = page.locator('#sidebar .nav-link[aria-current="page"]')
+            marked.wait_for(state="hidden" if "search" in origin else "visible")
+            if "search" not in origin:
+                self.assertEqual(marked.get_attribute("href"), origin.removesuffix("/book"))
         page.locator('#sidebar .nav-menu a.nav-link[href="#/concepts"]').click()
         page.wait_for_function("() => location.hash === '#/concepts'")
         page.locator(".prks-page-title", has_text="Concepts").wait_for()
@@ -1311,7 +1321,7 @@ class PersonProfileDraftOwnershipTests(_BrowserE2E):
             page.locator("#pd-save-btn").click()
             status = page.locator('[data-prks-role="person-save-status"]')
             status.wait_for()
-            self.assertIn("group change could not be recorded", status.inner_text())
+            self.assertIn("1 group change was not", status.inner_text())
             self.assertTrue(page.evaluate("id => window.prksGetTabContext(id).ui.personDetailEditing", arg=tab_a))
             self.assertEqual(
                 page.evaluate("id => window.prksGetTabContext(id).ui.personProfileDraft.about", arg=tab_a),

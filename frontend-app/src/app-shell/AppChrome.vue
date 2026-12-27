@@ -22,8 +22,7 @@ function assign(snapshot: Partial<ShellChromeSnapshot> | null | undefined): void
 function seedFromLocation(): void {
   if (typeof window.prksParseRoute !== 'function') return
   const route = window.prksParseRoute(window.location.hash || '#/folders') as ShellChromeRoute
-  const origin = window.prksReadOriginForRoute?.(route) ?? null
-  const href = window.prksSidebarHrefForRoute?.(route, origin) ?? null
+  const href = window.prksSidebarHrefForRoute?.(route) ?? null
   const progressStatus = route?.name === 'progress' ? route.params?.status ?? null : null
   assign({ route, activeHref: href, progressStatus })
 }

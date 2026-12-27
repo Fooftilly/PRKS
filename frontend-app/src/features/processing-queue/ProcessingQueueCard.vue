@@ -17,7 +17,8 @@ const props = defineProps<{
   folders: ProcessingQueueOption[]
   recentFolder?: string
   docTypes: ProcessingQueueOption[]
-  selected: boolean
+  /** Null where the queue beside the card has the checkbox of the file. */
+  selected: boolean | null
   active?: boolean
   action?: QueueAction
   batchPending?: boolean
@@ -201,7 +202,7 @@ watch(draft, () => {
 <template>
   <article class="project-card prks-processing-card" :data-processing-item-id="item.id" :data-prks-draft-saved="dirty ? undefined : ''">
     <header class="prks-processing-card__header">
-      <label class="prks-processing-card__select">
+      <label v-if="selected !== null" class="prks-processing-card__select">
         <input
           type="checkbox"
           :checked="selected"

@@ -273,9 +273,6 @@ interface PrksClassicGlobals {
     route: import('./src/app-shell/chrome').ShellChromeRoute | null,
     originRoute?: { name?: string; canonicalHash?: string; hash?: string } | null,
   ) => string | null
-  prksReadOriginForRoute?: (
-    route: import('./src/app-shell/chrome').ShellChromeRoute | null,
-  ) => { name?: string; hash?: string; label?: string } | null
   prksNavDisclosureExpanded?: (
     which: string,
     route: import('./src/app-shell/chrome').ShellChromeRoute | null,
@@ -773,7 +770,7 @@ interface PrksClassicGlobals {
   prksGetTabContext?: unknown
   prksHasPendingWorkAnnotationSync?: (ctx?: import('./src/features/work/pdf-adapter').WorkPdfOwner) => boolean
   prksIsAbortError?: unknown
-  prksIsSmallScreen?: unknown
+  prksIsSmallScreen?: () => boolean
   prksLayoutAnnotationDrawer?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner) => boolean
   prksLibraryEpochHeaders?: () => Promise<Record<string, string>>
   /** Captured when opening Link file, before the role form reads its catalogues. */
@@ -973,6 +970,9 @@ interface PrksVueGlobals {
   prksCitations?: import('./src/features/citations/session').CitationsBridge
   prksVueApplyShellChrome?: (snapshot: import('./src/app-shell/chrome').ShellChromeSnapshot) => void
   __prksWorkspaceShellOwned?: boolean
+  /** The topmost dialog, menu or covering panel, and its close, for the browser's Back (`src/app-shell/top-layer.ts`). */
+  prksTopLayer?: () => HTMLElement | null
+  prksCloseTopLayer?: () => void
   openPersonProfileTemplateModal?: () => void
   prksMountWorkDetail?: (
     ctx: import('./src/features/work/session').WorkDetailPresentOwner,
