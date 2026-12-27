@@ -494,7 +494,7 @@ function ApiBinder({
                     }
                     places.jump(() =>
                         stage.reveal(record.page, {
-                            behavior: 'smooth',
+                            behavior: window.prksAnimationsReduced?.() ? 'instant' : 'smooth',
                             rect: record.rect,
                             zoom: 'keep',
                             align: { x: 0.5, y: 0.22 },

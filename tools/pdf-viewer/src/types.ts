@@ -199,3 +199,9 @@ export interface PrksPdfSearchSettled {
     total: number;
     activeIndex: number;
 }
+
+declare global {
+    interface Window {
+        prksAnimationsReduced?: () => boolean;
+    }
+}
