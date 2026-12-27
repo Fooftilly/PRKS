@@ -229,6 +229,8 @@ class HttpAccountFactorsTests(HttpAuthTestCase):
         made_set = self.send("GET", PASSKEYS).body["recovery_codes_set"]
         self.assertIsInstance(made_set, str)
         self.assertEqual(codes.body["recovery_codes_set"], made_set)
+        logins = self.run_sql("SELECT login_name FROM prks.users")
+        self.assertEqual([codes.body["login"]], [row["login_name"] for row in logins])
         repeat = self.send("POST", "/api/account/recovery-codes", {"replaces": None})
         self.assertEqual((repeat.status, repeat.body), (409, {"error": "recovery_codes_changed"}))
         self.assertEqual(self.send("GET", PASSKEYS).body["recovery_codes_set"], made_set)

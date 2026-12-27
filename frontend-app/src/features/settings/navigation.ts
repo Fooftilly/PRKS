@@ -14,6 +14,8 @@ export const settingsActiveCategory = ref<SettingsCategoryId>('general')
 export const settingsNavOrientation = ref<'vertical' | 'horizontal'>('vertical')
 /** Counts Settings modal opens, so a panel can read again on reopen without a category change. */
 export const settingsOpenCount = ref(0)
+/** Counts Settings modal closes, so what shows only once leaves the page with it. */
+export const settingsCloseCount = ref(0)
 
 let diagnosticsActivated = false
 let orientationMedia: MediaQueryList | null = null
@@ -114,6 +116,9 @@ export function setSettingsCloseGuard(guard: ((close: () => void) => boolean) | 
 export function registerSettingsNavigationBridge(target: Window = window): void {
   target.prksOpenSettingsToLastCategory = openSettingsToLastCategory
   target.prksHoldSettingsClose = (close) => closeGuard?.(close) === true
+  target.prksSettingsClosed = () => {
+    settingsCloseCount.value += 1
+  }
   bindSettingsNavOrientation()
   const pending = target.__prksSettingsOpenRequested === true
   if (pending) target.__prksSettingsOpenRequested = false
@@ -136,6 +141,7 @@ export function resetSettingsNavigationForTests(): void {
   closeGuard = null
   settingsActiveCategory.value = 'general'
   settingsOpenCount.value = 0
+  settingsCloseCount.value = 0
   settingsSignOutRequested.value = false
   settingsNavOrientation.value = 'vertical'
 }

@@ -45,6 +45,7 @@ from tests.e2e.postgres_identity import (
     sign_in,
     virtual_credentials,
 )
+from tests.e2e.recovery_codes import assert_recovery_codes_can_be_saved
 
 READER = "reader"
 
@@ -480,6 +481,10 @@ class BrowserScopeTests(unittest.TestCase):
         self.assertEqual(ops[0]["op_id"], op_id)
         self.assertEqual(ops[0]["status"], "pending", ops)
         self.assertIsNone(ops[0]["result"], "a held row is never settled")
+        # The open page stays usable: no sign-in dialog covers it or its unsaved text.
+        self.assertEqual(page.locator("#prks-sign-in").count(), 0)
+        self.assertTrue(page.locator(".prks-folder-library").is_visible())
+        self.assertFalse(page.evaluate("() => document.getElementById('page-content').closest('[inert]') !== null"))
 
         self.sign_in(OWNER_LOGIN)
         self.wait_delivered(page)
@@ -776,6 +781,22 @@ class BrowserScopeTests(unittest.TestCase):
         self.assertEqual(step_ups, [200])
         self.assertEqual(passkeys.count(), 1)
         self.assertTrue(page.get_by_role("button", name="Remove Laptop").is_disabled())
+
+        # New recovery codes show once, can be saved, and leave the page with Settings,
+        # also when another dialog takes its place.
+        for hide in ("() => closeModals()", "() => openModal('prks-restore-confirm-modal')"):
+            page.locator("#prks-recovery-codes-new").click()
+            page.locator("#prks-recovery-codes-confirm").click()
+            shown = page.locator("#prks-account-recovery-codes li")
+            shown.first.wait_for(state="visible")
+            codes = shown.all_inner_texts()
+            assert_recovery_codes_can_be_saved(self, page, "prks-recovery-codes", codes, OWNER_LOGIN)
+            page.evaluate(hide)
+            page.locator("#settings-modal").wait_for(state="hidden")
+            page.wait_for_function("code => !document.documentElement.outerHTML.includes(code)", arg=codes[0])
+            page.evaluate("() => closeModals()")
+            page.locator("button.settings-btn").click()
+            page.locator("#prks-recovery-codes-new").wait_for(state="visible")
 
         # Without a step-up the server refuses a member change and changes nothing.
         self._end_step_up()
@@ -1212,7 +1233,7 @@ class BrowserScopeTests(unittest.TestCase):
         """PG-C2 #641: the page offers sign-in; a wrong password is refused, the right one reloads signed in."""
         page = self.context.new_page()
         PageCollector(page, self.server.origin)
-        page.goto(self.server.origin + "/#/folders", wait_until="domcontentloaded")
+        page.goto(self.server.origin + "/#/people", wait_until="domcontentloaded")
         dialog = page.locator("#prks-sign-in")
         dialog.wait_for(state="visible")
         self.assertEqual(dialog.get_attribute("role"), "dialog")
@@ -1220,6 +1241,20 @@ class BrowserScopeTests(unittest.TestCase):
         self.assertTrue(page.evaluate(
             "() => Array.from(document.body.children)"
             ".filter((el) => !el.id.startsWith('prks-sign-in')).every((el) => el.inert)"))
+        # Nothing of the page behind shows: its reads fail while nobody is signed in.
+        seen = page.evaluate("""() => {
+            const cover = document.getElementById('prks-sign-in-backdrop');
+            const seen = new Set();
+            for (let x = 5; x < innerWidth; x += 50) {
+                for (let y = 5; y < innerHeight; y += 50) {
+                    const top = document.elementFromPoint(x, y);
+                    seen.add(top.closest('#prks-sign-in') ? 'dialog' : top.id);
+                }
+            }
+            return { on: [...seen].sort(), color: getComputedStyle(cover).backgroundColor };
+        }""")
+        self.assertEqual(seen["on"], ["dialog", "prks-sign-in-backdrop"])
+        self.assertRegex(seen["color"], r"^rgb\(")
         page.keyboard.press("Escape")
         self.assertTrue(dialog.is_visible(), "Escape must not close the sign-in dialog")
         self.assertFalse(page.is_checked("#prks-sign-in-trusted"), "a device is shared unless the person says otherwise")
@@ -1282,7 +1317,9 @@ class BrowserScopeTests(unittest.TestCase):
                         lines)
         with page.expect_navigation(wait_until="domcontentloaded"):
             page.click("#prks-sign-in-notices-done")
-        page.wait_for_selector(".prks-folder-library")
+        # The address asked for before the sign-in opens.
+        page.wait_for_selector(".prks-people-library")
+        self.assertEqual(page.evaluate("() => location.hash"), "#/people")
         self.assertEqual(page.locator("#prks-sign-in").count(), 0)
         kinds = page.evaluate("async () => (await (await fetch('/api/account/notices')).json()).notices"
                               ".map((n) => n.kind)")

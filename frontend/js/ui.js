@@ -123,9 +123,12 @@ function prksDialogHostFor(id) {
 }
 
 function prksHideAllModalShells() {
+    const settingsModal = document.getElementById('settings-modal');
+    const settingsWasOpen = settingsModal && !settingsModal.classList.contains('hidden');
     document.querySelectorAll('.modal:not([data-prks-dialog])').forEach(m => m.classList.add('hidden'));
     const host = window.prksModalHost;
     if (host && typeof host.hideDialogs === 'function') host.hideDialogs();
+    if (settingsWasOpen && typeof window.prksSettingsClosed === 'function') window.prksSettingsClosed();
 }
 
 function prksGetActiveModalId() {

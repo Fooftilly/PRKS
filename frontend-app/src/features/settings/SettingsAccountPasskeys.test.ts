@@ -2,7 +2,7 @@ import { VueQueryPlugin } from '@tanstack/vue-query'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createPrksQueryClient } from '../../query/client'
-import { activateSettingsCategory, resetSettingsNavigationForTests, settingsOpenCount } from './navigation'
+import { activateSettingsCategory, resetSettingsNavigationForTests, settingsCloseCount, settingsOpenCount } from './navigation'
 import SettingsAccountPasskeys from './SettingsAccountPasskeys.vue'
 
 const KEY_A = { id: 'aaaa', name: 'Laptop', created_at: '2026-12-01T10:00:00+00:00', last_used_at: null }
@@ -56,7 +56,7 @@ function codesRoutes(keys: unknown[]): Record<string, Route> {
       recovery_codes_set: set, step_up_seconds_left: 300 } }),
     'POST /api/account/recovery-codes': () => {
       set = NEW_SET
-      return { status: 200, body: { recovery_codes: CODES, recovery_codes_set: NEW_SET } }
+      return { status: 200, body: { recovery_codes: CODES, recovery_codes_set: NEW_SET, login: 'ada' } }
     },
   }
 }
@@ -125,6 +125,40 @@ describe('SettingsAccountPasskeys', () => {
     expect(wrapper.text()).toContain('No passkey was used, so nothing changed.')
     expect(sent(fetchMock)).not.toContain('POST /api/account/step-up')
     expect(wrapper.find('#prks-account-recovery-codes').exists()).toBe(false)
+  })
+
+  it('saves the codes on screen for the account the server names, then forgets them when Settings closes', async () => {
+    server(codesRoutes([KEY_A]))
+    const copy = vi.fn(async () => {})
+    const download = vi.fn()
+    const print = vi.fn()
+    const forgetPrinted = vi.fn()
+    vi.stubGlobal('prksCopyRecoveryCodes', copy)
+    vi.stubGlobal('prksDownloadRecoveryCodes', download)
+    vi.stubGlobal('prksPrintRecoveryCodes', print)
+    vi.stubGlobal('prksForgetPrintedRecoveryCodes', forgetPrinted)
+    const wrapper = await mountPanel()
+    await wrapper.get('#prks-recovery-codes-new').trigger('click')
+    await wrapper.get('#prks-recovery-codes-confirm').trigger('click')
+    await flushPromises()
+    await wrapper.get('#prks-recovery-codes-download').trigger('click')
+    expect(download).toHaveBeenCalledWith(CODES, 'ada')
+    await wrapper.get('#prks-recovery-codes-print').trigger('click')
+    expect(print).toHaveBeenCalledWith(CODES, 'ada')
+    const status = wrapper.get('#prks-recovery-codes-status')
+    await wrapper.get('#prks-recovery-codes-copy').trigger('click')
+    await flushPromises()
+    expect(copy).toHaveBeenCalledWith(CODES)
+    expect(status.text()).toBe('The codes were copied.')
+    copy.mockRejectedValueOnce(new Error('denied'))
+    await wrapper.get('#prks-recovery-codes-copy').trigger('click')
+    await flushPromises()
+    expect(status.text()).toContain('PRKS could not copy the codes.')
+    forgetPrinted.mockClear()
+    settingsCloseCount.value += 1
+    await flushPromises()
+    expect(wrapper.find('#prks-account-recovery-codes').exists()).toBe(false)
+    expect(forgetPrinted).toHaveBeenCalled()
   })
 
   it('shows new recovery codes once and forgets them when Settings reopens', async () => {
@@ -197,7 +231,7 @@ describe('SettingsAccountPasskeys', () => {
       expect(wrapper.get(selector).attributes('disabled'), selector).toBeDefined()
     }
     answered = true
-    answer(new Response(JSON.stringify({ recovery_codes: CODES, recovery_codes_set: NEW_SET }),
+    answer(new Response(JSON.stringify({ recovery_codes: CODES, recovery_codes_set: NEW_SET, login: 'ada' }),
       { status: 200, headers: { 'Content-Type': 'application/json' } }))
     await flushPromises()
     expect(wrapper.get('#prks-account-recovery-codes').findAll('li')).toHaveLength(10)
@@ -220,7 +254,7 @@ describe('SettingsAccountPasskeys', () => {
     await flushPromises()
     settingsOpenCount.value += 1
     await flushPromises()
-    answer(new Response(JSON.stringify({ recovery_codes: CODES, recovery_codes_set: NEW_SET }),
+    answer(new Response(JSON.stringify({ recovery_codes: CODES, recovery_codes_set: NEW_SET, login: 'ada' }),
       { status: 200, headers: { 'Content-Type': 'application/json' } }))
     await flushPromises()
     expect(wrapper.find('#prks-account-recovery-codes').exists()).toBe(false)
@@ -418,7 +452,7 @@ describe('SettingsAccountPasskeys', () => {
     server({
       'GET /api/account/passkeys': [list([KEY_A]), ok({ passkeys: [KEY_A], recovery_codes_left: 10,
         recovery_codes_set: NEW_SET, step_up_seconds_left: 300 }), replaced, replaced],
-      'POST /api/account/recovery-codes': ok({ recovery_codes: CODES, recovery_codes_set: NEW_SET }),
+      'POST /api/account/recovery-codes': ok({ recovery_codes: CODES, recovery_codes_set: NEW_SET, login: 'ada' }),
     })
     const wrapper = await mountPanel()
     await wrapper.get('#prks-recovery-codes-new').trigger('click')
@@ -487,7 +521,7 @@ describe('SettingsAccountPasskeys', () => {
     await flushPromises()
     activateSettingsCategory('account')
     await flushPromises()
-    answer(new Response(JSON.stringify({ recovery_codes: CODES, recovery_codes_set: NEW_SET }),
+    answer(new Response(JSON.stringify({ recovery_codes: CODES, recovery_codes_set: NEW_SET, login: 'ada' }),
       { status: 200, headers: { 'Content-Type': 'application/json' } }))
     await flushPromises()
     expect(wrapper.find('#prks-account-recovery-codes').exists()).toBe(false)
@@ -541,7 +575,7 @@ describe('SettingsAccountPasskeys', () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
       if (String(url).endsWith('/api/account/recovery-codes') && init?.method === 'POST') {
         set = NEW_SET
-        return new Response(JSON.stringify({ recovery_codes: CODES, recovery_codes_set: NEW_SET }), { status: 200 })
+        return new Response(JSON.stringify({ recovery_codes: CODES, recovery_codes_set: NEW_SET, login: 'ada' }), { status: 200 })
       }
       if (init?.method === 'DELETE') {
         // Another tab replaced the codes shown here before this removal.
@@ -624,7 +658,7 @@ describe('SettingsAccountPasskeys', () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
       if (String(url).endsWith('/api/account/recovery-codes') && init?.method === 'POST') {
         made = true
-        return new Response(JSON.stringify({ recovery_codes: CODES, recovery_codes_set: NEW_SET }), { status: 200 })
+        return new Response(JSON.stringify({ recovery_codes: CODES, recovery_codes_set: NEW_SET, login: 'ada' }), { status: 200 })
       }
       if (made) return new Promise<Response>((resolve) => { read = resolve })
       return new Response(JSON.stringify({ passkeys: [KEY_A], recovery_codes_left: 10, recovery_codes_set: SET,
@@ -654,7 +688,7 @@ describe('SettingsAccountPasskeys', () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
       if (String(url).endsWith('/api/account/recovery-codes') && init?.method === 'POST') {
         made = true
-        return new Response(JSON.stringify({ recovery_codes: CODES, recovery_codes_set: NEW_SET }), { status: 200 })
+        return new Response(JSON.stringify({ recovery_codes: CODES, recovery_codes_set: NEW_SET, login: 'ada' }), { status: 200 })
       }
       if (made) return new Promise<Response>((resolve) => { reads.push(resolve) })
       return answer(SET)
@@ -681,7 +715,7 @@ describe('SettingsAccountPasskeys', () => {
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       if (String(url).endsWith('/api/account/recovery-codes') && init?.method === 'POST') {
         made = true
-        return new Response(JSON.stringify({ recovery_codes: CODES, recovery_codes_set: NEW_SET }), { status: 200 })
+        return new Response(JSON.stringify({ recovery_codes: CODES, recovery_codes_set: NEW_SET, login: 'ada' }), { status: 200 })
       }
       if (made && down) return new Response('<html>down</html>', { status: 502 })
       return new Response(JSON.stringify({ passkeys: [KEY_A], recovery_codes_left: made ? 10 : 0,
@@ -749,7 +783,7 @@ describe('SettingsAccountPasskeys', () => {
         made += 1
         set = made === 1 ? NEW_SET : '9e8d7c6b-5a49-4382-a716-151413121110'
         if (made === 2) throw new TypeError('Failed to fetch')
-        return new Response(JSON.stringify({ recovery_codes: CODES, recovery_codes_set: NEW_SET }), { status: 200 })
+        return new Response(JSON.stringify({ recovery_codes: CODES, recovery_codes_set: NEW_SET, login: 'ada' }), { status: 200 })
       }
       return new Response(JSON.stringify({ passkeys: [KEY_A], recovery_codes_left: 10, recovery_codes_set: set,
         step_up_seconds_left: 300 }), { status: 200, headers: { 'Content-Type': 'application/json' } })
@@ -772,7 +806,7 @@ describe('SettingsAccountPasskeys', () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
       if (String(url).endsWith('/api/account/recovery-codes') && init?.method === 'POST') {
         made = true
-        return new Response(JSON.stringify({ recovery_codes: CODES, recovery_codes_set: NEW_SET }), { status: 200 })
+        return new Response(JSON.stringify({ recovery_codes: CODES, recovery_codes_set: NEW_SET, login: 'ada' }), { status: 200 })
       }
       if (made) return new Response('<html>down</html>', { status: 502 })
       return new Response(JSON.stringify({ passkeys: [KEY_A], recovery_codes_left: 10, recovery_codes_set: SET,
@@ -793,7 +827,7 @@ describe('SettingsAccountPasskeys', () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
       if (String(url).endsWith('/api/account/recovery-codes') && init?.method === 'POST') {
         set = NEW_SET
-        return new Response(JSON.stringify({ recovery_codes: CODES, recovery_codes_set: NEW_SET }), { status: 200 })
+        return new Response(JSON.stringify({ recovery_codes: CODES, recovery_codes_set: NEW_SET, login: 'ada' }), { status: 200 })
       }
       if (down) return new Response('<html>down</html>', { status: 502 })
       return new Response(JSON.stringify({ passkeys: [KEY_A], recovery_codes_left: 10, recovery_codes_set: set,
@@ -825,7 +859,7 @@ describe('SettingsAccountPasskeys', () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
       if (String(url).endsWith('/api/account/recovery-codes') && init?.method === 'POST') {
         set = NEW_SET
-        return new Response(JSON.stringify({ recovery_codes: CODES, recovery_codes_set: NEW_SET }), { status: 200 })
+        return new Response(JSON.stringify({ recovery_codes: CODES, recovery_codes_set: NEW_SET, login: 'ada' }), { status: 200 })
       }
       if (down) return new Response('<html>down</html>', { status: 502 })
       return new Response(JSON.stringify({ passkeys: [KEY_A], recovery_codes_left: 10, recovery_codes_set: set,
