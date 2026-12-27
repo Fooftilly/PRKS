@@ -2,17 +2,21 @@
 import PrksIconButton from '../../components/PrksIconButton.vue'
 import { useResizeObserver } from '@vueuse/core'
 import PrksIcon from '../../components/PrksIcon.vue'
+import NotesLookMenu from './NotesLookMenu.vue'
+import NotesOpening from './NotesOpening.vue'
 import WorkNotesFind from './WorkNotesFind.vue'
 import type { NoteEditor } from './note-find'
+import type { NotesOpeningState } from './research-note-session'
 import { t } from '../../i18n'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, type ShallowRef } from 'vue'
 import EditorRecoveryNotice from '../editor-recovery/EditorRecoveryNotice.vue'
 import type { RecoveryNoticeView } from '../editor-recovery/types'
+import { notesLook } from './notes-look'
 import { useNotesViewport } from './notes-viewport'
 
 const props = defineProps<{
   currentEditor: () => NoteEditor | null
-  initialText: string
+  opening: NotesOpeningState
   editorRegionId: string
   /** Unsaved drafts left for review and the unprotected warning (#466). */
   recovery?: ShallowRef<RecoveryNoticeView | null> | null
@@ -215,7 +219,7 @@ function topPosition(preview: HTMLElement): PreviewAnchor | null {
     ? { ...start, delta: startLine - top }
     : inCell
 }
-watch(writing, () => {
+watch([writing, notesLook], () => {
   previewAnchor = null
   const preview = notesPreview()
   if (!preview) return
@@ -226,7 +230,7 @@ watch(writing, () => {
   }
   previewAnchor = topPosition(preview)
 }, { flush: 'pre' })
-watch(writing, () => {
+watch([writing, notesLook], () => {
   const kept = previewAnchor
   previewAnchor = null
   const preview = notesPreview()
@@ -248,8 +252,6 @@ onMounted(() => {
   workspace = field.value?.closest<HTMLElement>('.work-workspace') ?? null
   hasPdf.value = !!workspace?.querySelector('[data-prks-role="pdf-viewer"]')
   workspace?.addEventListener('prks:work-pdf-reveal', revealPdf)
-  // Seed once. A reactive value binding would overwrite edits on layout changes.
-  if (field.value) field.value.value = props.initialText
 })
 
 onBeforeUnmount(() => {
@@ -262,6 +264,9 @@ onBeforeUnmount(() => {
     ref="pane"
     class="work-notes-pane"
     :data-notes-keyboard="frame ? '' : undefined"
+    :data-notes-font="notesLook.font"
+    :data-notes-size="notesLook.size"
+    :data-notes-width="notesLook.width"
     :style="frame ? { '--notes-top': frame.top + 'px', '--notes-height': frame.height + 'px' } : undefined"
     @focusin="focusEditor"
     @focusout="schedule"
@@ -274,6 +279,7 @@ onBeforeUnmount(() => {
         <PrksIconButton
           variant="ghost"
           data-notes-find-open
+          :disabled="opening.phase !== 'ready'"
           :label="findLabel"
           :title="findLabel"
           :aria-expanded="!!finding"
@@ -336,16 +342,33 @@ onBeforeUnmount(() => {
     />
     <WorkNotesFind v-if="finding" ref="findView" :editor="finding" :browse-first="browseFirst" @close="finding = null" />
     <div ref="editorWrap" class="work-notes-editor-wrap" data-prks-role="work-notes-editor-region" :id="editorRegionId">
+      <NotesOpening v-if="opening.phase !== 'ready'" :state="opening" />
       <textarea
+        v-show="opening.phase !== 'failed'"
         ref="field"
+        :class="{ 'work-notes-waiting-field': opening.phase === 'opening' }"
+        :readonly="opening.phase !== 'ready'"
+        :aria-busy="opening.phase === 'opening' || undefined"
         :id="notesEditorId"
         data-prks-role="research-notes-editor"
       ></textarea>
     </div>
+    <NotesLookMenu />
   </div>
 </template>
 
 <style scoped>
+/* A click or Tab waits in the empty read-only field: keys typed there are neither text nor shortcuts. */
+.work-notes-editor-wrap:has(> .work-notes-waiting-field) { position: relative; }
+.work-notes-waiting-field {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  resize: none;
+  background: transparent;
+  caret-color: transparent;
+}
+.work-notes-waiting-field:focus-visible { outline-offset: -2px; }
 .work-workspace--notes-collapsed [data-notes-find-open],
 .work-workspace--notes-collapsed [data-notes-find] { display: none; }
 .work-notes-pane-header button:focus-visible { outline-offset: -2px; }

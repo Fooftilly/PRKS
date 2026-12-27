@@ -196,6 +196,8 @@ class WorkDetail(BaseModel):
     private_notes: Optional[str]
     file_path: str
     file_size_bytes: Optional[int]
+    pdf_without_text: bool = Field(description=(
+        "True when PRKS read the managed PDF and found no text, as in a scan; false until it was read."))
     source_kind: Optional[Literal["pdf", "video"]]
     source_url: Optional[str]
     source_mime: Optional[str]

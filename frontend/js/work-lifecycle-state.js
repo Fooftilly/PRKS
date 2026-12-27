@@ -516,8 +516,8 @@
         if (!sync || !sync.store || typeof sync.store.createWork !== 'function') {
             throw new Error('File creation is not available.');
         }
-        /* One local transaction: CREATE_WORK plus any selected ADD_WORK_TAG
-         * rows. Wake sync only after that batch commits so create cannot retire
+        /* One local transaction: any new `people`, CREATE_WORK and its
+         * selected ADD_WORK_TAG rows. Wake sync only after that batch commits so create cannot retire
          * before its tag dependents exist. */
         const batch = await sync.store.createWork(fields, options);
         if (batch && batch.create && batch.create.entity_id) {

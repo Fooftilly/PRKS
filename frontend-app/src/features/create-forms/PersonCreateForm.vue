@@ -103,10 +103,10 @@ async function onSave(): Promise<void> {
     },
     readPayload,
     createPerson: createPersonDurably,
-    confirmCreate: async (person, stillApplies) => {
+    confirmCreate: async (person, stillApplies, openExisting) => {
       const confirm = window.prksConfirmCreateAnotherPerson
       return typeof confirm === 'function'
-        ? confirm(`${person.first_name} ${person.last_name}`.trim(), stillApplies)
+        ? confirm(`${person.first_name} ${person.last_name}`.trim(), stillApplies, openExisting)
         : true
     },
     alert: async (message, title) => {
@@ -172,12 +172,11 @@ useDialogLifecycle({ opened: resetForOpening, focusInitial })
           @input="onNameInput"
         >
       </PrksField>
-      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('createForms.person.lastName')" for-id="person-lname"
+      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('createForms.person.lastName')" required for-id="person-lname"
         :error="missingLastName ? t('createForms.person.lastNameRequired') : null">
         <input
           id="person-lname"
           type="text"
-          aria-required="true"
           :aria-labelledby="labelledBy"
           :aria-invalid="missingLastName || undefined"
           :aria-describedby="describedBy"
@@ -301,7 +300,6 @@ useDialogLifecycle({ opened: resetForOpening, focusInitial })
   <Teleport defer to="#person-modal-footer">
     <PrksButton
       id="save-person-btn"
-      class="person-create-save"
       variant="primary"
       icon="plus"
       :busy="personBusy"
@@ -342,8 +340,5 @@ useDialogLifecycle({ opened: resetForOpening, focusInitial })
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-md);
   padding-top: var(--space-sm);
-}
-.person-create-save {
-  flex: 1 1 auto;
 }
 </style>

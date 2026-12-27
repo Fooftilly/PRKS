@@ -6,6 +6,7 @@
  * so help and error ids compose (help then error) instead of replacing.
  */
 import { computed, onMounted, onUpdated, ref } from 'vue'
+import { t } from '../i18n'
 
 const props = defineProps<{
   label: string
@@ -13,6 +14,8 @@ const props = defineProps<{
   /** Present (including '') reserves the live error node. Omit when the field has no error region. */
   error?: string | null
   help?: string
+  /** Shows the one required mark of the app and tells it to assistive technology. */
+  required?: boolean
   /** Ids of notes outside the field that also describe the control. */
   alsoDescribedBy?: string
 }>()
@@ -33,6 +36,7 @@ function applyControlNames(): void {
   const control = host.querySelector<HTMLElement>('input, select, textarea')
   if (!control) return
   control.setAttribute('aria-labelledby', labelledBy.value)
+  if (props.required) control.setAttribute('aria-required', 'true')
   if (describedBy.value) control.setAttribute('aria-describedby', describedBy.value)
   else control.removeAttribute('aria-describedby')
 }
@@ -45,6 +49,7 @@ onUpdated(applyControlNames)
   <div class="prks-field" :class="{ 'prks-field--error': !!error }">
     <label :id="labelledBy" class="prks-field__label" :for="forId">
       {{ label }}
+      <span v-if="required" class="prks-field__required" aria-hidden="true">{{ t('common.required') }}</span>
     </label>
     <div ref="controlHost" class="prks-field__control">
       <slot :labelled-by="labelledBy" :described-by="describedBy" />

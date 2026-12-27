@@ -4,9 +4,8 @@
  * `#role-modal` ModalDialog.
  *
  * Vue owns the pickers, the role choice, the busy state and the messages.
- * The shared role-credit picker (`role-link` prefix), person quick-create,
- * and the opener checks plus durable write (`prksLinkPersonFromRoleModal`)
- * stay classic. The hidden ids hold the picked Person and File, as before.
+ * The shared role-credit picker (`role-link` prefix) and the opener checks
+ * plus durable write (`prksLinkPersonFromRoleModal`) stay classic. The hidden ids hold the picked Person and File, as before.
  */
 import { effectiveWorkBrowseRows } from '../../domain/effective-work-rows'
 import { t } from '../../i18n'
@@ -19,18 +18,12 @@ import { useDialogLifecycle } from '../../modal/dialogs'
 import { nameFilterKey, sameSpelling } from '../name-filter'
 import { parseRoute } from '../../routing/route-model'
 import { fieldValue, setFieldValue } from './dom'
+import { newPersonFor, personLabel, personOptions, type NewPerson, type PersonFields as PersonRow, type PersonOption } from './person-options'
 import { focusInitialField } from './keyboard'
 import { useInlineCombobox } from './new-file/combobox'
 import { LINK_ROLES, roleLinkInputReady, submitRoleLink, type RoleLinkResult } from './role-link/save'
 
 const PREFIX = 'role-link'
-
-interface PersonRow {
-  id: string | number
-  first_name?: string
-  last_name?: string
-  aliases?: string
-}
 
 interface WorkRow {
   id: string | number
@@ -49,25 +42,17 @@ interface RoleLinkWindow {
   prksOfflineWorksBrowseFetch?: () => Promise<ListResult<WorkRow> | null>
   fetchPersons?: () => Promise<PersonRow[] | null>
   fetchWorks?: () => Promise<WorkRow[] | null>
-  personMatchesComboboxQuery?: (person: PersonRow, queryLower: string) => boolean
-  formatPersonComboboxSubtitle?: (person: PersonRow) => string
   personDisplayName?: (person: PersonRow) => string
   prksFocusedEntity?: (type: string) => (WorkRow & { roles?: unknown[] }) | null
   prksBindRoleCreditPicker?: (prefix: string) => void
   prksRefreshRoleCreditPicker?: (prefix: string, person: PersonRow | null) => void
   prksResolveRoleCreditNameForLink?: (prefix: string, personId: string, searchInputId: string) => string
-  prksQuickCreatePersonForSearchField?: (
-    typedName: string,
-    searchInputId: string,
-    hiddenInputId: string,
-    aboutText: string,
-    options: { stillApplies: () => boolean },
-  ) => Promise<unknown>
   prksLinkPersonFromRoleModal?: (input: {
     person_id: string
     work_id: string
     role_type: string
     credit_name: string
+    new_person?: NewPerson | null
   }) => Promise<RoleLinkResult>
   prksShowDuplicateRoleLinkAlert?: (roleType: string) => Promise<void> | void
   prksAlertDialog?: (opts: { title: string; message: string }) => Promise<void>
@@ -92,23 +77,14 @@ let quietFocus = false
 
 // ---- People --------------------------------------------------------------
 
-interface PersonOption {
-  key: string
-  person: PersonRow
-  label: string
-  subtitle: string
-}
-
-const personRows = ref<PersonOption[]>([])
+const personRows = ref<PersonOption<PersonRow>[]>([])
+/** The picked person, while they exist in this form only. */
+const newPerson = ref<NewPerson | null>(null)
 const createLabel = ref('')
 
 function persons(): PersonRow[] {
   const shared = runtime().allPersons
   return Array.isArray(shared) ? shared : []
-}
-
-function personLabel(person: PersonRow): string {
-  return `${person.first_name || ''} ${person.last_name || ''}`.trim()
 }
 
 // Enter takes the first real row. Keep catalogue order within equal matches.
@@ -124,57 +100,48 @@ function exactFirst<T extends { label: string }>(rows: T[], query: string): T[] 
 }
 
 function renderPeople(): void {
-  // A pending quick-create owns the search until it settles: no other pick.
+  // A pending create owns the search until it settles: no other pick.
   if (personLocked.value) return
-  const query = fieldValue('role-person-search')
-  const w = runtime()
-  const matches = typeof w.personMatchesComboboxQuery === 'function' ? w.personMatchesComboboxQuery : null
-  createLabel.value = query.trim()
-  const rows = persons()
-    .filter((person) => (matches ? matches(person, query) : nameFilterKey(personLabel(person)).includes(nameFilterKey(query))))
-    .map((person) => ({
-      key: String(person.id),
-      person,
-      label: personLabel(person),
-      subtitle: typeof w.formatPersonComboboxSubtitle === 'function' ? w.formatPersonComboboxSubtitle(person) : '',
-    }))
-  personRows.value = exactFirst(rows, query)
+  createLabel.value = fieldValue('role-person-search').trim()
+  personRows.value = personOptions(persons(), createLabel.value)
   people.shown()
 }
 
-// Enter picks the first real match; it quick-creates only when nothing matches.
+// Enter picks the first real match; it creates only when nothing matches.
 const people = useInlineCombobox('role-person-search', 'role-person-results', { onOpen: renderPeople, enterCreates: true })
 
 function refreshPicker(person: PersonRow | null): void {
   runtime().prksRefreshRoleCreditPicker?.(PREFIX, person)
 }
 
-function pickPerson(row: PersonOption): void {
-  if (personLocked.value) return
-  setFieldValue('role-person-search', row.label)
-  setFieldValue('role-person-id', String(row.person.id))
-  refreshPicker(row.person)
+function choosePerson(person: PersonRow, created: NewPerson | null = null): void {
+  setFieldValue('role-person-search', personLabel(person))
+  setFieldValue('role-person-id', String(person.id))
+  newPerson.value = created
+  refreshPicker(person)
   error.value = ''
+}
+
+function pickPerson(row: PersonOption<PersonRow>): void {
+  if (personLocked.value) return
+  choosePerson(row.person)
   people.hide()
 }
 
-function quickCreate(): void {
+async function createPerson(): Promise<void> {
   const typedName = createLabel.value
   people.hide()
   if (!typedName || personLocked.value) return
-  const create = runtime().prksQuickCreatePersonForSearchField
-  if (typeof create !== 'function') return
   const mine = opening
   const shown = dialogShown
   const stillApplies = () => mine === opening && shown()
   personLocked.value = true
-  // The helper selects the new Person (search, hidden id and credit picker)
-  // only while this opening still applies, and reports its own failure.
-  void create(typedName, 'role-person-search', 'role-person-id', 'Quick-created from Link Person to Work', { // i18n-exempt: stored as the new person's note
-    stillApplies,
-  }).finally(() => {
+  try {
+    const person = await newPersonFor(typedName, stillApplies)
+    if (person) choosePerson(person, person)
+  } finally {
     if (stillApplies()) personLocked.value = false
-  })
+  }
 }
 
 function onPersonFocus(): void {
@@ -185,6 +152,7 @@ function onPersonFocus(): void {
 function onPersonInput(): void {
   if (fieldValue('role-person-id')) refreshPicker(null)
   setFieldValue('role-person-id', '')
+  newPerson.value = null
   error.value = ''
   renderPeople()
 }
@@ -294,6 +262,7 @@ function resetFields(): void {
   personLocked.value = false
   people.hideNow()
   files.hideNow()
+  newPerson.value = null
 }
 
 /**
@@ -371,6 +340,7 @@ async function onSave(): Promise<void> {
     work_id: fieldValue('role-work-id').trim(),
     role_type: role.value,
     credit_name: '',
+    new_person: newPerson.value,
   }
   if (!roleLinkInputReady(input)) {
     error.value = t('createForms.roleLink.needsBoth')
@@ -432,12 +402,13 @@ defineExpose({ prepare, focusInitial, closeOpenList })
         :class="{ hidden: !error }"
         role="alert"
       >{{ error }}</p>
-      <label for="role-person-search">{{ t('createForms.roleLink.person') }}</label>
+      <label for="role-person-search">{{ t('createForms.roleLink.person') }} <span class="prks-field__required" aria-hidden="true">{{ t('common.required') }}</span></label>
       <div class="tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell">
         <div class="tag-add-shell__field">
           <span class="tag-add-shell__icon"><PrksIcon name="user" size="sm" /></span>
           <input
             id="role-person-search"
+            aria-required="true"
             type="text"
             class="tag-add-shell__input"
             :placeholder="t('createForms.roleLink.personPlaceholder')"
@@ -467,11 +438,6 @@ defineExpose({ prepare, focusInitial, closeOpenList })
           class="combobox-results combobox-results--tag-panel"
           :class="{ hidden: people.hidden.value, 'is-open': people.open.value }"
         >
-          <div
-            v-if="createLabel"
-            class="result-item result-item--create"
-            @mousedown.left.prevent="quickCreate"
-          >{{ t('createForms.roleLink.quickCreate', { name: createLabel }) }}</div>
           <div v-if="personRows.length === 0 && !createLabel" class="result-item no-results">{{ t('common.noResults') }}</div>
           <div
             v-for="row in personRows"
@@ -479,17 +445,27 @@ defineExpose({ prepare, focusInitial, closeOpenList })
             class="result-item result-item--person-pick"
             @mousedown.left.prevent="pickPerson(row)"
           >
-            <div class="result-item__primary">{{ row.label || t('common.unnamed') }}</div>
+            <div class="result-item__primary">
+              {{ row.label || t('common.unnamed') }}
+              <span v-if="row.similar" class="result-item__note">{{ t('components.similarName') }}</span>
+            </div>
             <div v-if="row.subtitle" class="result-item__secondary">{{ row.subtitle }}</div>
           </div>
+          <div
+            v-if="createLabel"
+            class="result-item result-item--create"
+            @mousedown.left.prevent="createPerson"
+          >{{ t('createForms.roleLink.quickCreate', { name: createLabel }) }}</div>
         </div>
       </div>
-      <label for="role-work-search">{{ t('createForms.roleLink.file') }}</label>
+      <p id="role-person-new" class="prks-field__help" role="status">{{ newPerson ? t('createForms.roleLink.newPerson') : '' }}</p>
+      <label for="role-work-search">{{ t('createForms.roleLink.file') }} <span class="prks-field__required" aria-hidden="true">{{ t('common.required') }}</span></label>
       <div class="tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell">
         <div class="tag-add-shell__field">
           <span class="tag-add-shell__icon"><PrksIcon name="file-text" size="sm" /></span>
           <input
             id="role-work-search"
+            aria-required="true"
             type="text"
             class="tag-add-shell__input"
             :placeholder="t('createForms.roleLink.filePlaceholder')"
@@ -585,7 +561,6 @@ defineExpose({ prepare, focusInitial, closeOpenList })
   <Teleport defer to="#role-modal-footer">
     <PrksButton
       id="save-role-btn"
-      class="role-link-save"
       icon="link"
       variant="primary"
       :busy="busy"
@@ -596,9 +571,6 @@ defineExpose({ prepare, focusInitial, closeOpenList })
 </template>
 
 <style scoped>
-.role-link-save {
-  flex: 1 1 auto;
-}
 .role-link-form .tag-add-shell__field {
   padding-inline-end: var(--space-xs);
 }

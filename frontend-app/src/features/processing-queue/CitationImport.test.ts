@@ -16,7 +16,7 @@ const BIB = '@article{a, title={One}}\n@book{b, title={Two}, isbn={9780306406157
 function entry(number: number, title: string, extra: Record<string, unknown> = {}) {
   return {
     number, line: number, key: `k${number}`, entry_type: 'misc', fields: { title, doc_type: 'misc' },
-    skipped: [], duplicate: null, duplicate_of_entry: null, ...extra,
+    skipped: [], unknown_codes: [], duplicate: null, duplicate_of_entry: null, probable: null, probable_of_entry: null, ...extra,
   }
 }
 
@@ -119,7 +119,7 @@ describe('CitationImport', () => {
     await view.get('[data-citation-import-entry="3"] input').setValue(true)
     await filter.setValue('one')
     expect(view.get('.prks-citation-import__actions [role="status"]').element).toBe(hidden.element)
-    expect(hidden.text()).toBe('1 selected outside this search')
+    expect(hidden.text()).toBe('1 selected, not shown')
     view.unmount()
   })
 
@@ -130,7 +130,7 @@ describe('CitationImport', () => {
     await choose(view)
     const filter = view.get('input[type="search"]')
     await filter.setValue('o')
-    expect(view.text()).toContain('1 selected outside this search')
+    expect(view.text()).toContain('1 selected, not shown')
     await view.get('[data-citation-import-all]').setValue(false)
     expect(view.get('[data-citation-import-run]').text()).toBe('Import 1 entry')
     await filter.setValue('  COOK ')
@@ -144,6 +144,66 @@ describe('CitationImport', () => {
     await filter.setValue('1998')
     await choose(view, 'other.bib')
     expect((view.get('input[type="search"]').element as HTMLInputElement).value).toBe('')
+  })
+
+  describe('with entries that are probably known', () => {
+    const entries = [
+      entry(1, 'Known', { duplicate: { work_id: 'W-1', title: 'Known', identifier: 'doi' } }),
+      entry(2, 'Likely', { probable: { work_id: 'W-2', title: 'Likely (owned)' } }),
+      entry(3, 'Fresh', { unknown_codes: ['\\foo', '\\bar'] }),
+      entry(4, 'Fresh', { probable_of_entry: 3 }),
+      entry(5, 'Also fresh'),
+    ]
+
+    async function review() {
+      vi.stubGlobal('fetch', vi.fn(async () => answer(200, { format: 'bibtex', entries, errors: [] })))
+      const view = mount(CitationImport)
+      await choose(view)
+      return view
+    }
+    const ticked = (view: Awaited<ReturnType<typeof review>>) => view.findAll<HTMLInputElement>('[data-citation-import-entry] input')
+      .filter(box => box.element.checked).length
+    const shown = (view: Awaited<ReturnType<typeof review>>) => view.findAll('[data-citation-import-entry]')
+      .map(row => row.attributes('data-citation-import-entry'))
+
+    it('counts them and leaves them unticked, but the user can tick one', async () => {
+      const view = await review()
+      expect(view.get('[data-citation-import-counts]').text())
+        .toBe('1 already in this Library, 1 probably, 1 repeated in this file, 2 new.')
+      expect(view.get('[data-citation-import-run]').text()).toBe('Import 2 entries')
+      const likely = view.get('[data-citation-import-entry="2"]')
+      expect(likely.text()).toContain('Probably already in this Library: Likely (owned)')
+      expect(likely.get('a').attributes('href')).toBe('#/works/W-2')
+      expect(view.get('[data-citation-import-entry="4"]').text()).toContain('Probably the same as entry 3.')
+      await likely.get('input').setValue(true)
+      expect(view.get('[data-citation-import-run]').text()).toBe('Import 3 entries')
+      expect(view.get<HTMLInputElement>('[data-citation-import-all]').element.checked).toBe(true)
+    })
+
+    it('selects all new entries only', async () => {
+      const view = await review()
+      await view.get('[data-citation-import-all]').setValue(false)
+      expect(ticked(view)).toBe(0)
+      await view.get('[data-citation-import-all]').setValue(true)
+      expect(ticked(view)).toBe(2)
+    })
+
+    it('shows only the new entries on request and says what is chosen outside them', async () => {
+      const view = await review()
+      await view.get('[data-citation-import-entry="2"] input').setValue(true)
+      await view.get('[data-citation-import-only-new]').setValue(true)
+      expect(shown(view)).toEqual(['3', '5'])
+      expect(view.text()).toContain('1 selected, not shown')
+      await view.get('[data-citation-import-only-new]').setValue(false)
+      expect(shown(view)).toHaveLength(5)
+    })
+
+    it('names the LaTeX code it does not know', async () => {
+      const view = await review()
+      expect(view.get('[data-citation-import-unknown]').text()).toBe('1 entry holds LaTeX code that PRKS does not know.')
+      expect(view.get('[data-citation-import-entry="3"] [data-citation-import-codes]').text())
+        .toBe('Unknown LaTeX code, imported as written: \\foo, \\bar')
+    })
   })
 
   it('previews a file, keeps duplicates out, and imports the chosen entries', async () => {

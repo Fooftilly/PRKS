@@ -119,6 +119,20 @@ describe('FolderTree presentation', () => {
     expect(wrapper.text()).toContain('Create folder "zzz"')
   })
 
+  it('shows a Folder with a similar title before the offer to create one', async () => {
+    const wrapper = mount(FolderTree, {
+      props: { folders: [{ ...folders[0], id: 'j', title: 'Časopisi', parent_id: null }], filterQuery: 'Casopsii' },
+    })
+    expect(wrapper.get('[data-prks-role="folder-tree-similar"]').text()).toBe('No folder has this name. These are similar:')
+    const row = wrapper.get('.prks-folder-tree__row--match')
+    const create = wrapper.get('[data-prks-create-folder-query="Casopsii"]')
+    expect(row.text()).toContain('Časopisi')
+    expect(row.element.compareDocumentPosition(create.element)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    await wrapper.setProps({ filterQuery: 'casopisi' })
+    expect(wrapper.find('[data-prks-role="folder-tree-similar"]').exists()).toBe(false)
+    expect(wrapper.findAll('.prks-folder-tree__row--match')).toHaveLength(1)
+  })
+
   it('refreshes lucide placeholders on the owning tree host', async () => {
     const refreshed: ParentNode[] = []
     window.prksIcon = () => '<i data-lucide="folder"></i>'

@@ -135,16 +135,16 @@ describe('create form keyboard completion', () => {
 
   it('preserves scroll when restoring a covered draft and resets it on a fresh opening', () => {
     install()
-    const folder = show('folder-modal')
+    const body = show('folder-modal').querySelector('.modal-body') as HTMLElement
     type(input('folder-title'), 'Draft')
-    folder.scrollTop = 120
+    body.scrollTop = 120
     show('playlist-modal')
     restoreDialog('folder-modal')
     expect(input('folder-title').value).toBe('Draft')
-    expect(folder.scrollTop).toBe(120)
+    expect(body.scrollTop).toBe(120)
     hideAll()
     show('folder-modal')
-    expect(folder.scrollTop).toBe(0)
+    expect(body.scrollTop).toBe(0)
   })
 
   it('keeps the required cue and date formats available while entering a person', () => {
@@ -153,7 +153,7 @@ describe('create form keyboard completion', () => {
     const last = input('person-lname')
     type(last, 'Fischer')
     expect(last.getAttribute('aria-required')).toBe('true')
-    expect(last.labels?.[0].textContent).toContain('required')
+    expect(last.labels?.[0].textContent).toContain('Required')
     for (const id of ['person-birth-date', 'person-death-date']) {
       const help = input(id).getAttribute('aria-describedby')
       expect(document.getElementById(help ?? '')?.textContent).toContain('dd/mm/yyyy')

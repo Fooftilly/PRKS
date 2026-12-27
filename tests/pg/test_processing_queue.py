@@ -927,6 +927,11 @@ class IsolationTests(QueueTestCase):
         self.assert_refused(items.NOT_FOUND, lambda: self.edit(item["id"], 0, {"title": "x"}, ctx=other))
         self.assert_refused(items.NOT_FOUND, lambda: self.delete(item["id"], ctx=other))
         self.assert_refused(items.NOT_FOUND, lambda: self.import_(item["id"], ctx=other))
+        people = "SELECT (SELECT count(*) FROM prks.persons), (SELECT count(*) FROM prks.roles)"
+        before = self.sql(people)
+        chosen = imports.Chosen(new_people=[imports.NewPerson("Ana", "Colic", [imports.NewCredit(0, "Author", "")])])
+        self.assert_refused(items.NOT_FOUND, lambda: commands.import_one(self.db, other, self.objects, item["id"], chosen))
+        self.assertEqual(self.sql(people), before)
         # The upload key is the Library's own.
         theirs = self.upload(pdf(), key="k", ctx=other)
         self.assertTrue(theirs.created)

@@ -16,12 +16,19 @@ import {
   type ProcessingDraftFill,
   type ProcessingImportChoice,
   type ProcessingItem,
+  type ProcessingNewPerson,
 } from './processing-items'
+
+/** What one press creates: the queue draft, and the people who come into being with the Work. */
+interface Wanted {
+  draft: ProcessingDraftFill
+  people: readonly ProcessingNewPerson[]
+}
 
 /** A draft write the server confirmed for one upload key. */
 export interface PdfDrafted {
-  /** The written fields, as `JSON.stringify` gives them. */
-  draft: string
+  /** What the press wanted, as `JSON.stringify` gives it. */
+  wanted: string
   revision: number
 }
 
@@ -87,12 +94,13 @@ function importedWork(item: ProcessingItem | null): string | null {
   return item && item.status === 'imported' && item.imported_work_id ? item.imported_work_id : null
 }
 
-function choice(revision: number, draft: ProcessingDraftFill): ProcessingImportChoice {
+function choice(revision: number, { draft, people }: Wanted): ProcessingImportChoice {
   return {
     revision,
     targetFolderId: draft.target_folder_id,
     personIds: draft.roles.map((role) => role.person_id),
     tagIds: draft.tags.map((tag) => tag.id),
+    newPeople: people,
   }
 }
 
@@ -108,13 +116,13 @@ function importedByAnother(error: unknown): never {
  * choices made it. The server answers only the import that recorded them;
  * another tab's, the queue's, or one from fields changed since refuses.
  */
-async function ours(item: ProcessingItem, keys: PdfUploadKeys, draft: ProcessingDraftFill): Promise<string> {
+async function ours(item: ProcessingItem, keys: PdfUploadKeys, wanted: Wanted): Promise<string> {
   const drafted = keys.drafted()
-  if (!drafted || drafted.draft !== JSON.stringify(draft)) {
+  if (!drafted || drafted.wanted !== JSON.stringify(wanted)) {
     throw new PdfCreatedWithOtherDetails(importedWork(item) ?? '')
   }
   try {
-    return (await importProcessingItem(item.id, choice(drafted.revision, draft))).workId
+    return (await importProcessingItem(item.id, choice(drafted.revision, wanted))).workId
   } catch (error) {
     return importedByAnother(error)
   }
@@ -137,19 +145,19 @@ function refusedItem(error: unknown, code: string): ProcessingItem | null {
 }
 
 /** Write the form's draft: the revision written, or the Work an import of this draft made. */
-async function fill(item: ProcessingItem, keys: PdfUploadKeys, draft: ProcessingDraftFill): Promise<number | string> {
+async function fill(item: ProcessingItem, keys: PdfUploadKeys, wanted: Wanted): Promise<number | string> {
   let written: ProcessingItem
   try {
-    written = await fillProcessingItem(item.id, item.revision, draft)
+    written = await fillProcessingItem(item.id, item.revision, wanted.draft)
   } catch (error) {
     const imported = refusedItem(error, 'PROCESSING_ITEM_IMPORTED')
-    if (importedWork(imported)) return ours(imported as ProcessingItem, keys, draft)
+    if (importedWork(imported)) return ours(imported as ProcessingItem, keys, wanted)
     // An earlier press wrote the draft and its answer was lost, or a queue edit moved the revision.
     const now = refusedItem(error, 'REVISION_CONFLICT')
     if (now?.status !== 'ready') throw error
-    written = await fillProcessingItem(now.id, now.revision, draft)
+    written = await fillProcessingItem(now.id, now.revision, wanted.draft)
   }
-  keys.markDrafted({ draft: JSON.stringify(draft), revision: written.revision })
+  keys.markDrafted({ wanted: JSON.stringify(wanted), revision: written.revision })
   return written.revision
 }
 
@@ -158,18 +166,21 @@ async function fill(item: ProcessingItem, keys: PdfUploadKeys, draft: Processing
  * submit pressed again after an unconfirmed answer finds the item it
  * uploaded, writes the draft again and gets the Work the first import made.
  */
-export async function createWorkFromPdf(file: File, keys: PdfUploadKeys, draft: ProcessingDraftFill): Promise<string> {
+export async function createWorkFromPdf(
+  file: File, keys: PdfUploadKeys, draft: ProcessingDraftFill, people: readonly ProcessingNewPerson[] = [],
+): Promise<string> {
+  const wanted: Wanted = { draft, people }
   let uploaded = false
   try {
     let item = await upload(file, keys)
     uploaded = true
-    if (importedWork(item)) return await ours(item, keys, draft)
+    if (importedWork(item)) return await ours(item, keys, wanted)
     for (let rewrites = 0; ; rewrites += 1) {
-      const written = await fill(item, keys, draft)
+      const written = await fill(item, keys, wanted)
       if (typeof written === 'string') return written
       try {
         // The form's draft, Folder, People and Tags: a change to any of them meanwhile refuses.
-        return (await importProcessingItem(item.id, choice(written, draft))).workId
+        return (await importProcessingItem(item.id, choice(written, wanted))).workId
       } catch (error) {
         const now = refusedItem(error, 'REVISION_CONFLICT')
         // Another tab edited the draft after this write: write the form's draft again, once.

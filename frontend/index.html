@@ -147,19 +147,6 @@
     <!-- The "Replace library?" restore confirmation is rendered by the Vue
          modal host (SettingsDialogs.vue, #1036). -->
 
-    <div id="master-add-modal" class="modal hidden">
-        <div class="modal-header">
-            <h3 data-i18n="shell.create.chooserTitle">Create New Entity</h3>
-            <button class="prks-icon-btn close-btn" data-prks-action="modal-close" aria-label="Close" data-i18n-attr="aria-label:shell.close">&times;</button>
-        </div>
-        <div class="modal-body modal-grid-2">
-            <button type="button" data-prks-action="open-modal" data-prks-action-arg="folder-modal" class="prks-entity-choice"><i data-lucide="folder" class="prks-icon" aria-hidden="true"></i> <span data-i18n="shell.create.newFolder">New Folder</span></button>
-            <button type="button" data-prks-action="open-modal" data-prks-action-arg="work-modal" class="prks-entity-choice"><i data-lucide="file-plus" class="prks-icon" aria-hidden="true"></i> <span data-i18n="shell.create.newFile">New File</span></button>
-            <button type="button" data-prks-action="open-modal" data-prks-action-arg="person-modal" class="prks-entity-choice"><i data-lucide="users" class="prks-icon" aria-hidden="true"></i> <span data-i18n="shell.create.newAuthor">New Author</span></button>
-            <button type="button" data-prks-action="open-modal" data-prks-action-arg="role-modal" class="prks-entity-choice"><i data-lucide="link" class="prks-icon" aria-hidden="true"></i> <span data-i18n="shell.create.linkPersonToWork">Link Person to Work</span></button>
-        </div>
-    </div>
-
     <!-- New File, Folder, Playlist, Saved View, Person Group, Person, the
          person template and Link Person to Work dialogs are rendered by the
          Vue modal host (ModalDialog.vue, #1036). -->
