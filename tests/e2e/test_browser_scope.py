@@ -169,16 +169,8 @@ _RECORD_SENDS_ONCE_RETIRED = """
 """
 
 
-# sessionStorage names that hold text the person typed or routes the tab visited.
-_TAB_TEXT_NAMES = [
-    "prks-folder-library-filter",
-    "prks-people-library-filter",
-    "prks-concept-index-filter",
-    "prks-position-index-filter",
-    "prks-argument-index-filter",
-    "prks-project-index-filter",
-    "prks.routeStates.v1",
-]
+# sessionStorage names that hold routes the tab visited.
+_TAB_ROUTE_NAMES = ["prks.routeStates.v1"]
 
 _SERVER_SESSION = "async () => (await fetch('/api/session', { cache: 'no-store' })).status"
 
@@ -426,10 +418,10 @@ class BrowserScopeTests(unittest.TestCase):
         held = self.held_names(page, owner_key)
         self.assertEqual(len(held["databases"]), 4, held)
         self.assertTrue(held["caches"] and held["keys"], held)
-        # Filter text and visited routes live in the tab's sessionStorage, which the reload keeps.
+        # Visited routes live in the tab's sessionStorage, which the reload keeps.
         page.evaluate(
             """(names) => names.forEach((name) => sessionStorage.setItem(name, 'Confidential source'))""",
-            _TAB_TEXT_NAMES,
+            _TAB_ROUTE_NAMES,
         )
 
         page.locator("button.settings-btn").click()
@@ -464,9 +456,9 @@ class BrowserScopeTests(unittest.TestCase):
         self.assertEqual(self.removal_generation(page, reader_key), 0, "the reader's tabs keep writing")
         self.assertIsNone(page.evaluate("() => prksLastConfirmedScopeKey()"))
         self.assertEqual(
-            page.evaluate("(names) => names.filter((name) => sessionStorage.getItem(name) !== null)", _TAB_TEXT_NAMES),
+            page.evaluate("(names) => names.filter((name) => sessionStorage.getItem(name) !== null)", _TAB_ROUTE_NAMES),
             [],
-            "the next account must not see the typed filters or visited routes",
+            "the next account must not see the visited routes",
         )
 
     def test_expired_session_mid_queue_holds_then_delivers(self):

@@ -2,7 +2,6 @@ import '../../../../frontend/js/research-links.js'
 import { nextTick } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { dismissRouteSurface, readRouteSurface } from '../../route-surface/lifecycle'
-import { FOLDER_LIBRARY_FILTER_KEY } from './types'
 import {
   FOLDER_LIBRARY_RETAIN_SURFACE_KEY,
   presentFolderLibrary,
@@ -243,17 +242,17 @@ describe('Folder Library route bridge', () => {
     expect(routeHost.querySelector('[data-prks-folder-library-view]')).toBeNull()
   })
 
-  it('keeps expand and filter chrome on the owning pane', async () => {
+  it('keeps expand chrome on the owning pane', async () => {
     stubFolderLibraryWindow()
     const main = {
       tabId: 'main',
       isCurrent: () => true,
-      ui: {} as { folderTree?: { expandedIds?: string[]; libraryQuery?: string } },
+      ui: {} as { folderTree?: { expandedIds?: string[] } },
     }
     const side = {
       tabId: 'side',
       isCurrent: () => true,
-      ui: {} as { folderTree?: { expandedIds?: string[]; libraryQuery?: string } },
+      ui: {} as { folderTree?: { expandedIds?: string[] } },
     }
     const folders = [
       { id: 'parent', title: 'Parent', parent_id: null, work_count: 0, child_count: 1 },
@@ -271,53 +270,27 @@ describe('Folder Library route bridge', () => {
     expect(sideHost.querySelector('.prks-folder-tree__branch')?.classList.contains('is-collapsed')).toBe(true)
   })
 
-  it('does not give a new pane another panes session filter', () => {
+  it('starts without a filter in each pane and on each visit', async () => {
     stubFolderLibraryWindow()
-    sessionStorage.setItem(FOLDER_LIBRARY_FILTER_KEY, 'physics')
-    const main = {
-      tabId: 'main',
-      isCurrent: () => true,
-      ui: {} as { folderTree?: { libraryQuery?: string } },
-    }
-    const side = {
-      tabId: 'side',
-      isCurrent: () => true,
-      ui: {} as { folderTree?: { libraryQuery?: string } },
-    }
     const folders = [{ id: 'F1', title: 'Physics notes', parent_id: null, work_count: 0, child_count: 0 }]
-    const mainHost = host()
-    const sideHost = host()
-    presentFolderLibrary({ owner: main, host: mainHost, folders, generation: 1, shell: true })
-    presentFolderLibrary({ owner: side, host: sideHost, folders, generation: 1, shell: false })
-    expect(mainHost.querySelector<HTMLInputElement>('#prks-folder-library-search')?.value).toBe('physics')
-    expect(sideHost.querySelector<HTMLInputElement>('#prks-folder-library-search')?.value).toBe('')
-    expect(sideHost.textContent).toContain('Physics notes')
-    expect(main.ui.folderTree?.libraryQuery).toBe('physics')
-  })
-
-  it('keeps a restored session filter after the library unmounts', () => {
-    stubFolderLibraryWindow()
-    sessionStorage.setItem(FOLDER_LIBRARY_FILTER_KEY, 'physics')
-    const pane = {
-      tabId: 'main',
-      isCurrent: () => true,
-      ui: {} as { folderTree?: { libraryQuery?: string } },
-    }
-    const folders = [{ id: 'F1', title: 'Physics notes', parent_id: null, work_count: 0, child_count: 0 }]
+    const pane = owner('main')
+    const search = (el: HTMLElement) => el.querySelector<HTMLInputElement>('#prks-folder-library-search')
     const firstHost = host()
     presentFolderLibrary({ owner: pane, host: firstHost, folders, generation: 1 })
-    expect(firstHost.querySelector<HTMLInputElement>('#prks-folder-library-search')?.value).toBe('physics')
-    expect(pane.ui.folderTree?.libraryQuery).toBe('physics')
+    const typed = search(firstHost)
+    if (!typed) throw new Error('no search field')
+    typed.value = 'physics'
+    typed.dispatchEvent(new Event('input', { bubbles: true }))
+    typed.dispatchEvent(new Event('prks-filter-restored'))
+    await nextTick()
+    const sideHost = host()
+    presentFolderLibrary({ owner: owner('side'), host: sideHost, folders, generation: 1, shell: false })
+    expect(search(sideHost)?.value).toBe('')
     dismissRouteSurface(pane)
-    sessionStorage.setItem(FOLDER_LIBRARY_FILTER_KEY, 'ethics')
     const returnHost = host()
     presentFolderLibrary({ owner: pane, host: returnHost, folders, generation: 2 })
-    expect(returnHost.querySelector<HTMLInputElement>('#prks-folder-library-search')?.value).toBe('physics')
-    const side = { tabId: 'side', isCurrent: () => true, ui: {} as { folderTree?: { libraryQuery?: string } } }
-    const sideHost = host()
-    presentFolderLibrary({ owner: side, host: sideHost, folders, generation: 1, shell: false })
-    expect(sideHost.querySelector<HTMLInputElement>('#prks-folder-library-search')?.value).toBe('')
-    expect(side.ui.folderTree?.libraryQuery).toBeUndefined()
+    expect(search(returnHost)?.value).toBe('')
+    expect(sessionStorage.length).toBe(0)
   })
 
   it('unmounts on dismiss without affecting another owner', () => {

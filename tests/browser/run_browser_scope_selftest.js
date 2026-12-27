@@ -1620,23 +1620,21 @@ async function testRemoval() {
         record('removal keeps names of no scope', b.local.getItem('prks.theme') === 'dark');
     }
     {
-        // The page's own owners: the tab's typed filters and visited routes are named by no account, and go too.
+        // The page's own owners: the tab's visited routes are named by no account, and go too.
         const b = await browser();
-        b.session.setItem('prks-folder-library-filter', 'Jane Doe');
         b.session.setItem('prks.routeStates.v1', '{}');
         const saved = { prksEditorRecovery: global.prksEditorRecovery, prksWorkspaceStoredNames: global.prksWorkspaceStoredNames,
-            prksNavigationStoredNames: global.prksNavigationStoredNames, prksLibraryFilterStoredNames: global.prksLibraryFilterStoredNames,
+            prksNavigationStoredNames: global.prksNavigationStoredNames,
             prksResearchGraphStoredNames: global.prksResearchGraphStoredNames };
         global.prksEditorRecovery = { storedNames: recoveryNames };
         global.prksWorkspaceStoredNames = owners.workspaces.names;
         global.prksNavigationStoredNames = () => ({ keys: ['prks.routeStates.v1'] });
-        global.prksLibraryFilterStoredNames = () => ({ keys: ['prks-folder-library-filter'] });
         require('../../frontend/js/research-graph-layout.js');
         b.local.setItem('prks.researchGraph.layout.v1:' + KEY_A, '{}');
         b.local.setItem('prks.researchGraph.layout.v1:' + KEY_B, '{}');
         const result = await scopeApi.prksRemoveScopeStores(KEY_A, env(b, { owners: undefined }));
-        record('the default owners include the tab\'s filters and visited routes',
-            result.removed === true && b.session.getItem('prks-folder-library-filter') === null && b.session.getItem('prks.routeStates.v1') === null,
+        record('the default owners include the tab\'s visited routes',
+            result.removed === true && b.session.getItem('prks.routeStates.v1') === null,
             JSON.stringify(result));
         record('the default owners include the account\'s graph layout, not another account\'s',
             b.local.getItem('prks.researchGraph.layout.v1:' + KEY_A) === null && b.local.getItem('prks.researchGraph.layout.v1:' + KEY_B) === '{}');
@@ -1647,9 +1645,9 @@ async function testRemoval() {
             kept.removed === true && ended.idb.__databases.has('workspaces:' + KEY_A) && ended.local.getItem('workspace:' + KEY_A) === null,
             JSON.stringify(kept));
         delete global.prksWorkspaceSavedNames;
-        delete global.prksLibraryFilterStoredNames;
+        delete global.prksNavigationStoredNames;
         const missing = await scopeApi.prksRemoveScopeStores(KEY_A, env(await browser(), { owners: undefined }));
-        record('a page without the filter owner reports it as kept', missing.kept.indexOf('libraryFilters') !== -1, JSON.stringify(missing));
+        record('a page without the owner of the visited routes reports it as kept', missing.kept.indexOf('navigation') !== -1, JSON.stringify(missing));
         Object.keys(saved).forEach((name) => { if (saved[name] === undefined) delete global[name]; else global[name] = saved[name]; });
     }
     {

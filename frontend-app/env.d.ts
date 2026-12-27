@@ -941,7 +941,6 @@ interface PrksVueGlobals {
   prksSettingsClosed?: () => void
   /** Unsaved Passage titles of a pane, for the copy that the sign-in dialog offers. */
   prksChangedPassageTitles?: (pane: unknown) => string[]
-  prksLibraryFilterStoredNames?: () => { keys: string[] }
   prksOnWorkList?: (root: Node, come: (list: import('./src/components/work-lists').WorkList) => void) => void
   prksWorkListsIn?: (root: Node | null | undefined) => import('./src/components/work-lists').WorkList[]
   prksVueAcceptWorkMetadataField?: (ctx: object, field: string, value: unknown, replace?: boolean) => boolean
