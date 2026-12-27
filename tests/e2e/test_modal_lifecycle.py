@@ -158,6 +158,7 @@ class ModalLifecycleTests(unittest.TestCase):
             size = page.locator(selector).evaluate("el => Math.min(el.offsetWidth, el.offsetHeight)")
             self.assertGreaterEqual(size, 44, selector)
         page.locator("#folder-description").press("Tab")
+        page.keyboard.press("Tab")
         # Leave room for the complete focus outline, including below the last control.
         self.assertTrue(page.locator("#save-folder-btn").evaluate("""button => {
             const style = getComputedStyle(button);
@@ -363,6 +364,30 @@ class ModalLifecycleTests(unittest.TestCase):
                 bar.evaluate("el => el.getBoundingClientRect().top") + 0.5,
                 presses,
             )
+
+    def test_the_footer_of_a_create_dialog_stays_visible_in_a_short_window(self):
+        page = self._start()
+        page.set_viewport_size({"width": 700, "height": 340})
+        for modal, save in (
+            ("folder-modal", "Create Folder"),
+            ("group-modal", "Create Group"),
+            ("playlist-modal", "Create Playlist"),
+            ("saved-view-modal", "Save View"),
+        ):
+            with self.subTest(modal=modal):
+                page.evaluate("id => { window.openModal(id); }", modal)
+                _wait_baseline(page, modal)
+                dialog = page.locator("#" + modal)
+                dialog.evaluate("el => Promise.all(el.getAnimations().map((a) => a.finished))")
+                body = dialog.locator(".modal-body")
+                for top in (0, 10_000):
+                    body.evaluate("(el, top) => { el.scrollTop = top; }", top)
+                    box = dialog.get_by_role("button", name=save, exact=True).bounding_box()
+                    self.assertLessEqual(box["y"] + box["height"], 340)
+                self.assertEqual(dialog.evaluate("el => el.scrollHeight - el.clientHeight"), 0)
+                self.assertGreater(body.evaluate("el => el.scrollTop"), 0)
+                page.evaluate("() => { window.closeModals(); }")
+                dialog.wait_for(state="hidden")
 
     def test_link_person_from_a_person_shows_the_focused_file_field_in_a_short_window(self):
         server = AppServer(seed_fn=seed_person_profile_draft_library)
