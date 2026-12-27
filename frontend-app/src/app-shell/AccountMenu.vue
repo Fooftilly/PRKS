@@ -19,6 +19,7 @@ const open = ref(false)
 const name = ref('')
 const signingOut = ref(false)
 const failed = ref(false)
+const trigger = ref<HTMLElement | null>(null)
 let pending: (() => void) | null = null
 
 const stopWatchingMode = onSignInModeLearned(async () => {
@@ -56,6 +57,16 @@ async function signOut(): Promise<void> {
   }
 }
 
+function onMenuKeydown(event: KeyboardEvent): void {
+  if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey) return
+  // Reka keeps Tab inside an open menu. From the button, the browser finds the next control.
+  event.stopPropagation()
+  trigger.value?.focus({ preventScroll: true })
+  if (!event.shiftKey) return
+  event.preventDefault()
+  open.value = false
+}
+
 /** The action runs after focus is back on the button, so a dialog it opens returns focus there. */
 function onCloseAutoFocus(): void {
   const action = pending
@@ -69,6 +80,7 @@ function onCloseAutoFocus(): void {
     <DropdownMenuTrigger as-child>
       <button
         id="prks-account-btn"
+        ref="trigger"
         type="button"
         class="prks-icon-btn prks-icon-btn--ghost"
         :aria-label="t('shell.account.label')"
@@ -88,6 +100,7 @@ function onCloseAutoFocus(): void {
         :collision-padding="8"
         loop
         @close-auto-focus="onCloseAutoFocus"
+        @keydown.capture="onMenuKeydown"
       >
         <DropdownMenuLabel v-if="name" class="prks-workspace-menu__heading">{{ t('shell.account.signedInAs', { name }) }}</DropdownMenuLabel>
         <DropdownMenuItem as="button" type="button" class="prks-workspace-menu__item" @select="pending = openSettingsToAccount">
