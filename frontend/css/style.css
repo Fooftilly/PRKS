@@ -3260,6 +3260,17 @@ body.prks-workspace-dragging * {
     margin-top: auto;
 }
 
+/* The last item opens every destination, so it stays where a low window cuts the rail. */
+.prks-quick-nav > :last-child {
+    position: sticky;
+    bottom: calc(-1 * var(--space-sm));
+    background: var(--nav-bg);
+}
+
+.prks-quick-nav > :last-child:is(:hover, :focus-visible) {
+    background: linear-gradient(var(--nav-hover), var(--nav-hover)), var(--nav-bg);
+}
+
 @media (max-width: 640px) {
     #app-container:has(> .prks-quick-nav) {
         --quick-nav-height: 52px;
@@ -18484,5 +18495,102 @@ body.prks-bulk-selection-active #main-content {
         animation-iteration-count: 1 !important;
         transition-duration: 0.01ms !important;
         scroll-behavior: auto !important;
+    }
+}
+
+/* A phone in landscape: the tabs and the ribbon share one row, and the Back link
+   of a PDF sits in the PDF toolbar, so that most of the height goes to the page. */
+@media (max-height: 500px) and (min-width: 480px) and (max-width: 900px) {
+    #app-container #main-content:has(> #page-content) {
+        display: flex;
+        flex-flow: row wrap;
+        align-content: flex-start;
+        padding-top: 0;
+    }
+
+    #app-container #main-content > * {
+        flex: 0 0 100%;
+        min-width: 0;
+    }
+
+    #app-container #main-content > .prks-workspace-tabs-shell {
+        order: -2;
+        flex: 1 1 0;
+        top: 0;
+        margin-inline-end: 0;
+        margin-bottom: 0;
+    }
+
+    #app-container #main-content > .top-ribbon {
+        order: -1;
+        flex: 0 0 auto;
+        margin-inline-start: 0;
+        margin-top: 0;
+        padding-block: 0;
+        height: 45px;
+        min-height: 0;
+        box-shadow: none;
+    }
+
+    #app-container #prks-top-ribbon .ribbon-brand {
+        display: none;
+    }
+
+    #app-container #main-content > #page-content {
+        flex: 0 0 100%;
+        min-height: calc(100% - 45px);
+        padding-top: var(--space-xs);
+    }
+
+    #app-container #main-content:has(
+        .prks-workspace-canvas--tiled,
+        .work-detail,
+        .research-graph,
+        .prks-folder-library,
+        .prks-folder-detail,
+        .prks-people-library,
+        .prks-group-library
+    ) > #page-content {
+        height: calc(100% - 45px);
+    }
+
+    #app-container #main-content:has(.prks-workspace-canvas--stacked .work-detail) > #page-content {
+        padding-top: 0;
+    }
+
+    .work-detail:has(.prks-pdf-toolbar) {
+        position: relative;
+    }
+
+    .work-detail:has(.prks-pdf-toolbar) > .prks-nav-back-row--work {
+        position: absolute;
+        inset: 0 auto auto 0;
+        z-index: calc(var(--z-toolbar) + 1);
+        margin: 0;
+        padding: 0;
+    }
+
+    .work-detail:has(.prks-pdf-toolbar) > .prks-nav-back-row--work .prks-nav-back {
+        display: grid;
+        place-items: center;
+        width: 44px;
+        max-width: none;
+        height: 52px;
+        margin: 0;
+        padding: 0;
+    }
+
+    .work-detail:has(.prks-pdf-toolbar) > .prks-nav-back-row--work :is(.prks-nav-back__label, .prks-nav-back-row__title) {
+        display: none;
+    }
+
+    .prks-nav-back-row--work ~ * .prks-pdf-toolbar {
+        padding-inline-start: 44px;
+    }
+
+    @container work-detail (max-width: 600px) {
+        .prks-pdf-toolbar .prks-pdf-toolbar__identity {
+            display: none;
+        }
     }
 }
