@@ -26,6 +26,7 @@
         sheetKind: null,
         catalogueReady: false,
         catalogueLoadId: 0,
+        tagsById: new Map(),
         inited: false,
         inFlightGen: null,
         inFlightHash: '',
@@ -706,7 +707,7 @@
         return box?.closest('label')?.querySelector('.prks-bulk-tag-label')?.textContent || '';
     }
 
-    function showBulkChange(payload, answer, names) {
+    function showBulkChange(payload, answer, names, tags) {
         const changes = answer && Array.isArray(answer.changes) ? answer.changes : [];
         if (!changes.length || typeof root.prksShowChange !== 'function') return;
         const count = new Set(changes.map(change => change.work_id)).size;
@@ -731,6 +732,7 @@
             steps: changes.map(change => ({
                 kind: kind, id: change.work_id, part: change.tag_id, after: after,
                 before: kind === 'tag' ? !after : change.previous, revision: change.revision,
+                context: tags.get(change.tag_id),
             })),
         });
     }
@@ -1237,6 +1239,7 @@
             }
             if (state.sheetKind !== kind || state.catalogueLoadId !== loadId) return;
             state.catalogueReady = true;
+            if (!folders) state.tagsById = new Map(result.rows.map(({ id, name, color }) => [String(id), { id, name, color }]));
             const cached = result.source === 'cache' || result.source === 'stale-cache';
             const note = cached
                 ? '<p class="meta-row">' + esc(T(folders ? 'bulk.load.cachedFolders' : 'bulk.load.cachedTags')) + '</p>'
@@ -1396,8 +1399,9 @@
             const fn = typeof root.bulkUpdateWorks === 'function' ? root.bulkUpdateWorks : null;
             if (!fn) throw new Error(T('bulk.updateFailed'));
             const names = { folder: selectedFolderName(), tag: selectedTagName(payload) };
+            const tags = state.tagsById;
             const answer = await fn(payload);
-            showBulkChange(payload, answer, names);
+            showBulkChange(payload, answer, names, tags);
             if (!stillOnCaptured(captured)) return { stale: true, ok: true };
             closeSheet();
             exitSelection();
