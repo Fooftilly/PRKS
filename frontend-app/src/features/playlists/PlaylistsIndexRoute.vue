@@ -58,6 +58,14 @@ function activateRouteLink(event: KeyboardEvent): void {
       <div class="prks-page-header page-header prks-directory-header">
         <div class="page-header__title-row">
           <h1 class="prks-page-title"><PrksIcon name="clapperboard" size="nav" />{{ t('playlists.index.title') }}</h1>
+          <button
+            type="button"
+            class="prks-hint-btn playlists-page__hint"
+            data-prks-hint-type="playlists"
+            :aria-label="t('playlists.index.about')"
+            aria-expanded="false"
+            aria-controls="prks-hint-popover"
+          >?</button>
           <PrksScopeLine v-if="items.length" :shown="results.matches.length" :total="items.length" :filter="results.needle" />
         </div>
         <PrksButton
@@ -115,6 +123,17 @@ function activateRouteLink(event: KeyboardEvent): void {
 </template>
 
 <style scoped>
+.playlists-page__hint {
+  align-self: center;
+  width: 1.5rem;
+  height: 1.5rem;
+}
+@media (max-width: 900px), (any-pointer: coarse) {
+  .playlists-page__hint {
+    width: 44px;
+    height: 44px;
+  }
+}
 .playlist-summary {
   display: grid;
   min-width: 0;

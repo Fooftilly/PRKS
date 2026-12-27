@@ -35,7 +35,7 @@ PRKS keeps source identity separate from descriptive metadata. Video identity in
 
 On desktop, use **Collapse navigation** beside the search box to give the library more room. Use **Expand navigation** or **More** to bring back the full sidebar.
 
-Choose **New subfolder** in the folder header to start a folder with that parent already filled in. **Delete Folder** sits below the file list. It becomes available when the folder has no files or subfolders.
+Choose **New subfolder** in the folder header to start a folder with that parent already filled in. The trash button at the end of the header deletes the folder. It works only when the folder has no files or subfolders; otherwise PRKS says what to move first.
 
 Inside a folder or on **Recently added**, search by title, author, editor, year, publisher, file type or progress. Inside a folder, the number beside **Files** shows how many files match. Use **Select** next to Cards and List to choose files. Clearing the search restores the full list and keeps your selection.
 
@@ -85,7 +85,7 @@ Remote profile images are optional and deliberately constrained: PRKS accepts di
 
 Open **Playlists** to see the number of items in each list. Search by title. Press **Enter** to open a single match or **Escape** to clear the search. The **+** button creates a playlist.
 
-Choose **Edit** in the playlist header or in **Details**. Use **Save** for the title, description and original URL. **Done** closes the editor and asks before discarding unsaved changes.
+The page shows the description and the original address of the playlist under its name. Choose **Edit** in the header to change them. Use **Save** for the title, description and original URL. **Done** closes the editor and asks before discarding unsaved changes.
 
 Video changes apply separately. Use the arrows to move a video, the pencil to rename the Work throughout your library, and the list with a minus sign to remove it from this playlist. Removing a video leaves the Work in your library. On phones the controls sit below each title.
 

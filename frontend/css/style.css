@@ -424,7 +424,7 @@ body {
     .annotation-row__edit-comment, .annotation-row__delete,
     [data-prks-role="work-passage-region"], [data-prks-role="work-passage-move-links"],
     nav a[href="#/processing-files"], #sidebar a[href="#/processing-files"],
-    .prks-folder-detail__delete, .doc-meta-card:has(> .card-heading-row > #prks-folder-library-edit-btn),
+    .doc-meta-card:has(> .card-heading-row > #prks-folder-library-edit-btn),
     [data-publisher-alias-edit],
     [data-prks-role="folder-library-new-folder"], [data-prks-role="folder-detail-new-folder"],
     #prks-folder-parent-edit-btn, #prks-folder-library-edit-btn,
@@ -438,8 +438,7 @@ body {
     [data-tag-alias-edit], [data-tag-merge], .publishers-page__add,
     [data-bulk-open]:not([data-bulk-open="cite"], [data-bulk-open="review"]),
     #prks-save-view-btn, #prks-saved-view-edit, #prks-saved-view-delete, [data-sv-index-edit], [data-sv-index-delete],
-    #prks-playlists-header-new, #prks-create-playlist-btn, .route-sidebar__hint-btn, #prks-playlist-toggle-edit,
-    #prks-playlist-edit-btn, #prks-playlist-delete-btn,
+    #prks-playlists-header-new, .route-sidebar__hint-btn, #prks-playlist-toggle-edit, #prks-playlist-delete-btn,
     #save-work-metadata-btn, #save-work-source-btn, #pd-save-btn, #gd-save-btn, #prks-folder-parent-save-btn,
     #prks-playlist-edit-save, #prks-arg-form button[type="submit"], .prks-project-form button[type="submit"],
     .prks-work-passages__edit button[type="submit"],
@@ -8203,22 +8202,6 @@ body.prks-bulk-selection-active .work-card__preview-btn.prks-icon-btn,
     display: none;
 }
 
-.prks-folder-detail__delete {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: flex-end;
-    gap: var(--space-sm) var(--space-md);
-    margin-top: var(--space-xl);
-    padding-block: var(--space-md);
-    border-top: 1px solid var(--border);
-}
-
-.prks-folder-detail__delete .meta-row {
-    flex: 1 1 15rem;
-    margin: 0;
-}
-
 @container folder-content (min-width: 30rem) {
     .prks-folder-detail__files-header .prks-folder-detail__search {
         flex: 1 1 12rem;
@@ -12358,8 +12341,7 @@ textarea[data-prks-autosize="1"] {
     font-weight: 600;
 }
 .work-details-metadata__body { padding-top: var(--space-sm); }
-.work-details-advanced .prks-btn--danger,
-.work-details-advanced .merge-work-btn { width: 100%; margin-top: var(--space-sm); }
+.work-details-advanced > .prks-btn { width: 100%; margin-top: var(--space-sm); }
 .prks-work-merge { container-type: inline-size; display: flex; flex-direction: column; gap: var(--space-sm); }
 .prks-work-merge__retry,
 .saved-view-recovery {
@@ -15318,13 +15300,6 @@ button.tag-add-shell__icon:focus-visible {
 .route-sidebar__action {
     margin: 0 0 var(--space-sm);
 }
-.route-sidebar__action--block {
-    margin-top: var(--space-xs);
-    margin-bottom: 0;
-}
-.route-sidebar__new-playlist-btn {
-    margin-top: 0;
-}
 .route-sidebar__link {
     font-size: var(--text-sm);
     font-weight: var(--weight-semibold);
@@ -17961,7 +17936,6 @@ html.prks-force-mobile [data-prks-role="work-header-doc-type-slot"] {
         max-height: min(calc(4 * 44px + 1px), 45dvh);
     }
     .group-sidebar-pane .group-sidebar__clear { min-width: 44px; }
-    .group-sidebar-pane .group-sidebar__advanced summary { padding-block: var(--space-md); }
     .group-sidebar-summary .route-sidebar__link { display: inline-flex; align-items: center; min-height: 44px; }
 }
 .group-sidebar__title {
@@ -18048,9 +18022,6 @@ html.prks-force-mobile [data-prks-role="work-header-doc-type-slot"] {
     border-top: 1px solid var(--border);
     background: var(--surface);
 }
-.group-sidebar__advanced { margin-top: var(--space-sm); }
-.group-sidebar__advanced summary { cursor: pointer; font-size: var(--text-sm); color: var(--text-secondary); }
-.group-sidebar__advanced .group-sidebar__delete { width: 100%; margin-top: var(--space-sm); }
 .group-sidebar__label-with-hint {
     display: flex;
     align-items: center;
@@ -18079,8 +18050,7 @@ html.prks-force-mobile [data-prks-role="work-header-doc-type-slot"] {
     min-width: 112px;
 }
 .group-sidebar__delete {
-    border-color: var(--danger) !important;
-    color: var(--text-danger) !important;
+    align-self: flex-start;
 }
 
 /* Add-person block: same visual language as work/folder “Add a tag” (tag-add-shell + tag-panel results) */
@@ -18853,7 +18823,7 @@ body.prks-bulk-selection-active #main-content {
     ),
     :root[data-prks-print] #page-content :is(
         button, input, select, textarea, nav, [role="toolbar"], .prks-nav-back, .prks-segmented-wrap, .prks-segmented,
-        .tag-add-shell, .prks-refused-changes, .prks-folder-detail__tree-pane, .prks-folder-detail__delete
+        .tag-add-shell, .prks-refused-changes, .prks-folder-detail__tree-pane
     ):not(.research-md *) {
         display: none !important;
     }

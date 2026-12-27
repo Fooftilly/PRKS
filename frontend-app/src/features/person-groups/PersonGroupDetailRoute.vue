@@ -357,20 +357,17 @@ onUpdated(stampEditor)
               </PrksButton>
             </div>
             <PrksEditStatus id="gd-edit-status" data-prks-role="group-edit-status" :status="status" />
-            <details class="group-sidebar__advanced">
-              <summary>{{ t('personGroups.detail.advanced') }}</summary>
-              <PrksButton
-                id="gd-delete-btn"
-                icon="trash"
-                variant="danger"
-                class="group-sidebar__delete"
-                :disabled="actionBlocked('delete')"
-                :busy="actionBusy('delete')"
-                :busy-label="t('common.status.deleting')"
-              >
-                {{ t('personGroups.detail.delete') }}
-              </PrksButton>
-            </details>
+            <PrksButton
+              id="gd-delete-btn"
+              icon="trash"
+              variant="quiet-danger"
+              class="group-sidebar__delete"
+              :disabled="actionBlocked('delete')"
+              :busy="actionBusy('delete')"
+              :busy-label="t('common.status.deleting')"
+            >
+              {{ t('personGroups.detail.delete') }}
+            </PrksButton>
           </div>
           <section v-else class="group-detail__section" aria-labelledby="group-description-heading">
             <h2 id="group-description-heading">{{ t('personGroups.detail.description') }}</h2>

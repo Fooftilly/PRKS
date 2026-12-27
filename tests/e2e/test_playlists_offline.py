@@ -201,8 +201,7 @@ class PlaylistsOfflineTests(unittest.TestCase):
         self.assertIn('2 items', body)
         # The one creation control on this route stays LIVE: a playlist is
         # created under an id this device mints, so it is real with no server.
-        self.open_details_panel(page)
-        self.assertFalse(page.locator('#prks-create-playlist-btn').is_disabled())
+        self.assertFalse(page.locator('#prks-playlists-header-new').is_disabled())
 
     def test_missing_index_cache_is_not_the_empty_state(self):
         server, page, context = self.start()
@@ -239,8 +238,7 @@ class PlaylistsOfflineTests(unittest.TestCase):
         self.assertIn('No playlists yet.', body)
         self.assertNotIn('not available offline', body)
         # A cached-empty list is an ANSWER, and creating into it works offline.
-        self.open_details_panel(page)
-        self.assertFalse(page.locator('#prks-create-playlist-btn').is_disabled())
+        self.assertFalse(page.locator('#prks-playlists-header-new').is_disabled())
 
     # ---- detail -------------------------------------------------------------
 
@@ -493,9 +491,8 @@ class PlaylistsOfflineTests(unittest.TestCase):
         context.set_offline(True)
         page.reload(wait_until='domcontentloaded')
         o._wait_offline_banner(page)
-        self.open_details_panel(page)
-        self.assertFalse(page.locator('#prks-playlist-edit-btn').is_disabled())
-        page.locator('#prks-playlist-edit-btn').click()
+        self.assertFalse(page.locator('#prks-playlist-toggle-edit').is_disabled())
+        page.locator('#prks-playlist-toggle-edit').click()
         page.wait_for_selector('#prks-playlist-edit-save')
         self.assertFalse(page.locator('#prks-playlist-edit-save').is_disabled())
         self.assertTrue(page.locator('#prks-playlist-add-search').is_disabled(),
@@ -510,8 +507,7 @@ class PlaylistsOfflineTests(unittest.TestCase):
         page.evaluate("id => { void Promise.resolve(prksReadPlaylistState(id)).catch(() => {}); }",
                       pid)
         o._wait_entity_cached(page, 'playlist-state', pid)
-        self.open_details_panel(page)
-        page.locator('#prks-playlist-edit-btn').click()
+        page.locator('#prks-playlist-toggle-edit').click()
         page.wait_for_selector('#prks-playlist-edit-save')
         # A Save offline measures the edit against the pair the Edit read stored.
         o._wait_entity_cached(page, 'playlist-edit-base', pid)
@@ -593,8 +589,7 @@ class PlaylistsOfflineTests(unittest.TestCase):
 
         self.detail(page, ids['playlist_a'])
         o._wait_content_contains(page, PLAYLIST_A_DESCRIPTION)
-        self.open_details_panel(page)
-        page.locator('#prks-playlist-edit-btn').click()
+        page.locator('#prks-playlist-toggle-edit').click()
         page.wait_for_selector('[data-pl-rename]')
         page.locator('[data-pl-rename="%s"]' % work).click()
         rename_input = '#prks-pl-rename-input-%s' % work
@@ -834,8 +829,7 @@ class PlaylistsOfflineTests(unittest.TestCase):
         self.cache(page, ids, all_domains=True)
         self.detail(page, ids['playlist_a'])
         o._wait_content_contains(page, PLAYLIST_A_DESCRIPTION)
-        self.open_details_panel(page)
-        page.locator('#prks-playlist-edit-btn').click()
+        page.locator('#prks-playlist-toggle-edit').click()
         page.wait_for_selector('[data-pl-rename]')
         before = self.generations(page)
         page.locator('[data-pl-rename="%s"]' % ids['playlist_video_one']).click()

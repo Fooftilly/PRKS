@@ -387,7 +387,7 @@ class DurablePlaylistTests(unittest.TestCase):
         shown = "ids => JSON.stringify([...document.querySelectorAll('[data-pl-remove]')].map(b => b.dataset.plRemove)) === ids"
         both = '["%s","%s"]' % (first, second)
 
-        page.locator('#prks-playlist-edit-btn').click()
+        page.locator('#prks-playlist-toggle-edit').click()
         page.wait_for_function(shown, arg=both)
         page.locator('[data-pl-down="%s"]' % first).click()
         page.locator('[data-prks-role="change-message"]', has_text='Order of the playlist changed').wait_for()

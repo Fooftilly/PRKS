@@ -12112,7 +12112,7 @@ class TabContextHostRootTests(_BrowserE2E):
         page.wait_for_function("() => location.hash.indexOf('#/playlists/') === 0")
         page.locator(".prks-playlist-detail").wait_for()
         root_id = self._assert_single_mounted_root(page)
-        page.locator("#prks-playlist-edit-btn").click()
+        page.locator("#prks-playlist-toggle-edit").click()
         page.wait_for_selector("#prks-playlist-edit-desc")
         page.fill("#prks-playlist-edit-desc", "Refreshed in owner root")
         page.locator("#prks-playlist-edit-save").click()
@@ -12165,7 +12165,7 @@ class TabContextHostRootTests(_BrowserE2E):
 
         page.route("**/api/playlists/**", hold_playlist_base)
         try:
-            page.locator("#prks-playlist-edit-btn").click()
+            page.locator("#prks-playlist-toggle-edit").click()
             page.wait_for_selector("#prks-playlist-edit-save")
             page.fill("#prks-playlist-edit-desc", "Delayed stale response")
             page.locator("#prks-playlist-edit-save").click()

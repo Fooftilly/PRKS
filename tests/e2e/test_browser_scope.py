@@ -1816,8 +1816,8 @@ class ReaderRoleTests(_AccountPages):
             ("#/projects", "#prks-project-new"),
             ("#/tags", "[data-tag-merge]"),
             ("#/publishers", "#publishers-page-new-name"),
-            ("#/playlists", "#prks-create-playlist-btn"),
-            ("#/playlists/%s" % ids["playlist_a"], "#prks-playlist-edit-btn"),
+            ("#/playlists", "#prks-playlists-header-new"),
+            ("#/playlists/%s" % ids["playlist_a"], "#prks-playlist-toggle-edit"),
             ("#/works/%s" % self.work_id, "[data-prks-action='work-details-mode']"),
         )
 

@@ -5,15 +5,7 @@
   "groupUnavailable": "Group panel unavailable.",
   "playlist": {
     "reloadFailed": "PRKS could not load the current version of this playlist. Try again when the server is reachable.",
-    "changedElsewhere": "Changed elsewhere",
-    "notFound": "Playlist not found.",
-    "fallback": "Playlist",
-    "originalUrl": "Original playlist URL",
-    "noOriginalUrl": "No original playlist URL.",
-    "noDescription": "No description.",
-    "done": "Done",
-    "items_one": "{{count}} item",
-    "items_other": "{{count}} items"
+    "changedElsewhere": "Changed elsewhere"
   },
   "metadata": {
     "discardWork": "Your unsaved Work metadata changes will be discarded."

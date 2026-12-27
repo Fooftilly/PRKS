@@ -2,6 +2,7 @@
   "index": {
     "unavailable": "Playlists not available offline",
     "title": "Playlists",
+    "about": "About playlists",
     "new": "New Playlist",
     "search": "Search titles or descriptions",
     "noMatch": "No playlists match your search.",

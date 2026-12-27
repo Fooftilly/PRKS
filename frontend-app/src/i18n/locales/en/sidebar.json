@@ -4,7 +4,6 @@
     "library": "Folder library",
     "allTags": "All tags",
     "allTypes": "All file types",
-    "allPlaylists": "All playlists",
     "browseFolders": "Browse all folders",
     "peopleGroups": "People groups",
     "allPeople": "All people",
@@ -30,18 +29,6 @@
     "detailLede": "Files classified as this BibTeX type.",
     "detailCount_one": "{{count}} file in this type.",
     "detailCount_other": "{{count}} files in this type."
-  },
-  "playlists": {
-    "title": "Playlists",
-    "hint": "How to create a playlist",
-    "lede": "Ordered collections of videos (courses, lecture series). Open a playlist to reorder items or add new videos.",
-    "new": "New Playlist"
-  },
-  "playlist": {
-    "fallback": "Playlist",
-    "lede": "Edit the title, description, and videos in the playlist. Details stays a summary.",
-    "count_one": "{{count}} item.",
-    "count_other": "{{count}} items."
   },
   "recent": {
     "title": "Recently opened",
