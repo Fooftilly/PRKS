@@ -172,6 +172,13 @@ const applyFolderFilter = useDebounceFn((query: string, epoch: number) => {
   syncLegacyDashboardState()
 }, 150)
 
+function applyFolderFilterNow(): void {
+  folderFilterEpoch += 1
+  treeFilterQuery.value = folderFilter.value
+  rememberLibraryQuery(folderFilter.value)
+  syncLegacyDashboardState()
+}
+
 watch(hasCollapsible, () => {
   paintExpandIcon()
 }, { flush: 'post' })
@@ -317,10 +324,7 @@ async function onFolderSearchKey(event: KeyboardEvent): Promise<void> {
   // A quick Enter can arrive before the debounced paint.
   const query = folderFilter.value
   if (query !== treeFilterQuery.value) {
-    folderFilterEpoch += 1
-    treeFilterQuery.value = query
-    rememberLibraryQuery(query)
-    syncLegacyDashboardState()
+    applyFolderFilterNow()
     await nextTick()
   }
   if (!surfaceStillOwned() || !foldersActive.value || folderFilter.value !== query) return
@@ -511,6 +515,7 @@ onBeforeUnmount(() => {
               data-prks-page-filter
               enterkeyhint="search"
               @keydown="onFolderSearchKey"
+              @prks-filter-restored="applyFolderFilterNow"
               v-model="folderFilter"
               type="text"
               class="tag-add-shell__input"

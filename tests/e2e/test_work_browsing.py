@@ -593,6 +593,34 @@ class LongListTests(unittest.TestCase):
         page.go_back()
         expect(search).to_have_value("memory")
 
+    def test_back_returns_to_the_place_in_the_whole_folder_tree_after_a_filter(self):
+        from playwright.sync_api import expect
+
+        page = self.start("#/folders/" + self.server.ids["folder"])
+        self.go(page, "#/folders")
+        search = self.main.locator("#prks-folder-library-search")
+        folders = self.main.locator(".prks-folder-tree__link")
+        name = self.main.get_by_role("heading", level=1)
+        folder = folders.filter(has_text="Zeta").first
+        folder.scroll_into_view_if_needed()
+        before = folder.bounding_box()
+        folder.click()
+        expect(name).to_contain_text("Zeta")
+        self.go(page, "#/folders")
+        search.fill("Folder 7")
+        expect(folders).to_have_count(1)
+        folders.click()
+        expect(name).to_contain_text("Folder 7")
+
+        page.go_back()
+        expect(search).to_have_value("Folder 7")
+        page.go_back()
+        expect(name).to_contain_text("Zeta")
+        page.go_back()
+        expect(search).to_have_value("")
+        expect(folder).to_be_focused()
+        self.assertAlmostEqual(folder.bounding_box()["y"], before["y"], delta=2)
+
     def test_back_shows_a_file_that_moved_to_the_top_of_recent(self):
         from playwright.sync_api import expect
 

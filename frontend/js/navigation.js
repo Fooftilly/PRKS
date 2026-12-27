@@ -478,6 +478,8 @@
             if (values[index] == null || field.value === values[index]) return;
             field.value = values[index];
             field.dispatchEvent(new Event('input', { bubbles: true }));
+            // A filter that waits for the end of typing applies at once, so that the page has its height again.
+            field.dispatchEvent(new Event('prks-filter-restored'));
         });
     }
 
