@@ -6,6 +6,7 @@ import unittest
 
 from tests.e2e.fixtures import PERSON_DISPLAY, seed_library
 from tests.e2e.harness import AppServer, open_app_page, require_chromium
+from tests.narrowing import require
 
 _PW = None
 _BROWSER = None
@@ -148,7 +149,7 @@ class PageStateTests(unittest.TestCase):
         from playwright.sync_api import expect
 
         page, context = self._start()
-        with psycopg.connect(self.server.library.fixture_conninfo) as conn:
+        with psycopg.connect(require(self.server.library).fixture_conninfo) as conn:
             conn.execute("UPDATE prks.library_memberships SET role = 'reader'")
         page.reload()
         page.wait_for_selector("#sidebar")

@@ -33,7 +33,7 @@ function stopAnimations(): void {
       <div v-if="$slots.default" class="prks-picture-state__actions"><slot /></div>
       <p class="prks-picture-state__note">
         <slot name="note" />
-        <button v-if="!animationsReduced && !joined && stopButtonShown()" type="button" class="prks-picture-state__stop" @click="stopAnimations">
+        <button v-if="!animationsReduced && !joined && stopButtonShown" type="button" class="prks-picture-state__stop" @click="stopAnimations">
           {{ t('components.pictureState.stop') }}
         </button>
       </p>

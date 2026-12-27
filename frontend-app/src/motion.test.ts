@@ -50,7 +50,7 @@ describe('the Animations setting', () => {
     else localStorage.setItem(STOP, value)
     vi.stubGlobal('prksBrowserScope', { current: () => 'scope', signedOut: () => false })
     const motion = await load(null, false)
-    expect(motion.stopButtonShown()).toBe(true)
+    expect(motion.stopButtonShown.value).toBe(true)
   })
 
   it('keeps the Stop button when storage cannot be read', async () => {
@@ -58,7 +58,7 @@ describe('the Animations setting', () => {
     const read = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('denied') })
     const motion = await load(null, false)
     read.mockRestore()
-    expect(motion.stopButtonShown()).toBe(true)
+    expect(motion.stopButtonShown.value).toBe(true)
   })
 
   it('hides the Stop button in every tab, apart from the choice of animations', async () => {
@@ -66,15 +66,34 @@ describe('the Animations setting', () => {
     vi.stubGlobal('prksBrowserScope', { current: () => 'scope', signedOut: () => false })
     const motion = await load('reduced', false)
     motion.chooseStopButton(false)
-    expect(motion.stopButtonShown()).toBe(false)
+    expect(motion.stopButtonShown.value).toBe(false)
     expect(motion.animationChoice.value).toBe('reduced')
     motion.chooseAnimations('on')
-    expect(motion.stopButtonShown()).toBe(false)
+    expect(motion.stopButtonShown.value).toBe(false)
     window.dispatchEvent(new StorageEvent('storage', { key: STOP, newValue: 'shown' }))
-    expect(motion.stopButtonShown()).toBe(true)
+    expect(motion.stopButtonShown.value).toBe(true)
     window.dispatchEvent(new StorageEvent('storage', { key: STOP, newValue: 'hidden' }))
-    expect(motion.stopButtonShown()).toBe(false)
+    expect(motion.stopButtonShown.value).toBe(false)
     window.dispatchEvent(new StorageEvent('storage', { key: null }))
-    expect(motion.stopButtonShown()).toBe(true)
+    expect(motion.stopButtonShown.value).toBe(true)
+  })
+
+  it('shows the Stop button again on an open page when the session or the account ends', async () => {
+    localStorage.setItem(STOP, 'hidden')
+    let key: string | null = 'scope'
+    let ended = false
+    let tell = () => {}
+    vi.stubGlobal('prksBrowserScope', { current: () => key, signedOut: () => ended, subscribe: (fn: () => void) => { tell = fn } })
+    const motion = await load(null, false)
+    expect(motion.stopButtonShown.value).toBe(false)
+    ended = true
+    tell()
+    expect(motion.stopButtonShown.value).toBe(true)
+    ended = false
+    tell()
+    expect(motion.stopButtonShown.value).toBe(false)
+    key = null
+    tell()
+    expect(motion.stopButtonShown.value).toBe(true)
   })
 })

@@ -63,14 +63,18 @@ export function chooseStopButton(shown: boolean): void {
   stopButton.value = shown
 }
 
+const scopeEvents = ref(0)
+window.prksBrowserScope?.subscribe?.(() => { scopeEvents.value += 1 })
+
 /**
  * Whether a moving picture has its "Stop animations" button. A page without a
  * signed-in account always has it: Settings, the other way to stop, is not there.
  */
-export function stopButtonShown(): boolean {
+export const stopButtonShown = computed(() => {
+  void scopeEvents.value
   const scope = window.prksBrowserScope
   return stopButton.value || !scope?.current?.() || scope.signedOut?.() !== false
-}
+})
 
 window.addEventListener('storage', (event) => {
   // `key` is null when the other tab cleared the whole storage.
