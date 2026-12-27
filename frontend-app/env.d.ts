@@ -153,6 +153,11 @@ interface PrksClassicGlobals {
   prksCreatePasskey?: (options: Record<string, unknown>) => Promise<Record<string, unknown>>
   /** Why a WebAuthn call failed: `passkey_unsupported` or `passkey_cancelled`. */
   prksPasskeyFailure?: (error: unknown) => 'passkey_unsupported' | 'passkey_cancelled'
+  /** Copy, download and print a new set of recovery codes (`frontend/js/sign-in.js`). */
+  prksCopyRecoveryCodes?: (codes: readonly string[]) => Promise<void>
+  prksDownloadRecoveryCodes?: (codes: readonly string[], login: string) => void
+  prksPrintRecoveryCodes?: (codes: readonly string[], login: string) => void
+  prksForgetPrintedRecoveryCodes?: () => void
   prksReindexPdfText?: () => Promise<Record<string, unknown>>
   prksRequestCoordinatorSnapshot?: () => {
     counts?: Record<string, unknown>
@@ -903,6 +908,8 @@ interface PrksVueGlobals {
   _personAliasesManual?: boolean
   __prksPerformanceDiagnosticsRequested?: boolean
   prksOpenSettingsToLastCategory?: () => void
+  /** Set by the Settings surface. ui.js calls it when the dialogs close. */
+  prksSettingsClosed?: () => void
   prksLibraryFilterStoredNames?: () => { keys: string[] }
   prksVueAcceptWorkMetadataField?: (ctx: object, field: string, value: unknown, replace?: boolean) => boolean
   prksVuePresentRoute?: (request: unknown) => boolean

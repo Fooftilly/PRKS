@@ -102,6 +102,7 @@ class FactorResult:
     passkey: Optional[PasskeyInfo] = None  # the added or renamed passkey
     recovery_codes: Optional[tuple[str, ...]] = None  # a new set, shown once
     recovery_codes_set: Optional[uuid.UUID] = None  # the id of that set
+    login: Optional[str] = None  # whose set it is, for the copy the user saves
     step_up_seconds_left: Optional[int] = None
 
     @property
@@ -439,12 +440,13 @@ def new_recovery_codes(db: Database, session: ValidSession, replaces: Optional[u
     """
 
     def write(tx: Transaction) -> FactorResult:
-        _lock(tx, session, lifetime, step_up=True)
+        user = _lock(tx, session, lifetime, step_up=True)
         if recovery_codes.current_set(tx, session.user_id) != replaces:
             return FactorResult(FactorOutcome.RECOVERY_CODES_CHANGED)
         codes = tuple(recovery_codes.replace(tx, session.user_id))
         replaced = recovery_codes.current_set(tx, session.user_id)
         account_notices.add(tx, session.user_id, Notice.RECOVERY_CODES_REPLACED)
-        return FactorResult(FactorOutcome.DONE, recovery_codes=codes, recovery_codes_set=replaced)
+        return FactorResult(FactorOutcome.DONE, recovery_codes=codes, recovery_codes_set=replaced,
+                            login=user["login_name"])
 
     return _record(Event.RECOVERY_CODES, _run(db, session, write), session)
