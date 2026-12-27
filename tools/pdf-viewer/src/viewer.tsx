@@ -451,7 +451,7 @@ function ApiBinder({
                         return;
                     }
                     stage.reveal(record.page, {
-                        behavior: window.prksAnimationsReduced?.() ? 'instant' : 'smooth',
+                        behavior: 'smooth',
                         rect: record.rect,
                         zoom: 'keep',
                         align: { x: 0.5, y: 0.22 },
