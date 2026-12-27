@@ -146,6 +146,8 @@ A bulk action is one request and one database transaction. If any selected file 
 
 ## Undo a change
 
+To change the status of an open file, click the status in Details and choose a symbol; it is saved at once. You can also type “set status” in the palette.
+
 After you change a status, folder, tag, playlist, person link or group member, a message at the bottom left says what changed. Choose **Undo** in it, or press Ctrl+Z (Cmd+Z on macOS) while you are not typing. Undo takes back the last change only, and each file gets its own earlier value. It works offline too: PRKS sends it when the connection returns. A file that somebody changed later stays as it is, and the message says so.
 
 ## Saved Views
