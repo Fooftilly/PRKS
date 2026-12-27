@@ -349,8 +349,10 @@ ROUTES = (
          404: error("No such Work, or it has no managed PDF."),
          409: error("The Work has other bytes than file_path names: another file, or the copy an earlier "
                     "call made (ANNOTATION_DOCUMENT_REPLACED)."),
-         422: error("No page can be read; the Work keeps its file (PDF_NOT_REPAIRABLE)."),
-         503: error("No document child could start in time (DOCUMENT_PROCESSING_BUSY, with Retry-After), or this "
+         422: error("No page can be read (PDF_NOT_REPAIRABLE), or the malware scanner detected the copy "
+                    "(MALWARE_DETECTED); the Work keeps its file."),
+         503: error("The malware scan gave no clean result and scanning is required (MALWARE_SCAN_INCOMPLETE), no "
+                    "document child could start in time (DOCUMENT_PROCESSING_BUSY, with Retry-After), or this "
                     "server cannot read documents (DOCUMENT_PROCESSING_UNAVAILABLE).")},
         request=body(PdfRepairRequest),
         description="The copy holds each page whose content can still be read. The uploaded file stays as the "

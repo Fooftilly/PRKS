@@ -1,7 +1,10 @@
-/** The file of a Work: its first PDF, another one in its place, and a readable copy of a damaged one. */
+/**
+ * The file of a Work: its first PDF, another one in its place, and a readable copy of a damaged one.
+ * A write waits for the writes before it, such as an export of the reader.
+ */
 import { t, type LiveText } from '../i18n'
 import { requestFailureText } from './failure-text'
-import { PrksApiError, prksApiRequest } from './http'
+import { PrksApiError, prksApiRequest, prksCoordinatedMutation } from './http'
 import { PROCESSING_ITEMS_PATH } from './processing-items'
 
 function pdfPath(workId: string, tail = ''): string {
@@ -14,12 +17,12 @@ function pdfBody(file: Blob): Blob {
 
 /** Give a Work without a file its first PDF. A Work that has one keeps it. */
 export async function addWorkPdf(workId: string, file: Blob): Promise<void> {
-  await prksApiRequest(pdfPath(workId), { method: 'POST', body: pdfBody(file), query: { first: 'true' } })
+  await prksCoordinatedMutation(pdfPath(workId), { body: pdfBody(file), query: { first: 'true' } })
 }
 
 /** Show this PDF in place of the one at the content URL `present`. Another one stays. */
 export async function replaceWorkPdf(workId: string, file: Blob, present: string): Promise<void> {
-  await prksApiRequest(pdfPath(workId), { method: 'POST', body: pdfBody(file), query: { replaces: present } })
+  await prksCoordinatedMutation(pdfPath(workId), { body: pdfBody(file), query: { replaces: present } })
 }
 
 /** Give a Work without a file the PDF of an item in Files for Processing, which leaves the queue: only at the `revision` a person saw. */
@@ -32,7 +35,7 @@ export async function addQueuedPdf(workId: string, itemId: string, revision: num
 
 /** Show a readable copy of the damaged PDF at the content URL `present`. Answers how many pages the copy holds. */
 export async function repairWorkPdf(workId: string, present: string): Promise<number> {
-  const answer = await prksApiRequest(pdfPath(workId, '/repair'), { method: 'POST', body: JSON.stringify({ file_path: present }) })
+  const answer = await prksCoordinatedMutation(pdfPath(workId, '/repair'), { body: JSON.stringify({ file_path: present }) })
   const pages = (answer as { pages?: unknown } | null)?.pages
   if (typeof pages !== 'number') throw new PrksApiError(t('common.unreadableAnswer'), 200, 'invalid_response')
   return pages

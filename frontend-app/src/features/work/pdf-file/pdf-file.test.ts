@@ -1,13 +1,15 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { installCoordinator, removeCoordinator } from '../../../api/coordinator.fixtures'
+import { prksCoordinatedMutation } from '../../../api/http'
 import { processingItemRow } from '../../../api/processing-items.fixtures'
 import PrksPdfNotice from '../../../components/PrksPdfNotice.vue'
 import { readOnly } from '../../library-role/role'
 import WorkPdfEmpty from './WorkPdfEmpty.vue'
 import WorkPdfProblem, { type PdfProblem } from './WorkPdfProblem.vue'
 
-type Answer = { status: number; body: unknown }
+type Answer = { status: number; body: unknown } | 'lost'
 let answers: Record<string, Answer>
 let sent: { url: string; method: string; body: unknown }[]
 const navigate = vi.fn()
@@ -17,11 +19,14 @@ beforeEach(() => {
   sent = []
   readOnly.value = false
   answers = {}
-  vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
+  const answered = vi.fn(async (url: string, init: RequestInit = {}) => {
     sent.push({ url, method: init.method ?? 'GET', body: init.body })
     const answer = answers[url] ?? { status: 404, body: { error: 'missing' } }
+    if (answer === 'lost') throw new TypeError('Failed to fetch')
     return new Response(JSON.stringify(answer.body), { status: answer.status })
-  }))
+  })
+  vi.stubGlobal('fetch', answered)
+  installCoordinator(answered)
   vi.stubGlobal('prksNameFilterKey', (value: string) => value.toLowerCase())
   vi.stubGlobal('prksNavigate', navigate)
   vi.stubGlobal('prksContextFromElement', () => ({ tabId: 'tab-2', lastResolvedRoute: { canonicalHash: '#/works/W1' } }))
@@ -30,6 +35,7 @@ afterEach(() => {
   wrapper?.unmount()
   wrapper = null
   navigate.mockReset()
+  removeCoordinator()
   vi.unstubAllGlobals()
 })
 
@@ -103,6 +109,58 @@ describe('a Work without a file', () => {
     await flushPromises()
     expect(changes()).toEqual([{ url: '/api/processing-items/PI-1/import', method: 'POST', body: '{"work_id":"W1","revision":4}' }])
     expect(navigate).toHaveBeenCalled()
+  })
+
+  it('waits for the write before it', async () => {
+    answers['/api/works/W1/pdf?first=true'] = { status: 200, body: { file_path: '/api/assets/A/content' } }
+    let finish: ((answer: Response) => void) | undefined
+    installCoordinator(async (url, init) => {
+      sent.push({ url, method: init.method ?? 'GET', body: init.body })
+      return url.includes('/pdf') ? new Response('{}') : new Promise<Response>((resolve) => { finish = resolve })
+    })
+    await empty()
+    const before = prksCoordinatedMutation('/api/works/W1/annotations', { body: '{}' })
+    await drop(pdf())
+    expect(changes().map(({ url }) => url)).toEqual(['/api/works/W1/annotations'])
+    finish!(new Response('{}'))
+    await before
+    await flushPromises()
+    expect(changes().map(({ url }) => url)).toEqual(['/api/works/W1/annotations', '/api/works/W1/pdf?first=true'])
+  })
+
+  it('reports once that the queue gives no answer', async () => {
+    const lost = vi.fn()
+    vi.stubGlobal('prksOfflineNoteRequestFailure', lost)
+    const queue = '/api/processing-items?limit=50'
+    answers = { '/api/processing-items/PI-1/import': 'lost', [queue]: 'lost' }
+    await empty()
+    await button('Files for Processing').trigger('click')
+    await flushPromises()
+    expect(lost).toHaveBeenCalledTimes(1)
+    wrapper!.unmount()
+    answers[queue] = { status: 200, body: { items: [processingItemRow({ id: 'PI-1' })], next_cursor: null } }
+    await empty()
+    await button('Files for Processing').trigger('click')
+    await flushPromises()
+    await wrapper!.get('[data-prks-queued-pdfs] li button').trigger('click')
+    await flushPromises()
+    expect(lost).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps the filter in view while it hides rows, also of a queue that got short', async () => {
+    const rows = Array.from({ length: 7 }, (_, at) => processingItemRow({ id: `PI-${at}`, original_filename: `file-${at}.pdf` }))
+    answers['/api/processing-items?limit=50'] = { status: 200, body: { items: rows, next_cursor: null } }
+    await empty()
+    await button('Files for Processing').trigger('click')
+    await flushPromises()
+    await wrapper!.get('[data-prks-queued-pdfs] input').setValue('file-0')
+    answers['/api/processing-items?limit=50'] = { status: 200, body: { items: rows.slice(0, 6), next_cursor: null } }
+    answers['/api/processing-items/PI-0/import'] = { status: 409, body: { error: 'changed', code: 'REVISION_CONFLICT', item: rows[0] } }
+    await wrapper!.get('[data-prks-queued-pdfs] li button').trigger('click')
+    await flushPromises()
+    expect(wrapper!.findAll('[data-prks-queued-pdfs] li')).toHaveLength(1)
+    await wrapper!.get('[data-prks-queued-pdfs] input').setValue('')
+    expect(wrapper!.findAll('[data-prks-queued-pdfs] li')).toHaveLength(6)
   })
 
   it('shows the waiting PDF as it is now after its details changed', async () => {

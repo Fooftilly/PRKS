@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId } from 'vue'
+import { noteFinalPrksTransportFailure } from '../../../api/http'
 import { listProcessingItems, processingErrorMessage, type ProcessingItem } from '../../../api/processing-items'
 import PrksButton from '../../../components/PrksButton.vue'
 import PrksInlineMessage from '../../../components/PrksInlineMessage.vue'
@@ -41,6 +42,7 @@ async function load(): Promise<void> {
     items.value = all
   } catch (error) {
     if (!request.signal.aborted) {
+      noteFinalPrksTransportFailure(error)
       const text = processingErrorMessage(error, '')
       failure.value = () => text || t('work.pdfFile.queueFailed')
     }
@@ -66,7 +68,7 @@ onBeforeUnmount(() => request.abort())
     <p v-else-if="!items.length" class="meta-row" role="status">{{ t('processing.queue.empty') }}</p>
     <template v-else>
       <p class="meta-row">{{ t('work.pdfFile.queuedHint') }}</p>
-      <PrksNameFilter v-if="items.length > 6" v-model="term" :input-id="`${headingId}-find`" :label="t('processing.queue.search')" :placeholder="t('processing.queue.placeholder')" />
+      <PrksNameFilter v-if="items.length > 6 || term" v-model="term" :input-id="`${headingId}-find`" :label="t('processing.queue.search')" :placeholder="t('processing.queue.placeholder')" />
       <ul class="queued-pdfs__list">
         <li v-for="item in shown" :key="item.id">
           <button type="button" class="queued-pdfs__row" :disabled="disabled" @click="emit('choose', item.id, item.revision)">

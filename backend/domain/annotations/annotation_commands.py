@@ -25,11 +25,12 @@ otherwise (``ANNOTATION_MATERIALIZATION_STALE`` for a stale claim,
 from __future__ import annotations
 
 from backend.domain.objects.content_url import asset_content_url
+import contextlib
 import json
 import logging
 import os
 import tempfile
-from typing import Any, Callable, List, NoReturn, Optional, TypeVar, Union
+from typing import Any, Callable, Iterator, List, NoReturn, Optional, TypeVar, Union
 
 from backend.db.database import Database, Isolation
 from backend.domain.annotations import materialize, operations, store
@@ -212,7 +213,8 @@ def repair_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, work_
 
     The answer of :func:`replace_pdf` with ``pages``, the number of pages that
     can be read. ``shown`` is the content URL of the document that did not
-    open. Raises ``pdf_repair.NotRepairable`` when nothing can be read, and
+    open. Raises ``pdf_repair.NotRepairable`` when nothing can be read,
+    ``MalwareRefused`` when the malware scan refuses the copy, and
     ``ValueError`` with ``DOCUMENT_REPLACED_CODE`` when the Work has other
     bytes now: another file, or the copy an earlier call made.
     """
@@ -228,6 +230,8 @@ def repair_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, work_
         with readable_path(storage, source.key) as path:
             pages = pdf_repair.repair_to(path, copy)
         working = ingest.store_copy(storage, "repaired.pdf", copy)
+    with _refused_bytes_claimed(db, ctx):
+        malware_scan.screen(storage, working.key, context="work-pdf-repair")
     written = ingest.IngestedPdf(source=source, working=working, linearize="repaired")
     labels = _page_labels(storage, ingest.IngestedPdf(source=working, working=working, linearize="repaired"))
 
@@ -248,8 +252,15 @@ def repair_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, work_
 
 def _store_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, file_name: str, write: Writer,
                context: str) -> ingest.IngestedPdf:
-    try:
+    with _refused_bytes_claimed(db, ctx):
         return ingest.store_pdf(storage, file_name, write, context=context)
+
+
+@contextlib.contextmanager
+def _refused_bytes_claimed(db: Database, ctx: RequestContext) -> Iterator[None]:
+    """Claim the new bytes that the malware scan refuses in this block, and let the refusal through."""
+    try:
+        yield
     except malware_scan.MalwareRefused as refused:
         lifecycle.release_refused(lambda fn: _command(db, ctx, fn), refused.key)
         raise

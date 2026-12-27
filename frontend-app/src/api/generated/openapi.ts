@@ -19820,7 +19820,7 @@ export interface operations {
             411: components["responses"]["LengthRequired"];
             413: components["responses"]["RequestTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
-            /** @description No page can be read; the Work keeps its file (PDF_NOT_REPAIRABLE). */
+            /** @description No page can be read (PDF_NOT_REPAIRABLE), or the malware scanner detected the copy (MALWARE_DETECTED); the Work keeps its file. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -19829,7 +19829,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
-            /** @description No document child could start in time (DOCUMENT_PROCESSING_BUSY, with Retry-After), or this server cannot read documents (DOCUMENT_PROCESSING_UNAVAILABLE). Also: The Library is unavailable or in maintenance (unavailable, MAINTENANCE). */
+            /** @description The malware scan gave no clean result and scanning is required (MALWARE_SCAN_INCOMPLETE), no document child could start in time (DOCUMENT_PROCESSING_BUSY, with Retry-After), or this server cannot read documents (DOCUMENT_PROCESSING_UNAVAILABLE). Also: The Library is unavailable or in maintenance (unavailable, MAINTENANCE). */
             503: {
                 headers: {
                     [name: string]: unknown;

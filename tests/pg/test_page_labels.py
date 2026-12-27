@@ -939,3 +939,25 @@ class RestoreEnqueueTests(PageLabelTestCase):
         self.db.command(enqueue)
         self.assertEqual(sorted(self.queued()), sorted([self.asset(lagging)["id"], self.asset(unchecked)["id"]]))
 
+    def test_a_restore_enqueues_no_asset_of_another_library(self) -> None:
+        other = self.other_actor()
+        repaired: dict[str, str] = {}
+        for ctx, library_id in ((self.ctx, self.actor.library_id), (other.context, other.library_id)):
+            whole = pdf(12, text="page " * 200)
+            work_id = works_fixtures.add_work_with_pdf(
+                self.db, ctx, self.storage, "damaged.pdf",
+                lambda sink, whole=whole: sink.write(whole[:len(whole) // 2]), title="Book")
+            shown = require(work_commands.detail(self.db, ctx, work_id))["file_path"]
+            annotation_commands.repair_pdf(self.db, ctx, self.objects, work_id, shown)
+            repaired[library_id] = self.asset(work_id)["id"]
+        for library_id, asset_id in repaired.items():
+            self.forget_jobs()
+
+            def enqueue(tx: Any, library_id: str = library_id) -> None:
+                instance_scope(tx)
+                materialize.enqueue_for_host(tx, library_id, 0)
+
+            self.db.command(enqueue)
+            self.assertEqual(self.sql("SELECT library_id, payload->>'asset_id' AS asset_id FROM prks.jobs"),
+                             [{"library_id": library_id, "asset_id": asset_id}])
+

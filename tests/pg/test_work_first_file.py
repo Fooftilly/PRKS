@@ -18,7 +18,7 @@ import pymupdf
 
 from backend.domain.annotations import annotation_commands
 from backend.domain.entity_ids import generate
-from backend.domain.objects import lifecycle
+from backend.domain.objects import lifecycle, malware_scan
 from backend.domain.objects.lifecycle import Settled
 from backend.domain.works import commands
 from backend.pdf import pdf_repair
@@ -29,6 +29,7 @@ from tests.pg.harness import fixture_rows
 from tests.pg.http_fixtures import Response
 from tests.pg.test_http_processing import ProcessingHttpTestCase
 from tests.pg.test_objects_replace import sha
+from tests.test_malware_scan import StubScanner
 
 
 def pages(count: int, blank: tuple[int, ...] = ()) -> bytes:
@@ -246,6 +247,26 @@ class RepairTests(FirstFileTestCase):
         again = self.repair(work_id, shown)
         self.assertEqual((again.status, again.body["code"]), (409, "ANNOTATION_DOCUMENT_REPLACED"), again.raw)
         self.assertEqual(self.detail(work_id), copy)
+
+    def test_a_copy_the_malware_scan_refuses_changes_nothing_and_is_deleted(self) -> None:
+        whole = pages(12)
+        work_id = self.work()
+        self.ok(self.add(work_id, whole[:int(len(whole) * 0.66)]))
+        before, names = self.detail(work_id), self.names()
+        for verdict, status, code in ((malware_scan.Verdict.DETECTED, 422, "MALWARE_DETECTED"),
+                                      (malware_scan.Verdict.UNAVAILABLE, 503, "MALWARE_SCAN_INCOMPLETE")):
+            required = malware_scan.Settings(malware_scan.Mode.REQUIRED, StubScanner(verdict))
+            with self.subTest(code=code), mock.patch.object(malware_scan, "_settings", required):
+                refused = self.repair(work_id)
+                self.assertEqual((refused.status, refused.body["code"]), (status, code), refused.raw)
+                self.assertEqual(self.detail(work_id), before)
+                written = self.names() - names
+                self.assertEqual(len(written), 1)
+                self.assertLessEqual(written, {row["name"] for row in self.sql(
+                    "SELECT name FROM prks.object_cleanup_claims")})
+                self.settle_all()
+                self.assertEqual(self.names(), names)
+        self.ok(self.repair(work_id))
 
     def test_a_viewer_of_the_damaged_file_cannot_write_its_pages_over_the_copy(self) -> None:
         whole = pages(12)

@@ -1,4 +1,5 @@
 import { computed, onBeforeUnmount, ref, shallowRef, type Ref } from 'vue'
+import { noteFinalPrksTransportFailure } from '../../../api/http'
 import { workPdfFailure } from '../../../api/work-pdf'
 import { useConnected } from '../../../components/use-connected'
 import type { LiveText } from '../../../i18n'
@@ -39,6 +40,7 @@ export function usePdfFile(workId: () => string, root: Ref<HTMLElement | null>) 
     try {
       await make()
     } catch (error) {
+      noteFinalPrksTransportFailure(error)
       failure.value = workPdfFailure(error)
       return false
     } finally {
