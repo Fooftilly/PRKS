@@ -14,8 +14,8 @@ export async function setWorkStatus(workId: string, status: WorkStatus): Promise
   try {
     const observed = await readScope(scope, [])
     if (!observed) throw new Error('The saved status is not known.')
-    const before = await valueBefore(scope, observed.value)
-    if (before === status) return true
+    const held = await valueBefore(scope, observed.value)
+    if (held.before === status) return true
     const save = window.prksSync?.store?.saveWorkMetadataFields
     if (!save) throw new Error('The durable queue is not available.')
     const saved = await save(workId, { status }, { status: observed })
@@ -23,7 +23,7 @@ export async function setWorkStatus(workId: string, status: WorkStatus): Promise
     const target = workStatusLabel(status)
     showChange({
       text: t('undo.change.status', { count: 1, target }), target,
-      steps: [{ ...scope, before, after: status, revision: observed.revision, saved }],
+      steps: [{ ...scope, ...held, after: status, revision: observed.revision, saved }],
     })
     return true
   } catch (error) {
