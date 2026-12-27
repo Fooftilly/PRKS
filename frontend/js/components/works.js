@@ -24,7 +24,7 @@ function prksBuildWikiAutocompleteWorkList(works) {
     const rows = (works || [])
         .map((w) => ({ id: w.id, title: String(w.title || '').trim() }))
         .filter((w) => w.title);
-    rows.sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }));
+    rows.sort((a, b) => window.prksCompareNames(a.title, b.title));
     return rows;
 }
 

@@ -9,6 +9,7 @@ import { useDebounceFn } from '@vueuse/core'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
+import PrksWorkSort from '../../components/PrksWorkSort.vue'
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import FolderIcon from './FolderIcon.vue'
 import FolderTree from './FolderTree.vue'
@@ -602,6 +603,7 @@ onBeforeUnmount(() => {
             </button>
           </div>
         </div>
+        <PrksWorkSort list="added" :count="recentlyAddedWorks?.length ?? 0" />
         <div ref="modeHost" data-prks-folder-library-mode-host style="display: contents"></div>
       </div>
       <div class="prks-folder-library__body">

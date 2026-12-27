@@ -64,9 +64,9 @@ describe('local file filters', () => {
   })
 
   it('scopes saved-view filters to each pane and leaves ordinary search alone', async () => {
-    const view = mount(SearchResultsCollection, { props: { projection } })
+    const view = mount(SearchResultsCollection, { props: { projection, sortList: 'search' } })
     expect(view.find(selector).exists()).toBe(false)
-    const props = { projection, filterScope: 'v1' }
+    const props = { projection, sortList: 'savedView' as const, filterScope: 'v1' }
     const left = mount(SearchResultsCollection, { attachTo: document.body, props })
     const right = mount(SearchResultsCollection, { attachTo: document.body, props })
     expect(left.get(selector).attributes('id')).not.toBe(right.get(selector).attributes('id'))

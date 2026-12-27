@@ -13,6 +13,10 @@
 (function (root) {
     'use strict';
 
+    const compareNames = root.prksCompareNames ||
+        (typeof module !== 'undefined' && module.exports && typeof require === 'function'
+            ? require('./name-order.js').compareNames : null);
+
     const pythonStrip = root.prksPythonStrip ||
         (typeof module !== 'undefined' && module.exports && typeof require === 'function'
             ? require('./python-text.js').pythonStrip : null);
@@ -224,8 +228,7 @@
          * this device cannot compute correctly is better left as the last one
          * the server stated than quietly made up. */
         return out.sort(function (a, b) {
-            const title = String(a.title || '').localeCompare(String(b.title || ''),
-                undefined, { sensitivity: 'base' });
+            const title = compareNames(a.title, b.title);
             return title || String(a.id).localeCompare(String(b.id));
         });
     }

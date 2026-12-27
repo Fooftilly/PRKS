@@ -23,7 +23,7 @@ def recent_item(scope: LibraryScope, work_id: str) -> Optional[dict[str, Any]]:
     core = queries.works_by_ids(scope, [work_id]).get(work_id)
     if core is None:
         return None
-    return projection.work_browse(core, excerpt=False, extra=("last_opened_at",))
+    return projection.work_browse(core, excerpt=False)
 
 
 def apply(scope: LibraryScope, op: dict[str, Any], received_at: datetime, env: Environment) -> Result:

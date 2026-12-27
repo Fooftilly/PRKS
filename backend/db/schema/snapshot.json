@@ -1,4 +1,11 @@
 {
+  "collations": {
+    "prks.name_order": {
+      "deterministic": true,
+      "locale": "und-u-kn",
+      "provider": "i"
+    }
+  },
   "extensions": {
     "pg_trgm": "ext",
     "unaccent": "ext"

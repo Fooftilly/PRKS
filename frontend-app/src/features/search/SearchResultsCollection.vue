@@ -7,6 +7,7 @@ import { useCollectionFilter } from '../../components/use-collection-filter'
 import type { KeptFilter } from '../../route-surface/kept-filter'
 import PrksState from '../../components/PrksState.vue'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
+import { useWorkSort } from '../../components/work-sort'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
 import { workCardCollectionFingerprint } from '../../components/work-card'
 import { t } from '../../i18n'
@@ -17,6 +18,7 @@ import type { SearchResultsProjection } from './types'
 const props = defineProps<{
   projection: SearchResultsProjection
   filterScope?: string
+  sortList: 'search' | 'savedView'
   kept?: KeptFilter
   retrying?: boolean
 }>()
@@ -24,6 +26,7 @@ defineEmits<{ retry: [] }>()
 
 const collectionEl = ref<HTMLElement | null>(null)
 const rows = computed(() => props.projection.rows)
+const sorted = useWorkSort(props.sortList, rows)
 const { query, matching } = useCollectionFilter(rows, () => props.filterScope, props.kept)
 const collectionClass = computed(() => {
   void props.projection.generation
@@ -61,7 +64,7 @@ useWorkCardCollection(collectionEl, {
   <div ref="collectionEl" :class="collectionClass" data-prks-search-results>
     <PrksInlineMessage v-if="!rows.length && !projection.failure">{{ projection.emptyMessage() }}</PrksInlineMessage>
     <PrksWorkCard
-      v-for="work in rows"
+      v-for="work in sorted"
       v-show="!matching || matching.has(work)"
       :key="String(work.id ?? '')"
       :work="work"

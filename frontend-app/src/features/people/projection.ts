@@ -168,6 +168,9 @@ function worksFrom(record: Record<string, unknown>): PersonWorkItem[] {
       sourceUrl: text(work.source_url),
       provider: text(work.provider),
       providerId: text(work.provider_id),
+      createdAt: text(work.created_at),
+      lastOpenedAt: text(work.last_opened_at),
+      linkedPeople: work.linked_people,
     })
   }
   return out

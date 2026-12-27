@@ -10,6 +10,7 @@ import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksWorkBrowseHeader from '../../components/PrksWorkBrowseHeader.vue'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
+import { useWorkSort } from '../../components/work-sort'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksState from '../../components/PrksState.vue'
 import { workStatusLabel } from '../../domain/labels'
@@ -29,6 +30,7 @@ const props = defineProps<{
 const status = computed(() => props.snapshot.status)
 const offlineCached = computed(() => props.snapshot.offlineCached === true)
 const visible = computed(() => progressVisibleRows(props.snapshot.rows, status.value))
+const sorted = useWorkSort('progress', visible)
 const title = computed(() => progressPageTitle(status.value))
 const countLabel = computed(() => progressFileCountLabel(visible.value.length))
 const filterId = `progress-filter-${++progressFilterSequence}`
@@ -71,6 +73,8 @@ useWorkCardCollection(collectionEl, {
   <PrksWorkBrowseHeader
     data-prks-progress-view
     mode-id="prks-work-browse-mode-progress"
+    sort-list="progress"
+    :count="visible.length"
     :generation="snapshot.generation"
   >
     <h2 class="prks-page-title">{{ title }}</h2>
@@ -109,7 +113,7 @@ useWorkCardCollection(collectionEl, {
   </PrksInlineMessage>
   <div v-if="visible.length" ref="collectionEl" :class="collectionClass">
     <PrksWorkCard
-      v-for="work in visible"
+      v-for="work in sorted"
       v-show="!matching || matching.has(work)"
       :key="String(work.id ?? '')"
       :work="work"

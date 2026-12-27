@@ -6,6 +6,7 @@ import PrksCollectionFilter from '../../components/PrksCollectionFilter.vue'
 import { useCollectionFilter } from '../../components/use-collection-filter'
 import type { KeptFilter } from '../../route-surface/kept-filter'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
+import { useWorkSort } from '../../components/work-sort'
 import { t } from '../../i18n'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
 import { workCardCollectionFingerprint, workCardThumbOptions } from '../../components/work-card'
@@ -18,6 +19,7 @@ const props = defineProps<{
 
 const offlineCached = computed(() => props.projection.offlineCached === true)
 const rows = computed(() => props.projection.rows)
+const sorted = useWorkSort('recent', rows)
 const { query, matching } = useCollectionFilter(rows, () => 'recent', props.kept)
 const collectionClass = computed(() => {
   void props.projection.generation
@@ -36,7 +38,7 @@ useWorkCardCollection(rootEl, {
 
 <template>
   <div ref="rootEl" data-prks-recent-view :class="{ 'recent--empty': !rows.length }">
-    <PrksWorkBrowseHeader mode-id="prks-work-browse-mode-recent" :generation="projection.generation">
+    <PrksWorkBrowseHeader mode-id="prks-work-browse-mode-recent" sort-list="recent" :count="rows.length" :generation="projection.generation">
       <h2 class="prks-page-title">
         <PrksIcon name="clock" size="nav" />
         <span>{{ t('recent.title') }}</span>
@@ -45,7 +47,7 @@ useWorkCardCollection(rootEl, {
     <PrksCollectionFilter v-model="query" :collection="rootEl" :total="rows.length" :shown="matching?.size" />
     <div :class="collectionClass">
       <PrksWorkCard
-        v-for="work in rows"
+        v-for="work in sorted"
         v-show="!matching || matching.has(work)"
         :key="String(work.id ?? '')"
         :work="work"

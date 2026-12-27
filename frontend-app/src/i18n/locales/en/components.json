@@ -23,12 +23,27 @@
     "total": "{{count}} {{label}}",
     "unavailable": "Not available offline"
   },
+  "fileOrder": {
+    "label": "Sort by",
+    "match": "Best match",
+    "title": "Title",
+    "author": "Author",
+    "year": "Year",
+    "added": "Date added",
+    "opened": "Last opened",
+    "fromA": "A to Z",
+    "fromZ": "Z to A",
+    "newestFirst": "newest first",
+    "oldestFirst": "oldest first",
+    "direction": "Order: {{order}}"
+  },
   "workCard": {
     "filter": "Filter these files…",
     "untitled": "Untitled",
     "previewOffline": "Preview not available offline",
     "noVideoPreview": "No video preview",
     "noPreview": "No preview",
+    "noPdf": "No PDF",
     "author": "Author: {{name}}",
     "editor": "Editor: {{name}}"
   },

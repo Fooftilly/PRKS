@@ -20,6 +20,8 @@ import { nameFilterKey } from '../name-filter'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
+import PrksWorkSort from '../../components/PrksWorkSort.vue'
+import { useWorkSort } from '../../components/work-sort'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
 import {
   workCardCollectionFingerprint,
@@ -327,8 +329,13 @@ function personWorkAsCard(work: PersonWorkItem): PrksWorkCardWork {
     source_url: work.sourceUrl,
     provider: work.provider,
     provider_id: work.providerId,
+    created_at: work.createdAt,
+    last_opened_at: work.lastOpenedAt,
+    linked_people: work.linkedPeople,
   }
 }
+
+const sortedWorks = useWorkSort('person', computed(() => person.value?.works ?? []), personWorkAsCard)
 
 useWorkCardCollection(worksHost, {
   initWhen: () => !props.projection.offlineCached,
@@ -546,6 +553,7 @@ useWorkCardCollection(worksHost, {
                 >
                   {{ t('common.action.done') }}
                 </PrksButton>
+                <PrksWorkSort list="person" :count="person.works.length" />
                 <div v-if="person.works.length" ref="modeHost"></div>
               </div>
             </div>
@@ -572,7 +580,7 @@ useWorkCardCollection(worksHost, {
               :class="worksLayout()"
             >
               <div
-                v-for="work in person.works"
+                v-for="work in sortedWorks"
                 :key="`${work.id}:${work.roleType}:${work.orderIndex}`"
                 v-show="!matchingFiles || matchingFiles.has(work)"
                 :data-file-match="matchingFiles?.has(work) ? '' : undefined"

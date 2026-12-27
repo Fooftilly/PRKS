@@ -3036,8 +3036,7 @@
              * @param {PrksRow} b
              */
             function byName(a, b) {
-                return String(a.name || '').localeCompare(String(b.name || ''),
-                    undefined, { sensitivity: 'base' });
+                return root.prksCompareNames(a.name, b.name);
             }
 
             /** A node already IN a cached Graph snapshot, relabelled in place

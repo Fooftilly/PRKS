@@ -16,6 +16,9 @@
  */
 (function (root) {
     'use strict';
+    const compareNames = root.prksCompareNames ||
+        (typeof module !== 'undefined' && module.exports && typeof require === 'function'
+            ? require('./name-order.js').compareNames : null);
     const reconcileCore = root.prksSyncReconcile ||
         (typeof module !== 'undefined' && module.exports && typeof require === 'function'
             ? require('./sync-reconcile.js') : null);
@@ -141,8 +144,7 @@
         /* `ORDER BY LOWER(name), id` is what the endpoint does, and a pending
          * rename moves a row within it. */
         return out.sort(function (a, b) {
-            const name = String(a.name || '').localeCompare(String(b.name || ''),
-                undefined, { sensitivity: 'base' });
+            const name = compareNames(a.name, b.name);
             return name || String(a.id).localeCompare(String(b.id));
         });
     }

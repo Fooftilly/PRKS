@@ -19,6 +19,7 @@ async function mountPicker() {
   let revision = 0
   Object.assign(win, {
     prksI18n: { t: (key: string) => key },
+    prksCompareNames: window.prksCompareNames,
     prksOfflineListFetch: read,
     prksEffectiveFolderRows: project,
     prksSync: {

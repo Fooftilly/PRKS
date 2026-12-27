@@ -6,6 +6,7 @@ import {
   workCardCreditText,
   workCardEmptyThumbTitle,
   workCardFileSizeLabel,
+  workCardHasPdf,
   workCardHref,
   workCardId,
   workCardIsVideoKind,
@@ -39,6 +40,7 @@ const subtitle = computed(() => {
 })
 const fileSizeLabel = computed(() => workCardFileSizeLabel(props.work))
 const isVideoKind = computed(() => workCardIsVideoKind(props.work))
+const hasFile = computed(() => isVideoKind.value || workCardHasPdf(props.work))
 const thumbKindClass = computed(() => (isVideoKind.value ? 'work-card__thumb--video' : 'work-card__thumb--pdf'))
 const thumbSrc = computed(() => workCardThumbUrl(props.work, options.value))
 const thumbPage = computed(() =>
@@ -89,8 +91,9 @@ watch(
       <div
         v-else
         class="work-card__thumb work-card__thumb--empty"
-        :class="thumbKindClass"
+        :class="[thumbKindClass, { 'work-card__thumb--none': !hasFile }]"
         :data-cover-title="title"
+        :data-cover-label="hasFile ? undefined : emptyThumbTitle"
         data-prks-thumb-state="empty"
         :title="emptyTitle"
         aria-hidden="true"

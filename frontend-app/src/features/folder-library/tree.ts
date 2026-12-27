@@ -38,10 +38,8 @@ export interface GlancePart {
   readonly href?: string
 }
 
-const TREE_COLLATOR = { sensitivity: 'base' } as const
-
 function compareTitle(a: FolderRow, b: FolderRow): number {
-  return String(a.title || '').localeCompare(String(b.title || ''), undefined, TREE_COLLATOR)
+  return window.prksCompareNames(a.title, b.title)
 }
 
 export function folderTreeMetaLabel(workCount: number, childCount: number): string {
@@ -155,7 +153,7 @@ export function folderSubfolderNodes(children: readonly unknown[]): FolderTreeNo
       }
     })
     .filter((row): row is { id: string; title: string; workCount: number; childCount: number } => !!row)
-    .sort((a, b) => a.title.localeCompare(b.title, undefined, TREE_COLLATOR))
+    .sort((a, b) => window.prksCompareNames(a.title, b.title))
   return rows.map((row) => ({
     id: row.id,
     title: row.title,

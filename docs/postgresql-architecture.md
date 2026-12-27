@@ -911,11 +911,14 @@ identity_key(s) = casefold( collapse_whitespace( trim( NFC(s) ) ) )
   are both stable across operating-system and ICU upgrades, so a container
   base-image upgrade can never silently corrupt a text index, which is a
   well-known failure mode of glibc collations.
-- User-facing alphabetical order (tag lists, people, folders) is applied with
-  an explicit `COLLATE "und-x-icu"` in those `ORDER BY` clauses, or in the
-  client when the list is already client-sorted. Any index created on an
-  ICU-collated expression is in `derived` or is cheap to rebuild, and
-  PostgreSQL's collation-version tracking warns when ICU changes.
+- User-facing alphabetical order (tags, people, folders, file titles) is
+  applied with an explicit `COLLATE prks.name_order` in those `ORDER BY`
+  clauses. It is the root collation of Unicode with numbers compared as
+  numbers (`und-u-kn`), so “Chapter 2” comes before “Chapter 10”. The browser
+  sorts with the same rules through `prksCompareNames`
+  (`frontend/js/name-order.js`), online and offline;
+  `tests/fixtures/name_order.json` is one list that both must sort alike. No column and no index uses
+  this collation, so an ICU upgrade can never corrupt an index.
 - Testing and Compose databases are created by PRKS tooling with these
   options, so tests and production cannot differ by host locale.
 

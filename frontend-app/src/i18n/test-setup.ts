@@ -1,3 +1,4 @@
+import '../../../frontend/js/name-order.js'
 import { setSourceMessages } from './index'
 import { englishMessages } from './english'
 import { installLocaleReactivity } from './vue'

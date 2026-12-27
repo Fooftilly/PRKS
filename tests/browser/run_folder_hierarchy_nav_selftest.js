@@ -8,6 +8,7 @@
 
 const path = require('path');
 require('../../frontend/js/i18n.js');
+require('../../frontend/js/name-order.js');
 
 let passed = 0;
 let failed = 0;

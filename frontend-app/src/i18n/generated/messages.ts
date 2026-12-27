@@ -305,6 +305,18 @@ export interface MessageParams {
   'components.dialog.unsavedTitle': never
   'components.editStatus.conflict': never
   'components.editStatus.error': never
+  'components.fileOrder.added': never
+  'components.fileOrder.author': never
+  'components.fileOrder.direction': { order: string | number }
+  'components.fileOrder.fromA': never
+  'components.fileOrder.fromZ': never
+  'components.fileOrder.label': never
+  'components.fileOrder.match': never
+  'components.fileOrder.newestFirst': never
+  'components.fileOrder.oldestFirst': never
+  'components.fileOrder.opened': never
+  'components.fileOrder.title': never
+  'components.fileOrder.year': never
   'components.palette.placeholder': never
   'components.palette.title': never
   'components.refusedChanges.more': { count: number }
@@ -320,6 +332,7 @@ export interface MessageParams {
   'components.workCard.author': { name: string | number }
   'components.workCard.editor': { name: string | number }
   'components.workCard.filter': never
+  'components.workCard.noPdf': never
   'components.workCard.noPreview': never
   'components.workCard.noVideoPreview': never
   'components.workCard.previewOffline': never
@@ -2851,6 +2864,7 @@ export interface MessageParams {
   'shortcuts.action.preview': never
   'shortcuts.action.quote': never
   'shortcuts.action.save': never
+  'shortcuts.action.selectRange': never
   'shortcuts.action.sideBySide': never
   'shortcuts.action.split': never
   'shortcuts.action.tabMenu': never

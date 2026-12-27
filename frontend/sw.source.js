@@ -156,6 +156,7 @@
         '/js/work-lifecycle-state.js',
         '/js/tag-vocabulary-state.js',
         '/js/python-text.js',
+        '/js/name-order.js',
         '/js/folder-state.js',
         '/js/playlist-state.js',
         '/js/concept-state.js',

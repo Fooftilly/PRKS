@@ -22908,6 +22908,11 @@
             "description": "The credit name, else the canonical name.",
             "title": "Display Name",
             "type": "string"
+          },
+          "sort_name": {
+            "description": "The Person's last and first name: what a list by author sorts.",
+            "title": "Sort Name",
+            "type": "string"
           }
         },
         "required": [
@@ -22916,7 +22921,8 @@
           "order_index",
           "canonical_name",
           "credit_name",
-          "display_name"
+          "display_name",
+          "sort_name"
         ],
         "type": "object"
       },
@@ -26787,6 +26793,21 @@
             "title": "Asset Count",
             "type": "integer"
           },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "last_opened_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Opened At"
+          },
           "primary_author": {
             "anyOf": [
               {
@@ -26972,21 +26993,6 @@
             ],
             "title": "Doi"
           },
-          "last_opened_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Opened At"
-          },
-          "created_at": {
-            "title": "Created At",
-            "type": "string"
-          },
           "updated_at": {
             "title": "Updated At",
             "type": "string"
@@ -27085,6 +27091,8 @@
           "primary_asset_id",
           "manifestation_count",
           "asset_count",
+          "created_at",
+          "last_opened_at",
           "primary_author",
           "primary_editor",
           "linked_authors",
@@ -27102,8 +27110,6 @@
           "pages",
           "isbn",
           "doi",
-          "last_opened_at",
-          "created_at",
           "updated_at",
           "text_content",
           "private_notes",
@@ -27456,6 +27462,21 @@
             "title": "Asset Count",
             "type": "integer"
           },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "last_opened_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Opened At"
+          },
           "primary_author": {
             "anyOf": [
               {
@@ -27641,21 +27662,6 @@
             ],
             "title": "Doi"
           },
-          "last_opened_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Opened At"
-          },
-          "created_at": {
-            "title": "Created At",
-            "type": "string"
-          },
           "updated_at": {
             "title": "Updated At",
             "type": "string"
@@ -27697,6 +27703,8 @@
           "primary_asset_id",
           "manifestation_count",
           "asset_count",
+          "created_at",
+          "last_opened_at",
           "primary_author",
           "primary_editor",
           "linked_authors",
@@ -27714,8 +27722,6 @@
           "pages",
           "isbn",
           "doi",
-          "last_opened_at",
-          "created_at",
           "updated_at",
           "position"
         ],
@@ -30452,7 +30458,7 @@
       },
       "RecentWork": {
         "additionalProperties": false,
-        "description": "``GET /api/recent``: a card row with its last open.",
+        "description": "``GET /api/recent``: a card row.",
         "properties": {
           "id": {
             "title": "Id",
@@ -30608,6 +30614,21 @@
             "title": "Asset Count",
             "type": "integer"
           },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "last_opened_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Opened At"
+          },
           "primary_author": {
             "anyOf": [
               {
@@ -30660,17 +30681,6 @@
             ],
             "description": "The managed PDF's recorded size (its Asset's ``byte_size``), read from the database, not the disk; null without one.",
             "title": "File Size Bytes"
-          },
-          "last_opened_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Opened At"
           }
         },
         "required": [
@@ -30692,18 +30702,19 @@
           "primary_asset_id",
           "manifestation_count",
           "asset_count",
+          "created_at",
+          "last_opened_at",
           "primary_author",
           "primary_editor",
           "linked_authors",
           "linked_people",
-          "file_size_bytes",
-          "last_opened_at"
+          "file_size_bytes"
         ],
         "type": "object"
       },
       "RecentlyAddedWork": {
         "additionalProperties": false,
-        "description": "``GET /api/recently-added``: a card row with its creation, publisher and Folder.",
+        "description": "``GET /api/recently-added``: a card row with its publisher and Folder.",
         "properties": {
           "id": {
             "title": "Id",
@@ -30859,6 +30870,21 @@
             "title": "Asset Count",
             "type": "integer"
           },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "last_opened_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Opened At"
+          },
           "primary_author": {
             "anyOf": [
               {
@@ -30911,10 +30937,6 @@
             ],
             "description": "The managed PDF's recorded size (its Asset's ``byte_size``), read from the database, not the disk; null without one.",
             "title": "File Size Bytes"
-          },
-          "created_at": {
-            "title": "Created At",
-            "type": "string"
           },
           "publisher": {
             "anyOf": [
@@ -30958,12 +30980,13 @@
           "primary_asset_id",
           "manifestation_count",
           "asset_count",
+          "created_at",
+          "last_opened_at",
           "primary_author",
           "primary_editor",
           "linked_authors",
           "linked_people",
           "file_size_bytes",
-          "created_at",
           "publisher",
           "folder_id"
         ],
@@ -33185,6 +33208,21 @@
             "title": "Asset Count",
             "type": "integer"
           },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "last_opened_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Opened At"
+          },
           "primary_author": {
             "anyOf": [
               {
@@ -33274,6 +33312,8 @@
           "primary_asset_id",
           "manifestation_count",
           "asset_count",
+          "created_at",
+          "last_opened_at",
           "primary_author",
           "primary_editor",
           "linked_authors",
@@ -35149,6 +35189,21 @@
             "title": "Asset Count",
             "type": "integer"
           },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "last_opened_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Opened At"
+          },
           "primary_author": {
             "anyOf": [
               {
@@ -35334,21 +35389,6 @@
             ],
             "title": "Doi"
           },
-          "last_opened_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Opened At"
-          },
-          "created_at": {
-            "title": "Created At",
-            "type": "string"
-          },
           "updated_at": {
             "title": "Updated At",
             "type": "string"
@@ -35386,6 +35426,8 @@
           "primary_asset_id",
           "manifestation_count",
           "asset_count",
+          "created_at",
+          "last_opened_at",
           "primary_author",
           "primary_editor",
           "linked_authors",
@@ -35403,8 +35445,6 @@
           "pages",
           "isbn",
           "doi",
-          "last_opened_at",
-          "created_at",
           "updated_at"
         ],
         "type": "object"

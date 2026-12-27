@@ -31,6 +31,7 @@ class LinkedPerson(BaseModel):
     canonical_name: str = Field(description="The Person's first and last name.")
     credit_name: str = Field(description="The name as credited on this Work; empty when none.")
     display_name: str = Field(description="The credit name, else the canonical name.")
+    sort_name: str = Field(description="The Person's last and first name: what a list by author sorts.")
 
 
 class _WorkCard(BaseModel):
@@ -56,6 +57,8 @@ class _WorkCard(BaseModel):
     primary_asset_id: Optional[str]
     manifestation_count: int
     asset_count: int
+    created_at: str
+    last_opened_at: Optional[str]
     primary_author: Optional[str]
     primary_editor: Optional[str]
     linked_authors: Optional[str] = Field(description="The Authors' display names, comma separated.")
@@ -73,15 +76,12 @@ class WorkBrowseRow(_WorkCard):
 
 
 class RecentWork(_WorkCard):
-    """``GET /api/recent``: a card row with its last open."""
-
-    last_opened_at: Optional[str]
+    """``GET /api/recent``: a card row."""
 
 
 class RecentlyAddedWork(_WorkCard):
-    """``GET /api/recently-added``: a card row with its creation, publisher and Folder."""
+    """``GET /api/recently-added``: a card row with its publisher and Folder."""
 
-    created_at: str
     publisher: Optional[str]
     folder_id: Optional[str]
 
@@ -101,8 +101,6 @@ class WorkSummary(_WorkCard):
     pages: Optional[str]
     isbn: Optional[str]
     doi: Optional[str]
-    last_opened_at: Optional[str]
-    created_at: str
     updated_at: str
     folder_id: Optional[str] = Field(
         default=None, description="Left out of a Tag filter's rows (``GET /api/search?tag=``).")

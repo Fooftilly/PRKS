@@ -45,6 +45,9 @@ export interface PersonWorkItem {
   readonly sourceUrl: string
   readonly provider: string
   readonly providerId: string
+  readonly createdAt: string
+  readonly lastOpenedAt: string
+  readonly linkedPeople: unknown
 }
 
 /** Fields the profile editor may send. Dates stay in the form's display format. */

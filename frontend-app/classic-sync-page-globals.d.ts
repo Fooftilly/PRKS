@@ -3,6 +3,9 @@
  * it. Checked by tsconfig.classic-sync.json. */
 /* eslint-disable no-var -- only a `declare var` global is a property of globalThis, which these scripts read through `root`. */
 
+/* name-order.js. */
+declare var prksCompareNames: (a: unknown, b: unknown) => number
+
 /* request-coordinator.js, browser-scope.js, offline-runtime.js, local-store.js. */
 declare var prksRequest: (url: string, init?: RequestInit, policy?: PrksRequestPolicy) => Promise<Response>
 declare var prksBrowserScope: PrksBrowserScope

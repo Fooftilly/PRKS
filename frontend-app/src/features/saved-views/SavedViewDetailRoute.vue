@@ -5,6 +5,7 @@ import PrksIcon from '../../components/PrksIcon.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksLinkButton from '../../components/PrksLinkButton.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
+import PrksWorkSort from '../../components/PrksWorkSort.vue'
 import { NO_TEXT, t, type LiveText } from '../../i18n'
 import { usePendingAction } from '../../route-surface/pending-action'
 import type { KeptFilter } from '../../route-surface/kept-filter'
@@ -66,6 +67,7 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
           <PrksScopeLine v-if="!projection.results.failure" :total="total" :label="t('search.result', { count: total })" />
         </div>
         <div class="page-header__actions">
+          <PrksWorkSort list="savedView" :count="projection.results.rows.length" />
           <div ref="modeHost" class="work-html-slot" data-prks-saved-view-mode-host></div>
           <PrksLinkButton
             class="prks-btn--compact"
@@ -95,6 +97,7 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
     </PrksInlineMessage>
     <SearchResultsCollection
       :projection="projection.results"
+      sort-list="savedView"
       :filter-scope="view.id"
       :kept="kept"
       :retrying="actionBusy('retry')"

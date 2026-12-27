@@ -100,7 +100,7 @@ _ALL_SQL: LiteralString = """
 SELECT t.id, t.name, t.color,
        to_char(t.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS created_at
 FROM prks.tags t WHERE t.library_id = %(library_id)s
-ORDER BY t.name COLLATE "C", t.id COLLATE "C"
+ORDER BY t.name COLLATE prks.name_order, t.id COLLATE "C"
 """
 _USAGE_SQL: LiteralString = """
 SELECT t.id, t.name, t.color,
@@ -112,12 +112,11 @@ LEFT JOIN (SELECT tag_id, count(*) AS n FROM prks.work_tags WHERE library_id = %
 LEFT JOIN (SELECT tag_id, count(*) AS n FROM prks.folder_tags WHERE library_id = %(library_id)s
            GROUP BY tag_id) f ON f.tag_id = t.id
 WHERE t.library_id = %(library_id)s
-ORDER BY t.name COLLATE "C", t.id COLLATE "C"
+ORDER BY t.name COLLATE prks.name_order, t.id COLLATE "C"
 """
-# SQLite orders by LOWER(), which folds ASCII letters only.
 _ALIASES_SQL: LiteralString = """
 SELECT tag_id, alias FROM prks.tag_aliases WHERE library_id = %(library_id)s
-ORDER BY translate(alias, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') COLLATE "C",
+ORDER BY alias COLLATE prks.name_order,
          id COLLATE "C"
 """
 _RESOLVE_LABEL_SQL: LiteralString = """
