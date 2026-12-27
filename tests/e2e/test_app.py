@@ -8826,6 +8826,20 @@ class PdfUnshowableAnnotationTests(_BrowserE2E):
         )
 
 
+def _activate_markup_tool(page, tool):
+    """A catch-up after a save puts the active tool away, so choose it until the toolbar shows it."""
+    page.wait_for_function(
+        """(tool) => {
+            if (!(%s)()) return false;
+            %s.activateMarkupTool(tool);
+            const active = document.querySelector('.prks-pdf-toolbar [aria-pressed="true"]');
+            return active?.getAttribute('aria-label').toLowerCase() === tool;
+        }"""
+        % (_PDF_MARKUP_TOOLS_AVAILABLE_JS, _FOCUSED_VIEWER),
+        arg=tool,
+    )
+
+
 class PdfMarkupJoinTests(_BrowserE2E):
     """Markup over text that is marked in the same look joins the markup there (#2263)."""
 
@@ -8843,17 +8857,7 @@ class PdfMarkupJoinTests(_BrowserE2E):
         A drag of the Pointer that starts on markup opens it, so the menu needs unmarked text at the start.
         """
         if tool:
-            # A catch-up after a save puts the active tool away.
-            page.wait_for_function(
-                """(tool) => {
-                    if (!(%s)()) return false;
-                    %s.activateMarkupTool(tool);
-                    const active = document.querySelector('.prks-pdf-toolbar [aria-pressed="true"]');
-                    return active?.getAttribute('aria-label').toLowerCase() === tool;
-                }"""
-                % (_PDF_MARKUP_TOOLS_AVAILABLE_JS, _FOCUSED_VIEWER),
-                arg=tool,
-            )
+            _activate_markup_tool(page, tool)
         band = _pdf_text_band_fractions(first_word, last_word)
         geo = _pdf_selection_geometry(page, {**band, "fx0": band["fx0"] + 0.002, "fx1": band["fx1"] - 0.045})
         page.mouse.move(geo["ex"], geo["ey"])
@@ -9067,8 +9071,8 @@ class PdfExternalMarkupTests(_BrowserE2E):
             "() => %s.getAnnotations().map(({ raw: a }) => [a.type, a.color, a.opacity, a.blendMode])" % _FOCUSED_VIEWER
         )
         self.assertIn([10, "#2563eb", 1, 0], looks)
-        page.evaluate("() => %s.activateMarkupTool('underline')" % _FOCUSED_VIEWER)
         geo = _pdf_selection_geometry(page, _pdf_text_band_fractions(0, 1))
+        _activate_markup_tool(page, "underline")
         page.mouse.move(geo["ex"], geo["ey"])
         page.mouse.down()
         page.mouse.move(geo["sx"] + 1, geo["sy"], steps=12)

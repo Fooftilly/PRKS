@@ -74,3 +74,20 @@ _PDF_MARKUP_TOOLS_AVAILABLE_JS = """() => {
 def _wait_pdf_markup_tools_settled(page, timeout=20000):
     """Wait until catch-up/materialization unlocks and markup tools show."""
     page.wait_for_function(_PDF_MARKUP_TOOLS_AVAILABLE_JS, timeout=timeout)
+
+
+def _wait_pdf_text_at(page, x, y, attempts=60):
+    """Point at text until the reader shows the text cursor. It reads the text of a page
+    after it draws the page, and it chooses the cursor only when the pointer moves."""
+    from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+
+    for attempt in range(attempts):
+        page.mouse.move(x + attempt % 2, y)
+        try:
+            page.wait_for_function(
+                "([x, y]) => getComputedStyle(document.elementFromPoint(x, y)).cursor === 'text'",
+                arg=[x + attempt % 2, y], timeout=500)
+            return
+        except PlaywrightTimeoutError:
+            continue
+    raise AssertionError("no text at %s, %s" % (x, y))
