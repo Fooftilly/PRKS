@@ -529,7 +529,7 @@ async function reconciliation() {
 
     const coherent = r => {
         assert.equal(r.linked_people.length, 2);
-        assert.equal(r.linked_people[1].sort_name, 'Smith Ed', 'a list can sort by the new author at once');
+        assert.equal(r.linked_people[1].last_name, 'Smith', 'a list can sort by the new author at once');
         assert.equal(r.primary_editor, 'Ed Smith');
         assert.equal(r.linked_authors, 'Jane Doe',
             'the flattened columns are DERIVED, so a row cannot disagree with itself');

@@ -413,7 +413,7 @@ async function pageOpen() {
         const jane = { id: 'P-1', first_name: 'Jane', last_name: 'Doe', role_type: 'Author', order_index: 0, credit_name: '' };
         const card = await opened('W-4', [jane]);
         assert.deepEqual(card.linked_people, [{ person_id: 'P-1', role_type: 'Author', order_index: 0,
-            canonical_name: 'Jane Doe', sort_name: 'Doe Jane', credit_name: '', display_name: 'Jane Doe' }]);
+            canonical_name: 'Jane Doe', first_name: 'Jane', last_name: 'Doe', credit_name: '', display_name: 'Jane Doe' }]);
         assert.equal(card.primary_author, 'Jane Doe');
         globalThis.prksSetPendingWorkRoles([{ operation: 'SET_WORK_PERSON_ROLE_CREDIT', entity_type: 'work', entity_id: 'W-4',
             status: 'pending', payload: { person_id: 'P-1', role_type: 'Author', credit_name: 'J. D.' } }]);

@@ -27,7 +27,7 @@ class NameOrderTests(unittest.TestCase):
         frontend = ROOT / 'frontend'
         scripts = re.findall(r'<script src="(/js/[^"]+)"', (frontend / 'index.html').read_text(encoding='utf-8'))
         users = [name for name in scripts if re.search(
-            r'\bprks(CompareNames|PersonSortName)\b', (frontend / name[1:]).read_text(encoding='utf-8'))]
+            r'\bprksCompareNames\b', (frontend / name[1:]).read_text(encoding='utf-8'))]
         self.assertGreater(len(users), 2)
         self.assertEqual(users[0], '/js/name-order.js')
 

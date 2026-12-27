@@ -4929,17 +4929,22 @@ export interface components {
              * @description The credit name, else the canonical name.
              */
             display_name: string;
+            /**
+             * First Name
+             * @description The Person's first name; empty when none.
+             */
+            first_name: string;
+            /**
+             * Last Name
+             * @description The Person's last name: what a list by author sorts first.
+             */
+            last_name: string;
             /** Order Index */
             order_index: number;
             /** Person Id */
             person_id: string;
             /** Role Type */
             role_type: string;
-            /**
-             * Sort Name
-             * @description The Person's last and first name: what a list by author sorts.
-             */
-            sort_name: string;
         };
         /** @description The record a link names, with its current label. The record is never copied. */
         LinkTarget: {
