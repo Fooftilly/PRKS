@@ -205,7 +205,6 @@
 
     const PRKS_NAV_PEOPLE_EXPANDED_KEY = 'prks.nav.peopleExpanded';
     const PRKS_NAV_PROGRESS_EXPANDED_KEY = 'prks.nav.progressExpanded';
-    const PRKS_NAV_RESEARCH_EXPANDED_KEY = 'prks.nav.researchExpanded';
 
     const PRKS_NAV_DISCLOSURES = {
         people: {
@@ -215,10 +214,6 @@
         progress: {
             listId: 'prks-nav-progress-children',
             prefKey: PRKS_NAV_PROGRESS_EXPANDED_KEY,
-        },
-        research: {
-            listId: 'prks-nav-research-children',
-            prefKey: PRKS_NAV_RESEARCH_EXPANDED_KEY,
         },
     };
 
@@ -260,23 +255,9 @@
         return !!(route && route.name === 'progress');
     }
 
-    function prksResearchRouteForcesOpen(route) {
-        return !!(
-            route &&
-            (route.name === 'concepts' ||
-                route.name === 'concept-detail' ||
-                route.name === 'positions' ||
-                route.name === 'position-detail' ||
-                route.name === 'arguments' ||
-                route.name === 'argument-detail' ||
-                route.name === 'research-graph')
-        );
-    }
-
     function prksNavFamilyForcesOpen(which, route) {
         if (which === 'people') return prksPeopleRouteForcesOpen(route);
         if (which === 'progress') return prksProgressRouteForcesOpen(route);
-        if (which === 'research') return prksResearchRouteForcesOpen(route);
         return false;
     }
 

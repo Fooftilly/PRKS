@@ -655,13 +655,17 @@ assert('new per → New Person first', rankedNew[0] && rankedNew[0].id === 'new-
 root.prksOpenCommandPalette({ scope: 'all' });
 assert('open first active', root.prksCommandPaletteIsOpen() && root.prksCommandPaletteGetActiveIndex() === 0);
 const n0 = root.prksCommandPaletteGetResults().length;
+assertEq('before typing, every sidebar destination in sidebar order',
+    root.prksCommandPaletteGetResults().filter(function (r) { return r.group; }).map(function (r) { return r.hash; }).join(' '),
+    '#/recent #/processing-files #/projects #/concepts #/positions #/arguments #/graph ' +
+    '#/folders #/people #/playlists #/tags #/publishers #/types #/views');
 root.prksCommandPaletteHandleKey(keyEvent('ArrowDown'));
 assertEq('arrow down', root.prksCommandPaletteGetActiveIndex(), 1);
 root.prksCommandPaletteHandleKey(keyEvent('ArrowUp'));
 assertEq('arrow up', root.prksCommandPaletteGetActiveIndex(), 0);
 navCalls.length = 0;
 root.prksCommandPaletteExecuteActive();
-assert('enter navigates', navCalls.length === 1 && navCalls[0].hash === '#/folders');
+assert('enter navigates', navCalls.length === 1 && navCalls[0].hash === '#/recent');
 assert('enter closes', !root.prksCommandPaletteIsOpen());
 assert('navigate not replace', navCalls[0].replace !== true);
 

@@ -121,13 +121,6 @@ def _click_graph_node(page, node_id):
     page.wait_for_function("(id) => window.getSelectedGraphNodeId() === id", arg=node_id)
 
 
-def _expand_research(page):
-    toggle = page.locator('[data-nav-disclosure-toggle="research"]')
-    if toggle.get_attribute("aria-expanded") != "true":
-        toggle.click()
-    page.locator("#prks-nav-research-children").wait_for(state="visible")
-
-
 def _focused_back_href(page, timeout=30000):
     """Contextual-back href of the *focused* tab.
 
@@ -327,11 +320,10 @@ class AppShellAndNavigationTests(_BrowserE2E):
         self.assertTrue(page.get_by_text(WORK_A_TITLE).count() >= 1)
         page.locator(".prks-nav-back").click()
         page.wait_for_function("() => location.hash === '#/folders'")
-        _expand_research(page)
-        page.locator('#prks-nav-research-children a.nav-link[href="#/concepts"]').click()
+        page.locator('#sidebar .nav-menu a.nav-link[href="#/concepts"]').click()
         page.wait_for_function("() => location.hash === '#/concepts'")
         page.locator("h2", has_text="Concepts").wait_for()
-        page.locator('#prks-nav-research-children a.nav-link[href="#/graph"]').click()
+        page.locator('#sidebar .nav-menu a.nav-link[href="#/graph"]').click()
         page.wait_for_function("() => location.hash === '#/graph' || location.hash.indexOf('#/graph?') === 0")
         page.locator("h2", has_text="Research Graph").wait_for()
 
@@ -483,6 +475,58 @@ class AppShellAndNavigationTests(_BrowserE2E):
         title.wait_for()
         # A fractional sliver next to the type badge can pass Playwright's visibility check.
         self.assertGreaterEqual(title.evaluate("el => el.getBoundingClientRect().width"), 40)
+
+    def test_the_sidebar_has_one_grid_and_fits_a_desktop_window(self):
+        _server, page, _collector = self._start_app()
+        page.set_viewport_size({"width": 1440, "height": 900})
+        page.locator("#sidebar .nav-menu .nav-link").first.wait_for()
+        grid = page.evaluate(
+            """() => {
+                const menu = document.querySelector('#sidebar .nav-menu');
+                const shown = (el) => el.getClientRects().length > 0;
+                const rows = [...menu.querySelectorAll('.nav-link')].filter(shown);
+                const x = (el) => Math.round(el.getBoundingClientRect().left * 10) / 10;
+                return {
+                    icons: [...new Set(rows.map((row) => x(row.querySelector('.nav-link__icon'))))],
+                    labels: [...new Set(rows.map((row) => x(row.querySelector('.nav-link__label'))))],
+                    heights: [...new Set(rows.map((row) => Math.round(row.getBoundingClientRect().height)))],
+                    chevrons: [...new Set([...menu.querySelectorAll('.nav-disclosure__chevron')].filter(shown).map(x))],
+                    rows: rows.length,
+                    overflow: menu.scrollHeight - menu.clientHeight,
+                };
+            }"""
+        )
+        self.assertEqual(grid["rows"], 15)
+        for part in ("icons", "labels", "heights", "chevrons"):
+            self.assertEqual(len(grid[part]), 1, grid)
+        self.assertLessEqual(grid["overflow"], 0, grid)
+
+    def test_navigation_is_one_dark_surface_at_every_width(self):
+        _server, page, _collector = self._start_app()
+        page.emulate_media(color_scheme="light")
+        surface = "(sel) => getComputedStyle(document.querySelector(sel)).backgroundColor"
+        page.set_viewport_size({"width": 1440, "height": 900})
+        sidebar = page.evaluate(surface, "#sidebar")
+        self.assertEqual(sidebar, "rgb(30, 41, 59)")
+        self.assertNotEqual(page.evaluate(surface, "#right-panel"), sidebar)
+        page.locator(".ribbon-rail-toggle").click()
+        page.locator(".prks-quick-nav--compact").wait_for()
+        self.assertEqual(page.evaluate(surface, ".prks-quick-nav"), sidebar)
+        for size, names in (
+            ({"width": 820, "height": 1180}, ["Recent", "Files for Processing", "Projects", "Graph", "Folders", "People", "Tags", "Saved Views"]),
+            ({"width": 390, "height": 844}, ["Library", "Projects"]),
+        ):
+            page.set_viewport_size(size)
+            page.wait_for_function(
+                "(names) => [...document.querySelectorAll('.prks-quick-nav > a')].map((a) => a.textContent.trim()).join() === names.join()",
+                arg=names,
+            )
+            self.assertEqual(page.evaluate(surface, ".prks-quick-nav"), sidebar)
+            page.locator(".prks-quick-nav button[aria-controls='sidebar']").click()
+            page.wait_for_function("() => document.body.classList.contains('prks-sidebar-open')")
+            self.assertEqual(page.evaluate(surface, "#sidebar"), sidebar)
+            page.keyboard.press("Escape")
+            page.wait_for_function("() => !document.body.classList.contains('prks-sidebar-open')")
 
 
 class ResearchNoteConceptGraphTests(_BrowserE2E):
@@ -5504,8 +5548,7 @@ class ResearchGraphContextTests(_BrowserE2E):
     def test_node_selection_names_its_relationships_and_dims_the_rest(self):
         server, page, _collector = self._start_app(seed_fn=seed_graph_context_library)
         work_id = server.ids["work_a"]
-        _expand_research(page)
-        page.locator('#prks-nav-research-children a.nav-link[href="#/graph"]').click()
+        page.locator('#sidebar .nav-menu a.nav-link[href="#/graph"]').click()
         page.wait_for_function("() => location.hash === '#/graph' || location.hash.indexOf('#/graph?') === 0")
         page.wait_for_function(_GRAPH_HAS_NODES)
         work_node = "work:" + work_id
@@ -5609,8 +5652,7 @@ class ResearchGraphContextTests(_BrowserE2E):
 
 class ResearchGraphChromeTests(_BrowserE2E):
     def _open_graph(self, page):
-        _expand_research(page)
-        page.locator('#prks-nav-research-children a.nav-link[href="#/graph"]').click()
+        page.locator('#sidebar .nav-menu a.nav-link[href="#/graph"]').click()
         page.wait_for_function("() => location.hash === '#/graph' || location.hash.indexOf('#/graph?') === 0")
         page.wait_for_function(_GRAPH_HAS_NODES)
 
@@ -12873,23 +12915,23 @@ class WorkspaceTilingTests(_BrowserE2E):
         _open_work_work_split(page, server)
         page.wait_for_function("() => document.getElementById('app-container').classList.contains('app-container--tiled')")
 
-        research = page.locator('[data-nav-disclosure-toggle="research"]')
-        research_children = page.locator("#prks-nav-research-children")
+        progress = page.locator('[data-nav-disclosure-toggle="progress"]')
+        progress_children = page.locator("#prks-nav-progress-children")
         page.evaluate(
             """() => {
-                const key = window.PRKS_NAV_DISCLOSURES.research.prefKey;
+                const key = window.PRKS_NAV_DISCLOSURES.progress.prefKey;
                 window.prksWriteNavExpandedPref(key, true);
                 window.prksSyncNavDisclosures(window.prksParseRoute(location.hash));
             }"""
         )
         before_width = page.locator("#main-content").evaluate("el => el.getBoundingClientRect().width")
         self.assertAlmostEqual(page.locator("#sidebar").evaluate("el => el.getBoundingClientRect().width"), 54, delta=1)
-        self.assertFalse(research_children.is_visible())
+        self.assertFalse(progress_children.is_visible())
 
-        research.click()
+        progress.click()
         page.wait_for_function("() => document.body.classList.contains('prks-sidebar-open')")
-        self.assertEqual(research.get_attribute("aria-expanded"), "true")
-        self.assertTrue(research_children.is_visible())
+        self.assertEqual(progress.get_attribute("aria-expanded"), "true")
+        self.assertTrue(progress_children.is_visible())
         self.assertTrue(page.locator("#prks-overlay-backdrop").is_visible())
         self.assertAlmostEqual(
             page.locator("#main-content").evaluate("el => el.getBoundingClientRect().width"),
@@ -12897,12 +12939,10 @@ class WorkspaceTilingTests(_BrowserE2E):
             delta=0.1,
         )
 
-        research_children.locator('a[href="#/concepts"]').click()
+        page.locator('#sidebar .nav-menu a[href="#/concepts"]').click()
         page.wait_for_function("() => location.hash === '#/concepts'")
         page.wait_for_function("() => !document.body.classList.contains('prks-sidebar-open')")
 
-        progress = page.locator('[data-nav-disclosure-toggle="progress"]')
-        progress_children = page.locator("#prks-nav-progress-children")
         page.evaluate(
             """() => {
                 const key = window.PRKS_NAV_DISCLOSURES.progress.prefKey;

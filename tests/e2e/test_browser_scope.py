@@ -63,6 +63,11 @@ def tearDownModule():
     _PW.stop()
 
 
+def choose_sign_out(page):
+    page.locator("#prks-account-btn").click()
+    page.locator("#prks-sign-out-btn").click()
+
+
 _ENQUEUE_OPEN = """
     async (workId) => {
         const op = await prksSync.store.recordWorkOpened(workId, new Date().toISOString());
@@ -492,7 +497,7 @@ class BrowserScopeTests(unittest.TestCase):
         second = self.open_page(before_load=self.hold_sync)
         second.evaluate(_RECORD_SENDS_ONCE_RETIRED)
 
-        first.locator("#prks-sign-out-btn").click()
+        choose_sign_out(first)
         first.locator("#prks-sign-in").wait_for(state="visible", timeout=20000)
         self.assertEqual(first.evaluate(_SERVER_SESSION), 401, "the sign-out left the server session")
         for page in (second,):
@@ -525,11 +530,35 @@ class BrowserScopeTests(unittest.TestCase):
         self.release_sync(page)
         self.wait_delivered(page)
 
+    def test_the_account_menu_works_with_the_keyboard_and_in_the_phone_drawer(self):
+        self.sign_in(OWNER_LOGIN)
+        page = self.open_page()
+        account = page.locator("#prks-account-btn")
+        menu = page.locator("#prks-account-menu")
+        account.focus()
+        page.keyboard.press("Enter")
+        menu.wait_for(state="visible")
+        menu.get_by_text("Signed in as ").wait_for()
+        page.keyboard.press("Escape")
+        menu.wait_for(state="hidden")
+        self.assertTrue(account.evaluate("el => el === document.activeElement"))
+        page.keyboard.press("Enter")
+        menu.wait_for(state="visible")
+        page.keyboard.press("Home")
+        page.keyboard.press("Enter")
+        page.locator("#prks-settings-tab-account[aria-selected='true']").wait_for()
+        self.assertEqual(page.evaluate(_SERVER_SESSION), 200)
+        page.keyboard.press("Escape")
+
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.locator(".prks-quick-nav button[aria-controls='sidebar']").click()
+        choose_sign_out(page)
+        page.locator("#prks-sign-in").wait_for(state="visible", timeout=20000)
+        self.assertEqual(page.evaluate(_SERVER_SESSION), 401)
+
     def test_an_open_tab_that_refuses_to_leave_keeps_the_session(self):
         self.sign_in(OWNER_LOGIN)
         page = self.open_page()
-        button = page.locator("#prks-sign-out-btn")
-        button.wait_for(state="visible")
         # Stands in for a dirty editor: the leave check every tab close also asks.
         page.evaluate(
             """() => {
@@ -541,15 +570,15 @@ class BrowserScopeTests(unittest.TestCase):
                 });
             }"""
         )
-        button.click()
+        choose_sign_out(page)
         page.wait_for_function("() => window.__leaveAsked > 0")
-        page.wait_for_function("() => !document.querySelector('#prks-sign-out-btn').disabled")
+        page.wait_for_function("() => !document.querySelector('#prks-account-btn').disabled")
         self.assertFalse(page.evaluate("() => prksBrowserScope.isRetired()"))
         self.assertEqual(page.evaluate(_SERVER_SESSION), 200, "a refused sign-out ended the session")
         self.assertTrue(page.locator(".prks-folder-library").is_visible())
 
         page.evaluate("() => { window.__stay = false; }")
-        button.click()
+        choose_sign_out(page)
         page.locator("#prks-sign-in").wait_for(state="visible", timeout=20000)
         self.assertEqual(page.evaluate(_SERVER_SESSION), 401)
 
@@ -1364,7 +1393,7 @@ class BrowserScopeTests(unittest.TestCase):
         self.assertIs(page.evaluate("() => prksBrowserScope.trustedDevice()"), False)
         key = self.seed_account_data(page)
 
-        page.locator("#prks-sign-out-btn").click()
+        choose_sign_out(page)
         ask = page.locator("#prks-account-remove-data-ask")
         ask.wait_for(state="visible")
         self.assertTrue(page.locator("#settings-modal").is_visible())

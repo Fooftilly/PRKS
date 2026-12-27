@@ -1,20 +1,16 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { canSignOut, deviceTrust, onSignInModeLearned, signOutThisBrowser } from '../api/account'
-import { openSettingsToSignOut } from '../features/settings/navigation'
+import { computed, ref } from 'vue'
 import PrksIconButton from '../components/PrksIconButton.vue'
 import {
   GROUP_LINK,
   LIBRARY_LINKS,
-  ORGANIZE_LINKS,
   PEOPLE_INDEX,
-  PROJECTS_LINK,
   PROCESSING_LINK,
+  RECENT_LINK,
   RESEARCH_LINKS,
   allNavTargets,
   peopleRoleLinks,
   progressLinks,
-  navLinkLabel,
 } from './catalog'
 import {
   activeNavHref,
@@ -25,6 +21,8 @@ import {
   useAppChrome,
   type NavFamily,
 } from './chrome'
+import AccountMenu from './AccountMenu.vue'
+import SidebarLink from './SidebarLink.vue'
 import ShellIcon from '../components/PrksIcon.vue'
 import { t } from '../i18n'
 
@@ -32,7 +30,7 @@ const chrome = useAppChrome()
 
 const localEpoch = ref(0)
 const targets = allNavTargets()
-const roleLinks = peopleRoleLinks()
+const peopleChildren = [...peopleRoleLinks(), GROUP_LINK]
 const progressNav = progressLinks()
 
 const currentHref = computed(() => {
@@ -55,10 +53,8 @@ function familyContains(which: NavFamily): boolean {
 }
 
 const peopleOpen = computed(() => familyOpen('people'))
-const researchOpen = computed(() => familyOpen('research'))
 const progressOpen = computed(() => familyOpen('progress'))
 const peopleContains = computed(() => familyContains('people'))
-const researchContains = computed(() => familyContains('research'))
 const progressContains = computed(() => familyContains('progress'))
 const peopleLabel = computed(() => peopleToggleLabel(peopleOpen.value))
 
@@ -73,10 +69,6 @@ function isCurrent(href: string): boolean {
   return currentHref.value === href
 }
 
-function currentAttr(href: string): 'page' | undefined {
-  return isCurrent(href) ? 'page' : undefined
-}
-
 function onToggle(which: NavFamily, event: MouseEvent): void {
   event.preventDefault()
   event.stopPropagation()
@@ -86,36 +78,6 @@ function onToggle(which: NavFamily, event: MouseEvent): void {
 
 function openSettings(): void {
   window.openModal?.('settings-modal')
-}
-
-// Only a password sign-in has a session to end; loopback-owner mode has none.
-const signOutShown = ref(false)
-const signingOut = ref(false)
-const signOutFailed = ref(false)
-const stopWatchingMode = onSignInModeLearned(async () => {
-  signOutShown.value = await canSignOut()
-})
-onMounted(async () => {
-  signOutShown.value = await canSignOut()
-})
-onUnmounted(stopWatchingMode)
-
-async function signOut(): Promise<void> {
-  if (signingOut.value) return
-  signingOut.value = true
-  signOutFailed.value = false
-  try {
-    // A shared device removes the account's data on sign-out; Settings shows unsent work first.
-    if ((await deviceTrust()) !== 'trusted') {
-      signingOut.value = false
-      openSettingsToSignOut()
-      return
-    }
-    if (!(await signOutThisBrowser())) signingOut.value = false
-  } catch {
-    signingOut.value = false
-    signOutFailed.value = true
-  }
 }
 
 function toggleSidebar(forceOpen?: boolean): void {
@@ -153,6 +115,7 @@ function toggleSidebar(forceOpen?: boolean): void {
       >
         <ShellIcon class="ribbon-btn__icon" name="panel-left-close" size="ribbon" />
       </PrksIconButton>
+      <AccountMenu />
       <PrksIconButton
         class="settings-btn"
         variant="ghost"
@@ -162,155 +125,21 @@ function toggleSidebar(forceOpen?: boolean): void {
       >
         <ShellIcon class="ribbon-btn__icon" name="settings" size="ribbon" />
       </PrksIconButton>
-      <PrksIconButton
-        v-if="signOutShown"
-        id="prks-sign-out-btn"
-        variant="ghost"
-        :label="t('shell.signOut.label')"
-        :title="signOutFailed ? t('shell.signOut.failed') : t('shell.signOut.label')"
-        :disabled="signingOut"
-        @click="signOut"
-      >
-        <ShellIcon class="ribbon-btn__icon" name="log-out" size="ribbon" />
-      </PrksIconButton>
-      <span v-if="signOutFailed" class="prks-sr-only" role="alert">{{ t('shell.signOut.failed') }}</span>
     </div>
   </div>
 
   <ul class="nav-menu">
-    <li class="nav-section">{{ t('shell.nav.library') }}</li>
-    <li v-for="link in LIBRARY_LINKS" :key="link.href">
-      <a
-        :href="link.href"
-        class="nav-link"
-        :class="{ active: isCurrent(link.href) }"
-        :aria-current="currentAttr(link.href)"
-        :title="navLinkLabel(link)"
-      >
-        <ShellIcon class="nav-link__icon" :name="link.icon" size="nav" />
-        <span class="nav-link__label">{{ navLinkLabel(link) }}</span>
-      </a>
-    </li>
-
-    <li class="sidebar-nav-section-break">
-      <a
-        :href="PROJECTS_LINK.href"
-        class="nav-link"
-        :class="{ active: isCurrent(PROJECTS_LINK.href) }"
-        :aria-current="currentAttr(PROJECTS_LINK.href)"
-        :title="navLinkLabel(PROJECTS_LINK)"
-      >
-        <ShellIcon class="nav-link__icon" :name="PROJECTS_LINK.icon" size="nav" />
-        <span class="nav-link__label">{{ navLinkLabel(PROJECTS_LINK) }}</span>
-      </a>
-    </li>
-
+    <li class="nav-section">{{ t('shell.nav.now') }}</li>
+    <li><SidebarLink :link="RECENT_LINK" :current="isCurrent(RECENT_LINK.href)" /></li>
     <li
       class="nav-disclosure"
-      :class="{ 'nav-disclosure--open': peopleOpen, 'nav-disclosure--contains-current': peopleContains }"
-      data-nav-disclosure="people"
-    >
-      <div class="nav-disclosure__row">
-        <a href="#/people" class="nav-link nav-disclosure__link" :class="{ active: isCurrent(PEOPLE_INDEX.href) }" :aria-current="currentAttr(PEOPLE_INDEX.href)" :title="t('shell.nav.people')">
-          <ShellIcon class="nav-link__icon" name="users" size="nav" />
-          <span class="nav-link__label">{{ t('shell.nav.people') }}</span>
-        </a>
-        <button
-          type="button"
-          class="nav-disclosure__toggle"
-          data-nav-disclosure-toggle="people"
-          :aria-expanded="peopleOpen ? 'true' : 'false'"
-          aria-controls="prks-nav-people-children"
-          :aria-label="peopleLabel"
-          @click="onToggle('people', $event)"
-        >
-          <ShellIcon name="chevron-down" size="navSub" extra-class="nav-disclosure__chevron" />
-        </button>
-      </div>
-      <ul id="prks-nav-people-children" class="nav-disclosure__children" :hidden="!peopleOpen">
-        <li v-for="link in roleLinks" :key="link.href">
-          <a
-            :href="link.href"
-            class="nav-link nav-link--sub"
-            :class="{ active: isCurrent(link.href) }"
-            :aria-current="currentAttr(link.href)"
-          >
-            <ShellIcon class="nav-link__icon" :role="link.role" />
-            <span class="nav-link__label">{{ navLinkLabel(link) }}</span>
-          </a>
-        </li>
-        <li>
-          <a
-            :href="GROUP_LINK.href"
-            class="nav-link nav-link--sub"
-            :class="{ active: isCurrent(GROUP_LINK.href) }"
-            :aria-current="currentAttr(GROUP_LINK.href)"
-          >
-            <ShellIcon class="nav-link__icon" name="folders" size="navSub" />
-            <span class="nav-link__label">{{ t('shell.nav.groups') }}</span>
-          </a>
-        </li>
-      </ul>
-    </li>
-
-    <li
-      class="nav-disclosure"
-      :class="{ 'nav-disclosure--open': researchOpen, 'nav-disclosure--contains-current': researchContains }"
-      data-nav-disclosure="research"
-    >
-      <div class="nav-disclosure__row">
-        <button
-          type="button"
-          class="nav-disclosure__toggle nav-disclosure__toggle--full"
-          data-nav-disclosure-toggle="research"
-          :aria-expanded="researchOpen ? 'true' : 'false'"
-          aria-controls="prks-nav-research-children"
-          :title="t('shell.nav.research')"
-          @click="onToggle('research', $event)"
-        >
-          <ShellIcon class="nav-link__icon" name="network" size="nav" />
-          <span class="nav-link__label">{{ t('shell.nav.research') }}</span>
-          <ShellIcon name="chevron-down" size="navSub" extra-class="nav-disclosure__chevron" />
-        </button>
-      </div>
-      <ul id="prks-nav-research-children" class="nav-disclosure__children" :hidden="!researchOpen">
-        <li v-for="link in RESEARCH_LINKS" :key="link.href">
-          <a
-            :href="link.href"
-            class="nav-link nav-link--sub"
-            :class="{ active: isCurrent(link.href) }"
-            :aria-current="currentAttr(link.href)"
-          >
-            <ShellIcon class="nav-link__icon" :name="link.icon" size="navSub" />
-            <span class="nav-link__label">{{ navLinkLabel(link) }}</span>
-          </a>
-        </li>
-      </ul>
-    </li>
-
-    <li class="nav-section">{{ t('shell.nav.organize') }}</li>
-    <li v-for="link in ORGANIZE_LINKS" :key="link.href">
-      <a
-        :href="link.href"
-        class="nav-link"
-        :class="{ active: isCurrent(link.href) }"
-        :aria-current="currentAttr(link.href)"
-        :title="navLinkLabel(link)"
-      >
-        <ShellIcon class="nav-link__icon" :name="link.icon" size="nav" />
-        <span class="nav-link__label">{{ navLinkLabel(link) }}</span>
-      </a>
-    </li>
-
-    <li
-      class="nav-disclosure nav-disclosure--section-break sidebar-progress-block"
       :class="{ 'nav-disclosure--open': progressOpen, 'nav-disclosure--contains-current': progressContains }"
       data-nav-disclosure="progress"
     >
       <div class="nav-disclosure__row">
         <button
           type="button"
-          class="nav-disclosure__toggle nav-disclosure__toggle--full"
+          class="nav-link nav-disclosure__toggle--full"
           data-nav-disclosure-toggle="progress"
           :aria-expanded="progressOpen ? 'true' : 'false'"
           aria-controls="prks-nav-progress-children"
@@ -322,36 +151,53 @@ function toggleSidebar(forceOpen?: boolean): void {
           <ShellIcon name="chevron-down" size="navSub" extra-class="nav-disclosure__chevron" />
         </button>
       </div>
-      <ul id="prks-nav-progress-children" class="progress-legend nav-disclosure__children" :hidden="!progressOpen">
+      <ul id="prks-nav-progress-children" class="nav-disclosure__children" :hidden="!progressOpen">
         <li v-for="link in progressNav" :key="link.href">
-          <a
-            :href="link.href"
-            class="nav-link progress-filter nav-link--sub"
-            :data-status="link.status"
-            :class="{ active: isCurrent(link.href) }"
-            :aria-current="currentAttr(link.href)"
-          >
-            <ShellIcon class="nav-link__icon" :status="link.status" />
-            {{ navLinkLabel(link) }}
-          </a>
+          <SidebarLink :link="link" :current="isCurrent(link.href)" sub />
         </li>
       </ul>
     </li>
-
-    <li class="sidebar-nav-section-break">
-      <a
-        :href="PROCESSING_LINK.href"
-        class="nav-link"
-        data-prks-role="nav-processing"
-        :class="{ active: isCurrent(PROCESSING_LINK.href) }"
-        :aria-current="currentAttr(PROCESSING_LINK.href)"
-        :title="navLinkLabel(PROCESSING_LINK)"
-      >
-        <ShellIcon class="nav-link__icon" name="inbox" size="nav" />
-        <span class="nav-link__label">{{ navLinkLabel(PROCESSING_LINK) }}</span>
+    <li>
+      <SidebarLink :link="PROCESSING_LINK" :current="isCurrent(PROCESSING_LINK.href)" data-prks-role="nav-processing">
         <!-- Badge markup is the classic attention primitive. Count text is numeric. -->
         <span data-prks-role="nav-processing-badge" v-html="processingBadge"></span>
-      </a>
+      </SidebarLink>
     </li>
+
+    <li class="nav-section">{{ t('shell.nav.research') }}</li>
+    <li v-for="link in RESEARCH_LINKS" :key="link.href">
+      <SidebarLink :link="link" :current="isCurrent(link.href)" />
+    </li>
+
+    <li class="nav-section">{{ t('shell.nav.library') }}</li>
+    <template v-for="link in LIBRARY_LINKS" :key="link.href">
+      <li
+        v-if="link === PEOPLE_INDEX"
+        class="nav-disclosure"
+        :class="{ 'nav-disclosure--open': peopleOpen, 'nav-disclosure--contains-current': peopleContains }"
+        data-nav-disclosure="people"
+      >
+        <div class="nav-disclosure__row">
+          <SidebarLink class="nav-disclosure__link" :link="link" :current="isCurrent(link.href)" />
+          <button
+            type="button"
+            class="nav-disclosure__toggle"
+            data-nav-disclosure-toggle="people"
+            :aria-expanded="peopleOpen ? 'true' : 'false'"
+            aria-controls="prks-nav-people-children"
+            :aria-label="peopleLabel"
+            @click="onToggle('people', $event)"
+          >
+            <ShellIcon name="chevron-down" size="navSub" extra-class="nav-disclosure__chevron" />
+          </button>
+        </div>
+        <ul id="prks-nav-people-children" class="nav-disclosure__children" :hidden="!peopleOpen">
+          <li v-for="child in peopleChildren" :key="child.href">
+            <SidebarLink :link="child" :current="isCurrent(child.href)" sub />
+          </li>
+        </ul>
+      </li>
+      <li v-else><SidebarLink :link="link" :current="isCurrent(link.href)" /></li>
+    </template>
   </ul>
 </template>
