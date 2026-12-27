@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { getStorageStatus, storageStatusErrorMessage } from '../../api/storage-status'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksButton from '../../components/PrksButton.vue'
+import PrksDisclosureButton from '../../components/PrksDisclosureButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
 import { prksQueryKeys } from '../../query/keys'
@@ -37,7 +38,9 @@ function readBefore(): boolean {
 watch(settingsActiveCategory, (now, before) => {
   if (now === 'storage' && before !== 'storage' && readBefore()) void query.refetch()
 })
+const details = ref(false)
 watch(settingsOpenCount, () => {
+  details.value = false
   if (settingsActiveCategory.value === 'storage' && readBefore()) void query.refetch()
 })
 
@@ -120,8 +123,13 @@ const errorText = computed(() => (query.error.value ? storageStatusErrorMessage(
     class="prks-settings-section"
     aria-labelledby="prks-settings-storage-folder-heading"
   >
-    <PrksSectionHeader id="prks-settings-storage-folder-heading">{{ t('settings.storage.folderHeading') }}</PrksSectionHeader>
-    <dl id="prks-storage-folder" class="prks-storage-facts">
+    <div class="prks-installation-actions">
+      <PrksSectionHeader id="prks-settings-storage-folder-heading">{{ t('settings.storage.folderHeading') }}</PrksSectionHeader>
+      <PrksDisclosureButton id="prks-storage-details" variant="ghost" controls="prks-storage-folder" :expanded="details" @click="details = !details">
+        {{ t('settings.storage.details') }}
+      </PrksDisclosureButton>
+    </div>
+    <dl v-show="details" id="prks-storage-folder" class="prks-storage-facts">
       <div v-for="row in rows.folder" :key="row.id" class="prks-storage-facts__row" :data-prks-storage="row.id">
         <dt>{{ row.label }}</dt>
         <dd>{{ row.value }}</dd>

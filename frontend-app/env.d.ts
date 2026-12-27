@@ -913,6 +913,8 @@ interface PrksVueGlobals {
   _personAliasesManual?: boolean
   __prksPerformanceDiagnosticsRequested?: boolean
   prksOpenSettingsToLastCategory?: () => void
+  /** True when a Settings page asks before it lets Settings close; it calls `close` after a yes. */
+  prksHoldSettingsClose?: (close: () => void) => boolean
   /** Set by the Settings surface. ui.js calls it when the dialogs close. */
   prksSettingsClosed?: () => void
   prksLibraryFilterStoredNames?: () => { keys: string[] }

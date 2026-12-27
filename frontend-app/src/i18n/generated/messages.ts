@@ -2459,6 +2459,9 @@ export interface MessageParams {
   'settings.general.theme.systemAria': never
   'settings.general.theme.systemTitle': never
   'settings.general.title': never
+  'settings.group.library': never
+  'settings.group.technical': never
+  'settings.group.you': never
   'settings.language.help': never
   'settings.language.label': never
   'settings.language.legend': never
@@ -2466,12 +2469,12 @@ export interface MessageParams {
   'settings.maintenance.intro': never
   'settings.maintenance.linearize.heading': never
   'settings.maintenance.linearize.hint': never
-  'settings.maintenance.linearize.unavailable': never
   'settings.maintenance.textIndex.action': never
   'settings.maintenance.textIndex.busy': never
   'settings.maintenance.textIndex.error': never
   'settings.maintenance.textIndex.heading': never
   'settings.maintenance.textIndex.hint': never
+  'settings.maintenance.textIndex.needsEditor': never
   'settings.maintenance.textIndex.pending': never
   'settings.maintenance.textIndex.queued': never
   'settings.maintenance.textIndex.unavailable': never
@@ -2483,12 +2486,18 @@ export interface MessageParams {
   'settings.members.addHint': never
   'settings.members.applyRole': never
   'settings.members.cancel': never
+  'settings.members.closeAnyway': never
+  'settings.members.closeCodes': { count: number; names: string | number }
+  'settings.members.closeCodesTitle': never
   'settings.members.codeHint': { action: string | number; name: string | number; time: string | number }
+  'settings.members.codeInstructions': { action: string | number; address: string | number; code: string | number; login: string | number; time: string | number }
   'settings.members.codeLabel': never
   'settings.members.codeNotShown': { name: string | number }
   'settings.members.confirmDisable': { name: string | number }
   'settings.members.confirmLabel': never
   'settings.members.confirmRemove': { name: string | number }
+  'settings.members.copyCode': never
+  'settings.members.copySteps': never
   'settings.members.createdNoCode': { name: string | number }
   'settings.members.disable': never
   'settings.members.disabled': never
@@ -2502,6 +2511,7 @@ export interface MessageParams {
   'settings.members.heading': never
   'settings.members.hideCode': never
   'settings.members.hint': never
+  'settings.members.keepCodes': never
   'settings.members.lastOwner': never
   'settings.members.loadFailed': never
   'settings.members.loading': never
@@ -2629,6 +2639,7 @@ export interface MessageParams {
   'settings.restore.unconfirmed': never
   'settings.scope.installation': never
   'settings.scope.libraryWide': never
+  'settings.scope.ownerChanges': never
   'settings.scope.thisDevice': never
   'settings.stepUp.cancelled': never
   'settings.stepUp.required': never
@@ -2639,6 +2650,7 @@ export interface MessageParams {
   'settings.storage.database': never
   'settings.storage.databaseAt': { where: string | number }
   'settings.storage.databasePort': { port: string | number }
+  'settings.storage.details': never
   'settings.storage.filesHeading': never
   'settings.storage.folderHeading': never
   'settings.storage.free': { free: string | number }

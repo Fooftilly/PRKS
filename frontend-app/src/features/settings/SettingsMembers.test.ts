@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { formatters } from '../../i18n'
 import { dialogsClosed } from '../../modal/dialogs'
 import { createPrksQueryClient } from '../../query/client'
-import { activateSettingsCategory, resetSettingsNavigationForTests, settingsOpenCount } from './navigation'
+import { activateSettingsCategory, resetSettingsNavigationForTests, registerSettingsNavigationBridge, settingsOpenCount } from './navigation'
 import SettingsMembers from './SettingsMembers.vue'
 import { settingsPanelHost } from './test-support/panel'
 
@@ -103,14 +103,97 @@ describe('SettingsMembers', () => {
     const wrapper = await mountPanel()
     await row(wrapper, 'alice').get('[data-prks-member-action="code"]').trigger('click')
     await flushPromises()
-    expect(wrapper.get('#prks-member-code').text()).toBe(CODE)
+    expect(wrapper.get('[data-prks-member-code]').text()).toBe(CODE)
     expect(wrapper.text()).toContain('Give this code to Alice (alice). On the sign-in page they select “Set up with a code”')
     const posts = calls(handler, 'POST')
     expect(posts.map((call) => call.url)).toEqual(['/api/members/U-ED/setup-code'])
     expect((posts[0].headers as Record<string, string>)['PRKS-Request-Key']).toBeTruthy()
     settingsOpenCount.value += 1
     await flushPromises()
-    expect(wrapper.find('#prks-member-code').exists()).toBe(false)
+    expect(wrapper.find('[data-prks-member-code]').exists()).toBe(false)
+  })
+
+  it('keeps every code until it is hidden, and asks before a close loses one', async () => {
+    let issued = 0
+    serve((method, url) => method === 'POST' && url.endsWith('/setup-code')
+      ? { status: 201, body: { setup_code: `CODE-${++issued}`, expires_at: '2026-12-17T10:00:00+00:00' } }
+      : undefined, [OWNER, EDITOR, { ...EDITOR, user_id: 'U-TWO', login: 'bob', display_name: 'Bob' }])
+    const copied: string[] = []
+    window.prksCopyTextToClipboard = async (text) => { copied.push(text) }
+    const ask = vi.fn(async (_options: { message: string }) => false)
+    window.prksConfirmDialog = ask
+    const close = vi.fn()
+    registerSettingsNavigationBridge()
+    const wrapper = await mountPanel()
+    expect(window.prksHoldSettingsClose?.(close)).toBe(false)
+    for (const login of ['alice', 'bob']) {
+      await row(wrapper, login).get('[data-prks-member-action="code"]').trigger('click')
+      await flushPromises()
+    }
+    expect(wrapper.findAll('[data-prks-member-code]').map((code) => code.text())).toEqual(['CODE-1', 'CODE-2'])
+
+    await row(wrapper, 'alice').get('[data-prks-member-action="copy-code"]').trigger('click')
+    await flushPromises()
+    expect(row(wrapper, 'alice').get('[data-prks-member-action="copy-code"]').text()).toBe('Copied')
+    expect(window.prksHoldSettingsClose?.(close)).toBe(true)
+    expect(ask.mock.calls[0][0].message).toContain('The code for Bob (bob) was not copied')
+    await flushPromises()
+    expect(close).not.toHaveBeenCalled()
+
+    ask.mockResolvedValueOnce(true)
+    window.prksHoldSettingsClose?.(close)
+    await flushPromises()
+    expect(close).toHaveBeenCalledTimes(1)
+
+    await row(wrapper, 'bob').get('[data-prks-member-action="copy-steps"]').trigger('click')
+    await flushPromises()
+    expect(copied[0]).toBe('CODE-1')
+    for (const part of [window.location.origin, 'bob', 'CODE-2', 'Set up with a code', formatters().dateTime('2026-12-17T10:00:00+00:00')]) {
+      expect(copied[1]).toContain(part)
+    }
+    expect(window.prksHoldSettingsClose?.(close)).toBe(false)
+    await row(wrapper, 'alice').get('[data-prks-member-action="hide-code"]').trigger('click')
+    expect(wrapper.findAll('[data-prks-member-code]').map((code) => code.text())).toEqual(['CODE-2'])
+  })
+
+  it('counts a code as copied only by its own copy', async () => {
+    serve((method, url) => method === 'POST' && url.endsWith('/setup-code')
+      ? { status: 201, body: { setup_code: url.includes('U-ED') ? 'FOR-ALICE' : 'FOR-BOB', expires_at: '2026-12-17T10:00:00+00:00' } }
+      : undefined, [OWNER, EDITOR, { ...EDITOR, user_id: 'U-TWO', login: 'bob', display_name: 'Bob' }])
+    let refuse!: (error: Error) => void
+    window.prksCopyTextToClipboard = (text) => text === 'FOR-BOB' ? Promise.resolve() : new Promise((_, reject) => { refuse = reject })
+    const ask = vi.fn(async (_options: { message: string }) => false)
+    window.prksConfirmDialog = ask
+    registerSettingsNavigationBridge()
+    const wrapper = await mountPanel()
+    for (const login of ['alice', 'bob']) {
+      await row(wrapper, login).get('[data-prks-member-action="code"]').trigger('click')
+      await flushPromises()
+    }
+    for (const login of ['alice', 'bob']) await row(wrapper, login).get('[data-prks-member-action="copy-code"]').trigger('click')
+    refuse(new Error('denied'))
+    await flushPromises()
+    expect(window.prksHoldSettingsClose?.(() => {})).toBe(true)
+    expect(ask.mock.calls[0][0].message).toContain('The code for Alice (alice) was not copied')
+  })
+
+  it.each([
+    ['its answer is lost', () => { throw new TypeError('Failed to fetch') }, 0],
+    ['the server fails', () => ({ status: 503, body: {} }), 0],
+    ['the server refuses it', () => ({ status: 403, body: { error: 'forbidden' } }), 1],
+  ] as [string, () => Answer, number][])('after a second code request, when %s, shows only a code that works', async (_name, second, shown) => {
+    let asked = 0
+    serve((method, url) => {
+      if (method !== 'POST' || !url.endsWith('/setup-code')) return undefined
+      return asked++ ? second() : { status: 201, body: { setup_code: CODE, expires_at: '2026-12-17T10:00:00+00:00' } }
+    })
+    const wrapper = await mountPanel()
+    for (let i = 0; i < 2; i += 1) {
+      await row(wrapper, 'alice').get('[data-prks-member-action="code"]').trigger('click')
+      await flushPromises()
+    }
+    expect(asked).toBeGreaterThan(1)
+    expect(wrapper.findAll('[data-prks-member-code]')).toHaveLength(shown)
   })
 
   it('says so when a replayed answer carries no code', async () => {
@@ -120,7 +203,7 @@ describe('SettingsMembers', () => {
     const wrapper = await mountPanel()
     await row(wrapper, 'alice').get('[data-prks-member-action="code"]').trigger('click')
     await flushPromises()
-    expect(wrapper.find('#prks-member-code').exists()).toBe(false)
+    expect(wrapper.find('[data-prks-member-code]').exists()).toBe(false)
     expect(wrapper.text()).toContain('A code was issued for Alice (alice), but its answer was lost.')
   })
 
@@ -156,7 +239,7 @@ describe('SettingsMembers', () => {
     expect(keys[1]).toBe(keys[0])
     expect((wrapper.get('#prks-member-login').element as HTMLInputElement).value).toBe('')
     const shown = row(wrapper, 'bob').get('[role="group"]')
-    expect(shown.get('#prks-member-code').text()).toBe(CODE)
+    expect(shown.get('[data-prks-member-code]').text()).toBe(CODE)
     expect(shown.text()).toContain(formatters().dateTime(created.setup_code_expires_at))
   })
 
@@ -193,7 +276,7 @@ describe('SettingsMembers', () => {
     const keys = [posts[0], posts[3]].map((call) => (call.headers as Record<string, string>)['PRKS-Request-Key'])
     expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/)
     expect(keys[1]).toBe(keys[0])
-    expect(row(wrapper, 'bob').get('#prks-member-code').text()).toBe(CODE)
+    expect(row(wrapper, 'bob').get('[data-prks-member-code]').text()).toBe(CODE)
   })
 
   it('sends a new setup code again with the same request key after the step-up', async () => {
@@ -467,7 +550,10 @@ describe('SettingsMembers', () => {
     expect((wrapper.get('#prks-member-sessions-current').element as HTMLInputElement).value).toBe('')
   })
 
-  it('shows no code that answers after Settings reopened, for a new code or a new account', async () => {
+  it.each([
+    ['closed', () => { dialogsClosed() }],
+    ['reopened', () => { settingsOpenCount.value += 1 }],
+  ])('shows no code that answers after Settings %s, for a new code or a new account', async (_when, change) => {
     const created = { ...EDITOR, user_id: 'U-NEW', login: 'bob', display_name: 'bob', setup_pending: true }
     let answer: (value: Answer) => void = () => undefined
     serve((method, url) => method === 'POST' && (url.endsWith('/setup-code') || url.endsWith('/api/members'))
@@ -486,11 +572,11 @@ describe('SettingsMembers', () => {
     for (const [start, reply, said] of steps) {
       await start()
       await flushPromises()
-      settingsOpenCount.value += 1
+      change()
       await flushPromises()
       answer(reply)
       await flushPromises()
-      expect(wrapper.find('#prks-member-code').exists()).toBe(false)
+      expect(wrapper.find('[data-prks-member-code]').exists()).toBe(false)
       expect(wrapper.text()).toContain(said)
     }
   })
