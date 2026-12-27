@@ -329,34 +329,43 @@ async function fetchWorkDetails(id, options = {}) {
 const PRKS_WORKSPACE_RECORD_ROUTES = {
     work: {
         param: 'workId', path: '/api/works/', create: 'CREATE_WORK', kind: 'work',
+        effective: (rows, ops, id) => (rows.length ? rows : [prksPendingWorkDetail(prksPendingWorkCreates(ops).find(op => op.entity_id === id))])
+            .map(work => prksEffectiveWorkMetadata(work, ops)),
         read: id => ({ validate: value => prksIsWorkKeyValue(value, id) }),
     },
     person: {
         param: 'personId', path: '/api/persons/', create: 'CREATE_PERSON', kind: 'person',
+        effective: (rows, ops) => prksEffectivePersonRows(prksEffectivePeople(rows, ops), ops),
         read: id => ({ domain: PRKS_PEOPLE_DOMAIN, validate: value => prksIsPersonKeyValue(value, id) }),
     },
     'folder-detail': {
         param: 'folderId', path: '/api/folders/', create: 'CREATE_FOLDER', kind: 'folder',
+        effective: (rows, ops) => prksEffectiveFolders(rows, ops),
         read: id => ({ domain: PRKS_FOLDERS_DOMAIN, validate: value => prksIsFolderShape(value, id) }),
     },
     'playlist-detail': {
         param: 'playlistId', path: '/api/playlists/', create: 'CREATE_PLAYLIST', kind: 'playlist',
+        effective: (rows, ops) => prksEffectivePlaylists(rows, ops),
         read: id => ({ domain: PRKS_PLAYLISTS_DOMAIN, validate: value => prksIsPlaylistShape(value, id) }),
     },
     'person-group-detail': {
         param: 'groupId', path: '/api/person-groups/', create: 'CREATE_PERSON_GROUP', kind: 'person-group',
+        effective: (rows, ops) => prksEffectivePersonGroups(rows, ops),
         read: id => ({ domain: PRKS_PERSON_GROUPS_DOMAIN, validate: value => prksIsPersonGroupShape(value, id) }),
     },
     'concept-detail': {
         param: 'conceptId', path: '/api/concepts/', create: 'CREATE_CONCEPT', kind: 'concept',
+        effective: (rows, ops) => prksEffectiveConcepts(rows, ops),
         read: id => ({ domain: PRKS_CONCEPTS_DOMAIN, validate: value => prksIsConceptShape(value, id) }),
     },
     'position-detail': {
         param: 'positionId', path: '/api/positions/', create: 'CREATE_POSITION', kind: 'position',
+        effective: (rows, ops) => prksEffectivePositions(rows, ops),
         read: id => ({ domain: PRKS_POSITIONS_DOMAIN, validate: value => prksIsPositionShape(value, id) }),
     },
     'argument-detail': {
         param: 'argumentId', path: '/api/arguments/', create: 'CREATE_ARGUMENT', kind: 'argument',
+        effective: (rows, ops) => prksEffectiveArguments(rows, ops),
         read: id => ({ domain: PRKS_ARGUMENTS_DOMAIN, validate: value => prksIsArgumentShape(value, id) }),
     },
 };
@@ -395,7 +404,7 @@ async function prksWorkspaceRouteRecordGone(hash, unsyncedCreates) {
     }
 }
 
-/** The title of the record that `hash` shows, or null. A tab that is only parked renders nothing that could supply it. */
+/** The title of the record that `hash` shows, with unsent changes, or null. A tab that is only parked renders nothing that could supply it. */
 async function prksWorkspaceRecordTitle(hash) {
     const route = prksParseRoute(hash);
     if (route.name === 'project-detail') return prksReadProjectTitle(route.params.projectId);
@@ -403,8 +412,12 @@ async function prksWorkspaceRecordTitle(hash) {
     const spec = PRKS_WORKSPACE_RECORD_ROUTES[route.name];
     const id = spec ? route.params[spec.param] : '';
     if (!id) return null;
-    const { value } = await prksOfflineReadEntity(spec.kind, id, spec.path + encodeURIComponent(id), spec.read(id));
-    return value ? value.title || value.name || prksPersonCanonicalName(value) || null : null;
+    // The queue first: a change that is sent during the read is then in at least one of the two.
+    const ops = await prksDurableOperationsOrNone();
+    const read = await prksOfflineReadEntity(spec.kind, id, spec.path + encodeURIComponent(id), spec.read(id))
+        .catch(() => null);
+    const record = spec.effective(read && read.value ? [read.value] : [], ops, id).find(row => row && row.id === id);
+    return record ? record.title || record.name || prksPersonCanonicalName(record) || null : null;
 }
 
 /** The routes in `hashes` whose record was deleted. An unreachable server proves nothing, so it keeps them. */

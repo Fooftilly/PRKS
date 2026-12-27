@@ -3263,6 +3263,12 @@ async function run() {
         assertEq('a background tab asks for its record', asked.join(), '#/people/P1,#/works/WB');
         assertEq('a background tab gets the name of its record', titles[1], 'Ada');
         assertEq('a record without a name keeps the general title', titles[2], nav.prksRouteLoadingTitle('#/works/WB'));
+
+        const narrow = makeHarness({ hash: '#/works/WA', recordTitle: () => Promise.resolve('Book C') });
+        await narrow.ws.setNarrowFallback(true);
+        await narrow.ws.navigate('#/works/WC', { target: 'tile' });
+        await Promise.resolve();
+        assertEq('a refused split names its parked tab', narrow.ws.snapshot().tabs[1].title, 'Book C');
     }
 
     console.log('\n' + passed + ' passed, ' + failed + ' failed');

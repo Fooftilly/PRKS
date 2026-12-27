@@ -1280,9 +1280,6 @@
             paint();
         }
 
-        /* Leave approved this id as the Main that may be parked. Tile-capable Make
-         * Main can put a different tab in that role without a leave and without
-         * changing generation, so a commit must not park the later Main. */
         /** Gives a tab that nothing rendered yet the title of its record. */
         function nameTab(tab) {
             if (!recordTitle || tab.titleBuiltIn !== 'loading' || contextMounted(tab.id)) return Promise.resolve(false);
@@ -1348,10 +1345,14 @@
             const entries = all ? group.tabs.splice(0) : group.tabs.splice(-1);
             const sameLayout = !group.tabs.length && layoutKey() === group.after;
             if (!group.tabs.length) closedGroups.splice(at, 1);
-            entries.forEach(function (entry) {
+            const plan = workspaceModelApi.planReopenTabs(state, entries.map(function (entry) {
                 // The other tabs of this close that were before it are still missing.
                 const missing = group.tabs.filter(function (other) { return other.at < entry.at; }).length;
-                state.tabs.splice(Math.min(entry.at - missing, state.tabs.length), 0, entry.tab);
+                return { tab: entry.tab, index: entry.at - missing };
+            }));
+            if (!plan.ok) return Promise.resolve(false);
+            commitCanonical(plan.state);
+            entries.forEach(function (entry) {
                 if (entry.places) reopenedPlaces[entry.tab.id] = entry.places;
             });
             const layout = group.layout;
@@ -1364,14 +1365,17 @@
                 if (activated === false || !sameLayout || !layout.secondaryTree || state.mainTabId !== layout.mainTabId) return true;
                 // The user made another layout while the page loaded.
                 if (paneKey() !== panes) return true;
-                state.secondaryTree = layout.secondaryTree;
-                state.mode = layout.mode;
-                enforceInvariants();
+                const restored = workspaceModelApi.planReopenPanes(state, layout);
+                if (!restored.ok) return true;
+                commitCanonical(restored.state);
                 paint();
                 return visualTiled() ? mountAllSecondaryLeaves() : true;
             });
         }
 
+        /* Leave approved this id as the Main that may be parked. Tile-capable Make
+         * Main can put a different tab in that role without a leave and without
+         * changing generation, so a commit must not park the later Main. */
         function outgoingMainStill(leavingMainId) {
             return !!leavingMainId && state.mainTabId === leavingMainId && !!getTab(leavingMainId);
         }
@@ -1470,6 +1474,7 @@
         function refuseNarrowSplit(tab) {
             paintAndRestore(state.focusedTabId);
             announce('', 'narrow');
+            void nameTab(tab);
             return Promise.resolve(copyTab(tab));
         }
 
