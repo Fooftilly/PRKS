@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildPeopleIndexProjection, buildPersonDetailProjection, personDetailFromRow, roleLabel } from './projection'
+import { buildPeopleIndexProjection, buildPersonDetailProjection, personDetailFromRow, personWorkCredit, roleLabel } from './projection'
 
 const ada = {
   id: 'P1',
@@ -99,5 +99,30 @@ describe('People projections', () => {
     })
     expect(offline.availability).toBe('unavailable')
     expect(offline.person).toBeNull()
+  })
+})
+
+describe('the credit line of a file on a person page', () => {
+  const by = (person_id: string, role_type: string, display_name: string) => ({ person_id, role_type, display_name })
+  const babbage = by('P2', 'Author', 'Babbage, Jr., Charles')
+  const credit = (linked_people: unknown, work: Record<string, unknown> = {}) => {
+    const person = personDetailFromRow({ ...ada, works: [{ id: 'W1', title: 'Notes', linked_people, ...work }] })
+    return personWorkCredit(person!.works[0]!, person!.id)
+  }
+
+  it('leaves the person out by identity and names the other authors', () => {
+    expect(credit([by('P1', 'Author', 'Lovelace, Ada')])).toBe('')
+    expect(credit([by('P1', 'Author', 'A. A. L.'), babbage])).toBe('with Babbage, Jr., Charles')
+    expect(credit([babbage, by('P1', 'Author', 'Ada Lovelace'), by('P3', 'Author', 'Ada Lovelace'), by('P4', 'Editor', 'Mary Somerville')]))
+      .toBe('with Babbage, Jr., Charles and Ada Lovelace')
+    expect(credit([by('P1', 'Editor', 'Ada Lovelace'), by('P1', 'Author', 'Ada Lovelace')])).toBe('')
+  })
+
+  it('keeps the author line when the person has another role', () => {
+    expect(credit([by('P1', 'Translator', 'Ada Lovelace'), babbage], { linked_authors: 'Babbage, Jr., Charles' })).toBe('Author: Babbage, Jr., Charles')
+    expect(credit([by('P1', 'Editor', 'Ada Lovelace')], { author_text: 'Luigi Menabrea' })).toBe('Author: Luigi Menabrea')
+    expect(credit([by('P1', 'Editor', 'Ada Lovelace')], { primary_editor: 'Ada Lovelace' })).toBe('')
+    expect(credit([by('P2', 'Editor', 'Richard Taylor'), by('P1', 'Editor', 'Ada Lovelace')], { primary_editor: 'Richard Taylor' })).toBe('Editor: Richard Taylor')
+    expect(credit([by('P1', 'Reviewer', 'Ada Lovelace')], { primary_editor: 'Richard Taylor' })).toBe('Editor: Richard Taylor')
   })
 })

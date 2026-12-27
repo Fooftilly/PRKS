@@ -5393,14 +5393,14 @@ function prksWorkStateSummaryHtml(work) {
             folderTitle && folderId
                 ? { text: folderTitle, href: '#/folders/' + encodeURIComponent(String(folderId)) }
                 : folderTitle || null,
-            Array.isArray(roles) ? roles.length + (roles.length === 1 ? ' person' : ' people') : null,
+            Array.isArray(roles) ? prksI18n.t('work.panel.peopleCount', { count: roles.length }) : null,
             Array.isArray(work.tags) ? { text: prksWorkTagCountText(work.tags), name: 'tags' } : null,
         ],
     });
 }
 
 function prksWorkTagCountText(tags) {
-    return tags.length + (tags.length === 1 ? ' tag' : ' tags');
+    return prksI18n.t('work.panel.tagCount', { count: tags.length });
 }
 
 /** The tag editor changes the tags; the rest of the line stays as painted. */

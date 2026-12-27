@@ -221,7 +221,8 @@ function openRow(event: MouseEvent, id: string): void {
         <PrksInlineMessage v-else-if="roleEmpty" class="prks-people-list__empty">
           <I18nText keypath="people.index.roleEmpty">
             <template #role><strong>{{ roleLabel(roleFilter) }}</strong></template>
-            <template #action><strong>{{ t('people.index.linkAction') }}</strong></template>
+            <template #file><strong>{{ t('work.panel.manageRelationships') }}</strong></template>
+            <template #person><strong>{{ t('people.linkFile') }}</strong></template>
           </I18nText>
         </PrksInlineMessage>
         <PrksInlineMessage v-else-if="searchMiss" class="prks-people-list__empty">{{ t('people.index.noMatch') }}</PrksInlineMessage>

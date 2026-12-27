@@ -491,6 +491,8 @@ Do not use raw `<button style="background:none;border:none">` for new UI.
 
 All controls share height, border, background, text, focus ring, disabled state, and error state. Textareas use the same border/surface/focus language but are not forced to fixed control height.
 
+Example text has one colour in every field, theme and browser: the global `::placeholder` rule (`--text-tertiary`, full opacity). Do not set it for one field.
+
 Preserve specialized EasyMDE, combobox, and segmented controls; their outer visual treatment must conform.
 
 `.prks-field__label` is `text-xs` / 600. Do not uppercase it.
@@ -520,7 +522,7 @@ Every ordinary PRKS page:
 ```text
 Page
 ├── Page Header
-│   ├── optional Back/context path
+│   ├── optional Back arrow (`.prks-nav-back`)
 │   ├── Title
 │   ├── optional summary/count (`.prks-page-summary` / `.prks-scope-line`)
 │   └── Actions
@@ -531,7 +533,6 @@ Page
 ```text
 .prks-page
 .prks-page-header
-.prks-page-header__context
 .prks-page-header__title-row
 .prks-page-title
 .prks-page-summary
@@ -607,6 +608,7 @@ Bibliographic identity precedes contextual metadata. The card reads, top to bott
 
 1. Title (`.card-title`), clamped to 2 lines; the full title stays in a `title` attribute, never truncated in data.
 2. `.work-card__meta` — stable bibliographic identity only: Author/Editor fallback credit line, then year.
+   On a Person page the card leaves that person out: `with` and the other authors, or only the year (`personWorkCredit`).
 3. `.work-card__context` — route-specific, lower-emphasis context (added/opened date, search abstract excerpt, Person credit/role). This is what `options.subtitle` renders into; it is never concatenated into `.work-card__meta`.
 4. `.work-card__badges` — Progress status, document type, file size. Status/type stay at the bottom; do not promote them above the title.
 
@@ -749,7 +751,7 @@ A PDF toolbar with no room for its controls wraps to a second row. Every control
 
 Do not add a third in-pane title row. Right-panel Details may still show the Title field for editing — that is metadata, not chrome duplication of the tile header.
 
-**Contextual Back:** The `.prks-nav-back-row--work` row is for stacked PDF-without-header navigation. In a Work 520px wide or narrower it also shows the title; a long Back label takes at most 45% of the row. In **tiled** mode, suppress it — workspace tabs and pane chrome already provide orientation. Do not remove Back from stacked PDF Works.
+**Contextual Back:** A detail page starts its title row with a back arrow (`.page-header > .prks-nav-back`): an icon link of 32 px, 44 px on a touch or narrow screen, centred on the first line of the title. Only the arrow is a link. Its tooltip and accessible name are “Back to” and the destination: the page the user came from, or the list of the record. The header content stands beside it, and a second line of the header (record kind above, counts below) starts at the title, not under the arrow. The `.prks-nav-back-row--work` row is for stacked PDF-without-header navigation. In a Work 520px wide or narrower it also shows the title; a long Back label takes at most 45% of the row. In **tiled** mode, suppress it — workspace tabs and pane chrome already provide orientation. Do not remove Back from stacked PDF Works.
 
 **PDF viewer in tiles:** Inside a tiled Work pane, the viewer must honor the pane’s height (`min-height: 0` on `.prks-pdf-viewer`). A large vendor min-height must not force Secondary panes to clip or waste chrome.
 
@@ -781,7 +783,7 @@ Research Notes remain TabContext-owned (drafts, sync, EasyMDE). Presentation onl
 | Expanded, **tiled** pane (any width) | Drawer overlay — always. Never a side strip against the Main/Secondary separator (that stole divider pointer hits and stole PDF width). The “Research notes beside PDF when narrow” preference does **not** apply in tiled mode. |
 | Expanded, narrow stacked container (&lt; ~720px) | Drawer overlay over the PDF. The Settings toggle “Research notes beside PDF when narrow” may force a sidecar on narrow **stacked** widths only (container-aware, not phone-only; never overrides tiled). A container narrower than 416px has no room for both and keeps the drawer. |
 
-A Notes pane beside a PDF is at least 280px wide; a narrower saved width becomes 280px. At that width the title with its controls and the formatting toolbar each take one line, and the counters, which need more than 320px, are hidden. The saved badge shows its text when there is room beside the title, else its dot with the text as a tooltip. The formatting toolbar never wraps: tools without room move into its More tools menu, which names each one. Bold, Italic, Concept, Argument and Preview stay out of the menu the longest. Above the on-screen keyboard the row scrolls instead.
+The collapsed Notes row shows a short save status (Saved, Saving…, Saved locally, PDF not updated, Not saved, Conflict, Offline, Read-only). The full status stays its accessible name and tooltip. A Notes pane beside a PDF is at least 280px wide; a narrower saved width becomes 280px. At that width the title with its controls and the formatting toolbar each take one line, and the counters, which need more than 320px, are hidden. The saved badge shows its text when there is room beside the title, else its dot with the text as a tooltip. The formatting toolbar never wraps: tools without room move into its More tools menu, which names each one. Bold, Italic, Concept, Argument and Preview stay out of the menu the longest. Above the on-screen keyboard the row scrolls instead.
 
 An expanded Notes pane beside a PDF has a Show notes only toggle. It covers the PDF with the editor and restores the split on the next press or on Collapse. The PDF viewer and the editor stay mounted, so the page position and the draft survive.
 
@@ -1434,6 +1436,8 @@ When the same Research Project field changes in an open draft and elsewhere, kee
 Research Projects (`#/projects`, #315) are the first sidebar item of the Research group: a Project gathers the records below it. The index uses `PrksResearchRow` with the same local search. When the list holds Projects in two or more states, a state choice group (All first) narrows it together with the search; a state that leaves the list resets the choice to All. The detail page uses the `.research-entity` section hierarchy: Overview (purpose, scope, description; Edit in the section head), Questions, Open problems and Linked records. Questions and subquestions are one nested list with Edit, Add subquestion and quiet-danger Delete on each row; a subquestion indents under a left rule. A reorder button beside the section count switches that section to Move up/down arrows on rows with siblings. After a move, focus stays on the moved row's arrows. An open problem reads "Your claim" because it is the researcher's own statement about a gap. Its evidence groups by role (Supporting, Contrary, Answers, Related). Each evidence row links to the canonical record and shows the researcher's note under it, so interpretation never reads as a property of the record. Edits are inline forms with `PrksField` and `PrksEditStatus`; a stale revision shows the conflict status and the page reloads the Project. Links and evidence are added through the shared research picker. Record pages (Concept, Position, Argument, Person, and the Work panel) show an "In Research Projects" section only when a Project references the record. Projects need a connection; offline, the route shows the shared connection-required state and record pages leave the section out.
 
 **Find in project** searches the loaded overview, questions, open problems, evidence and linked records in reading order. Results show the parent question and a matching excerpt where relevant. Selecting one replaces the list with previous, next, return and close controls at the record. Search leaves inline editors mounted and uses saved text. Jumping to a record hidden by the Linked records filter clears that filter. On narrow screens, the project title and summary span the width below the actions.
+
+In a header 36rem wide or narrower (`.prks-record-header`: Project, Concept, Position, Argument), the record name takes the full width and the actions move to the row below it. In a Project the question is the strongest text of its block (`--text-lg`, semibold) and the titles of its linked records are lighter (`--text-md`, medium). A question count includes subquestions at every level.
 
 Destructive page-header actions (Concept Delete, Argument Delete) are visually subordinate to frequent actions (View in graph, Edit, Rename, New response) via a quiet `.prks-btn--quiet-danger` treatment (transparent until hover/focus, then red) plus a small leading margin — never hidden behind a menu built solely for this, and never styled as prominently as the actions used every day. A delete that PRKS knows the server refuses, such as a Concept that a research note mentions, says so and does not ask for confirmation.
 

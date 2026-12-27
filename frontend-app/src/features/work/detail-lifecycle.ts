@@ -7,6 +7,7 @@
 import { shallowReactive } from 'vue'
 import type { RelSummaryPart } from '../../components/relSummary'
 import { workCardCreditText } from '../../components/work-card'
+import { t } from '../../i18n'
 import { describeWorkDetail } from './detail-model'
 import type { WorkMainSurfaceModel } from './main-surface'
 import {
@@ -71,8 +72,8 @@ function relSummaryParts(
   return [
     folderPart,
     credit || null,
-    peopleN != null && peopleN > 0 ? peopleN + (peopleN === 1 ? ' person' : ' people') : null,
-    tagsN != null && tagsN > 0 ? tagsN + (tagsN === 1 ? ' tag' : ' tags') : null,
+    peopleN != null && peopleN > 0 ? t('work.panel.peopleCount', { count: peopleN }) : null,
+    tagsN != null && tagsN > 0 ? t('work.panel.tagCount', { count: tagsN }) : null,
   ]
 }
 

@@ -1,4 +1,5 @@
 {
+  "backTo": "Back to {{name}}",
   "folders": {
     "title": "Folders"
   },
