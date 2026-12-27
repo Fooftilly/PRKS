@@ -179,7 +179,7 @@ class RestoreRecoveryTests(unittest.TestCase):
         dialog.get_by_text("Comes back: 1 file.").wait_for()
         dialog.get_by_role("button", name="Bring back", exact=True).press("Enter")
         dialog.get_by_text("Back in your library: 1 file.").wait_for(timeout=60000)
-        self.assertTrue(page.evaluate("() => !!document.activeElement.closest('#prks-bring-back-modal')"))
+        page.wait_for_function("() => !!document.activeElement.closest('#prks-bring-back-modal')")
         page.keyboard.press("Escape")
 
         # The open page shows it again by itself, and the other device does on its next read.

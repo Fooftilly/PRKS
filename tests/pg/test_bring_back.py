@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import time
 from typing import Any
 from unittest import mock
 
+from backend.domain.annotations import annotation_commands, materialize
+from backend.domain.identity.authorization import Capability
+from backend.domain.identity.library_scope import library_command
 from backend.domain.maintenance import bring_back, missing, tables
 from backend.domain.maintenance.archive import ArchiveRefused
 from backend.domain.maintenance.restore import RestoreFailed
@@ -16,6 +20,7 @@ from backend.domain.projects.rules import ProjectError
 from backend.domain.research import argument_commands, concept_commands, note_commands, position_commands
 from backend.domain.works import work_commands
 from backend.storage.objects import StorageKey
+from tests.pg.test_annotations import HIGHLIGHT
 from tests.pg.test_restore_round_trip import EveryTableRoundTripTests
 from tests.request_keys import test_key
 
@@ -86,16 +91,19 @@ class BringBackTests(EveryTableRoundTripTests):
         self.bring(archive.path, *gone)
 
         after = self.snapshot()
-        advanced = {"prks.research_projects", "prks.research_questions", "prks.research_project_links", "prks.passages"}
+        projects = ("prks.research_projects", "prks.research_questions", "prks.research_project_links", "prks.passages")
+        advanced = {**dict.fromkeys(projects, ("revision",)), "prks.asset_page_labels": ("revision",),
+                    "prks.assets": ("canonical_annotation_set_revision", "materialized_pdf_annotation_revision")}
         for table in tables.BACKUP_CONTENT_TABLES:
             if table in _NOT_CARRIED:
                 continue
             with self.subTest(table=table):
                 if table in advanced:
-                    at = self.columns(table).index("revision")
-                    rows, old = ([(*row[:at], *row[at + 1:]) for row in shot[table]] for shot in (after, before))
+                    counts = [self.columns(table).index(name) for name in advanced[table]]
+                    rows, old = ([tuple(cell for at, cell in enumerate(row) if at not in counts) for row in shot[table]]
+                                 for shot in (after, before))
                     self.assertEqual(sorted(rows), sorted(old))
-                    self.assertTrue(all(int(row[at]) >= started for row in after[table]))
+                    self.assertTrue(all(int(row[counts[0]]) >= started for row in after[table]))
                 else:
                     self.assertEqual(after[table], before[table])
         library = self.library_row()
@@ -215,6 +223,53 @@ class BringBackTests(EveryTableRoundTripTests):
         self.bring(archive.path, ("project", project))
         with self.assertRaises(ProjectError):
             project_commands.update(self.db, self.ctx, project, read, {"title": "Old edit"})
+
+    def test_a_drawing_from_before_the_deletion_is_not_taken_as_the_returned_pdf(self) -> None:
+        ids = self.populate()
+        work = ids["first"]
+
+        def edit(comment: str) -> dict[str, Any]:
+            now = annotation_commands.materialization(self.db, self.ctx, work)
+            assert now is not None
+            annotation_commands.save(self.db, self.ctx, work, json.dumps([{**HIGHLIGHT, "comment": comment}]),
+                                     base_set_revision=now["canonical_annotation_set_revision"])
+            return self.sql("SELECT canonical_annotation_set_revision AS revision, content_sha256 AS sha256 "
+                            "FROM prks.assets WHERE work_id = %s", (work,))[0]
+
+        def claim(drawn: dict[str, Any]) -> Any:
+            return library_command(self.db, self.ctx, Capability.EDIT_LIBRARY, lambda scope: materialize.check_claim(
+                scope, work, drawn["revision"], drawn["sha256"]))
+
+        archive = self.backup()
+        drawn = edit("Before the deletion")
+        self.assertEqual(claim(drawn), drawn["revision"])
+        work_commands.delete(self.db, self.ctx, work)
+        self.bring(archive.path, ("work", work))
+        now = edit("After the return")
+        self.assertIsInstance(claim(drawn), str)
+        self.assertEqual(claim(now), now["revision"])
+
+    def test_a_pdf_that_held_its_annotations_and_labels_still_does(self) -> None:
+        work = self.populate()["first"]
+        self.sql("UPDATE prks.assets SET materialized_pdf_annotation_revision = canonical_annotation_set_revision")
+        self.sql("UPDATE prks.asset_page_labels SET materialized_revision = revision")
+        archive = self.backup()
+        work_commands.delete(self.db, self.ctx, work)
+        self.bring(archive.path, ("work", work))
+        self.assertEqual(self.sql("SELECT materialized_pdf_annotation_revision = canonical_annotation_set_revision AS same "
+                                  "FROM prks.assets WHERE work_id = %s", (work,)), [{"same": True}])
+        self.assertEqual(self.sql("SELECT DISTINCT materialized_revision = revision AS same FROM prks.asset_page_labels"),
+                         [{"same": True}])
+
+    def test_free_space_is_needed_for_the_chosen_objects_only(self) -> None:
+        ids = self.populate()
+        folder = folder_commands.create(self.db, self.ctx, "Empty", "", None)
+        archive = self.backup()
+        folder_commands.delete(self.db, self.ctx, folder)
+        work_commands.delete(self.db, self.ctx, ids["first"])
+        with mock.patch("backend.domain.maintenance.archive.os.statvfs", return_value=mock.Mock(f_bavail=0, f_frsize=1)):
+            self.assertEqual(self.bring(archive.path, ("folder", folder)), {"folder": 1})
+            self.refuses("disk_space", archive.path, ("work", ids["first"]))
 
     def test_a_note_brings_the_concepts_and_arguments_it_links_to(self) -> None:
         ids = self.populate()

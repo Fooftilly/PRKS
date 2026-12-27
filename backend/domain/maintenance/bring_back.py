@@ -38,7 +38,7 @@ from backend.domain.identity.authorization import AccessRefused, Capability, rec
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
 from backend.domain.maintenance import missing, restore, tables
-from backend.domain.maintenance.archive import Archive, ArchiveRefused, check_schema, open_archive
+from backend.domain.maintenance.archive import Archive, ArchiveRefused, check_schema, open_archive, require_space
 from backend.domain.maintenance.connection import maintenance_connection
 from backend.domain.maintenance.restore import RestoreFailed
 from backend.domain.maintenance.staging import stage, stage_objects, staging_schema
@@ -124,10 +124,21 @@ _WORK_ASSET: LiteralString = ("JOIN {s}.assets a ON a.id = t.asset_id "
 _WORK_MANIFESTATION: LiteralString = ("JOIN {s}.manifestations m ON m.id = t.manifestation_id "
                                       "JOIN _entry e ON e.kind = 'work' AND e.added AND e.id = m.work_id")
 _PARENT = "(SELECT p.other FROM _entry p WHERE p.kind = e.kind AND p.id = t.parent_id)"
-# Nothing keeps the revision these rows had when they were deleted, and a form or a queued change can still name it.
-# Edits count by one, so none has reached the milliseconds of now.
-_FRESH_REVISION: LiteralString = "greatest(t.revision + 1, floor(extract(epoch FROM now()) * 1000)::bigint)"
-_NEXT_REVISION: Mapping[str, LiteralString] = {"revision": _FRESH_REVISION}
+
+
+def _fresh(count: LiteralString) -> LiteralString:
+    # Nothing keeps the count these rows had when they were deleted, and a form, a queued change or an open PDF
+    # can still name it. Edits count by one, so none has reached the milliseconds of now.
+    return "greatest(t." + count + " + 1, floor(extract(epoch FROM now()) * 1000)::bigint)"
+
+
+def _fresh_pair(count: LiteralString, written: LiteralString) -> Mapping[str, LiteralString]:
+    """``count`` and the count the stored PDF holds, which stays equal to it or behind it."""
+    return {count: _fresh(count),
+            written: "CASE WHEN t." + written + " = t." + count + " THEN " + _fresh(count) + " ELSE t." + written + " END"}
+
+
+_NEXT_REVISION: Mapping[str, LiteralString] = {"revision": _fresh("revision")}
 # The backup's remote images (``t``) that the text or the cover of an added entry shows.
 _USED_IMAGE: LiteralString = """
 WHERE EXISTS (SELECT 1 FROM {s}.work_notes n WHERE n.work_id = ANY (%(added)s) AND strpos(n.body, t.source_url) > 0)
@@ -142,7 +153,9 @@ WHERE EXISTS (SELECT 1 FROM {s}.work_notes n WHERE n.work_id = ANY (%(added)s) A
 _ROWS: tuple[_Copy, ...] = (
     _own("prks.works", "work", changed={"citation_style": _KEEPS_STYLE}),
     _own("prks.manifestations", "work", "work_id"),
-    _own("prks.assets", "work", "work_id", {"derived_from_asset_id": _KNOWN_ASSET}),
+    _own("prks.assets", "work", "work_id", {
+        "derived_from_asset_id": _KNOWN_ASSET,
+        **_fresh_pair("canonical_annotation_set_revision", "materialized_pdf_annotation_revision")}),
     _own("prks.manifestation_relations", "work", "work_id"),
     _Copy("prks.manifestation_identifiers", _WORK_MANIFESTATION, {}),
     _own("prks.work_notes", "work", "work_id"),
@@ -231,7 +244,7 @@ _ROWS: tuple[_Copy, ...] = (
           + row_number() OVER (PARTITION BY a.other ORDER BY t.order_index) END
     """}, link=True),
     _own("prks.annotations", "work", "work_id"),
-    _Copy("prks.asset_page_labels", _WORK_ASSET, {}),
+    _Copy("prks.asset_page_labels", _WORK_ASSET, _fresh_pair("revision", "materialized_revision")),
     _own("prks.research_projects", "project", changed=_NEXT_REVISION),
     _own("prks.research_questions", "project", "project_id", _NEXT_REVISION),
     _own("prks.passages", "work", "work_id", _NEXT_REVISION),
@@ -424,7 +437,7 @@ def bring_back(db: Database, ctx: RequestContext, storage: StorageBackend, path:
                                    ctx.session_id if ctx.step_up else None)
         lease = restore.Lease(side, run_id, lease_seconds)
         try:
-            with open_archive(path, staging_dir=staging_dir, renew=lease.tick, hash_members=False) as archive:
+            with open_archive(path, staging_dir=None, renew=lease.tick, hash_members=False) as archive:
                 check_schema(conn, archive)
                 _same_library(archive, library_id)
                 compare = missing.compare(archive)
@@ -434,6 +447,8 @@ def bring_back(db: Database, ctx: RequestContext, storage: StorageBackend, path:
                 plan = library_query(db, ctx, lambda scope: compare(scope).plan(chosen),
                                      capability=Capability.ADMIN_LIBRARY)
                 objects = _objects(conn, schema, plan)
+                if objects:
+                    require_space(staging_dir, sum(archive.objects[key].size for key in objects))
                 stage_objects(conn, archive, run_id, library_id, storage, lease.tick, objects)
                 columns = {table: [column.name for column in tables.exported_columns(conn, table)]
                            for table in tables.BACKUP_CONTENT_TABLES}
