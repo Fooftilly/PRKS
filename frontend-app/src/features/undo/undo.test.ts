@@ -19,7 +19,10 @@ const NAMES = [
   'prksRepaintAfterUndo', 'prksShowChange', 'prksValueBeforeChange',
 ]
 
+interface Write { holds: (rows: readonly Row[]) => boolean; order?: unknown; ordinary?: boolean }
+
 let rows: Row[]
+let beforeWrite: (how: Write) => Promise<void>
 let writes: unknown[][]
 let marked: number
 let places: unknown[]
@@ -55,6 +58,7 @@ function answer(op: string, work: string, value: string, revision: number, chang
 beforeEach(() => {
   rows = []
   writes = []
+  beforeWrite = async () => undefined
   marked = 0
   places = []
   listeners = new Set()
@@ -62,7 +66,14 @@ beforeEach(() => {
   let next = 0
   target.prksSync = {
     store: {
-      asUndo: (write: () => unknown, order?: unknown) => { marked += 1; places.push(order); return write() },
+      asUndo: (write: () => unknown, how: Write) => {
+        if (!how.ordinary) marked += 1
+        places.push(how.order)
+        return beforeWrite(how).then(() => {
+          if (!how.holds(rows)) throw Object.assign(new Error('superseded'), { prksLocalStoreCode: 'superseded' })
+          return write()
+        })
+      },
       saveWorkMetadataFields: async (id: string, values: unknown, observed: unknown) => {
         writes.push([id, values, observed])
         next += 1
@@ -188,6 +199,33 @@ it('brings an earlier waiting change back on the base it was made on', async () 
   expect(marked).toBe(0)
 })
 
+it('brings back as an ordinary change what the last change took out of the queue', async () => {
+  showChange({ text: 'one', steps: [{ ...status('A', 'Planned', 'Paused', 3), waiting: true, saved: [] }] })
+  await undoLast()
+  expect(writes).toEqual([['A', { status: 'Planned' }, { status: { value: 'Paused', revision: 3 } }]])
+  expect(marked).toBe(0)
+})
+
+it('leaves a change that another tab puts in the queue while the undo reads', async () => {
+  rows = [statusRow('own', 'A', 'Planned')]
+  fields.set('A', { value: 'Paused', revision: 3 })
+  showChange({ text: 'one', steps: [saved('own', 'A', 'Paused', 'Planned')] })
+  beforeWrite = async () => { rows = [statusRow('newer', 'A', 'Completed')] }
+  await undoLast()
+  expect(writes).toEqual([])
+  expect(message.text).toBe('1 item was changed somewhere else and stays as it is')
+})
+
+it('stops waiting for a change that another tab took out of the queue', async () => {
+  vi.useFakeTimers()
+  showChange({ text: 'one', steps: [saved('own', 'A', 'Paused', 'Planned')] })
+  const undone = undoLast()
+  await vi.advanceTimersByTimeAsync(3_000)
+  await undone
+  expect(writes).toEqual([])
+  expect(message.text).toBe('1 item was changed somewhere else and stays as it is')
+})
+
 it('can still undo the last change after many other changes were saved', async () => {
   showChange({ text: 'one', steps: [saved('own', 'A', 'Paused', 'Planned')] })
   emit(answer('own', 'A', 'Planned', 6))
@@ -297,8 +335,8 @@ it('paints the pages again when the server has the whole undo', async () => {
 })
 
 describe('a file that comes back to a playlist', () => {
-  const back = (order?: unknown) => ({
-    acknowledged: { server_revision: 9 },
+  const back = (order?: unknown, changed = true) => ({
+    acknowledged: { server_revision: 9, changed },
     op: { ...row('back', 'SET_WORK_PLAYLIST', 'B', { playlist_id: 'P' }), local_context: { undo: true, order } },
   })
   const placed = vi.fn()
@@ -326,6 +364,12 @@ describe('a file that comes back to a playlist', () => {
   it('is moved only by the tab that sent the undo', async () => {
     emit({ relayed: back(['A', 'B', 'C']) })
     emit(back())
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(placed).not.toHaveBeenCalled()
+  })
+
+  it('keeps the place that another device gave it', async () => {
+    emit(back(['A', 'B', 'C'], false))
     await new Promise((resolve) => setTimeout(resolve))
     expect(placed).not.toHaveBeenCalled()
   })

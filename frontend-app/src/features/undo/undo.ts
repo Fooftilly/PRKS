@@ -18,6 +18,8 @@ export interface Change {
 const SAVE_WAIT_MS = 10_000
 /** The answer can come between two looks at the queue. */
 const RETRY_MS = 500
+/** A change that left the queue without an answer for longer than this was taken out by another tab. */
+const ANSWER_WAIT_MS = 2_000
 
 const state = reactive({
   /** Moves with each message, also with an equal text. */
@@ -98,8 +100,16 @@ export function canUndo(): boolean {
   return last !== null && !state.busy
 }
 
-function isBusyScope(error: unknown): boolean {
-  return (error as { prksLocalStoreCode?: unknown } | null)?.prksLocalStoreCode === 'scope_busy'
+/** The queue moved on since it was read: a change is being sent, or another tab replaced it. */
+function queueMoved(error: unknown): boolean {
+  const code = (error as { prksLocalStoreCode?: unknown } | null)?.prksLocalStoreCode
+  return code === 'scope_busy' || code === 'superseded'
+}
+
+/** The queue holds the same change of this scope as `operations`, or none as there. */
+function sameQueue(scope: ChangeScope, operations: readonly QueuedOperation[]): (now: readonly QueuedOperation[]) => boolean {
+  const read = queuedChange(scope, operations)?.op.op_id
+  return (now) => queuedChange(scope, now)?.op.op_id === read
 }
 
 /** Resolves with the next answer of the server to any change, or after `ms`. */
@@ -169,27 +179,41 @@ async function overtaken(step: Step, base: Observed, operations: readonly Queued
 
 type Outcome = 'done' | 'kept' | 'busy' | 'unavailable'
 
+/** What comes back is a change that the user made and that never reached the server. */
+function neverSent(step: Step, observed: Observed): boolean {
+  if (!step.waiting || sameValue(observed.value, step.before)) return false
+  // Without an operation the change only took the waiting one out of the queue.
+  return !step.op || !sameValue(observed.value, step.after)
+}
+
 async function undoStep(step: Step, first: readonly QueuedOperation[], deadline: number): Promise<Outcome> {
   let operations = first
+  let gone = 0
   for (;;) {
     const base = await baseOf(step, operations)
     if (base === 'kept' || base === 'unavailable') return base
+    if (base === 'wait' && !operations.some((op) => op.op_id === step.op)) {
+      gone ||= Date.now()
+      if (Date.now() - gone >= ANSWER_WAIT_MS) return 'kept'
+    }
     const made = base === 'wait' ? base : await overtaken(step, base, operations)
     if (base !== 'wait' && made !== 'wait') {
+      const holds = sameQueue(step, operations)
       try {
         if (made !== null && !step.waiting) {
           // Asking for the server's own value only takes the waiting change out of the queue.
-          await writeBack({ ...step, before: base.value }, base)
+          await writeBack({ ...step, before: base.value }, base, { holds })
           return 'kept'
         }
-        const written = await writeBack(step, made === null ? base : { ...base, revision: made }, placeIn(step))
+        const written = await writeBack(step, made === null ? base : { ...base, revision: made },
+          { holds, order: placeIn(step), ordinary: neverSent(step, base) })
         for (const row of Array.isArray(written) ? written : [written]) {
           const id = (row as { op_id?: unknown } | null | undefined)?.op_id
           if (typeof id === 'string') sent.add(id)
         }
         return 'done'
       } catch (error) {
-        if (!isBusyScope(error)) throw error
+        if (!queueMoved(error)) throw error
       }
     }
     if (deadline <= Date.now()) return 'busy'
@@ -233,7 +257,7 @@ async function restoreOrder(op: QueuedOperation): Promise<void> {
     if (!now.includes(op.entity_id)) return
     const wanted = putBack(now, op.entity_id, order.map(String))
     if (sameValue(now, wanted)) return
-    await writeBack({ ...scope, before: wanted, after: now }, observed)
+    await writeBack({ ...scope, before: wanted, after: now }, observed, { holds: sameQueue(scope, operations) })
     window.prksSync?.changed?.()
     window.prksRepaintAfterUndo?.()
   } catch {
@@ -311,7 +335,8 @@ function onSyncEvent(event: unknown): void {
     // A page that read the server and then the queue, with the answer between the two, still shows the value before the undo.
     if (sent.delete(answer.op.op_id) && !sent.size) window.prksRepaintAfterUndo?.()
   }
-  if (heard?.acknowledged && heard.op?.operation === 'SET_WORK_PLAYLIST') void restoreOrder(heard.op)
+  // A file that was there already has the place that another device gave it.
+  if (heard?.acknowledged?.changed === true && heard.op?.operation === 'SET_WORK_PLAYLIST') void restoreOrder(heard.op)
   const refused = heard?.undoRefused
   if (!refused || !sent.delete(String(refused.op_id))) return
   kept += 1

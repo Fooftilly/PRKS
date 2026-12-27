@@ -485,7 +485,7 @@ interface PrksClassicGlobals {
       /** Changes kept for review after the Library was restored: never sent, kept until the user discards them. */
       listRestored?: () => Promise<unknown>
       /** Changes that `write` starts at once are undos: a refused one is dropped. */
-      asUndo?: <T>(write: () => T, order?: readonly string[]) => T
+      asUndo?: <T>(write: () => T, how: import('./src/features/undo/families').UndoWrite) => T
       saveWorkMetadataFields?: (workId: string, changes: object, base: object) => Promise<unknown>
       coalesceWorkTag?: (
         workId: string, tagId: string, present: boolean, baseState: boolean, baseRevision: number, tag?: unknown,
