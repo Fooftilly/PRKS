@@ -501,6 +501,11 @@ class AppShellAndNavigationTests(_BrowserE2E):
             self.assertEqual(len(grid[part]), 1, grid)
         self.assertLessEqual(grid["overflow"], 0, grid)
 
+        page.evaluate("h => { prksNavigate(h); }", "#/people?role=Editor")
+        current = page.locator("#sidebar .nav-link--sub[aria-current='page']")
+        current.wait_for()
+        self.assertEqual(current.evaluate("link => getComputedStyle(link).fontWeight"), "600")
+
     def test_navigation_is_one_dark_surface_at_every_width(self):
         _server, page, _collector = self._start_app()
         page.emulate_media(color_scheme="light")

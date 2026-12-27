@@ -651,6 +651,9 @@ const newPerson = root.PRKS_PALETTE_COMMANDS.filter(function (c) {
 assert('people label beats keyword', root.prksPaletteScoreCommand(peopleCmd, 'people') > root.prksPaletteScoreCommand(newPerson, 'people'));
 const rankedNew = root.prksPaletteFilterCommands('new per', { scope: 'all' });
 assert('new per → New Person first', rankedNew[0] && rankedNew[0].id === 'new-person');
+assertEq('the full page title finds its command', ['research projects', 'research graph'].map(function (q) {
+    return (root.prksPaletteFilterCommands(q, { scope: 'all' })[0] || {}).id;
+}).join(' '), 'navigate-projects navigate-research-graph');
 
 root.prksOpenCommandPalette({ scope: 'all' });
 assert('open first active', root.prksCommandPaletteIsOpen() && root.prksCommandPaletteGetActiveIndex() === 0);

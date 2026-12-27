@@ -3488,18 +3488,18 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     color: var(--text-primary);
 }
 
-.nav-link.active,
-.nav-link[aria-current="page"] {
-    background-color: var(--surface-selected);
-    color: var(--text-primary);
-    font-weight: 600;
-}
-
 .nav-link.nav-link--sub {
     padding-left: 16px;
     font-size: var(--text-xs);
     font-weight: 450;
     margin-bottom: 1px;
+}
+
+.nav-link.active,
+.nav-link[aria-current="page"] {
+    background-color: var(--surface-selected);
+    color: var(--text-primary);
+    font-weight: 600;
 }
 
 .nav-disclosure {
