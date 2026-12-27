@@ -44,6 +44,16 @@ BEGIN ATOMIC
   SELECT '''' || replace(replace(f, '\', '\\'), '''', '''''') || ''':*';
 END;
 
+-- One query token in each spelling of its "đ" (§8.3). Every token chooses its
+-- own spelling, so "Đurić Đukić" also finds "Djuric Dukic".
+CREATE FUNCTION prks.tsquery_word(t text) RETURNS text
+  LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+BEGIN ATOMIC
+  SELECT CASE WHEN strpos(prks.search_fold(t), 'đ') > 0
+              THEN '(' || prks.tsquery_prefix(prks.search_fold(t)) || ' | ' || prks.tsquery_prefix(prks.search_dj(t)) || ')'
+              ELSE prks.tsquery_prefix(prks.search_fold(t)) END;
+END;
+
 -- A LIKE needle's literal text: `\`, `%` and `_` escaped for ESCAPE '\'.
 -- Applied after normalization, so a character that folds into one of them
 -- stays literal (§8.3).

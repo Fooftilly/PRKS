@@ -51,8 +51,8 @@ function prksFolderChoices(rows, excluded) {
         for (const item of choices) {
             if (prksKeyIs(item.name, query)) groups[prksSameSpelling(item.title, raw) ? 0 : 1].push(item);
             else if (prksKeyStarts(item.name, query)) groups[2].push(item);
-            else if (prksKeyHas(item.name, query)) groups[3].push(item);
-            else if (prksKeyHas(item.ancestor, query) || prksKeyHas(item.ancestor + ' → ' + item.name, query)) groups[4].push(item);
+            else if (prksNameMatches(item.name, query)) groups[3].push(item);
+            else if (prksNameMatches(item.ancestor + ' → ' + item.name, query)) groups[4].push(item);
         }
         return groups.flat().slice(0, limit);
     };

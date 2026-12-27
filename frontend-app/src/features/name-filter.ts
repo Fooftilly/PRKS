@@ -39,6 +39,11 @@ export function nameHasWords(name: string, query: string): boolean {
   return window.prksNameHasWords(name, query)
 }
 
+/** Whether a filter finds a name (or its key): as typed, or with the words in another order. */
+export function nameMatches(name: string, query: string): boolean {
+  return window.prksNameMatches(name, query)
+}
+
 /** The rows with a name close to the one typed, nearest first. */
 export function similarNames<T>(rows: readonly T[], query: string, namesOf: (row: T) => readonly string[]): T[] {
   return window.prksSimilarNames(rows, query, namesOf)
@@ -61,7 +66,7 @@ export function indexName(name: string, aliases: readonly string[]) {
 export function nameRank(nameKey: string, needle: string): number {
   if (keyIs(nameKey, needle)) return 0
   if (keyStarts(nameKey, needle)) return 1
-  return keyHas(nameKey, needle) ? 2 : 3
+  return nameMatches(nameKey, needle) ? 2 : 3
 }
 
 /** Match the loaded directory in server order. Explain hits on alternate spellings. */

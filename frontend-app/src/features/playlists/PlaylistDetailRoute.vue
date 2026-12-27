@@ -7,7 +7,7 @@ import type { EditStatus } from '../../components/edit-status'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import { useFocusHold } from '../../components/focusHold'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
-import { keyHas, keyIs, nameFilterKey, spelledFirst } from '../name-filter'
+import { keyIs, nameFilterKey, nameMatches, spelledFirst } from '../name-filter'
 import PrksField from '../../components/PrksField.vue'
 import PrksIconButton from '../../components/PrksIconButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
@@ -77,8 +77,8 @@ const matchingChoices = computed(() => {
   const details: PlaylistVideoChoice[] = []
   for (const { choice, title, channel } of indexedChoices.value) {
     if (keyIs(title, query)) exact.push(choice)
-    else if (keyHas(title, query)) titles.push(choice)
-    else if (keyHas(channel, query)) details.push(choice)
+    else if (nameMatches(title, query)) titles.push(choice)
+    else if (nameMatches(channel, query)) details.push(choice)
   }
   return [...spelledFirst(exact, addQuery.value, choice => workTitleText(choice.title)), ...titles, ...details].slice(0, 30)
 })
@@ -152,7 +152,7 @@ const visibleItems = computed(() => {
   const needle = videoNeedle.value
   const rows = (playlist.value?.items ?? []).map((item, index) => ({ item, index }))
   return needle ? rows.filter(({ item }) =>
-    keyHas(nameFilterKey(workTitleText(item.title)), needle) || keyHas(nameFilterKey(item.subtitle), needle),
+    nameMatches(workTitleText(item.title), needle) || nameMatches(item.subtitle, needle),
   ) : rows
 })
 

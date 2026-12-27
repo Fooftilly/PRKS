@@ -1,4 +1,4 @@
-import { keyHas, keyIs, keyStarts, nameDistance, nameFilterKey, nameHasWords, sameSpelling, similarNames } from '../../name-filter'
+import { keyHas, keyIs, keyStarts, nameDistance, nameFilterKey, nameMatches, sameSpelling, similarNames } from '../../name-filter'
 
 const SIMILAR_LIMIT = 5
 /** The tiers whose names can differ from the typed one in accents alone. */
@@ -65,7 +65,7 @@ function rankTiers<T>(
     else if (distance(item) === 1) tiers[5].push(item)
     else if (keyStarts(name, key)) tiers[6].push(item)
     else if (keyHas(name, key)) tiers[7].push(item)
-    else if ([name, ...aliasesOf(item)].some(text => keyHas(nameFilterKey(text), key) || nameHasWords(text, query))) tiers[8].push(item)
+    else if ([name, ...aliasesOf(item)].some(text => nameMatches(text, query))) tiers[8].push(item)
     else tiers[9].push(item)
   }
   return tiers

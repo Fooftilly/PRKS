@@ -2,7 +2,7 @@
 import { computed, nextTick, ref, shallowRef } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
-import { keyHas, nameFilterKey, spelledFirst } from '../name-filter'
+import { nameFilterKey, nameMatches, spelledFirst } from '../name-filter'
 import { projectEditorDomId } from './view'
 import { t } from '../../i18n'
 
@@ -30,7 +30,7 @@ const rows = shallowRef<Choice[]>([])
 const results = computed(() => {
   if (!term.value.trim()) return rows.value
   const needle = nameFilterKey(term.value)
-  const matches = rows.value.filter((row) => keyHas(nameFilterKey(row.label + ' ' + (row.detail ?? '')), needle))
+  const matches = rows.value.filter((row) => nameMatches(row.label + ' ' + (row.detail ?? ''), needle))
   return spelledFirst(matches, term.value, (row) => row.label)
 })
 // One live region stays mounted while the list is open: a region inserted

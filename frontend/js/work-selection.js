@@ -738,7 +738,7 @@
     function nameRank(name, query) {
         if (root.prksKeyIs(name, query)) return 0;
         if (root.prksKeyStarts(name, query)) return 1;
-        return root.prksKeyHas(name, query) ? 2 : 3;
+        return root.prksNameMatches(name, query) ? 2 : 3;
     }
 
     function choiceSearch(folders) {
@@ -807,7 +807,7 @@
                     }
                 }
                 if (choice.detail && choice.detail.textContent !== hint) choice.detail.textContent = hint;
-                const shown = selectedOnly ? input.checked : !query || (!unfile && (rank < 3 || root.prksKeyHas(path, query)));
+                const shown = selectedOnly ? input.checked : !query || (!unfile && (rank < 3 || root.prksNameMatches(path, query)));
                 label.hidden = !shown;
                 // A hidden destination must never remain actionable.
                 if (folders && !shown) input.checked = false;

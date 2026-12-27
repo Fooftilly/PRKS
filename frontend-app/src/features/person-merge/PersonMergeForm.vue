@@ -29,7 +29,7 @@ import {
 } from '../../api/person-merge'
 import { setFieldValue, fieldValue } from '../create-forms/dom'
 import { useInlineCombobox } from '../create-forms/new-file/combobox'
-import { keyHas, keyIs, keyStarts, nameFilterKey, nameHasWords, sameSpelling } from '../name-filter'
+import { keyIs, keyStarts, nameFilterKey, nameMatches, sameSpelling } from '../name-filter'
 import {
   fieldLabel,
   mergeRefusalMessage,
@@ -116,8 +116,7 @@ function renderTargets(): void {
     else if (keyIs(name, needle)) exact.push(row)
     else if (alternates.some(alias => keyIs(alias, needle))) aliases.push(row)
     else if (keyStarts(name, needle)) prefixes.push(row)
-    else if (keyHas(name, needle) || alternates.some(alias => keyHas(alias, needle)) || id.includes(idQuery)
-      || [personName(row), ...(row.aliases || '').split(',')].some(text => nameHasWords(text, query))) others.push(row)
+    else if ([name, ...alternates].some(text => nameMatches(text, needle)) || id.includes(idQuery)) others.push(row)
   }
   targetRows.value = spelled.concat(exact, aliases, prefixes, others).slice(0, 50)
     .map((row) => ({ key: row.id, label: personName(row) || row.id, detail: personDetail(row) }))

@@ -961,7 +961,8 @@ would otherwise fail the command that saved it. The full text stays in
   The indexed side stores both: `prks.search_words` adds the "dj" spelling of
   each word with a "đ", for `doc` and `text_norm`; `prks.search_spellings`
   adds a second line, for `title_norm`, `people_norm` and the publisher and
-  author filters. A query with a "đ" searches both spellings. "Djordje" and
+  author filters. In a query each word with a "đ" searches both
+  spellings on its own (`prks.tsquery_word`). "Djordje" and
   "Dorde" therefore find "Đorđe", and "Đorđe" finds "Djordje". A text
   without these letters is indexed and found as before. The in-page filters
   compare the same way (`tests/pg/test_name_filter_key.py`).

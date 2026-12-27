@@ -87,22 +87,21 @@ WITH terms AS (
 ),
 q AS (
   SELECT to_tsquery('prks.prks_search'::regconfig,
-                    string_agg(prks.tsquery_prefix(prks.search_fold(t)), ' & ' ORDER BY i)
-                    || CASE WHEN bool_or(prks.search_dj(t) <> prks.search_fold(t))
-                            THEN ' | ' || string_agg(prks.tsquery_prefix(prks.search_dj(t)), ' & ' ORDER BY i)
-                            ELSE '' END) AS query
+                    string_agg(prks.tsquery_word(t), ' & ' ORDER BY i)) AS query
   FROM terms
 ),
--- One row for each spelling of the query: "đ" as "d" and as "dj" (§8.3).
--- UNION leaves one row for a query without it.
+-- `p` and `dj` hold the two spellings of each token (§8.3). A row for each
+-- spelling of the first token: UNION leaves one for a token without a "đ".
+patterns AS (
+  SELECT array_agg('%%' || prks.like_escape(n) || '%%' ORDER BY i) AS p,
+         array_agg('%%' || prks.like_escape(d) || '%%' ORDER BY i) AS dj
+  FROM (SELECT prks.search_token(t) AS n, prks.search_token(prks.search_dj(t)) AS d, i FROM terms) cleaned
+  WHERE n <> ''
+),
 needles AS (
-  SELECT array_agg('%%' || prks.like_escape(n) || '%%' ORDER BY i) AS p
-  FROM (SELECT prks.search_token(t) AS n, i FROM terms) cleaned
-  WHERE n <> ''
+  SELECT p[1] AS first, p, dj FROM patterns
   UNION
-  SELECT array_agg('%%' || prks.like_escape(n) || '%%' ORDER BY i)
-  FROM (SELECT prks.search_token(prks.search_dj(t)) AS n, i FROM terms) cleaned
-  WHERE n <> ''
+  SELECT dj[1], p, dj FROM patterns
 ),
 phrase AS (
   SELECT '%%' || prks.like_escape(prks.search_norm(spelling)) || '%%' AS p
@@ -118,14 +117,17 @@ found AS (
   FROM derived.work_search s, q
   WHERE s.library_id = %(library_id)s AND s.doc @@ q.query
   UNION
-  -- The first needle is the trigram index condition; LIKE ALL checks them all.
+  -- The first needle is the trigram index condition; the rest checks them all.
   SELECT s.work_id
   FROM derived.work_search s
   CROSS JOIN needles
   JOIN prks.works w ON w.library_id = s.library_id AND w.id = s.work_id
   JOIN prks.manifestations m ON m.library_id = w.library_id AND m.id = w.primary_manifestation_id
   WHERE s.library_id = %(library_id)s AND w.library_id = %(library_id)s
-    AND s.text_norm LIKE needles.p[1] AND s.text_norm LIKE ALL (needles.p)
+    AND s.text_norm LIKE needles.first
+    AND (s.text_norm LIKE ALL (needles.p) OR (needles.p <> needles.dj AND NOT EXISTS (
+      SELECT 1 FROM unnest(needles.p, needles.dj) AS spelled(d, dj)
+      WHERE s.text_norm NOT LIKE spelled.d AND s.text_norm NOT LIKE spelled.dj)))
   UNION
   SELECT s.work_id
   FROM derived.work_search s, phrase
@@ -134,8 +136,7 @@ found AS (
 -- Each token on its own: its prefix query and its substring needle.
 token AS (
   SELECT i,
-         to_tsquery('prks.prks_search'::regconfig,
-                    prks.tsquery_prefix(prks.search_fold(t)) || ' | ' || prks.tsquery_prefix(prks.search_dj(t))) AS tq,
+         to_tsquery('prks.prks_search'::regconfig, prks.tsquery_word(t)) AS tq,
          CASE WHEN prks.search_token(t) <> ''
               THEN ARRAY['%%' || prks.like_escape(prks.search_token(t)) || '%%',
                          '%%' || prks.like_escape(prks.search_token(prks.search_dj(t))) || '%%'] END AS needle

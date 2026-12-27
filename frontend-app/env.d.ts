@@ -65,6 +65,7 @@ interface PrksClassicGlobals {
   prksKeyIs: (key: string, needle: string) => boolean
   prksSameSpelling: (a: string, b: string) => boolean
   prksNameHasWords: (name: string, query: string) => boolean
+  prksNameMatches: (name: string, query: string) => boolean
   prksNameDistance: (name: string, query: string) => number
   prksSimilarNames: <T>(rows: readonly T[], query: string, namesOf: (row: T) => readonly string[]) => T[]
   prksGenerateEntityId: (prefix: string, uuid: () => string) => string

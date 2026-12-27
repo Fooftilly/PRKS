@@ -77,6 +77,12 @@
       "strict": true,
       "volatility": "i"
     },
+    "prks.tsquery_word(text)": {
+      "definition": "CREATE OR REPLACE FUNCTION prks.tsquery_word(t text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT\n         CASE\n             WHEN (strpos(prks.search_fold(t), 'đ'::text) > 0) THEN (((('('::text || prks.tsquery_prefix(prks.search_fold(t))) || ' | '::text) || prks.tsquery_prefix(prks.search_dj(t))) || ')'::text)\n             ELSE prks.tsquery_prefix(prks.search_fold(t))\n         END AS tsquery_prefix;\nEND\n",
+      "parallel": "s",
+      "strict": true,
+      "volatility": "i"
+    },
     "prks.work_search_doc(text,text,text,text,text)": {
       "definition": "CREATE OR REPLACE FUNCTION prks.work_search_doc(title text, people text, author_text text, abstract text, notes text)\n RETURNS tsvector\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT (((setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(\"left\"(title, 50000))), 'A'::\"char\") || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(\"left\"(((people || ' '::text) || author_text), 50000))), 'B'::\"char\")) || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(\"left\"(abstract, 50000))), 'C'::\"char\")) || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(\"left\"(notes, 50000))), 'D'::\"char\"));\nEND\n",
       "parallel": "s",

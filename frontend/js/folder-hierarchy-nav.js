@@ -265,8 +265,8 @@
     function filterMatchRank(titleLower, pathLower, q) {
         if (root.prksKeyIs(titleLower, q)) return 0;
         if (root.prksKeyStarts(titleLower, q)) return 1;
-        if (root.prksKeyHas(titleLower, q)) return 2;
-        if (root.prksKeyHas(pathLower, q)) return 3;
+        if (root.prksNameMatches(titleLower, q)) return 2;
+        if (root.prksNameMatches(pathLower, q)) return 3;
         return 4;
     }
 

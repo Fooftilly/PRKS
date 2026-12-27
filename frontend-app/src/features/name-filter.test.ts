@@ -1,6 +1,6 @@
 import '../../../frontend/js/research-links.js'
 import { describe, expect, it } from 'vitest'
-import { filterNames, indexName, keyHas, keyIs, keyStarts, nameDistance, nameFilterKey, nameHasWords, similarNames } from './name-filter'
+import { filterNames, indexName, keyHas, keyIs, keyStarts, nameDistance, nameFilterKey, nameHasWords, nameMatches, similarNames } from './name-filter'
 
 describe('nameDistance', () => {
   it.each([
@@ -86,5 +86,17 @@ describe('nameHasWords', () => {
   it('takes one letter as an initial', () => {
     expect(nameHasWords('Ada Lovelace', 'Lovelace, A.')).toBe(true)
     expect(nameHasWords('Immanuel Kant', 'E. K.')).toBe(false)
+  })
+})
+
+describe('nameMatches', () => {
+  it.each([
+    ['Svest i jezik', 'jezik svest', true],
+    ['Svest i jezik', 'vest i', true],
+    ['Свест и језик', 'jezik, svest', true],
+    ['Svest i jezik', 'jezik misao', false],
+  ])('%s with %s: %s', (name, query, found) => {
+    expect(nameMatches(name, query)).toBe(found)
+    expect(nameMatches(nameFilterKey(name), nameFilterKey(query))).toBe(found)
   })
 })

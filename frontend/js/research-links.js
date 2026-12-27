@@ -127,6 +127,11 @@
         });
     }
 
+    /** Whether a filter finds a name (or its key): as typed, or with the words in another order. */
+    function nameMatches(name, query) {
+        return keyHas(nameFilterKey(name), nameFilterKey(query)) || nameHasWords(name, query);
+    }
+
     /* Letters added, left out, changed or swapped with the next one, up to `limit`; else Infinity. */
     function lettersApart(a, b, limit) {
         if (Math.abs(a.length - b.length) > limit) return Infinity;
@@ -557,6 +562,7 @@
         prksSameSpelling: sameSpelling,
         prksSpelledFirst: spelledFirst,
         prksNameHasWords: nameHasWords,
+        prksNameMatches: nameMatches,
         prksNameDistance: nameDistance,
         prksSimilarNames: similarNames,
         prksParseResearchMarkup: parseResearchMarkup,

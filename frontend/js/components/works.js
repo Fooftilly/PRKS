@@ -1176,7 +1176,7 @@ function prksRankNameMatches(rows, query, limit, nameOf, haystackOf) {
         let tier = 3;
         if (prksKeyIs(name, key)) tier = prksSameSpelling(nameOf(row), query) ? 0 : 1;
         else if (prksKeyStarts(name, key)) tier = 2;
-        else if (!prksKeyHas(name, key) && !(haystackOf && haystackOf(row).some((text) => prksKeyHas(prksNameFilterKey(text), key)))) continue;
+        else if (!prksNameMatches(name, key) && !(haystackOf && haystackOf(row).some((text) => prksNameMatches(text, key)))) continue;
         if (tiers[tier].length < limit) tiers[tier].push(row);
         if (tiers[0].length === limit) break;
     }

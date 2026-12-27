@@ -6743,7 +6743,7 @@ function personMatchesComboboxQuery(p, q) {
     const key = prksNameFilterKey(q || '');
     if (!key) return true;
     const has = (value) => prksKeyHas(prksNameFilterKey(String(value || '')), key);
-    const named = (value) => has(value) || prksNameHasWords(value, q);
+    const named = (value) => prksNameMatches(String(value || ''), key);
     return (
         named(`${p.first_name || ''} ${p.last_name || ''}`) ||
         String(p.aliases || '').split(',').some(named) ||
@@ -6858,7 +6858,7 @@ function initSearchableCombobox(inputId, resultsId, hiddenId, type, comboboxOpti
                 if (excludePersonIds?.has(String(item.id)) || !personMatchesComboboxQuery(item, val)) continue;
             } else {
                 if (type === 'work' && hostWorkId && String(item.id) === hostWorkId) continue;
-                if (!prksKeyHas(prksNameFilterKey(item.title || ''), val)) continue;
+                if (!prksNameMatches(item.title || '', val)) continue;
             }
             filtered.push(item);
             if (limit && filtered.length >= limit) break;

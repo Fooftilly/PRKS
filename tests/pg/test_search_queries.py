@@ -101,6 +101,12 @@ class VectorTests(SearchQueryTestCase):
         self.assertEqual(set(self.found("dorde")), {latin, cyrillic, noted})
         self.assertEqual(set(self.found("djordje")), {latin, cyrillic, plain, noted})
         self.assertEqual(set(self.found("ordj")), {latin, cyrillic, plain, noted})
+        mixed = add("Djuric Dukic")
+        noted_mixed = add("Zapis", text_content="Nadjurić i podukić")
+        for query in ("Đurić Đukić", "đurić dukić"):
+            self.assertEqual(set(self.found(query)), {mixed, noted_mixed})
+        self.assertEqual(self.found("nađurić đukić"), [noted_mixed])
+        self.assertEqual(self.found("nađurić ođukić ađukić"), [])
         self.assertEqual(self.found("adjust"), [english])
         self.assertEqual(self.found("adust"), [])
 

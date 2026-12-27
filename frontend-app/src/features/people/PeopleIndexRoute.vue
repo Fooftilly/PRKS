@@ -5,7 +5,7 @@ import { roleLabel } from '../../domain/labels'
 import { computed, inject } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import { matchingExcerpt } from '../../research-index/matchingExcerpt'
-import { keyHas, keyIs, keyStarts, nameFilterKey, nameHasWords } from '../name-filter'
+import { keyHas, keyIs, keyStarts, nameFilterKey, nameHasWords, nameMatches } from '../name-filter'
 import { PEOPLE_LIBRARY_FILTER_KEY, useStoredFilter } from '../stored-filter'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
@@ -45,7 +45,7 @@ const shown = computed(() => {
     const inBio = !!q && keyHas(nameFilterKey(person.about), q)
     const roles = visibleRoles(person)
     // Match both stored roles and their translated labels, including the active role.
-    const named = keyHas(name, q) || nameHasWords(`${person.firstName} ${person.lastName}`, query.value)
+    const named = nameMatches(name, q)
     if (q && !named && !alias && !inBio &&
         !person.roles.some(role => keyHas(nameFilterKey(role), q) || keyHas(nameFilterKey(roleLabel(role)), q)) &&
         !person.groups.some(group => keyHas(nameFilterKey(group.name), q))) return []

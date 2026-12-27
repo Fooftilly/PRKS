@@ -15,7 +15,7 @@ import { roleLabel } from '../../domain/labels'
 import { nextTick, onMounted, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import { useDialogLifecycle } from '../../modal/dialogs'
-import { keyHas, keyIs, nameFilterKey, sameSpelling } from '../name-filter'
+import { keyIs, nameFilterKey, nameMatches, sameSpelling } from '../name-filter'
 import { parseRoute } from '../../routing/route-model'
 import { fieldValue, setFieldValue } from './dom'
 import { newPersonFor, personLabel, personOptions, type NewPerson, type PersonFields as PersonRow, type PersonOption } from './person-options'
@@ -169,9 +169,8 @@ const workRows = ref<WorkOption[]>([])
 
 function renderWorks(): void {
   const query = fieldValue('role-work-search')
-  const needle = nameFilterKey(query)
   const rows = works.value
-    .filter((work) => keyHas(nameFilterKey(String(work.title || '')), needle))
+    .filter((work) => nameMatches(String(work.title || ''), query))
     .map((work) => ({ key: String(work.id), work, label: String(work.title || '') }))
   workRows.value = exactFirst(rows, query)
   files.shown()

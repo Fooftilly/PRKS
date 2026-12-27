@@ -257,10 +257,7 @@ def without_text(scope: LibraryScope, asset_id: str) -> bool:
 _PDF_TEXT_SQL: LiteralString = """
 WITH q AS (
   SELECT to_tsquery('prks.prks_search'::regconfig,
-                    string_agg(prks.tsquery_prefix(prks.search_fold(t)), ' & ' ORDER BY i)
-                    || CASE WHEN bool_or(prks.search_dj(t) <> prks.search_fold(t))
-                            THEN ' | ' || string_agg(prks.tsquery_prefix(prks.search_dj(t)), ' & ' ORDER BY i)
-                            ELSE '' END) AS query
+                    string_agg(prks.tsquery_word(t), ' & ' ORDER BY i)) AS query
   FROM unnest(%(tokens)s::text[]) WITH ORDINALITY AS u(t, i)
 )
 SELECT w.id AS work_id
