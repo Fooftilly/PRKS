@@ -744,9 +744,17 @@ describe('app chrome presentation', () => {
 
     classicWindow.prksNoteShellChrome?.({ processingCount: 3 })
     await nextTick()
-    const badge = document.querySelector('[data-prks-role="nav-processing-badge"] .prks-nav-attention')
+    const badge = document.querySelector('[data-prks-role="nav-processing-badge"]')
     expect(badge?.textContent).toBe('3')
-    expect(badge?.getAttribute('aria-label')).toBe('3 files for processing')
+    expect(badge?.closest('a')?.getAttribute('aria-label')).toBe('Files for Processing, 3 waiting')
+    const railBadge = document.querySelector('.prks-quick-nav [data-prks-role="rail-processing-badge"]')
+    expect(railBadge?.textContent).toBe('3')
+    expect(railBadge?.closest('a')?.getAttribute('aria-label')).toBe('Files for Processing, 3 waiting')
+
+    classicWindow.prksNoteShellChrome?.({ processingCount: 0 })
+    await nextTick()
+    expect(document.querySelectorAll('[data-prks-role$="processing-badge"]')).toHaveLength(0)
+    expect(document.querySelectorAll('a[href="#/processing-files"][aria-label]')).toHaveLength(0)
 
     const folders = document.querySelector('#sidebar a.nav-link[href="#/folders"]')
     expect(folders?.tagName).toBe('A')

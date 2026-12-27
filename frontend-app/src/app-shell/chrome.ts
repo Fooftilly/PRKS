@@ -145,6 +145,11 @@ export function syncQueueLabel(queue: ShellSyncQueue): string {
   return parts.join('; ')
 }
 
+/** The name of the link to Files for Processing while files wait there. */
+export function processingName(count: number | null): string | undefined {
+  return count ? t('shell.nav.processingCount', { count }) : undefined
+}
+
 /**
  * Explicit preference flip. A collapsed tiled rail treats a full-row family
  * control as "open navigation", which expands rather than toggles.

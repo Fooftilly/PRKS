@@ -229,7 +229,7 @@ Do not use opacity hacks to manufacture a fourth hierarchy.
 | Token | Role |
 | --- | --- |
 | `--accent` | Primary interaction: fills, borders, focus, icons |
-| `--accent-text` | Accent-colored text on surfaces; it MUST keep 4.5:1 text contrast in both themes. `--accent` itself is never a text color |
+| `--accent-text` | Accent-colored text on surfaces; it MUST keep 4.5:1 text contrast in both themes. `--accent` itself is never a text color. A link that no other rule colours has it |
 | `--accent-hover` | Hover of accent |
 | `--accent-strong` / `--accent-strong-hover` | Primary action fill under `--text-inverse`; it MUST keep 4.5:1 text contrast in both themes |
 | `--accent-soft` | Soft accent fill |
@@ -546,7 +546,7 @@ Orientation belongs in the main column when it matters — not only in the right
 | `.prks-scope-line` / Vue `PrksScopeLine` | Collection filter/result scope (“12 of 48 matching”, “128 People”). Its `role="status"` element stays mounted and takes no space while empty, so the first count is announced. |
 | `.prks-rel-summary` / Vue `PrksRelSummary` on research details and the Work header (same-app links only) | Relationship strip near entity identity (folder · people · tags · parents). |
 | `.prks-state-summary` / `prksStateSummaryHtml` | Compact Details/state strip (status · type · N tags) before card stacks. |
-| `.prks-nav-attention` / `prksNavAttentionBadgeHtml` | Restrained nav attention count (Processing inbox, queued sync). Icon or label context + count; color alone is never enough. |
+| `.prks-nav-attention` (`prksNavAttentionBadgeHtml` for the sync cue) | Restrained nav attention count (Processing inbox, queued sync). Icon or label context + count; color alone is never enough. |
 
 Visual rules:
 
@@ -1235,7 +1235,7 @@ The shell is one visual system, not three.
 
 **Navigation surface:** the sidebar, its rail, the phone bar and the More drawer share one dark surface in both themes. `#sidebar` and `.prks-quick-nav` give the shared text, border, state and focus tokens their `--nav-*` values, so a component inside them needs no colours of its own. The current destination has the selected surface and a semibold label, not accent-colored text alone and not a persistent purple edge.
 
-**Groups:** every destination is in one of three named groups. **Now** holds Recent, Progress and Files for Processing. **Research** holds Projects, Concepts, Positions, Arguments & Stances and Graph. **Library** holds Folders, People, Playlists, Tags, Publishers, File Types and Saved Views. Only the People roles and the Progress states are behind a disclosure. All rows fit a 1440 × 900 window while both are closed. The rail shows some of the destinations in the same order and with the same names. Search or jump lists all of them in these groups before the user types.
+**Groups:** every destination is in one of three named groups. **Now** holds Recent, Progress and Files for Processing. **Research** holds Projects, Concepts, Positions, Arguments & Stances and Graph. **Library** holds Folders, People, Playlists, Tags, Publishers, File Types and Saved Views. Only the People roles and the Progress states are behind a disclosure. All rows fit a 1440 × 900 window while both are closed. The rail shows some of the destinations in the same order and with the same names. Its names do not break inside a word. The number of waiting files is in the name of Files for Processing for screen readers, as “Files for Processing, 2 waiting”. The rail and the icons beside a split show it at the corner of the symbol, in the text colour of the navigation. Zero shows no badge. Search or jump lists all of them in these groups before the user types.
 
 **Current destination:** a Work has no entry of its own. The navigation marks the page that its contextual Back leads to: Recent, File Types, a Progress state, Folders. It marks nothing for a Work opened from Search, from another Work, or from an address.
 
