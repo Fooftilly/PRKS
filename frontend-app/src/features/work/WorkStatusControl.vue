@@ -104,7 +104,7 @@ async function choose(status: WorkStatus): Promise<void> {
 }
 
 let mounted = true
-onMounted(() => keepStatusBase(props.workId))
+onMounted(() => void keepStatusBase(props.workId))
 onBeforeUnmount(() => {
   mounted = false
   document.removeEventListener('pointerdown', onOutside, true)

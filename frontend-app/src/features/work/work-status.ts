@@ -62,8 +62,10 @@ async function save(workId: string, status: WorkStatus, { live, shown }: StatusP
 }
 
 /** Keeps what a save is measured against on this device, so that the first choice also works offline. */
-export function keepStatusBase(workId: string): void {
-  void window.prksReadWorkMetadataState?.(workId).catch(() => undefined)
+export async function keepStatusBase(workId: string): Promise<void> {
+  // The server does not know a file whose creation still waits here.
+  if ((await queue()).some((op) => op.operation === 'CREATE_WORK' && op.entity_id === workId)) return
+  await window.prksReadWorkMetadataState?.(workId).catch(() => undefined)
 }
 
 export function registerWorkStatus(target: Window): void {

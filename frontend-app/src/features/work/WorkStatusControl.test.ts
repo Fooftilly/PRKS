@@ -71,8 +71,13 @@ it('saves a choice at once, closes and offers Undo', async () => {
   expect(opener().attributes('aria-label')).toBe('Status: In Progress')
 })
 
-it('reads what a save is measured against when it appears', () => {
+it('reads what a save is measured against when it appears, but not of a file the server does not have yet', async () => {
+  await flushPromises()
   expect(target.prksReadWorkMetadataState).toHaveBeenCalledWith('W')
+  target.prksDurableOperationsOrNone = async () => [{ operation: 'CREATE_WORK', entity_id: 'new' }]
+  mount(WorkStatusControl, { props: { workId: 'new', status: 'Planned' } }).unmount()
+  await flushPromises()
+  expect(target.prksReadWorkMetadataState).toHaveBeenCalledTimes(1)
 })
 
 it('saves nothing once the file left the page', async () => {
