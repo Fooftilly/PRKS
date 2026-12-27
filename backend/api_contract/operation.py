@@ -44,7 +44,7 @@ class Header:
 ATTACHMENT: Mapping[str, Header] = {
     "Content-Disposition": Header(
         "`attachment` with a file name the server makes.",
-        {"type": "string", "pattern": r'^attachment; filename="[^"\\/\x00-\x1f\x7f]+"$'},
+        {"type": "string", "pattern": r'^attachment; filename="[^"\\/\x00-\x1f\x7f]+"(; filename\*=UTF-8\'\'[A-Za-z0-9%._~-]+)?$'},
         required=True)}
 
 

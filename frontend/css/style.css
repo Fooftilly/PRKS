@@ -10055,7 +10055,8 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     overflow-wrap: anywhere;
     padding-block: var(--space-xs);
 }
-#prks-settings-panel-backup .prks-btn {
+#prks-settings-panel-backup .prks-btn,
+#prks-restore-confirm-modal .prks-backup-restore-row .prks-btn {
     max-width: 100%;
     white-space: normal;
     overflow-wrap: anywhere;
@@ -10081,6 +10082,27 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 .prks-backup-summary li:first-child { grid-column: 1 / -1; }
 #prks-restore-confirm-submit {
     margin-top: 8px;
+}
+.prks-restore-compare {
+    display: grid;
+    gap: var(--space-xs);
+    margin: var(--space-md) 0;
+    font-size: var(--text-sm);
+    line-height: 1.45;
+    color: var(--text-primary);
+}
+.prks-restore-compare dt {
+    font-weight: 600;
+}
+.prks-restore-compare dd {
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+}
+#prks-restore-loss {
+    margin-bottom: var(--space-md);
+}
+#prks-restore-confirm-modal .prks-backup-restore-row {
+    margin-bottom: var(--space-sm);
 }
 .prks-setting-row {
     display: flex;

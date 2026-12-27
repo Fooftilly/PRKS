@@ -2320,8 +2320,12 @@ export interface MessageParams {
   'settings.backup.createHint': never
   'settings.backup.download': never
   'settings.backup.fileLabel': never
+  'settings.backup.last': { time: string | number }
+  'settings.backup.lastBy': { name: string | number; time: string | number }
+  'settings.backup.lastNone': never
   'settings.backup.noFile': never
   'settings.backup.notVerified': never
+  'settings.backup.overviewFailed': never
   'settings.backup.ownerOnly': never
   'settings.backup.phase.archiving': never
   'settings.backup.phase.archivingFiles': { done: string | number; total: string | number }
@@ -2601,11 +2605,32 @@ export interface MessageParams {
   'settings.reading.rememberPageHint': never
   'settings.reading.storedHere': never
   'settings.reading.title': never
-  'settings.restore.backupFirst': never
+  'settings.restore.backup': never
+  'settings.restore.compareFailed': never
+  'settings.restore.comparing': never
+  'settings.restore.contains': { contents: string | number }
+  'settings.restore.contents': { contents: string | number }
+  'settings.restore.contentsChanged': { contents: string | number; time: string | number }
+  'settings.restore.contentsMade': { contents: string | number; time: string | number }
+  'settings.restore.count.annotations': { count: number }
+  'settings.restore.count.pdfs': { count: number }
+  'settings.restore.count.persons': { count: number }
+  'settings.restore.count.works': { count: number }
   'settings.restore.dialogTitle': never
+  'settings.restore.done': never
+  'settings.restore.doneFrom': { time: string | number }
+  'settings.restore.doneTitle': never
+  'settings.restore.downloadNow': never
+  'settings.restore.fewer': { list: string | number }
+  'settings.restore.indexing': never
+  'settings.restore.now': never
+  'settings.restore.older': { time: string | number }
   'settings.restore.replaces': never
+  'settings.restore.retry': never
   'settings.restore.submit': never
   'settings.restore.typeToConfirm': { word: string | number }
+  'settings.restore.unchanged': never
+  'settings.restore.unconfirmed': never
   'settings.scope.installation': never
   'settings.scope.libraryWide': never
   'settings.scope.thisDevice': never
