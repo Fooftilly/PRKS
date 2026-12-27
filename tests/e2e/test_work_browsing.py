@@ -753,6 +753,45 @@ class FileOrderTests(unittest.TestCase):
             self.assertEqual(cover.evaluate(label), '"No PDF"')
 
 
+def seed_groups_with_a_member_filter(root):
+    from backend.domain.people import group_commands
+    from tests import people_fixtures
+
+    database, context = open_library(StorageConfig.for_testing(root)).database, current_context()
+    parent = group_commands.create(database, context, "Vienna Circle")
+    child = group_commands.create(database, context, "Schlick Seminar", parent)
+    for group in (parent, child):
+        for name in ("Hahn", "Neurath", "Carnap", "Feigl", "Waismann", "Kraft"):
+            group_commands.add_member(database, context, group, people_fixtures.add_person(database, context, "A", name))
+    return {"parent": parent, "child": child}
+
+
+class MemberFilterTests(unittest.TestCase):
+    def test_back_restores_the_member_filter_that_has_the_focus(self):
+        from playwright.sync_api import expect
+
+        server = AppServer(seed_fn=seed_groups_with_a_member_filter)
+        self.addCleanup(server.stop_later)
+        server.start()
+        page, context, _ = open_app_page(_BROWSER, server.origin)
+        self.addCleanup(context.close)
+        main = page.locator(".prks-tile--main")
+        page.evaluate("id => { prksNavigate('#/people/groups/' + id); }", server.ids["child"])
+        search = main.get_by_role("searchbox", name="Find a member")
+        members = main.locator(".group-detail__members .prks-people-list__link")
+        search.fill("carnap")
+        expect(members).to_have_count(1)
+        page.evaluate("id => { prksNavigate('#/people/groups/' + id); }", server.ids["parent"])
+        expect(main.get_by_role("heading", level=1)).to_have_text("Vienna Circle")
+        expect(members).to_have_count(6)
+        search.fill("neurath")
+        expect(search).to_be_focused()
+        page.go_back()
+        expect(main.get_by_role("heading", level=1)).to_have_text("Schlick Seminar")
+        expect(search).to_have_value("carnap")
+        expect(members).to_have_text("A Carnap")
+
+
 class LongPageScrollTests(unittest.TestCase):
     """The end of a page is in reach of the wheel, whatever box scrolls it."""
 
