@@ -53,18 +53,26 @@ export interface DialogLifecycle {
 }
 
 const registered = new Set<string>()
+const edits = new Set<string>()
 const lifecycles = new Map<string, DialogLifecycle>()
 const baselines = new Map<string, string>()
 
-export function registerDialog(id: string): void {
+export function registerDialog(id: string, changesLibrary = false): void {
   registered.add(id)
+  if (changesLibrary) edits.add(id)
 }
 
 export function unregisterDialog(id: string): void {
   registered.delete(id)
+  edits.delete(id)
   lifecycles.delete(id)
   dropBaseline(id)
   if (dialogState.active === id) dialogState.active = null
+}
+
+/** The open dialog, when its save changes the Library. */
+export function openEditDialog(): string | null {
+  return dialogState.active && edits.has(dialogState.active) ? dialogState.active : null
 }
 
 export function ownsDialog(id: string): boolean {

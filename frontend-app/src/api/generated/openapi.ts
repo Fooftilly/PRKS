@@ -18391,6 +18391,8 @@ export interface operations {
     listWorks: {
         parameters: {
             query?: {
+                /** @description With ``browse``: up to 30 Work ids, separated by commas. Only those that exist, in the order named. */
+                ids?: string;
                 /** @description ``browse``: the compact card rows, by title. Left out: every summary, newest first. */
                 projection?: "browse";
             };
@@ -18422,6 +18424,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Too many ids. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
             };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];

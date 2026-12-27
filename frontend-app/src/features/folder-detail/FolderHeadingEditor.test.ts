@@ -2,6 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { detailEditOwnerKey } from '../detail-edit-leave'
 import { resetPageLeaveGuardForTests, pageLeaveGuard } from '../../lifecycle/page-leave-guard'
+import { readOnly } from '../library-role/role'
 import FolderHeadingEditor from './FolderHeadingEditor.vue'
 
 const patch = vi.fn()
@@ -32,6 +33,7 @@ beforeEach(() => {
   Object.assign(window, { patchFolder: patch, prksShowFolderEdit: show, fetchFolders: async () => folders })
 })
 afterEach(() => {
+  readOnly.value = false
   resetPageLeaveGuardForTests()
   document.body.replaceChildren()
 })
@@ -54,6 +56,21 @@ describe('Folder name and description fields', () => {
     await flushPromises()
     expect(patch).toHaveBeenCalledWith('F1', { description: 'New' }, expect.anything())
     expect(show).toHaveBeenCalledWith('F1', undefined)
+  })
+
+  it('closes when the role becomes Reader, but keeps text that was not saved', async () => {
+    const untouched = open()
+    readOnly.value = true
+    await flushPromises()
+    expect(untouched.wrapper.emitted('done')).toHaveLength(1)
+    readOnly.value = false
+    await flushPromises()
+    const typed = open()
+    await typed.name.setValue('Charts')
+    readOnly.value = true
+    await flushPromises()
+    expect(typed.wrapper.emitted('done')).toBeUndefined()
+    expect(typed.wrapper.get('button[type="submit"]').attributes()).toHaveProperty('data-prks-edit')
   })
 
   it('warns on a reload until the edit is stored', async () => {

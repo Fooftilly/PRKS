@@ -1160,6 +1160,29 @@ export interface MessageParams {
   'graph.verdict.opposes': never
   'graph.verdict.qualifies': never
   'graph.verdict.supports': never
+  'libraryRole.emptyGraph': never
+  'libraryRole.emptyLibrary': never
+  'libraryRole.held.askLede': never
+  'libraryRole.held.askTitle': { count: number }
+  'libraryRole.held.discardMessage': never
+  'libraryRole.held.heading': { count: string | number }
+  'libraryRole.held.later': never
+  'libraryRole.held.open': { count: number }
+  'libraryRole.held.readerLede': never
+  'libraryRole.held.readerTitle': never
+  'libraryRole.held.send': { count: number }
+  'libraryRole.held.sendFailed': never
+  'libraryRole.noImport': never
+  'libraryRole.noPassages': never
+  'libraryRole.noPublishers': never
+  'libraryRole.noTags': never
+  'libraryRole.notes.copy': never
+  'libraryRole.notes.notSaved': never
+  'libraryRole.pdfReadOnly': never
+  'libraryRole.reader': never
+  'libraryRole.readerDetail': never
+  'libraryRole.unsaved.message': never
+  'libraryRole.unsaved.title': never
   'localSave.argument.cycle': never
   'localSave.argument.deleted': never
   'localSave.argument.failed.create': never

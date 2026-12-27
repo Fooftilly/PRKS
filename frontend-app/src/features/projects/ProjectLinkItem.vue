@@ -202,7 +202,7 @@ async function remove(): Promise<void> {
         >
           {{ t('passages.goTo') }}
         </PrksButton>
-        <PrksButton icon="pencil" :compact-label="t('common.action.edit')" v-if="!open" variant="ghost" size="sm" :disabled="busy" @click="startEdit" />
+        <PrksButton icon="pencil" :compact-label="t('common.action.edit')" v-if="!open" variant="ghost" size="sm" :disabled="busy" data-prks-edit @click="startEdit" />
         <PrksButton
           icon="x"
           :compact-label="t('projects.link.remove')"

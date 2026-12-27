@@ -110,6 +110,11 @@ def catalog(req: Request) -> Response:
     # every other caller. Each list is built once and the ETag comes from
     # these rows; file_size_bytes is the primary Asset's byte_size.
     if req.query_value("projection") == "browse":
+        if "ids" in req.query:
+            ids = [work_id for work_id in req.query_value("ids").split(",") if work_id]
+            if len(ids) > work_commands.RECENT_LIMIT:
+                return json_response(req, 400, {"error": "Too many files named."})
+            return revalidated(req, "works-named", work_commands.browse_named(*req.actor, ids))
         return revalidated(req, "works-browse", work_commands.browse_catalog(*req.actor))
     return revalidated(req, "works", work_commands.catalog(*req.actor))
 
@@ -625,12 +630,14 @@ def _revalidated(op_id: str, summary: str, schema: Any, description: str,
 
 _PROJECTION = Param("projection", schema={"type": "string", "enum": ["browse"]},
                     description="``browse``: the compact card rows, by title. Left out: every summary, newest first.")
+_IDS = Param("ids", description="With ``browse``: up to 30 Work ids, separated by commas. Only those that exist, "
+                                "in the order named.")
 
 ROUTES = (
     route("GET", COLLECTION, catalog, contract=_revalidated(
         "listWorks", "Every Work, as summaries or browse rows", WorkCatalog,
         "Summaries newest first, or with ``projection=browse`` browse rows by title.",
-        params=(_PROJECTION,))),
+        {400: error("Too many ids.")}, params=(_PROJECTION, _IDS))),
     route("POST", COLLECTION, create, outcome=Outcome.KEYED, contract=Operation(
         "createWork", "Create a Work from a managed PDF, a video URL or no file", _TAG,
         {200: ok(WorkCreated, "Created, filed and credited."),

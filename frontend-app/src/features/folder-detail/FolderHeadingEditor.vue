@@ -8,6 +8,7 @@ import { t } from '../../i18n'
 import { folderTitleConflicts, type FolderTitleRow } from '../create-forms/folder-rules'
 import { serverRuleRefusal } from '../create-forms/server-rules'
 import { detailEditOwnerKey, useDetailEditLeave } from '../detail-edit-leave'
+import { readOnly } from '../library-role/role'
 import type { FolderDetailRecord } from './types'
 
 const props = defineProps<{
@@ -59,6 +60,9 @@ watch(
   { immediate: true },
 )
 watch([draft, opened], leave.sync, { flush: 'sync' })
+watch(readOnly, (on) => {
+  if (on && !changed()) emit('done')
+})
 let mounted = true
 onBeforeUnmount(() => {
   mounted = false
@@ -165,7 +169,7 @@ function onKeydown(event: KeyboardEvent): void {
       <span class="meta-row">{{ t('folders.edit.hint') }}</span>
       <PrksButton :disabled="busy" @click="cancel">{{ t('common.action.cancel') }}</PrksButton>
       <PrksButton
-        type="submit" variant="primary" icon="check" :busy="busy" :busy-label="t('common.status.saving')"
+        type="submit" data-prks-edit variant="primary" icon="check" :busy="busy" :busy-label="t('common.status.saving')"
         :disabled="!!titleError || !!descriptionError"
       >{{ t('common.action.save') }}</PrksButton>
     </div>
