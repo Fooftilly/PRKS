@@ -1445,10 +1445,20 @@ export interface MessageParams {
   'passages.untitled': { quote: string | number }
   'passages.waiting': never
   'passages.wholeQuote': never
+  'pdfViewer.backKeys': never
+  'pdfViewer.backToPage': { page: string | number }
+  'pdfViewer.blankPage': never
+  'pdfViewer.drawRegion': never
   'pdfViewer.highlight': never
   'pdfViewer.nextPage': never
+  'pdfViewer.pageColor': never
+  'pdfViewer.pageColorDark': never
+  'pdfViewer.pageColorWarm': never
+  'pdfViewer.pageColorWhite': never
+  'pdfViewer.pagesWithoutText': { count: number; without: string | number }
   'pdfViewer.previousPage': never
   'pdfViewer.redo': never
+  'pdfViewer.scan': never
   'pdfViewer.underline': never
   'pdfViewer.undo': never
   'pdfViewer.zoomIn': never
@@ -2902,6 +2912,8 @@ export interface MessageParams {
   'shortcuts.action.pdfFirst': never
   'shortcuts.action.pdfForward': never
   'shortcuts.action.pdfLast': never
+  'shortcuts.action.pdfPlaceBack': never
+  'shortcuts.action.pdfPlaceForward': never
   'shortcuts.action.pdfStep': never
   'shortcuts.action.plain': never
   'shortcuts.action.preview': never
@@ -3638,6 +3650,7 @@ export interface MessageParams {
   'work.panel.merge': never
   'work.panel.mergeTitle': never
   'work.panel.metadata': never
+  'work.panel.missingText': never
   'work.panel.more': never
   'work.panel.noFolder': never
   'work.panel.noMetadata': never

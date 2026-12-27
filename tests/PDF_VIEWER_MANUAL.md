@@ -13,6 +13,7 @@ Each item is a command. Check it off when the behavior matches.
 - [ ] Scroll rapidly. Pages stay readable. No blank stuck viewport. `[manual:rapid-scroll]`
 - [ ] Last page of a previously opened work restores. `[manual:last-page-memory]`
 - [ ] Click Outline in the toolbar. Expand entries with the arrow keys. Press Enter on one. The viewer jumps there and keeps its zoom. Escape closes the panel. A PDF without an outline says so. `[manual:outline-panel]`
+- [ ] Click a link in the PDF. `Back to page N` shows for a few seconds. Alt+Left returns to the line that was read. `[manual:way-back]`
 
 ## Zoom
 
@@ -20,6 +21,7 @@ Each item is a command. Check it off when the behavior matches.
 - [ ] Click the zoom percentage. Choose 150%. The page scales. `[manual:zoom-menu]`
 - [ ] Ctrl/Cmd+wheel zooms without a leftover CSS scale on the page. `[manual:ctrl-wheel]`
 - [ ] Fit width and Fit page are available from the zoom menu. Fit width is the initial default. `[manual:fit-commands]`
+- [ ] Choose Warm and Dark under Page color in the zoom menu. Text, highlights and Find matches stay readable. The other theme keeps its own choice. `[manual:page-color]`
 
 ## Selection
 

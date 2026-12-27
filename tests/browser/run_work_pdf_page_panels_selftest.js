@@ -100,7 +100,7 @@ async function theCopiedLinkNamesTheAnnotation() {
 async function theListOpensAnAnnotationOnItsPage() {
     const world = await open({ items: twoPages() });
     window.openPdfAnnotationEditorFromDrawer(world.ctx, 'b');
-    assert.deepEqual(world.viewer.commands.splice(0), ['goToPage 4', 'selectAnnotation b']);
+    assert.deepEqual(world.viewer.commands.splice(0), ['goToPage 4 {"jump":true}', 'selectAnnotation b']);
     const popup = world.runtime.readAnnotationPopup();
     assert.deepEqual([popup.open, popup.annId, popup.comment], [true, 'b', 'other']);
     window.closePdfAnnotationEditor(world.ctx, { annId: 'b' });

@@ -8,6 +8,18 @@ export const TOOLBAR_LABELS = {
     underline: 'Underline',
     undo: 'Undo',
     redo: 'Redo',
+    backToPage: (page: string) => `Back to page ${page}`,
+    backKeys: 'Back to the place before the jump (Alt+Left arrow)',
+    scan: 'This PDF is a scan without text.',
+    blankPage: 'This page has no text to select.',
+    pagesWithoutText: (without: number, pages: number) => `${without} of ${pages} pages have no text`,
+    transcribeRegion: 'Transcribe a region',
+    drawRegion: 'Drag a rectangle on the page. Esc cancels.',
+    closeNotice: 'Close',
+    pageColor: 'Page color',
+    pageColors: { white: 'White', warm: 'Warm', dark: 'Dark' },
 };
+
+export type PageColor = 'white' | 'warm' | 'dark';
 
 export type ToolbarLabels = typeof TOOLBAR_LABELS;
