@@ -17610,6 +17610,7 @@ class WorkspacePersistenceTests(_BrowserE2E):
         )
         page.wait_for_function("() => window.prksWorkspaceSnapshot().tabs.length === 3")
         self.assertEqual(page.evaluate("() => window.prksTabContextDebugSnapshot().mountedCount"), 1)
+        _wait_tab_names(page)
         seen = []
 
         def on_request(req):
