@@ -505,7 +505,7 @@
             && !event.target.closest('#prks-sign-in, [role=search], .prks-name-filter')) typedFields.add(event.target);
     }, true);
 
-    /** What an open Work or Person editor holds and has not saved, also in a tab behind this one. */
+    /** What an editor that keeps its text outside its fields holds and has not saved, also in a tab behind this one. */
     function editorDrafts() {
         const values = [];
         const changed = (draft, saved) => {
@@ -518,6 +518,7 @@
             const ui = ctx.ui;
             if (ui?.workDetailsMode === 'metadata') changed(ui.workMetaDraft, ui.workMetaBaseline);
             if (ui?.personDetailEditing) changed(ui.personProfileDraft, ui.personProfileDraft?.fieldBaseline);
+            values.push(...(root.prksChangedPassageTitles?.(ctx) || []));
         });
         return values;
     }

@@ -604,6 +604,33 @@ describe('Research Notes defect sequences', () => {
     await runOrder(fixed(['edit', 'autosave', 'conflict']))
     expect(observe().status).toBe(REFUSED)
   })
+  // The refusal arrives after the save's last read of the queue has started.
+  it('#609 says a body refused behind the last read of its save is not saved', async () => {
+    const w = await runOrder(fixed([]))
+    const store = (win.prksSync as { store: { listOperations(): Promise<unknown> } }).store
+    const list = store.listOperations
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    let reads = 0
+    try {
+      await EVENTS.edit.run(w)
+      store.listOperations = async () => {
+        const rows = await list.call(store)
+        if (sync.rows().some((r) => r.status === 'pending') && ++reads === 3) await gate
+        return rows
+      }
+      await EVENTS.autosave.run(w)
+      await settle()
+      expect(reads).toBe(3)
+      sync.conflict(oldestRow((r) => r.status === 'pending')!.op_id)
+      await settle()
+      release()
+      await settle()
+    } finally {
+      store.listOperations = list
+    }
+    expect(observe().status).toBe(REFUSED)
+  })
   // The same, with a same-Work remount while the save settles: the new editor must not keep the save's status.
   it('#609 says a body refused before its save settled is not saved after a remount', async () => {
     const w = await runOrder(fixed([]))

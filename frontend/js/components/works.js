@@ -308,7 +308,11 @@ function prksSyncLiveResearchDraft(workId, entry, generation, result) {
         if (status) prksSetResearchNotesStatus(status, prksLiveResearchDraftStatus(entry, result));
         /* A refusal that arrived while this save settled wins over its result,
          * also in an editor a same-Work refresh mounted meanwhile. */
-        if (notes && notes.workId === String(workId)) prksPaintResearchNotesRefused(ctx, notes);
+        if (notes && notes.workId === String(workId)) {
+            prksPaintResearchNotesRefused(ctx, notes);
+            /* One that came after the save read the queue is in the queue only. */
+            void prksCheckResearchNotesRefused(ctx, notes, ctx.generation).catch(function () {});
+        }
         if (ctx.tabId && typeof window.prksWorkspaceRefreshTabStatus === 'function') {
             window.prksWorkspaceRefreshTabStatus(ctx.tabId);
         }

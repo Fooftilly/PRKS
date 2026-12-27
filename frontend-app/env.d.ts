@@ -917,6 +917,8 @@ interface PrksVueGlobals {
   prksOpenSettingsToLastCategory?: () => void
   /** Set by the Settings surface. ui.js calls it when the dialogs close. */
   prksSettingsClosed?: () => void
+  /** Unsaved Passage titles of a pane, for the copy that the sign-in dialog offers. */
+  prksChangedPassageTitles?: (pane: unknown) => string[]
   prksLibraryFilterStoredNames?: () => { keys: string[] }
   prksVueAcceptWorkMetadataField?: (ctx: object, field: string, value: unknown, replace?: boolean) => boolean
   prksVuePresentRoute?: (request: unknown) => boolean
