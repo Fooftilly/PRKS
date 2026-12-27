@@ -1135,7 +1135,14 @@ function prksOpenResearchPicker(opts) {
     function render() {
         overlay.__prksDisposeChoices();
         clear.hidden = !q.value;
-        const filtered = prksResearchPickerMatches(opts.items() || [], q.value);
+        const typed = (q.value || '').trim();
+        const items = opts.items() || [];
+        const matches = prksResearchPickerMatches(items, q.value);
+        const similar = typed && !matches.length && (opts.createItems || opts.createLabel)
+            ? prksSimilarNames(items, typed, function (r) { return [r.label || '']; }).slice(0, 5)
+                .map(function (r) { return Object.assign({}, r, { kind: prksI18n.t('components.similarName') }); })
+            : [];
+        const filtered = matches.concat(similar);
         let html = filtered
             .map(function (r) {
                 const kind = r.kind
@@ -1158,7 +1165,6 @@ function prksOpenResearchPicker(opts) {
                 );
             })
             .join('');
-        const typed = (q.value || '').trim();
         if (typed && typeof opts.createItems === 'function') {
             html += (opts.createItems(typed) || [])
                 .map(function (row) {

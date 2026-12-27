@@ -10409,32 +10409,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "target_folder_id": {
-                    "type": "string",
-                    "description": "File the Work in this Folder (\"\": Uncategorized) instead of the draft's target; refused when the Folder is gone."
-                  },
-                  "person_ids": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    },
-                    "description": "People the draft's roles must still credit; refused when a Person was deleted."
-                  },
-                  "tag_ids": {
-                    "type": "array",
-                    "items": {
-                      "type": "string"
-                    },
-                    "description": "Tags the draft must still link; refused when a Tag was deleted."
-                  },
-                  "revision": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "description": "The draft revision the caller wrote; refused when the draft changed since, also for an item imported from another revision."
-                  }
-                }
+                "$ref": "#/components/schemas/ProcessingItemImportRequest"
               }
             }
           },
@@ -28824,6 +28799,67 @@
         ],
         "type": "object"
       },
+      "ProcessingItemImportRequest": {
+        "description": "POST /api/processing-items/{id}/import: what a form chose. The body may be left out.",
+        "properties": {
+          "target_folder_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "File the Work in this Folder (\"\": Uncategorized) instead of the draft's target; refused when the Folder is gone.",
+            "title": "Target Folder Id"
+          },
+          "person_ids": {
+            "default": [],
+            "description": "People the draft's roles must still credit; refused when a Person was deleted.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Person Ids",
+            "type": "array"
+          },
+          "tag_ids": {
+            "default": [],
+            "description": "Tags the draft must still link; refused when a Tag was deleted.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Tag Ids",
+            "type": "array"
+          },
+          "new_people": {
+            "default": [],
+            "description": "People to create and credit in the transaction that creates the Work. A refused import creates none.",
+            "items": {
+              "$ref": "#/components/schemas/ProcessingNewPerson"
+            },
+            "maxItems": 200,
+            "title": "New People",
+            "type": "array"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The draft revision the caller wrote; refused when the draft changed since, also for an item imported from another revision.",
+            "title": "Revision"
+          }
+        },
+        "type": "object"
+      },
       "ProcessingItemImported": {
         "additionalProperties": false,
         "description": "POST /api/processing-items/{id}/import: the Work and its title (201 created, 200 for an import already done).",
@@ -29653,6 +29689,60 @@
           "item",
           "created",
           "duplicates"
+        ],
+        "type": "object"
+      },
+      "ProcessingNewCredit": {
+        "additionalProperties": false,
+        "properties": {
+          "position": {
+            "description": "Its place among all credits of the Work, those of the draft included.",
+            "minimum": 0,
+            "title": "Position",
+            "type": "integer"
+          },
+          "role_type": {
+            "title": "Role Type",
+            "type": "string"
+          },
+          "credit_name": {
+            "default": "",
+            "description": "The name as credited on the Work; empty when none.",
+            "title": "Credit Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "position",
+          "role_type"
+        ],
+        "type": "object"
+      },
+      "ProcessingNewPerson": {
+        "additionalProperties": false,
+        "properties": {
+          "first_name": {
+            "default": "",
+            "title": "First Name",
+            "type": "string"
+          },
+          "last_name": {
+            "default": "",
+            "title": "Last Name",
+            "type": "string"
+          },
+          "credits": {
+            "items": {
+              "$ref": "#/components/schemas/ProcessingNewCredit"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Credits",
+            "type": "array"
+          }
+        },
+        "required": [
+          "credits"
         ],
         "type": "object"
       },

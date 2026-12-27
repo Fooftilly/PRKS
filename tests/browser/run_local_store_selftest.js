@@ -954,6 +954,26 @@ async function run() {
         }
 
         {
+            const idb = createFakeIndexedDBFactory();
+            const store = mod.createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: idb, uuid: seqUuid });
+            const nora = { id: 'P-NEW', first_name: 'Nora', last_name: 'Novel' };
+            const roles = [{ person_id: 'P-NEW', role_type: 'Author', credit_name: '' }];
+            await assertRejects(
+                'a refused Work create leaves none of its new People',
+                store.createWork(Object.assign(videoFields(), { roles }), { people: [nora], tags: [{ id: '', name: 'Bad' }] }),
+                'invalid_envelope');
+            assertEq('nothing is queued after the refusal', (await store.listOperations()).length, 0);
+            const batch = await store.createWork(Object.assign(videoFields(), { roles }), { people: [nora] });
+            const listed = await store.listOperations();
+            const person = listed.find((row) => row.operation === 'CREATE_PERSON');
+            assertEq('the new Person and the Work commit together', listed.length, 2);
+            assert('the Person keeps the id its credit names',
+                person && person.entity_id === 'P-NEW' && person.payload.last_name === 'Novel' &&
+                !Object.hasOwn(person.payload, 'id'));
+            assertEq('the Work waits for its new Person', batch.create.depends_on, [person.op_id]);
+        }
+
+        {
             /* createWorkDurably must not wake sync until the batch Promise
              * resolves with CREATE_WORK + tags already listed. */
             const idb = createFakeIndexedDBFactory();

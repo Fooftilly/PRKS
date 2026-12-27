@@ -241,9 +241,9 @@ async function onSave(): Promise<void> {
     parseDate,
     videoMeta: (url) => source.value?.previewVideo(url) ?? Promise.resolve(null),
     today: () => new Date().toISOString().slice(0, 10),
-    createVideoDurably: (fields, selectedTags) => {
+    createVideoDurably: (fields, selectedTags, newPeople) => {
       if (typeof w.prksCreateWorkDurably !== 'function') return Promise.reject(new Error(t('createForms.newFile.createFailed')))
-      return w.prksCreateWorkDurably(fields, { tags: selectedTags })
+      return w.prksCreateWorkDurably(fields, { tags: selectedTags, people: newPeople })
     },
     offlineRefused: (message) => w.prksOfflineGuardMutation?.(message) === true,
     waitForPeople: (ids) => (typeof w.prksWaitForPeopleOnServer === 'function' ? w.prksWaitForPeopleOnServer(ids) : Promise.resolve(true)),
@@ -331,7 +331,7 @@ async function prepare(stillOpening: () => boolean): Promise<void> {
   if (!stillOpening()) return
   state.persons.value = persons
   state.folders.value = folders
-  // The shared person lookups (credit names, quick-create) read this list;
+  // The shared person lookups (credit names) read this list;
   // one setter keeps the classic catalogue and its window alias together.
   if (typeof w.prksSetPersonCatalogue === 'function') w.prksSetPersonCatalogue(persons)
   else w.allPersons = persons

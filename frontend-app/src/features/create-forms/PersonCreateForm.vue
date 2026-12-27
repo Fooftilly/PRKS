@@ -106,7 +106,8 @@ async function onSave(): Promise<void> {
     confirmCreate: async (person, stillApplies) => {
       const confirm = window.prksConfirmCreateAnotherPerson
       return typeof confirm === 'function'
-        ? confirm(`${person.first_name} ${person.last_name}`.trim(), stillApplies)
+        ? confirm(`${person.first_name} ${person.last_name}`.trim(), stillApplies,
+          (id) => void finishPersonCreate({ entity_id: id }, stillApplies))
         : true
     },
     alert: async (message, title) => {

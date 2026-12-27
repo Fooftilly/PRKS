@@ -19,12 +19,15 @@ import hashlib
 import json
 import os
 from collections.abc import Sequence
-from dataclasses import dataclass
-from typing import Any, LiteralString, Optional
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, Any, LiteralString, Optional
 
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.processing import items
 from backend.storage.objects import StorageBackend
+
+if TYPE_CHECKING:
+    from backend.domain.people import roles
 
 _DRAFT_SQL: LiteralString = """
 SELECT title, status_draft, published_date, abstract, source_url, author_text, year, publisher, location,
@@ -75,12 +78,32 @@ class NewIds:
     manifestation_id: str
     asset_id: str
     folder_id: str  # used only when "Uncategorized" must be created
+    person_ids: Sequence[str] = ()  # one for each of ``Chosen.new_people``
 
     @classmethod
-    def mint(cls) -> NewIds:
+    def mint(cls, new_people: int = 0) -> NewIds:
         from backend.domain.entity_ids import generate
 
-        return cls(generate("W"), generate("MF"), generate("AS"), generate("F"))
+        return cls(generate("W"), generate("MF"), generate("AS"), generate("F"),
+                   tuple(generate("P") for _ in range(new_people)))
+
+
+@dataclass(frozen=True)
+class NewCredit:
+    """A credit of a new Person; ``position`` is its place among all credits of the Work."""
+
+    position: int
+    role_type: str
+    credit_name: str = ""
+
+
+@dataclass(frozen=True)
+class NewPerson:
+    """A Person the import creates together with the Work that credits them."""
+
+    first_name: str
+    last_name: str
+    credits: Sequence[NewCredit]
 
 
 @dataclass(frozen=True)
@@ -92,12 +115,15 @@ class Chosen:
     folder_id: Optional[str] = None  # "": "Uncategorized"; None: the draft's target
     person_ids: Sequence[str] = ()
     tag_ids: Sequence[str] = ()
+    new_people: Sequence[NewPerson] = ()
 
     def digest(self) -> Optional[str]:
         """What an import records of a form's choice; None without a revision (a queue import)."""
         if self.revision is None:
             return None
-        chosen = [self.revision, self.folder_id, sorted(self.person_ids), sorted(self.tag_ids)]
+        chosen = [self.revision, self.folder_id, sorted(self.person_ids), sorted(self.tag_ids),
+                  [[one.first_name, one.last_name, [[c.position, c.role_type, c.credit_name] for c in one.credits]]
+                   for one in self.new_people]]
         return hashlib.sha256(json.dumps(chosen, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
@@ -129,6 +155,22 @@ def _new_work(ids: NewIds, row: dict[str, Any], draft: dict[str, Any]) -> Any:
         asset_id=ids.asset_id, fallback_title=os.path.splitext(filename)[0])
 
 
+def _create_people(scope: LibraryScope, people: Sequence[NewPerson],
+                   person_ids: Sequence[str]) -> list[tuple[int, roles.InitialRole]]:
+    """Create the form's new People; their credits with the place of each."""
+    from backend.domain.people import persons, role_rules, roles
+
+    placed: list[tuple[int, roles.InitialRole]] = []
+    for new, person_id in zip(people, person_ids, strict=True):
+        persons.create_person(scope, person_id, persons.canonical_fields(
+            {"first_name": new.first_name, "last_name": new.last_name}))
+        for credit in new.credits:
+            role_rules.validate_role_type(credit.role_type)
+            role_rules.validate_credit_name(credit.credit_name)
+            placed.append((credit.position, roles.InitialRole(person_id, credit.role_type, 0, credit.credit_name)))
+    return sorted(placed, key=lambda one: one[0])
+
+
 def import_item(scope: LibraryScope, storage: StorageBackend, item_id: str, ids: NewIds,
                 chosen: Chosen = Chosen()) -> Imported:
     """Import the item, or answer for an import already done (§11.5 steps 1-5).
@@ -136,7 +178,8 @@ def import_item(scope: LibraryScope, storage: StorageBackend, item_id: str, ids:
     A chosen Folder files the Work, and refuses with ``FOLDER_NOT_FOUND``
     when it is gone; without one, the draft's target is used. A chosen
     Person whose staged role is gone refuses with ``PERSON_NOT_FOUND``, a
-    chosen Tag whose staged link is gone with ``TAG_NOT_FOUND``. A
+    chosen Tag whose staged link is gone with ``TAG_NOT_FOUND``. The
+    chosen new People are created with the Work, or not at all. A
     chosen revision refuses ``REVISION_CONFLICT`` when the draft changed
     since, and for an item that another import (with other choices, or the
     queue's) made.
@@ -191,11 +234,13 @@ def import_item(scope: LibraryScope, storage: StorageBackend, item_id: str, ids:
     work_id = commands.create_work(scope, new, objects=storage)
     if work_id is None:  # pragma: no cover - only an ``if_absent`` create returns None
         raise RuntimeError("the Work create returned no id")
-    roles.insert_initial_roles(scope, work_id, [
-        roles.InitialRole(str(role["person_id"]), str(role["role_type"]), int(role["order_index"]),
-                          str(role["credit_name"]))
-        for role in staged
-    ], skip_invalid=True)
+    credits = [roles.InitialRole(str(role["person_id"]), str(role["role_type"]), int(role["order_index"]),
+                                 str(role["credit_name"])) for role in staged]
+    if chosen.new_people:
+        for position, credit in _create_people(scope, chosen.new_people, ids.person_ids):
+            credits.insert(position, credit)
+        credits = [replace(credit, order_index=index) for index, credit in enumerate(credits)]
+    roles.insert_initial_roles(scope, work_id, credits, skip_invalid=True)
     for tag in staged_tags:
         links.edit(scope, links.WORK, work_id, str(tag["tag_id"]), True)
     folders.file_new_work(scope, work_id, filed)

@@ -11131,6 +11131,9 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     font-size: var(--text-md);
     color: var(--text-primary);
 }
+.prks-upload-person-row__name .prks-badge {
+    margin-inline-start: var(--space-xs);
+}
 .prks-upload-person-row__credit {
     display: block;
     font-size: var(--text-sm);
@@ -14737,6 +14740,15 @@ button.tag-add-shell__icon:focus-visible {
 .combobox-results .result-item--create {
     font-weight: 600;
     color: var(--accent-text);
+}
+.combobox-results .result-item:not(.no-results) + .result-item--create {
+    border-top: 1px solid var(--border);
+}
+.result-item__note {
+    margin-inline-start: var(--space-xs);
+    font-size: var(--text-xs);
+    font-weight: 400;
+    color: var(--text-secondary);
 }
 
 .folder-tags-block h3 {

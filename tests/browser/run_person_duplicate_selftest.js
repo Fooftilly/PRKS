@@ -2,8 +2,8 @@
 'use strict';
 
 /**
- * New Person and Person quick-create ask before they make a second Person
- * with a name People already has (#807).
+ * New Person and the Person fields ask before they make a second Person
+ * with a name People already has (#807, #2302).
  */
 
 const assert = require('assert');
@@ -15,8 +15,6 @@ const rootDir = path.resolve(__dirname, '../..');
 
 installMiniDocument([
     '<div id="modal-backdrop" class="hidden"></div>',
-    '<input id="person-search" />',
-    '<input id="person-id" />',
 ].join(''));
 
 let people = [];
@@ -32,20 +30,14 @@ global.prksOfflinePeopleFetch = async function (signal, options) {
 const confirms = [];
 let answer = false;
 let otherPromptOpen = false;
-let whileAsking = null;
 global.prksModalHost = {
     confirm: async function (options) {
         confirms.push(options);
-        if (whileAsking) whileAsking();
-        return answer;
+        if (answer === 'alternative') options.onAlternative();
+        return answer === true;
     },
     isConfirmOpen: function () { return otherPromptOpen; },
     isUnsavedConfirmOpen: function () { return false; },
-};
-const created = [];
-global.prksCreatePersonDurably = async function (fields) {
-    created.push(fields);
-    return { entity_id: 'P-' + 'A'.repeat(32), payload: fields };
 };
 global.prksPendingPersonDetail = function () { return null; };
 global.prksAlertMessage = async function () {};
@@ -86,53 +78,41 @@ async function run() {
     assert.strictEqual(confirms.length, 0);
     peopleReadFails = false;
 
-    /* Quick-create from a Person field asks first and creates nothing when declined. */
-    answer = false;
-    const declined = await global.prksQuickCreatePersonForSearchField(
-        'Testperson Delta1020', 'person-search', 'person-id', '', { localError: true });
-    assert.deepStrictEqual(declined, { ok: false });
-    assert.strictEqual(created.length, 0);
-    assert.strictEqual(document.getElementById('person-id').value, '');
-    confirms.pop();
-
-    answer = true;
-    const accepted = await global.prksQuickCreatePersonForSearchField(
-        'Testperson Delta1020', 'person-search', 'person-id', '', { localError: true });
-    assert.strictEqual(accepted.ok, true);
-    assert.strictEqual(created.length, 1);
-    confirms.pop();
-
-    await global.prksQuickCreatePersonForSearchField(
-        'Ada Lovelace', 'person-search', 'person-id', '', { localError: true });
-    assert.strictEqual(confirms.length, 0, 'a new name is created without a question');
-    assert.strictEqual(created.length, 2);
-
-    /* A late read never asks for a form that moved on, and never creates for it. */
+    /* A late read never asks for a form that moved on. */
     answer = true;
     let release;
     peopleGate = new Promise((resolve) => { release = resolve; });
     let formOpen = true;
-    const late = global.prksQuickCreatePersonForSearchField(
-        'Testperson Delta1020', 'person-search', 'person-id', '',
-        { localError: true, stillApplies: () => formOpen });
+    const late = global.prksConfirmCreateAnotherPerson('Testperson Delta1020', () => formOpen);
     formOpen = false;
     release();
     peopleGate = null;
-    assert.deepStrictEqual(await late, { ok: false });
+    assert.strictEqual(await late, false);
     assert.strictEqual(confirms.length, 0, 'no question for a closed form');
-    assert.strictEqual(created.length, 2, 'and no Person');
 
-    /* A form closed while the user answers creates nothing either. */
-    formOpen = true;
-    whileAsking = () => { formOpen = false; };
-    const closing = await global.prksQuickCreatePersonForSearchField(
-        'Testperson Delta1020', 'person-search', 'person-id', '',
-        { localError: true, stillApplies: () => formOpen });
-    whileAsking = null;
-    assert.deepStrictEqual(closing, { ok: false });
-    assert.strictEqual(confirms.length, 1);
-    confirms.pop();
-    assert.strictEqual(created.length, 2);
+    /* A form that can open a Person also asks about a similar name. */
+    people.push({ id: 'P-C', first_name: 'Ana', last_name: 'Čolić', aliases: '' });
+    assert.strictEqual(await ask('Colic Ana'), true, 'only the same spelling asks elsewhere');
+    assert.strictEqual(confirms.length, 0);
+    const opened = [];
+    const askSimilar = (name) => global.prksConfirmCreateAnotherPerson(name, () => true, (id) => opened.push(id));
+    for (const name of ['Ana Colic', 'Čolić, Ana']) {
+        answer = true;
+        assert.strictEqual(await askSimilar(name), false, 'opening the Person creates none');
+        const similar = confirms.pop();
+        assert.strictEqual(similar.confirmLabel, 'Open Ana Čolić');
+        assert.strictEqual(similar.alternativeLabel, 'Create anyway');
+        assert.match(similar.message, /People already has Ana Čolić\./);
+        assert.strictEqual(opened.pop(), 'P-C');
+    }
+    answer = 'alternative';
+    assert.strictEqual(await askSimilar('Ana Colic'), true);
+    answer = false;
+    assert.strictEqual(await askSimilar('Ana Colic'), false);
+    assert.deepStrictEqual(opened, []);
+    confirms.length = 0;
+    assert.strictEqual(await askSimilar('Ana Čorić'), true, 'another letter is another name');
+    assert.strictEqual(confirms.length, 0);
 
     /* Another open prompt is never displaced. */
     otherPromptOpen = true;

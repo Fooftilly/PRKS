@@ -92,8 +92,9 @@ function onCreate(event: MouseEvent): void {
   <PrksInlineMessage v-else-if="tree.emptySearch" class="prks-folder-tree__empty">
     {{ t('folders.tree.noMatch') }}
   </PrksInlineMessage>
+  <template v-else>
+  <PrksInlineMessage v-if="tree.similar" class="prks-folder-tree__similar" data-prks-role="folder-tree-similar">{{ t('folders.tree.similar') }}</PrksInlineMessage>
   <div
-    v-else
     class="prks-folder-tree"
     :class="{ 'prks-folder-tree--detail-nav': variant === 'detail', 'prks-folder-tree--filtered': filtering }"
     role="tree"
@@ -107,5 +108,16 @@ function onCreate(event: MouseEvent): void {
       @toggle="emit('toggle', $event)"
     />
   </div>
+  <PrksButton
+    v-if="tree.similar && variant === 'library'"
+    data-prks-edit
+    class="prks-folder-tree__create-btn"
+    icon="folder-plus"
+    :data-prks-create-folder-query="createQuery"
+    @click="onCreate"
+  >
+    {{ t('folders.tree.create', { name: createQuery }) }}
+  </PrksButton>
+  </template>
   </div>
 </template>

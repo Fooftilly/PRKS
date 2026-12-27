@@ -7,6 +7,7 @@
  * and closing only while this opening may still settle UI.
  */
 import { t } from '../../../i18n'
+import type { NewPerson } from '../person-options'
 
 /** Work role types a link may take. Mentioned is a Work role, not a People role. */
 export const LINK_ROLES = [
@@ -25,6 +26,8 @@ export interface RoleLinkInput {
   work_id: string
   role_type: string
   credit_name: string
+  /** Created together with the link. */
+  new_person?: NewPerson | null
 }
 
 export interface RoleLinkResult {
