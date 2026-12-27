@@ -333,6 +333,7 @@ class FoldersOfflineTests(unittest.TestCase):
     def test_parent_child_navigation_follows_normal_route_ownership(self):
         server, page, context, _c = self.start()
         ids = server.ids
+        page.set_viewport_size({'width': 1440, 'height': 900})
         self.cache(page, ids)
         self.detail(page, ids['folder_child'])
         o._wait_entity_cached(page, 'folder', ids['folder_child'])
@@ -588,6 +589,87 @@ class FoldersOfflineTests(unittest.TestCase):
     # ---- coherence ----------------------------------------------------------
 
 
+
+    def open_editor(self, page):
+        page.locator('[data-prks-role="folder-detail-edit"]').click()
+        form = page.locator('[data-prks-role="folder-heading-editor"]')
+        form.wait_for()
+        return form, form.get_by_label('Name'), form.get_by_label('Description')
+
+    def heading(self, page, text):
+        page.locator('.prks-folder-detail__header h2', has_text=text).wait_for()
+
+    def test_a_folder_is_renamed_and_described_on_its_page_offline_and_synced_later(self):
+        server, page, context, _c = self.start()
+        ids = server.ids
+        page.set_viewport_size({'width': 1440, 'height': 900})
+        self.cache(page, ids)
+        self.detail(page, ids['folder_child'])
+        self.heading(page, FOLDER_CHILD_TITLE)
+        o._wait_entity_cached(page, 'folder', ids['folder_child'])
+        self.detail(page, ids['folder_parent'])
+        self.heading(page, FOLDER_PARENT_TITLE)
+        context.set_offline(True)
+        page.wait_for_function("() => prksOfflineRuntimeState() !== 'online'")
+
+        _form, name, description = self.open_editor(page)
+        self.assertTrue(name.evaluate('el => el === document.activeElement'))
+        self.assertEqual(name.input_value(), FOLDER_PARENT_TITLE)
+        name.fill('Tidal flats')
+        description.fill('Mud and sand')
+        name.press('Enter')
+        self.heading(page, 'Tidal flats')
+        page.locator('.prks-folder-detail__description', has_text='Mud and sand').wait_for()
+        page.locator('[data-prks-folder-detail-tree-host]', has_text='Tidal flats').wait_for()
+        page.locator('.prks-workspace-tabs', has_text='Tidal flats').first.wait_for()
+        page.locator('#panel-content', has_text='Mud and sand').wait_for()
+        page.wait_for_function("() => document.activeElement?.dataset.prksRole === 'folder-detail-edit'")
+
+        # The cached subfolder names its renamed parent.
+        self.detail(page, ids['folder_child'])
+        self.heading(page, FOLDER_CHILD_TITLE)
+        page.locator('#panel-content', has_text='Parent: Tidal flats').wait_for()
+
+        context.set_offline(False)
+        wait_for_async(page, """async id => {
+            const res = await fetch('/api/folders/' + id, { cache: 'no-store' }).catch(() => null);
+            const folder = res && res.ok ? await res.json() : {};
+            return folder.title === 'Tidal flats' && folder.description === 'Mud and sand';
+        }""", arg=ids['folder_parent'], message='the folder edit was not synchronized')
+
+    def test_folder_edit_keeps_typed_text_and_refuses_a_taken_name(self):
+        server, page, _context, _c = self.start()
+        ids = server.ids
+        self.detail(page, ids['folder_parent'])
+        self.heading(page, FOLDER_PARENT_TITLE)
+        form, name, _description = self.open_editor(page)
+        name.press('Escape')
+        form.wait_for(state='detached')
+
+        form, name, _description = self.open_editor(page)
+        name.fill(FOLDER_UNVISITED_TITLE)
+        form.get_by_text('already exists').wait_for()
+        self.assertTrue(form.get_by_role('button', name='Save').is_disabled())
+        name.fill('')
+        name.press('Enter')
+        form.get_by_text('Enter a folder name.').wait_for()
+
+        name.fill('Half typed')
+        name.press('Escape')
+        unsaved = page.get_by_role('alertdialog', name='Discard unsaved changes?')
+        unsaved.get_by_role('button', name='Keep editing').click()
+        self.assertEqual(name.input_value(), 'Half typed')
+        page.evaluate("() => { prksNavigate('#/recent'); }")
+        unsaved.get_by_role('button', name='Keep editing').click()
+        self.assertEqual(name.input_value(), 'Half typed')
+
+        # Another change to the name is not replaced without a word.
+        page.evaluate("id => patchFolder(id, { title: 'Named elsewhere' })", ids['folder_parent'])
+        name.press('Enter')
+        form.get_by_text('Named elsewhere').wait_for()
+        self.assertEqual(name.input_value(), 'Half typed')
+        name.press('Enter')
+        self.heading(page, 'Half typed')
 
     def test_folder_rename_invalidates_exactly_its_member_work_snapshots(self):
         server, page, context, _c = self.start()

@@ -303,6 +303,13 @@ interface PrksClassicGlobals {
     options?: { preserveFolderWorkspace?: boolean },
   ) => void
   prksMountFolderHierarchyNav?: (ctx: unknown, folder: unknown, container: ParentNode | null) => void
+  /** `shown` is what the editor opened on; another value by now throws `changed_elsewhere` with `field` and `current`. */
+  patchFolder?: (
+    folderId: string,
+    updates: { title?: string; description?: string },
+    options: { shown: { title?: string; description?: string } },
+  ) => Promise<void>
+  prksShowFolderEdit?: (folderId: string, title: string) => Promise<void>
   prksDeleteFolderFromDetail?: (folderId: string, still?: () => boolean) => Promise<void>
   prksOpenNewFolderFromDetail?: (folder: Record<string, unknown>, opener?: HTMLElement) => void
   prksOpenNewGroupModalFromGroupsPage?: (owner?: object) => void
