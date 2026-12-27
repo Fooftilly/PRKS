@@ -3700,6 +3700,10 @@ export interface MessageParams {
   'workspaces.archiveLabel': { name: string | number }
   'workspaces.archived': { count: string | number }
   'workspaces.archivedList': never
+  'workspaces.closed.hint': never
+  'workspaces.closed.notice': { count: number }
+  'workspaces.closed.reopen': never
+  'workspaces.closed.undo': never
   'workspaces.copySuffix': never
   'workspaces.copySuffixN': { n: string | number }
   'workspaces.cycleHint': { keys: string | number }

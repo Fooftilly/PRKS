@@ -57,6 +57,9 @@
         'workspace-previous': function () {
             if (typeof root.prksCycleNamedWorkspace === 'function') void root.prksCycleNamedWorkspace(-1);
         },
+        'reopen-tab': function () {
+            void root.prksWorkspaceReopenTab();
+        },
         'workspace-overview': function () {
             /* closePalette({ restoreFocus: true }) already restored the
              * palette opener; pass it through so Overview does not prefer the
@@ -347,6 +350,16 @@
             icon: 'arrow-left',
             actionId: 'workspace-previous',
             section: 'goto',
+        },
+        {
+            id: 'reopen-tab',
+            kind: 'context',
+            get label() { return T('workspaces.closed.reopen'); },
+            keywords: ['undo close', 'restore', 'last tab'],
+            icon: 'rotate-ccw',
+            actionId: 'reopen-tab',
+            section: 'goto',
+            available: function () { return root.prksWorkspaceCanReopenTab(); },
         },
         {
             id: 'workspace-overview',
@@ -674,6 +687,7 @@
         }
         const ranked = [];
         for (let i = 0; i < pool.length; i++) {
+            if (pool[i].available && !pool[i].available()) continue;
             const score = scoreCommand(pool[i], q);
             if (score > 0) ranked.push({ cmd: pool[i], score: score, index: pool[i]._index });
         }

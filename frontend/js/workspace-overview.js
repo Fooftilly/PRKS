@@ -92,8 +92,8 @@
         let rows = '';
         function row(tab, role) {
             if (!tab) return '';
-            const title = String(tab.title || tab.route || '').trim() || T('common.untitled');
-            const hash = String(tab.route || tab.hash || '').trim();
+            const title = String(tab.title || '').trim() || T('common.untitled');
+            const kind = root.prksRouteTitle(tab.route);
             const focused = String(snap.focusedTabId) === String(tab.id);
             const cls =
                 'prks-workspace-overview__row' +
@@ -111,8 +111,8 @@
                 '<span class="prks-workspace-overview__title">' +
                 esc(title) +
                 '</span>' +
-                (hash
-                    ? '<span class="prks-workspace-overview__route meta-row">' + esc(hash) + '</span>'
+                (kind !== title
+                    ? '<span class="prks-workspace-overview__route meta-row">' + esc(kind) + '</span>'
                     : '') +
                 '</button>'
             );

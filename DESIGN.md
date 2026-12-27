@@ -697,13 +697,20 @@ Main is not the same state as focus. Main owns the browser route. Focus marks th
 
 ### Workspace interaction invariants
 
-Tab strip: one row, fixed height, titles ellipsize. Tabs do not shrink below a usable width. Overflow scrolls horizontally; Main (and focused Secondary) are revealed when they change. A compact overflow menu lists open tabs with Main/Split markers when the strip overflows.
+Tab strip: one row, fixed height, titles ellipsize. While all tabs fit, each has its full width with Split and Close in the row. When they do not fit and the window has a mouse, tabs get narrower first: Main keeps room for 12 characters and Close, and other tabs keep an icon and a few words. Close of a narrow tab lies over the end of its title on hover or focus. Its Split shows with keyboard focus and is in the tab menu, because over a narrow tab it would take the clicks that open the tab. Touch screens keep the full width and 44 px controls. Overflow scrolls horizontally; Main (and focused Secondary) are revealed when they change. A compact overflow menu lists open tabs with Main/Split markers when the strip overflows.
+
+A tab that opens in the background gets the name of its record at once, from a read of the record, and not only when it is first shown. A general name such as "Work" stays only while the name is unknown. The Workspace overview names each page by its title and its kind; it never shows an address.
+
+At 720 px and below, the shell never has room for two panes, so nothing offers a split: not the strip, not a tab, not a menu and not the palette. The strip then holds Main, the overflow menu and New tab. The overflow menu is always there and also holds **Workspace overview** and **Saved workspaces**.
 
 Tab context menu (user copy only: Split view):
 
 - Parked: Make main, Open in split view (if tile-capable), Close, Close other tabs, Close tabs to the right
 - Secondary: Focus (if not already focused), Make main, Split right, Split down, Hide from split, Close
 - Main: Open another tab in split view, Close, Close other tabs, Close tabs to the right
+- Every tab also: **Reopen closed tab**, disabled while there is none
+
+A middle click on a tab closes it. **Reopen closed tab** is also in the overflow menu and in the palette. It brings back the last closed tab at its old place in the strip, with its history and scroll places, and shows it. An action that closes several tabs at once shows "N tabs closed." with **Undo** below the strip; Undo brings back all of them, and the panes when the layout did not change since. The message stays while its button has the focus. PRKS keeps the last ten closes until the page reloads. A close that a leave guard refuses adds nothing to this list.
 
 Split right / Split down open the same split picker used by the global Split button, scoped to that specific focused leaf (`{ targetLeafTabId, axis, placement: 'second' }`); selecting an already-open (often parked) tab reuses it rather than duplicating it. Both actions are disabled with an explanation once the visible-pane cap is reached: "Maximum of 4 visible panes. Close or hide a pane to split again." Ordinary New Tab is unaffected by the cap — it always creates a parked tab.
 
