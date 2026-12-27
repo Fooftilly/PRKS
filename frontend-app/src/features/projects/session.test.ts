@@ -1118,11 +1118,11 @@ describe('Research Projects session', () => {
     const detail = host()
     presentProjectDetail({ owner: owner('project-detail'), host: detail, projectId: 'p-1', generation: 1 })
     await flush();
-    expect(list.querySelector('h2')?.textContent).toContain('Research Projects not available offline')
+    expect(list.querySelector('h1')?.textContent).toContain('Research Projects not available offline')
     expect(list.querySelector('[data-prks-projects-unavailable]')).not.toBeNull()
     expect(list.textContent).not.toContain('Could not load')
     expect(list.textContent).not.toContain('No Research Projects yet')
-    expect(detail.querySelector('h2')?.textContent).toBe('Research Project not available offline')
+    expect(detail.querySelector('h1')?.textContent).toBe('Research Project not available offline')
     expect(detail.textContent).not.toContain('Could not load')
 
     answers = true
@@ -1130,7 +1130,7 @@ describe('Research Projects session', () => {
     await flush()
     expect(list.querySelector('[data-prks-projects-unavailable]')).toBeNull()
     expect(list.textContent).toContain('No Research Projects yet')
-    expect(detail.querySelector('h2')?.textContent).toBe('Research Project not found.')
+    expect(detail.querySelector('h1')?.textContent).toBe('Research Project not found.')
   })
 
   it('lists a Project made on this device while PRKS does not answer', async () => {

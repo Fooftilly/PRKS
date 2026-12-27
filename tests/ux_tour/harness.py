@@ -303,7 +303,7 @@ def open_tour_page(
         page = context.new_page()
         collector = TourCollector(page, server.origin)
         page.goto(server.origin + "/", wait_until="domcontentloaded")
-        page.wait_for_selector("#sidebar")
+        page.wait_for_selector("#sidebar", state="attached")
         page.wait_for_selector("#page-content")
         page.wait_for_selector(".prks-folder-library")
         page.locator('#sidebar a.nav-link[href="#/folders"]').click()

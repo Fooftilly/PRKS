@@ -138,10 +138,10 @@ onBeforeUnmount(() => {
   <div ref="rootEl" class="research-graph" @prks-connections="updateConnections" data-prks-research-graph data-prks-research-graph-page>
     <div class="prks-page-header page-header">
       <div class="page-header__title-row">
-        <h2 class="prks-page-title">
+        <h1 class="prks-page-title">
           <span v-if="headerIcon" class="work-html-slot" v-html="headerIcon"></span>
           {{ t('graph.title') }}
-        </h2>
+        </h1>
       </div>
     </div>
     <div class="prks-toolbar research-graph__toolbar">

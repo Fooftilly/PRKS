@@ -88,10 +88,10 @@ function onCreate(): void {
   <div ref="rootEl" class="prks-research-directory" data-prks-projects-index-view>
     <div class="prks-page-header page-header prks-directory-header">
       <div class="page-header__title-row">
-        <h2 class="prks-page-title">
+        <h1 class="prks-page-title">
           <span ref="titleIconHost" aria-hidden="true"></span>
           {{ t(unavailable ? 'projects.index.unavailable' : 'projects.index.title') }}
-        </h2>
+        </h1>
         <PrksScopeLine v-if="showToolbar" v-bind="scopeLine" :filter="selectedState !== 'all' || scopeLine.filter" />
       </div>
       <div class="page-header__actions">

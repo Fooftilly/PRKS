@@ -227,7 +227,7 @@ onMounted(() => {
       @drop="dropped"
     >
       <div class="prks-page-header page-header prks-processing-head">
-        <h2 ref="heading" class="prks-page-title" tabindex="-1" data-processing-heading>{{ t('processing.queue.title') }}</h2>
+        <h1 ref="heading" class="prks-page-title" tabindex="-1" data-processing-heading>{{ t('processing.queue.title') }}</h1>
         <div class="page-header__actions">
           <PrksButton icon="refresh-cw" :compact-label="t('common.action.refresh')" :busy="state.loading" :busy-label="t('common.status.loading')" data-processing-refresh @click="queue.load()" />
           <PrksButton ref="uploadButton" icon="upload" variant="primary" :compact-label="t('processing.queue.upload')" :busy="state.uploading > 0" :busy-label="t('common.status.uploading')" data-processing-upload @click="pick" />

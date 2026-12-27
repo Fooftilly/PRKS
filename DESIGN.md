@@ -261,7 +261,7 @@ outline: 2px solid var(--focus-ring);
 outline-offset: 2px;
 ```
 
-All interactive primitives must expose equivalent keyboard focus. Do not implement focus solely as a subtle background change.
+One base rule in `style.css` gives every focusable element this outline. A component changes only the offset, and only where a scrolling or clipping parent would cut the outline. A field shell draws the outline around the whole field. All interactive primitives must expose equivalent keyboard focus. Do not implement focus solely as a subtle background change.
 
 ### Selected / current state
 
@@ -1265,7 +1265,21 @@ Every clickable non-native interaction must be keyboard-operable.
 
 ### Focus
 
-Always visible with keyboard navigation. The focus-visible contract above is mandatory for interactive primitives.
+Always visible with keyboard navigation. The focus-visible contract above is mandatory for interactive primitives. A closed drawer is hidden, so its controls are not Tab stops.
+
+After a page opens, the focus moves to its title. After going back, it moves to the link that had been opened, if the page still shows it. The focus stays in the pane that opened the page. A page that only changed its search or filter gives the focus back to the control that did it. The focus does not move when the user or the page has moved it in the meantime, for example to a linked question.
+
+### Headings
+
+The title of a page is its only level 1 heading, and each pane of a split has its own. Sections use level 2 and their parts level 3, without a gap. A PDF Work shows its title in the reader, so its level 1 heading is visually hidden.
+
+### Trees
+
+The folder tree and the group tree follow the [navigation tree](https://www.w3.org/WAI/ARIA/apg/patterns/treeview/examples/treeview-navigation/) pattern through `useTreeKeys`. A tree is one Tab stop. Up, Down, Home, End and letters move between the shown rows. Right opens a row or goes to its first child. Left closes a row or goes to its parent. Enter opens the page. The arrow beside a row is for the pointer only.
+
+### Forced colours
+
+Forced colours remove the fills of the selected state. One rule in `style.css` fills `aria-current`, `aria-selected`, `aria-checked` and `aria-pressed` items with the system colours `Highlight` and `HighlightText`, and the focus stays an outline. Mark each selected item with one of these attributes, not only with a class.
 
 ### Touch target
 

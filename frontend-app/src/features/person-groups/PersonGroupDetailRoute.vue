@@ -263,23 +263,23 @@ onUpdated(stampEditor)
   <div ref="rootEl" data-prks-person-group-detail-view>
     <template v-if="unavailable">
       <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">{{ t('personGroups.detail.unavailable') }}</h2>
+        <h1 class="prks-page-title">{{ t('personGroups.detail.unavailable') }}</h1>
       </div>
       <PrksInlineMessage data-prks-role="offline-unavailable">{{ t('common.offline.itemUnavailable') }}</PrksInlineMessage>
     </template>
     <template v-else-if="notFound">
       <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">{{ t('personGroups.detail.notFound') }}</h2>
+        <h1 class="prks-page-title">{{ t('personGroups.detail.notFound') }}</h1>
       </div>
       <p class="meta-row"><a href="#/people/groups" class="route-sidebar__link">{{ t('personGroups.detail.back') }}</a></p>
     </template>
     <template v-else-if="group">
       <div class="prks-page-header page-header group-detail__header">
         <div class="group-detail__title">
-          <h2 class="prks-page-title">
+          <h1 class="prks-page-title">
             <PrksIcon name="folders" size="nav" />
             <span>{{ group.name }}</span>
-          </h2>
+          </h1>
           <PrksButton
             icon="users"
             class="group-detail__jump"
@@ -303,17 +303,17 @@ onUpdated(stampEditor)
       >
         <div class="doc-content">
           <div v-if="editing" class="group-sidebar-pane group-sidebar-pane--edit" @input="syncLeave" @change="syncLeave" @focusin="revealAboveStickyActions">
-            <h3 class="group-sidebar__title">{{ t('personGroups.detail.edit') }}</h3>
+            <h2 class="group-sidebar__title">{{ t('personGroups.detail.edit') }}</h2>
             <div class="form-pane group-sidebar-form">
               <section class="group-sidebar-form__section">
-                <h4>{{ t('personGroups.detail.identity') }}</h4>
+                <h3>{{ t('personGroups.detail.identity') }}</h3>
                 <PrksField v-slot="{ labelledBy, describedBy }" :label="t('common.field.name')" for-id="gd-name"
                   :error="nameMissing ? t('personGroups.save.nameRequired') : null">
                   <input id="gd-name" type="text" aria-required="true" :aria-invalid="nameMissing || undefined" :aria-labelledby="labelledBy" :aria-describedby="describedBy" @input="onNameInput" />
                 </PrksField>
               </section>
               <section class="group-sidebar-form__section">
-                <h4>{{ t('personGroups.detail.hierarchy') }}</h4>
+                <h3>{{ t('personGroups.detail.hierarchy') }}</h3>
                 <div class="group-sidebar__label-with-hint">
                   <label :for="parentSearchId" class="group-sidebar__label-text">{{ t('personGroups.detail.parentGroup') }}</label>
                   <span v-if="parentHint" v-html="parentHint"></span>
@@ -342,7 +342,7 @@ onUpdated(stampEditor)
                 </div>
               </section>
               <section class="group-sidebar-form__section">
-                <h4>{{ t('personGroups.detail.description') }}</h4>
+                <h3>{{ t('personGroups.detail.description') }}</h3>
                 <label for="gd-description" class="sr-only">{{ t('personGroups.detail.description') }}</label>
                 <textarea id="gd-description" class="prks-textarea prks-textarea--short"></textarea>
               </section>
@@ -377,11 +377,11 @@ onUpdated(stampEditor)
             </details>
           </div>
           <section v-else class="group-detail__section" aria-labelledby="group-description-heading">
-            <h3 id="group-description-heading">{{ t('personGroups.detail.description') }}</h3>
+            <h2 id="group-description-heading">{{ t('personGroups.detail.description') }}</h2>
             <p class="group-detail__description">{{ description || t('personGroups.detail.noDescription') }}</p>
           </section>
           <section v-if="group.children.length" class="group-detail__section" aria-labelledby="group-hierarchy-heading">
-            <h3 id="group-hierarchy-heading">{{ t('personGroups.detail.subgroups', { count: group.children.length }) }}</h3>
+            <h2 id="group-hierarchy-heading">{{ t('personGroups.detail.subgroups', { count: group.children.length }) }}</h2>
             <ul class="group-detail__children">
               <li v-for="child in group.children" :key="child.id">
                 <a :href="groupHref(child.id)" class="route-sidebar__link">
@@ -393,7 +393,7 @@ onUpdated(stampEditor)
           </section>
           <section class="group-detail__section group-detail__members" :aria-labelledby="`${memberPickerId}-heading`" v-on="memberFilterFocus.section">
             <div class="group-detail__section-head">
-              <h3 :id="`${memberPickerId}-heading`">{{ t('personGroups.detail.members') }}</h3>
+              <h2 :id="`${memberPickerId}-heading`">{{ t('personGroups.detail.members') }}</h2>
               <span class="group-detail__count">{{ group.members.length }}</span>
               <PrksButton
                 :icon="membersEditing ? 'check' : 'user-plus'"

@@ -3,6 +3,7 @@ import { t } from '../../i18n'
 import { computed, onMounted, onUpdated, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
+import { useTreeKeys } from '../../components/tree-keys'
 import FolderTreeNode from './FolderTreeNode.vue'
 import { buildFolderTree } from './tree'
 import { folderTreeIconHost, refreshFolderIcons } from './tree-icons'
@@ -46,6 +47,8 @@ const tree = computed(() =>
     selectedId: props.selectedId,
   }),
 )
+
+const { onKeydown, onFocusin } = useTreeKeys(() => tree.value.nodes, (id) => emit('toggle', id))
 
 const filtering = computed(() => props.filterQuery.trim() !== '')
 const createQuery = computed(() => props.filterQuery.trim())
@@ -98,12 +101,16 @@ function onCreate(event: MouseEvent): void {
     class="prks-folder-tree"
     :class="{ 'prks-folder-tree--detail-nav': variant === 'detail', 'prks-folder-tree--filtered': filtering }"
     role="tree"
-    :aria-label="variant === 'detail' ? t('folders.tree.hierarchy') : undefined"
+    :aria-label="variant === 'detail' ? t('folders.tree.hierarchy') : t('folders.library.title')"
+    @keydown="onKeydown"
+    @focusin="onFocusin"
   >
     <FolderTreeNode
-      v-for="node in tree.nodes"
+      v-for="(node, index) in tree.nodes"
       :key="node.id"
       :node="node"
+      :position="index + 1"
+      :set-size="tree.nodes.length"
       :filtering="filtering"
       @toggle="emit('toggle', $event)"
     />

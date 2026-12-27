@@ -1813,7 +1813,7 @@ def open_app_page(browser, origin: str, service_workers: str = "block", *, insta
             stage_start = now
 
         stage = "app_sidebar_wait"
-        page.wait_for_selector("#sidebar")
+        page.wait_for_selector("#sidebar", state="attached")
         if profiled:
             now = time.perf_counter()
             assert stages is not None
