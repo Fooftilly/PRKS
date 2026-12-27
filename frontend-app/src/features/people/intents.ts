@@ -125,7 +125,7 @@ export function browserPeopleIntents(
         owner.ui.personProfileDraft = null
       }
       const close = window.closePersonProfileEdit
-      if (typeof close === 'function') void close()
+      if (typeof close === 'function') close()
       else repaint(owner || {})
       void personId
       void generation

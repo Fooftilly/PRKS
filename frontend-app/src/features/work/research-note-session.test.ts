@@ -454,14 +454,14 @@ describe('work research notes session', () => {
   it('drops hint resources when the editor is destroyed', () => {
     const ctx = mount('main')
     ctx.registerResource(ctx.resourceTicket(), { kind: 'workNotes', value: { editor: {} }, suspendable: true, dispose: function () {} })
-    ctx.setResource('wikiTitleMap', { alpha: 'work-a' })
+    ctx.setResource('wikiWorkMap', { names: new Map() })
     ctx.setResource('wikiWorkList', [{ id: 'work-a' }])
     ctx.setResource('conceptHintList', [{ id: 'c1' }])
     ctx.setResource('argumentHintList', [{ id: 'a1' }])
     ctx.ui.researchNotesHints = { wiki: true }
     notesWindow.prksDestroyWorkNotesEditor(ctx)
     expect(ctx.getResource('workNotes')).toBeUndefined()
-    expect(ctx.getResource('wikiTitleMap')).toBeUndefined()
+    expect(ctx.getResource('wikiWorkMap')).toBeUndefined()
     expect(ctx.getResource('wikiWorkList')).toBeUndefined()
     expect(ctx.getResource('conceptHintList')).toBeUndefined()
     expect(ctx.getResource('argumentHintList')).toBeUndefined()
