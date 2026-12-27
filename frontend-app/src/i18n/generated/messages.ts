@@ -1842,6 +1842,7 @@ export interface MessageParams {
   'playlists.error.save': never
   'playlists.error.titleTooLong': never
   'playlists.index.about': never
+  'playlists.index.aboutText': never
   'playlists.index.empty': never
   'playlists.index.fallbackTitle': never
   'playlists.index.itemCount': { count: number }

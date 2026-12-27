@@ -3,6 +3,7 @@
     "unavailable": "Playlists not available offline",
     "title": "Playlists",
     "about": "About playlists",
+    "aboutText": "A playlist keeps videos in order, such as a course or a lecture series. Open one to change the order or to add videos.",
     "new": "New Playlist",
     "search": "Search titles or descriptions",
     "noMatch": "No playlists match your search.",

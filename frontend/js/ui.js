@@ -623,8 +623,9 @@ function prksApplyHintsPreferenceToDocument() {
 const PRKS_HINT_HTML = {
     'route-new-folder':
         '<p>Use <strong>New Folder</strong> in the top ribbon to add a folder.</p>',
-    'playlists':
-        '<p>A playlist keeps videos in order, such as a course or a lecture series. Open one to change the order or to add videos.</p>',
+    get playlists() {
+        return '<p>' + escapeHtml(prksI18n.t('playlists.index.aboutText')) + '</p>';
+    },
     'route-new-person':
         '<p>Use <strong>New Person</strong> in the ribbon to add someone.</p>',
     'route-new-group':
