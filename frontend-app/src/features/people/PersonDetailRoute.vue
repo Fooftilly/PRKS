@@ -30,7 +30,7 @@ import {
 } from '../../components/work-card'
 import { peopleIntentsKey } from './intents'
 import { usePeoplePendingAction } from './pending-action'
-import type { PersonDetailProjection } from './projection'
+import { personWorkCredit, type PersonDetailProjection } from './projection'
 import type { PersonFieldDraft, PersonGroupChip, PersonWorkItem } from './types'
 
 const FIELD_KEYS = [
@@ -580,7 +580,7 @@ useWorkCardCollection(worksHost, {
               >
                 <PrksWorkCard
                   :work="personWorkAsCard(work)"
-                  :options="workCardThumbOptions(projection.offlineCached, { subtitle: work.subtitle || undefined })"
+                  :options="workCardThumbOptions(projection.offlineCached, { subtitle: work.subtitle || undefined, credit: personWorkCredit(work, person?.id ?? '') })"
                 />
                 <PrksIconButton
                   v-if="projection.worksEditing"

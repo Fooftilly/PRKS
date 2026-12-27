@@ -29,7 +29,7 @@ import {
 } from '../../api/person-merge'
 import { setFieldValue, fieldValue } from '../create-forms/dom'
 import { useInlineCombobox } from '../create-forms/new-file/combobox'
-import { nameFilterKey } from '../name-filter'
+import { nameFilterKey, sameSpelling } from '../name-filter'
 import {
   fieldLabel,
   mergeRefusalMessage,
@@ -102,6 +102,7 @@ function renderTargets(): void {
   const needle = nameFilterKey(query)
   const idQuery = query.trim().toLowerCase()
   // Rank before limiting, preserving directory order within each group.
+  const spelled: PersonMergeRow[] = []
   const exact: PersonMergeRow[] = []
   const aliases: PersonMergeRow[] = []
   const prefixes: PersonMergeRow[] = []
@@ -111,12 +112,13 @@ function renderTargets(): void {
     const name = nameFilterKey(personName(row))
     const id = row.id.toLowerCase()
     const alternates = (row.aliases || '').split(',').map(nameFilterKey).filter(Boolean)
-    if (!needle || id === idQuery || name === needle) exact.push(row)
+    if (!needle || id === idQuery || sameSpelling(personName(row), query)) spelled.push(row)
+    else if (name === needle) exact.push(row)
     else if (alternates.includes(needle)) aliases.push(row)
     else if (name.startsWith(needle)) prefixes.push(row)
     else if (name.includes(needle) || alternates.some(alias => alias.includes(needle)) || id.includes(idQuery)) others.push(row)
   }
-  targetRows.value = exact.concat(aliases, prefixes, others).slice(0, 50)
+  targetRows.value = spelled.concat(exact, aliases, prefixes, others).slice(0, 50)
     .map((row) => ({ key: row.id, label: personName(row) || row.id, detail: personDetail(row) }))
   targets.shown()
 }

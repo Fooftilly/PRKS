@@ -55,11 +55,11 @@ const summaryParts = computed(() => {
   }
   parts.push({
     key: 'people',
-    text: `${display.peopleCount} ${display.peopleCount === 1 ? 'person' : 'people'}`,
+    text: t('work.panel.peopleCount', { count: display.peopleCount }),
   })
   parts.push({
     key: 'tags',
-    text: `${display.tagsCount} ${display.tagsCount === 1 ? 'tag' : 'tags'}`,
+    text: t('work.panel.tagCount', { count: display.tagsCount }),
   })
   return parts.filter((part) => part.text.trim())
 })
@@ -160,19 +160,19 @@ function publisherHref(value: string): string {
 
   <Teleport v-if="slots.bib" to="[data-prks-role='work-bib-rows']">
     <p v-for="field in workPanelBibFields(model.display)" :key="field.field" class="meta-row">
-      <strong>{{ t('work.panel.fieldLabel', { label: field.label }) }}</strong>
+      <strong>{{ t('work.panel.fieldLabel', { label: field.label }) }}</strong>{{ ' ' }}
       <a v-if="field.field === 'publisher'" class="route-sidebar__link" :href="publisherHref(field.value)">{{
         field.value
       }}</a>
-      <template v-else> {{ field.value }}</template>
+      <template v-else>{{ field.value }}</template>
     </p>
   </Teleport>
 
   <Teleport v-if="slots.source" to="[data-prks-role='work-panel-source']">
     <p v-if="model.display.showOriginalUrl" class="meta-row">
-      <strong>{{ t('work.panel.sourceUrlLabel') }}</strong>
+      <strong>{{ t('work.panel.sourceUrlLabel') }}</strong>{{ ' ' }}
       <a v-if="model.display.sourceUrlHref" :href="model.display.sourceUrlHref" target="_blank" rel="noopener noreferrer">{{ model.display.sourceUrl }}</a>
-      <template v-else> {{ model.display.sourceUrl }}</template>
+      <template v-else>{{ model.display.sourceUrl }}</template>
     </p>
     <p v-if="model.display.abstract" class="meta-row"><strong>{{ t('work.panel.abstract') }}</strong> {{ model.display.abstract }}</p>
     <p

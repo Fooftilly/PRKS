@@ -23,7 +23,6 @@ beforeEach(() => {
   window.prksTagSearchIconHtml = () => ''
   window.prksWorkBrowseModeToggleHtml = () => ''
   window.prksBindWorkBrowseMode = () => {}
-  window.prksReleaseWorkThumbPreview = () => {}
   window.prksReleaseLazyWorkThumbs = () => {}
   window.prksInitLazyWorkThumbs = () => {}
   window.prksRefreshIcons = () => {}

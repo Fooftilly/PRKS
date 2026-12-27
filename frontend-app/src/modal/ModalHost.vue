@@ -416,16 +416,16 @@ onBeforeUnmount(() => {
         @click="onUnsavedScrim"
       ></div>
       <div ref="unsavedPanel" class="prks-modal-unsaved-confirm__panel">
-        <h3 id="prks-modal-unsaved-confirm-title" class="prks-modal-unsaved-confirm__title">{{ t('components.dialog.unsavedTitle') }}</h3>
+        <h3 id="prks-modal-unsaved-confirm-title" class="prks-modal-unsaved-confirm__title">{{ t('dialogs.discard.title') }}</h3>
         <p id="prks-modal-unsaved-confirm-desc" class="prks-modal-unsaved-confirm__desc">
-          {{ t('components.dialog.unsavedBody') }}
+          {{ t('dialogs.discard.message') }}
         </p>
         <div class="prks-modal-unsaved-confirm__actions">
           <PrksButton id="prks-modal-unsaved-confirm-cancel" variant="secondary" @click="hideUnsavedConfirm()">
-            {{ t('components.dialog.cancel') }}
+            {{ t('dialogs.discard.keep') }}
           </PrksButton>
           <PrksButton id="prks-modal-unsaved-confirm-discard" variant="danger" @click="discardUnsaved">
-            {{ t('components.dialog.discard') }}
+            {{ t('dialogs.discard.confirm') }}
           </PrksButton>
         </div>
       </div>

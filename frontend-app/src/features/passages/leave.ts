@@ -12,7 +12,7 @@ export async function assessPassageTitleLeave(ctx: unknown): Promise<LeaveAssess
   const confirm = window.prksConfirmUnsavedRouteLeave
   if (typeof confirm !== 'function') return blocked
   // No side effect: another pane can still reject a batch. A new route generation retires the draft.
-  const ok = await confirm({ title: t('passages.discardTitle'), message: t('passages.discardBody') })
+  const ok = await confirm({ message: t('passages.discardBody') })
   return ok ? null : blocked
 }
 

@@ -64,7 +64,15 @@
     --surface-inset: #eef2f6;
     --surface-selected: color-mix(in srgb, var(--accent) 12%, var(--surface));
     --card-bg: var(--surface);
-    --sidebar-bg: #f8fafc;
+    --panel-bg: #f8fafc;
+    --nav-bg: #1e293b;
+    --nav-text: #f8fafc;
+    --nav-text-secondary: #cbd5e1;
+    --nav-text-tertiary: #a8b8cc;
+    --nav-border: #475569;
+    --nav-hover: #2a374b;
+    --nav-selected: #3b4a61;
+    --nav-focus-ring: #c7d2fe;
     --text-primary: #1e293b;
     --text-secondary: #475569;
     --text-tertiary: #586880;
@@ -176,7 +184,15 @@
         --surface-muted: #131d2b;
         --surface-inset: #101827;
         --surface-selected: color-mix(in srgb, var(--accent) 16%, var(--surface));
-        --sidebar-bg: #17212e;
+        --panel-bg: #17212e;
+        --nav-bg: var(--panel-bg);
+        --nav-text: var(--text-primary);
+        --nav-text-secondary: var(--text-secondary);
+        --nav-text-tertiary: var(--text-tertiary);
+        --nav-border: var(--border);
+        --nav-hover: var(--surface-muted);
+        --nav-selected: var(--surface-selected);
+        --nav-focus-ring: var(--focus-ring);
         --text-primary: #f9fafb;
         --text-secondary: #acbdd1;
         --text-tertiary: #98a9bf;
@@ -206,7 +222,15 @@
     --surface-muted: #131d2b;
     --surface-inset: #101827;
     --surface-selected: color-mix(in srgb, var(--accent) 16%, var(--surface));
-    --sidebar-bg: #17212e;
+    --panel-bg: #17212e;
+    --nav-bg: var(--panel-bg);
+    --nav-text: var(--text-primary);
+    --nav-text-secondary: var(--text-secondary);
+    --nav-text-tertiary: var(--text-tertiary);
+    --nav-border: var(--border);
+    --nav-hover: var(--surface-muted);
+    --nav-selected: var(--surface-selected);
+    --nav-focus-ring: var(--focus-ring);
     --text-primary: #f9fafb;
     --text-secondary: #acbdd1;
     --text-tertiary: #98a9bf;
@@ -234,6 +258,12 @@
     padding: 0;
     scrollbar-width: thin;
     scrollbar-color: var(--border) transparent;
+}
+
+/* Browser defaults are too pale to read; opacity stops Firefox from fading the colour. */
+::placeholder {
+    color: var(--text-tertiary);
+    opacity: 1;
 }
 
 /* Chromium / Safari: match Firefox themed scrollbars (comboboxes, modals, panes, etc.) */
@@ -766,6 +796,29 @@ body {
     font-family: ui-monospace, monospace;
 }
 
+#prks-print-recovery-codes {
+    display: none;
+}
+
+@media print {
+    html:has(#prks-print-recovery-codes),
+    body:has(> #prks-print-recovery-codes) {
+        display: block;
+        height: auto;
+        overflow: visible;
+        background: Canvas;
+        color: CanvasText;
+        color-scheme: light;
+    }
+    body:has(> #prks-print-recovery-codes) > :not(#prks-print-recovery-codes) {
+        display: none !important;
+    }
+    #prks-print-recovery-codes {
+        display: grid;
+        gap: var(--space-md);
+    }
+}
+
 /* 07 Tabs / navigation */
 .prks-tabs,
 .tabs,
@@ -865,6 +918,10 @@ body {
     display: none !important;
 }
 
+.prks-workspace-tabs-shell > button {
+    flex-shrink: 0;
+}
+
 /* Compact sighted feedback for split refusals (narrow fallback). Visual-only companion to
  * `#prks-workspace-live`; no card, banner animation, or toast layer. */
 .prks-workspace-status {
@@ -873,6 +930,12 @@ body {
     font-size: var(--text-xs);
     color: var(--text-secondary);
     line-height: 1.4;
+}
+
+.prks-workspace-status:not([hidden]) {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
 }
 
 .prks-workspace-status[hidden] {
@@ -1035,6 +1098,42 @@ body {
     font-weight: var(--weight-semibold);
 }
 
+/* Tabs that do not fit get narrower. Their Close lies over the end of the title while the tab is in use.
+   Split comes with keyboard focus only: over a narrow tab it would take the clicks that open the tab. */
+@media (hover: hover) and (min-width: 901px) and (not (any-pointer: coarse)) {
+    .prks-workspace-tabs.is-tight .prks-workspace-tab {
+        flex-shrink: 1;
+        min-width: 6rem;
+    }
+
+    .prks-workspace-tabs.is-tight .prks-workspace-tab.is-main {
+        min-width: 11.5rem;
+    }
+
+    .prks-workspace-tabs.is-tight .prks-workspace-tab.is-parked {
+        position: relative;
+    }
+
+    .prks-workspace-tabs.is-tight .is-parked :is(.prks-workspace-tab__split, .prks-workspace-tab__close) {
+        position: absolute;
+        inset-block: 0;
+        inset-inline-end: 0;
+        width: var(--control-height-sm);
+        background: var(--surface);
+        opacity: 0;
+    }
+
+    .prks-workspace-tabs.is-tight .is-parked .prks-workspace-tab__split {
+        inset-inline-end: var(--control-height-sm);
+        pointer-events: none;
+    }
+
+    .prks-workspace-tabs.is-tight .is-parked:is(:hover, :focus-within) .prks-workspace-tab__close,
+    .prks-workspace-tabs.is-tight .is-parked:has(:focus-visible) .prks-workspace-tab__split {
+        opacity: 1;
+    }
+}
+
 .prks-workspace-tab.is-parked {
     background: var(--surface);
     color: var(--text-secondary);
@@ -1113,6 +1212,14 @@ body {
     outline-offset: -2px;
 }
 
+.prks-workspace-menu__heading {
+    padding: var(--space-xs) var(--space-md);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--text-secondary);
+    font-size: var(--text-xs);
+}
+
 .prks-workspace-menu__icon {
     display: inline-flex;
     flex: 0 0 auto;
@@ -1148,6 +1255,18 @@ body {
 
 .prks-workspace-menu__overflow-row .prks-workspace-menu__item {
     flex: 1 1 auto;
+    min-width: 0;
+    padding-block: var(--space-xs);
+}
+
+/* This list is where a title that the strip cuts can be read in full. */
+.prks-workspace-menu[data-kind="overflow"] {
+    max-width: min(24rem, calc(100vw - 24px));
+}
+
+.prks-workspace-menu__overflow-row .prks-workspace-menu__label {
+    overflow-wrap: anywhere;
+    white-space: normal;
 }
 
 .prks-workspace-menu__overflow-close {
@@ -1175,7 +1294,7 @@ body {
 
 @container prks-main (max-width: 720px) {
     .prks-workspace-tab {
-        max-width: 8.5rem;
+        max-width: 11.5rem;
         min-width: 6.5rem;
     }
 
@@ -1219,6 +1338,8 @@ body {
         margin: 0;
     }
 
+    .prks-workspace-menu__item,
+    .prks-workspace-menu__overflow-close,
     .prks-workspace-overview__row,
     .prks-workspace-overview [data-prks-tab-filter],
     .prks-workspace-overview [data-prks-overview-close] {
@@ -1227,6 +1348,29 @@ body {
 
     .prks-workspace-overview [data-prks-overview-close] {
         min-width: 44px;
+    }
+}
+
+/* A window of this width never fits two panes. The menu of the strip holds the workspace actions. */
+@media (max-width: 720px) {
+    #prks-workspaces-btn,
+    #prks-workspace-overview-btn,
+    .prks-workspace-tabs-shell #prks-workspace-tile-layout,
+    .prks-workspace-tab__split {
+        display: none;
+    }
+
+    .prks-workspace-tab,
+    .prks-workspace-tab.is-main {
+        min-width: min(14rem, 100%);
+    }
+
+    .prks-workspace-tabs__tablist + .prks-workspace-tab:last-child {
+        flex-grow: 1;
+    }
+
+    .prks-workspace-tab__activate {
+        max-width: none;
     }
 }
 
@@ -1842,17 +1986,6 @@ body.prks-workspace-dragging * {
     border-bottom: 1px solid var(--border);
 }
 
-.prks-page-header:has(.prks-nav-back),
-.page-header:has(.prks-nav-back) {
-    flex-wrap: wrap;
-    gap: var(--space-xs) var(--space-md);
-}
-
-.prks-page-header__context {
-    flex: 1 1 100%;
-    order: -1;
-}
-
 .prks-page-header__title-row,
 .page-header__title-row {
     display: flex;
@@ -1898,6 +2031,23 @@ body.prks-workspace-dragging * {
     align-items: center;
     gap: var(--space-sm);
     flex: 0 0 auto;
+}
+
+/* A record name keeps the full width of a narrow page; its actions take the next row. */
+.prks-record-header {
+    container: record-header / inline-size;
+}
+
+@container record-header (max-width: 36rem) {
+    .prks-record-header__title-row.page-header__title-row {
+        flex-direction: column;
+        align-items: stretch;
+        gap: var(--space-xs);
+    }
+
+    .prks-record-header .prks-record-header__title-row.page-header__title-row > :first-child {
+        flex: none;
+    }
 }
 
 /* Wrap action groups before they squeeze the record name down to a few letters. */
@@ -3077,6 +3227,7 @@ body.prks-workspace-dragging * {
         min-height: 44px;
     }
     #prks-top-ribbon { padding-block: 2px; }
+    #prks-top-ribbon:empty { min-height: 49px; }
     #prks-top-ribbon + .prks-workspace-tabs-shell { top: 49px; }
     #app-container > .prks-quick-nav { display: flex; }
 }
@@ -3086,8 +3237,6 @@ body.prks-workspace-dragging * {
     flex: 0 0 72px;
     flex-direction: column;
     overflow-y: auto;
-    background: var(--text-primary);
-    color: var(--surface);
     padding-block: var(--space-sm);
 }
 
@@ -3109,9 +3258,14 @@ body.prks-workspace-dragging * {
     border: 0;
 }
 
-.prks-quick-nav > :is([aria-current], :hover, :focus-visible) {
-    background: color-mix(in srgb, currentColor 15%, transparent);
+.prks-quick-nav > :is(:hover, :focus-visible) {
+    background: var(--surface-muted);
     color: inherit;
+}
+
+.prks-quick-nav > [aria-current] {
+    background: var(--surface-selected);
+    font-weight: var(--weight-semibold);
 }
 
 #prks-ribbon-new-file {
@@ -3148,8 +3302,6 @@ body.prks-workspace-dragging * {
         z-index: var(--z-toolbar);
         flex-direction: row;
         padding: 0 0 env(safe-area-inset-bottom, 0px);
-        background: var(--surface);
-        color: var(--text-secondary);
         border-top: 1px solid var(--border);
     }
 
@@ -3177,13 +3329,6 @@ body.prks-workspace-dragging * {
         font-size: var(--text-md);
     }
 
-    .prks-quick-nav > a[aria-current] {
-        color: var(--accent-text);
-        background: var(--surface-selected);
-    }
-
-    .prks-quick-nav > .rail-only.prks-btn,
-    .prks-quick-nav > a.rail-only,
     body.prks-bulk-selection-active #app-container .prks-quick-nav {
         display: none;
     }
@@ -3199,7 +3344,7 @@ body.prks-workspace-dragging * {
         :is(.prks-btn, .prks-input, .prks-filter-toggle, .prks-settings-nav__item, .prks-segmented__btn),
     .page-header__actions .prks-btn,
     .research-entity__section-head-actions .prks-btn,
-    #prks-create-menu .prks-workspace-menu__item,
+    :is(#prks-create-menu, #prks-account-menu) .prks-workspace-menu__item,
     .work-browse-mode .prks-segmented--normal,
     .work-browse-mode .prks-segmented--normal .prks-segmented__btn {
         min-height: 44px;
@@ -3207,9 +3352,24 @@ body.prks-workspace-dragging * {
 }
 
 /* Sidebar */
+/* The navigation is dark in the light theme too: the shared text, border and
+   state tokens take their navigation values inside it. */
+#sidebar,
+.prks-quick-nav {
+    --text-primary: var(--nav-text);
+    --text-secondary: var(--nav-text-secondary);
+    --text-tertiary: var(--nav-text-tertiary);
+    --accent-text: var(--nav-text);
+    --border: var(--nav-border);
+    --surface-muted: var(--nav-hover);
+    --surface-selected: var(--nav-selected);
+    --focus-ring: var(--nav-focus-ring);
+    background: var(--nav-bg);
+    color: var(--nav-text);
+}
+
 #sidebar {
     width: 250px;
-    background-color: var(--sidebar-bg);
     border-right: 1px solid var(--border);
     display: flex;
     flex-direction: column;
@@ -3269,8 +3429,6 @@ body.prks-workspace-dragging * {
     overflow-x: hidden;
 }
 
-#app-container.app-container--tiled #sidebar .nav-menu > li.nav-disclosure--section-break,
-#app-container.app-container--tiled #sidebar .nav-menu > li.sidebar-nav-section-break,
 #app-container.app-container--tiled #sidebar .nav-menu > li.nav-section:not(:first-child) {
     margin-top: var(--space-sm);
     padding-top: var(--space-sm);
@@ -3295,7 +3453,6 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar {
     min-width: 250px;
     margin-right: -196px;
     padding: var(--space-md) var(--space-sm);
-    background: var(--sidebar-bg);
     border-right: 1px solid var(--border);
 }
 
@@ -3383,7 +3540,8 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     font-size: var(--text-2xs);
 }
 
-.sidebar-header h2 {
+.sidebar-header .sidebar-brand__name {
+    color: var(--text-primary);
     font-size: var(--text-lg);
     font-weight: var(--weight-bold);
     line-height: 1.1;
@@ -3449,18 +3607,18 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     color: var(--text-primary);
 }
 
-.nav-link.active,
-.nav-link[aria-current="page"] {
-    background-color: var(--surface-selected);
-    color: var(--text-primary);
-    font-weight: 600;
-}
-
 .nav-link.nav-link--sub {
     padding-left: 16px;
     font-size: var(--text-xs);
     font-weight: 450;
     margin-bottom: 1px;
+}
+
+.nav-link.active,
+.nav-link[aria-current="page"] {
+    background-color: var(--surface-selected);
+    color: var(--text-primary);
+    font-weight: 600;
 }
 
 .nav-disclosure {
@@ -3479,19 +3637,6 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
 .nav-disclosure__link {
     flex: 1 1 auto;
     min-width: 0;
-    margin-bottom: 2px;
-}
-
-.nav-disclosure__label {
-    flex: 1 1 auto;
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: var(--space-sm);
-    padding: 7px var(--space-md);
-    color: var(--text-primary);
-    font-size: var(--text-sm);
-    font-weight: 500;
     margin-bottom: 2px;
 }
 
@@ -3517,7 +3662,6 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     background: var(--surface-muted);
     color: var(--accent-text);
     border-color: var(--border);
-    outline: none;
 }
 
 .nav-disclosure__chevron,
@@ -3540,33 +3684,27 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     display: none !important;
 }
 
-/* Research/Progress have no useful top-level landing page, so the whole row
-   is one native button rather than a link + separate chevron hit target. */
+/* Progress has no landing page, so the whole row is one native button rather
+   than a link and a separate chevron hit target. Its chevron stands under the
+   People one: the same inset as a glyph centred in that 28px button. */
 .nav-disclosure__toggle--full {
     flex: 1 1 auto;
     width: 100%;
-    height: auto;
-    justify-content: flex-start;
-    text-align: left;
-    gap: var(--space-sm);
-    padding: 7px var(--space-md);
-    margin: 0 0 2px 0;
-    font-size: var(--text-sm);
-    font-weight: 500;
+    border: 0;
+    padding-inline-end: var(--space-sm);
+    background: transparent;
     font-family: inherit;
-    color: var(--text-primary);
+    line-height: inherit;
+    text-align: start;
+    cursor: pointer;
 }
 
-.nav-disclosure__toggle--full .nav-disclosure__chevron {
-    margin-left: auto;
+.nav-disclosure__toggle--full .nav-link__label {
+    flex: 1 1 auto;
 }
 
-.nav-disclosure__toggle--full:hover,
-.nav-disclosure__toggle--full:focus-visible {
-    background: var(--surface-muted);
-    color: var(--accent-text);
-    border-color: transparent;
-    outline: none;
+.nav-disclosure__toggle--full > :last-child {
+    display: inline-flex;
 }
 
 /* Restrained top-level indicator for a family whose current route is active
@@ -3576,21 +3714,6 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     color: var(--text-primary);
     font-weight: 600;
     background: var(--surface-selected);
-}
-
-/* Sidebar category separators — applied directly to the top-level disclosure
-   row now that the redundant standalone section headings are gone. */
-.nav-menu > li.nav-disclosure--section-break {
-    margin-top: var(--space-xs);
-    padding-top: var(--space-xs);
-}
-
-/* Files for Processing — separate from My Progress status filters */
-.nav-menu > li.sidebar-nav-section-break {
-    border-top: 1px solid var(--border);
-    margin-top: var(--space-lg);
-    padding-top: var(--space-md);
-    list-style: none;
 }
 
 .tag-cloud {
@@ -4018,18 +4141,12 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     }
 }
 
-/* Keep the tab's actual Back destination alongside the directory shortcut. */
-.types-page--detail .prks-work-browse-header.page-header > .prks-nav-back {
-    flex: 0 1 auto;
-    overflow-wrap: anywhere;
-}
-
 .types-page--detail .types-page__index-link {
     display: inline-flex;
     align-items: center;
     gap: var(--space-xs);
+    order: 1;
     min-height: var(--control-height-md);
-    margin-inline-start: auto;
     overflow-wrap: anywhere;
 }
 
@@ -4744,31 +4861,13 @@ a.tag {
     border: 0;
 }
 
-.sidebar-progress-block {
-    list-style: none;
-    margin: 0;
-    padding: 0 2px 0 4px;
-}
-
-.progress-legend {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-}
-.progress-legend li {
-    margin: 0;
-}
-
-/* Align with Library / Recent: same row height and label style as .nav-link */
-.nav-link.progress-filter {
-    display: flex;
-    align-items: center;
-    gap: var(--space-sm);
-    text-transform: none;
-    font-weight: 500;
-}
-.nav-link.progress-filter .nav-link__icon {
-    flex-shrink: 0;
+/* The status borders are for light surfaces; the dark bar needs their lighter steps. */
+#sidebar {
+    --status-not-started-border: #94a3b8;
+    --status-planned-border: #a78bfa;
+    --status-progress-border: #facc15;
+    --status-completed-border: #4ade80;
+    --status-paused-border: #f87171;
 }
 
 /* Sidebar progress: icon style + same status colors as segmented controls */
@@ -4843,6 +4942,11 @@ a.tag {
     box-shadow: var(--shadow-sm);
     overflow-x: hidden;
     align-items: center;
+}
+
+/* Until the scripts paint it, the ribbon keeps its place, so nothing moves or hides below it. */
+.top-ribbon:empty {
+    min-height: 45px;
 }
 
 .top-ribbon__left,
@@ -5570,10 +5674,58 @@ i.prks-icon[data-lucide="x"]::before {
     text-decoration: none;
 }
 
-.page-header:has(.prks-nav-back) > .prks-nav-back {
-    flex: 1 1 100%;
-    order: -1;
-    margin-bottom: 2px;
+/* The arrow stands before the title, so the header keeps its layout beside it. */
+.page-header:has(> .prks-nav-back) {
+    --prks-back-size: var(--control-height-md);
+    --prks-back-inset: calc(var(--prks-back-size) + var(--space-xs));
+    position: relative;
+    padding-inline-start: var(--prks-back-inset);
+}
+
+/* Actions that wrap below the title have the full width, also below the arrow. */
+.page-header:has(> .prks-nav-back) .page-header__title-row {
+    margin-inline-start: calc(-1 * var(--prks-back-inset));
+}
+
+.page-header:has(> .prks-nav-back) .page-header__title-row > :first-child {
+    margin-inline-start: var(--prks-back-inset);
+}
+
+.page-header > .prks-nav-back {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    justify-content: center;
+    width: var(--prks-back-size);
+    height: var(--prks-back-size);
+    border-radius: var(--radius-sm);
+}
+
+@media (any-pointer: coarse), (max-width: 900px) {
+    .page-header:has(> .prks-nav-back) {
+        --prks-back-size: 44px;
+    }
+}
+
+.page-header:has(.saved-view-detail__kicker) > .prks-nav-back {
+    inset-block-start: calc(1rem + 4px);
+}
+
+.page-header--work > .prks-nav-back {
+    inset-block-start: 4px;
+}
+
+.page-header > .prks-nav-back:hover {
+    background: var(--surface-muted);
+}
+
+.page-header > .prks-nav-back .prks-nav-back__label {
+    display: none;
+}
+
+/* Centres the first line of the title on the arrow, also when the title wraps. */
+.page-header:has(> .prks-nav-back) h2 {
+    padding-block: calc((var(--prks-back-size) - 1lh) / 2);
 }
 
 .prks-nav-back:hover,
@@ -5582,6 +5734,7 @@ i.prks-icon[data-lucide="x"]::before {
 }
 
 .prks-nav-back__icon {
+    display: inline-flex;
     flex: 0 0 auto;
 }
 
@@ -6000,50 +6153,74 @@ i.prks-icon[data-lucide="x"]::before {
     background: none;
     font-size: var(--text-2xs);
 }
-/* Hover/focus quick preview — larger copy of the same thumb asset. */
-.work-card-preview {
-    position: fixed;
-    z-index: 1200;
-    width: min(360px, calc(100vw - 16px));
-    max-height: min(420px, calc(100vh - 16px));
-    pointer-events: none;
+.work-card__preview-btn.prks-icon-btn {
+    position: absolute;
+    inset-block-start: var(--space-sm);
+    inset-inline-end: var(--space-sm);
+    z-index: 1;
+    background: var(--surface);
     border: 1px solid var(--border-strong);
-    border-radius: var(--radius-md);
-    background: var(--surface);
-    box-shadow: var(--shadow-md);
-    overflow: hidden;
+    opacity: 0;
 }
 
-.work-card-preview[hidden] {
-    display: none !important;
+.project-card--work-card:is(:hover, :focus-within) > .work-card__preview-btn {
+    opacity: 1;
 }
 
-.work-card-preview__frame {
-    width: 100%;
-    aspect-ratio: 16 / 10;
-    background: var(--surface-muted);
-    box-sizing: border-box;
+.work-browse-collection--list .work-card__preview-btn.prks-icon-btn {
+    inset-block: 0;
+    inset-inline: calc(var(--space-sm) + 72px - 28px) auto;
+    margin-block: auto;
 }
 
-.work-card-preview__frame--pdf {
-    padding: 12px;
+/* A touch screen shows no hover state, so the button would take taps while it is invisible. */
+@media (hover: none) {
+    .work-card__preview-btn.prks-icon-btn {
+        display: none;
+    }
 }
 
-.work-card-preview__frame--pdf .work-card-preview__img {
-    object-fit: contain;
+body.prks-bulk-selection-active .work-card__preview-btn.prks-icon-btn,
+.work-card__link:has(.work-card__thumb--error) + .work-card__preview-btn.prks-icon-btn {
+    display: none;
+}
+
+/* The page at its own size (560 px wide), or as high as the window allows. */
+.modal.modal--work-preview {
+    width: fit-content;
+    min-width: min(20rem, 90vw);
+}
+
+.modal--work-preview .modal-header h3 {
+    max-width: 32rem;
+    font-size: var(--text-md);
+}
+
+.work-preview {
+    display: grid;
+    place-items: center;
+    min-height: 12rem;
+    margin: 0;
+}
+
+.work-preview__img {
+    display: block;
+    max-width: 100%;
+    max-height: calc(var(--prks-dialog-height, 100dvh) - 10rem);
     border: 1px solid var(--border);
-    border-radius: 2px;
     background: var(--surface);
 }
 
-.work-card-preview__frame--video .work-card-preview__img {
+.work-preview--video .work-preview__img {
+    width: 35rem;
+    aspect-ratio: 16 / 9;
     object-fit: cover;
 }
 
-.work-card-preview__img {
-    width: 100%;
-    height: 100%;
-    display: block;
+.work-preview__page {
+    margin-inline-end: auto;
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
 }
 
 .work-card__body {
@@ -6128,7 +6305,6 @@ i.prks-icon[data-lucide="x"]::before {
 
 .project-card--work-card .card-title {
     margin-bottom: 0;
-    padding-right: 0;
     display: -webkit-box;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
@@ -6154,7 +6330,6 @@ i.prks-icon[data-lucide="x"]::before {
     font-size: var(--text-lg);
     font-weight: 600;
     margin-bottom: 10px;
-    padding-right: 60px; /* ensure space for absolute status badge (non-work cards) */
     line-height: 1.35;
 }
 
@@ -6330,6 +6505,7 @@ i.prks-icon[data-lucide="x"]::before {
 
 .saved-view-detail__kicker {
     margin: 0 0 4px;
+    line-height: 1rem;
     font-size: 0.7rem;
     font-weight: 600;
     color: var(--text-tertiary);
@@ -6423,9 +6599,8 @@ i.prks-icon[data-lucide="x"]::before {
     grid-template-columns: minmax(0, 1fr) auto;
 }
 
-.prks-playlist-detail__header > .prks-nav-back,
 .prks-playlist-detail__header > .route-sidebar__link {
-    grid-column: 1 / -1;
+    grid-area: 2 / 1 / auto / -1;
     justify-self: start;
 }
 
@@ -6461,7 +6636,6 @@ i.prks-icon[data-lucide="x"]::before {
 
 .prks-playlist-item__title.card-title {
     margin-bottom: 2px;
-    padding-right: 0;
     font-size: var(--text-md);
     line-height: 1.35;
 }
@@ -7003,6 +7177,7 @@ i.prks-icon[data-lucide="x"]::before {
 .prks-people-list__meta-line {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: var(--space-sm);
 }
 
@@ -7824,22 +7999,8 @@ i.prks-icon[data-lucide="x"]::before {
 }
 
 @container folder-content (max-width: 36rem) {
-    /* Share the back-link row and give long folder names their own line. */
-    .prks-folder-detail__header:has(.prks-nav-back) > .prks-nav-back {
-        flex-basis: 6rem;
-    }
-
-    .prks-folder-detail__header:has(.prks-nav-back) .page-header__title-row {
-        display: contents;
-    }
-
-    .prks-folder-detail__header:has(.prks-nav-back) h2.prks-page-title {
+    .prks-folder-detail__header h2.prks-page-title {
         flex-basis: 100%;
-        order: 1;
-    }
-
-    .prks-folder-detail__description {
-        order: 1;
     }
 
     .prks-folder-detail__main .prks-folder-detail__search .tag-add-shell__clear {
@@ -8355,7 +8516,7 @@ button.prks-folder-nav__crumb:focus-visible {
 #right-panel {
     width: 338px;
     flex-shrink: 0;
-    background-color: var(--sidebar-bg);
+    background-color: var(--panel-bg);
     border-left: 1px solid var(--border);
     display: flex;
     flex-direction: column;
@@ -8946,7 +9107,12 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     z-index: var(--z-modal-backdrop);
 }
 
-.modal-backdrop:not(.hidden) {
+/* Nobody is signed in, so the page behind the dialog could only show errors. */
+#prks-sign-in-backdrop {
+    background: var(--surface-muted);
+}
+
+.modal-backdrop:not(.hidden, #prks-sign-in-backdrop) {
     animation: prksBackdropIn 0.2s ease-out;
 }
 
@@ -10021,7 +10187,8 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     overflow-wrap: anywhere;
     padding-block: var(--space-xs);
 }
-#prks-settings-panel-backup .prks-btn {
+#prks-settings-panel-backup .prks-btn,
+#prks-restore-confirm-modal .prks-backup-restore-row .prks-btn {
     max-width: 100%;
     white-space: normal;
     overflow-wrap: anywhere;
@@ -10047,6 +10214,27 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 .prks-backup-summary li:first-child { grid-column: 1 / -1; }
 #prks-restore-confirm-submit {
     margin-top: 8px;
+}
+.prks-restore-compare {
+    display: grid;
+    gap: var(--space-xs);
+    margin: var(--space-md) 0;
+    font-size: var(--text-sm);
+    line-height: 1.45;
+    color: var(--text-primary);
+}
+.prks-restore-compare dt {
+    font-weight: 600;
+}
+.prks-restore-compare dd {
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+}
+#prks-restore-loss {
+    margin-bottom: var(--space-md);
+}
+#prks-restore-confirm-modal .prks-backup-restore-row {
+    margin-bottom: var(--space-sm);
 }
 .prks-setting-row {
     display: flex;
@@ -13694,9 +13882,23 @@ textarea[data-prks-autosize="1"] {
 .document-view--work .work-workspace--notes-collapsed .work-annotation-sync-status {
     font-size: var(--text-2xs);
     gap: 4px;
-    max-width: 7rem;
+}
+
+/* The row has room for the short status; the full one stays for a screen reader and the tooltip. */
+.document-view--work .work-workspace--notes-collapsed .work-annotation-sync-status__label {
+    position: relative;
+}
+
+.document-view--work .work-workspace--notes-collapsed .work-annotation-sync-status__label::after {
+    content: attr(data-prks-short) / '';
+}
+
+.document-view--work .work-workspace--notes-collapsed .work-annotation-sync-status__text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
     overflow: hidden;
-    text-overflow: ellipsis;
+    clip-path: inset(50%);
 }
 
 .document-view--work .work-workspace--notes-collapsed .work-annotation-sync-status:not(.work-annotation-sync-status--hidden) {
@@ -14420,10 +14622,6 @@ button.tag-add-shell__icon:focus-visible {
     text-overflow: ellipsis;
 }
 
-.tag-add-shell__input::placeholder {
-    color: var(--text-tertiary);
-}
-
 .prks-panel-tag-picker .tag-add-shell__field {
     min-height: var(--control-height-md);
     padding-inline: var(--space-sm);
@@ -15139,7 +15337,7 @@ button.prks-research-row {
 
 .prks-project-question__statement {
     margin: 0;
-    font-size: var(--text-md);
+    font-size: var(--text-lg);
     font-weight: var(--weight-semibold);
     color: var(--text-primary);
     overflow-wrap: anywhere;
@@ -15206,7 +15404,8 @@ button.prks-research-row {
 
 .prks-project-link__title {
     color: var(--text-primary);
-    font-weight: var(--weight-semibold);
+    font-size: var(--text-md);
+    font-weight: var(--weight-medium);
     min-width: 0;
     overflow-wrap: anywhere;
     text-decoration: none;
@@ -15909,7 +16108,7 @@ a.prks-project-link__title:focus-visible {
 .prks-right-panel-open .person-sidebar-summary {
     padding: 0;
     border: 0;
-    background: var(--sidebar-bg);
+    background: var(--panel-bg);
 }
 .prks-right-panel-open .person-sidebar-summary .route-sidebar__link {
     position: sticky;
@@ -15917,7 +16116,7 @@ a.prks-project-link__title:focus-visible {
     z-index: 1;
     min-height: 44px;
     padding-inline-end: 44px;
-    background: var(--sidebar-bg);
+    background: var(--panel-bg);
     outline-offset: -2px;
 }
 @media (max-width: 900px), (any-pointer: coarse) {
@@ -16404,6 +16603,111 @@ a.prks-project-link__title:focus-visible {
     }
 }
 
+/* The global reset takes the browser's own look off lists, quotes and tables: rendered Markdown gets one here.
+ * The pane in the selector wins over EasyMDE's sheet, which loads later. */
+:is(.research-md, .work-notes-editor-wrap .editor-preview) {
+    line-height: 1.55;
+    overflow-wrap: break-word;
+}
+
+:is(.research-md, .work-notes-editor-wrap .editor-preview) > :where(*) + * {
+    margin-top: var(--space-md);
+}
+
+:is(.research-md, .work-notes-editor-wrap .editor-preview) :is(h1, h2, h3, h4, h5, h6) {
+    font-size: var(--text-lg);
+    font-weight: var(--weight-semibold);
+    line-height: 1.3;
+}
+
+:is(.research-md, .work-notes-editor-wrap .editor-preview) h1 {
+    font-size: var(--text-2xl);
+}
+
+:is(.research-md, .work-notes-editor-wrap .editor-preview) h2 {
+    font-size: var(--text-xl);
+}
+
+:is(.research-md, .work-notes-editor-wrap .editor-preview) > :where(*) + :is(h1, h2, h3, h4, h5, h6) {
+    margin-top: var(--space-xl);
+}
+
+:is(.research-md, .work-notes-editor-wrap .editor-preview) :is(ul, ol) {
+    padding-left: var(--space-2xl);
+}
+
+:is(.research-md, .work-notes-editor-wrap .editor-preview) :is(li + li, li > :is(ul, ol), li > p + p) {
+    margin-top: var(--space-xs);
+}
+
+:is(.research-md, .work-notes-editor-wrap .editor-preview) blockquote {
+    padding-left: var(--space-md);
+    border-left: 3px solid var(--border-strong);
+    color: var(--text-secondary);
+}
+
+:is(.research-md, .work-notes-editor-wrap .editor-preview) blockquote > * + * {
+    margin-top: var(--space-sm);
+}
+
+:is(.research-md, .work-notes-editor-wrap .editor-preview) :is(code, pre) {
+    background: var(--surface-muted);
+    font-size: 0.92em;
+}
+
+:is(.research-md, .work-notes-editor-wrap .editor-preview) code {
+    padding: 1px 4px;
+}
+
+:is(.research-md, .work-notes-editor-wrap .editor-preview) pre {
+    margin-bottom: 0;
+    padding: var(--space-sm) var(--space-md);
+    border: 1px solid var(--border);
+    overflow-x: auto;
+}
+
+:is(.research-md, .work-notes-editor-wrap .editor-preview) pre code {
+    padding: 0;
+    background: none;
+    font-size: inherit;
+}
+
+/* A wide table scrolls by itself in a narrow pane. */
+:is(.research-md, .work-notes-editor-wrap .editor-preview) table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    border-collapse: collapse;
+}
+
+:is(.research-md, .work-notes-editor-wrap .editor-preview) :is(th, td) {
+    padding: var(--space-xs) var(--space-sm);
+    border: 1px solid var(--border);
+    text-align: left;
+}
+
+:is(.research-md, .work-notes-editor-wrap .editor-preview) th {
+    background: var(--surface-muted);
+}
+
+:is(.research-md, .work-notes-editor-wrap .editor-preview) img {
+    max-width: 100%;
+}
+
+/* EasyMDE scales the headings of the source with the window: up to three times the text of the note. */
+.work-notes-editor-wrap .cm-s-easymde :is(.cm-header-1, .cm-header-2, .cm-header-3, .cm-header-4, .cm-header-5, .cm-header-6) {
+    font-size: 1em;
+    line-height: inherit;
+}
+
+.work-notes-editor-wrap .cm-s-easymde .cm-header-1 {
+    font-size: 1.25rem;
+}
+
+.work-notes-editor-wrap .cm-s-easymde .cm-header-2 {
+    font-size: 1.0625rem;
+}
+
 /* Wiki links in EasyMDE preview */
 .editor-preview-side .wiki-link-internal,
 .editor-preview .wiki-link-internal {
@@ -16571,20 +16875,6 @@ a.prks-project-link__title:focus-visible {
         background: var(--surface) !important;
         color: var(--text-primary) !important;
         border-color: var(--border) !important;
-    }
-}
-
-:root[data-theme="dark"] .document-view--work .work-notes-editor-wrap .editor-preview pre,
-:root[data-theme="dark"] .document-view--work .work-notes-editor-wrap .editor-preview-side pre {
-    background: var(--surface-muted) !important;
-    border: 1px solid var(--border);
-}
-
-@media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) .document-view--work .work-notes-editor-wrap .editor-preview pre,
-    :root:not([data-theme="light"]) .document-view--work .work-notes-editor-wrap .editor-preview-side pre {
-        background: var(--surface-muted) !important;
-        border: 1px solid var(--border);
     }
 }
 
@@ -17511,6 +17801,15 @@ body.prks-bulk-selection-active .project-card--work-card .work-card__select {
     background: var(--surface-selected);
 }
 .project-card--work-card.is-selected .work-card__thumb {
+    background: var(--surface-selected);
+}
+body.prks-bulk-selection-active .work-browse-collection .project-card--work-card:hover {
+    border-color: var(--text-secondary);
+}
+body.prks-bulk-selection-active .work-browse-collection .project-card--work-card:not(.is-selected):hover {
+    background: var(--surface);
+}
+body.prks-bulk-selection-active .work-browse-collection .project-card--work-card.is-selected:hover {
     background: var(--surface-selected);
 }
 

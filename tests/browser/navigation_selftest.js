@@ -437,11 +437,9 @@
         ) {
             const peopleKey = root.PRKS_NAV_DISCLOSURES.people.prefKey;
             const progressKey = root.PRKS_NAV_DISCLOSURES.progress.prefKey;
-            const researchKey = root.PRKS_NAV_DISCLOSURES.research.prefKey;
             try {
                 root.localStorage.removeItem(peopleKey);
                 root.localStorage.removeItem(progressKey);
-                root.localStorage.removeItem(researchKey);
             } catch (_e) {}
             const reviewerRoute = parse('#/people/role/Reviewer');
             assertEq('unset pref reads unset', root.prksReadNavExpandedPref(peopleKey), 'unset');
@@ -459,7 +457,7 @@
             try { root.localStorage.removeItem(peopleKey); } catch (_e) {}
             assert('unset + person route auto-expands People', root.prksNavDisclosureExpanded('people', parse('#/people/P-1')) === true);
 
-            [['research', researchKey, '#/concepts'], ['research', researchKey, '#/graph'], ['progress', progressKey, '#/progress?status=Paused']].forEach(function (row) {
+            [['progress', progressKey, '#/progress?status=Paused']].forEach(function (row) {
                 const which = row[0];
                 const key = row[1];
                 const familyRoute = parse(row[2]);

@@ -14,6 +14,7 @@ import {
   targetTypeLabel,
   projectSummaryMeta,
   questionForest,
+  questionTreeSize,
   rankProjects,
 } from './view'
 
@@ -87,6 +88,7 @@ describe('Research Project view helpers', () => {
     expect(forest.questions[0].children.map((node) => node.question.id)).toEqual(['RQ-A1', 'RQ-A2'])
     expect(forest.openProblems.map((node) => node.question.id)).toEqual(['RQ-P'])
     expect(forest.openProblems[0].links.map((entry) => entry.id)).toEqual(['RL-1'])
+    expect([questionTreeSize(forest.questions), questionTreeSize(forest.openProblems)]).toEqual([4, 1])
   })
 
   it('groups evidence by role and Project links by target type', () => {

@@ -446,6 +446,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/backups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the last backup and what a restore would replace */
+        get: operations["backupOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/backups/download": {
         parameters: {
             query?: never;
@@ -3570,14 +3587,14 @@ export interface components {
              */
             phase: "failed";
         };
+        /** @description ``GET /api/backups``: the last backup, and what a restore would replace. */
+        BackupOverview: {
+            last_backup: components["schemas"]["LastBackup"] | null;
+            library: components["schemas"]["LibraryContents"];
+        };
         /** @description One NDJSON line of ``POST /api/backups/progress``; ``ready`` or ``failed`` is the last. */
         BackupProgressLine: components["schemas"]["BackupWorking"] | components["schemas"]["BackupReady"] | components["schemas"]["BackupFailed"];
         BackupReady: {
-            /**
-             * Filename
-             * @description The archive's file name.
-             */
-            filename: string;
             /** Percent */
             percent: number;
             /**
@@ -4784,6 +4801,31 @@ export interface components {
             retried: number;
             /** Succeeded */
             succeeded: number;
+        };
+        LastBackup: {
+            /** Created At */
+            created_at: string;
+            /**
+             * Created By
+             * @description Display name of who asked for it. null: the host operator, or an account that is gone.
+             */
+            created_by: string | null;
+        };
+        /** @description The counts of ``StagedSummary`` for the Library as it is now. */
+        LibraryContents: {
+            /** Annotations */
+            annotations: number;
+            /**
+             * Changed At
+             * @description The newest date of a stored record. A deletion does not move it. null: no records.
+             */
+            changed_at: string | null;
+            /** Pdf Files */
+            pdf_files: number;
+            /** Persons */
+            persons: number;
+            /** Works */
+            works: number;
         };
         /** @description ``POST /api/projects/{id}/links``. Without ``question_id`` the role is ``related``. */
         LinkCreateRequest: {
@@ -7712,6 +7754,11 @@ export interface components {
         };
         RecoveryCodes: {
             /**
+             * Login
+             * @description The user's login, for the copy of the codes that the user saves.
+             */
+            login: string;
+            /**
              * Recovery Codes
              * @description The new codes, shown once; every earlier code no longer works.
              */
@@ -9505,6 +9552,7 @@ export type ArgumentUsage = components['schemas']['ArgumentUsage'];
 export type AssetPages = components['schemas']['AssetPages'];
 export type AssignedTag = components['schemas']['AssignedTag'];
 export type BackupFailed = components['schemas']['BackupFailed'];
+export type BackupOverview = components['schemas']['BackupOverview'];
 export type BackupProgressLine = components['schemas']['BackupProgressLine'];
 export type BackupReady = components['schemas']['BackupReady'];
 export type BackupRefusal = components['schemas']['BackupRefusal'];
@@ -9587,6 +9635,8 @@ export type InitialRole = components['schemas']['InitialRole'];
 export type JobDiagnostics = components['schemas']['JobDiagnostics'];
 export type JobQueueDepth = components['schemas']['JobQueueDepth'];
 export type JobWorkerCounters = components['schemas']['JobWorkerCounters'];
+export type LastBackup = components['schemas']['LastBackup'];
+export type LibraryContents = components['schemas']['LibraryContents'];
 export type LinkCreateRequest = components['schemas']['LinkCreateRequest'];
 export type LinkedPassage = components['schemas']['LinkedPassage'];
 export type LinkedPerson = components['schemas']['LinkedPerson'];
@@ -11627,11 +11677,36 @@ export interface operations {
             503: components["responses"]["Unavailable"];
         };
     };
+    backupOverview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The last backup and the Library's contents. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupOverview"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
     downloadBackup: {
         parameters: {
             query: {
                 /** @description The `ready` line's token. */
                 token: string;
+                /** @description Minutes from UTC of the time in the file name; UTC when left out. */
+                utc_offset?: number;
             };
             header?: never;
             path?: never;

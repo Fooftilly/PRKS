@@ -6,11 +6,14 @@ import contextlib
 import os
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from typing import Any
 from unittest import mock
+from urllib.parse import quote
 
 from backend.api import maintenance
+from backend.domain.maintenance.jobs import PublishedArchive
 from backend.runtime.security_events import Event, Outcome
 
 
@@ -23,17 +26,24 @@ class DownloadEventTests(unittest.TestCase):
             handle.write(b"x" * (65536 + 10))
         self.req = SimpleNamespace(app=SimpleNamespace(require_storage=lambda: SimpleNamespace(root=work.name)),
                                    library=object(), ctx=SimpleNamespace(user_id="U-1", library_id="LIB-1"),
-                                   query_value=lambda name: "token", request_id="r")
+                                   query_value=lambda name: {"token": "token", "utc_offset": "60"}[name], request_id="r")
         patcher = mock.patch.object(maintenance, "_record")
         self.record = patcher.start()
         self.addCleanup(patcher.stop)
 
     def download(self, path: Any = None) -> Any:
-        with mock.patch.object(maintenance, "archive_for_download", return_value=path or self.path):
+        with mock.patch.object(maintenance, "archive_for_download", return_value=PublishedArchive(
+                path or self.path, "Библиотека", datetime(2026, 12, 26, 19, 48, tzinfo=timezone.utc))):
             return maintenance.download(self.req)  # type: ignore[arg-type]
 
     def outcomes(self) -> list[tuple[Any, ...]]:
         return [call.args[:2] + call.args[3:] for call in self.record.call_args_list]
+
+    def test_the_file_is_named_after_the_library_and_the_local_time(self) -> None:
+        response = self.download()
+        response.cleanup()
+        disposition = dict(response.headers)["Content-Disposition"]
+        self.assertIn(f"filename*=UTF-8''{quote('Библиотека 2026-12-26 2048.prks-backup')}", disposition)
 
     def test_a_whole_download_is_one_success(self) -> None:
         response = self.download()
@@ -232,10 +242,13 @@ class StatFailureTests(unittest.TestCase):
         from backend.domain.maintenance import jobs as backup_jobs
 
         run_id = uuid.UUID(self.token)
+        made = datetime(2026, 12, 26, tzinfo=timezone.utc)
         path = os.path.join(backup_jobs.archive_dir(self.root), f"{run_id}{backup_jobs.BACKUP_EXTENSION}")
-        with mock.patch.object(backup_jobs, "library_query", return_value={"state": "published", "expired": False}):
+        with mock.patch.object(backup_jobs, "library_query", return_value={
+                "state": "published", "expired": False, "library_name": "Mine", "started_at": made}):
             self.assertIsNone(backup_jobs.published_archive(None, None, self.root, run_id))  # type: ignore[arg-type]
             open(path, "wb").close()
-            self.assertEqual(backup_jobs.published_archive(None, None, self.root, run_id), path)  # type: ignore[arg-type]
+            self.assertEqual(backup_jobs.published_archive(None, None, self.root, run_id),  # type: ignore[arg-type]
+                             PublishedArchive(path, "Mine", made))
             with _stat_refused(path), self.assertRaises(PermissionError):
                 backup_jobs.published_archive(None, None, self.root, run_id)  # type: ignore[arg-type]

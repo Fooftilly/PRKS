@@ -1,24 +1,42 @@
 <script setup lang="ts">
 import { NO_TEXT, t, type LiveText } from '../../i18n'
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { useQuery } from '@tanstack/vue-query'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
-import {
-  backupPhaseLabel,
-  backupSummaryRows,
-  type BackupProgressEvent,
-} from './backup-format'
-import { getLibraryRole } from '../../api/account'
-import { ensureSteppedUp, stepUpFailure, stepUpRequest, withStepUp } from '../../api/passkeys'
+import { getBackupOverview, isOwnerOnly } from '../../api/backups'
+import { stepUpFailure, withStepUp } from '../../api/passkeys'
+import { prksQueryKeys } from '../../query/keys'
+import BackupDownload from './BackupDownload.vue'
+import { backupsMade } from './backup-download'
+import { backupSummaryRows, formatBackupCreated } from './backup-format'
+import { settingsActiveCategory, settingsOpenCount } from './navigation'
+import { keepRestoreResult } from './restore-result'
 import { RESTORE_CONFIRM_WORD, restoreSession, setRestoreHandler } from './restore-session'
 
-const downloadBusy = ref(false)
-const progressVisible = ref(false)
-const progressPercent = ref(0)
-const progressLabel = shallowRef<LiveText>(NO_TEXT)
-const progressBusy = ref(false)
-const downloadStatus = shallowRef<LiveText>(NO_TEXT)
+/** When and by whom the last backup was made. */
+const overview = useQuery({
+  queryKey: prksQueryKeys.backups.overview(),
+  // Read only when the owner opens this category, never at Settings start.
+  enabled: computed(() => settingsActiveCategory.value === 'backup'),
+  staleTime: 0,
+  retry: false,
+  queryFn: ({ signal }) => getBackupOverview(signal),
+})
+watch([settingsOpenCount, backupsMade], () => {
+  if (settingsActiveCategory.value === 'backup') void overview.refetch()
+})
+const lastBackup = computed(() => {
+  if (overview.error.value) {
+    return t(isOwnerOnly(overview.error.value) ? 'settings.backup.ownerOnly' : 'settings.backup.overviewFailed')
+  }
+  if (!overview.data.value) return ''
+  const last = overview.data.value.last_backup
+  if (!last) return t('settings.backup.lastNone')
+  const time = formatBackupCreated(last.created_at)
+  return last.created_by ? t('settings.backup.lastBy', { time, name: last.created_by }) : t('settings.backup.last', { time })
+})
 const fileLabel = ref<string | null>(null)
 /** Shared with the restore confirmation dialog, which ModalHost renders. */
 const restoreBusy = computed(() => restoreSession.busy)
@@ -33,26 +51,11 @@ function setStagedToken(token: string): void {
   stagedToken = token
   restoreSession.staged = token !== ''
 }
-let backupAbort: AbortController | null = null
-
-function setBackupProgress(event: BackupProgressEvent): void {
-  progressPercent.value = Math.max(0, Math.min(100, Number(event.percent) || 0))
-  progressLabel.value = () => backupPhaseLabel(event)
-  progressVisible.value = true
-  progressBusy.value = event.phase !== 'ready'
-}
-
-function hideBackupProgress(): void {
-  progressVisible.value = false
-  progressBusy.value = false
-  progressPercent.value = 0
-  progressLabel.value = NO_TEXT
-}
-
 function hideVerified(): void {
   setStagedToken('')
   verified.value = false
   verifiedSummary.value = null
+  restoreSession.backup = null
 }
 
 function setRestoreBusy(busy: boolean): void {
@@ -61,144 +64,6 @@ function setRestoreBusy(busy: boolean): void {
 
 // Restore refusals after which the server no longer holds the staged upload.
 const LOST_UPLOAD = new Set<string>(['staged_lost', 'unknown_token'])
-
-// The download link is a plain GET that cannot be sent again, so a step-up must still hold when it
-// leaves. One at the click covers a backup that takes up to four minutes; a longer one asks again.
-const STEP_UP_AT_CLICK_SECONDS = 240
-const STEP_UP_AT_LINK_SECONDS = 10
-
-/** Step up unless enough of the last step-up is left; Stop pressed meanwhile ends the backup. */
-async function steppedUp(seconds: number, signal: AbortSignal): Promise<void> {
-  await ensureSteppedUp(seconds, signal)
-  signal.throwIfAborted()
-}
-
-async function startBackupDownload(token: string, filename: string | undefined, signal: AbortSignal): Promise<void> {
-  await steppedUp(STEP_UP_AT_LINK_SECONDS, signal)
-  const link = document.createElement('a')
-  const query = new URLSearchParams({ token: String(token || '') })
-  link.href = '/api/backups/download?' + query.toString()
-  link.setAttribute('download', filename || '')
-  link.style.display = 'none'
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-}
-
-/** "Download starting" shows only once the link may leave: after any step-up it needs. */
-async function showBackupEvent(event: BackupProgressEvent, signal: AbortSignal): Promise<void> {
-  if (event.phase === 'ready' && event.token) await startBackupDownload(event.token, event.filename, signal)
-  setBackupProgress(event)
-}
-
-async function readBackupProgress(
-  reader: ReadableStreamDefaultReader<Uint8Array>,
-  signal: AbortSignal,
-): Promise<BackupProgressEvent | null> {
-  const decoder = new TextDecoder()
-  let buf = ''
-  let last: BackupProgressEvent | null = null
-  while (true) {
-    const { value, done } = await reader.read()
-    if (done) break
-    buf += decoder.decode(value, { stream: true })
-    const lines = buf.split('\n')
-    buf = lines.pop() || ''
-    for (const line of lines) {
-      const raw = line.trim()
-      if (!raw) continue
-      let event: BackupProgressEvent
-      try {
-        event = JSON.parse(raw) as BackupProgressEvent
-      } catch {
-        continue
-      }
-      last = event
-      await showBackupEvent(event, signal)
-    }
-  }
-  if (buf.trim()) {
-    let tail: BackupProgressEvent | null = null
-    try {
-      tail = JSON.parse(buf.trim()) as BackupProgressEvent
-    } catch {
-      /* ignore trailing fragment */
-    }
-    if (tail) {
-      last = tail
-      await showBackupEvent(tail, signal)
-    }
-  }
-  return last
-}
-
-async function downloadBackup(): Promise<void> {
-  if (backupAbort) return
-  if (typeof window.prksStartBackupProgress !== 'function') {
-    downloadStatus.value = () => t('settings.backup.unavailable')
-    return
-  }
-  downloadBusy.value = true
-  const abort = new AbortController()
-  backupAbort = abort
-  try {
-    // Only an owner may back up; nobody else is asked for a passkey that cannot grant it.
-    if (await stepUpRequest(() => getLibraryRole(abort.signal)) !== 'owner') {
-      downloadStatus.value = () => t('settings.backup.ownerOnly')
-      backupAbort = null
-      downloadBusy.value = false
-      return
-    }
-    await steppedUp(STEP_UP_AT_CLICK_SECONDS, abort.signal)
-  } catch (error) {
-    const cancelled = abort.signal.aborted
-    downloadStatus.value = () => cancelled
-      ? t('settings.backup.phase.cancelled')
-      : stepUpFailure(error) || t('settings.backup.phase.failed')
-    backupAbort = null
-    downloadBusy.value = false
-    return
-  }
-  hideBackupProgress()
-  setBackupProgress({ phase: 'snapshot', percent: 1 })
-  downloadStatus.value = NO_TEXT
-  try {
-    const reader = await window.prksStartBackupProgress(abort.signal)
-    const last = await readBackupProgress(reader, abort.signal)
-    if (!last || last.phase === 'cancelled') {
-      downloadStatus.value = () => t('settings.backup.phase.cancelled')
-      hideBackupProgress()
-      return
-    }
-    if (last.phase === 'failed') {
-      hideBackupProgress()
-      downloadStatus.value = () => last.error || t('settings.backup.phase.failed')
-      return
-    }
-    hideBackupProgress()
-    const extra = Array.isArray(last.warnings) && last.warnings.length ? ` ${last.warnings.join(' ')}` : ''
-    downloadStatus.value = () => t('settings.backup.phase.ready') + extra
-  } catch (error) {
-    const name = error && typeof error === 'object' && 'name' in error ? String(error.name) : ''
-    if (name === 'AbortError') {
-      downloadStatus.value = () => t('settings.backup.phase.cancelled')
-      hideBackupProgress()
-    } else {
-      hideBackupProgress()
-      const refused = stepUpFailure(error)
-      const message = error instanceof Error ? error.message : ''
-      downloadStatus.value = () => refused || message || t('settings.backup.phase.failed')
-    }
-  } finally {
-    backupAbort = null
-    downloadBusy.value = false
-  }
-}
-
-function cancelBackup(): void {
-  if (!backupAbort) return
-  backupAbort.abort()
-}
 
 function clearSelection(): void {
   if (restoreBusy.value) return
@@ -248,6 +113,7 @@ async function verifyBackup(): Promise<void> {
     setStagedToken(out.token)
     const summary = out.summary && typeof out.summary === 'object' ? out.summary : {}
     verifiedSummary.value = summary
+    restoreSession.backup = summary
     verified.value = true
     const warnings = Array.isArray(out.warnings) ? out.warnings : []
     restoreStatus.value = () => warnings.length
@@ -288,13 +154,17 @@ async function submitRestore(): Promise<void> {
     setStagedToken('')
     const extra = Array.isArray(out.warnings) && out.warnings.length ? ` ${out.warnings.join(' ')}` : ''
     reportRestore(() => t('settings.backup.restored') + extra)
+    keepRestoreResult(verifiedSummary.value ?? {})
     window.location.reload()
   } catch (error) {
     const refused = stepUpFailure(error)
     const message = error instanceof Error ? error.message : ''
-    const reason = (error as { reason?: unknown } | null)?.reason
+    const { reason, unconfirmed } = (error ?? {}) as { reason?: unknown; unconfirmed?: unknown }
     if (typeof reason === 'string' && LOST_UPLOAD.has(reason)) hideVerified()
-    reportRestore(() => refused || message || t('settings.backup.restoreFailed'))
+    reportRestore(() => {
+      if (unconfirmed) return t('settings.restore.unconfirmed')
+      return refused ? `${refused} ${t('settings.restore.unchanged')}` : message || t('settings.backup.restoreFailed')
+    })
     setRestoreBusy(false)
   }
 }
@@ -314,15 +184,8 @@ onBeforeUnmount(() => {
   <section class="prks-settings-section" aria-labelledby="prks-settings-backup-create-heading">
     <PrksSectionHeader id="prks-settings-backup-create-heading">{{ t('settings.backup.createHeading') }}</PrksSectionHeader>
     <p class="prks-settings-hint">{{ t('settings.backup.createHint') }}</p>
-    <div class="prks-backup-restore-row">
-      <PrksButton id="prks-backup-download-btn" icon="download" :busy="downloadBusy" @click="downloadBackup">{{ t('settings.backup.download') }}</PrksButton>
-      <PrksButton id="prks-backup-cancel-btn" icon="square" :class="{ hidden: !downloadBusy }" :disabled="!downloadBusy" @click="cancelBackup">{{ t('settings.backup.stop') }}</PrksButton>
-    </div>
-    <div id="prks-backup-progress" class="prks-backup-progress" :class="{ hidden: !progressVisible }" :aria-busy="progressBusy ? 'true' : 'false'">
-      <progress id="prks-backup-progress-bar" aria-labelledby="prks-backup-progress-label" max="100" :value="progressPercent"></progress>
-      <p id="prks-backup-progress-label" class="prks-settings-hint">{{ progressLabel() }}</p>
-    </div>
-    <p id="prks-backup-download-status" class="prks-settings-hint" aria-live="polite">{{ downloadStatus() }}</p>
+    <p v-if="lastBackup" id="prks-backup-last" class="prks-settings-hint">{{ lastBackup }}</p>
+    <BackupDownload id-prefix="prks-backup" :label="t('settings.backup.download')" />
   </section>
   <section class="prks-settings-section" aria-labelledby="prks-settings-backup-restore-heading">
     <PrksSectionHeader id="prks-settings-backup-restore-heading">{{ t('settings.backup.restoreHeading') }}</PrksSectionHeader>

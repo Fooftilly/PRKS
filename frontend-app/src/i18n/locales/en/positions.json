@@ -14,8 +14,8 @@
     "description": "Description",
     "noDescription": "No description yet.",
     "arguments": "Arguments & Stances",
-    "targeting_one": "{{count}} targeting Argument/Stance",
-    "targeting_other": "{{count}} targeting Arguments/Stances",
+    "targeting_one": "{{count}} argument or stance",
+    "targeting_other": "{{count}} arguments and stances",
     "noArguments": "No Arguments or Stances target this Position yet.",
     "newArgument": "New Argument",
     "newStance": "New Stance"

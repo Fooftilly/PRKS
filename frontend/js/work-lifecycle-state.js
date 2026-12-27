@@ -322,14 +322,36 @@
         /* Without a scope this page has no recovery storage to look in. */
         if (!api || !names) return false;
         if (await recoveryStorageExists(api, names) !== false) return true;
+        return emergencyMayHold(api, names, workId);
+    }
+
+    /** Whether an emergency key names `workId`, or may once a later read or a newer bundle reads it. */
+    function emergencyMayHold(api, names, workId) {
         try {
             return api.readEmergencyKeys(root.localStorage, names).some(function (stored) {
-                /* A key a later read or a newer bundle may still recover could name the Work. */
                 if (!stored.payload) return api.mayHoldUnreadable(stored);
                 return stored.payload.entries.some(function (entry) {
                     return entry.entityType === 'work' && entry.entityId === workId;
                 });
             });
+        } catch (_e) {
+            return true;
+        }
+    }
+
+    /** Whether this browser keeps unsaved note text of `workId`; true where that cannot be read. */
+    async function workHasNoteDrafts(workId) {
+        try {
+            if (!await recoveryMayHold(workId)) return false;
+            const rt = recoveryRuntime();
+            if (!rt) return true;
+            await rt.scanEmergency();
+            const lists = await Promise.all(RECOVERY_KINDS.map(function (kind) {
+                return rt.store.listByEntity(kind, workId);
+            }));
+            if (lists.flat().some(function (record) { return record.status !== 'discarded'; })) return true;
+            /* The scan leaves the keys that it cannot read, and those of live pages. */
+            return emergencyMayHold(root.prksEditorRecovery, recoveryNames(), workId);
         } catch (_e) {
             return true;
         }
@@ -594,6 +616,7 @@
         prksResolveWorkLifecycle: resolveWorkLifecycle,
         prksApplyLiveWorkLifecycleFromOperations: applyLiveFromOperations,
         prksArmLiveWorkLifecycleHydration: armLiveHydration,
+        prksWorkHasNoteDrafts: workHasNoteDrafts,
         prksCleanupDeletedWorkRecovery: cleanupDeletedWorkRecovery,
         prksRetryDeletedWorkRecovery: retryDeletedWorkRecovery,
     });

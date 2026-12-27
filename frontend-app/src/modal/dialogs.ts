@@ -1,4 +1,5 @@
 import { inject, onBeforeUnmount, provide, reactive, type InjectionKey } from 'vue'
+import { pageLeaveGuard } from '../lifecycle/page-leave-guard'
 import { snapshotModalFields } from './snapshot'
 
 /**
@@ -62,7 +63,7 @@ export function registerDialog(id: string): void {
 export function unregisterDialog(id: string): void {
   registered.delete(id)
   lifecycles.delete(id)
-  baselines.delete(id)
+  dropBaseline(id)
   if (dialogState.active === id) dialogState.active = null
 }
 
@@ -85,7 +86,7 @@ export function showDialog(id: string): number {
   dialogState.generations[id] = generation
   dialogState.inert[id] = false
   dialogState.ready[id] = false
-  baselines.delete(id)
+  dropBaseline(id)
   dialogState.active = id
   return generation
 }
@@ -136,6 +137,7 @@ export function beginOpening(id: string): void {
  */
 export function restoreDialog(id: string): void {
   dialogState.active = id
+  for (const other of [...baselines.keys()]) if (other !== id) dropBaseline(other)
 }
 
 export function hideDialogs(): void {
@@ -161,10 +163,21 @@ export function isDialogOpen(id: string): boolean {
   return dialogState.active === id
 }
 
-/** The fields as the opening left them, for the unsaved-changes confirm. */
+/** The fields as the opening left them, for the unsaved-changes confirm and the warning on a page leave. */
 export function captureDialogBaseline(id: string): void {
   const root = dialogRoot(id)
-  if (registered.has(id) && root) baselines.set(id, snapshotModalFields(root))
+  if (!registered.has(id) || !root) return
+  baselines.set(id, snapshotModalFields(root))
+  pageLeaveGuard().hold(leaveKey(id), () => window.prksModalHasUnsavedChanges?.(id) === true)
+}
+
+function leaveKey(id: string): string {
+  return 'dialog:' + id
+}
+
+function dropBaseline(id: string): void {
+  baselines.delete(id)
+  pageLeaveGuard().release(leaveKey(id))
 }
 
 /** True when the fields differ from the opening's baseline. False without one. */
@@ -176,7 +189,7 @@ export function isDialogDirty(id: string): boolean {
 }
 
 export function resetDialogBaselines(): void {
-  baselines.clear()
+  for (const id of [...baselines.keys()]) dropBaseline(id)
 }
 
 /** Escape's inner layer for the open dialog. True when its form closed one. */
@@ -206,7 +219,7 @@ export function useDialogLifecycle(lifecycle: DialogLifecycle): void {
 export function resetDialogsForTest(): void {
   registered.clear()
   lifecycles.clear()
-  baselines.clear()
+  resetDialogBaselines()
   dialogState.active = null
   dialogState.generations = {}
   dialogState.inert = {}
