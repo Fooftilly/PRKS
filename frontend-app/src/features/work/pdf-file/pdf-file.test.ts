@@ -60,6 +60,20 @@ describe('a Work without a file', () => {
     expect(navigate).toHaveBeenCalledWith('#/works/W1', { replace: true, tabId: 'tab-2' })
   })
 
+  it('makes every cached view that shows the file read the server again, once it is stored', async () => {
+    const marks = ['prksOfflineMarkEntityChanged', 'prksMarkWorkBrowseDisplayChanged', 'prksMarkFoldersDomainChanged',
+      'prksMarkPeopleDomainChanged', 'prksMarkPersonGroupsDomainChanged', 'prksPassageSourceChanged']
+    const marked: string[] = []
+    for (const name of marks) vi.stubGlobal(name, () => marked.push(name))
+    answers['/api/works/W1/pdf?first=true'] = { status: 415, body: { error: 'refused', code: 'PDF_NOT_A_PDF' } }
+    await empty()
+    await drop(pdf())
+    expect(marked).toEqual([])
+    answers['/api/works/W1/pdf?first=true'] = { status: 200, body: { file_path: '/api/assets/A/content' } }
+    await drop(pdf())
+    expect(marked).toEqual(marks)
+  })
+
   it.each([
     ['PDF_NOT_A_PDF', 415, 'This file is not a PDF. The entry is unchanged.'],
     ['PDF_UPLOAD_TOO_LARGE', 413, 'This PDF is larger than the upload limit. The entry is unchanged.'],

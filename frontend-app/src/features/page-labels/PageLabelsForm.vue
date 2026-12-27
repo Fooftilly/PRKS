@@ -42,6 +42,7 @@ import {
   type RangeRow,
 } from './model'
 import { beginPageLabelsRead, publishPageLabels, setPageLabelsOpener, type PageLabelsOpening } from './session'
+import { managedPdfChanged } from '../work/managed-pdf-changed'
 
 const MODAL_ID = 'page-labels-modal'
 const STALE_NOTICE = (): string => t('pageLabels.stale')
@@ -54,27 +55,10 @@ function shortStyle(style: PageLabelStyle): string {
 interface EditorWindow {
   closeModals?: () => void
   openModal?: (id: string, options?: { returnFocus?: HTMLElement | null }) => void
-  prksOfflineMarkEntityChanged?: (kind: 'work', id: string, options: { refill: boolean }) => unknown
-  prksMarkWorkBrowseDisplayChanged?: () => void
-  prksMarkFoldersDomainChanged?: () => void
-  prksMarkPeopleDomainChanged?: () => void
-  prksMarkPersonGroupsDomainChanged?: () => void
-  prksPassageSourceChanged?: (workId: string) => void
 }
 
 function runtime(): EditorWindow {
   return window as unknown as EditorWindow
-}
-
-/** A stored save rewrites the managed PDF: the caches that show the Work, its file size or its Passages' labels read again. */
-function workChanged(workId: string): void {
-  const w = runtime()
-  w.prksOfflineMarkEntityChanged?.('work', workId, { refill: true })
-  w.prksMarkWorkBrowseDisplayChanged?.()
-  w.prksMarkFoldersDomainChanged?.()
-  w.prksMarkPeopleDomainChanged?.()
-  w.prksMarkPersonGroupsDomainChanged?.()
-  w.prksPassageSourceChanged?.(workId)
 }
 
 const work = ref<{ id: string, title: string } | null>(null)
@@ -267,7 +251,7 @@ async function onSave(): Promise<void> {
       ranges: sent,
     })
     publishPageLabels(saved)
-    workChanged(saved.work_id)
+    managedPdfChanged(saved.work_id)
     if (mine === opening) {
       busy.value = false
       runtime().closeModals?.()
@@ -310,7 +294,7 @@ async function afterUnansweredSave(
   const stored = now.document_version === held.document_version
     && (sent ? now.source === 'custom' && sameRanges(now.ranges, sent) : now.source !== 'custom')
   publishPageLabels(now, read)
-  if (stored) workChanged(workId)
+  if (stored) managedPdfChanged(workId)
   if (mine !== opening) return
   if (stored) {
     busy.value = false

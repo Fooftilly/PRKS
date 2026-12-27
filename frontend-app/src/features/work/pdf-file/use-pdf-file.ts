@@ -4,6 +4,7 @@ import { workPdfFailure } from '../../../api/work-pdf'
 import { useConnected } from '../../../components/use-connected'
 import type { LiveText } from '../../../i18n'
 import { t } from '../../../i18n'
+import { managedPdfChanged } from '../managed-pdf-changed'
 
 const NO_TEXT: LiveText = () => ''
 
@@ -49,9 +50,7 @@ export function usePdfFile(workId: () => string, root: Ref<HTMLElement | null>) 
     } finally {
       working.value = ''
     }
-    window.prksOfflineMarkEntityChanged?.('work', workId(), { refill: true })
-    window.prksMarkWorksBrowseChanged?.()
-    window.prksMarkRecentlyAddedChanged?.()
+    managedPdfChanged(workId())
     return mounted
   }
 
