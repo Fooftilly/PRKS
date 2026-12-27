@@ -189,7 +189,7 @@ class RepairTests(FirstFileTestCase):
 
     def text_of_pages(self, work_id: str) -> list[str]:
         with pymupdf.open(stream=self.shown(work_id), filetype="pdf") as copy:
-            return [copy.load_page(number).get_text()[:7].strip() for number in range(copy.page_count)]
+            return [str(copy.load_page(number).get_text())[:7].strip() for number in range(copy.page_count)]
 
     def test_a_blank_page_stays_and_a_lost_page_leaves_its_place(self) -> None:
         whole = pages(8, blank=(2, 7))
