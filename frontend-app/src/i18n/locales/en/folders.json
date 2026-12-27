@@ -19,6 +19,7 @@
     "empty": "No folders yet.",
     "new": "New Folder",
     "noMatch": "No folders match your search.",
+    "similar": "No folder has this name. These are similar:",
     "create": "Create folder \"{{name}}\"",
     "hierarchy": "Folder hierarchy",
     "expand": "Expand subfolders",
@@ -54,6 +55,14 @@
       "subfolders": "To delete this folder, first move or delete its {{subfolders}}.",
       "files": "To delete this folder, first move or delete its {{files}}."
     }
+  },
+  "edit": {
+    "open": "Edit name and description",
+    "hint": "Enter saves, Escape cancels",
+    "titleRequired": "Enter a folder name.",
+    "failed": "Could not save the folder.",
+    "discard": "Your changes to the folder “{{title}}” will be discarded.",
+    "changedElsewhere": "This folder changed elsewhere since you opened it. This field is now “{{current}}”. Save replaces it."
   },
   "panel": {
     "notFound": "Folder not found",
@@ -129,7 +138,14 @@
     "folders": "Folders",
     "loadFailed": "Could not load folders.",
     "retry": "Retry",
-    "loading": "Loading folders…"
+    "loading": "Loading folders…",
+    "atThisLevel": "At this level",
+    "moreAtLevel_one": "{{count}} more in Browse hierarchy",
+    "moreAtLevel_other": "{{count}} more in Browse hierarchy",
+    "levelNotCached": "This device does not have the folders at this level. Browse hierarchy loads them.",
+    "levelFailed": "Could not load the folders at this level. Browse hierarchy tries again.",
+    "moreFilter_one": "{{count}} more. Use the filter to find it.",
+    "moreFilter_other": "{{count}} more. Use the filter to find them."
   },
   "glance": {
     "moreRecent": "More recent",
@@ -170,6 +186,7 @@
     "updated": "Folder updated.",
     "setFailed": "Could not set folder.",
     "removed": "Removed from folder.",
-    "clearFailed": "Could not clear."
+    "clearFailed": "Could not clear.",
+    "noMatchHint": "No folder has this name. To create it, press the Down arrow key, then Enter."
   }
 }

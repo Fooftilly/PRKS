@@ -56,11 +56,40 @@ describe('the folder band', () => {
     expect(nearby().textContent).toContain('Loading')
     await vi.waitFor(() => expect(nearby().textContent).toContain('Dunes'))
     expect(crumbs().textContent).toContain('Surveys')
-    expect(nearby().textContent).toContain('Reeds')
+    expect(nearby().textContent).not.toContain('Reeds')
     nearby().querySelector<HTMLElement>('[data-prks-folder-nav-goto="F3"]')!.click()
     expect(navigate).toHaveBeenLastCalledWith('#/folders/F3', { tabId: 'main' })
     crumbs().querySelector<HTMLElement>('[data-prks-folder-nav-library]')!.click()
     expect(navigate).toHaveBeenLastCalledWith('#/folders', { tabId: 'main' })
+  })
+
+  it('shows a few folders of a full level, with what they hold, and leads to the others', async () => {
+    const level = Array.from({ length: 20 }, (_, at) => ({ ...row('S' + at, 'Sibling ' + String(at).padStart(2, '0'), 'F1'), work_count: at === 0 ? 3 : 0 }))
+    answers.set('/api/folders', [...folders, ...level])
+    mount()
+    const links = () => [...nearby().querySelectorAll<HTMLAnchorElement>('.prks-folder-tree__link')]
+    await vi.waitFor(() => expect(links().map((link) => link.textContent)).toEqual(['Dunes', 'Sibling 003 files', 'Sibling 01']))
+    expect(links()[0]!.getAttribute('href')).toBe('#/folders/F3')
+    const more = nearby().querySelector('button')!
+    expect(more.textContent).toBe('18 more in Browse hierarchy')
+    more.click()
+    await vi.waitFor(() => expect(picker().textContent).toContain('Sibling 19'))
+    expect(trigger().getAttribute('aria-expanded')).toBe('true')
+  })
+
+  it('leaves a click with a modifier key to the browser', async () => {
+    mount()
+    await vi.waitFor(() => expect(nearby().textContent).toContain('Dunes'))
+    nearby().querySelector('a')!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true }))
+    expect(navigate).not.toHaveBeenCalled()
+  })
+
+  it('shortens the path above the parent only', async () => {
+    mount({ id: 'F4', title: 'Reeds' })
+    await vi.waitFor(() => expect(crumbs().querySelectorAll('button')).toHaveLength(3))
+    const short = [...crumbs().querySelectorAll('.prks-folder-nav__crumb--shorten')]
+    expect(short.map((crumb) => [crumb.textContent, crumb.getAttribute('title')])).toEqual([['Surveys', 'Surveys']])
+    expect((nearby() as HTMLElement).hidden).toBe(true)
   })
 
   it.each(['error', 'unavailable'])('says so when the read ends in "%s", and not that there are no folders', async (end) => {

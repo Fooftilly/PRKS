@@ -1,4 +1,5 @@
 import { inject, type InjectionKey, type Ref } from 'vue'
+import type { NamedRecordKind } from './create-record'
 import { t, type PlainMessageKey } from '../i18n'
 
 /**
@@ -29,6 +30,8 @@ export interface ShellChromeSnapshot {
   activeHref: string | null
   progressStatus: string | null
   connectivity: string
+  /** The session ended, and the page waits for a sign-in. */
+  signedOut: boolean
   processingCount: number | null
   syncQueue: ShellSyncQueue | null
   /** Browser features PRKS needs and this browser lacks. */
@@ -43,21 +46,27 @@ export interface NavTarget {
   status?: string
 }
 
-export type NavFamily = 'people' | 'research' | 'progress'
+export type NavFamily = 'people' | 'progress'
 
 export interface CreateAction {
   id: string
   labelKey: PlainMessageKey
   icon: string
   modalId?: string
+  /** A record that asks only for a name (`create-record.ts`). */
+  record?: NamedRecordKind
 }
 
 export const CREATE_ACTIONS: readonly CreateAction[] = [
   { id: 'new-file', labelKey: 'shell.create.newFile', icon: 'file-plus', modalId: 'work-modal' },
   { id: 'new-folder', labelKey: 'shell.create.newFolder', icon: 'folder', modalId: 'folder-modal' },
+  { id: 'new-playlist', labelKey: 'createForms.title.newPlaylist', icon: 'clapperboard', modalId: 'playlist-modal' },
   { id: 'new-person', labelKey: 'shell.create.newPerson', icon: 'user', modalId: 'person-modal' },
   { id: 'new-group', labelKey: 'shell.create.newGroup', icon: 'users', modalId: 'group-modal' },
   { id: 'new-project', labelKey: 'projects.index.new', icon: 'telescope' },
+  { id: 'new-concept', labelKey: 'concepts.index.new', icon: 'network', record: 'concept' },
+  { id: 'new-position', labelKey: 'positions.index.new', icon: 'flag', record: 'position' },
+  { id: 'new-argument', labelKey: 'arguments.index.newArgument', icon: 'messages-square', record: 'argument' },
   { id: 'import', labelKey: 'shell.imports', icon: 'inbox' },
 ]
 
@@ -75,6 +84,7 @@ export function emptyShellChrome(): ShellChromeSnapshot {
     activeHref: null,
     progressStatus: null,
     connectivity: 'online',
+    signedOut: false,
     processingCount: null,
     syncQueue: null,
     missingFeatures: [],

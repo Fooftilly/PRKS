@@ -73,7 +73,7 @@ interface Recorder {
   peopleErrors: string[]
   requests: Array<{ method: string; url: string; key: string | null; body: Record<string, unknown> | null }>
   opened: string[]
-  durable: Array<{ fields: Record<string, unknown>; tags: unknown[] }>
+  durable: Array<{ fields: Record<string, unknown>; tags: unknown[]; people: unknown[] }>
 }
 
 function json(status: number, body: unknown): Response {
@@ -214,8 +214,8 @@ function recorder(overrides: Partial<NewFileSaveDeps> = {}, input: NewFileDraft 
     parseDate: (raw) => (/^\d\d\/\d\d\/\d{4}$/.test(raw) ? `${raw.slice(6)}-${raw.slice(3, 5)}-${raw.slice(0, 2)}` : ''),
     videoMeta: async () => ({ title: 'Lecture', author_name: 'Channel', thumbnail_url: 'https://i.ytimg.com/t.jpg' }),
     today: () => '2026-11-17',
-    createVideoDurably: async (fields, tags) => {
-      r.durable.push({ fields: fields as unknown as Record<string, unknown>, tags })
+    createVideoDurably: async (fields, tags, people) => {
+      r.durable.push({ fields: fields as unknown as Record<string, unknown>, tags, people })
       return { create: { entity_id: 'W-VIDEO' } }
     },
     offlineRefused: () => false,
@@ -331,10 +331,48 @@ describe('saveNewFile', () => {
     expect(body.doi).toBe(' 10.1/x ')
     expect(body.target_folder_id).toBe('F-1')
     expect(body.author_text).toBe('')
-    expect(r.requests[2].body).toEqual({ revision: 2, target_folder_id: 'F-1', person_ids: ['P1'], tag_ids: ['T1'] })
+    expect(r.requests[2].body).toEqual({ revision: 2, target_folder_id: 'F-1', person_ids: ['P1'], tag_ids: ['T1'], new_people: [] })
     expect(marked).toEqual([{ people: true }])
     expect(r.opened).toEqual(['W-PI-1'])
     expect(r.busy).toEqual([true, false])
+  })
+
+  it('sends a person typed into the form with the import, and waits only for the others', async () => {
+    const waited: string[][] = []
+    const nora = { id: 'P-new', first_name: 'Nora', last_name: 'Novel' }
+    const r = recorder({ waitForPeople: async (ids) => (waited.push(ids), true) }, draft({
+      roles: [
+        { person_id: 'P-new', role_type: 'Author', credit_name: '', new_person: nora },
+        { person_id: 'P1', role_type: 'Editor', credit_name: '' },
+        { person_id: 'P-new', role_type: 'Translator', credit_name: 'N. N.', new_person: nora },
+      ],
+    }))
+    await saveNewFile(r.deps)
+    expect(waited).toEqual([['P1']])
+    expect(r.requests[1].body?.roles).toEqual([{ person_id: 'P1', role_type: 'Editor', credit_name: '' }])
+    expect(r.requests[2].body).toMatchObject({
+      person_ids: ['P1'],
+      new_people: [{
+        first_name: 'Nora',
+        last_name: 'Novel',
+        credits: [
+          { position: 0, role_type: 'Author', credit_name: '' },
+          { position: 2, role_type: 'Translator', credit_name: 'N. N.' },
+        ],
+      }],
+    })
+    expect(r.opened).toEqual(['W-PI-1'])
+  })
+
+  it('creates a video together with a person typed into the form', async () => {
+    const nora = { id: 'P-new', first_name: 'Nora', last_name: 'Novel' }
+    const r = recorder({}, draft({
+      kind: 'video', pdf: null, videoUrl: 'https://www.youtube.com/watch?v=abc',
+      roles: [{ person_id: 'P-new', role_type: 'Author', credit_name: '', new_person: nora }],
+    }))
+    await saveNewFile(r.deps)
+    expect(r.durable[0].fields.roles).toEqual([{ person_id: 'P-new', role_type: 'Author', credit_name: '' }])
+    expect(r.durable[0].people).toEqual([nora])
   })
 
   it('creates nothing while a person is still on its way to the server', async () => {
@@ -745,11 +783,11 @@ describe('pdfUploadKeys', () => {
     const other = new File(['%PDF-1.7'], 'b.pdf')
     const second = keysFor('2', other)
     expect(second.current()).toBe('key-2')
-    second.markDrafted({ draft: '{}', revision: 2 })
+    second.markDrafted({ wanted: '{}', revision: 2 })
     // A late answer to the discarded opening renews only its own key.
     expect(first.renew()).toBe('key-3')
     expect(second.current()).toBe('key-2')
-    expect(second.drafted()).toEqual({ draft: '{}', revision: 2 })
+    expect(second.drafted()).toEqual({ wanted: '{}', revision: 2 })
     expect(keysFor('2', other).current()).toBe('key-2')
   })
 })

@@ -35,7 +35,7 @@ function record(name, ok, detail) {
 const SESSION_A = {
     auth_mode: 'session',
     instance_id: '11111111-1111-4111-8111-111111111111',
-    user: { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', display_name: 'A' },
+    user: { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', login: 'alice', display_name: 'A' },
     library: { id: '22222222-2222-4222-8222-222222222222', name: 'L', role: 'owner', epoch: 1 },
     expires_at: '2026-11-01T00:00:00+00:00',
 };
@@ -547,16 +547,22 @@ async function testVerify() {
     const answers = [ok(SESSION_A), ok(SESSION_A), status(401, { error: 'not_authenticated' }), offline(), ok(SESSION_A), ok(SESSION_B), ok(SESSION_A)];
     const scope = scopeApi.createPrksBrowserScope({ indexedDB: createFakeIndexedDBFactory(), fetchImpl: sessionFetch(answers) });
     const events = [];
-    scope.subscribe((event) => events.push(event.type));
+    const announced = [];
+    scope.subscribe((event) => { events.push(event.type); announced.push(event); });
     await scope.resolve();
+    scope.noteEpoch(SESSION_A.library.epoch);
     record('verify: the same session', (await scope.verify()) === 'same');
     record('verify: signed out', (await scope.verify()) === 'signed_out');
     record('signed out does not retire the page', !scope.isRetired() && !!scope.current());
+    record('the page is signed out and still knows its account', scope.signedOut() && scope.login() === 'alice', scope.login());
     record('verify: unreachable', (await scope.verify()) === 'unreachable');
     record('verify: signed in again as the same account', (await scope.verify()) === 'same');
+    record('the page is signed in again', !scope.signedOut());
+    record('the end names the last answer before it', announced[1].lastAnswerAt > 0);
     record('verify: another account', (await scope.verify()) === 'changed');
     record('another account retires the page', scope.isRetired() && scope.current() === null);
-    record('retiring is announced once', events.length === 1 && events[0] === 'retired', events.join(','));
+    record('each change of the session is announced once', events.join() === 'signed-out,signed-in,retired', events.join(','));
+    record('a retired page names no account', !scope.signedOut() && scope.login() === '');
     record('a retired page opens no store', (await scope.dbName('local')) === null);
     record('a retired page stays retired', (await scope.verify()) === 'changed');
 
@@ -1450,6 +1456,56 @@ async function testSignIn() {
 
 /** The page keeps its first session answer, so a disconnect that ends
  * within the retries must still bind the scope or ask for sign-in. */
+async function waitFor(done) {
+    for (let turn = 0; turn < 200 && !done(); turn += 1) await new Promise((next) => setImmediate(next));
+}
+
+async function testSessionEnd() {
+    const signedOut = status(401, { error: 'not_authenticated' });
+    const idb = createFakeIndexedDBFactory();
+    const channel = channelPair();
+    const reads = [];
+    const pageOf = (answers) => {
+        const next = sessionFetch(answers);
+        return scopeApi.createPrksBrowserScope({
+            indexedDB: idb, channel: channel(),
+            fetchImpl: (url, init) => { reads.push(url); return next(url, init); },
+        });
+    };
+    const first = pageOf([ok(SESSION_A), signedOut, ok(SESSION_A), ok(SESSION_A)]);
+    const second = pageOf([ok(SESSION_A), signedOut, ok(SESSION_A)]);
+    const fresh = pageOf([signedOut]);
+    const events = { first: [], second: [], fresh: [] };
+    first.subscribe((e) => events.first.push(e.type));
+    second.subscribe((e) => events.second.push(e.type));
+    fresh.subscribe((e) => events.fresh.push(e.type));
+    await Promise.all([first.resolve(), second.resolve(), fresh.resolve()]);
+
+    const before = reads.length;
+    first.noteUnauthorized();
+    first.noteUnauthorized();
+    await waitFor(() => first.signedOut());
+    record('many refused requests read the session once', reads.length === before + 1, String(reads.length - before));
+    first.noteUnauthorized();
+    await second.verify();
+    record('a page that already knows reads nothing', reads.length === before + 2, String(reads.length - before));
+
+    await first.confirmSession({ trusted: true, signedIn: { session: SESSION_A } });
+    record('the page that signed in checks for itself', (await first.verify()) === 'same' && !first.signedOut());
+    await waitFor(() => !second.signedOut());
+    record('a sign-in in one window ends the wait of the others', events.second.join() === 'signed-out,signed-in', events.second.join());
+    record('a page that opened signed out learns of it', events.fresh.join() === 'signed-in', events.fresh.join());
+    record('the first window announced each change once', events.first.join() === 'signed-out,signed-in', events.first.join());
+
+    const away = pageOf([ok(SESSION_A), signedOut, offline(), offline(), offline()]);
+    await away.resolve();
+    await away.verify();
+    record('an answer for the account of the page keeps it, also when the session cannot be read',
+        (await away.confirmSession({ trusted: true, signedIn: { session: SESSION_A } })) === true && !away.isRetired());
+    record('an answer for another account retires the page, also when the session cannot be read',
+        (await away.confirmSession({ trusted: true, signedIn: { session: SESSION_B } })) === false && away.isRetired());
+}
+
 async function testBriefDisconnect() {
     const before = new Set(Object.keys(globalThis));
     const coordinatorApi = require(path.join(rootDir, 'frontend/js/request-coordinator.js'));
@@ -1564,23 +1620,21 @@ async function testRemoval() {
         record('removal keeps names of no scope', b.local.getItem('prks.theme') === 'dark');
     }
     {
-        // The page's own owners: the tab's typed filters and visited routes are named by no account, and go too.
+        // The page's own owners: the tab's visited routes are named by no account, and go too.
         const b = await browser();
-        b.session.setItem('prks-folder-library-filter', 'Jane Doe');
         b.session.setItem('prks.routeStates.v1', '{}');
         const saved = { prksEditorRecovery: global.prksEditorRecovery, prksWorkspaceStoredNames: global.prksWorkspaceStoredNames,
-            prksNavigationStoredNames: global.prksNavigationStoredNames, prksLibraryFilterStoredNames: global.prksLibraryFilterStoredNames,
+            prksNavigationStoredNames: global.prksNavigationStoredNames,
             prksResearchGraphStoredNames: global.prksResearchGraphStoredNames };
         global.prksEditorRecovery = { storedNames: recoveryNames };
         global.prksWorkspaceStoredNames = owners.workspaces.names;
         global.prksNavigationStoredNames = () => ({ keys: ['prks.routeStates.v1'] });
-        global.prksLibraryFilterStoredNames = () => ({ keys: ['prks-folder-library-filter'] });
         require('../../frontend/js/research-graph-layout.js');
         b.local.setItem('prks.researchGraph.layout.v1:' + KEY_A, '{}');
         b.local.setItem('prks.researchGraph.layout.v1:' + KEY_B, '{}');
         const result = await scopeApi.prksRemoveScopeStores(KEY_A, env(b, { owners: undefined }));
-        record('the default owners include the tab\'s filters and visited routes',
-            result.removed === true && b.session.getItem('prks-folder-library-filter') === null && b.session.getItem('prks.routeStates.v1') === null,
+        record('the default owners include the tab\'s visited routes',
+            result.removed === true && b.session.getItem('prks.routeStates.v1') === null,
             JSON.stringify(result));
         record('the default owners include the account\'s graph layout, not another account\'s',
             b.local.getItem('prks.researchGraph.layout.v1:' + KEY_A) === null && b.local.getItem('prks.researchGraph.layout.v1:' + KEY_B) === '{}');
@@ -1591,9 +1645,9 @@ async function testRemoval() {
             kept.removed === true && ended.idb.__databases.has('workspaces:' + KEY_A) && ended.local.getItem('workspace:' + KEY_A) === null,
             JSON.stringify(kept));
         delete global.prksWorkspaceSavedNames;
-        delete global.prksLibraryFilterStoredNames;
+        delete global.prksNavigationStoredNames;
         const missing = await scopeApi.prksRemoveScopeStores(KEY_A, env(await browser(), { owners: undefined }));
-        record('a page without the filter owner reports it as kept', missing.kept.indexOf('libraryFilters') !== -1, JSON.stringify(missing));
+        record('a page without the owner of the visited routes reports it as kept', missing.kept.indexOf('navigation') !== -1, JSON.stringify(missing));
         Object.keys(saved).forEach((name) => { if (saved[name] === undefined) delete global[name]; else global[name] = saved[name]; });
     }
     {
@@ -1954,6 +2008,216 @@ async function testMirror() {
     }
 }
 
+/** The account's role: read with the session, kept for an offline start, and followed by the queue. */
+async function testRole() {
+    const as = (role) => Object.assign({}, SESSION_A, { auth_mode: 'loopback-owner', library: Object.assign({}, SESSION_A.library, { role }) });
+    const idb = createFakeIndexedDBFactory();
+    const answers = [ok(as('editor')), ok(as('editor')), ok(as('reader')), ok(as('reader')), ok(as('owner'))];
+    const page = scopeApi.createPrksBrowserScope({ indexedDB: idb, fetchImpl: sessionFetch(answers) });
+    const heard = [];
+    page.subscribe((e) => { if (e.type === 'role') heard.push(e.previous + '>' + e.role); });
+    await page.resolve();
+    record('the session names the role', page.role() === 'editor' && !page.readOnly());
+    await page.verify();
+    record('the same role again is no news', heard.length === 0);
+    await page.verify();
+    record('a changed role is announced once', page.readOnly() && heard.join() === 'editor>reader', heard.join());
+    const offlineStart = scopeApi.createPrksBrowserScope({ indexedDB: idb, fetchImpl: sessionFetch([offline()]) });
+    await offlineStart.resolve();
+    record('an offline start keeps the last confirmed role', offlineStart.readOnly());
+    page.noteRefusal();
+    await page.verify();
+    record('a Reader does not read the session again for a refusal', heard.length === 1, heard.join());
+
+    const prompted = scopeApi.createPrksBrowserScope({
+        indexedDB: createFakeIndexedDBFactory(), fetchImpl: sessionFetch([ok(as('editor')), ok(as('reader'))]),
+    });
+    await prompted.resolve();
+    const learned = new Promise((resolve) => { prompted.subscribe((e) => { if (e.type === 'role') resolve(e.role); }); });
+    prompted.noteRefusal();
+    record('a refused request makes the page read its role', (await learned) === 'reader');
+
+    let uuidStart = '0';
+    const uuid = (() => { let n = 0; return () => uuidStart + '0000000-0000-4000-8000-' + String(++n).padStart(12, '0'); })();
+    const session = stubScope('R');
+    let reader = false;
+    session.readOnly = () => reader;
+    const store = createPrksLocalStore({ indexedDB: createFakeIndexedDBFactory(), uuid, scope: session });
+    const note = (text) => store.saveWorkNote('W-1', 'SET_WORK_PRIVATE_NOTE', text, { value: '', revision: 0 });
+    const handler = { isResult: (d) => d.code === 'ACKNOWLEDGED', reconcile: async () => true, terminal: () => ({}) };
+    const sent = [];
+    let demoteOnSend = true;
+    let connected = true;
+    const runtime = createPrksSyncRuntime({
+        store, session, online: () => connected, handlers: { SET_WORK_PRIVATE_NOTE: handler, MARK_WORK_OPENED: handler },
+        request: async (url, init) => {
+            const op = JSON.parse(init.body);
+            sent.push(op.op_id);
+            if (demoteOnSend) return json({ error: 'forbidden', code: 'forbidden' }, 403);
+            return json({ code: 'ACKNOWLEDGED', server_revision: 1 });
+        },
+    });
+    const events = [];
+    runtime.subscribe((e) => { if (e.roleHeld) events.push(e.roleHeld); });
+    const op = await note('Typed as an Editor');
+    await store.recordWorkOpened('W-1', '2026-10-31T09:00:00.000Z');
+    session.verify = async () => { reader = sent.length > 0; return 'same'; };
+    await runtime.wake();
+    const held = (await store.listRestored()).filter((r) => r.held_for === 'role');
+    record('a change refused for the role leaves the queue', (await store.listOperations()).length === 0
+        && held.length === 1 && held[0].op_id === op.op_id && held[0].payload.text === 'Typed as an Editor', JSON.stringify(held));
+    record('the page hears how many changes were held', events.join() === '1', events.join());
+    record('it is sent once, not retried', sent.length === 1, String(sent.length));
+    let refused = null;
+    try { await note('Typed as a Reader'); } catch (err) { refused = err.prksLocalStoreCode; }
+    record('a Reader records no change', refused === 'read_only' && (await store.listOperations()).length === 0, refused);
+
+    await store.keepOpenedHere('W-1', '2026-10-31T09:00:00.000Z', null);
+    await store.keepOpenedHere('W-2', '2026-10-31T10:00:00.000Z', null);
+    await store.keepOpenedHere('W-1', '2026-10-31T11:00:00.000Z', null);
+    record('a Reader keeps one open per Work on this device', (await store.listOpenedHere())
+        .map((r) => r.entity_id + '@' + r.occurred_at.slice(11, 13)).join() === 'W-1@11,W-2@10' &&
+        (await store.listOperations()).length === 0);
+    await store.forgetOpenedHere('W-2');
+    for (let i = 0; i < 31; i += 1) await store.keepOpenedHere('X-' + i, '2026-11-01T00:00:' + String(i).padStart(2, '0') + '.000Z', null);
+    const opened = await store.listOpenedHere();
+    record('it keeps the latest thirty', opened.length === 30 && opened[0].entity_id === 'X-30' && opened[29].entity_id === 'X-1');
+
+    demoteOnSend = false;
+    session.verify = async () => 'same';
+    reader = false;
+    await runtime.wake();
+    record('an Editor again: a held change waits for the answer', sent.length === 1 && (await store.listRestored()).length === 1);
+    record('sending returns it to the queue under its own id', (await store.resumeHeld()) === 1
+        && (await store.listOperations())[0].op_id === op.op_id && !('held_for' in (await store.listOperations())[0]));
+    await runtime.wake();
+    record('and the server gets it', sent.length === 2 && sent[1] === op.op_id && (await store.listOperations()).length === 0);
+
+    // Another page of the account, an Editor by now, wrote this; this page still knows the old role.
+    const theirs = await store.saveWorkNote('W-2', 'SET_WORK_PRIVATE_NOTE', 'Typed in the other tab', { value: '', revision: 0 });
+    const waits = async () => (await store.listOperations()).some((r) => r.op_id === theirs.op_id);
+    reader = true;
+    session.verify = async () => 'unreachable';
+    await runtime.wake();
+    record('without an answer an old role holds nothing', await waits() && sent.length === 2, String(sent.length));
+    let asked = 0;
+    session.verify = async () => { asked += 1; return 'unreachable'; };
+    connected = false;
+    await runtime.wake();
+    record('an offline Reader does not read the session', asked === 0 && await waits(), String(asked));
+    connected = true;
+    await runtime.wake();
+    record('and reads it once connected', asked === 1, String(asked));
+    session.verify = async () => { asked += 1; reader = false; return 'same'; };
+    await runtime.wake();
+    record('an old role is read again, and the change is sent', !await waits() && sent[2] === theirs.op_id
+        && (await store.listRestored()).length === 0, String(sent.length));
+    reader = true;
+    asked = 0;
+    await runtime.wake();
+    record('a Reader with nothing to send does not read it either', asked === 0, String(asked));
+    reader = false;
+
+    let changes = 0;
+    store.onHeldChanged(() => { changes += 1; });
+    const child = async () => {
+        const parent = await store.createFolder({ title: 'Parent' });
+        const parentId = parent.entity_id;
+        const inner = await store.createFolder({ title: 'Child', parent_id: parentId });
+        return [parent, inner];
+    };
+    const queued = async (id) => (await store.listOperations()).find((r) => r.op_id === id);
+    let [parent, inner] = await child();
+    record('the child folder waits for its parent', inner.depends_on.join() === parent.op_id);
+    await store.holdForRole();
+    await store.discardRestored(parent.op_id);
+    record('each move and discard is announced', changes === 2, String(changes));
+    await store.resumeHeld();
+    record('a change whose held prerequisite was discarded returns as a conflict',
+        (await queued(inner.op_id)).status === 'conflict' &&
+        (await queued(inner.op_id)).server_result.code === 'DEPENDENCY_FAILED');
+    await store.resolveConflict(inner.op_id, false);
+
+    [parent, inner] = await child();
+    await store.updateOperationSyncState(parent.op_id, { status: 'syncing' });
+    await store.holdForRole();
+    await store.updateOperationSyncState(parent.op_id, { status: 'acknowledged' });
+    record('an acknowledged prerequisite stays while a held change names it',
+        (await store.deleteAcknowledgedOperation(parent.op_id)) === false && !!(await queued(parent.op_id)));
+    await store.resumeHeld();
+    record('the held change returns with its envelope unaltered',
+        (await queued(inner.op_id)).status === 'pending' &&
+        (await queued(inner.op_id)).depends_on.join() === parent.op_id);
+    await store.holdForRole();
+    await store.discardRestored(inner.op_id);
+    record('without the held change the prerequisite goes',
+        (await store.deleteAcknowledgedOperation(parent.op_id)) === true);
+
+    [parent, inner] = await child();
+    await store.updateOperationSyncState(parent.op_id, { status: 'syncing' });
+    await store.holdForRole();
+    record('a refused prerequisite marks a held dependent',
+        (await store.markDependentsFailed(parent.op_id)).join() === inner.op_id &&
+        (await store.listRestored())[0].status === 'conflict' && (await store.listRestored())[0].held_for === 'role');
+    await store.updateOperationSyncState(parent.op_id, { status: 'acknowledged' });
+    await store.deleteAcknowledgedOperation(parent.op_id);
+    await store.discardRestored(inner.op_id);
+
+    const openThenDelete = async (workId) => {
+        const open = await store.recordWorkOpened(workId, '2026-11-02T00:00:00.000Z', null);
+        await store.updateOperationSyncState(open.op_id, { status: 'syncing', attempt_count: 1 });
+        await store.updateOperationSyncState(open.op_id, { status: 'pending' });
+        return [open, await store.deleteWork(workId, 'Essay')];
+    };
+    const [open, removal] = await openThenDelete('W-20');
+    record('a deletion waits for an open that was sent', removal.depends_on.join() === open.op_id);
+    await store.recordWorkOpened('W-21', '2026-11-02T00:00:00.000Z', null);
+    record('only the deletion counts as a held change', (await store.holdForRole()) === 1 &&
+        (await store.listRestored()).map((r) => r.op_id).join() === removal.op_id);
+    record('and it returns with the open it waits for', (await store.resumeHeld()) === 1 &&
+        (await queued(open.op_id)).status === 'pending' && !(await queued(open.op_id)).held_for &&
+        (await store.listOperations()).every((r) => r.entity_id !== 'W-21'));
+    await store.holdForRole();
+    await store.discardRestored(removal.op_id);
+    record('without the deletion the open goes', (await store.resumeHeld()) === 0 && !(await queued(open.op_id)));
+
+    uuidStart = 'f';
+    globalThis.prksIsValidYoutubeUrl = () => true;
+    const video = await store.createWork({ title: 'Lecture', status: 'Not Started', source: { kind: 'video', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' } });
+    uuidStart = '0';
+    delete globalThis.prksIsValidYoutubeUrl;
+    const created = (await store.listOperations()).find((r) => r.operation === 'CREATE_WORK');
+    await store.updateOperationSyncState(created.op_id, { status: 'syncing', attempt_count: 1 });
+    await store.updateOperationSyncState(created.op_id, { status: 'pending' });
+    const gone = await store.deleteWork(created.entity_id, 'Lecture');
+    await store.holdForRole();
+    await store.resumeHeld();
+    record('a Work created and deleted before the hold is still deleted after it', !!video && gone.op_id < created.op_id &&
+        (await store.getWorkLifecycle(created.entity_id)) === 'delete', await store.getWorkLifecycle(created.entity_id));
+    await store.holdForRole();
+    for (const row of await store.listRestored()) await store.discardRestored(row.op_id);
+
+    await openThenDelete('W-22');
+    await note('Before a restore');
+    await store.holdForRole();
+    record('a held change of an older epoch joins the restored ones', (await store.advanceEpoch('2')) === 2
+        && (await store.listRestored()).map((r) => r.operation + r.held_for + r.superseded_by_epoch).sort().join()
+            === 'DELETE_WORKundefined2,SET_WORK_PRIVATE_NOTEundefined2',
+        (await store.listRestored()).map((r) => r.operation).join());
+    session.pageEpoch = () => '2';
+    record('an open from before the restore is not listed', (await store.listOpenedHere()).length === 0);
+    await store.keepOpenedHere('W-3', '2026-11-02T00:00:00.000Z', null);
+    record('an open after it is', (await store.listOpenedHere()).map((r) => r.entity_id).join() === 'W-3');
+    session.pageEpoch = () => '1';
+    await store.keepOpenedHere('W-3', '2026-11-03T00:00:00.000Z', null);
+    await store.keepOpenedHere('W-4', '2026-11-03T00:00:00.000Z', null);
+    session.pageEpoch = () => '2';
+    const afterOlder = await store.listOpenedHere();
+    record('a page from before the restore neither adds an open nor removes one',
+        afterOlder.length === 1 && afterOlder[0].entity_id === 'W-3' && afterOlder[0].occurred_at === '2026-11-02T00:00:00.000Z');
+    runtime.stop();
+}
+
 async function main() {
     await testResolve();
     await testBoundedRead();
@@ -1963,8 +2227,10 @@ async function main() {
     await testSignIn();
     await testAnnounceAndLifecycle();
     await testVerify();
+    await testSessionEnd();
     await testStores();
     await testHold();
+    await testRole();
     await testEpoch();
     await testWorker();
     await testWorkerBindings();

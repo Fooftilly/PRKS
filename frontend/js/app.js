@@ -916,15 +916,9 @@ function initSidebarBrandHome() {
         const hash = window.location.hash || PRKS_HOME_HASH;
         if (hash !== PRKS_HOME_HASH) return;
         e.preventDefault();
-        try {
-            sessionStorage.removeItem('prks-folder-library-filter');
-        } catch (_err) {
-            /* ignore */
-        }
         const st = window.__prksFolderDashboardState;
         if (st) st.filterQuery = '';
-        // Vue Folder Library retains across this refresh; signal an intentional
-        // filter clear so the mounted input stays in sync with storage.
+        // The Folder Library stays mounted across this refresh, with its filter text.
         window.__prksFolderLibraryBrandHomeReset = true;
         void handleRoute();
     });
@@ -2324,16 +2318,29 @@ function prksEffectiveWorkRows(rows) {
     return out;
 }
 
-/** Pending Person renames applied to the `roles[]` each Work row carries. */
+/** Pending Person renames applied to the `roles[]` or `linked_people[]` each Work row carries. */
 function prksEffectiveWorkRowPersonNames(rows) {
     if (!Array.isArray(rows) || typeof prksApplyPendingPersonNames !== 'function') return rows;
     let changed = false;
     const out = rows.map(function (row) {
-        if (!row || !Array.isArray(row.roles) || !row.roles.length) return row;
+        if (!row) return row;
         const roles = prksApplyPendingPersonNames(row.roles);
-        if (roles === row.roles) return row;
+        const links = prksApplyPendingPersonNames(row.linked_people);
+        if (roles === row.roles && links === row.linked_people) return row;
         changed = true;
-        return Object.assign({}, row, { roles: roles });
+        const named = Object.assign({}, row);
+        if (roles !== row.roles) named.roles = roles;
+        if (links !== row.linked_people) {
+            named.linked_people = links.map(function (link, index) {
+                if (link === row.linked_people[index]) return link;
+                const canonical = ((link.first_name || '') + ' ' + (link.last_name || '')).trim();
+                return Object.assign(link, {
+                    canonical_name: canonical, display_name: link.credit_name || canonical,
+                });
+            });
+            Object.assign(named, prksFlattenedWorkCredit(named.linked_people));
+        }
+        return named;
     });
     return changed ? out : rows;
 }
@@ -2666,21 +2673,27 @@ function prksOfflineRefreshPanes() {
 
 /** The read waits for the queue: one that lands between sending an edit and
  * its acknowledgement cannot prove that ACK, which then drops the cached copy. */
-async function prksOfflineMaybeRefreshRoute(ctx) {
-    if (!prksOfflineRouteIsRefreshable(ctx)) return;
-    const hash = ctx.lastResolvedRoute.canonicalHash;
+async function prksOfflineMaybeRefreshRoute(ctx, lacksReads) {
+    if (!prksOfflineRouteIsRefreshable(ctx, lacksReads)) return;
+    const hash = prksOfflineRouteToRefresh(ctx, lacksReads).canonicalHash;
     const sync = window.prksSync;
     if (sync && typeof sync.settled === 'function') await sync.settled(PRKS_RECONNECT_SETTLE_MS);
-    if (!prksOfflineRouteIsRefreshable(ctx) || ctx.lastResolvedRoute.canonicalHash !== hash) return;
+    if (!prksOfflineRouteIsRefreshable(ctx, lacksReads) || prksOfflineRouteToRefresh(ctx, lacksReads).canonicalHash !== hash) return;
     if (typeof prksOfflineRuntimeState === 'function' && prksOfflineRuntimeState() !== 'online') return;
     void prksRenderTabRoute(ctx, hash, { leaveApproved: true, internalRefresh: true });
 }
 
+/** The route of a pane; with `lacksReads` also one that still loads, because its reads can be refused already. */
+function prksOfflineRouteToRefresh(ctx, lacksReads) {
+    return ctx.lastResolvedRoute || (lacksReads ? ctx.route : null);
+}
+
 /** A cached copy is replaced only in the focused pane. A page that has nothing to show loads in every pane. */
-function prksOfflineRouteIsRefreshable(ctx) {
-    if (!ctx || !ctx.root || ctx.destroyed || !ctx.lastResolvedRoute || typeof prksRenderTabRoute !== 'function') return false;
-    if (ctx.ui && (ctx.ui.workDetailsMode === 'metadata' || ctx.ui.personDetailEditing || ctx.ui.argumentEditing || ctx.ui.positionEditing || ctx.ui.personGroupEditing || ctx.ui.personGroupMembersEditing || ctx.ui.playlistEditing)) return false;
-    if (ctx.root.querySelector('[data-prks-role="offline-unavailable"]')) return true;
+function prksOfflineRouteIsRefreshable(ctx, lacksReads) {
+    if (!ctx || !ctx.root || ctx.destroyed || !prksOfflineRouteToRefresh(ctx, lacksReads) || typeof prksRenderTabRoute !== 'function') return false;
+    if (ctx.ui && (ctx.ui.workDetailsMode === 'metadata' || ctx.ui.personDetailEditing || ctx.ui.argumentEditing || ctx.ui.positionEditing || ctx.ui.folderEditing || ctx.ui.personGroupEditing || ctx.ui.personGroupMembersEditing || ctx.ui.playlistEditing)) return false;
+    if (window.prksTabHasUnsavedEdit?.(String(ctx.tabId))) return false;
+    if ((lacksReads && lacksReads()) || ctx.root.querySelector('[data-prks-role="offline-unavailable"]')) return true;
     return prksGetFocusedTabContext() === ctx && !!ctx.root.querySelector('[data-prks-role="offline-provenance-banner"]');
 }
 
@@ -2706,6 +2719,17 @@ function initPrksConnectivityIndicator() {
             __prksOfflinePrevState = state;
         });
     }
+    window.prksBrowserScope?.subscribe(function (event) {
+        if (event.type !== 'signed-out' && event.type !== 'signed-in') return;
+        prksNoteShellChrome({ signedOut: event.type === 'signed-out' });
+        if (event.type !== 'signed-in') return;
+        // The reads of a page that opened after the last good answer were refused. A page that
+        // still loads, or that shows a failed read, can hold a refusal among its answers.
+        prksForEachMountedTabContext(ctx => {
+            void prksOfflineMaybeRefreshRoute(ctx, () => !ctx.lastResolvedRoute || ctx.routeBegunAt > event.lastAnswerAt
+                || !!ctx.root.querySelector('#prks-route-retry, .api-warning-banner'));
+        });
+    });
 }
 
 function prksFormatBytesApprox(n) {
@@ -2938,7 +2962,7 @@ function prksPresentVueResearchGraph(ctx, contentDiv, detail) {
  * The one read behind Search and Saved View detail. Membership is the
  * server's (`fetchSearch`), and the response is never cached. A pending local
  * edit is not on the server yet, so the rows are overlaid with
- * `prksEffectiveWorksSync` after the pending maps are hydrated. The response
+ * `prksEffectiveWorkRows` and `prksEffectiveWorksSync` after the pending maps are hydrated. The response
  * itself is not rewritten. Callers check `stale()` after this resolves.
  * `error` is the failure of the read. It keeps a failed search apart from one
  * that matched nothing.
@@ -2956,8 +2980,9 @@ async function prksEffectiveSearchResults(query, tag, options, signal, stale) {
     if (stale()) return none;
     await prksHydratePendingWorkMetadata();
     if (stale()) return none;
+    const linked = prksEffectiveWorkRows(results);
     return {
-        rows: typeof prksEffectiveWorksSync === 'function' ? prksEffectiveWorksSync(results) : results,
+        rows: typeof prksEffectiveWorksSync === 'function' ? prksEffectiveWorksSync(linked) : linked,
         folders,
         error: null,
     };
@@ -3395,6 +3420,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
         ctx.__prksRetainFolderDetailSurface = true;
     }
     const generation = ctx.beginRoute(route);
+    if (typeof prksFollowPlace === 'function') prksFollowPlace(ctx);
     if (sameSearchWorkspace) {
         ctx.__prksRetainSearchSurface = false;
     }
@@ -3490,15 +3516,6 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
         typeof window.prksReleaseLazyWorkThumbs === 'function'
     ) {
         window.prksReleaseLazyWorkThumbs(contentDiv);
-    }
-    // Keyboard/hover quick preview is body-mounted but keyed to a thumb in this
-    // pane — dismiss whenever this pane's paint will replace those thumbs
-    // (including Folder→Folder preserve, which keeps contentDiv/shell but swaps
-    // the card subtree). Scoped release leaves another tile's preview alone.
-    // Unlike lazy thumbs, preview has no prune-on-init, so do not skip this on
-    // sameFolderWorkspace.
-    if (typeof window.prksReleaseWorkThumbPreview === 'function') {
-        window.prksReleaseWorkThumbPreview(contentDiv);
     }
     if (!sameFolderWorkspace && !sameConceptsWorkspace && !sameFolderLibraryWorkspace && !samePositionsWorkspace && !sameArgumentsWorkspace && !samePlaylistsWorkspace && !samePeopleWorkspace && !samePersonGroupsWorkspace && !sameSearchWorkspace) {
         // One route-surface session per owner, so one dismiss covers every
@@ -3972,6 +3989,11 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 // stable catalog: the canonical order is top-N by
                 // last_opened_at with an id tie-break, and an open refreshes
                 // only this list.
+                const queued = () => (window.prksSync ? prksSync.store.listOperations() : []);
+                // An open can reach the server after the list was read there and leave the queue
+                // before the page looks again. The queue from before the read still has it.
+                const queuedBefore = await queued();
+                if (stale()) return;
                 const offlineRecent = await prksOfflineBrowseFetch(
                     PRKS_RECENT_LIST_KEY, PRKS_RECENT_DOMAIN, '/api/recent',
                     prksIsRecentIndexShape, routeSignal, { routeDisplay: true }
@@ -3991,7 +4013,8 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 // SITS, pending edits change what it SAYS. The opens come
                 // first, because they can add a row that has edits too.
                 const rows = base && typeof prksEffectiveRecent === 'function' && window.prksSync
-                    ? prksEffectiveRecent(base, await prksSync.store.listOperations()) : base;
+                    ? prksEffectiveRecent(base, queuedBefore.concat(await queued())
+                        .concat(await prksOpenedHere(base, offlineRecent.source === 'server', routeSignal))) : base;
                 const works = prksEffectiveBrowseRows(rows, 'recent');
                 if (stale()) return;
                 if (!works) {
@@ -4476,6 +4499,10 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     : (!internalRefresh && !!offlineWork.value);
                 if (recordWorkOpen && offlineWork.value && typeof prksRecordWorkOpened === 'function') {
                     void prksRecordWorkOpened(offlineWork.value);
+                }
+                if (!offlineWork.value && offlineWork.source === 'server' &&
+                    typeof prksForgetWorkOpened === 'function') {
+                    void prksForgetWorkOpened(workId);
                 }
                 /* Where this file has been FILED and which PLAYLIST it is in,
                  * as the user last decided -- the acknowledged record plus any

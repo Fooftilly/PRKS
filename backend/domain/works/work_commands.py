@@ -57,6 +57,13 @@ def browse_catalog(db: Database, ctx: RequestContext) -> List[dict]:
     return [projection.work_browse(core, extra=("publisher",)) for core in cores]
 
 
+def browse_named(db: Database, ctx: RequestContext, work_ids: List[str]) -> List[dict]:
+    """The browse rows of the named Works that this Library has."""
+    cores = library_query(db, ctx, lambda scope: queries.works_by_ids(scope, work_ids))
+    return [projection.work_browse(cores[work_id], extra=("publisher",))
+            for work_id in dict.fromkeys(work_ids) if work_id in cores]
+
+
 def recent_browse(db: Database, ctx: RequestContext, limit: int = RECENT_LIMIT) -> List[dict]:
     """``GET /api/recent``: the most recently opened Works."""
     cores = library_query(db, ctx, lambda scope: queries.works_by_opened(scope, limit))
@@ -82,6 +89,7 @@ def detail(db: Database, ctx: RequestContext, work_id: str, *, follow: bool = Fa
     from backend.domain.annotations import store as annotation_store
     from backend.domain.organization import links
     from backend.domain.research import reindex
+    from backend.domain.search import text as search_text
     from backend.domain.works import lifecycle, metadata, notes, wiki_links
 
     merged_from: list[str] = []
@@ -100,6 +108,8 @@ def detail(db: Database, ctx: RequestContext, work_id: str, *, follow: bool = Fa
             return None
         text = found.get("text_content")
         html_content = wiki_links.render(scope, text) if text else None
+        asset_id = found["primary_asset_id"]
+        found["pdf_without_text"] = asset_id is not None and search_text.without_text(scope, asset_id)
         refs = reindex.research_refs(scope, shown) or {"concepts": [], "arguments": [], "pending": False}
         return (found, links.tags_of(scope, links.WORK, shown), html_content,
                 annotation_store.work_annotations(scope, shown), refs,
@@ -110,6 +120,7 @@ def detail(db: Database, ctx: RequestContext, work_id: str, *, follow: bool = Fa
         return None
     core, tags, html_content, annotations, refs, field_revisions, note_revisions = taken
     work = projection.work_detail(core)
+    work["pdf_without_text"] = core["pdf_without_text"]
     work["field_revisions"] = field_revisions
     work.update(note_revisions)
     work["tags"] = tags

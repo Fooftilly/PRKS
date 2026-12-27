@@ -1,4 +1,4 @@
-"""Folder Library Vue surface: retain refresh + #170 preview teardown.
+"""Folder Library Vue surface: retain refresh and teardown.
 
 Uses the real workspace/TabContext coordinator path (prksRenderTabRoute).
 """
@@ -7,7 +7,9 @@ from __future__ import annotations
 import os
 import unittest
 
-from tests.e2e.fixtures import seed_folders_library, seed_graph_context_library
+from backend.storage.config import StorageConfig
+from tests.acting_context import current_context
+from tests.e2e.fixtures import open_library, seed_folders_library, seed_graph_context_library
 from tests.e2e.harness import AppServer, open_app_page, require_chromium
 
 
@@ -23,6 +25,20 @@ def setUpModule():
 def tearDownModule():
     _BROWSER.close()
     _PW.stop()
+
+
+def seed_accented_names(storage_root: str) -> dict:
+    from backend.domain.organization import folder_commands
+    from tests import works_fixtures
+
+    ids = seed_folders_library(storage_root)
+    db = open_library(StorageConfig.for_testing(storage_root))
+    ids["accented"] = works_fixtures.add_work(
+        db.database, current_context(), db.storage,
+        "Šta je svest? Čulno iskustvo i žiža pažnje", status="Not Started", doc_type="book")
+    for title in ("Škola", "Skolastika", "Skola"):
+        ids[title] = folder_commands.create(db.database, current_context(), title, "", None)
+    return ids
 
 
 class FolderLibraryRouteSurfaceTests(unittest.TestCase):
@@ -111,55 +127,6 @@ class FolderLibraryRouteSurfaceTests(unittest.TestCase):
             "the error page that replaces the library also unmounts it",
         )
 
-    def test_recently_added_preview_released_when_switching_to_folders_tab(self):
-        """#170: Folders ↔ Recently Added must dismiss body-mounted quick preview."""
-        _server, page, _context = self.start()
-        page.evaluate("() => prksNavigate('#/folders')")
-        page.wait_for_selector("[data-prks-folder-library-view]", timeout=15000)
-
-        page.locator('.prks-folder-library__tab-btn[data-tab="recently-added"]').click()
-        page.wait_for_selector("#prks-folder-library-recently-added", timeout=15000)
-
-        # Seed a visible body-mounted preview owned by a card inside Recently
-        # Added so scoped release (root.contains(source)) models the real path.
-        seeded = page.evaluate(
-            """() => {
-                const pane = document.querySelector('#prks-folder-library-recently-added');
-                if (!pane) return { visible: false, owned: false };
-                let el = document.getElementById('prks-work-thumb-preview');
-                if (!el) {
-                    el = document.createElement('div');
-                    el.id = 'prks-work-thumb-preview';
-                    document.body.appendChild(el);
-                }
-                el.hidden = false;
-                el.style.display = 'block';
-                el.textContent = 'stale-preview';
-                const source = document.createElement('img');
-                source.setAttribute('data-prks-e2e-preview-source', '1');
-                pane.appendChild(source);
-                window.__prksWorkThumbPreviewSource = source;
-                return {
-                    visible: !el.hidden && el.style.display !== 'none',
-                    owned: !!(pane.contains(source)),
-                };
-            }"""
-        )
-        self.assertTrue(seeded["visible"])
-        self.assertTrue(seeded["owned"])
-
-        page.locator('.prks-folder-library__tab-btn[data-tab="folders"]').click()
-        page.wait_for_function(
-            """() => {
-                const foldersPane = document.querySelector('[data-pane="folders"]');
-                const preview = document.getElementById('prks-work-thumb-preview');
-                const foldersVisible = foldersPane && !foldersPane.classList.contains('is-hidden');
-                const previewGone = !preview || preview.hidden || preview.style.display === 'none';
-                return !!(foldersVisible && previewGone);
-            }""",
-            timeout=15000,
-        )
-
     def test_leaving_folder_library_dismisses_vue_surface(self):
         _server, page, _context = self.start()
         page.evaluate("() => prksNavigate('#/folders')")
@@ -175,61 +142,55 @@ class FolderLibraryRouteSurfaceTests(unittest.TestCase):
             0,
         )
 
-    def test_restored_filter_survives_folder_round_trip(self):
-        """#1034: a claimed session filter stays on the pane after leave/return, and tree icons hydrate."""
+    def test_back_restores_the_folder_filter_and_the_sidebar_starts_without_one(self):
+        from playwright.sync_api import expect
+
         server = AppServer(seed_fn=seed_folders_library)
         self.addCleanup(server.stop_later)
         server.start()
-        page, context, collector = open_app_page(
-            _BROWSER, server.origin, service_workers="allow"
-        )
+        page, context, collector = open_app_page(_BROWSER, server.origin)
         self.addCleanup(context.close)
         self.addCleanup(lambda: self.assertEqual(collector.pageerrors, []))
-        page.evaluate(
-            "() => sessionStorage.setItem('prks-folder-library-filter', 'E2E Parent')"
-        )
-        page.reload()
-        page.wait_for_function(
-            """() => {
-                const input = document.querySelector('#prks-folder-library-search');
-                const host = document.querySelector('.prks-tile--main [data-prks-folder-tree-host]');
-                return !!(
-                    input && input.value === 'E2E Parent' &&
-                    host && host.querySelector('.prks-folder-tree__icon svg, .prks-folder-tree__toggle svg')
-                );
-            }""",
-            timeout=15000,
-        )
-        parent_id = server.ids["folder_parent"]
-        href = page.evaluate(
-            "id => '#/folders/' + encodeURIComponent(id)",
-            parent_id,
-        )
-        page.locator(
-            f'.prks-tile--main [data-prks-folder-tree-host] a[href="{href}"]'
-        ).click()
-        page.wait_for_function(
-            """() => {
-                const host = document.querySelector(
-                    '.prks-tile--main [data-prks-folder-detail-tree-host]'
-                );
-                return !!(
-                    host &&
-                    host.querySelector('.prks-folder-tree__row') &&
-                    host.querySelector('.prks-folder-tree__icon svg, .prks-folder-tree__toggle svg')
-                );
-            }""",
-            timeout=15000,
-        )
-        page.locator(".prks-tile--main .prks-folder-detail__tree-all").click()
-        page.wait_for_function(
-            """() => {
-                const input = document.querySelector('#prks-folder-library-search');
-                const host = document.querySelector('.prks-tile--main [data-prks-folder-tree-host]');
-                return !!(
-                    input && input.value === 'E2E Parent' &&
-                    host && host.querySelector('.prks-folder-tree__icon svg, .prks-folder-tree__toggle svg')
-                );
-            }""",
-            timeout=15000,
-        )
+        main = page.locator(".prks-tile--main")
+        search = main.locator("#prks-folder-library-search")
+        tree = main.locator("[data-prks-folder-tree-host]")
+        parent = tree.locator("a.prks-folder-tree__link", has_text="E2E Parent")
+        icons = tree.locator(".prks-folder-tree__icon svg, .prks-folder-tree__toggle svg")
+        search.fill("E2E Parent")
+        parent.click()
+        expect(main.locator("[data-prks-folder-detail-tree-host] .prks-folder-tree__row").first).to_be_visible()
+        page.go_back()
+        expect(search).to_have_value("E2E Parent")
+        expect(icons.first).to_be_visible()
+        parent.click()
+        expect(main.locator("[data-prks-folder-detail-tree-host] .prks-folder-tree__row").first).to_be_visible()
+        page.locator('#sidebar a.nav-link[href="#/folders"]').click()
+        expect(search).to_have_value("")
+
+    def test_filters_find_accented_names_typed_without_accents(self):
+        """The page filters fold names as Search does, and offer the spelling typed first."""
+        from playwright.sync_api import expect
+
+        server = AppServer(seed_fn=seed_accented_names)
+        self.addCleanup(server.stop_later)
+        server.start()
+        page, context, collector = open_app_page(_BROWSER, server.origin)
+        self.addCleanup(context.close)
+        self.addCleanup(lambda: self.assertEqual(collector.pageerrors, []))
+        page.evaluate("() => prksNavigate('#/folders')")
+        main = page.locator(".prks-tile--main")
+        main.locator("#prks-folder-library-search").fill("skola")
+        expect(main.locator("[data-prks-folder-tree-host] .prks-folder-tree__row")).to_have_count(3)
+
+        main.locator('.prks-folder-library__tab-btn[data-tab="recently-added"]').click()
+        cards = main.locator("#prks-folder-library-recently-added .project-card--work-card")
+        for query in ("culno", "Čulno", "sta je svest"):
+            main.locator("#prks-folder-library-files-search").fill(query)
+            expect(cards).to_have_count(1)
+            expect(cards).to_have_attribute("data-work-id", server.ids["accented"])
+
+        page.evaluate("id => prksNavigate('#/folders/' + id)", server.ids["folder_parent"])
+        page.set_viewport_size({"width": 390, "height": 844})
+        main.locator(".prks-folder-nav__trigger").click()
+        page.locator(".prks-folder-nav__filter-input").fill("skola")
+        expect(page.locator(".prks-folder-nav__option-title")).to_have_text(["Skola", "Škola", "Skolastika"])

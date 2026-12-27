@@ -6,6 +6,7 @@ import PrksLinkButton from '../../components/PrksLinkButton.vue'
 import PrksPageState from '../../components/PrksPageState.vue'
 import PrksPictureState from '../../components/PrksPictureState.vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
+import { readOnly } from '../library-role/role'
 import { nameFilterKey } from '../name-filter'
 import { browserConceptIntents, type ConceptIntentOwner } from '../concepts/intents'
 import PrksButton from '../../components/PrksButton.vue'
@@ -290,8 +291,8 @@ onBeforeUnmount(() => {
         </ul>
       </div>
     </div>
-    <PrksPictureState v-if="empty" picture="connections" :heading="t('graph.empty.heading')" :message="t('graph.empty.message')" data-prks-role="graph-empty">
-      <PrksButton variant="primary" @click="newConcept">{{ t('concepts.index.new') }}</PrksButton>
+    <PrksPictureState v-if="empty" picture="connections" :heading="t('graph.empty.heading')" :message="t(readOnly ? 'libraryRole.emptyGraph' : 'graph.empty.message')" data-prks-role="graph-empty">
+      <PrksButton data-prks-edit variant="primary" @click="newConcept">{{ t('concepts.index.new') }}</PrksButton>
       <PrksLinkButton href="#/arguments">{{ t('routes.state.openPage', { page: t('routes.arguments.title') }) }}</PrksLinkButton>
     </PrksPictureState>
     <PrksInlineMessage v-else-if="failure?.kind === 'too-large'" status>{{ failure.message }}</PrksInlineMessage>

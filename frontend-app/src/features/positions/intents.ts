@@ -1,9 +1,9 @@
 import { t } from '../../i18n'
 import type { InjectionKey } from 'vue'
-import { chooseForSameName } from '../../research-index/sameName'
 import { argumentCreateFailure, createArgumentEntry } from '../arguments/create'
 import type { ArgumentKind } from '../arguments/types'
 import { oneDialogPerOwner, openWhenFree } from '../concepts/intents'
+import { createPositionEntry } from './create'
 import type { PositionDetail } from './types'
 
 /** Owning TabContext fields Position intents need. Not a second route model. */
@@ -189,51 +189,10 @@ export function browserPositionIntents(
       current: () => ownsDetail(owner, generation, position.id),
     }),
 
-    async create() {
-      const prompt = window.prksPromptTextDialog
-      if (typeof prompt !== 'function') return
-      const name = await prompt({
-        title: t('positions.index.new'),
-        okLabel: t('arguments.dialog.create'),
-      })
-      if (!name || !String(name).trim()) return
-      if (!ownsIndex(owner, generation)) return
-      const choice = await chooseForSameName(String(name), window.fetchPositions, {
-        title: t('positions.dialog.sameNameTitle'),
-        message: existing => t('positions.dialog.sameNameMessage', { name: existing }),
-      }, () => ownsIndex(owner, generation))
-      if (!choice) return
-      if ('open' in choice) {
-        window.prksNavigate?.(`#/positions/${encodeURIComponent(choice.open)}`, { tabId: owner?.tabId })
-        return
-      }
-      let created: { id?: string } | null = null
-      try {
-        const create = window.createPosition
-        if (typeof create !== 'function') {
-          throw new Error(t('positions.dialog.couldNotCreateFallback'))
-        }
-        created = await create({ name: String(name).trim() })
-      } catch (err) {
-        if (!ownsIndex(owner, generation)) return
-        const alertFn = window.prksAlertDialog
-        if (typeof alertFn === 'function') {
-          await alertFn({
-            title: t('positions.dialog.couldNotCreate'),
-            message:
-              (err && typeof err === 'object' && 'message' in err
-                ? String((err as { message?: unknown }).message || '')
-                : '') || t('positions.dialog.couldNotCreateFallback'),
-          })
-        }
-        return
-      }
-      if (created && created.id && ownsIndex(owner, generation) && typeof window.prksNavigate === 'function') {
-        window.prksNavigate(`#/positions/${encodeURIComponent(created.id)}`, {
-          tabId: owner?.tabId,
-        })
-      }
-    },
+    create: () => createPositionEntry({
+      current: () => ownsIndex(owner, generation),
+      open: hash => window.prksNavigate?.(hash, { tabId: owner?.tabId }),
+    }),
 
     viewGraph(position) {
       if (!owner || typeof owner.isCurrent !== 'function' || !owner.isCurrent(generation)) return

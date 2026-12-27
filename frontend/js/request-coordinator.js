@@ -159,7 +159,8 @@
 
     /**
      * The Library epoch this page acts under. Its `fetch` adds the header to
-     * a Library mutation and notes the header on every answer; `headers()`
+     * a Library mutation and notes the header on every answer, and a 401 for
+     * the browser scope; `headers()`
      * resolves to the header for a caller that sends its own request;
      * `note(response)` records an answer's epoch.
      */
@@ -175,7 +176,15 @@
         let pendingRead = null;
 
         function note(response) {
+            if (response && response.status === 401) {
+                const page = scopeOf();
+                if (page && typeof page.noteUnauthorized === 'function') page.noteUnauthorized();
+            }
             const headers = response && response.headers;
+            if (response && response.status === 403) {
+                const refusing = scopeOf();
+                if (refusing && typeof refusing.noteRefusal === 'function') refusing.noteRefusal();
+            }
             if (!headers || typeof headers.get !== 'function') return;
             const seen = epochOf(headers.get(PRKS_LIBRARY_EPOCH_HEADER));
             if (!seen) return;

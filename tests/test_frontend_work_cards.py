@@ -48,7 +48,6 @@ class FrontendWorkCardTests(unittest.TestCase):
         self.assertIn("padding", css[pdf_at : pdf_at + 200])
         self.assertIn(".work-card__thumb--loading", css)
         self.assertIn(".work-browse-collection--list", css)
-        self.assertIn(".work-card-preview", css)
         # Error and empty must stay visually distinct (Unavailable vs kind label).
         self.assertIn('content: "Unavailable"', css)
         err_at = css.find(".work-card__thumb--error::before")

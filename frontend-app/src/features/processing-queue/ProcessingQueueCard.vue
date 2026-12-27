@@ -3,6 +3,7 @@ import { formatters, NO_TEXT, t, type LiveText } from '../../i18n'
 import { fileSizeText } from '../../domain/labels'
 import { parseServerInstant } from '../../domain/server-time'
 import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, watch } from 'vue'
+import { readOnly } from '../library-role/role'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -18,7 +19,8 @@ const props = defineProps<{
   folders: ProcessingQueueOption[]
   recentFolder?: string
   docTypes: ProcessingQueueOption[]
-  selected: boolean
+  /** Null where the queue beside the card has the checkbox of the file. */
+  selected: boolean | null
   active?: boolean
   action?: QueueAction
   batchPending?: boolean
@@ -192,7 +194,7 @@ function applyLookup(values: Partial<Record<LookupField, string>>): void {
 }
 
 function save(thenImport = false): void {
-  if (busy.value) return
+  if (busy.value || readOnly.value) return
   saveStatus.value = 'saving'
   submitted = { ...draft }
   emit('save', { ...draft }, thenImport)
@@ -204,9 +206,9 @@ watch(draft, () => {
 </script>
 
 <template>
-  <article class="project-card prks-processing-card" :data-processing-item-id="item.id">
+  <article class="project-card prks-processing-card" :data-processing-item-id="item.id" :data-prks-draft-saved="dirty ? undefined : ''">
     <header class="prks-processing-card__header">
-      <label class="prks-processing-card__select">
+      <label v-if="selected !== null" class="prks-processing-card__select" data-prks-edit>
         <input
           type="checkbox"
           :checked="selected"
@@ -267,10 +269,10 @@ watch(draft, () => {
       <PrksPdfNotice :source="seen ? processingItemPdfUrl(item.id) : null" />
       <PrksInlineMessage v-if="error" tone="error" status data-processing-error>{{ error }}</PrksInlineMessage>
       <div class="prks-processing-card__actions">
-        <PrksButton type="submit" :icon="action === 'save' ? 'clock' : 'save'"
+        <PrksButton type="submit" data-prks-edit :icon="action === 'save' ? 'clock' : 'save'"
           :compact-label="action === 'save' ? t('processing.card.saving') : t('processing.card.saveDraft')"
           :disabled="!dirty || busy" :busy="action === 'save'" data-processing-save />
-        <PrksButton variant="primary" :disabled="busy"
+        <PrksButton data-prks-edit variant="primary" :disabled="busy"
           :busy="action === 'save-import' || action === 'import' || action === 'batch'"
           :busy-label="action === 'save-import' ? t('processing.card.saving') : t('processing.queue.importing')"
           data-processing-import @click="dirty ? save(true) : emit('import')">
@@ -283,7 +285,7 @@ watch(draft, () => {
           data-processing-preview
           @click="togglePreview"
         />
-        <PrksButton variant="quiet-danger" :icon="action === 'remove' ? 'clock' : 'trash'"
+        <PrksButton data-prks-edit variant="quiet-danger" :icon="action === 'remove' ? 'clock' : 'trash'"
           :compact-label="action === 'remove' ? t('common.status.deleting') : t('common.action.delete')"
           :disabled="busy" :busy="action === 'remove'" data-processing-remove @click="emit('remove')" />
       </div>
@@ -351,6 +353,13 @@ watch(draft, () => {
 }
 @media (max-width: 900px), (any-pointer: coarse) {
   .prks-processing-card :is(.prks-btn, .result-item, select, input[type="search"]) { min-height: 44px; }
+  .prks-processing-card__select {
+    display: grid;
+    place-items: center;
+    min-width: 44px;
+    min-height: 44px;
+    margin: -12px;
+  }
 
 }
 

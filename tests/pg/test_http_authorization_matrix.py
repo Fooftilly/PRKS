@@ -135,6 +135,7 @@ ROWS: tuple[Row, ...] = (
     Row("settings", ADMIN, "PATCH", "/api/settings", {}),
     Row("members", ADMIN, "GET", "/api/members"),
     Row("members", ADMIN, "POST", "/api/members", {"login": "Matrix member {unique}", "role": "reader"}),
+    Row("maintenance", ADMIN, "GET", "/api/backups"),
     Row("maintenance", ADMIN, "GET", "/api/backups/download", allowed=(404,)),
     # The stage route takes the archive as the raw body; a JSON body is refused after admission.
     Row("maintenance", ADMIN, "POST", "/api/backups/stage", {}, allowed=(415,)),

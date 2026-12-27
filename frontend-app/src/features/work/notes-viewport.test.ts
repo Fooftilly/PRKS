@@ -24,7 +24,7 @@ it('leaves a shorter window on a mouse-first touch laptop in the normal layout',
   vi.stubGlobal('innerHeight', 900)
   const host = document.createElement('div')
   document.body.append(host)
-  const app = createApp(WorkResearchNotes, { initialText: 'Shore notes', editorRegionId: 'notes' })
+  const app = createApp(WorkResearchNotes, { opening: { phase: 'ready', text: '', retry: null }, editorRegionId: 'notes' })
   app.mount(host)
   try {
     host.querySelector('textarea')!.focus()
@@ -48,7 +48,7 @@ it('fits the focused notes to the visible area and releases the viewport on dism
   const release = vi.spyOn(viewport, 'removeEventListener')
   const host = document.createElement('div')
   document.body.append(host)
-  const app = createApp(WorkResearchNotes, { initialText: 'Shore notes', editorRegionId: 'notes' })
+  const app = createApp(WorkResearchNotes, { opening: { phase: 'ready', text: '', retry: null }, editorRegionId: 'notes' })
   app.mount(host)
   const input = host.querySelector('textarea')!
   const pane = host.querySelector('.work-notes-pane')!

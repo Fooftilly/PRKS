@@ -1,0 +1,33 @@
+{
+  "reader": "Reader",
+  "readerDetail": "You can read, search and cite.",
+  "noImport": "Only the owner and Editors of this library can import files.",
+  "emptyLibrary": "Files that the owner or an Editor adds show here.",
+  "emptyGraph": "Concepts, positions and arguments that the owner or an Editor adds show here.",
+  "pdfReadOnly": "Read-only",
+  "noPassages": "No passages yet.",
+  "noPublishers": "No publisher groups yet.",
+  "notes": {
+    "notSaved": "This text is not saved, because you can only read this library.",
+    "copy": "Copy text"
+  },
+  "unsaved": {
+    "title": "Your text is not saved",
+    "message": "You can only read this library now. The text you typed cannot be saved. Copy it before you leave this page."
+  },
+  "held": {
+    "open_one": "{{count}} change on hold",
+    "open_other": "{{count}} changes on hold",
+    "readerTitle": "Changes on hold",
+    "readerLede": "You can only read this library now, so PRKS does not send these changes. They are kept only in this browser. Copy what you want to keep.",
+    "askTitle_one": "Send {{count}} change from before?",
+    "askTitle_other": "Send {{count}} changes from before?",
+    "askLede": "They were on hold while you could only read this library. Check them, then send or discard them.",
+    "send_one": "Send {{count}} change",
+    "send_other": "Send {{count}} changes",
+    "later": "Not now",
+    "sendFailed": "The changes could not be prepared for sending. Try again.",
+    "heading": "Changes on hold because you could only read this library ({{count}}).",
+    "discardMessage": "Discarding removes it from this browser for good. It does not undo what the server already has. Copy its text first if you want to keep it."
+  }
+}

@@ -9,14 +9,23 @@
  * choice for the account that signs in (browser-scope.js "Device trust").
  * A successful `POST /api/login` reloads the page, so the browser
  * scope and every store bind to the signed-in account from the start (a
- * page's scope is fixed once resolved). Nothing else changes: an unreachable
- * server, a page bound offline and a testing instance in `loopback-owner`
+ * page's scope is fixed once resolved). An unreachable
+ * server and a testing instance in `loopback-owner`
  * mode (whose session read always succeeds) never see it.
+ *
+ * When the session of an open page ends (`{ type: 'signed-out' }`), the same
+ * dialog opens over the page and keeps it: the page shows through the
+ * backdrop, the login is filled in, "Copy my text" copies what the server
+ * does not have, and "Not now" or Escape closes the dialog. The same account
+ * signing in closes it, and the page goes on with its tabs, text and
+ * scroll position. Another account reloads the page, so nothing of the first
+ * one is sent or shown. A sign-in in one window ends the wait in the others.
  *
  * The dialog uses the shared dialog family (`.modal-backdrop`, `.modal`,
  * `.modal-header`, `.modal-body`) and the field and button primitives
- * (DESIGN.md "Dialogs", "Fields and forms", "Buttons"). It has no close
- * control and ignores Escape: there is nothing behind it to return to. The
+ * (DESIGN.md "Dialogs", "Fields and forms", "Buttons"). Without a page
+ * behind it, it has no close control and ignores Escape, and its
+ * backdrop is opaque, so the failed reads of that page do not show. The
  * application behind it is `inert` while it is open, and its keyboard
  * handlers see no key (stopped at the window in the capture phase). Both are
  * a documented DESIGN.md exception ("Documented exceptions": sign-in dialog).
@@ -50,10 +59,13 @@
 
     const DIALOG_ID = 'prks-sign-in';
     const BACKDROP_ID = 'prks-sign-in-backdrop';
+    const PRINT_ID = 'prks-print-recovery-codes';
     const SETUP_PATH = '/api/account/setup';
     const SETUP_PASSKEY_PATH = '/api/account/setup/passkey';
     const PASSKEY_PATH = '/api/login/passkey';
     const RECOVERY_PATH = '/api/login/recovery';
+    const TYPING_PAUSE_MS = 1200;
+    const TYPING_WAIT_MAX_MS = 8000;
     const DISMISS_NOTICES_PATH = '/api/account/notices/dismiss';
     // Keep in step with Notice in backend/domain/identity/account_notices.py.
     const NOTICE_KEYS = {
@@ -230,7 +242,7 @@
     /**
      * Spends a one-time code on a new password (`POST /api/account/setup`),
      * creating the account's first passkey when the server asks for one.
-     * Resolves `{ ok: true, recoveryCodes }` or `{ ok: false, error, reason }`;
+     * Resolves `{ ok: true, recoveryCodes, login }` or `{ ok: false, error, reason }`;
      * `result_lost` when the spend may have happened but its answer did not arrive,
      * with `passkeyId`, the passkey it sent (`null` for a password reset).
      * `onSend(passkeyId)` runs just before the spend is sent.
@@ -259,7 +271,7 @@
                     if (lost) return { ok: false, error: 'result_lost', passkeyId: made.answer ? made.answer.rawId : null };
                     if (!result.ok) return result;
                     const codes = Array.isArray(result.body.recovery_codes) ? result.body.recovery_codes : null;
-                    return { ok: true, recoveryCodes: codes };
+                    return { ok: true, recoveryCodes: codes, login: (creation && creation.user && creation.user.name) || '' };
                 });
             });
         });
@@ -375,28 +387,91 @@
         return el;
     }
 
+    /** What a saved copy of the codes says around them. `login` may be empty. */
+    function recoverySheet(codes, login) {
+        const format = root.prksI18n && root.prksI18n.format;
+        const now = new Date().toISOString();
+        const facts = [T('account.recoveryCodes.address', { address: root.location.origin })];
+        if (login) facts.push(T('account.recoveryCodes.login', { login: login }));
+        facts.push(T('account.recoveryCodes.made', { time: (format && format.dateTime(now)) || now }));
+        return {
+            title: T('account.recoveryCodes.title'), facts: facts, codes: codes, warning: T('account.recoveryCodes.warning'),
+        };
+    }
+
+    function copyRecoveryCodes(codes) {
+        return Promise.resolve().then(function () { return root.prksCopyTextToClipboard(codes.join('\n')); });
+    }
+
+    function downloadRecoveryCodes(codes, login) {
+        const doc = root.document;
+        const sheet = recoverySheet(codes, login);
+        const lines = [sheet.title].concat(sheet.facts, '', sheet.codes, '', sheet.warning, '');
+        const url = root.URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' }));
+        const link = element(doc, 'a', { href: url, download: 'prks-recovery-codes.txt', hidden: '' });
+        doc.body.appendChild(link);
+        link.click();
+        link.remove();
+        root.setTimeout(function () { root.URL.revokeObjectURL(url); }, 0);
+    }
+
+    /** Prints only the codes. The sheet leaves the page after the print, or with `prksForgetPrintedRecoveryCodes`. */
+    function printRecoveryCodes(codes, login) {
+        const doc = root.document;
+        forgetPrintedRecoveryCodes();
+        const sheet = recoverySheet(codes, login);
+        const page = element(doc, 'section', { id: PRINT_ID });
+        page.appendChild(element(doc, 'h1', {}, sheet.title));
+        sheet.facts.forEach(function (text) { page.appendChild(element(doc, 'p', {}, text)); });
+        const list = element(doc, 'ul', { class: 'prks-recovery-codes', translate: 'no' });
+        sheet.codes.forEach(function (text) { list.appendChild(element(doc, 'li', {}, text)); });
+        page.appendChild(list);
+        page.appendChild(element(doc, 'p', {}, sheet.warning));
+        doc.body.appendChild(page);
+        root.addEventListener('afterprint', forgetPrintedRecoveryCodes, { once: true });
+        root.print();
+    }
+
+    function forgetPrintedRecoveryCodes() {
+        const page = root.document.getElementById(PRINT_ID);
+        if (page) page.remove();
+    }
+
     /**
      * Builds the dialog in `doc` and wires it to `scope.signIn`. Returns
      * `{ dialog, submit }`; `reload({ trusted, signedIn, until })` runs once
      * a sign-in succeeds, with the person's device choice and the sign-in
-     * answer's body. `until`, when given, settles when the page may reload.
+     * answer's body. `until`, when given, settles when the page may go on.
+     *
+     * `resume` keeps the page behind the dialog: `{ login, trusted,
+     * typing, unsentText() }`. While the user is `typing`, no field takes the
+     * focus, so their next keys do not go into the password. The returned `close()` gives the page back, and
+     * `whenIdle(done)` runs `done` now, or once this window's own request,
+     * recovery codes or typed code no longer need the dialog.
      */
-    function showSignIn(doc, scope, reload) {
+    function showSignIn(doc, scope, reload, resume) {
         const existing = doc.getElementById(DIALOG_ID);
         if (existing) return { dialog: existing, submit: null };
+        const returnFocus = doc.activeElement;
 
         // Everything else in the body is inert, also what mounts later.
+        const madeInert = [];
         function isOwn(el) { return el.id === DIALOG_ID || el.id === BACKDROP_ID; }
-        function makeInert(el) { if (el.nodeType === 1 && !isOwn(el)) el.setAttribute('inert', ''); }
+        function makeInert(el) {
+            if (el.nodeType !== 1 || isOwn(el) || (resume && el.hasAttribute('inert'))) return;
+            el.setAttribute('inert', '');
+            madeInert.push(el);
+        }
         Array.prototype.slice.call(doc.body.children).forEach(makeInert);
         const Observer = doc.defaultView && doc.defaultView.MutationObserver;
-        if (typeof Observer === 'function') {
-            new Observer(function (records) {
-                records.forEach(function (rec) { Array.prototype.slice.call(rec.addedNodes).forEach(makeInert); });
-            }).observe(doc.body, { childList: true });
-        }
+        const observer = typeof Observer === 'function' ? new Observer(function (records) {
+            records.forEach(function (rec) { Array.prototype.slice.call(rec.addedNodes).forEach(makeInert); });
+        }) : null;
+        if (observer) observer.observe(doc.body, { childList: true });
 
-        const backdrop = element(doc, 'div', { id: BACKDROP_ID, class: 'modal-backdrop' });
+        const backdrop = element(doc, 'div', {
+            id: BACKDROP_ID, class: 'modal-backdrop' + (resume ? ' prks-sign-in-backdrop--resume' : ''),
+        });
         const dialog = element(doc, 'div', {
             id: DIALOG_ID,
             class: 'modal',
@@ -405,11 +480,17 @@
             'aria-labelledby': DIALOG_ID + '-title',
         });
         const header = element(doc, 'div', { class: 'modal-header' });
-        header.appendChild(element(doc, 'h3', { id: DIALOG_ID + '-title' }, T('signIn.title')));
+        const title = element(doc, 'h3', { id: DIALOG_ID + '-title' }, T(resume ? 'signIn.resume.title' : 'signIn.title'));
+        header.appendChild(title);
         dialog.appendChild(header);
 
         const body = element(doc, 'div', { class: 'modal-body' });
         const form = element(doc, 'form', { class: 'prks-stack', novalidate: '' });
+        if (resume) {
+            const intro = element(doc, 'p', { id: DIALOG_ID + '-resume', class: 'prks-field__help' }, T('signIn.resume.intro'));
+            form.appendChild(intro);
+            dialog.setAttribute('aria-describedby', intro.id);
+        }
 
         function field(id, label, type, autocomplete, into, errorId) {
             const wrap = element(doc, 'div', { class: 'prks-field' });
@@ -432,6 +513,7 @@
         const login = field(DIALOG_ID + '-login', T('signIn.login'), 'text', 'username');
         const password = field(DIALOG_ID + '-password', T('signIn.password'), 'password', 'current-password');
         login.setAttribute('autocapitalize', 'none');
+        if (resume) login.value = resume.login;
 
         // Off by default: a shared device keeps nothing of the account after sign-out (#1784).
         const trustWrap = element(doc, 'div', { class: 'prks-field prks-field--check' });
@@ -441,6 +523,15 @@
             type: 'checkbox',
             name: DIALOG_ID + '-trusted',
             'aria-describedby': DIALOG_ID + '-trusted-help',
+        });
+        // The choice belongs to one account: another login starts as a shared device.
+        const trustOf = function (name) { return !!resume && resume.trusted === true && name === resume.login; };
+        let trustedLogin = login.value;
+        trusted.checked = trustOf(trustedLogin);
+        if (resume) login.addEventListener('input', function () {
+            if (login.value === trustedLogin) return;
+            trustedLogin = login.value;
+            trusted.checked = trustOf(trustedLogin);
         });
         trustLabel.appendChild(trusted);
         trustLabel.appendChild(element(doc, 'span', {}, T('signIn.trustedDevice')));
@@ -469,6 +560,14 @@
         actions.appendChild(button);
         const toCode = element(doc, 'button', { id: DIALOG_ID + '-use-code', type: 'button', class: 'prks-btn prks-btn--ghost' },
             T('signIn.useCode'));
+        const copyText = element(doc, 'button', { id: DIALOG_ID + '-copy-text', type: 'button', class: 'prks-btn prks-btn--ghost' },
+            T('signIn.resume.copyText'));
+        const later = element(doc, 'button', { id: DIALOG_ID + '-later', type: 'button', class: 'prks-btn prks-btn--ghost' },
+            T('signIn.resume.notNow'));
+        if (resume) {
+            actions.appendChild(later);
+            actions.appendChild(copyText);
+        }
         actions.appendChild(toCode);
         form.appendChild(actions);
         body.appendChild(form);
@@ -523,6 +622,28 @@
         codesView.appendChild(element(doc, 'p', { class: 'prks-field__help' }, T('signIn.recoveryCodesHint')));
         const codesList = element(doc, 'ul', { id: DIALOG_ID + '-recovery-code-list', class: 'prks-recovery-codes', translate: 'no' });
         codesView.appendChild(codesList);
+        const codesCopies = element(doc, 'div', { class: 'prks-form-actions' });
+        const codesStatus = element(doc, 'p', { id: DIALOG_ID + '-recovery-codes-status', class: 'prks-field__help', role: 'status' });
+        // The codes on screen and whose they are; null once the holder closed them.
+        let shownCodes = null;
+        function saveButton(name, run) {
+            const save = element(doc, 'button', {
+                id: DIALOG_ID + '-recovery-codes-' + name, type: 'button', class: 'prks-btn prks-btn--secondary',
+            }, T('account.recoveryCodes.' + name));
+            save.addEventListener('click', function () {
+                codesStatus.textContent = '';
+                if (shownCodes) run(shownCodes.codes, shownCodes.login);
+            });
+            codesCopies.appendChild(save);
+        }
+        saveButton('copy', function (codes) {
+            copyRecoveryCodes(codes).then(function () { codesStatus.textContent = T('account.recoveryCodes.copied'); },
+                function () { codesStatus.textContent = T('account.recoveryCodes.copyFailed'); });
+        });
+        saveButton('download', downloadRecoveryCodes);
+        saveButton('print', printRecoveryCodes);
+        codesView.appendChild(codesCopies);
+        codesView.appendChild(codesStatus);
         const codesActions = element(doc, 'div', { class: 'prks-form-actions' });
         const codesDone = element(doc, 'button', { id: DIALOG_ID + '-recovery-codes-done', type: 'button', class: 'prks-btn prks-btn--primary' },
             T('signIn.recoveryCodesDone'));
@@ -549,11 +670,53 @@
         // reach it while this dialog is open: stopped at the window, before the
         // document listeners. Default actions (typing, Enter) still happen.
         const win = doc.defaultView;
-        if (win && typeof win.addEventListener === 'function') {
-            win.addEventListener('keydown', function (event) {
-                if (dialog.isConnected) event.stopPropagation();
-            }, true);
+        function holdKeys(event) {
+            if (!dialog.isConnected) return;
+            event.stopPropagation();
+            if (resume && event.key === 'Escape' && form.isConnected && !pending) {
+                event.preventDefault();
+                close();
+            }
         }
+        if (win && typeof win.addEventListener === 'function') win.addEventListener('keydown', holdKeys, true);
+
+        /** Gives the page back as it was. */
+        function close() {
+            if (!dialog.isConnected) return;
+            if (observer) observer.disconnect();
+            if (win && typeof win.removeEventListener === 'function') win.removeEventListener('keydown', holdKeys, true);
+            madeInert.forEach(function (el) { el.removeAttribute('inert'); });
+            password.value = '';
+            dialog.remove();
+            backdrop.remove();
+            if (returnFocus && returnFocus.isConnected && typeof returnFocus.focus === 'function') {
+                returnFocus.focus({ preventScroll: true });
+            }
+        }
+
+        let idleTask = null;
+        function whenIdle(done) {
+            idleTask = done;
+            settle();
+        }
+        function settle() {
+            if (!idleTask || pending || shownCodes) return;
+            if (codeForm.isConnected && (code.value || newPassword.value)) return;
+            const done = idleTask;
+            idleTask = null;
+            done();
+        }
+        later.addEventListener('click', function () { if (!pending) close(); });
+        copyText.addEventListener('click', function () {
+            showNotice('');
+            Promise.resolve().then(resume.unsentText).then(function (text) {
+                if (!text) {
+                    showNotice(T('signIn.resume.nothingToCopy'));
+                    return null;
+                }
+                return Promise.resolve(root.prksCopyTextToClipboard(text)).then(function () { showNotice(T('signIn.resume.copied')); });
+            }).catch(function () { showNotice(T('signIn.resume.copyFailed')); });
+        });
 
         function showError(text) {
             error.textContent = text;
@@ -611,6 +774,7 @@
             codeForm.replaceWith(form);
             showNotice(message || '');
             login.focus();
+            settle();
         }
 
         // One request at a time in the whole dialog, and no form switch while
@@ -622,6 +786,9 @@
             back.disabled = value;
             toRecovery.disabled = value;
             passkeyBack.disabled = value;
+            later.disabled = value;
+            // The form that the answer belongs to is drawn first.
+            if (!value) root.setTimeout(settle, 0);
         }
 
         // The request options of the waiting sign-in; null once it ended.
@@ -723,17 +890,22 @@
         });
         passkeyBack.addEventListener('click', function () { if (!pending) leavePasskeyForm(''); });
 
-        function showRecoveryCodes(codes) {
+        function showRecoveryCodes(codes, account) {
+            shownCodes = { codes: codes, login: account };
             while (codesList.firstChild) codesList.removeChild(codesList.firstChild);
             codes.forEach(function (text) { codesList.appendChild(element(doc, 'li', {}, text)); });
             codeForm.replaceWith(codesView);
             codesDone.focus();
         }
         codesDone.addEventListener('click', function () {
+            shownCodes = null;
+            codesStatus.textContent = '';
+            forgetPrintedRecoveryCodes();
             while (codesList.firstChild) codesList.removeChild(codesList.firstChild);
             codesView.replaceWith(form);
             showNotice(T('signIn.passwordSet'));
             login.focus();
+            settle();
         });
 
         function submitCode() {
@@ -780,7 +952,7 @@
                     if (result.recoveryCodes && result.recoveryCodes.length) {
                         [code, newPassword, again].forEach(function (input) { input.value = ''; });
                         showCodeError('');
-                        showRecoveryCodes(result.recoveryCodes);
+                        showRecoveryCodes(result.recoveryCodes, result.login);
                         return result;
                     }
                     showSignInForm(T('signIn.passwordSet'));
@@ -801,6 +973,7 @@
             event.preventDefault();
             void submitCode();
         });
+        codeForm.addEventListener('input', settle);
         toCode.addEventListener('click', function () { if (!pending) showCodeForm(); });
         back.addEventListener('click', function () {
             if (pending) return;
@@ -837,7 +1010,8 @@
                         showPasskeyError(T('signIn.passkeyUnsupported'));
                         return result;
                     }
-                    showError(messageFor(result));
+                    const refused = !!result && result.error === 'invalid_credentials';
+                    showError(messageFor(result) + (resume && refused ? ' ' + T('signIn.resume.accountClosed') : ''));
                     password.focus();
                     return result;
                 });
@@ -857,22 +1031,85 @@
             code.value = handedOver;
             form.replaceWith(codeForm);
             newPassword.focus();
+        } else if (resume && resume.typing) {
+            title.setAttribute('tabindex', '-1');
+            title.focus();
         } else {
-            login.focus();
+            (login.value ? password : login).focus();
         }
-        return { dialog: dialog, submit: submit, submitCode: submitCode, finish: finishWith };
+        return {
+            dialog: dialog, submit: submit, submitCode: submitCode, finish: finishWith, close: close, whenIdle: whenIdle,
+        };
     }
 
-    /** Shows the dialog once `scope.resolve()` found nobody signed in. */
+    /** Shows the dialog once `scope.resolve()` found nobody signed in. `reload(null)`: another window signed in. */
     function startSignIn(scope, doc, reload) {
         if (!scope || typeof scope.resolve !== 'function' || typeof scope.needsSignIn !== 'function') {
             return Promise.resolve(false);
         }
         return scope.resolve().then(function () {
             if (!scope.needsSignIn()) return false;
-            showSignIn(doc, scope, reload);
+            const shown = showSignIn(doc, scope, reload);
+            // A sign-in in another window also signs this one in.
+            scope.subscribe(function (event) {
+                if (event.type === 'signed-in') shown.whenIdle(function () { reload(null); });
+            });
             return true;
         }, function () { return false; });
+    }
+
+    /**
+     * The wait for a sign-in on a page that lost its session. `open()` shows
+     * the dialog again after "Not now". `reload()` runs when another account
+     * signed in, or this one signed out: the page belongs to neither.
+     */
+    function watchSession(scope, doc, reload) {
+        let waiting = false;
+        let shown = null;
+        // Keys typed into a note must not go on in the password field: the dialog waits for a pause.
+        let typedAt = 0;
+        doc.addEventListener('input', function () { typedAt = Date.now(); }, true);
+        function openAfterTyping(deadline) {
+            const wait = Math.min(typedAt + TYPING_PAUSE_MS, deadline) - Date.now();
+            if (wait <= 0) open();
+            else root.setTimeout(function () { openAfterTyping(deadline); }, wait);
+        }
+        function open() {
+            if (!waiting || doc.getElementById(DIALOG_ID)) return;
+            scope.trustedDevice().catch(function () { return false; }).then(function (trusted) {
+                if (!waiting || doc.getElementById(DIALOG_ID)) return;
+                shown = showSignIn(doc, scope, finish, {
+                    login: scope.login(), trusted: trusted === true, unsentText: root.prksUnsentText,
+                    typing: Date.now() - typedAt < TYPING_PAUSE_MS,
+                });
+            });
+        }
+        function finish(choice) {
+            const dialog = shown;
+            scope.confirmSession({ trusted: choice.trusted, signedIn: choice.signedIn }).then(function (own) {
+                return Promise.resolve(choice.until).then(function () { return scope.verify(); }).then(function (state) {
+                    // The page goes on only for the account it shows.
+                    if (!scope.isRetired() && (own || state === 'same')) dialog.close();
+                    else reload();
+                });
+            });
+        }
+        function end(next) {
+            waiting = false;
+            if (shown && shown.dialog.isConnected) shown.whenIdle(next);
+            else next();
+        }
+        scope.subscribe(function (event) {
+            if (event.type === 'signed-out') {
+                waiting = true;
+                openAfterTyping(Date.now() + TYPING_WAIT_MAX_MS);
+            } else if (event.type === 'signed-in' && waiting) {
+                end(function () { if (shown) shown.close(); });
+            } else if (event.type === 'retired' && waiting) {
+                end(reload);
+            }
+        });
+        return { open: open };
     }
 
     const api = {
@@ -883,21 +1120,32 @@
         prksSignInNoticeLines: noticeLines,
         prksShowSignIn: showSignIn,
         prksStartSignIn: startSignIn,
+        prksWatchSession: watchSession,
     };
     Object.keys(api).forEach(function (k) { root[k] = api[k]; });
-    // Settings (Vue) proves and adds passkeys with the same WebAuthn JSON codec.
+    // Settings (Vue) proves and adds passkeys with the same WebAuthn JSON codec, and saves the same recovery codes.
     root.prksGetPasskey = function (options, signal) { return getPasskey(root, options, signal); };
     root.prksCreatePasskey = function (options) { return createPasskey(root, options); };
     root.prksPasskeyFailure = webAuthnFailure;
+    root.prksCopyRecoveryCodes = copyRecoveryCodes;
+    root.prksDownloadRecoveryCodes = downloadRecoveryCodes;
+    root.prksPrintRecoveryCodes = printRecoveryCodes;
+    root.prksForgetPrintedRecoveryCodes = forgetPrintedRecoveryCodes;
 
     if (root.document && root.prksBrowserScope) {
         const doc = root.document;
         const begin = function () {
             const scope = root.prksBrowserScope;
+            const reload = function () { root.location.reload(); };
+            root.prksOpenSignIn = watchSession(scope, doc, reload).open;
             startSignIn(scope, doc, function (choice) {
+                if (!choice) {
+                    reload();
+                    return;
+                }
                 scope.confirmSession({ trusted: choice.trusted, signedIn: choice.signedIn })
                     .then(function () { return choice.until; })
-                    .then(function () { root.location.reload(); });
+                    .then(reload);
             });
         };
         if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', begin);

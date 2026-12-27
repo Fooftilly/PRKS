@@ -26,13 +26,13 @@ export function matchRange(text: string, query: string): { start: number; end: n
   const key = nameFilterKey(text)
   const index = key.indexOf(needle)
   if (!needle || index < 0) return null
-  if (key.length === text.length) return { start: index, end: index + needle.length }
+  if (key === text.toLowerCase()) return { start: index, end: index + needle.length }
   // A space folded in isolation would disappear, so count it explicitly.
-  // Case folding can expand a character (ß → ss); both ends cover it whole.
+  // Folding can change the length of a character (ß → ss); both ends cover it whole.
   let offset = 0
   let start = 0
   let end = 0
-  for (const char of text) {
+  for (const char of text.match(/\P{M}\p{M}*|\p{M}+/gu) ?? []) {
     offset += char === ' ' ? 1 : nameFilterKey(char).length
     end += char.length
     if (offset <= index) start = end

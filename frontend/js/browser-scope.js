@@ -29,7 +29,10 @@
  *   - 'same'         the session is still this scope.
  *   - 'signed_out'   no session (401 or similar): the session expired. Sync
  *                    holds; rows stay, and the same account signing in again
- *                    resumes this page.
+ *                    resumes this page. The page emits `{ type: 'signed-out' }`
+ *                    once, and `{ type: 'signed-in', lastAnswerAt }` when a later
+ *                    read finds this account again; what the page asked for
+ *                    after `lastAnswerAt` was refused. `signedOut()` tells which it is.
  *   - 'logged_out'   this account signed out explicitly (`signOut()`, in
  *                    this tab or another). The page's scope is retired.
  *   - 'changed'      another account signed in here. The page's scope is
@@ -72,6 +75,13 @@
  * above the page's epoch, the Library was restored: changes made under the
  * older epoch are never sent, and this page keeps refusing new ones until a
  * reload binds the new epoch.
+ *
+ * Role. A session answer names the account's role in the Library ('owner',
+ * 'editor' or 'reader'). It is recorded with the scope for an offline start,
+ * and `readOnly()` is true for a Reader. A later answer with another role
+ * emits `{ type: 'role', role, previous }`. A refused request
+ * (`noteRefusal()`) prompts a session read, so an open page learns it soon.
+ * The role only decides what the page offers: the server checks every change.
  *
  * The page re-verifies on its own lifecycle (visible again, focus, online,
  * page show, and once a minute while visible), not only before a send, so an
@@ -194,6 +204,10 @@
         return a < b ? -1 : a > b ? 1 : 0;
     }
 
+    function roleOf(value) {
+        return value === 'owner' || value === 'editor' || value === 'reader' ? value : null;
+    }
+
     /** The scope a session body names, or null when it does not name one completely. */
     function scopeFromSession(body) {
         if (!body || typeof body !== 'object') return null;
@@ -252,18 +266,24 @@
             return null;
         }
         if (!value || typeof value !== 'object' || !(Number(value.at) >= 0)) return null;
-        return { key: validKey(value.key) ? value.key : null, at: Number(value.at), trusted: value.trusted === true };
+        return {
+            key: validKey(value.key) ? value.key : null,
+            at: Number(value.at),
+            trusted: value.trusted === true,
+            role: roleOf(value.role),
+        };
     }
 
     /** Copies a record change decided by a read begun at `at`; an older read never overwrites a newer copy. */
-    function writeMirror(storage, key, at) {
+    function writeMirror(storage, key, at, role) {
         if (!storage) return;
         const current = readMirror(storage);
         if (current && current.at > at) return;
         // The same account keeps its copied device choice; a page that learns a newer choice copies it.
         const trusted = !!key && !!current && current.key === key && current.trusted;
         try {
-            storage.setItem(MIRROR_KEY, JSON.stringify(trusted ? { key: key, at: at, trusted: true } : { key: key, at: at }));
+            storage.setItem(MIRROR_KEY, JSON.stringify(Object.assign({ key: key, at: at },
+                trusted ? { trusted: true } : null, key && role ? { role: role } : null)));
         } catch (_e) {
             // Storage refused: the page names no such store until a later copy succeeds.
         }
@@ -309,7 +329,8 @@
         const current = readMirror(storage);
         if (!current || current.key !== key || current.trusted === trusted) return;
         try {
-            storage.setItem(MIRROR_KEY, JSON.stringify({ key: key, at: current.at, trusted: trusted }));
+            storage.setItem(MIRROR_KEY, JSON.stringify(Object.assign({ key: key, at: current.at, trusted: trusted },
+                current.role ? { role: current.role } : null)));
         } catch (_e) {
             // Storage refused: the copy stays shared, so the next start waits for its session read.
         }
@@ -367,7 +388,6 @@
                 }
                 : null,
             navigation: typeof root.prksNavigationStoredNames === 'function' ? { names: root.prksNavigationStoredNames } : null,
-            libraryFilters: typeof root.prksLibraryFilterStoredNames === 'function' ? { names: root.prksLibraryFilterStoredNames } : null,
             // Record ids and coordinates, no text: a sign-out that keeps the account's work keeps them.
             researchGraph: typeof root.prksResearchGraphStoredNames === 'function'
                 ? { names: root.prksResearchGraphStoredNames, durable: true } : null,
@@ -588,14 +608,14 @@
             });
         }
         return {
-            /** `{ scope, epoch }` of the last confirmed session, or null (a record without an epoch included). */
+            /** `{ scope, epoch, role }` of the last confirmed session, or null (a record without an epoch included). */
             read: function () {
                 return withStore('readonly', function (store, done) {
                     const get = store.get(POINTER_KEY);
                     get.onsuccess = function () {
                         const scope = scopeFromRecord(get.result);
                         const epoch = get.result ? epochOf(get.result.epoch) : null;
-                        done(scope && epoch ? { scope: scope, epoch: epoch } : null);
+                        done(scope && epoch ? { scope: scope, epoch: epoch, role: roleOf(get.result.role) } : null);
                     };
                 });
             },
@@ -613,7 +633,7 @@
              * One readwrite transaction, so the checks and the write cannot
              * interleave with another tab's change.
              */
-            write: function (scope, startedAt, epoch) {
+            write: function (scope, startedAt, epoch, role) {
                 const began = Number(startedAt) || 0;
                 return withStore('readwrite', function (store, done) {
                     const marker = store.get(LOGOUT_KEY);
@@ -637,6 +657,7 @@
                                 key: POINTER_KEY,
                                 scope: { instanceId: scope.instanceId, libraryId: scope.libraryId, userId: scope.userId },
                                 epoch: epoch,
+                                role: role,
                                 confirmedAt: began,
                             });
                             done('written');
@@ -778,8 +799,16 @@
         let authMode = null;
         let trustedDevice = false;
         let latestEpoch = null;
+        // The account's role in the Library; null when not known.
+        let role = null;
         let retired = false;
         let retiredReason = null;
+        // The session of the bound account ended, and nobody chose to sign out.
+        let sessionEnded = false;
+        // When the server last answered this page as signed in, and that time for the session that ended.
+        let answeredAt = 0;
+        let endedAfter = 0;
+        let accountLogin = '';
         // Each session read is numbered; only a read newer than the last one
         // recorded may change the record.
         let readSeq = 0;
@@ -857,7 +886,9 @@
                         const mode = body && (body.auth_mode === 'session' || body.auth_mode === 'loopback-owner')
                             ? body.auth_mode : null;
                         return scope && epoch
-                            ? { kind: 'session', scope: scope, epoch: epoch, content: content, authMode: mode }
+                            ? { kind: 'session', scope: scope, epoch: epoch, content: content, authMode: mode,
+                                role: roleOf(body.library.role),
+                                login: typeof body.user.login === 'string' ? body.user.login : '' }
                             : { kind: 'none', scope: null };
                     }, function () {
                         return { kind: 'none', scope: null };
@@ -875,12 +906,12 @@
             const written = function () { return 'written'; };
             const copied = function (key) {
                 return function (outcome) {
-                    if (outcome === 'written') writeMirror(storage, key, startedAt);
+                    if (outcome === 'written') writeMirror(storage, key, startedAt, answer.role);
                     return outcome;
                 };
             };
             if (answer.kind === 'session') {
-                return pointer.write(answer.scope, startedAt, answer.epoch).then(copied(answer.scope.key), written);
+                return pointer.write(answer.scope, startedAt, answer.epoch, answer.role).then(copied(answer.scope.key), written);
             }
             if (answer.kind === 'none') return pointer.forget(startedAt).then(copied(null), written);
             return Promise.resolve('written');
@@ -924,6 +955,8 @@
                 // Only a confirmed answer names the content; a recorded scope does not.
                 libraryContent = bound && found.content ? found.content : null;
                 authMode = bound && found.authMode ? found.authMode : null;
+                role = bound && found.role ? found.role : null;
+                accountLogin = bound && found.login ? found.login : '';
                 if (pageEpoch && (!latestEpoch || compareEpochs(pageEpoch, latestEpoch) > 0)) latestEpoch = pageEpoch;
                 announce();
                 return bound;
@@ -968,8 +1001,22 @@
         let hinting = null;
         function noteEpoch(value) {
             const epoch = epochOf(value);
+            if (epoch) answeredAt = now();
             if (!epoch || retired || !bound || hinting) return;
             if (latestEpoch && compareEpochs(epoch, latestEpoch) <= 0) return;
+            hinting = verify().catch(function () { return null; }).then(function () { hinting = null; });
+        }
+
+        function changeRole(next) {
+            if (!next || next === role) return;
+            const previous = role;
+            role = next;
+            emit({ type: 'role', role: role, previous: previous });
+        }
+
+        /** The server refused a request of this page (403): the role can have changed. */
+        function noteRefusal() {
+            if (retired || !bound || hinting || role === 'reader') return;
             hinting = verify().catch(function () { return null; }).then(function () { hinting = null; });
         }
 
@@ -993,7 +1040,11 @@
                         // Expired, or signed out on purpose? Only an explicit
                         // sign-out of this scope retires the page.
                         return pointer.loggedOut(scope).catch(function () { return false; }).then(function (out) {
-                            if (!out) return 'signed_out';
+                            if (retired) return retiredReason;
+                            if (!out) {
+                                if (answer.signedOut) noteSessionEnded(true);
+                                return 'signed_out';
+                            }
                             retire('logged_out');
                             return retiredReason;
                         });
@@ -1003,16 +1054,36 @@
                         // A page bound offline learns the content from its
                         // first confirmed answer, without a reload.
                         if (answer.content) libraryContent = answer.content;
+                        if (answer.login) accountLogin = answer.login;
                         if (answer.authMode && answer.authMode !== authMode) {
                             authMode = answer.authMode;
                             emit({ type: 'auth-mode', authMode: authMode });
                         }
+                        changeRole(answer.role);
+                        noteSessionEnded(false);
                         return 'same';
                     }
                     retire('changed');
                     return retiredReason;
                 });
             });
+        }
+
+        function noteSessionEnded(ended) {
+            if (sessionEnded === ended) return;
+            sessionEnded = ended;
+            if (ended) endedAfter = answeredAt;
+            emit(ended ? { type: 'signed-out' } : { type: 'signed-in', lastAnswerAt: endedAfter });
+        }
+
+        /**
+         * Some answer was a 401. It can also be a refused password or passkey,
+         * so it only prompts a session read, which decides.
+         */
+        let checkingSession = null;
+        function noteUnauthorized() {
+            if (!bound || retired || sessionEnded || checkingSession) return;
+            checkingSession = verify().catch(function () { return null; }).then(function () { checkingSession = null; });
         }
 
         function retire(reason) {
@@ -1121,8 +1192,11 @@
         }
 
         function onChannelMessage(data) {
-            if (!data || data.type !== 'logged_out' || !bound || retired) return;
-            if (data.key === bound.key) retire('logged_out');
+            if (!data || retired) return;
+            if (data.type === 'signed_in') {
+                if (sessionEnded) void verify();
+                else if (signedOutAtStart && !bound) emit({ type: 'signed-in' });
+            } else if (data.type === 'logged_out' && bound && data.key === bound.key) retire('logged_out');
         }
         if (channel) {
             channel.onmessage = function (event) { onChannelMessage(event && event.data); };
@@ -1161,14 +1235,18 @@
         }
 
         /**
-         * For a page about to reload after a sign-in: records the device
-         * choice, then one session read, recorded, so the reload names its
+         * After a sign-in: records the device
+         * choice, then one session read, recorded, so a reload names its
          * stores for the account that signed in (`prksLastConfirmedScopeKey()`).
          * `choice.signedIn` is the sign-in answer's body. The choice is
          * recorded for the account its `session` names, whatever the session
          * read finds. Without a named account, a shared choice is held for the
          * next confirmed start and a trusted one records nothing, so the
-         * account counts as shared. Never rejects.
+         * account counts as shared. The other pages of this browser that wait
+         * for a sign-in learn of it. When the answer names another account
+         * than this page, the page retires, also when the session read did not
+         * answer. Resolves whether the answer names the page's account. Never
+         * rejects.
          */
         function confirmSession(choice) {
             const trusted = !!choice && choice.trusted === true;
@@ -1183,7 +1261,15 @@
             };
             return recorded.then(function () { return true; }, function () { return false; }).then(function (saved) {
                 return readSession().then(function () { copyChoice(saved); }, function () { copyChoice(saved); });
-            }).then(function () {}, function () {});
+            }).then(function () {}, function () {}).then(function () {
+                if (!channel) return;
+                try { channel.postMessage({ type: 'signed_in' }); } catch (_e) { /* the others look on their next focus */ }
+            }).then(resolve).then(function (own) {
+                if (!own || !signedIn) return false;
+                if (sameScope(signedIn, own)) return true;
+                retire('changed');
+                return false;
+            }, function () { return false; });
         }
 
         return {
@@ -1194,6 +1280,10 @@
             signOut: signOut,
             /** True once `resolve()` found nobody signed in (its session read answered 401). */
             needsSignIn: function () { return signedOutAtStart && !bound && !retired; },
+            /** The session of this page's account ended: PRKS asks for a sign-in and keeps the page. */
+            signedOut: function () { return sessionEnded && !retired; },
+            /** The login of this page's account; empty when no session read named it. */
+            login: function () { return retired ? '' : accountLogin; },
             dbName: dbName,
             current: function () { return retired ? null : bound; },
             pageEpoch: function () { return retired ? null : pageEpoch; },
@@ -1212,8 +1302,14 @@
             },
             /** 'session' (password sign-in, so sign-out applies), 'loopback-owner', or null when not known. */
             authMode: function () { return retired ? null : authMode; },
+            /** 'owner', 'editor', 'reader', or null when not known. */
+            role: function () { return role; },
+            /** True for a Reader: the page offers no change of the Library. */
+            readOnly: function () { return role === 'reader'; },
             latestEpoch: function () { return retired ? null : latestEpoch; },
             noteEpoch: noteEpoch,
+            noteRefusal: noteRefusal,
+            noteUnauthorized: noteUnauthorized,
             isRetired: function () { return retired; },
             /** True while the page bound nothing because the server did not answer its first session read. */
             awaitingServer: function () { return awaitingServer && !retired; },
@@ -1262,7 +1358,13 @@
         };
     }
 
+    function libraryReadOnly() {
+        const scope = root.prksBrowserScope;
+        return !!scope && typeof scope.readOnly === 'function' && scope.readOnly();
+    }
+
     const api = {
+        prksLibraryReadOnly: libraryReadOnly,
         createPrksBrowserScope: createPrksBrowserScope,
         prksWatchBrowserScopeLifecycle: watchLifecycle,
         prksLastConfirmedScopeKey: lastConfirmedScopeKey,
@@ -1307,6 +1409,17 @@
         root.prksBrowserScope.subscribe(function (event) {
             if (event && event.type === 'reachable' && root.location) root.location.reload();
         });
+        // Editing controls are hidden by this mark (style.css). The copy of the
+        // last confirmed session gives it before the first paint.
+        const markRole = function (readOnly) {
+            root.document.documentElement.toggleAttribute('data-prks-read-only', readOnly);
+        };
+        const last = lastConfirmedScope();
+        markRole(!!last && last.role === 'reader');
+        root.prksBrowserScope.subscribe(function (event) {
+            if (event && event.type === 'role') markRole(event.role === 'reader');
+        });
+        root.prksBrowserScope.resolve().then(function () { markRole(root.prksBrowserScope.readOnly()); });
         watchLifecycle(root.prksBrowserScope, root, root.document);
         // Bind at once, so the service worker knows this page before it asks
         // for a PDF (an unbound page is served no cache).

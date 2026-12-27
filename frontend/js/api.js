@@ -329,34 +329,43 @@ async function fetchWorkDetails(id, options = {}) {
 const PRKS_WORKSPACE_RECORD_ROUTES = {
     work: {
         param: 'workId', path: '/api/works/', create: 'CREATE_WORK', kind: 'work',
+        effective: (rows, ops, id) => (rows.length ? rows : [prksPendingWorkDetail(prksPendingWorkCreates(ops).find(op => op.entity_id === id))])
+            .map(work => prksEffectiveWorkMetadata(work, ops)),
         read: id => ({ validate: value => prksIsWorkKeyValue(value, id) }),
     },
     person: {
         param: 'personId', path: '/api/persons/', create: 'CREATE_PERSON', kind: 'person',
+        effective: (rows, ops) => prksEffectivePersonRows(prksEffectivePeople(rows, ops), ops),
         read: id => ({ domain: PRKS_PEOPLE_DOMAIN, validate: value => prksIsPersonKeyValue(value, id) }),
     },
     'folder-detail': {
         param: 'folderId', path: '/api/folders/', create: 'CREATE_FOLDER', kind: 'folder',
+        effective: (rows, ops) => prksEffectiveFolders(rows, ops),
         read: id => ({ domain: PRKS_FOLDERS_DOMAIN, validate: value => prksIsFolderShape(value, id) }),
     },
     'playlist-detail': {
         param: 'playlistId', path: '/api/playlists/', create: 'CREATE_PLAYLIST', kind: 'playlist',
+        effective: (rows, ops) => prksEffectivePlaylists(rows, ops),
         read: id => ({ domain: PRKS_PLAYLISTS_DOMAIN, validate: value => prksIsPlaylistShape(value, id) }),
     },
     'person-group-detail': {
         param: 'groupId', path: '/api/person-groups/', create: 'CREATE_PERSON_GROUP', kind: 'person-group',
+        effective: (rows, ops) => prksEffectivePersonGroups(rows, ops),
         read: id => ({ domain: PRKS_PERSON_GROUPS_DOMAIN, validate: value => prksIsPersonGroupShape(value, id) }),
     },
     'concept-detail': {
         param: 'conceptId', path: '/api/concepts/', create: 'CREATE_CONCEPT', kind: 'concept',
+        effective: (rows, ops) => prksEffectiveConcepts(rows, ops),
         read: id => ({ domain: PRKS_CONCEPTS_DOMAIN, validate: value => prksIsConceptShape(value, id) }),
     },
     'position-detail': {
         param: 'positionId', path: '/api/positions/', create: 'CREATE_POSITION', kind: 'position',
+        effective: (rows, ops) => prksEffectivePositions(rows, ops),
         read: id => ({ domain: PRKS_POSITIONS_DOMAIN, validate: value => prksIsPositionShape(value, id) }),
     },
     'argument-detail': {
         param: 'argumentId', path: '/api/arguments/', create: 'CREATE_ARGUMENT', kind: 'argument',
+        effective: (rows, ops) => prksEffectiveArguments(rows, ops),
         read: id => ({ domain: PRKS_ARGUMENTS_DOMAIN, validate: value => prksIsArgumentShape(value, id) }),
     },
 };
@@ -393,6 +402,22 @@ async function prksWorkspaceRouteRecordGone(hash, unsyncedCreates) {
     } catch (_e) {
         return false;
     }
+}
+
+/** The title of the record that `hash` shows, with unsent changes, or null. A tab that is only parked renders nothing that could supply it. */
+async function prksWorkspaceRecordTitle(hash) {
+    const route = prksParseRoute(hash);
+    if (route.name === 'project-detail') return prksReadProjectTitle(route.params.projectId);
+    if (route.name === 'saved-view-detail') return (await window.prksSavedViewRecords.get(route.params.viewId))?.name || null;
+    const spec = PRKS_WORKSPACE_RECORD_ROUTES[route.name];
+    const id = spec ? route.params[spec.param] : '';
+    if (!id) return null;
+    // The queue first: a change that is sent during the read is then in at least one of the two.
+    const ops = await prksDurableOperationsOrNone();
+    const read = await prksOfflineReadEntity(spec.kind, id, spec.path + encodeURIComponent(id), spec.read(id))
+        .catch(() => null);
+    const record = spec.effective(read && read.value ? [read.value] : [], ops, id).find(row => row && row.id === id);
+    return record ? record.title || record.name || prksPersonCanonicalName(record) || null : null;
 }
 
 /** The routes in `hashes` whose record was deleted. An unreachable server proves nothing, so it keeps them. */
@@ -664,7 +689,7 @@ async function prksReindexPdfText() {
         body: JSON.stringify({ force: true }),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || 'Could not rebuild PDF text index.');
+    if (!res.ok) throw Object.assign(new Error(data.error || 'Could not rebuild PDF text index.'), { status: res.status });
     return data;
 }
 
@@ -706,15 +731,25 @@ async function prksStageBackup(file) {
 }
 
 async function prksRestoreBackup(token) {
-    const res = prksNoteBackupEpoch(await fetch('/api/backups/restore', {
-        method: 'POST',
-        headers: await prksBackupEpochHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ token, confirm: 'RESTORE' }),
-    }));
+    const headers = await prksBackupEpochHeaders({ 'Content-Type': 'application/json' });
+    let res;
+    try {
+        res = prksNoteBackupEpoch(await fetch('/api/backups/restore', {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ token, confirm: 'RESTORE' }),
+        }));
+    } catch (error) {
+        // The answer is lost, not the restore: it may have finished.
+        error.unconfirmed = true;
+        throw error;
+    }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
         const error = new Error(data.error || 'Restore failed. Current PRKS data was not changed.');
         error.reason = data.reason;
+        // A refusal names its reason; without one the server or a proxy gave up on a restore that may have finished.
+        error.unconfirmed = res.status >= 500 && !data.reason;
         throw error;
     }
     return data;
@@ -839,8 +874,11 @@ async function createFolder(title, description = '', options = {}) {
  * revisions projection, and the difference is measured against what the caller
  * was SHOWING. Sending every field would let one syncing field refuse the whole
  * form.
+ *
+ * `shown` is what the editor opened on. A field that holds another value by now
+ * throws `changed_elsewhere` with that value as `current`.
  */
-async function patchFolder(folderId, updates) {
+async function patchFolder(folderId, updates, options) {
     const draft = {};
     Object.keys(updates || {}).forEach(function (field) {
         if ((PRKS_FOLDER_FIELDS || []).indexOf(field) === -1) return;
@@ -858,11 +896,28 @@ async function patchFolder(folderId, updates) {
         err.prksFolderUnavailable = true;
         throw err;
     }
+    const shown = (options && options.shown) || {};
+    const pending = prksPendingFolderFieldValues(ops, folderId);
+    for (const field of Object.keys(draft)) {
+        const current = pending.has(field) ? pending.get(field) : base[field].value;
+        if (typeof shown[field] === 'string' && shown[field] !== current && draft[field] !== current) {
+            throw Object.assign(new Error(prksI18n.t('folders.edit.changedElsewhere', { current: current })),
+                { code: 'changed_elsewhere', field: field, current: current });
+        }
+    }
     const changes = prksDirtyFolderFields(folderId, draft, base, ops);
     if (!Object.keys(changes).length) return;
+    const expected = {};
+    Object.keys(changes).filter(field => typeof shown[field] === 'string').forEach(function (field) {
+        const own = ops.find(op => op && op.operation === 'SET_FOLDER_FIELD' && op.entity_id === folderId &&
+            op.payload.field === field && op.status !== 'acknowledged');
+        expected[field] = own ? own.op_id : null;
+    });
     try {
-        await prksSaveFolderFieldsDurably(folderId, changes, base);
+        await prksSaveFolderFieldsDurably(folderId, changes, base, expected);
     } catch (error) {
+        // Another tab changed the queued edit since `ops` was read: measure again.
+        if (error && error.prksBusyForeign) return patchFolder(folderId, updates, options);
         throw new Error(prksFolderSaveMessage(error, 'localSave.folder.failed.save'));
     }
 }
@@ -1767,6 +1822,7 @@ async function fetchResearchGraph(opts) {
 window.fetchFolders = fetchFolders;
 window.fetchTaggedFolders = fetchTaggedFolders;
 window.prksWorkspaceMissingRoutes = prksWorkspaceMissingRoutes;
+window.prksWorkspaceRecordTitle = prksWorkspaceRecordTitle;
 window.fetchTags = fetchTags;
 window.prksMarkResearchGraphCoreChanged = prksMarkResearchGraphCoreChanged;
 window.prksMarkResearchGraphPeopleChanged = prksMarkResearchGraphPeopleChanged;

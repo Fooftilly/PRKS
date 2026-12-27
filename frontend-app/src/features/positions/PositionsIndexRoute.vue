@@ -6,7 +6,6 @@ import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import { useResearchIndexList } from '../../research-index/useResearchIndexList'
-import { POSITION_INDEX_FILTER_KEY } from '../stored-filter'
 import { positionIntentsKey } from './intents'
 import { filterPositionIndexItems } from './match'
 import PositionRow from './PositionRow.vue'
@@ -34,7 +33,6 @@ const {
   clearSearch,
   openSingleMatch,
 } = useResearchIndexList({
-  filterKey: POSITION_INDEX_FILTER_KEY,
   icon: 'flag',
   filter: filterPositionIndexItems,
   items: computed(() => props.projection.items),

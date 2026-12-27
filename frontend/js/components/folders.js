@@ -39,19 +39,20 @@ function prksFolderChoices(rows, excluded) {
         const path = paths.get(parent) || '';
         choices.push({ id: row.id, title, path, name: prksNameFilterKey(title), ancestor: prksNameFilterKey(path) });
     }
-    return function matches(query, limit, selected) {
+    return function matches(raw, limit, selected) {
+        const query = prksNameFilterKey(raw);
         if (!query) {
             const current = selected && choices.find(item => item.id === selected);
             return current
                 ? [current, ...choices.filter(item => item !== current).slice(0, limit - 1)]
                 : choices.slice(0, limit);
         }
-        const groups = [[], [], [], []];
+        const groups = [[], [], [], [], []];
         for (const item of choices) {
-            if (item.name === query) groups[0].push(item);
-            else if (item.name.startsWith(query)) groups[1].push(item);
-            else if (item.name.includes(query)) groups[2].push(item);
-            else if (item.ancestor.includes(query) || (item.ancestor + ' → ' + item.name).includes(query)) groups[3].push(item);
+            if (item.name === query) groups[prksSameSpelling(item.title, raw) ? 0 : 1].push(item);
+            else if (item.name.startsWith(query)) groups[2].push(item);
+            else if (item.name.includes(query)) groups[3].push(item);
+            else if (item.ancestor.includes(query) || (item.ancestor + ' → ' + item.name).includes(query)) groups[4].push(item);
         }
         return groups.flat().slice(0, limit);
     };
@@ -85,8 +86,7 @@ function prksBindFolderDestination(input, hidden, results, choices, options) {
         if (input.disabled || !input.isConnected) return;
         // The chosen destination is a draft, not a filter on the next open.
         const raw = hidden.value ? '' : input.value.trim();
-        const key = prksNameFilterKey(raw);
-        const matches = choices(key, options.limit, hidden.value);
+        const matches = choices(raw, options.limit, hidden.value);
         results.replaceChildren();
         for (const item of matches) {
             const row = document.createElement('div');
@@ -105,7 +105,7 @@ function prksBindFolderDestination(input, hidden, results, choices, options) {
             };
             results.appendChild(row);
         }
-        if (options.create && key && !matches.some(item => item.name === key)) options.create(raw);
+        if (options.create && raw && !matches.some(item => prksSameSpelling(item.title, raw))) options.create(raw);
         if (!results.childElementCount && options.unavailable?.()) {
             close();
             return;
@@ -140,10 +140,15 @@ function prksBindFolderDestination(input, hidden, results, choices, options) {
         };
     }
     window.prksBindComboboxKeys?.(input, results, {
-        enterCreates: !!options.create,
         onEscape: close,
         onOpen: render,
     });
+    if (options.create) {
+        input.addEventListener('keydown', event => {
+            if (event.key !== 'Enter' || event.defaultPrevented || event.isComposing) return;
+            if (results.classList.contains('is-open') && results.querySelector('.result-item--create')) options.unpicked();
+        });
+    }
     // A catalogue that lands after the user left keeps the text for the next focus.
     if (document.activeElement === input) render();
     return render;
@@ -744,6 +749,28 @@ function prksRefreshLiveFolderDetailTrees() {
  * Folder Library Recently Added is Vue-owned (`RecentlyAddedPane` / `PrksWorkCard`).
  */
 
+/** Open pages and tabs take a Folder's edit, and its new name when `title` is given. A pane that edits a Folder keeps its fields. */
+async function prksShowFolderEdit(folderId, title) {
+    const renamed = title !== undefined;
+    if (renamed) prksRetitleRecordRoute('#/folders/' + encodeURIComponent(folderId), title);
+    const shown = [];
+    prksForEachLiveTabContext(function (ctx) {
+        const work = ctx.getEntity('work');
+        if (renamed && work && work.folder_id === folderId && work.folder_title !== title) {
+            const next = Object.assign({}, work, { folder_title: title });
+            ctx.setEntity('work', next);
+            prksRefreshOwnedWorkFolder(ctx, next);
+        }
+        const route = ctx.lastResolvedRoute;
+        if (!ctx.mounted || !route || ctx.ui.folderEditing) return;
+        if (route.name !== 'folder-detail' && route.name !== 'folders') return;
+        shown.push(prksRenderTabRoute(ctx, route.canonicalHash, { leaveApproved: true, internalRefresh: true }));
+    });
+    // Each render ends the tree refill that the queued edit had started in its pane.
+    await Promise.allSettled(shown);
+    prksRefreshLiveFolderDetailTrees();
+}
+
 function prksEffectiveFolderDetailWorks(folder) {
     const works = folder && Array.isArray(folder.works) ? folder.works : [];
     /* Acknowledged summaries + pending Work-field edits. The cached Folder is
@@ -1244,6 +1271,10 @@ async function mountFolderAttachControlsForWork(work, ownerCtx) {
             prksApplyWorkFolderOfflineState(ctx);
             if (status) status.textContent = catalogued ? '' : loadFailed;
         },
+        // A typing mistake must not make a folder and move the file: Enter needs the marked row.
+        unpicked() {
+            if (status) status.textContent = prksI18n.t('folders.attach.noMatchHint');
+        },
         create(rawQ) {
             if (!catalogued) return;
             const row = document.createElement('div');
@@ -1404,6 +1435,7 @@ window.prksBindFolderOfflineState = prksBindFolderOfflineState;
 window.prksEffectiveFolderDetailWorks = prksEffectiveFolderDetailWorks;
 window.prksOpenNewFolderFromDetail = prksOpenNewFolderFromDetail;
 window.prksCommitFolderDetailSurface = prksCommitFolderDetailSurface;
+window.prksShowFolderEdit = prksShowFolderEdit;
 window.prksDeleteFolderFromDetail = deleteFolder;
 window.prksFolderDeleteMessage = prksFolderDeleteMessage;
 window.prksBindFolderDetailLayout = prksBindFolderDetailLayout;

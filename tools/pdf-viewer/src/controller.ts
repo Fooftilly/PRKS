@@ -7,6 +7,7 @@ import type {
     PrksPdfSearchSettled,
     PrksPdfViewerHandle,
     InteractionMode,
+    ReaderZoom,
 } from './types';
 
 type ReadyApi = {
@@ -14,7 +15,8 @@ type ReadyApi = {
     zoomOut: () => void;
     fitWidth: () => void;
     fitPage: () => void;
-    goToPage: (pageNumber: number) => void;
+    setZoom: (zoom: ReaderZoom) => void;
+    goToPage: (pageNumber: number, options?: { jump?: boolean }) => void;
     getCurrentPage: () => number;
     getPageCount: () => number;
     setInteractionMode: (mode: InteractionMode) => void;
@@ -378,7 +380,8 @@ export class ViewerController {
             zoomOut: () => need().zoomOut(),
             fitWidth: () => need().fitWidth(),
             fitPage: () => need().fitPage(),
-            goToPage: (pageNumber) => need().goToPage(pageNumber),
+            setZoom: (zoom) => need().setZoom(zoom),
+            goToPage: (pageNumber, options) => need().goToPage(pageNumber, options),
             getCurrentPage: () => (this.api ? this.api.getCurrentPage() : 1),
             getPageCount: () => (this.api ? this.api.getPageCount() : 0),
             setInteractionMode: (mode) => need().setInteractionMode(mode),

@@ -373,10 +373,10 @@ class AnswerTests(BibtexTestCase):
         for doc_type, entry_type in (*((t, t) for t in DOC_TYPES), ("Book", "book"), (" ONLINE ", "online"),
                                      ("thesis", "misc"), ("", "misc")):
             with self.subTest(doc_type=doc_type):
-                work = self.work(f"Type {doc_type!r}", doc_type=doc_type, journal="J", publisher="P")
+                work = self.work(f"Type [{doc_type}]", doc_type=doc_type, journal="J", publisher="P")
                 self.accessed_on(work, "2001-02-03")
                 urldate = (accessed,) if entry_type == "online" else ()
-                self.assertEqual(self.bibtex(work), entry(entry_type, f"Type {doc_type!r}",
+                self.assertEqual(self.bibtex(work), entry(entry_type, f"Type [{doc_type}]",
                                                           *by_type.get(entry_type, fields), *urldate))
         inferred = self.work("Inferred")
         for patch, lines in (({"doc_type": "online"}, ()), ({"journal": "J"}, fields[1:]),

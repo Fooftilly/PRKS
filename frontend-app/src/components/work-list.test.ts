@@ -67,8 +67,24 @@ describe('a long file list', () => {
     found?.draw(100)
     await nextTick()
     expect(found?.drawn()).toBe(100)
+    found?.drawFile('W-7')
+    found?.drawFile('W-none')
+    await nextTick()
+    expect(found?.drawn()).toBe(100)
+    found?.drawFile('W-130')
+    await nextTick()
+    expect(found?.drawn()).toBe(130)
     wrapper.unmount()
     expect(workListsIn(document.body)).toEqual([])
+  })
+
+  it('names the lists of a page in their order on it, also when an earlier one mounts later', () => {
+    const later = list()
+    const earlier = list()
+    document.body.prepend(earlier.element)
+    expect(workListsIn(document.body).map((found) => earlier.element.contains(found.el))).toEqual([true, false])
+    earlier.unmount()
+    later.unmount()
   })
 
   it('tells the page once when a list that it waits for is there', async () => {

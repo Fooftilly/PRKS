@@ -167,6 +167,7 @@ DEFAULT_E2E_MODULES = (
     "tests.e2e.test_work_notes_offline",
     "tests.e2e.test_work_people_offline",
     "tests.e2e.test_pdf_viewer_navigation",
+    "tests.e2e.test_pdf_reading_aids",
     "tests.e2e.test_pdf_viewer_handle",
     "tests.e2e.test_pdf_page_labels",
     "tests.e2e.test_passages_viewer",
@@ -2327,14 +2328,19 @@ def _main(argv=None) -> int:
 
     if args.packaged_plan:
         # Packaged gate: full when packaging paths change, else the smoke
-        # job. An unusable comparison fails closed to the full run.
+        # job. An unusable comparison fails closed to the full run. A push
+        # without the label full-e2e runs the smoke job in place of a full run.
         force = (os.environ.get("PRKS_E2E_CI_FORCE_FULL") or "").strip() in ("1", "true", "yes", "on")
+        push = (os.environ.get("PRKS_E2E_CI_PUSH_SET") or "").strip() == "1"
         try:
             paths = [] if force else list_changed_paths(REPO, base=args.base, include_untracked=False)
         except ChangeDiscoveryError as exc:
             print("packaged-plan: change discovery failed, running the full set: %s" % exc, file=sys.stderr)
             paths, force = [], True
         plan = plan_packaged_e2e(paths, force_full=force)
+        if push and not force and plan["mode"] == "full":
+            plan = {"mode": "smoke", "reason": "the label full-e2e runs every packaged test: " + plan["reason"],
+                    "matrix": {"include": []}}
         try:
             plan = apply_manual_packaged_jobs(
                 plan, os.environ.get("PRKS_E2E_CI_MANUAL_JOBS"), force_full=force

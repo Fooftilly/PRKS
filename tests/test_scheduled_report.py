@@ -632,9 +632,11 @@ class CIReportTests(unittest.TestCase):
                 gh.runs[workflow] = dispatch
                 self.assertEqual(self._cost(gh, workflow).counts, self._counts(passed=1, cancelled=1))
         # A run that another label started skips every job and cancels nothing.
-        gh.runs["e2e-gate.yml"] = [_run(2, "skipped", branch="pr", pr=4, hours=1),
-                                   _run(1, "cancelled", branch="pr", pr=4, hours=2)]
-        self.assertEqual(self._cost(gh, "e2e-gate.yml").counts["cancelled"], 1)
+        for workflow in ("e2e-gate.yml", "e2e-classic-distribution-gate.yml", "deployment-validation.yml"):
+            with self.subTest(workflow=workflow):
+                gh.runs[workflow] = [_run(2, "skipped", branch="pr", pr=4, hours=1),
+                                     _run(1, "cancelled", branch="pr", pr=4, hours=2)]
+                self.assertEqual(self._cost(gh, workflow).counts["cancelled"], 1)
         gh.runs["static-analysis.yml"] = dispatch
         self.assertEqual(self._cost(gh, "static-analysis.yml").counts, self._counts(passed=1, superseded=1))
         # Deployment validation cancels only pull request runs, and a rerun has its own group.
@@ -782,6 +784,16 @@ class CIReportTests(unittest.TestCase):
         gh.runs["test-gate.yml"].insert(0, _run(4, "failure", branch="master", event="schedule", sha="e" * 40,
                                                hours=0.2))
         self.assertTrue(self._cost(gh).regressing)
+
+    def test_a_push_set_dispatch_is_not_a_full_run(self):
+        jobs = {1: [_job(3, name="E2E (1/1)"), _job(1, name=report.E2E_PUSH_SET)],
+                2: [_job(3, name="E2E (1/20)"), _job(1, name="Full E2E gate")],
+                # A change that needs no browser test.
+                3: [_job(0, "skipped", name="E2E (1/1)"), _job(1, name="Full E2E gate")]}
+        self.assertEqual(
+            [report.run_scope("e2e-gate.yml", _run(number, "success", branch="master"), lambda run: jobs[run["id"]])
+             for number in jobs],
+            ["push-set", "full", "unknown"])
 
     def test_a_packaged_smoke_pass_neither_excuses_nor_clears_a_full_classic_failure(self):
         shard = "Packaged classic bundles (3/8)"
@@ -1094,6 +1106,7 @@ class CIReportTests(unittest.TestCase):
         gh.runs["e2e-gate.yml"] = [_run(5, "failure", branch="master", hours=3)]
         self.assertEqual(_ci(gh), "#2: 1 new")
         gh.runs["e2e-gate.yml"].insert(0, _run(6, "success", branch="master", hours=2))
+        gh.run_jobs[6] = [_job(3, name="E2E (1/20)")]
         self.assertEqual(_ci(gh), "#2: nothing new")
         gh.runs["e2e-gate.yml"].insert(0, _run(7, "failure", branch="master", hours=1, sha="f" * 40))
         self.assertEqual(_ci(gh), "#2: 1 new")
@@ -1186,6 +1199,7 @@ class CIReportTests(unittest.TestCase):
         self.assertIn("| fails on master | e2e-gate.yml | - | - |", gh.bodies(2)[-1])
         self.assertEqual(_ci(gh), "#2: nothing new")
         gh.runs["e2e-gate.yml"].insert(0, _run(6, "success", branch="master", hours=0.5))
+        gh.run_jobs[6] = [_job(3, name="E2E (1/20)")]
         self.assertEqual(_ci(gh), "#2: nothing new")
         self.assertIn('"regressions":[]', _sticky(gh))
         self.assertEqual(len(gh.bodies(2)), 2)
@@ -1466,12 +1480,16 @@ class WorkflowWiringTests(unittest.TestCase):
             "static-analysis.yml": "static-analysis-${{ github.workflow }}-${{ github.event.pull_request.number "
                                    "|| github.ref }}",
             "sonarcloud.yml": "sonarcloud-${{ github.event.pull_request.number || github.ref }}",
-            "e2e-classic-distribution-gate.yml": "e2e-classic-distribution-${{ github.event.pull_request.number || "
+            "e2e-classic-distribution-gate.yml": "e2e-classic-distribution-${{ github.event.action == 'labeled' && "
+                                                 "github.event.label.name != 'full-e2e' && format('label-{0}-', "
+                                                 "github.run_id) || '' }}${{ github.event.pull_request.number || "
                                                  "format('{0}-{1}', github.ref, inputs.packaged_mode) }}"
                                                  "${{ github.event_name == 'pull_request' && "
                                                  "github.run_attempt != '1' && format('-rerun-{0}', github.run_id) "
                                                  "|| '' }}",
-            "deployment-validation.yml": "deployment-validation-${{ github.event.pull_request.number || github.ref }}"
+            "deployment-validation.yml": "deployment-validation-${{ github.event.action == 'labeled' && "
+                                         "github.event.label.name != 'full-e2e' && format('label-{0}-', github.run_id) "
+                                         "|| '' }}${{ github.event.pull_request.number || github.ref }}"
                                          "-${{ github.run_attempt > 1 && github.run_id || 'first' }}",
         }
         cancels = {
@@ -1520,17 +1538,17 @@ class WorkflowWiringTests(unittest.TestCase):
             with self.subTest(workflow=workflow):
                 self.assertNotIn("\n  schedule:", self._text(workflow).split("\njobs:\n", 1)[0])
 
-    def test_the_classic_scope_comes_from_the_job_names_and_the_e2e_gate_dispatch_runs_everything(self):
-        # run_scope() reads these names; the E2E gate forces the full suite outside pull requests.
+    def test_the_classic_scope_comes_from_the_job_names_and_an_e2e_dispatch_runs_everything_unless_it_asks(self):
+        # run_scope() reads these names; the E2E gate forces the full suite for a dispatch without push_set.
         jobs = self._jobs(report.CLASSIC)
         self.assertIn(f"    name: {report.CLASSIC_SHARD}${{{{ matrix.shard }}}}/${{{{ matrix.total }}}})\n",
                       jobs["packaged-frontend"])
         self.assertIn(f"    name: {report.CLASSIC_SMOKE}\n", jobs["packaged-smoke"])
         self.assertIn("inputs.packaged_mode == 'smoke'", jobs["packaged-smoke"])
         plan = self._text("e2e-gate.yml").split("\n  e2e-plan:\n", 1)[1].split("\n  e2e:\n", 1)[0]
-        self.assertIn('if [[ "$EVENT_NAME" == "pull_request" ]]; then', plan)
+        self.assertIn('if [[ "$EVENT_NAME" == "pull_request" || "$PUSH_SET" == "true" ]]; then', plan)
         self.assertIn('EVENT_NAME: ${{ github.event_name }}', plan)
-        self.assertRegex(plan, r"else\n\s+# workflow_dispatch .* always runs the complete suite\.\n"
+        self.assertRegex(plan, r"else\n\s+# Any other workflow_dispatch .* runs the complete suite\.\n"
                                r"\s+echo \"ref=\" >> \"\$GITHUB_OUTPUT\"\n\s+echo \"force=1\"")
         on = self._text("e2e-gate.yml").split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
         self.assertEqual(re.findall(r"^  ([a-z_]+):", on, re.MULTILINE), ["pull_request", "workflow_dispatch"])

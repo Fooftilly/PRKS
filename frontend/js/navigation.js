@@ -189,10 +189,7 @@
     function prksSidebarHrefForRoute(route, originRoute) {
         if (!route || route.name === 'unknown') return null;
         if (route.name === 'work') {
-            if (originRoute && prksIsRecognizedRoute(originRoute) && originRoute.name !== 'work') {
-                return prksSidebarHrefForRoute(originRoute, null);
-            }
-            return '#/folders';
+            return originRoute ? prksSidebarHrefForRoute(prksParseRoute(originRoute.hash), null) : null;
         }
         if (route.name === 'search') return null;
         if (route.name === 'progress') return route.canonicalHash;
@@ -205,7 +202,6 @@
 
     const PRKS_NAV_PEOPLE_EXPANDED_KEY = 'prks.nav.peopleExpanded';
     const PRKS_NAV_PROGRESS_EXPANDED_KEY = 'prks.nav.progressExpanded';
-    const PRKS_NAV_RESEARCH_EXPANDED_KEY = 'prks.nav.researchExpanded';
 
     const PRKS_NAV_DISCLOSURES = {
         people: {
@@ -215,10 +211,6 @@
         progress: {
             listId: 'prks-nav-progress-children',
             prefKey: PRKS_NAV_PROGRESS_EXPANDED_KEY,
-        },
-        research: {
-            listId: 'prks-nav-research-children',
-            prefKey: PRKS_NAV_RESEARCH_EXPANDED_KEY,
         },
     };
 
@@ -260,23 +252,9 @@
         return !!(route && route.name === 'progress');
     }
 
-    function prksResearchRouteForcesOpen(route) {
-        return !!(
-            route &&
-            (route.name === 'concepts' ||
-                route.name === 'concept-detail' ||
-                route.name === 'positions' ||
-                route.name === 'position-detail' ||
-                route.name === 'arguments' ||
-                route.name === 'argument-detail' ||
-                route.name === 'research-graph')
-        );
-    }
-
     function prksNavFamilyForcesOpen(which, route) {
         if (which === 'people') return prksPeopleRouteForcesOpen(route);
         if (which === 'progress') return prksProgressRouteForcesOpen(route);
-        if (which === 'research') return prksResearchRouteForcesOpen(route);
         return false;
     }
 
@@ -317,7 +295,8 @@
      * marker. Called only for the Main TabContext.
      */
     function prksSyncSidebarActive(route) {
-        const origin = prksReadOriginForRoute(route);
+        const main = typeof root.prksGetMainTabContext === 'function' ? root.prksGetMainTabContext() : null;
+        const origin = prksReadOriginForRoute(route, main);
         const href = prksSidebarHrefForRoute(route, origin);
         let progressStatus = null;
         if (route && route.name === 'progress' && route.params && route.params.status) {
@@ -347,6 +326,29 @@
     function prksSetScrollTops(ctx, tops) {
         prksRouteScrollBoxes(ctx).forEach(function (box, index) {
             if (box) box.scrollTop = tops[index];
+        });
+    }
+
+    /**
+     * The user can type while a page loads, and can scroll the page that a refresh keeps. That wins over the
+     * saved place. A list that got shorter also scrolls its box, to its end. That is not the place of the user.
+     */
+    function prksFollowPlace(ctx) {
+        const reading = ctx.placeReading = new AbortController();
+        ctx.registerCleanup(function () { reading.abort(); });
+        const typed = ctx.typedFields = new WeakSet();
+        ctx.root.addEventListener('input', function (event) { typed.add(event.target); }, { signal: reading.signal });
+        const place = ctx.refreshed && ctx.navigation.routeStates.get(ctx.visit);
+        if (!place) return;
+        prksRouteScrollBoxes(ctx).forEach(function (box, index) {
+            if (box) box.addEventListener('scroll', function () {
+                // Tabs share the outer box.
+                if (!ctx.mounted) return;
+                const end = box.scrollHeight - box.clientHeight;
+                if (end < place.tops[index] && box.scrollTop >= end - 1) return;
+                place.tops[index] = box.scrollTop;
+                place.drawn = prksWorkListsOf(ctx).reduce(function (most, list) { return Math.max(most, list.drawn()); }, place.drawn);
+            }, { passive: true, signal: reading.signal });
         });
     }
 
@@ -430,6 +432,7 @@
             saved = store.states[key];
         }
         if (ctx) ctx.awaitedPlace = '';
+        if (ctx && ctx.placeReading) ctx.placeReading.abort();
         if (!saved || typeof saved !== 'object') {
             prksStartFreshList(ctx);
             return null;
@@ -437,14 +440,24 @@
         const tops = saved.tops;
         if (!Array.isArray(tops) || !tops.every(Number.isFinite)) return null;
         if (!ctx || !ctx.refreshed) prksRestorePageTab(ctx, saved.tab);
+        else if (prksPageTab(ctx) !== saved.tab) tops[0] = (prksRouteScrollBoxes(ctx)[0] || { scrollTop: 0 }).scrollTop;
         prksRestorePageFilters(ctx, saved.filters);
+        // The opened file can have a new place in the list, after the files drawn before.
+        const opened = ctx && ctx.routeArrival && ctx.routeArrival.back ? ctx.routeArrival.work : '';
+        const draw = function (list) {
+            list.draw(saved.drawn);
+            if (opened) list.drawFile(opened);
+        };
         // After Vue has applied the filter text, which starts a list at its first files.
         if (saved.drawn) {
             void Promise.resolve().then(function () {
                 const lists = prksWorkListsOf(ctx);
-                lists.forEach(function (list) { list.draw(saved.drawn); });
-                if (!lists.length) prksAwaitListPlace(ctx, key, generation, saved);
+                lists.forEach(draw);
+                if (!lists.length) prksAwaitListPlace(ctx, key, generation, saved, draw);
             });
+        }
+        if (ctx && ctx.root && ctx.root.querySelector && ctx.root.querySelector('[data-prks-rows-loading]')) {
+            prksAwaitRows(ctx, key, generation, tops);
         }
         prksSetScrollTops(ctx, tops);
         if (typeof root.requestAnimationFrame === 'function') {
@@ -458,13 +471,13 @@
     }
 
     /** The files of the page still load. Their list goes to the saved place once it is there. */
-    function prksAwaitListPlace(ctx, key, generation, saved) {
+    function prksAwaitListPlace(ctx, key, generation, saved, draw) {
         if (typeof root.prksOnWorkList !== 'function' || !ctx.root || !ctx.isCurrent(generation)) return;
         ctx.awaitedPlace = key;
         root.prksOnWorkList(ctx.root, function (list) {
             if (!ctx.isCurrent(generation)) return;
             ctx.awaitedPlace = '';
-            list.draw(saved.drawn);
+            draw(list);
             root.requestAnimationFrame(function () {
                 if (!ctx.isCurrent(generation)) return;
                 prksRouteScrollBoxes(ctx).forEach(function (box, index) {
@@ -475,11 +488,22 @@
         });
     }
 
-    /** One folder follows another in the same boxes, which keep the scroll place of the first. */
+    /** The rows of the page still load. The page goes to the saved place once they are there. */
+    function prksAwaitRows(ctx, key, generation, tops) {
+        ctx.awaitedPlace = key;
+        ctx.root.addEventListener('prks-rows-ready', function () {
+            if (!ctx.isCurrent(generation)) return;
+            ctx.awaitedPlace = '';
+            prksSetScrollTops(ctx, tops);
+            prksFocusRouteArrival(ctx, generation);
+        }, { once: true });
+    }
+
+    /** One folder or person follows another in the same boxes, which keep the scroll place of the first. */
     function prksStartFreshList(ctx) {
         if (!ctx || !ctx.freshArrival) return;
         const boxes = prksRouteScrollBoxes(ctx);
-        if (boxes[0]) boxes.forEach(function (box) { if (box) box.scrollTop = 0; });
+        if (boxes[0] || ctx.sameKind) boxes.forEach(function (box) { if (box) box.scrollTop = 0; });
     }
 
     function prksRestorePageTab(ctx, tab) {
@@ -490,8 +514,9 @@
     function prksRestorePageFilters(ctx, values) {
         if (!values) return;
         prksPageFilterFields(ctx).forEach(function (field, index) {
-            // The user already types in a field with the focus.
-            if (values[index] == null || field.value === values[index] || field === document.activeElement) return;
+            // A field that a refresh kept can have newer text.
+            if (values[index] == null || field.value === values[index] || (ctx.typedFields && ctx.typedFields.has(field)) ||
+                (ctx.keptFilters && ctx.keptFilters.has(field))) return;
             field.value = values[index];
             field.dispatchEvent(new Event('input', { bubbles: true }));
             // A filter that waits for the end of typing applies at once, so that the page has its height again.
@@ -512,10 +537,12 @@
     function prksNoteRouteArrival(ctx, prevRoute, route, options) {
         ctx.routeArrival = null;
         ctx.freshArrival = false;
+        ctx.sameKind = !!prevRoute && prevRoute.name === route.name;
         ctx.visit = prksVisitKey(ctx, route.canonicalHash);
         const opts = options || {};
         // A refresh keeps the page, and the user can choose another tab while it runs.
         ctx.refreshed = !!prevRoute && prevRoute.canonicalHash === route.canonicalHash && !opts.workspaceSwitch;
+        ctx.keptFilters = ctx.refreshed ? new WeakSet(prksPageFilterFields(ctx)) : null;
         if (opts.internalRefresh || opts.workspaceSwitch) return;
         const backLink = ctx.backLinkTarget === route.canonicalHash;
         const back = !!opts.fromPopstate || backLink;
@@ -535,6 +562,7 @@
         if (!back && focused && ctx.root && ctx.root.contains(focused)) ctx.openedLinks.set(from, prksLinkPlace(focused));
         ctx.routeArrival = {
             from: from,
+            work: prevRoute.name === 'work' ? prevRoute.params.workId : '',
             opened: ctx.openedLinks.get(prksRoutePage(route)),
             back: back,
             focused: focused,
@@ -1086,6 +1114,7 @@
         prksCaptureCurrentRouteState: prksCaptureCurrentRouteState,
         prksRestoreRouteState: prksRestoreRouteState,
         prksNoteRouteArrival: prksNoteRouteArrival,
+        prksFollowPlace: prksFollowPlace,
         prksNoteBackLink: prksNoteBackLink,
         prksRememberOrigin: prksRememberOrigin,
         prksReadOriginForRoute: prksReadOriginForRoute,

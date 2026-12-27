@@ -129,7 +129,7 @@ function stopAnimations(): void {
   }
 }
 @media (max-width: 900px), (any-pointer: coarse) {
-  .prks-picture-state__actions > :slotted(*),
+  .prks-picture-state__actions > :deep(*),
   .prks-picture-state__stop {
     min-height: 44px;
   }

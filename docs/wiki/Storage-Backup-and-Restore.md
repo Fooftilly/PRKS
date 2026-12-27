@@ -14,7 +14,7 @@ For the full path/environment-variable reference, see [Configuration and Operati
 
 ## Backup and restore
 
-Use **Settings → Backup → Download backup**. That is the supported way to preserve a PRKS library.
+Use **Settings → Backup → Download backup**. That is the supported way to preserve a PRKS library. The file is named after the Library and your local time, such as `PRKS Library 2026-12-26 2048.prks-backup`, and restore accepts any file name. The page shows when the last backup was made and by whom. A backup counts from the moment it is made: PRKS cannot see whether your browser saved the file.
 
 PRKS refuses the download of an archive it made 24 hours after it made it. The worker deletes the file at its next maintenance pass after that time: at most once a minute, after the job it runs ends. So the data root does not keep full copies of the Library for longer than that. Download the archive in that time, or make a new backup.
 
@@ -32,7 +32,7 @@ It does **not** include thumbnails, the derived search and research-reference ro
 
 Do not open the archive's CSV files in a spreadsheet program. They keep each value exactly as stored, so a value that starts with `=`, `+`, `-` or `@` can run as a formula there.
 
-Restore uploads the archive, verifies its structure, hashes, and schema compatibility, and stages its rows and objects, then asks you to type `RESTORE` before replacing the current Library. A malformed or corrupt backup cannot change live data. The replacement is one database transaction: if restore stops before it commits, the previous Library stays as it was.
+Restore uploads the archive, verifies its structure, hashes, and schema compatibility, and stages its rows and objects. It then shows the current Library beside the backup, offers a backup of the current Library, and asks you to type `RESTORE` before replacing it. After the restore a message names the date and the contents of the backup. A malformed or corrupt backup cannot change live data. The replacement is one database transaction: if restore stops before it commits, the previous Library stays as it was.
 
 A backup reads one database snapshot and never blocks ordinary edits; objects that snapshot names are kept until the backup has copied them. During a restore the Library is in maintenance: requests to it are answered 503 `MAINTENANCE` until the replacement commits. The commit advances the Library epoch, so a client still holding the old epoch is answered 409 and must reload.
 

@@ -37,12 +37,14 @@ from typing import TYPE_CHECKING, Any, Optional
 from urllib.parse import parse_qs, unquote
 
 from backend.api.pdfs import PDF_RANGE_REPLIES, RANGE
+from backend.api_contract.boundary import parse_request
 from backend.api_contract.operation import BINARY, PDF, Header, Operation, Param, Reply, body, error, ok
 from backend.api_contract.processing_items import (
     ProcessingImportRequest,
     ProcessingImportResults,
     ProcessingItem,
     ProcessingItemImported,
+    ProcessingItemImportRequest,
     ProcessingItemPage,
     ProcessingItemRefusal,
     ProcessingItemUpdateRequest,
@@ -276,23 +278,16 @@ def import_one(req: Request) -> Response:
     from backend.domain.objects.lifecycle import ObjectMissing
     from backend.domain.processing import commands, imports, items
 
-    folder_id = req.data.get("target_folder_id")
-    if folder_id is not None and not isinstance(folder_id, str):
-        return _invalid(req, "target_folder_id must be a string.")
-    person_ids = req.data.get("person_ids", [])
-    if not isinstance(person_ids, list) or not all(isinstance(one, str) for one in person_ids):
-        return _invalid(req, "person_ids must be an array of Person ids.")
-    tag_ids = req.data.get("tag_ids", [])
-    if not isinstance(tag_ids, list) or not all(isinstance(one, str) for one in tag_ids):
-        return _invalid(req, "tag_ids must be an array of Tag ids.")
-    into = req.data.get("work_id")
-    if into is not None and not isinstance(into, str):
-        return _invalid(req, "work_id must be a string.")
-    revision = req.data.get("revision")
-    if revision is not None and (isinstance(revision, bool) or not isinstance(revision, int) or revision < 0):
-        return _invalid(req, "revision must be a non-negative integer.")
-    chosen = imports.Chosen(revision, None if folder_id is None else folder_id.strip(), tuple(person_ids),
-                            tuple(tag_ids), into)
+    wanted, _refusal = parse_request(ProcessingItemImportRequest, req.data)
+    if wanted is None:
+        return _invalid(req, "The import request is not valid.")
+    folder_id = wanted.target_folder_id
+    chosen = imports.Chosen(
+        wanted.revision, None if folder_id is None else folder_id.strip(), tuple(wanted.person_ids),
+        tuple(wanted.tag_ids), tuple(
+            imports.NewPerson(one.first_name.strip(), one.last_name.strip(), tuple(
+                imports.NewCredit(credit.position, credit.role_type, credit.credit_name) for credit in one.credits))
+            for one in wanted.new_people), wanted.work_id)
     library = _library(req)
     try:
         done = commands.import_one(library.database, req.ctx, _storage(library), _item_id(req), chosen)
@@ -417,17 +412,6 @@ ROUTES = (
                        "another Work got (PROCESSING_ITEM_IMPORTED), a "
                        "draft changed since the named revision (REVISION_CONFLICT), or missing bytes "
                        "(PROCESSING_OBJECT_MISSING).")},
-        request=body({"type": "object", "properties": {"target_folder_id": {
-            "type": "string", "description": "File the Work in this Folder (\"\": Uncategorized) instead of "
-            "the draft's target; refused when the Folder is gone."}, "person_ids": {
-            "type": "array", "items": {"type": "string"}, "description": "People the draft's roles must "
-            "still credit; refused when a Person was deleted."}, "tag_ids": {
-            "type": "array", "items": {"type": "string"}, "description": "Tags the draft must still link; "
-            "refused when a Tag was deleted."}, "revision": {
-            "type": "integer", "minimum": 0, "description": "The draft revision the caller wrote; refused "
-            "when the draft changed since, also for an item imported from another revision."}, "work_id": {
-            "type": "string", "description": "Give the file to this Work, which has none, instead of making a "
-            "new Work. Its details stay and the draft is dropped."}}},
-            "A JSON object; may be left out.", required=False),
+        request=body(ProcessingItemImportRequest, "A JSON object; may be left out.", required=False),
         description="A retry of a finished import answers with the same Work and creates nothing.")),
 )

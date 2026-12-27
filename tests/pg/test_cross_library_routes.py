@@ -437,6 +437,7 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     **_state("saved-views", "view_id", "view", ""),
     "PATCH /api/saved-views/{view_id}": Case(path={"view_id": "@view"}, body={"base_revision": 0, "name": "Edited"}),
     "DELETE /api/saved-views/{view_id}": Case(path={"view_id": "@view"}),
+    "GET /api/works": Case(query={"projection": "browse", "ids": "@work"}, shows="@work"),
     "GET /api/projects/references": Case(query={"type": "person", "id": "@link.person"}, shows="@link.project"),
     **_state("projects", "project_id", "project", ""),
     "PATCH /api/projects/{project_id}": Case(path={"project_id": "@project"},
@@ -554,6 +555,7 @@ NOT_LIBRARY_INPUTS: dict[str, dict[str, str]] = {
         "query.kind": "the record kind, argument or stance",
         "query.people": "a flag",
         "query.any": "a flag",
+        "query.utc_offset": "the browser's time zone",
         "query.role_type": "the role vocabulary",
         "query.order_index": "a position in the Work's credits",
         "body.targets[].verdict_id": "a key of the global seed prks.argument_verdicts",
@@ -627,6 +629,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     },
     "GET /api/passages/{passage_id}": {"path.passage_id": (404, "not_found")},
     "GET /api/projects/references": {"query.id": (200, None)},
+    "GET /api/works": {"query.ids": (200, None)},
     "GET /api/projects/{project_id}": {"path.project_id": (404, "not_found")},
     "PATCH /api/passages/{passage_id}": {"path.passage_id": (404, "not_found")},
     "PATCH /api/projects/{project_id}": {"path.project_id": (404, "not_found")},
@@ -868,7 +871,7 @@ LISTS: dict[str, tuple[str, ...]] = {
     "/api/arguments": ("", "?kind=argument"), "/api/positions": ("",), "/api/research-graph": ("", "?people=1"),
     "/api/saved-views": ("",), "/api/search": ("?q=Xlib", "?q=Xlib&any=1"), "/api/citation-styles": ("",),
     "/api/processing-items": ("", "?limit=500"), "/api/projects": ("",), "/api/projects/graph": ("",),
-    "/api/members": ("",),
+    "/api/members": ("",), "/api/backups": ("",),
 }
 # This test's servers run no job worker and no readiness probe: those routes answer so.
 _UNSERVED = {"/api/diagnostics/jobs": 404, "/readyz": 503}

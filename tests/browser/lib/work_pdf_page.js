@@ -171,7 +171,7 @@ function stubViewer(options, items) {
     viewer.commit = (kind, id, before) => viewer.listeners.forEach((fn) => fn({
         committed: true, kind, annotationId: id, annotation: clone(objects.get(id) || before),
     }));
-    for (const name of VIEWER_COMMANDS) viewer[name] = (...args) => { viewer.commands.push([name, ...args].join(' ')); };
+    for (const name of VIEWER_COMMANDS) viewer[name] = (...args) => { viewer.commands.push([name, ...args.map((arg) => (typeof arg === 'object' ? JSON.stringify(arg) : arg))].join(' ')); };
     return viewer;
 }
 

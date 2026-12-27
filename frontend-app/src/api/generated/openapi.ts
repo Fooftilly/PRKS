@@ -446,6 +446,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/backups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the last backup and what a restore would replace */
+        get: operations["backupOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/backups/download": {
         parameters: {
             query?: never;
@@ -3592,14 +3609,14 @@ export interface components {
              */
             phase: "failed";
         };
+        /** @description ``GET /api/backups``: the last backup, and what a restore would replace. */
+        BackupOverview: {
+            last_backup: components["schemas"]["LastBackup"] | null;
+            library: components["schemas"]["LibraryContents"];
+        };
         /** @description One NDJSON line of ``POST /api/backups/progress``; ``ready`` or ``failed`` is the last. */
         BackupProgressLine: components["schemas"]["BackupWorking"] | components["schemas"]["BackupReady"] | components["schemas"]["BackupFailed"];
         BackupReady: {
-            /**
-             * Filename
-             * @description The archive's file name.
-             */
-            filename: string;
             /** Percent */
             percent: number;
             /**
@@ -4694,11 +4711,23 @@ export interface components {
              * @description The entry's place in the file, from 1.
              */
             number: number;
+            /** @description A Work that is probably this entry. The entry can still be imported. */
+            probable: components["schemas"]["ImportProbableWork"] | null;
+            /**
+             * Probable Of Entry
+             * @description An earlier entry that is probably the same. The entry can still be imported.
+             */
+            probable_of_entry: number | null;
             /**
              * Skipped
              * @description The file's fields PRKS does not import.
              */
             skipped: string[];
+            /**
+             * Unknown Codes
+             * @description The LaTeX commands PRKS does not know, kept in the fields as written.
+             */
+            unknown_codes: string[];
         };
         /** @description An entry that cannot be imported, or text outside any entry (``number`` null). */
         ImportEntryError: {
@@ -4734,6 +4763,13 @@ export interface components {
              * @description The file's text, at most 5 MiB of characters and 500 entries.
              */
             text: string;
+        };
+        /** @description The Work of this Library with an entry's title, year and first author. */
+        ImportProbableWork: {
+            /** Title */
+            title: string;
+            /** Work Id */
+            work_id: string;
         };
         /** @description The previewed file again, with the entry numbers to create. */
         ImportRequest: {
@@ -4806,6 +4842,31 @@ export interface components {
             retried: number;
             /** Succeeded */
             succeeded: number;
+        };
+        LastBackup: {
+            /** Created At */
+            created_at: string;
+            /**
+             * Created By
+             * @description Display name of who asked for it. null: the host operator, or an account that is gone.
+             */
+            created_by: string | null;
+        };
+        /** @description The counts of ``StagedSummary`` for the Library as it is now. */
+        LibraryContents: {
+            /** Annotations */
+            annotations: number;
+            /**
+             * Changed At
+             * @description The newest date of a stored record. A deletion does not move it. null: no records.
+             */
+            changed_at: string | null;
+            /** Pdf Files */
+            pdf_files: number;
+            /** Persons */
+            persons: number;
+            /** Works */
+            works: number;
         };
         /** @description ``POST /api/projects/{id}/links``. Without ``question_id`` the role is ``related``. */
         LinkCreateRequest: {
@@ -4890,17 +4951,22 @@ export interface components {
              * @description The credit name, else the canonical name.
              */
             display_name: string;
+            /**
+             * First Name
+             * @description The Person's first name; empty when none.
+             */
+            first_name: string;
+            /**
+             * Last Name
+             * @description The Person's last name: what a list by author sorts first.
+             */
+            last_name: string;
             /** Order Index */
             order_index: number;
             /** Person Id */
             person_id: string;
             /** Role Type */
             role_type: string;
-            /**
-             * Sort Name
-             * @description The Person's last and first name: what a list by author sorts.
-             */
-            sort_name: string;
         };
         /** @description The record a link names, with its current label. The record is never copied. */
         LinkTarget: {
@@ -7042,6 +7108,45 @@ export interface components {
             /** Work Id */
             work_id: string;
         };
+        /** @description POST /api/processing-items/{id}/import: what a form chose. The body may be left out. */
+        ProcessingItemImportRequest: {
+            /**
+             * New People
+             * @description People to create and credit in the transaction that creates the Work. A refused import creates none.
+             * @default []
+             */
+            new_people?: components["schemas"]["ProcessingNewPerson"][];
+            /**
+             * Person Ids
+             * @description People the draft's roles must still credit; refused when a Person was deleted.
+             * @default []
+             */
+            person_ids?: string[];
+            /**
+             * Revision
+             * @description The draft revision the caller wrote; refused when the draft changed since, also for an item imported from another revision.
+             * @default null
+             */
+            revision?: number | null;
+            /**
+             * Tag Ids
+             * @description Tags the draft must still link; refused when a Tag was deleted.
+             * @default []
+             */
+            tag_ids?: string[];
+            /**
+             * Target Folder Id
+             * @description File the Work in this Folder ("": Uncategorized) instead of the draft's target; refused when the Folder is gone.
+             * @default null
+             */
+            target_folder_id?: string | null;
+            /**
+             * Work Id
+             * @description Give the file to this Work, which has none, instead of making a new Work. Its details stay and the draft is dropped.
+             * @default null
+             */
+            work_id?: string | null;
+        };
         /** @description GET /api/processing-items: one page of ``ready`` items, oldest upload first. */
         ProcessingItemPage: {
             /** Items */
@@ -7256,6 +7361,35 @@ export interface components {
             created: boolean;
             duplicates: components["schemas"]["ProcessingDuplicates"];
             item: components["schemas"]["ProcessingItem"];
+        };
+        ProcessingNewCredit: {
+            /**
+             * Credit Name
+             * @description The name as credited on the Work; empty when none.
+             * @default
+             */
+            credit_name?: string;
+            /**
+             * Position
+             * @description Its place among all credits of the Work, those of the draft included.
+             */
+            position: number;
+            /** Role Type */
+            role_type: string;
+        };
+        ProcessingNewPerson: {
+            /** Credits */
+            credits: components["schemas"]["ProcessingNewCredit"][];
+            /**
+             * First Name
+             * @default
+             */
+            first_name?: string;
+            /**
+             * Last Name
+             * @default
+             */
+            last_name?: string;
         };
         /** @description ``POST /api/projects``. Omitted text is empty; the state defaults to ``active``. */
         ProjectCreateRequest: {
@@ -7793,6 +7927,11 @@ export interface components {
         };
         RecoveryCodes: {
             /**
+             * Login
+             * @description The user's login, for the copy of the codes that the user saves.
+             */
+            login: string;
+            /**
              * Recovery Codes
              * @description The new codes, shown once; every earlier code no longer works.
              */
@@ -8087,6 +8226,11 @@ export interface components {
             display_name: string;
             /** Id */
             id: string;
+            /**
+             * Login
+             * @description What the user signs in with.
+             */
+            login: string;
         };
         SetRoleRequest: {
             /**
@@ -8929,6 +9073,11 @@ export interface components {
             merged_from?: string;
             /** Pages */
             pages: string | null;
+            /**
+             * Pdf Without Text
+             * @description True when PRKS read the managed PDF and found no text, as in a scan; false until it was read.
+             */
+            pdf_without_text: boolean;
             /** Playlist Id */
             playlist_id: string | null;
             /** Playlist Title */
@@ -9585,6 +9734,7 @@ export type ArgumentUsage = components['schemas']['ArgumentUsage'];
 export type AssetPages = components['schemas']['AssetPages'];
 export type AssignedTag = components['schemas']['AssignedTag'];
 export type BackupFailed = components['schemas']['BackupFailed'];
+export type BackupOverview = components['schemas']['BackupOverview'];
 export type BackupProgressLine = components['schemas']['BackupProgressLine'];
 export type BackupReady = components['schemas']['BackupReady'];
 export type BackupRefusal = components['schemas']['BackupRefusal'];
@@ -9661,12 +9811,15 @@ export type ImportEntry = components['schemas']['ImportEntry'];
 export type ImportEntryError = components['schemas']['ImportEntryError'];
 export type ImportPreview = components['schemas']['ImportPreview'];
 export type ImportPreviewRequest = components['schemas']['ImportPreviewRequest'];
+export type ImportProbableWork = components['schemas']['ImportProbableWork'];
 export type ImportRequest = components['schemas']['ImportRequest'];
 export type ImportResult = components['schemas']['ImportResult'];
 export type InitialRole = components['schemas']['InitialRole'];
 export type JobDiagnostics = components['schemas']['JobDiagnostics'];
 export type JobQueueDepth = components['schemas']['JobQueueDepth'];
 export type JobWorkerCounters = components['schemas']['JobWorkerCounters'];
+export type LastBackup = components['schemas']['LastBackup'];
+export type LibraryContents = components['schemas']['LibraryContents'];
 export type LinkCreateRequest = components['schemas']['LinkCreateRequest'];
 export type LinkedPassage = components['schemas']['LinkedPassage'];
 export type LinkedPerson = components['schemas']['LinkedPerson'];
@@ -9804,10 +9957,13 @@ export type ProcessingImportResults = components['schemas']['ProcessingImportRes
 export type ProcessingItem = components['schemas']['ProcessingItem'];
 export type ProcessingItemDraft = components['schemas']['ProcessingItemDraft'];
 export type ProcessingItemImported = components['schemas']['ProcessingItemImported'];
+export type ProcessingItemImportRequest = components['schemas']['ProcessingItemImportRequest'];
 export type ProcessingItemPage = components['schemas']['ProcessingItemPage'];
 export type ProcessingItemRefusal = components['schemas']['ProcessingItemRefusal'];
 export type ProcessingItemUpdateRequest = components['schemas']['ProcessingItemUpdateRequest'];
 export type ProcessingItemUploaded = components['schemas']['ProcessingItemUploaded'];
+export type ProcessingNewCredit = components['schemas']['ProcessingNewCredit'];
+export type ProcessingNewPerson = components['schemas']['ProcessingNewPerson'];
 export type ProjectCreateRequest = components['schemas']['ProjectCreateRequest'];
 export type ProjectDeleted = components['schemas']['ProjectDeleted'];
 export type ProjectDetail = components['schemas']['ProjectDetail'];
@@ -11709,11 +11865,36 @@ export interface operations {
             503: components["responses"]["Unavailable"];
         };
     };
+    backupOverview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The last backup and the Library's contents. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupOverview"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
     downloadBackup: {
         parameters: {
             query: {
                 /** @description The `ready` line's token. */
                 token: string;
+                /** @description Minutes from UTC of the time in the file name; UTC when left out. */
+                utc_offset?: number;
             };
             header?: never;
             path?: never;
@@ -15868,18 +16049,7 @@ export interface operations {
         /** @description A JSON object; may be left out. Left out, the request still sends Content-Type: application/json (else 415). */
         requestBody?: {
             content: {
-                "application/json": {
-                    /** @description People the draft's roles must still credit; refused when a Person was deleted. */
-                    person_ids?: string[];
-                    /** @description The draft revision the caller wrote; refused when the draft changed since, also for an item imported from another revision. */
-                    revision?: number;
-                    /** @description Tags the draft must still link; refused when a Tag was deleted. */
-                    tag_ids?: string[];
-                    /** @description File the Work in this Folder ("": Uncategorized) instead of the draft's target; refused when the Folder is gone. */
-                    target_folder_id?: string;
-                    /** @description Give the file to this Work, which has none, instead of making a new Work. Its details stay and the draft is dropped. */
-                    work_id?: string;
-                };
+                "application/json": components["schemas"]["ProcessingItemImportRequest"];
             };
         };
         responses: {
@@ -18301,6 +18471,8 @@ export interface operations {
     listWorks: {
         parameters: {
             query?: {
+                /** @description With ``browse``: up to 30 Work ids, separated by commas. Only those that exist, in the order named. */
+                ids?: string;
                 /** @description ``browse``: the compact card rows, by title. Left out: every summary, newest first. */
                 projection?: "browse";
             };
@@ -18332,6 +18504,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Too many ids. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
             };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];

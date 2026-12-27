@@ -286,7 +286,8 @@ def _person_extras(core: Mapping[str, Any]) -> dict[str, Any]:
             "canonical_name": canonical_name(c["person"]),
             "credit_name": _trim(c["credit_name"]),
             "display_name": display_name(c),
-            "sort_name": _trim(str(c["person"]["last_name"] or "") + " " + str(c["person"]["first_name"] or "")),
+            "first_name": _trim(c["person"]["first_name"]),
+            "last_name": _trim(c["person"]["last_name"]),
         } for c in credits],
     }
 

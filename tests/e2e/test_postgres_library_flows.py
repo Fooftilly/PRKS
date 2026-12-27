@@ -148,6 +148,10 @@ class RestoreRecoveryTests(unittest.TestCase):
         self.open_settings_backup(page)
         with page.expect_download(timeout=120000) as download_info:
             page.locator("#prks-backup-download-btn").click()
+        # The file is named after the Library and the time here, and the page says when it was made.
+        self.assertRegex(download_info.value.suggested_filename, r"^.*\S \d{4}-\d{2}-\d{2} \d{4}\.prks-backup$")
+        page.locator("#prks-backup-download-status", has_text="Your browser downloads it now").wait_for()
+        page.locator("#prks-backup-last", has_text="Last backup: ").wait_for()
         archive = os.path.join(server.storage_root, os.pardir, "downloaded.prks-backup")
         download_info.value.save_as(archive)
         self.assertGreater(os.path.getsize(archive), 0)
@@ -179,9 +183,30 @@ class RestoreRecoveryTests(unittest.TestCase):
         self.assertIn("Backup verified", page.locator("#prks-backup-restore-status").inner_text())
         page.locator("#prks-backup-restore-btn").click()
         page.locator("#prks-restore-confirm-modal:not(.hidden)").wait_for()
+        # Both libraries stand side by side, and what the restore undoes is named.
+        compared = page.locator("#prks-restore-compare dd")
+        compared.first.wait_for()
+        now, backup = compared.all_inner_texts()
+        self.assertIn("Last change: ", now)
+        self.assertIn("Made: ", backup)
+        self.assertEqual(now.split(". ")[0], backup.split(". ")[0], "the same records in both")
+        self.assertIn("Everything changed after ", page.locator("#prks-restore-loss").inner_text())
+        with page.expect_download(timeout=120000) as second:
+            page.locator("#prks-restore-backup-download-btn").click()
+        second.value.delete()
         page.locator("#prks-restore-confirm-input").fill("RESTORE")
         with page.expect_navigation(timeout=120000):
             page.locator("#prks-restore-confirm-submit:not([disabled])").click()
+
+        # The new page names the backup in a dialog, which a screen reader announces.
+        done = page.get_by_role("alertdialog", name="Library restored")
+        done.wait_for()
+        self.assertRegex(done.inner_text(), r"in the backup from .*\d{4}")
+        self.assertIn(backup.split(". ")[0], done.inner_text())
+        page.wait_for_function("() => document.activeElement?.id === 'prks-modal-confirm-ok'")
+        done.get_by_role("button", name="OK").click()
+        done.wait_for(state="hidden")
+        self.assertIsNone(page.evaluate("() => sessionStorage.getItem('prks.restoreResult.v1')"))
 
         # The reloaded page binds the restored Library's epoch.
         page.wait_for_function("() => !!window.prksSync && !!window.prksBrowserScope")
@@ -408,7 +433,7 @@ class ProcessingQueueTests(unittest.TestCase):
         for name in ("queue-two.pdf", "queue-three.pdf"):
             queued = self.review(page, name)
             expect(queued).to_contain_text("“%s”" % name.removesuffix(".pdf"))
-            queued.locator("[data-processing-select]").check()
+            page.locator(".processing-review__row", has_text=name).get_by_role("checkbox").check()
         page.locator("[data-processing-import-selected]").click()
         for title in ("queue-three", "queue-two"):
             page.locator("[data-processing-imported] a", has_text="Imported “%s”." % title).wait_for()
@@ -633,7 +658,7 @@ class WorkMergeRedirectTests(unittest.TestCase):
             return text.trim() !== '' && text.indexOf(t) !== -1;
         }""", arg=WORK_A_TITLE)
 
-    def test_a_merge_dialog_whose_tab_went_back_sends_nothing(self):
+    def test_a_merge_dialog_whose_tab_shows_another_work_sends_nothing(self):
         server, page, context = _start(self, seed_library)
         source, target = server.ids["work_b"], server.ids["work_a"]
         page.wait_for_function("() => typeof window.prksOpenWorkMerge === 'function'")
@@ -650,7 +675,7 @@ class WorkMergeRedirectTests(unittest.TestCase):
         sent = []
         page.on("request", lambda request: sent.append(request.url) if "/merge" in request.url else None)
 
-        page.evaluate("() => history.back()")
+        page.evaluate("id => { location.hash = '#/works/' + encodeURIComponent(id); }", target)
         page.wait_for_function("""id => {
             const ctx = prksGetFocusedTabContext();
             const work = ctx && ctx.getEntity('work');
@@ -846,6 +871,18 @@ class MetadataImportTests(unittest.TestCase):
 
         created.click()
         page.locator("#panel-content .card-title", has_text="A Fresh DNA Paper").wait_for()
+
+        page.evaluate("h => { prksNavigate(h); }", "#/processing-files")
+        page.locator("[data-citation-import-picker]").set_input_files(
+            {"name": "refs.bib", "mimeType": "text/plain", "buffer": self.BIB.encode()})
+        review.get_by_text("1 already in this Library, 1 probably, 1 new.", exact=True).wait_for()
+        again = review.locator('[data-citation-import-entry="2"]')
+        self.assertIn("Probably already in this Library: A Fresh DNA Paper", again.inner_text())
+        self.assertFalse(again.locator("input").is_checked())
+        self.assertTrue(again.locator("input").is_enabled())
+        review.get_by_label("Show only new entries").check()
+        self.assertEqual(review.locator("[data-citation-import-entry]").count(), 1)
+        review.get_by_role("button", name="Discard").click()
 
     def test_a_doi_lookup_is_reviewed_copied_and_saved(self):
         server, page, _context = _start(self, seed_library)

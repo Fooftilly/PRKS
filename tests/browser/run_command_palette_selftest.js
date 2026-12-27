@@ -530,6 +530,7 @@ runScript('frontend/js/work-selection.js');
 runScript('frontend/js/command-palette.js');
 
 const root = sandbox;
+root.prksWorkspaceCanReopenTab = () => false;
 root.prksNavigate = function (hash, opts) {
     navCalls.push({
         hash: String(hash || ''),
@@ -651,17 +652,26 @@ const newPerson = root.PRKS_PALETTE_COMMANDS.filter(function (c) {
 assert('people label beats keyword', root.prksPaletteScoreCommand(peopleCmd, 'people') > root.prksPaletteScoreCommand(newPerson, 'people'));
 const rankedNew = root.prksPaletteFilterCommands('new per', { scope: 'all' });
 assert('new per → New Person first', rankedNew[0] && rankedNew[0].id === 'new-person');
+assertEq('the full page title finds its command', ['research projects', 'research graph'].map(function (q) {
+    return (root.prksPaletteFilterCommands(q, { scope: 'all' })[0] || {}).id;
+}).join(' '), 'navigate-projects navigate-research-graph');
 
 root.prksOpenCommandPalette({ scope: 'all' });
 assert('open first active', root.prksCommandPaletteIsOpen() && root.prksCommandPaletteGetActiveIndex() === 0);
 const n0 = root.prksCommandPaletteGetResults().length;
+assertEq('before typing, every sidebar destination in sidebar order',
+    root.prksCommandPaletteGetResults().filter(function (r) { return r.group; }).map(function (r) { return r.hash; }).join(' '),
+    '#/recent #/progress?status=Not%20Started #/progress?status=Planned #/progress?status=In%20Progress ' +
+    '#/progress?status=Completed #/progress?status=Paused ' +
+    '#/processing-files #/projects #/concepts #/positions #/arguments #/graph ' +
+    '#/folders #/people #/playlists #/tags #/publishers #/types #/views');
 root.prksCommandPaletteHandleKey(keyEvent('ArrowDown'));
 assertEq('arrow down', root.prksCommandPaletteGetActiveIndex(), 1);
 root.prksCommandPaletteHandleKey(keyEvent('ArrowUp'));
 assertEq('arrow up', root.prksCommandPaletteGetActiveIndex(), 0);
 navCalls.length = 0;
 root.prksCommandPaletteExecuteActive();
-assert('enter navigates', navCalls.length === 1 && navCalls[0].hash === '#/folders');
+assert('enter navigates', navCalls.length === 1 && navCalls[0].hash === '#/recent');
 assert('enter closes', !root.prksCommandPaletteIsOpen());
 assert('navigate not replace', navCalls[0].replace !== true);
 
@@ -1025,8 +1035,20 @@ Promise.resolve()
         root.prksCommandPaletteSetQuery('STRASSE');
         await new Promise(function (r) { setTimeout(r, 0); });
         assertEq('a name matches a query that folds to it', ids()[0], 'open-person-P-SS');
-        root.fetchPersons = persons;
         root.prksCloseCommandPalette();
+        root.fetchPersons = function () {
+            return Promise.resolve([1, 2, 3, 4].map(function (n) {
+                return { id: 'P-S' + n, first_name: 'Skola', last_name: '' };
+            }).concat([{ id: 'P-SH', first_name: 'Škola', last_name: '' }]));
+        };
+        for (const [query, first] of [['škola', 'open-person-P-SH'], ['skola', 'open-person-P-S1']]) {
+            root.prksOpenCommandPalette();
+            root.prksCommandPaletteSetQuery(query);
+            await new Promise(function (r) { setTimeout(r, 0); });
+            assertEq('the name spelled as in "' + query + '" leads', ids()[0], first);
+            root.prksCloseCommandPalette();
+        }
+        root.fetchPersons = persons;
         delete root.fetchConcepts;
         root.prksOpenCommandPalette();
         root.prksCommandPaletteSetQuery('adorno');

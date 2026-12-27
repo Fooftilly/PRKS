@@ -233,6 +233,16 @@ describe('projectWorkPanelRead', () => {
     expect(next.display.statusIcon).toBe('')
   })
 
+  it('names a scan without text, and keeps the answer when the metadata changes', () => {
+    const read = (work: Record<string, unknown>) => projectWorkPanelRead({
+      ownerTabId: 'main', ownerGeneration: 1, workId: 'w1', work: { ...server, ...work }, effectiveWork: { ...server, ...work }, tags: [], sourceKind: 'pdf',
+    })
+    expect(read({}).editor.pdfWithoutText).toBe(false)
+    const scan = read({ pdf_without_text: true })
+    expect(scan.editor.pdfWithoutText).toBe(true)
+    expect(refreshWorkPanelDisplay(scan, { effectiveWork: { ...server, year: '2001' } }).editor.pdfWithoutText).toBe(true)
+  })
+
   it('lists author, thumbnail page, and a non-PDF source url without calling the card empty', () => {
     const model = projectWorkPanelRead({
       ownerTabId: 'main',

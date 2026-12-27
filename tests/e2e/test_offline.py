@@ -773,6 +773,8 @@ class OfflineFoundationTests(unittest.TestCase):
 
         _wait_sw_active(page)
         _open_work_from_home(page, WORK_A_TITLE)
+        # The reader's files must arrive before the page goes offline.
+        _wait_pdf_viewer(page)
         _wait_entity_cached(page, "work", work_a)
         folder_id = page.evaluate(
             """async (workId) => {

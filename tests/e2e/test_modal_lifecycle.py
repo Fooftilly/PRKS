@@ -6,7 +6,7 @@ import os
 import unittest
 from urllib.parse import urlparse
 
-from tests.e2e.fixtures import PERSON_DISPLAY, seed_library, seed_person_profile_draft_library
+from tests.e2e.fixtures import PERSON_DISPLAY, WORK_A_TITLE, seed_library, seed_person_profile_draft_library
 from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
 from tests.e2e.test_app import _open_details_drawer_if_tiled, _open_work_from_home
 
@@ -62,6 +62,7 @@ class ModalLifecycleTests(unittest.TestCase):
         server = AppServer(seed_fn=seed_library)
         self.addCleanup(server.stop_later)
         server.start()
+        self.ids = server.ids
         page, context, collector = open_app_page(_BROWSER, server.origin)
         self.addCleanup(context.close)
         self.addCleanup(collector.assert_clean)
@@ -158,6 +159,7 @@ class ModalLifecycleTests(unittest.TestCase):
             size = page.locator(selector).evaluate("el => Math.min(el.offsetWidth, el.offsetHeight)")
             self.assertGreaterEqual(size, 44, selector)
         page.locator("#folder-description").press("Tab")
+        page.keyboard.press("Tab")
         # Leave room for the complete focus outline, including below the last control.
         self.assertTrue(page.locator("#save-folder-btn").evaluate("""button => {
             const style = getComputedStyle(button);
@@ -236,7 +238,7 @@ class ModalLifecycleTests(unittest.TestCase):
         ):
             with self.subTest(dialog=modal_id):
                 modal = page.locator("#" + modal_id)
-                scrollport = modal.locator(".modal-body") if modal_id == "person-modal" else modal
+                scrollport = modal.locator(".modal-body")
                 page.evaluate("id => { window.openModal(id); }", modal_id)
                 _wait_baseline(page, modal_id)
                 scrollport.evaluate("el => { el.scrollTop = el.scrollHeight; }")
@@ -363,6 +365,30 @@ class ModalLifecycleTests(unittest.TestCase):
                 bar.evaluate("el => el.getBoundingClientRect().top") + 0.5,
                 presses,
             )
+
+    def test_the_footer_of_a_create_dialog_stays_visible_in_a_short_window(self):
+        page = self._start()
+        page.set_viewport_size({"width": 700, "height": 340})
+        for modal, save in (
+            ("folder-modal", "Create Folder"),
+            ("group-modal", "Create Group"),
+            ("playlist-modal", "Create Playlist"),
+            ("saved-view-modal", "Save View"),
+        ):
+            with self.subTest(modal=modal):
+                page.evaluate("id => { window.openModal(id); }", modal)
+                _wait_baseline(page, modal)
+                dialog = page.locator("#" + modal)
+                dialog.evaluate("el => Promise.all(el.getAnimations().map((a) => a.finished))")
+                body = dialog.locator(".modal-body")
+                for top in (0, 10_000):
+                    body.evaluate("(el, top) => { el.scrollTop = top; }", top)
+                    box = dialog.get_by_role("button", name=save, exact=True).bounding_box()
+                    self.assertLessEqual(box["y"] + box["height"], 340)
+                self.assertEqual(dialog.evaluate("el => el.scrollHeight - el.clientHeight"), 0)
+                self.assertGreater(body.evaluate("el => el.scrollTop"), 0)
+                page.evaluate("() => { window.closeModals(); }")
+                dialog.wait_for(state="hidden")
 
     def test_link_person_from_a_person_shows_the_focused_file_field_in_a_short_window(self):
         server = AppServer(seed_fn=seed_person_profile_draft_library)
@@ -498,6 +524,34 @@ class ModalLifecycleTests(unittest.TestCase):
         self.assertEqual(page.locator("#person-birth-date-error").count(), 0)
         page.keyboard.press("Escape")
         page.locator("#person-modal").wait_for(state="hidden")
+
+    def test_the_create_menu_makes_an_argument_beside_an_open_work(self):
+        from playwright.sync_api import expect
+
+        page = self._start()
+        _open_work_from_home(page, WORK_A_TITLE)
+        tabs = page.locator("#prks-workspace-tabs [role='tab']")
+        before = tabs.count()
+        work_hash = page.evaluate("() => location.hash")
+        self._open_menu_action(page, "new-argument")
+        name = page.get_by_role("textbox", name="Name")
+        page.locator("#prks-modal-confirm-ok").click()
+        expect(page.locator("#prks-modal-confirm")).to_contain_text("Name is required.")
+        name.fill("Alienation is structural")
+        page.keyboard.press("Escape")
+        page.locator("#prks-modal-unsaved-confirm-cancel").click()
+        expect(name).to_have_value("Alienation is structural")
+        name.press("Enter")
+        # The form is open for the content, and what is typed at once is kept.
+        expect(page.locator("#prks-arg-text")).to_be_focused()
+        page.keyboard.type("A first draft.")
+        wait_for_async(page, "() => prksSync.store.listOperations().then(rows => rows.length === 0)")
+        expect(page.locator("#prks-arg-text")).to_have_value("A first draft.")
+        page.locator("#prks-arg-form button[type=submit]").click()
+        expect(page.locator("[data-prks-argument-detail-view]")).to_contain_text("A first draft.")
+        self.assertEqual(tabs.count(), before + 1)
+        self.assertIn(work_hash.lstrip("#").split("?")[0], page.evaluate(
+            "() => prksWorkspaceSnapshot().tabs.map(tab => tab.route).join(' ')"))
 
     def test_work_new_folder_opens_while_the_folder_catalogue_loads(self):
         """New in a Work's folder editor works before the folder list arrives.
@@ -668,3 +722,214 @@ class ModalLifecycleTests(unittest.TestCase):
         page.locator("#person-modal").wait_for(state="hidden")
         self.assertEqual(page.locator("#pd-first-name").input_value(), "E2E Edited")
         self.assertEqual(page.locator("#pd-last-name").input_value(), "Author")
+
+    def _warns_before_leave(self, page):
+        return page.evaluate("""() => {
+            const event = new Event('beforeunload', { cancelable: true });
+            window.dispatchEvent(event);
+            return event.defaultPrevented;
+        }""")
+
+    def test_a_create_dialog_with_text_asks_before_the_tab_closes(self):
+        page = self._start()
+        cases = (
+            ("work-modal", "#work-title"),
+            ("folder-modal", "#folder-title"),
+            ("person-modal", "#person-lname"),
+            ("group-modal", "#group-name"),
+            ("playlist-modal", "#playlist-title"),
+        )
+        for modal, field in cases:
+            with self.subTest(modal=modal):
+                page.evaluate("id => openModal(id)", modal)
+                _wait_baseline(page, modal)
+                self.assertFalse(self._warns_before_leave(page), "an untouched dialog asked")
+                page.locator(field).fill("Typed, not saved")
+                with page.expect_event("dialog", timeout=10000) as prompt:
+                    page.close(run_before_unload=True)
+                self.assertEqual(prompt.value.type, "beforeunload")
+                prompt.value.dismiss()
+                self.assertEqual(page.locator(field).input_value(), "Typed, not saved")
+                # The warning covers what is typed after a leave the user cancelled.
+                page.locator(field).fill("")
+                self.assertFalse(self._warns_before_leave(page), "a cleared dialog asked")
+                page.locator(field).fill("Typed again")
+                self.assertTrue(self._warns_before_leave(page))
+                page.keyboard.press("Escape")
+                confirm = page.locator("#prks-modal-unsaved-confirm:not(.hidden)")
+                confirm.wait_for()
+                self.assertEqual(
+                    confirm.locator("h3, button").all_inner_texts(),
+                    ["Discard unsaved changes?", "Keep editing", "Discard changes"],
+                )
+                page.locator("#prks-modal-unsaved-confirm-discard").click()
+                page.locator("#" + modal).wait_for(state="hidden")
+                self.assertFalse(self._warns_before_leave(page), "a discarded dialog asked")
+
+        self._open_menu_action(page, "new-folder")
+        _wait_baseline(page, "folder-modal")
+        page.locator("#folder-title").fill("Saved folder")
+        page.locator("#folder-title").press("Enter")
+        page.locator("#folder-modal").wait_for(state="hidden")
+        page.locator("#page-content a", has_text="Saved folder").first.wait_for()
+        dialogs = []
+        page.on("dialog", lambda dialog: (dialogs.append(dialog.type), dialog.dismiss()))
+        page.reload()
+        page.wait_for_selector("#sidebar")
+        self.assertEqual(dialogs, [])
+    # Back closes the topmost layer, and only then changes the page (#2222).
+    HASH = "() => location.hash"
+
+    def _back(self, page):
+        page.evaluate("() => { history.back(); }")
+
+    def _still_here(self, page, title):
+        """No other page was shown and the address is the one of the page."""
+        self.assertEqual(page.evaluate("() => window.__pages"), [])
+        page.wait_for_function("hash => location.hash === hash", arg=self.here)
+        self.assertEqual(page.locator(".prks-tile--main h1", has_text=title).count(), 1)
+
+    def _on_a_person(self, page):
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.evaluate("() => { prksNavigate('#/people'); }")
+        page.locator(".prks-people-list__title", has_text=PERSON_DISPLAY).wait_for()
+        page.locator(".prks-people-list__title", has_text=PERSON_DISPLAY).click()
+        page.locator(".prks-tile--main h1", has_text=PERSON_DISPLAY).wait_for()
+        self.here = page.evaluate(self.HASH)
+        self.length = page.evaluate("() => history.length")
+        page.evaluate("""() => {
+            window.__pages = [];
+            const navigate = window.handleRoute;
+            window.handleRoute = function (...args) { window.__pages.push(location.hash); return navigate.apply(this, args); };
+        }""")
+
+    def test_back_closes_panels_menus_and_dialogs_one_at_a_time(self):
+        page = self._start()
+        self._on_a_person(page)
+
+        page.locator("#prks-mobile-details-btn").click()
+        page.locator("body.prks-right-panel-open").wait_for()
+        self._back(page)
+        page.locator("body:not(.prks-right-panel-open)").wait_for()
+        self._still_here(page, PERSON_DISPLAY)
+
+        page.locator(".prks-quick-nav").get_by_role("button", name="More", exact=True).click()
+        page.locator("body.prks-sidebar-open").wait_for()
+        self._back(page)
+        page.locator("body:not(.prks-sidebar-open)").wait_for()
+        self._still_here(page, PERSON_DISPLAY)
+
+        page.locator(".quick-new").click()
+        page.locator("#prks-create-menu").wait_for()
+        self._back(page)
+        page.locator("#prks-create-menu").wait_for(state="detached")
+        self._still_here(page, PERSON_DISPLAY)
+
+        page.evaluate("() => { openModal('work-modal'); }")
+        _wait_baseline(page, "work-modal")
+        page.fill("#work-title", "A typed title")
+        self._back(page)
+        page.locator("#prks-modal-unsaved-confirm-cancel").wait_for()
+        self._still_here(page, PERSON_DISPLAY)
+        self._back(page)
+        page.locator("#prks-modal-unsaved-confirm").wait_for(state="hidden")
+        self.assertEqual(page.input_value("#work-title"), "A typed title")
+        self._back(page)
+        page.locator("#prks-modal-unsaved-confirm-discard").click()
+        page.locator("#work-modal").wait_for(state="hidden")
+        self._still_here(page, PERSON_DISPLAY)
+
+        page.locator("#prks-mobile-details-btn").click()
+        page.locator("body.prks-right-panel-open").wait_for()
+        page.locator("#prks-right-panel-close").click()
+        page.locator("body:not(.prks-right-panel-open)").wait_for()
+        self.assertEqual(page.evaluate("() => history.length"), self.length)
+        self._back(page)
+        page.locator(".prks-people-list__title", has_text=PERSON_DISPLAY).wait_for()
+        self.assertEqual(page.evaluate(self.HASH), "#/people")
+
+    def test_back_closes_a_dialog_on_the_first_page_of_the_browser_tab(self):
+        page = self._start()
+        page.set_viewport_size({"width": 390, "height": 844})
+        self.assertEqual(page.evaluate("() => history.state.prksEntry"), 0)
+        here = page.evaluate(self.HASH)
+        for _ in range(2):
+            page.evaluate("() => { openModal('work-modal'); }")
+            _wait_baseline(page, "work-modal")
+            page.wait_for_function("() => history.state.prksEntry === 1")
+            self._back(page)
+            page.locator("#work-modal").wait_for(state="hidden")
+            page.wait_for_function("() => history.state.prksEntry === 1")
+            self.assertEqual(page.evaluate(self.HASH), here)
+        page.evaluate("() => { prksNavigate('#/people'); }")
+        page.locator(".prks-people-list__title", has_text=PERSON_DISPLAY).wait_for()
+        self._back(page)
+        page.wait_for_function("hash => location.hash === hash", arg=here)
+
+    def test_a_dialog_on_the_first_page_keeps_the_pages_that_forward_leads_to(self):
+        opener = self._start()
+        # A new browser tab has no page before PRKS, so Back can stop at its very first entry.
+        with opener.expect_popup() as popup:
+            opener.evaluate("() => { window.open(location.href); }")
+        page = popup.value
+        page.wait_for_function("() => history.state?.prksEntry === 0 && typeof openModal === 'function'")
+        here = page.evaluate(self.HASH)
+        page.evaluate("() => { prksNavigate('#/people'); }")
+        page.locator(".prks-people-list__title", has_text=PERSON_DISPLAY).wait_for()
+        for place in (1, 0):
+            page.evaluate("place => { history.go(place - history.state.prksEntry); }", place)
+            page.wait_for_function("place => history.state.prksEntry === place", arg=place)
+            page.wait_for_function("hash => location.hash === hash", arg=here)
+            page.evaluate("() => { openModal('work-modal'); }")
+            _wait_baseline(page, "work-modal")
+            page.wait_for_function("() => history.state.prksEntry === 1")
+            self._back(page)
+            page.locator("#work-modal").wait_for(state="hidden")
+            page.wait_for_function("() => history.state.prksEntry === 1")
+            self.assertEqual(page.evaluate(self.HASH), here)
+        page.evaluate("() => { history.forward(); }")
+        page.wait_for_function("() => location.hash === '#/people'")
+        page.locator(".prks-people-list__title", has_text=PERSON_DISPLAY).wait_for()
+
+    def test_back_closes_the_menus_and_the_outline_of_the_pdf_viewer(self):
+        page = self._start()
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.evaluate("id => { prksNavigate('#/works/' + id); }", self.ids["work_a"])
+        toolbar = page.locator(".prks-pdf-toolbar")
+        here = page.evaluate(self.HASH)
+        for button, layer in (("More tools", ".prks-pdf-toolbar__menu"), ("Outline", ".prks-pdf-outline")):
+            toolbar.get_by_role("button", name=button).click()
+            page.locator(layer).wait_for()
+            self._back(page)
+            page.locator(layer).wait_for(state="hidden")
+            page.wait_for_function("hash => location.hash === hash", arg=here)
+
+    def test_back_closes_the_list_of_a_field_before_the_details_around_it(self):
+        page = self._start()
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.evaluate("id => { prksNavigate('#/works/' + id); }", self.ids["work_a"])
+        page.locator(".prks-pdf-toolbar").wait_for()
+        here = page.evaluate(self.HASH)
+        page.locator("#prks-mobile-details-btn").click()
+        page.locator("body.prks-right-panel-open").wait_for()
+        page.locator("#prks-work-folder-edit-btn").click()
+        page.locator("#prks-work-folder-search").click()
+        page.locator("#prks-work-folder-results.is-open").wait_for()
+        self._back(page)
+        page.locator("#prks-work-folder-results").wait_for(state="hidden")
+        self.assertTrue(page.evaluate("() => document.body.classList.contains('prks-right-panel-open')"))
+        self._back(page)
+        page.locator("body:not(.prks-right-panel-open)").wait_for()
+        page.wait_for_function("hash => location.hash === hash", arg=here)
+
+    def test_back_collapses_the_notes_of_a_pdf_on_a_phone(self):
+        page = self._start()
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.evaluate("id => { prksNavigate('#/works/' + id); }", self.ids["work_a"])
+        page.locator(".work-workspace--notes-collapsed").wait_for()
+        page.locator("[data-prks-role='work-notes-collapse-btn'][aria-expanded='false']").click()
+        page.locator(".work-workspace--notes-drawer:not(.work-workspace--notes-collapsed)").wait_for()
+        here = page.evaluate(self.HASH)
+        self._back(page)
+        page.locator(".work-workspace--notes-collapsed").wait_for()
+        page.wait_for_function("hash => location.hash === hash", arg=here)

@@ -3,6 +3,7 @@ import { nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { processingItemRow } from '../../../api/processing-items.fixtures'
 import PrksPdfNotice from '../../../components/PrksPdfNotice.vue'
+import { readOnly } from '../../library-role/role'
 import WorkPdfEmpty from './WorkPdfEmpty.vue'
 import WorkPdfProblem, { type PdfProblem } from './WorkPdfProblem.vue'
 
@@ -14,7 +15,8 @@ let wrapper: VueWrapper | null = null
 
 beforeEach(() => {
   sent = []
-  answers = { '/api/session': { status: 200, body: { library: { role: 'editor' } } } }
+  readOnly.value = false
+  answers = {}
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
     sent.push({ url, method: init.method ?? 'GET', body: init.body })
     const answer = answers[url] ?? { status: 404, body: { error: 'missing' } }
@@ -121,7 +123,7 @@ describe('a Work without a file', () => {
 
   it.each([
     ['offline', () => vi.stubGlobal('prksOfflineRuntimeState', () => 'offline'), 'The file can only be changed while PRKS is connected.'],
-    ['as a reader', () => { answers['/api/session'].body = { library: { role: 'reader' } } }, 'You can read this Library, but not change its files.'],
+    ['as a reader', () => { readOnly.value = true }, 'You can read this Library, but not change its files.'],
   ])('says %s why nothing can be added', async (_name, arrange, text) => {
     arrange()
     await empty()
@@ -187,7 +189,7 @@ describe('a PDF that does not show', () => {
   })
 
   it('leaves a reader the download of a damaged PDF', async () => {
-    answers['/api/session'].body = { library: { role: 'reader' } }
+    readOnly.value = true
     await problem({ kind: 'damaged', file: '/api/assets/A/content' })
     expect(button('Try to repair it')).toBeUndefined()
     expect(wrapper!.find('a[download]').exists()).toBe(true)

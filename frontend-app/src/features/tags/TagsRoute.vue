@@ -6,11 +6,14 @@ import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import I18nText from '../../i18n/I18nText'
 import { formatters, NO_TEXT, t, type LiveText } from '../../i18n'
 import { usePendingAction } from '../../route-surface/pending-action'
+import { readOnly } from '../library-role/role'
 import { registerTagsAliasCloser, registerTagsMergeCloser } from './closers'
 import type { TagsIntents } from './intents'
 import type { TagsDialogKind, TagsDialogState, TagsRefreshSink } from './session'
 import PrksIcon from '../../components/PrksIcon.vue'
+import PrksLinkButton from '../../components/PrksLinkButton.vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
+import PrksState from '../../components/PrksState.vue'
 import DirectoryAliasScope from '../DirectoryAliasScope.vue'
 import DirectoryAliasNames from '../DirectoryAliasNames.vue'
 import { directoryMatches } from '../name-filter'
@@ -379,9 +382,9 @@ onUnmounted(() => {
       {{ refreshError }}
     </PrksInlineMessage>
     <div id="tags-page-cloud" class="tags-page__list">
-      <p v-if="!rows.length" class="tags-page__empty">
-        {{ t('tags.empty') }}
-      </p>
+      <PrksState v-if="!rows.length" kind="empty" :heading="t('tags.empty.heading')" :message="readOnly ? undefined : t('tags.empty.message')">
+        <PrksLinkButton v-if="!readOnly" href="#/folders">{{ t('tags.empty.openFolders') }}</PrksLinkButton>
+      </PrksState>
       <p v-else-if="!results.matches.length" class="tags-page__empty">{{ aliasesOnly ? t('aliases.noMatches') : t('tags.noResults') }}</p>
       <template v-for="(group, index) in groups" :key="index">
         <h2 v-if="group.label" class="tags-group">{{ group.label }}</h2>

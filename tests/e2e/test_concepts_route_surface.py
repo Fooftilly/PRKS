@@ -89,7 +89,7 @@ class ConceptsRouteSurfaceTests(unittest.TestCase):
         text.fill("Whole from parts")
         text.press("Escape")
         unsaved = page.locator("#prks-modal-unsaved-confirm")
-        unsaved.get_by_role("button", name="Cancel").click()
+        unsaved.get_by_role("button", name="Keep editing").click()
         self.assertEqual(text.input_value(), "Whole from parts")
         self.assertTrue(text.evaluate("el => el === document.activeElement"))
         text.press("Control+Enter")

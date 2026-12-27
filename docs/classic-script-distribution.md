@@ -27,8 +27,9 @@ Docker bundle/rollback image checks and the real Chromium service-worker
 upgrade/offline-boot/downgrade test as separate jobs. Its browser tests depend
 on the change (`plan_packaged_e2e` in `tests/e2e/policy.py`):
 
-- a pull request that changes a packaging path runs every packaged shard;
-- any other matching pull request runs only the smoke job, which stages the
+- a pull request that changes a packaging path runs every packaged shard when it
+  has the label `full-e2e`;
+- any other matching push runs only the smoke job, which stages the
   same deterministic production frontend, runs the nine curated real-Chromium
   smoke cases (shell, Work, offline cache and durable store), and additionally
   tests divider reload prevention, PDF annotation and offline PDF reopening,

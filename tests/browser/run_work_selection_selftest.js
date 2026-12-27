@@ -485,6 +485,21 @@ document._dispatch('click', clickEv);
 assert('click again deselects', root.prksWorkSelectionGetIds().indexOf('W-1') < 0);
 assertEq('hash unchanged', location.hash, hashBefore);
 
+/* The first pane hides a file that the second one shows: a range takes the place of the shown copy. */
+const onePane = root.prksWorkListsIn;
+const listedFile = (id, shown) => ({ id: id, title: id, meta: '', shown: shown });
+root.prksWorkListsIn = () => [
+    { el: { parentElement: page }, works: () => [listedFile('W-3', false), listedFile('W-1', true)] },
+    { el: { parentElement: page }, works: () => [listedFile('W-3', true), listedFile('W-2', true)] },
+];
+root.prksWorkSelectionExit();
+root.prksWorkSelectionEnter();
+document._dispatch('click', clickEv);
+document._dispatch('click', Object.assign({}, clickEv, { target: c2, shiftKey: true }));
+assertEq('a range follows the shown copies', root.prksWorkSelectionGetIds().sort().join(','), 'W-1,W-2,W-3');
+root.prksWorkListsIn = onePane;
+root.prksWorkSelectionExit();
+
 /* Bulk selection: Enter/Space toggles; Work href is not a tab stop. */
 root.prksWorkSelectionEnter();
 const c1Link = c1.querySelector('a.work-card__link');
@@ -889,8 +904,20 @@ root.prksWorkSelectionSubmitPayload({
             return citeResult;
         },
         libraryStyleLabel: () => citeStyle,
+        incompleteSelection: async () => [{ id: 'W-2', title: 'okafor<b>', missing: ['author', 'year'] }],
     };
+    const citeMissing = document.createElement('div');
+    const sheetBody = document.getElementById('prks-bulk-sheet').querySelector('.prks-bulk-sheet__body');
+    const bodyQuery = sheetBody.querySelector;
+    sheetBody.querySelector = sel => (sel === '[data-bulk-cite-incomplete]' ? citeMissing : bodyQuery.call(sheetBody, sel));
     await root.prksWorkSelectionOpenSheet('cite');
+    sheetBody.querySelector = bodyQuery;
+    const [citeNote, citeList] = citeMissing.children;
+    const [citeLink, citeWithout] = citeList.children[0].children;
+    assertEq('Cite counts the files without details before a copy', citeNote.textContent,
+        '1 of 2 files has missing details. You can still cite it.');
+    assertEq('Cite links such a file', citeLink.getAttribute('href') + ' ' + citeLink.textContent, '#/works/W-2 okafor<b>');
+    assertEq('Cite says what is missing', citeWithout.textContent, 'No author · No year');
     const citeSheet = document.getElementById('prks-bulk-sheet');
     if (!citeSheet) throw new Error('the bulk sheet fixture is missing');
     const citeBody = citeSheet.querySelector('.prks-bulk-sheet__body');

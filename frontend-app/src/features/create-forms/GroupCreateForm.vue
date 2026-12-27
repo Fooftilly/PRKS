@@ -3,7 +3,7 @@ import { t } from '../../i18n'
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import ParentOptionLabel from './ParentOptionLabel.vue'
 import { parentOptions, type ParentOption } from './parent-options'
-import { nameFilterKey } from '../name-filter'
+import { sameSpelling } from '../name-filter'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
@@ -56,7 +56,7 @@ function runtime(): GroupWindow {
 function renderParents(): void {
   const typed = fieldValue('group-parent-search').trim()
   const rows: ParentRow[] = parentOptions(groups, typed, group => String(group.name || ''), { pickedId: fieldValue('group-parent-id') })
-  const exact = !!typed && !!rows[0] && nameFilterKey(rows[0].name) === nameFilterKey(typed)
+  const exact = !!typed && !!rows[0] && sameSpelling(rows[0].name, typed)
   if (typed && !exact && !loading.value) rows.unshift({ name: typed, create: true })
   parentRows.value = rows
   showParent()
@@ -263,11 +263,10 @@ useDialogLifecycle({
 
 <template>
   <div class="form-pane" @keydown="onKeydown">
-    <PrksField v-slot="{ labelledBy, describedBy }" :label="t('createForms.group.name')" for-id="group-name" :error="nameError">
+    <PrksField v-slot="{ labelledBy, describedBy }" :label="t('createForms.group.name')" required for-id="group-name" :error="nameError">
       <input
         id="group-name"
         type="text"
-        aria-required="true"
         :placeholder="t('createForms.group.namePlaceholder')"
         autocomplete="off"
         :aria-labelledby="labelledBy"
@@ -350,6 +349,8 @@ useDialogLifecycle({
         @input="checkDescription"
       ></textarea>
     </PrksField>
+  </div>
+  <Teleport defer to="#group-modal-footer">
     <PrksButton
       id="save-group-btn"
       variant="primary"
@@ -357,5 +358,5 @@ useDialogLifecycle({
       :busy-label="t('createForms.group.creating')"
       @click="onSave"
     >{{ t('createForms.group.save') }}</PrksButton>
-  </div>
+  </Teleport>
 </template>

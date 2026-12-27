@@ -11,7 +11,6 @@ import PrksState from '../../components/PrksState.vue'
 import { t } from '../../i18n'
 import { usePendingAction } from '../../route-surface/pending-action'
 import { useResearchIndexList } from '../../research-index/useResearchIndexList'
-import { PROJECT_INDEX_FILTER_KEY } from '../stored-filter'
 import { PROJECT_STATES, type ProjectState, type ProjectSummary } from '../../api/projects'
 import { useConnected } from '../../components/use-connected'
 import type { ProjectIntents } from './intents'
@@ -56,6 +55,10 @@ watch(availableStates, (states) => {
 
 const rootEl = ref<HTMLElement | null>(null)
 const titleIconHost = ref<HTMLElement | null>(null)
+// Back waits for the rows before it returns to its place in the list.
+watch(loaded, (ready) => {
+  if (ready) rootEl.value?.dispatchEvent(new Event('prks-rows-ready', { bubbles: true }))
+}, { flush: 'post' })
 const {
   searchQuery,
   filtered,
@@ -68,7 +71,6 @@ const {
   clearSearch,
   openSingleMatch,
 } = useResearchIndexList<ProjectSummary>({
-  filterKey: PROJECT_INDEX_FILTER_KEY,
   icon: 'telescope',
   filter: (items, query) => rankProjects(items.filter((item) =>
     (selectedState.value === 'all' || item.state === selectedState.value) && matchesProject(item, query),
@@ -105,7 +107,8 @@ function onCreate(): void {
           @click="onCreate"
          />
       </div>
-      <div v-if="showToolbar" class="prks-directory-header__tools">
+      <!-- In the page before the Projects are read, so that Back can restore its text. -->
+      <div v-show="showToolbar" class="prks-directory-header__tools">
         <PrksNameFilter
           v-model="searchQuery"
           input-id="prks-project-search"
@@ -132,7 +135,7 @@ function onCreate(): void {
         {{ t('projects.index.tryAgain') }}
       </PrksButton>
     </PrksInlineMessage>
-    <PrksState v-if="loading" kind="loading" :message="t('projects.index.loading')" />
+    <PrksState v-if="loading" data-prks-rows-loading kind="loading" :message="t('projects.index.loading')" />
     <PrksPageState
       v-else-if="loadFailed"
       :kind="unavailable ? 'offline' : 'failed'"

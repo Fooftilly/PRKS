@@ -1,5 +1,5 @@
-import { nextTick } from 'vue'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { nextTick } from 'vue'
 import ownerResourceSource from '../../../../frontend/js/owner-resource.js?raw'
 import tabContextSource from '../../../../frontend/js/tab-context.js?raw'
 import type { WorkMainSurfaceModel } from './main-surface'
@@ -8,6 +8,7 @@ import { presentWorkDetail, resetWorkDetailSessionForTests } from './session'
 import {
   dismissWorkResearchNotes,
   presentWorkResearchNotes,
+  readyWorkResearchNotes,
   resetWorkResearchNotesForTests,
 } from './research-note-session'
 
@@ -58,7 +59,6 @@ function surface(ctx: WorkCtx, over: Partial<WorkMainSurfaceModel> = {}): WorkMa
     docTypeHtml: '<span class="doc-type-badge">Video</span>',
     relSummaryParts: ['Folder'],
     video: null,
-    editorRegionId: ctx.domId('work-notes-editor-region'),
     ...over,
   }
 }
@@ -299,14 +299,12 @@ describe('work main surface', () => {
     expect(handle?.hasAttribute('aria-valuemin')).toBe(false)
     expect(handle?.hasAttribute('aria-valuemax')).toBe(false)
     expect(handle?.hasAttribute('aria-valuenow')).toBe(false)
-    const shellField = ctx.root.querySelector('[data-prks-role="research-notes-editor"]') as HTMLTextAreaElement
+    expect(ctx.root.querySelector('textarea')).toBeNull()
     const notesEditorId = `${ctx.domId('work-notes-editor-region')}-field`
     const editorStatus = () => ctx.root.querySelector('[data-prks-role="editor-status"]')
-    expect(editorStatus()?.getAttribute('role')).toBe('status')
-    expect(shellField.id).toBe(notesEditorId)
+    expect(presentWorkResearchNotes(ctx, { id: 'work-a' })).toBe(true)
+    expect(await readyWorkResearchNotes(ctx, 'Kept buffer', () => {})).toBe(true)
     expect(ctx.root.querySelector(`label[for="${notesEditorId}"]`)?.textContent).toBe('Research Notes')
-    expect(presentWorkResearchNotes(ctx, { id: 'work-a' }, 'Kept buffer')).toBe(true)
-    await nextTick()
     const field = ctx.root.querySelector('[data-prks-role="research-notes-editor"]') as HTMLTextAreaElement
     expect(editorStatus()?.getAttribute('role')).toBe('status')
     expect(field.value).toBe('Kept buffer')
@@ -320,18 +318,18 @@ describe('work main surface', () => {
       const side = mount(sideId)
       main.setEntity('work', { id: 'work-a' })
       side.setEntity('work', { id: 'work-b' })
-      const paint = (ctx: WorkCtx, workId: string) => {
+      const paint = async (ctx: WorkCtx, workId: string) => {
         expect(paintSurface(ctx, surface(ctx, {
           workId,
           kind: 'pdf',
           hasFile: true,
           showHeader: false,
         }))).toBe(true)
-        expect(presentWorkResearchNotes(ctx, { id: workId }, `${workId} notes`)).toBe(true)
+        expect(presentWorkResearchNotes(ctx, { id: workId })).toBe(true)
+        expect(await readyWorkResearchNotes(ctx, `${workId} notes`, () => {})).toBe(true)
       }
-      paint(main, 'work-a')
-      paint(side, 'work-b')
-      await nextTick()
+      await paint(main, 'work-a')
+      await paint(side, 'work-b')
       return { main, side }
     }
 

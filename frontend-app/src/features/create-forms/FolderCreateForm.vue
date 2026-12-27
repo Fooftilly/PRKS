@@ -379,6 +379,8 @@ onBeforeUnmount(() => {
         @input="applyChrome"
       ></textarea>
     </PrksField>
+  </div>
+  <Teleport defer to="#folder-modal-footer">
     <!--
       Native button on purpose. PrksButton ignores a click while its last
       rendered busy or disabled prop is still set, so a same-turn
@@ -393,5 +395,5 @@ onBeforeUnmount(() => {
       :aria-busy="folderBusy ? 'true' : undefined"
       @click="onSave"
     >{{ folderLabel }}</button>
-  </div>
+  </Teleport>
 </template>

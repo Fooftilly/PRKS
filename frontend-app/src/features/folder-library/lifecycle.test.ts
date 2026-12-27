@@ -4,10 +4,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import RecentlyAddedPane from './RecentlyAddedPane.vue'
 import { folderLibraryIntentsKey } from './intents'
 import { resetFolderLibrarySessionForTests } from './session'
-import { releaseWorkThumbResources } from './work-thumb-lifecycle'
-
-/** The classic thumbnail preview hide, which Vue no longer calls. */
-const classicWindow = window as Window & { prksHideWorkThumbPreview?: () => void }
 
 afterEach(() => {
   resetFolderLibrarySessionForTests()
@@ -34,14 +30,10 @@ const noopIntents = {
   subscribeMetadataOverlay: () => () => {},
 }
 
-describe('Folder Library preview lifecycle (#170)', () => {
-  it('releases preview and lazy thumbs before replacing recently-added card DOM', async () => {
-    const hide = vi.fn()
-    const releasePreview = vi.fn()
+describe('Folder Library thumbnail lifecycle (#170)', () => {
+  it('releases lazy thumbs before replacing recently-added card DOM', async () => {
     const releaseLazy = vi.fn()
     const initLazy = vi.fn()
-    classicWindow.prksHideWorkThumbPreview = hide
-    window.prksReleaseWorkThumbPreview = releasePreview
     window.prksReleaseLazyWorkThumbs = releaseLazy
     window.prksInitLazyWorkThumbs = initLazy
     window.prksWorkBrowseCollectionClass = () => 'card-grid'
@@ -65,8 +57,6 @@ describe('Folder Library preview lifecycle (#170)', () => {
     })
     await nextTick()
     expect(initLazy).toHaveBeenCalled()
-    hide.mockClear()
-    releasePreview.mockClear()
     releaseLazy.mockClear()
     initLazy.mockClear()
 
@@ -75,33 +65,13 @@ describe('Folder Library preview lifecycle (#170)', () => {
       generation: 2,
     })
     await nextTick()
-    // Scoped release only — must not call global hide (other panes may own preview).
-    expect(hide).not.toHaveBeenCalled()
-    expect(releasePreview).toHaveBeenCalled()
     expect(releaseLazy).toHaveBeenCalled()
     expect(initLazy).toHaveBeenCalled()
   })
 
-  it('scoped release does not call global hide', () => {
-    const hide = vi.fn()
-    const releasePreview = vi.fn()
-    const releaseLazy = vi.fn()
-    classicWindow.prksHideWorkThumbPreview = hide
-    window.prksReleaseWorkThumbPreview = releasePreview
-    window.prksReleaseLazyWorkThumbs = releaseLazy
-    const root = document.createElement('div')
-    releaseWorkThumbResources(root)
-    expect(hide).not.toHaveBeenCalled()
-    expect(releasePreview).toHaveBeenCalledWith(root)
-    expect(releaseLazy).toHaveBeenCalledWith(root)
-  })
-
   it('releases resources on unmount', async () => {
-    const releasePreview = vi.fn()
     const releaseLazy = vi.fn()
-    window.prksReleaseWorkThumbPreview = releasePreview
     window.prksReleaseLazyWorkThumbs = releaseLazy
-    classicWindow.prksHideWorkThumbPreview = () => {}
     window.prksWorkBrowseCollectionClass = () => 'card-grid'
 
     const wrapper = mount(RecentlyAddedPane, {
@@ -123,14 +93,11 @@ describe('Folder Library preview lifecycle (#170)', () => {
     })
     await nextTick()
     wrapper.unmount()
-    expect(releasePreview).toHaveBeenCalled()
     expect(releaseLazy).toHaveBeenCalled()
   })
 
   it('re-inits lazy thumbs after cached paint so observer prune runs (#170)', async () => {
     const initLazy = vi.fn()
-    classicWindow.prksHideWorkThumbPreview = () => {}
-    window.prksReleaseWorkThumbPreview = () => {}
     window.prksReleaseLazyWorkThumbs = () => {}
     window.prksInitLazyWorkThumbs = initLazy
     window.prksWorkBrowseCollectionClass = () => 'card-grid'
@@ -157,7 +124,6 @@ describe('Folder Library preview lifecycle (#170)', () => {
   })
 
   it('announces loading without flashing a false empty state during the first fetch', async () => {
-    window.prksReleaseWorkThumbPreview = () => {}
     window.prksReleaseLazyWorkThumbs = () => {}
     window.prksInitLazyWorkThumbs = () => {}
     window.prksWorkBrowseCollectionClass = () => 'card-grid'
@@ -186,10 +152,9 @@ describe('Folder Library preview lifecycle (#170)', () => {
   })
 
   it('repaints when overlayRevision bumps after metadata edits', async () => {
-    const releasePreview = vi.fn()
+    const releaseLazy = vi.fn()
     const initLazy = vi.fn()
-    window.prksReleaseWorkThumbPreview = releasePreview
-    window.prksReleaseLazyWorkThumbs = () => {}
+    window.prksReleaseLazyWorkThumbs = releaseLazy
     window.prksInitLazyWorkThumbs = initLazy
     window.prksWorkBrowseCollectionClass = () => 'card-grid'
     let overlayTitle = 'One'
@@ -214,21 +179,20 @@ describe('Folder Library preview lifecycle (#170)', () => {
       },
     })
     await nextTick()
-    releasePreview.mockClear()
+    releaseLazy.mockClear()
     initLazy.mockClear()
     overlayTitle = 'Overlay Title'
     await wrapper.setProps({ overlayRevision: 1 })
     await nextTick()
-    expect(releasePreview).not.toHaveBeenCalled()
+    expect(releaseLazy).not.toHaveBeenCalled()
     expect(initLazy).not.toHaveBeenCalled()
     expect(wrapper.find('#prks-folder-library-recently-added').html()).toContain('Overlay Title')
   })
 
   it('re-inits thumbs when overlay changes thumb identity', async () => {
-    const releasePreview = vi.fn()
+    const releaseLazy = vi.fn()
     const initLazy = vi.fn()
-    window.prksReleaseWorkThumbPreview = releasePreview
-    window.prksReleaseLazyWorkThumbs = () => {}
+    window.prksReleaseLazyWorkThumbs = releaseLazy
     window.prksInitLazyWorkThumbs = initLazy
     window.prksWorkBrowseCollectionClass = () => 'card-grid'
     let overlayPage = 1
@@ -253,12 +217,12 @@ describe('Folder Library preview lifecycle (#170)', () => {
       },
     })
     await nextTick()
-    releasePreview.mockClear()
+    releaseLazy.mockClear()
     initLazy.mockClear()
     overlayPage = 2
     await wrapper.setProps({ overlayRevision: 1 })
     await nextTick()
-    expect(releasePreview).toHaveBeenCalled()
+    expect(releaseLazy).toHaveBeenCalled()
     expect(initLazy).toHaveBeenCalled()
   })
 })

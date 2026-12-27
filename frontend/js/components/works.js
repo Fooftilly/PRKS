@@ -9,33 +9,44 @@ function prksEscapeHtmlLite(s) {
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-function prksBuildWorkTitleLowerToIdMap(works) {
-    const map = Object.create(null);
-    const sorted = [...(works || [])].sort((a, b) => String(a.id).localeCompare(String(b.id)));
-    for (const w of sorted) {
-        const k = (w.title || '').trim().toLowerCase();
-        if (k && map[k] === undefined) map[k] = w.id;
+/** Files for `[[…]]` links: every file that has a title, and the title of each file. */
+function prksBuildWikiWorkMap(works) {
+    const map = { titles: new Map(), names: new Map() };
+    for (const w of works || []) {
+        const title = String(w.title || '').trim();
+        if (!title) continue;
+        const key = title.toLowerCase();
+        map.names.set(w.id, title);
+        map.titles.set(key, (map.titles.get(key) || []).concat(w.id));
     }
     return map;
 }
 
-/** Sorted list of { id, title } for [[…]] autocomplete in the research notes editor. */
+/** Files for [[…]] autocomplete, by title, with what tells two files of one title apart. */
 function prksBuildWikiAutocompleteWorkList(works) {
     const rows = (works || [])
-        .map((w) => ({ id: w.id, title: String(w.title || '').trim() }))
+        .map((w) => ({
+            id: w.id,
+            title: String(w.title || '').trim(),
+            author: String(w.linked_authors || w.author_text || w.primary_editor || '').trim(),
+            year: String(w.year || w.published_date || '').trim().slice(0, 4),
+            folderId: w.folder_id || '',
+            opened: String(w.last_opened_at || ''),
+        }))
         .filter((w) => w.title);
     rows.sort((a, b) => window.prksCompareNames(a.title, b.title));
     return rows;
 }
 
-/** People by display name and by last name, for `[[…]]` links; each name lists every Person that has it. */
+/** People by display name, by last name and by id, for `[[…]]` links; each name lists every Person that has it. */
 function prksBuildWikiPersonMap(persons) {
-    const map = { full: new Map(), last: new Map() };
+    const map = { full: new Map(), last: new Map(), names: new Map() };
     const add = function (names, name, id) {
         const key = String(name || '').trim().toLowerCase();
         if (key) names.set(key, (names.get(key) || []).concat(id));
     };
     for (const p of persons || []) {
+        map.names.set(p.id, personDisplayName(p));
         add(map.full, personDisplayName(p), p.id);
         add(map.last, p.last_name, p.id);
     }
@@ -308,7 +319,11 @@ function prksSyncLiveResearchDraft(workId, entry, generation, result) {
         if (status) prksSetResearchNotesStatus(status, prksLiveResearchDraftStatus(entry, result));
         /* A refusal that arrived while this save settled wins over its result,
          * also in an editor a same-Work refresh mounted meanwhile. */
-        if (notes && notes.workId === String(workId)) prksPaintResearchNotesRefused(ctx, notes);
+        if (notes && notes.workId === String(workId)) {
+            prksPaintResearchNotesRefused(ctx, notes);
+            /* One that came after the save read the queue is in the queue only. */
+            void prksCheckResearchNotesRefused(ctx, notes, ctx.generation).catch(function () {});
+        }
         if (ctx.tabId && typeof window.prksWorkspaceRefreshTabStatus === 'function') {
             window.prksWorkspaceRefreshTabStatus(ctx.tabId);
         }
@@ -489,6 +504,100 @@ function prksResearchNotesApplyText(notes, text) {
     }
 }
 
+/**
+ * Changes only the parts of the open note that differ from `text`. The caret, the
+ * line at the top and the undo steps of this window stay.
+ */
+function prksResearchNotesApplyInPlace(notes, text) {
+    const editor = notes.editor;
+    const cm = editor.codemirror;
+    const next = cm.getDoc().splitLines(text).join('\n');
+    const top = cm.getScrollInfo().top;
+    const line = cm.lineAtHeight(top, 'local');
+    const handle = cm.getLineHandle(line);
+    const below = top - cm.heightAtLine(line, 'local');
+    /* Undo in this window must not take back another window's text. A change that
+     * comes from a linked document without shared history moves the undo steps and adds none. */
+    const from = cm.getDoc().linkedDoc({ sharedHist: false });
+    notes.applyingRecovery = true;
+    try {
+        cm.operation(function () {
+            for (const change of window.prksNoteSave.textChanges(cm.getValue(), next)) {
+                from.replaceRange(change.text, from.posFromIndex(change.from), from.posFromIndex(change.to));
+            }
+        });
+    } finally {
+        notes.applyingRecovery = false;
+        cm.getDoc().unlinkDoc(from);
+    }
+    const now = handle ? cm.getLineNumber(handle) : null;
+    cm.scrollTo(null, now === null ? top : cm.heightAtLine(now, 'local') + below);
+    prksRefreshResearchNotesPreview(cm.getWrapperElement(), notes);
+}
+
+function prksRefreshResearchNotesPreview(wrap, notes) {
+    const preview = wrap && wrap.querySelector('.editor-preview-active, .editor-preview-active-side');
+    const place = preview && preview.scrollTop ? prksPreviewPlace(preview) : null;
+    if (preview) preview.innerHTML = notes.editor.options.previewRender(notes.editor.value());
+    if (place) place.restore();
+}
+
+/** Keeps the block at the top of a preview there after its HTML was replaced. */
+function prksPreviewPlace(preview) {
+    const top = preview.scrollTop;
+    const edge = preview.getBoundingClientRect().top;
+    const read = function () {
+        const blocks = Array.from(preview.querySelectorAll('p, li, h1, h2, h3, h4, h5, h6, pre, tr, hr, img'));
+        const lines = blocks.map(block => block.tagName + ' ' + block.textContent.replace(/\s+/g, ' ') + '\n');
+        return { blocks, lines, text: lines.join('') };
+    };
+    const before = read();
+    let index = before.blocks.findLastIndex(block => block.getBoundingClientRect().top <= edge);
+    if (index < 0) index = 0;
+    const offset = before.blocks.length ? before.blocks[index].getBoundingClientRect().top - edge : 0;
+    return {
+        restore: function () {
+            preview.scrollTop = top;
+            const now = read();
+            if (!before.blocks.length || !now.blocks.length) return;
+            const start = before.lines.slice(0, index).join('').length;
+            let rest = window.prksNoteSave.placeAfter(window.prksNoteSave.textChanges(before.text, now.text), start);
+            let at = 0;
+            while (at < now.blocks.length - 1 && rest >= now.lines[at].length) {
+                rest -= now.lines[at].length;
+                at += 1;
+            }
+            preview.scrollTop += now.blocks[at].getBoundingClientRect().top - edge - offset;
+        },
+    };
+}
+
+const PRKS_NOTES_UPDATED_MS = 4000;
+
+/** Another window or device saved this note: an editor without own changes takes that text. */
+function prksTakeNewerResearchNote(ctx, workId, base) {
+    const notes = ctx.getResource('workNotes');
+    if (!notes || !notes.editor || String(notes.workId) !== String(workId) || notes.drafting || notes.pendingSave) return;
+    const shown = notes.editor.value();
+    if (window.prksNoteSave.noteText(shown) !== window.prksNoteSave.noteText(base.value)) return;
+    prksAdoptServerWorkNote(ctx, workId, 'work-research-note', shown, {
+        keepPlace: true,
+        accept: function () { return prksPendingWorkNoteRows(workId, 'work-research-note').length === 0; },
+        applied: function () {
+            if (notes.editor.value() === shown) return;
+            const statusEl = ctx.query('[data-prks-role="editor-status"]');
+            if (!statusEl) return;
+            prksSetResearchNotesStatusKey(statusEl, 'work.notes.updated');
+            const timer = setTimeout(function () {
+                if (statusEl.dataset.i18n === 'work.notes.updated') {
+                    prksSetResearchNotesStatus(statusEl, prksI18n.t('work.notes.saved'));
+                }
+            }, PRKS_NOTES_UPDATED_MS);
+            ctx.setTimer('notesUpdatedStatus', timer);
+        },
+    });
+}
+
 /** Status and save for a session that was just restored from recovery storage. */
 function prksResearchNotesAnnounceRestored(ctx, workId, entry) {
     const statusEl = ctx.query ? ctx.query('[data-prks-role="editor-status"]') : null;
@@ -511,6 +620,9 @@ function prksRestoreResearchNotesRecovery(ctx, work, options) {
 }
 
 window.prksResearchNotesRecoveryView = prksResearchNotesRecoveryView;
+/** Research Notes bodies that no queued change carries yet, of every tab. */
+window.prksUnsavedResearchNotes = () => Array.from(prksWorkResearchDrafts.values())
+    .filter((entry) => entry.state !== 'committed').map((entry) => entry.text);
 window.prksResearchNotesRecoveryDetails = function (ctx, workId) {
     const adapter = prksResearchNotesRecovery();
     return adapter ? adapter.details(ctx, workId) : Promise.resolve(null);
@@ -538,6 +650,8 @@ window.prksResearchNotesConflictDiscarded = prksResearchNotesConflictDiscarded;
 /* work-notes-state.js writes a corrective body through it; named here, not
  * left to classic-script globals. */
 window.prksResearchNotesApplyText = prksResearchNotesApplyText;
+window.prksResearchNotesApplyInPlace = prksResearchNotesApplyInPlace;
+window.prksTakeNewerResearchNote = prksTakeNewerResearchNote;
 window.prksResearchNotesMayPaint = prksResearchNotesMayPaint;
 window.prksResearchNotesSyncEventStatus = prksResearchNotesSyncEventStatus;
 window.prksPaintResearchNotesRefused = prksPaintResearchNotesRefused;
@@ -629,25 +743,88 @@ function prksGetWikiLinkAutocompleteContext(cm) {
     const startCh = openAt + 2;
     const query = before.slice(startCh);
     if (/[\]|]/.test(query)) return null;
-    if (/^(pdf:|concept:|concept-encoded:|argument:)/i.test(query)) return null;
+    if (/^(pdf:|concept:|concept-encoded:|argument:|work:W-|person:P-)/i.test(query)) return null;
     const CM = cm.constructor;
     const from = CM.Pos(cur.line, startCh);
     const to = cur;
     return { from, to, query };
 }
 
-function prksFilterWorksForWikiHint(rows, query) {
-    const key = query.trim() ? prksNameFilterKey(query) : '';
-    return prksRankNameMatches(rows, key, PRKS_WIKI_HINT_MAX, (work) => work.title);
+/** The files opened last, before the others. */
+function prksWikiRowsByLastOpened(rows) {
+    const opened = (row) => row.opened || '';
+    return rows.slice().sort((a, b) => (opened(a) < opened(b) ? 1 : opened(a) > opened(b) ? -1 : 0));
 }
 
-/** CodeMirror hint pick: replace query with title and close wiki link. */
+function prksFilterWorksForWikiHint(rows, query) {
+    return prksRankNameMatches(rows, query, PRKS_WIKI_HINT_MAX, (work) => work.title);
+}
+
+/**
+ * `work:W-…|Title` or `person:P-…|Name`: the id is the target, so a new title
+ * does not break the link. The name keeps the note readable as plain Markdown.
+ */
+function prksWikiRecordMarkup(row) {
+    const name = row.title.replace(/\[/g, '(').replace(/\]/g, ')').replace(/\s+/g, ' ');
+    return (row.person ? 'person:' : 'work:') + row.id + '|' + name;
+}
+
+/** CodeMirror hint pick: replace the query with the record and close the link. */
 function prksWikiLinkCompletionPick(cm, data, completion) {
     if (!prksWorkNotesMutationAllowed(prksHintOwnerCtx(cm), cm)) return;
     const from = completion.from != null ? completion.from : data.from;
     const to = completion.to != null ? completion.to : data.to;
-    const title = typeof completion.text === 'string' ? completion.text : '';
-    cm.replaceRange(title + ']]', from, to, 'complete');
+    cm.replaceRange(completion.text + ']]', from, to, 'complete');
+}
+
+/** Draws one row of a suggestion list: its icon, its name, and what tells it from a row with the same name. */
+function prksRenderNoteHint(li, _data, completion) {
+    const icon = document.createElement('i');
+    icon.className = 'prks-icon prks-icon--sm';
+    icon.setAttribute('data-lucide', completion.icon);
+    icon.setAttribute('aria-hidden', 'true');
+    const name = document.createElement('span');
+    name.className = 'prks-note-hint__name';
+    name.textContent = completion.name;
+    li.replaceChildren(icon, name);
+    const text = completion.detail();
+    li.setAttribute('aria-label', text ? completion.name + ', ' + text : completion.name);
+    if (!text) return;
+    const detail = document.createElement('span');
+    detail.className = 'prks-note-hint__detail';
+    detail.textContent = text;
+    li.append(detail);
+}
+
+function prksNoteHints(cm, ctx, rows) {
+    if (!rows.length) return null;
+    const hints = {
+        from: ctx.from,
+        to: ctx.to,
+        list: rows.map((row) => Object.assign({ className: 'prks-note-hint', render: prksRenderNoteHint }, row)),
+    };
+    cm.constructor.on(hints, 'shown', prksRefreshIcons);
+    return hints;
+}
+
+/** Folder names for the suggestions, read once for this editor. An open list gets them when they arrive. */
+function prksWikiFolderNames(cm) {
+    const owner = prksHintOwnerCtx(cm);
+    if (!owner || typeof owner.getResource !== 'function') return new Map();
+    const held = owner.getResource('wikiFolderNames');
+    if (held) return held;
+    const names = new Map();
+    owner.setResource('wikiFolderNames', names);
+    void fetchFolders().then((folders) => {
+        for (const folder of folders || []) names.set(folder.id, String(folder.title || '').trim());
+        const open = cm.state && cm.state.completionActive;
+        if (!names.size || !open || !open.widget) return;
+        open.data.list.forEach((completion, index) => {
+            if (completion.render) completion.render(open.widget.hints.children[index], open.data, completion);
+        });
+        prksRefreshIcons();
+    });
+    return names;
 }
 
 function prksHintOwnerCtx(cm) {
@@ -663,18 +840,22 @@ function prksHintResource(cm, name) {
 function prksWikiLinkHint(cm) {
     const ctx = prksGetWikiLinkAutocompleteContext(cm);
     if (!ctx) return null;
-    const rows = (prksHintResource(cm, 'wikiWorkList') || []).concat(prksHintResource(cm, 'wikiPersonList') || []);
-    const matches = prksFilterWorksForWikiHint(rows, ctx.query);
-    if (matches.length === 0) return null;
-    return {
-        from: ctx.from,
-        to: ctx.to,
-        list: matches.map((w) => ({
-            text: w.title,
-            displayText: w.person ? prksI18n.t('work.notes.personHint', { name: w.title }) : w.title,
-            hint: prksWikiLinkCompletionPick,
-        })),
-    };
+    const notes = prksHintResource(cm, 'workNotes');
+    const own = notes && notes.workId;
+    const rows = (prksHintResource(cm, 'wikiWorkList') || []).filter((row) => row.id !== own)
+        .concat(prksHintResource(cm, 'wikiPersonList') || []);
+    const matches = prksFilterWorksForWikiHint(ctx.query.trim() ? rows : prksWikiRowsByLastOpened(rows), ctx.query);
+    if (!matches.length) return null;
+    const folders = prksWikiFolderNames(cm);
+    return prksNoteHints(cm, ctx, matches.map((row) => ({
+        text: prksWikiRecordMarkup(row),
+        name: row.title,
+        icon: row.person ? 'user' : 'file-text',
+        detail: () => row.person
+            ? prksI18n.t('work.notes.hintPerson')
+            : [row.author, row.year, folders.get(row.folderId)].filter(Boolean).join(' · '),
+        hint: prksWikiLinkCompletionPick,
+    })));
 }
 
 function prksAttachWikiLinkAutocomplete(cm, ownerCtx) {
@@ -726,14 +907,33 @@ function prksAttachWikiLinkAutocomplete(cm, ownerCtx) {
 }
 
 /**
- * What `[[target]]` names, compared without case: the first Work (lowest id)
- * with that title, or else the one Person with that display name or, when no
- * display name fits, that last name. `{ hint }` says why it names nothing.
+ * What `[[target]]` names. `work:W-…` and `person:P-…` name one record, and
+ * `name` is what it is called now. The link stays for an id that no list
+ * holds: the page of a merged file opens the one it became, and the page of a
+ * deleted one says so. Any other target is compared without case: the
+ * Work with that title, or else the one Person with that display name or, when
+ * no display name fits, that last name. For a title of several Works the link
+ * searches for it. `hint` without `href` says why the target names nothing.
  */
-function prksWikiLinkTarget(target, titleLowerToId, persons) {
+function prksWikiLinkTarget(target, works, persons) {
+    const record = /^(work|person):([WP]-[0-9A-Za-z-]{1,64})$/.exec(target);
+    if (record) {
+        const person = record[1] === 'person';
+        const names = person ? persons && persons.names : works && works.names;
+        return {
+            href: (person ? '#/people/' : '#/works/') + encodeURIComponent(record[2]),
+            name: (names && names.get(record[2])) || '',
+        };
+    }
     const key = target.toLowerCase();
-    if (titleLowerToId && Object.prototype.hasOwnProperty.call(titleLowerToId, key)) {
-        return { href: '#/works/' + encodeURIComponent(titleLowerToId[key]) };
+    const files = (works && works.titles.get(key)) || [];
+    if (files.length === 1) return { href: '#/works/' + encodeURIComponent(files[0]) };
+    if (files.length) {
+        return {
+            href: '#/search?q=' + encodeURIComponent(target),
+            hint: prksI18n.t('work.notes.sameTitleLink', { count: files.length }),
+            choice: true,
+        };
     }
     const people = (persons && (persons.full.get(key) || persons.last.get(key))) || [];
     if (people.length === 1) return { href: '#/people/' + encodeURIComponent(people[0]) };
@@ -743,7 +943,7 @@ function prksWikiLinkTarget(target, titleLowerToId, persons) {
 }
 
 /** [[target|label]] / [[target]] → internal links. */
-function prksReplaceWikiMarkersWithLinks(plainText, titleLowerToId, persons) {
+function prksReplaceWikiMarkersWithLinks(plainText, works, persons) {
     return plainText.replace(/\[\[([^\]]+)\]\]/g, (full, inner) => {
         const trimmed = String(inner).trim();
         if (/^(concept:|concept-encoded:|argument:|pdf:)/i.test(trimmed)) return full;
@@ -756,7 +956,7 @@ function prksReplaceWikiMarkersWithLinks(plainText, titleLowerToId, persons) {
         } else {
             target = label = trimmed;
         }
-        const named = prksWikiLinkTarget(target, titleLowerToId, persons);
+        const named = prksWikiLinkTarget(target, works, persons);
         if (!named.href) {
             return (
                 '<span class="wiki-link-unresolved" title="' + prksEscapeAttr(named.hint) + '">' +
@@ -765,8 +965,9 @@ function prksReplaceWikiMarkersWithLinks(plainText, titleLowerToId, persons) {
             );
         }
         return (
-            '<a href="' + prksEscapeAttr(named.href) + '" class="wiki-link-internal">' +
-            prksEscapeHtmlLite(label) +
+            '<a href="' + prksEscapeAttr(named.href) + '" class="wiki-link-internal"' +
+            (named.hint ? ' title="' + prksEscapeAttr(named.hint) + '"' : '') + '>' +
+            prksEscapeHtmlLite(named.name || label) + (named.choice ? ' (?)' : '') +
             '</a>'
         );
     });
@@ -826,13 +1027,13 @@ function prksGetPdfAnnLinkAutocompleteContext(cm) {
 }
 
 function prksFilterPdfAnnForHint(rows, query) {
-    const ql = query.trim().toLowerCase();
+    const ql = prksNameFilterKey(query);
     if (!ql) return rows.slice(0, PRKS_WIKI_HINT_MAX);
     const pref = [];
     const sub = [];
     for (const w of rows) {
-        const idl = String(w.id || '').toLowerCase();
-        const dl = String(w.displayText || '').toLowerCase();
+        const idl = prksNameFilterKey(w.id || '');
+        const dl = prksNameFilterKey(w.displayText || '');
         if (idl.startsWith(ql) || dl.startsWith(ql)) pref.push(w);
         else if (idl.includes(ql) || dl.includes(ql)) sub.push(w);
         if (pref.length >= PRKS_WIKI_HINT_MAX) break;
@@ -856,18 +1057,14 @@ function prksPdfAnnLinkHint(cm) {
     const ctx = prksGetPdfAnnLinkAutocompleteContext(cm);
     if (!ctx) return null;
     const rows = typeof window.prksGetPdfAnnotationHintList === 'function' ? window.prksGetPdfAnnotationHintList(prksHintOwnerCtx(cm)) : [];
-    const matches = prksFilterPdfAnnForHint(rows, ctx.query);
-    if (matches.length === 0) return null;
-    return {
-        from: ctx.from,
-        to: ctx.to,
-        list: matches.map((w) => ({
-            text: w.id,
-            displayText: w.displayText,
-            displayLabel: w.displayText,
-            hint: prksPdfAnnLinkCompletionPick,
-        })),
-    };
+    return prksNoteHints(cm, ctx, prksFilterPdfAnnForHint(rows, ctx.query).map((w) => ({
+        text: w.id,
+        name: w.displayText,
+        icon: 'message-square',
+        detail: () => '',
+        displayLabel: w.displayText,
+        hint: prksPdfAnnLinkCompletionPick,
+    })));
 }
 
 function prksGetConceptLinkAutocompleteContext(cm) {
@@ -898,10 +1095,9 @@ function prksConceptHintRows(cm) {
 }
 
 function prksFilterConceptsForHint(query, cm) {
-    const key = query.trim() ? prksNameFilterKey(query) : '';
     const rows = prksConceptHintRows(cm);
     const seen = new Set();
-    return prksRankNameMatches(rows, key, rows.length, (row) => row.haystack)
+    return prksRankNameMatches(rows, query, rows.length, (row) => row.haystack)
         .filter((row) => !seen.has(row.name) && seen.add(row.name))
         .slice(0, PRKS_WIKI_HINT_MAX);
 }
@@ -911,9 +1107,9 @@ function prksFilterConceptsForHint(query, cm) {
  * Concept/Argument label. An encoded Concept name may itself contain [[Work]]
  * or [[pdf:id]], which otherwise becomes a nested, incorrect link.
  */
-function prksRenderResearchNotesLinks(plainText, refs, titleLowerToId, persons) {
+function prksRenderResearchNotesLinks(plainText, refs, works, persons) {
     const replacePlain = (raw) => prksReplaceWikiMarkersWithLinks(
-        prksReplacePdfAnnotationWikiMarkers(raw), titleLowerToId, persons
+        prksReplacePdfAnnotationWikiMarkers(raw), works, persons
     );
     return typeof window.prksReplaceResearchRefs === 'function'
         ? window.prksReplaceResearchRefs(plainText, refs, replacePlain)
@@ -956,10 +1152,23 @@ async function prksLoadConceptsNamedByNote(ctx, notes, work, generation) {
         const listed = keysOf(concepts);
         named.filter(key => listed.has(key)).forEach(key => read.add(key));
     }
-    const wrap = ctx.query('.work-notes-editor-wrap');
-    const preview = wrap && wrap.querySelector('.editor-preview-active, .editor-preview-active-side');
-    if (preview) preview.innerHTML = notes.editor.options.previewRender(notes.editor.value());
+    prksRefreshResearchNotesPreview(ctx.query('.work-notes-editor-wrap'), notes);
 }
+
+function prksRenderResearchNotes(ctx, work, markdown) {
+    const linked = prksRenderResearchNotesLinks(markdown, prksPreviewResearchRefs(ctx, work),
+        ctx.getResource('wikiWorkMap'), ctx.getResource('wikiPersonMap'));
+    return prksSanitizeMarkdownPreviewHtml(EasyMDE.prototype.markdown.call({ options: {} }, linked));
+}
+
+/** The whole note of the pane's Work, for paper. The editor starts after several reads; until then the note is the Work's own. */
+function prksResearchNotesHtml(ctx, work) {
+    const notes = ctx.getResource('workNotes');
+    const text = notes && notes.editor ? notes.editor.value()
+        : prksResearchNotesTextForWork(work.id, work.text_content, ctx);
+    return text.trim() ? prksRenderResearchNotes(ctx, work, text) : '';
+}
+window.prksResearchNotesHtml = prksResearchNotesHtml;
 
 /** Use a distinct marker for names containing syntax delimiters. A legacy
  * [[concept:Name]] keeps its exact backslash/bracket meaning. URL encoding
@@ -986,17 +1195,13 @@ function prksConceptLinkCompletionPick(cm, data, completion) {
 function prksConceptLinkHint(cm) {
     const ctx = prksGetConceptLinkAutocompleteContext(cm);
     if (!ctx) return null;
-    const matches = prksFilterConceptsForHint(ctx.query, cm);
-    if (matches.length === 0) return null;
-    return {
-        from: ctx.from,
-        to: ctx.to,
-        list: matches.map((w) => ({
-            text: w.name,
-            displayText: w.haystack === w.name ? w.name : w.name + ' (' + w.haystack + ')',
-            hint: prksConceptLinkCompletionPick,
-        })),
-    };
+    return prksNoteHints(cm, ctx, prksFilterConceptsForHint(ctx.query, cm).map((w) => ({
+        text: w.name,
+        name: w.name,
+        icon: 'lightbulb',
+        detail: () => w.haystack === w.name ? '' : prksI18n.t('work.notes.hintAlias', { name: w.haystack }),
+        hint: prksConceptLinkCompletionPick,
+    })));
 }
 
 /**
@@ -1060,21 +1265,23 @@ function prksCloseResearchPicker() {
     if (typeof onClose === 'function') onClose();
 }
 
-// Enter picks the first row. Check the full source for exact names before
-// applying the display cap. Keep the caller's order within each group.
+// Enter picks the first row, so the spelling typed comes before the same name
+// with other accents. Check the full source for exact names before applying the
+// display cap. Keep the caller's order within each group.
 function prksRankNameMatches(rows, query, limit, nameOf, haystackOf) {
-    if (!query) return rows.slice(0, limit);
-    const tiers = [[], [], []];
+    const key = prksNameFilterKey(query);
+    if (!key) return rows.slice(0, limit);
+    const tiers = [[], [], [], []];
     for (const row of rows) {
         const name = prksNameFilterKey(nameOf(row));
-        let tier = 2;
-        if (name === query) tier = 0;
-        else if (name.startsWith(query)) tier = 1;
-        else if (!name.includes(query) && !(haystackOf && haystackOf(row).some((text) => prksNameFilterKey(text).includes(query)))) continue;
+        let tier = 3;
+        if (name === key) tier = prksSameSpelling(nameOf(row), query) ? 0 : 1;
+        else if (name.startsWith(key)) tier = 2;
+        else if (!name.includes(key) && !(haystackOf && haystackOf(row).some((text) => prksNameFilterKey(text).includes(key)))) continue;
         if (tiers[tier].length < limit) tiers[tier].push(row);
         if (tiers[0].length === limit) break;
     }
-    return tiers[0].concat(tiers[1], tiers[2]).slice(0, limit);
+    return tiers.flat().slice(0, limit);
 }
 
 function prksResearchPickerMatches(rows, query) {
@@ -1134,9 +1341,17 @@ function prksOpenResearchPicker(opts) {
     };
     function render() {
         overlay.__prksDisposeChoices();
-        const query = (q.value || '').trim() ? prksNameFilterKey(q.value) : '';
         clear.hidden = !q.value;
-        const filtered = prksResearchPickerMatches(opts.items() || [], query);
+        const typed = (q.value || '').trim();
+        const items = opts.items() || [];
+        const matches = prksResearchPickerMatches(items, q.value);
+        const similar = typed && !matches.length && (opts.createItems || opts.createLabel)
+            ? prksSimilarNames(items, typed, function (r) { return [r.label || '']; }).slice(0, 5)
+                .map(function (r) { return Object.assign({}, r, {
+                    kind: [r.kind, prksI18n.t('components.similarName')].filter(Boolean).join(' · '),
+                }); })
+            : [];
+        const filtered = matches.concat(similar);
         let html = filtered
             .map(function (r) {
                 const kind = r.kind
@@ -1159,7 +1374,6 @@ function prksOpenResearchPicker(opts) {
                 );
             })
             .join('');
-        const typed = (q.value || '').trim();
         if (typed && typeof opts.createItems === 'function') {
             html += (opts.createItems(typed) || [])
                 .map(function (row) {
@@ -1183,7 +1397,7 @@ function prksOpenResearchPicker(opts) {
         list.innerHTML = html;
         status.textContent = empty ? prksI18n.t('common.noResults') : '';
         list.scrollTop = 0;
-        const first = query && list.querySelector('button[data-id]');
+        const first = typed && list.querySelector('button[data-id]');
         if (first) {
             first.classList.add('prks-research-picker__default');
             first.insertAdjacentHTML('beforeend', prksIcon('corner-down-left', { size: 'sm' }));
@@ -1360,22 +1574,29 @@ function prksOpenArgumentPicker(cm, work) {
     });
 }
 
+function prksWorkDeleteMessage(work, passages, noteDrafts) {
+    const t = prksI18n.t;
+    let what = t('work.delete.other');
+    if (passages > 0) what = t('work.delete.pdfPassages', { count: passages });
+    else if (prksInferWorkSourceKind(work) === 'pdf') what = t(passages == null ? 'work.delete.pdfPassagesUnknown' : 'work.delete.pdf');
+    return [what, t('work.delete.final'), noteDrafts ? t('work.delete.drafts') : ''].filter(Boolean).join(' ');
+}
+
 async function deleteWork(w_id, ownerCtx) {
     const ctx = ownerCtx || (typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null);
     const generation = ctx && ctx.generation;
-    const passages = typeof prksCountWorkPassages === 'function' ? await prksCountWorkPassages(w_id) : null;
+    const [passages, noteDrafts] = await Promise.all([
+        typeof prksCountWorkPassages === 'function' ? prksCountWorkPassages(w_id) : null,
+        typeof prksWorkHasNoteDrafts === 'function' ? prksWorkHasNoteDrafts(w_id) : false,
+    ]);
     if (
         typeof prksTabContextOwnsEntityRoute === 'function' &&
         !prksTabContextOwnsEntityRoute(ctx, generation, 'work', w_id, 'work')
     ) return;
-    let message = prksI18n.t('work.delete.message');
-    if (passages == null) message += ' ' + prksI18n.t('work.delete.passagesUnknown');
-    else if (passages > 0) message += ' ' + prksI18n.t('work.delete.passages', { count: passages });
+    const work = ctx && typeof ctx.getEntity === 'function' ? ctx.getEntity('work') : null;
     const confirmed = await prksConfirmDestructive({
         title: prksI18n.t('work.delete.title'),
-        /* #533: drafts are removed only once the server confirms the deletion,
-         * and only where no tab may still hold them. */
-        message: message,
+        message: prksWorkDeleteMessage(work, passages, noteDrafts),
         confirmLabel: prksI18n.t('work.delete.confirm'),
     });
     if (!confirmed) return;
@@ -1419,13 +1640,14 @@ const PRKS_EASYMDE_TOOLBAR_ICONS = {
     preview: 'eye',
     'side-by-side': 'columns-2',
     fullscreen: 'maximize-2',
+    'prks-notes-look': 'a-large-small',
     'prks-notes-help': 'circle-help',
     'prks-notes-more': 'ellipsis',
 };
 
 /** The tools that leave a narrow toolbar for its More tools menu, the first one first. */
 const PRKS_NOTES_TOOLS_OVERFLOW = [
-    'side-by-side', 'prks-notes-help', 'image', 'ordered-list', 'quote', 'unordered-list',
+    'side-by-side', 'prks-notes-help', 'image', 'prks-notes-look', 'ordered-list', 'quote', 'unordered-list',
     'heading', 'fullscreen', 'link', 'italic', 'bold', 'prks-insert-argument', 'prks-insert-concept',
 ];
 
@@ -1451,6 +1673,8 @@ function prksBindNotesToolbar(toolbar) {
     toolbar.setAttribute('role', 'toolbar');
     toolbar.setAttribute('aria-label', prksI18n.t('work.surface.researchNotes'));
     toolbar.setAttribute('data-i18n-attr', 'aria-label:work.surface.researchNotes');
+    const look = toolbar.querySelector('.prks-notes-look');
+    if (look) look.popoverTargetElement = toolbar.closest('.work-notes-pane')?.querySelector('[data-notes-look]') || null;
     prksNotesToolbarTabStop(toolbar);
     toolbar.addEventListener('focusin', (event) => prksNotesToolbarTabStop(toolbar, event.target));
     toolbar.addEventListener('keydown', (event) => {
@@ -1598,10 +1822,18 @@ function prksWorkNotesSessionLive(ctx, notes, generation) {
 /** The syntax samples are part of the note format and are not translated. */
 function prksNotesHelpHtml() {
     const sample = markup => ({ markup: '<code>' + prksEscapeHtmlLite(markup) + '</code>' });
+    const mod = /Mac|iPhone|iPad|iPod/.test(navigator.platform) ? '⌘' : 'Ctrl+';
+    const keys = key => ({ keys: '<kbd>' + mod + key + '</kbd>' });
     return [
+        [prksTHtml('work.notes.help.keyboard'), [
+            prksTHtml('work.notes.help.leave', { keys: '<kbd>Tab</kbd>' }),
+            prksTHtml('work.notes.help.indent', keys(']')),
+            prksTHtml('work.notes.help.outdent', keys('[')),
+        ]],
         [prksTHtml('work.notes.help.workLinks'), [
             prksTHtml('work.notes.help.openWork', sample('[[Work Title]]')),
             prksTHtml('work.notes.help.openWorkLabel', sample('[[Work Title|Label]]')),
+            prksTHtml('work.notes.help.recordLink', sample('[[work:W-123|Work Title]]')),
         ]],
         [prksTHtml('work.notes.help.peopleLinks'), [
             prksTHtml('work.notes.help.openPerson', sample('[[First Last]]')),
@@ -1643,7 +1875,6 @@ function prksNotesHelpHtml() {
  */
 function initEasyMDE(ctx, work, ticket) {
     if (!ctx || !work || !ctx.resourceRegistry || !ctx.resourceRegistry.accepts(ticket)) return;
-    const titleLowerToId = (ctx && ctx.getResource ? ctx.getResource('wikiTitleMap') : null) || {};
     try {
         localStorage.removeItem('smde_work-notes-' + work.id);
     } catch (_e) {
@@ -1699,6 +1930,12 @@ function initEasyMDE(ctx, work, ticket) {
             "fullscreen",
             "|",
             {
+                // The menu is `NotesLookMenu.vue`. Preview locks the writing tools only.
+                name: "prks-notes-look",
+                className: "fa fa-font prks-notes-look no-disable",
+                title: prksI18n.t('work.notes.look.title'),
+            },
+            {
                 name: "prks-notes-help",
                 className: "fa fa-question-circle prks-notes-help",
                 title: prksI18n.t('work.notes.helpTooltip'),
@@ -1718,10 +1955,13 @@ function initEasyMDE(ctx, work, ticket) {
         status: ["lines", "words", "cursor"],
         minHeight: "120px",
         previewRender: (plainText) => {
-            const t = prksRenderResearchNotesLinks(plainText, prksPreviewResearchRefs(ctx, work), titleLowerToId,
-                ctx.getResource('wikiPersonMap'));
-            return prksSanitizeMarkdownPreviewHtml(easyMDE.markdown(t));
+            return prksRenderResearchNotes(ctx, work, plainText);
         },
+    });
+
+    // Tab belongs to the page: it leaves the editor. Ctrl/Cmd+] and [ indent (CodeMirror's own keys).
+    easyMDE.codemirror.setOption('extraKeys', {
+        ...easyMDE.codemirror.getOption('extraKeys'), Tab: false, 'Shift-Tab': false,
     });
 
     const cmInput = easyMDE.codemirror && typeof easyMDE.codemirror.getInputField === 'function'
@@ -1735,9 +1975,6 @@ function initEasyMDE(ctx, work, ticket) {
     const workNotes = {
         workId: String(work.id),
         editor: easyMDE,
-        hints: {
-            wikiTitleMap: titleLowerToId,
-        },
         /* What this editor's session may claim; derived, never stored here. */
         saveView: function () {
             return window.prksNoteSave.noteSaveView(prksWorkResearchDrafts.get(prksResearchDraftKey(ctx, work.id)));
@@ -1851,6 +2088,7 @@ function initEasyMDE(ctx, work, ticket) {
     };
     easyMDE.codemirror.on("change", notesChangeHandler);
     easyMDE.__notesChangeHandler = notesChangeHandler;
+    if (typeof window.prksApplyNotesRole === 'function') window.prksApplyNotesRole(ctx);
 }
 
 window.initEasyMDE = initEasyMDE;
@@ -2086,14 +2324,13 @@ window.prksScheduleWorkResearchNotesSave = prksScheduleWorkResearchNotesSave;
 function prksResearchNotesStatusForResult(code, pending) {
     if (code === 'saved') {
         if (!pending) return prksI18n.t('work.notes.saved');
-        return (typeof prksOfflineRuntimeState === 'function' && prksOfflineRuntimeState() !== 'online')
-            ? prksI18n.t('sync.status.offline')
-            : prksI18n.t('sync.status.waiting');
+        return prksUnsentStatus([]);
     }
     if (code === 'scope_busy') return prksI18n.t('work.notes.scopeBusy');
     if (code === 'unknown_base') return prksI18n.t('work.notes.unknownBase');
     if (code === 'too-long') return prksI18n.t('work.notes.tooLong');
     if (code === 'unavailable') return prksI18n.t('work.notes.unavailable');
+    if (code === 'read_only') return prksI18n.t('libraryRole.notes.notSaved');
     return prksI18n.t('work.notes.saveError');
 }
 
@@ -2267,7 +2504,8 @@ function prksDestroyWorkNotesEditor(ctx) {
     const owner = ctx || (typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null);
     if (!owner || typeof owner.clearResource !== 'function') return;
     owner.clearResource('workNotes');
-    owner.clearResource('wikiTitleMap');
+    owner.clearResource('wikiWorkMap');
+    owner.clearResource('wikiFolderNames');
     owner.clearResource('wikiWorkList');
     owner.clearResource('wikiPersonMap');
     owner.clearResource('wikiPersonList');
@@ -2290,7 +2528,8 @@ function prksWorkNotesMobileSideActive(ctx) {
 }
 
 function prksWorkNotesEditor(ctx) {
-    return ctx && typeof ctx.getResource === 'function' ? ctx.getResource('workNotes') : null;
+    const notes = ctx && typeof ctx.getResource === 'function' ? ctx.getResource('workNotes') : null;
+    return notes ? notes.editor : null;
 }
 
 function prksSyncWorkNotesSplitAria(ws, handle, side) {
@@ -2421,8 +2660,7 @@ function prksClampWorkNotesSideWidth(ws, handle, px) {
 function setupWorkNotesSplitResize(ctx, workId) {
     const ws = ctx && ctx.query ? ctx.query('.work-workspace[data-work-id="' + workId + '"]') : null;
     const handle = ws && ws.querySelector('.work-split-handle');
-    const notesPane = ws && ws.querySelector('.work-notes-pane');
-    if (!ws || !handle || !notesPane) return;
+    if (!ws || !handle) return;
 
     const storageKeyH = 'prks.workNotesHeight.' + workId;
     const storageKeyW = 'prks.workNotesSideWidth.' + workId;
@@ -2466,6 +2704,9 @@ function setupWorkNotesSplitResize(ctx, workId) {
         const pointerId = e.pointerId;
         const startX = e.clientX;
         const startY = e.clientY;
+        // A failed editor start replaces the pane.
+        const notesPane = ws.querySelector('.work-notes-pane');
+        if (!notesPane) return;
         const startNw = notesPane.getBoundingClientRect().width;
         const startNh = notesPane.getBoundingClientRect().height;
         let unregisterCleanup = function () {};
@@ -2782,6 +3023,7 @@ if (typeof module !== 'undefined' && module.exports) {
         prksFilterWorksForWikiHint,
         prksFormatConceptMarkup,
         prksRenderResearchNotesLinks,
+        prksResearchNotesHtml,
         prksGetConceptLinkAutocompleteContext,
         prksConceptLinkCompletionPick,
         prksConceptPickerOptions,

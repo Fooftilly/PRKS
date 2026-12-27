@@ -1,9 +1,9 @@
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, type Ref } from 'vue'
-import { getLibraryRole, type LibraryRole } from '../../../api/account'
+import { computed, onBeforeUnmount, ref, shallowRef, type Ref } from 'vue'
 import { workPdfFailure } from '../../../api/work-pdf'
 import { useConnected } from '../../../components/use-connected'
 import type { LiveText } from '../../../i18n'
 import { t } from '../../../i18n'
+import { readOnly } from '../../library-role/role'
 import { managedPdfChanged } from '../managed-pdf-changed'
 
 const NO_TEXT: LiveText = () => ''
@@ -14,20 +14,14 @@ const NO_TEXT: LiveText = () => ''
  */
 export function usePdfFile(workId: () => string, root: Ref<HTMLElement | null>) {
   const connected = useConnected()
-  const role = ref<LibraryRole | null>(null)
   const working = ref('')
   const failure = shallowRef<LiveText>(NO_TEXT)
   let mounted = true
   onBeforeUnmount(() => { mounted = false })
-  onMounted(async () => {
-    // Without an answer the actions stay, and the server decides.
-    const answer = await getLibraryRole().catch(() => null)
-    if (mounted) role.value = answer
-  })
 
   /** Why the file cannot be changed here, or ''. */
   const blocked = computed(() => {
-    if (role.value === 'reader') return t('work.pdfFile.reader')
+    if (readOnly.value) return t('work.pdfFile.reader')
     return connected.value ? '' : t('work.pdfFile.offline')
   })
 

@@ -10,6 +10,8 @@ type Position = { line: number; ch: number }
 /** The parts of CodeMirror that an insert touches, on one line of text. */
 class Editor {
   static Pos = (line: number, ch: number): Position => ({ line, ch })
+  static on = vi.fn()
+  state: { completionActive?: unknown } = {}
   __prksOwnerCtx?: Ctx
   focus = vi.fn()
   constructor(public text: string) {}
@@ -20,7 +22,12 @@ class Editor {
   }
 }
 
-type Completions = { list: { hint: (cm: Editor, data: unknown, item: unknown) => void }[] }
+type Completion = {
+  name: string
+  hint: (cm: Editor, data: unknown, item: unknown) => void
+  render: (li: HTMLElement, data: unknown, item: unknown) => void
+}
+type Completions = { list: Completion[] }
 type Ctx = {
   setResource: (name: string, value: unknown) => void
   resourceTicket: () => unknown
@@ -33,6 +40,8 @@ const page = window as unknown as {
   prksGetTabContext: (tabId: string) => Ctx
   prksDestroyAllTabContexts: () => void
   prksCloseResearchPicker: () => void
+  prksBuildWikiAutocompleteWorkList: (works: object[]) => unknown
+  prksBuildWikiAutocompletePersonList: (persons: object[]) => unknown
   prksWikiLinkHint: (cm: Editor) => Completions
   prksPdfAnnLinkHint: (cm: Editor) => Completions
   prksConceptLinkHint: (cm: Editor) => Completions
@@ -40,6 +49,12 @@ const page = window as unknown as {
   prksOpenArgumentPicker: (cm: Editor, work: { id: string }) => void
 }
 
+const works = [
+  { id: 'W-1', title: 'Being and Time', linked_authors: 'Martin Heidegger', year: '1927', folder_id: 'F-1', last_opened_at: '2026-01-01 10:00:00' },
+  { id: 'W-2', title: 'okafor2019', author_text: 'Okafor', published_date: '2019-04-02', last_opened_at: '2026-03-01 10:00:00' },
+  { id: 'W-3', title: 'okafor2019' },
+  { id: 'W-4', title: 'A [draft]\nin two lines' },
+]
 const create = vi.fn(async ({ kind, name }: { kind: string; name: string }) => ({ id: 'NEW', kind, name }))
 
 beforeAll(() => {
@@ -52,6 +67,8 @@ beforeEach(() => {
   vi.stubGlobal('prksGetPdfAnnotationHintList', () => [{ id: 'ANN1', displayText: 'p. 3' }])
   vi.stubGlobal('prksCreateArgumentFromWork', create)
   vi.stubGlobal('fetchArguments', async () => [])
+  vi.stubGlobal('fetchFolders', async () => [{ id: 'F-1', title: 'Phenomenology' }])
+  vi.stubGlobal('personDisplayName', (p: { first_name: string; last_name: string }) => `${p.first_name} ${p.last_name}`)
   create.mockClear()
 })
 
@@ -62,8 +79,8 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function showEditor(ctx: Ctx, cm: Editor) {
-  ctx.registerResource(ctx.resourceTicket(), { kind: 'workNotes', value: { editor: { codemirror: cm } }, suspendable: true, dispose: () => {} })
+function showEditor(ctx: Ctx, cm: Editor, workId = 'W-0') {
+  ctx.registerResource(ctx.resourceTicket(), { kind: 'workNotes', value: { workId, editor: { codemirror: cm } }, suspendable: true, dispose: () => {} })
 }
 
 function openNotes(text: string) {
@@ -74,7 +91,8 @@ function openNotes(text: string) {
   const cm = new Editor(text)
   cm.__prksOwnerCtx = ctx
   showEditor(ctx, cm)
-  ctx.setResource('wikiWorkList', [{ id: 'W1', title: 'Being and Time' }])
+  ctx.setResource('wikiWorkList', page.prksBuildWikiAutocompleteWorkList(works))
+  ctx.setResource('wikiPersonList', page.prksBuildWikiAutocompletePersonList([{ id: 'P-1', first_name: 'Ada', last_name: 'Beier' }]))
   ctx.setResource('conceptHintList', [{ id: 'C1', name: 'Care', aliases: [] }])
   ctx.setResource('argumentHintList', [{ id: 'A1', name: 'No self', kind: 'argument' }])
   return { ctx, cm }
@@ -95,7 +113,9 @@ function picker(open: () => void, row: string, typed = '') {
 }
 
 const inserts: [string, string, (cm: Editor) => (cm: Editor) => void, string][] = [
-  ['a completed file link', 'See [[Bei', (cm) => firstCompletion(page.prksWikiLinkHint(cm)), 'See [[Being and Time]]'],
+  ['a completed file link', 'See [[Bei', (cm) => firstCompletion(page.prksWikiLinkHint(cm)), 'See [[work:W-1|Being and Time]]'],
+  ['a completed person link', 'See [[ada', (cm) => firstCompletion(page.prksWikiLinkHint(cm)), 'See [[person:P-1|Ada Beier]]'],
+  ['a title with brackets', 'See [[A [d', (cm) => firstCompletion(page.prksWikiLinkHint(cm)), 'See [[work:W-4|A (draft) in two lines]]'],
   ['a completed annotation link', 'See [[pdf:ANN', (cm) => firstCompletion(page.prksPdfAnnLinkHint(cm)), 'See [[pdf:ANN1|p. 3]]'],
   ['a completed Concept', 'See [[concept:Ca', (cm) => firstCompletion(page.prksConceptLinkHint(cm)), 'See [[concept:Care]]'],
   ['a picked Concept', 'See ', (cm) => picker(() => page.prksOpenConceptPicker(cm), 'data-id="C1"'), 'See [[concept:Care]]'],
@@ -141,5 +161,44 @@ describe('an insert into Research Notes', () => {
     picker(() => page.prksOpenArgumentPicker(cm, { id: 'W1' }), 'data-create="stance"', 'Guilt')()
     await settled()
     expect(create).toHaveBeenCalledWith({ kind: 'stance', name: 'Guilt', workId: 'W1', pages: '' })
+  })
+})
+
+describe('the suggestions after "[["', () => {
+  const rows = (completions: Completions) => completions.list.map((completion) => {
+    const li = document.createElement('li')
+    completion.render(li, completions, completion)
+    return [li.querySelector('[data-lucide]')?.getAttribute('data-lucide'), li.getAttribute('aria-label')]
+  })
+
+  it('tells two files with one title apart', async () => {
+    const { cm } = openNotes('[[okafor')
+    expect(rows(page.prksWikiLinkHint(cm))).toEqual([['file-text', 'okafor2019, Okafor · 2019'], ['file-text', 'okafor2019']])
+  })
+
+  it('names the folder in an open list when the folders arrive', async () => {
+    const { cm } = openNotes('[[being')
+    const data = page.prksWikiLinkHint(cm)
+    const hints = document.createElement('ul')
+    const li = hints.appendChild(document.createElement('li'))
+    data.list[0].render(li, data, data.list[0])
+    expect(li.textContent).toBe('Being and TimeMartin Heidegger · 1927')
+    cm.state.completionActive = { widget: { hints }, data }
+    await settled()
+    expect(li.textContent).toBe('Being and TimeMartin Heidegger · 1927 · Phenomenology')
+  })
+
+  it('starts with the files opened last, without the file of the note', () => {
+    const { ctx, cm } = openNotes('[[')
+    const names = () => page.prksWikiLinkHint(cm).list.map((completion) => completion.name)
+    expect(names().slice(0, 2)).toEqual(['okafor2019', 'Being and Time'])
+    showEditor(ctx, cm, 'W-2')
+    expect(names()[0]).toBe('Being and Time')
+  })
+
+  it('names the alias that a Concept was found by', () => {
+    const { ctx, cm } = openNotes('[[concept:sor')
+    ctx.setResource('conceptHintList', [{ id: 'C1', name: 'Care', aliases: ['Sorge'] }])
+    expect(rows(page.prksConceptLinkHint(cm))).toEqual([['lightbulb', 'Care, Also “Sorge”']])
   })
 })

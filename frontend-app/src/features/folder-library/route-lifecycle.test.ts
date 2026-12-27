@@ -6,7 +6,6 @@ import FolderLibraryRoute from './FolderLibraryRoute.vue'
 import { folderLibraryIntentsKey } from './intents'
 import { buildFolderLibraryProjection } from './projection'
 import { resetFolderLibrarySessionForTests } from './session'
-import { FOLDER_LIBRARY_FILTER_KEY } from './types'
 
 afterEach(() => {
   resetFolderLibrarySessionForTests()
@@ -23,7 +22,6 @@ beforeEach(() => {
   window.prksTagSearchIconHtml = () => ''
   window.prksWorkBrowseModeToggleHtml = () => ''
   window.prksBindWorkBrowseMode = () => {}
-  window.prksReleaseWorkThumbPreview = () => {}
   window.prksReleaseLazyWorkThumbs = () => {}
   window.prksInitLazyWorkThumbs = () => {}
   window.prksRefreshIcons = () => {}
@@ -77,9 +75,8 @@ describe('Folder Library route lifecycle hardening', () => {
     createFolder: () => {},
     navigateFolder: () => {},
     switchTab: () => {},
-    readTreeChrome: () => ({ expandedIds: [], libraryQuery: null }),
+    readTreeChrome: () => ({ expandedIds: [] }),
     writeExpanded: () => {},
-    writeLibraryQuery: () => {},
     bindFolderOfflineState: () => () => {},
     scheduleGlance: () => {},
     subscribeMetadataOverlay: () => () => {},
@@ -174,8 +171,9 @@ describe('Folder Library route lifecycle hardening', () => {
     wrapper.unmount()
   })
 
-  it('invalidates pending debounced folder filter persist on clear', async () => {
+  it('does not apply a folder filter that Clear removed before it was applied', async () => {
     vi.useFakeTimers()
+    sessionStorage.setItem('prks-folder-library-tab', 'folders')
     const contentRoot = document.createElement('div')
     document.body.appendChild(contentRoot)
     const wrapper = mountRoute({
@@ -191,14 +189,16 @@ describe('Folder Library route lifecycle hardening', () => {
           reused: false,
         }),
       },
+      folders: [{ id: 'F1', title: 'Alpha', parent_id: null, work_count: 0, child_count: 0 }],
     })
     await nextTick()
     const input = wrapper.get('#prks-folder-library-search')
     await input.setValue('typed')
     await wrapper.get('#prks-folder-library-search-clear').trigger('click')
-    expect(sessionStorage.getItem(FOLDER_LIBRARY_FILTER_KEY)).toBe('')
     await vi.advanceTimersByTimeAsync(200)
-    expect(sessionStorage.getItem(FOLDER_LIBRARY_FILTER_KEY)).toBe('')
+    expect(input.element).toHaveProperty('value', '')
+    expect(wrapper.findAll('.prks-folder-tree__link')).toHaveLength(1)
+    expect(wrapper.find('[data-prks-role="folder-tree-clear"]').exists()).toBe(false)
     wrapper.unmount()
   })
 

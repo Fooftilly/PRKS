@@ -5,7 +5,7 @@ import PersonMergeForm from './PersonMergeForm.vue'
 </script>
 
 <template>
-  <ModalDialog fit-viewport id="person-merge-modal" :title="t('personMerge.title')" body-class="modal-body--scroll">
+  <ModalDialog edits fit-viewport id="person-merge-modal" :title="t('personMerge.title')" body-class="modal-body--scroll">
     <PersonMergeForm />
   </ModalDialog>
 </template>

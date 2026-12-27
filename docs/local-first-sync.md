@@ -144,7 +144,11 @@ The coordinator names no family: adding one is a registration.
   (visible again, focus, online, page show, once a minute while visible), so
   an idle page with an empty queue notices too. The session expired (401,
   no explicit sign-out): delivery holds, rows stay pending, and it retries
-  every 30 s; the same account signing in again resumes the page. Signed
+  every 30 s; the same account signing in again resumes the page. Every
+  401 answer also prompts that session read (`noteUnauthorized()`), and the
+  page asks for the sign-in over what it shows (`prksWatchSession`,
+  `sign-in.js`). A sign-in is broadcast, so every open page of the account
+  resumes; another account's sign-in retires them. Signed
   out on purpose (`prksBrowserScope.signOut()`, in this tab or another):
   the sign-out is broadcast and recorded with the time it took effect, and
   every open page of that account retires. A session answer from a read
@@ -194,6 +198,21 @@ The coordinator names no family: adding one is a registration.
   executed, so they hold the row as pending with the attempt count from
   before the send (a never-sent row stays editable) and are never settled,
   conflicted or retired. `prksSyncDiagnostics()` reports the hold as `held`.
+- **Role** (#2293). The page reads the account's role with its session
+  (`prksBrowserScope.role()`), keeps it for an offline start, and reads it
+  again after any 403. For a Reader the store refuses every new intent
+  (`read_only`), and the runtime sends nothing: `holdForRole()` moves the
+  waiting operations to the store `restored` with `held_for: 'role'`. They
+  return to the queue unaltered only when the user asks (`resumeHeld()`), so
+  an operation that was already sent matches the envelope the server knows. An
+  acknowledged prerequisite stays in the queue while a held operation names it.
+  A refused or discarded prerequisite marks its
+  dependents `DEPENDENCY_FAILED` in both stores. A newer Library epoch turns a held operation into one
+  kept for review after a restore. An open that waits is dropped. A Reader's
+  own opens never enter the queue: the store keeps the last 30 on the device
+  (`keepOpenedHere()`) and Recent adds those of its Library epoch to the
+  server's list. Recent reads their cards from the server again when it can,
+  and forgets the open of a Work that is gone.
 - **Library epoch** (#629, §10.4 and §11.4 of `postgresql-architecture.md`).
   The page acts under the epoch its session named when it loaded
   (`prksBrowserScope.pageEpoch()`, recorded with the scope for an offline
@@ -1294,6 +1313,13 @@ observed base to the acknowledged revision and shows "All changes saved". Any
 other tab keeps its base, so an edit typed over the older body is still
 refused as stale. A Research Notes save also hears acknowledgements until it
 settles: a queue read that raced the ACK does not leave it "Waiting to sync".
+
+A relayed note ACK of another window also starts a revision check of the open
+Work (`frontend-app/src/features/work/notes-freshness.ts`). So do focus, a
+returned connection, use after a pause and a slow timer. The check reads
+`GET /api/works/:id/notes-state`. A note with no typing, no save on its way and
+no queued row then takes the server body and revision together; any other note
+keeps its base, so its save is refused as stale.
 
 Effective Tags are acknowledged Work state plus durable pending/conflicted
 operations. Unsynchronized state is never baked into cache records. A bounded

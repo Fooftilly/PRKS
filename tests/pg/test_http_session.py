@@ -85,6 +85,19 @@ class SessionFlowTests(HttpAuthTestCase):
         self.assertGreater(left, timedelta(minutes=59))
         self.assertNotIn("prks_session", res.cookies)  # a late answer cannot put back an ended token
 
+    def test_each_answer_names_the_login_of_its_own_account(self) -> None:
+        self.user("Second", library=self.lib, role="editor")
+        self.user("Elsewhere", library=self.library("Elsewhere"))
+        for name in ("Owner", "Second"):
+            with self.subTest(name=name):
+                res = self.sign_in(name)
+                self.assertEqual(res.body["session"]["user"]["login"], name)
+                cookies = {"prks_session": res.cookies["prks_session"]["value"]}
+                self.assertEqual(self.call("GET", "/api/session", cookies=cookies).body["user"]["login"], name)
+        refused = self.sign_in("Elsewhere")
+        self.assertGreaterEqual(refused.status, 400)
+        self.assertNotIn(b"Elsewhere", refused.raw)
+
     def test_each_login_rotates_the_device_token(self) -> None:
         first = self.sign_in().cookies["prks_login_device"]["value"]
         second = self.sign_in(cookies={"prks_login_device": first})

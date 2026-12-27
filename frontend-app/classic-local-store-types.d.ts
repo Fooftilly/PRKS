@@ -6,10 +6,13 @@
 /** A row of the `operations` store. local-store.js is its only writer. */
 type PrksStoredOperation = { -readonly [K in keyof PrksSyncOperation]: PrksSyncOperation[K] }
 
-/** A row of the `restored` store: an operation a newer Library epoch moved out of the queue. */
+/** A row of the `restored` store: an operation that left the queue, because the
+ * Library has a newer epoch or because the account became a Reader. */
 interface PrksRestoredOperation extends PrksStoredOperation {
-  restored_at: string
-  superseded_by_epoch: string
+  restored_at?: string
+  superseded_by_epoch?: string
+  held_for?: string
+  held_at?: string
 }
 
 /** A row of the `metadata` store. A retired field ACK keeps its op id and
@@ -106,7 +109,7 @@ interface PrksLocalStoreOptions {
   uuid?: () => string
   dbName?: string
   dbVersion?: number
-  scope?: Pick<PrksBrowserScope, 'dbName'> & Partial<Pick<PrksBrowserScope, 'pageEpoch' | 'subscribe'>>
+  scope?: Pick<PrksBrowserScope, 'dbName'> & Partial<Pick<PrksBrowserScope, 'pageEpoch' | 'readOnly' | 'subscribe'>>
   libraryEpoch?: () => string | null
 }
 

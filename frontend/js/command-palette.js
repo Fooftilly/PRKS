@@ -57,6 +57,9 @@
         'workspace-previous': function () {
             if (typeof root.prksCycleNamedWorkspace === 'function') void root.prksCycleNamedWorkspace(-1);
         },
+        'reopen-tab': function () {
+            void root.prksWorkspaceReopenTab();
+        },
         'workspace-overview': function () {
             /* closePalette({ restoreFocus: true }) already restored the
              * palette opener; pass it through so Overview does not prefer the
@@ -69,17 +72,28 @@
     };
 
     const EMPTY_IDS = [
-        'navigate-folders',
         'navigate-recent',
-        'navigate-saved-views',
-        'navigate-people',
+        'navigate-progress-not-started',
+        'navigate-progress-planned',
+        'navigate-progress-in-progress',
+        'navigate-progress-completed',
+        'navigate-progress-paused',
         'navigate-processing',
+        'navigate-projects',
+        'navigate-concepts',
+        'navigate-positions',
+        'navigate-arguments',
+        'navigate-research-graph',
+        'navigate-folders',
+        'navigate-people',
+        'navigate-playlists',
+        'navigate-tags',
+        'navigate-publishers',
+        'navigate-types',
+        'navigate-saved-views',
         'new-file',
         'new-folder',
         'new-person',
-        'navigate-progress-in-progress',
-        'navigate-progress-planned',
-        'navigate-progress-paused',
         'settings',
     ];
 
@@ -91,15 +105,6 @@
 
     const COMMANDS = [
         {
-            id: 'navigate-folders',
-            kind: 'navigate',
-            get label() { return T('palette.command.folders'); },
-            keywords: ['library', 'files', 'all folders'],
-            icon: 'folder',
-            hash: '#/folders',
-            section: 'goto',
-        },
-        {
             id: 'navigate-recent',
             kind: 'navigate',
             get label() { return T('palette.command.recent'); },
@@ -107,177 +112,7 @@
             icon: 'clock',
             hash: '#/recent',
             section: 'goto',
-        },
-        {
-            id: 'navigate-saved-views',
-            kind: 'navigate',
-            get label() { return T('palette.command.savedViews'); },
-            keywords: ['library', 'search', 'smart views'],
-            icon: 'bookmark',
-            hash: '#/views',
-            section: 'goto',
-        },
-        {
-            id: 'navigate-types',
-            kind: 'navigate',
-            get label() { return T('palette.command.types'); },
-            keywords: ['library', 'documents'],
-            icon: 'library',
-            hash: '#/types',
-            section: 'goto',
-        },
-        {
-            id: 'navigate-playlists',
-            kind: 'navigate',
-            get label() { return T('palette.command.playlists'); },
-            keywords: ['library', 'videos'],
-            icon: 'clapperboard',
-            hash: '#/playlists',
-            section: 'goto',
-        },
-        {
-            id: 'navigate-tags',
-            kind: 'navigate',
-            get label() { return T('palette.command.tags'); },
-            keywords: ['organize', 'all tags'],
-            icon: 'tags',
-            hash: '#/tags',
-            section: 'goto',
-        },
-        {
-            id: 'navigate-publishers',
-            kind: 'navigate',
-            get label() { return T('palette.command.publishers'); },
-            keywords: ['organize'],
-            icon: 'building-2',
-            hash: '#/publishers',
-            section: 'goto',
-        },
-        {
-            id: 'navigate-projects',
-            kind: 'navigate',
-            get label() { return T('palette.command.projects'); },
-            keywords: ['research', 'questions', 'open problems', 'inquiry'],
-            icon: 'telescope',
-            hash: '#/projects',
-            section: 'goto',
-        },
-        {
-            id: 'navigate-people',
-            kind: 'navigate',
-            get label() { return T('palette.command.people'); },
-            keywords: ['library', 'authors', 'network'],
-            icon: 'users',
-            hash: '#/people',
-            section: 'goto',
-        },
-        {
-            id: 'navigate-people-groups',
-            kind: 'navigate',
-            get label() { return T('palette.command.peopleGroups'); },
-            keywords: ['people', 'groups'],
-            icon: 'folders',
-            hash: '#/people/groups',
-            section: 'goto',
-        },
-        {
-            id: 'navigate-concepts',
-            kind: 'navigate',
-            get label() { return T('palette.command.concepts'); },
-            keywords: ['research', 'ideas', 'terms'],
-            icon: 'network',
-            hash: '#/concepts',
-            section: 'goto',
-        },
-        {
-            id: 'navigate-positions',
-            kind: 'navigate',
-            get label() { return T('palette.command.positions'); },
-            keywords: ['research', 'claims', 'theories'],
-            icon: 'flag',
-            hash: '#/positions',
-            section: 'goto',
-        },
-        {
-            id: 'navigate-arguments',
-            kind: 'navigate',
-            get label() { return T('palette.command.arguments'); },
-            keywords: ['research', 'stance', 'argument'],
-            icon: 'messages-square',
-            hash: '#/arguments',
-            section: 'goto',
-        },
-        {
-            id: 'navigate-research-graph',
-            kind: 'navigate',
-            get label() { return T('palette.command.researchGraph'); },
-            keywords: ['research', 'graph', 'network', 'relationships'],
-            icon: 'share-2',
-            hash: '#/graph',
-            section: 'goto',
-        },
-        {
-            id: 'navigate-people-authors',
-            kind: 'navigate',
-            get label() { return T('palette.command.peopleAuthors'); },
-            keywords: ['people', 'role', 'writer'],
-            icon: 'pen-line',
-            hash: '#/people/role/Author',
-            section: 'goto',
-        },
-        {
-            id: 'navigate-people-editors',
-            kind: 'navigate',
-            get label() { return T('palette.command.peopleEditors'); },
-            keywords: ['people', 'role'],
-            icon: 'file-pen',
-            hash: '#/people/role/Editor',
-            section: 'goto',
-        },
-        {
-            id: 'navigate-people-reviewers',
-            kind: 'navigate',
-            get label() { return T('palette.command.peopleReviewers'); },
-            keywords: ['people', 'role'],
-            icon: 'clipboard-list',
-            hash: '#/people/role/Reviewer',
-            section: 'goto',
-        },
-        {
-            id: 'navigate-people-translators',
-            kind: 'navigate',
-            get label() { return T('palette.command.peopleTranslators'); },
-            keywords: ['people', 'role'],
-            icon: 'languages',
-            hash: '#/people/role/Translator',
-            section: 'goto',
-        },
-        {
-            id: 'navigate-people-introduction',
-            kind: 'navigate',
-            get label() { return T('palette.command.peopleIntroduction'); },
-            keywords: ['people', 'role', 'introduction'],
-            icon: 'book-marked',
-            hash: '#/people/role/Introduction',
-            section: 'goto',
-        },
-        {
-            id: 'navigate-people-foreword',
-            kind: 'navigate',
-            get label() { return T('palette.command.peopleForeword'); },
-            keywords: ['people', 'role', 'foreword'],
-            icon: 'book-open',
-            hash: '#/people/role/Foreword',
-            section: 'goto',
-        },
-        {
-            id: 'navigate-people-afterword',
-            kind: 'navigate',
-            get label() { return T('palette.command.peopleAfterword'); },
-            keywords: ['people', 'role', 'afterword'],
-            icon: 'book',
-            hash: '#/people/role/Afterword',
-            section: 'goto',
+            group: 'now',
         },
         {
             id: 'navigate-processing',
@@ -287,6 +122,207 @@
             icon: 'inbox',
             hash: '#/processing-files',
             section: 'goto',
+            group: 'now',
+        },
+        {
+            id: 'navigate-projects',
+            kind: 'navigate',
+            get label() { return T('palette.command.projects'); },
+            get keywords() { return [T('routes.projects.title'), 'questions', 'open problems', 'inquiry']; },
+            icon: 'telescope',
+            hash: '#/projects',
+            section: 'goto',
+            group: 'research',
+        },
+        {
+            id: 'navigate-concepts',
+            kind: 'navigate',
+            get label() { return T('palette.command.concepts'); },
+            keywords: ['research', 'ideas', 'terms'],
+            icon: 'network',
+            hash: '#/concepts',
+            section: 'goto',
+            group: 'research',
+        },
+        {
+            id: 'navigate-positions',
+            kind: 'navigate',
+            get label() { return T('palette.command.positions'); },
+            keywords: ['research', 'claims', 'theories'],
+            icon: 'flag',
+            hash: '#/positions',
+            section: 'goto',
+            group: 'research',
+        },
+        {
+            id: 'navigate-arguments',
+            kind: 'navigate',
+            get label() { return T('palette.command.arguments'); },
+            keywords: ['research', 'stance', 'argument'],
+            icon: 'messages-square',
+            hash: '#/arguments',
+            section: 'goto',
+            group: 'research',
+        },
+        {
+            id: 'navigate-research-graph',
+            kind: 'navigate',
+            get label() { return T('palette.command.researchGraph'); },
+            get keywords() { return [T('routes.researchGraph.title'), 'network', 'relationships']; },
+            icon: 'share-2',
+            hash: '#/graph',
+            section: 'goto',
+            group: 'research',
+        },
+        {
+            id: 'navigate-folders',
+            kind: 'navigate',
+            get label() { return T('palette.command.folders'); },
+            keywords: ['library', 'files', 'all folders'],
+            icon: 'folder',
+            hash: '#/folders',
+            section: 'goto',
+            group: 'library',
+        },
+        {
+            id: 'navigate-people',
+            kind: 'navigate',
+            get label() { return T('palette.command.people'); },
+            keywords: ['library', 'authors', 'network'],
+            icon: 'users',
+            hash: '#/people',
+            section: 'goto',
+            group: 'library',
+        },
+        {
+            id: 'navigate-playlists',
+            kind: 'navigate',
+            get label() { return T('palette.command.playlists'); },
+            keywords: ['library', 'videos'],
+            icon: 'clapperboard',
+            hash: '#/playlists',
+            section: 'goto',
+            group: 'library',
+        },
+        {
+            id: 'navigate-tags',
+            kind: 'navigate',
+            get label() { return T('palette.command.tags'); },
+            keywords: ['organize', 'all tags'],
+            icon: 'tags',
+            hash: '#/tags',
+            section: 'goto',
+            group: 'library',
+        },
+        {
+            id: 'navigate-publishers',
+            kind: 'navigate',
+            get label() { return T('palette.command.publishers'); },
+            keywords: ['organize'],
+            icon: 'building-2',
+            hash: '#/publishers',
+            section: 'goto',
+            group: 'library',
+        },
+        {
+            id: 'navigate-types',
+            kind: 'navigate',
+            get label() { return T('palette.command.types'); },
+            keywords: ['library', 'documents'],
+            icon: 'library',
+            hash: '#/types',
+            section: 'goto',
+            group: 'library',
+        },
+        {
+            id: 'navigate-saved-views',
+            kind: 'navigate',
+            get label() { return T('palette.command.savedViews'); },
+            keywords: ['library', 'search', 'smart views'],
+            icon: 'bookmark',
+            hash: '#/views',
+            section: 'goto',
+            group: 'library',
+        },
+        {
+            id: 'navigate-people-groups',
+            kind: 'navigate',
+            get label() { return T('palette.command.peopleGroups'); },
+            keywords: ['people', 'groups'],
+            icon: 'folders',
+            hash: '#/people/groups',
+            section: 'goto',
+            group: 'library',
+        },
+        {
+            id: 'navigate-people-authors',
+            kind: 'navigate',
+            get label() { return T('palette.command.peopleAuthors'); },
+            keywords: ['people', 'role', 'writer'],
+            icon: 'pen-line',
+            hash: '#/people/role/Author',
+            section: 'goto',
+            group: 'library',
+        },
+        {
+            id: 'navigate-people-editors',
+            kind: 'navigate',
+            get label() { return T('palette.command.peopleEditors'); },
+            keywords: ['people', 'role'],
+            icon: 'file-pen',
+            hash: '#/people/role/Editor',
+            section: 'goto',
+            group: 'library',
+        },
+        {
+            id: 'navigate-people-reviewers',
+            kind: 'navigate',
+            get label() { return T('palette.command.peopleReviewers'); },
+            keywords: ['people', 'role'],
+            icon: 'clipboard-list',
+            hash: '#/people/role/Reviewer',
+            section: 'goto',
+            group: 'library',
+        },
+        {
+            id: 'navigate-people-translators',
+            kind: 'navigate',
+            get label() { return T('palette.command.peopleTranslators'); },
+            keywords: ['people', 'role'],
+            icon: 'languages',
+            hash: '#/people/role/Translator',
+            section: 'goto',
+            group: 'library',
+        },
+        {
+            id: 'navigate-people-introduction',
+            kind: 'navigate',
+            get label() { return T('palette.command.peopleIntroduction'); },
+            keywords: ['people', 'role', 'introduction'],
+            icon: 'book-marked',
+            hash: '#/people/role/Introduction',
+            section: 'goto',
+            group: 'library',
+        },
+        {
+            id: 'navigate-people-foreword',
+            kind: 'navigate',
+            get label() { return T('palette.command.peopleForeword'); },
+            keywords: ['people', 'role', 'foreword'],
+            icon: 'book-open',
+            hash: '#/people/role/Foreword',
+            section: 'goto',
+            group: 'library',
+        },
+        {
+            id: 'navigate-people-afterword',
+            kind: 'navigate',
+            get label() { return T('palette.command.peopleAfterword'); },
+            keywords: ['people', 'role', 'afterword'],
+            icon: 'book',
+            hash: '#/people/role/Afterword',
+            section: 'goto',
+            group: 'library',
         },
         {
             id: 'workspaces',
@@ -316,6 +352,16 @@
             section: 'goto',
         },
         {
+            id: 'reopen-tab',
+            kind: 'context',
+            get label() { return T('workspaces.closed.reopen'); },
+            keywords: ['undo close', 'restore', 'last tab'],
+            icon: 'rotate-ccw',
+            actionId: 'reopen-tab',
+            section: 'goto',
+            available: function () { return root.prksWorkspaceCanReopenTab(); },
+        },
+        {
             id: 'workspace-overview',
             kind: 'context',
             get label() { return T('palette.command.workspaceOverview'); },
@@ -332,6 +378,7 @@
             icon: 'circle',
             hash: progressHash('Not Started'),
             section: 'progress',
+            group: 'now',
         },
         {
             id: 'navigate-progress-planned',
@@ -341,6 +388,7 @@
             icon: 'clipboard-list',
             hash: progressHash('Planned'),
             section: 'progress',
+            group: 'now',
         },
         {
             id: 'navigate-progress-in-progress',
@@ -350,6 +398,7 @@
             icon: 'play',
             hash: progressHash('In Progress'),
             section: 'progress',
+            group: 'now',
         },
         {
             id: 'navigate-progress-paused',
@@ -359,6 +408,7 @@
             icon: 'pause',
             hash: progressHash('Paused'),
             section: 'progress',
+            group: 'now',
         },
         {
             id: 'navigate-progress-completed',
@@ -368,6 +418,7 @@
             icon: 'check',
             hash: progressHash('Completed'),
             section: 'progress',
+            group: 'now',
         },
         {
             id: 'new-file',
@@ -636,6 +687,7 @@
         }
         const ranked = [];
         for (let i = 0; i < pool.length; i++) {
+            if (pool[i].available && !pool[i].available()) continue;
             const score = scoreCommand(pool[i], q);
             if (score > 0) ranked.push({ cmd: pool[i], score: score, index: pool[i]._index });
         }
@@ -723,11 +775,12 @@
             const score = bestScore(labels, q);
             if (score <= 0) continue;
             const label = labels[0] || String(item.title || item.name || item.id);
-            ranked.push({ item: item, label: label, exact: normalizeQuery(label) === q, score: score, index: i });
+            const exact = normalizeQuery(label) !== q ? 0 : root.prksSameSpelling(label, state.query) ? 2 : 1;
+            ranked.push({ item: item, label: label, exact: exact, score: score, index: i });
         }
-        // An exact display name must survive the per-kind limit so it can lead the results.
+        // The exact display name, as spelled in the query first, must survive the per-kind limit so it can lead the results.
         ranked.sort(function (a, b) {
-            if (a.exact !== b.exact) return a.exact ? -1 : 1;
+            if (a.exact !== b.exact) return b.exact - a.exact;
             if (b.score !== a.score) return b.score - a.score;
             return a.index - b.index;
         });
@@ -941,6 +994,9 @@
 
     const SECTION_KEYS = {
         goto: 'palette.section.goto',
+        now: 'shell.nav.now',
+        research: 'shell.nav.research',
+        library: 'shell.nav.library',
         create: 'palette.section.create',
         progress: 'palette.section.progress',
         open: 'palette.section.open',
@@ -1131,11 +1187,19 @@
         }
     }
 
+    /** Commands that change the Library. A Reader is not offered them. */
+    const EDIT_COMMANDS = new Set(['link-person', 'save-search-view', 'edit-saved-view', 'navigate-processing']);
+
+    function offered(command) {
+        const readOnly = typeof root.prksLibraryReadOnly === 'function' && root.prksLibraryReadOnly();
+        return !readOnly || (command.create !== true && !EDIT_COMMANDS.has(command.id));
+    }
+
     function assembleResults() {
         const qRaw = state.query;
         const q = normalizeQuery(qRaw);
-        const staticCmds = filterCommands(qRaw, { scope: state.scope });
-        const ctx = q ? contextCommands().filter(function (c) { return scoreCommand(c, q) > 0; }) : contextCommands();
+        const staticCmds = filterCommands(qRaw, { scope: state.scope }).filter(offered);
+        const ctx = contextCommands().filter(offered).filter(function (c) { return !q || scoreCommand(c, q) > 0; });
         const search = state.scope === 'create' ? [] : searchCommands(qRaw);
         let entities = [];
         if (state.scope !== 'create' && q.length >= MIN_DYNAMIC_LEN) {
@@ -1260,7 +1324,8 @@
         }
 
         const searchSlots = search.length;
-        const budget = Math.max(0, MAX_OPTIONS - searchSlots);
+        // The cap keeps ranked matches short. The list before typing is fixed and holds every destination.
+        const budget = q ? Math.max(0, MAX_OPTIONS - searchSlots) : Infinity;
         const combined = [];
         function take(list, remaining) {
             for (let i = 0; i < list.length && combined.length < remaining; i++) combined.push(list[i]);
@@ -1275,7 +1340,7 @@
             if (normalizeQuery(row.label) === q) exact.push(row);
             else related.push(row);
         }
-        take(exact, budget);
+        take(root.prksSpelledFirst(exact, qRaw, function (row) { return row.label; }), budget);
         take(related, budget);
         take(ctx, budget);
         for (let i = 0; i < search.length; i++) combined.push(search[i]);
@@ -1337,13 +1402,17 @@
         let lastSection = '';
         for (let i = 0; i < rows.length; i++) {
             const row = rows[i];
-            const sec = row.section || '';
+            // Ranked matches mix the groups, so only the list before typing shows them.
+            const grouped = !state.query.trim() && row.group;
+            const sec = grouped || row.section || '';
+            // A status name says too little in the wider group.
+            const family = grouped && row.section === 'progress' ? sectionLabel('progress') : '';
             out.push({
                 index: i,
                 id: String(row.id || ''),
                 label: String(row.label || ''),
                 shortLabel: row.shortLabel || '',
-                subtitle: row.subtitle ? String(row.subtitle) : '',
+                subtitle: row.subtitle ? String(row.subtitle) : family,
                 icon: row.icon ? String(row.icon) : 'search',
                 section: sec,
                 canSplit: state.navigationTarget === 'current' &&

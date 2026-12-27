@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { openSyncDiagnostics } from '../features/settings/open-sync-diagnostics'
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import {
   DropdownMenuContent,
   DropdownMenuItem,
@@ -13,18 +13,22 @@ import {
   PopoverTrigger,
 } from 'reka-ui'
 import PrksButton from '../components/PrksButton.vue'
+import LibraryRoleStatus from '../features/library-role/LibraryRoleStatus.vue'
+import { readOnly } from '../features/library-role/role'
 import PrksIconButton from '../components/PrksIconButton.vue'
 import { CREATE_ACTIONS, paletteShortcutHint, syncQueueLabel, useAppChrome } from './chrome'
 import { t } from '../i18n'
 import { promptProject } from '../features/projects/intents'
-import { LIBRARY_LINKS, PROJECTS_LINK, PEOPLE_INDEX, PROCESSING_LINK, RESEARCH_LINKS, ORGANIZE_LINKS, navLinkLabel } from './catalog'
+import { PROJECTS_LINK, PROCESSING_LINK, RAIL_LINKS, navLinkLabel } from './catalog'
 import type { CreateAction, MissingBrowserFeature } from './chrome'
 import ShellIcon from '../components/PrksIcon.vue'
+import { createNamedRecord, recordOpener } from './create-record'
 
 const chrome = useAppChrome()
 const hasShell = !!document.getElementById('app-container')
 
 const menuOpen = ref(false)
+watch(readOnly, () => { menuOpen.value = false })
 const chevron = ref<HTMLButtonElement | null>(null)
 const split = ref<HTMLElement | null>(null)
 const shortcutHint = computed(paletteShortcutHint)
@@ -54,12 +58,23 @@ const syncBadge = computed(() => {
   return window.prksNavAttentionBadgeHtml?.({ count: queue.count, ariaLabel: syncQueueLabel(queue) }) ?? ''
 })
 
+function openSignIn(): void {
+  window.prksOpenSignIn?.()
+}
+
 function newFile(event: MouseEvent): void {
   // WebKit does not focus a clicked button, so the dialog cannot infer its return target.
   window.openModal?.('work-modal', { returnFocus: event.currentTarget as HTMLElement })
 }
 
-const shortcuts = [LIBRARY_LINKS[1], LIBRARY_LINKS[2], PEOPLE_INDEX, RESEARCH_LINKS[3], ORGANIZE_LINKS[0], PROCESSING_LINK]
+// The phone bar and the rail hold different destinations, and focus follows what each one shows.
+const phoneQuery = typeof window.matchMedia === 'function' ? window.matchMedia('(max-width: 640px)') : null
+const phone = ref(!!phoneQuery?.matches)
+const onPhoneChange = () => {
+  phone.value = !!phoneQuery?.matches
+}
+phoneQuery?.addEventListener('change', onPhoneChange)
+onUnmounted(() => phoneQuery?.removeEventListener('change', onPhoneChange))
 const compact = ref(false)
 const railLabel = computed(() => compact.value ? t('shell.nav.expand') : t('shell.nav.collapse'))
 function moreNavigation(): void {
@@ -84,10 +99,9 @@ function onSelect(action: CreateAction): void {
 }
 
 function createProject(): void {
-  const owner = window.prksGetFocusedTabContext?.() as { generation?: number; destroyed?: boolean } | null | undefined
-  const generation = owner?.generation
-  const still = () => window.prksGetFocusedTabContext?.() === owner && !owner?.destroyed && owner?.generation === generation
-  void promptProject(still, (hash) => window.prksNavigate?.(hash))
+  if (window.prksIsModalConfirmOpen?.()) return
+  const { current, open } = recordOpener()
+  void promptProject(current, open)
 }
 
 /** APG menu button: every opening, pointer included, lands on the first item. */
@@ -108,6 +122,7 @@ function onCloseAutoFocus(event: Event): void {
   ;(trigger ?? chevron.value)?.focus({ preventScroll: true })
   if (action?.modalId) window.openModal?.(action.modalId)
   else if (action?.id === 'new-project') createProject()
+  else if (action?.record) void createNamedRecord(action.record)
   else if (action?.id === 'import') window.prksNavigate?.(PROCESSING_LINK.href)
 }
 
@@ -243,6 +258,7 @@ function toggleDetails(): void {
     </div>
   </div>
   <div class="top-ribbon__right">
+    <LibraryRoleStatus />
     <div
       id="prks-connectivity-indicator"
       class="prks-connectivity-indicator"
@@ -258,6 +274,10 @@ function toggleDetails(): void {
         <ShellIcon name="wifi-off" size="sm" />
       </span>
       <span class="prks-connectivity-indicator__label" id="prks-connectivity-indicator-label">{{ connectivityLabel }}</span>
+    </div>
+    <div v-if="online && chrome.signedOut" id="prks-signed-out" class="prks-signed-out">
+      <span class="prks-connectivity-indicator" role="status">{{ t('shell.ribbon.signedOut') }}</span>
+      <PrksButton size="sm" data-prks-action="sign-in" @click="openSignIn">{{ t('signIn.submit') }}</PrksButton>
     </div>
     <div class="prks-feature-notices" role="status">
       <PopoverRoot v-if="featureNotices.length">
@@ -320,7 +340,7 @@ function toggleDetails(): void {
   </div>
   <Teleport v-if="hasShell" to="#app-container">
     <nav class="prks-quick-nav" :class="{ 'prks-quick-nav--compact': compact }" :aria-label="t('shell.navigation')">
-      <a href="#/folders" :aria-current="chrome.activeHref === '#/folders' ? 'page' : undefined">
+      <a v-if="phone" href="#/folders" :aria-current="chrome.activeHref === '#/folders' ? 'page' : undefined">
         <ShellIcon name="folder" size="nav" />{{ t('shell.nav.library') }}
       </a>
       <PrksButton variant="ghost" @click="openPalette"><ShellIcon name="search" size="nav" />{{ t('shell.searchAction') }}</PrksButton>
@@ -331,14 +351,16 @@ function toggleDetails(): void {
         </span>
         {{ t('shell.newAction') }}
       </PrksButton>
-      <a :href="PROJECTS_LINK.href" :aria-current="chrome.activeHref === PROJECTS_LINK.href ? 'page' : undefined">
-        <ShellIcon name="telescope" size="nav" />{{ t('shell.nav.projects') }}
+      <a v-if="phone" :href="PROJECTS_LINK.href" :aria-current="chrome.activeHref === PROJECTS_LINK.href ? 'page' : undefined">
+        <ShellIcon :name="PROJECTS_LINK.icon" size="nav" />{{ navLinkLabel(PROJECTS_LINK) }}
       </a>
-      <a v-for="link in shortcuts" :key="link.href" class="rail-only" :href="link.href"
-        :aria-current="chrome.activeHref === link.href ? 'page' : undefined">
-        <ShellIcon :name="link.icon" size="nav" />{{ navLinkLabel(link) }}
-      </a>
-      <PrksButton variant="ghost" class="rail-only rail-settings" @click="settings">
+      <template v-if="!phone">
+        <a v-for="link in RAIL_LINKS" :key="link.href" :href="link.href"
+          :aria-current="chrome.activeHref === link.href ? 'page' : undefined">
+          <ShellIcon :name="link.icon" size="nav" />{{ navLinkLabel(link) }}
+        </a>
+      </template>
+      <PrksButton v-if="!phone" variant="ghost" class="rail-settings" @click="settings">
         <ShellIcon name="settings" size="nav" />{{ t('shell.nav.settings') }}
       </PrksButton>
       <PrksButton variant="ghost" aria-controls="sidebar" :aria-expanded="chrome.sidebarOpen" @click="moreNavigation">
