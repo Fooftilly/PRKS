@@ -366,6 +366,8 @@ class BrowseOfflineTests(unittest.TestCase):
             tag_commands.create(db.database, ctx, "Annual marsh habitat survey", "#4868a0")
             tid = tag_commands.create(db.database, ctx, "Wetlands", "#4868a0")["id"]
             tag_commands.add_alias(db.database, ctx, tid, "Marsh habitat")
+            for name in ("Skola", "Škola"):
+                tag_commands.create(db.database, ctx, name, "#4868a0")
             ids["wetlands"] = tid
             return ids
 
@@ -376,6 +378,10 @@ class BrowseOfflineTests(unittest.TestCase):
         page.locator('[data-bulk-open="tags"]').click()
         sheet = page.locator("#prks-bulk-sheet")
         search = sheet.get_by_role("searchbox")
+        names = sheet.locator("label:visible .prks-bulk-tag-label")
+        for typed, order in (("Škola", ["Škola", "Skola"]), ("skola", ["Skola", "Škola"])):
+            search.fill(typed)
+            self.assertEqual(names.all_text_contents(), order)
         search.fill("MARSH   habitat")
         match = sheet.get_by_role("checkbox").first
         self.assertEqual(match.get_attribute("value"), server.ids["wetlands"])

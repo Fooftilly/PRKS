@@ -323,7 +323,7 @@
             const label = root.prksNameFilterKey(n.label || '');
             if (label.indexOf(q) >= 0) out.push(n);
         }
-        return out;
+        return root.prksSpelledFirst(out, query, function (n) { return n.label || ''; });
     }
 
     function nodeById(data, id) {

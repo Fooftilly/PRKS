@@ -723,11 +723,12 @@
             const score = bestScore(labels, q);
             if (score <= 0) continue;
             const label = labels[0] || String(item.title || item.name || item.id);
-            ranked.push({ item: item, label: label, exact: normalizeQuery(label) === q, score: score, index: i });
+            const exact = normalizeQuery(label) !== q ? 0 : root.prksSameSpelling(label, state.query) ? 2 : 1;
+            ranked.push({ item: item, label: label, exact: exact, score: score, index: i });
         }
-        // An exact display name must survive the per-kind limit so it can lead the results.
+        // The exact display name, as spelled in the query first, must survive the per-kind limit so it can lead the results.
         ranked.sort(function (a, b) {
-            if (a.exact !== b.exact) return a.exact ? -1 : 1;
+            if (a.exact !== b.exact) return b.exact - a.exact;
             if (b.score !== a.score) return b.score - a.score;
             return a.index - b.index;
         });
@@ -1275,7 +1276,7 @@
             if (normalizeQuery(row.label) === q) exact.push(row);
             else related.push(row);
         }
-        take(exact, budget);
+        take(root.prksSpelledFirst(exact, qRaw, function (row) { return row.label; }), budget);
         take(related, budget);
         take(ctx, budget);
         for (let i = 0; i < search.length; i++) combined.push(search[i]);
