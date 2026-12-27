@@ -2941,7 +2941,7 @@ function prksPresentVueResearchGraph(ctx, contentDiv, detail) {
  * The one read behind Search and Saved View detail. Membership is the
  * server's (`fetchSearch`), and the response is never cached. A pending local
  * edit is not on the server yet, so the rows are overlaid with
- * `prksEffectiveWorksSync` after the pending maps are hydrated. The response
+ * `prksEffectiveWorkRows` and `prksEffectiveWorksSync` after the pending maps are hydrated. The response
  * itself is not rewritten. Callers check `stale()` after this resolves.
  * `error` is the failure of the read. It keeps a failed search apart from one
  * that matched nothing.
@@ -2959,8 +2959,9 @@ async function prksEffectiveSearchResults(query, tag, options, signal, stale) {
     if (stale()) return none;
     await prksHydratePendingWorkMetadata();
     if (stale()) return none;
+    const linked = prksEffectiveWorkRows(results);
     return {
-        rows: typeof prksEffectiveWorksSync === 'function' ? prksEffectiveWorksSync(results) : results,
+        rows: typeof prksEffectiveWorksSync === 'function' ? prksEffectiveWorksSync(linked) : linked,
         folders,
         error: null,
     };
