@@ -12652,10 +12652,13 @@ textarea[data-prks-autosize="1"] {
 .work-details-panel--metadata { container: work-meta-form / inline-size; }
 .form-pane .work-meta-editor__title { min-height: var(--control-height-md); overflow: hidden; resize: none; }
 .work-meta-editor__row { display: grid; gap: var(--space-sm) var(--space-md); }
-.work-meta-editor__issue { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-sm); }
+.work-meta-editor__issue { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-sm); }
+.work-meta-editor__issue > :last-child { grid-column: 1 / -1; }
 .work-meta-editor__lookup { display: flex; flex-direction: column; gap: var(--space-xs); min-width: 0; }
 @container work-meta-form (min-width: 28rem) {
     .work-meta-editor__row { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+    .work-meta-editor__issue { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .work-meta-editor__issue > :last-child { grid-column: auto; }
 }
 .work-meta-editor__sticky-actions {
     position: sticky;

@@ -112,5 +112,6 @@ class WorkMetadataFormTests(unittest.TestCase):
                 self.assert_title_visible(page)
                 self.assert_status_names(page)
                 self.assertGreater(self.box(page, "#meta-publisher")["y"], self.box(page, "#meta-year")["y"] + 20)
+                self.assertGreater(self.box(page, "#meta-pages")["y"], self.box(page, "#meta-volume")["y"] + 20)
                 self.assertGreater(self.box(page, "#meta-doi")["y"], self.box(page, "#meta-isbn")["y"] + 20)
                 self.assertLessEqual(self.box(page, "#right-panel")["width"], 420)
