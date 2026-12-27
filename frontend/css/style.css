@@ -3421,7 +3421,8 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     font-size: var(--text-2xs);
 }
 
-.sidebar-header h2 {
+.sidebar-header .sidebar-brand__name {
+    color: var(--text-primary);
     font-size: var(--text-lg);
     font-weight: var(--weight-bold);
     line-height: 1.1;

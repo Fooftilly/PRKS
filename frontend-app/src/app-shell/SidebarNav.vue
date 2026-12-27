@@ -90,7 +90,7 @@ function toggleSidebar(forceOpen?: boolean): void {
     <a href="#/folders" class="sidebar-brand">
       <img class="logo sidebar-logo" :src="'/logo.svg'" alt="" width="32" height="32" fetchpriority="high" decoding="async">
       <div>
-        <h2>PRKS</h2>
+        <p class="sidebar-brand__name">PRKS</p>
         <p>{{ t('shell.brand.tagline') }}</p>
         <p class="sidebar-caption-sm">{{ t('shell.brand.taglineSecond') }}</p>
       </div>
