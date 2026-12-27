@@ -14,7 +14,7 @@ from backend.domain.maintenance import bring_back, missing, tables
 from backend.domain.maintenance.archive import ArchiveRefused
 from backend.domain.maintenance.restore import RestoreFailed
 from backend.domain.organization import folder_commands, playlist_commands, tag_commands
-from backend.domain.people import group_commands, person_commands, role_commands
+from backend.domain.people import group_commands, person_commands, role_commands, roles
 from backend.domain.projects import commands as project_commands
 from backend.domain.projects.rules import ProjectError
 from backend.domain.research import argument_commands, concept_commands, note_commands, position_commands, reindex
@@ -181,15 +181,35 @@ class BringBackTests(EveryTableRoundTripTests):
         self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.roles")[0]["n"], 1)
         self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.person_group_members")[0]["n"], 1)
 
+    def merge(self, source: str, target: str) -> None:
+        preview = work_commands.merge_preview(self.db, self.ctx, source, target)
+        work_commands.merge_works(self.db, self.ctx, source, target, preview["plan_token"],
+                                  {name: "target" for name in preview["choices"]},
+                                  test_key("POST /api/works/{work_id}/merge"))
+
+    def test_a_credit_that_moved_to_the_merged_file_refuses_an_older_change(self) -> None:
+        ids = self.populate()
+        source, target = ids["first"], self.create(self.put(b"%PDF-survivor"))
+        archive = self.backup()
+        role_commands.remove(self.db, self.ctx, source, ids["ada"], "Author")
+        for group in self.ids("person_groups"):
+            group_commands.remove_member(self.db, self.ctx, group, ids["ada"])
+        project_commands.delete(self.db, self.ctx, ids["project"])
+        person_commands.delete_if_unlinked(self.db, self.ctx, ids["ada"])
+        self.merge(source, target)
+        self.assertEqual(self.bring(archive.path, ("person", ids["ada"])), {"person": 1})
+        self.assertEqual([row["work_id"] for row in self.sql("SELECT work_id FROM prks.roles")], [target])
+        role = roles.Role(target, ids["ada"], "Author")
+        status, result = library_command(self.db, self.ctx, Capability.EDIT_LIBRARY, lambda scope: (
+            roles.apply_role_operation(scope, role, "ADD_WORK_PERSON_ROLE", "Another name", 0)))
+        self.assertEqual((status, result["code"]), (409, "REVISION_CONFLICT"))
+
     def test_a_merged_file_stays_retired_after_the_file_it_went_into_is_deleted(self) -> None:
         ids = self.populate()
         source, target = ids["first"], self.create(self.put(b"%PDF-survivor"))
         archive = self.backup()
         project_commands.delete(self.db, self.ctx, ids["project"])
-        preview = work_commands.merge_preview(self.db, self.ctx, source, target)
-        work_commands.merge_works(self.db, self.ctx, source, target, preview["plan_token"],
-                                  {name: "target" for name in preview["choices"]},
-                                  test_key("POST /api/works/{work_id}/merge"))
+        self.merge(source, target)
         work_commands.delete(self.db, self.ctx, target)
         listed = self.contents(archive.path)
         self.assertEqual([listed[("work", one)]["state"] for one in (source, target)], ["merged", "missing"])

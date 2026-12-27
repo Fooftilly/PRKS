@@ -42,8 +42,9 @@ from backend.domain.maintenance.archive import Archive, ArchiveRefused, check_sc
 from backend.domain.maintenance.connection import maintenance_connection
 from backend.domain.maintenance.restore import RestoreFailed
 from backend.domain.maintenance.staging import stage, stage_objects, staging_schema
-from backend.domain.organization import folder_rules, playlist_rules
+from backend.domain.organization import folder_rules, links, playlist_rules
 from backend.domain.page_labels import materialize as page_labels
+from backend.domain.people import group_rules, roles
 from backend.domain.research import argument_rules, concepts, reindex
 from backend.domain.search import refresh as search_refresh
 from backend.domain.search import text as search_text
@@ -319,6 +320,19 @@ UNION SELECT %(sources)s, o.argument_id FROM prks.argument_sources o
   JOIN _entry e ON e.kind = 'work' AND e.added AND e.id = o.work_id
  WHERE o.library_id = %(library_id)s
 """
+# The links of the added entries. One that goes to another entry than in the backup has a scope neither side counted.
+_LINKS: LiteralString = """
+SELECT 'role' AS link, r.work_id AS owner, r.person_id AS member, r.role_type, r.manifestation_id FROM prks.roles r
+ WHERE r.library_id = %(library_id)s AND EXISTS (SELECT 1 FROM _entry e WHERE e.added
+   AND (e.kind = 'work' AND e.id = r.work_id OR e.kind = 'person' AND e.id = r.person_id))
+UNION ALL SELECT 'group', m.group_id, m.person_id, NULL, NULL FROM prks.person_group_members m
+ WHERE m.library_id = %(library_id)s AND EXISTS (SELECT 1 FROM _entry e WHERE e.added
+   AND (e.kind = 'person_group' AND e.id = m.group_id OR e.kind = 'person' AND e.id = m.person_id))
+UNION ALL SELECT 'work_tag', t.work_id, t.tag_id, NULL, NULL FROM prks.work_tags t
+  JOIN _entry e ON e.kind = 'work' AND e.added AND e.id = t.work_id WHERE t.library_id = %(library_id)s
+UNION ALL SELECT 'folder_tag', t.folder_id, t.tag_id, NULL, NULL FROM prks.folder_tags t
+  JOIN _entry e ON e.kind = 'folder' AND e.added AND e.id = t.folder_id WHERE t.library_id = %(library_id)s
+"""
 _SEARCH_ROWS: LiteralString = """
 SELECT id AS work_id FROM _entry WHERE kind = 'work' AND added
 UNION SELECT r.work_id FROM prks.roles r JOIN _entry e ON e.kind = 'person' AND e.added AND e.id = r.person_id
@@ -349,6 +363,16 @@ UPDATE prks.restore_runs SET state = 'committed', phase = 'commit', finished_at 
 WHERE library_id = %(library_id)s AND id = %(run)s
 """
 _FORGET_STAGED: LiteralString = "DELETE FROM prks.restore_run_objects WHERE run_id = %(run)s"
+
+
+def _link_scope(row: Mapping[str, Any]) -> tuple[str, str]:
+    link, owner, member = str(row["link"]), str(row["owner"]), str(row["member"])
+    if link == "role":
+        return roles.Role(owner, member, str(row["role_type"]), row["manifestation_id"]).revision_scope()
+    if link == "group":
+        return group_rules.MEMBER_SCOPE_TYPE, group_rules.member_scope_key(owner, member)
+    kind = links.WORK if link == "work_tag" else links.FOLDER
+    return kind.scope_type, kind.scope_id(owner, member)
 
 
 class _Rows:
@@ -393,6 +417,7 @@ class _Rows:
             "folder": folder_rules.WORK_SCOPE_TYPE, "playlist": playlist_rules.WORK_SCOPE_TYPE,
             "order": playlist_rules.ORDER_SCOPE_TYPE, "sources": argument_rules.SOURCES_SCOPE_TYPE}).fetchall()
         changed = [(str(row["scope_type"]), str(row["scope_id"])) for row in lists]
+        changed += [_link_scope(row) for row in self._scope.execute(_LINKS).fetchall()]
         revisions.lock_many(self._scope, changed)
         revisions.advance_many(self._scope, changed)
 
