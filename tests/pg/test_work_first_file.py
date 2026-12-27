@@ -247,6 +247,37 @@ class RepairTests(FirstFileTestCase):
         self.assertEqual((again.status, again.body["code"]), (409, "ANNOTATION_DOCUMENT_REPLACED"), again.raw)
         self.assertEqual(self.detail(work_id), copy)
 
+    def test_a_viewer_of_the_damaged_file_cannot_write_its_pages_over_the_copy(self) -> None:
+        whole = pages(12)
+        work_id = self.work()
+        self.ok(self.add(work_id, whole[:int(len(whole) * 0.66)]))
+
+        def source() -> str:
+            return str(self.ok(self.get(f"/api/works/{work_id}/annotations-snapshot"))["source_sha256"])
+
+        opened = source()
+        labels = self.ok(self.get(f"/api/works/{work_id}/page-labels"))
+        self.ok(self.repair(work_id))
+        now = self.ok(self.get(f"/api/works/{work_id}/annotations-snapshot"))
+        repaired = str(now["source_sha256"])
+        self.assertNotEqual(repaired, opened)
+        self.assertNotEqual(self.ok(self.get(f"/api/works/{work_id}/page-labels"))["document_version"],
+                            labels["document_version"])
+        copy = self.shown(work_id)
+        revision = now["canonical_annotation_set_revision"]
+
+        def export(rendered: str) -> Response:
+            return self.send("POST", f"/api/works/{work_id}/pdf?materialized_annotation_set_revision={revision}"
+                                     f"&source_sha256={rendered}", pages(12))
+
+        late = export(opened)
+        self.assertEqual((late.status, late.body["code"]), (409, "ANNOTATION_DOCUMENT_REPLACED"), late.raw)
+        self.assertEqual(self.shown(work_id), copy)
+        self.ok(export(repaired))
+        self.assertEqual(source(), repaired)
+        self.ok(self.add(work_id, whole, ""))
+        self.assertEqual(source(), sha(whole))
+
     def test_a_file_without_a_readable_page_stays_as_it_is(self) -> None:
         damaged = pages(12)[:400]
         work_id = self.work()

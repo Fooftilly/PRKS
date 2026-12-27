@@ -15,7 +15,9 @@ COMMITTED Library command:
 3. switches ``storage_locator``, ``source_locator``, ``content_sha256``,
    ``ingest_sha256`` and ``byte_size`` to the new document: the upload is
    the new pristine source, kept as ``source_locator`` only when it differs
-   from the working key, as at ingest;
+   from the working key, as at ingest. A repair keeps the damaged upload as
+   the source and sets ``repaired_sha256``, so ``document_sha256`` changes
+   and a viewer of the damaged file cannot write its pages back;
 4. drops the Asset's PDF text of the old bytes and queues the extraction
    of the new (``search.text.content_changed``);
 5. records cleanup claims for the old working and source keys
@@ -92,6 +94,7 @@ _SWITCH: LiteralString = """
 UPDATE prks.assets
 SET storage_locator = %(storage_locator)s, source_locator = %(source_locator)s,
     content_sha256 = %(sha256)s, ingest_sha256 = %(ingest_sha256)s, byte_size = %(size)s,
+    repaired_sha256 = %(repaired_sha256)s,
     materialized_pdf_annotation_revision = %(materialized)s, pdf_missing_annotation_ids = '[]',
     updated_at = now()
 WHERE library_id = %(library_id)s AND id = %(asset_id)s
@@ -201,7 +204,8 @@ def commit(scope: LibraryScope, storage: StorageBackend, work_id: str, written: 
     source = written.source.key.name if written.source.key != written.working.key else None
     scope.execute(_SWITCH, target.params(
         storage_locator=written.working.key.name, source_locator=source, sha256=written.working.sha256,
-        ingest_sha256=written.source.sha256, size=written.working.size, materialized=materialized))
+        ingest_sha256=written.source.sha256, size=written.working.size, materialized=materialized,
+        repaired_sha256=written.working.sha256 if repaired else None))
     search_text.content_changed(scope, asset_id, written.working.sha256)
     page_labels.document_replaced(scope, asset_id, kept=new_labels if keep_page_labels else None,
                                   repaired=repaired)

@@ -544,7 +544,7 @@ class WriteTests(PageLabelTestCase):
         self.write_labels(work_id)
         wanted = ["Cover", "IX", "X", "1", "2", "12a", "3", "4", "App. a", "App. b"]
         self.assertEqual(held(self.working(work_id)), wanted)
-        asset = store.Asset(self.asset(work_id)["id"], work_id, self.asset(work_id)["storage_locator"], None, "", "")
+        asset = store.Asset(self.asset(work_id)["id"], work_id, self.asset(work_id)["storage_locator"], None, "", "", False)
         count, read_back = materialize.read_native(self.objects, asset)
         self.assertEqual((count, rules.wire(read_back)), (10, mapping))
 

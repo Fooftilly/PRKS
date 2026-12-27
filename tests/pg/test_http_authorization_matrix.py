@@ -91,8 +91,6 @@ ROWS: tuple[Row, ...] = (
         verify="note_saved"),
     Row("annotations", READ, "GET", "/api/works/{work}/annotations"),
     Row("annotations", EDIT, "POST", "/api/works/{work}/annotations", {"annotations_json": "[]", "canonical_annotation_set_revision": 0}),
-    # One caller's repair changes the bytes, so the document the next caller names is gone.
-    Row("annotations", EDIT, "POST", "/api/works/{work}/pdf/repair", {"file_path": "{pdf}"}, allowed=(409,)),
     Row("page_labels", READ, "GET", "/api/works/{work}/page-labels"),
     # One caller's save moves the revision, so the next caller's base is stale.
     Row("page_labels", EDIT, "PUT", "/api/works/{work}/page-labels",
@@ -149,6 +147,8 @@ ROWS: tuple[Row, ...] = (
     Row("diagnostics", ADMIN, "GET", "/api/diagnostics/performance"),
     Row("diagnostics", ADMIN, "POST", "/api/diagnostics/performance/reset", {}),
     Row("diagnostics", ADMIN, "GET", "/api/docs"),
+    # Last: a repair puts another document in the Work, so the document that the next caller names is gone.
+    Row("annotations", EDIT, "POST", "/api/works/{work}/pdf/repair", {"file_path": "{pdf}"}, allowed=(409,)),
 )
 # Modules that are not a route family of their own. ``setup`` serves only a
 # first run's setup phase, before any session or Library exists (#612); its
