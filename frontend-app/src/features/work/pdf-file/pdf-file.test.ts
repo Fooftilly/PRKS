@@ -147,7 +147,7 @@ describe('a Work without a file', () => {
     expect(lost).toHaveBeenCalledTimes(2)
   })
 
-  it('keeps the filter in view while it hides rows, also of a queue that got short', async () => {
+  it('keeps the filter of a queue that got short', async () => {
     const rows = Array.from({ length: 7 }, (_, at) => processingItemRow({ id: `PI-${at}`, original_filename: `file-${at}.pdf` }))
     answers['/api/processing-items?limit=50'] = { status: 200, body: { items: rows, next_cursor: null } }
     await empty()
@@ -161,6 +161,7 @@ describe('a Work without a file', () => {
     expect(wrapper!.findAll('[data-prks-queued-pdfs] li')).toHaveLength(1)
     await wrapper!.get('[data-prks-queued-pdfs] input').setValue('')
     expect(wrapper!.findAll('[data-prks-queued-pdfs] li')).toHaveLength(6)
+    expect(wrapper!.find('[data-prks-queued-pdfs] input').exists()).toBe(true)
   })
 
   it('shows the waiting PDF as it is now after its details changed', async () => {

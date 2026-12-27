@@ -17,6 +17,8 @@ const headingId = useId()
 const items = shallowRef<ProcessingItem[] | null>(null)
 const failure = shallowRef<LiveText>(() => '')
 const term = ref('')
+/** A list that got short keeps the filter: it may hide rows or hold the focus. */
+const filtered = ref(false)
 const request = new AbortController()
 
 const named = computed(() => (items.value ?? []).map(({ id, revision, original_filename: file, draft }) => {
@@ -40,6 +42,7 @@ async function load(): Promise<void> {
       cursor = page.nextCursor
     } while (cursor)
     items.value = all
+    if (all.length > 6) filtered.value = true
   } catch (error) {
     if (!request.signal.aborted) {
       noteFinalPrksTransportFailure(error)
@@ -68,7 +71,7 @@ onBeforeUnmount(() => request.abort())
     <p v-else-if="!items.length" class="meta-row" role="status">{{ t('processing.queue.empty') }}</p>
     <template v-else>
       <p class="meta-row">{{ t('work.pdfFile.queuedHint') }}</p>
-      <PrksNameFilter v-if="items.length > 6 || term" v-model="term" :input-id="`${headingId}-find`" :label="t('processing.queue.search')" :placeholder="t('processing.queue.placeholder')" />
+      <PrksNameFilter v-if="filtered" v-model="term" :input-id="`${headingId}-find`" :label="t('processing.queue.search')" :placeholder="t('processing.queue.placeholder')" />
       <ul class="queued-pdfs__list">
         <li v-for="item in shown" :key="item.id">
           <button type="button" class="queued-pdfs__row" :disabled="disabled" @click="emit('choose', item.id, item.revision)">
