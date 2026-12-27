@@ -498,6 +498,30 @@
         return describe(op) + '\n' + JSON.stringify(payload, null, 2);
     }
 
+    const typedFields = new WeakSet();
+    const TYPED_FIELDS = 'textarea, input:not([type]), input[type=text], input[type=url], input[type=number]';
+    document.addEventListener('input', event => {
+        if (event.target instanceof Element && event.target.matches(TYPED_FIELDS)
+            && !event.target.closest('#prks-sign-in, [role=search], .prks-name-filter')) typedFields.add(event.target);
+    }, true);
+
+    /** What an open Work or Person editor holds and has not saved, also in a tab behind this one. */
+    function editorDrafts() {
+        const values = [];
+        const changed = (draft, saved) => {
+            for (const name of Object.keys(draft && saved ? saved : {})) {
+                const value = String(draft[name] ?? '').trim();
+                if (value && value !== String(saved[name] ?? '').trim()) values.push(value);
+            }
+        };
+        root.prksForEachLiveTabContext?.(ctx => {
+            const ui = ctx.ui;
+            if (ui?.workDetailsMode === 'metadata') changed(ui.workMetaDraft, ui.workMetaBaseline);
+            if (ui?.personDetailEditing) changed(ui.personProfileDraft, ui.personProfileDraft?.fieldBaseline);
+        });
+        return values;
+    }
+
     /** Everything written here that the server does not have, as plain text, for a user who cannot sign in. */
     root.prksUnsentText = async () => {
         const parts = [];
@@ -510,12 +534,15 @@
             parts.push(label ? label + '\n' + text : text);
         }
         // Text in a form that is still open was never queued.
-        document.querySelectorAll('textarea').forEach(field => {
+        const listed = new Set(parts.flatMap(part => [part.trim(), part.slice(part.indexOf('\n') + 1).trim()]));
+        document.querySelectorAll(TYPED_FIELDS).forEach(field => {
             const text = field.value.trim();
-            if (!text || field.readOnly || !field.checkVisibility() || parts.some(part => part.includes(text))) return;
+            if (!text || !typedFields.has(field) || field.readOnly || !field.checkVisibility() || listed.has(text)) return;
             const label = field.labels && field.labels[0] && field.labels[0].textContent.trim();
             parts.push(label ? label + '\n' + text : text);
+            listed.add(text);
         });
+        for (const text of editorDrafts()) if (!listed.has(text)) parts.push(text);
         return parts.join('\n\n');
     };
 

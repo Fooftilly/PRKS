@@ -628,6 +628,18 @@ class BrowserScopeTests(unittest.TestCase):
         self.assertEqual(sent, [])
         self.assertNotIn("Only for the owner", self.saved_reminders(page) or "")
 
+    def test_the_copied_text_has_what_was_typed_into_an_open_editor(self):
+        self.sign_in(OWNER_LOGIN)
+        page = self.open_work_with_reminders()
+        self.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=self.server.origin)
+        page.locator("#panel-content button", has_text="Edit metadata").click()
+        page.fill("#meta-title", "A title nobody saved")
+        self.lose_session(page)
+        page.locator("#prks-sign-in-copy-text").click()
+        page.locator("#prks-sign-in-notice", has_text="copied").wait_for()
+        copied = page.evaluate("() => navigator.clipboard.readText()")
+        self.assertEqual(copied.splitlines(), ["Title", "A title nobody saved"])
+
     def test_a_disabled_member_is_told_whom_to_ask_and_can_copy_the_text(self):
         library = self.server.library
         assert library is not None

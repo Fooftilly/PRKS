@@ -156,7 +156,18 @@ describe('the sign-in dialog over a page whose session ended', () => {
     emit({ type: 'signed-in' })
     expect(reload).not.toHaveBeenCalled()
     document.getElementById('prks-sign-in-back')!.click()
+    expect(reload).toHaveBeenCalledExactlyOnceWith(null)
+  })
+
+  it('goes on once the typed one-time code is deleted', async () => {
+    const { scope, emit } = account()
+    const reload = vi.fn()
+    await page.prksStartSignIn(scope, document, reload)
+    document.getElementById('prks-sign-in-use-code')!.click()
+    field('code').value = 'ONE-TIME'
     emit({ type: 'signed-in' })
+    field('code').value = ''
+    field('code').dispatchEvent(new Event('input', { bubbles: true }))
     expect(reload).toHaveBeenCalledExactlyOnceWith(null)
   })
 })

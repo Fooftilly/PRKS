@@ -764,6 +764,7 @@
             codeForm.replaceWith(form);
             showNotice(message || '');
             login.focus();
+            settle();
         }
 
         // One request at a time in the whole dialog, and no form switch while
@@ -962,6 +963,7 @@
             event.preventDefault();
             void submitCode();
         });
+        codeForm.addEventListener('input', settle);
         toCode.addEventListener('click', function () { if (!pending) showCodeForm(); });
         back.addEventListener('click', function () {
             if (pending) return;
