@@ -467,8 +467,8 @@
         if (!route || !route.detail) return null;
         const dest = prksResolveBackTarget(ctx, route);
         if (!dest || !dest.hash) return null;
-        const label = String(dest.label || 'Back').replace(/\s+/g, ' ').trim() || 'Back';
-        return { href: dest.hash, label: label, aria: 'Back to ' + label };
+        const label = String(dest.label || '').replace(/\s+/g, ' ').trim() || T('common.action.back');
+        return { href: dest.hash, label: label, aria: T('routes.backTo', { name: label }) };
     }
 
     function prksContextualBackHtml(ctx, route) {
@@ -479,8 +479,12 @@
             prksEscapeNavText(parts.href) +
             '" aria-label="' +
             prksEscapeNavText(parts.aria) +
+            '" title="' +
+            prksEscapeNavText(parts.aria) +
             '">' +
-            '<span class="prks-nav-back__icon" aria-hidden="true">←</span>' +
+            '<span class="prks-nav-back__icon" aria-hidden="true">' +
+            (typeof root.prksIcon === 'function' ? root.prksIcon('arrow-left', { size: 'nav' }) : '←') +
+            '</span>' +
             '<span class="prks-nav-back__label">' +
             prksEscapeNavText(parts.label) +
             '</span></a>'
@@ -498,6 +502,7 @@
             const parts = prksContextualBackParts(owner.ctx, owner.route);
             if (!parts || parts.href !== links[i].getAttribute('href')) continue;
             links[i].setAttribute('aria-label', parts.aria);
+            links[i].setAttribute('title', parts.aria);
             const text = links[i].querySelector('.prks-nav-back__label');
             if (text) text.textContent = parts.label;
         }
@@ -546,6 +551,7 @@
         }
         const link = el.querySelector('.prks-nav-back');
         if (link) prksBackLinkOwners.set(link, { ctx: ctx, route: route });
+        if (typeof root.prksRefreshIcons === 'function') root.prksRefreshIcons();
     }
 
     function prksResolvedRouteTitle(route, options) {

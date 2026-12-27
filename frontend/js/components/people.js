@@ -64,18 +64,13 @@ function parsePersonBirthDeathField(text) {
     return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
-function personMonthName(month) {
-    return new Intl.DateTimeFormat(prksI18n.formattingLocale, { month: 'long', timeZone: 'UTC' })
-        .format(Date.UTC(2000, month - 1, 1));
-}
-
 function formatPersonYearForLongDisplay(y) {
     if (y === 0) return '0';
     if (y < 0) return prksI18n.t('people.date.bc', { year: String(Math.abs(y)) });
     return String(y);
 }
 
-/** Readable lifetime text in About (not edit fields): e.g. 20 February 2001; year-only 1903 or 428 BC. */
+/** Readable lifetime text in About (not edit fields): in the region's date format; year-only 1903 or 428 BC. */
 function personDateToLongDisplayFormat(stored) {
     if (!stored || typeof stored !== 'string') return '';
     const t = stored.trim();
@@ -88,12 +83,8 @@ function personDateToLongDisplayFormat(stored) {
     const year = parseInt(m[1], 10);
     const month = parseInt(m[2], 10);
     const day = parseInt(m[3], 10);
-    if (month < 1 || month > 12) return personDateToDisplayFormat(t);
-    return prksI18n.t('people.date.long', {
-        day: day,
-        month: personMonthName(month),
-        year: formatPersonYearForLongDisplay(year),
-    });
+    if (!year || month < 1 || month > 12) return personDateToDisplayFormat(t);
+    return prksI18n.format.calendarDate(year < 0 ? year + 1 : year, month, day);
 }
 
 function personLifespanDisplay(person) {
@@ -1145,12 +1136,12 @@ function prksPersonViewRecord(ctx, person) {
         if (!workId) return null;
         const roles = rolesByWork.get(workId) || [];
         const role = (w && w.role_type) || roles[0] || 'Linked';
+        const credit = (person.works || [])
+            .filter((x) => x && String(x.id) === workId)
+            .map((x) => (x.credit_name != null ? String(x.credit_name).trim() : ''))
+            .find(Boolean) || '';
         let subtitle = role;
         if (!worksEditing) {
-            const credit = (person.works || [])
-                .filter((x) => x && String(x.id) === workId)
-                .map((x) => (x.credit_name != null ? String(x.credit_name).trim() : ''))
-                .find(Boolean) || '';
             const roleContext = (roles.length ? roles : [role]).join(' · ');
             subtitle = credit ? (roleContext ? roleContext + ' · ' + credit : credit) : roleContext;
         }
@@ -1158,6 +1149,8 @@ function prksPersonViewRecord(ctx, person) {
             id: workId,
             title: w && w.title,
             role_type: role,
+            roles: roles.length ? roles : [role],
+            credit_name: credit,
             order_index: w && w.order_index != null && w.order_index !== '' ? String(w.order_index) : '0',
             subtitle: subtitle,
         });

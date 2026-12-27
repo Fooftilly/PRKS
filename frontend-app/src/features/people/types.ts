@@ -27,6 +27,9 @@ export interface PersonWorkItem {
   readonly id: string
   readonly title: string
   readonly roleType: string
+  /** Every role of this person on the file. */
+  readonly roles: readonly string[]
+  readonly creditName: string
   readonly orderIndex: string
   readonly subtitle: string
   readonly filePath: string

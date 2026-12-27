@@ -236,6 +236,12 @@
     scrollbar-color: var(--border) transparent;
 }
 
+/* Browser defaults are too pale to read; opacity stops Firefox from fading the colour. */
+::placeholder {
+    color: var(--text-tertiary);
+    opacity: 1;
+}
+
 /* Chromium / Safari: match Firefox themed scrollbars (comboboxes, modals, panes, etc.) */
 *::-webkit-scrollbar {
     width: 6px;
@@ -1842,17 +1848,6 @@ body.prks-workspace-dragging * {
     border-bottom: 1px solid var(--border);
 }
 
-.prks-page-header:has(.prks-nav-back),
-.page-header:has(.prks-nav-back) {
-    flex-wrap: wrap;
-    gap: var(--space-xs) var(--space-md);
-}
-
-.prks-page-header__context {
-    flex: 1 1 100%;
-    order: -1;
-}
-
 .prks-page-header__title-row,
 .page-header__title-row {
     display: flex;
@@ -1898,6 +1893,23 @@ body.prks-workspace-dragging * {
     align-items: center;
     gap: var(--space-sm);
     flex: 0 0 auto;
+}
+
+/* A record name keeps the full width of a narrow page; its actions take the next row. */
+.prks-record-header {
+    container: record-header / inline-size;
+}
+
+@container record-header (max-width: 36rem) {
+    .prks-record-header__title-row.page-header__title-row {
+        flex-direction: column;
+        align-items: stretch;
+        gap: var(--space-xs);
+    }
+
+    .prks-record-header .prks-record-header__title-row.page-header__title-row > :first-child {
+        flex: none;
+    }
 }
 
 /* Wrap action groups before they squeeze the record name down to a few letters. */
@@ -4018,18 +4030,12 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     }
 }
 
-/* Keep the tab's actual Back destination alongside the directory shortcut. */
-.types-page--detail .prks-work-browse-header.page-header > .prks-nav-back {
-    flex: 0 1 auto;
-    overflow-wrap: anywhere;
-}
-
 .types-page--detail .types-page__index-link {
     display: inline-flex;
     align-items: center;
     gap: var(--space-xs);
+    order: 1;
     min-height: var(--control-height-md);
-    margin-inline-start: auto;
     overflow-wrap: anywhere;
 }
 
@@ -5570,10 +5576,48 @@ i.prks-icon[data-lucide="x"]::before {
     text-decoration: none;
 }
 
-.page-header:has(.prks-nav-back) > .prks-nav-back {
-    flex: 1 1 100%;
-    order: -1;
-    margin-bottom: 2px;
+/* The arrow stands before the title, so the header keeps its layout beside it. */
+.page-header:has(> .prks-nav-back) {
+    --prks-back-size: var(--control-height-md);
+    position: relative;
+    padding-inline-start: calc(var(--prks-back-size) + var(--space-xs));
+}
+
+.page-header > .prks-nav-back {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    justify-content: center;
+    width: var(--prks-back-size);
+    height: var(--prks-back-size);
+    border-radius: var(--radius-sm);
+}
+
+@media (any-pointer: coarse), (max-width: 900px) {
+    .page-header:has(> .prks-nav-back) {
+        --prks-back-size: 44px;
+    }
+}
+
+.page-header:has(.saved-view-detail__kicker) > .prks-nav-back {
+    inset-block-start: calc(1rem + 4px);
+}
+
+.page-header--work > .prks-nav-back {
+    inset-block-start: 4px;
+}
+
+.page-header > .prks-nav-back:hover {
+    background: var(--surface-muted);
+}
+
+.page-header > .prks-nav-back .prks-nav-back__label {
+    display: none;
+}
+
+/* Centres the first line of the title on the arrow, also when the title wraps. */
+.page-header:has(> .prks-nav-back) h2 {
+    padding-block: calc((var(--prks-back-size) - 1lh) / 2);
 }
 
 .prks-nav-back:hover,
@@ -5582,6 +5626,7 @@ i.prks-icon[data-lucide="x"]::before {
 }
 
 .prks-nav-back__icon {
+    display: inline-flex;
     flex: 0 0 auto;
 }
 
@@ -6128,7 +6173,6 @@ i.prks-icon[data-lucide="x"]::before {
 
 .project-card--work-card .card-title {
     margin-bottom: 0;
-    padding-right: 0;
     display: -webkit-box;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
@@ -6154,7 +6198,6 @@ i.prks-icon[data-lucide="x"]::before {
     font-size: var(--text-lg);
     font-weight: 600;
     margin-bottom: 10px;
-    padding-right: 60px; /* ensure space for absolute status badge (non-work cards) */
     line-height: 1.35;
 }
 
@@ -6330,6 +6373,7 @@ i.prks-icon[data-lucide="x"]::before {
 
 .saved-view-detail__kicker {
     margin: 0 0 4px;
+    line-height: 1rem;
     font-size: 0.7rem;
     font-weight: 600;
     color: var(--text-tertiary);
@@ -6423,9 +6467,8 @@ i.prks-icon[data-lucide="x"]::before {
     grid-template-columns: minmax(0, 1fr) auto;
 }
 
-.prks-playlist-detail__header > .prks-nav-back,
 .prks-playlist-detail__header > .route-sidebar__link {
-    grid-column: 1 / -1;
+    grid-area: 2 / 1 / auto / -1;
     justify-self: start;
 }
 
@@ -6461,7 +6504,6 @@ i.prks-icon[data-lucide="x"]::before {
 
 .prks-playlist-item__title.card-title {
     margin-bottom: 2px;
-    padding-right: 0;
     font-size: var(--text-md);
     line-height: 1.35;
 }
@@ -7003,6 +7045,7 @@ i.prks-icon[data-lucide="x"]::before {
 .prks-people-list__meta-line {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: var(--space-sm);
 }
 
@@ -7824,22 +7867,8 @@ i.prks-icon[data-lucide="x"]::before {
 }
 
 @container folder-content (max-width: 36rem) {
-    /* Share the back-link row and give long folder names their own line. */
-    .prks-folder-detail__header:has(.prks-nav-back) > .prks-nav-back {
-        flex-basis: 6rem;
-    }
-
-    .prks-folder-detail__header:has(.prks-nav-back) .page-header__title-row {
-        display: contents;
-    }
-
-    .prks-folder-detail__header:has(.prks-nav-back) h2.prks-page-title {
+    .prks-folder-detail__header h2.prks-page-title {
         flex-basis: 100%;
-        order: 1;
-    }
-
-    .prks-folder-detail__description {
-        order: 1;
     }
 
     .prks-folder-detail__main .prks-folder-detail__search .tag-add-shell__clear {
@@ -13694,9 +13723,23 @@ textarea[data-prks-autosize="1"] {
 .document-view--work .work-workspace--notes-collapsed .work-annotation-sync-status {
     font-size: var(--text-2xs);
     gap: 4px;
-    max-width: 7rem;
+}
+
+/* The row has room for the short status; the full one stays for a screen reader and the tooltip. */
+.document-view--work .work-workspace--notes-collapsed .work-annotation-sync-status__label {
+    position: relative;
+}
+
+.document-view--work .work-workspace--notes-collapsed .work-annotation-sync-status__label::after {
+    content: attr(data-prks-short) / '';
+}
+
+.document-view--work .work-workspace--notes-collapsed .work-annotation-sync-status__text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
     overflow: hidden;
-    text-overflow: ellipsis;
+    clip-path: inset(50%);
 }
 
 .document-view--work .work-workspace--notes-collapsed .work-annotation-sync-status:not(.work-annotation-sync-status--hidden) {
@@ -14420,10 +14463,6 @@ button.tag-add-shell__icon:focus-visible {
     text-overflow: ellipsis;
 }
 
-.tag-add-shell__input::placeholder {
-    color: var(--text-tertiary);
-}
-
 .prks-panel-tag-picker .tag-add-shell__field {
     min-height: var(--control-height-md);
     padding-inline: var(--space-sm);
@@ -15139,7 +15178,7 @@ button.prks-research-row {
 
 .prks-project-question__statement {
     margin: 0;
-    font-size: var(--text-md);
+    font-size: var(--text-lg);
     font-weight: var(--weight-semibold);
     color: var(--text-primary);
     overflow-wrap: anywhere;
@@ -15206,7 +15245,8 @@ button.prks-research-row {
 
 .prks-project-link__title {
     color: var(--text-primary);
-    font-weight: var(--weight-semibold);
+    font-size: var(--text-md);
+    font-weight: var(--weight-medium);
     min-width: 0;
     overflow-wrap: anywhere;
     text-decoration: none;

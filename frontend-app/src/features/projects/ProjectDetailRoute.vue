@@ -218,17 +218,22 @@ provide(projectFindKey, {
   },
 })
 
+const questionCounts = computed(() => {
+  const all = project.value?.questions ?? []
+  const questions = all.filter((q) => q.kind === 'question').length
+  return { questions, problems: all.length - questions }
+})
+
 const headerIcon = computed(() => window.prksPageHeaderIconHtml?.('telescope') ?? '')
 
 const summaryParts = computed(() => {
   const p = project.value
   if (!p) return []
-  const questions = p.questions.filter((q) => q.kind === 'question')
-  const open = questions.filter((q) => q.state === 'open' || q.state === 'partly_answered').length
-  const problems = p.questions.length - questions.length
+  const open = p.questions.filter((q) => q.kind === 'question' && (q.state === 'open' || q.state === 'partly_answered')).length
+  const { questions, problems } = questionCounts.value
   return [
     { text: projectStateLabel(p.state) },
-    questions.length ? { text: t('projects.index.questions', { count: questions.length }) } : null,
+    questions ? { text: t('projects.index.questions', { count: questions }) } : null,
     open ? { text: t('projects.index.openQuestions', { count: open }) } : null,
     problems ? { text: t('projects.index.openProblems', { count: problems }) } : null,
     p.links.length ? { text: t('projects.index.links', { count: p.links.length }) } : null,
@@ -302,8 +307,8 @@ watch(project, refreshIcons, { flush: 'post' })
       <ProjectStrandedDrafts v-if="!deleting" :intents="intents" />
     </template>
     <template v-else-if="project">
-      <div class="prks-page-header page-header">
-        <div class="page-header__title-row">
+      <div class="prks-page-header page-header prks-record-header">
+        <div class="page-header__title-row prks-record-header__title-row">
           <div>
             <p class="saved-view-detail__kicker">{{ t('projects.detail.kicker') }}</p>
             <h2 class="prks-page-title">
@@ -390,7 +395,7 @@ watch(project, refreshIcons, { flush: 'post' })
           <PrksResearchSectionHead
             :title="t('projects.detail.questions')"
             heading-id="prks-project-questions-h"
-            :count="forest.questions.length"
+            :count="questionCounts.questions"
             action-icon="plus"
             action-id="prks-project-add-question"
             :action-busy="adding"
@@ -424,7 +429,7 @@ watch(project, refreshIcons, { flush: 'post' })
           <PrksResearchSectionHead
             :title="t('projects.detail.openProblems')"
             heading-id="prks-project-problems-h"
-            :count="forest.openProblems.length"
+            :count="questionCounts.problems"
             :sub="t('projects.detail.openProblemHelp')"
             action-icon="plus"
             action-id="prks-project-add-problem"
@@ -516,6 +521,7 @@ watch(project, refreshIcons, { flush: 'post' })
   max-width: 46rem;
 }
 .page-header__title-row { flex-wrap: wrap; }
+.prks-page-title { flex-wrap: nowrap; }
 .page-header__title-row > :first-child { flex: 1 1 11rem; min-width: 0; }
 .page-header__actions { max-width: 100%; }
 .project-sections {
@@ -556,14 +562,6 @@ watch(project, refreshIcons, { flush: 'post' })
   margin-top: var(--space-sm);
 }
 @container project (max-width: 36rem) {
-  .page-header__title-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    row-gap: var(--space-xs);
-  }
-  .page-header__title-row > :first-child { display: contents; }
-  .page-header__actions { grid-area: 1 / 2; gap: var(--space-xs); }
-  .page-header__title-row > :first-child > :not(.saved-view-detail__kicker) { grid-column: 1 / -1; }
   .project-sections { align-items: stretch; }
   .project-sections .prks-btn {
     flex-direction: column;

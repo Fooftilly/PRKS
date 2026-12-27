@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildPeopleIndexProjection, buildPersonDetailProjection, personDetailFromRow, roleLabel } from './projection'
+import { buildPeopleIndexProjection, buildPersonDetailProjection, personDetailFromRow, personWorkCredit, roleLabel } from './projection'
 
 const ada = {
   id: 'P1',
@@ -99,5 +99,28 @@ describe('People projections', () => {
     })
     expect(offline.availability).toBe('unavailable')
     expect(offline.person).toBeNull()
+  })
+})
+
+describe('the credit line of a file on a person page', () => {
+  const credit = (work: Record<string, unknown>) => {
+    const person = personDetailFromRow({ ...ada, works: [{ id: 'W1', title: 'Notes', role_type: 'Author', ...work }] })
+    return personWorkCredit(person!.works[0]!, 'Ada Lovelace')
+  }
+
+  it('leaves the person out and names the other authors', () => {
+    expect(credit({ linked_authors: 'Ada Lovelace' })).toBe('')
+    expect(credit({ linked_authors: 'Ada Lovelace, Charles Babbage, Mary Somerville' })).toBe('with Charles Babbage and Mary Somerville')
+    expect(credit({ linked_authors: 'Charles Babbage, A. A. L.', credit_name: 'A. A. L.' })).toBe('with Charles Babbage')
+    expect(credit({ linked_authors: 'Ada King' })).toBe('')
+    expect(credit({ linked_authors: 'Ada King, Charles Babbage' })).toBe('Author: Ada King, Charles Babbage')
+  })
+
+  it('keeps the author line when the person has another role', () => {
+    expect(credit({ role_type: 'Translator', linked_authors: 'Luigi Menabrea' })).toBe('Author: Luigi Menabrea')
+    expect(credit({ role_type: 'Editor', author_text: 'Luigi Menabrea' })).toBe('Author: Luigi Menabrea')
+    expect(credit({ role_type: 'Editor', primary_editor: 'Ada Lovelace' })).toBe('')
+    expect(credit({ role_type: 'Reviewer', primary_editor: 'Richard Taylor' })).toBe('Editor: Richard Taylor')
+    expect(credit({ role_type: 'Editor', roles: ['Editor', 'Author'], linked_authors: 'Ada Lovelace' })).toBe('')
   })
 })

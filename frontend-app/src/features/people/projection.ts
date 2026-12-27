@@ -1,4 +1,5 @@
-import { t, type LiveText, type PlainMessageKey } from '../../i18n'
+import { workCardCreditText } from '../../components/work-card'
+import { formatters, t, type LiveText, type PlainMessageKey } from '../../i18n'
 import type {
   PeopleIndexAvailability,
   PersonDetail,
@@ -150,6 +151,8 @@ function worksFrom(record: Record<string, unknown>): PersonWorkItem[] {
       id,
       title: text(work.title).trim(),
       roleType: text(work.role_type).trim() || 'Linked',
+      roles: Array.isArray(work.roles) ? work.roles.map(text) : [text(work.role_type).trim()],
+      creditName: text(work.credit_name).trim(),
       orderIndex: text(work.order_index) || '0',
       subtitle: text(work.subtitle || work.credit_name),
       filePath: text(work.file_path),
@@ -171,6 +174,26 @@ function worksFrom(record: Record<string, unknown>): PersonWorkItem[] {
     })
   }
   return out
+}
+
+/** The credit line of a file card on this person's page: it names other people only. */
+export function personWorkCredit(work: PersonWorkItem, personName: string): string {
+  const everyone = workCardCreditText({
+    linked_authors: work.linkedAuthors,
+    primary_author: work.primaryAuthor,
+    author_text: work.authorText,
+    primary_editor: work.primaryEditor,
+  })
+  if (!work.roles.includes('Author')) {
+    const editorLine = !work.linkedAuthors && !work.authorText
+    return editorLine && work.roles.includes('Editor') ? '' : everyone
+  }
+  const authors = work.linkedAuthors.split(', ').filter(Boolean)
+  const own = authors.findIndex((name) => name === personName || name === work.creditName)
+  // A name that does not match is an older spelling: with one author it can only be this person.
+  if (own < 0 && authors.length > 1) return everyone
+  const others = authors.filter((_name, index) => index !== Math.max(own, 0))
+  return others.length ? t('people.detail.with', { names: formatters().list(others) }) : ''
 }
 
 function otherLinkRows(value: string): { label: string; href: string }[] {

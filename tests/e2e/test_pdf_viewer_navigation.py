@@ -427,6 +427,8 @@ class PdfViewerNavigationTests(unittest.TestCase):
         shown = page.locator(_VIEWER + ":visible")
         shown.locator(".prks-pdf-page").first.wait_for()
         self._wait_page(shown, 4)
+        # The remembered page can also be 4: the jump also opens the annotation.
+        page.locator('[data-prks-role="pdf-annotation-popup"][data-prks-annotation-id="far-note"]:visible').wait_for()
 
     def test_find_in_document_counts_and_steps_through_matches(self):
         server, page = self._start()

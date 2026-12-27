@@ -32,6 +32,7 @@ const page = window as unknown as {
   prksPersonViewRecord: (ctx: Ctx, person: object) => { works: { subtitle: string }[] }
   prksPersonViewInGraph: () => void
   openPersonProfileEdit: () => void
+  personLifespanDisplay: (person: object) => string
   prksBindPersonProfileDraft: (ctx: Ctx, id: string, fields: object, groups: object[], replace: boolean) => void
   deletePerson: () => Promise<void>
   savePersonProfileDraft: (ctx: Ctx, id: string, draft: object, shown: object, groups: string[], shownGroups: string[], session: number) => Promise<{ ok: boolean }>
@@ -157,6 +158,18 @@ describe('the files of a person', () => {
   it('name each role once and the credited name', () => {
     const person = openPerson([linked, { ...linked, role_type: 'Editor' }])
     expect(page.prksPersonViewRecord(ctx, person).works.map((work) => work.subtitle)).toEqual(['Author · Editor · A. A. L.'])
+  })
+})
+
+describe('a lifespan', () => {
+  it.each([
+    [{ birth_date: '1966-04-20' }, 'Born Apr 20, 1966'],
+    [{ birth_date: '1942', death_date: '2024-05-03' }, '1942 – May 3, 2024'],
+    [{ birth_date: '-428', death_date: '-348-03-05' }, '428 BC – Mar 5, 348 BC'],
+    [{ death_date: '1903' }, 'Died 1903'],
+    [{}, ''],
+  ])('of %o reads %s', (person, text) => {
+    expect(page.personLifespanDisplay(person)).toBe(text)
   })
 })
 

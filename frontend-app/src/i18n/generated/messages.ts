@@ -922,8 +922,10 @@ export interface MessageParams {
   'folders.glance.moreRecent': never
   'folders.glance.processing': { count: string | number }
   'folders.glance.recentlyAdded': { count: string | number }
+  'folders.library.filesInFolders': { count: number }
   'folders.library.filterFiles': never
   'folders.library.filterFolders': never
+  'folders.library.folders': { count: number }
   'folders.library.glance': never
   'folders.library.searchFiles': never
   'folders.library.searchFolders': never
@@ -1438,7 +1440,6 @@ export interface MessageParams {
   'pdfViewer.zoomIn': never
   'pdfViewer.zoomOut': never
   'people.date.bc': { year: string | number }
-  'people.date.long': { day: string | number; month: string | number; year: string | number }
   'people.delete.alreadyDeleting': never
   'people.delete.confirm': never
   'people.delete.failed': never
@@ -1488,15 +1489,15 @@ export interface MessageParams {
   'people.detail.unavailable': never
   'people.detail.unlink': { role: string | number; title: string | number }
   'people.detail.wikipedia': never
+  'people.detail.with': { names: string | number }
   'people.discard.message': never
   'people.discard.title': never
   'people.index.empty': never
   'people.index.filter': never
-  'people.index.linkAction': never
   'people.index.newPerson': never
   'people.index.noMatch': never
   'people.index.person': never
-  'people.index.roleEmpty': { action: string | number; role: string | number }
+  'people.index.roleEmpty': { file: string | number; person: string | number; role: string | number }
   'people.index.rolePlural.afterword': never
   'people.index.rolePlural.author': never
   'people.index.rolePlural.editor': never
@@ -2102,6 +2103,7 @@ export interface MessageParams {
   'recent.title': never
   'routes.argumentDetail.title': never
   'routes.arguments.title': never
+  'routes.backTo': { name: string | number }
   'routes.conceptDetail.title': never
   'routes.concepts.title': never
   'routes.folderDetail.title': never
@@ -3332,6 +3334,7 @@ export interface MessageParams {
   'work.annotations.conflictOne': { id: string | number }
   'work.annotations.copyLink': never
   'work.annotations.copyLinkTitle': never
+  'work.annotations.count': { count: number }
   'work.annotations.delete': never
   'work.annotations.deleteAnnotation': never
   'work.annotations.deleting': never
@@ -3363,6 +3366,14 @@ export interface MessageParams {
   'work.annotations.saveComment': never
   'work.annotations.saved': never
   'work.annotations.savedAt': { time: string | number }
+  'work.annotations.short.conflict': never
+  'work.annotations.short.local': never
+  'work.annotations.short.notSaved': never
+  'work.annotations.short.offline': never
+  'work.annotations.short.pdfBehind': never
+  'work.annotations.short.readOnly': never
+  'work.annotations.short.saved': never
+  'work.annotations.short.saving': never
   'work.annotations.type.comment': never
   'work.annotations.type.highlight': never
   'work.annotations.type.ink': never
@@ -3553,6 +3564,7 @@ export interface MessageParams {
   'work.panel.noPeople': never
   'work.panel.noPlaylist': never
   'work.panel.noTags': never
+  'work.panel.peopleCount': { count: number }
   'work.panel.person': never
   'work.panel.playlist': { title: string | number }
   'work.panel.profile': { name: string | number }
@@ -3561,6 +3573,7 @@ export interface MessageParams {
   'work.panel.sourceUrl': never
   'work.panel.sourceUrlLabel': never
   'work.panel.status': never
+  'work.panel.tagCount': { count: number }
   'work.panel.tagSearch': never
   'work.panel.tagSearchLabel': never
   'work.panel.tags': never
