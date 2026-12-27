@@ -358,6 +358,25 @@
                         assertEq('tile A restore leaves B scroller', localB.scrollTop, 0);
                         root.prksRestoreRouteState(ctxB, a, 1);
                         assertEq('tile B restores own scroller', localB.scrollTop, 777);
+
+                        const filter = function (value) {
+                            return { value: value, closest: function () { return null; }, dispatchEvent: function () {} };
+                        };
+                        let kept = filter('old');
+                        const filterCtx = tileCtx('tile-filter', { scrollTop: 0 });
+                        filterCtx.root.querySelectorAll = function () { return [kept]; };
+                        const refresh = function () {
+                            root.prksCaptureCurrentRouteState(b, filterCtx, { refresh: true });
+                            root.prksNoteRouteArrival(filterCtx, b, b, { internalRefresh: true });
+                        };
+                        refresh();
+                        kept.value = 'new';
+                        root.prksRestoreRouteState(filterCtx, b, 1);
+                        assertEq('a filter changed during a refresh stays', kept.value, 'new');
+                        refresh();
+                        kept = filter('');
+                        root.prksRestoreRouteState(filterCtx, b, 1);
+                        assertEq('a page drawn again gets its filter back', kept.value, 'new');
                     }
                 }
             }
