@@ -1096,6 +1096,8 @@ const PRKS_PERSON_WORK_CARD_KEYS = [
     'year',
     'published_date',
     'file_size_bytes',
+    'created_at',
+    'last_opened_at',
     'linked_authors',
     'linked_people',
     'author_text',

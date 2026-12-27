@@ -29,11 +29,7 @@ CHANGED_ELSEWHERE = ("revision_conflict",
                      "This Research Project changed in another tab or on another device after you started editing.",
                      409)
 
-# ASCII case folded, then the id: the order every PRKS catalog uses.
-_TITLE_ORDER: LiteralString = (
-    "translate(p.title, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') COLLATE \"C\","
-    " p.id COLLATE \"C\""
-)
+_TITLE_ORDER: LiteralString = 'p.title COLLATE prks.name_order, p.id COLLATE "C"'
 _COLUMNS: LiteralString = """
 p.id, p.title, p.purpose, p.description, p.scope, p.state, p.revision,
 to_char(p.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS created_at,

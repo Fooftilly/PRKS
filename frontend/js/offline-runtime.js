@@ -1945,6 +1945,8 @@
                         person_id: result.person_id, role_type: result.role_type,
                         order_index: previous ? previous.order_index : null,
                         canonical_name: canonical,
+                        first_name: (previous || result).first_name || '',
+                        last_name: (previous || result).last_name || '',
                         credit_name: result.credit_name,
                         display_name: result.credit_name || canonical,
                     });
@@ -3068,8 +3070,7 @@
              * @param {PrksRow} b
              */
             function byName(a, b) {
-                return String(a.name || '').localeCompare(String(b.name || ''),
-                    undefined, { sensitivity: 'base' });
+                return root.prksCompareNames(a.name, b.name);
             }
 
             /** A node already IN a cached Graph snapshot, relabelled in place

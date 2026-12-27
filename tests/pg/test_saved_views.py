@@ -245,12 +245,11 @@ class TimestampAndOrderTests(SavedViewTestCase):
                 self.assertGreater(updated["updated_at"], "2020-01-02 03:04:05")
         self.assertEqual(saved_view_commands.view(self.db, self.ctx, other["id"]), other)
 
-    def test_the_list_orders_by_ascii_folded_name_then_id(self) -> None:
-        names = ["beta", "Alpha", "alpha two", "Zeta", "_under", "Ärger", "ångström", "Ωmega", "10", "9"]
-        for name in names:
+    def test_the_list_is_in_name_order(self) -> None:
+        names = ["_under", "9", "10", "Alpha", "alpha two", "ångström", "Ärger", "beta", "Zeta", "Ωmega"]
+        for name in reversed(names):
             self.create(name)
-        ascii_lower = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
-        self.assertEqual(self.names(), sorted(names, key=lambda name: name.translate(ascii_lower)))
+        self.assertEqual(self.names(), names)
 
 
 class AtomicityTests(SavedViewTestCase):

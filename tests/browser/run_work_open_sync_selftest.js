@@ -16,6 +16,7 @@ globalThis.prksIsRecentRowShape = row => !!row && typeof row === 'object' &&
 globalThis.prksIsRecentIndexShape = rows => Array.isArray(rows) && rows.every(globalThis.prksIsRecentRowShape);
 
 require('../../frontend/js/work-tag-state.js');
+require('../../frontend/js/name-order.js');
 require('../../frontend/js/work-open-state.js');
 require('../../frontend/js/work-role-state.js');
 require('../../frontend/js/sync-runtime.js');
@@ -368,6 +369,27 @@ async function merge() {
     assert.equal(globalThis.prksMergeRecentOpen(rows, ack('W-B', 'x', row('W-OTHER', 'x'))), null);
 }
 
+/* ---- any other list: the later open of the cached time, Recent and the queue ---- */
+async function openTimes() {
+    const store = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: createFakeIndexedDBFactory(), uuid });
+    const list = [row('W-A', ''), row('W-B', '2026-09-11 11:00:00.000'), row('W-C', '2026-09-11 15:00:00.000'), row('W-D', '')];
+    globalThis.prksSync = { store };
+    globalThis.prksOfflinePeekList = async (key, domain) => (key === 'recent:index' && domain === 'recent'
+        ? [row('W-B', '2026-09-11 12:00:00.000'), row('W-C', '2026-09-11 14:00:00.000')] : null);
+    try {
+        await store.recordWorkOpened('W-A', '2026-09-11T13:00:00.000Z', null);
+        await globalThis.prksRefreshOpenTimes();
+        assert.deepEqual(globalThis.prksApplyOpenTimes(list).map(r => r.last_opened_at),
+            ['2026-09-11 13:00:00.000', '2026-09-11 12:00:00.000', '2026-09-11 15:00:00.000', '']);
+        assert.equal(list[0].last_opened_at, '', 'the cached list is not rewritten');
+    } finally {
+        delete globalThis.prksSync;
+        delete globalThis.prksOfflinePeekList;
+    }
+    await globalThis.prksRefreshOpenTimes();
+    assert.equal(globalThis.prksApplyOpenTimes(list), list);
+}
+
 /* ---- the page's call: an open that cannot be stored never stops the page ---- */
 async function pageOpen() {
     const store = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: createFakeIndexedDBFactory(), uuid });
@@ -391,7 +413,7 @@ async function pageOpen() {
         const jane = { id: 'P-1', first_name: 'Jane', last_name: 'Doe', role_type: 'Author', order_index: 0, credit_name: '' };
         const card = await opened('W-4', [jane]);
         assert.deepEqual(card.linked_people, [{ person_id: 'P-1', role_type: 'Author', order_index: 0,
-            canonical_name: 'Jane Doe', credit_name: '', display_name: 'Jane Doe' }]);
+            canonical_name: 'Jane Doe', first_name: 'Jane', last_name: 'Doe', credit_name: '', display_name: 'Jane Doe' }]);
         assert.equal(card.primary_author, 'Jane Doe');
         globalThis.prksSetPendingWorkRoles([{ operation: 'SET_WORK_PERSON_ROLE_CREDIT', entity_type: 'work', entity_id: 'W-4',
             status: 'pending', payload: { person_id: 'P-1', role_type: 'Author', credit_name: 'J. D.' } }]);
@@ -441,6 +463,10 @@ async function readerOpens() {
         assert.deepEqual(await titles(false), ['W-1 Edited', 'W-3 Listed'], 'and stays so offline');
         assert.deepEqual((await store.listOpenedHere()).map(op => op.entity_id + op.occurred_at),
             times.filter(entry => !entry.startsWith('W-2')), 'the opens keep their times');
+        await globalThis.prksRefreshOpenTimes();
+        const [other] = globalThis.prksApplyOpenTimes([row('W-1', '')]);
+        assert.equal(other.last_opened_at, globalThis.prksRecentMoment(times.find(entry => entry.startsWith('W-1')).slice(3)),
+            'other lists show these opens too');
     } finally {
         delete globalThis.prksSync;
         delete globalThis.prksLibraryReadOnly;
@@ -453,6 +479,7 @@ async function main() {
     await pageOpen();
     await readerOpens();
     await overlay();
+    await openTimes();
     await reload();
     await acknowledgement();
     await twoQueuedOpens();

@@ -4,16 +4,36 @@ from __future__ import annotations
 import os
 import unittest
 
+from backend.storage.config import StorageConfig
+from tests.acting_context import current_context
 from tests.e2e.fixtures import (
     FOLDER_CHILD_TITLE,
     FOLDER_PARENT_TITLE,
     LONG_LIST_LENGTH,
     WORK_A_TITLE,
     WORK_B_TITLE,
+    open_library,
     seed_folders_library,
     seed_long_lists_library,
 )
 from tests.e2e.harness import AppServer, open_app_page, require_chromium
+
+
+CHAPTERS = ("Chapter 1", "Chapter 2", "Chapter 10", "Chapter 11", "Closing note")
+
+
+def seed_chapters(storage_root: str) -> dict:
+    """One folder with entries without a PDF. The oldest book was added first."""
+    from backend.domain.organization import folder_commands
+    from tests import works_fixtures
+
+    db = open_library(StorageConfig.for_testing(storage_root))
+    ctx = current_context()
+    folder = folder_commands.create(db.database, ctx, "Chapters", "", None)
+    for title, year in (("Chapter 10", "1999"), ("Chapter 2", "2004"), ("Chapter 11", ""), ("Closing note", "2010"), ("Chapter 1", "1987")):
+        work = works_fixtures.add_work(db.database, ctx, db.storage, title, doc_type="article", year=year)
+        folder_commands.file_work(db.database, ctx, folder, work)
+    return {"folder": folder}
 
 
 def load_tests(loader, standard_tests, pattern):
@@ -321,6 +341,91 @@ class WorkBrowsingV1Tests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FileOrderTests(unittest.TestCase):
+    """One Sort control orders each file list, and a range follows that order."""
+
+    def start(self):
+        self.server = AppServer(seed_fn=seed_chapters)
+        self.addCleanup(self.server.stop_later)
+        self.server.start()
+        page, context, collector = open_app_page(_BROWSER, self.server.origin)
+        self.addCleanup(context.close)
+        self.addCleanup(lambda: self.assertEqual(collector.pageerrors, []))
+        return page
+
+    def open(self, page, route):
+        page.evaluate("route => { prksNavigate(route); }", route)
+        page.locator(".prks-tile--main .prks-work-sort").wait_for(timeout=15000)
+
+    def expect_order(self, page, *titles):
+        from playwright.sync_api import expect
+
+        expect(page.locator(".prks-tile--main .card-title")).to_have_text(list(titles))
+
+    def test_a_file_list_keeps_its_own_order(self):
+        from playwright.sync_api import expect
+
+        page = self.start()
+        folder = "#/folders/" + self.server.ids["folder"]
+        self.open(page, folder)
+        self.expect_order(page, *CHAPTERS)
+        sort = page.get_by_role("combobox", name="Sort by")
+        sort.select_option(label="Year")
+        self.expect_order(page, "Closing note", "Chapter 2", "Chapter 10", "Chapter 1", "Chapter 11")
+        page.get_by_role("button", name="Order: newest first").click()
+        self.expect_order(page, "Chapter 1", "Chapter 10", "Chapter 2", "Closing note", "Chapter 11")
+
+        self.open(page, "#/types/article")
+        self.expect_order(page, *CHAPTERS)
+        page.reload()
+        self.open(page, folder)
+        expect(sort).to_have_value("year")
+        self.expect_order(page, "Chapter 1", "Chapter 10", "Chapter 2", "Closing note", "Chapter 11")
+
+    def test_shift_selects_the_visible_files_between_two_clicks(self):
+        from playwright.sync_api import expect
+
+        page = self.start()
+        self.open(page, "#/types/article")
+        cards = page.locator(".prks-tile--main .project-card--work-card")
+        selected = page.locator(".prks-tile--main .work-card__checkbox:checked")
+        announced = page.locator("#prks-bulk-toolbar [role='status']")
+        page.get_by_role("button", name="Select", exact=True).click()
+        cards.nth(0).click()
+        cards.nth(3).click(modifiers=["Shift"])
+        expect(selected).to_have_count(4)
+        expect(announced).to_have_text("4 selected")
+        self.assertEqual(page.evaluate("() => String(getSelection())"), "")
+
+        page.get_by_role("button", name="Clear", exact=True).click()
+        page.locator(".prks-tile--main .prks-collection-filter input").fill("Chapter 1")
+        expect(cards.filter(visible=True)).to_have_count(3)
+        cards.nth(0).click()
+        cards.nth(3).locator(".work-card__checkbox").click(modifiers=["Shift"])
+        expect(selected).to_have_count(3)
+
+        page.get_by_role("button", name="Clear", exact=True).click()
+        cards.nth(0).click(modifiers=["Shift"])
+        expect(selected).to_have_count(1)
+        page.get_by_role("button", name="Clear", exact=True).click()
+        cards.nth(0).locator(".work-card__checkbox").focus()
+        page.keyboard.press("Shift+ArrowDown")
+        expect(selected).to_have_count(2)
+        expect(cards.nth(2).locator(".work-card__checkbox")).to_be_focused()
+
+    def test_an_entry_without_a_file_says_so(self):
+        from playwright.sync_api import expect
+
+        page = self.start()
+        self.open(page, "#/types/article")
+        cover = page.locator(".prks-tile--main .work-card__thumb").first
+        label = "cover => getComputedStyle(cover, '::before').content"
+        for mode in ("Cards", "List"):
+            page.get_by_role("radio", name=mode).click()
+            expect(page.locator(f".prks-tile--main .work-browse-collection--{mode.lower()}")).to_be_visible()
+            self.assertEqual(cover.evaluate(label), '"No PDF"')
 
 
 class LongPageScrollTests(unittest.TestCase):

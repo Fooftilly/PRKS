@@ -105,7 +105,7 @@ export function folderOptions(value: unknown): ProcessingQueueOption[] {
     const path = ancestorPath(row, rows, folder => folder.label)
     return { value: row.id, label: row.label, ...(path && { path }) }
   })
-  return options.sort((a, b) => a.label.localeCompare(b.label) || (a.path ?? '').localeCompare(b.path ?? ''))
+  return options.sort((a, b) => window.prksCompareNames(a.label, b.label) || window.prksCompareNames(a.path, b.path))
 }
 
 /** `PRKS_DOC_TYPES` rows (`{ value, label }`). */

@@ -161,9 +161,7 @@
     }
 
     function titleSort(a, b) {
-        return String((a && a.title) || '').localeCompare(String((b && b.title) || ''), undefined, {
-            sensitivity: 'base',
-        });
+        return root.prksCompareNames(a && a.title, b && b.title);
     }
 
     function buildById(rows) {
@@ -303,9 +301,7 @@
         }
         scored.sort(function (a, b) {
             if (a._rank !== b._rank) return a._rank - b._rank;
-            return String(a.title || '').localeCompare(String(b.title || ''), undefined, {
-                sensitivity: 'base',
-            });
+            return titleSort(a, b);
         });
         return scored.slice(0, max).map(function (row) {
             return {

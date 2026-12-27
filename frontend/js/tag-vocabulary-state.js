@@ -11,6 +11,9 @@
  */
 (function (root) {
     'use strict';
+    const compareNames = root.prksCompareNames ||
+        (typeof module !== 'undefined' && module.exports && typeof require === 'function'
+            ? require('./name-order.js').compareNames : null);
 
     function unsettled(operations, operation) {
         return (operations || []).filter(op => op && op.entity_type === 'tag' &&
@@ -74,8 +77,7 @@
         pendingDeletions(operations).forEach(function (tagId) { byId.delete(tagId); });
         pendingMergedSources(operations).forEach(function (tagId) { byId.delete(tagId); });
         return Array.from(byId.values()).filter(Boolean).sort(function (a, b) {
-            const name = String(a.name || '').localeCompare(String(b.name || ''),
-                undefined, { sensitivity: 'base' });
+            const name = compareNames(a.name, b.name);
             return name || String(a.id).localeCompare(String(b.id));
         });
     }

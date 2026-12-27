@@ -534,10 +534,15 @@ class BrowserScopeTests(_AccountPages):
         page.wait_for_function("() => prksWorkspaceSnapshot().tabs.length === 2")
         tabs = page.evaluate(_TAB_ROUTES)
         self.expire_session()
-        # The first save after the end finds it. More text follows before the dialog is there.
+        # The first save after the end finds it. More text follows before its answer is there.
+        held = []
+        page.route("**/api/**", held.append)
         page.fill(self.reminders, "Typed before the end.")
         page.locator(self.reminders).press("End")
         page.locator(self.reminders).press_sequentially(" Typed after it.")
+        page.unroute("**/api/**")
+        for route in held:
+            route.continue_()
         dialog = page.locator("#prks-sign-in")
         dialog.wait_for(state="visible", timeout=10000)
         text = page.input_value(self.reminders)

@@ -3,6 +3,8 @@ import { computed, inject, nextTick, onMounted, onUnmounted, ref, watch } from '
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
+import PrksWorkSort from '../../components/PrksWorkSort.vue'
+import { useWorkSort } from '../../components/work-sort'
 import { formatters, t } from '../../i18n'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
 import { workCardCollectionFingerprint, workCardThumbOptions, workCardMatchesFilter, type PrksWorkCardWork } from '../../components/work-card'
@@ -111,6 +113,7 @@ watch(() => folder.value?.id, () => { fileQuery.value = '' })
 // Keep every card mounted. Selection owns the card's checkbox, focus and
 // selected styling, and its Select all action already ignores hidden cards.
 const works = computed(() => props.projection.effectiveWorks as readonly PrksWorkCardWork[])
+const sorted = useWorkSort('folder', works)
 const matching = computed(() => {
   const needle = nameFilterKey(fileQuery.value)
   if (!needle) return null
@@ -355,6 +358,7 @@ watch(
         </span>
         <div v-show="works.length" class="prks-folder-detail__file-actions">
           <div data-prks-work-selection-host></div>
+          <PrksWorkSort list="folder" :count="works.length" />
           <div ref="modeHost" data-prks-folder-detail-mode-host style="display: contents"></div>
         </div>
         <div v-if="works.length" class="tag-add-shell tag-add-shell--flush prks-folder-detail__search">
@@ -379,7 +383,7 @@ watch(
       </div>
       <div :class="collectionClass">
         <PrksWorkCard
-          v-for="work in works"
+          v-for="work in sorted"
           v-show="!matching || matching.has(work)"
           :key="String(work.id ?? '')"
           :work="work"
