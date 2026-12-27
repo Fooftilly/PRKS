@@ -2440,8 +2440,7 @@ function prksClampWorkNotesSideWidth(ws, handle, px) {
 function setupWorkNotesSplitResize(ctx, workId) {
     const ws = ctx && ctx.query ? ctx.query('.work-workspace[data-work-id="' + workId + '"]') : null;
     const handle = ws && ws.querySelector('.work-split-handle');
-    const notesPane = ws && ws.querySelector('.work-notes-pane');
-    if (!ws || !handle || !notesPane) return;
+    if (!ws || !handle) return;
 
     const storageKeyH = 'prks.workNotesHeight.' + workId;
     const storageKeyW = 'prks.workNotesSideWidth.' + workId;
@@ -2485,6 +2484,9 @@ function setupWorkNotesSplitResize(ctx, workId) {
         const pointerId = e.pointerId;
         const startX = e.clientX;
         const startY = e.clientY;
+        // A failed editor start replaces the pane.
+        const notesPane = ws.querySelector('.work-notes-pane');
+        if (!notesPane) return;
         const startNw = notesPane.getBoundingClientRect().width;
         const startNh = notesPane.getBoundingClientRect().height;
         let unregisterCleanup = function () {};

@@ -1,7 +1,7 @@
 import { nextTick } from 'vue'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { mountWorkDetail } from './detail-lifecycle'
-import { presentWorkResearchNotes, readyWorkResearchNotes, resetWorkResearchNotesForTests } from './research-note-session'
+import { failWorkResearchNotes, presentWorkResearchNotes, readyWorkResearchNotes, resetWorkResearchNotesForTests } from './research-note-session'
 
 const g = globalThis as Record<string, unknown>
 const stubbed = ['prksPresentVueRoute', 'prksInferWorkSourceKind', 'prksResearchNotesTextForWork', 'prksEnsureWorkNotesBase', 'initEasyMDE']
@@ -83,4 +83,31 @@ it('shows a note that failed to open for reading, and opens it on Try again', as
   expect(part('work-notes-opening')).toBeNull()
   expect(field().value).toBe('# Shore <b>notes</b>')
   expect(focus).toHaveBeenCalledTimes(1)
+})
+
+it('waits again before the picture shows after Try again', async () => {
+  const { root, ctx, part } = pane()
+  presentWorkResearchNotes(ctx, { id: 'w1' })
+  await vi.advanceTimersByTimeAsync(300)
+  expect(root.querySelector('.notes-opening__picture')).not.toBeNull()
+  failWorkResearchNotes(ctx, 'Text', () => {})
+  await nextTick()
+  part('work-notes-opening')!.querySelector('button')!.click()
+  await vi.advanceTimersByTimeAsync(299)
+  expect(root.querySelector('.notes-opening__picture')).toBeNull()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(root.querySelector('.notes-opening__picture')).not.toBeNull()
+})
+
+it.each(['opening', 'failed'])('takes the pane down with its tab while the note is %s', async (phase) => {
+  const { root, ctx, part } = pane()
+  const cleanups: (() => void)[] = []
+  const owner = { ...ctx, registerCleanup: (fn: () => void) => { cleanups.push(fn) } }
+  presentWorkResearchNotes(owner, { id: 'w1' })
+  if (phase === 'failed') failWorkResearchNotes(owner, 'Text', () => {})
+  await nextTick()
+  expect(part('work-notes-opening')).not.toBeNull()
+  for (const fn of cleanups) fn()
+  expect(root.querySelector('.work-notes-pane')).toBeNull()
+  expect(await readyWorkResearchNotes(owner, '', () => {})).toBe(false)
 })

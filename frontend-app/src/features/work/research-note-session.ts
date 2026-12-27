@@ -15,6 +15,7 @@ export interface WorkResearchNoteOwner {
   domId?: (localName: string) => string
   getResource?: (name: string) => unknown
   getEntity?: (type: string) => { id?: unknown } | null
+  registerCleanup?: (fn: () => void) => void
 }
 
 /** The editor takes text only in `ready`. `failed` shows the note for reading. */
@@ -97,7 +98,14 @@ export function presentWorkResearchNotes(
     }),
     anchor,
   )
-  mountedByTab.set(tabId, { anchor, opening, workId, tabId })
+  const mounted: MountedNotes = { anchor, opening, workId, tabId }
+  mountedByTab.set(tabId, mounted)
+  // Until the editor exists, no other resource of the tab takes the pane down.
+  ctx.registerCleanup?.(() => {
+    if (mountedByTab.get(tabId) !== mounted) return
+    mountedByTab.delete(tabId)
+    unmountRecord(mounted)
+  })
   return true
 }
 

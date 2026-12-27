@@ -1,17 +1,21 @@
 <script setup lang="ts">
 import { useTimeoutFn } from '@vueuse/core'
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { t } from '../../i18n'
 import type { NotesOpeningState } from './research-note-session'
 
-defineProps<{ state: NotesOpeningState }>()
+const props = defineProps<{ state: NotesOpeningState }>()
 
 // A note that opens at once shows no picture: it would only flicker.
 const slow = ref(false)
-useTimeoutFn(() => { slow.value = true }, 300)
+const { start } = useTimeoutFn(() => { slow.value = true }, 300, { immediate: false })
+watch(() => props.state.phase, (phase) => {
+  slow.value = false
+  if (phase === 'opening') start()
+}, { immediate: true })
 
 const TOOLS = [
   'bold', 'italic', 'heading', 'quote', 'list', 'list-ordered', 'link', 'image',

@@ -595,6 +595,28 @@ class WorkNotesOpeningTests(_WorkNotesPage, unittest.TestCase):
                 page.keyboard.press('Control+z')
                 self.pending(page, 'SET_WORK_RESEARCH_NOTE', 0)
 
+    def test_the_divider_follows_the_pointer_after_the_editor_failed_to_start(self):
+        server, page, _context = self.start()
+        page.set_viewport_size({'width': 1440, 'height': 900})
+        page.evaluate("id => localStorage.setItem('prks.workNotesCollapsed.' + id, '0')", server.ids['work_b'])
+        page.evaluate("""() => {
+            const real = window.initEasyMDE;
+            window.initEasyMDE = () => { window.initEasyMDE = real; throw new Error('no editor'); };
+        }""")
+        page.evaluate("id => { prksNavigate('#/works/' + id); }", server.ids['work_b'])
+        page.locator('[data-prks-role="work-notes-readonly"]').wait_for()
+        size = lambda: page.locator(self.PANE).bounding_box()
+        side = page.locator('.work-workspace--side').count() == 1
+        before = size()
+        grip = page.locator('.work-split-handle').bounding_box()
+        x, y = grip['x'] + grip['width'] / 2, grip['y'] + grip['height'] / 2
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + (40 if side else 0), y + (0 if side else 40))
+        page.mouse.up()
+        axis = 'width' if side else 'height'
+        self.assertAlmostEqual(abs(size()[axis] - before[axis]), 40, delta=2)
+
     def test_a_note_opened_while_collapsed_shows_its_text_when_it_expands(self):
         server, page, context = self.start()
         work = server.ids['work_a']
