@@ -127,7 +127,15 @@ class WorkLayoutTests(unittest.TestCase):
                 expect(self.panel).to_be_visible()
                 self.reload()
                 expect(self.panel).to_be_visible()
+                # What the user closes stays closed, also where the panel would open by itself.
                 self.button.click()
+                expect(self.panel).to_be_hidden()
+                page.evaluate("id => { prksNavigate('#/people/' + id); }", self.server.ids["person"])
+                page.locator(".person-profile__summary").wait_for()
+                expect(self.panel).to_be_hidden()
+                self.button.click()
+                expect(self.panel).to_be_visible()
+                self.open("work_a", WORK_A_TITLE)
                 expect(self.panel).to_be_hidden()
 
     def test_f8_changes_the_layout_and_keeps_the_page_the_text_and_the_caret(self):

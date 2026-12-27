@@ -931,12 +931,12 @@ function prksSyncDockedDetails() {
     prksSyncMobileToggleButtons();
 }
 
-/** A choice that equals the automatic state is not stored, so the panel can still make room later. */
+/** "Open" where the panel opens by itself is not stored, so it can still make room for a note later. */
 function prksChooseDockedDetails(open) {
     if (prksFileHasFocus()) prksWriteWorkLayoutPref(PRKS_FILE_DETAILS_PREF_KEY, null);
     prksWriteWorkLayoutPref(PRKS_DETAILS_PREF_KEY, null);
     prksSyncDockedDetails();
-    if (prksDetailsPanelOpen() === open) return;
+    if (open && prksDetailsPanelOpen()) return;
     prksWriteWorkLayoutPref(PRKS_DETAILS_PREF_KEY, open ? 'open' : 'closed');
     prksSyncDockedDetails();
 }
