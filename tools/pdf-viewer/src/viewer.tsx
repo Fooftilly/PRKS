@@ -48,12 +48,6 @@ import { PrksSyncToken } from './sync-plugin';
 import type { PrksAnnotation, PrksPdfViewerHandle, PrksPdfViewerOptions, ViewerMode } from './types';
 import './styles.css';
 
-declare global {
-    interface Window {
-        prksAnimationsReduced?: () => boolean;
-    }
-}
-
 type Record_ = EngineRecord & { page: PageRef };
 type Caller = { allowed: boolean; echo: boolean };
 
