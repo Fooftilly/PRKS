@@ -22152,6 +22152,14 @@
             "title": "Skipped",
             "type": "array"
           },
+          "unknown_codes": {
+            "description": "The LaTeX commands PRKS does not know, kept in the fields as written.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Unknown Codes",
+            "type": "array"
+          },
           "duplicate": {
             "anyOf": [
               {
@@ -22174,6 +22182,29 @@
             ],
             "description": "An earlier entry with the same DOI or ISBN.",
             "title": "Duplicate Of Entry"
+          },
+          "probable": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImportProbableWork"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A Work that is probably this entry. The entry can still be imported."
+          },
+          "probable_of_entry": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An earlier entry that is probably the same. The entry can still be imported.",
+            "title": "Probable Of Entry"
           }
         },
         "required": [
@@ -22183,8 +22214,11 @@
           "entry_type",
           "fields",
           "skipped",
+          "unknown_codes",
           "duplicate",
-          "duplicate_of_entry"
+          "duplicate_of_entry",
+          "probable",
+          "probable_of_entry"
         ],
         "type": "object"
       },
@@ -22277,6 +22311,25 @@
         "required": [
           "format",
           "text"
+        ],
+        "type": "object"
+      },
+      "ImportProbableWork": {
+        "additionalProperties": false,
+        "description": "The Work of this Library with an entry's title, year and first author.",
+        "properties": {
+          "work_id": {
+            "title": "Work Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "work_id",
+          "title"
         ],
         "type": "object"
       },

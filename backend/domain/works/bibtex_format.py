@@ -133,8 +133,9 @@ _DOI_UNREPRESENTABLE_RE = re.compile(r"[{}\\]")
 _NOTE_SPACE_RE = re.compile(r"[^\S\x00-\x08\x0e-\x1f\x7f-\x9f]+")
 
 
-def _bibtex_text(value: Any) -> str:
-    """``value`` as plain text in a braced field: every TeX-special character is a symbol."""
+def _bibtex_text(value: Any, *, ligatures: bool = False) -> str:
+    """``value`` as plain text in a braced field: every TeX-special character is a symbol.
+    With ``ligatures`` a ``--`` stays as typed, as numbers and page ranges are written."""
     s = str(value) if value is not None else ""
     # BibTeX counts a brace whatever precedes it, so \{ and \} are only
     # safe in pairs: a lone "}" would end the field and a lone "{" swallow
@@ -159,6 +160,9 @@ def _bibtex_text(value: Any) -> str:
             else:
                 out.append("\\" + char)
         else:
+            # TeX reads two of these as a dash or a quotation mark; {} keeps them apart.
+            if not ligatures and char in "-`'" and s[index - 1:index] == char:
+                out.append("{}")
             out.append(_TEXT_REPLACEMENTS.get(char, char))
     return "".join(out)
 
@@ -303,6 +307,9 @@ def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],
 
     esc = _bibtex_text
 
+    def number(value: Any) -> str:
+        return _bibtex_text(value, ligatures=True)
+
     def names(people: List[str]) -> str:
         # Each name on its own, so a brace in one cannot pair with a brace
         # in the next and hide the "and" between them.
@@ -331,7 +338,7 @@ def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],
     if afterwords and _export("afterword"):
         bibtex += f"  afterword = {{{names(afterwords)}}},\n"
     if year and _export("year"):
-        bibtex += f"  year = {{{esc(year)}}},\n"
+        bibtex += f"  year = {{{number(year)}}},\n"
     if work.get('publisher') and _export("publisher"):
         issuer_field = "institution" if entry_type in INSTITUTION_TYPES else "publisher"
         bibtex += f"  {issuer_field} = {{{esc(work['publisher'])}}},\n"
@@ -344,13 +351,13 @@ def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],
         container_field = "booktitle" if entry_type in BOOKTITLE_TYPES else "journal"
         bibtex += f"  {container_field} = {{{esc(work['journal'])}}},\n"
     if work.get('volume') and _export("volume"):
-        bibtex += f"  volume = {{{esc(work['volume'])}}},\n"
+        bibtex += f"  volume = {{{number(work['volume'])}}},\n"
     if work.get('issue') and _export("number"):
-        bibtex += f"  number = {{{esc(work['issue'])}}},\n"
+        bibtex += f"  number = {{{number(work['issue'])}}},\n"
     if work.get('pages') and _export("pages"):
-        bibtex += f"  pages = {{{esc(work['pages'])}}},\n"
+        bibtex += f"  pages = {{{number(work['pages'])}}},\n"
     if work.get('isbn') and _export("isbn"):
-        bibtex += f"  isbn = {{{esc(work['isbn'])}}},\n"
+        bibtex += f"  isbn = {{{number(work['isbn'])}}},\n"
     notes: List[str] = []
     if _export("doi"):
         doi, invalid_doi = _bibtex_doi(work.get("doi"))
