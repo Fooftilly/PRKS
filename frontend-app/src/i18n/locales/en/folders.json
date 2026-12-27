@@ -14,7 +14,7 @@
   "tree": {
     "empty": "No folders yet.",
     "firstFile": "Add a file to your library. You can organize it into a folder later.",
-    "new": "New Folder",
+    "new": "New folder",
     "noMatch": "No folders match your search.",
     "create": "Create folder \"{{name}}\"",
     "hierarchy": "Folder hierarchy",
