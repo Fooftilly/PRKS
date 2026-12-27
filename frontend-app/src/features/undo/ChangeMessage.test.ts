@@ -1,0 +1,133 @@
+import { mount, type VueWrapper } from '@vue/test-utils'
+import { nextTick } from 'vue'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import ChangeMessage from './ChangeMessage.vue'
+import * as undo from './undo'
+
+const target = window as unknown as Record<string, unknown>
+const saved = vi.fn(async () => [{ op_id: 'undo' }])
+let wrapper: VueWrapper
+let stop: () => void
+
+const shown = () => wrapper.find('[data-prks-role="change-message"]')
+const button = () => wrapper.get<HTMLButtonElement>('[data-prks-role="change-undo"]')
+
+function change(text = '1 file is now Paused'): Promise<void> {
+  undo.showChange({ text, target: 'Paused', steps: [{ kind: 'status', id: 'A', before: 'Planned', after: 'Paused', revision: 1 }] })
+  return nextTick()
+}
+
+function press(from: Element, init: KeyboardEventInit = {}): KeyboardEvent {
+  const event = new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true, ...init })
+  from.dispatchEvent(event)
+  return event
+}
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  document.body.innerHTML = '<main id="main-content"><button id="page"></button><input id="field"></main><div id="app"></div>'
+  target.prksAnyModalOpen = () => false
+  target.prksSync = {
+    store: { asUndo: (write: () => unknown) => write(), saveWorkMetadataFields: saved },
+  }
+  stop = undo.registerUndo(window)
+  wrapper = mount(ChangeMessage, { attachTo: '#app', global: { stubs: { teleport: true } } })
+})
+
+afterEach(() => {
+  wrapper.unmount()
+  stop()
+  vi.useRealTimers()
+  saved.mockClear()
+  for (const name of ['prksAnyModalOpen', 'prksSync']) Reflect.deleteProperty(target, name)
+  document.body.innerHTML = ''
+})
+
+it('says what changed for eight seconds', async () => {
+  await change()
+  expect(shown().text()).toContain('1 file is now Paused')
+  expect(shown().get('strong').text()).toBe('Paused')
+  await vi.advanceTimersByTimeAsync(7_900)
+  expect(shown().exists()).toBe(true)
+  await vi.advanceTimersByTimeAsync(200)
+  expect(shown().exists()).toBe(false)
+})
+
+it('stays while the pointer or the focus is on it', async () => {
+  await change()
+  await shown().trigger('pointerenter')
+  await vi.advanceTimersByTimeAsync(20_000)
+  expect(shown().exists()).toBe(true)
+  button().element.focus()
+  await shown().trigger('pointerleave')
+  await vi.advanceTimersByTimeAsync(20_000)
+  expect(shown().exists()).toBe(true)
+  button().element.blur()
+  await vi.advanceTimersByTimeAsync(8_100)
+  expect(shown().exists()).toBe(false)
+})
+
+it('tells a screen reader each change, also with an equal text', async () => {
+  const live = () => wrapper.get('[data-prks-role="change-announcement"]')
+  expect(live().attributes('aria-live')).toBe('polite')
+  await change()
+  await vi.advanceTimersByTimeAsync(60)
+  expect(live().text()).toBe('1 file is now Paused. Press Ctrl + Z to undo.')
+  await change()
+  expect(live().text()).toBe('')
+  await vi.advanceTimersByTimeAsync(60)
+  expect(live().text()).toContain('1 file is now Paused')
+})
+
+it('undoes with the button and gives the focus back', async () => {
+  const page = document.getElementById('page')!
+  page.focus()
+  await change()
+  button().element.focus()
+  button().element.click()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(saved).toHaveBeenCalledOnce()
+  expect(shown().text()).toBe('Undone: 1 file is now Paused')
+  expect(document.activeElement).toBe(page)
+})
+
+it('closes with Escape and gives the focus back', async () => {
+  const page = document.getElementById('page')!
+  page.focus()
+  await change()
+  button().element.focus()
+  await button().trigger('keydown', { key: 'Escape' })
+  expect(shown().exists()).toBe(false)
+  expect(document.activeElement).toBe(page)
+})
+
+it('takes Ctrl+Z only from the page itself', async () => {
+  await change()
+  const page = document.getElementById('page')!
+  expect(press(document.getElementById('field')!).defaultPrevented).toBe(false)
+  expect(press(page, { shiftKey: true }).defaultPrevented).toBe(false)
+  target.prksAnyModalOpen = () => true
+  expect(press(page).defaultPrevented).toBe(false)
+  target.prksAnyModalOpen = () => false
+  await vi.advanceTimersByTimeAsync(0)
+  expect(saved).not.toHaveBeenCalled()
+
+  expect(press(page).defaultPrevented).toBe(true)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(saved).toHaveBeenCalledOnce()
+  expect(press(page).defaultPrevented).toBe(false)
+})
+
+it('keeps what changed on the screen when Undo cannot finish', async () => {
+  saved.mockRejectedValueOnce(new Error('offline'))
+  await change()
+  button().element.click()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(shown().get('.change-message__text').text()).toBe('1 file is now Paused')
+  expect(shown().get('[data-prks-role="change-note"]').text()).toContain('Undo is not ready offline')
+  await vi.advanceTimersByTimeAsync(60)
+  expect(wrapper.get('[data-prks-role="change-announcement"]').text()).toContain('Undo is not ready offline')
+  button().element.click()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(shown().text()).toBe('Undone: 1 file is now Paused')
+})

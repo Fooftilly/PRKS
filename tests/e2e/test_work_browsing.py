@@ -816,6 +816,90 @@ class MemberFilterTests(unittest.TestCase):
         expect(members).to_have_text("A Carnap")
 
 
+def seed_long_lists_and_projects(storage_root: str) -> dict:
+    from backend.domain.projects import commands as project_commands
+    from tests.request_keys import test_key
+
+    ids = seed_long_lists_library(storage_root)
+    db = open_library(StorageConfig.for_testing(storage_root))
+    for number in ("01", "02"):
+        project_commands.create(
+            db.database, current_context(), {"title": "Project " + number}, test_key("POST /api/projects")
+        )
+    return ids
+
+
+class IndexFilterTests(unittest.TestCase):
+    """The sidebar opens a list without a filter; Back brings the text back."""
+
+    LISTS = {
+        "#/people": "Person",
+        "#/concepts": "Concept",
+        "#/positions": "Position",
+        "#/arguments": "Argument",
+        "#/projects": "Project",
+    }
+
+    def test_only_back_brings_the_filter_text_of_a_list_back(self):
+        from playwright.sync_api import expect
+
+        server = AppServer(seed_fn=seed_long_lists_and_projects)
+        self.addCleanup(server.stop_later)
+        server.start()
+        page, context, collector = open_app_page(_BROWSER, server.origin)
+        self.addCleanup(context.close)
+        self.addCleanup(lambda: self.assertEqual(collector.pageerrors, []))
+        main = page.locator(".prks-tile--main")
+        search = main.locator(".prks-name-filter input")
+
+        def open_from_sidebar(route):
+            page.evaluate("route => { document.querySelector(`#sidebar a[href='${route}']`).click(); }", route)
+            page.wait_for_function("route => location.hash === route", arg=route)
+
+        for route, name in self.LISTS.items():
+            with self.subTest(route=route):
+                first, second = (main.locator("a", has_text=f"{name} 0{number}").first for number in (1, 2))
+                open_from_sidebar(route)
+                expect(first).to_be_visible()
+                search.fill(name + " 02")
+                expect(first).to_be_hidden()
+                open_from_sidebar("#/recent")
+                expect(main.get_by_role("heading", level=1)).to_have_text("Recent")
+                page.go_back()
+                expect(search).to_have_value(name + " 02")
+                expect(second).to_be_visible()
+                expect(first).to_be_hidden()
+                open_from_sidebar("#/recent")
+                expect(main.get_by_role("heading", level=1)).to_have_text("Recent")
+                open_from_sidebar(route)
+                expect(first).to_be_visible()
+                expect(search).to_have_value("")
+
+    def test_back_restores_the_filter_when_the_projects_must_load_again(self):
+        from playwright.sync_api import expect
+
+        server = AppServer(seed_fn=seed_long_lists_and_projects)
+        self.addCleanup(server.stop_later)
+        server.start()
+        page, context, _ = open_app_page(_BROWSER, server.origin)
+        self.addCleanup(context.close)
+        main = page.locator(".prks-tile--main")
+        search = main.locator(".prks-name-filter input")
+        page.clock.install()
+        page.evaluate("() => { prksNavigate('#/projects'); }")
+        search.fill("Project 02")
+        expect(main.locator("a", has_text="Project 01")).to_have_count(0)
+        page.evaluate("() => { prksNavigate('#/recent'); }")
+        expect(main.get_by_role("heading", level=1)).to_have_text("Recent")
+        # The list leaves the memory after five minutes.
+        page.clock.fast_forward("06:00")
+        with page.expect_response(lambda response: response.url.endswith("/api/projects")):
+            page.go_back()
+        expect(main.locator("a", has_text="Project 02")).to_be_visible()
+        expect(search).to_have_value("Project 02")
+        expect(main.locator("a", has_text="Project 01")).to_have_count(0)
+
+
 class LongPageScrollTests(unittest.TestCase):
     """The end of a page is in reach of the wheel, whatever box scrolls it."""
 

@@ -817,6 +817,21 @@ class DurablePersonGroupTests(unittest.TestCase):
             params=(group, person))
         self.assertEqual(len(rows), 1)
 
+    def test_undo_takes_a_new_member_out_of_the_open_group(self):
+        server, page, _ = self.start()
+        group, person = server.ids['person_group'], server.ids['person_b']
+        self.prepare_group(page, group)
+        self.open_member_manager(page)
+        link = page.locator('.document-view--group-detail a[href="#/people/%s"]' % person)
+        self.add_member(page, person)
+        link.first.wait_for()
+        page.locator('[data-prks-role="change-message"]', has_text='1 person added to the group').wait_for()
+        page.locator('[data-prks-role="change-undo"]').click()
+        link.first.wait_for(state='detached')
+        self.settled(page)
+        self.assertEqual(self.db_for(server).query(
+            'SELECT 1 FROM prks.person_group_members WHERE person_id = %s', params=(person,)), [])
+
     def test_a_membership_added_and_taken_back_leaves_nothing(self):
         server, page, context = self.start()
         group = server.ids['person_group']

@@ -120,10 +120,11 @@ again. A right password on an account without a passkey is refused with
 403 `passkey_setup_required`. That answer tells only someone who knows the
 password that the account still needs a code.
 
-The first owner gets the code from setup: browser setup hands it to the
-sign-in page, and `admin bootstrap complete` prints it. The handed-over code
-stays in the tab's session storage until a spend sets the password or the
-server refuses the code, so a reload does not lose it.
+The first owner gets the code from setup: browser setup spends it
+itself, with the password still in the page, and `admin bootstrap complete`
+prints it. The code also stays in the tab's session storage until a spend sets
+the password or the server refuses the code, so after a reload the sign-in page
+opens with it. The password is never stored there.
 
 **Recovery codes.** Ten codes of 24 Crockford base32 characters (120 bits),
 shown once, when the first passkey is added. PRKS stores the SHA-256 of

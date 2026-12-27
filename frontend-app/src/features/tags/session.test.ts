@@ -383,7 +383,8 @@ describe('Tags route bridge', () => {
     const pane = owner()
     const el = host()
     presentTags({ owner: pane, host: el, tags: [], generation: 2 })
-    expect(el.querySelector('.tags-page__empty')?.textContent).toContain('No tags yet')
+    expect(el.querySelector('.prks-state--empty')?.textContent).toContain('No tags yet')
+    expect(el.querySelector('.prks-state--empty a')?.getAttribute('href')).toBe('#/folders')
     dismissRouteSurface(pane)
     presentTags({
       owner: pane,

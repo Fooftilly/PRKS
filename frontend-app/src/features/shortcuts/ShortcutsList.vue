@@ -27,6 +27,7 @@ const groups: { name: PlainMessageKey; rows: Shortcut[] }[] = [
       { keys: [[MOD, 'K']], action: 'shortcuts.action.palette' },
       { keys: [['/']], action: 'shortcuts.action.filter' },
       { keys: [['?']], action: 'shortcuts.action.help' },
+      { keys: [[MOD, 'Z']], action: 'shortcuts.action.undo' },
       { keys: [[t('shortcuts.key.escape')]], action: 'shortcuts.action.escape' },
       { keys: [[MOD, enter]], action: 'shortcuts.action.save' },
       { keys: [['P']], action: 'shortcuts.action.preview' },

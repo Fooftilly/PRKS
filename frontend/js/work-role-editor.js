@@ -406,8 +406,14 @@
          * `stale` is not an unprepared base: Create Link must not show the
          * offline-prep copy for an opener that has already moved on. */
         if (typeof still === 'function' && !still()) return { code: 'stale' };
+        const known = person || (root.prksFindPersonInCache ? root.prksFindPersonInCache(personId) : null);
+        const step = { kind: 'role', id: workId, part: personId, role: roleType, after: desired,
+            context: known ? { person: { id: personId, first_name: known.first_name || '', last_name: known.last_name || '' } } : null };
+        /* Asked for before the write and awaited after it: the queue answers in order, and the write does not wait. */
+        const before = root.prksValueBeforeChange && root.prksValueBeforeChange(step, base.state);
         try {
-            await root.prksSync.store.saveWorkPersonRole(workId,
+            step.revision = base.revision;
+            step.saved = await root.prksSync.store.saveWorkPersonRole(workId,
                 { person_id: personId, role_type: roleType, state: desired },
                 base, (person || work) ? { person: person || undefined, work: work || undefined } : null,
                 newPerson || null);
@@ -426,10 +432,15 @@
             await safePaint(ctx, state);
         }
         root.prksSync.changed();
+        Object.assign(step, await before);
+        const key = desired === null ? 'undo.change.personUnlinked'
+            : step.before === null ? 'undo.change.personLinked' : 'undo.change.personCredit';
+        if (root.prksShowChange) root.prksShowChange({ text: T(key), steps: [step] });
         return { code: 'saved' };
     }
 
     root.prksMountWorkRoleEditor = mount;
     root.prksSaveWorkPersonRoleDurably = save;
+    root.prksWorkPersonRoleBase = baseForAnyWork;
     root.prksBindOwnerWorkAcknowledgement = bindOwnerWorkAcknowledgement;
 })(typeof window === 'undefined' ? globalThis : window);

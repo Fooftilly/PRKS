@@ -2,12 +2,11 @@
 import { t } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
 import { roleLabel } from '../../domain/labels'
-import { computed, inject } from 'vue'
+import { computed, inject, ref, watch } from 'vue'
 import PrksPageState from '../../components/PrksPageState.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import { matchingExcerpt } from '../../research-index/matchingExcerpt'
 import { keyHas, keyIs, keyStarts, nameFilterKey, nameHasWords, nameMatches } from '../name-filter'
-import { PEOPLE_LIBRARY_FILTER_KEY, useStoredFilter } from '../stored-filter'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -22,11 +21,13 @@ const props = defineProps<{
 }>()
 
 const intents = inject(peopleIntentsKey)
-const query = useStoredFilter(PEOPLE_LIBRARY_FILTER_KEY)
+const query = ref('')
 
 const unavailable = computed(() => props.projection.availability === 'unavailable')
 const unknownRole = computed(() => props.projection.availability === 'unknown-role')
 const roleFilter = computed(() => props.projection.roleFilter)
+// Each role is a list of its own.
+watch(roleFilter, () => { query.value = '' })
 const title = computed(() => {
   const role = peopleRoleLabel(props.projection.roleFilter)
   return role ? t('people.index.titleRole', { role }) : t('people.index.title')

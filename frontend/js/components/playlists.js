@@ -56,7 +56,7 @@ async function fetchPlaylistDetails(id, options) {
         try {
             const cached = await prksOfflineReadEntity('playlist', id,
                 '/api/playlists/' + encodeURIComponent(id),
-                { signal: signal, validate: v => prksIsPlaylistShape(v, id) });
+                { signal: signal, validate: v => prksIsPlaylistShape(v, id), requestPolicy: options && options.requestPolicy });
             value = cached && cached.value;
         } catch (e) {
             if (typeof prksIsAbortError === 'function' && prksIsAbortError(e)) return null;
@@ -370,6 +370,7 @@ async function updatePlaylist(playlistId, fields, options) {
  */
 async function prksSetWorkPlaylist(workId, playlistIdOrNull, knownObserved, still, title) {
     const observed = knownObserved || await prksAcknowledgedWorkPlaylist(workId);
+    const step = { kind: 'playlist', id: workId, after: playlistIdOrNull == null ? '' : String(playlistIdOrNull) };
     /* Recheck the caller's session after the acknowledged-base read, immediately
      * before the durable write. A failed fence is a silent stale no-op, not an
      * offline or base-unavailable error. This wrapper owns that check. */
@@ -382,15 +383,54 @@ async function prksSetWorkPlaylist(workId, playlistIdOrNull, knownObserved, stil
         err.message = prksI18n.t('localSave.playlist.videoNotPrepared');
         throw err;
     }
+    /* Asked for before the write and awaited after it: the queue answers in order, and the write does not wait. */
+    const before = window.prksValueBeforeChange?.(step, observed.playlist_id)
+        .then(async held => ({ ...held, order: await prksPlaylistOrderBefore(held.before) }));
     try {
-        await prksSetWorkPlaylistDurably(
-            workId, playlistIdOrNull == null ? '' : String(playlistIdOrNull), observed,
+        step.revision = observed.revision;
+        step.saved = await prksSetWorkPlaylistDurably(
+            workId, step.after, observed,
             title ? { playlist: { title } } : null);
     } catch (error) {
         throw new Error(prksPlaylistSaveMessage(error, 'localSave.playlist.failed.membership'));
     }
     if (typeof prksShowPendingWorkPlacement === 'function') prksShowPendingWorkPlacement(workId, 'playlist');
+    Object.assign(step, await before);
+    const key = !step.after ? 'undo.change.playlistNone' : (title ? 'undo.change.playlist' : 'undo.change.playlistUnnamed');
+    window.prksShowChange?.({
+        text: prksI18n.t(key, { target: title }), target: title, steps: [step],
+    });
     return null;
+}
+
+/** The order the user has now: of an open page, or else as read with a waiting reorder. Null when neither is known. */
+async function prksPlaylistOrderBefore(playlistId) {
+    const shown = prksShownPlaylistOrder(playlistId);
+    if (shown || !playlistId || typeof prksOfflineReadEntity !== 'function') return shown;
+    try {
+        const held = prksOfflineRuntimeState() === 'offline'
+            ? await prksOfflinePeekEntity('playlist', playlistId)
+            : (await prksOfflineReadEntity('playlist', playlistId, '/api/playlists/' + encodeURIComponent(playlistId))).value;
+        const items = held && held.items;
+        if (!Array.isArray(items)) return null;
+        return (await window.prksValueBeforeChange({ kind: 'order', id: playlistId }, items.map(item => String(item.id)))).before;
+    } catch (_error) {
+        return null;
+    }
+}
+
+/** The order an open page of this Playlist shows, or null when none is open. */
+function prksShownPlaylistOrder(playlistId) {
+    let order = null;
+    if (playlistId && typeof prksForEachLiveTabContext === 'function') {
+        prksForEachLiveTabContext(function (ctx) {
+            const held = ctx.getEntity ? ctx.getEntity('playlist') : null;
+            if (held && String(held.id) === playlistId && Array.isArray(held.items)) {
+                order = held.items.map(item => String(item.id));
+            }
+        });
+    }
+    return order;
 }
 
 /** `title` names the Playlist where the queue shows this change. */
@@ -446,11 +486,17 @@ async function reorderPlaylist(playlistId, workIds) {
         ? await prksDurableOperationsOrNone() : [];
     const observed = await prksAcknowledgedPlaylistOrder(playlistId, ops);
     if (!observed) throw prksPlaylistBaseUnavailable();
+    const step = { kind: 'order', id: playlistId, after: workIds.map(String) };
+    /* Asked for before the write and awaited after it: the queue answers in order, and the write does not wait. */
+    const before = window.prksValueBeforeChange?.(step, observed.work_ids);
     try {
-        await prksReorderPlaylistItemsDurably(playlistId, workIds, observed);
+        step.revision = observed.revision;
+        step.saved = await prksReorderPlaylistItemsDurably(playlistId, workIds, observed);
     } catch (error) {
         throw new Error(prksPlaylistSaveMessage(error, 'localSave.playlist.failed.reorder'));
     }
+    Object.assign(step, await before);
+    window.prksShowChange?.({ text: prksI18n.t('undo.change.order'), steps: [step] });
 }
 
 /** Delete a Playlist durably. A tombstone: its videos survive it. */
@@ -600,10 +646,14 @@ async function prksReloadPlaylistDetail(ctx, playlistId) {
             : !!(ctx.isCurrent && ctx.isCurrent(generation));
     };
     if (!owns()) return null;
+    const read = {};
+    ctx.playlistReload = read;
     const fresh = await fetchPlaylistDetails(id, {
         signal: ctx.abortController && ctx.abortController.signal,
+        /* A read joined to one from before the change would show the older playlist. */
+        requestPolicy: { dedupe: false },
     });
-    if (!owns() || !fresh || String(fresh.id) !== id) return null;
+    if (ctx.playlistReload !== read || !owns() || !fresh || String(fresh.id) !== id) return null;
     if (typeof ctx.setEntity === 'function') ctx.setEntity('playlist', fresh);
     ctx.routeSidebar = {
         playlistTitle: fresh.title || prksI18n.t('playlists.index.fallbackTitle'),

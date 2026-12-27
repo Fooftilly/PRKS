@@ -28,7 +28,6 @@ afterEach(() => {
   delete window.prksIcon
   delete window.prksInitLazyWorkThumbs
   delete window.prksOpenNewPersonModalFromPeoplePage
-  sessionStorage.removeItem('prks-people-library-filter')
 })
 
 function host(): HTMLElement {
@@ -187,10 +186,6 @@ describe('People route surface', () => {
     search.dispatchEvent(new Event('input', { bubbles: true }))
     await nextTick()
     expect(el.textContent).toContain('No people match your search.')
-    expect(sessionStorage.getItem('prks-people-library-filter')).toBe('nope')
-    search.value = ''
-    search.dispatchEvent(new Event('input', { bubbles: true }))
-    await nextTick()
     presentPeopleIndex({
       owner: pane,
       host: el,
@@ -198,6 +193,8 @@ describe('People route surface', () => {
       roleFilter: 'Reviewer',
       generation: 3,
     })
+    await nextTick()
+    expect(search.value).toBe('')
     await nextTick()
     expect(el.textContent).toContain('Grace Hopper')
     expect(el.textContent).not.toContain('Ada Lovelace')

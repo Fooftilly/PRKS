@@ -6534,8 +6534,10 @@ async function mountFolderLibraryAttachControls(folder) {
         for (const button of results.querySelectorAll('button')) button.disabled = true;
         try {
             try {
-                if (moving) await patchWorkFolder(workId, fid, owns);
-                else await addWorkToFolder(fid, workId, owns);
+                const folder = ownerCtx.getEntity('folder');
+                const name = folder && String(folder.id) === fid ? folder.title : '';
+                if (moving) await patchWorkFolder(workId, fid, owns, name);
+                else await addWorkToFolder(fid, workId, owns, name);
             } catch (e) {
                 // Once the search changed, the refusal names its Work.
                 const fallback = prksI18n.t(

@@ -36,6 +36,11 @@ function dialogOpen(): boolean {
   return Array.from(document.querySelectorAll('[aria-modal="true"]')).some(el => !el.closest('.hidden, [hidden]'))
 }
 
+/** No text field, note, PDF or dialog takes the key. */
+export function pageHasKeyboard(target: EventTarget | null): boolean {
+  return !keyBelongsElsewhere(target) && !dialogOpen()
+}
+
 /** The first filter in use on the focused pane's page. */
 export function pageFilter(): HTMLInputElement | null {
   const owner = window.prksGetFocusedTabContext?.() as { root?: Element | null } | null | undefined
@@ -48,7 +53,7 @@ export function onShortcutKey(event: KeyboardEvent): void {
   if (event.key !== '/' && event.key !== '?') return
   if (event.defaultPrevented || event.isComposing || event.repeat) return
   if (event.ctrlKey || event.metaKey || event.altKey) return
-  if (keyBelongsElsewhere(event.target) || dialogOpen() || !singleKeyShortcuts.value) return
+  if (!pageHasKeyboard(event.target) || !singleKeyShortcuts.value) return
   if (event.key === '?') {
     event.preventDefault()
     window.openModal?.(SHORTCUTS_DIALOG_ID)
