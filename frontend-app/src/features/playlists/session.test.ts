@@ -292,7 +292,7 @@ describe('Playlists route surface', () => {
     expect(mainHost.querySelector('#prks-playlists-header-new')).not.toBeNull()
     expect(mainHost.textContent).not.toContain('No playlists yet.')
     expect(sideHost.textContent).toContain('No playlists yet.')
-    expect(sideHost.querySelector('#prks-playlists-empty-new')?.textContent).toContain('New playlist')
+    expect(sideHost.querySelector('#prks-playlists-empty-new')?.textContent).toContain('New Playlist')
     expect(sideHost.querySelector('#prks-playlists-header-new')).not.toBeNull()
     sideHost.querySelector<HTMLButtonElement>('#prks-playlists-empty-new')?.click()
     expect(window.prksOpenNewPlaylistModalFromPlaylistsPage).toHaveBeenCalledOnce()
@@ -802,6 +802,31 @@ describe('Playlists route surface', () => {
     await nextTick()
     expect(results()?.classList.contains('is-open')).toBe(false)
     expect(results()?.classList.contains('hidden')).toBe(true)
+  })
+
+  it('lists the video spelled as typed before the same title with other accents', async () => {
+    window.prksTabContextOwnsEntityRoute = () => true
+    window.prksOfflineRuntimeState = () => 'online'
+    window.prksConsumeApiError = () => null
+    window.prksInferWorkSourceKind = () => 'video'
+    window.fetchWorks = vi.fn(async () => [
+      ...Array.from({ length: 30 }, (_, i) => ({ id: 'V' + i, title: 'Skola' })),
+      { id: 'V99', title: 'Škola' },
+    ])
+    const pane = owner()
+    pane.ui.playlistEditing = true
+    const el = host()
+    presentPlaylistDetail({ owner: pane, host: el, playlist, editing: true, generation: 1 })
+    const input = el.querySelector<HTMLInputElement>('#prks-playlist-add-search')!
+    input.focus()
+    const buttons = () => el.querySelectorAll<HTMLButtonElement>('.prks-playlist-add-result button')
+    await vi.waitFor(() => expect(buttons()).toHaveLength(30))
+    input.value = 'škola'
+    input.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(buttons()).toHaveLength(30)
+    expect(buttons()[0].getAttribute('aria-label')).toContain('Škola')
+    expect(buttons()[1].getAttribute('aria-label')).toContain('Skola')
   })
 
   it('keeps exact matches above the cutoff and supports channel lookup and keyboard return', async () => {

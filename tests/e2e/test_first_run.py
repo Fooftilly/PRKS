@@ -28,6 +28,7 @@ import unittest
 
 from tests.e2e.harness import AppServer, PageCollector, require_chromium
 from tests.e2e.postgres_identity import add_virtual_authenticator, issue_setup_token, virtual_credentials
+from tests.e2e.recovery_codes import assert_recovery_codes_can_be_saved
 
 OWNER_LOGIN = "first-owner"
 OWNER_PASSWORD = "first run owner passphrase"
@@ -293,9 +294,11 @@ class FirstRunSetupTests(unittest.TestCase):
         page.fill("#prks-sign-in-new-again", OWNER_PASSWORD)
         page.click("#prks-sign-in-code-form button[type=submit]")
         page.locator("#prks-sign-in-recovery-code-list li").first.wait_for()
-        self.assertEqual(page.locator("#prks-sign-in-recovery-code-list li").count(), 10)
+        codes = page.locator("#prks-sign-in-recovery-code-list li").all_inner_texts()
+        assert_recovery_codes_can_be_saved(self, page, "prks-sign-in-recovery-codes", codes, OWNER_LOGIN)
         self.assertIsNone(page.evaluate("() => sessionStorage.getItem('prks-setup-code')"))
         page.click("#prks-sign-in-recovery-codes-done")
+        self.assertNotIn(codes[0], page.content())
         self.sign_in(page)
         page.reload(wait_until="domcontentloaded")
         page.wait_for_selector(".prks-folder-library")

@@ -111,12 +111,12 @@ describe('the Person panel', () => {
     expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent).toMatch(/unlink/i)
   })
 
-  it('turns Edit profile into Done while the editor is open', () => {
+  it('leaves the end of an edit to the form', () => {
     expect(showPanel().querySelector('[data-prks-action="person-edit-open"]')).not.toBeNull()
     ctx.ui.personDetailEditing = true
     const panel = showPanel()
     expect(panel.querySelector('[data-prks-action="person-edit-open"]')).toBeNull()
-    expect(panel.querySelector('[data-prks-action="person-edit-close"]')).not.toBeNull()
+    expect(panel.querySelector('.person-sidebar__cta')).toBeNull()
   })
 
   it('opens the graph on this person', () => {

@@ -80,6 +80,49 @@ describe('New File tag choices', () => {
     wrapper.unmount()
   })
 
+  it('finds a tag typed without its accents and still offers the new spelling', async () => {
+    vi.stubGlobal('fetchTags', async () => [
+      { id: 'a', name: 'Estetika', aliases: ['Čulnost'] },
+      { id: 'b', name: 'Čulno iskustvo' },
+      { id: 'c', name: 'Čulno' },
+    ])
+    const { options } = setup()
+    const wrapper = mount(NewFileTags, options)
+    const input = wrapper.get('#upload-tag-search')
+    const shown = async (query: string) => {
+      await input.setValue(query)
+      await flushPromises()
+      return wrapper.findAll('.result-item').map(row => row.text())
+    }
+    expect(await shown('culno')).toEqual(['Čulnosimilar name', 'Čulno iskustvo', 'Čulnost → Estetika', 'Create tag "culno"'])
+    expect(await shown('čulno')).toEqual(['Čulno', 'Čulno iskustvo', 'Čulnost → Estetika'])
+    wrapper.unmount()
+  })
+
+  it('lists the tag a slip of the keyboard meant before the offer to create, and Enter adds it', async () => {
+    vi.stubGlobal('fetchTags', async () => [
+      { id: 'b', name: 'Botanical illustration', aliases: ['Plant drawing'] },
+      { id: 'a', name: 'Art' },
+      { id: 'w', name: 'Watercolour' },
+    ])
+    const { state, options } = setup()
+    const wrapper = mount(NewFileTags, options)
+    const input = wrapper.get<HTMLInputElement>('#upload-tag-search')
+    input.element.focus()
+    const shown = async (query: string) => {
+      await input.setValue(query)
+      await flushPromises()
+      return wrapper.findAll('.result-item').map(row => row.text())
+    }
+    expect(await shown('Plnat drawing')).toEqual(['Botanical illustrationsimilar name', 'Create tag "Plnat drawing"'])
+    expect(await shown('Ark')).toEqual(['Create tag "Ark"'])
+    expect(await shown('Botancial illustration')).toEqual(['Botanical illustrationsimilar name', 'Create tag "Botancial illustration"'])
+    pressEnter(input.element)
+    await flushPromises()
+    expect(state.tags.value).toEqual([{ id: 'b', name: 'Botanical illustration' }])
+    wrapper.unmount()
+  })
+
   it('never acts on an earlier query or opening while the next read is pending', async () => {
     const pending: Array<() => void> = []
     const tags = [{ id: 'm', name: 'Marsh' }]
@@ -163,7 +206,7 @@ describe('New File tag choices', () => {
     expect(wrapper.text()).toContain('Loading')
     pending.shift()!()
     await flushPromises()
-    expect(wrapper.findAll('.result-item').map(row => row.text())).toEqual(['Create tag "Mar"', 'Marsh', 'Marsh birds'])
+    expect(wrapper.findAll('.result-item').map(row => row.text())).toEqual(['Marsh', 'Marsh birds', 'Create tag "Mar"'])
     await input.setValue('Marsh b')
     expect(wrapper.text()).not.toContain('Loading')
     expect(wrapper.findAll('.result-item')).toHaveLength(3)
@@ -174,7 +217,7 @@ describe('New File tag choices', () => {
     expect(state.tags.value).toEqual([])
     pending.shift()!()
     await flushPromises()
-    expect(wrapper.findAll('.result-item').map(row => row.text())).toEqual(['Create tag "Marsh b"', 'Marsh birds'])
+    expect(wrapper.findAll('.result-item').map(row => row.text())).toEqual(['Marsh birds', 'Create tag "Marsh b"'])
     enter()
     expect(state.tags.value).toEqual([{ id: 'b', name: 'Marsh birds' }])
     wrapper.unmount()
@@ -214,6 +257,24 @@ describe('New File tag choices', () => {
 })
 
 describe('New File playlist choices', () => {
+  it('leads with the spelling typed and offers only a spelling no playlist has', async () => {
+    vi.stubGlobal('fetchPlaylists', async () => ['Skolastika', 'Skola', 'Škola'].map(title => ({ id: title, title })))
+    const { state, options } = setup()
+    state.kind.value = 'video'
+    const wrapper = mount(NewFilePlaylist, options)
+    const input = wrapper.get<HTMLInputElement>('#work-video-playlist-search')
+    input.element.focus()
+    const shown = async (query: string) => {
+      await input.setValue(query)
+      await flushPromises()
+      return wrapper.findAll('.result-item').map(row => row.text())
+    }
+    expect(await shown('Škola')).toEqual(['Škola', 'Skola', 'Skolastika'])
+    expect(await shown('skola')).toEqual(['Skola', 'Škola', 'Skolastika'])
+    expect(await shown('školastika')).toEqual(['Create playlist "školastika"', 'Skolastika'])
+    wrapper.unmount()
+  })
+
   it('ranks before limiting, then reopens for browsing and clears the selection', async () => {
     const list = [
       ...Array.from({ length: 42 }, (_, i) => ({ id: String(i), title: `Field survey ${i}` })),

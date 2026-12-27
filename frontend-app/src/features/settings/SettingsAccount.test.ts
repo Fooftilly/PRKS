@@ -99,7 +99,7 @@ function holdFirstNoticesRead(): () => void {
     }
     if (path === '/api/account/recovery-codes') {
       written = [notice('recovery_codes_replaced')]
-      return json({ recovery_codes: ['aaaa-bbbb'], recovery_codes_set: 'y' })
+      return json({ recovery_codes: ['aaaa-bbbb'], recovery_codes_set: 'y', login: 'ada' })
     }
     return json({ passkeys: [], recovery_codes_left: 10, recovery_codes_set: 'x', step_up_seconds_left: 300 })
   }))

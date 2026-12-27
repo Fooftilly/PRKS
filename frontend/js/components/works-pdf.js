@@ -780,7 +780,7 @@ function prksOpenAnnotationPopupSession(owner, annId, item, opts) {
             typeof viewer.goToPage === 'function'
         ) {
             try {
-                viewer.goToPage(Number(resolvedPage) + 1);
+                viewer.goToPage(Number(resolvedPage) + 1, { jump: true });
             } catch (_eNav) {}
         }
         if (typeof viewer.selectAnnotation === 'function') {
@@ -1103,8 +1103,63 @@ function prksPdfToolbarLabels() {
         underline: prksI18n.t('pdfViewer.underline'),
         undo: prksI18n.t('pdfViewer.undo'),
         redo: prksI18n.t('pdfViewer.redo'),
+        backToPage: page => prksI18n.t('pdfViewer.backToPage', { page }),
+        backKeys: prksI18n.t('pdfViewer.backKeys'),
+        scan: prksI18n.t('pdfViewer.scan'),
+        blankPage: prksI18n.t('pdfViewer.blankPage'),
+        pagesWithoutText: (without, count) => prksI18n.t('pdfViewer.pagesWithoutText', { without, count }),
+        transcribeRegion: prksI18n.t('passages.region.action'),
+        drawRegion: prksI18n.t('pdfViewer.drawRegion'),
+        closeNotice: prksI18n.t('common.action.close'),
+        pageColor: prksI18n.t('pdfViewer.pageColor'),
+        pageColors: {
+            white: prksI18n.t('pdfViewer.pageColorWhite'),
+            warm: prksI18n.t('pdfViewer.pageColorWarm'),
+            dark: prksI18n.t('pdfViewer.pageColorDark'),
+        },
     };
 }
+
+const PRKS_PDF_PAGE_COLOR_KEY = 'prks.pdfPageColor';
+
+/** The page color of every open reader on this device, one for the light and one for the dark theme. */
+const prksPdfPageColor = (function () {
+    const scheme = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+    const listeners = new Set();
+    const tell = () => listeners.forEach(listener => listener());
+    if (scheme) scheme.addEventListener('change', tell);
+    if (typeof MutationObserver === 'function') {
+        new MutationObserver(tell).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    }
+    const theme = function () {
+        const chosen = document.documentElement.getAttribute('data-theme');
+        return chosen === 'dark' || (chosen !== 'light' && scheme && scheme.matches) ? 'dark' : 'light';
+    };
+    const stored = function () {
+        try {
+            const value = JSON.parse(localStorage.getItem(PRKS_PDF_PAGE_COLOR_KEY));
+            return value && typeof value === 'object' ? value : {};
+        } catch (_e) {
+            return {};
+        }
+    };
+    return {
+        read() {
+            const color = stored()[theme()];
+            return color === 'warm' || color === 'dark' ? color : 'white';
+        },
+        write(color) {
+            try {
+                localStorage.setItem(PRKS_PDF_PAGE_COLOR_KEY, JSON.stringify({ ...stored(), [theme()]: color }));
+            } catch (_e) { /* A device without storage shows white pages. */ }
+            tell();
+        },
+        subscribe(listener) {
+            listeners.add(listener);
+            return () => listeners.delete(listener);
+        },
+    };
+})();
 
 /**
  * Rows for CodeMirror hints: { id, displayText } from the current annotation list cache.
@@ -1121,6 +1176,7 @@ window.prksMountPdfPreview = function (target, src, title) {
         mode: 'preview',
         documentTitle: title || 'Document',
         toolbarLabels: prksPdfToolbarLabels(),
+        pageColor: prksPdfPageColor,
         onError: (err) => console.error('PDF preview failed', err),
     });
 };
@@ -1415,6 +1471,15 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
     runtime.syncState = syncState;
 
     let worker = null;
+    // The place the last replacement opened at. The user can move the old viewer until it shows.
+    let openedAt = null;
+
+    function followOldViewer(next) {
+        const session = runtime.pageSession;
+        if (!session || !openedAt || openedAt.viewer !== next) return;
+        if (session.zoom !== openedAt.zoom) next.setZoom(session.zoom);
+        if (session.pageNumber !== openedAt.page) next.goToPage(session.pageNumber);
+    }
 
     async function createReplacementViewer(target, newPath, desiredMode) {
         const pageSession = runtime.pageSession;
@@ -1431,6 +1496,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         const { options, owner } = prksPdfViewerOptions(ctx, work, runtime, generation);
         const created = await createPrksPdfViewer({ ...options, target, src, mode: desiredMode, initialPage });
         owner.viewer = created;
+        openedAt = { viewer: created, page: initialPage, zoom: options.initialZoom };
         return created;
     }
 
@@ -1464,6 +1530,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         createViewer: createReplacementViewer,
         viewerMounted(next) {
             viewer = next;
+            followOldViewer(next);
             watchAnnotationRead(next);
         },
         viewerDetached(old) {
@@ -2022,6 +2089,7 @@ function createPdfLastPageController(work, runtime) {
     let debounceTimer = null;
     let alive = true;
     let persistOk = false;
+    let changed = false;
     const openedAt = Date.now();
 
     function debounceClear() {
@@ -2042,13 +2110,15 @@ function createPdfLastPageController(work, runtime) {
                 JSON.stringify({
                     p: Math.floor(p),
                     n: Number.isFinite(n) ? Math.floor(n) : undefined,
+                    z: s.zoom,
                 })
             );
+            changed = false;
         } catch (_e) {}
     }
 
     function persistNow() {
-        if (!persistOk) return;
+        if (!changed) return;
         const enabled =
             typeof window.prksGetPdfRememberLastPageEnabled === 'function' &&
             window.prksGetPdfRememberLastPageEnabled();
@@ -2057,7 +2127,8 @@ function createPdfLastPageController(work, runtime) {
     }
 
     function persistDebounced() {
-        if (!persistOk || !alive) return;
+        if (!alive) return;
+        changed = true;
         const enabled =
             typeof window.prksGetPdfRememberLastPageEnabled === 'function' &&
             window.prksGetPdfRememberLastPageEnabled();
@@ -2067,8 +2138,7 @@ function createPdfLastPageController(work, runtime) {
         debounceClear();
         debounceTimer = setTimeout(() => {
             debounceTimer = null;
-            if (!persistOk || !alive) return;
-            persistNow();
+            if (alive) persistNow();
         }, PRKS_PDF_LAST_PAGE_DEBOUNCE_MS);
     }
 
@@ -2079,8 +2149,9 @@ function createPdfLastPageController(work, runtime) {
             const o = JSON.parse(raw);
             const p = o && o.p != null ? Number(o.p) : NaN;
             const n = o && o.n != null ? Number(o.n) : null;
+            const z = o && (o.z === 'fit-width' || o.z === 'fit-page' || (Number.isFinite(o.z) && o.z > 0)) ? o.z : undefined;
             if (!Number.isFinite(p) || p < 1) return null;
-            return { p: Math.floor(p), n: Number.isFinite(n) ? Math.floor(n) : null };
+            return { p: Math.floor(p), n: Number.isFinite(n) ? Math.floor(n) : null, z };
         } catch (_e) {
             return null;
         }
@@ -2097,6 +2168,7 @@ function createPdfLastPageController(work, runtime) {
             workId,
             pageNumber: initialPage,
             totalPages: stored && stored.n != null ? stored.n : undefined,
+            zoom: rememberOn && stored ? stored.z : undefined,
         };
     }
 
@@ -2129,8 +2201,14 @@ function createPdfLastPageController(work, runtime) {
                     workId,
                     pageNumber: pn,
                     totalPages: Number.isFinite(tn) ? tn : undefined,
+                    zoom: runtime.pageSession && runtime.pageSession.zoom,
                 };
             }
+            persistDebounced();
+        },
+        onZoomChange(zoom) {
+            if (!alive || !runtime || !runtime.pageSession) return;
+            runtime.pageSession.zoom = zoom;
             persistDebounced();
         },
         detach,
@@ -2760,7 +2838,7 @@ function prksShowPassagePageIn(ctx, runtime, assetId, pageIndex, source) {
         named !== (recorded ? shown.source_sha256 : shown.document_version)) return false;
     if (!Number.isSafeInteger(pageIndex) || pageIndex < 0) return false;
     void prksRevealWorkPdf(ctx);
-    viewer.goToPage(pageIndex + 1);
+    viewer.goToPage(pageIndex + 1, { jump: true });
     return true;
 }
 
@@ -2819,6 +2897,8 @@ function prksPdfPageLabelsRequest(work, runtime) {
  */
 function prksPdfViewerOptions(ctx, work, runtime, generation) {
     const owner = { viewer: null };
+    // A replacement loads while the viewer before it still shows: only the shown one tells the place.
+    const lastPage = () => (!runtime.viewer || runtime.viewer === owner.viewer ? runtime.lastPage : null);
     const typeMeta = typeof prksDocTypeMeta === 'function' ? prksDocTypeMeta(work.doc_type) : null;
     const options = {
         annotationAuthor: typeof getPrksAnnotationAuthor === 'function' ? getPrksAnnotationAuthor() : 'You',
@@ -2829,7 +2909,10 @@ function prksPdfViewerOptions(ctx, work, runtime, generation) {
         documentTypeColor: typeMeta && typeMeta.color ? typeMeta.color : undefined,
         documentTypeBorder: typeMeta && typeMeta.border ? typeMeta.border : undefined,
         toolbarLabels: prksPdfToolbarLabels(),
-        onPageChange: (info) => runtime.lastPage && runtime.lastPage.onPageChange(info),
+        pageColor: prksPdfPageColor,
+        initialZoom: (runtime.pageSession && runtime.pageSession.zoom) || undefined,
+        onPageChange: (info) => lastPage()?.onPageChange(info),
+        onZoomChange: (zoom) => lastPage()?.onZoomChange(zoom),
         ...prksPdfAnnotationPopupCallbacks(ctx, runtime, generation, owner),
         onAnnotationDrawerToggle: function () {
             if (typeof ctx.isCurrent === 'function' && !ctx.isCurrent(generation)) return;
@@ -2842,6 +2925,13 @@ function prksPdfViewerOptions(ctx, work, runtime, generation) {
         onPassageCaptureRequest: prksPdfPassageCaptureRequest(ctx, work, runtime, generation),
         passageCaptureLabel: prksI18n.t('passages.capture.action'),
         passageCaptureBusyLabel: prksI18n.t('passages.capture.busy'),
+        onTranscribeRegionRequest: function () {
+            const assetId = prksPdfAssetId(runtime.viewerFilePath);
+            void window.prksBeginPdfPassageRegion(ctx.tabId, generation, work.id, assetId).then(function (outcome) {
+                if (outcome !== 'unavailable' || !prksPdfPaneShown(ctx, generation)) return;
+                void prksAlertDialog({ title: prksI18n.t('passages.region.action'), message: prksI18n.t('passages.notShown') });
+            });
+        },
         onPassageProjectRequest: prksPdfPassageProjectRequest(ctx, work, runtime, generation),
         passageProjectLabel: prksI18n.t('passages.capture.toProject'),
         onError: (err) => console.error('PDF viewer failed', err),

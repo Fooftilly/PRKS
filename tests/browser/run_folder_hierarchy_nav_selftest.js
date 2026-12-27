@@ -28,6 +28,8 @@ function assertEq(name, got, want) {
     record(name, ok, ok ? '' : 'got=' + JSON.stringify(got) + ' want=' + JSON.stringify(want));
 }
 
+require('../../frontend/js/research-links.js');
+
 function loadApi() {
     // Prefer require over vm.runInContext: the module exports its pure helpers,
     // and Sonar flags dynamic code execution (javascript:S1523) on new selftests.
@@ -138,6 +140,13 @@ const api = loadApi();
     const matches = api.prksFolderHierarchyFilter(many, 'Research', 40);
     assert('exact title survives bound', matches.some((m) => m.id === 'target'));
     assertEq('exact title ranked first', matches[0] && matches[0].id, 'target');
+})();
+
+(function testFilterIgnoresAccents() {
+    const rows = ['Skolastika', 'Škola', 'Skola'].map((title) => ({ id: title, title: title, parent_id: null, child_count: 0 }));
+    const ids = (query) => api.prksFolderHierarchyFilter(rows, query, 10).map((m) => m.id).join(',');
+    assertEq('the spelling typed leads', ids('skola'), 'Skola,Škola,Skolastika');
+    assertEq('the accented spelling typed leads', ids('škola'), 'Škola,Skola,Skolastika');
 })();
 
 (function testTriggerHtml() {

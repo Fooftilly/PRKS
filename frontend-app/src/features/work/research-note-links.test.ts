@@ -6,10 +6,11 @@ type Row = { id: string; title: string; person?: boolean }
 const page = window as unknown as {
   eval: (code: string) => void
   prksBuildWikiPersonMap: (persons: object[]) => unknown
+  prksBuildWikiWorkMap: (works: object[]) => unknown
   prksBuildWikiAutocompletePersonList: (persons: object[]) => Row[]
   prksLoadConceptsNamedByNote: (ctx: object, notes: object, work: object, generation: number) => Promise<void>
   prksPreviewResearchRefs: (ctx: object, work: object) => object
-  prksRenderResearchNotesLinks: (text: string, refs: object, titles: object, persons?: unknown) => string
+  prksRenderResearchNotesLinks: (text: string, refs: object, works?: unknown, persons?: unknown) => string
 }
 
 const people = [
@@ -26,9 +27,9 @@ beforeAll(() => {
   for (const source of [researchLinksSource, worksSource]) page.eval(source)
 })
 
-function link(text: string, titles = {}) {
+function link(text: string, works: { id: string; title: string }[] = []) {
   const host = document.createElement('div')
-  host.innerHTML = page.prksRenderResearchNotesLinks(text, {}, titles, page.prksBuildWikiPersonMap(people))
+  host.innerHTML = page.prksRenderResearchNotesLinks(text, {}, page.prksBuildWikiWorkMap(works), page.prksBuildWikiPersonMap(people))
   return host.querySelector<HTMLElement>('.wiki-link-internal, .wiki-link-unresolved')!
 }
 
@@ -58,7 +59,7 @@ it('links the new Concept when the editor still holds a deleted one of the same 
   }
   const target = () => {
     const host = document.createElement('div')
-    host.innerHTML = page.prksRenderResearchNotesLinks('[[concept:Care]]', page.prksPreviewResearchRefs(ctx, work), {})
+    host.innerHTML = page.prksRenderResearchNotesLinks('[[concept:Care]]', page.prksPreviewResearchRefs(ctx, work))
     return host.querySelector('a')?.getAttribute('href')
   }
   await page.prksLoadConceptsNamedByNote(ctx, notes, work, 1)
@@ -79,7 +80,27 @@ describe('a [[name]] link in Research Notes', () => {
   })
 
   it('opens the file when a file and a Person have the name', () => {
-    expect(link('[[Plato]]', { plato: 'W1' }).getAttribute('href')).toBe('#/works/W1')
+    expect(link('[[Plato]]', [{ id: 'W1', title: 'Plato' }]).getAttribute('href')).toBe('#/works/W1')
+  })
+
+  it.each([
+    ['the present title of the file', '[[work:W-1|What Mary Didn’t Know]]', '#/works/W-1', 'What Mary Didn’t Know (1986)'],
+    ['the present name of the person', '[[person:P-1|H. Arendt]]', '#/people/P-1', 'Hannah Arendt'],
+    ['the written title of a merged or deleted file', '[[work:W-9|An old title]]', '#/works/W-9', 'An old title'],
+    ['its id when the note has no name for it', '[[work:W-9]]', '#/works/W-9', 'work:W-9'],
+  ])('shows %s for a link with an id', (_case, text, href, shown) => {
+    const host = document.createElement('div')
+    host.innerHTML = page.prksRenderResearchNotesLinks(text, {},
+      page.prksBuildWikiWorkMap([{ id: 'W-1', title: 'What Mary Didn’t Know (1986)' }]),
+      page.prksBuildWikiPersonMap([{ id: 'P-1', first_name: 'Hannah', last_name: 'Arendt' }]))
+    const opened = host.querySelector('a')!
+    expect([opened.getAttribute('href'), opened.textContent]).toEqual([href, shown])
+  })
+
+  it('opens no file silently when two have the title', () => {
+    const opened = link('[[Okafor2019|the survey]]', [{ id: 'W-1', title: 'okafor2019' }, { id: 'W-2', title: 'Okafor2019' }])
+    expect([opened.getAttribute('href'), opened.textContent, opened.title]).toEqual([
+      '#/search?q=Okafor2019', 'the survey (?)', '2 files have this title. The link shows them, so you can choose one.'])
   })
 
   it.each(['[[Butler]]', '[[John Smith]]'])('chooses no one when several people match %s', (text) => {

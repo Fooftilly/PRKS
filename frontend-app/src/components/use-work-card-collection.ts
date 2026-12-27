@@ -1,7 +1,7 @@
 import { onBeforeUnmount, onMounted, toValue, watch, type MaybeRefOrGetter, type Ref } from 'vue'
 
 /**
- * Preview + lazy-thumb lifetime for a Vue Work-card collection.
+ * Lazy-thumb lifetime for a Vue Work-card collection.
  * Release/init follow the work/thumb source fingerprint, not every host
  * render. Release runs flush-pre while previous cards are still in the tree.
  * Offline-cached collections may skip lazy-thumb init; they still refresh icons
@@ -25,7 +25,6 @@ export function useWorkCardCollection(
   function release(): void {
     const el = root.value
     if (!el) return
-    window.prksReleaseWorkThumbPreview?.(el)
     window.prksReleaseLazyWorkThumbs?.(el)
   }
 

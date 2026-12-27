@@ -34,6 +34,8 @@ const PRKS_MODAL_UNSAVED_CONFIRM_IDS = new Set([
     'person-modal',
     'group-modal',
     'role-modal',
+    'playlist-modal',
+    'saved-view-modal',
 ]);
 
 function prksGetModalBaselineStore() {
@@ -123,9 +125,12 @@ function prksDialogHostFor(id) {
 }
 
 function prksHideAllModalShells() {
+    const settingsModal = document.getElementById('settings-modal');
+    const settingsWasOpen = settingsModal && !settingsModal.classList.contains('hidden');
     document.querySelectorAll('.modal:not([data-prks-dialog])').forEach(m => m.classList.add('hidden'));
     const host = window.prksModalHost;
     if (host && typeof host.hideDialogs === 'function') host.hideDialogs();
+    if (settingsWasOpen && typeof window.prksSettingsClosed === 'function') window.prksSettingsClosed();
 }
 
 function prksGetActiveModalId() {
@@ -400,7 +405,7 @@ function prksConfirmDestructive(options) {
 function prksConfirmUnsavedRouteLeave(options) {
     const o = options && typeof options === 'object' ? options : {};
     return prksConfirmDialog({
-        title: o.title ?? prksI18n.t('dialogs.discard.title'),
+        title: prksI18n.t('dialogs.discard.title'),
         message: o.message ?? prksI18n.t('dialogs.discard.message'),
         confirmLabel: prksI18n.t('dialogs.discard.confirm'),
         cancelLabel: prksI18n.t('dialogs.discard.keep'),
@@ -463,12 +468,14 @@ function prksDismissModalInnerEscapeLayer() {
 function requestModalClose(reason) {
     if (prksIsModalConfirmOpen() || prksIsModalUnsavedConfirmOpen()) return false;
     const activeModalId = prksGetActiveModalId();
-    if (activeModalId && prksModalHasUnsavedChanges(activeModalId)) {
+    // A form that closes itself after a save has nothing left to lose.
+    if (reason !== 'save' && activeModalId && prksModalHasUnsavedChanges(activeModalId)) {
         prksOpenModalUnsavedConfirm(() => {
             closeModals();
         });
         return false;
     }
+    if (activeModalId === 'settings-modal' && window.prksHoldSettingsClose?.(closeModals)) return false;
     closeModals();
     return true;
 }
@@ -617,11 +624,11 @@ const PRKS_HINT_HTML = {
     'route-new-folder':
         '<p>Use <strong>New Folder</strong> in the top ribbon to add a folder.</p>',
     'route-new-playlist':
-        '<p>Use <strong>New playlist</strong> in the right-hand panel on this page.</p>',
+        '<p>Use <strong>New Playlist</strong> in the right-hand panel on this page.</p>',
     'route-new-person':
         '<p>Use <strong>New Person</strong> in the ribbon to add someone.</p>',
     'route-new-group':
-        '<p>Use <strong>New group</strong> on this page or in the ribbon.</p>',
+        '<p>Use <strong>New Group</strong> on this page or in the ribbon.</p>',
     'route-progress-filters':
         '<p>Use the sidebar progress links to switch status filters.</p>',
     'notes-private-file': '<p>Notes for this file (saved with your library).</p>',
@@ -808,7 +815,6 @@ const PRKS_CLICK_ACTIONS = Object.freeze({
     'work-details-mode': { run: (el) => window.prksSetWorkDetailsMode(el.dataset.prksActionArg, el.dataset.workFocus) },
     'person-group-edit': { run: () => window.openPersonGroupEdit() },
     'person-edit-open': { run: () => window.openPersonProfileEdit() },
-    'person-edit-close': { run: () => window.closePersonProfileEdit() },
     'person-delete': { run: () => window.deletePerson() },
     'person-merge': { run: (el) => window.prksOpenPersonMergeFromProfile(el) },
     'person-view-graph': { run: () => window.prksPersonViewInGraph() },
@@ -1088,6 +1094,7 @@ function closeModals() {
 window.prksDismissModalInnerEscapeLayer = prksDismissModalInnerEscapeLayer;
 window.prksCloseStandalonePageModal = prksCloseStandalonePageModal;
 window.requestModalClose = requestModalClose;
+window.prksModalHasUnsavedChanges = prksModalHasUnsavedChanges;
 window.initModalCloseUi = initModalCloseUi;
 window.prksConfirmDialog = prksConfirmDialog;
 window.prksAlertDialog = prksAlertDialog;
@@ -1267,15 +1274,6 @@ function prksBindRoleCreditPicker(prefix) {
     });
 }
 
-function prksCreditPickerPrefixForHiddenId(hiddenId) {
-    const map = {
-        'meta-role-person-id': 'meta-role',
-        'role-person-id': 'role-link',
-        'upload-person-id': 'upload-role',
-    };
-    return map[String(hiddenId || '').trim()] || '';
-}
-
 /** Credit from picker; optional fallback when search label differs from profile name. */
 function prksResolveRoleCreditNameForLink(prefix, personId, searchInputId) {
     const credit = prksReadRoleCreditName(prefix);
@@ -1369,18 +1367,6 @@ async function prksEditRoleCreditOnWork(btn) {
     }
 }
 
-/** Split a typed Person name into the first/last fields the create API stores. */
-function prksSplitTypedPersonName(raw) {
-    const trimmed = String(raw || '').trim();
-    const sp = trimmed.indexOf(' ');
-    if (sp < 0) return { first_name: trimmed, last_name: '' };
-    return {
-        first_name: trimmed.slice(0, sp).trim(),
-        last_name: trimmed.slice(sp + 1).trim(),
-    };
-}
-
-/** Persons whose name, or one of whose aliases, has the identity key of `name`. Empty when the list cannot be read. */
 /* The create is local: a slow server must not hold it for the read timeout. */
 const PRKS_SAME_NAME_LOOKUP_MS = 3000;
 
@@ -1405,25 +1391,26 @@ async function prksPeopleForSameNameCheck() {
     return rows || (Array.isArray(window.allPersons) ? window.allPersons : []);
 }
 
-async function prksPersonsSharingName(name) {
-    const keyOf = window.prksNormalizeConceptKey;
-    if (typeof keyOf !== 'function' || typeof prksOfflinePeopleFetch !== 'function') return [];
-    const wanted = keyOf(name);
-    if (!wanted) return [];
-    const rows = await prksPeopleForSameNameCheck();
-    return rows.filter((p) =>
-        p && [personDisplayName(p)].concat(prksParsePersonAliases(p)).some((n) => keyOf(n) === wanted));
+/** Persons with `name`; with `similar`, those with a name close to it too, nearest first, as the pickers have it. */
+async function prksPersonsSharingName(name, similar) {
+    if (typeof prksOfflinePeopleFetch !== 'function') return [];
+    const namesOf = (p) => [personDisplayName(p)].concat(prksParsePersonAliases(p));
+    const rows = (await prksPeopleForSameNameCheck()).filter(Boolean);
+    if (similar) return window.prksSimilarNames(rows, name, namesOf);
+    const matches = rows.filter((p) => namesOf(p).some((one) => window.prksSameSpelling(one, name)));
+    return window.prksSpelledFirst(matches, name, personDisplayName);
 }
 
 /**
  * True when no Person shares `name`, or the user chose to create another one anyway.
  * False once `stillApplies` says the asking form moved on, or while another
  * prompt is open: the read can settle late, and the shared confirm would
- * cancel that prompt.
+ * cancel that prompt. With `openExisting(personId)` it also asks about a
+ * similar name and offers to open the Person that has it.
  */
-async function prksConfirmCreateAnotherPerson(name, stillApplies) {
+async function prksConfirmCreateAnotherPerson(name, stillApplies, openExisting) {
     const applies = () => typeof stillApplies !== 'function' || !!stillApplies();
-    const matches = await prksPersonsSharingName(name);
+    const matches = await prksPersonsSharingName(name, !!openExisting);
     if (!applies()) return false;
     if (!matches.length) return true;
     if (prksIsModalConfirmOpen() || prksIsModalUnsavedConfirmOpen()) return false;
@@ -1434,90 +1421,30 @@ async function prksConfirmCreateAnotherPerson(name, stillApplies) {
     if (matches.length > shown.length) {
         shown.push(prksI18n.t('createForms.person.anotherMore', { count: matches.length - shown.length }));
     }
-    return prksConfirmDialog({
+    const values = { count: matches.length, name: String(name).trim(), matches: shown.join('; ') };
+    if (!openExisting) {
+        return prksConfirmDialog({
+            title: prksI18n.t('createForms.person.anotherTitle'),
+            message: prksI18n.t('createForms.person.anotherMessage', values),
+            confirmLabel: prksI18n.t('createForms.person.anotherConfirm'),
+            cancelLabel: prksI18n.t('common.action.cancel'),
+            danger: false,
+        });
+    }
+    let another = false;
+    const open = await prksConfirmDialog({
         title: prksI18n.t('createForms.person.anotherTitle'),
-        message: prksI18n.t('createForms.person.anotherMessage', {
-            count: matches.length,
-            name: String(name).trim(),
-            matches: shown.join('; '),
-        }),
-        confirmLabel: prksI18n.t('createForms.person.anotherConfirm'),
+        message: prksI18n.t('createForms.person.similarMessage', values),
+        confirmLabel: prksI18n.t('createForms.person.openExisting', { name: personDisplayName(matches[0]) }),
+        alternativeLabel: prksI18n.t('createForms.person.anotherConfirm'),
+        onAlternative: () => { another = true; },
         cancelLabel: prksI18n.t('common.action.cancel'),
         danger: false,
     });
+    if (open) openExisting(String(matches[0].id));
+    return another;
 }
 window.prksConfirmCreateAnotherPerson = prksConfirmCreateAnotherPerson;
-
-async function prksQuickCreatePersonForSearchField(typedName, searchInputRef, hiddenInputRef, aboutText, options) {
-    const localError = !!(options && options.localError);
-    const trimmed = String(typedName || '').trim();
-    if (!trimmed) {
-        if (localError) return { ok: false, message: prksI18n.t('createForms.person.typeNameFirst') };
-        await prksAlertMessage(prksI18n.t('createForms.person.typeNameFirst'), prksI18n.t('common.dialogTitle.validation'));
-        return;
-    }
-    const stillApplies = options && options.stillApplies;
-    if (!(await prksConfirmCreateAnotherPerson(trimmed, stillApplies)) ||
-        (typeof stillApplies === 'function' && !stillApplies())) {
-        return localError ? { ok: false } : undefined;
-    }
-    const { first_name, last_name } = prksSplitTypedPersonName(trimmed);
-    /* Durable-first, with no connectivity guard. The identity is chosen here,
-     * so the Person exists the moment it is written locally -- and a role saved
-     * against it immediately afterwards carries a dependency on this creation,
-     * which is what keeps the two in order on the wire. */
-    let created;
-    try {
-        created = await prksCreatePersonDurably({
-            first_name,
-            last_name,
-            aliases: '',
-            about: aboutText || 'Quick-created person',
-        });
-    } catch (e) {
-        console.error(e);
-        if (localError) return { ok: false, message: prksI18n.t('createForms.person.createFailed') };
-        await prksAlertMessage(prksI18n.t('createForms.person.createFailed'), prksI18n.t('common.dialogTitle.error'));
-        return;
-    }
-    const newPerson = typeof prksPendingPersonDetail === 'function'
-        ? prksPendingPersonDetail(created) : null;
-    /* Selected from the operation itself, not from a re-fetched catalogue: the
-     * server has not heard of this Person yet, and the picker must be able to
-     * name the row the user just created. */
-    if (newPerson) {
-        allPersons = (Array.isArray(allPersons) ? allPersons : []).concat([newPerson]);
-        window.allPersons = allPersons;
-    }
-    // The form it was typed into may be gone (closed, or reopened fresh): the
-    // Person exists, but it must not be written into someone else's fields.
-    if (typeof stillApplies === 'function' && !stillApplies()) {
-        return localError ? { ok: false } : undefined;
-    }
-    const personSearch =
-        typeof searchInputRef === 'string' ? document.getElementById(searchInputRef) : searchInputRef;
-    const personHidden =
-        typeof hiddenInputRef === 'string' ? document.getElementById(hiddenInputRef) : hiddenInputRef;
-    if (personHidden) personHidden.value = created.entity_id;
-    if (personSearch) {
-        personSearch.value = newPerson ? personDisplayName(newPerson) : trimmed;
-    }
-    const hiddenId =
-        typeof hiddenInputRef === 'string' ? hiddenInputRef : hiddenInputRef && hiddenInputRef.id;
-    const prefix = prksCreditPickerPrefixForHiddenId(hiddenId);
-    if (prefix && newPerson) {
-        prksRefreshRoleCreditPicker(prefix, newPerson);
-        const canonical = prksPersonCanonicalName(newPerson);
-        if (trimmed && canonical && trimmed.toLowerCase() !== canonical.toLowerCase()) {
-            prksSetRoleCreditPickerValue(prefix, trimmed);
-        }
-    }
-    if (localError) {
-        const appliedName = personSearch && personSearch.value ? String(personSearch.value) : trimmed;
-        return { ok: true, id: String(created.entity_id || ''), name: appliedName };
-    }
-}
-
 
 async function addRoleToWorkFromMetaEditor(workId) {
     const ownerCtx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
@@ -2462,6 +2389,19 @@ function prksWorkPrivateNoteUnsaved(session) {
     return prksPrivateNoteUnsaved(session);
 }
 
+/** Reminders text of every open pane that no queued row holds, for an entity the pane left too. */
+window.prksUnsavedReminders = () => {
+    const texts = [];
+    window.prksForEachLiveTabContext?.((ctx) => {
+        for (const family of Object.values(PRKS_PRIVATE_NOTE_FAMILIES)) {
+            const session = ctx.ui?.[family.sessionSlot];
+            if (prksPrivateNoteUnsaved(session)) texts.push(String(session.text || ''));
+            texts.push(...Object.values(ctx.ui?.[family.holdsSlot] || {}));
+        }
+    });
+    return texts;
+};
+
 function prksRememberUnsavedPrivateNote(family, ctx, session) {
     if (!ctx || !ctx.ui || !prksPrivateNoteUnsaved(session)) return;
     if (String(session.ownerTabId) !== String(ctx.tabId)) return;
@@ -2903,23 +2843,92 @@ function prksWatchWorkPrivateDiscards() {
     prksWorkPrivateDiscardStops = stops;
 }
 
+/** Ends the pane's session when it holds exactly `text`, with no unsaved change; false when it holds more. */
+function prksRetireCleanPrivateNote(family, ctx, id, text) {
+    const session = ctx.ui[family.sessionSlot];
+    if (!session || String(session.entityId) !== id || session.retired) return true;
+    if (prksPrivateNoteUnsaved(session) || session.text !== text) return false;
+    session.retired = true;
+    /* Its last save proves no base for the next edit. */
+    session.settledBase = null;
+    session.settledOpId = null;
+    session.handoffBase = null;
+    session.handoffText = null;
+    const drop = prksPrivateNoteRecoveryHook(family, 'drop');
+    if (drop) drop(session);
+    return true;
+}
+
+/** Another window or device saved these Reminders: a field without own changes takes that text. */
+/** Lets `use` ask how far below the top of the field a line starts, for any text at the field's width. */
+function prksWithReminderLineTops(field, use) {
+    const copy = field.cloneNode(false);
+    copy.removeAttribute('id');
+    copy.classList.add('prks-private-notes-input--measure');
+    copy.style.setProperty('--measure-width', field.offsetWidth + 'px');
+    field.after(copy);
+    const height = text => { copy.value = text; return copy.scrollHeight; };
+    const empty = height('');
+    try { return use((text, at) => height(text.slice(0, at)) - empty); } finally { copy.remove(); }
+}
+
+/** The scroll position that keeps the line at the top of the field there after `changes`. */
+function prksReminderScrollAfter(field, before, changes, top) {
+    if (!top) return 0;
+    return prksWithReminderLineTops(field, lineTop => {
+        const starts = [0];
+        for (let at = before.indexOf('\n'); at !== -1; at = before.indexOf('\n', at + 1)) starts.push(at + 1);
+        let low = 0;
+        for (let high = starts.length - 1; low < high;) {
+            const middle = Math.ceil((low + high) / 2);
+            if (lineTop(before, starts[middle]) <= top) low = middle;
+            else high = middle - 1;
+        }
+        const line = starts[low];
+        return lineTop(field.value, window.prksNoteSave.placeAfter(changes, line)) + top - lineTop(before, line);
+    });
+}
+
+function prksTakeNewerReminders(ctx, workId, base) {
+    const family = PRKS_PRIVATE_NOTE_FAMILIES.work;
+    const editor = ctx.getResource('privateNotesEditor');
+    if (editor && (editor.dirty || editor.textarea.value !== base.value)) return;
+    if (!ctx.ui || !prksRetireCleanPrivateNote(family, ctx, workId, base.value)) return;
+    prksAdoptServerWorkNote(ctx, workId, 'work-private-note', base.value, {
+        accept: function () {
+            return (!editor || !editor.dirty) && prksPendingWorkNoteRows(workId, 'work-private-note').length === 0;
+        },
+        applied: function () {
+            const live = ctx.getResource('privateNotesEditor');
+            if (!live) return;
+            const field = live.textarea;
+            const before = field.value;
+            const start = field.selectionStart;
+            const end = field.selectionEnd;
+            const top = field.scrollTop;
+            prksRepaintCleanPrivateNotes(family, ctx, workId);
+            if (field.value === before) return;
+            const changes = window.prksNoteSave.textChanges(before, field.value);
+            // Safari moves the focus to a field whose selection is set.
+            if (document.activeElement === field) {
+                field.setSelectionRange(window.prksNoteSave.placeAfter(changes, start), window.prksNoteSave.placeAfter(changes, end));
+            }
+            field.scrollTop = prksReminderScrollAfter(field, before, changes, top);
+            prksPrivateNotesSetStatus(live, 'notes.reminders.updated');
+            ctx.setTimer('remindersUpdatedStatus', setTimeout(function () {
+                if (prksPrivateNotesShownStatus(live) === 'notes.reminders.updated') prksPrivateNotesSetStatus(live, '');
+            }, 4000));
+        },
+    });
+}
+window.prksTakeNewerReminders = prksTakeNewerReminders;
+
 /** Returns true while this pane shows the Work and its field may still take the server note. */
 function prksAdoptWorkPrivateNoteAfterDiscard(ctx, id, text, dueKey) {
     const family = PRKS_PRIVATE_NOTE_FAMILIES.work;
     const work = ctx && ctx.getEntity ? ctx.getEntity('work') : null;
     if (!work || String(work.id) !== id || !ctx.ui) return false;
-    const session = ctx.ui[family.sessionSlot];
-    if (session && String(session.entityId) === id && !session.retired) {
-        if (prksPrivateNoteUnsaved(session) || session.text !== text) return false;
-        session.retired = true;
-        /* The discarded save proves no base for the next edit. */
-        session.settledBase = null;
-        session.settledOpId = null;
-        session.handoffBase = null;
-        session.handoffText = null;
-        const drop = prksPrivateNoteRecoveryHook(family, 'drop');
-        if (drop) drop(session);
-    }
+    if (!prksRetireCleanPrivateNote(family, ctx, id, text)) return false;
     prksAdoptServerWorkNote(ctx, id, 'work-private-note', text, {
         accept: function () { return prksPendingWorkNoteRows(id, 'work-private-note').length === 0; },
         applied: function () {
@@ -4372,8 +4381,9 @@ async function prksLinkPersonFromRoleModal(input) {
     }
     /* This modal can target a Work other than the one on screen, which is why
      * the save reads the base for whichever Work it is given. */
-    const cachedPerson = typeof prksFindPersonInCache === 'function'
-        ? prksFindPersonInCache(personId) : null;
+    const newPerson = (input && input.new_person) || null;
+    const cachedPerson = newPerson || (typeof prksFindPersonInCache === 'function'
+        ? prksFindPersonInCache(personId) : null);
     const personContext = cachedPerson ? {
         id: personId,
         first_name: cachedPerson.first_name || '',
@@ -4389,7 +4399,7 @@ async function prksLinkPersonFromRoleModal(input) {
             workId, personId, roleType, creditName, personContext, workSummary,
             function () {
                 return prksRoleModalOwnerSessionStill(ownerCtx, generation, openedOnWorkId);
-            });
+            }, newPerson);
     } catch (e) {
         console.error(e);
         return { code: 'failed', maySettle: maySettle };
@@ -4636,14 +4646,9 @@ async function prksReopenStalePlaylistEdit(ctx, playlistId) {
     if (typeof prksRefreshPlaylistDetailMain === 'function') prksRefreshPlaylistDetailMain(ctx);
 }
 
-/* Panel Done asks as in-app leave does: a dirty form closes only after Discard changes (#400). */
-async function prksClosePlaylistEdit(ctx) {
-    const session = ctx.ui.playlistEditSession;
-    if (typeof prksAssessPlaylistEditLeave === 'function') {
-        const refused = await prksAssessPlaylistEditLeave(ctx);
-        /* The answer belongs to this edit session only; a closed or replaced one is not closed again. */
-        if (refused || ctx.destroyed || !ctx.ui.playlistEditing || ctx.ui.playlistEditSession !== session) return;
-    }
+/* Done keeps what was typed: a form with unsaved fields is saved, and its save closes it. */
+function prksClosePlaylistEdit(ctx) {
+    if (typeof prksSavePlaylistEditForm === 'function' && prksSavePlaylistEditForm(ctx)) return;
     ctx.ui.playlistEditing = false;
     if (typeof prksClearPlaylistRenameState === 'function') prksClearPlaylistRenameState(ctx);
     updatePanelContent('details');
@@ -4653,7 +4658,7 @@ async function prksClosePlaylistEdit(ctx) {
 function prksTogglePlaylistEdit(ctx) {
     if (!ctx || !ctx.ui || ctx.destroyed) return;
     if (ctx.ui.playlistEditing) {
-        void prksClosePlaylistEdit(ctx);
+        prksClosePlaylistEdit(ctx);
         return;
     }
     const pl = ctx.getEntity ? ctx.getEntity('playlist') : null;
@@ -4882,7 +4887,6 @@ function prksAssessWorkMetadataLeave(ctx) {
         return { status: 'rejected-unsaved-edit', feature: 'work-metadata' };
     }
     return prksConfirmUnsavedRouteLeave({
-        title: prksI18n.t('panel.metadata.discardTitle'),
         message: prksI18n.t('panel.metadata.discardWork'),
     }).then(function (ok) {
         return ok ? null : { status: 'rejected-unsaved-edit', feature: 'work-metadata' };
@@ -5044,11 +5048,7 @@ async function prksCancelWorkMetaEdit() {
     if (!ownerCtx || !ownerCtx.ui || !work) return;
     prksCaptureWorkMetaDraft(ownerCtx);
     if (prksWorkMetaDraftIsDirty(ownerCtx, work)) {
-        const confirmed = await prksConfirmDestructive({
-            title: prksI18n.t('panel.metadata.discardTitle'),
-            message: prksI18n.t('panel.metadata.discardEdits'),
-            confirmLabel: prksI18n.t('dialogs.discard.confirm'),
-        });
+        const confirmed = await prksConfirmUnsavedRouteLeave({ message: prksI18n.t('panel.metadata.discardWork') });
         if (!confirmed) return;
     }
     if (!ownerCtx.ui || ownerCtx.destroyed || ownerCtx.ui.workDetailsMode !== 'metadata') return;
@@ -5996,7 +5996,7 @@ function prksTagAliasesList(tag) {
 }
 
 /* Tag names and aliases share one identity namespace on the server, so every
- * tag picker matches them through the same folded key. */
+ * tag picker searches both. */
 function prksTagKey(value) {
     return prksNameFilterKey(String(value || ''));
 }
@@ -6008,9 +6008,8 @@ function prksTagMatchesQuery(tag, query) {
 }
 
 function prksTagExactMatch(tag, query) {
-    const key = prksTagKey(query);
-    return !!key && (prksTagKey(tag.name) === key ||
-        prksTagAliasesList(tag).some(alias => prksTagKey(alias) === key));
+    return !!String(query || '').trim() &&
+        [tag.name, ...prksTagAliasesList(tag)].some(name => prksSameSpelling(name, query));
 }
 
 /** Show the matching alias alongside the canonical name. */
@@ -6028,7 +6027,7 @@ function prksTagComboboxLabel(tag, query) {
  * An already assigned exact name also rules out creating a duplicate. */
 function prksPanelTagChoices(catalog, assigned, query) {
     const key = prksTagKey(query);
-    const groups = [[], [], [], [], []];
+    const groups = [[], [], [], [], [], [], []];
     let create = !!key;
     for (const tag of catalog) {
         if (!key) {
@@ -6038,16 +6037,20 @@ function prksPanelTagChoices(catalog, assigned, query) {
         }
         const name = prksTagKey(tag.name);
         const aliases = prksTagAliasesList(tag).map(prksTagKey);
-        const exactAlias = aliases.includes(key);
-        if (name === key || exactAlias) create = false;
-        else if (assigned.has(tag.id)) continue;
-        if (name === key) groups[0].push(tag);
-        else if (exactAlias) groups[1].push(tag);
-        else if (name.startsWith(key)) groups[2].push(tag);
-        else if (name.includes(key)) groups[3].push(tag);
-        else if (aliases.some(alias => alias.includes(key))) groups[4].push(tag);
+        const exact = prksTagExactMatch(tag, query);
+        if (exact) create = false;
+        else if (assigned.has(tag.id) && name !== key && !aliases.includes(key)) continue;
+        if (exact) groups[prksSameSpelling(tag.name, query) ? 0 : 1].push(tag);
+        else if (name === key) groups[2].push(tag);
+        else if (aliases.includes(key)) groups[3].push(tag);
+        else if (name.startsWith(key)) groups[4].push(tag);
+        else if (name.includes(key)) groups[5].push(tag);
+        else if (aliases.some(alias => alias.includes(key))) groups[6].push(tag);
     }
-    return { matches: groups.flat().slice(0, 40), create };
+    const matches = groups.flat().slice(0, 40);
+    const similar = matches.length || !key ? [] : prksSimilarNames(
+        catalog.filter(tag => !assigned.has(tag.id)), query, tag => [tag.name || '', ...prksTagAliasesList(tag)]).slice(0, 5);
+    return { matches: matches.concat(similar), similar, create };
 }
 
 function prksBindPanelTagPicker(input, results, owner) {
@@ -6069,19 +6072,25 @@ function prksBindPanelTagPicker(input, results, owner) {
         const data = await owner.choices();
         if (!current() || !data) return;
         const { catalog, assigned } = data;
-        const { matches, create } = prksPanelTagChoices(catalog, assigned, value);
+        const { matches, similar, create } = prksPanelTagChoices(catalog, assigned, value);
         // An unavailable exact match must not turn Enter into a different
         // assignment. A deliberate arrow or pointer choice can still pick it.
         const disabled = tag => assigned.has(tag.id) || owner.blocked(tag.id);
         allowDefault = create || !matches.length || !disabled(matches[0]);
         const first = value && allowDefault && matches.find(tag => !disabled(tag));
         results.replaceChildren();
-        function item(text, action, inactive, icon, enter) {
+        function item(text, action, inactive, icon, enter, detail) {
             const div = document.createElement('div');
             div.className = 'result-item' + (icon === 'plus' ? ' result-item--create' : '');
             const label = document.createElement('span');
             label.textContent = text;
             div.appendChild(label);
+            if (detail) {
+                const note = document.createElement('span');
+                note.className = 'result-item__note';
+                note.textContent = detail;
+                div.appendChild(note);
+            }
             if (typeof prksIcon === 'function') {
                 div.insertAdjacentHTML('afterbegin', prksIcon(icon));
                 if (enter) div.insertAdjacentHTML('beforeend', prksIcon('corner-down-left', { size: 'sm', className: 'prks-tag-enter' }));
@@ -6096,12 +6105,13 @@ function prksBindPanelTagPicker(input, results, owner) {
             };
             results.appendChild(div);
         }
-        if (create) {
-            item(prksI18n.t('sync.tagEditor.create', { name: value }), () => owner.create(value), false, 'plus', !first);
-        }
         for (const tag of matches) {
             const icon = assigned.has(tag.id) ? 'check' : 'tag';
-            item(prksTagComboboxLabel(tag, value), () => owner.pick(tag.id), disabled(tag), icon, tag === first);
+            item(prksTagComboboxLabel(tag, value), () => owner.pick(tag.id), disabled(tag), icon, tag === first,
+                similar.includes(tag) ? prksI18n.t('components.similarName') : '');
+        }
+        if (create) {
+            item(prksI18n.t('sync.tagEditor.create', { name: value }), () => owner.create(value), false, 'plus', !first);
         }
         if (results.childElementCount) {
             if (typeof prksRefreshIcons === 'function') prksRefreshIcons(results);
@@ -6814,9 +6824,10 @@ function personMatchesComboboxQuery(p, q) {
     const key = prksNameFilterKey(q || '');
     if (!key) return true;
     const has = (value) => prksNameFilterKey(String(value || '')).includes(key);
+    const named = (value) => has(value) || prksNameHasWords(value, q);
     return (
-        has(`${p.first_name || ''} ${p.last_name || ''}`) ||
-        String(p.aliases || '').split(',').some(has) ||
+        named(`${p.first_name || ''} ${p.last_name || ''}`) ||
+        String(p.aliases || '').split(',').some(named) ||
         has(p.about) ||
         (Array.isArray(p.assigned_roles) && p.assigned_roles.some(has)) ||
         (Array.isArray(p.groups) && p.groups.some((g) => has(g.name)))
@@ -6910,7 +6921,7 @@ function initSearchableCombobox(inputId, resultsId, hiddenId, type, comboboxOpti
 
     function renderResults() {
         const valRaw = input.value || '';
-        const val = valRaw.toLowerCase();
+        const val = prksNameFilterKey(valRaw);
         const data =
             type === 'person'
                 ? (Array.isArray(window.allPersons) ? window.allPersons : allPersons)
@@ -6921,32 +6932,23 @@ function initSearchableCombobox(inputId, resultsId, hiddenId, type, comboboxOpti
         const hostWorkEl = hostWorkInputId ? document.getElementById(hostWorkInputId) : null;
         const hostWorkId = hostWorkEl && hostWorkEl.value ? String(hostWorkEl.value).trim() : '';
         // Bound suggestions on focus. A typed query always searches the whole catalogue.
-        const limit = type === 'person' && !val.trim() ? comboboxOptions.initialPersonLimit : null;
+        const limit = type === 'person' && !val ? comboboxOptions.initialPersonLimit : null;
         const filtered = [];
         for (const item of data) {
             if (type === 'person') {
                 if (excludePersonIds?.has(String(item.id)) || !personMatchesComboboxQuery(item, val)) continue;
             } else {
                 if (type === 'work' && hostWorkId && String(item.id) === hostWorkId) continue;
-                if (!(item.title || '').toLowerCase().includes(val)) continue;
+                if (!prksNameFilterKey(item.title || '').includes(val)) continue;
             }
             filtered.push(item);
             if (limit && filtered.length >= limit) break;
         }
 
+        const nameOf = (item) =>
+            type === 'person' ? `${item.first_name || ''} ${item.last_name || ''}`.trim() : item.title || '';
+
         results.innerHTML = '';
-        if (type === 'person' && valRaw.trim() && typeof comboboxOptions.onQuickCreate === 'function') {
-            const create = document.createElement('div');
-            create.className = 'result-item result-item--create';
-            create.textContent = prksI18n.t('createForms.roleLink.quickCreate', { name: valRaw.trim() });
-            create.onmousedown = (ev) => {
-                if (ev.button !== 0) return;
-                ev.preventDefault();
-                prksHideInlineComboboxResults(results);
-                comboboxOptions.onQuickCreate(valRaw.trim());
-            };
-            results.appendChild(create);
-        }
         if (filtered.length === 0) {
             const allExcluded =
                 type === 'person' &&
@@ -6960,11 +6962,8 @@ function initSearchableCombobox(inputId, resultsId, hiddenId, type, comboboxOpti
                 results.appendChild(empty);
             }
         } else {
-            filtered.forEach(item => {
-                const label =
-                    type === 'person'
-                        ? `${item.first_name || ''} ${item.last_name || ''}`.trim()
-                        : item.title || '';
+            prksSpelledFirst(filtered, valRaw, nameOf).forEach(item => {
+                const label = nameOf(item);
                 const div = document.createElement('div');
                 div.className =
                     type === 'person' ? 'result-item result-item--person-pick' : 'result-item';

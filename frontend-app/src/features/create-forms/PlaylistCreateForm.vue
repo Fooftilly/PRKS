@@ -138,6 +138,7 @@ useDialogLifecycle({ opened: resetFields, focusInitial })
     <PrksField
       v-slot="{ labelledBy, describedBy }"
       :label="t('common.field.title')"
+      required
       for-id="playlist-title"
       :error="playlistError || null"
     >
@@ -168,13 +169,6 @@ useDialogLifecycle({ opened: resetFields, focusInitial })
         @input="checkDescription"
       ></textarea>
     </PrksField>
-    <PrksButton
-      id="save-playlist-btn"
-      variant="primary"
-      :busy="playlistBusy"
-      :busy-label="t('createForms.playlist.creating')"
-      @click="onSave"
-    >{{ t('createForms.playlist.save') }}</PrksButton>
     <p
       id="playlist-error"
       class="folder-field-error"
@@ -182,4 +176,13 @@ useDialogLifecycle({ opened: resetFields, focusInitial })
       role="alert"
     >{{ saveError }}</p>
   </div>
+  <Teleport defer to="#playlist-modal-footer">
+    <PrksButton
+      id="save-playlist-btn"
+      variant="primary"
+      :busy="playlistBusy"
+      :busy-label="t('createForms.playlist.creating')"
+      @click="onSave"
+    >{{ t('createForms.playlist.save') }}</PrksButton>
+  </Teleport>
 </template>

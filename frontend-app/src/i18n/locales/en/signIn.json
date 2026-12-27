@@ -44,5 +44,15 @@
   "passkeyRegistrationRefused": "PRKS did not accept the new passkey. Try again; the code still works.",
   "recoveryCodesTitle": "Save your recovery codes",
   "recoveryCodesHint": "Each code signs you in once if you lose your passkey. Store them somewhere safe: PRKS shows them only now.",
-  "recoveryCodesDone": "I saved them"
+  "recoveryCodesDone": "I saved them",
+  "resume": {
+    "title": "Sign in to continue",
+    "intro": "Your sign-in ended. This page stays open, and your text is kept on this device. PRKS sends it as soon as you sign in.",
+    "copyText": "Copy my text",
+    "copied": "Your unsent text is copied.",
+    "nothingToCopy": "Everything you wrote is already on the server.",
+    "copyFailed": "PRKS could not copy the text.",
+    "notNow": "Not now",
+    "accountClosed": "If your account was disabled or removed, ask your Library owner. “Copy my text” copies what was not sent."
+  }
 }

@@ -25,13 +25,16 @@ import { registerSettingsNavigationBridge } from './features/settings/navigation
 import { registerProgressBridge } from './features/progress/session'
 import { registerWorkPanelReadBridge } from './features/work/panel-session'
 import { registerWorkMetadataEditorBridge } from './features/work/metadata-session'
+import { registerTopLayerBridge } from './app-shell/top-layer'
 import { registerPageLeaveGuardBridge } from './lifecycle/page-leave-guard'
 import { registerLibraryFilterNames } from './lifecycle/library-filter-names'
 import { registerWorkPrivateNotesBridge } from './features/work/private-note-session'
+import { watchNotesFreshness } from './features/work/notes-freshness'
 import { registerWorkResearchNotesBridge } from './features/work/research-note-session'
 import { registerResearchNotesRecoveryBridge } from './features/work/research-notes-recovery'
 import { registerPrivateNotesRecoveryBridge } from './features/work/private-notes-recovery'
 import { registerFolderPrivateNotesRecoveryBridge } from './features/folder-detail/private-notes-recovery'
+import { registerPagePrint } from './features/print/page-print'
 import { registerWorkDetailBridge } from './features/work/session'
 import { registerWorkPdfAnnotationPopupBridge } from './features/work/pdf-annotation-popup'
 import { registerPassageTitleLeave } from './features/passages/leave'
@@ -77,13 +80,16 @@ registerPersonGroupsBridge(window)
 registerWorkPanelReadBridge(window)
 registerWorkMetadataEditorBridge(window)
 registerPageLeaveGuardBridge(window)
+registerTopLayerBridge(window)
 registerLibraryFilterNames(window)
 registerWorkPrivateNotesBridge(window)
 registerWorkResearchNotesBridge(window)
+watchNotesFreshness(window)
 registerResearchNotesRecoveryBridge(window)
 registerPrivateNotesRecoveryBridge(window)
 registerFolderPrivateNotesRecoveryBridge(window)
 registerWorkDetailBridge(window)
+registerPagePrint(window)
 registerWorkPdfAnnotationPopupBridge(window)
 registerPassageTitleLeave(window)
 registerWorkPdfAnnotationDrawerBridge(window)

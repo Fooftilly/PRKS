@@ -1,5 +1,6 @@
 import { flushPromises } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import researchLinks from '../../../../frontend/js/research-links.js?raw'
 import picker from '../../../../frontend/js/folder-hierarchy-nav.js?raw'
 
 afterEach(() => document.body.replaceChildren())
@@ -32,6 +33,7 @@ async function mountPicker() {
     },
   })
   win.HTMLElement.prototype.scrollIntoView = () => {}
+  win.eval(researchLinks)
   win.eval(picker)
   const buttons = folders.map(folder => {
     const host = doc.createElement('div')

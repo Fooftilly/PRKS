@@ -435,6 +435,49 @@ class ImportAndDeleteTests(ProcessingHttpTestCase):
         work = self.ok(self.send("POST", f"{path}/import", {"person_ids": [kept]}), 201)["work_id"]
         self.assertEqual([one["id"] for one in self.ok(self.get(f"/api/works/{work}"))["roles"]], [kept])
 
+    def test_an_import_creates_the_forms_new_people_with_the_work(self) -> None:
+        known = self.ok(self.send("POST", "/api/persons", {"first_name": "Known", "last_name": "Person"}))["id"]
+        item = self.upload()
+        path = f"/api/processing-items/{item['id']}"
+        draft = self.ok(self.send("PATCH", path, {"revision": item["revision"], "roles": [
+            {"person_id": known, "role_type": "Author", "credit_name": ""}]}))
+        chosen = {"revision": draft["revision"], "person_ids": [known], "new_people": [
+            {"first_name": "Ana", "last_name": "Čolić", "credits": [
+                {"position": 0, "role_type": "Author", "credit_name": "A. Čolić"},
+                {"position": 2, "role_type": "Editor"}]}]}
+        done = self.ok(self.send("POST", f"{path}/import", chosen), 201)
+        roles = self.ok(self.get(f"/api/works/{done['work_id']}"))["roles"]
+        created = roles[0]["id"]
+        self.assertEqual([(one["id"], one["role_type"]) for one in roles],
+                         [(created, "Author"), (known, "Author"), (created, "Editor")])
+        person = self.ok(self.get(f"/api/persons/{created}"))
+        self.assertEqual((person["first_name"], person["last_name"], person["aliases"]),
+                         ("Ana", "Čolić", "A. Čolić"))
+
+        # The same choice again answers with the same Work and creates nobody.
+        self.assertEqual(self.ok(self.send("POST", f"{path}/import", chosen))["work_id"], done["work_id"])
+        others = {**chosen, "new_people": [{**chosen["new_people"][0], "last_name": "Colic"}]}
+        self.refused(self.send("POST", f"{path}/import", others), 409, "REVISION_CONFLICT")
+        self.assertEqual(len(self.people_named("Ana")), 1)
+
+    def test_a_refused_import_creates_none_of_its_new_people(self) -> None:
+        item = self.upload()
+        path = f"/api/processing-items/{item['id']}"
+        person = {"first_name": "Never", "last_name": "Kept", "credits": [{"position": 0, "role_type": "Author"}]}
+        self.refused(self.send("POST", f"{path}/import", {"new_people": [person], "target_folder_id": "F-GONE"}), 409,
+                     "FOLDER_NOT_FOUND")
+        for wrong in ({**person, "first_name": " ", "last_name": ""}, {**person, "credits": []},
+                      {**person, "credits": [{"position": 0, "role_type": "Singer"}]},
+                      {**person, "credits": [{"position": 0, "role_type": "Author", "credit_name": "x" * 501}]}):
+            with self.subTest(wrong=wrong):
+                self.refused(self.send("POST", f"{path}/import", {"new_people": [person, wrong]}), 400,
+                             "VALIDATION_ERROR")
+        self.assertEqual(self.people_named("Never"), [])
+        self.assertEqual(self.ok(self.get(path))["status"], "ready")
+
+    def people_named(self, first_name: str) -> list[dict[str, Any]]:
+        return [one for one in self.ok(self.get("/api/persons")) if one["first_name"] == first_name]
+
     def test_an_import_refuses_when_a_named_tag_is_gone(self) -> None:
         kept = self.ok(self.add_tag(self.cookies, "kept"))["id"]
         gone = self.ok(self.add_tag(self.cookies, "gone"))["id"]

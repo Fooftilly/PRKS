@@ -12,6 +12,7 @@ any failed.
 from __future__ import annotations
 
 import argparse
+import gzip
 import socket
 import ssl
 import sys
@@ -152,8 +153,11 @@ class Checks:
                    f"{what}: Strict-Transport-Security {'once' if hsts else 'absent'}")
 
     def up(self) -> None:
-        page = self.request("GET", "/")
-        self.check(page.status == 200 and b"<html" in page.body.lower(), "HTTPS GET / serves the PRKS page")
+        # Without this field Caddy asks PRKS for gzip itself, unpacks the page and sends it chunked.
+        page = self.request("GET", "/", fields=(("Accept-Encoding", "gzip"),))
+        self.check(page.all("content-encoding") == ["gzip"], "HTTPS page: gzipped by PRKS, once")
+        self.check(page.status == 200 and b"<html" in gzip.decompress(page.body).lower(),
+                   "HTTPS GET / serves the PRKS page")
         self.headers(page, "HTTPS page", proxy=False, hsts=True)
         self.check(page.all("cross-origin-opener-policy") == ["same-origin"], "HTTPS page: COOP once")
         # Before first-run setup only /api/setup answers; every other API path is 503.

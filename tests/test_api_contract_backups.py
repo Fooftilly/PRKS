@@ -8,7 +8,7 @@ from pydantic import ValidationError
 
 from backend.api_contract.maintenance import BackupProgressLine
 
-_READY = {"phase": "ready", "percent": 100, "token": "t", "filename": "prks.backup", "warnings": []}
+_READY = {"phase": "ready", "percent": 100, "token": "t", "warnings": []}
 _FAILED = {"phase": "failed", "percent": 0, "error": "Backup could not be created."}
 
 
@@ -19,7 +19,7 @@ class BackupProgressLineTests(unittest.TestCase):
                 self.assertEqual(BackupProgressLine.model_validate(line).model_dump(), line)
 
     def test_an_incomplete_terminal_line_is_refused(self) -> None:
-        incomplete = [{k: v for k, v in _READY.items() if k != field} for field in ("token", "filename", "warnings")]
+        incomplete = [{k: v for k, v in _READY.items() if k != field} for field in ("token", "warnings")]
         incomplete.append({"phase": "failed", "percent": 0})
         for line in incomplete:
             with self.subTest(line=line), self.assertRaises(ValidationError):
@@ -34,7 +34,7 @@ class BackupProgressLineTests(unittest.TestCase):
         schema = BackupProgressLine.model_json_schema()
         self.assertEqual(schema["discriminator"]["propertyName"], "phase")
         required = {name: set(body["required"]) for name, body in schema["$defs"].items()}
-        self.assertEqual(required["BackupReady"], {"phase", "percent", "token", "filename", "warnings"})
+        self.assertEqual(required["BackupReady"], {"phase", "percent", "token", "warnings"})
         self.assertEqual(required["BackupFailed"], {"phase", "percent", "error"})
 
 

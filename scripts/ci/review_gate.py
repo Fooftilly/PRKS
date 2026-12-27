@@ -452,7 +452,7 @@ def latest_runs(client: GitHub, pr: dict) -> dict[str, dict]:
 
     One run list holds every workflow's runs of the head. Another pull
     request can have the same head SHA, so its runs are left out. A run
-    whose every job was skipped (another label's E2E run) tested nothing.
+    whose every job was skipped (another label's run) tested nothing.
     """
     head = (pr.get("head") or {}).get("sha") or ""
     found: list[dict] = []

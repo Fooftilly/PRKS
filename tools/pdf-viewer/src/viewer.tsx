@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
     DocumentGate,
@@ -14,6 +14,7 @@ import { SelectionClipboard, SelectionHandles, SelectionMenu, useSelection, useS
 import { AnnotationMenu, useAnnotation, useAnnotationState } from '@embedpdf/react/annotation';
 import { useHistory } from '@embedpdf/react/history';
 import { useSearch } from '@embedpdf/react/search';
+import { useLink } from '@embedpdf/react/link';
 import type { AnnotationRef } from '@embedpdf/engine-core';
 import { ViewerController } from './controller';
 import { buildPlugins, createEngine, srcToOpenInput } from './plugins';
@@ -45,7 +46,12 @@ import {
 } from './annotation-model';
 import { PrksTextToken } from './text-plugin';
 import { PrksSyncToken } from './sync-plugin';
-import type { PrksAnnotation, PrksPdfViewerHandle, PrksPdfViewerOptions, ViewerMode } from './types';
+import type { PrksAnnotation, PrksPdfViewerHandle, PrksPdfViewerOptions, ReaderZoom, ViewerMode } from './types';
+import { placeStep, readingKeyMove } from './reading-keys';
+import { BackToPlace, ReadingPlaces, ReadingPlacesContext, useReadingPlaces } from './reading-places';
+import { TOOLBAR_LABELS } from './toolbar-labels';
+import { PageTextContext, ScanNotice, usePageTextOf } from './scan-notice';
+import { ReaderFit, ReaderFitContext, useReaderFit } from './reader-fit';
 import './styles.css';
 
 type Record_ = EngineRecord & { page: PageRef };
@@ -93,7 +99,9 @@ function ApiBinder({
     ids,
     mode,
     initialPage,
+    initialZoom,
     onPageChange,
+    onZoomChange,
     onAnnotationSelect,
     onAnnotationCommentRequest,
     onAnnotationCommentDismiss,
@@ -102,7 +110,9 @@ function ApiBinder({
     ids: AnnotationIds;
     mode: ViewerMode;
     initialPage?: number;
+    initialZoom: ReaderZoom;
     onPageChange?: PrksPdfViewerOptions['onPageChange'];
+    onZoomChange?: PrksPdfViewerOptions['onZoomChange'];
     onAnnotationSelect?: PrksPdfViewerOptions['onAnnotationSelect'];
     onAnnotationCommentRequest?: PrksPdfViewerOptions['onAnnotationCommentRequest'];
     onAnnotationCommentDismiss?: PrksPdfViewerOptions['onAnnotationCommentDismiss'];
@@ -111,6 +121,9 @@ function ApiBinder({
     const annotation = useAnnotation();
     const selection = useSelection();
     const search = useSearch();
+    const link = useLink();
+    const places = useReadingPlaces();
+    const fit = useReaderFit();
     const history = useHistory();
     const interaction = useInteraction();
     const documents = useDocuments();
@@ -129,8 +142,8 @@ function ApiBinder({
     const loading = useRef(new Map<string, Promise<void>>()).current;
     const searchFlight = useRef<PdfSearchFlightSlot>({ current: null });
     const initialPageDone = useRef(false);
-    const callbacks = useRef({ onPageChange, onAnnotationSelect, onAnnotationCommentRequest, onAnnotationCommentDismiss });
-    callbacks.current = { onPageChange, onAnnotationSelect, onAnnotationCommentRequest, onAnnotationCommentDismiss };
+    const callbacks = useRef({ onPageChange, onZoomChange, onAnnotationSelect, onAnnotationCommentRequest, onAnnotationCommentDismiss });
+    callbacks.current = { onPageChange, onZoomChange, onAnnotationSelect, onAnnotationCommentRequest, onAnnotationCommentDismiss };
     const modeRef = useRef(mode);
     modeRef.current = mode;
 
@@ -254,6 +267,15 @@ function ApiBinder({
         const offPage = stage.onPageChanged((event) => {
             callbacks.current.onPageChange?.({ pageNumber: event.pageIndex + 1, pageCount: stage.getPageCount() });
         });
+        let zoom = initialZoom;
+        const tellZoom = () => {
+            const next = fit.mode();
+            if (next === zoom || next === null) return;
+            zoom = next;
+            callbacks.current.onZoomChange?.(next);
+        };
+        const offZoom = stage.onZoomChanged(tellZoom);
+        const offSettings = stage.onSettingsChanged(tellZoom);
         const offCreated = annotation.onCreated(({ annotation: record }) => {
             emit('create', ids.show(record as unknown as Record_));
         });
@@ -298,17 +320,28 @@ function ApiBinder({
         const offSelection = annotation.onSelectionChanged(() => settleSelection(selectedRecord()));
         return () => {
             offPage();
+            offZoom();
+            offSettings();
             offCreated();
             offUpdated();
             offDeleted();
             offResynced();
             offSelection();
         };
-    }, [controller, stage, annotation, documents, sync]);
+    }, [controller, stage, annotation, documents, sync, fit]);
+
+    useEffect(() => fit.attach(stage), [fit, stage]);
 
     useEffect(() => {
         const revealSearchResult = (index: number) => {
-            if (index >= 0) search.goToHit(index);
+            if (index >= 0) places.jump(() => search.goToHit(index), true);
+        };
+        const step = (move: () => unknown) => {
+            let hit: unknown = null;
+            places.jump(() => {
+                hit = move();
+            }, true);
+            return activeHit(hit);
         };
         const activeHit = (hit: unknown) => (hit ? search.getActiveHitIndex() : -1);
         /**
@@ -413,9 +446,18 @@ function ApiBinder({
             {
                 zoomIn: () => stage.zoomIn(),
                 zoomOut: () => stage.zoomOut(),
-                fitWidth: () => stage.fitWidth(),
+                fitWidth: () => fit.fitWidth(),
                 fitPage: () => stage.fitPage(),
-                goToPage: (pageNumber) => stage.goToPage(pageNumber - 1, { behavior: 'instant' }),
+                setZoom: (zoom) => {
+                    if (zoom === 'fit-width') fit.fitWidth();
+                    else if (zoom === 'fit-page') stage.fitPage();
+                    else stage.zoomTo(zoom);
+                },
+                goToPage: (pageNumber, options) => {
+                    const go = () => stage.goToPage(pageNumber - 1, { behavior: 'instant' });
+                    if (options?.jump) places.jump(go);
+                    else go();
+                },
                 getCurrentPage: () => stage.getCurrentPageIndex() + 1,
                 getPageCount: () => stage.getPageCount(),
                 setInteractionMode: (m) => interaction.activateTool(m === 'pan' ? 'pan' : 'pointer'),
@@ -447,15 +489,17 @@ function ApiBinder({
                 jumpToAnnotation: (id, pageIndex) => {
                     const record = find(id);
                     if (!record) {
-                        if (pageIndex != null && Number.isFinite(pageIndex)) stage.goToPage(pageIndex);
+                        if (pageIndex != null && Number.isFinite(pageIndex)) places.jump(() => stage.goToPage(pageIndex));
                         return;
                     }
-                    stage.reveal(record.page, {
-                        behavior: 'smooth',
-                        rect: record.rect,
-                        zoom: 'keep',
-                        align: { x: 0.5, y: 0.22 },
-                    });
+                    places.jump(() =>
+                        stage.reveal(record.page, {
+                            behavior: window.prksAnimationsReduced?.() ? 'instant' : 'smooth',
+                            rect: record.rect,
+                            zoom: 'keep',
+                            align: { x: 0.5, y: 0.22 },
+                        }),
+                    );
                     annotation.selection.select([record.ref as never]);
                 },
                 updateAnnotation: (id, patch) => {
@@ -514,7 +558,7 @@ function ApiBinder({
                     commitPdfSearch({
                         query,
                         epoch,
-                        scope: searchCommitScope(search),
+                        scope: searchCommitScope(search, (move) => places.jump(move, true)),
                         beginSeq: () => controller.nextSearchSeq(),
                         currentSeq: () => controller.searchSeqCurrent(),
                         // The scope reveals the first hit; the count settling MUST NOT move the reader.
@@ -522,13 +566,24 @@ function ApiBinder({
                         flight: searchFlight.current,
                     });
                 },
-                searchNext: () => activeHit(search.nextHit()),
-                searchPrevious: () => activeHit(search.previousHit()),
+                searchNext: () => step(() => search.nextHit()),
+                searchPrevious: () => step(() => search.previousHit()),
                 revealSearchResult,
             },
             () => {},
         );
-    }, [controller, stage, annotation, selection, search, history, interaction, documents, text, sync]);
+    }, [controller, stage, annotation, selection, search, history, interaction, documents, text, sync, places, fit]);
+
+    useEffect(
+        () =>
+            link.onActivated(({ activation }) => {
+                if (activation.status !== 'revealed') return;
+                places.followedLink();
+                // The page of the link can leave the view, and the focus must not leave the reader with it.
+                controller.host?.querySelector<HTMLElement>('.prks-pdf-viewport')?.focus({ preventScroll: true });
+            }),
+        [link, places, controller],
+    );
 
     return null;
 }
@@ -567,6 +622,9 @@ function Overlay({
     );
 }
 
+const NO_CHANGE = () => () => {};
+const WHITE = () => 'white' as const;
+
 function Reader({
     options,
     mode,
@@ -577,11 +635,47 @@ function Reader({
     controller: ViewerController;
 }) {
     const [outlineOpen, setOutlineOpen] = useState(false);
+    const color = useSyncExternalStore(options.pageColor?.subscribe ?? NO_CHANGE, options.pageColor?.read ?? WHITE);
     const outlineButtonRef = useRef<HTMLButtonElement | null>(null);
     const outlinePanelId = useId();
     const region = usePassageRegionTool(controller);
     const host = useRef<HTMLElement | null>(controller.host);
     const ids = useRef(new AnnotationIds()).current;
+    const stage = useStage();
+    const places = useRef(new ReadingPlaces()).current;
+    places.use(stage);
+    const fit = useRef(new ReaderFit()).current;
+    const pageText = usePageTextOf();
+    const onTranscribe = mode === 'work' ? options.onTranscribeRegionRequest : undefined;
+    const onReadingKey = (event: ReactKeyboardEvent<HTMLElement>) => {
+        const target = event.target as HTMLElement;
+        if (event.defaultPrevented || event.nativeEvent.isComposing || isForeignEditable(target)) return;
+        // Space presses a focused control, such as an action of the selection menu.
+        if (event.key === ' ' && target !== event.currentTarget) return;
+        const move = readingKeyMove(event, stage.getViewportSize().height);
+        if (!move) return;
+        event.preventDefault();
+        if (move === 'first') stage.goToFirstPage();
+        else if (move === 'last') stage.goToLastPage();
+        else stage.panBy(-move.x, -move.y);
+    };
+
+    useEffect(() => {
+        const reader = host.current;
+        if (!reader) return;
+        const onPlaceKey = (event: KeyboardEvent) => {
+            const step = placeStep(event);
+            if (!step || event.defaultPrevented || event.isComposing) return;
+            // On a Mac these keys move the caret by one word.
+            const field = event.target instanceof Element && event.target.closest('input, textarea, [contenteditable="true"]');
+            if (field && /Mac|iP(hone|ad)/.test(navigator.platform)) return;
+            // Also with no place left: the browser would leave the file.
+            event.preventDefault();
+            places.step(step);
+        };
+        reader.addEventListener('keydown', onPlaceKey);
+        return () => reader.removeEventListener('keydown', onPlaceKey);
+    }, [places]);
 
     useEffect(() => {
         // In a narrow viewer the outline and the find bar would overlap, so one closes the other.
@@ -611,12 +705,17 @@ function Reader({
     return (
         <AnnotationIdsContext.Provider value={ids}>
         <PassageRegionContext.Provider value={region}>
+        <ReadingPlacesContext.Provider value={places}>
+        <ReaderFitContext.Provider value={fit}>
+        <PageTextContext.Provider value={pageText}>
             <ApiBinder
                 controller={controller}
                 ids={ids}
                 mode={mode}
                 initialPage={options.initialPage}
+                initialZoom={options.initialZoom || 'fit-width'}
                 onPageChange={options.onPageChange}
+                onZoomChange={options.onZoomChange}
                 onAnnotationSelect={options.onAnnotationSelect}
                 onAnnotationCommentRequest={options.onAnnotationCommentRequest}
                 onAnnotationCommentDismiss={options.onAnnotationCommentDismiss}
@@ -633,6 +732,8 @@ function Reader({
                 onAnnotationDrawerToggle={options.onAnnotationDrawerToggle}
                 onPageLabelsRequest={options.onPageLabelsRequest}
                 onToolbarResize={options.onToolbarResize}
+                pageColor={options.pageColor}
+                shownColor={color}
                 outlineOpen={outlineOpen}
                 outlinePanelId={outlinePanelId}
                 outlineButtonRef={outlineButtonRef}
@@ -648,6 +749,8 @@ function Reader({
                     controller={controller}
                     ownerTabId={options.ownerTabId}
                     ownerGeneration={options.ownerGeneration}
+                    labels={options.toolbarLabels}
+                    onTranscribe={onTranscribe}
                 />
                 <OutlinePanel
                     open={outlineOpen}
@@ -655,8 +758,25 @@ function Reader({
                     returnFocusRef={outlineButtonRef}
                     onClose={() => setOutlineOpen(false)}
                 />
-                <div className="prks-pdf-viewport-host">
-                    <div className="prks-pdf-viewport" role="region" aria-label="PDF pages" tabIndex={0}>
+                <div
+                    className="prks-pdf-viewport-host"
+                    onPointerDownCapture={() => places.mark()}
+                    onKeyDownCapture={() => places.mark()}
+                >
+                    <BackToPlace labels={options.toolbarLabels || TOOLBAR_LABELS} />
+                    <ScanNotice
+                        labels={options.toolbarLabels}
+                        drawing={!!region && !region.drawn}
+                        onTranscribe={onTranscribe}
+                    />
+                    <div
+                        className="prks-pdf-viewport"
+                        data-prks-page-color={color}
+                        role="region"
+                        aria-label="PDF pages"
+                        tabIndex={0}
+                        onKeyDown={onReadingKey}
+                    >
                         <Stage
                             className="prks-pdf-stage-view"
                             overlay={<Overlay options={options} mode={mode} controller={controller} />}
@@ -666,6 +786,9 @@ function Reader({
                     </div>
                 </div>
             </div>
+        </PageTextContext.Provider>
+        </ReaderFitContext.Provider>
+        </ReadingPlacesContext.Provider>
         </PassageRegionContext.Provider>
         </AnnotationIdsContext.Provider>
     );

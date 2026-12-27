@@ -1,4 +1,4 @@
-"""Work Browsing V1 — shared card/list density, thumb states, quick preview."""
+"""Work Browsing V1 — shared card/list density, thumb states, preview."""
 from __future__ import annotations
 
 import os
@@ -122,8 +122,113 @@ class WorkBrowsingV1Tests(unittest.TestCase):
         self.assertEqual(toggle.locator("[role='radio'][tabindex='0']").get_attribute("data-value"), "List")
         page.wait_for_selector(".prks-tile--secondary .work-browse-collection--list", timeout=5000)
 
-    def test_folder_list_preview_open_nav_mode_coherent(self):
-        """Acceptance: Folder A list → preview → open → Folder B → mode sticks → cards."""
+    def open_ready_folder(self, page, ids):
+        self.open_folder(page, ids["folder_parent"])
+        card = page.locator(f".prks-tile--main .project-card--work-card[data-work-id='{ids['work_a']}']")
+        card.locator(".work-card__thumb--ready").wait_for(timeout=15000)
+        return card
+
+    def test_the_preview_opens_on_request_and_shows_a_page_to_read(self):
+        """#2206: nothing opens under the pointer; the button and P open a page of twice the height."""
+        from playwright.sync_api import expect
+
+        _server, page, ids = self.start()
+        page.set_viewport_size({"width": 1440, "height": 900})
+        card = self.open_ready_folder(page, ids)
+        link = card.locator("a.work-card__link")
+        button = card.locator(".work-card__preview-btn")
+        dialog = page.locator("#work-preview-modal")
+        expect(button).to_have_css("opacity", "0")
+
+        card.locator(".work-card__thumb").hover()
+        expect(button).to_have_css("opacity", "1")
+        expect(dialog).to_be_hidden()
+
+        button.click()
+        expect(dialog.get_by_role("heading", name=WORK_A_TITLE)).to_be_visible()
+        expect(dialog).to_contain_text("PDF page 1")
+        image = dialog.locator("img")
+        expect(image).to_have_js_property("complete", True)
+        shown = image.evaluate("el => [el.getBoundingClientRect().height, el.naturalWidth / el.naturalHeight]")
+        on_card = card.locator(".work-card__thumb img").evaluate(
+            "(el, ratio) => Math.min(el.clientHeight, el.clientWidth / ratio)", shown[1]
+        )
+        self.assertGreaterEqual(shown[0], 2 * on_card)
+        self.assertGreater(shown[0], 500)
+        page.set_viewport_size({"width": 1440, "height": 1300})
+        expect(image).to_have_js_property("clientWidth", image.evaluate("el => el.naturalWidth"))
+        page.set_viewport_size({"width": 1440, "height": 900})
+        page.keyboard.press("Escape")
+        expect(dialog).to_be_hidden()
+        expect(button).to_be_focused()
+
+        link.focus()
+        page.keyboard.press("p")
+        expect(dialog.get_by_role("button", name="Open file")).to_be_focused()
+        page.keyboard.press("p")
+        expect(dialog).to_be_hidden()
+        expect(link).to_be_focused()
+
+        page.keyboard.press("p")
+        expect(dialog).to_be_visible()
+        page.mouse.click(5, 450)
+        expect(dialog).to_be_hidden()
+
+        page.keyboard.press("p")
+        expect(dialog).to_be_visible()
+        page.evaluate("history.back()")
+        expect(dialog).to_be_hidden()
+
+    def test_open_file_in_the_preview_uses_the_pane_of_the_card(self):
+        from playwright.sync_api import expect
+
+        _server, page, ids = self.start()
+        self.open_folder(page, ids["folder_child"])
+        page.evaluate(
+            "id => prksNavigate('#/folders/' + encodeURIComponent(id), { target: 'tile' })", ids["folder_parent"]
+        )
+        card = page.locator(f".prks-tile--secondary .project-card--work-card[data-work-id='{ids['work_a']}']")
+        card.locator(".work-card__thumb--ready").wait_for(timeout=15000)
+        card.locator("a.work-card__link").focus()
+        page.keyboard.press("p")
+        page.locator("#work-preview-modal").get_by_role("button", name="Open file").click()
+        expect(page.locator("#work-preview-modal")).to_be_hidden()
+        page.locator(".prks-tile--secondary .work-detail").wait_for(timeout=15000)
+        expect(page.locator(".prks-tile--main [data-prks-role='folder-detail']")).to_be_visible()
+
+    def test_select_mode_shows_selection_only_on_selected_cards(self):
+        """#2205: a card under the pointer keeps its plain fill, and no preview opens."""
+        from playwright.sync_api import expect
+
+        _server, page, ids = self.start()
+        card = self.open_ready_folder(page, ids)
+        page.locator(".prks-tile--main .prks-work-select-btn").first.click()
+        checkbox = card.locator(".work-card__checkbox")
+        token = """name => {
+          const probe = document.body.appendChild(document.createElement('i'));
+          probe.style.backgroundColor = `var(${name})`;
+          const color = getComputedStyle(probe).backgroundColor;
+          probe.remove();
+          return color;
+        }"""
+        for theme in ("light", "dark"):
+            page.evaluate("theme => { document.documentElement.dataset.theme = theme; }", theme)
+            card.locator(".card-title").hover()
+            expect(checkbox).not_to_be_checked()
+            expect(card).to_have_css("background-color", page.evaluate(token, "--surface"))
+            card.locator(".card-title").click()
+            expect(checkbox).to_be_checked()
+            expect(card).to_have_css("background-color", page.evaluate(token, "--surface-selected"))
+            card.locator(".card-title").click()
+            expect(checkbox).not_to_be_checked()
+        card.locator(".work-card__thumb").hover()
+        expect(card.locator(".work-card__preview-btn")).to_be_hidden()
+        card.locator("a.work-card__link").focus()
+        page.keyboard.press("p")
+        expect(page.locator("#work-preview-modal")).to_be_hidden()
+
+    def test_folder_list_open_nav_mode_coherent(self):
+        """Acceptance: Folder A list → open → Folder B → mode sticks → cards."""
         server, page, ids = self.start()
         parent = ids["folder_parent"]
         child = ids["folder_child"]
@@ -150,188 +255,7 @@ class WorkBrowsingV1Tests(unittest.TestCase):
         card = page.locator(
             f".prks-tile--main .project-card--work-card[data-work-id='{ids['work_a']}']"
         ).first
-        thumb = card.locator(".work-card__thumb[data-prks-thumb-preview-kind]").first
-        self.assertEqual(thumb.count(), 1)
-
-        # Keyboard preview on focused Work link (P); Escape dismisses.
-        self.focus_work_card_link(card)
-        page.keyboard.press("p")
-        page.wait_for_selector(
-            "#prks-work-thumb-preview.work-card-preview--visible", timeout=5000
-        )
-        preview = page.locator("#prks-work-thumb-preview")
-        self.assertFalse(preview.is_hidden())
-        frame = preview.locator(".work-card-preview__frame--pdf")
-        self.assertEqual(frame.count(), 1)
-        first_src = page.evaluate(
-            """() => {
-              const img = document.querySelector('#prks-work-thumb-preview .work-card-preview__img');
-              return img && img.getAttribute('src') ? img.getAttribute('src') : '';
-            }"""
-        )
-        self.assertTrue(first_src and "/thumbnail" in first_src)
-
-        page.keyboard.press("Escape")
-        page.wait_for_function(
-            "() => {"
-            "  const el = document.getElementById('prks-work-thumb-preview');"
-            "  return !el || el.hidden;"
-            "}",
-            timeout=5000,
-        )
-
-        # Same thumb again: hide must not leave a blank frame (WeakMap/src contract).
-        self.focus_work_card_link(card)
-        page.keyboard.press("p")
-        page.wait_for_selector(
-            "#prks-work-thumb-preview.work-card-preview--visible", timeout=5000
-        )
-        second_src = page.evaluate(
-            """() => {
-              const el = document.getElementById('prks-work-thumb-preview');
-              if (!el || el.hidden) return '';
-              const img = el.querySelector('.work-card-preview__img');
-              return img && img.getAttribute('src') ? img.getAttribute('src') : '';
-            }"""
-        )
-        self.assertTrue(
-            second_src and "/thumbnail" in second_src,
-            "second preview of the same thumb must reassign img src",
-        )
-        self.assertEqual(second_src, first_src)
-        page.keyboard.press("Escape")
-        page.wait_for_function(
-            "() => {"
-            "  const el = document.getElementById('prks-work-thumb-preview');"
-            "  return !el || el.hidden;"
-            "}",
-            timeout=5000,
-        )
-
-        # P then navigate away (no Escape): route paint must dismiss preview.
-        self.focus_work_card_link(card)
-        page.keyboard.press("p")
-        page.wait_for_selector(
-            "#prks-work-thumb-preview.work-card-preview--visible", timeout=5000
-        )
-        page.evaluate("() => prksNavigate('#/folders')")
-        page.wait_for_function(
-            "() => {"
-            "  const el = document.getElementById('prks-work-thumb-preview');"
-            "  const srcGone = !window.__prksWorkThumbPreviewSource;"
-            "  return srcGone && (!el || el.hidden);"
-            "}",
-            timeout=10000,
-        )
-        page.wait_for_selector(
-            ".prks-tile--main [data-prks-role='folder-library'], "
-            ".prks-tile--main .prks-folder-library",
-            timeout=10000,
-        )
-
-        # Folder A → P → Folder B (preserveFolderWorkspace): preview must clear.
-        self.open_folder(page, parent)
-        page.wait_for_selector(
-            f".prks-tile--main .project-card--work-card[data-work-id='{ids['work_a']}']",
-            timeout=10000,
-        )
-        card = page.locator(
-            f".prks-tile--main .project-card--work-card[data-work-id='{ids['work_a']}']"
-        ).first
-        self.focus_work_card_link(card)
-        page.keyboard.press("p")
-        page.wait_for_selector(
-            "#prks-work-thumb-preview.work-card-preview--visible", timeout=5000
-        )
-        # Navigate to child while folder-detail shell is live (preserve path).
-        self.open_folder(page, child)
-        page.wait_for_function(
-            "() => {"
-            "  const el = document.getElementById('prks-work-thumb-preview');"
-            "  const srcGone = !window.__prksWorkThumbPreviewSource;"
-            "  return srcGone && (!el || el.hidden);"
-            "}",
-            timeout=10000,
-        )
-        page.wait_for_selector(
-            f".prks-tile--main .project-card--work-card[data-work-id='{ids['work_b']}']",
-            timeout=10000,
-        )
-
-        # Return to Folder A for the rest of the acceptance path.
-        self.open_folder(page, parent)
-        page.wait_for_selector(
-            f".prks-tile--main .project-card--work-card[data-work-id='{ids['work_a']}']",
-            timeout=10000,
-        )
-        card = page.locator(
-            f".prks-tile--main .project-card--work-card[data-work-id='{ids['work_a']}']"
-        ).first
-
-        # P then switch main workspace tab: parked/suspended pane must clear preview.
-        folder_tab = page.evaluate("() => prksWorkspaceSnapshot().mainTabId")
-        page.evaluate(
-            "() => prksNavigate('#/folders', { target: 'new-tab', activate: true })"
-        )
-        page.wait_for_function(
-            "id => {"
-            "  const s = prksWorkspaceSnapshot();"
-            "  return s && s.mainTabId && s.mainTabId !== id;"
-            "}",
-            arg=folder_tab,
-            timeout=10000,
-        )
-        other_tab = page.evaluate("() => prksWorkspaceSnapshot().mainTabId")
-        page.locator(
-            f'.prks-workspace-tab[data-tab-id="{folder_tab}"] .prks-workspace-tab__activate'
-        ).click()
-        page.wait_for_function(
-            "id => prksWorkspaceSnapshot().mainTabId === id",
-            arg=folder_tab,
-            timeout=10000,
-        )
-        page.wait_for_selector(
-            f".prks-tile--main .project-card--work-card[data-work-id='{ids['work_a']}']",
-            timeout=10000,
-        )
-        card = page.locator(
-            f".prks-tile--main .project-card--work-card[data-work-id='{ids['work_a']}']"
-        ).first
-        self.focus_work_card_link(card)
-        page.keyboard.press("p")
-        page.wait_for_selector(
-            "#prks-work-thumb-preview.work-card-preview--visible", timeout=5000
-        )
-        page.locator(
-            f'.prks-workspace-tab[data-tab-id="{other_tab}"] .prks-workspace-tab__activate'
-        ).click()
-        page.wait_for_function(
-            "() => {"
-            "  const el = document.getElementById('prks-work-thumb-preview');"
-            "  const srcGone = !window.__prksWorkThumbPreviewSource;"
-            "  return srcGone && (!el || el.hidden);"
-            "}",
-            timeout=10000,
-        )
-
-        # Back to Folder A for Enter-to-open.
-        page.locator(
-            f'.prks-workspace-tab[data-tab-id="{folder_tab}"] .prks-workspace-tab__activate'
-        ).click()
-        page.wait_for_function(
-            "id => prksWorkspaceSnapshot().mainTabId === id",
-            arg=folder_tab,
-            timeout=10000,
-        )
-        page.wait_for_selector(
-            f".prks-tile--main .project-card--work-card[data-work-id='{ids['work_a']}']",
-            timeout=10000,
-        )
-        card = page.locator(
-            f".prks-tile--main .project-card--work-card[data-work-id='{ids['work_a']}']"
-        ).first
-
-        # Open Work via Enter — native href; preview must not replace navigation.
+        # Open Work via Enter — native href.
         self.focus_work_card_link(card)
         page.keyboard.press("Enter")
         page.wait_for_function(
@@ -673,15 +597,16 @@ class RecordPageHeaderTests(unittest.TestCase):
             page.set_viewport_size({"width": width, "height": height})
             with self.subTest(width=width):
                 page.evaluate("id => prksNavigate('#/works/' + id)", ids["work_a"])
-                label = page.locator(
-                    ".prks-tile--main .work-workspace--notes-collapsed .work-annotation-sync-status--saved "
-                    ".work-annotation-sync-status__label")
-                label.wait_for()
-                self.assertEqual(label.text_content(), "PDF annotations saved")
-                shown = label.evaluate("""el => ({
-                    text: getComputedStyle(el, '::after').content, fits: el.scrollWidth <= el.clientWidth,
-                    end: el.getBoundingClientRect().right,
-                    rowEnd: el.closest('.work-notes-pane-header').getBoundingClientRect().right })""")
+                # The status is painted again while the PDF settles, so one read finds and measures it.
+                shown = page.wait_for_function("""selector => {
+                    const el = document.querySelector(selector);
+                    return el && el.getClientRects().length && {
+                        name: el.textContent, text: getComputedStyle(el, '::after').content,
+                        fits: el.scrollWidth <= el.clientWidth, end: el.getBoundingClientRect().right,
+                        rowEnd: el.closest('.work-notes-pane-header').getBoundingClientRect().right };
+                }""", arg=".prks-tile--main .work-workspace--notes-collapsed .work-annotation-sync-status--saved "
+                          ".work-annotation-sync-status__label").json_value()
+                self.assertEqual(shown["name"], "PDF annotations saved")
                 self.assertIn('"Saved"', shown["text"])
                 self.assertTrue(shown["fits"])
                 self.assertLessEqual(shown["end"], shown["rowEnd"])

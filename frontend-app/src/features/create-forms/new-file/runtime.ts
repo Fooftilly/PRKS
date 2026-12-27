@@ -7,6 +7,7 @@
  * keyboard model. Each is read at call time, so a missing one fails closed
  * where it is used.
  */
+import type { NewPerson } from '../person-options'
 
 export interface PersonRow {
   id: string
@@ -74,8 +75,6 @@ export interface NewFileWindow {
   allPersons?: PersonRow[]
   prksSetPersonCatalogue?: (persons: PersonRow[]) => void
   // Row labels and matching shared with the other pickers
-  personMatchesComboboxQuery?: (person: PersonRow, query: string) => boolean
-  formatPersonComboboxSubtitle?: (person: PersonRow) => string
   prksTagMatchesQuery?: (tag: TagRow, query: string) => boolean
   prksTagExactMatch?: (tag: TagRow, query: string) => boolean
   prksTagComboboxLabel?: (tag: TagRow, query: string) => string
@@ -83,16 +82,9 @@ export interface NewFileWindow {
   createFolder?: (title: string, description: string) => Promise<string>
   createPlaylist?: (title: string, description: string) => Promise<string | null>
   prksCreateTagDurably?: (body: { name: string; color: string }, known: TagRow[]) => Promise<{ entity_id: string }>
-  prksQuickCreatePersonForSearchField?: (
-    typedName: string,
-    searchInputId: string,
-    hiddenInputId: string,
-    aboutText: string,
-    options: { stillApplies: () => boolean },
-  ) => Promise<unknown>
   prksCreateWorkDurably?: (
     fields: DurableWorkFields,
-    options: { tags: Array<{ id: string; name: string }> },
+    options: { tags: Array<{ id: string; name: string }>; people: NewPerson[] },
   ) => Promise<{ create?: { entity_id?: string } } | null>
   // Role credit picker (`upload-role` prefix)
   prksWorkHasRoleLink?: (roles: RoleLink[], personId: string, roleType: string) => boolean

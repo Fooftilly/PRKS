@@ -10,8 +10,13 @@ export interface PersonSaveDeps {
   /**
    * False keeps the draft open: the user chose not to create a same-name
    * Person, or `stillApplies` turned false before the question was asked.
+   * `openExisting` ends this form and opens that Person instead.
    */
-  confirmCreate?: (payload: PersonPayload, stillApplies: () => boolean) => Promise<boolean>
+  confirmCreate?: (
+    payload: PersonPayload,
+    stillApplies: () => boolean,
+    openExisting: (personId: string) => void,
+  ) => Promise<boolean>
   alert: (message: string, title: string) => Promise<void>
   afterCreate: (created: { entity_id?: string } | null, stillOpening: () => boolean) => Promise<void>
 }
@@ -51,7 +56,9 @@ export function createPersonSaveGate() {
         // waits for a new Save instead of writing the one that was read.
         const captured = JSON.stringify(payload)
         const stillApplies = () => isLiveOpening() && JSON.stringify(deps.readPayload()) === captured
-        const proceed = await deps.confirmCreate(payload, stillApplies).catch(() => true)
+        const proceed = await deps.confirmCreate(payload, stillApplies, (personId) => {
+          if (isLiveOpening()) void deps.afterCreate({ entity_id: personId }, matchesOpening)
+        }).catch(() => true)
         if (!proceed || !stillApplies()) return
       }
       let created: { entity_id?: string } | null

@@ -9,8 +9,9 @@ PostgreSQL Library uses them without importing the SQLite one.
 from __future__ import annotations
 
 import html
+import re
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Literal, Optional, Tuple
 
 from backend.domain.works import metadata_rules
 from backend.domain.works import source_rules
@@ -146,9 +147,32 @@ def wiki_link_spans(text: str) -> Iterator[Tuple[int, int, str]]:
         pos = close + 2
 
 
+_RECORD_LINK = re.compile(r"(work|person):([WP]-[0-9A-Za-z-]{1,64})(?:\|.*)?")
+
+
+@dataclass(frozen=True)
+class RecordTarget:
+    """The one record that ``[[work:W-…|Title]]`` or ``[[person:P-…|Name]]`` names, by its id only."""
+
+    kind: Literal["works", "people"]
+    id: str
+
+
+# A plain target is a name or an id; a record target never matches a name.
+WikiTarget = str | RecordTarget
+
+
+def _wiki_target(inner: str) -> WikiTarget:
+    raw = inner.strip()
+    record = _RECORD_LINK.fullmatch(raw)
+    if not record:
+        return raw
+    return RecordTarget("works" if record[1] == "work" else "people", record[2])
+
+
 def render_wiki_links(
     text: str,
-    resolve: Callable[[List[str]], Dict[str, Tuple[str, Any, Any]]],
+    resolve: Callable[[List[WikiTarget]], Dict[WikiTarget, Tuple[str, Any, Any]]],
 ) -> str:
     """``text`` with each ``[[target]]`` rendered as a link or an unresolved marker.
 
@@ -161,14 +185,14 @@ def render_wiki_links(
     if not text:
         return ""
     spans = list(wiki_link_spans(text))
-    targets = list(dict.fromkeys(inner.strip() for _, _, inner in spans))
+    targets = list(dict.fromkeys(_wiki_target(inner) for _, _, inner in spans))
     if not targets:
         return text
     resolved = resolve(targets)
 
     def replacement(inner: str) -> str:
         raw = inner.strip()
-        hit = resolved.get(raw)
+        hit = resolved.get(_wiki_target(inner))
         if hit:
             kind, target_id, name = hit
             safe_name = html.escape(str(name or ""), quote=True)

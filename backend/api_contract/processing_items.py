@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 ProcessingDraftStatus = Literal["Planned", "In Progress", "Completed", "Paused", "Not Started"]
 
@@ -225,6 +225,47 @@ class ProcessingItemImported(BaseModel):
     work_id: str
     title: str
     created: bool
+
+
+class ProcessingNewCredit(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    position: int = Field(ge=0, description="Its place among all credits of the Work, those of the draft included.")
+    role_type: str
+    credit_name: str = Field(default="", description="The name as credited on the Work; empty when none.")
+
+
+class ProcessingNewPerson(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    first_name: str = ""
+    last_name: str = ""
+    credits: list[ProcessingNewCredit] = Field(min_length=1, max_length=20)
+
+    @model_validator(mode="after")
+    def _named(self) -> ProcessingNewPerson:
+        if not (self.first_name.strip() or self.last_name.strip()):
+            raise ValueError("A new person needs a name.")
+        return self
+
+
+class ProcessingItemImportRequest(BaseModel):
+    """POST /api/processing-items/{id}/import: what a form chose. The body may be left out."""
+
+    model_config = ConfigDict(extra="ignore", strict=True)
+
+    target_folder_id: str | None = Field(default=None, description=(
+        "File the Work in this Folder (\"\": Uncategorized) instead of the draft's target; refused when the "
+        "Folder is gone."))
+    person_ids: list[str] = Field(default=[], description=(
+        "People the draft's roles must still credit; refused when a Person was deleted."))
+    tag_ids: list[str] = Field(default=[], description=(
+        "Tags the draft must still link; refused when a Tag was deleted."))
+    new_people: list[ProcessingNewPerson] = Field(default=[], max_length=200, description=(
+        "People to create and credit in the transaction that creates the Work. A refused import creates none."))
+    revision: int | None = Field(default=None, ge=0, description=(
+        "The draft revision the caller wrote; refused when the draft changed since, also for an item imported "
+        "from another revision."))
 
 
 class ProcessingImportRequest(BaseModel):

@@ -1,6 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import PrksWorkCard from './PrksWorkCard.vue'
+import { workPreview } from './work-preview'
 import {
   WORK_THUMB_PLACEHOLDER,
   workCardCollectionFingerprint,
@@ -254,5 +255,67 @@ describe('PrksWorkCard', () => {
     expect(html).not.toContain('type="checkbox"')
     expect(wrapper.find('.work-card__select').exists()).toBe(false)
     expect(wrapper.find('.work-card__checkbox').exists()).toBe(false)
+  })
+})
+
+describe('PrksWorkCard preview', () => {
+  const work = { id: 'W-P', title: 'Paper', file_path: '/api/assets/AS-x-pdf/content', thumb_page: 4 }
+
+  function stubPreview(selecting = false) {
+    const openModal = vi.fn()
+    vi.stubGlobal('openModal', openModal)
+    vi.stubGlobal('prksSafeWorkThumbSrc', (src: string) => src)
+    vi.stubGlobal('prksWorkSelectionIsActive', () => selecting)
+    return openModal
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    workPreview.value = null
+  })
+
+  it('opens the page of the thumbnail from the button and from P', async () => {
+    const openModal = stubPreview()
+    const wrapper = mount(PrksWorkCard, { props: { work } })
+    const button = wrapper.get<HTMLElement>('.work-card__preview-btn')
+    expect(button.attributes('aria-label')).toBe('Preview Paper')
+    await button.trigger('click')
+    expect(openModal).toHaveBeenLastCalledWith('work-preview-modal', { returnFocus: button.element })
+    expect(workPreview.value).toMatchObject({
+      title: 'Paper', href: '#/works/W-P', src: '/api/works/W-P/thumbnail?page=4', page: '4',
+    })
+    const link = wrapper.get<HTMLElement>('.work-card__link')
+    expect(link.attributes('aria-keyshortcuts')).toBe('P')
+    await link.trigger('keydown', { key: 'p', ctrlKey: true })
+    expect(openModal).toHaveBeenCalledTimes(1)
+    await link.trigger('keydown', { key: 'p' })
+    expect(openModal).toHaveBeenLastCalledWith('work-preview-modal', { returnFocus: link.element })
+  })
+
+  it('opens nothing under the pointer, in Select mode, or for a failed thumbnail', async () => {
+    const openModal = stubPreview(true)
+    const wrapper = mount(PrksWorkCard, { props: { work } })
+    await wrapper.get('.work-card__thumb').trigger('pointerover')
+    await wrapper.get('.work-card__link').trigger('keydown', { key: 'p' })
+    vi.stubGlobal('prksWorkSelectionIsActive', () => false)
+    wrapper.get('.work-card__thumb').element.classList.add('work-card__thumb--error')
+    await wrapper.get('.work-card__link').trigger('keydown', { key: 'p' })
+    expect(openModal).not.toHaveBeenCalled()
+  })
+
+  it('opens nothing for a thumbnail URL that may not load', async () => {
+    const openModal = stubPreview()
+    vi.stubGlobal('prksSafeWorkThumbSrc', () => '')
+    const wrapper = mount(PrksWorkCard, { props: { work } })
+    await wrapper.get('.work-card__preview-btn').trigger('click')
+    await wrapper.get('.work-card__link').trigger('keydown', { key: 'p' })
+    expect(openModal).not.toHaveBeenCalled()
+    expect(workPreview.value).toBeNull()
+  })
+
+  it('has no preview without a thumbnail', () => {
+    const wrapper = mount(PrksWorkCard, { props: { work: { id: 'W-1', title: 'Alpha' } } })
+    expect(wrapper.find('.work-card__preview-btn').exists()).toBe(false)
+    expect(wrapper.get('.work-card__link').attributes('aria-keyshortcuts')).toBeUndefined()
   })
 })

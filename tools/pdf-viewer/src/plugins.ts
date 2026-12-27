@@ -9,7 +9,7 @@ import { historyPlugin } from '@embedpdf/react/history';
 import { searchPlugin } from '@embedpdf/react/search';
 import { outlinePlugin } from '@embedpdf/react/outline';
 import { linkPlugin } from '@embedpdf/react/link';
-import type { ViewerSrc } from './types';
+import type { ReaderZoom, ViewerSrc } from './types';
 import { PRKS_TOOL_DEFAULTS } from './markup';
 import { prksTextPlugin } from './text-plugin';
 import { prksSyncPlugin } from './sync-plugin';
@@ -44,9 +44,9 @@ export async function srcToOpenInput(src: ViewerSrc): Promise<OpenInput> {
     return { kind: 'bytes', bytes: new Uint8Array(await src.arrayBuffer()) };
 }
 
-export function buildPlugins(initialZoom: 'fit-width' | 'fit-page') {
+export function buildPlugins(initialZoom: ReaderZoom) {
     return [
-        stagePlugin({ zoom: { mode: initialZoom }, scrollBehavior: 'instant', scrollChaining: false }),
+        stagePlugin({ zoom: typeof initialZoom === 'number' ? { level: initialZoom } : { mode: initialZoom }, scrollBehavior: 'instant', scrollChaining: false }),
         renderPlugin(),
         interactionPlugin(),
         selectionPlugin(),

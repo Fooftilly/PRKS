@@ -17,8 +17,7 @@
         const t = root.prksI18n.t;
         if (ops.some(o => o.status === 'conflict')) return t('sync.editor.conflict');
         if (ops.some(o => o.status === 'syncing')) return t('sync.editor.syncing');
-        if (ops.some(o => o.last_error)) return t('sync.editor.failed');
-        if (ops.length) return t(root.prksOfflineRuntimeState() === 'online' ? 'sync.status.waiting' : 'sync.status.offline');
+        if (ops.length) return root.prksUnsentStatus(ops);
         return t('sync.editor.allSynced');
     }
     function blocked(state, tagId) {

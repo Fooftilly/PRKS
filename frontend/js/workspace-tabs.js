@@ -26,6 +26,7 @@
      * Canonical preference is persisted by workspace-persistence.js, not here. */
     const DEFAULT_MAIN_SPLIT_RATIO = workspaceModelApi.DEFAULT_MAIN_SPLIT_RATIO;
     /* 1 Main + up to 3 Secondary leaves = 4 mounted TabContexts at once, at most. */
+    const CLOSED_GROUPS = 10;
     const PRKS_MAX_VISIBLE_TABS = workspaceModelApi.MAX_VISIBLE_PANES;
     const INTERACTIVE_NEST =
         'button, a, input, select, textarea, [contenteditable="true"],' +
@@ -130,6 +131,9 @@
             function () {
                 return undefined;
             };
+        /* The title of a record from its own read, for a tab that rendered nothing yet. */
+        const recordTitle = typeof deps.recordTitle === 'function' ? deps.recordTitle : null;
+        const onTabsClosed = typeof deps.onTabsClosed === 'function' ? deps.onTabsClosed : function () {};
         const onChange = typeof deps.onChange === 'function' ? deps.onChange : function () {};
         const announce = typeof deps.announce === 'function' ? deps.announce : function () {};
         const isRouteGenCurrent =
@@ -160,6 +164,9 @@
         let lastRenderGen = 0;
         let narrowFallback = false;
         const mountedSet = Object.create(null);
+        /* What the last closes took away, the newest last. It ends with the page. */
+        const closedGroups = [];
+        const reopenedPlaces = Object.create(null);
         const state = {
             version: WORKSPACE_VERSION,
             mode: MODE_STACKED,
@@ -805,6 +812,10 @@
             if (typeof root.prksMountTabContext === 'function') {
                 if (host) root.prksMountTabContext(tabId, host);
             }
+            const places = reopenedPlaces[tabId];
+            delete reopenedPlaces[tabId];
+            const context = places && typeof root.prksGetTabContext === 'function' ? root.prksGetTabContext(tabId) : null;
+            if (context) places.forEach(function (place, route) { context.navigation.routeStates.set(route, place); });
             mountedSet[tabId] = true;
             if (onMountContext) onMountContext(tabId);
             return false;
@@ -1269,6 +1280,99 @@
             paint();
         }
 
+        /** Gives a tab that nothing rendered yet the title of its record. */
+        function nameTab(tab) {
+            if (!recordTitle || tab.titleBuiltIn !== 'loading' || contextMounted(tab.id)) return Promise.resolve(false);
+            const route = tab.route;
+            return Promise.resolve(recordTitle(route)).then(function (title) {
+                if (!title || getTab(tab.id) !== tab || tab.route !== route || tab.titleBuiltIn !== 'loading') return false;
+                return setResolvedTitleForTab(tab.id, route, title, null);
+            }, function () {
+                return false;
+            });
+        }
+
+        function paneKey() {
+            return JSON.stringify([state.mode, state.secondaryTree]);
+        }
+
+        function layoutKey() {
+            return state.mainTabId + paneKey();
+        }
+
+        /** Runs `close` and keeps the tabs it takes away, so that they can come back. */
+        function rememberClosed(ids, close, batch) {
+            const group = {
+                tabs: [],
+                layout: { mode: state.mode, mainTabId: state.mainTabId, secondaryTree: copyJson(state.secondaryTree) },
+                after: '',
+            };
+            for (let i = 0; i < state.tabs.length; i++) {
+                const tab = state.tabs[i];
+                if (ids.indexOf(tab.id) === -1) continue;
+                const context = typeof root.prksGetTabContext === 'function' ? root.prksGetTabContext(tab.id) : null;
+                if (context && context.mounted && typeof root.prksCaptureCurrentRouteState === 'function') {
+                    root.prksCaptureCurrentRouteState(context.lastResolvedRoute, context);
+                }
+                const places = context && context.navigation && context.navigation.routeStates;
+                group.tabs.push({ tab: Object.assign({}, tab, { history: tab.history.slice() }), at: i,
+                    places: places ? new Map(places) : null });
+            }
+            const result = close();
+            if (result === false || !group.tabs.length) return result;
+            group.after = layoutKey();
+            closedGroups.push(group);
+            if (closedGroups.length > CLOSED_GROUPS) closedGroups.shift();
+            if (batch) onTabsClosed(group.tabs.length, function () { return reopen(group, true); });
+            return result;
+        }
+
+        function canReopenTab() {
+            return closedGroups.length > 0;
+        }
+
+        function reopenClosed() {
+            return reopen(closedGroups[closedGroups.length - 1], false);
+        }
+
+        /**
+         * Brings back the last tab of a close, or with `all` everything the close took away.
+         * Panes come back only while the layout is still the one that the close left.
+         */
+        function reopen(group, all) {
+            const at = closedGroups.indexOf(group);
+            if (at < 0) return Promise.resolve(false);
+            const entries = all ? group.tabs.splice(0) : group.tabs.splice(-1);
+            const sameLayout = !group.tabs.length && layoutKey() === group.after;
+            if (!group.tabs.length) closedGroups.splice(at, 1);
+            const plan = workspaceModelApi.planReopenTabs(state, entries.map(function (entry) {
+                // The other tabs of this close that were before it are still missing.
+                const missing = group.tabs.filter(function (other) { return other.at < entry.at; }).length;
+                return { tab: entry.tab, index: entry.at - missing };
+            }));
+            if (!plan.ok) return Promise.resolve(false);
+            commitCanonical(plan.state);
+            entries.forEach(function (entry) {
+                if (entry.places) reopenedPlaces[entry.tab.id] = entry.places;
+            });
+            const layout = group.layout;
+            const last = entries[entries.length - 1].tab.id;
+            const wasPane = sameLayout && layout.mode === MODE_TILED && !narrowFallback && root.containsTab(layout.secondaryTree, last);
+            const main = all || wasPane ? (sameLayout ? layout.mainTabId : state.mainTabId) : last;
+            paint();
+            const panes = paneKey();
+            return Promise.resolve(main === state.mainTabId ? true : activateTab(main)).then(function (activated) {
+                if (activated === false || !sameLayout || !layout.secondaryTree || state.mainTabId !== layout.mainTabId) return true;
+                // The user made another layout while the page loaded.
+                if (paneKey() !== panes) return true;
+                const restored = workspaceModelApi.planReopenPanes(state, layout);
+                if (!restored.ok) return true;
+                commitCanonical(restored.state);
+                paint();
+                return visualTiled() ? mountAllSecondaryLeaves() : true;
+            });
+        }
+
         /* Leave approved this id as the Main that may be parked. Tile-capable Make
          * Main can put a different tab in that role without a leave and without
          * changing generation, so a commit must not park the later Main. */
@@ -1285,6 +1389,7 @@
                 state.tabs.push(tab);
                 paint();
                 announce(tab.title);
+                void nameTab(tab);
                 return Promise.resolve(copyTab(tab));
             }
             const leavingMainId = state.mainTabId;
@@ -1369,6 +1474,7 @@
         function refuseNarrowSplit(tab) {
             paintAndRestore(state.focusedTabId);
             announce('', 'narrow');
+            void nameTab(tab);
             return Promise.resolve(copyTab(tab));
         }
 
@@ -1777,7 +1883,9 @@
              * a leave and does not change generation, so it can swap Main while
              * this close is waiting. Effects come from a fresh plan at approval. */
             const commitClose = function () {
-                if (tabIndex(tabId) < 0) return false;
+                return tabIndex(tabId) < 0 ? false : rememberClosed([tabId], closeNow);
+            };
+            const closeNow = function () {
                 const preview = workspaceModelApi.planCloseTab(state, tabId, null);
                 if (preview.needsHomeTab) {
                     destroyContext(tabId);
@@ -1905,7 +2013,10 @@
             const preflighted = Object.create(null);
 
             function commitBatch() {
-                if (!getTab(keepId)) return false;
+                return getTab(keepId) ? rememberClosed(unique, closeBatch, true) : false;
+            }
+
+            function closeBatch() {
                 const closingMain = unique.indexOf(state.mainTabId) >= 0;
                 const treeLeavesBefore = root.collectLeafTabIds(state.secondaryTree);
                 const closingLeafIds = treeLeavesBefore.filter(function (id) {
@@ -2426,6 +2537,8 @@
             closeOtherTabs: closeOtherTabs,
             closeTabsToTheRight: closeTabsToTheRight,
             applyLayout: applyLayout,
+            canReopenTab: canReopenTab,
+            reopenClosed: reopenClosed,
             leaveAll: leaveAll,
             focusTab: focusTab,
             makeMain: makeMain,
@@ -2470,7 +2583,91 @@
         };
     }
 
+    /* Each history entry of this page carries its place in the history, so a
+     * Back that must close a layer instead of leaving the page can be undone. */
+    let entryPlace = 0;
+    let returningTo = null;
+    let covering = null;
+
+    function placedState(state) {
+        const placed = Object.assign({}, state, { prksEntry: entryPlace });
+        delete placed.prksFirstEntry;
+        const current = root.history.state;
+        if (entryPlace === 0 && current && current.prksFirstEntry) placed.prksFirstEntry = true;
+        return placed;
+    }
+
+    function topLayer() {
+        return typeof root.prksTopLayer === 'function' ? root.prksTopLayer() : null;
+    }
+
+    /** Back closes the topmost layer and leaves the page as it is (DESIGN.md "Back").
+     * True when this traversal is not a navigation. */
+    function holdTraversal(state) {
+        const place = state && Number.isInteger(state.prksEntry) ? state.prksEntry : null;
+        if (covering) {
+            root.history.replaceState(placedState(covering.state), '', covering.url);
+            covering = null;
+            return true;
+        }
+        if (returningTo !== null) {
+            if (place !== returningTo) {
+                root.history.go(returningTo - place);
+                return true;
+            }
+            returningTo = null;
+            root.prksCloseTopLayer();
+            return true;
+        }
+        if (place === null) {
+            // A typed or pasted address added this entry.
+            entryPlace += 1;
+            return false;
+        }
+        if (place !== entryPlace && topLayer()) {
+            returningTo = entryPlace;
+            root.history.go(entryPlace - place);
+            return true;
+        }
+        entryPlace = place;
+        if (state.prksFirstEntry) root.history.back();
+        return false;
+    }
+
+    /* The first entry has nothing before it in this page, so Back would leave
+     * PRKS with a layer open. A copy of the entry gives Back a place to go,
+     * and `prksFirstEntry` makes Back pass through the original. */
+    function copyFirstEntry() {
+        const state = root.history.state;
+        root.history.replaceState(Object.assign({}, state, { prksFirstEntry: true }), '');
+        entryPlace = 1;
+        root.history.pushState(placedState(state), '');
+    }
+
+    function coverFirstEntry() {
+        if (entryPlace !== 0 || !topLayer()) return;
+        const state = root.history.state;
+        if (!state || !state.prksFirstEntry) {
+            copyFirstEntry();
+            return;
+        }
+        // The copy is the next entry. A new one would drop the pages after it.
+        covering = { state: state, url: root.location.href };
+        entryPlace = 1;
+        root.history.forward();
+    }
+
+    function bindLayers() {
+        if (typeof document === 'undefined' || !root.history || typeof root.history.pushState !== 'function') return;
+        const check = function () {
+            if (entryPlace === 0) root.requestAnimationFrame(coverFirstEntry);
+        };
+        ['click', 'keydown', 'focusin'].forEach(function (type) { document.addEventListener(type, check, true); });
+    }
+
     function defaultHistoryAdapter() {
+        const opened = typeof root.history !== 'undefined' ? root.history.state : null;
+        if (opened && Number.isInteger(opened.prksEntry)) entryPlace = opened.prksEntry;
         return {
             getHash: function () {
                 if (typeof root.location === 'undefined' || root.location.hash == null) return defaultHome();
@@ -2486,14 +2683,17 @@
             },
             pushState: function (state, url) {
                 if (typeof root.history !== 'undefined' && typeof root.history.pushState === 'function') {
-                    root.history.pushState(state, '', url);
+                    // Later the copy would cost the user the pages that Forward leads to.
+                    if (entryPlace === 0) copyFirstEntry();
+                    entryPlace += 1;
+                    root.history.pushState(placedState(state), '', url);
                     return;
                 }
                 if (typeof root.location !== 'undefined') root.location.hash = hashFromHref(url, defaultHome());
             },
             replaceState: function (state, url) {
                 if (typeof root.history !== 'undefined' && typeof root.history.replaceState === 'function') {
-                    root.history.replaceState(state, '', url);
+                    root.history.replaceState(placedState(state), '', url);
                     return;
                 }
                 if (typeof root.location !== 'undefined') root.location.hash = hashFromHref(url, defaultHome());
@@ -2527,28 +2727,40 @@
     let workspaceStatusTimer = null;
     let workspaceLiveRestoreTimer = null;
 
-    function showWorkspaceStatus(message, durationMs) {
-        const el = statusEl();
+    function showWorkspaceStatus(message, durationMs, action) {
+        const status = statusEl();
+        const el = status && status.querySelector('[data-prks-status-text]');
+        const button = status && status.querySelector('[data-prks-status-action]');
         const text = String(message || '');
         if (!el) return;
+        const hide = function () {
+            // A message whose button has the focus stays until the focus leaves it.
+            if (document.activeElement === button) {
+                button.addEventListener('blur', hide, { once: true });
+                return;
+            }
+            if (el.textContent !== text) return;
+            el.textContent = '';
+            status.hidden = true;
+        };
+        button.hidden = !action;
+        button.textContent = action ? action.label : '';
+        button.onclick = action ? function () { showWorkspaceStatus(''); action.run(); } : null;
         if (!text) {
             if (workspaceStatusTimer) {
                 clearTimeout(workspaceStatusTimer);
                 workspaceStatusTimer = null;
             }
             el.textContent = '';
-            el.hidden = true;
+            status.hidden = true;
             return;
         }
-        el.hidden = false;
+        status.hidden = false;
         el.textContent = text;
         if (workspaceStatusTimer) clearTimeout(workspaceStatusTimer);
         workspaceStatusTimer = setTimeout(function () {
             workspaceStatusTimer = null;
-            if (el.textContent === text) {
-                el.textContent = '';
-                el.hidden = true;
-            }
+            hide();
         }, durationMs || WORKSPACE_STATUS_MS);
     }
 
@@ -2567,10 +2779,10 @@
     }
 
     /** Workspace feedback that is both shown and announced, such as tabs a switch skipped. */
-    function prksWorkspaceNotice(message) {
+    function prksWorkspaceNotice(message, action) {
         const text = String(message || '');
-        announceText(text);
-        showWorkspaceStatus(text, WORKSPACE_NOTICE_MS);
+        announceText(action ? text + ' ' + T('workspaces.closed.hint') : text);
+        showWorkspaceStatus(text, WORKSPACE_NOTICE_MS, action);
     }
 
     function paintSplitControl() {
@@ -2746,14 +2958,24 @@
         else if (wr.right > lr.right) list.scrollLeft += wr.right - lr.right + 8;
     }
 
+    /** Whether the window can ever show two panes. Below this width no layout of the shell leaves room for them. */
+    function prksWorkspaceSplitFits() {
+        return !(typeof root.matchMedia === 'function' && root.matchMedia('(max-width: 720px)').matches);
+    }
+
     function updateTabOverflow() {
         if (typeof document === 'undefined') return;
         const list = document.getElementById('prks-workspace-tabs');
         const btn = document.getElementById('prks-workspace-tab-overflow');
         if (!list || !btn) return;
-        const overflow = list.clientWidth > 0 && list.scrollWidth > list.clientWidth + 2;
-        btn.hidden = !overflow;
-        if (!overflow) btn.setAttribute('aria-expanded', 'false');
+        const overflows = function () { return list.clientWidth > 0 && list.scrollWidth > list.clientWidth + 2; };
+        // Tabs that do not fit at their full width get narrow first, and only then need the menu.
+        list.classList.remove('is-tight');
+        list.classList.toggle('is-tight', overflows());
+        const overflow = overflows();
+        // On a phone the menu also holds the workspace actions that the strip has no room for.
+        btn.hidden = !overflow && prksWorkspaceSplitFits();
+        if (btn.hidden) btn.setAttribute('aria-expanded', 'false');
     }
 
     function syncTrailingTabStops() {
@@ -2799,7 +3021,6 @@
             },
             { passive: false }
         );
-        list.addEventListener('scroll', updateTabOverflow);
         list.addEventListener('focusin', function (event) {
             syncTrailingTabStops();
             const target = event.target;
@@ -3188,7 +3409,7 @@
         if (root.__prksWorkspaceHistoryBound) return;
         root.__prksWorkspaceHistoryBound = true;
         root.addEventListener('popstate', function (ev) {
-            if (!production) return;
+            if (!production || holdTraversal(ev && ev.state)) return;
             const pending = Promise.resolve(production.handlePopState(ev && ev.state)).catch(function () {
                 return false;
             });
@@ -3198,6 +3419,7 @@
             });
         });
         root.addEventListener('hashchange', function () {
+            if (returningTo !== null) return;
             const finishHashChange = function () {
                 if (!production) {
                     if (typeof root.handleRoute === 'function') void root.handleRoute();
@@ -3245,6 +3467,17 @@
             },
             onChange: paintProduction,
             announce: announce,
+            recordTitle: root.prksWorkspaceRecordTitle,
+            onTabsClosed: function (count, undo) {
+                prksWorkspaceNotice(T('workspaces.closed.notice', { count: count }), {
+                    label: T('workspaces.closed.undo'),
+                    run: function () {
+                        void undo().then(function () {
+                            prksWorkspaceApplyRestoredFocus(production.getMainTabId());
+                        });
+                    },
+                });
+            },
             publishMainShell: function (tabId, title) {
                 if (typeof root.prksPublishMainShell === 'function') {
                     const ctx =
@@ -3276,6 +3509,7 @@
         }
         bindLinkLayer();
         bindHistory();
+        bindLayers();
         bindNewTabButton();
         bindTileLayoutButton();
         paintProduction();
@@ -3321,6 +3555,14 @@
     function prksWorkspaceCloseTabsToTheRight(tabId) {
         if (!production || typeof production.closeTabsToTheRight !== 'function') return Promise.resolve(false);
         return production.closeTabsToTheRight(tabId);
+    }
+
+    function prksWorkspaceCanReopenTab() {
+        return !!production && production.canReopenTab();
+    }
+
+    function prksWorkspaceReopenTab() {
+        return production ? production.reopenClosed() : Promise.resolve(false);
     }
 
     function prksWorkspaceFocusTab(tabId) {
@@ -3531,6 +3773,9 @@
         prksWorkspaceOpenTab: prksWorkspaceOpenTab,
         prksWorkspaceActivateTab: prksWorkspaceActivateTab,
         prksWorkspaceCloseTab: prksWorkspaceCloseTab,
+        prksWorkspaceCanReopenTab: prksWorkspaceCanReopenTab,
+        prksWorkspaceReopenTab: prksWorkspaceReopenTab,
+        prksWorkspaceSplitFits: prksWorkspaceSplitFits,
         prksWorkspaceCloseOtherTabs: prksWorkspaceCloseOtherTabs,
         prksWorkspaceCloseTabsToTheRight: prksWorkspaceCloseTabsToTheRight,
         prksWorkspaceRestoreFocus: prksWorkspaceRestoreFocus,

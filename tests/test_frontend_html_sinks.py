@@ -38,7 +38,7 @@ CONSTANT = "constant"
 # Parsed into an inert document and read as text.
 INERT = "inert"
 
-ESCAPED_COUNT = 60
+ESCAPED_COUNT = 59
 
 # Options rendered as HTML: `messageHtml` of the confirm and alert dialogs,
 # `extraHtml` of the research picker. Each line that names one is listed, in
@@ -133,7 +133,6 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
     ),
     "frontend/js/folder-hierarchy-nav.js": (
         ('crumbsHost.innerHTML = parts.join(crumbSep());', ESCAPED),
-        ("nearbyHost.innerHTML = chips.join('');", ESCAPED),
     ),
     "frontend/js/folder-tag-editor.js": (
         ('if (list.innerHTML !== chips) list.innerHTML = chips;', ESCAPED),
@@ -241,6 +240,9 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
     ),
     "frontend-app/src/features/positions/PositionDetailRoute.vue": (
         ('v-html="descriptionHtml"', SANITIZED),
+    ),
+    "frontend-app/src/features/print/page-print.ts": (
+        ('if (html) notes.innerHTML = html', SANITIZED),
     ),
     "frontend-app/src/features/projects/ProjectDetailRoute.vue": (
         ('v-html="headerIcon"', ICON),

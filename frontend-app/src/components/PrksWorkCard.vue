@@ -1,6 +1,9 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import PrksIcon from './PrksIcon.vue'
+import PrksIconButton from './PrksIconButton.vue'
+import { t } from '../i18n'
+import { openWorkPreview } from './work-preview'
 import {
   WORK_THUMB_PLACEHOLDER,
   workCardCreditText,
@@ -66,16 +69,39 @@ watch(
   },
   { immediate: true },
 )
+
+const card = ref<HTMLElement | null>(null)
+
+/** Opens the preview, unless Select mode is on or the thumbnail could not load. */
+function preview(returnFocus: HTMLElement): boolean {
+  if (!thumbSrc.value || window.prksWorkSelectionIsActive?.()) return false
+  if (card.value?.querySelector('.work-card__thumb--error')) return false
+  return openWorkPreview({
+    title: title.value,
+    href: href.value,
+    src: thumbSrc.value,
+    page: thumbPage.value,
+    tabId: card.value?.closest<HTMLElement>('.prks-tile')?.dataset.prksTabId,
+  }, returnFocus)
+}
+
+function onPreviewKey(event: KeyboardEvent): void {
+  if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return
+  const link = card.value?.querySelector<HTMLElement>('.work-card__link')
+  if (link && preview(link)) event.preventDefault()
+}
 </script>
 
 <template>
   <div
+    ref="card"
     class="project-card project-card--work-card"
     :data-work-id="workId"
     :data-prks-route="href || undefined"
     data-prks-middleclick-nav="1"
+    @keydown.p="onPreviewKey"
   >
-    <a v-if="href" class="work-card__link" :href="href" :data-prks-record-title="title" :aria-label="title" :aria-description="options.timestamp ? subtitle : undefined">
+    <a v-if="href" class="work-card__link" :href="href" :data-prks-record-title="title" :aria-label="title" :aria-description="options.timestamp ? subtitle : undefined" :aria-keyshortcuts="thumbSrc ? 'P' : undefined">
       <div
         v-if="thumbSrc"
         :key="thumbSrc"
@@ -120,6 +146,17 @@ watch(
         </div>
       </div>
     </a>
+    <PrksIconButton
+      v-if="href && thumbSrc"
+      class="work-card__preview-btn"
+      tabindex="-1"
+      size="sm"
+      :label="t('components.workCard.openPreview', { title })"
+      :title="t('components.workCard.openPreviewTooltip')"
+      @click="preview($event.currentTarget as HTMLElement)"
+    >
+      <PrksIcon name="zoom-in" size="sm" />
+    </PrksIconButton>
   </div>
 </template>
 

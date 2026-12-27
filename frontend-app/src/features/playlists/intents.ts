@@ -71,8 +71,8 @@ export interface PlaylistIntents {
   /** Current edit session. A later session means an older save must not settle it. */
   editSession(): number
   invalidateEditSession(): void
-  /** The form this owner shows; `changed` answers whether its draft differs from what Edit opened on. Returns its release. */
-  trackForm(changed: () => boolean): () => void
+  /** The form this owner shows: `changed` answers whether its draft differs from what Edit opened on, `save` is its Save. Returns its release. */
+  trackForm(form: { changed: () => boolean; save: () => void }): () => void
   /** The form's draft changed: hold or release the browser leave warning. */
   formChanged(): void
   /** Pin the field revisions the current edit session saves against. Call when Edit opens. */
@@ -231,8 +231,8 @@ export function browserPlaylistIntents(
       if (owner?.ui) owner.ui.playlistEditPin = null
     },
 
-    trackForm(changed) {
-      return trackPlaylistEditForm(owner, changed)
+    trackForm(form) {
+      return trackPlaylistEditForm(owner, form)
     },
 
     formChanged() {

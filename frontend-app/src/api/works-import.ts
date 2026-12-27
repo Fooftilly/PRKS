@@ -27,7 +27,8 @@ export function parseImportPreview(payload: unknown): ImportPreview {
     || !Array.isArray(record.entries) || !Array.isArray(record.errors)) throw invalid()
   for (const entry of record.entries) {
     if (!entry || typeof entry.number !== 'number' || typeof entry.line !== 'number' || typeof entry.key !== 'string'
-      || !entry.fields || typeof entry.fields.title !== 'string' || !Array.isArray(entry.skipped)) throw invalid()
+      || !entry.fields || typeof entry.fields.title !== 'string' || !Array.isArray(entry.skipped)
+      || !Array.isArray(entry.unknown_codes)) throw invalid()
   }
   for (const error of record.errors) {
     if (!error || typeof error.line !== 'number' || typeof error.message !== 'string') throw invalid()
