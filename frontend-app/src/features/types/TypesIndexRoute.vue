@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
+import PrksEmptyLibrary from '../../components/PrksEmptyLibrary.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import { t } from '../../i18n'
@@ -59,12 +60,12 @@ watch(rows, () => {
   <div ref="rootEl" class="types-page" data-prks-types-index>
     <div class="prks-page-header page-header">
       <div class="page-header__title-row">
-        <h2 class="prks-page-title"><PrksIcon name="library" size="nav" />{{ t('types.title') }}</h2>
+        <h1 class="prks-page-title"><PrksIcon name="library" size="nav" />{{ t('types.title') }}</h1>
         <PrksScopeLine v-if="rows.length" :text="typeFileCountLabel(totalFiles)" />
       </div>
     </div>
     <div class="types-page__list">
-      <p v-if="!rows.length" class="tags-page__empty types-page__empty">{{ t('types.empty') }}</p>
+      <PrksEmptyLibrary v-if="!rows.length" />
       <a
         v-for="row in rows"
         :key="row.value"

@@ -18,6 +18,7 @@
     const LISTBOX_ID = 'prks-folder-nav-listbox';
     const FILTER_ID = 'prks-folder-nav-filter';
     const FILTER_LIMIT = 40;
+    const LEVEL_LIMIT = 3;
     const NEARBY_CHILD_LIMIT = 60;
     const NEARBY_SIBLING_LIMIT = 80;
 
@@ -160,9 +161,7 @@
     }
 
     function titleSort(a, b) {
-        return String((a && a.title) || '').localeCompare(String((b && b.title) || ''), undefined, {
-            sensitivity: 'base',
-        });
+        return root.prksCompareNames(a && a.title, b && b.title);
     }
 
     function buildById(rows) {
@@ -302,9 +301,7 @@
         }
         scored.sort(function (a, b) {
             if (a._rank !== b._rank) return a._rank - b._rank;
-            return String(a.title || '').localeCompare(String(b.title || ''), undefined, {
-                sensitivity: 'base',
-            });
+            return titleSort(a, b);
         });
         return scored.slice(0, max).map(function (row) {
             return {
@@ -320,12 +317,16 @@
         return '<span class="prks-folder-nav__sep" aria-hidden="true">›</span>';
     }
 
-    function crumbButton(id, title) {
+    /** `shorten`: an ancestor above the parent, whose long name may end in an ellipsis. */
+    function crumbButton(id, title, shorten) {
+        const name = esc(String(title || T('folders.nav.untitled')));
         return (
-            '<button type="button" class="prks-folder-nav__crumb" data-prks-folder-nav-goto="' +
+            '<button type="button" class="prks-folder-nav__crumb' +
+            (shorten ? ' prks-folder-nav__crumb--shorten" title="' + name : '') +
+            '" data-prks-folder-nav-goto="' +
             esc(String(id)) +
             '">' +
-            esc(String(title || T('folders.nav.untitled'))) +
+            name +
             '</button>'
         );
     }
@@ -445,8 +446,8 @@
         if (crumbsHost) {
             const parts = [libraryCrumb()];
             if (ctx.found && ctx.ancestors.length) {
-                ctx.ancestors.forEach(function (row) {
-                    parts.push(crumbButton(row.id, row.title));
+                ctx.ancestors.forEach(function (row, at) {
+                    parts.push(crumbButton(row.id, row.title, at < ctx.ancestors.length - 1));
                 });
             } else if (!ctx.found && folder && folder.parent && folder.parent.id != null) {
                 parts.push(crumbButton(folder.parent.id, folder.parent.title));
@@ -461,85 +462,85 @@
             band.setAttribute('aria-label', T('folders.nav.locationLabel', { path: full }));
         }
 
-        if (nearbyHost) {
-            const chips = [];
-            const siblingLimit = 8;
-            const childLimit = 8;
-            if (ctx.found) {
-                const siblings = truncateList(
-                    ctx.siblings.filter(function (row) {
-                        return String(row.id) !== String(ctx.current.id);
-                    }),
-                    siblingLimit
-                );
-                if (siblings.length) {
-                    chips.push(
-                        '<div class="prks-folder-nav__nearby-group">' +
-                            '<span class="prks-folder-nav__nearby-label">At this level</span>' +
-                            '<div class="prks-folder-nav__chips">'
-                    );
-                    siblings.forEach(function (row) {
-                        chips.push(
-                            '<button type="button" class="prks-folder-nav__chip" data-prks-folder-nav-goto="' +
-                                esc(String(row.id)) +
-                                '">' +
-                                esc(String(row.title || T('folders.nav.untitled'))) +
-                                '</button>'
-                        );
-                    });
-                    if (ctx.siblings.length - 1 > siblings.length) {
-                        chips.push(
-                            '<span class="prks-folder-nav__nearby-more">+' +
-                                (ctx.siblings.length - 1 - siblings.length) +
-                                ' more</span>'
-                        );
-                    }
-                    chips.push('</div></div>');
-                }
-                const children = truncateList(ctx.children, childLimit);
-                if (children.length) {
-                    chips.push(
-                        '<div class="prks-folder-nav__nearby-group">' +
-                            '<span class="prks-folder-nav__nearby-label">Inside</span>' +
-                            '<div class="prks-folder-nav__chips">'
-                    );
-                    children.forEach(function (row) {
-                        chips.push(
-                            '<button type="button" class="prks-folder-nav__chip" data-prks-folder-nav-goto="' +
-                                esc(String(row.id)) +
-                                '">' +
-                                esc(String(row.title || T('folders.nav.untitled'))) +
-                                '</button>'
-                        );
-                    });
-                    if (ctx.children.length > children.length) {
-                        chips.push(
-                            '<span class="prks-folder-nav__nearby-more">+' +
-                                (ctx.children.length - children.length) +
-                                ' more</span>'
-                        );
-                    }
-                    chips.push('</div></div>');
-                } else if (!siblings.length) {
-                    chips.push(
-                        '<span class="prks-folder-nav__nearby-empty">No sibling or child folders nearby — use Browse hierarchy to jump elsewhere</span>'
-                    );
-                }
-            } else if (Array.isArray(rows)) {
-                chips.push(
-                    '<span class="prks-folder-nav__nearby-empty">Hierarchy not cached yet — open Browse hierarchy</span>'
-                );
-            } else if (hierarchyLoadError) {
-                chips.push(
-                    '<span class="prks-folder-nav__nearby-empty">Could not load nearby folders — use Browse hierarchy to retry</span>'
-                );
-            } else {
-                chips.push(
-                    '<span class="prks-folder-nav__nearby-empty">Loading nearby folders…</span>'
-                );
-            }
-            nearbyHost.innerHTML = chips.join('');
-            nearbyHost.hidden = false;
+        if (nearbyHost) paintLevel(nearbyHost, navRoot, ctx, rows);
+    }
+
+    function levelRow(row) {
+        const d = doc();
+        const item = d.createElement('div');
+        item.className = 'prks-folder-tree__row';
+        item.setAttribute('role', 'listitem');
+        const link = d.createElement('a');
+        link.className = 'prks-folder-tree__link';
+        link.href = '#/folders/' + encodeURIComponent(String(row.id));
+        link.setAttribute('data-prks-folder-nav-goto', String(row.id));
+        const icon = d.createElement('span');
+        icon.className = 'prks-folder-tree__icon';
+        icon.setAttribute('aria-hidden', 'true');
+        const glyph = d.createElement('i');
+        glyph.className = 'prks-icon';
+        glyph.dataset.lucide = 'folder';
+        icon.appendChild(glyph);
+        const title = d.createElement('span');
+        title.className = 'prks-folder-tree__title';
+        title.textContent = String(row.title || T('folders.nav.untitled'));
+        link.append(icon, title);
+        const files = Number(row.work_count || 0);
+        const subfolders = Number(row.child_count || 0);
+        const counts = [];
+        if (files) counts.push(T('folders.tree.files', { count: files }));
+        if (subfolders) counts.push(T('folders.tree.subfolders', { count: subfolders }));
+        if (counts.length) {
+            const meta = d.createElement('span');
+            meta.className = 'prks-folder-tree__meta';
+            meta.textContent = counts.join(' · ');
+            link.appendChild(meta);
+        }
+        item.appendChild(link);
+        return item;
+    }
+
+    /** The other folders at this level. The page itself lists the subfolders below. */
+    function paintLevel(host, navRoot, ctx, rows) {
+        const d = doc();
+        host.replaceChildren();
+        host.hidden = false;
+        if (!ctx.found) {
+            const state = d.createElement('span');
+            state.className = 'prks-folder-nav__nearby-empty';
+            state.textContent = T(Array.isArray(rows) ? 'folders.nav.levelNotCached'
+                : hierarchyLoadError ? 'folders.nav.levelFailed' : 'folders.nav.loadingNearby');
+            host.appendChild(state);
+            return;
+        }
+        const others = ctx.siblings.filter(function (row) { return String(row.id) !== String(ctx.current.id); });
+        if (!others.length) {
+            host.hidden = true;
+            return;
+        }
+        const label = d.createElement('span');
+        label.className = 'prks-folder-nav__nearby-label';
+        label.textContent = T('folders.nav.atThisLevel');
+        const list = d.createElement('div');
+        list.className = 'prks-folder-tree prks-folder-nav__level';
+        list.setAttribute('role', 'list');
+        list.setAttribute('aria-label', label.textContent);
+        /* One hidden folder would cost the same row as the button that leads to it. */
+        const shown = others.length > LEVEL_LIMIT + 1 ? others.slice(0, LEVEL_LIMIT) : others;
+        shown.forEach(function (row) { list.appendChild(levelRow(row)); });
+        host.append(label, list);
+        if (typeof root.prksRefreshIcons === 'function') root.prksRefreshIcons(list);
+        if (others.length > shown.length) {
+            const more = d.createElement('button');
+            more.type = 'button';
+            more.className = 'prks-folder-nav__more';
+            more.textContent = T('folders.nav.moreAtLevel', { count: others.length - shown.length });
+            more.addEventListener('click', function (ev) {
+                ev.stopPropagation();
+                const trigger = findTrigger(navRoot);
+                if (trigger) void openPanel(trigger);
+            });
+            host.appendChild(more);
         }
     }
 
@@ -782,10 +783,7 @@
                 });
             });
             if (ctx.siblings.length > siblings.length) {
-                addEmpty(
-                    host,
-                    '+' + (ctx.siblings.length - siblings.length) + ' more — use filter to find them'
-                );
+                addEmpty(host, T('folders.nav.moreFilter', { count: ctx.siblings.length - siblings.length }));
             }
         }
 
@@ -804,10 +802,7 @@
                 });
             });
             if (ctx.children.length > children.length) {
-                addEmpty(
-                    host,
-                    '+' + (ctx.children.length - children.length) + ' more — use filter to find them'
-                );
+                addEmpty(host, T('folders.nav.moreFilter', { count: ctx.children.length - children.length }));
             }
         }
     }
@@ -1305,7 +1300,7 @@
             const gotoBtn = t.closest('[data-prks-folder-nav-goto]');
             if (!gotoBtn) return;
             const dest = gotoBtn.getAttribute('data-prks-folder-nav-goto');
-            if (!dest) return;
+            if (!dest || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) return;
             ev.preventDefault();
             ev.stopPropagation();
             navigateOwned(dest, gotoBtn);

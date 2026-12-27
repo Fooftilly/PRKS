@@ -1,11 +1,12 @@
 import '../../../frontend/js/research-links.js'
 import { enableAutoUnmount, mount } from '@vue/test-utils'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import RecentRoute from '../features/recent/RecentRoute.vue'
 import SearchResultsCollection from '../features/search/SearchResultsCollection.vue'
 import TypeDetailRoute from '../features/types/TypeDetailRoute.vue'
 
 enableAutoUnmount(afterEach)
+afterEach(() => { vi.unstubAllGlobals() })
 
 const rows = [
   { id: 'a', title: 'Marsh ecology', year: '2021' },
@@ -18,15 +19,11 @@ const selector = '.prks-collection-filter input'
 const card = '.project-card--work-card'
 
 describe('local file filters', () => {
-  it('matches terms across fields in Recent, keeping the original cards and their selection', async () => {
+  it('matches terms across fields in Recent, and marks the selection on cards that come back', async () => {
     const view = mount(RecentRoute, { attachTo: document.body, props: { projection } })
     const input = view.get(selector)
-    const first = view.get(card)
-    // The bulk selection controller decorates the mounted cards outside Vue.
-    const checkbox = document.createElement('input')
-    checkbox.type = 'checkbox'
-    checkbox.checked = true
-    first.element.append(checkbox)
+    // The bulk selection controller marks the drawn cards outside Vue.
+    vi.stubGlobal('prksWorkSelectionDecorate', () => view.find('[data-work-id="a"]').exists() && view.get('[data-work-id="a"]').element.classList.add('is-selected'))
     await input.setValue('  2024  MARSH ')
     expect(view.findAll(card).filter(item => item.isVisible()).map(item => item.text())).toEqual([
       expect.stringContaining('Marsh habitats'),
@@ -41,9 +38,8 @@ describe('local file filters', () => {
     expect(status.textContent).toBe('2 of 3 matching')
     await input.trigger('keydown', { key: 'Escape' })
     expect(status.textContent).toBe('')
-    expect(view.get(card).element).toBe(first.element)
-    expect(first.isVisible()).toBe(true)
-    expect(first.get('input:checked').element).toBe(checkbox)
+    expect(view.findAll(card)).toHaveLength(3)
+    expect(view.get('[data-work-id="a"]').classes()).toContain('is-selected')
     expect(document.activeElement).toBe(input.element)
   })
 
@@ -64,9 +60,9 @@ describe('local file filters', () => {
   })
 
   it('scopes saved-view filters to each pane and leaves ordinary search alone', async () => {
-    const view = mount(SearchResultsCollection, { props: { projection } })
+    const view = mount(SearchResultsCollection, { props: { projection, sortList: 'search' } })
     expect(view.find(selector).exists()).toBe(false)
-    const props = { projection, filterScope: 'v1' }
+    const props = { projection, sortList: 'savedView' as const, filterScope: 'v1' }
     const left = mount(SearchResultsCollection, { attachTo: document.body, props })
     const right = mount(SearchResultsCollection, { attachTo: document.body, props })
     expect(left.get(selector).attributes('id')).not.toBe(right.get(selector).attributes('id'))

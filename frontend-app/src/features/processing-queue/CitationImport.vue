@@ -257,7 +257,7 @@ function byline(entry: ImportEntry): string {
 <template>
   <section class="prks-citation-import" aria-labelledby="prks-citation-import-heading" data-citation-import>
     <div class="prks-citation-import__head">
-      <h3 id="prks-citation-import-heading" class="prks-citation-import__title">{{ t('processing.citation.title') }}</h3>
+      <h2 id="prks-citation-import-heading" class="prks-citation-import__title">{{ t('processing.citation.title') }}</h2>
       <PrksButton
         variant="secondary"
         :busy="busy === 'reading'"

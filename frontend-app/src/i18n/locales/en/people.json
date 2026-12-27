@@ -64,7 +64,9 @@
     "coauthors": "with {{names}}",
     "couldNotSave": "Could not save this profile.",
     "born": "Born {{date}}",
-    "died": "Died {{date}}"
+    "died": "Died {{date}}",
+    "groupsNotSaved_one": "The profile was saved, but {{count}} group change was not. Open that group once while PRKS is connected, then try again.",
+    "groupsNotSaved_other": "The profile was saved, but {{count}} group changes were not. Open those groups once while PRKS is connected, then try again."
   },
   "date": {
     "bc": "{{year}} BC"

@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
 import { computed, inject, ref } from 'vue'
+import PrksPageState from '../../components/PrksPageState.vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksButton from '../../components/PrksButton.vue'
-import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import { useResearchIndexList } from '../../research-index/useResearchIndexList'
 import { ARGUMENT_INDEX_FILTER_KEY } from '../stored-filter'
@@ -103,21 +103,14 @@ function onCreate(kind: ArgumentKind): void {
 
 <template>
   <div ref="rootEl" class="prks-research-directory" data-prks-arguments-index-view>
-    <template v-if="unavailable">
-      <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">{{ t('arguments.index.unavailable') }}</h2>
-      </div>
-      <PrksInlineMessage data-prks-role="offline-unavailable">
-        {{ t('common.offline.listNotCached') }}
-      </PrksInlineMessage>
-    </template>
+    <PrksPageState v-if="unavailable" kind="offline" :reason="t('arguments.index.unavailable')" :page="t('routes.arguments.title')" />
     <template v-else>
       <div class="prks-page-header page-header prks-directory-header">
         <div class="page-header__title-row">
-          <h2 class="prks-page-title">
+          <h1 class="prks-page-title">
             <span ref="titleIconHost" aria-hidden="true"></span>
             {{ t('arguments.index.title') }}
-          </h2>
+          </h1>
           <PrksScopeLine v-if="showToolbar" v-bind="scopeLine" />
         </div>
         <div class="page-header__actions">

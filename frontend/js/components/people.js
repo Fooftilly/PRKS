@@ -953,10 +953,7 @@ async function prksSavePersonGroupIds(personId, afterIds, beforeIds, stillOwns) 
         }
     }
     if (!failures.length) return { ok: true, message: '' };
-    const message = failures.length === 1
-        ? 'The profile was saved, but one group change could not be recorded. Open that group once while connected to PRKS and try again.'
-        : 'The profile was saved, but ' + failures.length + ' group changes could not be recorded. Open those groups once while connected to PRKS and try again.';
-    return { ok: false, message: message };
+    return { ok: false, message: prksI18n.t('people.detail.groupsNotSaved', { count: failures.length }) };
 }
 
 function prksFinishPersonProfileSave(ctx, person) {
@@ -1099,6 +1096,8 @@ const PRKS_PERSON_WORK_CARD_KEYS = [
     'year',
     'published_date',
     'file_size_bytes',
+    'created_at',
+    'last_opened_at',
     'linked_authors',
     'linked_people',
     'author_text',

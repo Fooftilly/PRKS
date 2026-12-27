@@ -13,11 +13,38 @@
     "title": "Search or jump",
     "placeholder": "Search or jump…"
   },
+  "pictureState": {
+    "stop": "Stop animations"
+  },
+  "emptyLibrary": {
+    "heading": "Your library is empty",
+    "message": "Add your first PDF. You can sort it into folders later.",
+    "import": "Import {{bib}} or {{ris}}"
+  },
   "scopeLine": {
     "matching": "{{shown}} of {{total}} matching",
     "matchingOnly": "{{count}} matching",
     "total": "{{count}} {{label}}",
     "unavailable": "Not available offline"
+  },
+  "fileList": {
+    "drawn_one": "{{drawn}} of {{count}} file",
+    "drawn_other": "{{drawn}} of {{count}} files",
+    "more": "Show more files"
+  },
+  "fileOrder": {
+    "label": "Sort by",
+    "match": "Best match",
+    "title": "Title",
+    "author": "Author",
+    "year": "Year",
+    "added": "Date added",
+    "opened": "Last opened",
+    "fromA": "A to Z",
+    "fromZ": "Z to A",
+    "newestFirst": "newest first",
+    "oldestFirst": "oldest first",
+    "direction": "Order: {{order}}"
   },
   "workCard": {
     "filter": "Filter these files…",
@@ -25,6 +52,7 @@
     "previewOffline": "Preview not available offline",
     "noVideoPreview": "No video preview",
     "noPreview": "No preview",
+    "noPdf": "No PDF",
     "author": "Author: {{name}}",
     "editor": "Editor: {{name}}",
     "openPreview": "Preview {{title}}",

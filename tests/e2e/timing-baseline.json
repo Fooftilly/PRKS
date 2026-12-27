@@ -772,7 +772,7 @@
   "tests.e2e.test_postgres_library_flows.ResearchAckFenceTests.test_a_research_note_ack_is_pending_until_the_reindex_completes": 3.797,
   "tests.e2e.test_postgres_library_flows.RestoreRecoveryTests.test_a_restore_through_settings_undoes_later_changes_and_holds_queued_ones": 8.612,
   "tests.e2e.test_postgres_library_flows.WorkMergeRedirectTests.test_a_long_note_refused_because_its_file_was_merged_stays_recoverable": 2.263,
-  "tests.e2e.test_postgres_library_flows.WorkMergeRedirectTests.test_a_merge_dialog_whose_tab_went_back_sends_nothing": 2.148,
+  "tests.e2e.test_postgres_library_flows.WorkMergeRedirectTests.test_a_merge_dialog_whose_tab_shows_another_work_sends_nothing": 2.148,
   "tests.e2e.test_postgres_library_flows.WorkMergeRedirectTests.test_a_merge_from_a_duplicate_warning_keeps_the_listed_work_and_the_old_link_opens_it": 2.376,
   "tests.e2e.test_postgres_library_flows.WorkMergeRedirectTests.test_a_merge_from_work_detail_previews_confirms_and_the_old_link_opens_the_kept_file": 2.658,
   "tests.e2e.test_postgres_library_flows.WorkMergeRedirectTests.test_the_old_link_of_a_merged_work_opens_the_work_it_was_merged_into": 2.023,

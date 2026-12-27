@@ -283,7 +283,7 @@ class ProcessingQueueTests(unittest.TestCase):
 
         def check_layout(compact):
             layout = header.evaluate("""head => {
-                const title = head.querySelector('h2').getBoundingClientRect();
+                const title = head.querySelector('h1').getBoundingClientRect();
                 const buttons = [...head.querySelectorAll('button')];
                 return {
                     titleWidth: title.width,
@@ -303,7 +303,7 @@ class ProcessingQueueTests(unittest.TestCase):
         check_layout(compact=True)
 
         page.evaluate("() => window.prksI18n.setPreference('en-XA')")
-        header.locator("h2", has_text="⟦").wait_for()
+        header.locator("h1", has_text="⟦").wait_for()
         header.locator(".prks-btn__icon").evaluate_all("icons => icons.forEach(icon => icon.replaceChildren())")
         with self.subTest(state="missing icons"):
             check_layout(compact=False)
@@ -433,7 +433,7 @@ class ProcessingQueueTests(unittest.TestCase):
         for name in ("queue-two.pdf", "queue-three.pdf"):
             queued = self.review(page, name)
             expect(queued).to_contain_text("“%s”" % name.removesuffix(".pdf"))
-            queued.locator("[data-processing-select]").check()
+            page.locator(".processing-review__row", has_text=name).get_by_role("checkbox").check()
         page.locator("[data-processing-import-selected]").click()
         for title in ("queue-three", "queue-two"):
             page.locator("[data-processing-imported] a", has_text="Imported “%s”." % title).wait_for()
@@ -658,7 +658,7 @@ class WorkMergeRedirectTests(unittest.TestCase):
             return text.trim() !== '' && text.indexOf(t) !== -1;
         }""", arg=WORK_A_TITLE)
 
-    def test_a_merge_dialog_whose_tab_went_back_sends_nothing(self):
+    def test_a_merge_dialog_whose_tab_shows_another_work_sends_nothing(self):
         server, page, context = _start(self, seed_library)
         source, target = server.ids["work_b"], server.ids["work_a"]
         page.wait_for_function("() => typeof window.prksOpenWorkMerge === 'function'")
@@ -675,7 +675,7 @@ class WorkMergeRedirectTests(unittest.TestCase):
         sent = []
         page.on("request", lambda request: sent.append(request.url) if "/merge" in request.url else None)
 
-        page.evaluate("() => history.back()")
+        page.evaluate("id => { location.hash = '#/works/' + encodeURIComponent(id); }", target)
         page.wait_for_function("""id => {
             const ctx = prksGetFocusedTabContext();
             const work = ctx && ctx.getEntity('work');

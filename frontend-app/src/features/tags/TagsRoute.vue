@@ -6,6 +6,7 @@ import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import I18nText from '../../i18n/I18nText'
 import { formatters, NO_TEXT, t, type LiveText } from '../../i18n'
 import { usePendingAction } from '../../route-surface/pending-action'
+import { readOnly } from '../library-role/role'
 import { registerTagsAliasCloser, registerTagsMergeCloser } from './closers'
 import type { TagsIntents } from './intents'
 import type { TagsDialogKind, TagsDialogState, TagsRefreshSink } from './session'
@@ -359,7 +360,7 @@ onUnmounted(() => {
   <div ref="rootEl" class="tags-page" data-prks-tags-page>
     <div class="prks-page-header page-header tags-page__header">
       <div class="page-header__title-row">
-        <h2 class="prks-page-title"><PrksIcon name="tags" size="nav" />{{ t('tags.title') }}</h2>
+        <h1 class="prks-page-title"><PrksIcon name="tags" size="nav" />{{ t('tags.title') }}</h1>
         <DirectoryAliasScope
           v-model="aliasesOnly"
           :available="!!aliased.length"
@@ -380,11 +381,11 @@ onUnmounted(() => {
     </PrksInlineMessage>
     <div id="tags-page-cloud" class="tags-page__list">
       <p v-if="!rows.length" class="tags-page__empty">
-        {{ t('tags.empty') }}
+        {{ t(readOnly ? 'libraryRole.noTags' : 'tags.empty') }}
       </p>
       <p v-else-if="!results.matches.length" class="tags-page__empty">{{ aliasesOnly ? t('aliases.noMatches') : t('tags.noResults') }}</p>
       <template v-for="(group, index) in groups" :key="index">
-        <h3 v-if="group.label" class="tags-group">{{ group.label }}</h3>
+        <h2 v-if="group.label" class="tags-group">{{ group.label }}</h2>
         <span
           v-for="{ row, matchedAlias } in group.items"
           :key="row.id"
@@ -448,7 +449,7 @@ onUnmounted(() => {
         tabindex="-1"
       >
         <div class="modal-header">
-          <h3 id="tags-page-alias-heading">{{ t('tags.editTitle') }}</h3>
+          <h2 id="tags-page-alias-heading">{{ t('tags.editTitle') }}</h2>
           <PrksIconButton
             id="tags-page-alias-modal-close"
             class="close-btn"
@@ -572,7 +573,7 @@ onUnmounted(() => {
         tabindex="-1"
       >
         <div class="modal-header">
-          <h3 id="tags-page-merge-heading">{{ t('tags.mergeTitle') }}</h3>
+          <h2 id="tags-page-merge-heading">{{ t('tags.mergeTitle') }}</h2>
           <PrksIconButton
             id="tags-page-merge-modal-close"
             class="close-btn"

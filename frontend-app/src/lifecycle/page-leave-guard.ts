@@ -21,9 +21,13 @@ export interface PageLeaveGuard {
   release(key: string): void
   /** Releases every hold of one tab. */
   releaseTab(tabId: string): void
+  /** Whether an editor of one tab holds text that a repaint of the page would drop. */
+  hasUnsaved(tabId: string): boolean
   /** Holds or releases `key` by `dirty`. */
   sync(key: string, dirty: boolean, stillDirty: StillDirty): void
   held(): string[]
+  /** Whether an editor of that tab holds text that is not saved. */
+  unsaved(tabId: string): boolean
 }
 
 export function createPageLeaveGuard(win: Pick<Window, 'addEventListener' | 'removeEventListener'>): PageLeaveGuard {
@@ -69,11 +73,13 @@ export function createPageLeaveGuard(win: Pick<Window, 'addEventListener' | 'rem
       for (const key of [...holds.keys()]) if (key.endsWith(suffix)) holds.delete(key)
       bind()
     },
+    hasUnsaved: (tabId) => [...holds].some(([key, check]) => key.endsWith(':' + tabId) && stillDirty(check)),
     sync(key, dirty, check) {
       if (dirty) this.hold(key, check)
       else this.release(key)
     },
     held: () => [...holds.keys()],
+    unsaved: (tabId) => [...holds].some(([key, check]) => key.endsWith(':' + tabId) && stillDirty(check)),
   }
 }
 
@@ -93,8 +99,10 @@ export function registerPageLeaveGuardBridge(root: Window & typeof globalThis): 
     prksSyncPageLeave?: (key: string, dirty: boolean, stillDirty: StillDirty) => void
     prksReleasePageLeave?: (key: string) => void
     prksReleasePageLeaveTab?: (tabId: string) => void
+    prksTabHasUnsavedEdit?: (tabId: string) => boolean
   }
   target.prksSyncPageLeave = (key, dirty, stillDirty) => pageLeaveGuard().sync(key, dirty, stillDirty)
   target.prksReleasePageLeave = (key) => pageLeaveGuard().release(key)
   target.prksReleasePageLeaveTab = (tabId) => pageLeaveGuard().releaseTab(tabId)
+  target.prksTabHasUnsavedEdit = (tabId) => pageLeaveGuard().hasUnsaved(tabId)
 }

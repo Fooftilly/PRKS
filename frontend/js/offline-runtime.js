@@ -1945,6 +1945,8 @@
                         person_id: result.person_id, role_type: result.role_type,
                         order_index: previous ? previous.order_index : null,
                         canonical_name: canonical,
+                        first_name: (previous || result).first_name || '',
+                        last_name: (previous || result).last_name || '',
                         credit_name: result.credit_name,
                         display_name: result.credit_name || canonical,
                     });
@@ -2854,6 +2856,37 @@
                 return true;
             }
 
+            /** The cached details of the parent and the subfolders also hold this Folder's title.
+             * @param {string} id
+             * @param {string} title
+             * @param {number} ackRevision
+             * @param {PrksSyncOperation} op
+             */
+            async function patchFolderTitleInRelatives(id, title, ackRevision, op) {
+                const db = requireStore();
+                if (typeof db.getEntitiesByKind !== 'function') return true;
+                const cached = await db.getEntitiesByKind('folder').catch(function () { return null; });
+                if (!cached) return false;
+                /** @param {unknown} row */
+                const isStale = row => isRow(row) && row.id === id && row.title !== title;
+                /** @param {unknown} row */
+                const named = row => (isStale(row) ? Object.assign({}, row, { title: title }) : row);
+                /** @param {PrksRecord} folder */
+                const agrees = folder => !isStale(folder.parent) &&
+                    !(Array.isArray(folder.children) && folder.children.some(isStale));
+                for (const row of cached) {
+                    const folder = row && row.value;
+                    if (!isRow(folder) || typeof folder.id !== 'string' || agrees(folder)) continue;
+                    if (!await patchProvenEntity('folder', folder.id, ackRevision, op, agrees,
+                        function (held) {
+                            const next = Object.assign({}, held, { parent: named(held.parent) });
+                            if (Array.isArray(held.children)) next.children = held.children.map(named);
+                            return next;
+                        })) return false;
+                }
+                return true;
+            }
+
             /** One Folder field the server has applied.
              * @param {PrksRevisioned<PrksFolderAck>} result
              * @param {PrksSyncOperation} op
@@ -2934,6 +2967,7 @@
                             return next;
                         })) return false;
                 }
+                if (field === 'title' && !await patchFolderTitleInRelatives(id, String(value), ackRevision, op)) return false;
                 /* A cached Work detail embeds `folder_title`, and so does every
                  * card that names a file's folder. The answer NAMES the members
                  * rather than making this device guess, so exactly those Works
@@ -3036,8 +3070,7 @@
              * @param {PrksRow} b
              */
             function byName(a, b) {
-                return String(a.name || '').localeCompare(String(b.name || ''),
-                    undefined, { sensitivity: 'base' });
+                return root.prksCompareNames(a.name, b.name);
             }
 
             /** A node already IN a cached Graph snapshot, relabelled in place

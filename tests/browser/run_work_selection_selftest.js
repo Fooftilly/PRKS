@@ -380,6 +380,14 @@ function addCard(id, title, hidden) {
     return card;
 }
 
+/* The Vue lists of a page. This one holds every card of the page. */
+root.prksWorkListsIn = () => [{
+    el: { parentElement: page },
+    works: () => page.children.filter((el) => el.getAttribute && el.getAttribute('data-work-id')).map((card) => ({
+        id: card.getAttribute('data-work-id'), title: card.textContent.trim(), meta: '', shown: !card.hidden,
+    })),
+}];
+
 const rows = [];
 let passed = 0;
 let failed = 0;
@@ -476,6 +484,21 @@ const hashBefore = location.hash;
 document._dispatch('click', clickEv);
 assert('click again deselects', root.prksWorkSelectionGetIds().indexOf('W-1') < 0);
 assertEq('hash unchanged', location.hash, hashBefore);
+
+/* The first pane hides a file that the second one shows: a range takes the place of the shown copy. */
+const onePane = root.prksWorkListsIn;
+const listedFile = (id, shown) => ({ id: id, title: id, meta: '', shown: shown });
+root.prksWorkListsIn = () => [
+    { el: { parentElement: page }, works: () => [listedFile('W-3', false), listedFile('W-1', true)] },
+    { el: { parentElement: page }, works: () => [listedFile('W-3', true), listedFile('W-2', true)] },
+];
+root.prksWorkSelectionExit();
+root.prksWorkSelectionEnter();
+document._dispatch('click', clickEv);
+document._dispatch('click', Object.assign({}, clickEv, { target: c2, shiftKey: true }));
+assertEq('a range follows the shown copies', root.prksWorkSelectionGetIds().sort().join(','), 'W-1,W-2,W-3');
+root.prksWorkListsIn = onePane;
+root.prksWorkSelectionExit();
 
 /* Bulk selection: Enter/Space toggles; Work href is not a tab stop. */
 root.prksWorkSelectionEnter();

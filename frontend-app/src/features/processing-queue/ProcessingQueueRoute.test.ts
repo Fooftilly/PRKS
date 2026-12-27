@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PrksApiError } from '../../api/http'
 import { processingItemRow } from '../../api/processing-items.fixtures'
 import type { ProcessingItemImported } from '../../api/processing-items'
+import { readOnly } from '../library-role/role'
 import ProcessingQueueRoute from './ProcessingQueueRoute.vue'
 import { ProcessingQueue, type ProcessingQueueApi } from './queue'
 
@@ -37,6 +38,76 @@ function fields(wrapper: ReturnType<typeof mount>) {
 }
 
 describe('Processing queue page', () => {
+  it('keeps typed edits for a member who becomes a Reader, and shows a clean queue as read-only', async () => {
+    const { api } = deferredImports()
+    const wrapper = mount(ProcessingQueueRoute, { props: { queue: new ProcessingQueue(api), folders: [], docTypes: [] } })
+    try {
+      await flushPromises()
+      const title = () => wrapper.find<HTMLInputElement>('[data-processing-item-id="a"] [data-field="title"]')
+      readOnly.value = true
+      await flushPromises()
+      expect(title().exists()).toBe(false)
+      expect(wrapper.find('[data-prks-role="processing-read-only"]').exists()).toBe(true)
+      readOnly.value = false
+      await flushPromises()
+      await title().setValue('Typed title')
+      readOnly.value = true
+      await flushPromises()
+      expect(title().element.value).toBe('Typed title')
+      await wrapper.get('[data-processing-drop]').trigger('drop', { dataTransfer: { files: [new File(['%PDF'], 'b.pdf')] } })
+      expect(api.upload).not.toHaveBeenCalled()
+      await wrapper.get('[data-processing-item-id="a"] form').trigger('submit')
+      expect(api.update).not.toHaveBeenCalled()
+      readOnly.value = false
+      await flushPromises()
+      expect(title().element.value).toBe('Typed title')
+    } finally {
+      readOnly.value = false
+      wrapper.unmount()
+    }
+  })
+
+  it.each([
+    ['all done after files came in', [{ id: 'W1' }], 'All done'],
+    ['nothing yet in a new library', [], 'Nothing here yet'],
+  ])('says %s', async (_name, files, heading) => {
+    vi.stubGlobal('prksOfflineRecentlyAddedFetch', async () => files)
+    vi.stubGlobal('prksResolveOfflineRecentlyAdded', (rows: unknown) => rows)
+    const { api } = deferredImports()
+    let answer: (page: { items: never[], nextCursor: null }) => void = () => {}
+    vi.mocked(api.list).mockReturnValue(new Promise((resolve) => { answer = resolve }))
+    const queue = new ProcessingQueue(api)
+    const wrapper = mount(ProcessingQueueRoute, { props: { queue, folders: [], docTypes: [] } })
+    await flushPromises()
+    expect(wrapper.find('[data-processing-empty]').exists()).toBe(false)
+    answer({ items: [], nextCursor: null })
+    await flushPromises()
+    expect(wrapper.get('[data-processing-empty] h2').text()).toBe(heading)
+    expect(wrapper.findAll('[data-processing-upload]')).toHaveLength(1)
+    queue.state.uploading = 1
+    await flushPromises()
+    expect(wrapper.find('[data-processing-empty] h2').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('does not say that all is done when the queue cannot be read or a file needs attention', async () => {
+    const { api } = deferredImports()
+    vi.mocked(api.list).mockRejectedValueOnce(new Error('no answer')).mockResolvedValue({ items: [], nextCursor: null })
+    vi.mocked(api.upload).mockRejectedValue(new Error('no answer'))
+    const queue = new ProcessingQueue(api)
+    const wrapper = mount(ProcessingQueueRoute, { props: { queue, folders: [], docTypes: [] } })
+    await flushPromises()
+    expect(wrapper.find('[data-processing-load-error]').exists()).toBe(true)
+    expect(wrapper.find('[data-processing-empty]').exists()).toBe(false)
+    await queue.load()
+    await flushPromises()
+    expect(wrapper.get('[data-processing-empty]').text()).toContain('All done')
+    await queue.upload([new File(['x'], 'broken.pdf')])
+    await flushPromises()
+    expect(wrapper.get('[data-processing-empty]').text()).toBe('No PDF files waiting for processing.')
+    wrapper.unmount()
+  })
+
   it('selects and clears idle cards while another card is saving', async () => {
     const { api } = deferredImports()
     vi.mocked(api.list).mockResolvedValue({
@@ -53,6 +124,19 @@ describe('Processing queue page', () => {
     expect([...queue.state.selected]).toEqual(['b'])
     await selectAll.setValue(false)
     expect(queue.state.selected.size).toBe(0)
+    wrapper.unmount()
+  })
+
+  it.each([1, 2])('gives each of %i files one checkbox', async (count) => {
+    const { api } = deferredImports()
+    vi.mocked(api.list).mockResolvedValue({
+      items: ['a', 'b'].slice(0, count).map((id) => processingItemRow({ id })), nextCursor: null,
+    })
+    const wrapper = mount(ProcessingQueueRoute, { props: { queue: new ProcessingQueue(api), folders: [], docTypes: [] } })
+    await flushPromises()
+    const boxes = wrapper.findAll('input[type=checkbox]').filter((box) => box.attributes('data-processing-select-all') === undefined)
+    expect(boxes).toHaveLength(count)
+    expect(wrapper.find('[data-processing-select-all]').exists()).toBe(count > 1)
     wrapper.unmount()
   })
 
@@ -419,7 +503,7 @@ describe('Processing queue page', () => {
       expect(wrapper.get('[data-processing-remove]').attributes('aria-busy')).toBeUndefined()
       if (mode !== 'single') {
         expect(wrapper.get('[data-processing-import-selected]').text()).toBe('Importing…')
-        expect(wrapper.get('[data-processing-select-all]').attributes('disabled')).toBeDefined()
+        expect(wrapper.get('[data-processing-select]').attributes('disabled')).toBeDefined()
       }
       // Sent, not answered: no edit can be typed that the import would discard.
       expect(fields(wrapper).every((field) => field.attributes('disabled') !== undefined)).toBe(true)

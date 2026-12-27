@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { openSyncDiagnostics } from '../features/settings/open-sync-diagnostics'
-import { computed, nextTick, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import {
   DropdownMenuContent,
   DropdownMenuItem,
@@ -13,6 +13,8 @@ import {
   PopoverTrigger,
 } from 'reka-ui'
 import PrksButton from '../components/PrksButton.vue'
+import LibraryRoleStatus from '../features/library-role/LibraryRoleStatus.vue'
+import { readOnly } from '../features/library-role/role'
 import PrksIconButton from '../components/PrksIconButton.vue'
 import { CREATE_ACTIONS, paletteShortcutHint, syncQueueLabel, useAppChrome } from './chrome'
 import { t } from '../i18n'
@@ -26,6 +28,7 @@ const chrome = useAppChrome()
 const hasShell = !!document.getElementById('app-container')
 
 const menuOpen = ref(false)
+watch(readOnly, () => { menuOpen.value = false })
 const chevron = ref<HTMLButtonElement | null>(null)
 const split = ref<HTMLElement | null>(null)
 const shortcutHint = computed(paletteShortcutHint)
@@ -54,6 +57,10 @@ const syncBadge = computed(() => {
   if (!queue || queue.count <= 0) return ''
   return window.prksNavAttentionBadgeHtml?.({ count: queue.count, ariaLabel: syncQueueLabel(queue) }) ?? ''
 })
+
+function openSignIn(): void {
+  window.prksOpenSignIn?.()
+}
 
 function newFile(event: MouseEvent): void {
   // WebKit does not focus a clicked button, so the dialog cannot infer its return target.
@@ -251,6 +258,7 @@ function toggleDetails(): void {
     </div>
   </div>
   <div class="top-ribbon__right">
+    <LibraryRoleStatus />
     <div
       id="prks-connectivity-indicator"
       class="prks-connectivity-indicator"
@@ -266,6 +274,10 @@ function toggleDetails(): void {
         <ShellIcon name="wifi-off" size="sm" />
       </span>
       <span class="prks-connectivity-indicator__label" id="prks-connectivity-indicator-label">{{ connectivityLabel }}</span>
+    </div>
+    <div v-if="online && chrome.signedOut" id="prks-signed-out" class="prks-signed-out">
+      <span class="prks-connectivity-indicator" role="status">{{ t('shell.ribbon.signedOut') }}</span>
+      <PrksButton size="sm" data-prks-action="sign-in" @click="openSignIn">{{ t('signIn.submit') }}</PrksButton>
     </div>
     <div class="prks-feature-notices" role="status">
       <PopoverRoot v-if="featureNotices.length">

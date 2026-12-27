@@ -3,9 +3,9 @@ import { nameFilterKey } from '../features/name-filter'
 import { workCardMatchesFilter, type PrksWorkCardWork } from './work-card'
 import type { KeptFilter } from '../route-surface/kept-filter'
 
-/** Purely local to this pane. Never replace or reorder the selection controller's cards. */
-export function useCollectionFilter(
-  rows: Readonly<Ref<readonly PrksWorkCardWork[]>>,
+/** Purely local to this pane. */
+export function useCollectionFilter<Row extends PrksWorkCardWork>(
+  rows: Readonly<Ref<readonly Row[]>>,
   scope: () => string | undefined,
   kept?: KeptFilter,
 ) {

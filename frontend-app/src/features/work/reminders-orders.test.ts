@@ -604,7 +604,7 @@ const LENGTH = 14
 
 beforeAll(() => {
   win.prksSync = sync
-  win.prksWorkspaceSnapshot = () => ({ focusedTabId: 'tab-1', mainTabId: 'tab-1' })
+  win.prksWorkspaceSnapshot = () => ({ focusedTabId: 'tab-1', mainTabId: 'tab-1', tabs: [] })
   win.prksOfflineReadEntity = (type: string, workId: string) => {
     const answer = readAnswer(type, workId)
     if (opening) return Promise.resolve(answer)

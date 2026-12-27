@@ -4,16 +4,36 @@ from __future__ import annotations
 import os
 import unittest
 
+from backend.storage.config import StorageConfig
+from tests.acting_context import current_context
 from tests.e2e.fixtures import (
     FOLDER_CHILD_TITLE,
     FOLDER_PARENT_TITLE,
     LONG_LIST_LENGTH,
     WORK_A_TITLE,
     WORK_B_TITLE,
+    open_library,
     seed_folders_library,
     seed_long_lists_library,
 )
 from tests.e2e.harness import AppServer, open_app_page, require_chromium
+
+
+CHAPTERS = ("Chapter 1", "Chapter 2", "Chapter 10", "Chapter 11", "Closing note")
+
+
+def seed_chapters(storage_root: str) -> dict:
+    """One folder with entries without a PDF. The oldest book was added first."""
+    from backend.domain.organization import folder_commands
+    from tests import works_fixtures
+
+    db = open_library(StorageConfig.for_testing(storage_root))
+    ctx = current_context()
+    folder = folder_commands.create(db.database, ctx, "Chapters", "", None)
+    for title, year in (("Chapter 10", "1999"), ("Chapter 2", "2004"), ("Chapter 11", ""), ("Closing note", "2010"), ("Chapter 1", "1987")):
+        work = works_fixtures.add_work(db.database, ctx, db.storage, title, doc_type="article", year=year)
+        folder_commands.file_work(db.database, ctx, folder, work)
+    return {"folder": folder}
 
 
 def load_tests(loader, standard_tests, pattern):
@@ -323,6 +343,479 @@ if __name__ == "__main__":
     unittest.main()
 
 
+LONG_LIST = 804
+
+
+def seed_large_library(storage_root: str) -> dict:
+    """One folder with a long file list, after many folders of its level, and a folder inside it."""
+    from backend.domain.organization import folder_commands
+    from tests import works_fixtures
+
+    db = open_library(StorageConfig.for_testing(storage_root))
+    ctx = current_context()
+    for number in range(40):
+        folder_commands.create(db.database, ctx, f"Folder {number}")
+    folder = folder_commands.create(db.database, ctx, "Zeta")
+    inner = folder_commands.create(db.database, ctx, "Zeta inside", "", folder)
+    for number in range(1, LONG_LIST + 1):
+        title = f"Study {number}" + (" of memory" if number % 100 == 0 else "")
+        work = works_fixtures.add_work(db.database, ctx, db.storage, title, status="Not Started", doc_type="article")
+        folder_commands.file_work(db.database, ctx, folder, work)
+    return {"folder": folder, "inner": inner}
+
+
+class LongListTests(unittest.TestCase):
+    """A long list draws its first files, works on all of them, and keeps its place when the user goes back."""
+
+    def setUp(self):
+        self.server = AppServer(seed_fn=seed_large_library)
+        self.addCleanup(self.server.stop_later)
+        self.server.start()
+
+    def start(self, route):
+        page, context, collector = open_app_page(_BROWSER, self.server.origin)
+        self.addCleanup(context.close)
+        self.addCleanup(lambda: self.assertEqual(collector.pageerrors, []))
+        self.main = page.locator(".prks-tile--main")
+        self.cards = self.main.locator(".project-card--work-card")
+        self.go(page, route)
+        self.cards.first.wait_for(timeout=15000)
+        return page
+
+    def go(self, page, route):
+        page.evaluate("route => { prksNavigate(route); }", route)
+
+    def test_all_files_work_when_only_the_first_are_drawn(self):
+        from playwright.sync_api import expect
+
+        page = self.start("#/progress?status=Not%20Started")
+        expect(self.cards).to_have_count(60)
+        end = self.main.locator(".prks-work-list-end")
+        expect(end.get_by_role("status")).to_have_text(f"60 of {LONG_LIST} files")
+
+        more = end.get_by_role("button", name="Show more files")
+        more.scroll_into_view_if_needed()
+        expect(self.cards.nth(100)).to_be_attached()
+        drawn = self.cards.count()
+        more.press("Enter")
+        # More files can come by themselves before the key press.
+        focused = """cards => cards.findIndex(card => card.contains(document.activeElement))"""
+        expect(self.main.locator(".work-card__link:focus")).to_have_count(1)
+        self.assertGreaterEqual(self.cards.evaluate_all(focused), drawn)
+        self.assertEqual(self.cards.evaluate_all(focused) % 60, 0)
+
+        search = self.main.get_by_role("searchbox")
+        search.fill("memory")
+        expect(self.cards).to_have_count(LONG_LIST // 100)
+        expect(self.main.locator(".prks-work-list-end")).to_be_hidden()
+        search.fill("")
+        page.get_by_role("button", name="Select", exact=True).click()
+        page.get_by_role("button", name="Select all", exact=False).click()
+        expect(page.locator("#prks-bulk-toolbar [role='status']")).to_have_text(f"{LONG_LIST} selected")
+
+    def test_back_returns_to_the_same_file_and_search_text(self):
+        from playwright.sync_api import expect
+
+        page = self.start("#/progress?status=Not%20Started")
+        for drawn in (60, 120):
+            self.main.locator(".prks-work-list-end").scroll_into_view_if_needed()
+            expect(self.cards.nth(drawn)).to_be_attached()
+        card = self.cards.nth(150).locator(".work-card__link")
+        card.scroll_into_view_if_needed()
+        address, before = card.get_attribute("href"), card.bounding_box()
+        card.click()
+        expect(self.main.get_by_role("heading", level=1)).to_have_text("Study 151")
+        page.go_back()
+        back = self.main.locator(f'.work-card__link[href="{address}"]')
+        expect(back).to_be_focused()
+        self.assertAlmostEqual(back.bounding_box()["y"], before["y"], delta=2)
+
+        self.go(page, "#/folders/" + self.server.ids["folder"])
+        search = self.main.get_by_role("searchbox", name="Search files")
+        search.fill("memory")
+        expect(self.cards).to_have_count(LONG_LIST // 100)
+        self.cards.nth(5).locator(".work-card__link").click()
+        expect(search).to_have_count(0)
+        page.go_back()
+        expect(search).to_have_value("memory")
+        expect(self.cards).to_have_count(LONG_LIST // 100)
+
+        self.go(page, "#/recent")
+        expect(self.main.get_by_role("heading", level=1)).to_have_text("Recent")
+        self.go(page, "#/folders/" + self.server.ids["folder"])
+        expect(search).to_have_value("")
+        expect(self.cards).to_have_count(60)
+
+    def test_back_finds_a_file_that_moved_after_the_drawn_ones(self):
+        from playwright.sync_api import expect
+
+        page = self.start("#/folders/" + self.server.ids["folder"])
+        expect(self.cards).to_have_count(60)
+        card = self.cards.first.locator(".work-card__link")
+        address = card.get_attribute("href")
+        card.click()
+        expect(self.main.get_by_role("heading", level=1)).to_contain_text("Study")
+
+        def rename(route):
+            answer = route.fetch()
+            folder = answer.json()
+            next(work for work in folder["works"] if address.endswith(work["id"]))["title"] = "Zettel"
+            route.fulfill(response=answer, json=folder)
+
+        page.route("**/api/folders/" + self.server.ids["folder"] + "*", rename)
+        page.go_back()
+        back = self.main.locator(f'.work-card__link[href="{address}"]')
+        expect(back).to_be_focused()
+        expect(back).to_be_in_viewport()
+        self.assertGreater(self.cards.count(), 700)
+        page.unroute_all(behavior="wait")
+
+    def test_a_refresh_keeps_the_search_text_of_now(self):
+        from playwright.sync_api import expect
+
+        page = self.start("#/folders/" + self.server.ids["folder"])
+        search = self.main.get_by_role("searchbox", name="Search files")
+        search.fill("memory")
+        self.cards.first.locator(".work-card__link").click()
+        expect(search).to_have_count(0)
+        page.go_back()
+        expect(search).to_have_value("memory")
+        search.fill("study 80")
+        expect(self.cards).to_have_count(13)
+        page.evaluate("() => prksRenderTabRoute(prksGetMainTabContext(), location.hash, { internalRefresh: true })")
+        expect(search).to_have_value("study 80")
+        expect(self.cards).to_have_count(13)
+
+    def test_back_waits_for_the_recently_added_files(self):
+        from playwright.sync_api import expect
+
+        page = self.start("#/folders/" + self.server.ids["folder"])
+        self.go(page, "#/folders")
+        self.main.get_by_role("tab", name="Recently added").click()
+        search = self.main.locator("#prks-folder-library-files-search")
+        search.fill("study")
+        # Files that were added in the same second come in a random order.
+        card = self.cards.filter(has_not_text="of memory").nth(45).locator(".work-card__link")
+        card.scroll_into_view_if_needed()
+        address, before = card.get_attribute("href"), card.bounding_box()
+        card.click()
+        expect(self.main.get_by_role("heading", level=1)).to_contain_text("Study")
+        held = []
+        page.route("**/api/recently-added*", lambda route: held.append(route))
+        with page.expect_request("**/api/recently-added*"):
+            page.go_back()
+        expect(self.main.get_by_role("tab", name="Recently added")).to_be_visible()
+        expect(self.cards).to_have_count(0)
+        for route in held:
+            route.continue_()
+        back = self.main.locator(f'.prks-folder-library__pane:not(.is-hidden) .work-card__link[href="{address}"]')
+        expect(back).to_be_focused()
+        self.assertAlmostEqual(back.bounding_box()["y"], before["y"], delta=2)
+
+        expect(search).to_have_value("study")
+        search.fill("memory")
+        expect(back).to_have_count(0)
+        self.main.get_by_role("tab", name="Folders").click()
+        self.go(page, "#/recent")
+        expect(self.main.get_by_role("heading", level=1)).to_have_text("Recent")
+        self.go(page, "#/folders")
+        self.main.get_by_role("tab", name="Recently added").click()
+        expect(search).to_have_value("")
+
+    def test_a_tab_chosen_while_the_page_refreshes_stays(self):
+        from playwright.sync_api import expect
+
+        page = self.start("#/folders/" + self.server.ids["folder"])
+        self.go(page, "#/folders")
+        recent = self.main.get_by_role("tab", name="Recently added")
+        expect(recent).to_be_visible()
+        page.evaluate("""async () => {
+            const load = window.fetch;
+            window.fetch = (...args) => {
+                window.fetch = load;
+                document.querySelector('.prks-folder-library__tabs [data-tab="recently-added"]').click();
+                return load(...args);
+            };
+            await prksRenderTabRoute(prksGetMainTabContext(), location.hash);
+        }""")
+        expect(recent).to_have_attribute("aria-selected", "true")
+        expect(self.cards.first).to_be_visible()
+
+    def test_a_place_chosen_while_the_page_refreshes_stays(self):
+        page = self.start("#/folders/" + self.server.ids["folder"])
+        self.go(page, "#/folders")
+        self.main.get_by_role("tab", name="Recently added").click()
+        tops = page.evaluate("""async () => {
+            const box = () => document.querySelector('.prks-folder-library__pane:not(.is-hidden) .prks-folder-library__scroll');
+            const frame = () => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve)));
+            const scroller = () => [box(), document.getElementById('main-content')].find(el => el.scrollHeight > el.clientHeight + 900);
+            while (!scroller()) await frame();
+            scroller().scrollTop = 200;
+            await frame();
+            const load = window.fetch;
+            window.fetch = async (...args) => {
+                window.fetch = load;
+                scroller().scrollTop = 800;
+                await frame();
+                return load(...args);
+            };
+            await prksRenderTabRoute(prksGetMainTabContext(), location.hash);
+            await frame();
+            await frame();
+            return [scroller().scrollTop, window.fetch === load];
+        }""")
+        self.assertEqual(tops, [800, True])
+
+    def test_back_opens_the_tab_of_that_visit_of_the_folder_library(self):
+        from playwright.sync_api import expect
+
+        page = self.start("#/folders/" + self.server.ids["folder"])
+        self.go(page, "#/folders")
+        recent, folders = (self.main.get_by_role("tab", name=name) for name in ("Recently added", "Folders"))
+        recent.click()
+        card = self.cards.first.locator(".work-card__link")
+        address = card.get_attribute("href")
+        card.click()
+        expect(self.main.get_by_role("heading", level=1)).to_contain_text("Study")
+        self.go(page, "#/folders")
+        folders.click()
+        self.go(page, "#/recent")
+        expect(self.main.get_by_role("heading", level=1)).to_have_text("Recent")
+        page.go_back()
+        expect(folders).to_have_attribute("aria-selected", "true")
+        page.go_back()
+        expect(self.main.get_by_role("heading", level=1)).to_contain_text("Study")
+        page.go_back()
+        expect(recent).to_have_attribute("aria-selected", "true")
+        expect(self.main.locator(f'.prks-folder-library__pane:not(.is-hidden) .work-card__link[href="{address}"]')).to_be_focused()
+
+    def test_each_visit_of_a_list_keeps_its_own_place(self):
+        from playwright.sync_api import expect
+
+        folder = "#/folders/" + self.server.ids["folder"]
+        page = self.start(folder)
+        search = self.main.get_by_role("searchbox", name="Search files")
+        for text in ("memory", "study 80"):
+            expect(search).to_have_value("")
+            search.fill(text)
+            self.cards.first.locator(".work-card__link").click()
+            expect(search).to_have_count(0)
+            if text == "memory":
+                self.go(page, folder)
+        page.go_back()
+        expect(search).to_have_value("study 80")
+        page.go_back()
+        expect(search).to_have_count(0)
+        page.go_back()
+        expect(search).to_have_value("memory")
+
+    def test_back_returns_to_the_place_in_the_whole_folder_tree_after_a_filter(self):
+        from playwright.sync_api import expect
+
+        page = self.start("#/folders/" + self.server.ids["folder"])
+        self.go(page, "#/folders")
+        search = self.main.locator("#prks-folder-library-search")
+        folders = self.main.locator(".prks-folder-tree__link")
+        name = self.main.get_by_role("heading", level=1)
+        folder = folders.filter(has_text="Zeta").first
+        folder.scroll_into_view_if_needed()
+        before = folder.bounding_box()
+        folder.click()
+        expect(name).to_contain_text("Zeta")
+        self.go(page, "#/folders")
+        search.fill("Folder 7")
+        expect(folders).to_have_count(1)
+        folders.click()
+        expect(name).to_contain_text("Folder 7")
+
+        page.go_back()
+        expect(search).to_have_value("Folder 7")
+        page.go_back()
+        expect(name).to_contain_text("Zeta")
+        page.go_back()
+        expect(search).to_have_value("")
+        expect(folder).to_be_focused()
+        self.assertAlmostEqual(folder.bounding_box()["y"], before["y"], delta=2)
+
+    def test_back_shows_a_file_that_moved_to_the_top_of_recent(self):
+        from playwright.sync_api import expect
+
+        page = self.start("#/folders/" + self.server.ids["folder"])
+        for number in range(12):
+            page.evaluate("id => prksRecordWorkOpened({ id })", self.cards.nth(number).get_attribute("data-work-id"))
+        self.go(page, "#/recent")
+        card = self.cards.last.locator(".work-card__link")
+        card.scroll_into_view_if_needed()
+        address = card.get_attribute("href")
+        card.click()
+        expect(self.main.get_by_role("heading", level=1)).to_contain_text("Study")
+        page.go_back()
+        back = self.main.locator(f'.work-card__link[href="{address}"]')
+        expect(back).to_be_focused()
+        expect(back).to_be_in_viewport()
+
+    def test_shift_and_an_arrow_key_pass_the_last_drawn_file(self):
+        from playwright.sync_api import expect
+
+        page = self.start("#/progress?status=Not%20Started")
+        # Without it, only the keys and the button draw more files.
+        page.evaluate("() => { delete window.IntersectionObserver; }")
+        self.go(page, "#/folders/" + self.server.ids["folder"])
+        expect(self.cards).to_have_count(60)
+        page.get_by_role("button", name="Select", exact=True).click()
+        self.cards.nth(59).get_by_role("checkbox").focus()
+        for number in (60, 61):
+            page.keyboard.press("Shift+ArrowDown")
+            expect(self.cards.nth(number).get_by_role("checkbox")).to_be_focused()
+        expect(page.locator("#prks-bulk-toolbar [role='status']")).to_have_text("3 selected")
+
+    def test_the_folder_list_shows_the_open_folder(self):
+        from playwright.sync_api import expect
+
+        page = self.start("#/folders/" + self.server.ids["folder"])
+        tree = self.main.locator(".prks-folder-detail__tree-scroll")
+        opened = tree.locator('[aria-current="page"]')
+        expect(opened).to_contain_text("Zeta")
+        expect(opened).to_be_in_viewport(ratio=1)
+        self.assertEqual(self.main.locator(".prks-folder-detail__main").evaluate("box => box.scrollTop"), 0)
+
+        place = tree.evaluate("box => box.scrollTop")
+        self.assertGreater(place, 0)
+        tree.locator(".prks-folder-tree__link", has_text="Folder 39").click()
+        expect(opened).to_contain_text("Folder 39")
+        self.assertEqual(tree.evaluate("box => box.scrollTop"), place)
+
+        self.go(page, "#/recent")
+        expect(self.main.get_by_role("heading", level=1)).to_have_text("Recent")
+        self.go(page, "#/folders/" + self.server.ids["inner"])
+        expect(opened).to_contain_text("Zeta inside")
+        expect(opened).to_be_in_viewport(ratio=1)
+
+
+class FileOrderTests(unittest.TestCase):
+    """One Sort control orders each file list, and a range follows that order."""
+
+    def start(self):
+        self.server = AppServer(seed_fn=seed_chapters)
+        self.addCleanup(self.server.stop_later)
+        self.server.start()
+        page, context, collector = open_app_page(_BROWSER, self.server.origin)
+        self.addCleanup(context.close)
+        self.addCleanup(lambda: self.assertEqual(collector.pageerrors, []))
+        return page
+
+    def open(self, page, route):
+        page.evaluate("route => { prksNavigate(route); }", route)
+        page.locator(".prks-tile--main .prks-work-sort").wait_for(timeout=15000)
+
+    def expect_order(self, page, *titles):
+        from playwright.sync_api import expect
+
+        expect(page.locator(".prks-tile--main .card-title")).to_have_text(list(titles))
+
+    def test_a_file_list_keeps_its_own_order(self):
+        from playwright.sync_api import expect
+
+        page = self.start()
+        folder = "#/folders/" + self.server.ids["folder"]
+        self.open(page, folder)
+        self.expect_order(page, *CHAPTERS)
+        sort = page.get_by_role("combobox", name="Sort by")
+        sort.select_option(label="Year")
+        self.expect_order(page, "Closing note", "Chapter 2", "Chapter 10", "Chapter 1", "Chapter 11")
+        page.get_by_role("button", name="Order: newest first").click()
+        self.expect_order(page, "Chapter 1", "Chapter 10", "Chapter 2", "Closing note", "Chapter 11")
+
+        self.open(page, "#/types/article")
+        self.expect_order(page, *CHAPTERS)
+        page.reload()
+        self.open(page, folder)
+        expect(sort).to_have_value("year")
+        self.expect_order(page, "Chapter 1", "Chapter 10", "Chapter 2", "Closing note", "Chapter 11")
+
+    def test_shift_selects_the_visible_files_between_two_clicks(self):
+        from playwright.sync_api import expect
+
+        page = self.start()
+        self.open(page, "#/types/article")
+        cards = page.locator(".prks-tile--main .project-card--work-card")
+        selected = page.locator(".prks-tile--main .work-card__checkbox:checked")
+        announced = page.locator("#prks-bulk-toolbar [role='status']")
+        page.get_by_role("button", name="Select", exact=True).click()
+        cards.nth(0).click()
+        cards.nth(3).click(modifiers=["Shift"])
+        expect(selected).to_have_count(4)
+        expect(announced).to_have_text("4 selected")
+        self.assertEqual(page.evaluate("() => String(getSelection())"), "")
+
+        page.get_by_role("button", name="Clear", exact=True).click()
+        page.locator(".prks-tile--main .prks-collection-filter input").fill("Chapter 1")
+        expect(cards).to_have_count(3)
+        cards.nth(0).click()
+        cards.nth(2).locator(".work-card__checkbox").click(modifiers=["Shift"])
+        expect(selected).to_have_count(3)
+
+        page.get_by_role("button", name="Clear", exact=True).click()
+        cards.nth(0).click(modifiers=["Shift"])
+        expect(selected).to_have_count(1)
+        page.get_by_role("button", name="Clear", exact=True).click()
+        cards.nth(0).locator(".work-card__checkbox").focus()
+        page.keyboard.press("Shift+ArrowDown")
+        expect(selected).to_have_count(2)
+        expect(cards.nth(1).locator(".work-card__checkbox")).to_be_focused()
+
+    def test_an_entry_without_a_file_says_so(self):
+        from playwright.sync_api import expect
+
+        page = self.start()
+        self.open(page, "#/types/article")
+        cover = page.locator(".prks-tile--main .work-card__thumb").first
+        label = "cover => getComputedStyle(cover, '::before').content"
+        for mode in ("Cards", "List"):
+            page.get_by_role("radio", name=mode).click()
+            expect(page.locator(f".prks-tile--main .work-browse-collection--{mode.lower()}")).to_be_visible()
+            self.assertEqual(cover.evaluate(label), '"No PDF"')
+
+
+def seed_groups_with_a_member_filter(root):
+    from backend.domain.people import group_commands
+    from tests import people_fixtures
+
+    database, context = open_library(StorageConfig.for_testing(root)).database, current_context()
+    parent = group_commands.create(database, context, "Vienna Circle")
+    child = group_commands.create(database, context, "Schlick Seminar", parent)
+    for group in (parent, child):
+        for name in ("Hahn", "Neurath", "Carnap", "Feigl", "Waismann", "Kraft"):
+            group_commands.add_member(database, context, group, people_fixtures.add_person(database, context, "A", name))
+    return {"parent": parent, "child": child}
+
+
+class MemberFilterTests(unittest.TestCase):
+    def test_back_restores_the_member_filter_that_has_the_focus(self):
+        from playwright.sync_api import expect
+
+        server = AppServer(seed_fn=seed_groups_with_a_member_filter)
+        self.addCleanup(server.stop_later)
+        server.start()
+        page, context, _ = open_app_page(_BROWSER, server.origin)
+        self.addCleanup(context.close)
+        main = page.locator(".prks-tile--main")
+        page.evaluate("id => { prksNavigate('#/people/groups/' + id); }", server.ids["child"])
+        search = main.get_by_role("searchbox", name="Find a member")
+        members = main.locator(".group-detail__members .prks-people-list__link")
+        search.fill("carnap")
+        expect(members).to_have_count(1)
+        page.evaluate("id => { prksNavigate('#/people/groups/' + id); }", server.ids["parent"])
+        expect(main.get_by_role("heading", level=1)).to_have_text("Vienna Circle")
+        expect(members).to_have_count(6)
+        search.fill("neurath")
+        expect(search).to_be_focused()
+        page.go_back()
+        expect(main.get_by_role("heading", level=1)).to_have_text("Schlick Seminar")
+        expect(search).to_have_value("carnap")
+        expect(members).to_have_text("A Carnap")
+
+
 class LongPageScrollTests(unittest.TestCase):
     """The end of a page is in reach of the wheel, whatever box scrolls it."""
 
@@ -392,7 +885,7 @@ class LongPageScrollTests(unittest.TestCase):
             return page.evaluate("""() => Math.min(...['main', 'secondary'].map((pane) => {
                 const body = document.querySelector(`.prks-tile--${pane} .prks-tile__body`);
                 const left = body.getBoundingClientRect().left;
-                const text = [...body.querySelectorAll('h2, h3, a, button')]
+                const text = [...body.querySelectorAll('h1, h2, h3, a, button')]
                     .map((node) => node.getBoundingClientRect()).filter((box) => box.width > 0);
                 return Math.min(...text.map((box) => box.left - left));
             }))""")
@@ -445,7 +938,7 @@ class RecordPageHeaderTests(unittest.TestCase):
         ]
         measure = """() => {
             const arrow = document.querySelector('.prks-tile--main .page-header > .prks-nav-back');
-            const title = arrow.parentElement.querySelector('h2');
+            const title = arrow.parentElement.querySelector('h1');
             const text = document.createTreeWalker(title, NodeFilter.SHOW_TEXT, node =>
                 node.data.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP).nextNode();
             const first = document.createRange();
@@ -479,7 +972,7 @@ class RecordPageHeaderTests(unittest.TestCase):
                     page.evaluate("route => prksNavigate(route)", "#/" + route)
                     header = page.locator(".prks-tile--main .prks-record-header")
                     header.locator(".page-header__actions").wait_for()
-                    name = header.locator("h2").bounding_box()
+                    name = header.locator("h1").bounding_box()
                     actions = header.locator(".page-header__actions").bounding_box()
                     row = header.bounding_box()
                     assert name is not None and actions is not None and row is not None
@@ -492,15 +985,16 @@ class RecordPageHeaderTests(unittest.TestCase):
             page.set_viewport_size({"width": width, "height": height})
             with self.subTest(width=width):
                 page.evaluate("id => prksNavigate('#/works/' + id)", ids["work_a"])
-                label = page.locator(
-                    ".prks-tile--main .work-workspace--notes-collapsed .work-annotation-sync-status--saved "
-                    ".work-annotation-sync-status__label")
-                label.wait_for()
-                self.assertEqual(label.text_content(), "PDF annotations saved")
-                shown = label.evaluate("""el => ({
-                    text: getComputedStyle(el, '::after').content, fits: el.scrollWidth <= el.clientWidth,
-                    end: el.getBoundingClientRect().right,
-                    rowEnd: el.closest('.work-notes-pane-header').getBoundingClientRect().right })""")
+                # The status is painted again while the PDF settles, so one read finds and measures it.
+                shown = page.wait_for_function("""selector => {
+                    const el = document.querySelector(selector);
+                    return el && el.getClientRects().length && {
+                        name: el.textContent, text: getComputedStyle(el, '::after').content,
+                        fits: el.scrollWidth <= el.clientWidth, end: el.getBoundingClientRect().right,
+                        rowEnd: el.closest('.work-notes-pane-header').getBoundingClientRect().right };
+                }""", arg=".prks-tile--main .work-workspace--notes-collapsed .work-annotation-sync-status--saved "
+                          ".work-annotation-sync-status__label").json_value()
+                self.assertEqual(shown["name"], "PDF annotations saved")
                 self.assertIn('"Saved"', shown["text"])
                 self.assertTrue(shown["fits"])
                 self.assertLessEqual(shown["end"], shown["rowEnd"])

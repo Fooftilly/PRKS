@@ -347,6 +347,7 @@ function ensureWorksEnqueueLoaded() {
             this.disconnect = function () {};
         };
     }
+    require('../../frontend/js/sync-diagnostics.js');
     require('../../frontend/js/components/works.js');
     assert.equal(typeof globalThis.prksEnqueueWorkResearchNotesSave, 'function',
         'production enqueue must load under Node stubs');

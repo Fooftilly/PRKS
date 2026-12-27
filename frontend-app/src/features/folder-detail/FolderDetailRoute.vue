@@ -1,17 +1,22 @@
 <script setup lang="ts">
-import { computed, inject, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, inject, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import PrksPageState from '../../components/PrksPageState.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
+import PrksWorkList from '../../components/PrksWorkList.vue'
+import PrksWorkSort from '../../components/PrksWorkSort.vue'
+import { useWorkSort } from '../../components/work-sort'
 import { formatters, t } from '../../i18n'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
-import { workCardCollectionFingerprint, workCardThumbOptions, workCardMatchesFilter, type PrksWorkCardWork } from '../../components/work-card'
+import { workCardCollectionFingerprint, workCardId, workCardThumbOptions, workCardMatchesFilter, type PrksWorkCardWork } from '../../components/work-card'
 import { nameFilterKey } from '../name-filter'
 import FolderTree from '../folder-library/FolderTree.vue'
 import { acceptFolderRows } from '../folder-library/projection'
 import { folderDetailExpandIds, readFolderDetailTreeSnapshot } from '../folder-library/tree'
 import type { FolderRow } from '../folder-library/types'
 import FolderDetailNav from './FolderDetailNav.vue'
+import FolderHeadingEditor from './FolderHeadingEditor.vue'
 import FolderSubfolders from './FolderSubfolders.vue'
 import { folderDetailIntentsKey } from './intents'
 import type { FolderDetailProjection } from './projection'
@@ -40,6 +45,15 @@ const encodedId = computed(() => encodeURIComponent(String(folder.value?.id || '
 
 const subfolderCount = (count: number): string => t('folders.tree.subfolders', { count })
 const fileCount = (count: number): string => t('folders.tree.files', { count })
+
+const editing = ref(false)
+const editButton = ref<InstanceType<typeof PrksButton> | null>(null)
+watch(() => folder.value?.id, () => { editing.value = false })
+async function closeEditor(): Promise<void> {
+  editing.value = false
+  await nextTick()
+  editButton.value?.focus()
+}
 
 const deleteBlockedReason = computed(() => {
   const current = folder.value
@@ -98,9 +112,8 @@ function clearFileSearch(): void {
   fileSearch.value?.focus()
 }
 watch(() => folder.value?.id, () => { fileQuery.value = '' })
-// Keep every card mounted. Selection owns the card's checkbox, focus and
-// selected styling, and its Select all action already ignores hidden cards.
 const works = computed(() => props.projection.effectiveWorks as readonly PrksWorkCardWork[])
+const sorted = useWorkSort('folder', works)
 const matching = computed(() => {
   const needle = nameFilterKey(fileQuery.value)
   if (!needle) return null
@@ -222,12 +235,38 @@ function onToggleFolder(folderId: string): void {
   rememberExpanded()
 }
 
+let openRowShown = ''
+/** Puts the row of the open folder in the middle of the list, once for each folder, unless it is in view. */
+function showOpenRow(): void {
+  const host = treeHost.value
+  const id = folder.value?.id ?? ''
+  // A narrow pane hides the list until it gets wider.
+  if (!host?.clientHeight || openRowShown === id) return
+  const row = host.querySelector('[aria-current="page"]')
+  if (!row) return
+  openRowShown = id
+  const list = host.getBoundingClientRect()
+  const at = row.getBoundingClientRect()
+  if (at.top >= list.top && at.bottom <= list.bottom) return
+  host.scrollTop += at.top - list.top - (list.height - at.height) / 2
+}
+watch(() => [hierarchyStatus.value, folder.value?.id, hierarchyRows.value], showOpenRow, { flush: 'post' })
+
+let treeSize: ResizeObserver | null = null
+watch(treeHost, (host) => {
+  treeSize?.disconnect()
+  if (!host || !('ResizeObserver' in window)) return
+  treeSize = new ResizeObserver(showOpenRow)
+  treeSize.observe(host)
+}, { flush: 'post' })
+
 onMounted(() => {
   paintMode()
   commitSurface()
 })
 
 onUnmounted(() => {
+  treeSize?.disconnect()
   treeApplyAlive = false
   clearTreeApply(boundTreeHost)
 })
@@ -250,13 +289,8 @@ watch(
 </script>
 
 <template>
-  <template v-if="unavailable">
-    <div class="prks-page-header page-header">
-      <h2 class="prks-page-title">{{ t('folders.detail.unavailable') }}</h2>
-    </div>
-    <PrksInlineMessage data-prks-role="offline-unavailable">{{ t('common.offline.itemUnavailable') }}</PrksInlineMessage>
-  </template>
-  <PrksInlineMessage v-else-if="!ready" tone="error">{{ t('folders.detail.notFound') }}</PrksInlineMessage>
+  <PrksPageState v-if="unavailable" kind="unsaved" :reason="t('folders.detail.unavailable')" />
+  <PrksPageState v-else-if="!ready" kind="missing" :reason="t('folders.detail.notFound')" record="folder" />
   <div
     v-else
     ref="rootEl"
@@ -295,11 +329,28 @@ watch(
     </aside>
     <div ref="mainEl" class="prks-folder-detail__main">
       <div class="prks-page-header page-header page-header--split prks-folder-detail__header">
-        <div class="page-header__title-row">
-          <h2 class="prks-page-title">
+        <FolderHeadingEditor
+          v-if="editing && folder"
+          :key="folder.id"
+          :folder="folder"
+          :generation="projection.generation"
+          :tab-id="tabId"
+          @done="closeEditor"
+        />
+        <div v-else class="page-header__title-row">
+          <h1 class="prks-page-title">
             <span style="display: contents" v-html="headerIcon"></span>
             {{ title }}
-          </h2>
+          </h1>
+          <PrksButton
+            ref="editButton"
+            size="sm"
+            icon="pencil"
+            :compact-label="t('folders.edit.open')"
+            data-prks-edit
+            data-prks-role="folder-detail-edit"
+            @click="editing = true"
+          />
           <PrksButton size="sm" icon="folder-plus" data-prks-role="folder-detail-new-folder" @click="onNewFolder">
             {{ t('folders.detail.newSubfolder') }}
           </PrksButton>
@@ -310,7 +361,7 @@ watch(
             {{ part }}
           </template>
         </p>
-        <p class="prks-folder-detail__description">{{ description }}</p>
+        <p v-if="!editing" class="prks-folder-detail__description">{{ description }}</p>
       </div>
       <FolderDetailNav
         v-if="folder"
@@ -322,12 +373,13 @@ watch(
       />
       <FolderSubfolders :children="folder?.children || []" />
       <div class="prks-page-header page-header prks-folder-detail__files-header">
-        <h3>{{ t('folders.detail.files') }}</h3>
+        <h2>{{ t('folders.detail.files') }}</h2>
         <span class="meta-row" role="status" aria-atomic="true">
           {{ matching ? t('folders.detail.matches', { shown: matching.size, total: works.length }) : formatters().number(works.length) }}
         </span>
         <div v-show="works.length" class="prks-folder-detail__file-actions">
           <div data-prks-work-selection-host></div>
+          <PrksWorkSort list="folder" :count="works.length" />
           <div ref="modeHost" data-prks-folder-detail-mode-host style="display: contents"></div>
         </div>
         <div v-if="works.length" class="tag-add-shell tag-add-shell--flush prks-folder-detail__search">
@@ -351,13 +403,9 @@ watch(
         </PrksButton>
       </div>
       <div :class="collectionClass">
-        <PrksWorkCard
-          v-for="work in works"
-          v-show="!matching || matching.has(work)"
-          :key="String(work.id ?? '')"
-          :work="work"
-          :options="workCardThumbOptions(projection.offlineCached)"
-        />
+        <PrksWorkList v-slot="{ row: work }" :rows="sorted" :matching="matching" :scope="`${folder?.id} ${fileQuery}`" :row-key="workCardId" :suppress-thumbs="projection.offlineCached">
+          <PrksWorkCard :work="work" :options="workCardThumbOptions(projection.offlineCached)" />
+        </PrksWorkList>
       </div>
       <div class="prks-folder-detail__delete">
         <p v-if="deleteBlockedReason" :id="deleteReasonId" class="meta-row meta-row--hint">

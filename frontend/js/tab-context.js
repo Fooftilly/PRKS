@@ -59,6 +59,7 @@
             playlistRename: {},
             argumentEditing: false,
             positionEditing: false,
+            folderEditing: false,
             workFolderEditing: false,
             workPlaylistEditing: false,
             workDetailsMode: 'view',
@@ -87,6 +88,7 @@
         ui.playlistRename = {};
         ui.argumentEditing = false;
         ui.positionEditing = false;
+        ui.folderEditing = false;
         ui.workFolderEditing = false;
         ui.workPlaylistEditing = false;
         ui.workDetailsMode = 'view';
@@ -466,10 +468,16 @@
             }
         }
 
+        /** Closes every open edit form at the pane's next render. */
+        ctx.endEdits = function () {
+            resetEditUi(ctx.ui);
+        };
+
         ctx.beginRoute = function (route) {
             if (ctx.destroyed) return ctx.generation;
             teardownRuntime();
             ctx.generation += 1;
+            ctx.routeBegunAt = Date.now();
             // Invalidate in-flight hierarchy refills without resetting to zero —
             // a zero reset would reuse token gen=1 on consecutive routes when the
             // AbortController stub never aborts (no-AbortController environments).

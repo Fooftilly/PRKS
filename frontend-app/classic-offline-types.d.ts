@@ -282,6 +282,8 @@ interface PrksWorkRoleAck extends PrksAckBase {
   readonly present: boolean
   readonly credit_name: string
   readonly canonical_name?: unknown
+  readonly first_name?: unknown
+  readonly last_name?: unknown
 }
 
 interface PrksPdfAnnotationAck extends PrksAckBase {

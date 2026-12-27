@@ -78,11 +78,7 @@ to_char(f.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS updated_at
 _FOLDER_SQL: LiteralString = (
     "SELECT " + _COLUMNS + " FROM prks.folders f WHERE f.library_id = %(library_id)s AND f.id = %(folder_id)s"
 )
-# SQLite's NOCASE: ASCII letters fold, everything else compares by code
-# point. An ASCII-only translate() under COLLATE "C" is the same order.
-TITLE_ORDER: LiteralString = (
-    "translate(f.title, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') COLLATE \"C\""
-)
+TITLE_ORDER: LiteralString = "f.title COLLATE prks.name_order"
 # Counts are aggregated once and joined, never counted per row
 # (scripts/check_correlated_catalog_counts.py).
 _FROM_WITH_COUNTS: LiteralString = """
@@ -99,7 +95,7 @@ _CATALOG_SQL: LiteralString = (
     "SELECT " + _COLUMNS + ", COALESCE(wc.n, 0) AS work_count, COALESCE(cc.n, 0) AS child_count"
     + _FROM_WITH_COUNTS
     + " WHERE f.library_id = %(library_id)s"
-    " ORDER BY " + TITLE_ORDER + ", date_trunc('second', f.created_at) DESC, f.id COLLATE \"C\""
+    " ORDER BY " + TITLE_ORDER + ", f.id COLLATE \"C\""
 )
 _TAGGED_SQL: LiteralString = _CATALOG_SQL.replace(
     " ORDER BY ",

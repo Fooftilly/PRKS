@@ -749,6 +749,10 @@
         function coldParkContext(tabId) {
             if (!tabId || !contextMounted(tabId)) return;
             if (typeof root.prksUnmountTabContext === 'function') {
+                const context = typeof root.prksGetTabContext === 'function' ? root.prksGetTabContext(tabId) : null;
+                if (context && typeof root.prksCaptureCurrentRouteState === 'function') {
+                    root.prksCaptureCurrentRouteState(context.lastResolvedRoute, context);
+                }
                 root.prksUnmountTabContext(tabId, 'park');
             }
             delete mountedSet[tabId];
@@ -2583,7 +2587,91 @@
         };
     }
 
+    /* Each history entry of this page carries its place in the history, so a
+     * Back that must close a layer instead of leaving the page can be undone. */
+    let entryPlace = 0;
+    let returningTo = null;
+    let covering = null;
+
+    function placedState(state) {
+        const placed = Object.assign({}, state, { prksEntry: entryPlace });
+        delete placed.prksFirstEntry;
+        const current = root.history.state;
+        if (entryPlace === 0 && current && current.prksFirstEntry) placed.prksFirstEntry = true;
+        return placed;
+    }
+
+    function topLayer() {
+        return typeof root.prksTopLayer === 'function' ? root.prksTopLayer() : null;
+    }
+
+    /** Back closes the topmost layer and leaves the page as it is (DESIGN.md "Back").
+     * True when this traversal is not a navigation. */
+    function holdTraversal(state) {
+        const place = state && Number.isInteger(state.prksEntry) ? state.prksEntry : null;
+        if (covering) {
+            root.history.replaceState(placedState(covering.state), '', covering.url);
+            covering = null;
+            return true;
+        }
+        if (returningTo !== null) {
+            if (place !== returningTo) {
+                root.history.go(returningTo - place);
+                return true;
+            }
+            returningTo = null;
+            root.prksCloseTopLayer();
+            return true;
+        }
+        if (place === null) {
+            // A typed or pasted address added this entry.
+            entryPlace += 1;
+            return false;
+        }
+        if (place !== entryPlace && topLayer()) {
+            returningTo = entryPlace;
+            root.history.go(entryPlace - place);
+            return true;
+        }
+        entryPlace = place;
+        if (state.prksFirstEntry) root.history.back();
+        return false;
+    }
+
+    /* The first entry has nothing before it in this page, so Back would leave
+     * PRKS with a layer open. A copy of the entry gives Back a place to go,
+     * and `prksFirstEntry` makes Back pass through the original. */
+    function copyFirstEntry() {
+        const state = root.history.state;
+        root.history.replaceState(Object.assign({}, state, { prksFirstEntry: true }), '');
+        entryPlace = 1;
+        root.history.pushState(placedState(state), '');
+    }
+
+    function coverFirstEntry() {
+        if (entryPlace !== 0 || !topLayer()) return;
+        const state = root.history.state;
+        if (!state || !state.prksFirstEntry) {
+            copyFirstEntry();
+            return;
+        }
+        // The copy is the next entry. A new one would drop the pages after it.
+        covering = { state: state, url: root.location.href };
+        entryPlace = 1;
+        root.history.forward();
+    }
+
+    function bindLayers() {
+        if (typeof document === 'undefined' || !root.history || typeof root.history.pushState !== 'function') return;
+        const check = function () {
+            if (entryPlace === 0) root.requestAnimationFrame(coverFirstEntry);
+        };
+        ['click', 'keydown', 'focusin'].forEach(function (type) { document.addEventListener(type, check, true); });
+    }
+
     function defaultHistoryAdapter() {
+        const opened = typeof root.history !== 'undefined' ? root.history.state : null;
+        if (opened && Number.isInteger(opened.prksEntry)) entryPlace = opened.prksEntry;
         return {
             getHash: function () {
                 if (typeof root.location === 'undefined' || root.location.hash == null) return defaultHome();
@@ -2599,14 +2687,17 @@
             },
             pushState: function (state, url) {
                 if (typeof root.history !== 'undefined' && typeof root.history.pushState === 'function') {
-                    root.history.pushState(state, '', url);
+                    // Later the copy would cost the user the pages that Forward leads to.
+                    if (entryPlace === 0) copyFirstEntry();
+                    entryPlace += 1;
+                    root.history.pushState(placedState(state), '', url);
                     return;
                 }
                 if (typeof root.location !== 'undefined') root.location.hash = hashFromHref(url, defaultHome());
             },
             replaceState: function (state, url) {
                 if (typeof root.history !== 'undefined' && typeof root.history.replaceState === 'function') {
-                    root.history.replaceState(state, '', url);
+                    root.history.replaceState(placedState(state), '', url);
                     return;
                 }
                 if (typeof root.location !== 'undefined') root.location.hash = hashFromHref(url, defaultHome());
@@ -3227,6 +3318,7 @@
                 return;
             }
         }
+        if (typeof root.prksNoteBackLink === 'function') root.prksNoteBackLink(navEl, hash);
         e.preventDefault();
         e.stopPropagation();
         const ownerTabId = ownerTabIdFromEvent(e);
@@ -3321,7 +3413,7 @@
         if (root.__prksWorkspaceHistoryBound) return;
         root.__prksWorkspaceHistoryBound = true;
         root.addEventListener('popstate', function (ev) {
-            if (!production) return;
+            if (!production || holdTraversal(ev && ev.state)) return;
             const pending = Promise.resolve(production.handlePopState(ev && ev.state)).catch(function () {
                 return false;
             });
@@ -3331,6 +3423,7 @@
             });
         });
         root.addEventListener('hashchange', function () {
+            if (returningTo !== null) return;
             const finishHashChange = function () {
                 if (!production) {
                     if (typeof root.handleRoute === 'function') void root.handleRoute();
@@ -3420,6 +3513,7 @@
         }
         bindLinkLayer();
         bindHistory();
+        bindLayers();
         bindNewTabButton();
         bindTileLayoutButton();
         paintProduction();

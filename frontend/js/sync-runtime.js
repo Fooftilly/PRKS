@@ -199,16 +199,23 @@
                 if (!event || permanentlyHeld()) return;
                 if (event.acknowledged && event.op) emit({ relayed: event });
                 else if (event.conflicted) emit(event.op ? { refused: event.op } : {});
+                else if (event.heldChanged) emit({ heldChanged: true });
             });
             if (typeof store.onConflictsChanged === 'function') {
                 stopConflictRelay = store.onConflictsChanged(() => relay.post({ conflicted: true }));
             }
         }
+        const stopHeldRelay = typeof store.onHeldChanged === 'function' ? store.onHeldChanged(() => {
+            emit({ heldChanged: true });
+            if (relay) relay.post({ heldChanged: true });
+        }) : null;
         // Another account signed in here, or this one signed out: nothing
         // more is sent from this page.
         if (deps.session && typeof deps.session.subscribe === 'function') {
             deps.session.subscribe(/** @param {PrksScopeEvent} event */ event => {
-                if (event && event.type === 'epoch') { void wake(); return; }
+                if (event && event.type === 'signed-in' && held === 'signed_out') release();
+                if (event && (event.type === 'epoch' || event.type === 'role' || event.type === 'signed-in')) { void wake(); return; }
+                if (event && event.type === 'signed-out') { hold('signed_out'); return; }
                 if (!event || event.type !== 'retired') return;
                 hold(event.reason === 'logged_out' ? 'logged_out' : 'changed');
             });
@@ -222,6 +229,25 @@
             if (!latest || typeof store.advanceEpoch !== 'function') return;
             const moved = await store.advanceEpoch(latest);
             if (moved > 0) emit({ restored: moved });
+        }
+        /* A Reader sends nothing. What waits leaves the queue until the user,
+         * with a role that can edit, asks to send it. A page in the background
+         * can know an old role, and the queue is shared with every page of the
+         * account, so the server confirms the role first unless `checked`. That
+         * read is for a change that waits: an offline or idle page asks nothing. */
+        async function heldForRole(checked = false) {
+            const reader = () => !!deps.session && typeof deps.session.readOnly === 'function' && deps.session.readOnly();
+            if (!reader()) return false;
+            if (!checked) {
+                if (!deps.online() || !(await store.listOperations()).some(op => op.status !== 'acknowledged')) return true;
+                if (!await sessionAllowsSend()) return true;
+            }
+            if (!reader()) return false;
+            if (typeof store.holdForRole === 'function') {
+                const moved = await store.holdForRole();
+                if (moved > 0) emit({ roleHeld: moved });
+            }
+            return true;
         }
         /** @param {PrksSyncSession} session */
         function retiredReason(session) {
@@ -496,6 +522,7 @@
             if (!recovered) await retireResidue();
             if (owner) await recoverLapsedClaims();
             else await resumeOrphans();
+            if (await heldForRole()) return;
             await repairTerminalConflictDependents();
             let answered = false;
             while (deps.online()) {
@@ -513,6 +540,7 @@
                 // Checked before the claim, so a held row's attempt count
                 // stays where it was.
                 if (!await sessionAllowsSend()) break;
+                if (await heldForRole(true)) break;
                 const priorAttempts = candidate.attempt_count || 0;
                 // The async IndexedDB inventory above may have begun while
                 // online and finished after a disconnection. Do not claim a
@@ -582,6 +610,9 @@
                         // Another epoch: the session names the Library's, and
                         // a newer one sends this row to review on the next pass.
                         if (heldBy === 'epoch' && await epochMoved(op)) continue;
+                        if (heldBy === 'refused' && deps.session) {
+                            if (await deps.session.verify() === 'same' && await heldForRole(true)) break;
+                        }
                         hold(heldBy);
                         break;
                     }
@@ -716,7 +747,7 @@
         }
         return { wake, settled, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
             store, resolveConflict, changed() { emit(); void wake(); },
-            stop() { stopped = true; clearTimeout(timer); clearTimeout(leaseTimer); if (stopConflictRelay) stopConflictRelay(); },
+            stop() { stopped = true; clearTimeout(timer); clearTimeout(leaseTimer); if (stopConflictRelay) stopConflictRelay(); if (stopHeldRelay) stopHeldRelay(); },
             discarded: () => discarded.slice(), held: () => held };
     }
     /* Reachability is OBSERVED, never assumed. The offline runtime starts in a

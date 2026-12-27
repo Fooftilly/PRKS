@@ -95,15 +95,14 @@ DELETE FROM prks.publisher_aliases
 WHERE library_id = %(library_id)s AND publisher_id = %(publisher_id)s
   AND alias_key = prks.identity_key(%(alias)s)
 """
-# SQLite orders by LOWER(), which folds ASCII letters only.
 _PUBLISHERS_SQL: LiteralString = """
 SELECT id, name FROM prks.publishers WHERE library_id = %(library_id)s
-ORDER BY translate(name, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') COLLATE "C",
+ORDER BY name COLLATE prks.name_order,
          id COLLATE "C"
 """
 _ALIASES_SQL: LiteralString = """
 SELECT publisher_id, alias FROM prks.publisher_aliases WHERE library_id = %(library_id)s
-ORDER BY translate(alias, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') COLLATE "C",
+ORDER BY alias COLLATE prks.name_order,
          id COLLATE "C"
 """
 # Works per publisher: a Work's publisher is its primary Manifestation's, and

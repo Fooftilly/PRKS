@@ -10,6 +10,7 @@ const { createFakeIndexedDBFactory } = require('./lib/fake_indexeddb.js');
 const { createPrksOfflineStore } = require('../../frontend/js/offline-store.js');
 const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.js');
 globalThis.prksSyncReconcile = require('../../frontend/js/sync-reconcile.js');
+require('../../frontend/js/name-order.js');
 require('../../frontend/js/work-open-state.js');
 require('../../frontend/js/tag-vocabulary-state.js');
 require('../../frontend/js/person-state.js');

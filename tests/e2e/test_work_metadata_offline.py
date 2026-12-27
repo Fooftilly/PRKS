@@ -474,10 +474,8 @@ class OfflineWorkMetadataTests(unittest.TestCase):
     def filter_recently_added(self, page, query):
         """Type into the tab's local filter and return the matching Work ids."""
         page.locator('#prks-folder-library-files-search').fill(query)
-        # The filter applies after a debounce; it stores the applied query in
-        # the same turn that it renders.
         page.wait_for_function(
-            "q => sessionStorage.getItem('prks-folder-library-files-filter') === q", arg=query)
+            "q => window.__prksFolderDashboardState.recentlyAddedFilterQuery === q", arg=query)
         return page.evaluate("""() => new Promise(requestAnimationFrame).then(() => Array.from(
             document.querySelectorAll('#prks-folder-library-recently-added [data-work-id]')
         ).map(el => el.dataset.workId))""")

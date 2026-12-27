@@ -664,6 +664,8 @@ class ResearchJourneyFailureTests(_JourneyPage):
         other.goto(page.url, wait_until="domcontentloaded")
         other.wait_for_selector(".CodeMirror")
         other.wait_for_function("() => !!prksGetFocusedTabContext().getResource('workNotesObserved')")
+        # A tab that hears of the newer note takes it, so this one must not hear of it.
+        other.route("**/notes-state", lambda route: route.abort())
 
         first = self.linked_note(ann_id, "The first tab's reading.")
         self.mark(page, "first tab")

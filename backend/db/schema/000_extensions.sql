@@ -18,6 +18,10 @@ CREATE EXTENSION unaccent SCHEMA ext;
 -- name ('prks_unaccent_v<N>'), never an edit in place.
 CREATE TEXT SEARCH DICTIONARY prks.search_unaccent (TEMPLATE = ext.unaccent, RULES = 'unaccent');
 
+-- The order of names on a page (§8.2): the root collation of Unicode, with
+-- numbers in names as numbers. frontend/js/name-order.js is the browser's twin.
+CREATE COLLATION prks.name_order (PROVIDER = icu, LOCALE = 'und-u-kn');
+
 -- Identity key (§8.1, PG9): when two names are "the same name".
 --   identity_key(s) = casefold(collapse_whitespace(trim(NFC(s))))
 -- Whitespace is the explicit set Python's str.split() splits on (Unicode

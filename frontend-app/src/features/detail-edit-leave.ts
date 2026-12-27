@@ -5,7 +5,7 @@ import type { LeaveAssessResult, LeaveProbe } from '../lifecycle/tab-leave'
 interface EditOwner {
   tabId?: string
   destroyed?: boolean
-  ui?: { argumentEditing?: boolean; personGroupEditing?: boolean }
+  ui?: { argumentEditing?: boolean; personGroupEditing?: boolean; folderEditing?: boolean }
 }
 
 export const detailEditOwnerKey: InjectionKey<EditOwner> = Symbol('detail-edit-owner')
@@ -32,7 +32,7 @@ async function discardConfirmed(owner: object, editor: Editor): Promise<boolean>
 /** Only the mounted editor in the departing pane may prompt. Read its live
  * fields again when leaving, including changes made by the group picker. */
 export function useDetailEditLeave(
-  field: 'argumentEditing' | 'personGroupEditing',
+  field: 'argumentEditing' | 'personGroupEditing' | 'folderEditing',
   changed: () => boolean,
   message: () => string,
 ): DetailEditLeave {

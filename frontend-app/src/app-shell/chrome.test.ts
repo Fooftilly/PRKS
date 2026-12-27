@@ -679,6 +679,20 @@ describe('app chrome presentation', () => {
     await nextTick()
     expect(indicator?.hidden).toBe(true)
 
+    const asked = vi.fn()
+    window.prksOpenSignIn = asked
+    classicWindow.prksNoteShellChrome?.({ signedOut: true })
+    await nextTick()
+    expect(document.querySelector('#prks-signed-out [role="status"]')?.textContent).toBe('Signed out')
+    await click('#prks-signed-out button')
+    expect(asked).toHaveBeenCalledOnce()
+    classicWindow.prksNoteShellChrome?.({ connectivity: 'offline' })
+    await nextTick()
+    expect(document.getElementById('prks-signed-out')).toBeNull()
+    classicWindow.prksNoteShellChrome?.({ connectivity: 'online', signedOut: false })
+    await nextTick()
+    expect(document.getElementById('prks-signed-out')).toBeNull()
+
     const notices = () => Array.from(document.querySelectorAll<HTMLElement>('[data-prks-missing-feature]'))
     expect(notices()).toEqual([])
     classicWindow.prksNoteShellChrome?.({ missingFeatures: ['indexeddb', 'service-worker'] })

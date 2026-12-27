@@ -10,6 +10,8 @@ import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksWorkBrowseHeader from '../../components/PrksWorkBrowseHeader.vue'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
+import PrksWorkList from '../../components/PrksWorkList.vue'
+import { useWorkSort } from '../../components/work-sort'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksState from '../../components/PrksState.vue'
 import { workStatusLabel } from '../../domain/labels'
@@ -17,7 +19,7 @@ import { isWorkStatus, progressNavigationOrder, type WorkStatus } from '../../do
 import { formatters, t } from '../../i18n'
 import { progressCanonicalHash } from './status'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
-import { workCardCollectionFingerprint, workCardMatchesFilter, workCardThumbOptions } from '../../components/work-card'
+import { workCardCollectionFingerprint, workCardId, workCardMatchesFilter, workCardThumbOptions } from '../../components/work-card'
 import { nameFilterKey } from '../name-filter'
 import { progressCardSubtitle, progressFileCountLabel, progressPageTitle, progressVisibleRows } from './rows'
 import type { ProgressSnapshot } from './state'
@@ -29,12 +31,12 @@ const props = defineProps<{
 const status = computed(() => props.snapshot.status)
 const offlineCached = computed(() => props.snapshot.offlineCached === true)
 const visible = computed(() => progressVisibleRows(props.snapshot.rows, status.value))
+const sorted = useWorkSort('progress', visible)
 const title = computed(() => progressPageTitle(status.value))
 const countLabel = computed(() => progressFileCountLabel(visible.value.length))
 const filterId = `progress-filter-${++progressFilterSequence}`
 const filter = ref('')
 watch(status, () => { filter.value = '' })
-// As in Folder detail, keep selection-owned cards mounted. Select all skips hidden cards.
 const matching = computed(() => {
   const needle = nameFilterKey(filter.value)
   if (!needle) return null
@@ -71,9 +73,11 @@ useWorkCardCollection(collectionEl, {
   <PrksWorkBrowseHeader
     data-prks-progress-view
     mode-id="prks-work-browse-mode-progress"
+    sort-list="progress"
+    :count="visible.length"
     :generation="snapshot.generation"
   >
-    <h2 class="prks-page-title">{{ title }}</h2>
+    <h1 class="prks-page-title">{{ title }}</h1>
     <PrksScopeLine v-if="matching" :shown="matching.size" :total="visible.length" :filter="filter" />
     <PrksScopeLine v-else :text="countLabel" />
   </PrksWorkBrowseHeader>
@@ -108,13 +112,9 @@ useWorkCardCollection(collectionEl, {
     {{ t('folders.recent.noMatch') }}
   </PrksInlineMessage>
   <div v-if="visible.length" ref="collectionEl" :class="collectionClass">
-    <PrksWorkCard
-      v-for="work in visible"
-      v-show="!matching || matching.has(work)"
-      :key="String(work.id ?? '')"
-      :work="work"
-      :options="workCardThumbOptions(offlineCached, { subtitle: progressCardSubtitle(work) })"
-    />
+    <PrksWorkList v-slot="{ row: work }" :rows="sorted" :matching="matching" :scope="`${status} ${filter}`" :row-key="workCardId" :suppress-thumbs="offlineCached">
+      <PrksWorkCard :work="work" :options="workCardThumbOptions(offlineCached, { subtitle: progressCardSubtitle(work) })" />
+    </PrksWorkList>
   </div>
   <PrksState v-else kind="empty" :heading="t('progress.empty')" />
 </template>

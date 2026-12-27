@@ -57,16 +57,23 @@ def browse_catalog(db: Database, ctx: RequestContext) -> List[dict]:
     return [projection.work_browse(core, extra=("publisher",)) for core in cores]
 
 
+def browse_named(db: Database, ctx: RequestContext, work_ids: List[str]) -> List[dict]:
+    """The browse rows of the named Works that this Library has."""
+    cores = library_query(db, ctx, lambda scope: queries.works_by_ids(scope, work_ids))
+    return [projection.work_browse(cores[work_id], extra=("publisher",))
+            for work_id in dict.fromkeys(work_ids) if work_id in cores]
+
+
 def recent_browse(db: Database, ctx: RequestContext, limit: int = RECENT_LIMIT) -> List[dict]:
     """``GET /api/recent``: the most recently opened Works."""
     cores = library_query(db, ctx, lambda scope: queries.works_by_opened(scope, limit))
-    return [projection.work_browse(core, excerpt=False, extra=("last_opened_at",)) for core in cores]
+    return [projection.work_browse(core, excerpt=False) for core in cores]
 
 
 def recently_added_browse(db: Database, ctx: RequestContext, limit: int = RECENTLY_ADDED_LIMIT) -> List[dict]:
     """``GET /api/recently-added``: the most recently created Works."""
     cores = library_query(db, ctx, lambda scope: queries.works_by_created(scope, limit))
-    return [projection.work_browse(core, excerpt=False, extra=("created_at", "publisher", "folder_id"))
+    return [projection.work_browse(core, excerpt=False, extra=("publisher", "folder_id"))
             for core in cores]
 
 

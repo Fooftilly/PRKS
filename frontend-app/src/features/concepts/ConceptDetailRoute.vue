@@ -2,9 +2,8 @@
 import { t } from '../../i18n'
 import { computed, inject, ref, watch } from 'vue'
 import ProjectReferencesSection from '../projects/ProjectReferencesSection.vue'
+import PrksPageState from '../../components/PrksPageState.vue'
 import PrksButton from '../../components/PrksButton.vue'
-import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
-import PrksLinkButton from '../../components/PrksLinkButton.vue'
 import PrksResearchRow from '../../components/PrksResearchRow.vue'
 import PrksResearchSectionHead from '../../components/PrksResearchSectionHead.vue'
 import { conceptIntentsKey } from './intents'
@@ -86,28 +85,20 @@ watch(
 
 <template>
   <div ref="rootEl" data-prks-concept-detail-view>
-    <template v-if="availability === 'unavailable'">
-      <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">{{ t('concepts.detail.unavailable') }}</h2>
-      </div>
-      <PrksInlineMessage data-prks-role="offline-unavailable">
-        {{ t('common.offline.itemUnavailable') }}
-      </PrksInlineMessage>
-    </template>
-    <template v-else-if="availability === 'not-found' || !concept">
-      <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">{{ t('concepts.detail.notFound') }}</h2>
-      </div>
-      <p class="meta-row">
-        <PrksLinkButton href="#/concepts">{{ t('concepts.detail.back') }}</PrksLinkButton>
-      </p>
-    </template>
+    <PrksPageState v-if="availability === 'unavailable'" kind="unsaved" :reason="t('concepts.detail.unavailable')" />
+    <PrksPageState
+      v-else-if="availability === 'not-found' || !concept"
+      kind="missing"
+      :reason="t('concepts.detail.notFound')"
+      record="concept"
+      :list="{ label: t('routes.concepts.title'), href: '#/concepts' }"
+    />
     <template v-else-if="ready && concept">
       <div class="prks-page-header page-header prks-record-header">
         <div class="page-header__title-row prks-record-header__title-row">
           <div>
             <p class="saved-view-detail__kicker">{{ t('common.kind.concept') }}</p>
-            <h2 class="prks-page-title">{{ concept.name || t('common.kind.concept') }}</h2>
+            <h1 class="prks-page-title">{{ concept.name || t('common.kind.concept') }}</h1>
             <div v-if="concept.parents.length || mentionCount" class="prks-rel-summary concept-jumps">
               <PrksButton v-if="concept.parents.length" icon="network" size="sm" variant="ghost" @click="jumpTo('parents')">
                 {{ t('concepts.detail.parentCount', { count: concept.parents.length }) }}
@@ -271,8 +262,8 @@ watch(
   align-items: center;
   gap: var(--space-xs);
 }
-.research-entity :deep(h3) { scroll-margin-top: 7rem; }
-.research-entity :deep(h3:focus-visible) {
+.research-entity :deep(h2) { scroll-margin-top: 7rem; }
+.research-entity :deep(h2:focus-visible) {
   outline: 2px solid var(--focus-ring);
   outline-offset: -1px;
 }

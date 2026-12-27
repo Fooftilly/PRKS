@@ -2223,6 +2223,7 @@ function renderPrksPrivateNotesCard(entityType, entityId, initialText) {
                 rows="4"
                 maxlength="8000"
                 spellcheck="true"
+                ${typeof prksLibraryReadOnly === 'function' && prksLibraryReadOnly() ? 'readonly' : ''}
                 data-prks-notes-entity="${escapeHtml(entityType)}"
                 data-prks-notes-id="${escapeHtml(String(entityId))}"
                 data-i18n-attr="placeholder:work.surface.remindersPlaceholder"
@@ -2388,6 +2389,19 @@ function prksPrivateNoteUnsaved(session) {
 function prksWorkPrivateNoteUnsaved(session) {
     return prksPrivateNoteUnsaved(session);
 }
+
+/** Reminders text of every open pane that no queued row holds, for an entity the pane left too. */
+window.prksUnsavedReminders = () => {
+    const texts = [];
+    window.prksForEachLiveTabContext?.((ctx) => {
+        for (const family of Object.values(PRKS_PRIVATE_NOTE_FAMILIES)) {
+            const session = ctx.ui?.[family.sessionSlot];
+            if (prksPrivateNoteUnsaved(session)) texts.push(String(session.text || ''));
+            texts.push(...Object.values(ctx.ui?.[family.holdsSlot] || {}));
+        }
+    });
+    return texts;
+};
 
 function prksRememberUnsavedPrivateNote(family, ctx, session) {
     if (!ctx || !ctx.ui || !prksPrivateNoteUnsaved(session)) return;
@@ -2830,23 +2844,92 @@ function prksWatchWorkPrivateDiscards() {
     prksWorkPrivateDiscardStops = stops;
 }
 
+/** Ends the pane's session when it holds exactly `text`, with no unsaved change; false when it holds more. */
+function prksRetireCleanPrivateNote(family, ctx, id, text) {
+    const session = ctx.ui[family.sessionSlot];
+    if (!session || String(session.entityId) !== id || session.retired) return true;
+    if (prksPrivateNoteUnsaved(session) || session.text !== text) return false;
+    session.retired = true;
+    /* Its last save proves no base for the next edit. */
+    session.settledBase = null;
+    session.settledOpId = null;
+    session.handoffBase = null;
+    session.handoffText = null;
+    const drop = prksPrivateNoteRecoveryHook(family, 'drop');
+    if (drop) drop(session);
+    return true;
+}
+
+/** Another window or device saved these Reminders: a field without own changes takes that text. */
+/** Lets `use` ask how far below the top of the field a line starts, for any text at the field's width. */
+function prksWithReminderLineTops(field, use) {
+    const copy = field.cloneNode(false);
+    copy.removeAttribute('id');
+    copy.classList.add('prks-private-notes-input--measure');
+    copy.style.setProperty('--measure-width', field.offsetWidth + 'px');
+    field.after(copy);
+    const height = text => { copy.value = text; return copy.scrollHeight; };
+    const empty = height('');
+    try { return use((text, at) => height(text.slice(0, at)) - empty); } finally { copy.remove(); }
+}
+
+/** The scroll position that keeps the line at the top of the field there after `changes`. */
+function prksReminderScrollAfter(field, before, changes, top) {
+    if (!top) return 0;
+    return prksWithReminderLineTops(field, lineTop => {
+        const starts = [0];
+        for (let at = before.indexOf('\n'); at !== -1; at = before.indexOf('\n', at + 1)) starts.push(at + 1);
+        let low = 0;
+        for (let high = starts.length - 1; low < high;) {
+            const middle = Math.ceil((low + high) / 2);
+            if (lineTop(before, starts[middle]) <= top) low = middle;
+            else high = middle - 1;
+        }
+        const line = starts[low];
+        return lineTop(field.value, window.prksNoteSave.placeAfter(changes, line)) + top - lineTop(before, line);
+    });
+}
+
+function prksTakeNewerReminders(ctx, workId, base) {
+    const family = PRKS_PRIVATE_NOTE_FAMILIES.work;
+    const editor = ctx.getResource('privateNotesEditor');
+    if (editor && (editor.dirty || editor.textarea.value !== base.value)) return;
+    if (!ctx.ui || !prksRetireCleanPrivateNote(family, ctx, workId, base.value)) return;
+    prksAdoptServerWorkNote(ctx, workId, 'work-private-note', base.value, {
+        accept: function () {
+            return (!editor || !editor.dirty) && prksPendingWorkNoteRows(workId, 'work-private-note').length === 0;
+        },
+        applied: function () {
+            const live = ctx.getResource('privateNotesEditor');
+            if (!live) return;
+            const field = live.textarea;
+            const before = field.value;
+            const start = field.selectionStart;
+            const end = field.selectionEnd;
+            const top = field.scrollTop;
+            prksRepaintCleanPrivateNotes(family, ctx, workId);
+            if (field.value === before) return;
+            const changes = window.prksNoteSave.textChanges(before, field.value);
+            // Safari moves the focus to a field whose selection is set.
+            if (document.activeElement === field) {
+                field.setSelectionRange(window.prksNoteSave.placeAfter(changes, start), window.prksNoteSave.placeAfter(changes, end));
+            }
+            field.scrollTop = prksReminderScrollAfter(field, before, changes, top);
+            prksPrivateNotesSetStatus(live, 'notes.reminders.updated');
+            ctx.setTimer('remindersUpdatedStatus', setTimeout(function () {
+                if (prksPrivateNotesShownStatus(live) === 'notes.reminders.updated') prksPrivateNotesSetStatus(live, '');
+            }, 4000));
+        },
+    });
+}
+window.prksTakeNewerReminders = prksTakeNewerReminders;
+
 /** Returns true while this pane shows the Work and its field may still take the server note. */
 function prksAdoptWorkPrivateNoteAfterDiscard(ctx, id, text, dueKey) {
     const family = PRKS_PRIVATE_NOTE_FAMILIES.work;
     const work = ctx && ctx.getEntity ? ctx.getEntity('work') : null;
     if (!work || String(work.id) !== id || !ctx.ui) return false;
-    const session = ctx.ui[family.sessionSlot];
-    if (session && String(session.entityId) === id && !session.retired) {
-        if (prksPrivateNoteUnsaved(session) || session.text !== text) return false;
-        session.retired = true;
-        /* The discarded save proves no base for the next edit. */
-        session.settledBase = null;
-        session.settledOpId = null;
-        session.handoffBase = null;
-        session.handoffText = null;
-        const drop = prksPrivateNoteRecoveryHook(family, 'drop');
-        if (drop) drop(session);
-    }
+    if (!prksRetireCleanPrivateNote(family, ctx, id, text)) return false;
     prksAdoptServerWorkNote(ctx, id, 'work-private-note', text, {
         accept: function () { return prksPendingWorkNoteRows(id, 'work-private-note').length === 0; },
         applied: function () {
@@ -3834,7 +3917,6 @@ if (typeof prksOfflineRuntimeSubscribe === 'function') {
         prksForEachLiveTabContext(function (ctx) {
             const editor = ctx && ctx.getResource ? ctx.getResource('privateNotesEditor') : null;
             if (!editor || !editor.textarea) return;
-            editor.textarea.readOnly = false;
             if (editor.dirty) void prksEnqueuePrivateNotesSave(editor);
         });
     });
@@ -4925,17 +5007,20 @@ async function prksSetWorkDetailsMode(mode, focusTarget) {
     if (!focusTarget) return;
     // Let the active panel mount its Vue controls before transferring focus.
     requestAnimationFrame(() => {
-        if (ownerCtx.destroyed || !prksOwnerTabIsFocused(ownerCtx) || ownerCtx.ui.workDetailsMode !== next ||
-            ownerCtx.getEntity('work')?.id !== work.id) return;
         const panel = document.getElementById('panel-content');
-        if (!panel || (document.activeElement && document.activeElement !== document.body && !panel.contains(document.activeElement))) return;
-        const target = focusTarget === 'status'
+        const wanted = () => !ownerCtx.destroyed && prksOwnerTabIsFocused(ownerCtx) &&
+            ownerCtx.ui.workDetailsMode === next && ownerCtx.getEntity('work')?.id === work.id;
+        const targetOf = () => focusTarget === 'status'
             ? panel.querySelector('[data-prks-role="work-status-editor"] [aria-checked="true"]:enabled') ||
                 panel.querySelector('[data-prks-role="work-status-editor"]')
             : focusTarget === 'tags' ? panel.querySelector('#work-tag-search')
             : focusTarget === 'people' ? panel.querySelector('.work-link-person-btn')
             : focusTarget === 'back-tags' ? panel.querySelector('[data-work-focus="tags"]')
             : panel.querySelector('[data-work-focus="people"]');
+        if (!panel || !wanted()) return;
+        const active = document.activeElement;
+        if (active && active !== document.body && !panel.contains(active)) return;
+        const target = targetOf();
         if (!target) return;
         target.scrollIntoView({ block: 'nearest' });
         if (!target.disabled) {
@@ -4943,19 +5028,34 @@ async function prksSetWorkDetailsMode(mode, focusTarget) {
             return;
         }
 
-        // People and tags need their revision before accepting input. Wait
-        // on the same card and stop if the user tabs away or closes it.
-        const card = target.closest('.doc-meta-card');
+        // People and tags need their revision before accepting input. Wait on
+        // their card, also when the panel is painted again in the meantime, and
+        // stop if the user tabs away or closes it.
+        let card = null;
+        const waitOnCard = control => {
+            card = control.closest('.doc-meta-card');
+            if (!card) return;
+            card.tabIndex = -1;
+            card.focus({ preventScroll: true });
+        };
+        waitOnCard(target);
         if (!card) return;
-        card.tabIndex = -1;
-        card.focus({ preventScroll: true });
         const ready = new MutationObserver(() => {
-            if (target.disabled) return;
+            const repainted = !card.isConnected && document.activeElement === document.body;
+            if (!wanted() || (document.activeElement !== card && !repainted)) {
+                ready.disconnect();
+                return;
+            }
+            const control = targetOf();
+            if (!control) return;
+            if (control.disabled) {
+                if (repainted) waitOnCard(control);
+                return;
+            }
             ready.disconnect();
-            if (document.activeElement === card && prksOwnerTabIsFocused(ownerCtx)) target.focus();
+            control.focus();
         });
-        ready.observe(target, { attributes: true, attributeFilter: ['disabled'] });
-        card.addEventListener('blur', () => ready.disconnect(), { once: true });
+        ready.observe(panel, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
     });
 }
 window.prksSetWorkDetailsMode = prksSetWorkDetailsMode;
@@ -5049,7 +5149,7 @@ function prksWorkCardSummaryForRoleIntent(work, workId) {
     const fields = ['id', 'title', 'doc_type', 'status', 'year', 'published_date',
         'author_text', 'file_path', 'source_kind', 'source_url', 'thumb_url',
         'thumb_page', 'linked_authors', 'primary_author', 'primary_editor',
-        'linked_people', 'folder_id'];
+        'linked_people', 'folder_id', 'created_at', 'last_opened_at'];
     const out = {};
     fields.forEach((key) => {
         if (Object.prototype.hasOwnProperty.call(work, key)) out[key] = work[key];
@@ -5445,6 +5545,7 @@ function renderFolderDetailsPanel(folder) {
     if (!folder) return `<p class="meta-row">${escapeHtml(prksI18n.t('folders.panel.notFound'))}</p>`;
     const desc = (folder.description || '').trim() || prksI18n.t('folders.panel.noDescription');
     const parentEditing =
+        !(typeof prksLibraryReadOnly === 'function' && prksLibraryReadOnly()) &&
         window.__prksFolderParentEdit &&
         typeof window.__prksFolderParentEdit === 'object' &&
         window.__prksFolderParentEdit[String(folder.id)] === true;
@@ -6801,7 +6902,7 @@ function prksShowInlineComboboxResults(input, results) {
     if (input && typeof input.scrollIntoView === 'function') {
         window.setTimeout(() => {
             try {
-                input.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+                input.scrollIntoView({ block: 'nearest', behavior: window.prksAnimationsReduced?.() ? 'auto' : 'smooth' });
             } catch (_e) {
                 input.scrollIntoView({ block: 'nearest' });
             }

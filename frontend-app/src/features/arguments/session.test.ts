@@ -225,7 +225,7 @@ describe('Arguments route bridge', () => {
       generation: 2,
     })
     expect(el.querySelector('[data-prks-role="offline-unavailable"]')).not.toBeNull()
-    expect(el.textContent).toContain('This list has not been cached on this device.')
+    expect(el.textContent).toContain('We will load Arguments & Stances as soon as the connection is back.')
     expect(el.textContent).not.toContain('Alienation')
     expect(el.querySelector('#prks-argument-new')).toBeNull()
 
@@ -327,7 +327,7 @@ describe('Arguments route bridge', () => {
       generation: 3,
     })
     expect(el.textContent).toContain('Argument or Stance not available offline')
-    expect(el.textContent).toContain('This item is not available offline.')
+    expect(el.textContent).toContain('This page was not opened on this device before')
     expect(el.textContent).not.toContain('Pending rename')
   })
 

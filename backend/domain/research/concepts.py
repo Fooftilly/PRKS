@@ -79,16 +79,8 @@ _HIERARCHY_LOCK_SQL: LiteralString = (
 _KEYS_LOCK_SQL: LiteralString = (
     "SELECT pg_advisory_xact_lock(hashtextextended('prks.concept_keys:' || %(library_id)s, 0))"
 )
-# SQLite's LOWER() folds ASCII letters only; an ASCII-only translate() under
-# COLLATE "C" is the same order.
-_NAME_ORDER: LiteralString = (
-    "translate(c.name, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') COLLATE \"C\","
-    " c.id COLLATE \"C\""
-)
-_ALIAS_ORDER: LiteralString = (
-    "translate(a.alias, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') COLLATE \"C\","
-    " a.alias COLLATE \"C\""
-)
+_NAME_ORDER: LiteralString = 'c.name COLLATE prks.name_order, c.id COLLATE "C"'
+_ALIAS_ORDER: LiteralString = 'a.alias COLLATE prks.name_order'
 _COLUMNS: LiteralString = """
 c.id, c.name, c.description,
 to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS created_at,

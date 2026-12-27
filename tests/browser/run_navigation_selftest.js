@@ -140,7 +140,7 @@ function installDom() {
     const progress = makeDisclosureFixture('progress', 'prks-nav-progress-children', false);
     const disclosures = { people: people, progress: progress };
 
-    const main = { id: 'main-content', scrollTop: 0 };
+    const main = Object.assign(new EventTarget(), { id: 'main-content', scrollTop: 0 });
     const app = makeDisclosureEl({ id: 'app-container' }, '');
     const body = makeDisclosureEl({}, '');
     const all = links.slice();

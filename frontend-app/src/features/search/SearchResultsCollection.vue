@@ -7,8 +7,10 @@ import { useCollectionFilter } from '../../components/use-collection-filter'
 import type { KeptFilter } from '../../route-surface/kept-filter'
 import PrksState from '../../components/PrksState.vue'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
+import PrksWorkList from '../../components/PrksWorkList.vue'
+import { useWorkSort } from '../../components/work-sort'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
-import { workCardCollectionFingerprint } from '../../components/work-card'
+import { workCardCollectionFingerprint, workCardId } from '../../components/work-card'
 import { t } from '../../i18n'
 import FolderSubfolders from '../folder-detail/FolderSubfolders.vue'
 import { searchResultSubtitle } from './search-result-subtitle'
@@ -17,6 +19,7 @@ import type { SearchResultsProjection } from './types'
 const props = defineProps<{
   projection: SearchResultsProjection
   filterScope?: string
+  sortList: 'search' | 'savedView'
   kept?: KeptFilter
   retrying?: boolean
 }>()
@@ -24,6 +27,7 @@ defineEmits<{ retry: [] }>()
 
 const collectionEl = ref<HTMLElement | null>(null)
 const rows = computed(() => props.projection.rows)
+const sorted = useWorkSort(props.sortList, rows)
 const { query, matching } = useCollectionFilter(rows, () => props.filterScope, props.kept)
 const collectionClass = computed(() => {
   void props.projection.generation
@@ -49,7 +53,7 @@ useWorkCardCollection(collectionEl, {
   </PrksState>
   <template v-if="projection.folders.length">
     <FolderSubfolders :children="projection.folders" :heading="t('search.folders')" />
-    <div class="prks-page-header page-header"><h3>{{ t('folders.detail.files') }}</h3></div>
+    <div class="prks-page-header page-header"><h2>{{ t('folders.detail.files') }}</h2></div>
   </template>
   <PrksCollectionFilter
     v-if="filterScope && !projection.failure"
@@ -59,14 +63,12 @@ useWorkCardCollection(collectionEl, {
     :shown="matching?.size"
   />
   <div ref="collectionEl" :class="collectionClass" data-prks-search-results>
-    <PrksInlineMessage v-if="!rows.length && !projection.failure">{{ projection.emptyMessage() }}</PrksInlineMessage>
-    <PrksWorkCard
-      v-for="work in rows"
-      v-show="!matching || matching.has(work)"
-      :key="String(work.id ?? '')"
-      :work="work"
-      :options="{ subtitle: searchResultSubtitle(work) }"
-    />
+    <slot v-if="!rows.length && !projection.failure" name="empty">
+      <PrksInlineMessage>{{ projection.emptyMessage() }}</PrksInlineMessage>
+    </slot>
+    <PrksWorkList v-slot="{ row: work }" :rows="sorted" :matching="matching" :scope="query" :row-key="workCardId">
+      <PrksWorkCard :work="work" :options="{ subtitle: searchResultSubtitle(work) }" />
+    </PrksWorkList>
   </div>
 </template>
 

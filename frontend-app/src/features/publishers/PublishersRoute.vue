@@ -7,9 +7,11 @@ import DirectoryAliasNames from '../DirectoryAliasNames.vue'
 import PrksField from '../../components/PrksField.vue'
 import PrksIconButton from '../../components/PrksIconButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
+import PrksPageState from '../../components/PrksPageState.vue'
 import PrksState from '../../components/PrksState.vue'
 import { formatters, NO_TEXT, t, type LiveText } from '../../i18n'
 import { usePendingAction } from '../../route-surface/pending-action'
+import { readOnly } from '../library-role/role'
 import { registerPublishersAliasCloser } from './closers'
 import type { PublishersIntents } from './intents'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
@@ -246,7 +248,7 @@ onUnmounted(() => {
   <div ref="rootEl" class="tags-page publishers-page" data-prks-publishers-page>
     <div class="prks-page-header page-header publishers-page__header">
       <div class="page-header__title-row">
-        <h2 class="prks-page-title"><PrksIcon name="building-2" size="nav" />{{ t('publishers.title') }}</h2>
+        <h1 class="prks-page-title"><PrksIcon name="building-2" size="nav" />{{ t('publishers.title') }}</h1>
         <DirectoryAliasScope v-if="loaded"
           v-model="aliasesOnly"
           :available="!!aliased.length"
@@ -304,12 +306,18 @@ onUnmounted(() => {
       {{ refreshError }}
     </PrksInlineMessage>
     <PrksState v-if="loading" kind="loading" :message="t('publishers.loading')" data-publishers-loading />
-    <PrksState v-else-if="loadError" kind="error" :message="loadError" data-publishers-load-error>
-      <PrksButton variant="secondary" size="sm" @click="retry">{{ t('publishers.tryAgain') }}</PrksButton>
-    </PrksState>
+    <PrksPageState
+      v-else-if="loadError"
+      kind="failed"
+      level="h2"
+      :reason="loadError"
+      :page="t('routes.publishers.title')"
+      :on-retry="retry"
+      data-publishers-load-error
+    />
     <div v-if="loaded" id="publishers-page-cloud" class="publishers-page__list">
       <p v-if="!rows.length" class="tags-page__empty publishers-page__empty">
-        {{ t('publishers.empty') }}
+        {{ t(readOnly ? 'libraryRole.noPublishers' : 'publishers.empty') }}
       </p>
       <p v-else-if="!results.matches.length" class="publishers-page__empty">{{ aliasesOnly ? t('aliases.noMatches') : t('publishers.noMatches') }}</p>
       <div
@@ -366,7 +374,7 @@ onUnmounted(() => {
         tabindex="-1"
       >
         <div class="modal-header">
-          <h3 id="publishers-page-alias-heading">{{ t('publishers.editTitle') }}</h3>
+          <h2 id="publishers-page-alias-heading">{{ t('publishers.editTitle') }}</h2>
           <PrksIconButton
             id="publishers-page-alias-modal-close"
             class="close-btn"

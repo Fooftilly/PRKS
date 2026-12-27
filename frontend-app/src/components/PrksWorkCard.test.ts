@@ -116,7 +116,7 @@ describe('PrksWorkCard', () => {
   it('omits context, hides the type badge, and uses an empty offline thumb', () => {
     const wrapper = mount(PrksWorkCard, {
       props: {
-        work: { id: 'W-2', title: 'No Subtitle', year: '2001', doc_type: 'article' },
+        work: { id: 'W-2', title: 'No Subtitle', year: '2001', doc_type: 'article', file_path: '/api/assets/A-1' },
         options: { hideDocTypeBadge: true, suppressThumbnail: true },
       },
     })
@@ -124,6 +124,18 @@ describe('PrksWorkCard', () => {
     expect(wrapper.get('.work-card__thumb').classes()).toContain('work-card__thumb--empty')
     expect(wrapper.get('.work-card__thumb').attributes('title')).toBe('Preview not available offline')
     expect(wrapper.html()).not.toContain('/thumbnail')
+    expect(wrapper.get('.work-card__thumb').attributes('data-cover-label')).toBeUndefined()
+  })
+
+  it('names an entry without a file, online and offline', () => {
+    for (const suppressThumbnail of [false, true]) {
+      const wrapper = mount(PrksWorkCard, {
+        props: { work: { id: 'W-3', title: 'Citation' }, options: { suppressThumbnail } },
+      })
+      const cover = wrapper.get('.work-card__thumb').attributes()
+      expect(cover['data-cover-label']).toBe('No PDF')
+      expect(cover.title).toBe('No PDF')
+    }
   })
 
   it('keeps video thumbs off the markup URL and empty video slots source-aware', () => {

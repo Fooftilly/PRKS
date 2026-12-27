@@ -59,7 +59,7 @@ describe('ProgressView', () => {
     expect(el.querySelector('nav a[href$="In%20Progress"]')?.getAttribute('aria-label')).toBe('In Progress · 0 files')
   })
 
-  it('narrows the active status in place without replacing selected cards or changing status totals', async () => {
+  it('narrows the active status in place without changing status totals', async () => {
     installBrowseChrome()
     const el = host()
     const pane = owner()
@@ -77,9 +77,9 @@ describe('ProgressView', () => {
       input.dispatchEvent(new Event('input'))
       await nextTick()
     }
-    const first = el.querySelector<HTMLElement>('[data-work-id="a"]')!
+    const shown = () => [...el.querySelectorAll<HTMLElement>('[data-work-id]')].map((card) => card.dataset.workId).join()
     await apply(' KOVAC ')
-    expect(first.style.display).toBe('none')
+    expect(shown()).toBe('b')
     expect(el.querySelector('.progress-nav [aria-current] .progress-nav__count')?.textContent).toBe('2')
     expect(el.querySelector('.prks-scope-line')?.textContent).toContain('1 of 2')
     await apply('Study')
@@ -87,13 +87,12 @@ describe('ProgressView', () => {
     expect(el.textContent).not.toContain('No files with this progress')
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     await nextTick()
-    expect(el.querySelector('[data-work-id="a"]')).toBe(first)
-    expect(first.style.display).toBe('')
+    expect(shown()).toBe('a,b')
     await apply('Shore')
     show('Planned', 2)
     await nextTick()
     expect(el.querySelector('input[type=search]')).toBeNull()
-    expect(el.querySelector<HTMLElement>('[data-work-id="c"]')?.style.display).toBe('')
+    expect(shown()).toBe('c')
   })
 
   it('folds the filter the same way as every other name filter', async () => {
@@ -108,8 +107,7 @@ describe('ProgressView', () => {
     input.value = 'STRASSE'
     input.dispatchEvent(new Event('input'))
     await nextTick()
-    expect(el.querySelector<HTMLElement>('[data-work-id="a"]')!.style.display).toBe('')
-    expect(el.querySelector<HTMLElement>('[data-work-id="b"]')!.style.display).toBe('none')
+    expect([...el.querySelectorAll<HTMLElement>('[data-work-id]')].map((card) => card.dataset.workId)).toEqual(['a'])
   })
 
   it('renders each status, alphabetical cards, the file count, and the empty state', async () => {

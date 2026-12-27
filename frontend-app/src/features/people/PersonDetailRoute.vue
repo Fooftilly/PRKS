@@ -6,6 +6,7 @@ let fileFilterSequence = 0
 <script setup lang="ts">
 import { t, type LiveText } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
+import PrksPageState from '../../components/PrksPageState.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import { revealAboveStickyActions } from '../../components/stickyActions'
 import { roleLabel } from '../../domain/labels'
@@ -20,6 +21,9 @@ import { nameFilterKey } from '../name-filter'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
+import PrksWorkList from '../../components/PrksWorkList.vue'
+import PrksWorkSort from '../../components/PrksWorkSort.vue'
+import { useWorkSort } from '../../components/work-sort'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
 import {
   workCardCollectionFingerprint,
@@ -327,8 +331,14 @@ function personWorkAsCard(work: PersonWorkItem): PrksWorkCardWork {
     source_url: work.sourceUrl,
     provider: work.provider,
     provider_id: work.providerId,
+    created_at: work.createdAt,
+    last_opened_at: work.lastOpenedAt,
+    linked_people: work.linkedPeople,
   }
 }
+
+const personWorkKey = (work: PersonWorkItem): string => `${work.id}:${work.roleType}:${work.orderIndex}`
+const sortedWorks = useWorkSort('person', computed(() => person.value?.works ?? []), personWorkAsCard)
 
 useWorkCardCollection(worksHost, {
   initWhen: () => !props.projection.offlineCached,
@@ -341,20 +351,17 @@ useWorkCardCollection(worksHost, {
 
 <template>
   <div ref="rootEl" data-prks-person-detail-view>
-    <template v-if="unavailable">
-      <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">{{ t('people.detail.unavailable') }}</h2>
-      </div>
-      <PrksInlineMessage data-prks-role="offline-unavailable">{{ t('common.offline.itemUnavailable') }}</PrksInlineMessage>
-    </template>
-    <template v-else-if="notFound">
-      <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">{{ t('people.detail.notFound') }}</h2>
-      </div>
-    </template>
+    <PrksPageState v-if="unavailable" kind="unsaved" :reason="t('people.detail.unavailable')" />
+    <PrksPageState
+      v-else-if="notFound"
+      kind="missing"
+      :reason="t('people.detail.notFound')"
+      record="person"
+      :list="{ label: t('routes.people.title'), href: '#/people' }"
+    />
     <template v-else-if="person">
       <div class="prks-page-header page-header page-header--split">
-        <h2 class="prks-page-title">{{ displayName }}</h2>
+        <h1 class="prks-page-title">{{ displayName }}</h1>
         <PrksButton
           v-if="!showForm && person.works.length"
           icon="files"
@@ -366,11 +373,11 @@ useWorkCardCollection(worksHost, {
       </div>
       <div v-if="showForm" ref="editorEl" class="doc-meta-card person-panel-edit" :data-person-edit-id="person.id" @focusin="revealAboveStickyActions">
         <div class="card-heading-row card-heading-row--wrap">
-          <h3>{{ t('people.detail.editProfile') }}</h3>
+          <h2>{{ t('people.detail.editProfile') }}</h2>
         </div>
         <div class="form-pane person-edit-form">
           <section class="person-edit-section" aria-labelledby="person-edit-identity-heading">
-            <h4 id="person-edit-identity-heading">{{ t('people.detail.identity') }}</h4>
+            <h3 id="person-edit-identity-heading">{{ t('people.detail.identity') }}</h3>
             <div class="form-grid-2 form-grid-2--compact">
               <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.firstName')" for-id="pd-first-name">
                 <input id="pd-first-name" v-model="draft.first_name" type="text"  :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
@@ -385,13 +392,13 @@ useWorkCardCollection(worksHost, {
             </PrksField>
           </section>
           <section class="person-edit-section" aria-labelledby="person-edit-biography-heading">
-            <h4 id="person-edit-biography-heading">{{ t('people.detail.biography') }}</h4>
+            <h3 id="person-edit-biography-heading">{{ t('people.detail.biography') }}</h3>
             <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.about')" for-id="pd-about">
               <textarea id="pd-about" v-model="draft.about" class="textarea-sm" :aria-labelledby="labelledBy" :aria-describedby="describedBy"></textarea>
             </PrksField>
           </section>
           <section class="person-edit-section" aria-labelledby="person-edit-dates-heading">
-            <h4 id="person-edit-dates-heading">{{ t('people.detail.dates') }}</h4>
+            <h3 id="person-edit-dates-heading">{{ t('people.detail.dates') }}</h3>
             <div class="form-grid-2 form-grid-2--compact">
               <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.birthDate')" for-id="pd-birth-date" also-described-by="pd-date-help"
                 :error="invalidBirth ? t('people.detail.birthInvalid') : null">
@@ -406,7 +413,7 @@ useWorkCardCollection(worksHost, {
           </section>
           <section class="person-edit-section person-edit-groups" aria-labelledby="person-edit-groups-heading">
             <div class="person-edit-groups__header">
-              <h4 id="person-edit-groups-heading">{{ t('people.detail.groups') }}</h4>
+              <h3 id="person-edit-groups-heading">{{ t('people.detail.groups') }}</h3>
               <a href="#/people/groups" class="route-sidebar__link">
                 <PrksIcon name="users" size="sm" />{{ t('people.detail.browseGroups') }}
               </a>
@@ -435,13 +442,13 @@ useWorkCardCollection(worksHost, {
             </I18nText>
           </section>
           <section class="person-edit-section" aria-labelledby="person-edit-portrait-heading">
-            <h4 id="person-edit-portrait-heading">{{ t('people.detail.portrait') }}</h4>
+            <h3 id="person-edit-portrait-heading">{{ t('people.detail.portrait') }}</h3>
             <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.portraitUrl')" for-id="pd-image-url">
               <input id="pd-image-url" v-model="draft.image_url" type="url"  :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
             </PrksField>
           </section>
           <section class="person-edit-section" aria-labelledby="person-edit-references-heading">
-            <h4 id="person-edit-references-heading">{{ t('people.detail.references') }}</h4>
+            <h3 id="person-edit-references-heading">{{ t('people.detail.references') }}</h3>
             <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.wikipedia')" for-id="pd-link-wikipedia">
               <input id="pd-link-wikipedia" v-model="draft.link_wikipedia" type="url"  :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
             </PrksField>
@@ -500,11 +507,11 @@ useWorkCardCollection(worksHost, {
                 </p>
               </div>
               <section v-if="person.about" class="person-profile__about" aria-labelledby="person-profile-about-heading">
-                <h3 id="person-profile-about-heading">{{ t('people.detail.aboutHeading') }}</h3>
+                <h2 id="person-profile-about-heading">{{ t('people.detail.aboutHeading') }}</h2>
                 <p class="person-profile__about-text">{{ person.about }}</p>
               </section>
               <div v-if="person.links.length" class="person-external-links">
-                <h4>{{ t('people.detail.references') }}</h4>
+                <h2>{{ t('people.detail.references') }}</h2>
                 <ul class="person-link-list">
                   <li v-for="link in person.links" :key="link.href">
                     <a :href="link.href" target="_blank" rel="noopener noreferrer">
@@ -546,6 +553,7 @@ useWorkCardCollection(worksHost, {
                 >
                   {{ t('common.action.done') }}
                 </PrksButton>
+                <PrksWorkSort list="person" :count="person.works.length" />
                 <div v-if="person.works.length" ref="modeHost"></div>
               </div>
             </div>
@@ -571,10 +579,16 @@ useWorkCardCollection(worksHost, {
               class="person-profile__works-list"
               :class="worksLayout()"
             >
+              <PrksWorkList
+                v-slot="{ row: work }"
+                :rows="sortedWorks"
+                :matching="matchingFiles"
+                :scope="`${person.id} ${fileQuery}`"
+                :row-key="personWorkKey"
+                :work-of="personWorkAsCard"
+                :suppress-thumbs="projection.offlineCached"
+              >
               <div
-                v-for="work in person.works"
-                :key="`${work.id}:${work.roleType}:${work.orderIndex}`"
-                v-show="!matchingFiles || matchingFiles.has(work)"
                 :data-file-match="matchingFiles?.has(work) ? '' : undefined"
                 class="person-profile__work-card-wrap"
               >
@@ -598,6 +612,7 @@ useWorkCardCollection(worksHost, {
                   <PrksIcon name="x" size="nav" />
                 </PrksIconButton>
               </div>
+              </PrksWorkList>
             </div>
           </section>
         </div>

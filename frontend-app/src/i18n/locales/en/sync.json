@@ -5,7 +5,8 @@
     "syncing": "Syncing…",
     "failed": "Sync failed · retry scheduled",
     "waiting": "Waiting to sync",
-    "offline": "Offline · saved locally"
+    "offline": "Offline · saved locally",
+    "signedOut": "Signed out · saved locally"
   },
   "field": {
     "videoSource": "Video source",
@@ -225,7 +226,6 @@
   "editor": {
     "conflict": "Conflict",
     "syncing": "Syncing…",
-    "failed": "Sync failed · retry scheduled",
     "allSynced": "All changes synced",
     "protocol": "This change could not synchronize ({{code}}).",
     "protocolError": "protocol error",

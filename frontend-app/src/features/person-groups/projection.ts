@@ -177,7 +177,7 @@ export function buildPersonGroupDetailProjection(input: {
 }
 
 function compareName(a: { name: string; id: string }, b: { name: string; id: string }): number {
-  const name = a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
+  const name = window.prksCompareNames(a.name, b.name)
   return name || a.id.localeCompare(b.id)
 }
 

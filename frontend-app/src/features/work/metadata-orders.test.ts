@@ -303,7 +303,7 @@ beforeAll(() => {
 /** A new page on the Work's detail panel, in metadata mode. */
 function openPage() {
   document.body.innerHTML = '<div id="host"></div><div id="panel-content" data-prks-owner-tab-id="tab-a"></div>'
-  win.prksWorkspaceSnapshot = () => ({ focusedTabId: 'tab-a', mainTabId: 'tab-a' })
+  win.prksWorkspaceSnapshot = () => ({ focusedTabId: 'tab-a', mainTabId: 'tab-a', tabs: [] })
   win.prksMountTabContext('tab-a', document.getElementById('host')!)
   ctx = win.prksGetTabContext('tab-a')
   ctx.beginRoute({ name: 'work', params: { workId: WORK } })

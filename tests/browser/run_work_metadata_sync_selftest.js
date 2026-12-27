@@ -1910,6 +1910,7 @@ async function anAcknowledgedPageStaysAnInteger() {
 /* The rows every page renders: links first, then the fields, then names. */
 async function pageRowsCarryEveryPendingEdit() {
     const { loadFrontendFunctions } = require('./lib/top_level_function.js');
+    require('../../frontend/js/name-order.js');
     require('../../frontend/js/work-role-state.js');
     loadFrontendFunctions('js/app.js', ['prksEffectiveWorkRows', 'prksEffectiveWorkRowPersonNames', 'prksEffectiveWorkSummaryRows',
         'prksEffectiveBrowseRows', 'prksEffectiveSearchResults', 'prksEffectiveTaggedFolders',
@@ -1930,10 +1931,14 @@ async function pageRowsCarryEveryPendingEdit() {
         assert.deepEqual([query, tag, options], ['old', '', { mode: 'all', signal: null }]);
         return [row];
     };
+    globalThis.prksApplyOpenTimes = rows => rows.map(r => ({ ...r, last_opened_at: '2026-12-27T10:00:00Z' }));
     const found = await globalThis.prksEffectiveSearchResults('old', '', { mode: 'all' }, null, () => false);
+    delete globalThis.prksApplyOpenTimes;
     assert.equal(found.error, null);
     assert.deepEqual([found.rows[0].title, found.rows[0].year], ['New title', '2001'],
         'a search result shows the edit that the server does not have yet');
+    assert.deepEqual([found.rows[0].linked_authors, found.rows[0].last_opened_at], ['Ada Lovelace', '2026-12-27T10:00:00Z'],
+        'and its credits and its last open, which the list can be sorted by');
     searchError = { status: 503, message: 'Request failed (503)' };
     assert.deepEqual(await globalThis.prksEffectiveSearchResults('old', '', { mode: 'all' }, null, () => false),
         { rows: [], folders: [], error: searchError }, 'a failed search is not an empty one');

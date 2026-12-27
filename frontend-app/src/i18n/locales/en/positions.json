@@ -10,7 +10,6 @@
   "detail": {
     "unavailable": "Position not available offline",
     "notFound": "Position not found.",
-    "back": "Back to Positions",
     "description": "Description",
     "noDescription": "No description yet.",
     "arguments": "Arguments & Stances",

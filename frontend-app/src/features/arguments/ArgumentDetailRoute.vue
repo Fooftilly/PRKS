@@ -2,11 +2,10 @@
 import { t } from '../../i18n'
 import { computed, inject, nextTick, onMounted, ref, watch } from 'vue'
 import ProjectReferencesSection from '../projects/ProjectReferencesSection.vue'
+import PrksPageState from '../../components/PrksPageState.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksChoiceGroup from '../../components/PrksChoiceGroup.vue'
 import PrksField from '../../components/PrksField.vue'
-import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
-import PrksLinkButton from '../../components/PrksLinkButton.vue'
 import PrksResearchRow from '../../components/PrksResearchRow.vue'
 import PrksResearchSectionHead from '../../components/PrksResearchSectionHead.vue'
 import ArgumentSectionJumps from './ArgumentSectionJumps.vue'
@@ -303,28 +302,20 @@ watch(
 
 <template>
   <div data-prks-argument-detail-view>
-    <template v-if="availability === 'unavailable'">
-      <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">{{ t('arguments.detail.unavailable') }}</h2>
-      </div>
-      <PrksInlineMessage data-prks-role="offline-unavailable">
-        {{ t('common.offline.itemUnavailable') }}
-      </PrksInlineMessage>
-    </template>
-    <template v-else-if="availability === 'not-found' || !argument">
-      <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">{{ t('arguments.detail.notFound') }}</h2>
-      </div>
-      <p class="meta-row">
-        <PrksLinkButton href="#/arguments">{{ t('arguments.detail.back') }}</PrksLinkButton>
-      </p>
-    </template>
+    <PrksPageState v-if="availability === 'unavailable'" kind="unsaved" :reason="t('arguments.detail.unavailable')" />
+    <PrksPageState
+      v-else-if="availability === 'not-found' || !argument"
+      kind="missing"
+      :reason="t('arguments.detail.notFound')"
+      record="argument"
+      :list="{ label: t('routes.arguments.title'), href: '#/arguments' }"
+    />
     <template v-else-if="ready && argument">
       <div class="prks-page-header page-header prks-record-header">
         <div class="page-header__title-row prks-record-header__title-row">
           <div>
             <p class="saved-view-detail__kicker">{{ kindLabel }}</p>
-            <h2 class="prks-page-title">{{ argument.name || argument.id }}</h2>
+            <h1 class="prks-page-title">{{ argument.name || argument.id }}</h1>
           </div>
           <div v-if="!editing" class="page-header__actions">
             <PrksButton icon="share-2" :compact-label="t('common.action.viewGraph')" id="prks-arg-view-graph" @click="onViewGraph" />
@@ -460,7 +451,7 @@ watch(
         </PrksField>
         <div class="argument-relations" ref="targetSection">
           <div class="argument-relations__head">
-            <h3>{{ t('arguments.detail.respondsTo') }}</h3>
+            <h2>{{ t('arguments.detail.respondsTo') }}</h2>
             <PrksButton
               icon="plus"
               id="prks-arg-add-target"
@@ -528,7 +519,7 @@ watch(
         </div>
         <div ref="sourceSection" class="argument-relations argument-sources">
           <div class="argument-relations__head">
-            <h3>{{ t('arguments.detail.sources') }}</h3>
+            <h2>{{ t('arguments.detail.sources') }}</h2>
             <PrksButton
               icon="plus"
               id="prks-arg-add-source"
@@ -605,7 +596,7 @@ watch(
   justify-content: space-between;
   gap: var(--space-xs);
 }
-.argument-relations__head h3 { margin: 0; }
+.argument-relations__head h2 { margin: 0; }
 .argument-sources .prks-arg-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(7rem, 10rem) auto;

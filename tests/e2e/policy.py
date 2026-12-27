@@ -171,6 +171,7 @@ FEATURES = {
             "tests.e2e.test_app.RequestCoordinatorTests",
             "tests.e2e.test_app.MarkdownFixtureTests",
             "tests.e2e.test_app.DesignSystemGalleryTests",
+            "tests.e2e.test_page_states",
         ),
     },
     "tabs": {
@@ -366,6 +367,10 @@ FEATURES = {
     "projects": {
         "description": "Research Projects index/detail Vue surface + durable offline queue",
         "selectors": ("tests.e2e.test_projects_route_surface", "tests.e2e.test_projects_offline"),
+    },
+    "keyboard": {
+        "description": "Focus outline, focus after navigation, headings, tree keys and forced colours",
+        "selectors": ("tests.e2e.test_keyboard_navigation",),
     },
     "publishers": {
         "description": "Publishers vocabulary Vue route surface",
@@ -1003,6 +1008,7 @@ AFFECTED_RULES = (
             "frontend/js/local-store.js",
             "frontend/js/sync-reconcile.js",
             "frontend/js/python-text.js",
+            "frontend/js/name-order.js",
             "frontend-app/src/sync/**",
             "frontend-app/scripts/build-sync-reconcile.mjs",
         ),

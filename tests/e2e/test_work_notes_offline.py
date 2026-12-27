@@ -104,6 +104,16 @@ class _WorkNotesPage(_PageBase):
         self.db_for(server).command(
             lambda scope: notes.set_note(scope, work, notes.RESEARCH, text))
 
+    def other_device_writes_reminder(self, server, work, text):
+        from backend.domain.works import notes
+
+        self.db_for(server).command(
+            lambda scope: notes.set_note(scope, work, notes.PRIVATE, text))
+
+    def server_text(self, server, work):
+        from backend.domain.works import work_commands
+        return require(self.db_for(server).run(work_commands.detail, work))['text_content']
+
     def set_notes(self, page, text):
         page.evaluate(
             """(text) => {
@@ -554,6 +564,188 @@ _RECOVERY_IDLE = """
 """
 
 
+class NewestNoteTests(_WorkNotesPage, unittest.TestCase):
+    """#2241: an open note without own changes takes the newest saved text."""
+
+    LONG = '\n\n'.join(f'Paragraph {n} of the tide log.' for n in range(1, 61))
+    STATUS = '[data-prks-role="editor-status"]'
+    REMINDERS = '.prks-private-notes-input'
+
+    # The text at the top of the field and how far it is scrolled past the start of its line.
+    TOP_LINE = """s => {
+        const field = document.querySelector(s);
+        const copy = field.cloneNode(false);
+        copy.style.cssText = `position:absolute;height:0;min-height:0;width:${field.offsetWidth}px`;
+        field.after(copy);
+        const height = text => { copy.value = text; return copy.scrollHeight; };
+        const lines = field.value.split('\\n');
+        let at = 0;
+        while (at < lines.length - 1 && height(lines.slice(0, at + 1).join('\\n') + '\\n') - height('') <= field.scrollTop) at += 1;
+        const start = at ? height(lines.slice(0, at).join('\\n') + '\\n') - height('') : 0;
+        copy.remove();
+        return [lines[at], Math.round(field.scrollTop - start)];
+    }"""
+
+    def other_window(self, page, context):
+        other = context.new_page()
+        other.goto(page.url, wait_until='domcontentloaded')
+        other.wait_for_selector('.CodeMirror')
+        other.wait_for_function("() => !!prksGetFocusedTabContext().getResource('workNotesObserved')")
+        other.wait_for_function("() => prksOfflineRuntimeState() === 'online'")
+        return other
+
+    def shows(self, page, text):
+        page.wait_for_function(
+            "text => prksGetFocusedTabContext().getResource('workNotes').editor.value() === text", arg=text)
+
+    def look(self, page):
+        page.evaluate("() => window.dispatchEvent(new Event('focus'))")
+
+    def test_a_second_window_takes_a_saved_note_and_keeps_its_place(self):
+        server, page, context = self.start()
+        work = server.ids['work_a']
+        self.set_notes(page, self.LONG)
+        self.pending(page, 'SET_WORK_RESEARCH_NOTE', 0)
+        other = self.other_window(page, context)
+        self.shows(other, self.LONG)
+        own = self.LONG.replace('Paragraph 40 of', 'Paragraph 40, checked, of')
+        other.evaluate("""() => {
+            const cm = prksGetFocusedTabContext().getResource('workNotes').editor.codemirror;
+            cm.focus();
+            cm.setCursor({ line: 78, ch: 12 });
+            cm.replaceSelection(', checked,');
+        }""")
+        other.wait_for_function("() => /saved/.test(document.querySelector('.work-editor-status').textContent)")
+        self.pending(other, 'SET_WORK_RESEARCH_NOTE', 0)
+        self.shows(page, own)
+        view = """() => {
+            const cm = prksGetFocusedTabContext().getResource('workNotes').editor.codemirror;
+            const top = cm.getScrollInfo().top;
+            return [cm.getLine(cm.lineAtHeight(top, 'local')), cm.getLine(cm.getCursor().line), cm.getCursor().ch];
+        }"""
+        before = other.evaluate(view)
+
+        # The caret and the own change are between two changes of the other window.
+        def around(text):
+            return 'A new first line.\n\n' + text.replace('Paragraph 58 of', 'Paragraph 58, corrected, of')
+
+        newer = around(own)
+        self.set_notes(page, newer)
+        self.shows(other, newer)
+        other.locator(self.STATUS, has_text='Updated').wait_for()
+        self.assertEqual(other.evaluate(view), before)
+        other.locator(self.STATUS, has_text='All changes saved').wait_for()
+
+        # Undo takes back this window's own change and not the other window's.
+        other.evaluate("() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.undo()")
+        undone = around(self.LONG)
+        self.shows(other, undone)
+        self.shows(page, undone)
+        self.assertEqual(self.server_text(server, work), undone)
+        self.pending(other, 'SET_WORK_RESEARCH_NOTE', 0)
+
+    def test_the_preview_keeps_its_place_when_newer_text_comes(self):
+        server, page, _context = self.start()
+        work = server.ids['work_a']
+        paragraphs = ['Paragraph %d.' % n for n in range(60)]
+        self.set_notes(page, '\n\n'.join(paragraphs))
+        self.pending(page, 'SET_WORK_RESEARCH_NOTE', 0)
+        page.evaluate("() => prksGetFocusedTabContext().getResource('workNotes').editor.togglePreview()")
+        preview = page.locator('.editor-preview-active')
+        preview.get_by_text('Paragraph 59.').wait_for(state='attached')
+        place = """preview => {
+            const edge = preview.getBoundingClientRect().top;
+            const at = [...preview.querySelectorAll('p')].find(p => p.textContent === 'Paragraph 30.');
+            return Math.round(at.getBoundingClientRect().top - edge);
+        }"""
+        preview.evaluate("preview => { const at = [...preview.querySelectorAll('p')].find(p => p.textContent === 'Paragraph 30.');"
+                         " preview.scrollTop += at.getBoundingClientRect().top - preview.getBoundingClientRect().top + 5; }")
+        before = preview.evaluate(place)
+        self.assertEqual(before, -5)
+        for text in (['# New', 'More.', '- one\n- two'] + paragraphs + ['Last.'], paragraphs[10:] + ['Last one.']):
+            self.other_device_writes_research(server, work, '\n\n'.join(text))
+            self.look(page)
+            preview.get_by_text(text[-1], exact=True).wait_for(state='attached')
+            self.assertAlmostEqual(preview.evaluate(place), before, delta=1)
+
+    def test_the_preview_shows_the_newer_text_and_undo_keeps_it(self):
+        server, page, _context = self.start()
+        work = server.ids['work_a']
+        self.set_notes(page, self.LONG)
+        self.pending(page, 'SET_WORK_RESEARCH_NOTE', 0)
+        page.evaluate("() => prksGetFocusedTabContext().getResource('workNotes').editor.togglePreview()")
+        self.other_device_writes_research(server, work, 'Written on the phone.')
+        self.look(page)
+        page.locator('.editor-preview-active').get_by_text('Written on the phone.').wait_for()
+        page.evaluate("""() => {
+            const editor = prksGetFocusedTabContext().getResource('workNotes').editor;
+            editor.togglePreview();
+            editor.codemirror.undo();
+        }""")
+        self.assertEqual(self.editor_text(page), 'Written on the phone.')
+
+    def test_a_note_from_another_device_shows_on_focus_and_on_reconnect(self):
+        server, page, context = self.start()
+        work = server.ids['work_a']
+        page.wait_for_function("() => !!prksGetFocusedTabContext().getResource('workNotesObserved')")
+        self.other_device_writes_research(server, work, 'Written on the phone.')
+        self.other_device_writes_reminder(server, work, 'Return the book.')
+        self.look(page)
+        self.shows(page, 'Written on the phone.')
+        page.wait_for_function("([s, t]) => document.querySelector(s).value === t",
+                               arg=[self.REMINDERS, 'Return the book.'])
+        page.locator('.prks-private-notes-status', has_text='Updated').wait_for()
+
+        # The caret stays beside the same word.
+        place = "s => { const f = document.querySelector(s); return f.value.slice(f.selectionStart); }"
+        page.evaluate("s => { const f = document.querySelector(s); f.focus(); f.setSelectionRange(7, 7); }", self.REMINDERS)
+        self.assertEqual(page.evaluate(place, self.REMINDERS), 'the book.')
+        self.other_device_writes_reminder(server, work, 'Call Ana.\nReturn the book.')
+        self.look(page)
+        page.wait_for_function("([s, t]) => document.querySelector(s).value === t",
+                               arg=[self.REMINDERS, 'Call Ana.\nReturn the book.'])
+        self.assertEqual(page.evaluate(place, self.REMINDERS), 'the book.')
+
+        # The line at the top stays there when lines come in and go above it.
+        lines = ['Line %d' % n for n in range(40)]
+        for text in (lines, ['New line'] * 3 + ['word ' * 60] + lines, lines[5:]):
+            top = page.evaluate(self.TOP_LINE, self.REMINDERS)
+            self.other_device_writes_reminder(server, work, '\n'.join(text))
+            self.look(page)
+            page.wait_for_function("([s, t]) => document.querySelector(s).value === t", arg=[self.REMINDERS, '\n'.join(text)])
+            if text is lines:
+                page.evaluate("s => { const f = document.querySelector(s); f.scrollTop = 300; }", self.REMINDERS)
+            else:
+                self.assertEqual(page.evaluate(self.TOP_LINE, self.REMINDERS), top)
+        self.assertEqual(page.locator(self.REMINDERS).evaluate('field => field.parentElement.querySelectorAll("textarea").length'), 1)
+
+        self.offline(page, context)
+        self.other_device_writes_research(server, work, 'Written while this window was offline.')
+        self.look(page)
+        self.assertEqual(self.editor_text(page), 'Written on the phone.')
+        self.reconnect(page, context)
+        self.shows(page, 'Written while this window was offline.')
+
+        self.set_notes(page, 'The next change here.')
+        self.pending(page, 'SET_WORK_RESEARCH_NOTE', 0)
+        self.assertEqual(self.server_text(server, work), 'The next change here.')
+
+    def test_a_note_with_own_changes_keeps_them_and_never_replaces_the_newer_text(self):
+        server, page, _context = self.start()
+        work = server.ids['work_a']
+        page.wait_for_function("() => !!prksGetFocusedTabContext().getResource('workNotesObserved')")
+        page.locator('.CodeMirror').click()
+        page.keyboard.type('Mine. ')
+        page.locator(self.STATUS, has_text='Drafting').wait_for()
+        typed = self.editor_text(page)
+        self.other_device_writes_research(server, work, 'Written on the phone.')
+        with page.expect_response(lambda r: r.url.endswith('/notes-state')):
+            self.look(page)
+        self.conflicts(page, 'SET_WORK_RESEARCH_NOTE', 1)
+        self.assertEqual(self.editor_text(page), typed)
+        self.assertEqual(self.server_text(server, work), 'Written on the phone.')
+
+
 class WorkNotesOpeningTests(_WorkNotesPage, unittest.TestCase):
     PANE = '.work-notes-pane'
 
@@ -682,10 +874,6 @@ class _RecoveryPage(_WorkNotesPage):
         page.wait_for_timeout(ms)
         page.reload(wait_until='domcontentloaded')
         page.wait_for_selector('.CodeMirror')
-
-    def server_text(self, server, work):
-        from backend.domain.works import work_commands
-        return require(self.db_for(server).run(work_commands.detail, work))['text_content']
 
     def wait_server_text(self, page, work, text):
         wait_for_async(

@@ -8,6 +8,7 @@ const path = require('path');
 const root = path.join(__dirname, '..', '..');
 globalThis.window = globalThis;
 require(path.join(root, 'frontend/js/i18n.js'))
+require(path.join(root, 'frontend/js/name-order.js'))
 ;(0, eval)(fs.readFileSync(path.join(root, 'frontend/js/doc-types.js'), 'utf8'))
 ;(0, eval)(fs.readFileSync(path.join(root, 'frontend/js/components/types.js'), 'utf8'))
 
@@ -51,7 +52,7 @@ check('index ignores a non-array and does not mutate the input', () => {
     assert.deepEqual(works, [{ doc_type: 'online', title: 'O' }])
 })
 
-check('detail normalizes the route segment and sorts titles', () => {
+check('detail normalizes the route segment', () => {
     const model = prksTypesDetailModel([
         { id: '2', title: 'zeta', doc_type: 'Book' },
         { id: '1', title: 'Ada', doc_type: 'book' },
@@ -61,7 +62,7 @@ check('detail normalizes the route segment and sorts titles', () => {
     assert.equal(model.docType, 'book')
     assert.equal(model.label, 'Book')
     assert.equal(model.workCount, 2)
-    assert.deepEqual(model.works.map((row) => row.id), ['1', '2'])
+    assert.deepEqual(model.works.map((row) => row.id), ['2', '1'])
 })
 
 check('an unknown type detail is misc', () => {

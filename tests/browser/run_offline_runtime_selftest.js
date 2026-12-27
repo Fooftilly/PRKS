@@ -393,7 +393,7 @@ async function verifyFolderFieldAckDispatch() {
     const entries = registry.match(/\bSET_FOLDER_FIELD:\s*root\.prksFolderFieldSyncHandler\s*,/g) || [];
     assertEq('production sync registry maps SET_FOLDER_FIELD to Folder field handler',
         entries.length, 1);
-    const marker = 'async function patchFolder(folderId, updates) {';
+    const marker = 'async function patchFolder(folderId, updates, options) {';
     const start = api.indexOf(marker);
     if (start < 0 || api.indexOf(marker, start + marker.length) !== -1) {
         throw new Error('production patchFolder wrapper absent or ambiguous');

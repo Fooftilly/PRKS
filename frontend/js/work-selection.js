@@ -19,6 +19,9 @@
     const state = {
         active: false,
         ids: new Set(),
+        /* The Work whose selection changed last: Shift extends from there. */
+        anchor: '',
+        rangeClick: false,
         submitting: false,
         sheetKind: null,
         catalogueReady: false,
@@ -95,19 +98,32 @@
         return true;
     }
 
-    function workCards(all) {
+    function workCards() {
         const host = pageContent();
-        if (!host || !host.querySelectorAll) return [];
-        const nodes = host.querySelectorAll('.project-card--work-card[data-work-id]');
-        const list = Array.prototype.slice.call(nodes);
-        if (all) return list;
-        return list.filter(isCardVisible);
+        return host && host.querySelectorAll
+            ? Array.from(host.querySelectorAll('.project-card--work-card[data-work-id]'))
+            : [];
     }
 
-    function cardTitle(card) {
-        const el = card && card.querySelector ? card.querySelector('.card-title') : null;
-        const t = el && el.textContent ? String(el.textContent).trim() : '';
-        return t || 'file';
+    /**
+     * Every file of the lists on the page, in their order, also those whose card is not drawn yet.
+     * The same Work can be in several panes: a shown copy wins, with its place.
+     */
+    function listedWorks() {
+        const files = new Map();
+        for (const list of root.prksWorkListsIn(pageContent())) {
+            const visible = isCardVisible(list.el.parentElement);
+            for (const work of list.works()) {
+                const shown = visible && work.shown;
+                if (shown && !files.get(work.id)?.shown) files.delete(work.id);
+                if (shown || !files.has(work.id)) files.set(work.id, { title: work.title, meta: work.meta, shown });
+            }
+        }
+        return files;
+    }
+
+    function shownIds() {
+        return Array.from(listedWorks()).filter(([, file]) => file.shown).map(([id]) => id);
     }
 
     function selectionAction(attribute, icon, label) {
@@ -140,7 +156,8 @@
             '</div>' +
             selectionAction('data-bulk-select-all', 'list-checks', T('bulk.selectAll')) +
             selectionAction('data-bulk-clear', 'square-dashed', T('bulk.clear')) +
-            selectionAction('data-bulk-exit', 'x', T('bulk.exit'));
+            selectionAction('data-bulk-exit', 'x', T('bulk.exit')) +
+            '<span class="prks-sr-only" role="status" data-bulk-announce></span>';
         document.body.appendChild(bar);
         root.prksRefreshIcons?.();
         bar.addEventListener('click', onToolbarClick);
@@ -183,6 +200,7 @@
             bar: bar,
             number: bar.querySelector('[data-bulk-number]'),
             count: bar.querySelector('[data-bulk-count]'),
+            announce: bar.querySelector('[data-bulk-announce]'),
             applyBtns: bar.querySelectorAll('[data-bulk-open]'),
         };
     }
@@ -201,6 +219,7 @@
         const label = countLabel(n);
         const els = toolbarEls();
         if (els.count) els.count.textContent = label;
+        if (els.announce) els.announce.textContent = state.active ? label : '';
         if (els.number) els.number.textContent = root.prksI18n.format.number(n);
         if (els.applyBtns) {
             els.applyBtns.forEach((btn) => {
@@ -256,7 +275,7 @@
             const input = document.createElement('input');
             input.type = 'checkbox';
             input.className = 'work-card__checkbox';
-            input.setAttribute('aria-label', T('bulk.selectCard', { title: cardTitle(card) }));
+            input.setAttribute('aria-label', T('bulk.selectCard', { title: card.querySelector('.card-title').textContent.trim() }));
             const mark = document.createElement('span');
             mark.className = 'work-card__select-mark';
             mark.setAttribute('aria-hidden', 'true');
@@ -297,7 +316,7 @@
     }
 
     function decorateAll() {
-        workCards(true).forEach((card) => {
+        workCards().forEach((card) => {
             if (state.active) decorateCard(card);
             else undecorateCard(card);
         });
@@ -337,14 +356,14 @@
             btn.hidden = !!state.active;
             return;
         }
-        const h2 = header.querySelector('h2');
-        if (h2 && header.classList.contains('page-header--search')) {
+        const heading = header.querySelector('h1');
+        if (heading && header.classList.contains('page-header--search')) {
             let row = header.querySelector('.page-header__title-row');
             if (!row) {
                 row = document.createElement('div');
                 row.className = 'page-header__title-row';
-                h2.parentNode.insertBefore(row, h2);
-                row.appendChild(h2);
+                heading.parentNode.insertBefore(row, heading);
+                row.appendChild(heading);
             }
             row.appendChild(btn);
             root.prksRefreshIcons?.();
@@ -357,7 +376,7 @@
             actions.className = 'page-header__actions';
             const trailing = [];
             Array.prototype.forEach.call(header.children, function (child) {
-                if (child === header.querySelector('h2') || (child.classList && child.classList.contains('prks-nav-back'))) return;
+                if (child === header.querySelector('h1') || (child.classList && child.classList.contains('prks-nav-back'))) return;
                 if (child.tagName === 'BUTTON' || (child.classList && child.classList.contains('types-page__detail-type'))) {
                     trailing.push(child);
                 }
@@ -417,6 +436,7 @@
         closeSheet();
         state.active = false;
         state.ids = new Set();
+        state.anchor = '';
         state.submitting = false;
         setToolbarVisible(false);
         decorateAll();
@@ -435,6 +455,7 @@
         if (!wid) return;
         if (on) state.ids.add(wid);
         else state.ids.delete(wid);
+        state.anchor = wid;
         const host = pageContent();
         if (host && host.querySelectorAll) {
             host.querySelectorAll('.project-card--work-card[data-work-id="' + cssEscape(wid) + '"]').forEach(decorateCard);
@@ -449,12 +470,49 @@
         setSelected(wid, !state.ids.has(wid));
     }
 
+    /** Selects from the last changed card to `id`, in the order on screen. Without a visible start, `id` alone. */
+    function selectRange(id) {
+        if (searchRefreshPending()) return;
+        const shown = shownIds();
+        const to = shown.indexOf(id);
+        const from = shown.indexOf(state.anchor);
+        if (to < 0) return;
+        shown.slice(Math.min(from < 0 ? to : from, to), Math.max(from, to) + 1).forEach(wid => state.ids.add(wid));
+        if (from < 0) state.anchor = id;
+        decorateAll();
+        syncCountUi();
+        updateSheetConfirm();
+    }
+
+    /** Shift with an arrow key selects the card in focus and the next one, which gets the focus. */
+    function extendByKey(e) {
+        const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+        const card = e.target && e.target.closest && e.target.closest('.project-card--work-card[data-work-id]');
+        if (!step || !card) return false;
+        const id = card.getAttribute('data-work-id');
+        const shown = shownIds();
+        const next = shown[shown.indexOf(id) + step];
+        if (next) {
+            if (state.keyFrom !== id || !state.anchor) state.anchor = id;
+            state.keyFrom = next;
+            selectRange(next);
+            if (!focusCard(next)) {
+                root.prksWorkListsIn(pageContent()).forEach(list => list.drawFile(next));
+                void Promise.resolve().then(() => { if (state.keyFrom === next) focusCard(next); });
+            }
+        }
+        return true;
+    }
+
+    function focusCard(id) {
+        const card = workCards().find(other => other.getAttribute('data-work-id') === id && isCardVisible(other));
+        card?.querySelector('.work-card__checkbox')?.focus();
+        return !!card;
+    }
+
     function selectAllVisible() {
         if (searchRefreshPending()) return;
-        workCards(false).forEach((card) => {
-            const id = String(card.getAttribute('data-work-id') || '').trim();
-            if (id) state.ids.add(id);
-        });
+        shownIds().forEach(id => state.ids.add(id));
         decorateAll();
         syncCountUi();
         updateSheetConfirm();
@@ -462,6 +520,7 @@
 
     function clearSelected() {
         state.ids = new Set();
+        state.anchor = '';
         decorateAll();
         syncCountUi();
         updateSheetConfirm();
@@ -474,10 +533,10 @@
         return String(id).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
     }
 
-    /** The Work card whose selection a plain click changes. A click with a modifier key still opens the Work. */
+    /** The Work card whose selection a click changes. A click with Ctrl, Cmd or Alt still opens the Work. */
     function clickedCard(e) {
         if (!state.active || !e.target || !e.target.closest) return null;
-        if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || (e.button != null && e.button !== 0)) return null;
+        if (e.ctrlKey || e.metaKey || e.altKey || (e.button != null && e.button !== 0)) return null;
         const card = e.target.closest('.project-card--work-card[data-work-id]');
         const host = pageContent();
         return card && host && host.contains && !host.contains(card) ? null : card;
@@ -486,13 +545,23 @@
     function onCardClickCapture(e) {
         const card = clickedCard(e);
         if (!card) return;
-        if (e.target.closest('.work-card__select')) {
-            e.stopPropagation();
+        e.stopPropagation();
+        // The browser sets the checkbox itself. Its change event has no Shift key.
+        if (e.target.closest('.work-card__checkbox')) {
+            state.rangeClick = e.shiftKey;
             return;
         }
+        if (!e.shiftKey && e.target.closest('.work-card__select')) return;
         e.preventDefault();
-        e.stopPropagation();
-        if (!state.submitting) toggleId(card.getAttribute('data-work-id'));
+        if (state.submitting) return;
+        const id = card.getAttribute('data-work-id');
+        if (e.shiftKey) selectRange(id);
+        else toggleId(id);
+    }
+
+    /** Shift would mark the text between two clicks. */
+    function onCardMouseDownCapture(e) {
+        if (e.shiftKey && clickedCard(e)) e.preventDefault();
     }
 
     function onCardChange(e) {
@@ -502,7 +571,10 @@
         if (!target.classList || !target.classList.contains('work-card__checkbox')) return;
         const card = target.closest && target.closest('.project-card--work-card[data-work-id]');
         if (!card) return;
-        setSelected(card.getAttribute('data-work-id'), !!target.checked);
+        const range = state.rangeClick;
+        state.rangeClick = false;
+        if (range) selectRange(card.getAttribute('data-work-id'));
+        else setSelected(card.getAttribute('data-work-id'), !!target.checked);
     }
 
     function higherModalOpen() {
@@ -540,8 +612,13 @@
             exitSelection();
             return;
         }
-        if (e.key !== 'Enter' && e.key !== ' ') return;
         if (state.submitting) return;
+        if (e.shiftKey && !state.sheetKind && extendByKey(e)) {
+            e.preventDefault();
+            e.stopPropagation();
+            return;
+        }
+        if (e.key !== 'Enter' && e.key !== ' ') return;
         const target = e.target;
         if (!target || !target.closest) return;
         const blocking = target.closest('input, button, a, textarea, select, [contenteditable="true"]');
@@ -728,7 +805,7 @@
                 id: f.id, label: labelFn(f), title: f.title || T('bulk.folder'),
                 parent: byId.has(f.parent_id) ? labelFn(byId.get(f.parent_id)) : '',
             }))
-            .sort((a, b) => String(a.label).localeCompare(String(b.label), undefined, { sensitivity: 'base' }));
+            .sort((a, b) => root.prksCompareNames(a.label, b.label));
     }
 
     function choiceKey(text) {
@@ -890,7 +967,7 @@
     function renderTagsBody(tags) {
         const list = Array.isArray(tags) ? tags.slice() : [];
         list.sort((a, b) =>
-            String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' })
+            root.prksCompareNames(a.name, b.name)
         );
         let html =
             '<div class="prks-segmented prks-segmented--normal prks-bulk-tag-op" role="group" aria-label="' + esc(T('bulk.tagOperation')) + '">' +
@@ -1022,22 +1099,14 @@
     }
 
     // Review a snapshot without mutating the live selection until the user confirms.
-    // Read the existing card text so this works offline and across all browse routes.
+    // The lists on the page name the files, so this works offline and across all browse routes.
     function renderSelectionReview(parts) {
-        // The same Work can have a card in several panes: a shown copy wins.
-        const cards = new Map();
-        const shown = new Set();
-        for (const card of workCards(true)) {
-            const id = card.getAttribute('data-work-id');
-            if (shown.has(id)) continue;
-            cards.set(id, card);
-            if (isCardVisible(card)) shown.add(id);
-        }
+        const files = listedWorks();
         const rows = selectedIds().map(id => {
-            const card = cards.get(id);
-            const title = card ? cardTitle(card) : id;
-            const meta = card?.querySelector('.work-card__meta')?.textContent.trim();
-            const note = !card ? T('bulk.unavailableFile') : !shown.has(id) ? T('bulk.hiddenFile') : '';
+            const file = files.get(id);
+            const title = file ? file.title : id;
+            const meta = file?.meta;
+            const note = !file ? T('bulk.unavailableFile') : !file.shown ? T('bulk.hiddenFile') : '';
             return '<label class="prks-bulk-choice prks-bulk-file">' +
                 '<input type="checkbox" name="prks-bulk-file" value="' + esc(id) + '" checked>' +
                 '<span><span class="prks-bulk-file__name">' + esc(title) + '</span>' +
@@ -1262,7 +1331,7 @@
     function refreshCurrentRoute(captured) {
         const route = captured && captured.route ? captured.route : currentRoute();
         if (typeof root.prksCaptureCurrentRouteState === 'function') {
-            root.prksCaptureCurrentRouteState(route);
+            root.prksCaptureCurrentRouteState(route, root.prksGetMainTabContext?.());
         }
         if (typeof root.prksNavigate === 'function') {
             root.prksNavigate(route.canonicalHash || route.hash, {
@@ -1348,8 +1417,7 @@
             // A background refresh can also finish while selection was already
             // active. Never keep an absent Work in the next bulk operation.
             if (route.name === 'search' && contentDiv === (root.prksGetMainTabContext?.()?.root || pageContent())) {
-                const current = new Set(Array.from(contentDiv.querySelectorAll('.project-card--work-card[data-work-id]'),
-                    (card) => card.getAttribute('data-work-id')));
+                const current = new Set(root.prksWorkListsIn(contentDiv).flatMap(list => list.works().map(work => work.id)));
                 const previousSize = state.ids.size;
                 for (const id of state.ids) {
                     if (!current.has(id)) state.ids.delete(id);
@@ -1401,6 +1469,7 @@
         ensureToolbar();
         ensureSheet();
         document.addEventListener('click', onCardClickCapture, true);
+        document.addEventListener('mousedown', onCardMouseDownCapture, true);
         document.addEventListener('change', onCardChange);
         document.addEventListener('keydown', onKeydownCapture, true);
         wrapFinish();

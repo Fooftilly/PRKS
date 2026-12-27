@@ -282,7 +282,7 @@ class AppShellAndNavigationTests(_BrowserE2E):
         go(folder)
         content.get_by_text(FOLDER_TAG_NAME).wait_for()
         go("no-such-page")
-        page.locator(".prks-not-found-path").wait_for()
+        page.locator("[data-prks-page-state='missing']").wait_for()
         self.assertFalse(panel.is_visible())
         self.assertNotIn(FOLDER_TAG_NAME, content.text_content())
 
@@ -318,14 +318,24 @@ class AppShellAndNavigationTests(_BrowserE2E):
         self.assertIn(server.ids["work_a"], page.evaluate("() => location.hash"))
         page.wait_for_selector(".prks-nav-back")
         self.assertTrue(page.get_by_text(WORK_A_TITLE).count() >= 1)
+        page.locator('#sidebar a.nav-link[href="#/folders"][aria-current="page"]').wait_for()
         page.locator(".prks-nav-back").click()
         page.wait_for_function("() => location.hash === '#/folders'")
+        # The sidebar marks the page that the Back link names.
+        for origin in ("#/recent", "#/types/book", "#/search?q=research"):
+            page.evaluate("h => { prksNavigate(h); }", origin)
+            page.locator('.prks-tile--main .card-title', has_text=WORK_A_TITLE).first.click()
+            page.wait_for_selector(".prks-tile--main .prks-nav-back[href='%s']" % origin)
+            marked = page.locator('#sidebar .nav-link[aria-current="page"]')
+            marked.wait_for(state="hidden" if "search" in origin else "visible")
+            if "search" not in origin:
+                self.assertEqual(marked.get_attribute("href"), origin.removesuffix("/book"))
         page.locator('#sidebar .nav-menu a.nav-link[href="#/concepts"]').click()
         page.wait_for_function("() => location.hash === '#/concepts'")
         page.locator(".prks-page-title", has_text="Concepts").wait_for()
         page.locator('#sidebar .nav-menu a.nav-link[href="#/graph"]').click()
         page.wait_for_function("() => location.hash === '#/graph' || location.hash.indexOf('#/graph?') === 0")
-        page.locator("h2", has_text="Research Graph").wait_for()
+        page.locator("h1", has_text="Research Graph").wait_for()
 
     def test_a_loading_message_shows_until_the_scripts_paint_the_page(self):
         _server, page, collector = self._start_app()
@@ -495,7 +505,7 @@ class AppShellAndNavigationTests(_BrowserE2E):
         page.wait_for_function("() => location.hash.indexOf('#/works/') === 0")
         page.locator("#prks-command-palette").wait_for(state="hidden")
         self.assertIn(server.ids["work_a"], page.evaluate("() => location.hash"))
-        title = page.locator(".prks-pdf-toolbar__title, h2.page-header--work-title", has_text=WORK_A_TITLE).first
+        title = page.locator(".prks-pdf-toolbar__title, h1.page-header--work-title", has_text=WORK_A_TITLE).first
         title.wait_for()
         # A fractional sliver next to the type badge can pass Playwright's visibility check.
         self.assertGreaterEqual(title.evaluate("el => el.getBoundingClientRect().width"), 40)
@@ -590,7 +600,7 @@ class ResearchNoteConceptGraphTests(_BrowserE2E):
         self.assertTrue(concept_id)
         page.evaluate("(id) => window.prksNavigate('#/concepts/' + encodeURIComponent(id))", concept_id)
         page.wait_for_function("() => location.hash.indexOf('#/concepts/') === 0")
-        page.locator("h2", has_text="Culture Industry").wait_for()
+        page.locator("h1", has_text="Culture Industry").wait_for()
         page.locator("#prks-concept-view-graph").click()
         page.wait_for_function("() => location.hash.indexOf('#/graph') === 0")
         page.wait_for_function(_GRAPH_HAS_NODES)
@@ -872,7 +882,7 @@ class PersonProfileDraftOwnershipTests(_BrowserE2E):
         page.set_viewport_size({"width": 1400, "height": 900})
         header = page.locator(".prks-tile--secondary .prks-people-library__header")
         self.assertTrue(header.evaluate("""el => {
-            const title = el.querySelector('h2').getBoundingClientRect()
+            const title = el.querySelector('h1').getBoundingClientRect()
             const search = el.querySelector('input').getBoundingClientRect()
             return el.clientWidth < 640 && search.top >= title.bottom
         }"""))
@@ -1311,7 +1321,7 @@ class PersonProfileDraftOwnershipTests(_BrowserE2E):
             page.locator("#pd-save-btn").click()
             status = page.locator('[data-prks-role="person-save-status"]')
             status.wait_for()
-            self.assertIn("group change could not be recorded", status.inner_text())
+            self.assertIn("1 group change was not", status.inner_text())
             self.assertTrue(page.evaluate("id => window.prksGetTabContext(id).ui.personDetailEditing", arg=tab_a))
             self.assertEqual(
                 page.evaluate("id => window.prksGetTabContext(id).ui.personProfileDraft.about", arg=tab_a),
@@ -1793,7 +1803,7 @@ class FolderPanelFilingTests(_BrowserE2E):
             for route in held:
                 route.continue_()
 
-    def test_work_folder_enter_creates_the_typed_folder_when_nothing_matches(self):
+    def test_work_folder_enter_creates_only_with_the_create_row_marked(self):
         server, page, _collector = self._start_app(seed_fn=self._seed_filing)
         page.evaluate("id => { void prksNavigate('#/works/' + id) }", server.ids["work_a"])
         page.locator("#prks-work-folder-edit-btn").click()
@@ -1801,6 +1811,12 @@ class FolderPanelFilingTests(_BrowserE2E):
         page.wait_for_function("() => !!document.getElementById('prks-work-folder-search')?.oninput")
         search.fill("Tidal channels")
         page.locator("#prks-work-folder-results .result-item--create", has_text="Tidal channels").wait_for()
+        search.press("Enter")
+        page.locator("#prks-work-folder-status", has_text="No folder has this name.").wait_for()
+        self.assertEqual(search.input_value(), "Tidal channels")
+        self.assertEqual(page.evaluate("""async () => (await prksReadDurableOperations() || [])
+            .filter(op => op.operation === 'CREATE_FOLDER').length"""), 0)
+        search.press("ArrowDown")
         search.press("Enter")
         wait_for_async(
             page,
@@ -1810,7 +1826,7 @@ class FolderPanelFilingTests(_BrowserE2E):
                 return folders.find(f => f.id === work.folder_id)?.title === 'Tidal channels';
             }""",
             arg=server.ids["work_a"],
-            message="Enter did not file the Work in the new folder",
+            message="the marked create row did not file the Work in the new folder",
         )
 
     def test_work_folder_enter_picks_the_empty_uncategorized_folder_the_library_hides(self):
@@ -1855,6 +1871,7 @@ class FolderPanelFilingTests(_BrowserE2E):
             page.wait_for_function("() => !!document.getElementById('prks-work-folder-search')?.oninput")
             search.fill("Uncategorized")
             page.locator("#prks-work-folder-results .result-item--create", has_text="Uncategorized").wait_for()
+            search.press("ArrowDown")
             search.press("Enter")
             folder_id = wait_for_async(
                 page,
@@ -1975,6 +1992,7 @@ class FolderPanelFilingTests(_BrowserE2E):
         search = page.locator("#prks-work-folder-search")
         search.fill("Tidal channels")
         page.locator("#prks-work-folder-results .result-item--create").wait_for()
+        search.press("ArrowDown")
         search.press("Enter")
         page.locator("#prks-work-folder-status", has_text="Folder created. Could not set it.").wait_for()
         created = page.evaluate("() => window.__creates")
@@ -2167,6 +2185,7 @@ class FolderPanelFilingTests(_BrowserE2E):
             search = page.locator("#prks-work-folder-search")
             search.fill("Tidal")
             page.locator("#prks-work-folder-results .result-item--create").wait_for()
+            search.press("ArrowDown")
             search.press("Enter")
             page.wait_for_function("() => typeof window.__releaseObserved === 'function'")
             refused = page.evaluate(
@@ -2250,6 +2269,7 @@ class FolderPanelFilingTests(_BrowserE2E):
             search = page.locator("#prks-work-folder-search")
             search.fill("Tidal")
             page.locator("#prks-work-folder-results .result-item--create").wait_for()
+            search.press("ArrowDown")
             search.press("Enter")
             page.wait_for_function("() => typeof window.__releaseObserved === 'function'")
             # The next fresh catalogue read fails.
@@ -2330,6 +2350,7 @@ class FolderPanelFilingTests(_BrowserE2E):
         search = page.locator("#prks-work-folder-search")
         search.fill("Tidal channels")
         page.locator("#prks-work-folder-results .result-item--create").wait_for()
+        search.press("ArrowDown")
         search.press("Enter")
         page.wait_for_function("() => typeof window.__releaseWork === 'function'")
         edit.click()
@@ -2426,6 +2447,7 @@ class FolderPanelFilingTests(_BrowserE2E):
             search = page.locator("#prks-work-folder-search")
             search.fill("Tidal")
             page.locator("#prks-work-folder-results .result-item--create").wait_for()
+            search.press("ArrowDown")
             search.press("Enter")
             status = page.locator("#prks-work-folder-status")
             status.filter(has_text="Folder created. Could not set it.").wait_for()
@@ -2479,6 +2501,7 @@ class FolderPanelFilingTests(_BrowserE2E):
         search = page.locator("#prks-work-folder-search")
         search.fill("Tidal channels")
         page.locator("#prks-work-folder-results .result-item--create").wait_for()
+        search.press("ArrowDown")
         search.press("Enter")
         page.wait_for_function("() => typeof window.__releaseCreate === 'function'")
         old_search = search.element_handle()
@@ -2526,6 +2549,7 @@ class FolderPanelFilingTests(_BrowserE2E):
         search = page.locator("#prks-work-folder-search")
         search.fill("Tidal channels")
         page.locator("#prks-work-folder-results .result-item--create").wait_for()
+        search.press("ArrowDown")
         search.press("Enter")
         page.wait_for_function("() => typeof window.__releaseObserved === 'function'")
         old_search = search.element_handle()
@@ -2557,6 +2581,7 @@ class FolderPanelFilingTests(_BrowserE2E):
         search = page.locator("#prks-work-folder-search")
         search.fill("Tidal channels")
         page.locator("#prks-work-folder-results .result-item--create").wait_for()
+        search.press("ArrowDown")
         search.press("Enter")
         page.wait_for_function("() => typeof window.__releaseCreate === 'function'")
         page.evaluate("() => window.__releaseCreate()")
@@ -2602,6 +2627,7 @@ class FolderPanelFilingTests(_BrowserE2E):
         search.fill("Tidal channels")
         results = page.locator("#prks-work-folder-results")
         results.locator(".result-item--create").wait_for()
+        search.press("ArrowDown")
         search.press("Enter")
         search.press("ArrowDown")
         results.locator(".result-item--create").wait_for()
@@ -2715,6 +2741,7 @@ class FolderPanelFilingTests(_BrowserE2E):
         search = page.locator("#prks-folder-library-add-search")
         results = page.locator("#prks-folder-library-results")
         page.set_viewport_size({"width": 320, "height": 720})
+        page.locator("#prks-mobile-details-btn").click()
         add = results.get_by_role("button", name=re.compile("Add.*" + re.escape(WORK_B_TITLE)))
         search.fill("E2E")
         add.wait_for()
@@ -3935,7 +3962,7 @@ class FolderPanelFilingTests(_BrowserE2E):
             self._refuse_unsent_tidal(page, collector, hold_sync, held, folder_id)
             reloads = page.evaluate("async () => { window.__continueBase(); return await Promise.all(window.__reloads); }")
             self.assertEqual(set(reloads), {"ok"})
-            page.get_by_text("Folder not found.").first.wait_for()
+            page.get_by_text("Folder not found").first.wait_for()
             self._drop_missing_folder_reads(collector, folder_id)
             self.assertIsNone(page.evaluate("() => prksGetFocusedTabContext().getEntity('folder')"))
             self.assertEqual(page.locator("#prks-folder-library-add-search").count(), 0)
@@ -3960,7 +3987,7 @@ class FolderPanelFilingTests(_BrowserE2E):
             page.wait_for_function("() => typeof window.__continueBase === 'function'")
             self._refuse_unsent_tidal(page, collector, hold_sync, held, folder_id)
             page.evaluate("() => window.__continueBase()")
-            page.get_by_text("Folder not found.").first.wait_for()
+            page.get_by_text("Folder not found").first.wait_for()
             self.assertIsNone(page.evaluate("() => prksGetFocusedTabContext().getEntity('folder')"))
             self._drop_missing_folder_reads(collector, folder_id)
             self.assertEqual(page.locator("#prks-folder-library-edit-btn").count(), 0)
@@ -4383,6 +4410,23 @@ class WorkDetailsPolishTests(_BrowserE2E):
         page.wait_for_function(focused, arg="#work-tag-search:enabled")
         panel.get_by_role("button", name="Done", exact=True).click()
         page.wait_for_function(focused, arg='#panel-content [data-work-focus="tags"]')
+
+    def test_a_section_waits_for_its_control_through_a_repaint_of_the_details(self):
+        _server, page, _collector = self._start_app()
+        _open_work_from_home(page, WORK_A_TITLE)
+        people = page.locator("#panel-content").get_by_role("button", name="Manage relationships", exact=True)
+        people.wait_for()
+        held = []
+        page.route("**/people-state", held.append)
+        people.click()
+        page.wait_for_function("() => document.activeElement.matches('#panel-content .doc-meta-card')")
+        page.evaluate("() => { updatePanelContent('details'); }")
+        page.wait_for_function("() => document.activeElement.matches('#panel-content .doc-meta-card')")
+        page.locator("#panel-content .work-link-person-btn:disabled").wait_for()
+        page.unroute("**/people-state")
+        for route in held:
+            route.continue_()
+        page.wait_for_function("() => document.activeElement.matches('#panel-content .work-link-person-btn:enabled')")
 
     def test_metadata_draft_isolated_to_its_work_context(self):
         server, page, _collector = self._start_app()
@@ -5655,7 +5699,7 @@ class PersonGroupPolishTests(_BrowserE2E):
         page.locator(".group-detail__section-head button", has_text="Manage members").wait_for()
         page.evaluate("id => window.prksNavigate('#/people/' + id)", server.ids["person"])
         page.wait_for_function("() => location.hash.indexOf('#/people/') === 0")
-        page.locator("h2", has_text=PERSON_DISPLAY).wait_for()
+        page.locator("h1", has_text=PERSON_DISPLAY).wait_for()
 
 
 class ResearchGraphContextTests(_BrowserE2E):
@@ -6120,7 +6164,7 @@ class ResearchGraphChromeTests(_BrowserE2E):
         page.wait_for_function(_GRAPH_HAS_NODES)
         work_node = "work:" + work_id
         page.evaluate("(wid) => { window.selectGraphNode(wid, { center: false }); }", arg=work_node)
-        page.locator("#prks-graph-inspector-title").wait_for()
+        page.locator("#prks-graph-inspector-title").wait_for(state="attached")
 
         self.assertFalse(page.evaluate("() => document.body.classList.contains('prks-right-panel-open')"))
         details_btn = page.locator("#prks-mobile-details-btn")
@@ -6185,7 +6229,7 @@ class ResearchGraphSplitWorkspaceTests(_BrowserE2E):
         page.evaluate("(id) => window.prksWorkspaceFocusTab(id)", arg=graph_id)
         page.wait_for_function("(id) => window.prksWorkspaceSnapshot().focusedTabId === id", arg=graph_id)
         page.evaluate("(nid) => { window.selectGraphNode(nid, { center: false }); }", arg=node_id)
-        page.locator("#prks-graph-inspector-title").wait_for()
+        page.locator("#prks-graph-inspector-title").wait_for(state="attached")
         page.wait_for_function(
             "() => !document.getElementById('app-container').classList.contains('app-container--hide-right-panel')"
         )
@@ -6232,7 +6276,7 @@ class ResearchGraphSplitWorkspaceTests(_BrowserE2E):
         page.wait_for_function(
             "() => !document.getElementById('app-container').classList.contains('app-container--hide-right-panel')"
         )
-        page.locator("#prks-graph-inspector-title").wait_for()
+        page.locator("#prks-graph-inspector-title").wait_for(state="attached")
         self.assertEqual(page.evaluate("() => window.getSelectedGraphNodeId()"), node_id)
 
         same_cy = page.evaluate(
@@ -6275,7 +6319,7 @@ class ResearchGraphSplitWorkspaceTests(_BrowserE2E):
         page.locator("#app-container.app-container--hide-right-panel").wait_for()
 
         page.evaluate("(nid) => { window.selectGraphNode(nid, { center: false }); }", arg=node_id)
-        page.locator("#prks-graph-inspector-title").wait_for()
+        page.locator("#prks-graph-inspector-title").wait_for(state="attached")
         page.locator("#app-container:not(.app-container--hide-right-panel)").wait_for()
 
         page.locator("#prks-mobile-details-btn").click()
@@ -6448,14 +6492,14 @@ class ResearchIndexAndDetailPolishTests(_BrowserE2E):
         )
         page.evaluate("() => window.prksNavigate('#/concepts')")
         page.wait_for_function("() => location.hash === '#/concepts'")
-        page.locator("h2.prks-page-title", has_text="Concepts").wait_for()
+        page.locator("h1.prks-page-title", has_text="Concepts").wait_for()
         self.assertEqual(page.locator("#prks-concept-search").count(), 0)
         self.assertIn("No Concepts yet.", page.locator("#prks-concept-rows").inner_text())
         page.locator("#prks-concept-new-empty").click()
         page.locator("#prks-modal-confirm .prks-modal-prompt__input").fill("Ideology")
         page.locator("#prks-modal-confirm-ok").click()
         page.wait_for_function("() => location.hash.indexOf('#/concepts/') === 0")
-        page.locator("h2.prks-page-title", has_text="Ideology").wait_for()
+        page.locator("h1.prks-page-title", has_text="Ideology").wait_for()
 
     def test_argument_index_search_respects_kind_filter(self):
         server, page, _collector = self._start_app(seed_fn=seed_graph_context_library)
@@ -6512,7 +6556,7 @@ class ResearchIndexAndDetailPolishTests(_BrowserE2E):
         )
         page.evaluate("(id) => window.prksNavigate('#/concepts/' + id)", arg=ids["cultureId"])
         page.wait_for_function("() => location.hash.indexOf('#/concepts/') === 0")
-        page.locator("h2.prks-page-title", has_text="Culture").wait_for()
+        page.locator("h1.prks-page-title", has_text="Culture").wait_for()
 
         for heading in (
             "Definition",
@@ -6521,7 +6565,7 @@ class ResearchIndexAndDetailPolishTests(_BrowserE2E):
             "Subconcepts",
             "Mentioned in research notes",
         ):
-            page.locator(".research-entity__section h3", has_text=heading).wait_for()
+            page.locator(".research-entity__section h2", has_text=heading).wait_for()
         self.assertIn("Adorno and Horkheimer coinage.", page.locator(".research-entity").inner_text())
 
         # Subconcept row (Philosophy) is a real link back to #/concepts/<id>.
@@ -6530,7 +6574,7 @@ class ResearchIndexAndDetailPolishTests(_BrowserE2E):
         self.assertEqual(child_row.get_attribute("href"), "#/concepts/" + ids["philosophyId"])
         child_row.click()
         page.wait_for_function("() => location.hash.indexOf('#/concepts/') === 0")
-        page.locator("h2.prks-page-title", has_text="Philosophy").wait_for()
+        page.locator("h1.prks-page-title", has_text="Philosophy").wait_for()
 
         # Parent row (Culture) is a real link back.
         parent_row = page.locator(".research-entity__section a.prks-research-row", has_text="Culture")
@@ -6538,7 +6582,7 @@ class ResearchIndexAndDetailPolishTests(_BrowserE2E):
         self.assertEqual(parent_row.get_attribute("href"), "#/concepts/" + ids["cultureId"])
         parent_row.click()
         page.wait_for_function("() => location.hash.indexOf('#/concepts/') === 0")
-        page.locator("h2.prks-page-title", has_text="Culture").wait_for()
+        page.locator("h1.prks-page-title", has_text="Culture").wait_for()
 
         # Mention row links to the Work that mentions this Concept.
         mention_link = page.locator("a.research-entity__mention-title")
@@ -10922,6 +10966,7 @@ class WorkspaceTabsTests(_BrowserE2E):
             arg=ids["a"],
         )
         selector = "#prks-private-notes-work-" + work_a
+        _open_details_drawer_if_tiled(page)
         page.locator(selector).wait_for()
         # Snapshot the *pre-edit* server Work. A delayed delivery of this GET
         # after the acknowledgement reproduces the cold-park race reliably.
@@ -11013,6 +11058,7 @@ class WorkspaceTabsTests(_BrowserE2E):
                     && snap.secondaryTree.type === 'leaf');
             }"""
         )
+        _open_details_drawer_if_tiled(page)
         page.locator(selector).wait_for()
         page.wait_for_function(
             """(args) => {
@@ -11650,7 +11696,7 @@ class WorkspaceTabsTests(_BrowserE2E):
         page.goto(server.origin + "/#/works/" + work_b)
         page.wait_for_function(shown_work, arg=work_b)
         page.goto(server.origin + "/#/concepts")
-        page.locator("h2", has_text="Concepts").wait_for()
+        page.locator("h1", has_text="Concepts").wait_for()
         page.go_back()
         page.wait_for_function(shown_work, arg=work_b)
         page.go_back()
@@ -11933,7 +11979,7 @@ class TabContextHostRootTests(_BrowserE2E):
         page.locator('#sidebar a.nav-link[href="#/processing-files"]').click()
         page.wait_for_function("() => location.hash === '#/processing-files'")
         page.locator(refresh).wait_for()
-        page.locator("h2.prks-page-title", has_text="Files for Processing").wait_for()
+        page.locator("h1.prks-page-title", has_text="Files for Processing").wait_for()
         self.assertEqual(page.locator("#prks-processing-refresh").count(), 0,
                          "the retired inbox page is never shown")
         root_id = self._assert_single_mounted_root(page)
@@ -12515,7 +12561,7 @@ def _logical_workspace(page):
 def _reload_workspace(page):
     _flush_workspace(page)
     page.reload(wait_until="domcontentloaded")
-    page.wait_for_selector("#sidebar")
+    page.wait_for_selector("#sidebar", state="attached")
     page.wait_for_function("() => window.__prksWorkspaceReady === true")
 
 
@@ -12525,7 +12571,7 @@ def _open_workspace_at_hash(page, origin, hash_route):
         hash_route = "#" + hash_route
     page.goto("about:blank", wait_until="domcontentloaded")
     page.goto(origin + "/" + hash_route, wait_until="domcontentloaded")
-    page.wait_for_selector("#sidebar")
+    page.wait_for_selector("#sidebar", state="attached")
     page.wait_for_function("() => window.__prksWorkspaceReady === true")
 
 
@@ -13937,6 +13983,7 @@ class WorkspaceTilingTests(_BrowserE2E):
                 "id => document.getElementById('panel-content').dataset.prksOwnerTabId === id",
                 arg=ids["secondaryTabId"],
             )
+            _open_details_drawer_if_tiled(page)
             # Work Details paints durable metadata status asynchronously
             # ("All changes synced"). Snapshot only after that settles so a
             # late paint is not mistaken for Main's deferred playlist mount
@@ -17814,8 +17861,7 @@ class WorkspacePersistenceTests(_BrowserE2E):
         )
         page.wait_for_function("() => window.prksWorkspaceSnapshot().tabs.length === 2")
         page.evaluate("() => window.prksNavigate('#/no-such-page')")
-        page.wait_for_selector("text=Page not found")
-        self.assertEqual(page.locator(".prks-not-found-path").count(), 1)
+        page.locator("[data-prks-page-state='missing']", has_text="#/no-such-page").wait_for()
         saved_main = """() => {
             const saved = window.prksLoadWorkspaceSnapshot();
             return saved && saved.tabs.find(function (t) { return t.id === saved.mainTabId; }).route;
@@ -19077,7 +19123,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         page.locator("#upload-selected-file-name").wait_for(state="visible")
         page.locator("#save-work-btn").click()
         page.wait_for_function("() => location.hash.indexOf('#/works/') === 0")
-        page.locator(".prks-pdf-toolbar__title, h2.page-header--work-title", has_text="E2E Created Work").first.wait_for()
+        page.locator(".prks-pdf-toolbar__title, h1.page-header--work-title", has_text="E2E Created Work").first.wait_for()
         self.assertTrue(page.locator("#work-modal").evaluate("el => el.classList.contains('hidden')"))
 
     def test_an_empty_or_non_pdf_file_is_refused_when_chosen(self):

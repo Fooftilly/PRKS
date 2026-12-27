@@ -8,6 +8,7 @@ const { createFakeIndexedDBFactory } = require("./lib/fake_indexeddb.js");
 const { loadFrontendFunctions } = require("./lib/top_level_function.js");
 const { createPrksLocalStore } = require("../../frontend/js/local-store.js");
 require("../../frontend/js/work-metadata-state.js");
+require("../../frontend/js/name-order.js");
 require("../../frontend/js/work-role-state.js");
 require("../../frontend/js/person-metadata-state.js");
 require("../../frontend/js/folder-state.js");
@@ -41,12 +42,18 @@ async function everyPendingChangeReachesTheRowsOnThePage() {
     await globalThis.prksHydratePendingWorkMetadata();
 
     const row = { id: "W-1", folder_id: "F-1", folder_title: "Folder", playlist_id: "PL-1", playlist_title: "Playlist",
-        linked_people: [], roles: [{ person_id: "P-1", role_type: "Editor", first_name: "Ada", last_name: "Lovelace" }] };
+        linked_people: [{ person_id: "P-1", role_type: "Editor", order_index: 0, first_name: "Ada", last_name: "Lovelace",
+            canonical_name: "Ada Lovelace", credit_name: "", display_name: "Ada Lovelace" },
+        { person_id: "P-1", role_type: "Author", order_index: 1, first_name: "Ada", last_name: "Lovelace",
+            canonical_name: "Ada Lovelace", credit_name: "A. L.", display_name: "A. L." }], roles: [{ person_id: "P-1", role_type: "Editor", first_name: "Ada", last_name: "Lovelace" }] };
     const before = structuredClone(row);
     const [work] = globalThis.prksEffectiveWorkRows([row]);
     assert.deepEqual([work.folder_id, work.playlist_id], ["F-2", "PL-2"]);
     assert.equal(work.roles[0].last_name, "Byron", "a credit names the person as renamed here");
-    assert.equal(work.linked_authors, "Grace Hopper", "and the unsent link is on the card");
+    assert.deepEqual(work.linked_people.slice(0, 2).map((link) => [link.last_name, link.canonical_name, link.display_name]),
+        [["Byron", "Ada Byron", "Ada Byron"], ["Byron", "Ada Byron", "A. L."]], "a list sorts by the new name");
+    assert.equal(work.primary_editor, "Ada Byron", "and the card shows it, except where the file credits another name");
+    assert.equal(work.linked_authors, "A. L., Grace Hopper", "and the unsent link is on the card");
     assert.deepEqual(row, before, "the rows the server sent stay as they were");
 
     const nodes = [
