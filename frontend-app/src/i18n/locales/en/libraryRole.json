@@ -2,6 +2,8 @@
   "reader": "Reader",
   "readerDetail": "You can read, search and cite.",
   "noImport": "Only the owner and Editors of this library can import files.",
+  "emptyLibrary": "Files that the owner or an Editor adds show here.",
+  "emptyGraph": "Concepts, positions and arguments that the owner or an Editor adds show here.",
   "pdfReadOnly": "Read-only",
   "noPassages": "No passages yet.",
   "noTags": "No tags yet.",

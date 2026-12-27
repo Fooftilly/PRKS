@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
 import { computed, inject, ref, watch } from 'vue'
+import PrksPageState from '../../components/PrksPageState.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksIconButton from '../../components/PrksIconButton.vue'
@@ -59,12 +60,7 @@ function onToggleAll(): void {
 
 <template>
   <div data-prks-person-groups-index-view>
-    <template v-if="unavailable">
-      <div class="prks-page-header page-header">
-        <h1 class="prks-page-title">{{ t('personGroups.index.unavailable') }}</h1>
-      </div>
-      <PrksInlineMessage data-prks-role="offline-unavailable">{{ t('common.offline.itemUnavailable') }}</PrksInlineMessage>
-    </template>
+    <PrksPageState v-if="unavailable" kind="offline" :reason="t('personGroups.index.unavailable')" :page="t('routes.peopleGroups.title')" />
     <div v-else class="prks-group-library">
       <div class="prks-page-header page-header prks-directory-header prks-group-library__header">
         <div class="page-header__title-row">

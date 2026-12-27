@@ -7,6 +7,7 @@ import PrksIcon from '../../components/PrksIcon.vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
 import SettingsSwitch from './SettingsSwitch.vue'
 import LanguagePicker from './LanguagePicker.vue'
+import AnimationsPicker from './AnimationsPicker.vue'
 
 /** Whether this session's role may change what the whole Library uses. */
 withDefaults(defineProps<{ owns?: boolean }>(), { owns: true })
@@ -148,6 +149,7 @@ onBeforeUnmount(() => {
     </div>
   </fieldset>
   <LanguagePicker />
+  <AnimationsPicker />
   <section class="prks-settings-section" aria-labelledby="prks-settings-author-heading">
     <PrksSectionHeader id="prks-settings-author-heading">
       {{ t('settings.general.author.heading') }} <span class="prks-settings-scope">{{ t('settings.scope.libraryWide') }}</span>

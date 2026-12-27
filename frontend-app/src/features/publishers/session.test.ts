@@ -333,7 +333,7 @@ describe('Publishers route surface', () => {
     const el = host()
     presentPublishers({ owner: owner(), host: el, generation: 1 })
     await flush()
-    expect(el.querySelector('[data-publishers-load-error]')?.textContent).toContain('Could not load publishers.')
+    expect(el.querySelector('[data-publishers-load-error]')?.textContent).toContain('Could not load publishers')
     expect(el.querySelector('.publishers-page__empty')).toBeNull()
     expect(el.querySelector('#publishers-page-cloud')).toBeNull()
     el.querySelector<HTMLButtonElement>('[data-publishers-load-error] button')?.click()

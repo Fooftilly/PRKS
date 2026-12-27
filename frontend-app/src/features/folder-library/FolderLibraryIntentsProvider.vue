@@ -11,7 +11,6 @@ const current = computed(() => browserFolderLibraryIntents(props.owner, props.ge
 
 provide(folderLibraryIntentsKey, {
   createFolder: (title, opener) => current.value.createFolder(title, opener),
-  openWorkModal: (opener) => current.value.openWorkModal(opener),
   navigateFolder: (id) => current.value.navigateFolder(id),
   switchTab: (tab) => current.value.switchTab(tab),
   readTreeChrome: () => current.value.readTreeChrome(),

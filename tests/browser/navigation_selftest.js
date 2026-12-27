@@ -306,32 +306,6 @@
             const ext = root.prksValidateOriginRecord({ hash: 'https://example.com/', label: 'x' });
             assertEq('reject external origin', ext, null);
 
-            if (typeof root.prksRenderRouteError === 'function') {
-                const retryBtn = {};
-                const errorHost = {
-                    innerHTML: '',
-                    removeAttribute: function () {},
-                    querySelector: function (sel) { return sel === '#prks-route-retry' ? retryBtn : null; },
-                };
-                const retryCtx = {
-                    tabId: 'secondary-retry',
-                    isCurrent: function (generation) { return generation === 9; },
-                    route: parse('#/concepts/C-OLD'),
-                };
-                let retryCall = null;
-                root.__prksWorkspaceReady = true;
-                root.prksWorkspaceNavigate = function (hash, options) {
-                    retryCall = { hash: hash, options: options };
-                };
-                root.prksRenderRouteError(errorHost, retryCtx, '#/concepts/C-FAILED', 9);
-                retryBtn.onclick();
-                assertEq('route Retry uses failed owner hash', retryCall && retryCall.hash, '#/concepts/C-FAILED');
-                assertEq('route Retry uses failed owner tab', retryCall && retryCall.options.tabId, 'secondary-retry');
-                assertEq('route Retry is replace', retryCall && retryCall.options.replace, true);
-                delete root.prksWorkspaceNavigate;
-                delete root.__prksWorkspaceReady;
-            }
-
             if (typeof root.prksCaptureCurrentRouteState === 'function') {
                 const a = parse('#/search?q=A');
                 const b = parse('#/search?q=B');

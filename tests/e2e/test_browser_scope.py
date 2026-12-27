@@ -172,7 +172,6 @@ _RECORD_SENDS_ONCE_RETIRED = """
 # sessionStorage names that hold text the person typed or routes the tab visited.
 _TAB_TEXT_NAMES = [
     "prks-folder-library-filter",
-    "prks-folder-library-files-filter",
     "prks-people-library-filter",
     "prks-concept-index-filter",
     "prks-position-index-filter",
@@ -1864,7 +1863,10 @@ class ReaderRoleTests(_AccountPages):
         self.server.start()
         page = self.open_as("reader")
         for route, control in (
-            ("#/folders", ".prks-folder-tree__empty-state"),
+            ("#/folders", "[data-prks-empty-library]"),
+            ("#/recent", "[data-prks-empty-library]"),
+            ("#/types", "[data-prks-empty-library]"),
+            ("#/graph", "[data-prks-role='graph-empty']"),
             ("#/people", "#prks-people-empty-new"),
             ("#/concepts", "#prks-concept-new-empty"),
             ("#/positions", "#prks-position-new-empty"),
@@ -1899,7 +1901,7 @@ class ReaderRoleTests(_AccountPages):
         page.reload(wait_until="domcontentloaded")
         wait_for_async(page, "async () => !(await prksSync.store.listOpenedHere()).length",
                        message="the open of a deleted Work was kept")
-        page.locator("#page-content h2").first.wait_for()
+        page.locator("#page-content h1").first.wait_for()
         self.assertEqual(card.count(), 0)
 
     def test_changes_of_a_new_reader_wait_for_a_question(self):

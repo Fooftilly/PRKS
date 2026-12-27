@@ -1,5 +1,5 @@
 import { onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
-import { useConnected } from '../projects/connected'
+import { useConnected } from '../../components/use-connected'
 import { acceptArgumentIndexItems } from './projection'
 import type { ArgumentIndexItem } from './types'
 

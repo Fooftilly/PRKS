@@ -13,7 +13,7 @@ import { readOnly } from '../library-role/role'
 import type { ProjectReference } from '../../api/projects'
 import { passageLabel, passagePlace } from '../projects/picker'
 import { countLinkingProjects, moveLinksToCorrection, passageLinks, projectActionMessage } from '../projects/records'
-import { useConnected } from '../projects/connected'
+import { useConnected } from '../../components/use-connected'
 import { linkRoleLabel } from '../projects/view'
 import { currentReference, excerpt, pageReference, passageName, refusalMessage, titleTooLong, type PassageRow } from './model'
 import {

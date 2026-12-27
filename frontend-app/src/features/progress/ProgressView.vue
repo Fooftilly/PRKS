@@ -10,6 +10,7 @@ import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksWorkBrowseHeader from '../../components/PrksWorkBrowseHeader.vue'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
+import PrksWorkList from '../../components/PrksWorkList.vue'
 import { useWorkSort } from '../../components/work-sort'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksState from '../../components/PrksState.vue'
@@ -18,7 +19,7 @@ import { isWorkStatus, progressNavigationOrder, type WorkStatus } from '../../do
 import { formatters, t } from '../../i18n'
 import { progressCanonicalHash } from './status'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
-import { workCardCollectionFingerprint, workCardMatchesFilter, workCardThumbOptions } from '../../components/work-card'
+import { workCardCollectionFingerprint, workCardId, workCardMatchesFilter, workCardThumbOptions } from '../../components/work-card'
 import { nameFilterKey } from '../name-filter'
 import { progressCardSubtitle, progressFileCountLabel, progressPageTitle, progressVisibleRows } from './rows'
 import type { ProgressSnapshot } from './state'
@@ -36,7 +37,6 @@ const countLabel = computed(() => progressFileCountLabel(visible.value.length))
 const filterId = `progress-filter-${++progressFilterSequence}`
 const filter = ref('')
 watch(status, () => { filter.value = '' })
-// As in Folder detail, keep selection-owned cards mounted. Select all skips hidden cards.
 const matching = computed(() => {
   const needle = nameFilterKey(filter.value)
   if (!needle) return null
@@ -112,13 +112,9 @@ useWorkCardCollection(collectionEl, {
     {{ t('folders.recent.noMatch') }}
   </PrksInlineMessage>
   <div v-if="visible.length" ref="collectionEl" :class="collectionClass">
-    <PrksWorkCard
-      v-for="work in sorted"
-      v-show="!matching || matching.has(work)"
-      :key="String(work.id ?? '')"
-      :work="work"
-      :options="workCardThumbOptions(offlineCached, { subtitle: progressCardSubtitle(work) })"
-    />
+    <PrksWorkList v-slot="{ row: work }" :rows="sorted" :matching="matching" :scope="`${status} ${filter}`" :row-key="workCardId" :suppress-thumbs="offlineCached">
+      <PrksWorkCard :work="work" :options="workCardThumbOptions(offlineCached, { subtitle: progressCardSubtitle(work) })" />
+    </PrksWorkList>
   </div>
   <PrksState v-else kind="empty" :heading="t('progress.empty')" />
 </template>

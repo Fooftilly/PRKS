@@ -7,6 +7,7 @@ import DirectoryAliasNames from '../DirectoryAliasNames.vue'
 import PrksField from '../../components/PrksField.vue'
 import PrksIconButton from '../../components/PrksIconButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
+import PrksPageState from '../../components/PrksPageState.vue'
 import PrksState from '../../components/PrksState.vue'
 import { formatters, NO_TEXT, t, type LiveText } from '../../i18n'
 import { usePendingAction } from '../../route-surface/pending-action'
@@ -305,9 +306,15 @@ onUnmounted(() => {
       {{ refreshError }}
     </PrksInlineMessage>
     <PrksState v-if="loading" kind="loading" :message="t('publishers.loading')" data-publishers-loading />
-    <PrksState v-else-if="loadError" kind="error" :message="loadError" data-publishers-load-error>
-      <PrksButton variant="secondary" size="sm" @click="retry">{{ t('publishers.tryAgain') }}</PrksButton>
-    </PrksState>
+    <PrksPageState
+      v-else-if="loadError"
+      kind="failed"
+      level="h2"
+      :reason="loadError"
+      :page="t('routes.publishers.title')"
+      :on-retry="retry"
+      data-publishers-load-error
+    />
     <div v-if="loaded" id="publishers-page-cloud" class="publishers-page__list">
       <p v-if="!rows.length" class="tags-page__empty publishers-page__empty">
         {{ t(readOnly ? 'libraryRole.noPublishers' : 'publishers.empty') }}

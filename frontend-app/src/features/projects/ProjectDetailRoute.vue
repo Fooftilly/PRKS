@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
+import PrksPageState from '../../components/PrksPageState.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
-import PrksLinkButton from '../../components/PrksLinkButton.vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksRelSummary from '../../components/PrksRelSummary.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
@@ -20,7 +20,7 @@ import type { ProjectIntents } from './intents'
 import { findInProject, projectFindKey } from './find'
 import ProjectFinder from './ProjectFinder.vue'
 import ProjectLinkItem from './ProjectLinkItem.vue'
-import { useConnected } from './connected'
+import { useConnected } from '../../components/use-connected'
 import ProjectOverviewEditor from './ProjectOverviewEditor.vue'
 import type { QuestionNode } from './view'
 import ProjectQuestionNode from './ProjectQuestionNode.vue'
@@ -283,25 +283,23 @@ watch(project, refreshIcons, { flush: 'post' })
     <p class="prks-sr-only" role="status" data-prks-project-arrival-status>{{ missingDestination ? t('projects.references.missing') : '' }}</p>
     <PrksState v-if="loading" kind="loading" :message="t('projects.detail.loading')" />
     <template v-else-if="loadFailed">
-      <template v-if="!connected">
-        <div class="prks-page-header page-header">
-          <h1 class="prks-page-title">{{ t('projects.detail.unavailable') }}</h1>
-        </div>
-        <PrksInlineMessage data-prks-project-unavailable>{{ t('common.offline.itemUnavailable') }}</PrksInlineMessage>
-      </template>
-      <PrksState v-else kind="error" :message="t('projects.detail.loadError')">
-        <PrksButton variant="secondary" size="sm" @click="retry">{{ t('projects.index.tryAgain') }}</PrksButton>
-      </PrksState>
+      <PrksPageState
+        v-if="!connected"
+        kind="unsaved"
+        :reason="t('projects.detail.unavailable')"
+        :on-retry="retry"
+      />
+      <PrksPageState v-else kind="failed" :reason="t('projects.detail.loadError')" :page="t('routes.state.thisPage')" :on-retry="retry" />
       <ProjectRefusedChanges :project-id="projectId" :intents="intents" />
       <ProjectRecoveredDrafts :intents="intents" />
     </template>
     <template v-else-if="loaded && !project">
-      <div class="prks-page-header page-header">
-        <h1 class="prks-page-title">{{ t('projects.detail.notFound') }}</h1>
-      </div>
-      <p class="meta-row">
-        <PrksLinkButton href="#/projects">{{ t('projects.detail.back') }}</PrksLinkButton>
-      </p>
+      <PrksPageState
+        kind="missing"
+        :reason="t('projects.detail.notFound')"
+        record="project"
+        :list="{ label: t('routes.projects.title'), href: '#/projects' }"
+      />
       <ProjectRefusedChanges :project-id="projectId" :intents="intents" />
       <ProjectRecoveredDrafts v-if="!deleting" :intents="intents" />
       <ProjectStrandedDrafts v-if="!deleting" :intents="intents" />
