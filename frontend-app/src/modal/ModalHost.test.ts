@@ -296,6 +296,23 @@ describe('Vue modal host', () => {
     await expect(multiline).resolves.toBeNull()
   })
 
+  it('asks before the page closes while a new record has a typed name', async () => {
+    install()
+    const leaveWarns = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+    const answer = host().prompt({ title: 'New Concept', requiredField: 'Name', okLabel: 'Create' })
+    await settleFocus()
+    expect(leaveWarns()).toBe(false)
+    const input = document.querySelector<HTMLInputElement>('.prks-modal-prompt__input')!
+    for (const [text, warns] of [['Alienation', true], ['', false], ['Reification', true]] as const) {
+      input.value = text
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      expect(leaveWarns()).toBe(warns)
+    }
+    document.getElementById('prks-modal-confirm-ok')!.click()
+    await expect(answer).resolves.toBe('Reification')
+    expect(leaveWarns()).toBe(false)
+  })
+
   it('asks for the name of a new record: refuses an empty one and keeps typed text', async () => {
     install()
     const answer = host().prompt({ title: 'New Concept', requiredField: 'Name', okLabel: 'Create' })

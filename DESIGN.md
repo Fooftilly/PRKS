@@ -1096,7 +1096,7 @@ Creating a Work is a short primary workflow with optional depth, not a database 
 
 **Source state:** The current source type and the selected file or URL stay visible. A selected PDF uses a compact filename/size/Change chip, not an oversized empty drop target. Switching PDF ↔ YouTube clears the other source so a hidden value cannot be submitted. Video sources are YouTube-only today (`youtube.com`/`youtu.be`, matched by explicit hostname, not substring); the URL is validated client-side and authoritatively server-side before a Work is created.
 
-**Cite** in the selection bar copies or downloads at once, so its sheet has Close and no Apply. Before a copy it names the selected files that have no author, year or title, each with a link to the file and what is missing. It informs and never blocks: such a file can still be cited.
+**Cite** in the selection bar copies or downloads at once, so its sheet has Close and no Apply. Before a copy it names the selected files that have no author or editor, year or title, each with a link to the file and what is missing. It informs and never blocks: such a file can still be cited.
 
 **New Folder** opened from the create menu or the palette on a Folder page starts with that Folder as its clearable Parent, which does not count as an unsaved change. On any other page the Parent is empty.
 

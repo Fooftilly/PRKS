@@ -92,12 +92,12 @@ async function explained<T>(read: () => Promise<T>): Promise<T> {
   }
 }
 
-/** The Works whose citations have no author (or editor or translator), year or title. */
+/** The Works whose citations have no author or editor, year or title. */
 export async function incompleteCitations(workIds: readonly string[]): Promise<IncompleteCitation[]> {
   const { items } = await fetchCslItems(workIds)
   return items.flatMap((item) => {
     const missing = [
-      item.author || item.editor || item.translator ? null : 'author' as const,
+      item.author || item.editor ? null : 'author' as const,
       item.issued ? null : 'year' as const,
       item.title ? null : 'title' as const,
     ].filter((field) => field !== null)

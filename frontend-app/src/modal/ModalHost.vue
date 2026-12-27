@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { t } from '../i18n'
+import { pageLeaveGuard } from '../lifecycle/page-leave-guard'
 import PrksButton from '../components/PrksButton.vue'
 import PrksIconButton from '../components/PrksIconButton.vue'
 import {
@@ -235,8 +236,15 @@ function chooseAlternative(event: MouseEvent): void {
   finish(false)
 }
 
+/** Whether the open prompt holds text that a dismissal would lose. */
+function promptUnsaved(): boolean {
+  return !!(session.value?.multiline || session.value?.requiredField) && promptValue.value.trim() !== promptBaseline
+}
+
+watch(promptUnsaved, (unsaved) => pageLeaveGuard().sync('modal-prompt', unsaved, promptUnsaved), { flush: 'sync' })
+
 function dismissConfirm(): void {
-  if ((session.value?.multiline || session.value?.requiredField) && promptValue.value.trim() !== promptBaseline) {
+  if (promptUnsaved()) {
     openUnsavedConfirm(() => finish(false))
     unsavedOverPrompt.value = true
     return

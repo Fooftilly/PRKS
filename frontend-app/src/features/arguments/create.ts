@@ -68,12 +68,12 @@ export async function createArgumentEntry(request: ArgumentCreation): Promise<vo
   else window.prksNavigate?.(hash, { tabId: request.tabId })
 }
 
-/** The entry that was just created here, until a detail page shows. */
+/** The entry that was just created here, until its detail page shows. */
 let newEntry = ''
 
 /** Whether this detail page is the first one after its entry was created, so its form opens. */
 export function takeNewArgumentEntry(id: string): boolean {
-  const isNew = newEntry !== '' && newEntry === id
+  if (newEntry === '' || newEntry !== id) return false
   newEntry = ''
-  return isNew
+  return true
 }
