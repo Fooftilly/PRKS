@@ -1295,6 +1295,13 @@ other tab keeps its base, so an edit typed over the older body is still
 refused as stale. A Research Notes save also hears acknowledgements until it
 settles: a queue read that raced the ACK does not leave it "Waiting to sync".
 
+A relayed note ACK of another window also starts a revision check of the open
+Work (`frontend-app/src/features/work/notes-freshness.ts`). So do focus, a
+returned connection, use after a pause and a slow timer. The check reads
+`GET /api/works/:id/notes-state`. A note with no typing, no save on its way and
+no queued row then takes the server body and revision together; any other note
+keeps its base, so its save is refused as stale.
+
 Effective Tags are acknowledged Work state plus durable pending/conflicted
 operations. Unsynchronized state is never baked into cache records. A bounded
 local display snapshot preserves the intent's label after catalog changes.

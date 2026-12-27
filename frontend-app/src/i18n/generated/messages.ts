@@ -1195,6 +1195,7 @@ export interface MessageParams {
   'notes.reminders.unavailable': never
   'notes.reminders.unknownBaseFolder': never
   'notes.reminders.unknownBaseWork': never
+  'notes.reminders.updated': never
   'pageLabels.addRange': never
   'pageLabels.duplicate': { label: string | number; pages: string | number }
   'pageLabels.duplicateMore': { label: string | number; pages: string | number }
@@ -3614,6 +3615,7 @@ export interface MessageParams {
   'work.notes.unconfirmed': never
   'work.notes.unknownBase': never
   'work.notes.unresolvedLink': never
+  'work.notes.updated': never
   'work.panel.abstract': never
   'work.panel.abstractLabel': never
   'work.panel.author': never

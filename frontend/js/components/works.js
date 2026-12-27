@@ -500,6 +500,71 @@ function prksResearchNotesApplyText(notes, text) {
     }
 }
 
+/**
+ * Changes only the part of the open note that differs from `text`. The caret, the
+ * line at the top and the undo steps of this window stay.
+ */
+function prksResearchNotesApplyInPlace(notes, text) {
+    const editor = notes.editor;
+    const cm = editor.codemirror;
+    if (editor.isPreviewActive()) {
+        const preview = cm.getWrapperElement().querySelector('.editor-preview');
+        const top = preview ? preview.scrollTop : 0;
+        prksResearchNotesApplyText(notes, text);
+        if (preview) preview.scrollTop = top;
+        return;
+    }
+    const old = cm.getValue();
+    const next = cm.getDoc().splitLines(text).join('\n');
+    const shorter = Math.min(old.length, next.length);
+    let start = 0;
+    while (start < shorter && old[start] === next[start]) start += 1;
+    let end = 0;
+    while (end < shorter - start && old[old.length - 1 - end] === next[next.length - 1 - end]) end += 1;
+    const top = cm.getScrollInfo().top;
+    const line = cm.lineAtHeight(top, 'local');
+    const handle = cm.getLineHandle(line);
+    const below = top - cm.heightAtLine(line, 'local');
+    /* Undo in this window must not take back another window's text. A change that
+     * comes from a linked document without shared history moves the undo steps and adds none. */
+    const from = cm.getDoc().linkedDoc({ sharedHist: false });
+    notes.applyingRecovery = true;
+    try {
+        from.replaceRange(next.slice(start, next.length - end), from.posFromIndex(start), from.posFromIndex(old.length - end));
+    } finally {
+        notes.applyingRecovery = false;
+        cm.getDoc().unlinkDoc(from);
+    }
+    const now = handle ? cm.getLineNumber(handle) : null;
+    cm.scrollTo(null, now === null ? top : cm.heightAtLine(now, 'local') + below);
+}
+
+const PRKS_NOTES_UPDATED_MS = 4000;
+
+/** Another window or device saved this note: an editor without own changes takes that text. */
+function prksTakeNewerResearchNote(ctx, workId, base) {
+    const notes = ctx.getResource('workNotes');
+    if (!notes || !notes.editor || String(notes.workId) !== String(workId) || notes.drafting || notes.pendingSave) return;
+    const shown = notes.editor.value();
+    if (window.prksNoteSave.noteText(shown) !== window.prksNoteSave.noteText(base.value)) return;
+    prksAdoptServerWorkNote(ctx, workId, 'work-research-note', shown, {
+        keepPlace: true,
+        accept: function () { return prksPendingWorkNoteRows(workId, 'work-research-note').length === 0; },
+        applied: function () {
+            if (notes.editor.value() === shown) return;
+            const statusEl = ctx.query('[data-prks-role="editor-status"]');
+            if (!statusEl) return;
+            prksSetResearchNotesStatusKey(statusEl, 'work.notes.updated');
+            const timer = setTimeout(function () {
+                if (statusEl.dataset.i18n === 'work.notes.updated') {
+                    prksSetResearchNotesStatus(statusEl, prksI18n.t('work.notes.saved'));
+                }
+            }, PRKS_NOTES_UPDATED_MS);
+            ctx.setTimer('notesUpdatedStatus', timer);
+        },
+    });
+}
+
 /** Status and save for a session that was just restored from recovery storage. */
 function prksResearchNotesAnnounceRestored(ctx, workId, entry) {
     const statusEl = ctx.query ? ctx.query('[data-prks-role="editor-status"]') : null;
@@ -549,6 +614,8 @@ window.prksResearchNotesConflictDiscarded = prksResearchNotesConflictDiscarded;
 /* work-notes-state.js writes a corrective body through it; named here, not
  * left to classic-script globals. */
 window.prksResearchNotesApplyText = prksResearchNotesApplyText;
+window.prksResearchNotesApplyInPlace = prksResearchNotesApplyInPlace;
+window.prksTakeNewerResearchNote = prksTakeNewerResearchNote;
 window.prksResearchNotesMayPaint = prksResearchNotesMayPaint;
 window.prksResearchNotesSyncEventStatus = prksResearchNotesSyncEventStatus;
 window.prksPaintResearchNotesRefused = prksPaintResearchNotesRefused;

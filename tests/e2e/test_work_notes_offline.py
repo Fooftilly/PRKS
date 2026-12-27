@@ -104,6 +104,16 @@ class _WorkNotesPage(_PageBase):
         self.db_for(server).command(
             lambda scope: notes.set_note(scope, work, notes.RESEARCH, text))
 
+    def other_device_writes_reminder(self, server, work, text):
+        from backend.domain.works import notes
+
+        self.db_for(server).command(
+            lambda scope: notes.set_note(scope, work, notes.PRIVATE, text))
+
+    def server_text(self, server, work):
+        from backend.domain.works import work_commands
+        return require(self.db_for(server).run(work_commands.detail, work))['text_content']
+
     def set_notes(self, page, text):
         page.evaluate(
             """(text) => {
@@ -554,6 +564,106 @@ _RECOVERY_IDLE = """
 """
 
 
+class NewestNoteTests(_WorkNotesPage, unittest.TestCase):
+    """#2241: an open note without own changes takes the newest saved text."""
+
+    LONG = '\n\n'.join(f'Paragraph {n} of the tide log.' for n in range(1, 61))
+    STATUS = '[data-prks-role="editor-status"]'
+    REMINDERS = '.prks-private-notes-input'
+
+    def other_window(self, page, context):
+        other = context.new_page()
+        other.goto(page.url, wait_until='domcontentloaded')
+        other.wait_for_selector('.CodeMirror')
+        other.wait_for_function("() => !!prksGetFocusedTabContext().getResource('workNotesObserved')")
+        other.wait_for_function("() => prksOfflineRuntimeState() === 'online'")
+        return other
+
+    def shows(self, page, text):
+        page.wait_for_function(
+            "text => prksGetFocusedTabContext().getResource('workNotes').editor.value() === text", arg=text)
+
+    def look(self, page):
+        page.evaluate("() => window.dispatchEvent(new Event('focus'))")
+
+    def test_a_second_window_takes_a_saved_note_and_keeps_its_place(self):
+        server, page, context = self.start()
+        work = server.ids['work_a']
+        self.set_notes(page, self.LONG)
+        self.pending(page, 'SET_WORK_RESEARCH_NOTE', 0)
+        other = self.other_window(page, context)
+        self.shows(other, self.LONG)
+        own = self.LONG.replace('Paragraph 40 of', 'Paragraph 40, checked, of')
+        other.evaluate("""() => {
+            const cm = prksGetFocusedTabContext().getResource('workNotes').editor.codemirror;
+            cm.focus();
+            cm.setCursor({ line: 78, ch: 12 });
+            cm.replaceSelection(', checked,');
+        }""")
+        other.wait_for_function("() => /saved/.test(document.querySelector('.work-editor-status').textContent)")
+        self.pending(other, 'SET_WORK_RESEARCH_NOTE', 0)
+        self.shows(page, own)
+        view = """() => {
+            const cm = prksGetFocusedTabContext().getResource('workNotes').editor.codemirror;
+            const top = cm.getScrollInfo().top;
+            return [cm.getLine(cm.lineAtHeight(top, 'local')), cm.getLine(cm.getCursor().line), cm.getCursor().ch];
+        }"""
+        before = other.evaluate(view)
+
+        newer = 'A new first line.\n\n' + own
+        self.set_notes(page, newer)
+        self.shows(other, newer)
+        other.locator(self.STATUS, has_text='Updated').wait_for()
+        self.assertEqual(other.evaluate(view), before)
+        other.locator(self.STATUS, has_text='All changes saved').wait_for()
+
+        # Undo takes back this window's own change and not the other window's.
+        other.evaluate("() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.undo()")
+        undone = 'A new first line.\n\n' + self.LONG
+        self.shows(other, undone)
+        self.shows(page, undone)
+        self.assertEqual(self.server_text(server, work), undone)
+        self.pending(other, 'SET_WORK_RESEARCH_NOTE', 0)
+
+    def test_a_note_from_another_device_shows_on_focus_and_on_reconnect(self):
+        server, page, context = self.start()
+        work = server.ids['work_a']
+        page.wait_for_function("() => !!prksGetFocusedTabContext().getResource('workNotesObserved')")
+        self.other_device_writes_research(server, work, 'Written on the phone.')
+        self.other_device_writes_reminder(server, work, 'Return the book.')
+        self.look(page)
+        self.shows(page, 'Written on the phone.')
+        page.wait_for_function("([s, t]) => document.querySelector(s).value === t",
+                               arg=[self.REMINDERS, 'Return the book.'])
+        page.locator('.prks-private-notes-status', has_text='Updated').wait_for()
+
+        self.offline(page, context)
+        self.other_device_writes_research(server, work, 'Written while this window was offline.')
+        self.look(page)
+        self.assertEqual(self.editor_text(page), 'Written on the phone.')
+        self.reconnect(page, context)
+        self.shows(page, 'Written while this window was offline.')
+
+        self.set_notes(page, 'The next change here.')
+        self.pending(page, 'SET_WORK_RESEARCH_NOTE', 0)
+        self.assertEqual(self.server_text(server, work), 'The next change here.')
+
+    def test_a_note_with_own_changes_keeps_them_and_never_replaces_the_newer_text(self):
+        server, page, _context = self.start()
+        work = server.ids['work_a']
+        page.wait_for_function("() => !!prksGetFocusedTabContext().getResource('workNotesObserved')")
+        page.locator('.CodeMirror').click()
+        page.keyboard.type('Mine. ')
+        page.locator(self.STATUS, has_text='Drafting').wait_for()
+        typed = self.editor_text(page)
+        self.other_device_writes_research(server, work, 'Written on the phone.')
+        with page.expect_response(lambda r: r.url.endswith('/notes-state')):
+            self.look(page)
+        self.conflicts(page, 'SET_WORK_RESEARCH_NOTE', 1)
+        self.assertEqual(self.editor_text(page), typed)
+        self.assertEqual(self.server_text(server, work), 'Written on the phone.')
+
+
 class _RecoveryPage(_WorkNotesPage):
     def start(self, without_locks=False):
         server, page, context = super().start(without_locks=without_locks)
@@ -594,10 +704,6 @@ class _RecoveryPage(_WorkNotesPage):
         page.wait_for_timeout(ms)
         page.reload(wait_until='domcontentloaded')
         page.wait_for_selector('.CodeMirror')
-
-    def server_text(self, server, work):
-        from backend.domain.works import work_commands
-        return require(self.db_for(server).run(work_commands.detail, work))['text_content']
 
     def wait_server_text(self, page, work, text):
         wait_for_async(

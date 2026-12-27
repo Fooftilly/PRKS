@@ -2910,23 +2910,60 @@ function prksWatchWorkPrivateDiscards() {
     prksWorkPrivateDiscardStops = stops;
 }
 
+/** Ends the pane's session when it holds exactly `text`, with no unsaved change; false when it holds more. */
+function prksRetireCleanPrivateNote(family, ctx, id, text) {
+    const session = ctx.ui[family.sessionSlot];
+    if (!session || String(session.entityId) !== id || session.retired) return true;
+    if (prksPrivateNoteUnsaved(session) || session.text !== text) return false;
+    session.retired = true;
+    /* Its last save proves no base for the next edit. */
+    session.settledBase = null;
+    session.settledOpId = null;
+    session.handoffBase = null;
+    session.handoffText = null;
+    const drop = prksPrivateNoteRecoveryHook(family, 'drop');
+    if (drop) drop(session);
+    return true;
+}
+
+/** Another window or device saved these Reminders: a field without own changes takes that text. */
+function prksTakeNewerReminders(ctx, workId, base) {
+    const family = PRKS_PRIVATE_NOTE_FAMILIES.work;
+    const editor = ctx.getResource('privateNotesEditor');
+    if (editor && (editor.dirty || editor.textarea.value !== base.value)) return;
+    if (!ctx.ui || !prksRetireCleanPrivateNote(family, ctx, workId, base.value)) return;
+    prksAdoptServerWorkNote(ctx, workId, 'work-private-note', base.value, {
+        accept: function () {
+            return (!editor || !editor.dirty) && prksPendingWorkNoteRows(workId, 'work-private-note').length === 0;
+        },
+        applied: function () {
+            const live = ctx.getResource('privateNotesEditor');
+            if (!live) return;
+            const field = live.textarea;
+            const before = field.value;
+            const start = field.selectionStart;
+            const end = field.selectionEnd;
+            const top = field.scrollTop;
+            prksRepaintCleanPrivateNotes(family, ctx, workId);
+            if (field.value === before) return;
+            // Safari moves the focus to a field whose selection is set.
+            if (document.activeElement === field) field.setSelectionRange(start, end);
+            field.scrollTop = top;
+            prksPrivateNotesSetStatus(live, 'notes.reminders.updated');
+            ctx.setTimer('remindersUpdatedStatus', setTimeout(function () {
+                if (prksPrivateNotesShownStatus(live) === 'notes.reminders.updated') prksPrivateNotesSetStatus(live, '');
+            }, 4000));
+        },
+    });
+}
+window.prksTakeNewerReminders = prksTakeNewerReminders;
+
 /** Returns true while this pane shows the Work and its field may still take the server note. */
 function prksAdoptWorkPrivateNoteAfterDiscard(ctx, id, text, dueKey) {
     const family = PRKS_PRIVATE_NOTE_FAMILIES.work;
     const work = ctx && ctx.getEntity ? ctx.getEntity('work') : null;
     if (!work || String(work.id) !== id || !ctx.ui) return false;
-    const session = ctx.ui[family.sessionSlot];
-    if (session && String(session.entityId) === id && !session.retired) {
-        if (prksPrivateNoteUnsaved(session) || session.text !== text) return false;
-        session.retired = true;
-        /* The discarded save proves no base for the next edit. */
-        session.settledBase = null;
-        session.settledOpId = null;
-        session.handoffBase = null;
-        session.handoffText = null;
-        const drop = prksPrivateNoteRecoveryHook(family, 'drop');
-        if (drop) drop(session);
-    }
+    if (!prksRetireCleanPrivateNote(family, ctx, id, text)) return false;
     prksAdoptServerWorkNote(ctx, id, 'work-private-note', text, {
         accept: function () { return prksPendingWorkNoteRows(id, 'work-private-note').length === 0; },
         applied: function () {

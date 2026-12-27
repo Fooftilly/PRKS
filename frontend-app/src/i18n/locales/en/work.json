@@ -227,6 +227,7 @@
     "saving": "Saving...",
     "saveError": "Error saving changes",
     "saved": "All changes saved",
+    "updated": "Updated",
     "conflict": "Not saved: this note changed elsewhere. Resolve it in Diagnostics.",
     "refused": "Not saved: the server refused this note. Resolve it in Diagnostics.",
     "unresolvedLink": "No file or person has this name",
