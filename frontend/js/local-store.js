@@ -2347,6 +2347,16 @@
             }).then(held => { if (held) heldChanged(); return held; });
         }
 
+        /** Stored rows in the order the user made them.
+         * @param {unknown} rows
+         * @returns {any[]}
+         */
+        function inSequence(rows) {
+            const sequence = (/** @type {any} */ row) => (Number.isInteger(row.sequence) ? row.sequence : 0);
+            return (Array.isArray(rows) ? rows : []).filter(Boolean).sort((a, b) =>
+                sequence(a) - sequence(b) || String(a.op_id).localeCompare(String(b.op_id)));
+        }
+
         /** An open held only because a held change waits for it.
          * @param {any} row
          */
@@ -2374,8 +2384,9 @@
             return runIntent(async (request, setResult) => {
                 const rows = await request(STORE_RESTORED, s => s.getAll());
                 let sent = 0;
-                for (const row of (Array.isArray(rows) ? rows : [])) {
-                    if (!row || row.held_for !== HELD_FOR_ROLE) continue;
+                // The last lifecycle change of a Work owns its marker.
+                for (const row of inSequence(rows)) {
+                    if (row.held_for !== HELD_FOR_ROLE) continue;
                     const { held_for: _reason, held_at: _at, ...change } = row;
                     await request(STORE_OPERATIONS, s => s.put(Object.assign(change, { last_error: null })));
                     await request(STORE_RESTORED, s => s.delete(row.op_id));
@@ -2565,11 +2576,7 @@
         function listRestored() {
             return runTransaction(STORE_RESTORED, 'readonly', async (request, setResult) => {
                 const rows = await request(STORE_RESTORED, s => s.getAll());
-                setResult((Array.isArray(rows) ? rows : []).filter(row => row && !isHeldOpen(row)).sort(function (a, b) {
-                    const sa = Number.isInteger(a.sequence) ? a.sequence : 0;
-                    const sb = Number.isInteger(b.sequence) ? b.sequence : 0;
-                    return sa !== sb ? sa - sb : String(a.op_id).localeCompare(String(b.op_id));
-                }));
+                setResult(inSequence(rows).filter(row => !isHeldOpen(row)));
             });
         }
 

@@ -231,11 +231,15 @@
         /* A Reader sends nothing. What waits leaves the queue until the user,
          * with a role that can edit, asks to send it. A page in the background
          * can know an old role, and the queue is shared with every page of the
-         * account, so the server confirms the role first unless `checked`. */
+         * account, so the server confirms the role first unless `checked`. That
+         * read is for a change that waits: an offline or idle page asks nothing. */
         async function heldForRole(checked = false) {
             const reader = () => !!deps.session && typeof deps.session.readOnly === 'function' && deps.session.readOnly();
             if (!reader()) return false;
-            if (!checked && !await sessionAllowsSend()) return true;
+            if (!checked) {
+                if (!deps.online() || !(await store.listOperations()).some(op => op.status !== 'acknowledged')) return true;
+                if (!await sessionAllowsSend()) return true;
+            }
             if (!reader()) return false;
             if (typeof store.holdForRole === 'function') {
                 const moved = await store.holdForRole();

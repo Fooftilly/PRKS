@@ -1983,7 +1983,8 @@ async function testRole() {
     prompted.noteRefusal();
     record('a refused request makes the page read its role', (await learned) === 'reader');
 
-    const uuid = (() => { let n = 0; return () => '00000000-0000-4000-8000-' + String(++n).padStart(12, '0'); })();
+    let uuidStart = '0';
+    const uuid = (() => { let n = 0; return () => uuidStart + '0000000-0000-4000-8000-' + String(++n).padStart(12, '0'); })();
     const session = stubScope('R');
     let reader = false;
     session.readOnly = () => reader;
@@ -1992,8 +1993,9 @@ async function testRole() {
     const handler = { isResult: (d) => d.code === 'ACKNOWLEDGED', reconcile: async () => true, terminal: () => ({}) };
     const sent = [];
     let demoteOnSend = true;
+    let connected = true;
     const runtime = createPrksSyncRuntime({
-        store, session, online: () => true, handlers: { SET_WORK_PRIVATE_NOTE: handler, MARK_WORK_OPENED: handler },
+        store, session, online: () => connected, handlers: { SET_WORK_PRIVATE_NOTE: handler, MARK_WORK_OPENED: handler },
         request: async (url, init) => {
             const op = JSON.parse(init.body);
             sent.push(op.op_id);
@@ -2044,10 +2046,23 @@ async function testRole() {
     session.verify = async () => 'unreachable';
     await runtime.wake();
     record('without an answer an old role holds nothing', await waits() && sent.length === 2, String(sent.length));
-    session.verify = async () => { reader = false; return 'same'; };
+    let asked = 0;
+    session.verify = async () => { asked += 1; return 'unreachable'; };
+    connected = false;
+    await runtime.wake();
+    record('an offline Reader does not read the session', asked === 0 && await waits(), String(asked));
+    connected = true;
+    await runtime.wake();
+    record('and reads it once connected', asked === 1, String(asked));
+    session.verify = async () => { asked += 1; reader = false; return 'same'; };
     await runtime.wake();
     record('an old role is read again, and the change is sent', !await waits() && sent[2] === theirs.op_id
         && (await store.listRestored()).length === 0, String(sent.length));
+    reader = true;
+    asked = 0;
+    await runtime.wake();
+    record('a Reader with nothing to send does not read it either', asked === 0, String(asked));
+    reader = false;
 
     let changes = 0;
     store.onHeldChanged(() => { changes += 1; });
@@ -2111,6 +2126,22 @@ async function testRole() {
     await store.holdForRole();
     await store.discardRestored(removal.op_id);
     record('without the deletion the open goes', (await store.resumeHeld()) === 0 && !(await queued(open.op_id)));
+
+    uuidStart = 'f';
+    globalThis.prksIsValidYoutubeUrl = () => true;
+    const video = await store.createWork({ title: 'Lecture', status: 'Not Started', source: { kind: 'video', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' } });
+    uuidStart = '0';
+    delete globalThis.prksIsValidYoutubeUrl;
+    const created = (await store.listOperations()).find((r) => r.operation === 'CREATE_WORK');
+    await store.updateOperationSyncState(created.op_id, { status: 'syncing', attempt_count: 1 });
+    await store.updateOperationSyncState(created.op_id, { status: 'pending' });
+    const gone = await store.deleteWork(created.entity_id, 'Lecture');
+    await store.holdForRole();
+    await store.resumeHeld();
+    record('a Work created and deleted before the hold is still deleted after it', !!video && gone.op_id < created.op_id &&
+        (await store.getWorkLifecycle(created.entity_id)) === 'delete', await store.getWorkLifecycle(created.entity_id));
+    await store.holdForRole();
+    for (const row of await store.listRestored()) await store.discardRestored(row.op_id);
 
     await openThenDelete('W-22');
     await note('Before a restore');
