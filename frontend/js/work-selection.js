@@ -107,7 +107,7 @@
 
     /**
      * Every file of the lists on the page, in their order, also those whose card is not drawn yet.
-     * The same Work can be in several panes: a shown copy wins.
+     * The same Work can be in several panes: a shown copy wins, with its place.
      */
     function listedWorks() {
         const files = new Map();
@@ -115,6 +115,7 @@
             const visible = isCardVisible(list.el.parentElement);
             for (const work of list.works()) {
                 const shown = visible && work.shown;
+                if (shown && !files.get(work.id)?.shown) files.delete(work.id);
                 if (shown || !files.has(work.id)) files.set(work.id, { title: work.title, meta: work.meta, shown });
             }
         }
