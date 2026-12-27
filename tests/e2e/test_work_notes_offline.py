@@ -644,6 +644,30 @@ class NewestNoteTests(_WorkNotesPage, unittest.TestCase):
         self.assertEqual(self.server_text(server, work), undone)
         self.pending(other, 'SET_WORK_RESEARCH_NOTE', 0)
 
+    def test_the_preview_keeps_its_place_when_newer_text_comes(self):
+        server, page, _context = self.start()
+        work = server.ids['work_a']
+        paragraphs = ['Paragraph %d.' % n for n in range(60)]
+        self.set_notes(page, '\n\n'.join(paragraphs))
+        self.pending(page, 'SET_WORK_RESEARCH_NOTE', 0)
+        page.evaluate("() => prksGetFocusedTabContext().getResource('workNotes').editor.togglePreview()")
+        preview = page.locator('.editor-preview-active')
+        preview.get_by_text('Paragraph 59.').wait_for(state='attached')
+        place = """preview => {
+            const edge = preview.getBoundingClientRect().top;
+            const at = [...preview.querySelectorAll('p')].find(p => p.textContent === 'Paragraph 30.');
+            return Math.round(at.getBoundingClientRect().top - edge);
+        }"""
+        preview.evaluate("preview => { const at = [...preview.querySelectorAll('p')].find(p => p.textContent === 'Paragraph 30.');"
+                         " preview.scrollTop += at.getBoundingClientRect().top - preview.getBoundingClientRect().top + 5; }")
+        before = preview.evaluate(place)
+        self.assertEqual(before, -5)
+        for text in (['# New', 'More.', '- one\n- two'] + paragraphs + ['Last.'], paragraphs[10:] + ['Last one.']):
+            self.other_device_writes_research(server, work, '\n\n'.join(text))
+            self.look(page)
+            preview.get_by_text(text[-1], exact=True).wait_for(state='attached')
+            self.assertAlmostEqual(preview.evaluate(place), before, delta=1)
+
     def test_the_preview_shows_the_newer_text_and_undo_keeps_it(self):
         server, page, _context = self.start()
         work = server.ids['work_a']

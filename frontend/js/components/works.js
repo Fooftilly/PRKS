@@ -533,9 +533,39 @@ function prksResearchNotesApplyInPlace(notes, text) {
 
 function prksRefreshResearchNotesPreview(wrap, notes) {
     const preview = wrap && wrap.querySelector('.editor-preview-active, .editor-preview-active-side');
-    const top = preview ? preview.scrollTop : 0;
+    const place = preview && preview.scrollTop ? prksPreviewPlace(preview) : null;
     if (preview) preview.innerHTML = notes.editor.options.previewRender(notes.editor.value());
-    if (preview) preview.scrollTop = top;
+    if (place) place.restore();
+}
+
+/** Keeps the block at the top of a preview there after its HTML was replaced. */
+function prksPreviewPlace(preview) {
+    const top = preview.scrollTop;
+    const edge = preview.getBoundingClientRect().top;
+    const read = function () {
+        const blocks = Array.from(preview.querySelectorAll('p, li, h1, h2, h3, h4, h5, h6, pre, tr, hr, img'));
+        const lines = blocks.map(block => block.tagName + ' ' + block.textContent.replace(/\s+/g, ' ') + '\n');
+        return { blocks, lines, text: lines.join('') };
+    };
+    const before = read();
+    let index = before.blocks.findLastIndex(block => block.getBoundingClientRect().top <= edge);
+    if (index < 0) index = 0;
+    const offset = before.blocks.length ? before.blocks[index].getBoundingClientRect().top - edge : 0;
+    return {
+        restore: function () {
+            preview.scrollTop = top;
+            const now = read();
+            if (!before.blocks.length || !now.blocks.length) return;
+            const start = before.lines.slice(0, index).join('').length;
+            let rest = window.prksNoteSave.placeAfter(window.prksNoteSave.textChanges(before.text, now.text), start);
+            let at = 0;
+            while (at < now.blocks.length - 1 && rest >= now.lines[at].length) {
+                rest -= now.lines[at].length;
+                at += 1;
+            }
+            preview.scrollTop += now.blocks[at].getBoundingClientRect().top - edge - offset;
+        },
+    };
 }
 
 const PRKS_NOTES_UPDATED_MS = 4000;
