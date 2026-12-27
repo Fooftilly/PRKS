@@ -107,11 +107,11 @@ export async function nameAccountSession(id: string, name: string): Promise<void
   })
 }
 
-/** Which place a refused name belongs to, its message, and whether the session has ended. */
-export function nameSessionError(error: unknown): { field: 'name' | 'form'; message: string; gone?: true } {
+/** Which place a refused name belongs to and its message. */
+export function nameSessionError(error: unknown): { field: 'name' | 'form'; message: string } {
   if (error instanceof PrksApiError && !error.local) {
     if (error.status === 400) return { field: 'name', message: t('settings.sessionDevice.nameInvalid') }
-    if (error.status === 404) return { field: 'form', message: t('settings.account.sessionGone'), gone: true }
+    if (error.status === 404) return { field: 'form', message: t('settings.account.sessionGone') }
     if (error.status === 401) return { field: 'form', message: t('settings.account.sessionsSignedOut') }
   }
   return { field: 'form', message: t('settings.sessionDevice.nameFailed') }

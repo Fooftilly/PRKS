@@ -172,6 +172,18 @@ describe('SettingsAccountSessions', () => {
     expect(wrapper.get('#prks-account-session-name-bbbb-error').text()).toMatch(/^Use up to 60 letters/)
   })
 
+  it('reads the list again when the answer to a new name was lost, and keeps the typed name', async () => {
+    const { wrapper, field } = await startNaming(() => ({ status: 500, body: {} }))
+    answers({ status: 500, body: {} }, [ROWS[0], { ...ROWS[1], name: 'Tablet' }])
+    await field.setValue('Tablet')
+    await wrapper.get('#prks-account-sessions form').trigger('submit')
+    await flushPromises()
+    expect((wrapper.get('#prks-account-session-name-bbbb').element as HTMLInputElement).value).toBe('Tablet')
+    await wrapper.get('#prks-account-sessions form [data-prks-escape-cancel]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('#prks-account-sessions li')[1].text()).toContain('Tablet')
+  })
+
   it('closes the form of a device that has signed out in the meantime', async () => {
     const { wrapper, field } = await startNaming(() => ({ status: 404, body: { error: 'session_not_found' } }))
     answers({ status: 404, body: { error: 'session_not_found' } }, ROWS.slice(0, 1))

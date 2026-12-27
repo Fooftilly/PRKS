@@ -150,8 +150,10 @@ async function saveName(row: AccountSession): Promise<void> {
     if (refused.field === 'name') {
       nameError.value = refused.message
       focusSoon(`prks-account-session-name-${row.id}`)
-    } else formError.value = refused.message
-    if (!refused.gone) return
+      return
+    }
+    formError.value = refused.message
+    // Without an answer, the server can still have saved the name.
     await queryClient.invalidateQueries({ queryKey: prksQueryKeys.account.sessions() })
     if (at !== opening || sessions.value.some((other) => other.id === row.id)) return
     naming.value = null
