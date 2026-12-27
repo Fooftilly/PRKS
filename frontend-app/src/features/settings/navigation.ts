@@ -34,8 +34,8 @@ export function readSettingsNavOrientation(): 'vertical' | 'horizontal' {
 export function syncSettingsNavOrientation(): void {
   const next = readSettingsNavOrientation()
   settingsNavOrientation.value = next
-  const nav = document.getElementById('prks-settings-nav')
-  if (nav) nav.setAttribute('aria-orientation', next)
+  document.querySelectorAll('#prks-settings-nav [role="tablist"]')
+    .forEach((list) => list.setAttribute('aria-orientation', next))
 }
 
 export function bindSettingsNavOrientation(): void {
@@ -104,8 +104,16 @@ export function openSettingsToLastCategory(): void {
   settingsOpenCount.value += 1
 }
 
+/** A page that would lose something at a close asks here. It gets the close and calls it after a yes. */
+let closeGuard: ((close: () => void) => boolean) | null = null
+
+export function setSettingsCloseGuard(guard: ((close: () => void) => boolean) | null): void {
+  closeGuard = guard
+}
+
 export function registerSettingsNavigationBridge(target: Window = window): void {
   target.prksOpenSettingsToLastCategory = openSettingsToLastCategory
+  target.prksHoldSettingsClose = (close) => closeGuard?.(close) === true
   bindSettingsNavOrientation()
   const pending = target.__prksSettingsOpenRequested === true
   if (pending) target.__prksSettingsOpenRequested = false
@@ -125,6 +133,7 @@ export function resetSettingsNavigationForTests(): void {
   orientationMedia = null
   orientationHandler = null
   diagnosticsActivated = false
+  closeGuard = null
   settingsActiveCategory.value = 'general'
   settingsOpenCount.value = 0
   settingsSignOutRequested.value = false

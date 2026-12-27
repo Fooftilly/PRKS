@@ -20272,11 +20272,12 @@ def _settings_nav_orientation_on_open(page, stale_orientation):
     return page.evaluate(
         """stale => {
             const nav = document.getElementById('prks-settings-nav');
-            nav.setAttribute('aria-orientation', stale);
+            const lists = [...nav.querySelectorAll('[role="tablist"]')];
+            lists.forEach(list => list.setAttribute('aria-orientation', stale));
             openModal('settings-modal');
             return {
                 flex: getComputedStyle(nav).flexDirection,
-                aria: nav.getAttribute('aria-orientation'),
+                aria: [...new Set(lists.map(list => list.getAttribute('aria-orientation')))].join(),
                 visible: !document.getElementById('settings-modal').classList.contains('hidden')
             };
         }""",
@@ -20293,7 +20294,8 @@ def _wait_settings_nav_orientation(page, orientation, direction):
             const nav = document.getElementById('prks-settings-nav');
             return nav &&
                 getComputedStyle(nav).flexDirection === expected.direction &&
-                nav.getAttribute('aria-orientation') === expected.orientation;
+                [...nav.querySelectorAll('[role="tablist"]')]
+                    .every(list => list.getAttribute('aria-orientation') === expected.orientation);
         }""",
         arg={"orientation": orientation, "direction": direction},
     )
@@ -20581,6 +20583,29 @@ class SettingsCategoryWorkflowTests(_BrowserE2E):
                 return content.scrollTop > 0 && dialog.width > 700 && dialog.top >= 0 && dialog.bottom <= innerHeight;
             }"""
         )
+
+    def test_the_window_stays_in_place_between_categories(self):
+        _server, page, _collector = self._start_app()
+        for width, height in ((1440, 900), (390, 844)):
+            with self.subTest(width=width):
+                page.set_viewport_size({"width": width, "height": height})
+                page.evaluate("() => openModal('settings-modal')")
+                places = page.evaluate(
+                    """async () => {
+                        const modal = document.getElementById('settings-modal');
+                        await Promise.all(modal.getAnimations().map(animation => animation.finished));
+                        return [...document.querySelectorAll('#prks-settings-nav [role="tab"]')].map(tab => {
+                            tab.click();
+                            const top = id => document.getElementById(id).getBoundingClientRect();
+                            const box = top('settings-modal');
+                            return [box.top, box.bottom, top('prks-settings-nav').top].map(Math.round).join();
+                        });
+                    }"""
+                )
+                self.assertEqual(len(places), 10)
+                self.assertEqual(len(set(places)), 1, places)
+                if width == 390:
+                    self.assertEqual(places[0].split(",")[:2], ["0", "844"], "Settings fills a phone")
 
     def test_nav_orientation_updates_on_runtime_viewport_transition(self):
         _server, page, _collector = self._start_app()

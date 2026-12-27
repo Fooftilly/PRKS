@@ -604,11 +604,26 @@ class BrowserScopeTests(unittest.TestCase):
         page.locator("#prks-sign-in").wait_for(state="visible", timeout=20000)
         self.assertEqual(page.evaluate(_SERVER_SESSION), 401)
 
+    def test_settings_of_an_editor_has_no_owner_pages(self):
+        from playwright.sync_api import expect
+
+        self.sign_in(READER)
+        page = self.open_page()
+        page.locator("button.settings-btn").click()
+        expect(page.locator("#prks-settings-nav").get_by_role("tab")).to_have_text(
+            ["General", "Account", "Reading & layout", "Export", "Maintenance", "Diagnostics"]
+        )
+        page.locator("#prks-settings-tab-export").click()
+        expect(page.locator("#prks-citation-style input:enabled")).to_have_count(0)
+        expect(page.locator("#prks-settings-panel-export")).to_contain_text("Only an owner of this Library can change this.")
+
     def _member_code(self, page, login, action=None):
+        member = page.locator(f'[data-prks-member="{login}"]')
+        code = member.locator("[data-prks-member-code]")
+        earlier = code.inner_text() if action and code.count() else "\0"
         if action:
-            page.locator(f'[data-prks-member="{login}"] [data-prks-member-action="{action}"]').click()
-        code = page.locator("#prks-member-code")
-        code.wait_for(state="visible")
+            member.locator(f'[data-prks-member-action="{action}"]').click()
+        code.filter(has_not_text=earlier).wait_for(state="visible")
         return code.inner_text().strip()
 
     def _set_password_with_code(self, code, password, *, first_passkey):

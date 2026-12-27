@@ -9250,7 +9250,8 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     width: 860px !important;
     max-width: 94vw;
     top: calc(var(--prks-dialog-top, 0px) + var(--prks-dialog-height, 100dvh) / 2);
-    max-height: min(90dvh, var(--prks-dialog-height, 100dvh) - 2 * var(--space-sm));
+    height: min(720px, var(--prks-dialog-height, 100dvh) - 2 * var(--space-sm));
+    max-height: none;
     overflow: hidden;
 }
 .modal--settings:not(.hidden) {
@@ -9358,10 +9359,22 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     flex: 0 0 168px;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--space-md);
     padding: var(--space-md) var(--space-sm);
     border-right: 1px solid var(--border);
     overflow-y: auto;
+}
+.prks-settings-nav__tabs {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.prks-settings-nav__heading {
+    margin: 0;
+    padding: 0 12px var(--space-xs);
+    color: var(--text-secondary);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-semibold);
 }
 .prks-settings-nav__item {
     display: flex;
@@ -9443,8 +9456,28 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     color: var(--text-primary);
 }
 @media (max-width: 640px) {
+    .modal.modal--settings {
+        width: 100% !important;
+        max-width: none;
+        height: var(--prks-dialog-height, 100dvh);
+        max-height: none;
+        border: 0;
+        border-radius: 0;
+    }
     .prks-settings-workspace {
         flex-direction: column;
+    }
+    .prks-settings-nav__group,
+    .prks-settings-nav__tabs {
+        display: contents;
+    }
+    .prks-settings-nav__heading {
+        display: flex;
+        align-items: center;
+        padding: 0 var(--space-xs) 0 var(--space-sm);
+    }
+    .prks-settings-nav__group + .prks-settings-nav__group .prks-settings-nav__heading {
+        border-left: 1px solid var(--border);
     }
     .prks-settings-nav {
         flex: 0 0 auto;

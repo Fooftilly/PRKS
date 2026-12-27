@@ -4,7 +4,8 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import PrksIcon from '../../components/PrksIcon.vue'
-import { SETTINGS_CATEGORIES, type SettingsCategoryId } from './categories'
+import { SETTINGS_CATEGORIES, SETTINGS_GROUPS, type SettingsCategoryId } from './categories'
+import { useLibraryRole } from './library-role'
 import { nameFilterKey } from '../name-filter'
 import {
   activateSettingsCategory,
@@ -25,6 +26,16 @@ import SettingsMembers from './SettingsMembers.vue'
 import SettingsPanel from './SettingsPanel.vue'
 import SettingsReading from './SettingsReading.vue'
 import SettingsStorage from './SettingsStorage.vue'
+
+const { owns, edits } = useLibraryRole()
+const categories = computed(() => SETTINGS_CATEGORIES.filter(({ needs }) =>
+  needs === 'owner' ? owns.value : needs === 'editor' ? edits.value : true))
+const groups = computed(() => SETTINGS_GROUPS
+  .map((group) => ({ ...group, items: categories.value.filter((category) => category.group === group.id) }))
+  .filter((group) => group.items.length))
+watch([categories, settingsActiveCategory], ([usable, active]) => {
+  if (!usable.some(({ id }) => id === active)) activateSettingsCategory('general')
+}, { flush: 'post' })
 
 const search = ref('')
 const resultList = ref<HTMLElement | null>(null)
@@ -76,7 +87,7 @@ const matches = computed(() => {
   const query = searchKey(search.value)
   if (!query) return []
   const terms = query.split(' ')
-  const choices = SETTINGS_CATEGORIES.flatMap(({ id, labelKey, icon }) => {
+  const choices = categories.value.flatMap(({ id, labelKey, icon }) => {
     const panel = document.getElementById('prks-settings-panel-' + id)
     const section = t(labelKey)
     const entries: SettingChoice[] = [{ id, section, label: section, resolveTarget: () => panel, field: '' }]
@@ -228,35 +239,38 @@ onMounted(() => {
     </div>
   </div>
   <div class="prks-settings-workspace">
-    <nav
-      id="prks-settings-nav"
-      class="prks-settings-nav"
-      role="tablist"
-      :aria-orientation="settingsNavOrientation"
-      :aria-label="t('settings.categories')"
-      @keydown="onNavKeydown"
-    >
-      <button
-        v-for="category in SETTINGS_CATEGORIES"
-        :id="`prks-settings-tab-${category.id}`"
-        :key="category.id"
-        type="button"
-        class="prks-settings-nav__item"
-        :class="{ 'is-active': settingsActiveCategory === category.id }"
-        role="tab"
-        :aria-selected="settingsActiveCategory === category.id ? 'true' : 'false'"
-        :tabindex="settingsActiveCategory === category.id ? 0 : -1"
-        :aria-controls="`prks-settings-panel-${category.id}`"
-        :data-prks-settings-category="category.id"
-        @click="activateSettingsCategory(category.id)"
-      >
-        <PrksIcon :name="category.icon" size="nav" />
-        {{ t(category.labelKey) }}
-      </button>
+    <nav id="prks-settings-nav" class="prks-settings-nav" :aria-label="t('settings.categories')" @keydown="onNavKeydown">
+      <div v-for="group in groups" :key="group.id" class="prks-settings-nav__group">
+        <h4 :id="`prks-settings-group-${group.id}`" class="prks-settings-nav__heading">{{ t(group.labelKey) }}</h4>
+        <div
+          class="prks-settings-nav__tabs"
+          role="tablist"
+          :aria-orientation="settingsNavOrientation"
+          :aria-labelledby="`prks-settings-group-${group.id}`"
+        >
+          <button
+            v-for="category in group.items"
+            :id="`prks-settings-tab-${category.id}`"
+            :key="category.id"
+            type="button"
+            class="prks-settings-nav__item"
+            :class="{ 'is-active': settingsActiveCategory === category.id }"
+            role="tab"
+            :aria-selected="settingsActiveCategory === category.id ? 'true' : 'false'"
+            :tabindex="settingsActiveCategory === category.id ? 0 : -1"
+            :aria-controls="`prks-settings-panel-${category.id}`"
+            :data-prks-settings-category="category.id"
+            @click="activateSettingsCategory(category.id)"
+          >
+            <PrksIcon :name="category.icon" size="nav" />
+            {{ t(category.labelKey) }}
+          </button>
+        </div>
+      </div>
     </nav>
     <div id="prks-settings-content" class="prks-settings-content">
       <SettingsPanel category="general" :active="settingsActiveCategory === 'general'">
-        <SettingsGeneral />
+        <SettingsGeneral :owns="owns" />
       </SettingsPanel>
       <SettingsPanel category="account" :active="settingsActiveCategory === 'account'">
         <SettingsAccount
@@ -272,7 +286,7 @@ onMounted(() => {
         <SettingsReading />
       </SettingsPanel>
       <SettingsPanel category="export" :active="settingsActiveCategory === 'export'">
-        <SettingsExport />
+        <SettingsExport :owns="owns" />
       </SettingsPanel>
       <SettingsPanel category="backup" :active="settingsActiveCategory === 'backup'">
         <SettingsBackup />
@@ -284,7 +298,7 @@ onMounted(() => {
         <SettingsMaintenance />
       </SettingsPanel>
       <SettingsPanel category="diagnostics" :active="settingsActiveCategory === 'diagnostics'">
-        <SettingsDiagnostics />
+        <SettingsDiagnostics :owns="owns" />
       </SettingsPanel>
       <SettingsPanel category="deployment" :active="settingsActiveCategory === 'deployment'">
         <SettingsDeployment />

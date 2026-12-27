@@ -469,6 +469,7 @@ function requestModalClose(reason) {
         });
         return false;
     }
+    if (activeModalId === 'settings-modal' && window.prksHoldSettingsClose?.(closeModals)) return false;
     closeModals();
     return true;
 }

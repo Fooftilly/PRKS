@@ -664,7 +664,7 @@ async function prksReindexPdfText() {
         body: JSON.stringify({ force: true }),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || 'Could not rebuild PDF text index.');
+    if (!res.ok) throw Object.assign(new Error(data.error || 'Could not rebuild PDF text index.'), { status: res.status });
     return data;
 }
 

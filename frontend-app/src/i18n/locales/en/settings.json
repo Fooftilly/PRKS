@@ -59,14 +59,14 @@
       "busy": "Queuing…",
       "action": "Rebuild index",
       "unavailable": "PDF rebuild API unavailable.",
-      "error": "PRKS could not confirm the rebuild request."
+      "error": "PRKS could not confirm the rebuild request.",
+      "needsEditor": "Only an editor or an owner of this Library can rebuild the index."
     },
     "title": "Maintenance",
     "intro": "These tools are normally unnecessary.",
     "linearize": {
       "heading": "PDF linearization",
-      "hint": "PRKS cannot optimize existing PDFs for faster loading.",
-      "unavailable": "Unavailable"
+      "hint": "PRKS prepares a new PDF for fast loading when you add it. It never changes a stored file, so it cannot do this for a PDF that is already here."
     }
   },
   "export": {
@@ -185,7 +185,8 @@
     "database": "PostgreSQL",
     "databaseAt": "PostgreSQL · {{where}}",
     "ownerOnly": "Only the Library owner can see where the Library is stored.",
-    "loadFailed": "Could not load the storage status."
+    "loadFailed": "Could not load the storage status.",
+    "details": "Details"
   },
   "reading": {
     "title": "Reading & layout",
@@ -219,7 +220,8 @@
   "scope": {
     "thisDevice": "This device",
     "libraryWide": "Library-wide",
-    "installation": "Whole installation"
+    "installation": "Whole installation",
+    "ownerChanges": "Only an owner of this Library can change this."
   },
   "general": {
     "title": "General",
@@ -416,7 +418,7 @@
     "confirmRemove": "Remove {{name}} from this Library? Their sessions here end now.",
     "confirmDisable": "Disable {{name}}? Every session and saved sign-in of the account ends now.",
     "codeLabel": "One-time code",
-    "codeHint": "Give this code to {{name}}. On the sign-in page they select “{{action}}”, enter the code and choose a password. An account without a passkey also adds its passkey there. The code works once, until {{time}}. PRKS does not show it again.",
+    "codeHint": "Give this code to {{name}}. On the sign-in page they select “{{action}}”, enter the code and choose a password. An account without a passkey also adds its passkey there. The code works once, until {{time}}. PRKS shows it only until you hide it or close Settings.",
     "hideCode": "Hide code",
     "roleChanged": "{{name}} is now {{role}}.",
     "removed": "{{name}} was removed.",
@@ -446,7 +448,15 @@
     "oneOwner": "A local testing instance has one owner. Choose another role.",
     "notFound": "This member no longer exists. The list was read again.",
     "membershipChanged": "The member's sessions changed while PRKS worked. Nothing was changed. Try again.",
-    "failed": "PRKS could not change the member. Try again."
+    "failed": "PRKS could not change the member. Try again.",
+    "copyCode": "Copy code",
+    "copySteps": "Copy with instructions",
+    "codeInstructions": "Open {{address}}\nChoose “{{action}}”.\nLogin: {{login}}\nCode: {{code}}\nThe code works once, until {{time}}. Then choose a password.",
+    "closeCodesTitle": "Close without copying the code?",
+    "closeCodes_one": "The code for {{names}} was not copied. PRKS does not show it again.",
+    "closeCodes_other": "The codes for {{names}} were not copied. PRKS does not show them again.",
+    "closeAnyway": "Close Settings",
+    "keepCodes": "Go back"
   },
   "passkeys": {
     "heading": "Passkeys",
@@ -506,5 +516,10 @@
     "cancelled": "No passkey was used, so nothing changed. Without your passkey, sign out and sign in with a recovery code.",
     "unsupported": "This browser cannot use passkeys here, so nothing changed.",
     "unavailable": "PRKS could not check your passkey just now, so nothing changed. Try again."
+  },
+  "group": {
+    "you": "You",
+    "library": "Library",
+    "technical": "Technical"
   }
 }

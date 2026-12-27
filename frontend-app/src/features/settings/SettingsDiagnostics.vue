@@ -6,6 +6,8 @@ import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
 import EditorRecoveryDiagnostics from '../editor-recovery/EditorRecoveryDiagnostics.vue'
 import PerformanceDiagnostics from '../performance-diagnostics/PerformanceDiagnostics.vue'
 
+withDefaults(defineProps<{ owns?: boolean }>(), { owns: true })
+
 const clearing = ref(false)
 const clearStatus = shallowRef<LiveText>(NO_TEXT)
 
@@ -37,7 +39,7 @@ async function clearCache(): Promise<void> {
 
 <template>
   <h4 class="prks-settings-panel__title">{{ t('settings.diagnostics.title') }}</h4>
-  <section class="prks-settings-section" aria-labelledby="prks-settings-perf-heading">
+  <section v-if="owns" class="prks-settings-section" aria-labelledby="prks-settings-perf-heading">
     <PrksSectionHeader id="prks-settings-perf-heading">{{ t('settings.diagnostics.perf.heading') }}</PrksSectionHeader>
     <p class="prks-settings-hint">{{ t('settings.diagnostics.perf.hint') }}</p>
     <div id="prks-settings-perf-root">

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { formatters, t } from '../../i18n'
 import {
@@ -28,7 +28,8 @@ import PrksField from '../../components/PrksField.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
 import { prksQueryKeys } from '../../query/keys'
-import { settingsActiveCategory, settingsOpenCount } from './navigation'
+import { useCopyFeedback } from '../copy-feedback'
+import { setSettingsCloseGuard, settingsActiveCategory, settingsOpenCount } from './navigation'
 import { onSettingsClosed } from './onSettingsClosed'
 import { retryWithFocus } from './retryFocus'
 
@@ -36,9 +37,9 @@ import { retryWithFocus } from './retryFocus'
  * Library members (#1791), owner only: add an account, change a role,
  * remove a member, disable or re-enable an account, issue a one-time code
  * for a first or forgotten password, and sign out a member's sessions.
- * The server keeps every rule; a refusal shows its message. A code is shown
- * once, until another action replaces it, and is never stored here. The
- * owner's password lives only in its field and is cleared after each answer.
+ * The server keeps every rule; a refusal shows its message. A code stays
+ * beside its member until Hide code or until Settings closes, and only in
+ * the memory of this page. The owner's password lives only in its field and is cleared after each answer.
  */
 const queryClient = useQueryClient()
 const list = useQuery({
@@ -63,7 +64,7 @@ let opening = 0
 watch(settingsOpenCount, () => {
   opening += 1
   confirming.value = null
-  forgetCode()
+  codes.clear()
   if (settingsActiveCategory.value === 'members' && readBefore()) void list.refetch()
 })
 
@@ -99,11 +100,43 @@ function cancelPanel(): void {
   confirming.value = null
   void nextTick(() => document.getElementById(`prks-member-${panel.action}-${panel.userId}`)?.focus())
 }
-const shownCode = ref<{ userId: string; name: string; issued: IssuedCode } | null>(null)
+interface ShownCode { name: string; login: string; issued: IssuedCode; copied: boolean }
+const codes = reactive(new Map<string, ShownCode>())
+const copying = useCopyFeedback()
 
-function forgetCode(): void {
-  shownCode.value = null
+function showCode(member: Member, issued: IssuedCode): void {
+  codes.set(member.userId, { name: nameOf(member), login: member.login, issued, copied: false })
 }
+
+async function copyCode(userId: string, shown: ShownCode, withSteps: boolean): Promise<void> {
+  const text = withSteps
+    ? t('settings.members.codeInstructions', {
+      address: `${window.location.origin}/`, login: shown.login, code: shown.issued.code,
+      time: when(shown.issued.expiresAt), action: t('signIn.useCode'),
+    })
+    : shown.issued.code
+  await copying.copyText(`${withSteps ? 'steps' : 'code'}:${userId}`, text)
+  if (copying.result.value?.ok) shown.copied = true
+}
+
+function copyLabel(id: string, label: string): string {
+  const result = copying.result.value
+  return result?.id !== id ? label : t(result.ok ? 'common.status.copied' : 'common.status.copyFailed')
+}
+
+setSettingsCloseGuard((close) => {
+  const lost = [...codes.values()].filter((shown) => !shown.copied)
+  if (!lost.length || !window.prksConfirmDialog) return false
+  void window.prksConfirmDialog({
+    title: t('settings.members.closeCodesTitle'),
+    message: t('settings.members.closeCodes', { count: lost.length, names: lost.map((shown) => shown.name).join(', ') }),
+    confirmLabel: t('settings.members.closeAnyway'),
+    cancelLabel: t('settings.members.keepCodes'),
+    danger: true,
+  }).then((yes) => { if (yes) close() })
+  return true
+})
+onBeforeUnmount(() => setSettingsCloseGuard(null))
 
 function nameOf(member: Member): string {
   return member.displayName && member.displayName !== member.login
@@ -142,6 +175,7 @@ async function act(key: string, run: () => Promise<string | void>): Promise<void
   } finally {
     confirming.value = null
     busy.value = null
+    void queryClient.invalidateQueries({ queryKey: prksQueryKeys.account.libraryRole() })
     await queryClient.invalidateQueries({ queryKey: prksQueryKeys.members.all() })
     await nextTick()
     if (panel && restore && at === opening && document.activeElement === document.body) {
@@ -172,14 +206,13 @@ async function create(): Promise<void> {
   const key = createKey
   const at = opening
   await act('create', async () => {
-    forgetCode()
     const { member, code } = await createMember(newLogin.value.trim(), newName.value.trim(), newRole.value, key)
     createKey = null
     newLogin.value = ''
     newName.value = ''
     newRole.value = 'editor'
     if (!code || at !== opening) return t('settings.members.createdNoCode', { name: nameOf(member) })
-    shownCode.value = { userId: member.userId, name: nameOf(member), issued: code }
+    showCode(member, code)
   })
 }
 watch([newLogin, newName, newRole], () => { createKey = null })
@@ -199,10 +232,13 @@ function issueCode(member: Member): void {
   // One key for the step-up retry too: the server answers a repeat without issuing a second code.
   const key = newRequestId()
   void act(`code:${member.userId}`, async () => {
-    forgetCode()
     const issued = await issueMemberCode(member.userId, key)
-    if (!issued || at !== opening) return t('settings.members.codeNotShown', { name: nameOf(member) })
-    shownCode.value = { userId: member.userId, name: nameOf(member), issued }
+    if (!issued || at !== opening) {
+      // The answer that was lost may have replaced the code on show.
+      codes.delete(member.userId)
+      return t('settings.members.codeNotShown', { name: nameOf(member) })
+    }
+    showCode(member, issued)
   })
 }
 
@@ -212,13 +248,13 @@ function confirmed(member: Member): void {
   if (pending.action === 'remove') {
     void act(`remove:${member.userId}`, async () => {
       await removeMember(member.userId)
-      if (shownCode.value?.userId === member.userId) forgetCode()
+      codes.delete(member.userId)
       return t('settings.members.removed', { name: nameOf(member) })
     })
   } else {
     void act(`disable:${member.userId}`, async () => {
       await setMemberDisabled(member.userId, true)
-      if (shownCode.value?.userId === member.userId) forgetCode()
+      codes.delete(member.userId)
       return t('settings.members.disabledDone', { name: nameOf(member) })
     })
   }
@@ -261,6 +297,7 @@ watch(settingsOpenCount, () => {
   if (settingsActiveCategory.value === 'members' && sessionsOf.value !== null) void sessions.refetch()
 })
 onSettingsClosed(() => {
+  codes.clear()
   ownerPassword.value = ''
   passwordError.value = ''
 })
@@ -454,11 +491,24 @@ async function end(target: string | 'all'): Promise<void> {
             </PrksButton>
           </div>
         </div>
-        <div v-if="shownCode?.userId === member.userId" class="prks-members__code" role="group"
-          :aria-label="t('settings.members.codeLabel')">
-          <p>{{ t('settings.members.codeHint', { name: shownCode.name, time: when(shownCode.issued.expiresAt), action: t('signIn.useCode') }) }}</p>
-          <code id="prks-member-code" class="prks-members__code-value" translate="no">{{ shownCode.issued.code }}</code>
-          <PrksButton variant="ghost" @click="forgetCode">{{ t('settings.members.hideCode') }}</PrksButton>
+        <div
+          v-for="shown in [codes.get(member.userId)].filter((code) => code !== undefined)"
+          :key="shown.issued.code"
+          class="prks-members__code"
+          role="group"
+          :aria-label="named(t('settings.members.codeLabel'), member)"
+        >
+          <p>{{ t('settings.members.codeHint', { name: shown.name, time: when(shown.issued.expiresAt), action: t('signIn.useCode') }) }}</p>
+          <code class="prks-members__code-value" data-prks-member-code translate="no">{{ shown.issued.code }}</code>
+          <div class="prks-form-actions">
+            <PrksButton icon="copy" data-prks-member-action="copy-code" @click="copyCode(member.userId, shown, false)">
+              {{ copyLabel(`code:${member.userId}`, t('settings.members.copyCode')) }}
+            </PrksButton>
+            <PrksButton icon="clipboard-list" data-prks-member-action="copy-steps" @click="copyCode(member.userId, shown, true)">
+              {{ copyLabel(`steps:${member.userId}`, t('settings.members.copySteps')) }}
+            </PrksButton>
+            <PrksButton variant="ghost" data-prks-member-action="hide-code" @click="codes.delete(member.userId)">{{ t('settings.members.hideCode') }}</PrksButton>
+          </div>
         </div>
         <div v-if="sessionsOf?.userId === member.userId" class="prks-members__sessions">
           <template v-if="sessions.isError.value">
@@ -526,6 +576,7 @@ async function end(target: string | 'all'): Promise<void> {
         </div>
       </li>
     </ul>
+    <p class="prks-sr-only" role="status">{{ copying.message.value }}</p>
     <PrksInlineMessage v-if="formError" tone="error" status>{{ formError }}</PrksInlineMessage>
     <PrksInlineMessage v-if="status" status>{{ status }}</PrksInlineMessage>
   </section>

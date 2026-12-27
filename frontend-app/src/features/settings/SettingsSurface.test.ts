@@ -85,10 +85,9 @@ describe('Settings navigation', () => {
 
   it('corrects aria-orientation synchronously from the shared breakpoint', () => {
     const { queries } = installMatchMedia(false)
-    const nav = document.createElement('nav')
-    nav.id = 'prks-settings-nav'
-    nav.setAttribute('aria-orientation', 'horizontal')
-    document.body.appendChild(nav)
+    document.body.insertAdjacentHTML('beforeend',
+      '<nav id="prks-settings-nav"><div role="tablist" aria-orientation="horizontal"></div></nav>')
+    const nav = document.querySelector('#prks-settings-nav [role="tablist"]')!
     syncSettingsNavOrientation()
     expect(queries).toContain(SETTINGS_NARROW_MEDIA_QUERY)
     expect(nav.getAttribute('aria-orientation')).toBe('vertical')
@@ -116,7 +115,7 @@ describe('Settings navigation', () => {
     installMatchMedia(true)
     for (const changed of listeners) changed()
     await nextTick()
-    expect(document.getElementById('prks-settings-nav')?.getAttribute('aria-orientation')).toBe('horizontal')
+    expect([...document.querySelectorAll('#prks-settings-nav [role="tablist"]')].map(list => list.getAttribute('aria-orientation'))).toEqual(['horizontal', 'horizontal', 'horizontal'])
   })
 
   it('asks for diagnostics and the offline cache only on the first Diagnostics activation', () => {
@@ -457,6 +456,38 @@ describe('Settings surface', () => {
     expect(document.getElementById('prks-backup-download-btn')).toBe(backup)
   })
 
+  it.each([
+    ['reader', ['general', 'account', 'reading', 'export', 'diagnostics'], ['You', 'Technical']],
+    ['editor', ['general', 'account', 'reading', 'export', 'maintenance', 'diagnostics'], ['You', 'Technical']],
+    ['owner', ['general', 'account', 'reading', 'export', 'members', 'backup', 'storage', 'maintenance', 'diagnostics', 'deployment'],
+      ['You', 'Library', 'Technical']],
+  ])('shows a %s only the pages that the role can use', async (role, pages, headings) => {
+    installMatchMedia(false)
+    window.prksLoadAppSettings = vi.fn(async () => ({}))
+    document.body.innerHTML = '<div id="settings-modal"></div>'
+    const fetchMock = vi.fn(async (_url: string) => Response.json({ auth_mode: 'loopback-owner', library: { role } }))
+    vi.stubGlobal('fetch', fetchMock)
+    activateSettingsCategory('storage')
+    mountSurface()
+    const shown = () => [...document.querySelectorAll('#prks-settings-nav [role="tab"]')]
+      .map(tab => tab.id.replace('prks-settings-tab-', ''))
+    await vi.waitFor(() => expect(shown()).toEqual(pages))
+    expect([...document.querySelectorAll('#prks-settings-nav [role="tablist"]')]
+      .map(list => document.getElementById(list.getAttribute('aria-labelledby')!)?.textContent)).toEqual(headings)
+    expect(settingsActiveCategory.value).toBe(role === 'owner' ? 'storage' : 'general')
+
+    const owns = role === 'owner'
+    expect(document.querySelector<HTMLInputElement>('#annotation-author-input')?.readOnly).toBe(!owns)
+    expect(document.querySelector('[data-prks-role="import-citation-style"]') !== null).toBe(owns)
+    expect(document.querySelector('#prks-citation-style input:enabled') !== null).toBe(owns)
+    expect(document.getElementById('prks-settings-perf-root') !== null).toBe(owns)
+    const search = document.querySelector<HTMLInputElement>('.prks-settings-search input')!
+    search.value = 'backup'
+    search.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(document.querySelectorAll('.prks-settings-results button').length > 0).toBe(owns)
+  })
+
   it('switches categories from the keyboard without removing inactive panels', async () => {
     installMatchMedia(false)
     window.prksLoadAppSettings = vi.fn(async () => ({}))
@@ -469,8 +500,6 @@ describe('Settings surface', () => {
     general?.focus()
     general?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))
     expect(document.activeElement?.id).toBe('prks-settings-tab-account')
-    document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))
-    expect(document.activeElement?.id).toBe('prks-settings-tab-members')
     document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))
     expect(document.activeElement?.id).toBe('prks-settings-tab-reading')
     await nextTick()
