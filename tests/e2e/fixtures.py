@@ -355,6 +355,77 @@ def seed_mixed_pages_library(storage_root: str) -> dict:
     return seed_library(storage_root, prepare_related_pdf=_mixed_pages_pdf)
 
 
+READING_FIRST = (
+    "The harbour records were kept by a small number of clerks who understood the constitution of the port and its"
+    " long-standing rules, and their well-known books describe the first offices and the fleet of the coast."
+)
+READING_SECOND = (
+    "Nobody read the books for a long time, because the building stood empty and the papers were damp. When the town"
+    " bought it, two readers carried every volume to a dry room, copied the damaged pages and made a list of the"
+    " ships that they found there, year after year, until the list was longer than the books themselves."
+)
+READING_VERSE = ["The morning came with little light,", "And all the boats lay on the sand.", "We heard no engine through the night"]
+_READING_LINES = 4
+
+
+def _reading_document():
+    """Two paragraphs over two columns and a page break, then three lines of verse."""
+    import pymupdf
+
+    def broken(text: str) -> list[str]:
+        lines = [""]
+        for word in text.split():
+            longer = f"{lines[-1]} {word}".strip()
+            if pymupdf.get_text_length(longer, fontsize=11) <= 200:
+                lines[-1] = longer
+            else:
+                lines.append(word)
+        return lines
+
+    second = broken(READING_SECOND)
+    doc = pymupdf.open()
+    page = doc.new_page(width=500, height=400)
+    first = broken(READING_FIRST)
+    for at, line in enumerate(first):
+        page.insert_text((40, 60 + at * 14), line, fontsize=11)
+    top = 60 + len(first) * 14 + 10
+    for at, line in enumerate(second[:_READING_LINES]):
+        page.insert_text((40, top + at * 14), line, fontsize=11)
+    for at, line in enumerate(second[_READING_LINES:2 * _READING_LINES - 1]):
+        page.insert_text((270, 60 + at * 14), line, fontsize=11)
+    page = doc.new_page(width=500, height=400)
+    rest = second[2 * _READING_LINES - 1:]
+    for at, line in enumerate(rest):
+        page.insert_text((40, 60 + at * 14), line, fontsize=11)
+    for at, line in enumerate(READING_VERSE):
+        page.insert_text((40, 60 + len(rest) * 14 + 10 + at * 14), line, fontsize=11)
+    return doc
+
+
+def _reading_pdf(pdf_path: str) -> None:
+    doc = _reading_document()
+    try:
+        doc.save(pdf_path)
+    finally:
+        doc.close()
+
+
+def reading_text_end() -> tuple[float, float]:
+    """The end of the last line, on the second page, as a part of that page."""
+    doc = _reading_document()
+    try:
+        page = doc[1]
+        _x0, y0, x1, y1, *_ = page.get_text("words")[-1]
+        return x1 / page.rect.width, (y0 + y1) / 2 / page.rect.height
+    finally:
+        doc.close()
+
+
+def seed_reading_text_library(storage_root: str) -> dict:
+    """The default library, but Work B's PDF has paragraphs over two columns and two pages, and verse."""
+    return seed_library(storage_root, prepare_related_pdf=_reading_pdf)
+
+
 PAGE_LABELS = ["i", "ii", "1", "2", "1"]
 
 

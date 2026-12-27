@@ -18,7 +18,7 @@ export function MenuButton({
     busy = false,
     children,
 }: {
-    onActivate: () => void;
+    onActivate: (event: { shiftKey: boolean }) => void;
     className?: string;
     title: string;
     'aria-label': string;
@@ -46,7 +46,7 @@ export function MenuButton({
                 event.preventDefault();
                 event.stopPropagation();
                 skipClick.current = true;
-                activateRef.current();
+                activateRef.current(event);
             }}
             onClick={(event) => {
                 event.preventDefault();
@@ -55,7 +55,7 @@ export function MenuButton({
                     skipClick.current = false;
                     return;
                 }
-                activateRef.current();
+                activateRef.current(event);
             }}
         >
             {children}

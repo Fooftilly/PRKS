@@ -10,7 +10,7 @@ import {
 } from '@embedpdf/react/runtime';
 import { Stage, useStage } from '@embedpdf/react/stage';
 import { useInteraction } from '@embedpdf/react/interaction';
-import { SelectionClipboard, SelectionHandles, SelectionMenu, useSelection, useSelectionState } from '@embedpdf/react/selection';
+import { SelectionHandles, SelectionMenu, useSelection, useSelectionState } from '@embedpdf/react/selection';
 import { AnnotationMenu, useAnnotation, useAnnotationState } from '@embedpdf/react/annotation';
 import { useHistory } from '@embedpdf/react/history';
 import { useSearch } from '@embedpdf/react/search';
@@ -45,6 +45,7 @@ import {
     type Written,
 } from './annotation-model';
 import { PrksTextToken } from './text-plugin';
+import { SelectionClipboard } from './selection-clipboard';
 import { PrksSyncToken } from './sync-plugin';
 import type { PrksAnnotation, PrksPdfViewerHandle, PrksPdfViewerOptions, ReaderZoom, ViewerMode } from './types';
 import { placeStep, readingKeyMove } from './reading-keys';

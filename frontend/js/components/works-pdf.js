@@ -2688,12 +2688,12 @@ async function prksQuotePdfAnnotation(owner, pdf, viewer, ticket, correction) {
     if (!found || !window.prksPassageQuotableAnnotation(found.raw)) return false;
     const rects = window.prksPassageRectsOfAnnotation(found.raw);
     const pageIndex = Number(found.pageIndex);
-    let text = [];
+    let text = '';
     if (rects.length && Number.isSafeInteger(pageIndex)) {
         try {
             text = await viewer.readTextUnder(pageIndex, rects);
         } catch (_e) {
-            text = [];
+            text = '';
         }
     }
     // The Passage operation waits only for annotation operations the store
@@ -2785,7 +2785,7 @@ window.prksBeginPdfPassageRegion = async function (tabId, generation, workId, as
         if (!shown()) return 'unavailable';
         let refusal = null;
         const saved = await prksSavePdfPassage(runtime.workId, runtime,
-            { text: [String(typed)], pages: [{ pageIndex: region.pageIndex, rects: [region.rect] }] }, null, shown,
+            { text: String(typed), pages: [{ pageIndex: region.pageIndex, rects: [region.rect] }] }, null, shown,
             correction, { method: 'transcription', refused: function (why) { refusal = why; } });
         if (saved) return 'saved';
         // The text is not queued anywhere yet: ask again with it, so the user can fix it.

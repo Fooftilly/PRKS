@@ -17,22 +17,22 @@ const rect = (x, y, width, height) => ({ origin: { x, y }, size: { width, height
 
 check('each segment is two corners',
     passageSelection([{ pageIndex: 3, rect: rect(10, 20, 100, 24), segmentRects: [rect(10, 20, 100, 12), rect(10, 32, 40, 12)] }],
-        ['two lines']),
-    { text: ['two lines'], pages: [{ pageIndex: 3, rects: [[10, 20, 110, 32], [10, 32, 50, 44]] }] });
+        'two lines'),
+    { text: 'two lines', pages: [{ pageIndex: 3, rects: [[10, 20, 110, 32], [10, 32, 50, 44]] }] });
 check('a page without segments gives its bounding rectangle',
-    passageSelection([{ pageIndex: 0, rect: rect(1, 2, 3, 4), segmentRects: [] }], ['words']),
-    { text: ['words'], pages: [{ pageIndex: 0, rects: [[1, 2, 4, 6]] }] });
-check('pages keep their order and their text',
+    passageSelection([{ pageIndex: 0, rect: rect(1, 2, 3, 4), segmentRects: [] }], 'words'),
+    { text: 'words', pages: [{ pageIndex: 0, rects: [[1, 2, 4, 6]] }] });
+check('pages keep their order',
     passageSelection([{ pageIndex: 1, rect: rect(0, 0, 1, 1), segmentRects: [rect(0, 0, 1, 1)] },
-        { pageIndex: 2, rect: rect(0, 0, 2, 2), segmentRects: [rect(0, 0, 2, 2)] }], ['end', 'start']),
-    { text: ['end', 'start'], pages: [{ pageIndex: 1, rects: [[0, 0, 1, 1]] }, { pageIndex: 2, rects: [[0, 0, 2, 2]] }] });
+        { pageIndex: 2, rect: rect(0, 0, 2, 2), segmentRects: [rect(0, 0, 2, 2)] }], 'end start'),
+    { text: 'end start', pages: [{ pageIndex: 1, rects: [[0, 0, 1, 1]] }, { pageIndex: 2, rects: [[0, 0, 2, 2]] }] });
 check('a segment without an area is left out',
-    passageSelection([{ pageIndex: 0, rect: rect(1, 2, 3, 4), segmentRects: [rect(1, 2, 0, 4), rect(1, 2, 3, 4)] }], ['words']),
-    { text: ['words'], pages: [{ pageIndex: 0, rects: [[1, 2, 4, 6]] }] });
+    passageSelection([{ pageIndex: 0, rect: rect(1, 2, 3, 4), segmentRects: [rect(1, 2, 0, 4), rect(1, 2, 3, 4)] }], 'words'),
+    { text: 'words', pages: [{ pageIndex: 0, rects: [[1, 2, 4, 6]] }] });
 check('no selected text is no selection',
-    passageSelection([{ pageIndex: 0, rect: rect(1, 2, 3, 4), segmentRects: [] }], ['  ', '']), null);
-check('no place is no selection', passageSelection([], ['words']), null);
-check('text that is not a list is no selection',
+    passageSelection([{ pageIndex: 0, rect: rect(1, 2, 3, 4), segmentRects: [] }], '  '), null);
+check('no place is no selection', passageSelection([], 'words'), null);
+check('no text is no selection',
     passageSelection([{ pageIndex: 0, rect: rect(1, 2, 3, 4), segmentRects: [] }], null), null);
 
 const quad = (x, y, width = 5, height = 10) => ({
@@ -125,11 +125,11 @@ const capture = oneCaptureAtATime();
 const read = (done, failed) => pending.push({ done, failed });
 check('a capture starts', capture(read, place, () => (selection) => heard.push(selection)), true);
 check('a second activation while the text is read starts nothing', capture(read, place, () => (selection) => heard.push(selection)), false);
-pending[0].done(['words']);
+pending[0].done('words');
 await settle();
-check('the host hears the one selection', heard.slice(), [{ text: ['words'], pages: [{ pageIndex: 0, rects: [[1, 2, 4, 6]] }] }]);
+check('the host hears the one selection', heard.slice(), [{ text: 'words', pages: [{ pageIndex: 0, rects: [[1, 2, 4, 6]] }] }]);
 check('after the answer a new capture starts', capture(read, place, () => (selection) => heard.push(selection)), true);
-pending[1].done(['  ']);
+pending[1].done('  ');
 await settle();
 check('the host hears that a selection without text cannot be saved', heard[1], null);
 capture(read, place, () => (selection) => heard.push(selection));
@@ -148,7 +148,7 @@ busyCapture((done, failed) => waiting.push({ done, failed }), place, () => (sele
     return new Promise((resolve) => { answer = resolve; });
 }, (ok) => saved.push(ok));
 check('the control is busy while the text is read', states.slice(), [true]);
-waiting[0].done(['words']);
+waiting[0].done('words');
 await settle();
 check('the control stays busy while the host saves', states.slice(), [true, 'heard']);
 check('a second activation while the host saves starts nothing', busyCapture(read, place, () => () => true), false);
@@ -157,11 +157,11 @@ await settle();
 check('the control is idle once the host saved', states.slice(), [true, 'heard', false]);
 check('the menu hears that the capture was saved', saved.slice(), [true]);
 busyCapture((done, failed) => waiting.push({ done, failed }), place, () => () => false, (ok) => saved.push(ok));
-waiting[1].done(['words']);
+waiting[1].done('words');
 await settle();
 check('the menu hears that the host refused the capture', saved.slice(), [true, false]);
 busyCapture((done, failed) => waiting.push({ done, failed }), place, () => () => Promise.reject(new Error('quota')), (ok) => saved.push(ok));
-waiting[2].done(['words']);
+waiting[2].done('words');
 await settle();
 check('a failed save is no saved capture', saved.slice(), [true, false, false]);
 busyCapture((done, failed) => waiting.push({ done, failed }), place, () => () => { states.push('none'); }, (ok) => saved.push(ok));
@@ -177,7 +177,7 @@ begun((done) => { order.push('read'); later.push(done); }, place, () => {
     return (selection) => { order.push(selection ? 'heard' : 'none'); };
 });
 check('a second activation while one runs does not reach the host', begun(read, place, () => { order.push('again'); return () => true; }), false);
-later[0](['words']);
+later[0]('words');
 await settle();
 check('the host hears the activation before the text is read', order.slice(), ['activated', 'read', 'heard']);
 const unread = [];
@@ -200,16 +200,16 @@ const box = (x) => ({ pageIndex: 0, rect: rect(x, 2, 3, 4), segmentRects: [rect(
     check('Add to Project starts', captureSelection(shared, scope, live, () => (selection) => { toProject.push(selection); return true; }), true);
     check('a competing action while the text is read starts nothing', captureSelection(shared, scope, live, () => () => true), false);
     live = [box(5)];
-    reads[0].done(['words']);
+    reads[0].done('words');
     await settle();
     check('the old selection is handed over', toProject.length, 1);
     check('a delayed read does not clear a newer selection', cleared.length, 0);
     captureSelection(shared, scope, live, () => () => true);
-    reads[1].done(['other words']);
+    reads[1].done('other words');
     await settle();
     check('a saved selection that stays is cleared', cleared.length, 1);
     captureSelection(shared, scope, live, () => () => false);
-    reads[2].done(['other words']);
+    reads[2].done('other words');
     await settle();
     check('a refused selection stays', cleared.length, 1);
 }
