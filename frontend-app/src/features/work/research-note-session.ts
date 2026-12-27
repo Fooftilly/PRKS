@@ -2,7 +2,7 @@
  * Mounts the Research Notes pane shell into the owning Work tile.
  * EasyMDE, pickers, and the durable note API stay in works.js.
  */
-import { h, render } from 'vue'
+import { h, nextTick, render, shallowReactive } from 'vue'
 import type { NoteEditor } from './note-find'
 import WorkResearchNotes from './WorkResearchNotes.vue'
 import { forgetResearchNotesRecovery, openResearchNotesRecoveryReview, researchNotesRecoveryView } from './research-notes-recovery'
@@ -17,8 +17,16 @@ export interface WorkResearchNoteOwner {
   getEntity?: (type: string) => { id?: unknown } | null
 }
 
+/** The editor takes text only in `ready`. `failed` shows the note for reading. */
+export interface NotesOpeningState {
+  phase: 'opening' | 'ready' | 'failed'
+  text: string
+  retry: (() => void) | null
+}
+
 interface MountedNotes {
   anchor: HTMLElement
+  opening: NotesOpeningState
   workId: string
   tabId: string
 }
@@ -47,7 +55,6 @@ export function dismissWorkResearchNotes(ctx?: { tabId?: unknown }): void {
 export function presentWorkResearchNotes(
   ctx: WorkResearchNoteOwner,
   work: { id?: unknown },
-  initialText: string,
 ): boolean {
   if (!ctx || ctx.destroyed || !ctx.ui || !ctx.root) return false
   const anchor = ctx.root.querySelector('[data-prks-role="work-research-notes-anchor"]')
@@ -71,15 +78,13 @@ export function presentWorkResearchNotes(
     mountedByTab.delete(tabId)
     unmountRecord(previous)
   }
-  /* Vue render appends. The shell pane is already in the anchor so the tile
-   * is usable before this module loads; leaving it would duplicate EasyMDE. */
-  anchor.replaceChildren()
   const editorRegionId = typeof ctx.domId === 'function'
     ? ctx.domId('work-notes-editor-region')
     : 'work-notes-editor-region'
+  const opening = shallowReactive<NotesOpeningState>({ phase: 'opening', text: '', retry: null })
   render(
     h(WorkResearchNotes, {
-      initialText: String(initialText == null ? '' : initialText),
+      opening,
       editorRegionId,
       currentEditor: () => {
         const session = ctx.getResource?.('workNotes') as { workId: string; editor: NoteEditor } | undefined
@@ -92,8 +97,52 @@ export function presentWorkResearchNotes(
     }),
     anchor,
   )
-  mountedByTab.set(tabId, { anchor, workId, tabId })
+  mountedByTab.set(tabId, { anchor, opening, workId, tabId })
   return true
+}
+
+function noteField(mounted: MountedNotes): HTMLTextAreaElement | null {
+  return mounted.anchor.querySelector('[data-prks-role="research-notes-editor"]')
+}
+
+/**
+ * Hands the pane's text field to `start`, which builds the editor on it.
+ * False when the pane was replaced or dismissed in the meantime.
+ */
+export async function readyWorkResearchNotes(
+  ctx: WorkResearchNoteOwner,
+  text: string,
+  start: () => void,
+): Promise<boolean> {
+  const tabId = String(ctx.tabId || '')
+  const mounted = mountedByTab.get(tabId)
+  if (!mounted) return false
+  const field = noteField(mounted)
+  const waiting = !!field && document.activeElement === field
+  mounted.opening.phase = 'ready'
+  // The editor measures its place, so the opening view has to be gone first.
+  await nextTick()
+  if (mountedByTab.get(tabId) !== mounted) return false
+  if (field) field.value = text
+  start()
+  if (waiting) {
+    const session = ctx.getResource?.('workNotes') as { editor: NoteEditor } | undefined
+    session?.editor.codemirror.focus()
+  }
+  return true
+}
+
+export function failWorkResearchNotes(ctx: WorkResearchNoteOwner, text: string, retry: () => void): void {
+  const mounted = mountedByTab.get(String(ctx.tabId || ''))
+  if (!mounted) return
+  const again = () => {
+    Object.assign(mounted.opening, { phase: 'opening', text: '', retry: null })
+    void nextTick(() => {
+      noteField(mounted)?.focus()
+      retry()
+    })
+  }
+  Object.assign(mounted.opening, { phase: 'failed', text, retry: again })
 }
 
 /**

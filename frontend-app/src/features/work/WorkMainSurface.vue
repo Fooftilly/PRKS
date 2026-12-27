@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { computed } from 'vue'
 import PrksRelSummary from '../../components/PrksRelSummary.vue'
 import type { RelSummaryPart } from '../../components/relSummary'
 import type { WorkVideoSource } from './video-embed'
 import WorkVideoPane from './WorkVideoPane.vue'
 
-const props = defineProps<{
+defineProps<{
   showHeader: boolean
   title: string
   docTypeHtml: string
@@ -15,10 +14,7 @@ const props = defineProps<{
   kind: 'pdf' | 'video' | 'empty'
   hasFile: boolean
   video: WorkVideoSource | null
-  editorRegionId: string
 }>()
-
-const notesEditorId = computed(() => `${props.editorRegionId}-field`)
 </script>
 
 <template>
@@ -52,42 +48,7 @@ const notesEditorId = computed(() => `${props.editorRegionId}-field`)
           >
             <span class="work-split-handle-grip" aria-hidden="true"></span>
           </div>
-          <div data-prks-role="work-research-notes-anchor">
-            <div class="work-notes-pane">
-              <div class="work-notes-pane-header">
-                <h3 class="work-notes-title">
-                  <label :for="notesEditorId">{{ t('work.surface.researchNotes') }}</label>
-                </h3>
-                <div class="work-notes-pane-header-actions">
-                  <button
-                    type="button"
-                    class="work-notes-toggle-btn"
-                    data-prks-role="work-notes-collapse-btn"
-                    aria-expanded="true"
-                    :aria-controls="editorRegionId"
-                    :aria-label="t('work.surface.collapse')"
-                    :title="t('work.surface.collapseTitle')"
-                  >
-                    <span class="work-notes-toggle-btn__icon" aria-hidden="true">
-                      <svg class="work-notes-toggle-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.65" stroke-linecap="round" stroke-linejoin="round">
-                        <polyline points="6.5 13 12 19 17.5 13" />
-                        <polyline points="6.5 6 12 12 17.5 6" />
-                      </svg>
-                    </span>
-                  </button>
-                  <div data-prks-role="annotation-sync-status" class="work-annotation-sync-status work-annotation-sync-status--hidden" aria-live="polite"></div>
-                  <div data-prks-role="editor-status" class="work-editor-status" role="status" aria-atomic="true"></div>
-                </div>
-              </div>
-              <div class="work-notes-editor-wrap" data-prks-role="work-notes-editor-region" :id="editorRegionId">
-                <textarea
-                  :id="notesEditorId"
-                  data-prks-role="research-notes-editor"
-                  :aria-label="t('work.surface.researchNotes')"
-                ></textarea>
-              </div>
-            </div>
-          </div>
+          <div data-prks-role="work-research-notes-anchor"></div>
         </div>
       </div>
     </div>

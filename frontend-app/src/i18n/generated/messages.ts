@@ -3557,6 +3557,9 @@ export interface MessageParams {
   'work.notes.line': { number: string | number }
   'work.notes.moreTools': never
   'work.notes.nextMatch': never
+  'work.notes.openFailed': never
+  'work.notes.openRetry': never
+  'work.notes.opening': never
   'work.notes.personHint': { name: string | number }
   'work.notes.pickerSearch': never
   'work.notes.previousMatch': never

@@ -2308,7 +2308,8 @@ function prksWorkNotesMobileSideActive(ctx) {
 }
 
 function prksWorkNotesEditor(ctx) {
-    return ctx && typeof ctx.getResource === 'function' ? ctx.getResource('workNotes') : null;
+    const notes = ctx && typeof ctx.getResource === 'function' ? ctx.getResource('workNotes') : null;
+    return notes ? notes.editor : null;
 }
 
 function prksSyncWorkNotesSplitAria(ws, handle, side) {
