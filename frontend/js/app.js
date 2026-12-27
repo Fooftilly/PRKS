@@ -3986,7 +3986,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 // first, because they can add a row that has edits too.
                 const rows = base && typeof prksEffectiveRecent === 'function' && window.prksSync
                     ? prksEffectiveRecent(base, (await prksSync.store.listOperations())
-                        .concat(await prksSync.store.listOpenedHere())) : base;
+                        .concat(await prksOpenedHere(base, offlineRecent.source === 'server', routeSignal))) : base;
                 const works = prksEffectiveBrowseRows(rows, 'recent');
                 if (stale()) return;
                 if (!works) {

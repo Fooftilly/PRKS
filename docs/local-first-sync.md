@@ -207,7 +207,8 @@ The coordinator names no family: adding one is a registration.
   kept for review after a restore. An open that waits is dropped. A Reader's
   own opens never enter the queue: the store keeps the last 30 on the device
   (`keepOpenedHere()`) and Recent adds those of its Library epoch to the
-  server's list.
+  server's list. Recent reads their cards from the server again when it can,
+  and forgets the open of a Work that is gone.
 - **Library epoch** (#629, §10.4 and §11.4 of `postgresql-architecture.md`).
   The page acts under the epoch its session named when it loaded
   (`prksBrowserScope.pageEpoch()`, recorded with the scope for an offline

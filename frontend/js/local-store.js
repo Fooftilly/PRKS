@@ -2470,6 +2470,25 @@
             });
         }
 
+        /** The card of a kept open as the server has it now; the open keeps its time.
+         * @param {string} workId
+         * @param {Readonly<Record<string, unknown>> | null} localContext
+         * @returns {Promise<boolean>}
+         */
+        function refreshOpenedHere(workId, localContext) {
+            if (localContext != null && jsonByteLength(localContext) > 4096) {
+                return Promise.reject(localStoreError('invalid_context', 'Local context too large.'));
+            }
+            return runTransaction(STORE_METADATA, 'readwrite', async (request, setResult) => {
+                const entry = await request(STORE_METADATA, s => s.get(META_OPENED_HERE_PREFIX + workId));
+                if (entry && isPlainObject(entry.value)) {
+                    const value = Object.assign({}, entry.value, { local_context: localContext });
+                    await request(STORE_METADATA, s => s.put({ key: entry.key, value }));
+                }
+                setResult(!!entry);
+            });
+        }
+
         /** The server has no such Work any more: the Recent list must not name it.
          * @param {string} workId
          * @returns {Promise<boolean>}
@@ -8403,6 +8422,7 @@
             resumeHeld: resumeHeld,
             keepOpenedHere: keepOpenedHere,
             listOpenedHere: listOpenedHere,
+            refreshOpenedHere: refreshOpenedHere,
             forgetOpenedHere: forgetOpenedHere,
             libraryEpoch: libraryEpoch,
             listRestored: listRestored,

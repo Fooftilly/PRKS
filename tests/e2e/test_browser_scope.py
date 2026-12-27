@@ -1610,7 +1610,21 @@ class ReaderRoleTests(_AccountPages):
         self.assertEqual(page.evaluate(_OPS), [])
         self.assertEqual(sent, [])
         page.evaluate("() => { prksNavigate('#/recent'); }")
-        page.locator(".project-card--work-card", has_text=self.server.ids["work_a_title"]).first.wait_for()
+        card = page.locator(".project-card--work-card", has_text=self.server.ids["work_a_title"])
+        card.first.wait_for()
+
+        epoch = page.evaluate("() => prksBrowserScope.pageEpoch()")
+        self.set_role("editor")
+        deleted = self.context.request.delete(
+            self.server.origin + "/api/works/%s" % self.work_id,
+            headers={"Origin": self.server.origin, "PRKS-Library-Epoch": epoch})
+        self.assertEqual(deleted.status, 200, deleted.text())
+        self.set_role("reader")
+        page.reload(wait_until="domcontentloaded")
+        wait_for_async(page, "async () => !(await prksSync.store.listOpenedHere()).length",
+                       message="the open of a deleted Work was kept")
+        page.locator("#page-content h2").first.wait_for()
+        self.assertEqual(card.count(), 0)
 
     def test_changes_of_a_new_reader_wait_for_a_question(self):
         """An Editor's unsent change is not sent, not lost, and not sent again without a question."""

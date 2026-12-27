@@ -14609,6 +14609,15 @@
             "description": "``browse``: the compact card rows, by title. Left out: every summary, newest first."
           },
           {
+            "name": "ids",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "With ``browse``: up to 30 Work ids, separated by commas. Only those that exist, in the order named."
+          },
+          {
             "name": "If-None-Match",
             "in": "header",
             "required": false,
@@ -14660,6 +14669,16 @@
                   "type": "string"
                 },
                 "required": true
+              }
+            }
+          },
+          "400": {
+            "description": "Too many ids.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
               }
             }
           },

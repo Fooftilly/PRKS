@@ -412,9 +412,46 @@ async function pageOpen() {
     }
 }
 
+/* ---- a Reader's opens stay here, so their cards are read again ---- */
+async function readerOpens() {
+    const store = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: createFakeIndexedDBFactory(), uuid });
+    globalThis.prksSync = { store, changed: () => undefined };
+    globalThis.prksLibraryReadOnly = () => true;
+    const asked = [];
+    let answer = async () => ({ ok: false });
+    globalThis.prksRequest = async (url) => { asked.push(url); return answer(); };
+    try {
+        for (const id of ['W-1', 'W-2', 'W-3']) await globalThis.prksRecordWorkOpened({ id, title: 'Seen ' + id });
+        const listed = [{ id: 'W-3', title: 'Listed', last_opened_at: '2026-01-01 00:00:00' }];
+        const titles = async (online) => {
+            const opened = await globalThis.prksOpenedHere(listed, online);
+            return globalThis.prksEffectiveRecent(listed, opened).map(row => row.id + ' ' + row.title).sort();
+        };
+        const before = ['W-1 Seen W-1', 'W-2 Seen W-2', 'W-3 Listed'];
+        assert.deepEqual(await titles(false), before);
+        assert.equal(asked.length, 0, 'nothing is asked without a connection');
+        assert.deepEqual(await titles(true), before, 'a failed read keeps the cards');
+        answer = async () => { throw new Error('offline'); };
+        assert.deepEqual(await titles(true), before);
+        assert(!asked[0].includes('W-3'), 'the server list already has this card');
+
+        const times = (await store.listOpenedHere()).map(op => op.entity_id + op.occurred_at);
+        answer = async () => ({ ok: true, json: async () => [{ id: 'W-1', title: 'Edited' }] });
+        assert.deepEqual(await titles(true), ['W-1 Edited', 'W-3 Listed'], 'an edit shows, a deleted Work goes');
+        assert.deepEqual(await titles(false), ['W-1 Edited', 'W-3 Listed'], 'and stays so offline');
+        assert.deepEqual((await store.listOpenedHere()).map(op => op.entity_id + op.occurred_at),
+            times.filter(entry => !entry.startsWith('W-2')), 'the opens keep their times');
+    } finally {
+        delete globalThis.prksSync;
+        delete globalThis.prksLibraryReadOnly;
+        delete globalThis.prksRequest;
+    }
+}
+
 async function main() {
     await recording();
     await pageOpen();
+    await readerOpens();
     await overlay();
     await reload();
     await acknowledgement();
