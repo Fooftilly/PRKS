@@ -151,10 +151,15 @@ async function baseOf(step: Step, operations: readonly QueuedOperation[]): Promi
   return revision === null ? 'kept' : { value: step.after, revision }
 }
 
-/** The base of the waiting change of a step when the server has a newer value than the one it was made on. */
-function overtaken(step: Step, base: Observed, operations: readonly QueuedOperation[]): number | null {
+/**
+ * The base of the waiting change of a step when the server has a newer value than the one it was made on.
+ * 'wait': the change was sent since, so the newer value can be the change itself.
+ */
+async function overtaken(step: Step, base: Observed, operations: readonly QueuedOperation[]): Promise<number | null | 'wait'> {
   const made = queuedChange(step, operations)?.op.base_revision
-  return typeof made === 'number' && base.revision > made ? made : null
+  if (typeof made !== 'number' || base.revision <= made) return null
+  const now = queuedChange(step, await queue())?.op
+  return now?.op_id === step.op && now?.status === 'pending' && !now.attempt_count ? made : 'wait'
 }
 
 type Outcome = 'done' | 'kept' | 'busy' | 'unavailable'
@@ -164,9 +169,9 @@ async function undoStep(step: Step, first: readonly QueuedOperation[], deadline:
   for (;;) {
     const base = await baseOf(step, operations)
     if (base === 'kept' || base === 'unavailable') return base
-    if (base !== 'wait') {
+    const made = base === 'wait' ? base : await overtaken(step, base, operations)
+    if (base !== 'wait' && made !== 'wait') {
       try {
-        const made = overtaken(step, base, operations)
         if (made !== null && !step.waiting) {
           // Asking for the server's own value only takes the waiting change out of the queue.
           await writeBack({ ...step, before: base.value }, base)

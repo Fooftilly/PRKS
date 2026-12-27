@@ -35,6 +35,7 @@ export interface QueuedOperation {
   readonly entity_id: string
   readonly status: string
   readonly base_revision?: number | null
+  readonly attempt_count?: number
   readonly payload: Readonly<Record<string, unknown>>
   readonly local_context?: { readonly undo?: unknown; readonly order?: unknown } | null
 }

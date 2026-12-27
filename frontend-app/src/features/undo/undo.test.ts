@@ -9,6 +9,7 @@ interface Row {
   status: string
   payload: Record<string, unknown>
   base_revision?: number
+  attempt_count?: number
 }
 
 const target = window as unknown as Record<string, unknown>
@@ -162,6 +163,20 @@ it('only cancels a waiting change when the server has a newer value', async () =
   await undoLast()
   expect(writes).toEqual([['A', { status: 'Completed' }, { status: { value: 'Completed', revision: 5 } }]])
   expect(message.text).toBe('1 item was changed somewhere else and stays as it is')
+})
+
+it('waits for the answer when the newer value of the server is the change itself', async () => {
+  rows = [{ ...statusRow('own', 'A', 'Planned'), base_revision: 3, attempt_count: 1 }]
+  fields.set('A', { value: 'Planned', revision: 4 })
+  showChange({ text: 'one', steps: [saved('own', 'A', 'Paused', 'Planned')] })
+  const undone = undoLast()
+  await vi.waitFor(() => expect(listeners.size).toBe(2))
+  expect(writes).toEqual([])
+  rows = []
+  emit(answer('own', 'A', 'Planned', 4))
+  await undone
+  expect(writes).toEqual([['A', { status: 'Paused' }, { status: { value: 'Planned', revision: 4 } }]])
+  expect(message.text).toBe('Undone: one')
 })
 
 it('brings an earlier waiting change back on the base it was made on', async () => {
