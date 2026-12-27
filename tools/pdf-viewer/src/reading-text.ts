@@ -57,6 +57,8 @@ const CAPITAL_START = /^[\p{P}\s]*\p{Lu}/u;
 const LOWER_START = /^\p{Ll}/u;
 const BROKEN_WORD = /\p{L}[-\u2010\u00ad]$/u;
 const ADDRESS_END = /(?:https?:\/\/|www\.)\S*$/i;
+/** A line of a program: a call, an assignment, an operator, or the end of a statement or block. */
+const CODE_LINE = /[;{}]$|^[\w.]+\(.*\)[:,]?$|^[\w.[\]]+(?:, ?[\w.[\]]+)* ?[-+*/|&]?= ?\S|^(?:def|class|if|elif|else|for|while|with|try|except|function|switch|case)\b.*[:({]$|^(?:import|from|const|let|var|return|#include|public|private|static) .*[\w)\]>"']$|=>|[=!]=|&&|\|\|/;
 /** In line heights. Cells of a table are narrower, and equal cells end at one edge like the lines of a paragraph. */
 const MIN_COLUMN = 8;
 /** Written without spaces between words, or from right to left: the rules below do not fit. */
@@ -193,6 +195,10 @@ function wordJoin(line: Line, next: Line, pageText: string): '' | '-' {
     return before && after && own.test(pageText) ? '-' : '';
 }
 
+/** Prose has a semicolon at the end of a line too, so most lines must look like code. */
+const isCode = (lines: readonly Line[]) =>
+    lines.length > 1 && 2 * lines.filter((line) => CODE_LINE.test(line.text.trim())).length > lines.length;
+
 /** What stands between two lines whose text goes on. */
 function join(line: Line, next: Line, pageText: string): Separator {
     if (line.hyphen || BROKEN_WORD.test(line.text)) return wordJoin(line, next, pageText);
@@ -297,7 +303,11 @@ function readPage(page: PageChars): Page {
     for (let from = 0; from < lines.length; ) {
         let to = from;
         while (to < links.length && links[to].kind !== 'fixed') to += 1;
-        const group = separatorsIn(links.slice(from, to), lines.slice(from, to + 1).every(besideProse));
+        const between = links.slice(from, to);
+        const together = lines.slice(from, to + 1);
+        const group = isCode(together) && !between.some((link) => link.kind === 'full' && link.cut)
+            ? { separators: between.map((): Separator => '\n'), prose: false }
+            : separatorsIn(between, together.every(besideProse));
         separators.push(...group.separators);
         for (let at = from; at <= to; at += 1) prose.push(group.prose);
         const end = links[to];

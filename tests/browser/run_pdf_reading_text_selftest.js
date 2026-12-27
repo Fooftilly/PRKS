@@ -102,6 +102,12 @@ check('an entry of a bibliography is one line',
     [source, source].map((entry) => entry.map((line) => line.text).join(' ')).join('\\n'));
 const code = ['for name in names:', '    print(name)', 'print("done")'];
 check('code keeps its lines', all(page(lines(code))), code.join('\\n'));
+for (const equal of [
+    ['print("synthetic first message")', 'print("synthetic other message")', 'print("synthetic final message")'],
+    ['first_total = count_of(first_list)', 'other_total = count_of(other_list)', 'final_total = count_of(final_list)'],
+    ['let firstTotal = countOf(firstList);', 'let otherTotal = countOf(otherList);', 'let finalTotal = countOf(finalList);'],
+]) check('code whose lines end at one edge keeps its lines: ' + equal[0], all(page(lines(equal))), equal.join('\\n'));
+check('prose with a semicolon is joined', all(page(broken(FIRST.replace(/,/g, ';'), 48))), FIRST.replace(/,/g, ';'));
 
 const left = lines(['The first column has a sentence that is cut at', 'the end of the column because there is not much',
     'room for the words that come after the longest']);
