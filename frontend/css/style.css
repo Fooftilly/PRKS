@@ -14637,6 +14637,17 @@ textarea[data-prks-autosize="1"] {
     line-height: 1.5;
 }
 
+/* The status line of a Details editor: its text arrives after the first paint. */
+[data-folder-tag-sync],
+[data-work-tag-sync],
+[data-prks-role="work-people-sync"],
+[data-prks-role="work-identity-sync"],
+[data-prks-role="work-status-sync"],
+[data-prks-role="work-source-sync"],
+[data-prks-role="work-bib-sync"] {
+    min-height: 1lh;
+}
+
 .meta-row--hint {
     font-size: var(--text-xs);
     margin: 6px 0 0;
