@@ -2,12 +2,14 @@
 import PrksIconButton from '../../components/PrksIconButton.vue'
 import { useResizeObserver } from '@vueuse/core'
 import PrksIcon from '../../components/PrksIcon.vue'
+import NotesLookMenu from './NotesLookMenu.vue'
 import WorkNotesFind from './WorkNotesFind.vue'
 import type { NoteEditor } from './note-find'
 import { t } from '../../i18n'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, type ShallowRef } from 'vue'
 import EditorRecoveryNotice from '../editor-recovery/EditorRecoveryNotice.vue'
 import type { RecoveryNoticeView } from '../editor-recovery/types'
+import { notesLook } from './notes-look'
 import { useNotesViewport } from './notes-viewport'
 
 const props = defineProps<{
@@ -215,7 +217,7 @@ function topPosition(preview: HTMLElement): PreviewAnchor | null {
     ? { ...start, delta: startLine - top }
     : inCell
 }
-watch(writing, () => {
+watch([writing, notesLook], () => {
   previewAnchor = null
   const preview = notesPreview()
   if (!preview) return
@@ -226,7 +228,7 @@ watch(writing, () => {
   }
   previewAnchor = topPosition(preview)
 }, { flush: 'pre' })
-watch(writing, () => {
+watch([writing, notesLook], () => {
   const kept = previewAnchor
   previewAnchor = null
   const preview = notesPreview()
@@ -262,6 +264,9 @@ onBeforeUnmount(() => {
     ref="pane"
     class="work-notes-pane"
     :data-notes-keyboard="frame ? '' : undefined"
+    :data-notes-font="notesLook.font"
+    :data-notes-size="notesLook.size"
+    :data-notes-width="notesLook.width"
     :style="frame ? { '--notes-top': frame.top + 'px', '--notes-height': frame.height + 'px' } : undefined"
     @focusin="focusEditor"
     @focusout="schedule"
@@ -342,6 +347,7 @@ onBeforeUnmount(() => {
         data-prks-role="research-notes-editor"
       ></textarea>
     </div>
+    <NotesLookMenu />
   </div>
 </template>
 

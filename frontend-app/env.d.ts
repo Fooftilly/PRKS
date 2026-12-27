@@ -722,7 +722,7 @@ interface PrksClassicGlobals {
   prksBuildWikiAutocompleteWorkList?: unknown
   prksBuildWikiAutocompletePersonList?: unknown
   prksBuildWikiPersonMap?: unknown
-  prksBuildWorkTitleLowerToIdMap?: unknown
+  prksBuildWikiWorkMap?: unknown
   prksCapturedWorkPanelStill?: (pending: import('./src/features/create-forms/folder-effects').PendingAttach | null | undefined) => boolean
   prksCloseAnnotationDrawer?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner) => boolean
   prksConfirmCreateAnotherPerson?: (name: string, stillApplies?: () => boolean) => Promise<boolean>
@@ -740,8 +740,10 @@ interface PrksClassicGlobals {
     diagnostics?: () => import('./src/lifecycle/editor-recovery/diagnostics').RecoveryDiagnostics | null
     runtime?: () => import('./src/lifecycle/editor-recovery/runtime').EditorRecoveryRuntime | null
   }
-  prksEffectiveWorkDetailRoles?: unknown
+  prksEffectiveWorkDetailRoles?: (work: Record<string, unknown>) => Record<string, unknown>
   /** The Work with the metadata edits this device still has to send. */
+  /** The whole note of the pane's Work as sanitized HTML, also before its editor started. */
+  prksResearchNotesHtml?: (ctx: unknown, work: unknown) => string
   prksEffectiveWorkSync?: (work: Record<string, unknown>) => Record<string, unknown>
   prksEffectiveWorkSource?: unknown
   prksEffectiveWorkTags?: (work: Record<string, unknown>, operations: unknown[]) => object[]
