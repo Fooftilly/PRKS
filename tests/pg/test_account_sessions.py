@@ -8,6 +8,7 @@ from unittest import mock
 
 from backend.domain.identity import passwords
 from backend.domain.identity.login_limiter import LoginLimits
+from backend.domain.identity.session_device import device_name
 from tests.pg.http_fixtures import HttpAuthTestCase
 from tests.pg.identity_fixtures import PASSWORD
 
@@ -95,6 +96,19 @@ class SessionDeviceTests(HttpAuthTestCase):
         self.assertEqual(self.own(reader)["name"], "Tablet")
         self.run_sql("UPDATE prks.sessions SET revoked_at = now() WHERE id = %s", (own_id,))
         self.assertEqual(self.rename(mine, own_id, {"name": "Late"}).status, 401)
+
+    def test_a_sign_out_while_a_name_is_on_its_way_stops_it(self) -> None:
+        mine, other = self.enter(), self.enter()
+        own_id, other_id = self.own(mine)["id"], self.own(other)["id"]
+
+        def sign_out_first(raw: object) -> Optional[str]:
+            self.run_sql("UPDATE prks.sessions SET revoked_at = now() WHERE id = %s", (own_id,))
+            return device_name(raw)
+
+        with mock.patch("backend.api.session.device_name", side_effect=sign_out_first):
+            res = self.rename(mine, other_id, {"name": "Late"})
+        self.assertEqual((res.status, res.body["error"]), (401, "not_authenticated"))
+        self.assertIsNone(self.own(other)["name"])
 
     def test_the_owner_sees_the_device_of_a_member_but_not_the_members_name_for_it(self) -> None:
         member = self.user("Reader", library=self.lib, role="reader")

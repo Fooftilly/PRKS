@@ -755,12 +755,12 @@ def _name_session(auth: WebAuth, request: HttpRequest, raw_id: str) -> Union[Rep
     except DeviceNameRefused:
         return _error(400, "invalid_name")
     try:
-        row = sessions.name_session_device(auth.db, session.user_id, session_id, name, lifetime=auth.settings.lifetime)
+        result = credentials.name_own_session(auth.db, session, session_id, name, lifetime=auth.settings.lifetime)
     except DatabaseError as exc:
         return database_unavailable(exc, session)
-    if row is None:
-        return _error(404, EndOutcome.NOT_FOUND.value)
-    return Reply(200, _own_session_body(row, session))
+    if isinstance(result, EndOutcome):
+        return _error(404 if result is EndOutcome.NOT_FOUND else 401, result.value)
+    return Reply(200, _own_session_body(result, session))
 
 
 def _end_sessions(auth: WebAuth, request: HttpRequest) -> Union[Reply, _Answered]:

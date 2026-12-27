@@ -393,37 +393,6 @@ def list_user_sessions(
     return db.query(run)
 
 
-_NAME_SESSION_SQL = f"""
-UPDATE prks.sessions SET device_name = %(name)s
- WHERE id = %(id)s AND user_id = %(user_id)s AND revoked_at IS NULL AND {DEADLINE_SQL} > clock_timestamp()
-RETURNING id, created_at, last_used_at, {DEADLINE_SQL} AS expires_at, browser, system, trusted, device_name,
-          device_sha256
-"""
-
-
-def name_session_device(
-    db: Database, user_id: str, session_id: uuid.UUID, name: Optional[str], *,
-    lifetime: SessionLifetime = DEFAULT_LIFETIME,
-) -> Optional[SessionInfo]:
-    """Name the device of one of the user's live sessions, or remove its name; ``None`` when there is no such session.
-
-    The login device keeps the name, so the next sign-in from it has the name too.
-    """
-
-    def run(tx: Transaction) -> Optional[SessionInfo]:
-        with enter_instance_scope(tx, InstanceScope.SESSION):
-            row = tx.execute(_NAME_SESSION_SQL, {"name": name, "id": session_id, "user_id": user_id,
-                                                 **limit_params(lifetime)}).fetchone()
-        if row is None:
-            return None
-        if row["device_sha256"] is not None:
-            tx.execute("UPDATE prks.login_device_tokens SET name = %s WHERE token_sha256 = %s AND user_id = %s",
-                       (name, row["device_sha256"], user_id))
-        return session_info(row)
-
-    return db.command(run)
-
-
 def lock_unrevoked_sessions(tx: Transaction, user_id: Optional[str]) -> None:
     """Lock the unrevoked sessions of ``user_id``, or of every user with ``None``, in id order.
 
