@@ -134,6 +134,13 @@ const whole = page(first);
 const from = 'The harbour '.length;
 check('a part of a paragraph reads like the whole one',
     readingText([{ page: whole, ranges: [{ start: from, count: 80 }] }]).startsWith('records were kept by a small number of clerks'), true);
+for (const table of [
+    ['1890  12000  2400000', '1891  14000  2800000', '1892  16000  3200000'],
+    ['Ships 1890 12,000 45.5%', 'Ports 1891 14,000 47.1%', 'Crews 1892 16,000 49.8%'],
+]) check('the rows of a table with small gaps stay: ' + table[0], all(page(lines(table))), table.join('\\n'));
+const YEARS = 'The harbour of the old port had 12 ships in 1890 and 14 in 1891, and by 1892 there were 16 of them, which paid '
+    + '2,400 crowns in 1890 and 3,200 in 1892 to the clerks.';
+check('a sentence with years and sums is still one line', all(page(broken(YEARS, 40))), YEARS);
 const cut = page(lines(['The harbour clerks understood the consti-', 'tution of the old port and its rules.']));
 check('text under rectangles reads like the selected text',
     readingText([{ page: cut, ranges: charRangesUnder(cut.charCount, cut.charQuad, [[0, -5, 700, 100]]) }]),

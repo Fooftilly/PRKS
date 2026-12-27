@@ -118,7 +118,7 @@ function lineOf(page: PageChars, start: number, end: number, hyphen: boolean): L
         right: Math.max(...boxes.map((box) => box.right)),
         top: median(boxes.map((box) => box.top)),
         bottom: median(boxes.map((box) => box.bottom)),
-        cells: boxes.some((box, index) => index > 0 && box.left - boxes[index - 1].right > 2.2 * height),
+        cells: isFigures(text) || boxes.some((box, index) => index > 0 && box.left - boxes[index - 1].right > 2.2 * height),
     };
 }
 
@@ -200,6 +200,13 @@ function wordJoin(line: Line, next: Line, pageText: string): '' | '-' {
     if (/^[\p{Lu}\p{N}]/u.test(after)) return '-';
     const own = new RegExp(`(?<![\\p{L}\\p{N}])${before}[-\\u2010]${after}(?![\\p{L}\\p{N}])`, 'iu');
     return before && after && own.test(pageText) ? '-' : '';
+}
+
+/** Most words of a row of figures are numbers. A date or a sum in a sentence is not enough. */
+function isFigures(text: string): boolean {
+    const words = text.trim().split(/\s+/);
+    const numbers = words.filter((word) => /^\p{P}*[\p{Sc}+−–-]?\d[\d.,:/%\p{Sc}]*\p{P}*$/u.test(word)).length;
+    return numbers >= 2 && 2 * numbers > words.length;
 }
 
 /** Prose has a semicolon at the end of a line too, so most lines must look like code. */
