@@ -3,7 +3,6 @@
   "newName": "New publisher name",
   "add": "Add",
   "loading": "Loading publishers…",
-  "tryAgain": "Try again",
   "empty": "No publisher groups yet. Add a name above to group alternate spellings.",
   "viewFiles": "View files for publisher {{name}}",
   "editTitle": "Edit publisher",

@@ -181,6 +181,10 @@
                 if (page && typeof page.noteUnauthorized === 'function') page.noteUnauthorized();
             }
             const headers = response && response.headers;
+            if (response && response.status === 403) {
+                const refusing = scopeOf();
+                if (refusing && typeof refusing.noteRefusal === 'function') refusing.noteRefusal();
+            }
             if (!headers || typeof headers.get !== 'function') return;
             const seen = epochOf(headers.get(PRKS_LIBRARY_EPOCH_HEADER));
             if (!seen) return;

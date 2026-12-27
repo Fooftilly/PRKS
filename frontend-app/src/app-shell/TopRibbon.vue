@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { openSyncDiagnostics } from '../features/settings/open-sync-diagnostics'
-import { computed, nextTick, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import {
   DropdownMenuContent,
   DropdownMenuItem,
@@ -13,6 +13,8 @@ import {
   PopoverTrigger,
 } from 'reka-ui'
 import PrksButton from '../components/PrksButton.vue'
+import LibraryRoleStatus from '../features/library-role/LibraryRoleStatus.vue'
+import { readOnly } from '../features/library-role/role'
 import PrksIconButton from '../components/PrksIconButton.vue'
 import { CREATE_ACTIONS, paletteShortcutHint, syncQueueLabel, useAppChrome } from './chrome'
 import { t } from '../i18n'
@@ -26,6 +28,7 @@ const chrome = useAppChrome()
 const hasShell = !!document.getElementById('app-container')
 
 const menuOpen = ref(false)
+watch(readOnly, () => { menuOpen.value = false })
 const chevron = ref<HTMLButtonElement | null>(null)
 const split = ref<HTMLElement | null>(null)
 const shortcutHint = computed(paletteShortcutHint)
@@ -255,6 +258,7 @@ function toggleDetails(): void {
     </div>
   </div>
   <div class="top-ribbon__right">
+    <LibraryRoleStatus />
     <div
       id="prks-connectivity-indicator"
       class="prks-connectivity-indicator"

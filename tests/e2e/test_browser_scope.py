@@ -172,7 +172,6 @@ _RECORD_SENDS_ONCE_RETIRED = """
 # sessionStorage names that hold text the person typed or routes the tab visited.
 _TAB_TEXT_NAMES = [
     "prks-folder-library-filter",
-    "prks-folder-library-files-filter",
     "prks-people-library-filter",
     "prks-concept-index-filter",
     "prks-position-index-filter",
@@ -209,7 +208,9 @@ _DEVICE_RECORDED_SHARED = """async () => {
 }"""
 
 
-class BrowserScopeTests(unittest.TestCase):
+class _AccountPages(unittest.TestCase):
+    """A server with an owner and one member, and one browser that signs in as either."""
+
     def setUp(self):
         self.server = AppServer(seed_fn=seed_folders_library, auth="session", members=(READER,))
         self.addCleanup(self.server.stop_later)
@@ -218,8 +219,6 @@ class BrowserScopeTests(unittest.TestCase):
         self.context = _BROWSER.new_context(viewport={"width": 1400, "height": 900}, service_workers="block")
         self.addCleanup(self.context.close)
         self.trust_next_page = None
-
-    # --- helpers -------------------------------------------------------------
 
     def sign_in(self, login, trusted=True):
         """Signs in through the API. ``trusted``: the next page records the choice the sign-in dialog offers."""
@@ -294,8 +293,8 @@ class BrowserScopeTests(unittest.TestCase):
             message="the held operation was never delivered",
         )
 
-    # --- tests ---------------------------------------------------------------
 
+class BrowserScopeTests(_AccountPages):
     def test_two_accounts_in_one_browser_never_see_each_others_queue(self):
         assert self.server.library is not None
         owner_id = self.server.library.accounts[OWNER_LOGIN]
@@ -533,10 +532,10 @@ class BrowserScopeTests(unittest.TestCase):
         page.evaluate("() => { prksNavigate('#/folders', { target: 'new-tab' }); }")
         page.wait_for_function("() => prksWorkspaceSnapshot().tabs.length === 2")
         tabs = page.evaluate(_TAB_ROUTES)
-        self.expire_session()
-        # The first save after the end finds it. More text follows before its answer is there.
+        # Any request can find the end of the session. More text follows before its answer is there.
         held = []
         page.route("**/api/**", held.append)
+        self.expire_session()
         page.fill(self.reminders, "Typed before the end.")
         page.locator(self.reminders).press("End")
         page.locator(self.reminders).press_sequentially(" Typed after it.")
@@ -1726,6 +1725,306 @@ class BrowserScopeTests(unittest.TestCase):
 
 
 
+# Every visible control that names a change, and every field that takes one.
+_EDITING = """() => {
+    const change = /^(new|add|edit|delete|manage|move|rename|merge|import|remove|create|save|assign|attach|replace|upload)\\b/i;
+    const search = /search|filter|find|page number/i;
+    const found = [];
+    for (const el of document.querySelectorAll(
+        'button, [role=button], [role=menuitem], [role=switch], a, summary, input, select, textarea, [contenteditable=true]')) {
+        if (!el.checkVisibility({ visibilityProperty: true })) continue;
+        const label = el.labels && el.labels[0] ? el.labels[0].innerText : '';
+        const name = (el.getAttribute('aria-label') || el.innerText || el.placeholder || label || el.title || '').trim();
+        const field = el.matches('input, select, textarea, [contenteditable=true]');
+        const names = field ? !el.readOnly && !search.test(name) : change.test(name);
+        const workspace = el.closest('.prks-workspace-tabs, .prks-workspace-tabbar');
+        if (names && !workspace) found.push(el.tagName.toLowerCase() + ' ' + (el.id || el.className) + ': ' + name);
+    }
+    return found;
+}"""
+
+
+def _set_role(server, role):
+    library = server.library
+    assert library is not None
+    with psycopg.connect(library.fixture_conninfo, autocommit=True) as conn:
+        conn.execute(
+            "UPDATE prks.library_memberships SET role = %s WHERE library_id = %s AND user_id = %s",
+            (role, library.library_id, library.accounts[READER]),
+        )
+
+
+class ReaderRoleTests(_AccountPages):
+    """#2293: a Reader sees no control the server refuses, and loses no text when the role changes."""
+
+    def set_role(self, role):
+        _set_role(self.server, role)
+
+    def open_as(self, role, route="#/folders"):
+        self.set_role(role)
+        self.sign_in(READER)
+        page = self.open_page(route=route)
+        self.wait_role(page, role)
+        return page
+
+    def wait_role(self, page, role):
+        wait_for_async(page, "async (role) => { await prksBrowserScope.verify(); return prksBrowserScope.role() === role; }",
+                       arg=role, message="the page never learned the role %s" % role)
+
+    def create(self, path, body):
+        response = self.context.request.post(
+            self.server.origin + path, data=json.dumps(body),
+            headers={"Content-Type": "application/json", "Origin": self.server.origin})
+        self.assertIn(response.status, (200, 201), response.text())
+        return response.json()
+
+    def show(self, page, route, ready):
+        page.evaluate("h => { prksNavigate(h); }", route)
+        page.locator(ready).first.wait_for(state="attached")
+
+    def main_pages(self):
+        """Route -> one editing control of that page, in the page for every role."""
+        ids = self.server.ids
+        return (
+            ("#/folders", "[data-prks-role='folder-library-new-folder']"),
+            ("#/folders/%s" % ids["folder_parent"], "#prks-folder-library-edit-btn"),
+            ("#/folders/%s" % ids["folder_child"], "[data-prks-role='folder-detail-edit']"),
+            ("#/people", "#prks-people-header-new"),
+            ("#/people/%s" % ids["person_a"], ".person-sidebar__cta"),
+            ("#/people/groups/%s" % ids["person_group"], ".group-sidebar__primary-btn"),
+            ("#/concepts", "#prks-concept-new"),
+            ("#/concepts/%s" % ids["concept_parent"], "#prks-concept-add-parent"),
+            ("#/positions", "#prks-position-new"),
+            ("#/positions/%s" % ids["position_a"], "#prks-position-new-argument"),
+            ("#/arguments", "#prks-argument-new"),
+            ("#/arguments/%s" % ids["argument_a"], "#prks-arg-edit"),
+            ("#/projects", "#prks-project-new"),
+            ("#/tags", "[data-tag-merge]"),
+            ("#/publishers", "#publishers-page-new-name"),
+            ("#/playlists", "#prks-create-playlist-btn"),
+            ("#/playlists/%s" % ids["playlist_a"], "#prks-playlist-edit-btn"),
+            ("#/works/%s" % self.work_id, "[data-prks-action='work-details-mode']"),
+        )
+
+    def test_a_reader_sees_no_editing_control_on_the_main_pages(self):
+        refused = []
+        for role in ("editor", "reader"):
+            page = self.open_as(role)
+            page.on("response", lambda response: refused.append(response.url) if response.status == 403 else None)
+            for route, control in self.main_pages():
+                with self.subTest(role=role, route=route):
+                    self.show(page, route, control)
+                    self.assertEqual(page.locator(control).first.is_visible(), role == "editor")
+                    found = page.evaluate(_EDITING)
+                    if role == "reader":
+                        self.assertEqual(found, [])
+                    else:
+                        self.assertTrue(found, "the scan must find the editing controls of an Editor")
+            self.assertEqual(page.locator("[data-prks-role='library-role']").inner_text().strip() != "", role == "reader")
+            page.close()
+        self.assertEqual(refused, [], "reading must send nothing that the server refuses")
+
+    def test_a_readers_selection_and_palette_offer_no_change(self):
+        page = self.open_as("reader")
+        self.show(page, "#/folders/%s" % self.server.ids["folder_parent"], ".project-card--work-card")
+        page.locator(".prks-work-select-btn").click()
+        page.locator(".project-card--work-card").first.click()
+        page.locator("[data-bulk-open='cite']").first.wait_for()
+        self.assertEqual(
+            page.locator("[data-bulk-open]").evaluate_all(
+                "(all) => all.filter((el) => el.checkVisibility()).map((el) => el.dataset.bulkOpen)"),
+            ["review", "cite"])
+        page.keyboard.press("Escape")
+        page.keyboard.press("Control+k")
+        page.keyboard.type("person")
+        page.locator("#prks-command-palette [role='option']", has_text="People").first.wait_for()
+        names = page.locator("#prks-command-palette [role='option']").all_inner_texts()
+        self.assertEqual([name for name in names if re.match(r"(New|Add|Link|Import|Save)\b", name.strip())], [])
+
+    def test_an_open_menu_or_palette_closes_for_a_new_reader(self):
+        page = self.open_as("editor")
+        for opened, trigger in (
+            ("#prks-create-menu", lambda: page.locator("#prks-ribbon-create [aria-haspopup='menu']").click()),
+            ("#prks-command-palette", lambda: page.keyboard.press("Control+k")),
+        ):
+            with self.subTest(opened=opened):
+                trigger()
+                page.locator(opened).wait_for()
+                self.set_role("reader")
+                self.wait_role(page, "reader")
+                page.locator(opened).wait_for(state="hidden")
+                self.set_role("editor")
+                self.wait_role(page, "editor")
+
+    def test_an_empty_library_invites_a_reader_to_nothing(self):
+        self.server.stop_later()
+        self.server = AppServer(auth="session", members=(READER,))
+        self.addCleanup(self.server.stop_later)
+        self.server.start()
+        page = self.open_as("reader")
+        for route, control in (
+            ("#/folders", "[data-prks-empty-library]"),
+            ("#/recent", "[data-prks-empty-library]"),
+            ("#/types", "[data-prks-empty-library]"),
+            ("#/graph", "[data-prks-role='graph-empty']"),
+            ("#/people", "#prks-people-empty-new"),
+            ("#/concepts", "#prks-concept-new-empty"),
+            ("#/positions", "#prks-position-new-empty"),
+            ("#/arguments", "#prks-argument-new-empty"),
+            ("#/projects", "#prks-project-new-empty"),
+            ("#/playlists", "#prks-playlists-empty-new"),
+            ("#/processing-files", "[data-prks-role='processing-read-only']"),
+        ):
+            with self.subTest(route=route):
+                self.show(page, route, control)
+                self.assertEqual(page.evaluate(_EDITING), [])
+
+    def test_a_readers_opened_file_is_recent_on_this_device_and_queues_nothing(self):
+        page = self.open_as("reader")
+        sent = self.sends(page)
+        self.show(page, "#/works/%s" % self.work_id, "[data-prks-action='work-details-mode']")
+        wait_for_async(page, "async (id) => (await prksSync.store.listOpenedHere()).some((open) => open.entity_id === id)",
+                       arg=self.work_id, message="the open was not kept on this device")
+        self.assertEqual(page.evaluate(_OPS), [])
+        self.assertEqual(sent, [])
+        page.evaluate("() => { prksNavigate('#/recent'); }")
+        card = page.locator(".project-card--work-card", has_text=self.server.ids["work_a_title"])
+        card.first.wait_for()
+
+        epoch = page.evaluate("() => prksBrowserScope.pageEpoch()")
+        self.set_role("editor")
+        deleted = self.context.request.delete(
+            self.server.origin + "/api/works/%s" % self.work_id,
+            headers={"Origin": self.server.origin, "PRKS-Library-Epoch": epoch})
+        self.assertEqual(deleted.status, 200, deleted.text())
+        self.set_role("reader")
+        page.reload(wait_until="domcontentloaded")
+        wait_for_async(page, "async () => !(await prksSync.store.listOpenedHere()).length",
+                       message="the open of a deleted Work was kept")
+        page.locator("#page-content h1").first.wait_for()
+        self.assertEqual(card.count(), 0)
+
+    def test_changes_of_a_new_reader_wait_for_a_question(self):
+        """An Editor's unsent change is not sent, not lost, and not sent again without a question."""
+        page = self.open_as("editor", route="#/works/%s" % self.work_id)
+        self.hold_sync(page)
+        words = "Typed before the role changed"
+        reminder = page.locator("#prks-private-notes-work-%s" % self.work_id)
+        reminder.fill(words)
+        reminder.blur()
+        edited = "async () => (await prksSync.store.listOperations()).some((op) => op.operation !== 'MARK_WORK_OPENED')"
+        wait_for_async(page, edited, message="the reminder was never queued")
+        self.set_role("reader")
+        self.wait_role(page, "reader")
+        self.release_sync(page)
+        sent = self.sends(page)
+        waiting = page.locator("[data-prks-role='held-changes-open']")
+        waiting.wait_for()
+        self.assertEqual(page.evaluate(_OPS), [])
+        page.wait_for_function("([id]) => document.getElementById(id).value === ''", arg=["prks-private-notes-work-%s" % self.work_id])
+        waiting.click()
+        dialog = page.locator("#held-changes-modal")
+        dialog.locator("[data-prks-role='held-change']").wait_for()
+        self.assertEqual(dialog.locator("[data-prks-role='held-changes-send']").count(), 0)
+        page.keyboard.press("Escape")
+        dialog.wait_for(state="hidden")
+        self.assertEqual(sent, [], "a Reader's change must not be sent")
+
+        self.set_role("editor")
+        self.wait_role(page, "editor")
+        dialog.locator("[data-prks-role='held-changes-send']").wait_for()
+        self.assertEqual(sent, [], "nothing may be sent before the answer")
+        dialog.locator("[data-prks-role='held-changes-send']").click()
+        self.wait_delivered(page)
+        dialog.wait_for(state="hidden")
+        answer = self.context.request.get(self.server.origin + "/api/works/" + self.work_id).json()
+        self.assertEqual(answer["private_notes"], words)
+
+    def test_a_note_opens_in_preview_and_unsaved_text_can_be_copied(self):
+        route = "#/works/%s" % self.work_id
+        self.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=self.server.origin)
+        page = self.open_as("editor", route=route)
+        editor = page.locator(".work-notes-editor-wrap .CodeMirror")
+        editor.wait_for()
+        page.route("**/api/works/*/notes**", lambda r: r.abort() if r.request.method != "GET" else r.continue_())
+        self.hold_sync(page)
+        page.evaluate("() => document.querySelector('.work-notes-editor-wrap .CodeMirror').CodeMirror.setValue('Words of mine')")
+        self.set_role("reader")
+        self.wait_role(page, "reader")
+        page.locator(".work-notes-editor-wrap .editor-preview-active").wait_for()
+        self.assertTrue(page.evaluate(
+            "() => document.querySelector('.work-notes-editor-wrap .CodeMirror').CodeMirror.getOption('readOnly')"))
+        notice = page.locator("[data-prks-role='notes-read-only']")
+        notice.get_by_role("button").click()
+        wait_for_async(page, "async () => (await navigator.clipboard.readText()) === 'Words of mine'",
+                       message="the unsaved text was not copied")
+        self.assertEqual(page.evaluate(_OPS), [])
+
+    def test_a_hidden_tab_follows_the_role_when_it_is_shown_again(self):
+        route = "#/works/%s" % self.work_id
+        page = self.open_as("editor", route=route)
+        page.locator(".work-notes-editor-wrap .CodeMirror").wait_for()
+        page.wait_for_function("() => !!prksGetFocusedTabContext().getResource('pdf')?.viewer")
+        page.evaluate("() => { prksNavigate('#/folders', { target: 'new-tab', activate: true }); }")
+        page.wait_for_selector(".prks-folder-library")
+        self.assertEqual(page.locator("#prks-workspace-tabs [role='tab']").count(), 2)
+        self.set_role("reader")
+        self.wait_role(page, "reader")
+        page.locator("#prks-workspace-tabs [role='tab']").first.click()
+        page.locator(".work-notes-editor-wrap .editor-preview-active").wait_for()
+        self.assertTrue(page.evaluate(
+            "() => document.querySelector('.work-notes-editor-wrap .CodeMirror').CodeMirror.getOption('readOnly')"))
+
+    def test_an_open_form_closes_for_a_new_reader_and_typed_text_stays(self):
+        page = self.open_as("editor", route="#/works/%s" % self.work_id)
+        edit = page.locator("[data-prks-action='work-details-mode']").first
+        title = page.locator("#meta-title")
+        edit.click()
+        title.wait_for()
+        self.set_role("reader")
+        self.wait_role(page, "reader")
+        title.wait_for(state="detached")
+
+        drawn = page.evaluate("() => prksGetFocusedTabContext().generation")
+        self.set_role("editor")
+        self.wait_role(page, "editor")
+        page.wait_for_function(
+            "(n) => { const ctx = prksGetFocusedTabContext(); return ctx.generation > n && !!ctx.getEntity('work'); }", arg=drawn)
+        edit.click()
+        title.fill("Typed by a former Editor")
+        self.set_role("reader")
+        self.wait_role(page, "reader")
+        page.get_by_text("The text you typed cannot be saved").wait_for()
+        page.keyboard.press("Escape")
+        self.assertEqual(title.input_value(), "Typed by a former Editor")
+        self.assertFalse(page.locator("#save-work-metadata-btn").is_visible())
+
+    def test_an_open_dialog_closes_for_a_new_reader_and_typed_text_stays(self):
+        page = self.open_as("editor")
+        page.evaluate("() => { window.openModal('folder-modal'); }")
+        dialog = page.locator("#folder-modal")
+        page.locator("#folder-modal[data-prks-dialog-ready]").wait_for()
+        self.set_role("reader")
+        self.wait_role(page, "reader")
+        dialog.wait_for(state="hidden")
+
+        self.set_role("editor")
+        self.wait_role(page, "editor")
+        page.evaluate("() => { window.openModal('folder-modal'); }")
+        page.locator("#folder-modal[data-prks-dialog-ready]").wait_for()
+        name = page.locator("#folder-title")
+        name.fill("Typed by a former Editor")
+        self.set_role("reader")
+        self.wait_role(page, "reader")
+        page.get_by_text("The text you typed cannot be saved").wait_for()
+        page.keyboard.press("Escape")
+        self.assertEqual(name.input_value(), "Typed by a former Editor")
+        page.locator("#save-folder-btn").wait_for(state="hidden")
+        name.press("Enter")
+        self.assertTrue(dialog.is_visible())
+        self.assertEqual(name.input_value(), "Typed by a former Editor")
+
+
 class BrowserScopePdfCacheTests(unittest.TestCase):
     """Offline, each tab reads its own account's PDF cache through the worker."""
 
@@ -1843,6 +2142,27 @@ class BrowserScopePdfCacheTests(unittest.TestCase):
             }""",
             [name, self.pdf_path, body],
         )
+
+    def test_an_offline_reader_still_loads_the_saved_annotations(self):
+        _set_role(self.server, "reader")
+        self.sign_in(READER)
+        page = self.open_controlled_page()
+        loaded = """(reason) => {
+            const ctx = prksGetFocusedTabContext();
+            const pdf = ctx && ctx.getResource('pdf');
+            return !!pdf && !!pdf.viewer && pdf.annotationBaseReady === true && pdf.annotationMutationReason === reason;
+        }"""
+        route = "#/works/%s" % self.server.ids["work_a"]
+        page.evaluate("h => { prksNavigate(h); }", route)
+        page.wait_for_function(loaded, arg="online_read_only")
+        wait_for_async(
+            page, "async (path) => !!(await (await caches.open(await prksBrowserScope.dbName('pdf'))).match(path))",
+            arg=self.pdf_path, message="the PDF was never cached")
+        page.evaluate("() => { prksNavigate('#/folders'); }")
+        page.locator("[data-prks-folder-library-view]").wait_for()
+        self.context.set_offline(True)
+        page.evaluate("h => { prksNavigate(h); }", route)
+        page.wait_for_function(loaded, arg="offline_read_only")
 
     def test_an_unbound_tab_is_never_served_the_last_confirmed_accounts_pdf(self):
         self.sign_in(READER)

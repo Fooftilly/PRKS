@@ -138,7 +138,7 @@ describe('Folder detail route bridge', () => {
     expect(count.textContent).toBe('۱')
   })
 
-  it('filters by displayed card fields while preserving selection and card identity', async () => {
+  it('filters by displayed card fields and marks the selection on cards that come back', async () => {
     const mainHost = host()
     vi.stubGlobal('prksDocTypeMeta', (type: unknown) => ({ label: type === 'phdthesis' ? 'PhD thesis' : 'Book' }))
     const files = [
@@ -151,12 +151,7 @@ describe('Folder detail route bridge', () => {
       preserveWorkspace: false, generation: 1, shell: true,
     })
     const field = mainHost.querySelector<HTMLInputElement>('.folder-file-search')!
-    const selected = mainHost.querySelector<HTMLElement>('[data-work-id="one"]')!
-    const selectionControl = document.createElement('input')
-    selectionControl.type = 'checkbox'
-    selectionControl.checked = true
-    selected.append(selectionControl)
-    selected.classList.add('is-selected')
+    vi.stubGlobal('prksWorkSelectionDecorate', () => mainHost.querySelector('[data-work-id="one"]')?.classList.add('is-selected'))
     for (const [query, expected] of [
       ['goethe', 'one'], ['tempest', 'two'], ['2022', 'one'], ['PhD thesis', 'one'],
       ['phdthesis', 'one'], ['in progress', 'one'], ['meridian', 'one'], ['missing', ''],
@@ -164,7 +159,7 @@ describe('Folder detail route bridge', () => {
       field.value = query
       field.dispatchEvent(new Event('input'))
       await nextTick()
-      const shown = Array.from(mainHost.querySelectorAll<HTMLElement>('[data-work-id]')).filter((el) => el.style.display !== 'none')
+      const shown = Array.from(mainHost.querySelectorAll<HTMLElement>('[data-work-id]'))
       expect(shown.map((el) => el.dataset.workId).join(',')).toBe(expected)
     }
     const toolbar = mainHost.querySelector('.prks-folder-detail__files-header')!
@@ -174,10 +169,9 @@ describe('Folder detail route bridge', () => {
     await nextTick()
     expect(document.activeElement).toBe(field)
     expect(field.value).toBe('')
-    expect(selected.style.display).not.toBe('none')
     expect(toolbar.querySelector('[role="status"]')?.textContent).toBe('2')
-    expect(mainHost.querySelector('[data-work-id="one"].is-selected input')).toBe(selectionControl)
-    expect(selectionControl.checked).toBe(true)
+    expect(mainHost.querySelectorAll('[data-work-id]')).toHaveLength(2)
+    expect(mainHost.querySelector('[data-work-id="one"]')?.classList).toContain('is-selected')
   })
 
   it('keeps a retained hierarchy shell and drops a stale generation', async () => {
@@ -480,7 +474,7 @@ describe('Folder detail route bridge', () => {
       folderId: 'missing',
       generation: 1,
     })
-    expect(el.querySelector('.prks-inline-message--error')?.textContent).toBe('Folder not found.')
+    expect(el.querySelector('[data-prks-page-state="missing"]')?.textContent).toContain('Folder not found')
     expect(el.querySelector('[data-prks-role="folder-detail"]')).toBeNull()
     expect(readRouteSurface(pane)?.canonicalHash).toBe('#/folders/missing')
   })

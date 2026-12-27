@@ -112,6 +112,25 @@ async function onlineWithoutDurableIsReadOnly() {
     assert.equal(cap.reason, 'online_read_only');
 }
 
+async function aReaderIsReadOnlyAndStillLoadsCachedAnnotationsOffline() {
+    globalThis.prksLibraryReadOnly = () => true;
+    try {
+        for (const [state, durable, reason] of [
+            ['online', true, 'online_read_only'],
+            ['offline', true, 'offline_read_only'],
+            ['offline', false, 'durable_unavailable'],
+        ]) {
+            installGlobals({ state, durable });
+            const cap = await globalThis.prksResolvePdfAnnotationMutationCapability(
+                { id: 'W1', file_path: '/api/assets/AS-a-pdf/content' }, {});
+            assert.equal(cap.mode, 'preview');
+            assert.equal(cap.reason, reason);
+        }
+    } finally {
+        delete globalThis.prksLibraryReadOnly;
+    }
+}
+
 async function aViewerThatCannotReadItsAnnotationsIsReadOnly() {
     installGlobals({ state: 'online', durable: true });
     const viewer = {};
@@ -275,6 +294,7 @@ async function unresolvedOpsHelper() {
     await onlineAwaitingBridgeIsPreview();
     await onlineDurableWithBridge();
     await onlineWithoutDurableIsReadOnly();
+    await aReaderIsReadOnlyAndStillLoadsCachedAnnotationsOffline();
     await aViewerThatCannotReadItsAnnotationsIsReadOnly();
     await aReadThatFailsDuringTheCheckMakesItReadOnly();
     await offlineNeedsPdfAndBase();

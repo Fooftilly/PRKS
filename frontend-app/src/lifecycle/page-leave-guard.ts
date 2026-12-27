@@ -26,6 +26,8 @@ export interface PageLeaveGuard {
   /** Holds or releases `key` by `dirty`. */
   sync(key: string, dirty: boolean, stillDirty: StillDirty): void
   held(): string[]
+  /** Whether an editor of that tab holds text that is not saved. */
+  unsaved(tabId: string): boolean
 }
 
 export function createPageLeaveGuard(win: Pick<Window, 'addEventListener' | 'removeEventListener'>): PageLeaveGuard {
@@ -77,6 +79,7 @@ export function createPageLeaveGuard(win: Pick<Window, 'addEventListener' | 'rem
       else this.release(key)
     },
     held: () => [...holds.keys()],
+    unsaved: (tabId) => [...holds].some(([key, check]) => key.endsWith(':' + tabId) && stillDirty(check)),
   }
 }
 

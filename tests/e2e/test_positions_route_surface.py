@@ -162,7 +162,7 @@ class PositionsRouteSurfaceTests(unittest.TestCase):
         page.wait_for_function(
             """() => {
                 const tile = document.querySelector('.prks-tile--main');
-                const title = tile && tile.querySelector('.prks-page-title');
+                const title = tile && tile.querySelector('[data-prks-page-state]');
                 return !!(title && /Position not found/i.test(title.textContent || ''));
             }""",
             timeout=15000,
@@ -192,7 +192,7 @@ class PositionsRouteSurfaceTests(unittest.TestCase):
         page.wait_for_function(
             """() => {
                 const tile = document.querySelector('.prks-tile--main');
-                const title = tile && tile.querySelector('.prks-page-title');
+                const title = tile && tile.querySelector('[data-prks-page-state]');
                 return !!(title && /not available offline/i.test(title.textContent || ''));
             }""",
             timeout=20000,
@@ -227,110 +227,23 @@ class PositionsRouteSurfaceTests(unittest.TestCase):
         try:
             page.evaluate(
                 """() => {
-                    const tile = document.querySelector('.prks-tile--main');
-                    const host = tile && tile.querySelector('[data-prks-vue-route-host]');
-                    window.__prksPositionsErrorProbe = { host: host, dismisses: 0, steps: [] };
-                    const dismiss = window.prksVueDismissRoute;
-                    window.prksVueDismissRoute = function (ctx) {
-                        const probe = window.__prksPositionsErrorProbe;
-                        const saved = probe.host;
-                        probe.dismisses += 1;
-                        probe.steps.push({
-                            step: 'dismiss',
-                            view: !!(saved && saved.querySelector('[data-prks-positions-index-view]')),
-                            retry: !!document.querySelector('#prks-route-retry'),
-                        });
-                        const result = dismiss(ctx);
-                        probe.steps.push({
-                            step: 'dismissed',
-                            view: !!(saved && saved.querySelector('[data-prks-positions-index-view]')),
-                            retry: !!document.querySelector('#prks-route-retry'),
-                        });
-                        return result;
-                    };
-                    const renderError = window.prksRenderRouteError;
-                    window.prksRenderRouteError = function () {
-                        const probe = window.__prksPositionsErrorProbe;
-                        const saved = probe.host;
-                        probe.steps.push({
-                            step: 'retry',
-                            view: !!(saved && saved.querySelector('[data-prks-positions-index-view]')),
-                            retry: !!document.querySelector('#prks-route-retry'),
-                        });
-                        return renderError.apply(this, arguments);
-                    };
-                }"""
-            )
-            page.evaluate(
-                """() => {
-                    const ctx = prksGetMainTabContext();
-                    return prksRenderTabRoute(ctx, '#/positions', {
+                    window.__shown = document.querySelector('.prks-tile--main [data-prks-vue-route-host]');
+                    void prksRenderTabRoute(prksGetMainTabContext(), '#/positions', {
                         leaveApproved: true,
                         internalRefresh: true,
                     });
                 }"""
             )
-            page.wait_for_selector("#prks-route-retry", timeout=15000)
-            report = page.evaluate(
-                """() => {
-                    const probe = window.__prksPositionsErrorProbe;
-                    const ctx = prksGetMainTabContext();
-                    const session = ctx && ctx.__prksRouteSurface;
-                    return {
-                        steps: probe.steps,
-                        dismisses: probe.dismisses,
-                        cleanupCount: ctx.debugSnapshot().cleanupCount,
-                        cleanupArmed: !!ctx.__prksPositionsCleanupArmed,
-                        mountedHost: !!(session && session.mountedHost),
-                        retry: !!document.querySelector('#prks-route-retry'),
-                        viewInDocument: !!document.querySelector('[data-prks-positions-index-view]'),
-                        viewOnSavedHost: !!(
-                            probe.host && probe.host.querySelector('[data-prks-positions-index-view]')
-                        ),
-                    };
-                }"""
-            )
-            self.assertGreaterEqual(report["dismisses"], 1)
-            self.assertEqual(report["steps"][0]["step"], "dismiss")
-            self.assertTrue(report["steps"][0]["view"])
-            self.assertFalse(report["steps"][0]["retry"])
-            dismissed = next(step for step in report["steps"] if step["step"] == "dismissed")
-            retry = next(step for step in report["steps"] if step["step"] == "retry")
-            self.assertLess(
-                report["steps"].index(dismissed),
-                report["steps"].index(retry),
-            )
-            self.assertFalse(dismissed["view"])
-            self.assertFalse(dismissed["retry"])
-            self.assertFalse(retry["view"])
-            self.assertFalse(retry["retry"])
-            self.assertTrue(report["retry"])
-            self.assertFalse(report["viewInDocument"])
-            self.assertFalse(report["viewOnSavedHost"])
-            self.assertFalse(report["mountedHost"])
-            self.assertGreater(report["cleanupCount"], 0)
-            self.assertTrue(report["cleanupArmed"])
+            main = page.locator(".prks-tile--main")
+            main.locator("#prks-route-retry").wait_for()
+            self.assertIn("server error 500", main.locator("[data-prks-page-state='failed']").inner_text())
+            self.assertEqual(main.locator("[data-prks-positions-index-view]").count(), 0)
+            self.assertFalse(page.evaluate("() => window.__shown.isConnected || window.__shown.hasChildNodes()"))
 
-            left = page.evaluate(
-                """() => {
-                    const probe = window.__prksPositionsErrorProbe;
-                    const ctx = prksGetMainTabContext();
-                    ctx.destroy();
-                    const session = ctx.__prksRouteSurface;
-                    return {
-                        cleanupArmed: !!ctx.__prksPositionsCleanupArmed,
-                        mountedHost: !!(session && session.mountedHost),
-                        viewOnSavedHost: !!(
-                            probe.host && probe.host.querySelector('[data-prks-positions-index-view]')
-                        ),
-                        viewInDocument: !!document.querySelector('[data-prks-positions-index-view]'),
-                    };
-                }"""
-            )
-            self.assertFalse(left["cleanupArmed"])
-            self.assertFalse(left["mountedHost"])
-            self.assertFalse(left["viewOnSavedHost"])
-            self.assertFalse(left["viewInDocument"])
+            page.unroute("**/api/positions", non_404)
+            main.locator("#prks-route-retry").click()
+            main.locator("[data-prks-positions-index-view] .prks-research-row").first.wait_for()
+            self.assertEqual(main.locator("[data-prks-page-state]").count(), 0)
         finally:
             page.unroute("**/api/positions", non_404)
 

@@ -1191,6 +1191,10 @@ Promise.resolve()
         assert('an empty palette offers no status', ids().every(function (id) { return id.indexOf('set-status-') < 0; }));
         root.prksCommandPaletteSetQuery('set status');
         assertEq('an open file offers every status', ids().filter(function (id) { return id.indexOf('set-status-') === 0; }).length, 5);
+        root.prksLibraryReadOnly = function () { return true; };
+        root.prksCommandPaletteSetQuery('set status');
+        assert('a Reader is offered no status', ids().every(function (id) { return id.indexOf('set-status-') < 0; }));
+        delete root.prksLibraryReadOnly;
         const statusCalls = [];
         let place = null;
         root.prksSetWorkStatus = function (workId, status, where) { statusCalls.push([workId, status]); place = where; return Promise.resolve(true); };

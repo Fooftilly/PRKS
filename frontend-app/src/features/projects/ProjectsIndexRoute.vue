@@ -4,6 +4,7 @@ import PrksChoiceGroup from '../../components/PrksChoiceGroup.vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
+import PrksPageState from '../../components/PrksPageState.vue'
 import PrksResearchRow from '../../components/PrksResearchRow.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksState from '../../components/PrksState.vue'
@@ -12,7 +13,7 @@ import { usePendingAction } from '../../route-surface/pending-action'
 import { useResearchIndexList } from '../../research-index/useResearchIndexList'
 import { PROJECT_INDEX_FILTER_KEY } from '../stored-filter'
 import { PROJECT_STATES, type ProjectState, type ProjectSummary } from '../../api/projects'
-import { useConnected } from './connected'
+import { useConnected } from '../../components/use-connected'
 import type { ProjectIntents } from './intents'
 import { useProjectsList } from './records'
 import { projectHref } from '../../routing/route-model'
@@ -90,7 +91,7 @@ function onCreate(): void {
       <div class="page-header__title-row">
         <h1 class="prks-page-title">
           <span ref="titleIconHost" aria-hidden="true"></span>
-          {{ t(unavailable ? 'projects.index.unavailable' : 'projects.index.title') }}
+          {{ t('projects.index.title') }}
         </h1>
         <PrksScopeLine v-if="showToolbar" v-bind="scopeLine" :filter="selectedState !== 'all' || scopeLine.filter" />
       </div>
@@ -132,12 +133,14 @@ function onCreate(): void {
       </PrksButton>
     </PrksInlineMessage>
     <PrksState v-if="loading" kind="loading" :message="t('projects.index.loading')" />
-    <PrksInlineMessage v-else-if="unavailable" data-prks-projects-unavailable>
-      {{ t('common.offline.listNotCached') }}
-    </PrksInlineMessage>
-    <PrksState v-else-if="loadFailed" kind="error" :message="t('projects.error.load')" data-prks-projects-load-error>
-      <PrksButton variant="secondary" size="sm" @click="retry">{{ t('projects.index.tryAgain') }}</PrksButton>
-    </PrksState>
+    <PrksPageState
+      v-else-if="loadFailed"
+      :kind="unavailable ? 'offline' : 'failed'"
+      level="h2"
+      :reason="t(unavailable ? 'projects.index.unavailable' : 'projects.error.load')"
+      :page="t('projects.index.title')"
+      :on-retry="retry"
+    />
     <template v-if="loaded">
       <div id="prks-project-rows" class="list-view prks-research-index">
         <template v-if="filtered.length">

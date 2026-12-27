@@ -2,6 +2,8 @@
 import os
 import unittest
 
+import psycopg
+
 from backend.domain.works import work_commands
 from tests.e2e import test_offline as o
 from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
@@ -153,6 +155,18 @@ class WorkStatusTests(unittest.TestCase):
         self.shows(page, 'Completed')
         self.synced(page)
         self.assertEqual(self.stored(server), 'Completed')
+
+    def test_a_reader_sees_the_status_without_the_control(self):
+        server, page, _context = self.start()
+        with psycopg.connect(server.library.fixture_conninfo) as conn:
+            conn.execute("UPDATE prks.library_memberships SET role = 'reader'")
+        page.reload()
+        page.locator(PANEL + '.status-badge', has_text='Not Started').wait_for()
+        page.locator(STATUS).wait_for(state='detached')
+        page.keyboard.press('Control+k')
+        page.locator('#prks-command-palette-input').fill('set status')
+        page.locator('.prks-command-palette__option').first.wait_for()
+        self.assertEqual(page.locator('.prks-command-palette__option', has_text='Set status').count(), 0)
 
     def test_touch_symbols_are_large_and_back_closes_them(self):
         _server, page, _context = self.start()

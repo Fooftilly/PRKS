@@ -8,6 +8,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
+import PrksPageState from '../../components/PrksPageState.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import { nameFilterKey } from '../name-filter'
 import PrksState from '../../components/PrksState.vue'
@@ -128,9 +129,15 @@ watch(matches, refreshIcons, { flush: 'post' })
       {{ refreshError }}
     </PrksInlineMessage>
     <PrksState v-if="loading" kind="loading" :message="t('savedViews.loading')" data-saved-views-loading />
-    <PrksState v-else-if="loadError" kind="error" :message="loadError" data-saved-views-load-error>
-      <PrksButton variant="secondary" size="sm" @click="retry">{{ t('savedViews.tryAgain') }}</PrksButton>
-    </PrksState>
+    <PrksPageState
+      v-else-if="loadError"
+      kind="failed"
+      level="h2"
+      :reason="loadError"
+      :page="t('routes.savedViews.title')"
+      :on-retry="retry"
+      data-saved-views-load-error
+    />
     <div v-if="loaded" class="list-view saved-views-page__list">
       <template v-if="rows.length">
         <p v-if="!matches.length" class="meta-row">{{ t('savedViews.noMatch') }}</p>

@@ -50,7 +50,6 @@ A generic Agent Skill (including frontend-design advice) may critique compositio
 - add decorative shadows
 - create marketing-site hero layouts
 - turn every section into a card
-- add decorative animation
 
 `DESIGN.md` wins.
 
@@ -162,7 +161,6 @@ Avoid:
 - huge page titles
 - oversized whitespace
 - pill-shaped controls everywhere
-- decorative animations
 - marketing-site layout conventions
 - emoji as UI icons
 
@@ -390,9 +388,9 @@ Most PRKS controls use 32px on desktop, 28px dense/small, 36px primary/global ch
 
 Use motion for hover/focus color, small press state, modal appearance, and panel disclosure.
 
-Avoid large slide animations, spring/bounce, decorative movement, and content flying across the screen.
+Avoid large slide animations, spring/bounce, and content flying across the screen. Decorative movement stays inside its picture, never moves content or controls, can be stopped, and stands still with reduced motion.
 
-All meaningful animation must respect `prefers-reduced-motion: reduce`. No functionality may depend on animation finishing.
+All animation must respect the setting **Settings → General → Animations** (System, On, Reduced). System follows `prefers-reduced-motion: reduce`. Vue code reads `animationsReduced` from `frontend-app/src/motion.ts`, classic scripts and the PDF viewer call `window.prksAnimationsReduced()`; with reduced motion a scripted scroll or zoom goes to its end place at once. CSS uses the block "Reduced motion" in `style.css`. No functionality may depend on animation finishing.
 
 ---
 
@@ -587,6 +585,12 @@ Both share surface, border, selection, hover, focus, and metadata hierarchy. Wor
 **Similar names in pickers.** A picker that can create a record lists what exists first and its create row last, below a line. A name that is not the one typed but differs only in accents, or in one or two letters, is marked “similar name”; names under four letters allow no wrong letter. Enter takes the first row that exists, so a create is always a clear choice while a similar name is listed. The Folder search does the same: when no title matches, it shows the similar Folders before its create button.
 
 **List filters.** The Folder Library, People, Concepts, Positions, Arguments and Projects lists keep the filter text for the browser tab. Opening a row and going Back shows the same filtered rows. Clear removes the text for good.
+
+**Long file lists** draw the first 60 files and add 60 more when the end comes near. At the end stand “60 of 848 files” and the small **Show more files** button for the keyboard, which moves the focus to the first new file. The filter, the counts, Select all, a Shift range and the order work on all files of the list. The selection comes from the data of the list, not from its cards. Every file list uses `PrksWorkList`.
+
+**The place in a list.** Back and Forward return to the scroll position, the filter text and the file that was opened. Any other way to a file list starts at the top without a filter. Each visit has its own place, also when the same list is open twice in the history. Each tab and pane keeps its own places. When the opened file moved in the list, as in Recent, the list scrolls to it.
+
+**The folder list beside an open folder** starts with the open folder in the middle and its parents open. It moves only when that row is not in view, and never moves the page.
 
 **Search results** keep the result count with Cards, List, Save View and Select. The results of a tag, also in a Saved View, list the tagged Folders by path above the tagged files. On the Search page the count holds both. Cards, List and Select are for the files. On a narrow pane, give the heading its own line. Keep All fields and Advanced available as direct buttons. Switching modes preserves the draft until submission. Save View uses the displayed results. A tag search keeps its tag heading and has no free-text form. A search opened from a Saved View names that view above the heading, with a link, and keeps it while the criteria change. When the submitted criteria differ from the view, **Update view** saves them into it and shows the view; Save View then reads “Save as new view”. A view that changed elsewhere is not replaced without a second press: the message gives its new criteria.
 
@@ -1091,7 +1095,11 @@ Rules:
 .prks-state--warning
 ```
 
-An empty state contains at most: optional icon, short heading, short explanation, one primary or secondary action. Avoid giant illustration-driven empty pages. Keep them compact.
+An empty state contains at most: optional icon or one picture of the shared set (200 × 140), short heading, short explanation, up to two actions. A picture is only for a state that fills the page area. Keep every other state compact.
+
+- `PrksPictureState` is the state with a picture, and `PrksPicture` holds the shared set. The picture has no text and is hidden from assistive technology. In a narrow or short area only the text stays. "Stop animations" shows while a picture moves.
+- `PrksPageState` is a page that has nothing to show: `offline`, `unsaved` (not on this device), `missing` and `failed`. It names what is missing, gives the reason and the time in one quiet line, and offers the next step. An offline page loads by itself when the connection is back.
+- `PrksEmptyLibrary` is the state of every file list in a Library without files. A list that is empty for another reason uses its own short text.
 
 `.prks-inline-message` remains valid for compact in-flow messages (form feedback, “not found”). Prefer `.prks-state` when the message *is* the page content. Tones: neutral (default), `--error` (danger text), and `--warning` (warning text) for a calm in-flow caution such as Research Notes “Not protected if the browser closes”. `PrksInlineMessage` exposes these as `tone`.
 
@@ -1241,11 +1249,13 @@ The shell is one visual system, not three.
 
 **Top ribbon:** Canonical global command bar. Controls use the same button primitives as elsewhere; “ribbon button” is not a separate semantic button system. Global search (`.prks-palette-launch`) remains visually prominent but restrained. Keyboard hint chips stay square (not pill).
 
+**Reader:** A member with the Reader role sees no control that changes the Library. `browser-scope.js` puts `data-prks-read-only` on `<html>` before the first paint, and one rule in `style.css` hides the editing controls. A new editing control MUST be hidden there: put `data-prks-edit` on it, or give it a `data-prks-role` that ends in `-mutation-control`, `-edit-control` or `-create-control`. A message that asks for a change names only the state for a Reader (“No tags yet.”). A Work opens with its notes in preview, its reminders read-only (hidden when empty), and its PDF without annotation tools; filters, search, selection, citation and layout controls stay. The top ribbon says **Reader** “You can read, search and cite.” in secondary text; below 1100px only the word stays visible. Changes that the role stopped wait behind “N changes on hold” beside it. A form that is open when the role changes closes; one with typed text stays, without its Save button, and a dialog says that the text cannot be saved. A new Save button of such a form MUST be in the same rule; in a dialog, `ModalDialog` with `edits` does this and also holds Enter. The dialog offers Copy text and Discard, and with an editing role it asks once before it sends.
+
 **Right panel:** Contextual auxiliary role. PDF annotations live in the PDF viewer's Annotations drawer, not in the right panel. Cards, fields, and actions inside it use the same primitives as the main page, at denser sizing where needed. Do not create a separate right-panel design system.
 
 ### Back
 
-The browser's Back (the Back button or gesture of a phone) closes the topmost layer first and leaves the page as it is. A layer is a dialog, an open menu, the open list of a field, a hint, the workspace menu, the folder picker, an annotation popup, or a menu of the PDF viewer (toolbar menus, the menus beside a selection). In a small window the navigation drawer, the Details panel, the annotation sheet, the outline and the notes drawer are layers too, because they cover the page. Back does what Escape does for that layer: a form with text asks first, and a list inside a dialog closes before the dialog. With no layer open, Back goes to the page before. The sign-in is not a layer: there is no page behind it to return to.
+The browser's Back (the Back button or gesture of a phone) closes the topmost layer first and leaves the page as it is. A layer is a dialog, an open menu, the open list of a field, a hint, the workspace menu, the folder picker, an annotation popup, or a menu of the PDF viewer (toolbar menus, the menus beside a selection). In a small window the navigation drawer, the Details panel, the annotation sheet, the outline and the notes drawer are layers too, because they cover the page. Back does what Escape does for that layer: a form with text asks first, and a list inside a dialog closes before the dialog. With no layer open, Back goes to the page before. The sign-in is a layer only where it has "Not now": else there is no page behind it to return to.
 
 ---
 
@@ -1321,7 +1331,7 @@ Never the sole carrier of state.
 
 ### Reduced motion
 
-Respect `prefers-reduced-motion: reduce`. No functionality depends on animation finishing.
+Respect the setting **Animations** and, with its value System, `prefers-reduced-motion: reduce`. No functionality depends on animation finishing.
 
 ### Text zoom
 

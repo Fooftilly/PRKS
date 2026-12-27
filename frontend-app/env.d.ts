@@ -57,6 +57,7 @@ interface PrksClassicGlobals {
   prksAcknowledgedPlaylistOrder?: (
     playlistId: string, operations: readonly unknown[],
   ) => Promise<{ work_ids: string[]; revision: number } | null>
+  prksPutPlaylistItemBack?: (order: readonly string[], id: string, before: readonly string[]) => string[]
   prksReorderPlaylistItemsDurably?: (playlistId: string, workIds: readonly string[], observed: object) => Promise<unknown>
   prksReadWorkTagOptions?: (workId: string) => Promise<{ value?: unknown } | null>
   prksWorkTagBase?: (options: unknown, tagId: string) => { present: boolean; revision: number }
@@ -216,6 +217,7 @@ interface PrksClassicGlobals {
   prksBindWorkBrowseMode?: (root: ParentNode | null) => void
   prksTagSearchIconHtml?: () => string
   prksInitLazyWorkThumbs?: (root: ParentNode | null) => void
+  prksWorkSelectionDecorate?: () => void
   prksRegisterWorkThumbUrl?: (workId: string, rawSrc: string) => string
   prksRefreshIcons?: (root: ParentNode | Document | null) => void
   prksBindAutosizeTextareas?: (root: ParentNode | null) => void
@@ -493,7 +495,11 @@ interface PrksClassicGlobals {
         workId: string, tagId: string, present: boolean, baseState: boolean, baseRevision: number, tag?: unknown,
       ) => Promise<unknown>
       saveWorkPersonRole?: (workId: string, link: object, observed: object, context: unknown) => Promise<unknown>
+      discardRestored?: (opId: string) => Promise<unknown>
+      /** Returns the changes held for the role to the queue. */
+      resumeHeld?: () => Promise<number>
     }
+    wake?: () => Promise<void>
     /** Replaces or removes a refused operation; a discard stales its cache first. */
     resolveConflict?: (op: unknown, choice: 'apply' | 'discard' | 'adopted') => Promise<void>
     /** Tells sync the queue changed. */
@@ -572,6 +578,15 @@ interface PrksClassicGlobals {
     options?: { signal?: AbortSignal; preferCacheWhenOffline?: boolean; validate?: (value: unknown) => unknown; domain?: string; requestPolicy?: { dedupe?: boolean } },
   ) => Promise<{ value: unknown; source: 'server' | 'cache' | 'unavailable' }>
   prksRefusedChange?: (op: unknown) => { what: string; why: string }
+  /** The text a kept change carries, for copying out. */
+  prksChangeText?: (op: unknown) => string
+  /** A queued note left the queue: a clean editor that shows its text takes the server's note. */
+  prksResearchNotesConflictDiscarded?: (op: unknown) => void
+  prksWorkPrivateNoteConflictDiscarded?: (op: unknown) => void
+  /** True when the account is a Reader of the Library (`browser-scope.js`). */
+  prksLibraryReadOnly?: () => boolean
+  prksRenderTabRoute?: (ctx: unknown, hash: string, options?: { leaveApproved?: boolean; internalRefresh?: boolean }) => Promise<unknown>
+  prksApplyPdfAnnotationCapability?: (ctx: unknown, runtime: unknown) => Promise<unknown>
   prksRefusedEdit?: (op: unknown) => boolean
   prksServerRuleRefusal?: (operation: string, payload: Record<string, unknown>) => string | null
   prksCreateConceptFlow?: (
@@ -599,6 +614,7 @@ interface PrksClassicGlobals {
   prksConfirmDestructive?: (opts: PrksConfirmDestructiveOptions) => Promise<boolean>
   prksAlertDialog?: (opts: PrksAlertOptions) => Promise<void>
   prksNavigate?: (hash: string, options?: PrksNavigateOptions) => void
+  prksContextFromElement?: (element: Element | null) => { tabId: string; lastResolvedRoute?: { canonicalHash?: string } | null } | null
   prksGraphFocusHash?: (kind: string, id: string) => string
   prksTabContextOwnsEntityRoute?: (
     ctx: unknown,
@@ -855,7 +871,7 @@ interface PrksClassicGlobals {
   prksPreviewAnnotationDrawerWidth?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner, width: number) => boolean
   prksReadRoleCreditName?: (prefix: string) => string
   prksRefreshFolderPrivateNotesRecovery?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['refresh']
-  prksRefreshPendingWorkNotes?: unknown
+  prksRefreshPendingWorkNotes?: () => Promise<unknown>
   prksForEachLiveTabContext?: (visit: (ctx: import('./src/features/work/notes-freshness').NoteOwner) => void) => void
   prksPendingWorkNoteRows?: (workId: string, kind: import('./src/features/work/notes-freshness').NoteKind) => unknown[]
   prksWorkNoteObserved?: (ctx: import('./src/features/work/notes-freshness').NoteOwner, kind: import('./src/features/work/notes-freshness').NoteKind) => import('./src/features/work/notes-freshness').NoteBase | null
@@ -966,6 +982,7 @@ interface PrksVueGlobals {
   prksShowChange?: (change: import('./src/features/undo/undo').Change) => void
   /** The value the user saw before a change, a queued one included. */
   prksValueBeforeChange?: (scope: import('./src/features/undo/families').ChangeScope, held: import('./src/features/undo/families').ChangeValue) => Promise<Pick<import('./src/features/undo/families').ChangeStep, 'before' | 'waiting'>>
+  prksApplyNotesRole?: (ctx: unknown) => void
   prksModalHost?: import('./src/modal/types').PrksModalHostApi
   /**
    * Teleport adapter for Folder, Person, Group, and Playlist create forms.
@@ -982,6 +999,8 @@ interface PrksVueGlobals {
   /** Unsaved Passage titles of a pane, for the copy that the sign-in dialog offers. */
   prksChangedPassageTitles?: (pane: unknown) => string[]
   prksLibraryFilterStoredNames?: () => { keys: string[] }
+  prksOnWorkList?: (root: Node, come: (list: import('./src/components/work-lists').WorkList) => void) => void
+  prksWorkListsIn?: (root: Node | null | undefined) => import('./src/components/work-lists').WorkList[]
   prksVueAcceptWorkMetadataField?: (ctx: object, field: string, value: unknown, replace?: boolean) => boolean
   prksVuePresentRoute?: (request: unknown) => boolean
   prksVueDismissRoute?: (owner: object) => void

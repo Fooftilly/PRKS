@@ -45,6 +45,7 @@ const groupImports = computed(() => props.state.imported.length > 3)
 const importedList = ref<HTMLElement | null>(null)
 
 defineExpose({
+  attention,
   /** Moves focus to the link of the newest imported Work, which also scrolls it into view. */
   focusImported: () => importedList.value?.querySelector('a')?.focus(),
 })
@@ -102,7 +103,7 @@ function toggle(group: 'imported' | 'queued'): void {
               <template v-for="work in row.matches.works" :key="work.id">
                 <a :href="`#/works/${encodeURIComponent(work.id)}`">{{ work.title || t('processing.queue.aWork') }}</a>
                 <PrksButton
-                  v-if="row.source" size="sm" :aria-label="t('processing.queue.mergeInto', { work: work.title || t('processing.queue.thisWork') })"
+                  v-if="row.source" data-prks-edit size="sm" :aria-label="t('processing.queue.mergeInto', { work: work.title || t('processing.queue.thisWork') })"
                   :data-processing-merge-into="work.id" @click="emit('merge', row.source, work, $event)"
                 >{{ t('processing.queue.mergeIntoButton') }}</PrksButton>
               </template>

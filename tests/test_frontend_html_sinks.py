@@ -38,7 +38,7 @@ CONSTANT = "constant"
 # Parsed into an inert document and read as text.
 INERT = "inert"
 
-ESCAPED_COUNT = 59
+ESCAPED_COUNT = 54
 
 # Options rendered as HTML: `messageHtml` of the confirm and alert dialogs,
 # `extraHtml` of the research picker. Each line that names one is listed, in
@@ -89,12 +89,9 @@ VUE_SINK = re.compile(
 ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
     "frontend/js/app.js": (
         ("container.insertAdjacentHTML('afterbegin', html);", ESCAPED),
-        ('container.innerHTML =', ESCAPED),
         ('contentDiv.innerHTML = `', ESCAPED),
         ('contentDiv.innerHTML =', ESCAPED),
         ('contentDiv.innerHTML =', ESCAPED),
-        ('contentDiv.innerHTML =', ESCAPED),
-        ('else contentDiv.innerHTML = \'<p class="prks-inline-message">\' + prksEscapeHtmlLite(prksI18n.t(\'routes.unknown.loadFailed\')) + \'</p>\';', ESCAPED),
     ),
     "frontend/js/components/folders.js": (
         ("row.innerHTML = prksIcon(item.id === hidden.value ? 'check' : 'folder');", ICON),
@@ -114,7 +111,6 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
         ('el.innerHTML = html;', ESCAPED),
         ('box.innerHTML = findQuery ? \'<p class="meta-row">\' + esc(T(\'graph.noMatches\')) + \'</p>\' : \'\';', ESCAPED),
         ('box.innerHTML = findHits', ESCAPED),
-        ('body.innerHTML = graphFailureMarkup(htmlOpts);', ESCAPED),
         ("body.innerHTML = graphStageMarkup() + (htmlOpts && htmlOpts.derivedOff ? graphDerivedMarkup() : '');", ESCAPED),
     ),
     "frontend/js/components/works.js": (
@@ -141,7 +137,6 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
         ('detail.insertAdjacentHTML(\'afterbegin\', \'<div class="prks-nav-back-row prks-nav-back-row--work">\' + html + \'</div>\');', ESCAPED),
         ("header.insertAdjacentHTML('afterbegin', html);", ESCAPED),
         ('el.insertAdjacentHTML(\'afterbegin\', \'<div class="prks-nav-back-row">\' + html + \'</div>\');', ESCAPED),
-        ('contentDiv.innerHTML =', ESCAPED),
     ),
     "frontend/js/sync-diagnostics.js": (
         ("el.insertAdjacentHTML('afterbegin', root.prksIcon(icon, { size: 'sm' }));", ICON),

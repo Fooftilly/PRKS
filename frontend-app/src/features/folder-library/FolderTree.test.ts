@@ -1,5 +1,5 @@
 import '../../../../frontend/js/research-links.js'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { afterEach, describe, expect, it } from 'vitest'
 import FolderTree from './FolderTree.vue'
@@ -98,7 +98,7 @@ describe('FolderTree presentation', () => {
     wrapper.unmount()
   })
 
-  it('offers one first-file action when the catalogue and search are empty', async () => {
+  it('says that there are no folders yet, and offers a new one for a search without a match', async () => {
     const created: string[] = []
     const wrapper = mount(FolderTree, {
       props: {
@@ -106,10 +106,9 @@ describe('FolderTree presentation', () => {
         onCreate: (query: string) => created.push(query),
       },
     })
+    await flushPromises()
     expect(wrapper.text()).toContain('No folders yet.')
-    await wrapper.get('.prks-btn--primary').trigger('click')
-    expect(wrapper.emitted('newFile')).toHaveLength(1)
-    expect(wrapper.get('.prks-folder-tree__empty-state').findAll('button')).toHaveLength(1)
+    expect(wrapper.find('[data-prks-empty-library]').exists()).toBe(false)
     await wrapper.setProps({ filterQuery: 'zzz' })
     await wrapper.get('[data-prks-create-folder-query]').trigger('click')
     expect(created).toEqual(['zzz'])

@@ -177,7 +177,7 @@ action would need an explicit offline decision rather than a default disable.
 An unavailable cached list is not an empty one. A cached `[]` that the server
 genuinely returned may render the ordinary "No Concepts yet." empty state (with
 New Concept available offline); *no* cached list must render an explicit
-"Concepts not available offline / This list has not been cached on this device."
+page state "You are offline", with the reason "Concepts not available offline".
 A vocabulary this device could not read is still a page when the durable queue
 holds a Concept created here. The shape guarantees the old `fetchConcepts`/`fetchConcept` helpers provided are
 not lost by routing through the runtime: a wrong-shaped *server* body is a route

@@ -239,16 +239,6 @@ function placeIn(step: Step): readonly string[] | undefined {
   return at < 0 ? undefined : step.order?.slice(Math.max(0, at - NEIGHBOURS), at + NEIGHBOURS + 1)
 }
 
-/** `order` with `id` beside the file it followed in `before`, or in front of the one that followed it. */
-function putBack(order: readonly string[], id: string, before: readonly string[]): string[] {
-  const rest = order.filter((one) => one !== id)
-  const place = before.indexOf(id)
-  const previous = before.slice(0, place).reverse().find((one) => rest.includes(one))
-  const next = before.slice(place + 1).find((one) => rest.includes(one))
-  const at = previous !== undefined ? rest.indexOf(previous) + 1 : next !== undefined ? rest.indexOf(next) : rest.length
-  return [...rest.slice(0, at), id, ...rest.slice(at)]
-}
-
 /** A file that comes back to a Playlist lands at its end: once it is there, it moves to its old place. */
 async function restoreOrder(op: QueuedOperation): Promise<void> {
   const order = op.local_context?.undo === true ? op.local_context.order : undefined
@@ -263,7 +253,7 @@ async function restoreOrder(op: QueuedOperation): Promise<void> {
     if (!observed || !Array.isArray(observed.value)) throw new Error('The order is not known.')
     const now = observed.value as readonly string[]
     if (!now.includes(op.entity_id)) return
-    const wanted = putBack(now, op.entity_id, order.map(String))
+    const wanted = window.prksPutPlaylistItemBack?.(now, op.entity_id, order.map(String)) ?? now
     if (sameValue(now, wanted)) return
     await writeBack({ ...scope, before: wanted, after: now }, observed, { holds: sameQueue(scope, operations) })
     window.prksSync?.changed?.()

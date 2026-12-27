@@ -54,8 +54,6 @@
   },
   "legendLabel": "Graph legend",
   "unavailable": "Graph UI unavailable.",
-  "emptyHelp": "The graph shows research records and their relationships. Add a concept to see it here.",
-  "openConcepts": "Go to Concepts",
   "filteredEmpty": "No records match the current graph filters.",
   "sparseSummary": "Visible records: {{nodes}}. Relationships: {{edges}}.",
   "canvas": "Research relationship graph",
@@ -101,8 +99,11 @@
     "variantOffline": "Research Graph variant unavailable offline",
     "offline": "Research Graph not available offline",
     "peopleOffline": "People-inclusive graph is not available offline on this device.",
-    "coreOffline": "Core graph is not available offline on this device.",
-    "offlineHint": "Open the Research Graph while connected to cache this snapshot."
+    "coreOffline": "Core graph is not available offline on this device."
   },
-  "noMatches": "No matching nodes."
+  "noMatches": "No matching nodes.",
+  "empty": {
+    "heading": "Your ideas will meet here",
+    "message": "Add a concept, a position or an argument, and link them."
+  }
 }

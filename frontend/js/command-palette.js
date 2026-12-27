@@ -1217,11 +1217,19 @@
         }
     }
 
+    /** Commands that change the Library. A Reader is not offered them. */
+    const EDIT_COMMANDS = new Set(['link-person', 'save-search-view', 'edit-saved-view', 'navigate-processing', 'set-work-status']);
+
+    function offered(command) {
+        const readOnly = typeof root.prksLibraryReadOnly === 'function' && root.prksLibraryReadOnly();
+        return !readOnly || (command.create !== true && !EDIT_COMMANDS.has(command.actionId || command.id));
+    }
+
     function assembleResults() {
         const qRaw = state.query;
         const q = normalizeQuery(qRaw);
-        const staticCmds = filterCommands(qRaw, { scope: state.scope });
-        const ctx = q ? contextCommands().filter(function (c) { return scoreCommand(c, q) > 0; }) : contextCommands();
+        const staticCmds = filterCommands(qRaw, { scope: state.scope }).filter(offered);
+        const ctx = contextCommands().filter(offered).filter(function (c) { return !q || scoreCommand(c, q) > 0; });
         const search = state.scope === 'create' ? [] : searchCommands(qRaw);
         let entities = [];
         if (state.scope !== 'create' && q.length >= MIN_DYNAMIC_LEN) {

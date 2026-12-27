@@ -17,8 +17,7 @@
   },
   "tree": {
     "empty": "No folders yet.",
-    "firstFile": "Add a file to your library. You can organize it into a folder later.",
-    "new": "New folder",
+    "new": "New Folder",
     "noMatch": "No folders match your search.",
     "similar": "No folder has this name. These are similar:",
     "create": "Create folder \"{{name}}\"",
@@ -34,8 +33,6 @@
   "recent": {
     "unavailable": "Recently added is not available offline.",
     "noMatch": "No files match your search.",
-    "empty": "No files in the library yet.",
-    "hint": "Add a PDF or a reference with New File. PDFs to sort later can wait in Processing.",
     "newFile": "New File",
     "added": "Added {{date}}"
   },

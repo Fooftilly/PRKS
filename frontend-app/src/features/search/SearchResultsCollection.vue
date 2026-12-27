@@ -7,9 +7,10 @@ import { useCollectionFilter } from '../../components/use-collection-filter'
 import type { KeptFilter } from '../../route-surface/kept-filter'
 import PrksState from '../../components/PrksState.vue'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
+import PrksWorkList from '../../components/PrksWorkList.vue'
 import { useWorkSort } from '../../components/work-sort'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
-import { workCardCollectionFingerprint } from '../../components/work-card'
+import { workCardCollectionFingerprint, workCardId } from '../../components/work-card'
 import { t } from '../../i18n'
 import FolderSubfolders from '../folder-detail/FolderSubfolders.vue'
 import { searchResultSubtitle } from './search-result-subtitle'
@@ -62,14 +63,12 @@ useWorkCardCollection(collectionEl, {
     :shown="matching?.size"
   />
   <div ref="collectionEl" :class="collectionClass" data-prks-search-results>
-    <PrksInlineMessage v-if="!rows.length && !projection.failure">{{ projection.emptyMessage() }}</PrksInlineMessage>
-    <PrksWorkCard
-      v-for="work in sorted"
-      v-show="!matching || matching.has(work)"
-      :key="String(work.id ?? '')"
-      :work="work"
-      :options="{ subtitle: searchResultSubtitle(work) }"
-    />
+    <slot v-if="!rows.length && !projection.failure" name="empty">
+      <PrksInlineMessage>{{ projection.emptyMessage() }}</PrksInlineMessage>
+    </slot>
+    <PrksWorkList v-slot="{ row: work }" :rows="sorted" :matching="matching" :scope="query" :row-key="workCardId">
+      <PrksWorkCard :work="work" :options="{ subtitle: searchResultSubtitle(work) }" />
+    </PrksWorkList>
   </div>
 </template>
 

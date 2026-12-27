@@ -32,6 +32,8 @@ const props = withDefaults(
     /** Keep the header and focused field inside the visible area above the keyboard. */
     fitViewport?: boolean
     withFooter?: boolean
+    /** Its save changes the Library, so a Reader gets no save in it. */
+    edits?: boolean
   }>(),
   { dialogClass: '', bodyClass: '', withFooter: false },
 )
@@ -55,7 +57,7 @@ function reflect(): void {
   else delete el.dataset.prksDialogReady
 }
 
-registerDialog(props.id)
+registerDialog(props.id, props.edits)
 provideDialogId(props.id)
 
 watch(
@@ -111,6 +113,14 @@ onBeforeUnmount(() => {
   unregisterDialog(props.id)
 })
 
+/** A form that was open when its member became a Reader keeps its text, and Enter does not save it. */
+function holdSave(event: KeyboardEvent): void {
+  if (!props.edits || event.key !== 'Enter' || !window.prksLibraryReadOnly?.()) return
+  if (!(event.target instanceof HTMLInputElement) && !event.ctrlKey && !event.metaKey) return
+  event.preventDefault()
+  event.stopPropagation()
+}
+
 function onClose(): void {
   window.requestModalClose?.('button')
 }
@@ -125,6 +135,8 @@ function onClose(): void {
     aria-modal="true"
     :aria-labelledby="titleId"
     data-prks-dialog=""
+    :data-prks-edit-dialog="edits ? '' : undefined"
+    @keydown.capture="holdSave"
   >
     <div class="modal-header">
       <h3 :id="titleId"><PrksIcon v-if="titleIcon" :name="titleIcon" size="nav" />{{ title }}</h3>

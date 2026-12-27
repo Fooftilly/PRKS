@@ -120,6 +120,10 @@
     "deleteConfirm": "Delete queued PDF",
     "deleteFailed": "Could not delete the queued PDF.",
     "leaveMessage": "Your unsaved Processing draft changes will be discarded.",
-    "untitledFolder": "(Untitled folder)"
+    "untitledFolder": "(Untitled folder)",
+    "allDone": "All done",
+    "nothingYet": "Nothing here yet",
+    "doneText": "No PDFs are waiting. New uploads land here.",
+    "nothingText": "New uploads land here."
   }
 }

@@ -174,6 +174,7 @@ DEFAULT_E2E_MODULES = (
     "tests.e2e.test_person_create_offline",
     "tests.e2e.test_person_edit_offline",
     "tests.e2e.test_modal_lifecycle",
+    "tests.e2e.test_page_states",
     "tests.e2e.test_wait_for_async",
     # Undo of a change to files, also offline (#2330).
     "tests.e2e.test_undo_changes",

@@ -347,7 +347,7 @@ class ResearchGraphOfflineTests(unittest.TestCase):
         page.route('**/api/research-graph**', handler)
         focus = 'person:' + server.ids['person']
         self.graph(page, focus)
-        page.get_by_text('Could not load Research Graph.', exact=True).wait_for()
+        page.locator('[data-prks-page-state=failed]', has_text='Could not load Research Graph').wait_for()
         self.assertEqual(o._cached_entity(page, PEOPLE, 'snapshot')['value'], good)
         self.assertEqual(page.evaluate('prksOfflineRuntimeState()'), 'online')
         page.unroute('**/api/research-graph**', handler)

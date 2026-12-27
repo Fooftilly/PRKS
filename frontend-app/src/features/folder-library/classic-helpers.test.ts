@@ -112,8 +112,8 @@ describe('Folder Library with the classic helpers', () => {
     added = { source: 'server', value: [] }
     const main = pane('main')
     await main.openAdded()
-    expect(main.collection().textContent).toContain('No files in the library yet.')
-    const button = main.find('[data-prks-role="new-work-from-recently-added"]')
+    expect(main.collection().textContent).toContain('Your library is empty')
+    const button = main.collection().querySelector<HTMLButtonElement>('[data-prks-empty-library] button')!
     button.click()
     expect(open).toHaveBeenCalledWith('work-modal', { returnFocus: button })
 
