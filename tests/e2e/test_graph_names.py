@@ -152,6 +152,26 @@ class GraphNameTests(unittest.TestCase):
             arg=hidden["id"],
         )
 
+    def test_a_moved_record_covers_no_name(self):
+        _server, page = self._start()
+        linked = [node for node in self._map(page)["nodes"] if not node["loose"]]
+        target = next(node for node in linked if node["named"])
+        moved = next(node for node in linked if node is not target)
+        box = page.locator('[data-prks-role="graph-canvas"]').bounding_box()
+        page.mouse.move(box["x"] + moved["at"]["x"], box["y"] + moved["at"]["y"])
+        page.mouse.down()
+        name = target["name"]
+        page.mouse.move(
+            box["x"] + (name["x1"] + name["x2"]) / 2, box["y"] + (name["y1"] + name["y2"]) / 2, steps=8
+        )
+        page.mouse.up()
+        # The record under the pointer shows its name in any case.
+        page.mouse.move(box["x"] + 2, box["y"] + 2)
+        shown = self._map(page)
+        at = next(node["at"] for node in shown["nodes"] if node["id"] == moved["id"])
+        self.assertAlmostEqual(at["x"], (name["x1"] + name["x2"]) / 2, delta=8)
+        self._check_names(shown)
+
     def test_the_map_fits_when_a_phone_opens_it_after_connections(self):
         _server, page = self._start(390, 844)
         page.get_by_role("button", name="Map", exact=True).click()

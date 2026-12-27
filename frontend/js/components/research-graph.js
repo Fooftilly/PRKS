@@ -819,8 +819,8 @@
             },
             {
                 selector: 'edge.graph-edge--label-on',
-                // i18n-exempt: Cytoscape data mapper
                 style: {
+                    // i18n-exempt: Cytoscape data mapper
                     label: 'data(canvasLabel)',
                     'text-margin-y': function (edge) {
                         return edge.data('labelOffset') / edge.cy().zoom();
@@ -1587,6 +1587,7 @@
             const cy = liveCy;
             const layout = root.prksResearchGraphLayout;
             layout.move(layoutMode, node.id(), node.position());
+            scheduleNames();
             if (!arrangedLoose || !arrangedLoose.ids.includes(node.id())) return;
             const places = new Map(arrangedLoose.ids.map(function (id) {
                 return [id, Object.assign({}, cy.getElementById(id).position())];
@@ -1596,7 +1597,6 @@
                 drawLoose(cy, layout.blockAt(arrangedLoose, places, moved));
             });
             applyGraphFilters(cy, snapshot, filters);
-            scheduleNames();
         }
 
         /**
