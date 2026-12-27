@@ -501,7 +501,8 @@ class AppShellAndNavigationTests(_BrowserE2E):
             self.assertEqual(len(grid[part]), 1, grid)
         self.assertLessEqual(grid["overflow"], 0, grid)
 
-        page.evaluate("h => { prksNavigate(h); }", "#/people?role=Editor")
+        page.locator("#sidebar [data-nav-disclosure-toggle='people']").click()
+        page.locator("#sidebar .nav-link--sub:visible").first.click()
         current = page.locator("#sidebar .nav-link--sub[aria-current='page']")
         current.wait_for()
         self.assertEqual(current.evaluate("link => getComputedStyle(link).fontWeight"), "600")
