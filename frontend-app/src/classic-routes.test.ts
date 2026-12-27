@@ -51,6 +51,25 @@ const RECORDS = [
   },
 ]
 
+describe('the Recent page', () => {
+  it('shows an open that reaches the server after its list was read there', async () => {
+    const { prksSync } = page
+    await queue().recordWorkOpened!('W1', '2026-12-27T10:00:00.000Z', { recent_item: work('W1', 'Opened', { last_opened_at: '2026-12-27 10:00:00.000' }) })
+    const waiting = await queue().listOperations!()
+    let sent = false
+    answers.set('/api/recent', () => {
+      sent = true
+      return []
+    })
+    page.prksSync = { ...prksSync, store: { ...queue(), listOperations: async () => (sent ? [] : waiting) as never } }
+    try {
+      expect((await render(ctx, '#/recent')).rows).toMatchObject([{ id: 'W1', title: 'Opened' }])
+    } finally {
+      page.prksSync = prksSync
+    }
+  })
+})
+
 describe.each(RECORDS)('the $index pages', ({ record, index, retain, label, row, detail, create, remove, page: title, noRecord, missing }) => {
   const names = (request: Record<string, unknown>) => (request.items as Row[]).map((item) => item[label])
   const open = (id: string, options?: object) => render(ctx, `#/${index}/${id}`, options)
