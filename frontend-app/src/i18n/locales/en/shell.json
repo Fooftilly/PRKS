@@ -85,10 +85,7 @@
     "newFile": "New File",
     "newFolder": "New Folder",
     "newPerson": "New Person",
-    "newGroup": "New Group",
-    "newAuthor": "New Author",
-    "linkPersonToWork": "Link Person to Work",
-    "chooserTitle": "Create New Entity"
+    "newGroup": "New Group"
   },
   "tabs": {
     "savedWorkspaces": "Saved workspaces",

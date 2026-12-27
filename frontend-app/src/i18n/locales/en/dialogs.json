@@ -12,6 +12,7 @@
     "message": "This annotation and any comment on it will be permanently deleted.",
     "fallback": "Delete this annotation and any comment on it?"
   },
+  "fieldRequired": "{{field}} is required.",
   "discard": {
     "title": "Discard unsaved changes?",
     "message": "Your unsaved changes will be discarded.",

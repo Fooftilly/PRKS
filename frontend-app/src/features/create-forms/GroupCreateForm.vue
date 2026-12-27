@@ -263,11 +263,10 @@ useDialogLifecycle({
 
 <template>
   <div class="form-pane" @keydown="onKeydown">
-    <PrksField v-slot="{ labelledBy, describedBy }" :label="t('createForms.group.name')" for-id="group-name" :error="nameError">
+    <PrksField v-slot="{ labelledBy, describedBy }" :label="t('createForms.group.name')" required for-id="group-name" :error="nameError">
       <input
         id="group-name"
         type="text"
-        aria-required="true"
         :placeholder="t('createForms.group.namePlaceholder')"
         autocomplete="off"
         :aria-labelledby="labelledBy"
@@ -350,6 +349,8 @@ useDialogLifecycle({
         @input="checkDescription"
       ></textarea>
     </PrksField>
+  </div>
+  <Teleport defer to="#group-modal-footer">
     <PrksButton
       id="save-group-btn"
       variant="primary"
@@ -357,5 +358,5 @@ useDialogLifecycle({
       :busy-label="t('createForms.group.creating')"
       @click="onSave"
     >{{ t('createForms.group.save') }}</PrksButton>
-  </div>
+  </Teleport>
 </template>

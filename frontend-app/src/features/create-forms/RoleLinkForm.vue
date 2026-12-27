@@ -402,12 +402,13 @@ defineExpose({ prepare, focusInitial, closeOpenList })
         :class="{ hidden: !error }"
         role="alert"
       >{{ error }}</p>
-      <label for="role-person-search">{{ t('createForms.roleLink.person') }}</label>
+      <label for="role-person-search">{{ t('createForms.roleLink.person') }} <span class="prks-field__required" aria-hidden="true">{{ t('common.required') }}</span></label>
       <div class="tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell">
         <div class="tag-add-shell__field">
           <span class="tag-add-shell__icon"><PrksIcon name="user" size="sm" /></span>
           <input
             id="role-person-search"
+            aria-required="true"
             type="text"
             class="tag-add-shell__input"
             :placeholder="t('createForms.roleLink.personPlaceholder')"
@@ -458,12 +459,13 @@ defineExpose({ prepare, focusInitial, closeOpenList })
         </div>
       </div>
       <p id="role-person-new" class="prks-field__help" role="status">{{ newPerson ? t('createForms.roleLink.newPerson') : '' }}</p>
-      <label for="role-work-search">{{ t('createForms.roleLink.file') }}</label>
+      <label for="role-work-search">{{ t('createForms.roleLink.file') }} <span class="prks-field__required" aria-hidden="true">{{ t('common.required') }}</span></label>
       <div class="tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell">
         <div class="tag-add-shell__field">
           <span class="tag-add-shell__icon"><PrksIcon name="file-text" size="sm" /></span>
           <input
             id="role-work-search"
+            aria-required="true"
             type="text"
             class="tag-add-shell__input"
             :placeholder="t('createForms.roleLink.filePlaceholder')"
@@ -559,7 +561,6 @@ defineExpose({ prepare, focusInitial, closeOpenList })
   <Teleport defer to="#role-modal-footer">
     <PrksButton
       id="save-role-btn"
-      class="role-link-save"
       icon="link"
       variant="primary"
       :busy="busy"
@@ -570,9 +571,6 @@ defineExpose({ prepare, focusInitial, closeOpenList })
 </template>
 
 <style scoped>
-.role-link-save {
-  flex: 1 1 auto;
-}
 .role-link-form .tag-add-shell__field {
   padding-inline-end: var(--space-xs);
 }

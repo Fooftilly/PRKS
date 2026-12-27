@@ -8,6 +8,8 @@ interface TagsMutationOutcome {
 interface PrksPromptTextOptions {
   title: string
   message?: string
+  /** See `ModalPromptOptions`. */
+  requiredField?: string
   defaultValue?: string
   multiline?: boolean
   /** See `ModalPromptOptions`. */
@@ -30,6 +32,8 @@ interface PrksNavigateOptions {
   replace?: boolean
   tabId?: string
   target?: string
+  /** With `target: 'new-tab'`: the new tab comes to the front. */
+  activate?: boolean
 }
 
 /**
@@ -333,7 +337,7 @@ interface PrksClassicGlobals {
   personLifespanDisplay?: (person: { birth_date?: string; death_date?: string }) => string
   safeHttpUrl?: (url: string) => string | null
   openPersonProfileEdit?: () => void
-  closePersonProfileEdit?: () => Promise<void>
+  closePersonProfileEdit?: () => void
   prksRefreshPersonDetailMain?: (ctx: unknown) => void
   prksBindPersonProfileDraft?: (
     ctx: unknown,
@@ -533,6 +537,8 @@ interface PrksClassicGlobals {
       tabId?: string
       generation?: number
       isCurrent?: (generation: number) => boolean
+      /** Shows the record in place of the pane of `tabId`. */
+      open?: (hash: string) => void
     },
   ) => Promise<unknown>
   prksResearchMarkdownHtml?: (text: string) => string
@@ -720,7 +726,7 @@ interface PrksClassicGlobals {
   prksBuildWikiAutocompleteWorkList?: unknown
   prksBuildWikiAutocompletePersonList?: unknown
   prksBuildWikiPersonMap?: unknown
-  prksBuildWorkTitleLowerToIdMap?: unknown
+  prksBuildWikiWorkMap?: unknown
   prksCapturedWorkPanelStill?: (pending: import('./src/features/create-forms/folder-effects').PendingAttach | null | undefined) => boolean
   prksCloseAnnotationDrawer?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner) => boolean
   prksConfirmCreateAnotherPerson?: (
@@ -740,8 +746,10 @@ interface PrksClassicGlobals {
     diagnostics?: () => import('./src/lifecycle/editor-recovery/diagnostics').RecoveryDiagnostics | null
     runtime?: () => import('./src/lifecycle/editor-recovery/runtime').EditorRecoveryRuntime | null
   }
-  prksEffectiveWorkDetailRoles?: unknown
+  prksEffectiveWorkDetailRoles?: (work: Record<string, unknown>) => Record<string, unknown>
   /** The Work with the metadata edits this device still has to send. */
+  /** The whole note of the pane's Work as sanitized HTML, also before its editor started. */
+  prksResearchNotesHtml?: (ctx: unknown, work: unknown) => string
   prksEffectiveWorkSync?: (work: Record<string, unknown>) => Record<string, unknown>
   prksEffectiveWorkSource?: unknown
   prksEffectiveWorkTags?: (work: Record<string, unknown>, operations: unknown[]) => object[]
@@ -912,6 +920,8 @@ interface PrksVueGlobals {
   _personAliasesManual?: boolean
   __prksPerformanceDiagnosticsRequested?: boolean
   prksOpenSettingsToLastCategory?: () => void
+  /** True when a Settings page asks before it lets Settings close; it calls `close` after a yes. */
+  prksHoldSettingsClose?: (close: () => void) => boolean
   /** Set by the Settings surface. ui.js calls it when the dialogs close. */
   prksSettingsClosed?: () => void
   prksLibraryFilterStoredNames?: () => { keys: string[] }
@@ -1002,8 +1012,8 @@ interface PrksVueGlobals {
   prksSyncPageLeave?: (key: string, dirty: boolean, stillDirty: () => boolean) => void
   prksReleasePageLeave?: (key: string) => void
   prksReleasePageLeaveTab?: (tabId: string) => void
-  /** The Playlist edit form's leave answer (`src/features/playlists/leave.ts`), asked by the right-panel Done. */
-  prksAssessPlaylistEditLeave?: (ctx: unknown) => Promise<import('./src/lifecycle/tab-leave').LeaveAssessResult>
+  /** Done of a Playlist with unsaved fields (`src/features/playlists/leave.ts`): saves them and answers true. */
+  prksSavePlaylistEditForm?: (ctx: unknown) => boolean
   prksVueSyncWorkMetadataLeaveGuard?: (ctx: import('./src/features/work/metadata-session').WorkMetadataOwner | null | undefined) => void
 }
 
