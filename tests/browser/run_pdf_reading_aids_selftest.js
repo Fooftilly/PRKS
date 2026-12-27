@@ -81,7 +81,7 @@ async function outline() {
 async function widths() {
     const { usualWidth } = await load('page-width.ts');
     check('one wide page does not count', usualWidth([595, 595.2, 1190, 595]), 595);
-    check('no usual width', [usualWidth([595, 842]), usualWidth([])], [null, null]);
+    check('the widest of the usual widths', [usualWidth([595, 842]), usualWidth([595, 595, 612, 612, 1684]), usualWidth([])], [842, 612, 0]);
     check('one width', usualWidth([612]), 612);
 }
 

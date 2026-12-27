@@ -45,7 +45,7 @@ export class ReaderFit {
             const box = stage.getPageBox(index);
             if (box) widths.push(box.width);
         }
-        const width = usualWidth(widths) ?? stage.getPageBox(stage.getCurrentPageIndex())?.width;
+        const width = usualWidth(widths);
         const view = stage.getViewportSize();
         if (!width || !view.width || Math.max(...widths) <= width * (1 + CLOSE)) {
             stage.fitWidth();

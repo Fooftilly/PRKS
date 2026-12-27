@@ -900,7 +900,6 @@
 
 .prks-pdf-outline__item[aria-current] > .prks-pdf-outline__row {
     background: var(--surface-selected, #e0e7ff);
-    box-shadow: inset 3px 0 0 var(--accent, #6d6cf7);
     font-weight: 600;
 }
 

@@ -200,13 +200,17 @@ class PdfReadingAidsTests(unittest.TestCase):
     def test_the_toolbar_of_a_phone_has_targets_for_a_finger(self):
         from playwright.sync_api import expect
 
-        self.start(_book, viewport=(360, 740), has_touch=True, is_mobile=True)
+        page = self.start(_book, viewport=(360, 740), has_touch=True, is_mobile=True)
         toolbar = self.viewer.get_by_role("toolbar", name="PDF reader")
+        toolbar.get_by_role("button", name="% zoom").wait_for()
+        # The first paint, before the file fits the width, has a longer zoom value.
+        page.wait_for_function("""() => new Set([...document.querySelectorAll('.prks-pdf-toolbar button, .prks-pdf-toolbar input')]
+            .filter(control => control.getClientRects().length)
+            .map(control => Math.round(control.getBoundingClientRect().y))).size === 1""")
         boxes = toolbar.evaluate("""bar => [...bar.querySelectorAll('button, input')]
             .filter(control => control.getClientRects().length)
             .map(control => control.getBoundingClientRect().toJSON())""")
         self.assertGreater(len(boxes), 5)
-        self.assertEqual({round(box["y"]) for box in boxes}, {round(boxes[0]["y"])})
         for box, following in zip(boxes, boxes[1:]):
             self.assertLessEqual(box["right"], following["left"] + 1)
         for box in boxes:

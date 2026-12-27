@@ -145,6 +145,8 @@ class ExtractionTests(TextTestCase):
         self.assertFalse(without_text(scan), "nobody read the file yet")
         self.run_jobs()
         self.assertTrue(without_text(scan))
+        self.sql("UPDATE derived.asset_text SET extractor_version = 1 RETURNING asset_id")
+        self.assertFalse(without_text(scan), "version 1 could lose the mark of a file that it read in part")
         for title, outcome in (("Words", ("words", False)), ("Long blank start", ("", True)),
                                ("Unreadable", PDFTextExtractionError("extraction_timeout"))):
             with self.subTest(title=title):
