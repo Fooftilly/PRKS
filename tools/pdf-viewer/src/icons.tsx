@@ -27,6 +27,7 @@ export function Icon({ d, size = 16, title }: IconProps) {
 export const ICONS = {
     pointer: 'M4 4l7 16 2.5-6.5L20 11z',
     pan: 'M18 11V6a2 2 0 0 0-4 0v5M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8a6 6 0 0 0 6 6h2a6 6 0 0 0 6-6v-3.5a2 2 0 0 0-4 0',
+    back: 'M19 12H5M11 6l-6 6 6 6',
     prev: 'M15 18l-6-6 6-6',
     next: 'M9 18l6-6-6-6',
     minus: 'M5 12h14',

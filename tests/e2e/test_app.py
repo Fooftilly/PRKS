@@ -7010,8 +7010,10 @@ def _commit_pdf_highlight(page, band=None):
     """Pointer mode → real mouse text selection → selection popup Highlight."""
     _wait_pdf_viewer(page)
     pointer = page.locator('[data-prks-role="pdf-viewer"] .prks-pdf-toolbar [aria-label="Pointer"]')
-    pointer.wait_for(state="visible")
-    pointer.click()
+    pointer.wait_for(state="attached")
+    # On a phone with a touch screen it is in More tools, and it is the first choice.
+    if pointer.is_visible():
+        pointer.click()
     page.wait_for_function(
         """() => {
             const b = document.querySelector('[data-prks-role="pdf-viewer"] .prks-pdf-toolbar [aria-label="Pointer"]');
@@ -8796,12 +8798,12 @@ class PdfTouchSelectionTests(_BrowserE2E):
         finally:
             doc.close()
         self.assertEqual(word, "page")
+        cdp = page.context.new_cdp_session(page)
+        cdp.send("Emulation.setTouchEmulationEnabled", {"enabled": True, "maxTouchPoints": 5})
         geo = _pdf_selection_geometry(page, _pdf_text_band_fractions(1, 1))
         scale = geo["host"]["w"] / width
         x = geo["host"]["x"] + (x0 + x1) / 2 * scale
         y = geo["sy"]
-        cdp = page.context.new_cdp_session(page)
-        cdp.send("Emulation.setTouchEmulationEnabled", {"enabled": True, "maxTouchPoints": 5})
         cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y, "id": 1}]})
         # prks-allow-wait-for-timeout: a long press is a finger held still for this long
         page.wait_for_timeout(900)
