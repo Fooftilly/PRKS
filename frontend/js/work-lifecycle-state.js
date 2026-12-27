@@ -322,9 +322,13 @@
         /* Without a scope this page has no recovery storage to look in. */
         if (!api || !names) return false;
         if (await recoveryStorageExists(api, names) !== false) return true;
+        return emergencyMayHold(api, names, workId);
+    }
+
+    /** Whether an emergency key names `workId`, or may once a later read or a newer bundle reads it. */
+    function emergencyMayHold(api, names, workId) {
         try {
             return api.readEmergencyKeys(root.localStorage, names).some(function (stored) {
-                /* A key a later read or a newer bundle may still recover could name the Work. */
                 if (!stored.payload) return api.mayHoldUnreadable(stored);
                 return stored.payload.entries.some(function (entry) {
                     return entry.entityType === 'work' && entry.entityId === workId;
@@ -345,7 +349,9 @@
             const lists = await Promise.all(RECOVERY_KINDS.map(function (kind) {
                 return rt.store.listByEntity(kind, workId);
             }));
-            return lists.flat().some(function (record) { return record.status !== 'discarded'; });
+            if (lists.flat().some(function (record) { return record.status !== 'discarded'; })) return true;
+            /* The scan leaves the keys that it cannot read, and those of live pages. */
+            return emergencyMayHold(root.prksEditorRecovery, recoveryNames(), workId);
         } catch (_e) {
             return true;
         }

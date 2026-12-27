@@ -931,6 +931,7 @@ describe('Work delete and recovery drafts (#533)', () => {
           }
         })
         try {
+          expect(await win.prksWorkHasNoteDrafts('w1'), 'the delete question').toBe(odd.keeps)
           mark()
           goneOnServer()
           expect(await win.prksRetryDeletedWorkRecovery()).toEqual(['w1'])
