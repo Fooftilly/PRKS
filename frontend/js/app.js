@@ -3280,11 +3280,12 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
         } catch (_e) {}
     }
     prksMaybeFlushPdfLastPageOnRouteChange(prevHash, route.hash);
+    // A refresh of the same page returns to where the user is now, not to where they last left it.
+    if (prevRoute && !workspaceSwitch && !routeStateCaptured && typeof prksCaptureCurrentRouteState === 'function') {
+        prksCaptureCurrentRouteState(prevRoute, ctx, { refresh: prevRoute.canonicalHash === route.canonicalHash });
+    }
     if (typeof prksNoteRouteArrival === 'function') prksNoteRouteArrival(ctx, prevRoute, route, opts);
     if (prevRoute && prevRoute.canonicalHash && prevRoute.canonicalHash !== route.canonicalHash) {
-        if (!routeStateCaptured && typeof prksCaptureCurrentRouteState === 'function') {
-            prksCaptureCurrentRouteState(prevRoute, ctx);
-        }
         if (!workspaceSwitch && !fromPopstate && route.detail && typeof prksRememberOrigin === 'function') {
             prksRememberOrigin(route, prevRoute, ctx);
         }
@@ -3415,6 +3416,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
         ctx.__prksRetainFolderDetailSurface = true;
     }
     const generation = ctx.beginRoute(route);
+    if (typeof prksFollowPlace === 'function') prksFollowPlace(ctx);
     if (sameSearchWorkspace) {
         ctx.__prksRetainSearchSurface = false;
     }
@@ -4000,6 +4002,11 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 // stable catalog: the canonical order is top-N by
                 // last_opened_at with an id tie-break, and an open refreshes
                 // only this list.
+                const queued = () => (window.prksSync ? prksSync.store.listOperations() : []);
+                // An open can reach the server after the list was read there and leave the queue
+                // before the page looks again. The queue from before the read still has it.
+                const queuedBefore = await queued();
+                if (stale()) return;
                 const offlineRecent = await prksOfflineBrowseFetch(
                     PRKS_RECENT_LIST_KEY, PRKS_RECENT_DOMAIN, '/api/recent',
                     prksIsRecentIndexShape, routeSignal, { routeDisplay: true }
@@ -4018,8 +4025,8 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 // Two overlays compose: pending open events change where a row
                 // SITS, pending edits change what it SAYS. The opens come
                 // first, because they can add a row that has edits too.
-                const rows = base && typeof prksEffectiveRecent === 'function' && window.prksSync
-                    ? prksEffectiveRecent(base, await prksSync.store.listOperations()) : base;
+                const rows = base && typeof prksEffectiveRecent === 'function'
+                    ? prksEffectiveRecent(base, queuedBefore.concat(await queued())) : base;
                 const works = prksEffectiveBrowseRows(rows, 'recent');
                 if (stale()) return;
                 if (!works) {

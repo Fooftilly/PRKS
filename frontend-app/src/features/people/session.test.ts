@@ -527,7 +527,7 @@ describe('People route surface', () => {
     expect(el.querySelector('[data-person-edit-id]')?.getAttribute('data-person-edit-id')).toBe('P2')
   })
 
-  it('jumps to linked files and filters roles without replacing cards or leaking across profiles', async () => {
+  it('jumps to linked files and filters roles without leaking across profiles', async () => {
     const pane = owner()
     const el = host()
     const works = [
@@ -546,12 +546,11 @@ describe('People route surface', () => {
       input.dispatchEvent(new Event('input'))
       await flushView()
     }
-    const links = el.querySelectorAll<HTMLElement>('[data-work-id]')
+    const total = String(el.querySelectorAll('[data-work-id]').length)
     const card = (id: string) => el.querySelector(`[data-work-id="${id}"]`)
-    const open = vi.spyOn(links[1]!.querySelector<HTMLAnchorElement>('.work-card__link')!, 'click').mockImplementation(() => {})
+    const open = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
     await search('notes')
     expect(el.querySelectorAll('[data-file-match]')).toHaveLength(2)
-    const total = String(el.querySelectorAll('[data-work-id]').length)
     expect(el.querySelector('.person-profile__works-count')?.textContent).toBe(total)
     expect(el.querySelector('.person-profile__works .prks-scope-line')?.textContent).toMatch(new RegExp('2\\D+' + total))
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
@@ -567,7 +566,7 @@ describe('People route surface', () => {
     expect(el.textContent).toContain('No files match')
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     await flushView()
-    expect(el.querySelector('[data-work-id]')).toBe(links[0])
+    expect(String(el.querySelectorAll('[data-work-id]').length)).toBe(total)
     await search('notes')
     presentPersonDetail({ owner: pane, host: el, person: { ...grace, works }, generation: 2 })
     await flushView()

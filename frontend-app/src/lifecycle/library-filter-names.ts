@@ -1,4 +1,4 @@
-import { FOLDER_LIBRARY_FILES_FILTER_KEY, FOLDER_LIBRARY_FILTER_KEY } from '../features/folder-library/types'
+import { FOLDER_LIBRARY_FILTER_KEY } from '../features/folder-library/types'
 import {
   ARGUMENT_INDEX_FILTER_KEY,
   CONCEPT_INDEX_FILTER_KEY,
@@ -15,7 +15,6 @@ export function libraryFilterStoredNames(): { keys: string[] } {
   return {
     keys: [
       FOLDER_LIBRARY_FILTER_KEY,
-      FOLDER_LIBRARY_FILES_FILTER_KEY,
       PEOPLE_LIBRARY_FILTER_KEY,
       CONCEPT_INDEX_FILTER_KEY,
       POSITION_INDEX_FILTER_KEY,

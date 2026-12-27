@@ -32,7 +32,7 @@ beforeAll(async () => {
   page.prksVuePresentWorkPanelRead = present
   page.prksVueRefreshWorkPanelRead = refresh
   page.prksWorkPanelReadOwns = () => true
-  page.prksWorkspaceSnapshot = () => ({ focusedTabId: 'main', mainTabId: 'main' })
+  page.prksWorkspaceSnapshot = () => ({ focusedTabId: 'main', mainTabId: 'main', tabs: [] })
 })
 beforeEach(() => {
   ctx = openClassicPage()

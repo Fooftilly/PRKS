@@ -255,7 +255,7 @@ function stateOf(id: string) {
 
 beforeAll(() => {
   win.prksSync = sync
-  win.prksWorkspaceSnapshot = () => ({ focusedTabId: focused, mainTabId: 'tab-1' })
+  win.prksWorkspaceSnapshot = () => ({ focusedTabId: focused, mainTabId: 'tab-1', tabs: [] })
   let clock = 0
   win.prksOfflineReadEntity = async (kind: string, id: string) => ({
     value: kind === 'folder-state' ? stateOf(id) : folder(id),

@@ -8,7 +8,6 @@ import {
 } from './chrome'
 import type { FolderLibraryTab, RecentlyAddedWork } from './types'
 import {
-  FOLDER_LIBRARY_FILES_FILTER_KEY,
   FOLDER_LIBRARY_FILTER_KEY,
   FOLDER_LIBRARY_TAB_KEY,
 } from './types'
@@ -128,22 +127,6 @@ export function resetSessionFolderFilterClaimForTests(): void {
 export function persistFolderFilter(query: string): void {
   try {
     sessionStorage.setItem(FOLDER_LIBRARY_FILTER_KEY, query)
-  } catch {
-    /* ignore */
-  }
-}
-
-export function readRecentlyAddedFilterFromStorage(): string {
-  try {
-    return sessionStorage.getItem(FOLDER_LIBRARY_FILES_FILTER_KEY) || ''
-  } catch {
-    return ''
-  }
-}
-
-export function persistRecentlyAddedFilter(query: string): void {
-  try {
-    sessionStorage.setItem(FOLDER_LIBRARY_FILES_FILTER_KEY, query)
   } catch {
     /* ignore */
   }
