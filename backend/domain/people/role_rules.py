@@ -75,7 +75,7 @@ def canonical_credit_name(credit_name):
     return (credit_name or "").strip()
 
 
-def validate_role_type(role_type):
+def validate_role_type(role_type: object) -> None:
     """The one place a role name is judged.
 
     The durable envelope validator rejected unknown roles while `add_role()`
@@ -90,7 +90,7 @@ def validate_role_type(role_type):
             % (role_type, ", ".join(ROLE_TYPES)))
 
 
-def validate_credit_name(credit_name):
+def validate_credit_name(credit_name: object) -> None:
     """The 500-byte contract, at the write boundary.
 
     Durable envelopes already refuse oversized credits. Ordinary HTTP and

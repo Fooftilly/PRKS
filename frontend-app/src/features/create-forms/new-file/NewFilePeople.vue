@@ -6,7 +6,7 @@ import { fieldValue, setFieldValue } from '../dom'
 import { PEOPLE_ROLES } from '../../../domain/people-roles'
 import PrksButton from '../../../components/PrksButton.vue'
 import FilePickerOption from './FilePickerOption.vue'
-import { rankOptions } from './rank-options'
+import { newPersonFor, personLabel, personOptions, type NewPerson, type PersonFields, type PersonOption } from '../person-options'
 import { useInlineCombobox } from './combobox'
 import { runtime, type PersonRow } from './runtime'
 import { useNewFileState, type UploadRole } from './state'
@@ -23,44 +23,27 @@ import { useNewFileState, type UploadRole } from './state'
 const PREFIX = 'upload-role'
 const state = useNewFileState()
 
-interface PersonOption {
-  key: string
-  person: PersonRow
-  label: string
-  subtitle: string
-}
-
-const rows = ref<PersonOption[]>([])
+const rows = ref<PersonOption<PersonRow>[]>([])
 /** Create's "never picked" error, else the add/quick-create message. */
 const peopleMessage = computed(() => state.errors.people || state.peopleError.value)
 const createLabel = ref('')
 
+/** The catalogue, and the people this form will create. */
 function persons(): PersonRow[] {
   const shared = runtime().allPersons
-  return Array.isArray(shared) ? shared : state.persons.value
+  const added = new Map(state.roles.value.flatMap(role => role.new_person ? [[role.person_id, role.new_person]] : []))
+  return [...added.values(), ...(Array.isArray(shared) ? shared : state.persons.value)]
 }
 
 function render(): void {
-  // A pending quick-create owns the search until it settles: no other pick.
+  // A pending create owns the search until it settles: no other pick.
   if (state.personLocked.value) return
-  const raw = fieldValue('upload-person-search')
-  const query = raw.trim()
-  const w = runtime()
-  const matches = typeof w.personMatchesComboboxQuery === 'function' ? w.personMatchesComboboxQuery : null
-  createLabel.value = raw.trim()
-  const options = persons()
-    .filter((person) => (matches ? matches(person, query) : true))
-    .map((person) => ({
-      key: String(person.id),
-      person,
-      label: `${person.first_name || ''} ${person.last_name || ''}`.trim(),
-      subtitle: typeof w.formatPersonComboboxSubtitle === 'function' ? w.formatPersonComboboxSubtitle(person) : '',
-    }))
-  rows.value = rankOptions(options, query, row => row.label, row => String(row.person.aliases || '').split(','))
+  createLabel.value = fieldValue('upload-person-search').trim()
+  rows.value = personOptions(persons(), createLabel.value)
   combobox.shown()
 }
 
-// Enter picks the first real match; it quick-creates only when nothing matches.
+// Enter picks the first real match; it creates only when nothing matches.
 const combobox = useInlineCombobox('upload-person-search', 'person-results', { onOpen: render, enterCreates: true })
 
 function roleLabels(): readonly string[] {
@@ -86,7 +69,7 @@ function refreshPicker(person: PersonRow | null): void {
 }
 
 /** Adds the picked person. True when a row was added. */
-function addPicked(): boolean {
+function addPicked(newPerson?: NewPerson): boolean {
   const personId = fieldValue('upload-person-id').trim()
   const typed = fieldValue('upload-person-search')
   if (!personId) {
@@ -104,9 +87,10 @@ function addPicked(): boolean {
       ? w.prksResolveRoleCreditNameForLink(PREFIX, personId, 'upload-person-search')
       : ''
   const profile = profileName(personId, typed)
-  state.roles.value = state.roles.value.concat([
-    { person_id: personId, person_name: credit || profile, profile_name: profile, role_type: roleType, credit_name: credit },
-  ])
+  state.roles.value = state.roles.value.concat([{
+    person_id: personId, person_name: credit || profile, profile_name: profile, role_type: roleType, credit_name: credit,
+    new_person: newPerson ?? state.roles.value.find(role => role.person_id === personId)?.new_person,
+  }])
   state.peopleError.value = ''
   state.errors.people = ''
   setFieldValue('upload-person-id', '')
@@ -115,48 +99,38 @@ function addPicked(): boolean {
   return true
 }
 
-function pick(row: PersonOption): void {
-  if (state.personLocked.value) return
-  setFieldValue('upload-person-search', row.label)
-  setFieldValue('upload-person-id', String(row.person.id))
+function choose(person: PersonFields, newPerson?: NewPerson): boolean {
+  setFieldValue('upload-person-search', personLabel(person))
+  setFieldValue('upload-person-id', String(person.id))
   // Choosing a person IS adding them: no separate Link step.
   refreshPicker(null)
-  addPicked()
+  return addPicked(newPerson)
+}
+
+function pick(row: PersonOption<PersonRow>): void {
+  if (state.personLocked.value) return
+  choose(row.person)
   combobox.hide()
 }
 
-function quickCreate(): void {
+function create(): void {
   const typedName = createLabel.value
   combobox.hide()
   if (!typedName || state.personLocked.value) return
-  const w = runtime()
-  // The search, its hidden id and the credit picker are shared: hold them
-  // until this person exists, so a newer query cannot be overwritten (and
-  // then cleared) by the older create.
+  // The same-name question can wait for a read: hold the search until it is
+  // answered, so a newer query is not overwritten.
   state.personLocked.value = true
   const opening = state.currentOpening()
-  // Closed or reopened meanwhile: this create belongs to a form that no
-  // longer exists, and must never touch or block the new one.
   const stillApplies = () => state.isOpening(opening)
   const done = (async () => {
     try {
-      if (typeof w.prksQuickCreatePersonForSearchField !== 'function') return false
-      await w.prksQuickCreatePersonForSearchField(
-        typedName,
-        'upload-person-search',
-        'upload-person-id',
-        'Quick-created from upload', // i18n-exempt: stored as the new person's note
-        { stillApplies },
-      )
+      const person = await newPersonFor(typedName, stillApplies)
+      return !!person && choose(person, person)
     } finally {
       // A reopened form was already unlocked by its reset (and may hold a
       // newer create's lock): only release our own.
       if (stillApplies()) state.personLocked.value = false
     }
-    if (!stillApplies()) return false
-    // The helper reports its own failure and resolves anyway; only a
-    // selected id means the Person exists.
-    return !!fieldValue('upload-person-id') && addPicked() === true
   })()
   // Create File waits for this, so a quick submit cannot snapshot People
   // without them.
@@ -354,13 +328,14 @@ defineExpose({ reset, close })
             icon="user"
             :label="row.label || t('common.unnamed')"
             :detail="row.subtitle"
+            :similar="row.similar"
             :enter="index === 0 && !!createLabel"
           />
         </div>
         <div
           v-if="createLabel"
           class="result-item result-item--create"
-          @mousedown.left.prevent="quickCreate"
+          @mousedown.left.prevent="create"
         >
           <FilePickerOption
             icon="user-plus"
@@ -392,6 +367,7 @@ defineExpose({ reset, close })
         <span class="prks-upload-person-row__icon" aria-hidden="true" v-html="userIcon()"></span>
         <span class="prks-upload-person-row__name">
           <span class="prks-upload-person-row__profile">{{ role.profile_name || role.person_name }}</span>
+          <template v-if="role.new_person"> <span class="prks-badge prks-badge--neutral" :title="t('createForms.people.isNewHint')">{{ t('createForms.people.isNew') }}</span></template>
           <template v-if="role.credit_name.trim()"> <span class="prks-upload-person-row__credit">{{ t('createForms.people.creditAs', { name: role.credit_name.trim() }) }}</span></template>
         </span>
         <label class="prks-sr-only" :for="`upload-role-row-${idx}`">{{ t('createForms.people.roleFor', { name: role.profile_name || role.person_name }) }}</label>

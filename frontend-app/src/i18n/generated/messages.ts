@@ -327,6 +327,7 @@ export interface MessageParams {
   'components.scopeLine.total': { count: string | number; label: string | number }
   'components.scopeLine.unavailable': never
   'components.sectionHead.edit': never
+  'components.similarName': never
   'components.workCard.author': { name: string | number }
   'components.workCard.editor': { name: string | number }
   'components.workCard.filter': never
@@ -511,6 +512,8 @@ export interface MessageParams {
   'createForms.people.creditAs': { name: string | number }
   'createForms.people.creditFor': { name: string | number }
   'createForms.people.help': never
+  'createForms.people.isNew': never
+  'createForms.people.isNewHint': never
   'createForms.people.label': never
   'createForms.people.list': never
   'createForms.people.nameOnFile': never
@@ -527,7 +530,6 @@ export interface MessageParams {
   'createForms.person.anotherTitle': never
   'createForms.person.birthDate': never
   'createForms.person.birthInvalid': never
-  'createForms.person.createFailed': never
   'createForms.person.dateHelp': never
   'createForms.person.deathDate': never
   'createForms.person.deathInvalid': never
@@ -536,6 +538,7 @@ export interface MessageParams {
   'createForms.person.lastName': never
   'createForms.person.lastNameRequired': never
   'createForms.person.linksSummary': never
+  'createForms.person.openExisting': { name: string | number }
   'createForms.person.optional': never
   'createForms.person.otherLinks': never
   'createForms.person.otherLinksPlaceholder': never
@@ -544,7 +547,7 @@ export interface MessageParams {
   'createForms.person.saveFailed': never
   'createForms.person.saving': never
   'createForms.person.sep': never
-  'createForms.person.typeNameFirst': never
+  'createForms.person.similarMessage': { count: number; matches: string | number; name: string | number }
   'createForms.person.wikipedia': never
   'createForms.playlist.attachFailed': { reason: string | number }
   'createForms.playlist.attachFailedTitle': never
@@ -580,6 +583,7 @@ export interface MessageParams {
   'createForms.roleLink.filePlaceholder': never
   'createForms.roleLink.linking': never
   'createForms.roleLink.needsBoth': never
+  'createForms.roleLink.newPerson': never
   'createForms.roleLink.person': never
   'createForms.roleLink.personPlaceholder': never
   'createForms.roleLink.profileName': { name: string | number }
@@ -1038,6 +1042,7 @@ export interface MessageParams {
   'folders.tree.hierarchy': never
   'folders.tree.new': never
   'folders.tree.noMatch': never
+  'folders.tree.similar': never
   'folders.tree.subfolders': { count: number }
   'graph.canvas': never
   'graph.connections': never

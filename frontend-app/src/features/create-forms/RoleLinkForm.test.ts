@@ -23,7 +23,8 @@ interface StubWindow {
   prksLinkPersonFromRoleModal?: (input: unknown) => Promise<unknown>
   prksShowDuplicateRoleLinkAlert?: (roleType: string) => Promise<void>
   prksAlertDialog?: (opts: { title: string; message: string }) => Promise<void>
-  prksQuickCreatePersonForSearchField?: (...args: unknown[]) => Promise<unknown>
+  prksConfirmCreateAnotherPerson?: (name: string, stillApplies: () => boolean) => Promise<boolean>
+  prksGenerateEntityId?: (prefix: string) => string
   closeModals?: () => void
 }
 
@@ -44,7 +45,8 @@ const KEYS: Array<keyof StubWindow> = [
   'prksLinkPersonFromRoleModal',
   'prksShowDuplicateRoleLinkAlert',
   'prksAlertDialog',
-  'prksQuickCreatePersonForSearchField',
+  'prksConfirmCreateAnotherPerson',
+  'prksGenerateEntityId',
   'closeModals',
 ]
 
@@ -430,7 +432,7 @@ describe('Link Person to Work form', () => {
     await nextTick()
     ;(document.getElementById('save-role-btn') as HTMLButtonElement).click()
     await flush()
-    expect(link).toHaveBeenCalledWith({ person_id: 'P1', work_id: 'W1', role_type: 'Editor', credit_name: 'Countess' })
+    expect(link).toHaveBeenCalledWith({ person_id: 'P1', work_id: 'W1', role_type: 'Editor', credit_name: 'Countess', new_person: null })
     expect(stubs().closeModals).toHaveBeenCalledTimes(1)
     expect(settle).toHaveBeenCalledTimes(1)
   })
@@ -484,70 +486,84 @@ describe('Link Person to Work form', () => {
     expect(button.disabled).toBe(true)
   })
 
-  it('quick-creates the typed person through the shared helper', async () => {
-    const create = vi.fn(async () => undefined)
-    stubs().prksQuickCreatePersonForSearchField = create
+  async function type(id: string, text: string): Promise<HTMLInputElement> {
+    const input = document.getElementById(id) as HTMLInputElement
+    input.value = text
+    input.dispatchEvent(new Event('input'))
+    await flush()
+    return input
+  }
+
+  async function press(selector: string): Promise<void> {
+    document.querySelector(selector)!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    await flush()
+  }
+
+  const NOTE = /together with the link/
+
+  it('keeps a typed person in the form and creates them with the link', async () => {
+    const link = vi.fn(async (_input: unknown) => ({ code: 'linked', maySettle: () => true }))
+    stubs().prksLinkPersonFromRoleModal = link
+    stubs().prksGenerateEntityId = () => 'P-new'
     await form().prepare(() => true)
-    const person = document.getElementById('role-person-search') as HTMLInputElement
-    person.value = 'New Person'
-    person.dispatchEvent(new Event('input'))
+    await type('role-person-search', 'Novel, Nora')
+    await press('#role-person-results .result-item--create')
+    expect(value('role-person-search')).toBe('Nora Novel')
+    expect(value('role-person-id')).toBe('P-new')
+    expect(document.getElementById('role-person-new')!.textContent).toMatch(NOTE)
+    expect(link).not.toHaveBeenCalled()
+    ;(document.getElementById('role-work-id') as HTMLInputElement).value = 'W1'
+    document.querySelector<HTMLButtonElement>('#save-role-btn')!.click()
     await flush()
-    document
-      .querySelector('#role-person-results .result-item--create')!
-      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
-    await flush()
-    expect(create).toHaveBeenCalledWith(
-      'New Person',
-      'role-person-search',
-      'role-person-id',
-      'Quick-created from Link Person to Work',
-      expect.objectContaining({ stillApplies: expect.any(Function) }),
-    )
+    expect(link.mock.calls[0][0]).toMatchObject({
+      person_id: 'P-new', work_id: 'W1',
+      new_person: { id: 'P-new', first_name: 'Nora', last_name: 'Novel' },
+    })
   })
 
-  it('stops applying a quick-create once its dialog is dismissed', async () => {
-    let applies: (() => boolean) | null = null
-    stubs().prksQuickCreatePersonForSearchField = vi.fn(
-      async (..._args: unknown[]) => {
-        applies = (_args[4] as { stillApplies: () => boolean }).stillApplies
-      },
-    )
+  it('forgets a typed person when another name is typed or picked', async () => {
+    stubs().prksGenerateEntityId = () => 'P-new'
+    await form().prepare(() => true)
+    await type('role-person-search', 'Nora Novel')
+    await press('#role-person-results .result-item--create')
+    await type('role-person-search', 'Grace')
+    expect(value('role-person-id')).toBe('')
+    expect(document.getElementById('role-person-new')!.textContent).toBe('')
+    await press('#role-person-results .result-item--person-pick')
+    expect(value('role-person-id')).toBe('P2')
+    expect(document.getElementById('role-person-new')!.textContent).toBe('')
+  })
+
+  it('applies no typed person once its dialog is dismissed', async () => {
+    let answer: (create: boolean) => void = () => {}
+    stubs().prksConfirmCreateAnotherPerson = () => new Promise((resolve) => { answer = resolve })
+    stubs().prksGenerateEntityId = () => 'P-new'
     let shown = true
     await form().prepare(() => shown)
-    const person = document.getElementById('role-person-search') as HTMLInputElement
-    person.value = 'New Person'
-    person.dispatchEvent(new Event('input'))
-    await flush()
-    document
-      .querySelector('#role-person-results .result-item--create')!
-      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
-    await flush()
-    expect(applies!()).toBe(true)
+    await type('role-person-search', 'New Person')
+    await press('#role-person-results .result-item--create')
     shown = false
-    expect(applies!()).toBe(false)
+    answer(true)
+    await flush()
+    expect(value('role-person-id')).toBe('')
   })
 
-  it('takes no other pick while a quick-create is pending', async () => {
-    let finish: () => void = () => {}
-    stubs().prksQuickCreatePersonForSearchField = vi.fn(() => new Promise<void>((resolve) => { finish = resolve }))
+  it('takes no other pick while it asks about a person of the same name', async () => {
+    let answer: (create: boolean) => void = () => {}
+    stubs().prksConfirmCreateAnotherPerson = () => new Promise((resolve) => { answer = resolve })
     await form().prepare(() => true)
-    const person = document.getElementById('role-person-search') as HTMLInputElement
-    person.value = 'Gra'
-    person.dispatchEvent(new Event('input'))
-    await flush()
+    const person = await type('role-person-search', 'Gra')
     const grace = [...document.querySelectorAll('#role-person-results .result-item--person-pick')]
       .find((row) => row.textContent?.includes('Grace'))!
-    document
-      .querySelector('#role-person-results .result-item--create')!
-      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
-    await flush()
+    await press('#role-person-results .result-item--create')
     person.dispatchEvent(new Event('focus'))
     grace.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
     await flush()
     expect(value('role-person-id')).toBe('')
     expect(document.getElementById('role-person-results')!.classList.contains('is-open')).toBe(false)
-    finish()
+    answer(false)
     await flush()
+    expect(value('role-person-id')).toBe('')
     person.dispatchEvent(new Event('focus'))
     await flush()
     expect(document.getElementById('role-person-results')!.classList.contains('is-open')).toBe(true)

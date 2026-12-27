@@ -20,6 +20,7 @@
     "firstFile": "Add a file to your library. You can organize it into a folder later.",
     "new": "New folder",
     "noMatch": "No folders match your search.",
+    "similar": "No folder has this name. These are similar:",
     "create": "Create folder \"{{name}}\"",
     "hierarchy": "Folder hierarchy",
     "expand": "Expand subfolders",

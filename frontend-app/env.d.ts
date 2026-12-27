@@ -60,6 +60,10 @@ interface PrksClassicGlobals {
   prksCanonicalConceptName: (text: string) => string
   prksNameFilterKey: (text: string) => string
   prksSameSpelling: (a: string, b: string) => boolean
+  prksNameHasWords: (name: string, query: string) => boolean
+  prksNameDistance: (name: string, query: string) => number
+  prksSimilarNames: <T>(rows: readonly T[], query: string, namesOf: (row: T) => readonly string[]) => T[]
+  prksGenerateEntityId: (prefix: string, uuid: () => string) => string
   prksSpelledFirst: <T>(rows: T[], query: string, nameOf: (row: T) => string) => T[]
   prksChangedSpan: (value: string, other: string) => { prefix: string; change: string; suffix: string }
   requestModalClose?: (reason?: string) => boolean
@@ -725,7 +729,9 @@ interface PrksClassicGlobals {
   prksBuildWikiWorkMap?: unknown
   prksCapturedWorkPanelStill?: (pending: import('./src/features/create-forms/folder-effects').PendingAttach | null | undefined) => boolean
   prksCloseAnnotationDrawer?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner) => boolean
-  prksConfirmCreateAnotherPerson?: (name: string, stillApplies?: () => boolean) => Promise<boolean>
+  prksConfirmCreateAnotherPerson?: (
+    name: string, stillApplies?: () => boolean, openExisting?: (personId: string) => void,
+  ) => Promise<boolean>
   prksConfirmDialog?: (options: import('./src/modal/types').ModalConfirmOptions & { title: string; message: string; confirmLabel: string; danger: boolean }) => Promise<boolean>
   prksConfirmUnsavedRouteLeave?: (options: { message: string }) => Promise<boolean> | boolean
   prksCopyTextToClipboard?: (text: string) => Promise<void>
@@ -804,13 +810,6 @@ interface PrksClassicGlobals {
   prksPersonGroupSaveMessage?: (error: unknown, action: string) => string
   prksPresentVueRoute?: unknown
   prksPreviewAnnotationDrawerWidth?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner, width: number) => boolean
-  prksQuickCreatePersonForSearchField?: (
-    typedName: string,
-    searchInputId: string,
-    hiddenInputId: string,
-    aboutText: string,
-    options: { stillApplies: () => boolean },
-  ) => Promise<unknown>
   prksReadRoleCreditName?: (prefix: string) => string
   prksRefreshFolderPrivateNotesRecovery?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['refresh']
   prksRefreshPendingWorkNotes?: unknown

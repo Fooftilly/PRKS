@@ -155,7 +155,7 @@ This replaced per-route body handling on purpose (#1424). Routes that took a
 non-object body now refuse it: the bare-array form of `PUT
 /api/arguments/{id}/sources|targets` and `PUT /api/concepts/{id}/parents|aliases`
 (send `{"sources": [...]}` and so on; the app writes these through sync),
-the ignored body of `POST /api/processing-items/{id}/import` (send `{}`), and
+the body of `POST /api/processing-items/{id}/import` (send at least `{}`), and
 the Processing PATCH and batch import, which answered `VALIDATION_ERROR`
 for a non-object body. A known path asked with a method it does not serve is
 405 with `Allow`, where some families answered 404.

@@ -241,17 +241,27 @@ export interface ProcessingItemImported {
 }
 
 /** Import one item into a Work. A retry answers with the same Work. */
+/** A person the import creates, with the credits of the Work that name them. */
+export interface ProcessingNewPerson {
+  first_name: string
+  last_name: string
+  /** `position`: the credit's place among all credits of the Work. */
+  credits: Array<{ position: number; role_type: string; credit_name: string }>
+}
+
 /** What a form chose for the import: refused when the draft changed since `revision`, or that Folder or one of those People or Tags is gone. */
 export interface ProcessingImportChoice {
   revision: number
   targetFolderId: string
   personIds: readonly string[]
   tagIds: readonly string[]
+  newPeople: readonly ProcessingNewPerson[]
 }
 
 export async function importProcessingItem(id: string, chosen?: ProcessingImportChoice | { revision: number }): Promise<ProcessingItemImported> {
   const body = JSON.stringify(chosen && 'targetFolderId' in chosen
-    ? { revision: chosen.revision, target_folder_id: chosen.targetFolderId, person_ids: chosen.personIds, tag_ids: chosen.tagIds }
+    ? { revision: chosen.revision, target_folder_id: chosen.targetFolderId, person_ids: chosen.personIds, tag_ids: chosen.tagIds,
+      new_people: chosen.newPeople }
     : { revision: chosen?.revision })
   const payload = record(await prksApiRequest(itemPath(id, '/import'), { method: 'POST', body, readError: readRefusal }))
   if (!payload || !text(payload.item_id) || !text(payload.work_id) || !text(payload.title) || typeof payload.created !== 'boolean') {
