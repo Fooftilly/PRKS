@@ -65,6 +65,7 @@ export interface MessageParams {
   'arguments.detail.sources': never
   'arguments.detail.sourcesHelp': never
   'arguments.detail.unavailable': never
+  'arguments.dialog.blockersListed': never
   'arguments.dialog.cannotDelete': never
   'arguments.dialog.couldNotCreate.argument': never
   'arguments.dialog.couldNotCreate.stance': never
@@ -80,6 +81,8 @@ export interface MessageParams {
   'arguments.dialog.deleteMessage': never
   'arguments.dialog.deleteTitle.argument': never
   'arguments.dialog.deleteTitle.stance': never
+  'arguments.dialog.hasMentions': { count: number; name: string | number }
+  'arguments.dialog.hasResponses': { count: number; name: string | number }
   'arguments.dialog.newResponse': never
   'arguments.dialog.pickSource': never
   'arguments.dialog.pickTarget': never
@@ -122,6 +125,9 @@ export interface MessageParams {
   'arguments.verdict.opposes': never
   'arguments.verdict.qualifies': never
   'arguments.verdict.supports': never
+  'arguments.work.none': never
+  'arguments.work.target': { name: string | number; verdict: string | number }
+  'arguments.work.title': never
   'bulk.addTags': never
   'bulk.apply': never
   'bulk.cite.bibFile': never
@@ -1053,6 +1059,7 @@ export interface MessageParams {
   'graph.inspector.arguments': never
   'graph.inspector.authoredWorks': never
   'graph.inspector.authors': never
+  'graph.inspector.citingArguments': never
   'graph.inspector.clearSelection': never
   'graph.inspector.linkedRecords': never
   'graph.inspector.links': never
@@ -1249,6 +1256,7 @@ export interface MessageParams {
   'palette.command.researchGraph': never
   'palette.command.savedViews': never
   'palette.command.settings': never
+  'palette.command.shortcuts': never
   'palette.command.tags': never
   'palette.command.types': never
   'palette.command.workspaceNext': never
@@ -1927,6 +1935,7 @@ export interface MessageParams {
   'projects.detail.searchLinks': never
   'projects.detail.state': never
   'projects.detail.title': never
+  'projects.detail.unavailable': never
   'projects.edit.clearedElsewhere': never
   'projects.edit.draft': never
   'projects.edit.keepOnSave': never
@@ -1963,6 +1972,7 @@ export interface MessageParams {
   'projects.index.title': never
   'projects.index.titlePrompt': never
   'projects.index.tryAgain': never
+  'projects.index.unavailable': never
   'projects.leaveMessage': never
   'projects.link.addContrary': never
   'projects.link.addSupporting': never
@@ -2183,6 +2193,8 @@ export interface MessageParams {
   'search.clearAll': never
   'search.failed': never
   'search.folders': never
+  'search.fromView': never
+  'search.fromViewDeleted': never
   'search.keywordsLabel': never
   'search.keywordsPlaceholder': never
   'search.noResults': never
@@ -2194,6 +2206,7 @@ export interface MessageParams {
   'search.removeFilter': { field: string | number; value: string | number }
   'search.resetDraft': never
   'search.result': { count: number }
+  'search.saveNewView': never
   'search.saveView': never
   'search.search': never
   'search.summary.all': { q: string | number }
@@ -2214,6 +2227,9 @@ export interface MessageParams {
   'search.tooLong': never
   'search.tryAll': { q: string | number }
   'search.unsavable': never
+  'search.updateView': never
+  'search.updateViewHint': { name: string | number }
+  'search.viewChanged': { name: string | number; summary: string | number }
   'settings.account.again': never
   'settings.account.change': never
   'settings.account.changed': never
@@ -2800,6 +2816,53 @@ export interface MessageParams {
   'shell.tabs.showSplitView': never
   'shell.tabs.split': never
   'shell.tabs.splitUnavailable': never
+  'shortcuts.action.bold': never
+  'shortcuts.action.bulletList': never
+  'shortcuts.action.checkList': never
+  'shortcuts.action.code': never
+  'shortcuts.action.divider': never
+  'shortcuts.action.dividerLimit': never
+  'shortcuts.action.dividerReset': never
+  'shortcuts.action.escape': never
+  'shortcuts.action.filter': never
+  'shortcuts.action.find': never
+  'shortcuts.action.fullscreen': never
+  'shortcuts.action.heading': never
+  'shortcuts.action.headingLarger': never
+  'shortcuts.action.help': never
+  'shortcuts.action.image': never
+  'shortcuts.action.italic': never
+  'shortcuts.action.newTab': never
+  'shortcuts.action.numberedList': never
+  'shortcuts.action.open': never
+  'shortcuts.action.palette': never
+  'shortcuts.action.plain': never
+  'shortcuts.action.preview': never
+  'shortcuts.action.quote': never
+  'shortcuts.action.save': never
+  'shortcuts.action.sideBySide': never
+  'shortcuts.action.split': never
+  'shortcuts.action.tabMenu': never
+  'shortcuts.action.togglePreview': never
+  'shortcuts.action.workspaceNext': never
+  'shortcuts.action.workspacePrevious': never
+  'shortcuts.group.file': never
+  'shortcuts.group.links': never
+  'shortcuts.group.notes': never
+  'shortcuts.group.page': never
+  'shortcuts.group.palette': never
+  'shortcuts.key.arrows': never
+  'shortcuts.key.click': never
+  'shortcuts.key.end': never
+  'shortcuts.key.enter': never
+  'shortcuts.key.escape': never
+  'shortcuts.key.home': never
+  'shortcuts.key.middleClick': never
+  'shortcuts.key.shift': never
+  'shortcuts.or': never
+  'shortcuts.singleKey': never
+  'shortcuts.singleKeyHint': never
+  'shortcuts.title': never
   'sidebar.group.counts': { counts: string | number }
   'sidebar.group.fallback': never
   'sidebar.group.lede': never
@@ -3215,6 +3278,7 @@ export interface MessageParams {
   'tags.renameHelp': never
   'tags.searchTags': never
   'tags.title': never
+  'tags.unavailable': never
   'tags.unused': never
   'tags.usage': { files: string | number; folders: string | number }
   'tags.vocabulary.addFailed': never
@@ -3269,6 +3333,10 @@ export interface MessageParams {
   'work.annotations.find': never
   'work.annotations.heading': never
   'work.annotations.keepServer': never
+  'work.annotations.linkMissing': never
+  'work.annotations.linkMissingTitle': never
+  'work.annotations.linkUnavailable': never
+  'work.annotations.linkUnavailableTitle': never
   'work.annotations.pdfIncomplete': { count: number }
   'work.annotations.pdfScanDetected': never
   'work.annotations.pdfScanIncomplete': never

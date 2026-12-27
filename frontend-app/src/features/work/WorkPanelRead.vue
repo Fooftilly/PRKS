@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WorkArgumentsSection from '../arguments/WorkArgumentsSection.vue'
 import WorkPassagesSection from '../passages/WorkPassagesSection.vue'
 import { assetIdOf } from '../passages/model'
 import ProjectReferencesSection from '../projects/ProjectReferencesSection.vue'
@@ -23,6 +24,7 @@ const props = defineProps<{
     folder: boolean
     playlist: boolean
     citation: boolean
+    arguments: boolean
     projects: boolean
     passages: boolean
   }
@@ -181,6 +183,10 @@ function publisherHref(value: string): string {
 
   <Teleport v-if="slots.citation" to="[data-prks-role='work-panel-citation']">
     <WorkCitation :work-id="model.workId" :work-style="model.display.citationStyle" :revision="citationRevision" />
+  </Teleport>
+
+  <Teleport v-if="slots.arguments" to="[data-prks-role='work-panel-arguments']">
+    <WorkArgumentsSection :work-id="model.workId" />
   </Teleport>
 
   <Teleport v-if="slots.passages" to="[data-prks-role='work-panel-passages']">

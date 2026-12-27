@@ -1,5 +1,6 @@
 import { t, type LiveText } from '../../i18n'
-import type { SearchFailure, SearchRequest, SearchResultRow, SearchResultsProjection } from './types'
+import { hashFromDefinition } from './codec'
+import type { SearchFailure, SearchRequest, SearchResultRow, SearchResultsProjection, SearchSource } from './types'
 
 export const SEARCH_NO_RESULTS = (): string => t('search.noResults')
 const SEARCH_NO_TAGGED_FILES = (): string => t('search.noTaggedFiles')
@@ -26,6 +27,13 @@ export function acceptSearchRequest(params: unknown): SearchRequest {
   }
 }
 
+export function acceptSearchSource(params: unknown): SearchSource | null {
+  if (!params || typeof params !== 'object') return null
+  const { view, rev } = params as Record<string, unknown>
+  const id = text(view)
+  return id ? { id, revision: /^\d+$/.test(text(rev)) ? Number(rev) : null } : null
+}
+
 export function searchTitle(request: SearchRequest): string {
   const { q, tag, author, publisher } = request
   if (tag) return t('search.title.tag', { tag })
@@ -45,6 +53,11 @@ export function searchEmptyMessage(request: SearchRequest): LiveText {
 /** Save View is offered for any non-empty request. The modal reports unsavable mixes. */
 export function searchCanOfferSave(request: SearchRequest): boolean {
   return !!(request.q || request.tag || request.author || request.publisher)
+}
+
+/** Two definitions that run the same search have the same canonical hash. */
+export function sameSearch(a: unknown, b: unknown): boolean {
+  return hashFromDefinition(a) === hashFromDefinition(b)
 }
 
 export function acceptSearchRows(value: unknown): SearchResultRow[] {
@@ -82,8 +95,14 @@ export function buildSearchResultsProjection(input: {
   }
 }
 
+/** Every result the list shows: files, and the Folders of a tag search. */
+export function searchResultCount(results: SearchResultsProjection): number {
+  return results.rows.length + results.folders.length
+}
+
 export interface SearchRouteProjection {
   readonly request: SearchRequest
+  readonly source: SearchSource | null
   readonly canonicalHash: string
   readonly canOfferSave: boolean
   readonly results: SearchResultsProjection
@@ -101,6 +120,7 @@ export function buildSearchRouteProjection(input: {
   const request = acceptSearchRequest(input.request)
   return {
     request,
+    source: acceptSearchSource(input.request),
     canonicalHash: input.canonicalHash,
     canOfferSave: searchCanOfferSave(request),
     results: buildSearchResultsProjection({

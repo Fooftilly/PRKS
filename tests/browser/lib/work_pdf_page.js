@@ -222,7 +222,7 @@ async function open(options = {}) {
         if (file) return new Response(file);
         const what = { 'annotations-snapshot': 'snapshot', adopt: 'adopt', pdf: 'pdf' }[String(url).split('?')[0].split('/').pop()];
         world.requests.push({ what, url, init });
-        if (!what) return refused(404);
+        if (!what) return options.lookup ? options.lookup() : refused(404);
         return (world.on[what] || server[what])(url, init);
     };
     global.prksOfflineCacheServerEntity = async (type, id, value) => { world.published = { type, id, value: clone(value) }; };
@@ -258,7 +258,7 @@ async function open(options = {}) {
     global.prksOfflinePeekEntity = async () => (options.cachedBase ? snapshotOf(world.server) : null);
     ctx = {
         tabId: 't', generation: 1, mounted: true, destroyed: false, suspended: false, timers,
-        isCurrent: (generation) => generation === 1,
+        isCurrent: (generation) => generation === world.ctx.generation,
         resourceTicket: () => ({}),
         resourceRegistry: { accepts: () => true },
         registerResource(_ticket, resource) { world.runtime = resource.value; world.resource = resource; return 'registered'; },
@@ -268,6 +268,7 @@ async function open(options = {}) {
                 : String(selector) === '.work-pdf-pane' ? pane : null),
         setTimer(name, id) { timers.set(name, id); },
         clearTimer(name) { clearTimeout(timers.get(name)); timers.delete(name); },
+        ...options.tab,
     };
     world.ctx = ctx;
     liveTabs = [ctx];

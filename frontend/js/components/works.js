@@ -1829,22 +1829,19 @@ function initEasyMDE(ctx, work, ticket) {
 
     const wrap = ctx && ctx.query ? ctx.query('.work-notes-editor-wrap') : null;
     if (wrap) {
-        wrap.addEventListener(
-            'click',
-            (e) => {
-                const pdfA = e.target.closest && e.target.closest('a.wiki-link-pdf-ann');
-                if (pdfA) {
-                    e.preventDefault();
-                    const annId = pdfA.getAttribute('data-pdf-ann-id');
-                    if (annId && typeof window.prksJumpToPdfAnnotationFromNotes === 'function') {
-                        void window.prksJumpToPdfAnnotationFromNotes(annId, ctx);
-                    }
-                    return;
-                }
-                /* Internal wiki links use the workspace navigation contract. */
-            },
-            true
-        );
+        /* Internal wiki links use the workspace navigation contract. */
+        const openAnnotationLink = (e) => {
+            const link = e.target.closest && e.target.closest('a.wiki-link-pdf-ann');
+            if (!link) return;
+            e.preventDefault();
+            const annId = link.getAttribute('data-pdf-ann-id');
+            const intent = prksWorkspaceNavigationIntent(e);
+            if (annId && intent !== 'ignore' && typeof window.prksJumpToPdfAnnotationFromNotes === 'function') {
+                void window.prksJumpToPdfAnnotationFromNotes(annId, ctx, intent);
+            }
+        };
+        wrap.addEventListener('click', openAnnotationLink, true);
+        wrap.addEventListener('auxclick', openAnnotationLink, true);
     }
 
     const notesChangeHandler = () => {

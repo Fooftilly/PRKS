@@ -1849,7 +1849,17 @@ function inferRightPanelListMode(h) {
     return 'default';
 }
 
-/** List-route sidebar modes where #panel-content is static copy only (hide right column). */
+/** Routes whose loaded page fills the Details panel. */
+const PRKS_DETAILS_ROUTES = new Set([
+    'work',
+    'folder-detail',
+    'person',
+    'person-group-detail',
+    'playlist-detail',
+    'playlists'
+]);
+
+/** Modes with static copy only when no record is loaded (hide right column). */
 const PRKS_RIGHT_PANEL_HIDE_LIST_MODES = new Set([
     'library',
     'recent',
@@ -1861,6 +1871,9 @@ const PRKS_RIGHT_PANEL_HIDE_LIST_MODES = new Set([
     'people',
     'people-role',
     'people-groups',
+    'person',
+    'people-group',
+    'playlist',
     'default'
 ]);
 
@@ -1888,6 +1901,8 @@ function prksRightPanelHasActionableContent(hash) {
 
 function prksShouldHideRightPanel(hash) {
     const h = hash || '';
+    const ctx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
+    if (ctx && ctx.route && !ctx.lastResolvedRoute) return !PRKS_DETAILS_ROUTES.has(ctx.route.name);
     if (h === '#/processing-files') return true;
     if (isResearchGraphHash(h)) return !prksRightPanelHasActionableContent(h);
     if (prksRightPanelHasActionableContent(h)) return false;
@@ -1906,7 +1921,15 @@ function prksApplyRightPanelVisibility(hash) {
     }
 }
 
-/** Focused Graph runtime alone controls Graph inspector visibility; refresh after selection changes. */
+/** Leave nothing of the previous page in the Details panel while the next one loads. */
+function prksEmptyRightPanelForLoad(ctx) {
+    if (!prksOwnerTabIsFocused(ctx)) return;
+    updatePanelContent('details');
+    const panel = document.getElementById('panel-content');
+    if (panel) panel.replaceChildren();
+}
+
+/** The loaded page or the Graph selection of the focused tab decides whether the panel stays open. */
 function prksRefreshFocusedRightPanelVisibility() {
     const ctx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
     const route = ctx && (ctx.lastResolvedRoute || ctx.route);
@@ -5337,6 +5360,7 @@ function prksWorkPanelViewShellHtml(work, parts) {
             <div class="work-linked-persons-by-role" data-prks-role="work-people-read">${buildWorkLinkedPersonsHtml(typeof prksEffectiveWorkDetailRoles === 'function' ? prksEffectiveWorkDetailRoles(work) : work, { editable: false })}</div>
             <div class="meta-row" data-prks-role="work-people-sync" aria-live="polite"></div>
         </div>
+        <div data-prks-role="work-panel-arguments"></div>
         <div data-prks-role="work-panel-passages"></div>
         <div data-prks-role="work-panel-projects"></div>
         <div class="doc-meta-card">
