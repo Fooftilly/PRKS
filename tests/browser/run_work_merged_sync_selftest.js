@@ -17,6 +17,7 @@ const { createPrksLocalStore } = require('../../frontend/js/local-store.js');
 require('../../frontend/js/doc-types.js');
 require('../../frontend/js/sync-runtime.js');
 require('../../frontend/js/work-tag-state.js');
+require('../../frontend/js/name-order.js');
 require('../../frontend/js/work-open-state.js');
 require('../../frontend/js/work-metadata-state.js');
 

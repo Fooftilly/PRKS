@@ -519,6 +519,7 @@ class AnswerTests(WorksAnswerTestCase):
                       "provider_id": "dQw4w9WgXcQ", "source_kind": "video", "source_url": _VIDEO}
         detail = {"abstract": "", "created_at": "<s>", "updated_at": "<s>", "folder_id": None,
                   "last_opened_at": None, "source_mime": None, "urldate": None}
+        browsed = {"created_at": "<s>", "last_opened_at": None}
         calls = {
             "catalog": lambda: work_commands.catalog(self.db, self.ctx),
             "recently_added": lambda: works_fixtures.recently_added_works(self.db, self.ctx, self.storage),
@@ -528,13 +529,13 @@ class AnswerTests(WorksAnswerTestCase):
             with self.subTest(call=call):
                 rows = {row["title"]: row for row in self.labels.show(read())}
                 self.assertEqual(len(rows), 8)
-                extra = detail if call != "recently_added_browse" else {"created_at": "<s>"}
+                extra = detail if call != "recently_added_browse" else browsed
                 self.answer([rows["file"], rows["stream"]], [{**file_row, **extra}, {**stream_row, **extra}])
         browse = work_commands.browse_catalog(self.db, self.ctx)
         self.assertEqual([row["title"] for row in browse],
-                         ["_under", "Alpha", "beta", "file", "stream", "Zed", "Ä umlaut", "ä umlaut"])
-        self.answer(browse[3:5], [{**file_row, "abstract_excerpt": ""}, {**stream_row, "abstract_excerpt": ""}])
-        self.assertEqual(browse[5]["abstract_excerpt"], "x" * 100)
+                         ["_under", "ä umlaut", "Ä umlaut", "Alpha", "beta", "file", "stream", "Zed"])
+        self.answer(browse[5:7], [{**row, **browsed, "abstract_excerpt": ""} for row in (file_row, stream_row)])
+        self.assertEqual(browse[7]["abstract_excerpt"], "x" * 100)
 
     def test_the_catalogue_reads_no_file(self) -> None:
         # A file size is the Asset's byte_size (#1427): no catalogue read touches the data root,

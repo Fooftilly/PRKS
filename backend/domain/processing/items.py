@@ -121,7 +121,7 @@ FROM prks.processing_item_tags it
 JOIN prks.tags t ON t.library_id = it.library_id AND t.id = it.tag_id
 WHERE it.library_id = %(library_id)s AND it.item_id = ANY(%(item_ids)s::text[])
 ORDER BY it.item_id COLLATE "C",
-         translate(t.name, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') COLLATE "C",
+         t.name COLLATE prks.name_order,
          t.id COLLATE "C"
 """
 # Held until COMMIT, so a Person or Tag cannot be deleted under a link written here.

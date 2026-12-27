@@ -743,7 +743,7 @@ class PublisherCatalogTests(CatalogTestCase):
                          {oup: 5, mit: 2, verso: 3, nobody: 0, eds: 2})  # case folds; diacritics do not
         self.assertEqual(rows[nobody], {"id": nobody, "name": "Nobody Prints", "aliases": [], "work_count": 0})
         self.assertEqual([row["name"] for row in publisher_commands.in_use(self.db, self.ctx)],
-                         ["MIT Press", "Nobody Prints", "Oxford University Press", "Verso", "Éditions Lumière"])
+                         ["Éditions Lumière", "MIT Press", "Nobody Prints", "Oxford University Press", "Verso"])
 
     def rename(self, publisher_id: str, name: str) -> dict[str, Any]:
         self.assertEqual(publisher_commands.rename(self.db, self.ctx, publisher_id, name),
@@ -875,13 +875,13 @@ class AnswerTests(AnswerAssertions, PeopleFacadeTestCase):
             self.person(name)
         thinkers = self.group("Thinkers")
         rows = person_commands.catalog(self.db, self.ctx)
-        self.assertEqual([row["last_name"] for row in rows], ["Alpha", "Zed", "_under", "beta", "Ärzt"])
-        group_commands.add_member(self.db, self.ctx, thinkers, rows[0]["id"])
+        self.assertEqual([row["last_name"] for row in rows], ["_under", "Alpha", "Ärzt", "beta", "Zed"])
+        group_commands.add_member(self.db, self.ctx, thinkers, rows[1]["id"])
         rows = person_commands.catalog(self.db, self.ctx)
-        self.answer(rows[0], {**_EMPTY_PROFILE, "assigned_roles": [], "created_at": "<s>",
+        self.answer(rows[1], {**_EMPTY_PROFILE, "assigned_roles": [], "created_at": "<s>",
                               "groups": [{"id": "<PG Thinkers>", "name": "Thinkers"}], "id": "<P Alpha>",
                               "last_name": "Alpha", "updated_at": "<s>"})
-        self.assertNotIn("works", rows[0])
+        self.assertNotIn("works", rows[1])
 
     def test_profile_edits_and_their_groups(self) -> None:
         weil = self.person("Weil", first_name="Simone")

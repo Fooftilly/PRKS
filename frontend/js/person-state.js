@@ -7,6 +7,9 @@
  */
 (function (root) {
     'use strict';
+    const compareNames = root.prksCompareNames ||
+        (typeof module !== 'undefined' && module.exports && typeof require === 'function'
+            ? require('./name-order.js').compareNames : null);
 
     const FIELDS = root.PRKS_LOCAL_PERSON_FIELDS || Object.freeze([
         'first_name', 'last_name', 'aliases', 'about', 'image_url',
@@ -48,11 +51,9 @@
 
     function orderPeople(rows) {
         return rows.slice().sort(function (a, b) {
-            const last = String(a.last_name || '').localeCompare(String(b.last_name || ''),
-                undefined, { sensitivity: 'base' });
+            const last = compareNames(a.last_name, b.last_name);
             if (last) return last;
-            const first = String(a.first_name || '').localeCompare(String(b.first_name || ''),
-                undefined, { sensitivity: 'base' });
+            const first = compareNames(a.first_name, b.first_name);
             if (first) return first;
             return String(a.id).localeCompare(String(b.id));
         });

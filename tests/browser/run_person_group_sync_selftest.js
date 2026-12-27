@@ -27,6 +27,7 @@ require("../../frontend/js/sync-runtime.js");
 require("../../frontend/js/person-state.js");
 require("../../frontend/js/person-metadata-state.js");
 require("../../frontend/js/person-group-state.js");
+require("../../frontend/js/name-order.js");
 require("../../frontend/js/work-role-state.js");
 globalThis.window = globalThis.window || globalThis;
 globalThis.prksSyncReconcile = require("../../frontend/js/sync-reconcile.js");
