@@ -2094,10 +2094,31 @@ async function testRole() {
     await store.deleteAcknowledgedOperation(parent.op_id);
     await store.discardRestored(inner.op_id);
 
+    const openThenDelete = async (workId) => {
+        const open = await store.recordWorkOpened(workId, '2026-11-02T00:00:00.000Z', null);
+        await store.updateOperationSyncState(open.op_id, { status: 'syncing', attempt_count: 1 });
+        await store.updateOperationSyncState(open.op_id, { status: 'pending' });
+        return [open, await store.deleteWork(workId, 'Essay')];
+    };
+    const [open, removal] = await openThenDelete('W-20');
+    record('a deletion waits for an open that was sent', removal.depends_on.join() === open.op_id);
+    await store.recordWorkOpened('W-21', '2026-11-02T00:00:00.000Z', null);
+    record('only the deletion counts as a held change', (await store.holdForRole()) === 1 &&
+        (await store.listRestored()).map((r) => r.op_id).join() === removal.op_id);
+    record('and it returns with the open it waits for', (await store.resumeHeld()) === 1 &&
+        (await queued(open.op_id)).status === 'pending' && !(await queued(open.op_id)).held_for &&
+        (await store.listOperations()).every((r) => r.entity_id !== 'W-21'));
+    await store.holdForRole();
+    await store.discardRestored(removal.op_id);
+    record('without the deletion the open goes', (await store.resumeHeld()) === 0 && !(await queued(open.op_id)));
+
+    await openThenDelete('W-22');
     await note('Before a restore');
     await store.holdForRole();
-    record('a held change of an older epoch joins the restored ones', (await store.advanceEpoch('2')) === 1
-        && (await store.listRestored()).every((r) => !r.held_for && r.superseded_by_epoch === '2'));
+    record('a held change of an older epoch joins the restored ones', (await store.advanceEpoch('2')) === 2
+        && (await store.listRestored()).map((r) => r.operation + r.held_for + r.superseded_by_epoch).sort().join()
+            === 'DELETE_WORKundefined2,SET_WORK_PRIVATE_NOTEundefined2',
+        (await store.listRestored()).map((r) => r.operation).join());
     session.pageEpoch = () => '2';
     record('an open from before the restore is not listed', (await store.listOpenedHere()).length === 0);
     await store.keepOpenedHere('W-3', '2026-11-02T00:00:00.000Z', null);

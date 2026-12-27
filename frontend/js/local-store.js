@@ -2285,6 +2285,10 @@
             const held = await request(STORE_RESTORED, s => s.getAll());
             for (const row of (Array.isArray(held) ? held : [])) {
                 if (!row || row.held_for !== HELD_FOR_ROLE) continue;
+                if (isHeldOpen(row)) {
+                    await request(STORE_RESTORED, s => s.delete(row.op_id));
+                    continue;
+                }
                 const { held_for: _reason, held_at: _at, ...change } = row;
                 await request(STORE_RESTORED, s => s.put(Object.assign(change, {
                     restored_at: at, superseded_by_epoch: epoch,
@@ -2315,7 +2319,8 @@
         /**
          * The account is a Reader now: every change that waits leaves the
          * queue. A row a send holds stays until its answer or its lease ends.
-         * An open is not a change of the user's, so it is dropped.
+         * An open is not a change of the user's, so it is dropped, unless a
+         * change waits for it.
          * Resolves the number of changes held.
          * @returns {Promise<number>}
          */
@@ -2323,20 +2328,39 @@
             return runTransaction([STORE_OPERATIONS, STORE_METADATA, STORE_RESTORED], 'readwrite', async (request, setResult) => {
                 const at = nowIso();
                 const rows = await request(STORE_OPERATIONS, s => s.getAll());
+                const leaving = (Array.isArray(rows) ? rows : []).filter(row => row &&
+                    row.status !== STATUS_ACKNOWLEDGED && row.status !== STATUS_SYNCING);
+                const needed = prerequisitesOf(leaving);
                 let held = 0;
-                for (const row of (Array.isArray(rows) ? rows : [])) {
-                    if (!row || row.status === STATUS_ACKNOWLEDGED || row.status === STATUS_SYNCING) continue;
-                    if (row.operation !== 'MARK_WORK_OPENED') {
+                for (const row of leaving) {
+                    const change = row.operation !== 'MARK_WORK_OPENED';
+                    if (change || needed.has(row.op_id)) {
                         await request(STORE_RESTORED, s => s.put(Object.assign({}, row, {
                             held_for: HELD_FOR_ROLE, held_at: at,
                         })));
-                        held += 1;
                     }
+                    if (change) held += 1;
                     await request(STORE_OPERATIONS, s => s.delete(row.op_id));
                 }
                 await dropOrphanLifecycleIn(request);
                 setResult(held);
             }).then(held => { if (held) heldChanged(); return held; });
+        }
+
+        /** An open held only because a held change waits for it.
+         * @param {any} row
+         */
+        function isHeldOpen(row) {
+            return !!row && row.held_for === HELD_FOR_ROLE && row.operation === 'MARK_WORK_OPENED';
+        }
+
+        /** The op ids that these changes wait for.
+         * @param {any[]} rows
+         * @returns {Set<string>}
+         */
+        function prerequisitesOf(rows) {
+            return new Set(rows.flatMap(row => (row.operation !== 'MARK_WORK_OPENED' &&
+                Array.isArray(row.depends_on) ? row.depends_on : [])));
         }
 
         /**
@@ -2360,7 +2384,7 @@
                     } else if (change.operation === 'DELETE_WORK' && change.status !== STATUS_CONFLICT) {
                         await putWorkLifecycleIn(request, change.entity_id, WORK_LIFECYCLE_DELETE, change.op_id);
                     }
-                    sent += 1;
+                    if (change.operation !== 'MARK_WORK_OPENED') sent += 1;
                 }
                 setResult(sent);
             }).then(sent => { if (sent) heldChanged(); return sent; });
@@ -2535,13 +2559,13 @@
             });
         }
 
-        /** The operations kept for review after a restore, oldest first.
+        /** The changes kept for review, oldest first. A held open is not one.
          * @returns {Promise<PrksRestoredOperation[]>}
          */
         function listRestored() {
             return runTransaction(STORE_RESTORED, 'readonly', async (request, setResult) => {
                 const rows = await request(STORE_RESTORED, s => s.getAll());
-                setResult((Array.isArray(rows) ? rows : []).filter(Boolean).sort(function (a, b) {
+                setResult((Array.isArray(rows) ? rows : []).filter(row => row && !isHeldOpen(row)).sort(function (a, b) {
                     const sa = Number.isInteger(a.sequence) ? a.sequence : 0;
                     const sb = Number.isInteger(b.sequence) ? b.sequence : 0;
                     return sa !== sb ? sa - sb : String(a.op_id).localeCompare(String(b.op_id));
@@ -2558,7 +2582,14 @@
                 const row = await request(STORE_RESTORED, s => s.get(String(opId)));
                 if (!row) throw localStoreError('not_restored', 'That change is no longer kept.');
                 await request(STORE_RESTORED, s => s.delete(row.op_id));
-                if (row.held_for === HELD_FOR_ROLE) await failDependentsIn(request, row.op_id);
+                if (row.held_for === HELD_FOR_ROLE) {
+                    await failDependentsIn(request, row.op_id);
+                    const left = await request(STORE_RESTORED, s => s.getAll());
+                    const needed = prerequisitesOf(left);
+                    for (const open of left.filter(isHeldOpen)) {
+                        if (!needed.has(open.op_id)) await request(STORE_RESTORED, s => s.delete(open.op_id));
+                    }
+                }
                 setResult(true);
             }).then(done => { heldChanged(); return done; });
         }
