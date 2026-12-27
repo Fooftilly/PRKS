@@ -337,12 +337,13 @@ def revoke_user_sessions(tx: Transaction, user_id: str) -> int:
     return cursor.rowcount
 
 
-def device_of_session(tx: Transaction, session_id: uuid.UUID) -> SessionDevice:
+def device_of_session(tx: Transaction, session: ValidSession) -> SessionDevice:
     """The device of a session, for the session that takes its place in the same browser."""
     with enter_instance_scope(tx, InstanceScope.SESSION):
         row = tx.execute(
-            "SELECT browser, system, trusted, device_name, device_sha256 FROM prks.sessions WHERE id = %s",
-            (session_id,),
+            "SELECT browser, system, trusted, device_name, device_sha256 FROM prks.sessions "
+            "WHERE id = %s AND library_id = %s",
+            (session.session_id, session.library_id),
         ).fetchone()
     if row is None:
         return UNKNOWN_DEVICE

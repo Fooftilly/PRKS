@@ -1140,7 +1140,9 @@ def _identity_route(auth: WebAuth, request: HttpRequest) -> Optional[Outcome]:
     if factor is not None:
         return factor
     one_session = None if path == END_SESSIONS_PATH else _ONE_SESSION.fullmatch(path)
-    if one_session is not None and auth.mode is not AuthMode.LOOPBACK_OWNER:
+    if one_session is not None:
+        if auth.mode is AuthMode.LOOPBACK_OWNER:
+            return _error(404, "not_found")
         if method != "PATCH":
             return _error(405, "method_not_allowed", (("Allow", "PATCH"),))
         return _name_session(auth, request, one_session.group(1))

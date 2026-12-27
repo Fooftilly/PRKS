@@ -278,7 +278,7 @@ def _change_password(
                 return ChangeResult(ChangeOutcome.NOT_AUTHENTICATED)
             _replace(tx, account, new_hash)
             created = create_session(tx, user_id=account.user_id, library_id=session.library_id, lifetime=lifetime,
-                                     device=sessions.device_of_session(tx, session.session_id))
+                                     device=sessions.device_of_session(tx, session))
             account_notices.add(tx, account.user_id, Notice.PASSWORD_CHANGED)
             return ChangeResult(ChangeOutcome.CHANGED, session=created)
 

@@ -288,3 +288,5 @@ class AccountSessionsTests(HttpAuthTestCase):
         self.serve(self.settings(mode=AuthMode.LOOPBACK_OWNER))
         self.assertEqual(self.call("GET", LIST).status, 404)
         self.assertEqual(self.end({}, others=True).status, 404)
+        named = self.call("PATCH", f"{LIST}/{uuid.uuid4()}", body={"name": "Desk"})
+        self.assertEqual((named.status, named.body), (404, {"error": "not_found"}))

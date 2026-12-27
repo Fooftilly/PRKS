@@ -151,6 +151,12 @@ async function saveName(row: AccountSession): Promise<void> {
       nameError.value = refused.message
       focusSoon(`prks-account-session-name-${row.id}`)
     } else formError.value = refused.message
+    if (!refused.gone) return
+    await queryClient.invalidateQueries({ queryKey: prksQueryKeys.account.sessions() })
+    if (at !== opening || sessions.value.some((other) => other.id === row.id)) return
+    naming.value = null
+    const here = sessions.value.find((other) => other.current)
+    if (here) focusSoon(`prks-account-name-${here.id}`)
   } finally {
     busy.value = null
   }
