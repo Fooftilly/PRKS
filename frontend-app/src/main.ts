@@ -37,6 +37,7 @@ import { registerPrivateNotesRecoveryBridge } from './features/work/private-note
 import { registerFolderPrivateNotesRecoveryBridge } from './features/folder-detail/private-notes-recovery'
 import { registerPagePrint } from './features/print/page-print'
 import { registerUndo } from './features/undo/undo'
+import { registerWorkStatus } from './features/work/work-status'
 import { registerWorkDetailBridge } from './features/work/session'
 import { registerWorkPdfAnnotationPopupBridge } from './features/work/pdf-annotation-popup'
 import { registerPassageTitleLeave } from './features/passages/leave'
@@ -95,6 +96,7 @@ registerFolderPrivateNotesRecoveryBridge(window)
 registerWorkDetailBridge(window)
 registerPagePrint(window)
 registerUndo(window)
+registerWorkStatus(window)
 registerWorkPdfAnnotationPopupBridge(window)
 registerPassageTitleLeave(window)
 registerWorkPdfAnnotationDrawerBridge(window)

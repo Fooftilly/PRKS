@@ -6,7 +6,13 @@
             ? require('./sync-reconcile.js') : null);
     const operationOrder = op => typeof root.prksOfflineOperationOrder === 'function'
         ? root.prksOfflineOperationOrder(op) : null;
-    const unavailableKey = 'sync.tagEditor.unavailableWork';
+    const editorBase = root.prksEditorBase ||
+        (typeof module !== 'undefined' && module.exports && typeof require === 'function'
+            ? require('./editor-base.js') : null);
+    const BASE_TEXTS = {
+        loading: 'sync.tagEditor.loading', loadFailed: 'sync.tagEditor.loadFailed', unavailable: 'sync.tagEditor.unavailableWork',
+    };
+    const missingText = state => editorBase.missingText(state, BASE_TEXTS);
     function live(ctx, state) {
         return ctx && !ctx.destroyed && ctx.generation === state.generation &&
             ctx.getEntity('work') && ctx.getEntity('work').id === state.workId &&
@@ -73,7 +79,7 @@
         }
         list.querySelectorAll('[data-tag-id]').forEach(button => {
             button.disabled = !state.options || blocked(state, button.dataset.tagId);
-            if (button.disabled) button.title = root.prksI18n.t(state.options ? 'sync.tagEditor.waitingRetry' : unavailableKey);
+            if (button.disabled) button.title = state.options ? root.prksI18n.t('sync.tagEditor.waitingRetry') : missingText(state);
         });
         let status = panel.querySelector('[data-work-tag-sync]');
         if (!status) {
@@ -81,7 +87,7 @@
             status.className = 'meta-row'; status.setAttribute('aria-live', 'polite');
             list.after(status);
         }
-        status.textContent = state.error || (editable && !state.options ? root.prksI18n.t(unavailableKey) : statusText(state.operations));
+        status.textContent = state.error || (editable && !state.options ? missingText(state) : statusText(state.operations));
         for (const op of state.operations.filter(o => o.status === 'conflict')) {
             const result = op.server_result || {};
             const name = op.local_context && op.local_context.tag ? op.local_context.tag.name : root.prksI18n.t('bulk.tag');
@@ -144,7 +150,9 @@
         const input = panel.querySelector('#work-tag-search');
         if (input) {
             input.disabled = !state.options || !state.catalog;
-            input.placeholder = root.prksI18n.t(input.disabled ? 'sync.tagEditor.tagsUnavailable' : 'sync.tagEditor.search');
+            const known = !input.disabled || (state.loading && !state.loading.shown);
+            input.placeholder = root.prksI18n.t(known ? 'sync.tagEditor.search'
+                : (state.loading ? 'sync.tagEditor.loading' : 'sync.tagEditor.tagsUnavailable'));
         }
     }
     /* `op` is the acknowledged operation when there is one: its creation time
@@ -156,8 +164,8 @@
         const plan = applyWorkTagAck(ctx, ack, op, held);
         if (plan === 'superseded') return;
         if (state.options) setOptionsBase(state.options, ack.tag_id, ack.present, ack.server_revision);
-        // An ACK during a refresh cancelled its read (readVersion): read again.
-        if (state.refreshing) refreshOptions(ctx, state);
+        // An ACK during a read cancelled it (readVersion): read again.
+        if (state.refreshing || (state.loading && !state.options)) refreshOptions(ctx, state);
     }
     /* A re-read moved the Work past the options base (another device's link
      * change), so an edit made against the old base could be a no-op or the
@@ -248,13 +256,18 @@
         applyWorkTagAck(ctx, ack, op, null);
     }
     async function prepare(ctx, state, requestPolicy) {
+        const repaint = () => void paint(ctx, state).catch(() => {});
+        if (await editorBase.reading(state, repaint, () => readOptions(ctx, state, requestPolicy))) await paint(ctx, state);
+    }
+    /** True when this read settled the editor's options, or that it has none. */
+    async function readOptions(ctx, state, requestPolicy) {
         const readVersion = state.readVersion = (state.readVersion || 0) + 1;
         try {
             const [options, catalog] = await Promise.allSettled([
                 root.prksReadWorkTagOptions(state.workId, requestPolicy ? { requestPolicy } : undefined),
                 root.prksReadTagsIndex(),
             ]);
-            if (!live(ctx, state) || readVersion !== state.readVersion) return;
+            if (!live(ctx, state) || readVersion !== state.readVersion) return false;
             if (state.refreshing) {
                 const read = options.status === 'fulfilled' ? options.value : null;
                 if (!consistentOptions(ctx, state, read)) {
@@ -263,14 +276,13 @@
                     if (read && read.source === 'server' && (state.refreshTries = (state.refreshTries || 0) + 1) < 3) {
                         // Either read may be the older one, so both are read again.
                         await rereadLinks(ctx, state, readVersion);
-                        if (!live(ctx, state) || readVersion !== state.readVersion) return;
+                        if (!live(ctx, state) || readVersion !== state.readVersion) return false;
                         await (state.preparing = prepare(ctx, state, { dedupe: false }));
-                        return;
+                        return false;
                     }
                     state.catalog = catalog.status === 'fulfilled' ? catalog.value.value : null;
                     state.catalogGeneration = root.prksOfflineDomainGeneration('tags');
-                    await paint(ctx, state);
-                    return;
+                    return true;
                 }
             }
             state.refreshing = false;
@@ -278,10 +290,10 @@
             state.catalog = catalog.status === 'fulfilled' ? catalog.value.value : null;
             state.catalogGeneration = root.prksOfflineDomainGeneration('tags');
         } catch (_) {
-            if (!live(ctx, state)) return;
-            state.error = root.prksI18n.t(unavailableKey);
+            if (!live(ctx, state)) return false;
+            state.options = null;
         }
-        await paint(ctx, state);
+        return true;
     }
     /** Every unsynchronized operation, or an empty list. */
     async function vocabularyOperations() {

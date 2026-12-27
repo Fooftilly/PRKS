@@ -6,6 +6,7 @@ import unittest
 
 from tests.e2e.fixtures import PERSON_DISPLAY, seed_library
 from tests.e2e.harness import AppServer, open_app_page, require_chromium
+from tests.narrowing import require
 
 _PW = None
 _BROWSER = None
@@ -35,6 +36,7 @@ class PageStateTests(unittest.TestCase):
         server = AppServer(seed_fn=seed_fn)
         self.addCleanup(server.stop_later)
         server.start()
+        self.server = server
         page, context, _collector = open_app_page(_BROWSER, server.origin)
         self.addCleanup(context.close)
         page.wait_for_selector("#sidebar")
@@ -141,3 +143,40 @@ class PageStateTests(unittest.TestCase):
         page.reload()
         state.wait_for()
         page.wait_for_function(f"() => ({moving})() === 0")
+
+    def test_a_switch_hides_the_stop_button_on_this_device(self):
+        import psycopg
+        from playwright.sync_api import expect
+
+        page, context = self._start()
+        with psycopg.connect(require(self.server.library).fixture_conninfo) as conn:
+            conn.execute("UPDATE prks.library_memberships SET role = 'reader'")
+        page.reload()
+        page.wait_for_selector("#sidebar")
+        page.wait_for_function("() => prksOfflineRuntimeState() === 'online'")
+        self._go(page, "#/works/W-gone")
+        stop = page.locator(_STATE % "missing").get_by_role("button", name="Stop animations")
+        expect(stop).to_be_visible()
+        other = context.new_page()
+        other.goto(self.server.origin + "/#/works/W-gone")
+        other_state = other.locator(_STATE % "missing")
+        other_stop = other_state.get_by_role("button", name="Stop animations")
+        expect(other_stop).to_be_visible()
+
+        context.set_offline(True)
+        page.locator(".settings-btn").click()
+        switch = page.get_by_role("switch", name="Show “Stop animations” below moving pictures")
+        expect(switch).to_have_attribute("aria-checked", "true")
+        switch.focus()
+        page.keyboard.press("Space")
+        expect(switch).to_have_attribute("aria-checked", "false")
+        expect(stop).to_have_count(0)
+        expect(other_stop).to_have_count(0)
+        expect(page.locator("[data-prks-animations-choice='system']")).to_have_attribute("aria-pressed", "true")
+        context.set_offline(False)
+        other.reload()
+        other_state.wait_for()
+        expect(other_stop).to_have_count(0)
+        switch.click()
+        expect(stop).to_be_visible()
+        expect(other_stop).to_be_visible()

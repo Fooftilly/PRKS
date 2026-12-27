@@ -614,8 +614,7 @@ class OfflineWorkSourceTests(unittest.TestCase):
         page.wait_for_function(
             "() => { const b = document.getElementById('save-work-source-btn');"
             "        return !!b && b.disabled; }")
-        self.assertIn('not available offline',
-                      page.locator('[data-prks-role="work-source-sync"]').inner_text())
+        page.locator('[data-prks-role="work-source-sync"]', has_text='not available offline').wait_for()
 
         # And it recovers by itself once the server is reachable again -- the
         # editor is still open, so waiting for the user to navigate away and

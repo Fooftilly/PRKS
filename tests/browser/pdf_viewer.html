@@ -516,7 +516,7 @@ async function assertPassageControls(create, host) {
     const busy = await waitFor(() => captures.length && button('Reading these words'), 4000, 'busy capture');
     assert('the button is busy while the host saves', busy.disabled && busy.getAttribute('aria-busy') === 'true');
     assert('no second capture starts', button('Put in a project').disabled);
-    assert('the capture has the selected words', captures[0].selection.text.join(' ').trim().length > 0
+    assert('the capture has the selected words', captures[0].selection.text.trim().length > 0
         && captures[0].selection.pages[0].pageIndex === 0, JSON.stringify(captures[0].selection));
     captures[0].saved(false);
     await waitFor(() => button('Keep these words') && !button('Keep these words').disabled, 4000, 'refused capture');

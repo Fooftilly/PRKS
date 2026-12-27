@@ -132,10 +132,10 @@ class RouteOutcomeTests(unittest.TestCase):
         self.assertEqual(found[Outcome.UNPROTECTED], _UNPROTECTED)
         self.assertEqual(found[Outcome.KEYED], _KEYED)
 
-    def test_backup_download_restore_and_every_membership_change_need_a_step_up(self) -> None:
+    def test_backup_download_every_restore_and_every_membership_change_need_a_step_up(self) -> None:
         table = served_routes()
         self.assertEqual({f"{r.method} {r.pattern}" for r in table.routes if r.step_up}, {
-            "GET /api/backups/download", "POST /api/backups/restore",
+            "GET /api/backups/download", "POST /api/backups/restore", "POST /api/backups/bring-back",
             *(f"{r.method} {r.pattern}" for r in table.routes
               if r.pattern.startswith("/api/members") and r.method != "GET"),
         })

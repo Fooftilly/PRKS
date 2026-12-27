@@ -41,20 +41,11 @@ const fileLabel = ref<string | null>(null)
 /** Shared with the restore confirmation dialog, which ModalHost renders. */
 const restoreBusy = computed(() => restoreSession.busy)
 const restoreStatus = shallowRef<LiveText>(NO_TEXT)
-const verified = ref(false)
-const verifiedSummary = shallowRef<Record<string, unknown> | null>(null)
-const summaryRows = computed(() => (verifiedSummary.value ? backupSummaryRows(verifiedSummary.value) : []))
+const verified = computed(() => restoreSession.token !== '')
+const summaryRows = computed(() => (restoreSession.backup ? backupSummaryRows(restoreSession.backup) : []))
 
-let stagedToken = ''
-
-function setStagedToken(token: string): void {
-  stagedToken = token
-  restoreSession.staged = token !== ''
-}
 function hideVerified(): void {
-  setStagedToken('')
-  verified.value = false
-  verifiedSummary.value = null
+  restoreSession.token = ''
   restoreSession.backup = null
 }
 
@@ -110,11 +101,8 @@ async function verifyBackup(): Promise<void> {
       restoreStatus.value = () => t('settings.backup.notVerified')
       return
     }
-    setStagedToken(out.token)
-    const summary = out.summary && typeof out.summary === 'object' ? out.summary : {}
-    verifiedSummary.value = summary
-    restoreSession.backup = summary
-    verified.value = true
+    restoreSession.token = out.token
+    restoreSession.backup = out.summary && typeof out.summary === 'object' ? out.summary : {}
     const warnings = Array.isArray(out.warnings) ? out.warnings : []
     restoreStatus.value = () => warnings.length
       ? t('settings.backup.verifiedWithWarnings', { warnings: warnings.join(' ') })
@@ -128,9 +116,14 @@ async function verifyBackup(): Promise<void> {
   }
 }
 
+function openBringBack(): void {
+  if (!restoreSession.token || restoreBusy.value) return
+  window.openModal?.('prks-bring-back-modal')
+}
+
 /** The dialog starts blank on every opening and asks for the typed word. */
 function openRestoreConfirm(): void {
-  if (!stagedToken || restoreBusy.value) return
+  if (!restoreSession.token || restoreBusy.value) return
   window.openModal?.('prks-restore-confirm-modal')
 }
 
@@ -140,7 +133,7 @@ function reportRestore(message: LiveText): void {
 }
 
 async function submitRestore(): Promise<void> {
-  if (restoreSession.confirmText.trim() !== RESTORE_CONFIRM_WORD || !stagedToken || restoreBusy.value) return
+  if (restoreSession.confirmText.trim() !== RESTORE_CONFIRM_WORD || !restoreSession.token || restoreBusy.value) return
   if (typeof window.prksRestoreBackup !== 'function') {
     reportRestore(() => t('settings.backup.unavailable'))
     return
@@ -149,12 +142,12 @@ async function submitRestore(): Promise<void> {
   reportRestore(() => t('settings.backup.restoring'))
   try {
     const restore = window.prksRestoreBackup
-    const token = stagedToken
+    const token = restoreSession.token
     const out = await withStepUp(() => restore(token))
-    setStagedToken('')
+    restoreSession.token = ''
     const extra = Array.isArray(out.warnings) && out.warnings.length ? ` ${out.warnings.join(' ')}` : ''
     reportRestore(() => t('settings.backup.restored') + extra)
-    keepRestoreResult(verifiedSummary.value ?? {})
+    keepRestoreResult(restoreSession.backup ?? {})
     window.location.reload()
   } catch (error) {
     const refused = stepUpFailure(error)
@@ -175,7 +168,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   setRestoreHandler(null)
-  restoreSession.staged = false
+  restoreSession.token = ''
 })
 </script>
 
@@ -218,7 +211,11 @@ onBeforeUnmount(() => {
       <ul id="prks-backup-summary" role="list" class="prks-backup-summary">
         <li v-for="row in summaryRows" :key="row.label">{{ t('settings.backup.summaryRow', { label: row.label, value: row.value }) }}</li>
       </ul>
-      <PrksButton id="prks-backup-restore-btn" icon="history" :disabled="restoreBusy" @click="openRestoreConfirm">{{ t('settings.restore.submit') }}</PrksButton>
+      <p class="prks-settings-hint">{{ t('settings.bringBack.openHint') }}</p>
+      <div class="prks-backup-restore-row">
+        <PrksButton id="prks-backup-open-btn" icon="search" :disabled="restoreBusy" @click="openBringBack">{{ t('settings.bringBack.open') }}</PrksButton>
+        <PrksButton id="prks-backup-restore-btn" icon="history" :disabled="restoreBusy" @click="openRestoreConfirm">{{ t('settings.restore.submit') }}</PrksButton>
+      </div>
     </div>
   </section>
 </template>

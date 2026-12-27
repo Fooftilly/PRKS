@@ -16,7 +16,13 @@
     'use strict';
 
     const T = (key, params) => root.prksI18n.t(key, params);
-    const unavailable = () => T('sync.roleEditor.unavailable');
+    const editorBase = () => root.prksEditorBase ||
+        (typeof module !== 'undefined' && module.exports && typeof require === 'function'
+            ? require('./editor-base.js') : null);
+    const BASE_TEXTS = {
+        loading: 'sync.roleEditor.loading', loadFailed: 'sync.roleEditor.loadFailed', unavailable: 'sync.roleEditor.unavailable',
+    };
+    const missingText = state => editorBase().missingText(state, BASE_TEXTS);
 
     function panelOf() { return document.getElementById('panel-content'); }
 
@@ -136,7 +142,11 @@
         };
     }
 
-    async function readBase(ctx, state) {
+    function readBase(ctx, state) {
+        return editorBase().reading(state, () => void safePaint(ctx, state), () => readObserved(ctx, state));
+    }
+
+    async function readObserved(ctx, state) {
         const readVersion = state.readVersion = (state.readVersion || 0) + 1;
         try {
             /* Pending CREATE_WORK: no people-state row on the server yet.
@@ -226,12 +236,12 @@
         const linkButton = panel.querySelector('.work-link-person-btn');
         if (linkButton) {
             linkButton.disabled = !editable;
-            linkButton.title = editable ? T('sync.roleEditor.link') : unavailable();
+            linkButton.title = editable ? T('sync.roleEditor.link') : missingText(state);
         }
         const status = panel.querySelector('[data-prks-role="work-people-sync"]');
         if (status) {
             status.textContent = state.error ||
-                (editable ? statusText(state.operations) : unavailable());
+                (editable ? statusText(state.operations) : missingText(state));
         }
     }
 

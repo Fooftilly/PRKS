@@ -1190,6 +1190,35 @@ Promise.resolve()
         assert('such a search offers no Save', ids().indexOf('save-search-view') < 0);
         root.prksCloseCommandPalette();
 
+        location.hash = '#/works/W-main';
+        const focusedContext = root.prksGetFocusedTabContext;
+        const pane = {
+            generation: 3, lastResolvedRoute: { name: 'work', params: { workId: 'W-1' } },
+            getEntity: function () { return { id: 'W-1', status: 'Planned' }; },
+            isCurrent: function (generation) { return generation === pane.generation; },
+        };
+        root.prksGetFocusedTabContext = function () { return pane; };
+        root.prksOpenCommandPalette();
+        assert('an empty palette offers no status', ids().every(function (id) { return id.indexOf('set-status-') < 0; }));
+        root.prksCommandPaletteSetQuery('set status');
+        assertEq('an open file offers every status', ids().filter(function (id) { return id.indexOf('set-status-') === 0; }).length, 5);
+        root.prksLibraryReadOnly = function () { return true; };
+        root.prksCommandPaletteSetQuery('set status');
+        assert('a Reader is offered no status', ids().every(function (id) { return id.indexOf('set-status-') < 0; }));
+        delete root.prksLibraryReadOnly;
+        const statusCalls = [];
+        let place = null;
+        root.prksSetWorkStatus = function (workId, status, where) { statusCalls.push([workId, status]); place = where; return Promise.resolve(true); };
+        root.prksCommandPaletteSetQuery('set status: paused');
+        root.prksCommandPaletteActivateFromPointer(ids().indexOf('set-status-paused'), {});
+        assertEq('a status command sets the status of the file in the focused pane', JSON.stringify(statusCalls), '[["W-1","Paused"]]');
+        assert('the command is live while the pane shows the file', place.live());
+        assertEq('the command knows the status that the pane shows', place.shown()[0], 'Planned');
+        pane.generation = 4;
+        assert('the command ends when the pane shows something else', !place.live());
+        root.prksCloseCommandPalette();
+        root.prksGetFocusedTabContext = focusedContext;
+
         [['concept', '#/concepts/C-1'], ['position', '#/positions/P-1'], ['argument', '#/arguments/A-1']].forEach(function (row) {
             location.hash = row[1];
             root.prksOpenCommandPalette();
