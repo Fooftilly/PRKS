@@ -2849,6 +2849,11 @@ export interface MessageParams {
   'shortcuts.action.open': never
   'shortcuts.action.outdent': never
   'shortcuts.action.palette': never
+  'shortcuts.action.pdfBack': never
+  'shortcuts.action.pdfFirst': never
+  'shortcuts.action.pdfForward': never
+  'shortcuts.action.pdfLast': never
+  'shortcuts.action.pdfStep': never
   'shortcuts.action.plain': never
   'shortcuts.action.preview': never
   'shortcuts.action.quote': never
@@ -2871,7 +2876,10 @@ export interface MessageParams {
   'shortcuts.key.escape': never
   'shortcuts.key.home': never
   'shortcuts.key.middleClick': never
+  'shortcuts.key.pageDown': never
+  'shortcuts.key.pageUp': never
   'shortcuts.key.shift': never
+  'shortcuts.key.space': never
   'shortcuts.or': never
   'shortcuts.singleKey': never
   'shortcuts.singleKeyHint': never
