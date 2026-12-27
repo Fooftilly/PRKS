@@ -297,9 +297,10 @@ async function openFirstMatch(): Promise<void> {
 }
 
 function clearFilter(): void {
-  if (foldersActive.value) folderFilter.value = ''
+  const folders = foldersActive.value
+  if (folders) folderFilter.value = ''
   else filesFilter.value = ''
-  rootEl.value?.querySelector<HTMLInputElement>('.prks-directory-header__tools input')?.focus()
+  rootEl.value?.querySelector<HTMLInputElement>(folders ? '#prks-folder-library-search' : '#prks-folder-library-files-search')?.focus()
 }
 
 function paintBrowseMode(): void {
