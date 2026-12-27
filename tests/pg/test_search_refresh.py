@@ -121,11 +121,10 @@ class FoldingTests(SearchTestCase):
                 self.assertEqual(self.norm(raw), folded)
 
     def test_letters_whose_diacritic_is_part_of_the_letter_are_kept(self) -> None:
-        # й, ћ and ђ are letters of their own and are not folded; ё folds to
-        # е, as Russian text commonly writes it. Cyrillic is never
-        # transliterated (§16, decision 4).
-        for raw, folded in [("йод", "йод"), ("ћевап", "ћевап"), ("Ђорђе", "ђорђе"), ("ёлка", "елка"),
-                            ("Држава", "држава")]:
+        # й has no Serbian letter, so it stays and never reads as и. ё folds
+        # like е, as Russian text commonly writes it.
+        for raw, folded in [("йод", "йod"), ("ёлка", "elka"), ("ћевап", "cevap"), ("Ђорђе", "dorde"),
+                            ("Држава", "drzava"), ("Љиљана Њ. Џајић", "ljiljana nj. dzajic")]:
             with self.subTest(raw=raw):
                 self.assertEqual(self.norm(raw), folded)
 
@@ -164,7 +163,7 @@ class FoldingTests(SearchTestCase):
                     "SELECT to_tsvector('prks.prks_search', prks.search_fold(%s))"
                     " @@ to_tsquery('prks.prks_search', prks.tsquery_prefix(prks.search_fold(%s)))",
                     indexed, query))
-        self.assertFalse(self.scalar(
+        self.assertTrue(self.scalar(
             "SELECT to_tsvector('prks.prks_search', prks.search_fold('Држава'))"
             " @@ to_tsquery('prks.prks_search', prks.tsquery_prefix(prks.search_fold('drzava')))"))
 

@@ -4,10 +4,12 @@ import ParentOptionLabel from './ParentOptionLabel.vue'
 import { parentOptions, type ParentOption } from './parent-options'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
+import PrksIcon from '../../components/PrksIcon.vue'
 import { t } from '../../i18n'
 import { useDialogLifecycle, type DialogOpening } from '../../modal/dialogs'
 import { useComboboxPanel } from './combobox-panel'
 import { fieldValue, setFieldValue } from './dom'
+import { inCatalogue, useHeldChoice } from './held-choice'
 import { finishFolderCreate, type FolderDraft, type PendingAttach } from './folder-effects'
 import { folderTitleConflicts, untitledFolderTitle, type FolderTitleRow } from './folder-rules'
 import { createFolderSaveGate } from './folder-save'
@@ -33,6 +35,7 @@ const folderBusy = ref(false)
 const folderBlocked = ref(false)
 const folderLabel = computed(() => (folderBusy.value ? t('createForms.folder.creating') : t('createForms.folder.save')))
 const parentRows = ref<ParentOption<FolderTitleRow>[]>([])
+const parentId = ref('')
 const { hidden: parentHidden, open: parentOpen, show: showParent, hide: hideParent, hideNow: hideParentNow } =
   useComboboxPanel()
 
@@ -78,9 +81,27 @@ function applyChrome(): void {
   }
 }
 
+/** Shows `choice` in the Parent field. */
+function setParent(choice: { id: string; name: string; path: string }): void {
+  setFieldValue('folder-parent-id', choice.id)
+  setFieldValue('folder-parent-search', choice.name)
+  parentPath.value = choice.path
+  parentError.value = null
+  applyChrome()
+}
+
+const heldParent = useHeldChoice('folder-parent-search', {
+  read: () => {
+    const id = fieldValue('folder-parent-id').trim()
+    return id ? { id, name: fieldValue('folder-parent-search'), path: parentPath.value } : null
+  },
+  restore: setParent,
+})
+
 function renderParents(): void {
-  parentRows.value = parentOptions(folders, fieldValue('folder-parent-search'), folder =>
-    String(folder.title || t('createForms.folder.fallbackName')), { pickedId: fieldValue('folder-parent-id') },
+  const id = parentId.value = fieldValue('folder-parent-id')
+  parentRows.value = parentOptions(folders, inCatalogue(folders, id) ? '' : fieldValue('folder-parent-search'), folder =>
+    String(folder.title || t('createForms.folder.fallbackName')), { pickedId: id },
   )
   showParent()
   markComboboxRendered('folder-parent-search', nextTick())
@@ -93,7 +114,7 @@ function parentNotPicked(): boolean {
 function bindParentKeys(): void {
   bindComboboxKeys('folder-parent-search', 'folder-parent-results', {
     onOpen: renderParents,
-    onEscape: hideParentNow,
+    onEscape: closeParentList,
   })
 }
 
@@ -106,11 +127,14 @@ function onTitleInput(): void {
 function onParentFocus(): void {
   cancelBlurCollapse()
   bindParentKeys()
+  heldParent.onFocus()
   renderParents()
 }
 
 function clearParent(): void {
   cancelBlurCollapse()
+  setFieldValue('folder-parent-id', '')
+  heldParent.drop()
   setFieldValue('folder-parent-search', '')
   focusField('folder-parent-search')
   onParentInput()
@@ -139,16 +163,15 @@ function onParentBlur(): void {
     blurTimer = null
     hideParent()
   }, 200)
-  parentError.value = parentNotPicked() ? t('createForms.folder.parentNotPicked') : null
+  heldParent.onBlur(() => {
+    parentError.value = parentNotPicked() ? t('createForms.folder.parentNotPicked') : null
+  })
 }
 
 function pickParent(row: ParentOption<FolderTitleRow>): void {
-  setFieldValue('folder-parent-id', String(row.item.id || ''))
-  setFieldValue('folder-parent-search', row.name)
-  parentPath.value = row.path
-  parentError.value = null
+  setParent({ id: String(row.item.id || ''), name: row.name, path: row.path })
+  heldParent.picked()
   hideParentNow()
-  applyChrome()
 }
 
 let validationEpoch = 0
@@ -231,6 +254,7 @@ function resetFields(): void {
   parentPath.value = ''
   validationEpoch += 1
   cancelBlurCollapse()
+  heldParent.drop()
   setFieldValue('folder-title', '')
   setFieldValue('folder-description', '')
   setFieldValue('folder-parent-search', '')
@@ -244,6 +268,7 @@ function resetFields(): void {
 function closeParentList(): boolean {
   if (!parentOpen.value) return false
   cancelBlurCollapse()
+  heldParent.putBack()
   hideParentNow()
   return true
 }
@@ -356,9 +381,11 @@ onBeforeUnmount(() => {
             v-for="row in parentRows"
             :key="row.item.id"
             class="result-item"
+            :aria-current="parentId && row.item.id === parentId ? 'true' : undefined"
             @mousedown.left.prevent="pickParent(row)"
           >
             <ParentOptionLabel :name="row.name" :path="row.path" icon="folder" />
+            <PrksIcon v-if="parentId && row.item.id === parentId" class="prks-current-option" name="check" size="nav" />
           </div>
         </div>
       </div>

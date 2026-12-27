@@ -803,8 +803,18 @@
             }
             if (!sessionOwned()) return;
             if (!live(ctx, state)) return;
-            await root.prksSync.store.saveWorkMetadataFields(workId, changes, observed.fields);
+            const step = { kind: 'status', id: workId, after: changes.status };
+            /* Asked for before the write and awaited after it: the queue answers in order, and the write does not wait. */
+            const before = step.after !== undefined && root.prksValueBeforeChange
+                && root.prksValueBeforeChange(step, observed.fields.status.value);
+            step.saved = await root.prksSync.store.saveWorkMetadataFields(workId, changes, observed.fields);
             root.prksSync.changed();
+            Object.assign(step, await before);
+            if (observed.fields.status) step.revision = observed.fields.status.revision;
+            if (step.after !== undefined && root.prksShowChange) {
+                const target = root.prksWorkStatusLabel ? root.prksWorkStatusLabel(step.after) : step.after;
+                root.prksShowChange({ text: root.prksI18n.t('undo.change.status', { count: 1, target }), target, steps: [step] });
+            }
             // This session already owns the durable write. Commit its baseline
             // even if a focus switch gave another Work the shared panel while
             // IndexedDB was resolving. Never paint or update the other panel.

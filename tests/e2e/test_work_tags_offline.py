@@ -115,6 +115,21 @@ class OfflineWorkTagTests(unittest.TestCase):
         page.evaluate("() => window.dispatchEvent(new Event('online'))")
         page.wait_for_function("() => prksOfflineRuntimeState() === 'online'")
 
+    def test_undo_takes_a_removed_tag_back_on_the_open_file(self):
+        _, page, context = self.start()
+        for offline in (False, True):
+            if offline:
+                self.offline(page, context)
+            self.remove(page)
+            page.locator('[data-prks-role="change-message"]', has_text='Tag Initially Assigned removed from 1 file').wait_for()
+            page.locator('[data-prks-role="change-undo"]').click()
+            page.locator('#work-tags-list .work-tag-chip', has_text='Initially Assigned').wait_for()
+            if not offline:
+                self.pending(page, 0)
+        self.reconnect(page, context)
+        self.pending(page, 0)
+        page.locator('#work-tags-list .work-tag-chip', has_text='Initially Assigned').wait_for()
+
     def test_offline_add_remove_reload_restart_reconnect(self):
         from backend.domain.identity.library_scope import library_query
         from backend.domain.organization import links

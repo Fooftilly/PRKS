@@ -3,7 +3,7 @@ import { t } from '../../i18n'
 import { computed, nextTick, onBeforeUnmount, ref, shallowReactive, watch } from 'vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksButton from '../../components/PrksButton.vue'
-import { nameFilterKey } from '../name-filter'
+import { keyHas, nameFilterKey } from '../name-filter'
 import {
   annotationPopupEscapeYields,
   focusAfterAnnotationPopupClose,
@@ -66,7 +66,7 @@ const matches = computed(() => {
   if (!needle) return props.state.items
   return props.state.items.filter(item =>
     [item.pageLabel, item.text, item.comment, ...item.metadataLabels].some(value =>
-      nameFilterKey(value).includes(needle),
+      keyHas(nameFilterKey(value), needle),
     ),
   )
 })

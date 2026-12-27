@@ -29,7 +29,7 @@ these rows committed before it, and a later change of their inputs waits at
 step 3 and recomputes after it: a stale projection never overwrites a newer
 one, whichever writer is slower.
 
-All folding happens in SQL (``prks.search_fold``, ``prks.search_norm``), so
+All folding happens in SQL (``prks.search_fold``, ``prks.search_spellings``), so
 indexed text and query tokens use PostgreSQL's one Unicode implementation.
 """
 
@@ -100,8 +100,8 @@ _RECOMPUTE: LiteralString = "WITH src AS (" + _SOURCE + """  AND w.id = ANY(%(lo
 )
 UPDATE derived.work_search s
 SET doc = prks.work_search_doc(src.title, src.people, src.author_text, src.abstract, src.notes),
-    title_norm = prks.search_norm(src.title),
-    people_norm = prks.search_norm(src.people),
+    title_norm = prks.search_spellings(src.title),
+    people_norm = prks.search_spellings(src.people),
     text_norm = prks.work_search_text(src.title, src.author_text, src.abstract, src.notes),
     updated_at = now()
 FROM src
@@ -114,8 +114,8 @@ FROM derived.work_search s
 JOIN src ON src.id = s.work_id
 WHERE s.library_id = %(library_id)s
   AND (s.doc IS DISTINCT FROM prks.work_search_doc(src.title, src.people, src.author_text, src.abstract, src.notes)
-       OR s.title_norm IS DISTINCT FROM prks.search_norm(src.title)
-       OR s.people_norm IS DISTINCT FROM prks.search_norm(src.people)
+       OR s.title_norm IS DISTINCT FROM prks.search_spellings(src.title)
+       OR s.people_norm IS DISTINCT FROM prks.search_spellings(src.people)
        OR s.text_norm IS DISTINCT FROM prks.work_search_text(src.title, src.author_text, src.abstract, src.notes))
 ORDER BY s.work_id COLLATE "C"
 """
@@ -171,7 +171,7 @@ _INSERT_CREATED: LiteralString = """
 INSERT INTO derived.work_search (library_id, work_id, doc, title_norm, people_norm, text_norm)
 VALUES (%(library_id)s, %(work_id)s,
         prks.work_search_doc(%(title)s, '', %(author_text)s, %(abstract)s, %(notes)s),
-        prks.search_norm(%(title)s), '',
+        prks.search_spellings(%(title)s), '',
         prks.work_search_text(%(title)s, %(author_text)s, %(abstract)s, %(notes)s))
 """
 

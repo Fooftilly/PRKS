@@ -66,11 +66,15 @@
     ],
     "држава": [
       "drzava-cyr",
+      "drzava-lat",
+      "drzava-lat-notes",
       "drzava-cyr-notes"
     ],
     "drzava": [
+      "drzava-cyr",
       "drzava-lat",
-      "drzava-lat-notes"
+      "drzava-lat-notes",
+      "drzava-cyr-notes"
     ],
     "pravd": [
       "pravda"

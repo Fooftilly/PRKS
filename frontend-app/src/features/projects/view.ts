@@ -1,5 +1,5 @@
 import { projectHref } from '../../routing/route-model'
-import { nameFilterKey, nameRank } from '../name-filter'
+import { keyHas, nameFilterKey, nameMatches, nameRank } from '../name-filter'
 import { matchingExcerpt } from '../../research-index/matchingExcerpt'
 import { t } from '../../i18n'
 import { pageReference } from '../passages/model'
@@ -96,7 +96,8 @@ export function linkLabel(link: Pick<ProjectLink, 'target'>): string {
 export function matchesProjectLink(link: ProjectLink, query: string): boolean {
   const needle = nameFilterKey(query.trim())
   if (!needle) return true
-  return projectLinkFields(link).some(value => value && nameFilterKey(value).includes(needle))
+  return [linkLabel(link), link.target.passage?.work_title].some(name => name && nameMatches(name, query))
+    || projectLinkFields(link).some(value => value && keyHas(nameFilterKey(value), needle))
 }
 
 export function projectLinkFields(link: ProjectLink) {
@@ -128,7 +129,7 @@ export function projectSummaryMeta(project: ProjectSummary, query = ''): string[
   }
   if (project.open_problem_count) meta.push(t('projects.index.openProblems', { count: project.open_problem_count }))
   if (project.link_count) meta.push(t('projects.index.links', { count: project.link_count }))
-  if (query && !nameFilterKey(project.title).includes(nameFilterKey(query))) {
+  if (query && !keyHas(nameFilterKey(project.title), nameFilterKey(query))) {
     const excerpt = matchingExcerpt(project.purpose, query)
     if (excerpt) meta.unshift(excerpt)
   }
@@ -138,7 +139,7 @@ export function projectSummaryMeta(project: ProjectSummary, query = ''): string[
 export function matchesProject(project: ProjectSummary, query: string): boolean {
   const needle = query && nameFilterKey(query)
   if (!needle) return true
-  return [project.title, project.purpose].some((field) => nameFilterKey(field).includes(needle))
+  return [project.title, project.purpose].some((field) => keyHas(nameFilterKey(field), needle))
 }
 
 /** Title hits above purpose hits, in directory order within each group. */

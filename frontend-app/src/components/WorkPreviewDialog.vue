@@ -13,7 +13,7 @@ function close(): void {
 }
 
 function onKey(event: KeyboardEvent): void {
-  if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return
+  if (window.prksShortcutLetter?.(event) !== 'p' || event.metaKey || event.ctrlKey || event.altKey || event.repeat) return
   event.preventDefault()
   close()
 }
@@ -30,7 +30,7 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', close))
     :title="title"
     dialog-class="modal--work-preview"
     body-class="modal-body--scroll"
-    @keydown.p="onKey"
+    @keydown="onKey"
   >
     <WorkPreviewBody @close="close" />
   </ModalDialog>

@@ -43,9 +43,10 @@
  * `POST /api/account/setup/passkey` gives registration options and the
  * browser creates one (`navigator.credentials.create`); `POST
  * /api/account/setup` spends the code with it. The dialog then shows the
- * recovery codes once, and returns to sign-in. First-run setup hands the
- * owner's code over in `sessionStorage` (`prks-setup-code`), so the code
- * form opens filled in. The tab keeps it until a spend ends it. From the
+ * recovery codes once, and returns to sign-in. First-run setup spends the
+ * owner's code itself (`prksCreateOwnerPasskey`). It also hands the code over
+ * in `sessionStorage` (`prks-setup-code`), so when the setup page closes
+ * before that, the code form opens here filled in, with text for the owner. The tab keeps it until a spend ends it. From the
  * moment its spend is sent until an answer settles it, `prks-setup-lost`
  * keeps the passkey that spend made, so a reload returns to the sign-in form. Only one form is in
  * the dialog at a time.
@@ -278,6 +279,25 @@
     }
 
     /**
+     * `setPasswordWithCode` that also keeps the code handed over by first-run setup in step:
+     * a spend that ended the code forgets it, and a spend without an answer is kept with it.
+     */
+    function spendCode(fetchImpl, win, code, password) {
+        const sent = String(code || '').trim();
+        let spendSent = false;
+        // Kept before the spend is sent: a reload while it commits must not offer the code as unused.
+        function recordSpend(passkeyId) {
+            spendSent = true;
+            rememberLostSpend(win, { code: sent, passkeyId: passkeyId });
+        }
+        return setPasswordWithCode(fetchImpl, sent, password, win, recordSpend).then(function (result) {
+            if (result.ok || result.error === 'setup_code_invalid') forgetHandoff(win, sent);
+            else if (spendSent && result.error !== 'result_lost') forgetLostSpend(win, sent);
+            return result;
+        });
+    }
+
+    /**
      * The second step: the passkey answer, or a recovery code. Resolves like
      * `postJson`, with `passkeyId` for a passkey answer.
      */
@@ -400,7 +420,12 @@
     }
 
     function copyRecoveryCodes(codes) {
-        return Promise.resolve().then(function () { return root.prksCopyTextToClipboard(codes.join('\n')); });
+        return Promise.resolve().then(function () {
+            const text = codes.join('\n');
+            // The setup page loads no ui.js. Codes exist only where passkeys work, so the Clipboard API does too.
+            if (typeof root.prksCopyTextToClipboard === 'function') return root.prksCopyTextToClipboard(text);
+            return root.navigator.clipboard.writeText(text);
+        });
     }
 
     function downloadRecoveryCodes(codes, login) {
@@ -572,21 +597,24 @@
         form.appendChild(actions);
         body.appendChild(form);
 
+        // Only the owner of a new PRKS has a handed-over code.
+        const handedOver = readHandoff(doc.defaultView);
         const codeForm = element(doc, 'form', { id: DIALOG_ID + '-code-form', class: 'prks-stack', novalidate: '' });
-        codeForm.appendChild(element(doc, 'p', { class: 'prks-field__help' }, T('signIn.codeHint')));
+        codeForm.appendChild(element(doc, 'p', { class: 'prks-field__help' }, T(handedOver ? 'signIn.ownerHint' : 'signIn.codeHint')));
         const codeErrorId = DIALOG_ID + '-code-error';
         const code = field(DIALOG_ID + '-code', T('signIn.code'), 'text', 'one-time-code', codeForm, codeErrorId);
         code.setAttribute('autocapitalize', 'none');
-        const newPassword = field(DIALOG_ID + '-new-password', T('signIn.newPassword'), 'password', 'new-password',
+        const newPassword = field(DIALOG_ID + '-new-password', T(handedOver ? 'signIn.ownerPassword' : 'signIn.newPassword'), 'password', 'new-password',
             codeForm, codeErrorId);
-        codeForm.appendChild(element(doc, 'p', { class: 'prks-field__help' }, T('account.password.help')));
-        const again = field(DIALOG_ID + '-new-again', T('signIn.newPasswordAgain'), 'password', 'new-password',
+        if (!handedOver) codeForm.appendChild(element(doc, 'p', { class: 'prks-field__help' }, T('account.password.help')));
+        const again = field(DIALOG_ID + '-new-again', T(handedOver ? 'signIn.ownerPasswordAgain' : 'signIn.newPasswordAgain'), 'password', 'new-password',
             codeForm, codeErrorId);
         const codeError = element(doc, 'p', { id: codeErrorId, class: 'prks-field__error', role: 'alert', 'aria-live': 'polite' });
         codeError.hidden = true;
         codeForm.appendChild(codeError);
         const codeActions = element(doc, 'div', { class: 'prks-form-actions' });
-        const codeButton = element(doc, 'button', { type: 'submit', class: 'prks-btn prks-btn--primary' }, T('signIn.finishSetup'));
+        const codeButton = element(doc, 'button', { type: 'submit', class: 'prks-btn prks-btn--primary' },
+            T(handedOver ? 'signIn.ownerSubmit' : 'signIn.finishSetup'));
         const back = element(doc, 'button', { id: DIALOG_ID + '-back', type: 'button', class: 'prks-btn prks-btn--ghost' },
             T('signIn.back'));
         codeActions.appendChild(codeButton);
@@ -930,17 +958,9 @@
             setBusy(true, codeButton, T('signIn.finishingSetup'));
             showCodeError('');
             const sent = code.value.trim();
-            let spendSent = false;
-            // Kept before the spend is sent: a reload while it commits must not offer the code as unused.
-            function recordSpend(passkeyId) {
-                spendSent = true;
-                rememberLostSpend(win, { code: sent, passkeyId: passkeyId });
-            }
-            return setPasswordWithCode(coordinatedFetch, sent, newPassword.value, win, recordSpend).then(function (result) {
+            return spendCode(coordinatedFetch, win, sent, newPassword.value).then(function (result) {
                 setPending(false);
                 setBusy(false, codeButton);
-                if (result.ok || result.error === 'setup_code_invalid') forgetHandoff(win, sent);
-                else if (spendSent && result.error !== 'result_lost') forgetLostSpend(win, sent);
                 if (result.error === 'result_lost') {
                     heldCode = sent;
                     lostSpend = { code: sent, passkeyId: result.passkeyId };
@@ -1021,7 +1041,6 @@
             void submit();
         });
 
-        const handedOver = readHandoff(win);
         lostSpend = handedOver ? readLostSpend(win, handedOver) : null;
         if (lostSpend) {
             heldCode = lostSpend.code;
@@ -1126,6 +1145,10 @@
     // Settings (Vue) proves and adds passkeys with the same WebAuthn JSON codec, and saves the same recovery codes.
     root.prksGetPasskey = function (options, signal) { return getPasskey(root, options, signal); };
     root.prksCreatePasskey = function (options) { return createPasskey(root, options); };
+    /** First-run setup adds the owner's passkey with the password still in the page (features/setup). */
+    root.prksCreateOwnerPasskey = function (fetchImpl, code, password) {
+        return spendCode(fetchImpl, root, code, password);
+    };
     root.prksPasskeyFailure = webAuthnFailure;
     root.prksCopyRecoveryCodes = copyRecoveryCodes;
     root.prksDownloadRecoveryCodes = downloadRecoveryCodes;

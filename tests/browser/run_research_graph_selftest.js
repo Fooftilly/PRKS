@@ -407,6 +407,7 @@ assertEq(rows, 'find culture id', hits[0].id, 'concept:C-1');
 assertEq(rows, 'find ignores accents', g.findNodesByLabel({ nodes: [{ label: 'Čulno iskustvo' }] }, 'culno').length, 1);
 assertEq(rows, 'find lists the name spelled as typed first',
     g.findNodesByLabel({ nodes: [{ label: 'Skola' }, { label: 'Škola' }] }, 'škola')[0].label, 'Škola');
+assertEq(rows, 'find takes the words in any order', g.findNodesByLabel({ nodes: [{ label: 'Ђорђе Balašević' }] }, 'Balašević, Djordje').length, 1);
 const none = g.findNodesByLabel(fixture, 'zzzz-no-match');
 assertEq(rows, 'find no match', none.length, 0);
 

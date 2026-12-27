@@ -189,6 +189,9 @@ class SearchSavedViewsRouteSurfaceTests(unittest.TestCase):
         expect(main.locator(".saved-view-detail .prks-scope-line").first).to_contain_text("result")
         main.get_by_role("link", name="Open as Search").click()
         expect(main.locator("[data-search-source-view] a")).to_have_text("Relations")
+        for scheme, colour in (("light", "rgb(77, 76, 205)"), ("dark", "rgb(165, 180, 252)")):
+            page.emulate_media(color_scheme=scheme)
+            expect(main.locator("[data-search-source-view] a")).to_have_css("color", colour)
         expect(main.get_by_role("button", name="Save as new view")).to_be_visible()
         expect(update).to_have_count(0)
 

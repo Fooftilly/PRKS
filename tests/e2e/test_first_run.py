@@ -1,10 +1,10 @@
 """First-run setup in the browser (#612), end to end.
 
 The server starts on a migrated database with no instance, so it serves the
-setup page instead of the Library. The browser walks the three steps with a
-token issued as ``prks_app.py admin bootstrap issue-token`` would, lands in
-the sign-in page with the owner's one-time code filled in. The owner adds a
-passkey with it (a Chromium virtual authenticator), signs in with the
+setup page instead of the Library. The browser walks the steps with a
+token issued as ``prks_app.py admin bootstrap issue-token`` would, adds the
+owner's passkey (a Chromium virtual authenticator) without asking for the
+password again and shows the recovery codes. The owner signs in with the
 password and the passkey, and then:
 
 - a reload, a restart and a second tab never show setup again;
@@ -98,7 +98,7 @@ class FirstRunSetupTests(unittest.TestCase):
         page.fill("#prks-setup-library", LIBRARY_NAME)
         page.get_by_role("button", name="Continue").click()
         page.get_by_role("heading", name="Review").wait_for()
-        page.get_by_role("button", name="Finish setup").click()
+        page.get_by_role("button", name="Create Library").click()
 
     def test_a_lost_enrollment_answer_then_a_passkey_sign_in_retires_the_handed_over_code(self):
         page = self.new_page(self.new_context())
@@ -106,17 +106,16 @@ class FirstRunSetupTests(unittest.TestCase):
         page.goto(self.server.origin + "/", wait_until="domcontentloaded")
         page.locator("#prks-setup-heading").wait_for()
         self.finish_setup(page)
-        page.locator("#prks-sign-in-code-form").wait_for(timeout=30000)
-        handed = page.input_value("#prks-sign-in-code")
+        page.locator("#prks-setup-create-passkey").wait_for(timeout=30000)
+        handed = page.evaluate("() => sessionStorage.getItem('prks-setup-code')")
+        self.assertTrue(handed)
 
         def cut_off(route):
             answer = route.fetch()
             route.fulfill(status=answer.status, headers=answer.headers, body=answer.text()[:40])
 
         page.route("**/api/account/setup", cut_off)
-        page.fill("#prks-sign-in-new-password", OWNER_PASSWORD)
-        page.fill("#prks-sign-in-new-again", OWNER_PASSWORD)
-        page.click("#prks-sign-in-code-form button[type=submit]")
+        page.click("#prks-setup-create-passkey")
         notice = page.locator("#prks-sign-in-notice")
         notice.wait_for(state="visible")
         self.assertTrue(notice.inner_text().startswith("PRKS may have finished the setup"))
@@ -157,8 +156,9 @@ class FirstRunSetupTests(unittest.TestCase):
         page.goto(self.server.origin + "/", wait_until="domcontentloaded")
         page.locator("#prks-setup-heading").wait_for()
         self.finish_setup(page)
-        page.locator("#prks-sign-in-code-form").wait_for(timeout=30000)
-        handed = page.input_value("#prks-sign-in-code")
+        page.locator("#prks-setup-create-passkey").wait_for(timeout=30000)
+        handed = page.evaluate("() => sessionStorage.getItem('prks-setup-code')")
+        self.assertTrue(handed)
         committed = []
 
         def hold(route):
@@ -167,9 +167,7 @@ class FirstRunSetupTests(unittest.TestCase):
             page.evaluate("() => { window.__prksSpendHeld = true; }")
 
         page.route("**/api/account/setup", hold)
-        page.fill("#prks-sign-in-new-password", OWNER_PASSWORD)
-        page.fill("#prks-sign-in-new-again", OWNER_PASSWORD)
-        page.click("#prks-sign-in-code-form button[type=submit]")
+        page.click("#prks-setup-create-passkey")
         page.wait_for_function("() => window.__prksSpendHeld === true")
         self.assertEqual(committed, [200])
         # With the answer still out, the tab already holds the spend and the passkey it sent.
@@ -191,8 +189,9 @@ class FirstRunSetupTests(unittest.TestCase):
         page.goto(self.server.origin + "/", wait_until="domcontentloaded")
         page.locator("#prks-setup-heading").wait_for()
         self.finish_setup(page)
-        page.locator("#prks-sign-in-code-form").wait_for(timeout=30000)
-        handed = page.input_value("#prks-sign-in-code")
+        page.locator("#prks-setup-create-passkey").wait_for(timeout=30000)
+        handed = page.evaluate("() => sessionStorage.getItem('prks-setup-code')")
+        self.assertTrue(handed)
         committed = []
 
         def fail_after_commit(route):
@@ -200,9 +199,7 @@ class FirstRunSetupTests(unittest.TestCase):
             route.fulfill(status=500, content_type="application/json", body='{"error": "internal_error"}')
 
         page.route("**/api/account/setup", fail_after_commit)
-        page.fill("#prks-sign-in-new-password", OWNER_PASSWORD)
-        page.fill("#prks-sign-in-new-again", OWNER_PASSWORD)
-        page.click("#prks-sign-in-code-form button[type=submit]")
+        page.click("#prks-setup-create-passkey")
         self.assert_lost_spend_notice(page)
         self.assertEqual(committed, [200])
         page.unroute("**/api/account/setup")
@@ -218,12 +215,11 @@ class FirstRunSetupTests(unittest.TestCase):
         page.goto(self.server.origin + "/", wait_until="domcontentloaded")
         page.locator("#prks-setup-heading").wait_for()
         self.finish_setup(page)
-        page.locator("#prks-sign-in-code-form").wait_for(timeout=30000)
-        page.fill("#prks-sign-in-new-password", OWNER_PASSWORD)
-        page.fill("#prks-sign-in-new-again", OWNER_PASSWORD)
-        page.click("#prks-sign-in-code-form button[type=submit]")
-        page.locator("#prks-sign-in-recovery-code-list li").first.wait_for()
-        page.click("#prks-sign-in-recovery-codes-done")
+        page.locator("#prks-setup-create-passkey").wait_for(timeout=30000)
+        page.click("#prks-setup-create-passkey")
+        page.locator("#prks-setup-recovery-code-list li").first.wait_for()
+        page.click("#prks-setup-recovery-codes-done")
+        page.locator("#prks-sign-in-login").wait_for()
         answered = []
 
         def cut_off(route):
@@ -267,10 +263,69 @@ class FirstRunSetupTests(unittest.TestCase):
 
         self.finish_setup(page)
 
-        # Setup hands the owner's code to the sign-in page. The code adds the
-        # first passkey; the owner keeps the password chosen during setup.
-        page.locator("#prks-sign-in-code-form").wait_for(timeout=30000)
+        # The page still holds the password, so the passkey step does not ask for it.
+        create = page.locator("#prks-setup-create-passkey")
+        create.wait_for(timeout=30000)
+        self.assertEqual(page.locator("input[type=password]").count(), 0)
+        self.assertEqual(page.locator("[aria-current=step]").inner_text(), "Passkey")
         self.assertEqual(self.setup_state(context), "ready")
+        # A cancelled browser prompt keeps the step open.
+        page.evaluate("""() => {
+            const create = navigator.credentials.create.bind(navigator.credentials);
+            navigator.credentials.create = async () => {
+                navigator.credentials.create = create;
+                throw new DOMException('cancelled', 'NotAllowedError');
+            };
+        }""")
+        create.click()
+        page.locator(".prks-setup [role=alert], .prks-setup [role=status]", has_text="No passkey was created").wait_for()
+        create.click()
+        page.locator("#prks-setup-recovery-code-list li").first.wait_for()
+        self.assertEqual(page.locator("[aria-current=step]").inner_text(), "Recovery codes")
+        codes = page.locator("#prks-setup-recovery-code-list li").all_inner_texts()
+        assert_recovery_codes_can_be_saved(self, page, "prks-setup-recovery-codes", codes, OWNER_LOGIN)
+        self.assertIsNone(page.evaluate("() => sessionStorage.getItem('prks-setup-code')"))
+        page.click("#prks-setup-recovery-codes-done")
+        page.locator("#prks-sign-in-login").wait_for()
+        self.assertNotIn(codes[0], page.content())
+        self.sign_in(page)
+        page.reload(wait_until="domcontentloaded")
+        page.wait_for_selector(".prks-folder-library")
+
+        # A second tab of the same browser goes straight to the Library.
+        self.open_library(self.new_page(context))
+
+        # A restart serves the Library, not setup; the session survives it.
+        self.server._release_process()
+        self.server.start()
+        self.assertEqual(self.setup_state(context), "ready")
+        self.open_library(self.new_page(context))
+
+        # A new browser is a new device: it signs in, it never sees setup.
+        # The owner's passkey is synced to it, as a platform passkey would be.
+        passkey, = virtual_credentials(authenticator)
+        other = self.new_context()
+        page = self.new_page(other)
+        add_virtual_authenticator(page, passkey)
+        page.goto(self.server.origin + "/", wait_until="domcontentloaded")
+        page.wait_for_selector("#prks-sign-in")
+        self.assertEqual(page.locator("#prks-setup-heading").count(), 0)
+        self.sign_in(page)
+        self.open_library(self.new_page(other))
+
+    def test_a_reload_before_the_passkey_finishes_setup_on_the_sign_in_page(self):
+        page = self.new_page(self.new_context())
+        add_virtual_authenticator(page)
+        page.goto(self.server.origin + "/", wait_until="domcontentloaded")
+        page.locator("#prks-setup-heading").wait_for()
+        self.finish_setup(page)
+        page.locator("#prks-setup-create-passkey").wait_for(timeout=30000)
+        page.reload(wait_until="domcontentloaded")
+        form = page.locator("#prks-sign-in-code-form")
+        form.wait_for()
+        # The text is for the owner, who has a password already.
+        self.assertIn("the password you chose during setup", form.inner_text())
+        self.assertNotIn("New password", form.inner_text())
         handed = page.input_value("#prks-sign-in-code")
         self.assertTrue(handed)
         # A refused other code and a reload before the spend keep the handed-over code in this tab.
@@ -300,29 +355,6 @@ class FirstRunSetupTests(unittest.TestCase):
         page.click("#prks-sign-in-recovery-codes-done")
         self.assertNotIn(codes[0], page.content())
         self.sign_in(page)
-        page.reload(wait_until="domcontentloaded")
-        page.wait_for_selector(".prks-folder-library")
-
-        # A second tab of the same browser goes straight to the Library.
-        self.open_library(self.new_page(context))
-
-        # A restart serves the Library, not setup; the session survives it.
-        self.server._release_process()
-        self.server.start()
-        self.assertEqual(self.setup_state(context), "ready")
-        self.open_library(self.new_page(context))
-
-        # A new browser is a new device: it signs in, it never sees setup.
-        # The owner's passkey is synced to it, as a platform passkey would be.
-        passkey, = virtual_credentials(authenticator)
-        other = self.new_context()
-        page = self.new_page(other)
-        add_virtual_authenticator(page, passkey)
-        page.goto(self.server.origin + "/", wait_until="domcontentloaded")
-        page.wait_for_selector("#prks-sign-in")
-        self.assertEqual(page.locator("#prks-setup-heading").count(), 0)
-        self.sign_in(page)
-        self.open_library(self.new_page(other))
 
 
 class ChooseFolderSetupTests(unittest.TestCase):
@@ -379,8 +411,8 @@ class ChooseFolderSetupTests(unittest.TestCase):
         page.fill("#prks-setup-library", LIBRARY_NAME)
         page.get_by_role("button", name="Continue").click()
         page.get_by_role("heading", name="Review").wait_for()
-        page.get_by_role("button", name="Finish setup").click()
-        page.locator("#prks-sign-in-code-form").wait_for(timeout=30000)
+        page.get_by_role("button", name="Create Library").click()
+        page.locator("#prks-setup-create-passkey").wait_for(timeout=30000)
 
         # Setup claimed the chosen folder, so it can no longer change.
         self.assertEqual(self.setup_status(context), {"state": "ready", "storage": "fixed"})
