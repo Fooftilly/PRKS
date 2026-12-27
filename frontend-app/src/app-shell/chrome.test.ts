@@ -362,7 +362,7 @@ describe('app chrome presentation', () => {
     await pressOn(chevron, 'ArrowDown')
     const menu = createMenu()
     expect(menu?.getAttribute('role')).toBe('menu')
-    expect(menu?.querySelectorAll('[role="menuitem"]')).toHaveLength(6)
+    expect(menu?.querySelectorAll('[role="menuitem"]')).toHaveLength(10)
     expect(chevron.getAttribute('aria-expanded')).toBe('true')
     expect(chevron.getAttribute('aria-controls')).toBe('prks-create-menu')
     expect(menu?.getAttribute('aria-labelledby')).toBe('prks-ribbon-new-more')
@@ -397,6 +397,7 @@ describe('app chrome presentation', () => {
 
   it.each([
     ['new-folder', 'folder-modal'],
+    ['new-playlist', 'playlist-modal'],
     ['new-person', 'person-modal'],
     ['new-group', 'group-modal'],
   ])('opens the form of %s from the create menu', async (id, modal) => {
@@ -405,6 +406,49 @@ describe('app chrome presentation', () => {
     await pressOn(document.getElementById('prks-ribbon-new-more')!, 'ArrowDown')
     await pressOn(document.querySelector(`[data-create-id="${id}"]`), 'Enter')
     expect(open.mock.calls).toEqual([[modal]])
+  })
+
+  it.each([
+    ['new-concept', '#/concepts/N-1'],
+    ['new-position', '#/positions/N-1'],
+    ['new-argument', '#/arguments/N-1'],
+    ['new-project', '#/projects/N-1'],
+  ])('creates the record of %s in front of an open Work', async (id, hash) => {
+    const page = { generation: 1, lastResolvedRoute: { name: 'work' } }
+    const navigate = vi.fn()
+    const asked: (string | undefined)[] = []
+    const write = vi.spyOn(projectRecords, 'projectWrite').mockResolvedValue({ entity_id: 'N-1' })
+    vi.stubGlobal('prksGetFocusedTabContext', () => page)
+    vi.stubGlobal('prksNavigate', navigate)
+    vi.stubGlobal('prksPromptTextDialog', async (options: { requiredField?: string }) => {
+      asked.push(options.requiredField)
+      return 'Alienation'
+    })
+    vi.stubGlobal('prksCreateConceptFlow', async (_name: undefined, owner: { open: (hash: string) => void }) => owner.open(hash))
+    vi.stubGlobal('createPosition', async () => ({ id: 'N-1' }))
+    vi.stubGlobal('createArgument', async () => ({ id: 'N-1' }))
+    onTestFinished(() => { write.mockRestore(); vi.unstubAllGlobals() })
+    const choose = async () => {
+      await pressOn(document.getElementById('prks-ribbon-new-more')!, 'ArrowDown')
+      await pressOn(document.querySelector(`[data-create-id="${id}"]`), 'Enter')
+      await flushPromises()
+    }
+    await choose()
+    expect(navigate.mock.calls).toEqual([[hash, { target: 'new-tab', activate: true }]])
+    page.lastResolvedRoute.name = 'folders'
+    await choose()
+    expect(navigate.mock.calls[1]).toEqual([hash])
+    if (id !== 'new-concept') expect(asked).toEqual(Array(2).fill(id === 'new-project' ? 'Title' : 'Name'))
+  })
+
+  it('does not take the place of an open question', async () => {
+    const ask = vi.fn()
+    vi.stubGlobal('prksIsModalConfirmOpen', () => true)
+    vi.stubGlobal('prksPromptTextDialog', ask)
+    onTestFinished(() => { vi.unstubAllGlobals() })
+    await pressOn(document.getElementById('prks-ribbon-new-more')!, 'ArrowDown')
+    await pressOn(document.querySelector('[data-create-id="new-position"]'), 'Enter')
+    expect(ask).not.toHaveBeenCalled()
   })
 
   it('reports the bottom Create button expanded only while it owns the menu', async () => {

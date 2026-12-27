@@ -64,7 +64,7 @@ describe('Folder Library route bridge', () => {
     }
   })
 
-  it('opens New File from the empty state and New folder from the toolbar', () => {
+  it('opens New File from the empty state and New Folder from the toolbar', () => {
     stubFolderLibraryWindow()
     const openFile = vi.fn()
     vi.stubGlobal('openModal', openFile)
@@ -74,7 +74,7 @@ describe('Folder Library route bridge', () => {
     presentFolderLibrary({ owner: owner(), host: el, folders: [], generation: 1 })
     const toolbar = el.querySelector('.prks-folder-library__folders-toolbar')
     const newFolder = toolbar?.querySelector<HTMLButtonElement>('.prks-folder-library__toolbar-actions button')
-    expect(newFolder?.textContent?.trim()).toBe('New folder')
+    expect(newFolder?.textContent?.trim()).toBe('New Folder')
     newFolder?.click()
     expect(openFolder).toHaveBeenCalledWith('', newFolder)
     const emptyState = el.querySelector('.prks-folder-tree__empty-state')

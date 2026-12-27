@@ -38,7 +38,7 @@ function owns(owner: ProjectIntentOwner | null | undefined, generation: number, 
 export async function promptProject(still: () => boolean, navigate: (hash: string) => void): Promise<void> {
   const title = await window.prksPromptTextDialog?.({
     title: t('projects.index.new'),
-    message: t('projects.index.titlePrompt'),
+    requiredField: t('common.field.title'),
     okLabel: t('projects.index.create'),
   })
   if (!title?.trim() || !still()) return

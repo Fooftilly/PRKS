@@ -33,16 +33,16 @@ const savedViewTitle = computed(() => savedViewRef.value?.title ?? '')
   >
     <NewFileForm />
   </ModalDialog>
-  <ModalDialog id="folder-modal" dialog-class="modal--create-record" title-icon="folder" :title="t('createForms.title.newFolder')">
+  <ModalDialog id="folder-modal" dialog-class="modal--create-record" title-icon="folder" :title="t('createForms.title.newFolder')" with-footer>
     <FolderCreateForm />
   </ModalDialog>
-  <ModalDialog id="playlist-modal" dialog-class="modal--create-record" title-icon="list-video" :title="t('createForms.title.newPlaylist')">
+  <ModalDialog id="playlist-modal" dialog-class="modal--create-record" title-icon="list-video" :title="t('createForms.title.newPlaylist')" with-footer>
     <PlaylistCreateForm />
   </ModalDialog>
-  <ModalDialog id="saved-view-modal" :title="savedViewTitle">
+  <ModalDialog id="saved-view-modal" :title="savedViewTitle" with-footer>
     <SavedViewForm ref="savedViewRef" />
   </ModalDialog>
-  <ModalDialog id="group-modal" dialog-class="modal--create-record" title-icon="users" :title="t('createForms.title.newGroup')">
+  <ModalDialog id="group-modal" dialog-class="modal--create-record" title-icon="users" :title="t('createForms.title.newGroup')" with-footer>
     <GroupCreateForm />
   </ModalDialog>
   <ModalDialog

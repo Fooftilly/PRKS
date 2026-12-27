@@ -21,6 +21,14 @@ export interface CitationExportResult {
   readonly missing: number
 }
 
+/** A selected Work whose citation lacks a detail that every style prints. */
+export interface IncompleteCitation {
+  readonly id: string
+  /** Empty when the title itself is missing. */
+  readonly title: string
+  readonly missing: readonly ('author' | 'year' | 'title')[]
+}
+
 export class CitationExportError extends Error {
   override name = 'CitationExportError'
 }
@@ -82,6 +90,19 @@ async function explained<T>(read: () => Promise<T>): Promise<T> {
     }
     throw error
   }
+}
+
+/** The Works whose citations have no author (or editor or translator), year or title. */
+export async function incompleteCitations(workIds: readonly string[]): Promise<IncompleteCitation[]> {
+  const { items } = await fetchCslItems(workIds)
+  return items.flatMap((item) => {
+    const missing = [
+      item.author || item.editor || item.translator ? null : 'author' as const,
+      item.issued ? null : 'year' as const,
+      item.title ? null : 'title' as const,
+    ].filter((field) => field !== null)
+    return missing.length ? [{ id: item.id, title: item.title ?? '', missing }] : []
+  })
 }
 
 /** Copy or download the Works' citations; formatted copies use the Library's default style. */

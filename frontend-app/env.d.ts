@@ -8,6 +8,8 @@ interface TagsMutationOutcome {
 interface PrksPromptTextOptions {
   title: string
   message?: string
+  /** See `ModalPromptOptions`. */
+  requiredField?: string
   defaultValue?: string
   multiline?: boolean
   /** See `ModalPromptOptions`. */
@@ -30,6 +32,8 @@ interface PrksNavigateOptions {
   replace?: boolean
   tabId?: string
   target?: string
+  /** With `target: 'new-tab'`: the new tab comes to the front. */
+  activate?: boolean
 }
 
 /**
@@ -322,7 +326,7 @@ interface PrksClassicGlobals {
   personLifespanDisplay?: (person: { birth_date?: string; death_date?: string }) => string
   safeHttpUrl?: (url: string) => string | null
   openPersonProfileEdit?: () => void
-  closePersonProfileEdit?: () => Promise<void>
+  closePersonProfileEdit?: () => void
   prksRefreshPersonDetailMain?: (ctx: unknown) => void
   prksBindPersonProfileDraft?: (
     ctx: unknown,
@@ -520,6 +524,8 @@ interface PrksClassicGlobals {
       tabId?: string
       generation?: number
       isCurrent?: (generation: number) => boolean
+      /** Shows the record in place of the pane of `tabId`. */
+      open?: (hash: string) => void
     },
   ) => Promise<unknown>
   prksResearchMarkdownHtml?: (text: string) => string
@@ -992,8 +998,8 @@ interface PrksVueGlobals {
   prksSyncPageLeave?: (key: string, dirty: boolean, stillDirty: () => boolean) => void
   prksReleasePageLeave?: (key: string) => void
   prksReleasePageLeaveTab?: (tabId: string) => void
-  /** The Playlist edit form's leave answer (`src/features/playlists/leave.ts`), asked by the right-panel Done. */
-  prksAssessPlaylistEditLeave?: (ctx: unknown) => Promise<import('./src/lifecycle/tab-leave').LeaveAssessResult>
+  /** Done of a Playlist with unsaved fields (`src/features/playlists/leave.ts`): saves them and answers true. */
+  prksSavePlaylistEditForm?: (ctx: unknown) => boolean
   prksVueSyncWorkMetadataLeaveGuard?: (ctx: import('./src/features/work/metadata-session').WorkMetadataOwner | null | undefined) => void
 }
 

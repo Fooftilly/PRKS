@@ -1,8 +1,10 @@
 import '../../../../frontend/js/research-links.js'
+import { flushPromises } from '@vue/test-utils'
+import { argumentCreateFailure, createArgumentEntry } from './create'
 import { assessDetailEditLeave } from '../detail-edit-leave'
 import { pageLeaveGuard } from '../../lifecycle/page-leave-guard'
 import { nextTick } from 'vue'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { dismissRouteSurface, readRouteSurface } from '../../route-surface/lifecycle'
 import {
   ARGUMENTS_RETAIN_SURFACE_KEY,
@@ -520,6 +522,35 @@ describe('Arguments route bridge', () => {
     expect(argumentBtn?.textContent?.trim()).toBe('Argument')
     expect(argumentBtn?.getAttribute('aria-label')).toBe('New Argument')
     expect(stanceBtn?.disabled).toBe(false)
+  })
+
+  it('opens a new Argument in its form with the caret in Main text, once', async () => {
+    paintHelpers()
+    window.prksPrepareArgumentEdit = vi.fn(async () => ({ argument_id: 'A1' }))
+    window.prksTabContextOwnsEntityRoute = () => true
+    const navigate = vi.fn()
+    onTestFinished(() => { delete window.createArgument })
+    const create = async (id: string) => {
+      window.createArgument = async () => ({ id })
+      await createArgumentEntry({
+        kind: 'argument', title: 'New Argument', failure: argumentCreateFailure('argument'), tabId: 't', current: () => true, open: navigate,
+      })
+    }
+    window.prksPromptTextDialog = vi.fn(async () => 'Base')
+    await create('A1')
+    expect(navigate).toHaveBeenCalledWith('#/arguments/A1')
+    const el = host()
+    presentBaseDetail(el, owner('new'))
+    await vi.waitFor(() => expect(document.activeElement?.id).toBe('prks-arg-text'))
+    el.querySelector<HTMLButtonElement>('#prks-arg-cancel')!.click()
+    await nextTick()
+    expect(el.querySelector('#prks-arg-text')).toBeNull()
+    presentBaseDetail(host(), owner('later'))
+    await create('A2')
+    presentBaseDetail(host(), owner('other'))
+    presentBaseDetail(host(), owner('last'))
+    await flushPromises()
+    expect(document.querySelector('#prks-arg-text')).toBeNull()
   })
 
   it('protects a changed Argument in its pane, including across a retained refresh', async () => {

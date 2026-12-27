@@ -16,7 +16,7 @@ provide(playlistIntentsKey, {
   cancelEdit: (playlistId) => current.value.cancelEdit(playlistId),
   editSession: () => current.value.editSession(),
   invalidateEditSession: () => current.value.invalidateEditSession(),
-  trackForm: (changed) => current.value.trackForm(changed),
+  trackForm: (form) => current.value.trackForm(form),
   formChanged: () => current.value.formChanged(),
   pinEditBase: (playlistId, shown) => current.value.pinEditBase(playlistId, shown),
   saveFields: (playlistId, draft, baseline) => current.value.saveFields(playlistId, draft, baseline),

@@ -4,7 +4,7 @@ import apaStyle from '../../../../frontend/vendor/csl/apa.csl?raw'
 import mlaStyle from '../../../../frontend/vendor/csl/modern-language-association.csl?raw'
 import enUsLocale from '../../../../frontend/vendor/csl/locales-en-US.xml?raw'
 import { setCiteprocLoaderForTests, type CiteprocModule } from './engine'
-import { CitationExportError, exportCitations } from './export'
+import { CitationExportError, exportCitations, incompleteCitations } from './export'
 import { citationsBridge } from './session'
 import { loadImportedStyles, resetImportedStylesForTests } from './styles'
 
@@ -43,6 +43,19 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   delete (globalThis as { __prksCitationStyle?: string }).__prksCitationStyle
+})
+
+it('names the selected Works that lack an author, a year or a title', async () => {
+  answer = {
+    format: 'csl-json',
+    items: [ITEM, { id: 'W-2', type: 'book', title: 'Edited', editor: ITEM.author, issued: ITEM.issued },
+      { id: 'W-3', type: 'book', title: 'okafor2019' }, { id: 'W-4', type: 'book', author: ITEM.author }],
+    missing: [],
+  }
+  await expect(incompleteCitations(['W-1', 'W-2', 'W-3', 'W-4'])).resolves.toEqual([
+    { id: 'W-3', title: 'okafor2019', missing: ['author', 'year'] },
+    { id: 'W-4', title: '', missing: ['year', 'title'] },
+  ])
 })
 
 describe('exportCitations', () => {

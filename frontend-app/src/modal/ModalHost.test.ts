@@ -296,6 +296,39 @@ describe('Vue modal host', () => {
     await expect(multiline).resolves.toBeNull()
   })
 
+  it('asks for the name of a new record: refuses an empty one and keeps typed text', async () => {
+    install()
+    const answer = host().prompt({ title: 'New Concept', requiredField: 'Name', okLabel: 'Create' })
+    await settleFocus()
+    const input = document.querySelector<HTMLInputElement>('.prks-modal-prompt__input')!
+    expect(input.labels?.[0]?.textContent).toContain('Name')
+    expect(input.getAttribute('aria-required')).toBe('true')
+    document.getElementById('prks-modal-confirm-ok')!.click()
+    await nextTick()
+    const error = document.getElementById(input.getAttribute('aria-describedby')!)!
+    expect(error.textContent).toBe('Name is required.')
+    expect(host().isConfirmOpen()).toBe(true)
+
+    input.value = 'Alienation'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    expect(error.textContent).toBe('')
+    for (const leave of [
+      pressEscape,
+      () => document.getElementById('prks-modal-confirm-cancel')!.click(),
+      () => document.querySelector<HTMLButtonElement>('.prks-modal-confirm__close')!.click(),
+    ]) {
+      leave()
+      await nextTick()
+      expect(host().isUnsavedConfirmOpen()).toBe(true)
+      document.getElementById('prks-modal-unsaved-confirm-cancel')!.click()
+      await nextTick()
+      expect(input.value).toBe('Alienation')
+    }
+    document.getElementById('prks-modal-confirm-ok')!.click()
+    await expect(answer).resolves.toBe('Alienation')
+  })
+
   describe('from a button whose action is still running', () => {
     function busyButton(): HTMLButtonElement {
       const button = document.createElement('button')

@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { t } from '../i18n'
 import PrksButton from '../components/PrksButton.vue'
+import PrksIconButton from '../components/PrksIconButton.vue'
 import {
   beginOpening,
   captureDialogBaseline,
@@ -36,10 +37,12 @@ interface ConfirmSession {
   alertOnly: boolean
   multiline: boolean
   rows: number
+  requiredField: string
 }
 
 const session = ref<ConfirmSession | null>(null)
 const promptValue = ref('')
+const promptError = ref('')
 const unsavedOpen = ref(false)
 /** The unsaved prompt asks about the open text prompt, so it is the top layer. */
 const unsavedOverPrompt = ref(false)
@@ -51,7 +54,7 @@ let confirmResolve: ((value: boolean) => void) | null = null
 let promptResolve: ((value: string | null) => void) | null = null
 let confirmOpener: HTMLElement | null = null
 let confirmOwnerTabId = ''
-/** The text a multi-line prompt opened with; null when that text was unsaved already. */
+/** The text a prompt opened with; null when that text was unsaved already. */
 let promptBaseline: string | null = null
 let unsavedOpener: HTMLElement | null = null
 let unsavedDiscard: (() => void) | null = null
@@ -152,6 +155,7 @@ function confirm(options: ModalConfirmOptions = {}): Promise<boolean> {
       alertOnly: options.alertOnly === true,
       multiline: false,
       rows: 8,
+      requiredField: '',
     }
     confirmResolve = resolve
     queueFocus(confirmFocusTarget)
@@ -164,6 +168,7 @@ function prompt(options: ModalPromptOptions = {}): Promise<string | null> {
     rememberConfirmOpener()
     const rows = options.rows != null ? Number(options.rows) || 8 : 8
     promptValue.value = text(options.defaultValue, '')
+    promptError.value = ''
     promptBaseline = options.unsaved === true ? null : promptValue.value.trim()
     session.value = {
       mode: 'prompt',
@@ -178,6 +183,7 @@ function prompt(options: ModalPromptOptions = {}): Promise<string | null> {
       alertOnly: false,
       multiline: options.multiline === true,
       rows,
+      requiredField: text(options.requiredField, ''),
     }
     promptResolve = resolve
     queueFocus(confirmFocusTarget, options.multiline !== true)
@@ -209,6 +215,16 @@ function finish(confirmed: boolean): void {
 // The second click of a double-click that opened a confirm must not answer it.
 function acceptConfirm(event: MouseEvent): void {
   if (danger.value && event.detail > 1) return
+  submit()
+}
+
+function submit(): void {
+  const field = session.value?.requiredField
+  if (field && !promptValue.value.trim()) {
+    promptError.value = t('dialogs.fieldRequired', { field })
+    promptField.value?.focus()
+    return
+  }
   finish(true)
 }
 
@@ -220,7 +236,7 @@ function chooseAlternative(event: MouseEvent): void {
 }
 
 function dismissConfirm(): void {
-  if (session.value?.multiline && promptValue.value.trim() !== promptBaseline) {
+  if ((session.value?.multiline || session.value?.requiredField) && promptValue.value.trim() !== promptBaseline) {
     openUnsavedConfirm(() => finish(false))
     unsavedOverPrompt.value = true
     return
@@ -237,7 +253,7 @@ function onPromptKeydown(event: KeyboardEvent): void {
   if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return
   if (session.value?.multiline && !event.ctrlKey && !event.metaKey) return
   event.preventDefault()
-  finish(true)
+  submit()
 }
 
 function openUnsavedConfirm(onDiscard: (() => void) | null): void {
@@ -447,11 +463,16 @@ onBeforeUnmount(() => {
         aria-hidden="true"
         @click="onConfirmScrim"
       ></div>
-      <div ref="confirmPanel" class="prks-modal-confirm__panel">
+      <div ref="confirmPanel" class="prks-modal-confirm__panel" :class="{ 'prks-modal-confirm__panel--prompt': promptMode }">
         <h3 id="prks-modal-confirm-title" class="prks-modal-confirm__title">{{ titleText }}</h3>
+        <PrksIconButton v-if="promptMode" class="close-btn prks-modal-confirm__close" :label="t('components.dialog.close')" @click="dismissConfirm">&times;</PrksIconButton>
         <p id="prks-modal-confirm-desc" class="prks-modal-confirm__desc" :class="descClass">
           <template v-if="promptMode">
             <span v-if="promptHint" class="prks-modal-prompt__hint">{{ promptHint }}</span>
+            <label v-if="session?.requiredField" class="prks-field__label" for="prks-modal-prompt-field">
+              {{ session.requiredField }}
+              <span class="prks-field__required" aria-hidden="true">{{ t('common.required') }}</span>
+            </label>
             <textarea
               v-if="session?.multiline"
               ref="promptField"
@@ -464,14 +485,20 @@ onBeforeUnmount(() => {
             ></textarea>
             <input
               v-else
+              id="prks-modal-prompt-field"
               ref="promptField"
               v-model="promptValue"
               type="text"
               class="prks-modal-prompt__input"
-              :aria-label="titleText"
+              :aria-label="session?.requiredField ? undefined : titleText"
+              :aria-required="session?.requiredField ? 'true' : undefined"
+              :aria-invalid="promptError ? 'true' : undefined"
+              :aria-describedby="session?.requiredField ? 'prks-modal-prompt-error' : undefined"
               autocomplete="off"
+              @input="promptError = ''"
               @keydown="onPromptKeydown"
             />
+            <span v-if="session?.requiredField" id="prks-modal-prompt-error" class="prks-field__error field-error" aria-live="polite">{{ promptError }}</span>
           </template>
           <span v-else-if="messageHtml" v-html="messageHtml"></span>
           <template v-else>{{ messageText }}</template>

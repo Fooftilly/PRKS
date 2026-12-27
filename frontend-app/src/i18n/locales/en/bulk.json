@@ -60,6 +60,13 @@
     "bibtex": "Copy BibTeX",
     "bibFile": "Download .bib",
     "cslJsonFile": "Download CSL-JSON",
+    "incomplete_one": "{{count}} of {{files}} has missing details. You can still cite it.",
+    "incomplete_other": "{{count}} of {{files}} have missing details. You can still cite them.",
+    "without": {
+      "author": "No author",
+      "year": "No year",
+      "title": "No title"
+    },
     "style": "Bibliography style: {{style}} (the library default, set in Settings).",
     "downloaded": "Downloaded citations for {{files}}.",
     "copiedBibtex": "Copied BibTeX for {{files}}.",

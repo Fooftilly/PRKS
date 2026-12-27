@@ -138,10 +138,14 @@ export interface MessageParams {
   'bulk.cite.downloaded': { files: string | number }
   'bulk.cite.failed': never
   'bulk.cite.formatted': never
+  'bulk.cite.incomplete': { count: number; files: string | number }
   'bulk.cite.missing': { count: number }
   'bulk.cite.style': { style: string | number }
   'bulk.cite.title': { files: string | number }
   'bulk.cite.unavailable': never
+  'bulk.cite.without.author': never
+  'bulk.cite.without.title': never
+  'bulk.cite.without.year': never
   'bulk.citeMenu': never
   'bulk.clear': never
   'bulk.clearSelection': never
@@ -643,6 +647,7 @@ export interface MessageParams {
   'dialogs.discard.keep': never
   'dialogs.discard.message': never
   'dialogs.discard.title': never
+  'dialogs.fieldRequired': { field: string | number }
   'dialogs.help': never
   'dialogs.notice': never
   'dialogs.ok': never
@@ -1970,7 +1975,6 @@ export interface MessageParams {
   'projects.index.questions': { count: number }
   'projects.index.search': never
   'projects.index.title': never
-  'projects.index.titlePrompt': never
   'projects.index.tryAgain': never
   'projects.index.unavailable': never
   'projects.leaveMessage': never
@@ -2725,9 +2729,6 @@ export interface MessageParams {
   'shell.brand.tagline': never
   'shell.brand.taglineSecond': never
   'shell.close': never
-  'shell.create.chooserTitle': never
-  'shell.create.linkPersonToWork': never
-  'shell.create.newAuthor': never
   'shell.create.newFile': never
   'shell.create.newFolder': never
   'shell.create.newGroup': never

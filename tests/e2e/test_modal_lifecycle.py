@@ -6,7 +6,7 @@ import os
 import unittest
 from urllib.parse import urlparse
 
-from tests.e2e.fixtures import PERSON_DISPLAY, seed_library, seed_person_profile_draft_library
+from tests.e2e.fixtures import PERSON_DISPLAY, WORK_A_TITLE, seed_library, seed_person_profile_draft_library
 from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
 from tests.e2e.test_app import _open_details_drawer_if_tiled, _open_work_from_home
 
@@ -498,6 +498,34 @@ class ModalLifecycleTests(unittest.TestCase):
         self.assertEqual(page.locator("#person-birth-date-error").count(), 0)
         page.keyboard.press("Escape")
         page.locator("#person-modal").wait_for(state="hidden")
+
+    def test_the_create_menu_makes_an_argument_beside_an_open_work(self):
+        from playwright.sync_api import expect
+
+        page = self._start()
+        _open_work_from_home(page, WORK_A_TITLE)
+        tabs = page.locator("#prks-workspace-tabs [role='tab']")
+        before = tabs.count()
+        work_hash = page.evaluate("() => location.hash")
+        self._open_menu_action(page, "new-argument")
+        name = page.get_by_role("textbox", name="Name")
+        page.locator("#prks-modal-confirm-ok").click()
+        expect(page.locator("#prks-modal-confirm")).to_contain_text("Name is required.")
+        name.fill("Alienation is structural")
+        page.keyboard.press("Escape")
+        page.locator("#prks-modal-unsaved-confirm-cancel").click()
+        expect(name).to_have_value("Alienation is structural")
+        name.press("Enter")
+        # The form is open for the content, and what is typed at once is kept.
+        expect(page.locator("#prks-arg-text")).to_be_focused()
+        page.keyboard.type("A first draft.")
+        wait_for_async(page, "() => prksSync.store.listOperations().then(rows => rows.length === 0)")
+        expect(page.locator("#prks-arg-text")).to_have_value("A first draft.")
+        page.locator("#prks-arg-form button[type=submit]").click()
+        expect(page.locator("[data-prks-argument-detail-view]")).to_contain_text("A first draft.")
+        self.assertEqual(tabs.count(), before + 1)
+        self.assertIn(work_hash.lstrip("#").split("?")[0], page.evaluate(
+            "() => prksWorkspaceSnapshot().tabs.map(tab => tab.route).join(' ')"))
 
     def test_work_new_folder_opens_while_the_folder_catalogue_loads(self):
         """New in a Work's folder editor works before the folder list arrives.

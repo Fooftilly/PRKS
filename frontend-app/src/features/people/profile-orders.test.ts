@@ -1,14 +1,13 @@
 /**
  * Generated event orders for the Person profile editor (#1517). The real
  * `people.js` draft session runs in a real TabContext: the form writes the
- * draft through `prksBindPersonProfileDraft` (the `bindDraft` intent), the
- * panel Done runs `closePersonProfileEdit` (the `person-edit-close` action),
- * and in-app leave asks `prksAssessPersonProfileLeave`.
+ * draft through `prksBindPersonProfileDraft` (the `bindDraft` intent), its
+ * Cancel ends in `closePersonProfileEdit`, and in-app leave asks `prksAssessPersonProfileLeave`.
  *
  * EXITS says how each way of closing the editor must treat unsaved edits;
  * EVENTS says when each event may happen. Every generated order checks both
- * after every step; panel Done and reload are exits checked as events. Saving is outside this family's orders: it goes through
- * the durable Person field queue, which has its own tests.
+ * after every step; reload is an exit checked as an event. Saving is outside
+ * this family's orders: it goes through the durable Person field queue, which has its own tests.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import ownerResourceSource from '../../../../frontend/js/owner-resource.js?raw'
@@ -114,20 +113,6 @@ const EXITS: Record<string, Exit> = {
   },
 }
 
-/** Panel Done: the same rule, checked as an event because a clean Done closes. */
-const DONE: Exit = {
-  rule: 'panel Done asks before discarding',
-  probe: async () => {
-    const before = confirms
-    await win.closePersonProfileEdit()
-    await settle()
-    return { prompts: confirms - before, answer: ctx.ui.personDetailEditing ? 'kept editing' : null, draft: draftFields() }
-  },
-  accepts: (o, w) => dirty(w)
-    ? o.prompts === 1 && o.answer === 'kept editing' && sameDraft(o.draft, w.typed)
-    : o.prompts === 0 && o.answer === null && o.draft === null,
-}
-
 /**
  * Reload or tab close: a dirty draft MUST be warned about (the user stays)
  * or come back when the user opens Edit profile again. Checked as an event,
@@ -151,7 +136,7 @@ const RELOAD: Exit = {
     : o.prompts === 0 && o.answer === null && sameDraft(o.draft, server),
 }
 
-type EventName = 'open' | 'edit' | 'edit-name' | 'cancel' | 'done' | 'remote' | 'owner-replaced' | 'reload'
+type EventName = 'open' | 'edit' | 'edit-name' | 'cancel' | 'close' | 'remote' | 'owner-replaced' | 'reload'
 
 /** Each event names the issue's column it exercises. */
 const EVENTS: Record<EventName, { column: string; when: (w: World) => boolean; run: (w: World) => Promise<void> | void }> = {
@@ -173,14 +158,16 @@ const EVENTS: Record<EventName, { column: string; when: (w: World) => boolean; r
     when: (w) => dirty(w),
     run: (w) => { for (const field of FIELDS) type(w, field, w.baseline[field]) },
   },
-  done: {
+  close: {
     column: 'cancel',
+    // The form's own Cancel discards on purpose.
     when: (w) => w.editing,
-    run: async (w) => {
-      const outcome = await DONE.probe()
-      checkExit('done', DONE, w, outcome)
-      // Kept editing only when it asked; a clean Done closes.
-      if (outcome.answer === null) w.editing = false
+    run: (w) => {
+      const before = confirms
+      win.closePersonProfileEdit()
+      expect(confirms - before).toBe(0)
+      expect(ctx.ui.personDetailEditing).toBe(false)
+      w.editing = false
     },
   },
   remote: {
@@ -274,7 +261,7 @@ function rng(seed: number) {
 }
 
 const WEIGHTS: Array<[EventName, number]> = [
-  ['open', 3], ['edit', 4], ['edit-name', 2], ['cancel', 2], ['done', 2], ['remote', 1], ['owner-replaced', 2], ['reload', 1],
+  ['open', 3], ['edit', 4], ['edit-name', 2], ['cancel', 2], ['close', 2], ['remote', 1], ['owner-replaced', 2], ['reload', 1],
 ]
 
 function generated(seed: number, length: number) {
@@ -346,34 +333,12 @@ describe('Person profile tables', () => {
 })
 
 describe('Person profile defect sequences', () => {
-  // #403: the panel Done discarded unsaved profile edits without asking.
-  it('#403 asks before the panel Done discards unsaved edits', () =>
-    runOrder(fixed(['open', 'edit', 'done'])).then(() => undefined))
-
-  it('#403 closes a dirty editor on Done once the user discards', async () => {
-    await runOrder(fixed(['open', 'edit']))
-    const keepEditing = win.prksConfirmUnsavedRouteLeave
-    const before = confirms
-    win.prksConfirmUnsavedRouteLeave = async () => {
-      confirms += 1
-      return true
-    }
-    try {
-      await win.closePersonProfileEdit()
-    } finally {
-      win.prksConfirmUnsavedRouteLeave = keepEditing
-    }
-    expect(confirms - before).toBe(1)
-    expect(ctx.ui.personDetailEditing).toBe(false)
-    expect(ctx.ui.personProfileDraft).toBeNull()
-  })
-
   // #1553: a reload or tab close dropped unsaved profile edits without a warning.
   it('#1553 guards unsaved profile edits on reload and tab close', () =>
     runOrder(fixed(['open', 'edit', 'reload'])).then(() => undefined))
 
   it('stops warning once the editor closes', () =>
-    runOrder(fixed(['open', 'edit', 'cancel', 'done', 'reload'])).then(() => undefined))
+    runOrder(fixed(['open', 'edit', 'close', 'reload'])).then(() => undefined))
 
   it('reopens a clean editor after a reload with what the server has', () =>
     runOrder(fixed(['open', 'edit', 'cancel', 'remote', 'reload'])).then(() => undefined))
@@ -410,11 +375,6 @@ describe('Person profile defect sequences', () => {
     search.click()
     await settle()
     expect(root.querySelector('.result-item')!.textContent).toBe('Ethicists')
-  })
-
-  it('closes a clean editor on Done without asking', async () => {
-    const w = await runOrder(fixed(['open', 'edit', 'cancel', 'done']))
-    expect(w.editing).toBe(false)
   })
 })
 

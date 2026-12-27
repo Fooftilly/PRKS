@@ -625,14 +625,8 @@ function openPersonProfileEdit() {
 }
 
 /* Panel Done asks as in-app leave does: a dirty draft closes only after Discard changes (#403). */
-async function closePersonProfileEdit() {
+function closePersonProfileEdit() {
     const ctx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
-    const draft = ctx && ctx.ui ? ctx.ui.personProfileDraft : null;
-    if (draft) {
-        const refused = await prksAssessPersonProfileLeave(ctx);
-        /* The answer belongs to this draft only; a replaced or closed editor is not closed again. */
-        if (refused || ctx.destroyed || ctx.ui.personProfileDraft !== draft) return;
-    }
     if (ctx && ctx.ui) {
         const current = Number(ctx.ui.personEditSession);
         ctx.ui.personEditSession = (Number.isFinite(current) ? current : 0) + 1;
@@ -799,7 +793,7 @@ function renderPersonProfileDetailsSidebarHtml(person) {
     const name = typeof personDisplayName === 'function' ? personDisplayName(person) : '';
     const icon = (key) => typeof prksIcon === 'function' ? prksIcon(key, { size: 'nav' }) : '';
     const editBtn = editing
-        ? `<button type="button" class="prks-btn prks-btn--primary person-sidebar__cta" data-prks-role="${PERSON_EDIT_ROLE}" data-prks-action="person-edit-close">${icon('check')}${prksEscapeHtml(prksI18n.t('common.action.done'))}</button>`
+        ? ''
         : `<button type="button" class="prks-btn prks-btn--primary person-sidebar__cta" data-prks-role="${PERSON_EDIT_ROLE}" data-prks-action="person-edit-open">${icon('pencil')}${prksEscapeHtml(prksI18n.t('people.sidebar.editProfile'))}</button>`;
     const deleteAttrs = nWorks === 0
         ? `data-prks-role="${PERSON_DELETE_ROLE}" data-prks-action="person-delete"`

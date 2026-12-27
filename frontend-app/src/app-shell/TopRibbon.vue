@@ -16,7 +16,7 @@ import PrksButton from '../components/PrksButton.vue'
 import PrksIconButton from '../components/PrksIconButton.vue'
 import { CREATE_ACTIONS, paletteShortcutHint, syncQueueLabel, useAppChrome } from './chrome'
 import { t } from '../i18n'
-import { promptProject } from '../features/projects/intents'
+import { createNamedRecord } from './create-record'
 import { LIBRARY_LINKS, PROJECTS_LINK, PEOPLE_INDEX, PROCESSING_LINK, RESEARCH_LINKS, ORGANIZE_LINKS, navLinkLabel } from './catalog'
 import type { CreateAction, MissingBrowserFeature } from './chrome'
 import ShellIcon from '../components/PrksIcon.vue'
@@ -83,13 +83,6 @@ function onSelect(action: CreateAction): void {
   pending = action
 }
 
-function createProject(): void {
-  const owner = window.prksGetFocusedTabContext?.() as { generation?: number; destroyed?: boolean } | null | undefined
-  const generation = owner?.generation
-  const still = () => window.prksGetFocusedTabContext?.() === owner && !owner?.destroyed && owner?.generation === generation
-  void promptProject(still, (hash) => window.prksNavigate?.(hash))
-}
-
 /** APG menu button: every opening, pointer included, lands on the first item. */
 function onOpenAutoFocus(event: Event): void {
   event.preventDefault()
@@ -107,7 +100,7 @@ function onCloseAutoFocus(event: Event): void {
   event.preventDefault()
   ;(trigger ?? chevron.value)?.focus({ preventScroll: true })
   if (action?.modalId) window.openModal?.(action.modalId)
-  else if (action?.id === 'new-project') createProject()
+  else if (action?.record) void createNamedRecord(action.record)
   else if (action?.id === 'import') window.prksNavigate?.(PROCESSING_LINK.href)
 }
 
@@ -180,7 +173,7 @@ function toggleDetails(): void {
       <span class="prks-palette-launch__label">{{ t('shell.ribbon.searchOrJump') }}</span>
       <kbd class="prks-palette-launch__hint" data-palette-shortcut-hint>{{ shortcutHint }}</kbd>
     </button>
-    <PrksButton icon="telescope" class="ribbon-shortcut" @click="createProject">{{ t('projects.index.new') }}</PrksButton>
+    <PrksButton icon="telescope" class="ribbon-shortcut" @click="createNamedRecord('project')">{{ t('projects.index.new') }}</PrksButton>
     <a class="prks-btn prks-btn--secondary ribbon-shortcut" :href="PROCESSING_LINK.href">
       <ShellIcon name="inbox" size="nav" />{{ t('shell.imports') }}
     </a>
