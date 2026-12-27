@@ -361,6 +361,7 @@
 
                         const localA = { scrollTop: 111 };
                         const localB = { scrollTop: 777 };
+                        let typeIn;
                         function tileCtx(id, local) {
                             return {
                                 tabId: id,
@@ -368,6 +369,8 @@
                                 generation: 1,
                                 isCurrent: function (g) { return g === 1; },
                                 root: {
+                                    addEventListener: function (type, typed) { if (type === 'input') typeIn = typed; },
+                                    contains: function () { return true; },
                                     querySelector: function () { return null; },
                                     closest: function (sel) { return sel === '.prks-tile__body' ? local : null; },
                                 },
@@ -436,6 +439,24 @@
                         endOwner();
                         scrollList(600);
                         assertEq('a closed tab does not follow the box', placeOf(), 1200);
+
+                        const backTo = function () {
+                            root.prksNoteRouteArrival(filterCtx, a, b, { fromPopstate: true });
+                            root.prksFollowPlace(filterCtx);
+                        };
+                        kept.value = 'saved';
+                        refresh();
+                        document.activeElement = kept;
+                        kept.value = '';
+                        backTo();
+                        root.prksRestoreRouteState(filterCtx, b, 1);
+                        assertEq('back restores a filter that kept the focus', kept.value, 'saved');
+                        backTo();
+                        kept.value = 'typed';
+                        typeIn({ target: kept });
+                        root.prksRestoreRouteState(filterCtx, b, 1);
+                        assertEq('text typed while the page loads stays', kept.value, 'typed');
+                        document.activeElement = null;
 
                         const pane = { scrollTop: 900 };
                         const personCtx = tileCtx('tile-person', pane);

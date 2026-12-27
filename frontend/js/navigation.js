@@ -330,14 +330,16 @@
     }
 
     /**
-     * A page that a refresh keeps stays usable while the refresh reads: its place follows the user.
-     * A list that got shorter also scrolls its box, to its end. That is not the place of the user.
+     * The user can type while a page loads, and can scroll the page that a refresh keeps. That wins over the
+     * saved place. A list that got shorter also scrolls its box, to its end. That is not the place of the user.
      */
     function prksFollowPlace(ctx) {
-        const place = ctx.refreshed && ctx.navigation.routeStates.get(ctx.visit);
-        if (!place) return;
         const reading = ctx.placeReading = new AbortController();
         ctx.registerCleanup(function () { reading.abort(); });
+        const typed = ctx.typedFields = new WeakSet();
+        ctx.root.addEventListener('input', function (event) { typed.add(event.target); }, { signal: reading.signal });
+        const place = ctx.refreshed && ctx.navigation.routeStates.get(ctx.visit);
+        if (!place) return;
         prksRouteScrollBoxes(ctx).forEach(function (box, index) {
             if (box) box.addEventListener('scroll', function () {
                 // Tabs share the outer box.
@@ -492,8 +494,8 @@
     function prksRestorePageFilters(ctx, values) {
         if (!values) return;
         prksPageFilterFields(ctx).forEach(function (field, index) {
-            // The user already types in a field with the focus. A field that a refresh kept can have newer text.
-            if (values[index] == null || field.value === values[index] || field === document.activeElement ||
+            // A field that a refresh kept can have newer text.
+            if (values[index] == null || field.value === values[index] || (ctx.typedFields && ctx.typedFields.has(field)) ||
                 (ctx.keptFilters && ctx.keptFilters.has(field))) return;
             field.value = values[index];
             field.dispatchEvent(new Event('input', { bubbles: true }));
