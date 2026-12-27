@@ -1769,6 +1769,35 @@ def _profile_browser_navigation(page) -> None:
     _profile_nav_count("nav_timing_samples")
 
 
+def _page_start_report(page, collector) -> str:
+    """What a page that did not open had done: its problems, its answered requests, its locks and its route."""
+    try:
+        # `page.evaluate` has no timeout, and the page can be blocked.
+        state = page.wait_for_function("""async () => {
+            const context = window.prksGetMainTabContext?.();
+            const locks = await navigator.locks.query();
+            return {
+                ready: document.readyState,
+                worker: navigator.serviceWorker?.controller?.state ?? null,
+                vue: typeof window.prksVuePresentRoute,
+                route: context?.route?.canonicalHash ?? null,
+                shown: context?.lastResolvedRoute?.canonicalHash ?? null,
+                generation: context?.generation ?? null,
+                locks: ['held', 'pending'].map(kind => kind + ': ' + locks[kind].map(lock => lock.name).join(', ')),
+                answered: performance.getEntriesByType('resource')
+                    .map(entry => new URL(entry.name).pathname + ' ' + Math.round(entry.responseEnd))
+                    .filter(entry => /^\\/(api|vue)\\//.test(entry)),
+            };
+        }""", timeout=5000).json_value()
+    except Exception as err:
+        state = f"the page did not answer: {type(err).__name__}"
+    problems = {
+        "pageerrors": collector.pageerrors, "stack": collector.pageerror_stack, "console": collector.console_errors,
+        "failed": collector.failed_requests, "http_5xx": collector.http_5xx,
+    }
+    return f"page at the timeout: {state}\nproblems: { {name: found for name, found in problems.items() if found} }"
+
+
 def open_app_page(browser, origin: str, service_workers: str = "block", *, install_clock: bool = False,
                   allow_webkit_resize_notices: bool = False, allow_webkit_select_style_notices: bool = False,
                   route_external: bool = False):
@@ -1834,13 +1863,14 @@ def open_app_page(browser, origin: str, service_workers: str = "block", *, insta
 
         stage = "app_route_wait"
         page.wait_for_function("() => location.hash === '#/folders'")
-    except Exception:
+    except Exception as err:
         if profiled:
             assert stages is not None
             stages[stage] = time.perf_counter() - stage_start
             assert stages is not None
             for name, seconds in stages.items():
                 _profile_phase(name + "_failed", seconds)
+        err.add_note(_page_start_report(page, collector))
         raise
 
     ready = time.perf_counter()

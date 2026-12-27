@@ -334,11 +334,14 @@
      * A list that got shorter also scrolls its box, to its end. That is not the place of the user.
      */
     function prksFollowPlace(ctx) {
-        const place = ctx.navigation.routeStates.get(ctx.visit);
+        const place = ctx.refreshed && ctx.navigation.routeStates.get(ctx.visit);
         if (!place) return;
         const reading = ctx.placeReading = new AbortController();
+        ctx.registerCleanup(function () { reading.abort(); });
         prksRouteScrollBoxes(ctx).forEach(function (box, index) {
             if (box) box.addEventListener('scroll', function () {
+                // Tabs share the outer box.
+                if (!ctx.mounted) return;
                 const end = box.scrollHeight - box.clientHeight;
                 if (end < place.tops[index] && box.scrollTop >= end - 1) return;
                 place.tops[index] = box.scrollTop;
@@ -518,8 +521,6 @@
         // A refresh keeps the page, and the user can choose another tab while it runs.
         ctx.refreshed = !!prevRoute && prevRoute.canonicalHash === route.canonicalHash && !opts.workspaceSwitch;
         ctx.keptFilters = ctx.refreshed ? new WeakSet(prksPageFilterFields(ctx)) : null;
-        if (ctx.placeReading) ctx.placeReading.abort();
-        if (ctx.refreshed) prksFollowPlace(ctx);
         if (opts.internalRefresh || opts.workspaceSwitch) return;
         const backLink = ctx.backLinkTarget === route.canonicalHash;
         const back = !!opts.fromPopstate || backLink;
@@ -1116,6 +1117,7 @@
         prksCaptureCurrentRouteState: prksCaptureCurrentRouteState,
         prksRestoreRouteState: prksRestoreRouteState,
         prksNoteRouteArrival: prksNoteRouteArrival,
+        prksFollowPlace: prksFollowPlace,
         prksNoteBackLink: prksNoteBackLink,
         prksRememberOrigin: prksRememberOrigin,
         prksReadOriginForRoute: prksReadOriginForRoute,
