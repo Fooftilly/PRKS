@@ -305,11 +305,11 @@ checks pass. Remove it when review sends the pull request back to work.
 The same label starts the deployment validation and, for a packaging change, the
 packaged shards (`docs/wiki/Testing.md`, `docs/e2e-performance.md`).
 
-A pull request whose base is not `master` starts neither the PRKS Test Gate nor
-this workflow. To test it, dispatch both on its branch: the PRKS Test Gate
-without an input, and this workflow with `push_set=true`. Do not
-dispatch the full suite or the deployment validation: both run with the label
-after the base becomes `master`.
+A pull request whose base is not `master` does not start the PRKS Test Gate, Fast
+Static Analysis (which has the Vitest suite) or this workflow. To test it,
+dispatch all three on its branch: this workflow with `push_set=true`, and the
+others without an input. Do not dispatch the full suite or the deployment
+validation: both run with the label after the base becomes `master`.
 
 The push set is `tests/e2e/push-set.json`: the smoke tests and the tests that
 add the most covered lines per second, as long as one full-suite shard. When you
