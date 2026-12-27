@@ -899,12 +899,10 @@ function prksReadStoredTheme() {
 
 function prksCommitTheme(theme) {
     const next = theme ? String(theme) : 'system';
-    if (next === prksReadStoredTheme()) return;
     try {
         localStorage.setItem('prks-theme', next);
     } catch (_e) {}
     applyTheme(next);
-    window.location.reload();
 }
 
 window.prksReadStoredTheme = prksReadStoredTheme;
