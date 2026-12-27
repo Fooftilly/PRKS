@@ -154,7 +154,7 @@ export interface PrksPdfViewerHandle {
      * consecutive characters. Each rectangle is two corners in the space
      * annotations use. Empty when the page has no text there.
      */
-    readTextUnder(pageIndex: number, rects: readonly number[][]): Promise<string[]>;
+    readTextUnder(pageIndex: number, rects: readonly number[][]): Promise<string>;
     getDocumentId(): string | null;
     isSelecting(): boolean;
     /**

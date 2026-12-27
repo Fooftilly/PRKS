@@ -7,11 +7,16 @@ import unittest
 
 from tests.e2e import test_offline as o
 from tests.e2e.fixtures import (
+    READING_FIRST,
+    READING_SECOND,
+    READING_VERSE,
     WORK_A_TITLE,
     WORK_B_TITLE,
     mixed_pages_words,
+    reading_text_end,
     seed_library,
     seed_mixed_pages_library,
+    seed_reading_text_library,
 )
 from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
 from tests.e2e.pdf_readiness import _wait_pdf_viewer
@@ -650,6 +655,40 @@ class PassageViewerTests(unittest.TestCase):
         for word in wide[:3]:
             self.assertTrue(_inside(_centre(word["box"]), geometry[1]), word)
         self.assertFalse(_inside(_centre(wide[3]["box"]), geometry[1]), "the last word was not selected")
+
+    def test_copied_text_and_a_passage_have_no_line_breaks_inside_a_paragraph(self):
+        server, page, context = self.start(seed_fn=seed_reading_text_library, title=WORK_B_TITLE)
+        context.grant_permissions(["clipboard-read", "clipboard-write"], origin=server.origin)
+        self.page = page
+        page.locator('[data-prks-role="pdf-viewer"] .prks-pdf-toolbar [aria-label="Pointer"]').click()
+        last = reading_text_end()
+        toolbar = page.locator('[data-prks-role="pdf-viewer"] .prks-pdf-toolbar')
+        toolbar.locator("[aria-haspopup='menu']:has(.prks-pdf-toolbar__zoom-pct)").click()
+        toolbar.get_by_role("menuitem", name="50%", exact=True).click()
+        self.show_point(page, 1, 0.5, 0.0)
+        self.drag(page.evaluate(_POINT, [0, 41 / 500, 56 / 400]), page.evaluate(_POINT, [1, last[0] - 0.002, last[1]]))
+        words = "\n\n".join([READING_FIRST, READING_SECOND, "\n".join(READING_VERSE)])
+
+        popup = page.locator(".prks-pdf-selection-popup")
+        copy = popup.get_by_role("button", name="Copy", exact=True)
+        copy.wait_for()
+
+        def copied(act):
+            page.evaluate("() => navigator.clipboard.writeText('')")
+            act()
+            wait_for_async(page, "() => navigator.clipboard.readText().then(text => text !== '')")
+            return page.evaluate("() => navigator.clipboard.readText()")
+
+        self.assertEqual(copied(copy.click), words)
+        self.assertEqual(copied(lambda: page.keyboard.press("Control+c")), words)
+        exact = copied(lambda: copy.click(modifiers=["Shift"]))
+        self.assertGreater(exact.count("\n"), 12)
+        self.assertEqual(exact.split(), words.split())
+
+        popup.get_by_role("button", name="Save as Passage", exact=True).click()
+        page.locator(_ROW).wait_for()
+        self.settled(page)
+        self.assertEqual(page.evaluate(_SERVER_ROWS, server.ids["work_b"])[0]["quote"], words)
 
     def test_a_highlight_on_a_turned_page_marks_its_words_in_page_space(self):
         import pymupdf

@@ -330,8 +330,7 @@
      */
     function captureFromSelection(workId, pages, selection, annotationId) {
         if (!isAssetPages(pages) || !selection || !Array.isArray(selection.pages)) return null;
-        const quote = (Array.isArray(selection.text) ? selection.text : [selection.text])
-            .filter(part => typeof part === 'string' && part.trim()).join(' ');
+        const quote = typeof selection.text === 'string' && selection.text.trim() ? selection.text : '';
         const geometry = [];
         for (const page of selection.pages.slice().sort((a, b) => a.pageIndex - b.pageIndex)) {
             const rects = (page && Array.isArray(page.rects) ? page.rects : []).map(cornered).filter(Boolean);

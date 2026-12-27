@@ -1,6 +1,6 @@
 export interface PrksPassageSelection {
-    /** The selected text of each page, in page order. */
-    text: string[];
+    /** The selected text as it is read. */
+    text: string;
     /** Per page, each rectangle as two corners in the space annotations use. */
     pages: { pageIndex: number; rects: number[][] }[];
 }
@@ -17,7 +17,7 @@ function corners(box: Box): number[] | null {
 
 /** What the host needs to save a text selection as a Passage; null when there is nothing to save. */
 export function passageSelection(formatted: readonly PageSelection[], text: unknown): PrksPassageSelection | null {
-    if (!Array.isArray(text) || !text.some((part) => typeof part === 'string' && part.trim())) return null;
+    if (typeof text !== 'string' || !text.trim()) return null;
     const pages: PrksPassageSelection['pages'] = [];
     for (const item of formatted) {
         const segments = (item.segmentRects || []).map(corners).filter((rect) => rect !== null);
@@ -25,7 +25,7 @@ export function passageSelection(formatted: readonly PageSelection[], text: unkn
         if (rects.length) pages.push({ pageIndex: item.pageIndex, rects });
     }
     if (!pages.length) return null;
-    return { text: text.map((part) => (typeof part === 'string' ? part : '')), pages };
+    return { text, pages };
 }
 
 type Quad = {
@@ -200,7 +200,7 @@ export function oneCaptureAtATime(onBusy: (busy: boolean) => void = () => undefi
 
 /** The part of the selection plugin's document scope that a capture uses. */
 export interface SelectionScope {
-    getSelectedText(): { wait(done: (text: string[]) => void, failed: (error: unknown) => void): void };
+    getSelectedText(): { wait(done: (text: string) => void, failed: (error: unknown) => void): void };
     getFormattedSelection(): PageSelection[] | null | undefined;
     clear(): void;
 }
