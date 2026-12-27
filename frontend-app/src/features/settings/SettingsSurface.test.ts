@@ -488,6 +488,24 @@ describe('Settings surface', () => {
     expect(document.querySelectorAll('.prks-settings-results button').length > 0).toBe(owns)
   })
 
+  it('hides nothing when a later opening cannot read the role', async () => {
+    installMatchMedia(false)
+    window.prksLoadAppSettings = vi.fn(async () => ({}))
+    document.body.innerHTML = '<div id="settings-modal"></div>'
+    let offline = false
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      if (offline) throw new TypeError('Failed to fetch')
+      return Response.json({ auth_mode: 'session', library: { role: 'reader' } })
+    }))
+    mountSurface()
+    const tabs = () => document.querySelectorAll('#prks-settings-nav [role="tab"]').length
+    await vi.waitFor(() => expect(tabs()).toBe(5))
+    offline = true
+    settingsOpenCount.value += 1
+    await vi.waitFor(() => expect(tabs()).toBe(10))
+    expect(document.querySelector<HTMLInputElement>('#annotation-author-input')?.readOnly).toBe(false)
+  })
+
   it('switches categories from the keyboard without removing inactive panels', async () => {
     installMatchMedia(false)
     window.prksLoadAppSettings = vi.fn(async () => ({}))

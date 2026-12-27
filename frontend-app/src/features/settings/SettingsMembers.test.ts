@@ -156,6 +156,46 @@ describe('SettingsMembers', () => {
     expect(wrapper.findAll('[data-prks-member-code]').map((code) => code.text())).toEqual(['CODE-2'])
   })
 
+  it('counts a code as copied only by its own copy', async () => {
+    serve((method, url) => method === 'POST' && url.endsWith('/setup-code')
+      ? { status: 201, body: { setup_code: url.includes('U-ED') ? 'FOR-ALICE' : 'FOR-BOB', expires_at: '2026-12-17T10:00:00+00:00' } }
+      : undefined, [OWNER, EDITOR, { ...EDITOR, user_id: 'U-TWO', login: 'bob', display_name: 'Bob' }])
+    let refuse!: (error: Error) => void
+    window.prksCopyTextToClipboard = (text) => text === 'FOR-BOB' ? Promise.resolve() : new Promise((_, reject) => { refuse = reject })
+    const ask = vi.fn(async (_options: { message: string }) => false)
+    window.prksConfirmDialog = ask
+    registerSettingsNavigationBridge()
+    const wrapper = await mountPanel()
+    for (const login of ['alice', 'bob']) {
+      await row(wrapper, login).get('[data-prks-member-action="code"]').trigger('click')
+      await flushPromises()
+    }
+    for (const login of ['alice', 'bob']) await row(wrapper, login).get('[data-prks-member-action="copy-code"]').trigger('click')
+    refuse(new Error('denied'))
+    await flushPromises()
+    expect(window.prksHoldSettingsClose?.(() => {})).toBe(true)
+    expect(ask.mock.calls[0][0].message).toContain('The code for Alice (alice) was not copied')
+  })
+
+  it.each([
+    ['its answer is lost', () => { throw new TypeError('Failed to fetch') }, 0],
+    ['the server fails', () => ({ status: 503, body: {} }), 0],
+    ['the server refuses it', () => ({ status: 403, body: { error: 'forbidden' } }), 1],
+  ] as [string, () => Answer, number][])('after a second code request, when %s, shows only a code that works', async (_name, second, shown) => {
+    let asked = 0
+    serve((method, url) => {
+      if (method !== 'POST' || !url.endsWith('/setup-code')) return undefined
+      return asked++ ? second() : { status: 201, body: { setup_code: CODE, expires_at: '2026-12-17T10:00:00+00:00' } }
+    })
+    const wrapper = await mountPanel()
+    for (let i = 0; i < 2; i += 1) {
+      await row(wrapper, 'alice').get('[data-prks-member-action="code"]').trigger('click')
+      await flushPromises()
+    }
+    expect(asked).toBeGreaterThan(1)
+    expect(wrapper.findAll('[data-prks-member-code]')).toHaveLength(shown)
+  })
+
   it('says so when a replayed answer carries no code', async () => {
     serve((method, url) => method === 'POST' && url.endsWith('/U-ED/setup-code')
       ? { status: 200, body: { expires_at: '2026-12-17T10:00:00+00:00' } }

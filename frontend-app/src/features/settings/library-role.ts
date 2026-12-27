@@ -25,8 +25,10 @@ export function useLibraryRole(): { owns: ComputedRef<boolean>; edits: ComputedR
     if (wanted.value) void role.refetch()
     wanted.value = true
   }, { immediate: true })
+  // A failed read keeps the data of the read before it.
+  const known = computed(() => (role.isError.value ? undefined : role.data.value) ?? 'owner')
   return {
-    owns: computed(() => (role.data.value ?? 'owner') === 'owner'),
-    edits: computed(() => role.data.value !== 'reader'),
+    owns: computed(() => known.value === 'owner'),
+    edits: computed(() => known.value !== 'reader'),
   }
 }

@@ -20594,12 +20594,18 @@ class SettingsCategoryWorkflowTests(_BrowserE2E):
                     """async () => {
                         const modal = document.getElementById('settings-modal');
                         await Promise.all(modal.getAnimations().map(animation => animation.finished));
-                        return [...document.querySelectorAll('#prks-settings-nav [role="tab"]')].map(tab => {
+                        const top = id => document.getElementById(id).getBoundingClientRect();
+                        const places = [];
+                        for (const tab of document.querySelectorAll('#prks-settings-nav [role="tab"]')) {
                             tab.click();
-                            const top = id => document.getElementById(id).getBoundingClientRect();
+                            const panel = document.getElementById(tab.getAttribute('aria-controls'));
+                            while (panel.hidden || tab.getAttribute('aria-selected') !== 'true') {
+                                await new Promise(requestAnimationFrame);
+                            }
                             const box = top('settings-modal');
-                            return [box.top, box.bottom, top('prks-settings-nav').top].map(Math.round).join();
-                        });
+                            places.push([box.top, box.bottom, top('prks-settings-nav').top].map(Math.round).join());
+                        }
+                        return places;
                     }"""
                 )
                 self.assertEqual(len(places), 10)

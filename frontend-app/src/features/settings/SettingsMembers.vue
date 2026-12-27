@@ -21,6 +21,7 @@ import {
 } from '../../api/members'
 import { getAuthMode } from '../../api/account'
 import { stepUpFailure, withStepUp } from '../../api/passkeys'
+import { PrksApiError } from '../../api/http'
 import { newRequestId } from '../../api/request-id'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksChoiceGroup from '../../components/PrksChoiceGroup.vue'
@@ -115,8 +116,7 @@ async function copyCode(userId: string, shown: ShownCode, withSteps: boolean): P
       time: when(shown.issued.expiresAt), action: t('signIn.useCode'),
     })
     : shown.issued.code
-  await copying.copyText(`${withSteps ? 'steps' : 'code'}:${userId}`, text)
-  if (copying.result.value?.ok) shown.copied = true
+  if (await copying.copyText(`${withSteps ? 'steps' : 'code'}:${userId}`, text)) shown.copied = true
 }
 
 function copyLabel(id: string, label: string): string {
@@ -232,7 +232,15 @@ function issueCode(member: Member): void {
   // One key for the step-up retry too: the server answers a repeat without issuing a second code.
   const key = newRequestId()
   void act(`code:${member.userId}`, async () => {
-    const issued = await issueMemberCode(member.userId, key)
+    let issued: IssuedCode | null
+    try {
+      issued = await issueMemberCode(member.userId, key)
+    } catch (error) {
+      // Without a refusal, the server may have replaced the code on show.
+      const refusal = error instanceof PrksApiError && error.status >= 400 && error.status < 500
+      if (!refusal) codes.delete(member.userId)
+      throw error
+    }
     if (!issued || at !== opening) {
       // The answer that was lost may have replaced the code on show.
       codes.delete(member.userId)
