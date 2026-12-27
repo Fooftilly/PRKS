@@ -500,7 +500,7 @@
 
     const typedFields = new WeakSet();
     const TYPED_FIELDS = 'textarea, input:not([type]), input[type=text], input[type=url], input[type=number]';
-    document.addEventListener('input', event => {
+    root.document?.addEventListener('input', event => {
         if (event.target instanceof Element && event.target.matches(TYPED_FIELDS)
             && !event.target.closest('#prks-sign-in, [role=search], .prks-name-filter')) typedFields.add(event.target);
     }, true);
@@ -521,6 +521,31 @@
             values.push(...(root.prksChangedPassageTitles?.(ctx) || []));
         });
         return values;
+    }
+
+    /** Text the browser keeps for editors that did not save it: of this page, its hidden tabs and earlier pages. */
+    async function keptDrafts() {
+        const parts = [];
+        try {
+            const recovery = root.prksEditorRecovery?.runtime?.();
+            if (!recovery) return parts;
+            await recovery.start();
+            await Promise.all(recovery.writers.writers().map(writer => writer.flush().catch(() => undefined)));
+            for (const record of await recovery.store.listAll()) {
+                const row = record.status === 'discarded' ? null : await recovery.store.getBody(record.draftId);
+                if (!row) continue;
+                if (record.kind !== 'project-record') {
+                    parts.push({ text: row.body });
+                    continue;
+                }
+                const { changes, fields } = JSON.parse(row.body);
+                const typed = new Set(Object.values(changes).map(value => value.trim()));
+                parts.push(...fields.filter(field => typed.has(field.value.trim())).map(field => ({ label: field.label, text: field.value })));
+            }
+        } catch (_) {
+            // Recovery storage is not available: the open editors above still give their text.
+        }
+        return parts;
     }
 
     /** Everything written here that the server does not have, as plain text, for a user who cannot sign in. */
@@ -550,6 +575,11 @@
         for (const text of editorDrafts().concat(notes, reminders)) {
             if (!text.trim() || listed.has(text.trim())) continue;
             parts.push(text);
+            listed.add(text.trim());
+        }
+        for (const { label, text } of await keptDrafts()) {
+            if (!text.trim() || listed.has(text.trim())) continue;
+            parts.push(label ? label + '\n' + text : text);
             listed.add(text.trim());
         }
         return parts.join('\n\n');

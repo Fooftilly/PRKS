@@ -2651,17 +2651,22 @@ function prksOfflineRefreshPanes() {
  * its acknowledgement cannot prove that ACK, which then drops the cached copy. */
 async function prksOfflineMaybeRefreshRoute(ctx, lacksReads) {
     if (!prksOfflineRouteIsRefreshable(ctx, lacksReads)) return;
-    const hash = ctx.lastResolvedRoute.canonicalHash;
+    const hash = prksOfflineRouteToRefresh(ctx, lacksReads).canonicalHash;
     const sync = window.prksSync;
     if (sync && typeof sync.settled === 'function') await sync.settled(PRKS_RECONNECT_SETTLE_MS);
-    if (!prksOfflineRouteIsRefreshable(ctx, lacksReads) || ctx.lastResolvedRoute.canonicalHash !== hash) return;
+    if (!prksOfflineRouteIsRefreshable(ctx, lacksReads) || prksOfflineRouteToRefresh(ctx, lacksReads).canonicalHash !== hash) return;
     if (typeof prksOfflineRuntimeState === 'function' && prksOfflineRuntimeState() !== 'online') return;
     void prksRenderTabRoute(ctx, hash, { leaveApproved: true, internalRefresh: true });
 }
 
+/** The route of a pane; with `lacksReads` also one that still loads, because its reads can be refused already. */
+function prksOfflineRouteToRefresh(ctx, lacksReads) {
+    return ctx.lastResolvedRoute || (lacksReads ? ctx.route : null);
+}
+
 /** A cached copy is replaced only in the focused pane. A page that has nothing to show loads in every pane. */
 function prksOfflineRouteIsRefreshable(ctx, lacksReads) {
-    if (!ctx || !ctx.root || ctx.destroyed || !ctx.lastResolvedRoute || typeof prksRenderTabRoute !== 'function') return false;
+    if (!ctx || !ctx.root || ctx.destroyed || !prksOfflineRouteToRefresh(ctx, lacksReads) || typeof prksRenderTabRoute !== 'function') return false;
     if (ctx.ui && (ctx.ui.workDetailsMode === 'metadata' || ctx.ui.personDetailEditing || ctx.ui.argumentEditing || ctx.ui.positionEditing || ctx.ui.personGroupEditing || ctx.ui.personGroupMembersEditing || ctx.ui.playlistEditing)) return false;
     if ((lacksReads && lacksReads()) || ctx.root.querySelector('[data-prks-role="offline-unavailable"]')) return true;
     return prksGetFocusedTabContext() === ctx && !!ctx.root.querySelector('[data-prks-role="offline-provenance-banner"]');
@@ -2693,9 +2698,11 @@ function initPrksConnectivityIndicator() {
         if (event.type !== 'signed-out' && event.type !== 'signed-in') return;
         prksNoteShellChrome({ signedOut: event.type === 'signed-out' });
         if (event.type !== 'signed-in') return;
-        // The reads of a page that opened after the last good answer were refused.
+        // The reads of a page that opened after the last good answer were refused. A page that
+        // still loads, or that shows a failed read, can hold a refusal among its answers.
         prksForEachMountedTabContext(ctx => {
-            void prksOfflineMaybeRefreshRoute(ctx, () => ctx.routeBegunAt > event.lastAnswerAt);
+            void prksOfflineMaybeRefreshRoute(ctx, () => !ctx.lastResolvedRoute || ctx.routeBegunAt > event.lastAnswerAt
+                || !!ctx.root.querySelector('#prks-route-retry, .api-warning-banner'));
         });
     });
 }

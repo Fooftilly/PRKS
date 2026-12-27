@@ -243,9 +243,32 @@ async function main() {
     ];
     global.prksUnsavedResearchNotes = () => ['Older body', 'Older body and newer text'];
     global.prksUnsavedReminders = () => ['Older body and newer text', 'Reminder of a page left'];
-    check('the copied text has kept changes, queued ones and newer note bodies, each once',
+    const bodies = {
+        d1: 'Reminder of a page left',
+        d2: 'Note of an earlier page',
+        d3: JSON.stringify({ changes: { note: 'Text of a removed link', summary: '' }, fields: [
+            { label: 'Note', value: 'Text of a removed link' }, { label: 'Summary', value: 'No text' }] }),
+        d4: 'Discarded',
+    };
+    const flushed = [];
+    global.prksEditorRecovery = { runtime: () => ({
+        start: async () => undefined,
+        writers: { writers: () => [{ flush: async () => { flushed.push(1); } }] },
+        store: {
+            listAll: async () => Object.keys(bodies).map(draftId => ({
+                draftId, kind: draftId === 'd3' ? 'project-record' : 'work-private-note', status: draftId === 'd4' ? 'discarded' : 'active',
+            })),
+            getBody: async draftId => ({ draftId, body: bodies[draftId] }),
+        },
+    }) };
+    check('the copied text has kept changes, queued ones, newer note bodies and drafts of any page, each once',
         (await global.prksUnsentText()).split('\n\n').map((part) => part.split('\n').pop()),
-        ['From before the restore', 'Older body', 'Older body and newer text', 'Reminder of a page left']);
+        ['From before the restore', 'Older body', 'Older body and newer text', 'Reminder of a page left',
+            'Note of an earlier page', 'Text of a removed link']);
+    check('the last typed text is stored before the drafts are read', flushed.length, 1);
+    global.prksEditorRecovery = { runtime: () => { throw new Error('no storage'); } };
+    check('a browser without recovery storage still copies the rest',
+        (await global.prksUnsentText()).includes('Reminder of a page left'), true);
     console.log((failed ? 'FAILED ' : 'OK ') + passed + ' passed, ' + failed + ' failed');
     process.exitCode = failed ? 1 : 0;
 }
