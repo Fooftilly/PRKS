@@ -1132,7 +1132,13 @@
             const shown = el.closedNeighborhood().filter(function (part) {
                 return part.style('display') !== 'none';
             });
-            cy.animate(Object.assign(focusViewport(shown.boundingBox(), cy.width(), cy.height()), { duration: 180 }));
+            const viewport = focusViewport(shown.boundingBox(), cy.width(), cy.height());
+            if (window.prksAnimationsReduced?.()) {
+                cy.stop();
+                cy.viewport(viewport);
+            } else {
+                cy.animate(Object.assign(viewport, { duration: 180 }));
+            }
             return true;
         }
 

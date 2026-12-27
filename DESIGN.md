@@ -388,7 +388,7 @@ Use motion for hover/focus color, small press state, modal appearance, and panel
 
 Avoid large slide animations, spring/bounce, and content flying across the screen. Decorative movement stays inside its picture, never moves content or controls, can be stopped, and stands still with reduced motion.
 
-All animation must respect the setting **Settings → General → Animations** (System, On, Reduced). System follows `prefers-reduced-motion: reduce`. Scripts read `animationsReduced` from `frontend-app/src/motion.ts`; CSS uses the block "Reduced motion" in `style.css`. No functionality may depend on animation finishing.
+All animation must respect the setting **Settings → General → Animations** (System, On, Reduced). System follows `prefers-reduced-motion: reduce`. Vue code reads `animationsReduced` from `frontend-app/src/motion.ts`, classic scripts and the PDF viewer call `window.prksAnimationsReduced()`; with reduced motion a scripted scroll or zoom goes to its end place at once. CSS uses the block "Reduced motion" in `style.css`. No functionality may depend on animation finishing.
 
 ---
 

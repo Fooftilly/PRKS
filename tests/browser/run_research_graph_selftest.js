@@ -147,7 +147,9 @@ function fakeCytoscape(opts) {
             };
             return found;
         },
-        animate: function () {},
+        animate: function () { this._moved = 'animated'; },
+        stop: function () {},
+        viewport: function () { this._moved = 'at once'; },
         fit: function () {},
         width: function () { return 700; },
         height: function () { return 500; },
@@ -1054,7 +1056,11 @@ function makeCtx(tabId) {
     assertEq(rows, 'main debug reports resize observer', mainDbg.resizeObserverLive, true);
     assert(rows, 'main debug reports chrome listener count', typeof mainDbg.chromeListenerCount === 'number');
     mainRuntime.selectNode('concept:C-1');
+    assertEq(rows, 'a selected node moves to the middle', mainCy._moved, 'animated');
+    sandbox.prksAnimationsReduced = function () { return true; };
     mainRuntime.selectNode('work:W-1');
+    assertEq(rows, 'with reduced motion the map is there at once', mainCy._moved, 'at once');
+    delete sandbox.prksAnimationsReduced;
     assertEq(rows, 'owner keeps one resize frame', pendingFrames.size, framesBefore + 1);
 
     g.destroyResearchGraph(mainHost);

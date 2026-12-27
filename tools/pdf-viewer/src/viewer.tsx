@@ -48,6 +48,12 @@ import { PrksSyncToken } from './sync-plugin';
 import type { PrksAnnotation, PrksPdfViewerHandle, PrksPdfViewerOptions, ViewerMode } from './types';
 import './styles.css';
 
+declare global {
+    interface Window {
+        prksAnimationsReduced?: () => boolean;
+    }
+}
+
 type Record_ = EngineRecord & { page: PageRef };
 type Caller = { allowed: boolean; echo: boolean };
 
@@ -451,7 +457,7 @@ function ApiBinder({
                         return;
                     }
                     stage.reveal(record.page, {
-                        behavior: 'smooth',
+                        behavior: window.prksAnimationsReduced?.() ? 'instant' : 'smooth',
                         rect: record.rect,
                         zoom: 'keep',
                         align: { x: 0.5, y: 0.22 },
