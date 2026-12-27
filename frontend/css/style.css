@@ -13056,9 +13056,13 @@ textarea[data-prks-autosize="1"] {
 }
 .group-detail__title {
     flex: 1 1 100%;
-    justify-content: space-between;
+    flex-wrap: wrap;
 }
 .group-detail__title .prks-page-title { min-width: 0; }
+.group-detail__title [data-prks-group-edit] { margin-inline-start: auto; }
+@media (max-width: 600px) {
+    .group-detail__title .prks-page-title { flex-basis: 100%; }
+}
 .group-detail__title .prks-btn { flex: none; }
 .group-detail__path,
 .group-detail__children {
@@ -17742,7 +17746,7 @@ html.prks-force-mobile [data-prks-role="work-header-doc-type-slot"] {
     display: none;
 }
 
-/* People group: right column summary + edit (flat; avoid nested doc-meta-card borders) */
+/* People group: edit form (flat; avoid nested doc-meta-card borders) */
 .group-sidebar-pane {
     padding: 2px 4px 10px;
     margin: 0;
@@ -17752,10 +17756,6 @@ html.prks-force-mobile [data-prks-role="work-header-doc-type-slot"] {
     display: flex;
     flex-direction: column;
     gap: var(--space-sm);
-}
-.group-sidebar-summary .group-sidebar__name {
-    overflow-wrap: anywhere;
-    padding-inline-end: var(--space-lg);
 }
 .group-sidebar-pane--edit {
     padding: 0 0 var(--space-md);
@@ -17790,7 +17790,6 @@ html.prks-force-mobile [data-prks-role="work-header-doc-type-slot"] {
     }
     .group-sidebar-pane .group-sidebar__clear { min-width: 44px; }
     .group-sidebar-pane .group-sidebar__advanced summary { padding-block: var(--space-md); }
-    .group-sidebar-summary .route-sidebar__link { display: inline-flex; align-items: center; min-height: 44px; }
 }
 .group-sidebar__title {
     font-size: var(--text-md);
@@ -17816,20 +17815,6 @@ html.prks-force-mobile [data-prks-role="work-header-doc-type-slot"] {
 .group-sidebar__subgroup-list {
     margin: 0;
     padding-left: 1.1rem;
-}
-.group-sidebar__primary-btn {
-    width: 100%;
-    margin-top: 2px;
-}
-.group-sidebar-edit-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: var(--space-sm);
-    padding-bottom: 10px;
-    margin-bottom: 2px;
-    border-bottom: 1px solid var(--border);
 }
 .group-sidebar__cancel {
     background: none;

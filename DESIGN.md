@@ -117,7 +117,7 @@ Manage members focuses person search. Picking a person focuses Add for explicit 
 
 In Edit profile, choose an existing group by tapping a result or using the arrow keys and Enter. Hide groups already on the draft. Removing a group makes it available again. Add can create a new top-level group immediately. Save profile commits membership changes.
 
-On small screens, Edit group closes the details drawer and focuses the name field. Clearing the parent makes the group top-level on Save. Keep the parent, name and description in the same draft.
+Edit group gives way to its form and focuses the name field; Save or Cancel brings the button and the focus back. When Edit cannot open, the reason stands under the group’s name. Clearing the parent makes the group top-level on Save. Keep the parent, name and description in the same draft.
 
 Person profile editing survives global right-panel ownership changes while its Person TabContext remains live. Its draft and selected Groups belong only to that TabContext; another Person context can never read or mutate them.
 
@@ -129,7 +129,7 @@ Work Edit metadata has one `Save` button in its sticky footer, beside Close. It 
 
 On group detail, show the parent once beside All groups. Each subgroup opens directly. The member count moves focus to the membership controls in the same pane without changing modes.
 
-Person Groups are classification entities. Group detail presents description, hierarchy, and membership as primary content. Metadata editing and membership management are separate modes; add/remove membership belongs in Members, while the normal right panel remains summary plus actions. A filtered Group tree is automatically expanded for hierarchy context and exposes no misleading collapse controls. Group-library live runtime belongs to its rendered root, never a `window` singleton.
+Person Groups are classification entities. Group detail presents description, hierarchy, and membership as primary content. Metadata editing and membership management are separate modes; add/remove membership belongs in Members, and Edit group stands in the page header. The page has no Details panel. The line under the name shows the parent group as a link, or “Top-level group”; the way to the list is the back link. A filtered Group tree is automatically expanded for hierarchy context and exposes no misleading collapse controls. Group-library live runtime belongs to its rendered root, never a `window` singleton.
 
 ---
 

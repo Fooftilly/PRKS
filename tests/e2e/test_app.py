@@ -5672,7 +5672,7 @@ class PersonGroupPolishTests(_BrowserE2E):
         page.fill("#group-name", "E2E Group Draft")
         page.locator("#save-group-btn").click()
         page.wait_for_function("() => location.hash.indexOf('#/people/groups/') === 0")
-        page.locator("#panel-content button", has_text="Edit group").click()
+        page.locator("[data-prks-group-edit]").click()
         name = page.locator("#gd-name")
         name.fill("E2E Group Unsaved")
         members = page.locator(".group-detail__section-head button", has_text="Manage members")
@@ -5704,7 +5704,7 @@ class PersonGroupPolishTests(_BrowserE2E):
         self.assertEqual(page.locator("[data-group-add-member-search]").count(), 0)
         self.assertEqual(page.locator("[data-remove-member]").count(), 0)
 
-        page.locator("#panel-content button", has_text="Edit group").click()
+        page.locator("[data-prks-group-edit]").click()
         page.locator("#gd-name").wait_for()
         self.assertEqual(page.locator("[data-remove-member]").count(), 0)
         self.assertEqual(page.locator("[data-group-add-member-search]").count(), 0)
@@ -12419,7 +12419,7 @@ class TabContextHostRootTests(_BrowserE2E):
         try:
             _warm_person_group_sync_state(page, group_id)
             hold_active["on"] = True
-            page.locator("#panel-content button", has_text="Edit group").click()
+            page.locator("[data-prks-group-edit]").click()
             page.wait_for_selector("#gd-save-btn")
             page.locator("#gd-save-btn").click()
             deadline = time.time() + 8
@@ -12489,7 +12489,7 @@ class TabContextHostRootTests(_BrowserE2E):
             # Without the pair its create ACK seeded, this device has no base.
             page.evaluate("id => createPrksOfflineStore().deleteEntity('person-group-edit-base', id)", group_id)
             hold_active["on"] = True
-            page.locator("#panel-content button", has_text="Edit group").click()
+            page.locator("[data-prks-group-edit]").click()
             page.wait_for_selector("#gd-save-btn")
             self.assertIsNone(page.locator("#gd-save-btn").get_attribute("aria-busy"))
             save_btn = page.locator("#gd-save-btn")
@@ -12544,7 +12544,7 @@ class TabContextHostRootTests(_BrowserE2E):
 
             save_btn.click()
             page.wait_for_selector("#gd-save-btn", state="hidden")
-            page.locator("#panel-content button", has_text="Edit group").wait_for()
+            page.locator("[data-prks-group-edit]").wait_for()
         finally:
             hold_active["on"] = False
             _continue_held_routes(held)
