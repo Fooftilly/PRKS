@@ -307,13 +307,16 @@ def _free_bytes(path: str) -> int:
 
 def open_archive(path: str, *, staging_dir: Optional[str], limits: Limits = Limits(),
                  free_bytes: Callable[[str], int] = _free_bytes,
-                 renew: Callable[[], None] = lambda: None) -> Archive:
+                 renew: Callable[[], None] = lambda: None, hash_members: bool = True) -> Archive:
     """R0's archive checks (see the module docstring); raises :class:`ArchiveRefused`.
 
     ``staging_dir`` is where a restore will write the archive's objects; its
     free space must hold them. ``None`` skips that preflight, for a backup's
     own verification, which stages tables only and writes no object.
     ``renew`` is called while members are hashed (the run's lease).
+    ``hash_members=False`` is for a staged upload, whose members were hashed
+    when it was staged; :meth:`Archive.open_member` still checks each member
+    that is read.
 
     The returned archive holds the validated file open: close it (it is a
     context manager) once staging is done.
@@ -361,6 +364,8 @@ def open_archive(path: str, *, staging_dir: Optional[str], limits: Limits = Limi
             for name, member in expected.items():
                 if by_name[name].file_size != member.size:
                     raise _mismatch()
+                if not hash_members:
+                    continue
                 with archive.open(by_name[name]) as handle:
                     bounded = BoundedReader(handle, member.size, member.sha256)
                     while bounded.read(IO_CHUNK_SIZE):

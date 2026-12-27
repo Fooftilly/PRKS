@@ -160,7 +160,7 @@ _FAIL_RUN_SQL: LiteralString = (
 )
 
 
-def _start_run(conn: psycopg.Connection[Any], library_id: str, owner_user_id: str,
+def start_run(conn: psycopg.Connection[Any], library_id: str, owner_user_id: str,
                lease_seconds: int, expected_epoch: Optional[int],
                step_up_session: Optional[uuid.UUID]) -> uuid.UUID:
     with _across_libraries(conn):
@@ -186,7 +186,7 @@ def _start_run(conn: psycopg.Connection[Any], library_id: str, owner_user_id: st
         return run[0]
 
 
-class _Lease:
+class Lease:
     """Renews the run's lease (and records its phase) on a second autocommit connection."""
 
     def __init__(self, conn: psycopg.Connection[Any], run_id: uuid.UUID, seconds: int,
@@ -524,7 +524,7 @@ def _finalize_abort(conn: psycopg.Connection[Any], library_id: str, run_id: uuid
         conn.execute(_FAIL_RUN_SQL, (reason[:64], message, run_id))
 
 
-def _failure(exc: BaseException) -> tuple[str, str]:
+def failure(exc: BaseException) -> tuple[str, str]:
     if isinstance(exc, RestoreFailed):
         return exc.reason, exc.message
     if isinstance(exc, ArchiveRefused):
@@ -533,6 +533,17 @@ def _failure(exc: BaseException) -> tuple[str, str]:
         code = exc.sqlstate or "database"
         return code, f"The restore failed in the database ({code}); the Library was not changed."
     return "internal", "The restore failed; the Library was not changed."
+
+
+def abort_run(conn: psycopg.Connection[Any], library_id: str, run_id: uuid.UUID, exc: BaseException,
+              actor: Optional[str], *, entered: bool = False) -> None:
+    """Fail the run with the reason of ``exc``, then release what it holds."""
+    try:
+        _finalize_abort(conn, library_id, run_id, entered, *failure(exc))
+    except psycopg.Error as cleanup:
+        # The flag (if set) stays until the lease expires; recover() clears it.
+        record_privilege_refusal(cleanup, actor, library_id)
+    release_run(conn, run_id, actor, library_id)
 
 
 # -- the run ----------------------------------------------------------------------------------
@@ -581,9 +592,9 @@ def restore_library(
     # A malformed ``library_id`` is a lookup that fails; it never goes into an event.
     event_library = library_id if is_library_id(library_id) else None
     with maintenance_connection(conninfo, actor=actor, library_id=event_library) as conn, \
-            _side_connection(conninfo, actor, event_library) as side:
-        run_id = _start_run(conn, library_id, owner_user_id, lease_seconds, expected_epoch, step_up_session)
-        lease = _Lease(side, run_id, lease_seconds)
+            lease_connection(conninfo, actor, event_library) as side:
+        run_id = start_run(conn, library_id, owner_user_id, lease_seconds, expected_epoch, step_up_session)
+        lease = Lease(side, run_id, lease_seconds)
         entered = False
         archive: Optional[Archive] = None
         try:
@@ -605,20 +616,15 @@ def restore_library(
             epoch, held = _commit_with_retry(conn, staged.schema, library_id, run_id,
                                              lambda: reach(HOOK_COMMITTING), lease.tick, actor)
         except BaseException as exc:
-            reason, message = _failure(exc)
-            try:
-                _finalize_abort(conn, library_id, run_id, entered, reason, message)
-            except psycopg.Error as cleanup:
-                # The flag (if set) stays until the lease expires; recover() clears it.
-                record_privilege_refusal(cleanup, actor, library_id)
-            _release(conn, run_id, actor, library_id)
+            reason, message = failure(exc)
+            abort_run(conn, library_id, run_id, exc, actor, entered=entered)
             if isinstance(exc, (RestoreFailed, KeyboardInterrupt, SystemExit)):
                 raise
             raise RestoreFailed(reason, message) from exc
         finally:
             if archive is not None:
                 _close_archive(archive)
-        _release(conn, run_id, actor, library_id)
+        release_run(conn, run_id, actor, library_id)
         return RestoreResult(run_id=run_id, library_id=library_id, epoch=epoch,
                              new_devices=staged.new_devices, objects_written=staged.objects_written,
                              objects_reused=staged.objects_reused, objects_held=held)
@@ -633,14 +639,14 @@ def _close_archive(archive: Archive) -> None:
 
 
 @contextmanager
-def _side_connection(conninfo: str, actor: Optional[str],
+def lease_connection(conninfo: str, actor: Optional[str],
                      library: Optional[str]) -> Iterator[psycopg.Connection[Any]]:
     with tls_check.connect(conninfo, actor=actor, library=library, autocommit=True,
                            application_name="prks-maintenance-lease") as conn:
         yield conn
 
 
-def _release(conn: psycopg.Connection[Any], run_id: uuid.UUID, actor: Optional[str], library_id: str) -> None:
+def release_run(conn: psycopg.Connection[Any], run_id: uuid.UUID, actor: Optional[str], library_id: str) -> None:
     """R5: release the locks, then drop the staging schema; best effort."""
     try:
         if conn.info.transaction_status != psycopg.pq.TransactionStatus.IDLE:

@@ -2403,6 +2403,59 @@ export interface MessageParams {
   'settings.backup.verifiedWithWarnings': { warnings: string | number }
   'settings.backup.verify': never
   'settings.backup.verifying': never
+  'settings.bringBack.busy': never
+  'settings.bringBack.changed': { kind: string | number; time: string | number }
+  'settings.bringBack.clear': never
+  'settings.bringBack.count.argument': { count: number }
+  'settings.bringBack.count.concept': { count: number }
+  'settings.bringBack.count.folder': { count: number }
+  'settings.bringBack.count.person': { count: number }
+  'settings.bringBack.count.personGroup': { count: number }
+  'settings.bringBack.count.playlist': { count: number }
+  'settings.bringBack.count.position': { count: number }
+  'settings.bringBack.count.project': { count: number }
+  'settings.bringBack.count.tag': { count: number }
+  'settings.bringBack.count.work': { count: number }
+  'settings.bringBack.dialogTitle': never
+  'settings.bringBack.done': { entries: string | number }
+  'settings.bringBack.failed': never
+  'settings.bringBack.intro': never
+  'settings.bringBack.kind.argument': never
+  'settings.bringBack.kind.concept': never
+  'settings.bringBack.kind.folder': never
+  'settings.bringBack.kind.person': never
+  'settings.bringBack.kind.personGroup': never
+  'settings.bringBack.kind.playlist': never
+  'settings.bringBack.kind.position': never
+  'settings.bringBack.kind.project': never
+  'settings.bringBack.kind.tag': never
+  'settings.bringBack.kind.work': never
+  'settings.bringBack.list': never
+  'settings.bringBack.lost': never
+  'settings.bringBack.more': never
+  'settings.bringBack.noMatch': never
+  'settings.bringBack.noneMissing': never
+  'settings.bringBack.open': never
+  'settings.bringBack.openHint': never
+  'settings.bringBack.readFailed': never
+  'settings.bringBack.reading': never
+  'settings.bringBack.retry': never
+  'settings.bringBack.search': never
+  'settings.bringBack.selectAll': { count: string | number }
+  'settings.bringBack.selected': { entries: string | number }
+  'settings.bringBack.selectedNone': never
+  'settings.bringBack.selectedWith': { entries: string | number; others: string | number }
+  'settings.bringBack.show': never
+  'settings.bringBack.showAll': { count: string | number }
+  'settings.bringBack.showMissing': { count: string | number }
+  'settings.bringBack.state.merged': never
+  'settings.bringBack.state.missing': never
+  'settings.bringBack.state.nameTaken': never
+  'settings.bringBack.state.newer': never
+  'settings.bringBack.state.older': never
+  'settings.bringBack.state.same': never
+  'settings.bringBack.submit': never
+  'settings.bringBack.unconfirmed': never
   'settings.categories': never
   'settings.category.account': never
   'settings.category.backup': never
