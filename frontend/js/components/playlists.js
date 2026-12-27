@@ -372,7 +372,7 @@ async function prksSetWorkPlaylist(workId, playlistIdOrNull, knownObserved, stil
     const observed = knownObserved || await prksAcknowledgedWorkPlaylist(workId);
     const step = { kind: 'playlist', id: workId, after: playlistIdOrNull == null ? '' : String(playlistIdOrNull) };
     if (observed && window.prksValueBeforeChange) {
-        step.before = await window.prksValueBeforeChange(step, observed.playlist_id);
+        Object.assign(step, await window.prksValueBeforeChange(step, observed.playlist_id));
         step.order = await prksPlaylistOrderBefore(step.before);
     }
     /* Recheck the caller's session after the acknowledged-base read, immediately
@@ -411,7 +411,7 @@ async function prksPlaylistOrderBefore(playlistId) {
         const held = await prksOfflineReadEntity('playlist', playlistId, '/api/playlists/' + encodeURIComponent(playlistId));
         const items = held && held.value && held.value.items;
         if (!Array.isArray(items)) return null;
-        return await window.prksValueBeforeChange({ kind: 'order', id: playlistId }, items.map(item => String(item.id)));
+        return (await window.prksValueBeforeChange({ kind: 'order', id: playlistId }, items.map(item => String(item.id)))).before;
     } catch (_error) {
         return null;
     }
@@ -485,7 +485,7 @@ async function reorderPlaylist(playlistId, workIds) {
     const observed = await prksAcknowledgedPlaylistOrder(playlistId, ops);
     if (!observed) throw prksPlaylistBaseUnavailable();
     const step = { kind: 'order', id: playlistId, after: workIds.map(String) };
-    if (window.prksValueBeforeChange) step.before = await window.prksValueBeforeChange(step, observed.work_ids);
+    if (window.prksValueBeforeChange) Object.assign(step, await window.prksValueBeforeChange(step, observed.work_ids));
     try {
         step.revision = observed.revision;
         step.saved = await prksReorderPlaylistItemsDurably(playlistId, workIds, observed);

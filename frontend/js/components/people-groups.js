@@ -164,7 +164,7 @@ async function prksSetPersonGroupMembership(groupId, personId, present, quiet, s
             + 'connected to PRKS so its synchronization state is prepared.', 'Unavailable');
     }
     const step = { kind: 'member', id: groupId, part: personId, after: !!present };
-    if (window.prksValueBeforeChange) step.before = await window.prksValueBeforeChange(step, observed.present);
+    if (window.prksValueBeforeChange) Object.assign(step, await window.prksValueBeforeChange(step, observed.present));
     if (dropped()) return false;
     try {
         step.revision = observed.revision;
