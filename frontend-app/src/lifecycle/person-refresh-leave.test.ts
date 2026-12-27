@@ -13,7 +13,7 @@ import appSource from '../../../frontend/js/app.js?raw'
 import ownerResourceSource from '../../../frontend/js/owner-resource.js?raw'
 import tabContextSource from '../../../frontend/js/tab-context.js?raw'
 import peopleSource from '../../../frontend/js/components/people.js?raw'
-import { registerPageLeaveGuardBridge, resetPageLeaveGuardForTests } from './page-leave-guard'
+import { pageLeaveGuard, registerPageLeaveGuardBridge, resetPageLeaveGuardForTests } from './page-leave-guard'
 
 const PERSON = 'P1'
 const FIELDS = { first_name: 'Hannah', last_name: 'Synthetic', aliases: '', about: 'Writes on ethics.' }
@@ -301,6 +301,12 @@ describe('A cached page when the connection returns', () => {
       expect(repaint).not.toHaveBeenCalled()
 
       ctx.root.innerHTML = '<button id="prks-route-retry"></button>'
+      pageLeaveGuard().hold('passage-title:tab-1', () => true)
+      signedIn(event)
+      await Promise.resolve()
+      expect(repaint, 'a changed Passage title stays').not.toHaveBeenCalled()
+      pageLeaveGuard().release('passage-title:tab-1')
+
       signedIn(event)
       await vi.waitFor(() => expect(repaint).toHaveBeenCalledOnce())
 
