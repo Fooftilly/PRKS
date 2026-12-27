@@ -1207,7 +1207,10 @@
          * read finds. Without a named account, a shared choice is held for the
          * next confirmed start and a trusted one records nothing, so the
          * account counts as shared. The other pages of this browser that wait
-         * for a sign-in learn of it. Never rejects.
+         * for a sign-in learn of it. When the answer names another account
+         * than this page, the page retires, also when the session read did not
+         * answer. Resolves whether the answer names the page's account. Never
+         * rejects.
          */
         function confirmSession(choice) {
             const trusted = !!choice && choice.trusted === true;
@@ -1225,7 +1228,12 @@
             }).then(function () {}, function () {}).then(function () {
                 if (!channel) return;
                 try { channel.postMessage({ type: 'signed_in' }); } catch (_e) { /* the others look on their next focus */ }
-            });
+            }).then(resolve).then(function (own) {
+                if (!own || !signedIn) return false;
+                if (sameScope(signedIn, own)) return true;
+                retire('changed');
+                return false;
+            }, function () { return false; });
         }
 
         return {

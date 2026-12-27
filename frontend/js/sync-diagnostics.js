@@ -499,10 +499,13 @@
     }
 
     const typedFields = new WeakSet();
+    /* Fields that save what is typed, so they do not tell what is unsent; their owners do (`editorDrafts`). */
+    const SAVING_FIELDS = '.prks-private-notes-input, [data-prks-role="research-notes-editor"], .prks-work-passages,'
+        + ' [data-prks-draft-saved], #settings-modal';
     const TYPED_FIELDS = 'textarea, input:not([type]), input[type=text], input[type=url], input[type=number]';
     root.document?.addEventListener('input', event => {
         if (event.target instanceof Element && event.target.matches(TYPED_FIELDS)
-            && !event.target.closest('#prks-sign-in, [role=search], .prks-name-filter')) typedFields.add(event.target);
+            && !event.target.closest('#prks-sign-in, [role=search], [role=toolbar], .prks-name-filter')) typedFields.add(event.target);
     }, true);
 
     /** What an editor that keeps its text outside its fields holds and has not saved, also in a tab behind this one. */
@@ -565,7 +568,8 @@
         const listed = new Set(parts.flatMap(part => [part.trim(), part.slice(part.indexOf('\n') + 1).trim()]));
         document.querySelectorAll(TYPED_FIELDS).forEach(field => {
             const text = field.value.trim();
-            if (!text || !typedFields.has(field) || field.readOnly || !field.checkVisibility() || listed.has(text)) return;
+            if (!text || !typedFields.has(field) || field.readOnly || field.closest(SAVING_FIELDS)
+                || !field.checkVisibility() || listed.has(text)) return;
             const label = field.labels && field.labels[0] && field.labels[0].textContent.trim();
             parts.push(label ? label + '\n' + text : text);
             listed.add(text);

@@ -1496,6 +1496,14 @@ async function testSessionEnd() {
     record('a sign-in in one window ends the wait of the others', events.second.join() === 'signed-out,signed-in', events.second.join());
     record('a page that opened signed out learns of it', events.fresh.join() === 'signed-in', events.fresh.join());
     record('the first window announced each change once', events.first.join() === 'signed-out,signed-in', events.first.join());
+
+    const away = pageOf([ok(SESSION_A), signedOut, offline(), offline(), offline()]);
+    await away.resolve();
+    await away.verify();
+    record('an answer for the account of the page keeps it, also when the session cannot be read',
+        (await away.confirmSession({ trusted: true, signedIn: { session: SESSION_A } })) === true && !away.isRetired());
+    record('an answer for another account retires the page, also when the session cannot be read',
+        (await away.confirmSession({ trusted: true, signedIn: { session: SESSION_B } })) === false && away.isRetired());
 }
 
 async function testBriefDisconnect() {

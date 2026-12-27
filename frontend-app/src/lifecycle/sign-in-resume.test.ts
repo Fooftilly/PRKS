@@ -25,7 +25,7 @@ function account() {
     login: () => 'ana',
     isRetired: () => scope.retired,
     signIn: vi.fn(async () => answer),
-    confirmSession: vi.fn(async () => undefined),
+    confirmSession: vi.fn(async () => true),
     verify: vi.fn(async () => 'same'),
     resolve: async () => null,
     needsSignIn: () => true,
@@ -89,8 +89,46 @@ describe('the sign-in dialog over a page whose session ended', () => {
       type()
       expect(dialog()).toBeNull()
     }
-    await wait(1200)
+    await wait(1000)
     expect(dialog()).not.toBeNull()
+    expect(document.activeElement!.id, 'the next keys do not go into the password').toBe('prks-sign-in-title')
+  })
+
+  it('keeps the trusted device for the login it was chosen for', async () => {
+    const { scope, emit } = account()
+    page.prksWatchSession(scope, document, vi.fn())
+    emit({ type: 'signed-out' })
+    await wait(0)
+    const type = (name: string) => {
+      field('login').value = name
+      field('login').dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    type('ben')
+    expect(field('trusted').checked).toBe(false)
+    type('ana')
+    expect(field('trusted').checked).toBe(true)
+    type('ben')
+    field('trusted').checked = true
+    field('password').value = 'right'
+    dialog()!.querySelector<HTMLButtonElement>('button[type=submit]')!.click()
+    await wait(0)
+    expect(scope.confirmSession).toHaveBeenCalledWith(expect.objectContaining({ trusted: true }))
+  })
+
+  it('does not give the page to another account when the session cannot be read', async () => {
+    const { scope, emit } = account()
+    const reload = vi.fn()
+    page.prksWatchSession(scope, document, reload)
+    emit({ type: 'signed-out' })
+    await wait(0)
+    scope.confirmSession.mockResolvedValueOnce(false)
+    scope.verify.mockResolvedValueOnce('unreachable')
+    field('login').value = 'ben'
+    field('password').value = 'right'
+    dialog()!.querySelector<HTMLButtonElement>('button[type=submit]')!.click()
+    await wait(0)
+    expect(reload).toHaveBeenCalledOnce()
+    expect(document.querySelector('main')!.hasAttribute('inert')).toBe(true)
   })
 
   it('loads the page again when another account signed in', async () => {

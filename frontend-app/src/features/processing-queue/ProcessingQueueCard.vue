@@ -199,7 +199,7 @@ watch(draft, () => {
 </script>
 
 <template>
-  <article class="project-card prks-processing-card" :data-processing-item-id="item.id">
+  <article class="project-card prks-processing-card" :data-processing-item-id="item.id" :data-prks-draft-saved="dirty ? undefined : ''">
     <header class="prks-processing-card__header">
       <label class="prks-processing-card__select">
         <input

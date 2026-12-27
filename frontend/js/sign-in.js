@@ -444,7 +444,8 @@
      * answer's body. `until`, when given, settles when the page may go on.
      *
      * `resume` keeps the page behind the dialog: `{ login, trusted,
-     * unsentText() }`. The returned `close()` gives the page back, and
+     * typing, unsentText() }`. While the user is `typing`, no field takes the
+     * focus, so their next keys do not go into the password. The returned `close()` gives the page back, and
      * `whenIdle(done)` runs `done` now, or once this window's own request,
      * recovery codes or typed code no longer need the dialog.
      */
@@ -479,7 +480,8 @@
             'aria-labelledby': DIALOG_ID + '-title',
         });
         const header = element(doc, 'div', { class: 'modal-header' });
-        header.appendChild(element(doc, 'h3', { id: DIALOG_ID + '-title' }, T(resume ? 'signIn.resume.title' : 'signIn.title')));
+        const title = element(doc, 'h3', { id: DIALOG_ID + '-title' }, T(resume ? 'signIn.resume.title' : 'signIn.title'));
+        header.appendChild(title);
         dialog.appendChild(header);
 
         const body = element(doc, 'div', { class: 'modal-body' });
@@ -522,7 +524,15 @@
             name: DIALOG_ID + '-trusted',
             'aria-describedby': DIALOG_ID + '-trusted-help',
         });
-        trusted.checked = !!resume && resume.trusted === true;
+        // The choice belongs to one account: another login starts as a shared device.
+        const trustOf = function (name) { return !!resume && resume.trusted === true && name === resume.login; };
+        let trustedLogin = login.value;
+        trusted.checked = trustOf(trustedLogin);
+        if (resume) login.addEventListener('input', function () {
+            if (login.value === trustedLogin) return;
+            trustedLogin = login.value;
+            trusted.checked = trustOf(trustedLogin);
+        });
         trustLabel.appendChild(trusted);
         trustLabel.appendChild(element(doc, 'span', {}, T('signIn.trustedDevice')));
         trustWrap.appendChild(trustLabel);
@@ -1021,6 +1031,9 @@
             code.value = handedOver;
             form.replaceWith(codeForm);
             newPassword.focus();
+        } else if (resume && resume.typing) {
+            title.setAttribute('tabindex', '-1');
+            title.focus();
         } else {
             (login.value ? password : login).focus();
         }
@@ -1067,18 +1080,19 @@
                 if (!waiting || doc.getElementById(DIALOG_ID)) return;
                 shown = showSignIn(doc, scope, finish, {
                     login: scope.login(), trusted: trusted === true, unsentText: root.prksUnsentText,
+                    typing: Date.now() - typedAt < TYPING_PAUSE_MS,
                 });
             });
         }
         function finish(choice) {
             const dialog = shown;
-            scope.confirmSession({ trusted: choice.trusted, signedIn: choice.signedIn })
-                .then(function () { return choice.until; })
-                .then(function () { return scope.verify(); })
-                .then(function () {
-                    if (scope.isRetired()) reload();
-                    else dialog.close();
+            scope.confirmSession({ trusted: choice.trusted, signedIn: choice.signedIn }).then(function (own) {
+                return Promise.resolve(choice.until).then(function () { return scope.verify(); }).then(function (state) {
+                    // The page goes on only for the account it shows.
+                    if (!scope.isRetired() && (own || state === 'same')) dialog.close();
+                    else reload();
                 });
+            });
         }
         function end(next) {
             waiting = false;
