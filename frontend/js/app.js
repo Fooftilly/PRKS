@@ -3241,11 +3241,11 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
         } catch (_e) {}
     }
     prksMaybeFlushPdfLastPageOnRouteChange(prevHash, route.hash);
-    if (typeof prksNoteRouteArrival === 'function') prksNoteRouteArrival(ctx, prevRoute, route, opts);
     // A refresh of the same page returns to where the user is now, not to where they last left it.
     if (prevRoute && !workspaceSwitch && !routeStateCaptured && typeof prksCaptureCurrentRouteState === 'function') {
         prksCaptureCurrentRouteState(prevRoute, ctx, { refresh: prevRoute.canonicalHash === route.canonicalHash });
     }
+    if (typeof prksNoteRouteArrival === 'function') prksNoteRouteArrival(ctx, prevRoute, route, opts);
     if (prevRoute && prevRoute.canonicalHash && prevRoute.canonicalHash !== route.canonicalHash) {
         if (!workspaceSwitch && !fromPopstate && route.detail && typeof prksRememberOrigin === 'function') {
             prksRememberOrigin(route, prevRoute, ctx);

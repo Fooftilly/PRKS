@@ -18,9 +18,7 @@ import {
   folderLibraryIntentsKey,
   claimInitialLibraryQuery,
   persistFolderFilter,
-  persistRecentlyAddedFilter,
   readFolderLibraryTabFromStorage,
-  readRecentlyAddedFilterFromStorage,
 } from './intents'
 import type { FolderLibraryProjection } from './projection'
 import { buildFolderTree, normalizeGlanceParts, type GlancePart } from './tree'
@@ -53,7 +51,7 @@ const tabPrefix = `library-${++librarySequence}`
 const activeTab = ref<FolderLibraryTab>(readFolderLibraryTabFromStorage())
 const folderFilter = ref(initialLibraryQuery())
 const expandedIds = ref(new Set(initialChrome.expandedIds))
-const filesFilter = ref(readRecentlyAddedFilterFromStorage())
+const filesFilter = ref('')
 /** Debounced queries drive expensive tree / card paints (#233 useDebounceFn). */
 const treeFilterQuery = ref(folderFilter.value)
 const filesFilterQuery = ref(filesFilter.value)
@@ -179,7 +177,6 @@ const applyFolderFilter = useDebounceFn((query: string, epoch: number) => {
 const applyFilesFilter = useDebounceFn((query: string, epoch: number) => {
   if (epoch !== filesFilterEpoch || !surfaceStillOwned()) return
   filesFilterQuery.value = query
-  persistRecentlyAddedFilter(query)
   syncLegacyDashboardState()
 }, 150)
 
@@ -355,7 +352,6 @@ function onFilesSearchClear(): void {
   filesFilterEpoch += 1
   filesFilter.value = ''
   filesFilterQuery.value = ''
-  persistRecentlyAddedFilter('')
   syncLegacyDashboardState()
 }
 

@@ -359,7 +359,24 @@
     }
 
     function prksWorkListsOf(ctx) {
-        return typeof root.prksWorkListsIn === 'function' ? root.prksWorkListsIn(ctx.root) : [];
+        const lists = typeof root.prksWorkListsIn === 'function' ? root.prksWorkListsIn(ctx.root) : [];
+        return lists.filter(function (list) { return !list.el.parentElement.closest('.is-hidden'); });
+    }
+
+    /** The visit of a page: its entry in the history of the tab. The same list can have several, each with its place. */
+    function prksVisitKey(ctx, hash) {
+        const tabs = typeof root.prksWorkspaceSnapshot === 'function' ? root.prksWorkspaceSnapshot().tabs : [];
+        const tab = tabs.find(function (item) { return item.id === ctx.tabId; });
+        return (tab ? tab.historyIndex : 0) + ' ' + hash;
+    }
+
+    /** The place of the last visit before `key` to the same page, for a Back link, which makes a new visit. */
+    function prksEarlierPlace(ctx, key, hash) {
+        for (let index = parseInt(key, 10) - 1; index >= 0; index--) {
+            const place = ctx.navigation.routeStates.get(index + ' ' + hash);
+            if (place) return place;
+        }
+        return null;
     }
 
     function prksCaptureCurrentRouteState(prevRoute, ctx, options) {
@@ -373,7 +390,7 @@
             const lists = prksWorkListsOf(ctx);
             // A page that could not load is refreshed to the place the user left.
             if (options && options.refresh && !fields.length && !lists.length) return;
-            ctx.navigation.routeStates.set(key, {
+            ctx.navigation.routeStates.set(ctx.visit || prksVisitKey(ctx, key), {
                 tops: tops,
                 filters: fields.map(function (field) { return field.value; }),
                 drawn: Math.max.apply(null, [0].concat(lists.map(function (list) { return list.drawn(); }))),
@@ -398,7 +415,7 @@
         const key = route.canonicalHash;
         let saved = null;
         if (ctx && ctx.navigation && ctx.navigation.routeStates && typeof ctx.navigation.routeStates.get === 'function') {
-            saved = ctx.navigation.routeStates.get(key);
+            saved = ctx.navigation.routeStates.get(ctx.visit || prksVisitKey(ctx, key));
         } else {
             const store = prksReadStore();
             saved = store.states[key];
@@ -439,9 +456,11 @@
             ctx.awaitedPlace = '';
             list.draw(saved.drawn);
             root.requestAnimationFrame(function () {
+                if (!ctx.isCurrent(generation)) return;
                 prksRouteScrollBoxes(ctx).forEach(function (box, index) {
-                    if (box && ctx.isCurrent(generation) && box.contains(list.el)) box.scrollTop = saved.tops[index];
+                    if (box && box.contains(list.el)) box.scrollTop = saved.tops[index];
                 });
+                prksFocusRouteArrival(ctx, generation);
             });
         });
     }
@@ -475,13 +494,17 @@
     function prksNoteRouteArrival(ctx, prevRoute, route, options) {
         ctx.routeArrival = null;
         ctx.freshArrival = false;
+        ctx.visit = prksVisitKey(ctx, route.canonicalHash);
         const opts = options || {};
         if (opts.internalRefresh || opts.workspaceSwitch) return;
-        const back = !!opts.fromPopstate || ctx.backLinkTarget === route.canonicalHash;
+        const backLink = ctx.backLinkTarget === route.canonicalHash;
+        const back = !!opts.fromPopstate || backLink;
+        const earlier = backLink && prksEarlierPlace(ctx, ctx.visit, route.canonicalHash);
+        if (earlier) ctx.navigation.routeStates.set(ctx.visit, earlier);
         ctx.backLinkTarget = null;
         // Only going back returns to the place in a list. Another way to it starts at the top.
         if (!back && (!prevRoute || prevRoute.canonicalHash !== route.canonicalHash)) {
-            ctx.navigation.routeStates.delete(route.canonicalHash);
+            ctx.navigation.routeStates.delete(ctx.visit);
             ctx.freshArrival = !prevRoute || prksRoutePage(prevRoute) !== prksRoutePage(route);
         }
         if (!prevRoute) return;
@@ -526,7 +549,7 @@
      * or filter gives the focus back to the control that did it. The focus stays
      * where it is when the user or the page itself moved it in the meantime.
      */
-    function prksFocusRouteArrival(ctx, generation, scrolled) {
+    function prksFocusRouteArrival(ctx, generation) {
         const arrival = ctx.routeArrival;
         ctx.routeArrival = null;
         if (!arrival || !ctx.root || typeof root.requestAnimationFrame !== 'function') return;
@@ -546,7 +569,8 @@
             const link = arrival.back ? prksArrivalLink(ctx.root, arrival.from, arrival.opened) : null;
             if (link) {
                 link.focus({ preventScroll: true });
-                if (!scrolled) link.scrollIntoView({ block: 'nearest' });
+                // The place is restored, but a list such as Recent can have the link at another place now.
+                if (!prksInView(ctx, link)) link.scrollIntoView({ block: 'nearest' });
                 return;
             }
             const heading = ctx.root.querySelector('h1');
@@ -556,6 +580,20 @@
                 heading.addEventListener('blur', function () { heading.removeAttribute('tabindex'); }, { once: true });
             }
             heading.focus({ preventScroll: true });
+            // The link comes with the files of the list. The heading has the focus until then.
+            if (arrival.back && ctx.awaitedPlace) {
+                arrival.focused = heading;
+                ctx.routeArrival = arrival;
+            }
+        });
+    }
+
+    function prksInView(ctx, el) {
+        const rect = el.getBoundingClientRect();
+        return prksRouteScrollBoxes(ctx).every(function (box) {
+            if (!box || !box.contains(el)) return true;
+            const view = box.getBoundingClientRect();
+            return rect.bottom > view.top && rect.top < view.bottom;
         });
     }
 
@@ -996,7 +1034,7 @@
 
         const restored = prksRestoreRouteState(ctx, route, generation);
         prksMountContextualBack(ctx, route, generation, contentDiv);
-        prksFocusRouteArrival(ctx, generation, !!restored);
+        prksFocusRouteArrival(ctx, generation);
 
         const cd = contentDiv || (ctx && ctx.root ? ctx.root : null);
         const resolvedTitle = prksResolvedRouteTitle(route, opts);

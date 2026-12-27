@@ -164,7 +164,6 @@ _RECORD_SENDS_ONCE_RETIRED = """
 # sessionStorage names that hold text the person typed or routes the tab visited.
 _TAB_TEXT_NAMES = [
     "prks-folder-library-filter",
-    "prks-folder-library-files-filter",
     "prks-people-library-filter",
     "prks-concept-index-filter",
     "prks-position-index-filter",

@@ -742,6 +742,10 @@
         function coldParkContext(tabId) {
             if (!tabId || !contextMounted(tabId)) return;
             if (typeof root.prksUnmountTabContext === 'function') {
+                const context = typeof root.prksGetTabContext === 'function' ? root.prksGetTabContext(tabId) : null;
+                if (context && typeof root.prksCaptureCurrentRouteState === 'function') {
+                    root.prksCaptureCurrentRouteState(context.lastResolvedRoute, context);
+                }
                 root.prksUnmountTabContext(tabId, 'park');
             }
             delete mountedSet[tabId];

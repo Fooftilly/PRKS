@@ -474,7 +474,11 @@ class LongListTests(unittest.TestCase):
         expect(self.cards.nth(100)).to_be_attached()
         drawn = self.cards.count()
         more.press("Enter")
-        expect(self.cards.nth(drawn).locator(".work-card__link")).to_be_focused()
+        # More files can come by themselves before the key press.
+        focused = """cards => cards.findIndex(card => card.contains(document.activeElement))"""
+        expect(self.main.locator(".work-card__link:focus")).to_have_count(1)
+        self.assertGreaterEqual(self.cards.evaluate_all(focused), drawn)
+        self.assertEqual(self.cards.evaluate_all(focused) % 60, 0)
 
         search = self.main.get_by_role("searchbox")
         search.fill("memory")
@@ -545,7 +549,7 @@ class LongListTests(unittest.TestCase):
         card.scroll_into_view_if_needed()
         address, before = card.get_attribute("href"), card.bounding_box()
         card.click()
-        expect(self.main.get_by_role("tab", name="Recently added")).to_have_count(0)
+        expect(self.main.get_by_role("heading", level=1)).to_contain_text("Study")
         held = []
         page.route("**/api/recently-added*", lambda route: held.append(route))
         with page.expect_request("**/api/recently-added*"):
@@ -555,8 +559,55 @@ class LongListTests(unittest.TestCase):
         for route in held:
             route.continue_()
         back = self.main.locator(f'.prks-folder-library__pane:not(.is-hidden) .work-card__link[href="{address}"]')
-        expect(back).to_be_in_viewport()
+        expect(back).to_be_focused()
         self.assertAlmostEqual(back.bounding_box()["y"], before["y"], delta=2)
+
+        search = self.main.locator("#prks-folder-library-files-search")
+        search.fill("memory")
+        expect(back).to_have_count(0)
+        self.main.get_by_role("tab", name="Folders").click()
+        self.go(page, "#/recent")
+        expect(self.main.get_by_role("heading", level=1)).to_have_text("Recent")
+        self.go(page, "#/folders")
+        self.main.get_by_role("tab", name="Recently added").click()
+        expect(search).to_have_value("")
+
+    def test_each_visit_of_a_list_keeps_its_own_place(self):
+        from playwright.sync_api import expect
+
+        folder = "#/folders/" + self.server.ids["folder"]
+        page = self.start(folder)
+        search = self.main.get_by_role("searchbox", name="Search files")
+        for text in ("memory", "study 80"):
+            expect(search).to_have_value("")
+            search.fill(text)
+            self.cards.first.locator(".work-card__link").click()
+            expect(search).to_have_count(0)
+            if text == "memory":
+                self.go(page, folder)
+        page.go_back()
+        expect(search).to_have_value("study 80")
+        page.go_back()
+        expect(search).to_have_count(0)
+        page.go_back()
+        expect(search).to_have_value("memory")
+
+    def test_back_shows_a_file_that_moved_to_the_top_of_recent(self):
+        from playwright.sync_api import expect
+
+        page = self.start("#/folders/" + self.server.ids["folder"])
+        for number in range(12):
+            page.evaluate("id => prksRecordWorkOpened({ id })", self.cards.nth(number).get_attribute("data-work-id"))
+        self.go(page, "#/recent")
+        card = self.cards.last.locator(".work-card__link")
+        card.scroll_into_view_if_needed()
+        address = card.get_attribute("href")
+        card.click()
+        expect(self.main.get_by_role("heading", level=1)).to_contain_text("Study")
+        page.go_back()
+        back = self.main.locator(f'.work-card__link[href="{address}"]')
+        expect(back).to_be_focused()
+        expect(back).to_be_in_viewport()
 
     def test_shift_and_an_arrow_key_pass_the_last_drawn_file(self):
         from playwright.sync_api import expect

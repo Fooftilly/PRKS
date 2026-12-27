@@ -6,7 +6,7 @@ import FolderLibraryRoute from './FolderLibraryRoute.vue'
 import { folderLibraryIntentsKey } from './intents'
 import { buildFolderLibraryProjection } from './projection'
 import { resetFolderLibrarySessionForTests } from './session'
-import { FOLDER_LIBRARY_FILTER_KEY, FOLDER_LIBRARY_FILES_FILTER_KEY } from './types'
+import { FOLDER_LIBRARY_FILTER_KEY } from './types'
 
 afterEach(() => {
   resetFolderLibrarySessionForTests()
@@ -227,7 +227,7 @@ describe('Folder Library route lifecycle hardening', () => {
     wrapper.unmount()
   })
 
-  it('invalidates pending debounced files filter persist on clear', async () => {
+  it('does not apply a files filter that Clear removed before it was applied', async () => {
     vi.useFakeTimers()
     sessionStorage.setItem('prks-folder-library-tab', 'recently-added')
     const contentRoot = document.createElement('div')
@@ -250,9 +250,8 @@ describe('Folder Library route lifecycle hardening', () => {
     const input = wrapper.get('#prks-folder-library-files-search')
     await input.setValue('typed')
     await wrapper.get('#prks-folder-library-files-search-clear').trigger('click')
-    expect(sessionStorage.getItem(FOLDER_LIBRARY_FILES_FILTER_KEY)).toBe('')
     await vi.advanceTimersByTimeAsync(200)
-    expect(sessionStorage.getItem(FOLDER_LIBRARY_FILES_FILTER_KEY)).toBe('')
+    expect(wrapper.find('[data-work-id="W1"]').exists()).toBe(true)
     wrapper.unmount()
   })
 
