@@ -111,7 +111,6 @@
     "deleteDirty": "This permanently deletes the queued PDF and its draft, including your unsaved edits.",
     "deleteConfirm": "Delete queued PDF",
     "deleteFailed": "Could not delete the queued PDF.",
-    "leaveTitle": "Discard draft changes?",
     "leaveMessage": "Your unsaved Processing draft changes will be discarded.",
     "untitledFolder": "(Untitled folder)"
   }

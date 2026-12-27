@@ -292,11 +292,7 @@ export interface MessageParams {
   'common.workStatus.notStarted': never
   'common.workStatus.paused': never
   'common.workStatus.planned': never
-  'components.dialog.cancel': never
   'components.dialog.close': never
-  'components.dialog.discard': never
-  'components.dialog.unsavedBody': never
-  'components.dialog.unsavedTitle': never
   'components.editStatus.conflict': never
   'components.editStatus.error': never
   'components.palette.placeholder': never
@@ -1297,8 +1293,6 @@ export interface MessageParams {
   'palette.untitledPage': never
   'panel.folderAbove': never
   'panel.groupUnavailable': never
-  'panel.metadata.discardEdits': never
-  'panel.metadata.discardTitle': never
   'panel.metadata.discardWork': never
   'panel.personUnavailable': never
   'panel.playlist.changedElsewhere': never
@@ -1351,7 +1345,6 @@ export interface MessageParams {
   'passages.deleteNamed': { name: string | number }
   'passages.deleting': never
   'passages.discardBody': never
-  'passages.discardTitle': never
   'passages.discarding': never
   'passages.filterPlaceholder': never
   'passages.find': never
@@ -1480,8 +1473,7 @@ export interface MessageParams {
   'people.detail.unavailable': never
   'people.detail.unlink': { role: string | number; title: string | number }
   'people.detail.wikipedia': never
-  'people.discard.message': never
-  'people.discard.title': never
+  'people.discardMessage': never
   'people.index.empty': never
   'people.index.filter': never
   'people.index.linkAction': never
@@ -1765,8 +1757,7 @@ export interface MessageParams {
   'playlists.index.title': never
   'playlists.index.uiUnavailable': never
   'playlists.index.unavailable': never
-  'playlists.leave.message': never
-  'playlists.leave.title': never
+  'playlists.leaveMessage': never
   'positions.detail.arguments': never
   'positions.detail.back': never
   'positions.detail.description': never
@@ -1871,7 +1862,6 @@ export interface MessageParams {
   'processing.queue.importedLatest': { count: string | number; work: string | number }
   'processing.queue.importing': never
   'processing.queue.leaveMessage': never
-  'processing.queue.leaveTitle': never
   'processing.queue.loadFailed': never
   'processing.queue.matches': { count: number }
   'processing.queue.mergeInto': { work: string | number }
@@ -1973,8 +1963,7 @@ export interface MessageParams {
   'projects.index.title': never
   'projects.index.titlePrompt': never
   'projects.index.tryAgain': never
-  'projects.leave.message': never
-  'projects.leave.title': never
+  'projects.leaveMessage': never
   'projects.link.addContrary': never
   'projects.link.addSupporting': never
   'projects.link.inProject': { project: string | number }
@@ -3272,7 +3261,6 @@ export interface MessageParams {
   'work.annotations.deleteAnnotation': never
   'work.annotations.deleting': never
   'work.annotations.discardBody': never
-  'work.annotations.discardTitle': never
   'work.annotations.documentReplaced': never
   'work.annotations.documentReplacedComment': never
   'work.annotations.drawer': never
@@ -3311,10 +3299,13 @@ export interface MessageParams {
   'work.browse.layout': never
   'work.browse.list': never
   'work.delete.confirm': never
+  'work.delete.drafts': never
   'work.delete.failed': never
-  'work.delete.message': never
-  'work.delete.passages': { count: number }
-  'work.delete.passagesUnknown': never
+  'work.delete.final': never
+  'work.delete.other': never
+  'work.delete.pdf': never
+  'work.delete.pdfPassages': { count: number }
+  'work.delete.pdfPassagesUnknown': never
   'work.delete.title': never
   'work.lookup.busy': never
   'work.lookup.conflict': { date: string | number; year: string | number }

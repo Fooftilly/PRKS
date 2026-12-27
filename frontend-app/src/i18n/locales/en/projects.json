@@ -167,10 +167,7 @@
     "title": "In Research Projects",
     "missing": "This reference is no longer in the project."
   },
-  "leave": {
-    "title": "Discard Research Project changes?",
-    "message": "Your unsaved changes to this Research Project will be discarded."
-  },
+  "leaveMessage": "Your unsaved changes to this Research Project will be discarded.",
   "stranded": {
     "title": "Unsaved changes to removed items",
     "linkTitle": "Link to {{record}}",

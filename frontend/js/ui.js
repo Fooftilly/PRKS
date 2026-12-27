@@ -34,6 +34,8 @@ const PRKS_MODAL_UNSAVED_CONFIRM_IDS = new Set([
     'person-modal',
     'group-modal',
     'role-modal',
+    'playlist-modal',
+    'saved-view-modal',
 ]);
 
 function prksGetModalBaselineStore() {
@@ -400,7 +402,7 @@ function prksConfirmDestructive(options) {
 function prksConfirmUnsavedRouteLeave(options) {
     const o = options && typeof options === 'object' ? options : {};
     return prksConfirmDialog({
-        title: o.title ?? prksI18n.t('dialogs.discard.title'),
+        title: prksI18n.t('dialogs.discard.title'),
         message: o.message ?? prksI18n.t('dialogs.discard.message'),
         confirmLabel: prksI18n.t('dialogs.discard.confirm'),
         cancelLabel: prksI18n.t('dialogs.discard.keep'),
@@ -463,7 +465,8 @@ function prksDismissModalInnerEscapeLayer() {
 function requestModalClose(reason) {
     if (prksIsModalConfirmOpen() || prksIsModalUnsavedConfirmOpen()) return false;
     const activeModalId = prksGetActiveModalId();
-    if (activeModalId && prksModalHasUnsavedChanges(activeModalId)) {
+    // A form that closes itself after a save has nothing left to lose.
+    if (reason !== 'save' && activeModalId && prksModalHasUnsavedChanges(activeModalId)) {
         prksOpenModalUnsavedConfirm(() => {
             closeModals();
         });
@@ -1088,6 +1091,7 @@ function closeModals() {
 window.prksDismissModalInnerEscapeLayer = prksDismissModalInnerEscapeLayer;
 window.prksCloseStandalonePageModal = prksCloseStandalonePageModal;
 window.requestModalClose = requestModalClose;
+window.prksModalHasUnsavedChanges = prksModalHasUnsavedChanges;
 window.initModalCloseUi = initModalCloseUi;
 window.prksConfirmDialog = prksConfirmDialog;
 window.prksAlertDialog = prksAlertDialog;
@@ -4859,7 +4863,6 @@ function prksAssessWorkMetadataLeave(ctx) {
         return { status: 'rejected-unsaved-edit', feature: 'work-metadata' };
     }
     return prksConfirmUnsavedRouteLeave({
-        title: prksI18n.t('panel.metadata.discardTitle'),
         message: prksI18n.t('panel.metadata.discardWork'),
     }).then(function (ok) {
         return ok ? null : { status: 'rejected-unsaved-edit', feature: 'work-metadata' };
@@ -5021,11 +5024,7 @@ async function prksCancelWorkMetaEdit() {
     if (!ownerCtx || !ownerCtx.ui || !work) return;
     prksCaptureWorkMetaDraft(ownerCtx);
     if (prksWorkMetaDraftIsDirty(ownerCtx, work)) {
-        const confirmed = await prksConfirmDestructive({
-            title: prksI18n.t('panel.metadata.discardTitle'),
-            message: prksI18n.t('panel.metadata.discardEdits'),
-            confirmLabel: prksI18n.t('dialogs.discard.confirm'),
-        });
+        const confirmed = await prksConfirmUnsavedRouteLeave({ message: prksI18n.t('panel.metadata.discardWork') });
         if (!confirmed) return;
     }
     if (!ownerCtx.ui || ownerCtx.destroyed || ownerCtx.ui.workDetailsMode !== 'metadata') return;

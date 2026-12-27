@@ -37,7 +37,7 @@ describe('page leave guard', () => {
     expect(guard.held()).toEqual(['a'])
   })
 
-  it('drops a hold whose draft went clean without a release, and does not warn', () => {
+  it('does not warn for a hold whose draft is clean or whose owner is gone, and warns once it is changed again', () => {
     const win = fakeWindow()
     const guard = createPageLeaveGuard(win as unknown as Window)
     let dirty = true
@@ -45,8 +45,8 @@ describe('page leave guard', () => {
     guard.hold('b', () => { throw new Error('owner gone') })
     dirty = false
     expect(win.unload()).toBe(false)
-    expect(guard.held()).toEqual([])
-    expect(win.listeners.size).toBe(0)
+    dirty = true
+    expect(win.unload()).toBe(true)
   })
 
   it('releases every hold of one tab', () => {

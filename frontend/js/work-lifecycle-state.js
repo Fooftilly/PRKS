@@ -335,6 +335,22 @@
         }
     }
 
+    /** Whether this browser keeps unsaved note text of `workId`; true where that cannot be read. */
+    async function workHasNoteDrafts(workId) {
+        try {
+            if (!await recoveryMayHold(workId)) return false;
+            const rt = recoveryRuntime();
+            if (!rt) return true;
+            await rt.scanEmergency();
+            const lists = await Promise.all(RECOVERY_KINDS.map(function (kind) {
+                return rt.store.listByEntity(kind, workId);
+            }));
+            return lists.flat().some(function (record) { return record.status !== 'discarded'; });
+        } catch (_e) {
+            return true;
+        }
+    }
+
     /**
      * Removes the recovery drafts of a Work whose deletion is confirmed. This
      * page's note sessions of it that no pane shows give their lineages back
@@ -594,6 +610,7 @@
         prksResolveWorkLifecycle: resolveWorkLifecycle,
         prksApplyLiveWorkLifecycleFromOperations: applyLiveFromOperations,
         prksArmLiveWorkLifecycleHydration: armLiveHydration,
+        prksWorkHasNoteDrafts: workHasNoteDrafts,
         prksCleanupDeletedWorkRecovery: cleanupDeletedWorkRecovery,
         prksRetryDeletedWorkRecovery: retryDeletedWorkRecovery,
     });

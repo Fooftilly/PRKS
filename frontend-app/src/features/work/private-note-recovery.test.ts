@@ -4,7 +4,7 @@
  * fake IndexedDB. A "reload" disposes the page's runtime and sessions and
  * starts a new page on the same IndexedDB, sessionStorage and localStorage.
  */
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import ownerResourceSource from '../../../../frontend/js/owner-resource.js?raw'
 import tabContextSource from '../../../../frontend/js/tab-context.js?raw'
 import uiSource from '../../../../frontend/js/ui.js?raw'
@@ -82,6 +82,7 @@ type W = Record<string, unknown> & {
   prksWorkPrivateNotesRecoveryDiscard: (ctx: Ctx, workId: string, token: string, expect: unknown) => Promise<{ ok: boolean; code?: string }>
   prksDeleteWorkDurably: (workId: string) => Promise<{ op_id: string } | null>
   prksRetryDeletedWorkRecovery: () => Promise<string[]>
+  prksWorkHasNoteDrafts: (workId: string) => Promise<boolean>
   prksCleanupDeletedWorkRecovery: (workId: string) => Promise<{ removed: string[]; unknown: string[] } | null>
   prksRequest?: (url: string) => Promise<{ status: number; json(): Promise<unknown> }>
   indexedDB?: { databases(): Promise<Array<{ name: string }>> }
@@ -752,6 +753,17 @@ describe('Work delete and recovery drafts (#533)', () => {
     expect(await win.prksRetryDeletedWorkRecovery()).toEqual(['w1'])
     expect(await records()).toEqual([])
     expect(marked()).toEqual([])
+  })
+
+  it('tells the delete question whether a draft of the Work is kept', async () => {
+    const rt = startPage()
+    const { ctx, ta } = await openWork()
+    expect(await win.prksWorkHasNoteDrafts('w1')).toBe(false)
+    await type(ctx, ta!, 'Saved reminder. Not saved').recovery!.flush()
+    expect(await win.prksWorkHasNoteDrafts('w1')).toBe(true)
+    expect(await win.prksWorkHasNoteDrafts('w2')).toBe(false)
+    vi.spyOn(rt.store, 'listByEntity').mockRejectedValue(new Error('unreadable'))
+    expect(await win.prksWorkHasNoteDrafts('w2')).toBe(true)
   })
 
   it('keeps a crashed LAN tab\'s draft after the delete: a frozen tab still editing it looks the same', async () => {

@@ -389,7 +389,7 @@ describe('Vue modal host', () => {
     const dialog = document.getElementById('prks-modal-unsaved-confirm')
     expect(dialog?.classList.contains('hidden')).toBe(false)
     expect(dialog?.getAttribute('role')).toBe('alertdialog')
-    expect(document.getElementById('prks-modal-unsaved-confirm-title')?.textContent).toBe('Close without saving?')
+    expect(document.getElementById('prks-modal-unsaved-confirm-title')?.textContent).toBe('Discard unsaved changes?')
     expect(document.getElementById('prks-modal-unsaved-confirm-discard')?.classList.contains('prks-btn--danger')).toBe(true)
     expect(document.activeElement?.id).toBe('prks-modal-unsaved-confirm-cancel')
     pressEscape()
