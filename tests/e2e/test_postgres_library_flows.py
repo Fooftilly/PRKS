@@ -872,6 +872,18 @@ class MetadataImportTests(unittest.TestCase):
         created.click()
         page.locator("#panel-content .card-title", has_text="A Fresh DNA Paper").wait_for()
 
+        page.evaluate("h => { prksNavigate(h); }", "#/processing-files")
+        page.locator("[data-citation-import-picker]").set_input_files(
+            {"name": "refs.bib", "mimeType": "text/plain", "buffer": self.BIB.encode()})
+        review.get_by_text("1 already in this Library, 1 probably, 1 new.", exact=True).wait_for()
+        again = review.locator('[data-citation-import-entry="2"]')
+        self.assertIn("Probably already in this Library: A Fresh DNA Paper", again.inner_text())
+        self.assertFalse(again.locator("input").is_checked())
+        self.assertTrue(again.locator("input").is_enabled())
+        review.get_by_label("Show only new entries").check()
+        self.assertEqual(review.locator("[data-citation-import-entry]").count(), 1)
+        review.get_by_role("button", name="Discard").click()
+
     def test_a_doi_lookup_is_reviewed_copied_and_saved(self):
         server, page, _context = _start(self, seed_library)
         work_id = server.ids["work_a"]

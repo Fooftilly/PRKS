@@ -94,6 +94,79 @@ class ImportRouteTests(ServerApiTestCase):
         self.assertEqual(self.work_count(), 2)
         self.assertEqual(len(self.ok(self.commit([4]))["created"]), 1)
 
+    def test_a_second_import_of_one_file_is_all_known(self) -> None:
+        text = ("@book{a, title={The {\\DJ}erdap: A Study}, author={{\\DJ}uri{\\'c}, Slavko}, year={1974}}\n"
+                "@article{b, title={No year}, author={van der Waals, Johannes}}\n"
+                "@book{c, title={By an office}, author={{World Health Organization}}, year={1990}}\n"
+                "@book{d, title={With a day}, date={1991-02-03}}\n"
+                "@article{e, title={With DOI}, doi={10.1/e}}\n")
+        first = self.preview(text)["entries"]
+        self.assertEqual({(e["duplicate"], e["probable"], e["probable_of_entry"]) for e in first}, {(None, None, None)})
+        created = self.ok(self.commit([1, 2, 3, 4, 5], text))["created"]
+        again = self.preview(text)["entries"]
+        self.assertEqual([e["probable"] and e["probable"]["work_id"] for e in again],
+                         [one["work_id"] for one in created[:4]] + [None])
+        self.assertEqual(again[4]["duplicate"]["work_id"], created[4]["work_id"])
+        self.assertEqual(again[0]["probable"]["title"], "The Đerdap: A Study")
+        # The editor may import one anyway.
+        self.assertEqual(len(self.ok(self.commit([1], text))["created"]), 1)
+
+    def test_a_probable_match_reads_title_year_and_first_author(self) -> None:
+        work = self.create_work("The Đerdap: a study", year="1974", author_text="Slavko Đurić; Ana Bo",
+                                doi="10.1/mine", volume="2", doc_type="book")["id"]
+        for field, hit in (
+            ("title={THE DERDAP -- A STUDY}, author={Duric, S.}, year={1974}", True),
+            ("title={The Đerdap, a study}, author={Đurić, S. and Other, A.}, date={1974-05-06}", True),
+            ("title={The Đerdap: a study}, author={Đurić, S.}, year={1980}", False),
+            ("title={The Đerdap: a study}, author={Marić, S.}, year={1974}", False),
+            ("title={The Đerdap: a study}, year={1974}", False),
+            ("title={The Đerdap}, author={Đurić, S.}, year={1974}", False),
+            ("title={The Đerdap: a study}, author={Đurić, S.}, year={1974}, volume={3}", False),
+            ("title={The Đerdap: a study}, author={Đurić, S.}, year={1974}, doi={10.1/other}", False),
+        ):
+            with self.subTest(field=field):
+                entry = self.preview(f"@book{{k, {field}}}")["entries"][0]
+                self.assertIsNone(entry["duplicate"])
+                self.assertEqual(entry["probable"] and entry["probable"]["work_id"], work if hit else None)
+
+    def test_a_probable_match_reads_the_linked_author(self) -> None:
+        work = self.create_work("Linked", year="1974")["id"]
+        person = self.ok(self.send("POST", "/api/persons", {"first_name": "Ana", "last_name": "de la Cruz"}))["id"]
+        self.ok(self.send("POST", "/api/roles", {"person_id": person, "work_id": work, "role_type": "Author"}))
+        entry = self.preview("@book{k, title={Linked}, author={Cruz, Ana}, year={1974}}")["entries"][0]
+        self.assertEqual(entry["probable"], {"work_id": work, "title": "Linked"})
+
+    def test_a_probable_match_reads_the_author_of_the_version(self) -> None:
+        work = self.create_work("Two versions", year="1974")["id"]
+        self.sql("INSERT INTO prks.manifestations (library_id, id, work_id, year) SELECT library_id, %s, id, '1980' "
+                 "FROM prks.works WHERE id = %s", ("MF-" + "A" * 32, work))
+        for order, (name, version) in enumerate((("First", "(SELECT primary_manifestation_id FROM prks.works "
+                                                  "WHERE id = r.work_id)"), ("Second", f"'MF-{'A' * 32}'"))):
+            person = self.ok(self.send("POST", "/api/persons", {"first_name": "Ana", "last_name": name}))["id"]
+            self.ok(self.send("POST", "/api/roles", {"person_id": person, "work_id": work, "role_type": "Author",
+                                                     "order_index": order}))
+            self.sql(f"UPDATE prks.roles r SET manifestation_id = {version} WHERE person_id = %s", (person,))
+        found = {(name, year): self.preview(f"@book{{k, title={{Two versions}}, author={{{name}, Ana}}, "
+                                            f"year={{{year}}}}}")["entries"][0]["probable"] is not None
+                 for name in ("First", "Second") for year in (1974, 1980)}
+        self.assertEqual(found, {("First", 1974): True, ("First", 1980): False,
+                                 ("Second", 1974): False, ("Second", 1980): True})
+
+    def test_early_years_are_told_apart(self) -> None:
+        text = "@book{a, title={Annals}, year={850}}\n@book{b, title={Annals}, year={950}}\n@book{c, title={Annals}, year={850}}"
+        self.assertEqual([e["probable_of_entry"] for e in self.preview(text)["entries"]], [None, None, 1])
+
+    def test_a_probable_match_inside_one_file_names_the_earlier_entry(self) -> None:
+        text = ("@book{a, title={One book}, author={Doe, Jane}, year={2001}}\n"
+                "@book{a, title={Another}, author={Doe, Jane}, year={2001}}\n"
+                "@book{b, title={ONE BOOK.}, author={Jane Doe}, year={2001}}\n")
+        self.assertEqual([e["probable_of_entry"] for e in self.preview(text)["entries"]], [None, None, 1])
+        self.assertEqual(len(self.ok(self.commit([1, 2, 3], text))["created"]), 3)
+
+    def test_the_preview_names_unknown_tex_commands(self) -> None:
+        entries = self.preview("@book{a, title={\\foo x}}\n@book{b, title={y}}")["entries"]
+        self.assertEqual([e["unknown_codes"] for e in entries], [["\\foo"], []])
+
     def test_a_mistyped_isbn_is_no_duplicate_of_the_valid_one(self) -> None:
         self.create_work("My Book", isbn="978-0-306-40615-7", doc_type="book")
         text = ("@book{typo, title = {Typo}, isbn = {0-306-40615-3}}\n"
@@ -228,6 +301,20 @@ _IMPORT_ROUTE = "POST /api/works/import"
 
 
 class ImportIsolationTests(WorksFacadeTestCase):
+    def test_a_probable_match_never_names_another_librarys_work(self) -> None:
+        from backend.domain.works import bib_import
+
+        request = {"format": "bibtex", "text": "@book{a, title={Shared title}, author={Doe, Jane}, year={2001}}"}
+        mine = works_fixtures.add_work(self.db, self.ctx, self.storage, "Shared title", year="2001",
+                                       author_text="Doe, Jane")
+        self.assertEqual(bib_import.preview(self.db, self.ctx, request)["entries"][0]["probable"],
+                         {"work_id": mine, "title": "Shared title"})
+        other = self.other_actor()
+        with facade_context.acting_as(other.context):
+            answer = bib_import.preview(self.db, self.ctx, request)
+        self.assertIsNone(answer["entries"][0]["probable"])
+        self.assertNotIn(mine, str(answer))
+
     def test_another_librarys_works_are_not_duplicates_and_its_import_is_its_own(self) -> None:
         from backend.domain.works import bib_import
 

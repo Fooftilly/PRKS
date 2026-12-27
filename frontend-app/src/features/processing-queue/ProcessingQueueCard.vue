@@ -345,6 +345,13 @@ watch(draft, () => {
 }
 @media (max-width: 900px), (any-pointer: coarse) {
   .prks-processing-card :is(.prks-btn, .result-item, select, input[type="search"]) { min-height: 44px; }
+  .prks-processing-card__select {
+    display: grid;
+    place-items: center;
+    min-width: 44px;
+    min-height: 44px;
+    margin: -12px;
+  }
 
 }
 

@@ -31,3 +31,10 @@ export function readingKeyMove(press: KeyPress, viewHeight: number): 'first' | '
             return null;
     }
 }
+
+/** Alt with an arrow, as in a browser: the place before or after a jump. */
+export function placeStep(press: KeyPress): 'back' | 'forward' | null {
+    if (!press.altKey || press.ctrlKey || press.metaKey || press.shiftKey) return null;
+    if (press.key === 'ArrowLeft') return 'back';
+    return press.key === 'ArrowRight' ? 'forward' : null;
+}

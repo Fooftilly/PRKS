@@ -20,6 +20,7 @@ import { promptProject } from '../features/projects/intents'
 import { PROJECTS_LINK, PROCESSING_LINK, RAIL_LINKS, navLinkLabel } from './catalog'
 import type { CreateAction, MissingBrowserFeature } from './chrome'
 import ShellIcon from '../components/PrksIcon.vue'
+import { createNamedRecord, recordOpener } from './create-record'
 
 const chrome = useAppChrome()
 const hasShell = !!document.getElementById('app-container')
@@ -95,10 +96,9 @@ function onSelect(action: CreateAction): void {
 }
 
 function createProject(): void {
-  const owner = window.prksGetFocusedTabContext?.() as { generation?: number; destroyed?: boolean } | null | undefined
-  const generation = owner?.generation
-  const still = () => window.prksGetFocusedTabContext?.() === owner && !owner?.destroyed && owner?.generation === generation
-  void promptProject(still, (hash) => window.prksNavigate?.(hash))
+  if (window.prksIsModalConfirmOpen?.()) return
+  const { current, open } = recordOpener()
+  void promptProject(current, open)
 }
 
 /** APG menu button: every opening, pointer included, lands on the first item. */
@@ -119,6 +119,7 @@ function onCloseAutoFocus(event: Event): void {
   ;(trigger ?? chevron.value)?.focus({ preventScroll: true })
   if (action?.modalId) window.openModal?.(action.modalId)
   else if (action?.id === 'new-project') createProject()
+  else if (action?.record) void createNamedRecord(action.record)
   else if (action?.id === 'import') window.prksNavigate?.(PROCESSING_LINK.href)
 }
 

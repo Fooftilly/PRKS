@@ -148,10 +148,14 @@ export interface MessageParams {
   'bulk.cite.downloaded': { files: string | number }
   'bulk.cite.failed': never
   'bulk.cite.formatted': never
+  'bulk.cite.incomplete': { count: number; files: string | number }
   'bulk.cite.missing': { count: number }
   'bulk.cite.style': { style: string | number }
   'bulk.cite.title': { files: string | number }
   'bulk.cite.unavailable': never
+  'bulk.cite.without.author': never
+  'bulk.cite.without.title': never
+  'bulk.cite.without.year': never
   'bulk.citeMenu': never
   'bulk.clear': never
   'bulk.clearSelection': never
@@ -323,6 +327,7 @@ export interface MessageParams {
   'components.scopeLine.total': { count: string | number; label: string | number }
   'components.scopeLine.unavailable': never
   'components.sectionHead.edit': never
+  'components.similarName': never
   'components.workCard.author': { name: string | number }
   'components.workCard.editor': { name: string | number }
   'components.workCard.filter': never
@@ -507,6 +512,8 @@ export interface MessageParams {
   'createForms.people.creditAs': { name: string | number }
   'createForms.people.creditFor': { name: string | number }
   'createForms.people.help': never
+  'createForms.people.isNew': never
+  'createForms.people.isNewHint': never
   'createForms.people.label': never
   'createForms.people.list': never
   'createForms.people.nameOnFile': never
@@ -523,7 +530,6 @@ export interface MessageParams {
   'createForms.person.anotherTitle': never
   'createForms.person.birthDate': never
   'createForms.person.birthInvalid': never
-  'createForms.person.createFailed': never
   'createForms.person.dateHelp': never
   'createForms.person.deathDate': never
   'createForms.person.deathInvalid': never
@@ -532,6 +538,7 @@ export interface MessageParams {
   'createForms.person.lastName': never
   'createForms.person.lastNameRequired': never
   'createForms.person.linksSummary': never
+  'createForms.person.openExisting': { name: string | number }
   'createForms.person.optional': never
   'createForms.person.otherLinks': never
   'createForms.person.otherLinksPlaceholder': never
@@ -540,7 +547,7 @@ export interface MessageParams {
   'createForms.person.saveFailed': never
   'createForms.person.saving': never
   'createForms.person.sep': never
-  'createForms.person.typeNameFirst': never
+  'createForms.person.similarMessage': { count: number; matches: string | number; name: string | number }
   'createForms.person.wikipedia': never
   'createForms.playlist.attachFailed': { reason: string | number }
   'createForms.playlist.attachFailedTitle': never
@@ -576,6 +583,7 @@ export interface MessageParams {
   'createForms.roleLink.filePlaceholder': never
   'createForms.roleLink.linking': never
   'createForms.roleLink.needsBoth': never
+  'createForms.roleLink.newPerson': never
   'createForms.roleLink.person': never
   'createForms.roleLink.personPlaceholder': never
   'createForms.roleLink.profileName': { name: string | number }
@@ -658,6 +666,7 @@ export interface MessageParams {
   'dialogs.discard.keep': never
   'dialogs.discard.message': never
   'dialogs.discard.title': never
+  'dialogs.fieldRequired': { field: string | number }
   'dialogs.help': never
   'dialogs.notice': never
   'dialogs.ok': never
@@ -1033,6 +1042,7 @@ export interface MessageParams {
   'folders.tree.hierarchy': never
   'folders.tree.new': never
   'folders.tree.noMatch': never
+  'folders.tree.similar': never
   'folders.tree.subfolders': { count: number }
   'graph.canvas': never
   'graph.connections': never
@@ -1439,10 +1449,20 @@ export interface MessageParams {
   'passages.untitled': { quote: string | number }
   'passages.waiting': never
   'passages.wholeQuote': never
+  'pdfViewer.backKeys': never
+  'pdfViewer.backToPage': { page: string | number }
+  'pdfViewer.blankPage': never
+  'pdfViewer.drawRegion': never
   'pdfViewer.highlight': never
   'pdfViewer.nextPage': never
+  'pdfViewer.pageColor': never
+  'pdfViewer.pageColorDark': never
+  'pdfViewer.pageColorWarm': never
+  'pdfViewer.pageColorWhite': never
+  'pdfViewer.pagesWithoutText': { count: number; without: string | number }
   'pdfViewer.previousPage': never
   'pdfViewer.redo': never
+  'pdfViewer.scan': never
   'pdfViewer.underline': never
   'pdfViewer.undo': never
   'pdfViewer.zoomIn': never
@@ -1838,6 +1858,8 @@ export interface MessageParams {
   'processing.citation.aWork': never
   'processing.citation.choose': { bib: string | number; ris: string | number }
   'processing.citation.chooseAll': never
+  'processing.citation.counts': { fresh: string | number; known: string | number; probable: string | number }
+  'processing.citation.countsRepeated': { fresh: string | number; known: string | number; probable: string | number; repeated: string | number }
   'processing.citation.discard': never
   'processing.citation.duplicate': { identifier: string | number; work: string | number }
   'processing.citation.entriesIn': { file: string | number }
@@ -1856,7 +1878,10 @@ export interface MessageParams {
   'processing.citation.notUtf8': { file: string | number }
   'processing.citation.nowInLibrary': { work: string | number }
   'processing.citation.only': never
+  'processing.citation.onlyNew': never
   'processing.citation.pickerLabel': never
+  'processing.citation.probable': { work: string | number }
+  'processing.citation.probablySameAsEntry': { number: string | number }
   'processing.citation.reading': never
   'processing.citation.refused': never
   'processing.citation.retry': never
@@ -1867,6 +1892,8 @@ export interface MessageParams {
   'processing.citation.summaryFailed': { count: number; failed: string | number; file: string | number }
   'processing.citation.title': never
   'processing.citation.unconfirmed': never
+  'processing.citation.unknownCodes': { codes: string | number }
+  'processing.citation.withUnknownCodes': { count: number }
   'processing.queue.aWork': never
   'processing.queue.added': never
   'processing.queue.alreadyQueued': never
@@ -1986,7 +2013,6 @@ export interface MessageParams {
   'projects.index.questions': { count: number }
   'projects.index.search': never
   'projects.index.title': never
-  'projects.index.titlePrompt': never
   'projects.index.tryAgain': never
   'projects.index.unavailable': never
   'projects.leaveMessage': never
@@ -2459,6 +2485,9 @@ export interface MessageParams {
   'settings.general.theme.systemAria': never
   'settings.general.theme.systemTitle': never
   'settings.general.title': never
+  'settings.group.library': never
+  'settings.group.technical': never
+  'settings.group.you': never
   'settings.language.help': never
   'settings.language.label': never
   'settings.language.legend': never
@@ -2466,12 +2495,12 @@ export interface MessageParams {
   'settings.maintenance.intro': never
   'settings.maintenance.linearize.heading': never
   'settings.maintenance.linearize.hint': never
-  'settings.maintenance.linearize.unavailable': never
   'settings.maintenance.textIndex.action': never
   'settings.maintenance.textIndex.busy': never
   'settings.maintenance.textIndex.error': never
   'settings.maintenance.textIndex.heading': never
   'settings.maintenance.textIndex.hint': never
+  'settings.maintenance.textIndex.needsEditor': never
   'settings.maintenance.textIndex.pending': never
   'settings.maintenance.textIndex.queued': never
   'settings.maintenance.textIndex.unavailable': never
@@ -2483,12 +2512,18 @@ export interface MessageParams {
   'settings.members.addHint': never
   'settings.members.applyRole': never
   'settings.members.cancel': never
+  'settings.members.closeAnyway': never
+  'settings.members.closeCodes': { count: number; names: string | number }
+  'settings.members.closeCodesTitle': never
   'settings.members.codeHint': { action: string | number; name: string | number; time: string | number }
+  'settings.members.codeInstructions': { action: string | number; address: string | number; code: string | number; login: string | number; time: string | number }
   'settings.members.codeLabel': never
   'settings.members.codeNotShown': { name: string | number }
   'settings.members.confirmDisable': { name: string | number }
   'settings.members.confirmLabel': never
   'settings.members.confirmRemove': { name: string | number }
+  'settings.members.copyCode': never
+  'settings.members.copySteps': never
   'settings.members.createdNoCode': { name: string | number }
   'settings.members.disable': never
   'settings.members.disabled': never
@@ -2502,6 +2537,7 @@ export interface MessageParams {
   'settings.members.heading': never
   'settings.members.hideCode': never
   'settings.members.hint': never
+  'settings.members.keepCodes': never
   'settings.members.lastOwner': never
   'settings.members.loadFailed': never
   'settings.members.loading': never
@@ -2629,6 +2665,7 @@ export interface MessageParams {
   'settings.restore.unconfirmed': never
   'settings.scope.installation': never
   'settings.scope.libraryWide': never
+  'settings.scope.ownerChanges': never
   'settings.scope.thisDevice': never
   'settings.stepUp.cancelled': never
   'settings.stepUp.required': never
@@ -2639,6 +2676,7 @@ export interface MessageParams {
   'settings.storage.database': never
   'settings.storage.databaseAt': { where: string | number }
   'settings.storage.databasePort': { port: string | number }
+  'settings.storage.details': never
   'settings.storage.filesHeading': never
   'settings.storage.folderHeading': never
   'settings.storage.free': { free: string | number }
@@ -2770,9 +2808,6 @@ export interface MessageParams {
   'shell.brand.tagline': never
   'shell.brand.taglineSecond': never
   'shell.close': never
-  'shell.create.chooserTitle': never
-  'shell.create.linkPersonToWork': never
-  'shell.create.newAuthor': never
   'shell.create.newFile': never
   'shell.create.newFolder': never
   'shell.create.newGroup': never
@@ -2889,6 +2924,8 @@ export interface MessageParams {
   'shortcuts.action.pdfFirst': never
   'shortcuts.action.pdfForward': never
   'shortcuts.action.pdfLast': never
+  'shortcuts.action.pdfPlaceBack': never
+  'shortcuts.action.pdfPlaceForward': never
   'shortcuts.action.pdfStep': never
   'shortcuts.action.plain': never
   'shortcuts.action.preview': never
@@ -3565,6 +3602,7 @@ export interface MessageParams {
   'work.notes.help.pdf': never
   'work.notes.help.peopleLinks': never
   'work.notes.help.preview': never
+  'work.notes.help.recordLink': { markup: string | number }
   'work.notes.help.typeAnnotation': { markup: string | number }
   'work.notes.help.typeConcept': { markup: string | number }
   'work.notes.help.typeName': { markup: string | number }
@@ -3572,18 +3610,36 @@ export interface MessageParams {
   'work.notes.helpFallback': never
   'work.notes.helpTitle': never
   'work.notes.helpTooltip': never
+  'work.notes.hintAlias': { name: string | number }
+  'work.notes.hintPerson': never
   'work.notes.insertArgument': never
   'work.notes.insertConcept': never
   'work.notes.line': { number: string | number }
+  'work.notes.look.font': never
+  'work.notes.look.full': never
+  'work.notes.look.inter': never
+  'work.notes.look.large': never
+  'work.notes.look.letters': never
+  'work.notes.look.mono': never
+  'work.notes.look.normal': never
+  'work.notes.look.scope': never
+  'work.notes.look.serif': never
+  'work.notes.look.size': never
+  'work.notes.look.small': never
+  'work.notes.look.title': never
+  'work.notes.look.width': never
   'work.notes.moreTools': never
   'work.notes.nextMatch': never
-  'work.notes.personHint': { name: string | number }
+  'work.notes.openFailed': never
+  'work.notes.openRetry': never
+  'work.notes.opening': never
   'work.notes.pickerSearch': never
   'work.notes.previousMatch': never
   'work.notes.refused': never
   'work.notes.resizeHeight': never
   'work.notes.resizeWidth': never
   'work.notes.restored': never
+  'work.notes.sameTitleLink': { count: number }
   'work.notes.saveError': never
   'work.notes.saved': never
   'work.notes.saving': never
@@ -3616,6 +3672,7 @@ export interface MessageParams {
   'work.panel.merge': never
   'work.panel.mergeTitle': never
   'work.panel.metadata': never
+  'work.panel.missingText': never
   'work.panel.more': never
   'work.panel.noFolder': never
   'work.panel.noMetadata': never

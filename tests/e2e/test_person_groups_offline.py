@@ -865,7 +865,7 @@ class PersonGroupsOfflineTests(unittest.TestCase):
         ids = server.ids
         self.cache(page, ids)
         before = self.generations(page)
-        page.evaluate("async () => { await prksQuickCreatePersonForSearchField('New Person','','',''); }")
+        page.evaluate("async () => { await prksCreatePersonDurably({ first_name: 'New', last_name: 'Person' }); }")
         # Creating a Person is durable-first now, so it RECONCILES rather than
         # invalidating: discarding the cached People index would make every
         # Person the user can already see vanish until the next successful

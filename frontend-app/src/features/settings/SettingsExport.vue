@@ -13,6 +13,8 @@ import { settingsOpenCount } from './navigation'
 import { createSerialSave } from './serial-save'
 import SettingsSwitch from './SettingsSwitch.vue'
 
+withDefaults(defineProps<{ owns?: boolean }>(), { owns: true })
+
 interface ExportField {
   id: string
   label: string
@@ -271,19 +273,20 @@ onBeforeUnmount(() => {
     <PrksSectionHeader id="prks-settings-citation-heading">
       {{ t('settings.export.style.heading') }} <span class="prks-settings-scope">{{ t('settings.scope.libraryWide') }}</span>
     </PrksSectionHeader>
-    <ImportedCitationStyles :selected="style" @choose="onStyleChange" @changed="onStylesChanged">
+    <ImportedCitationStyles :selected="style" :owns="owns" @choose="onStyleChange" @changed="onStylesChanged">
       <p v-if="styleStatus()" class="prks-settings-hint prks-inline-message--error" role="alert">{{ styleStatus() }}</p>
       <div role="status" class="prks-preference-feedback">
         <span v-if="savingStyle">{{ t('common.status.saving') }}</span>
       </div>
       <p class="prks-settings-hint">{{ t('settings.export.style.hint') }}</p>
+      <p v-if="!owns" class="prks-settings-hint">{{ t('settings.scope.ownerChanges') }}</p>
     </ImportedCitationStyles>
   </section>
   <section class="prks-settings-section" aria-labelledby="prks-settings-bibtex-heading">
     <PrksSectionHeader id="prks-settings-bibtex-heading">
       {{ t('settings.export.bibtex.heading') }} <span class="prks-settings-scope">{{ t('settings.scope.libraryWide') }}</span>
     </PrksSectionHeader>
-    <p class="prks-settings-hint">{{ t('settings.export.bibtex.hint') }}</p>
+    <p class="prks-settings-hint">{{ t(owns ? 'settings.export.bibtex.hint' : 'settings.scope.ownerChanges') }}</p>
     <div id="prks-bibtex-export-status" class="prks-preference-feedback" role="alert">
       <PrksInlineMessage v-if="bibtexStatus()" tone="error">{{ bibtexStatus() }}</PrksInlineMessage>
       <PrksButton v-if="!profileKnown && bibtexStatus()" id="prks-bibtex-read-retry" icon="rotate-ccw"
@@ -296,6 +299,7 @@ onBeforeUnmount(() => {
           <span role="status" class="prks-settings-hint">{{ savingFields ? t('common.status.saving') : '' }}</span>
         </div>
         <PrksButton
+          v-if="owns"
           id="prks-bibtex-export-reset"
           icon="rotate-ccw"
           variant="ghost"
@@ -313,7 +317,7 @@ onBeforeUnmount(() => {
           :on="field.on"
           :label="field.label"
           :labelled-by="`prks-lbl-bibtex-export-${field.id}`"
-          :disabled="!profileKnown"
+          :disabled="!profileKnown || !owns"
           @click="toggle(field.id)"
         />
       </div>

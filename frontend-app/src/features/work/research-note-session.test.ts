@@ -8,12 +8,15 @@ import workNotesStateClassic from '../../../../frontend/js/work-notes-state.js?r
 import syncDiagnosticsSource from '../../../../frontend/js/sync-diagnostics.js?raw'
 import syncReconcileSource from '../../../../frontend/js/sync-reconcile.js?raw'
 import easyMdeVendorSource from '../../../../frontend/vendor/easymde/easymde.min.js?raw'
-import { presentWorkResearchNotes, registerWorkResearchNotesBridge, resetWorkResearchNotesForTests } from './research-note-session'
+import { presentWorkResearchNotes, readyWorkResearchNotes, registerWorkResearchNotesBridge, resetWorkResearchNotesForTests } from './research-note-session'
 import type { NoteSave, noteSaveView } from '../../lifecycle/note-save'
 import { codeMirrorOptions, type CodeMirrorOptions } from './test-support/codemirror-options'
 
 // The notes state loads the shared ACK core as the page does, from its global.
 const workNotesStateSource = syncReconcileSource + '\n' + workNotesStateClassic
+
+const open = async (ctx: WorkCtx, text: string): Promise<boolean> =>
+  presentWorkResearchNotes(ctx, { id: 'work-a' }) && readyWorkResearchNotes(ctx, text, () => {})
 
 type NoteEntry = {
   workId: string
@@ -459,14 +462,14 @@ describe('work research notes session', () => {
   it('drops hint resources when the editor is destroyed', () => {
     const ctx = mount('main')
     ctx.registerResource(ctx.resourceTicket(), { kind: 'workNotes', value: { editor: {} }, suspendable: true, dispose: function () {} })
-    ctx.setResource('wikiTitleMap', { alpha: 'work-a' })
+    ctx.setResource('wikiWorkMap', { names: new Map() })
     ctx.setResource('wikiWorkList', [{ id: 'work-a' }])
     ctx.setResource('conceptHintList', [{ id: 'c1' }])
     ctx.setResource('argumentHintList', [{ id: 'a1' }])
     ctx.ui.researchNotesHints = { wiki: true }
     notesWindow.prksDestroyWorkNotesEditor(ctx)
     expect(ctx.getResource('workNotes')).toBeUndefined()
-    expect(ctx.getResource('wikiTitleMap')).toBeUndefined()
+    expect(ctx.getResource('wikiWorkMap')).toBeUndefined()
     expect(ctx.getResource('wikiWorkList')).toBeUndefined()
     expect(ctx.getResource('conceptHintList')).toBeUndefined()
     expect(ctx.getResource('argumentHintList')).toBeUndefined()
@@ -482,14 +485,14 @@ describe('work research notes session', () => {
       ctx.root.innerHTML = `
         <div data-prks-role="work-research-notes-anchor"></div>`
     }
-    expect(presentWorkResearchNotes(main, { id: 'work-a' }, 'Main note')).toBe(true)
-    expect(presentWorkResearchNotes(side, { id: 'work-a' }, 'Side note')).toBe(true)
+    expect(await open(main, 'Main note')).toBe(true)
+    expect(await open(side, 'Side note')).toBe(true)
     await nextTick()
     notesWindow.prksDestroyWorkNotesEditor(main)
     await nextTick()
     expect(main.root.querySelector('[data-prks-role="research-notes-editor"]')).toBeNull()
     expect((side.root.querySelector('[data-prks-role="research-notes-editor"]') as HTMLTextAreaElement).value).toBe('Side note')
-    expect(presentWorkResearchNotes(main, { id: 'work-a' }, 'Again')).toBe(true)
+    expect(await open(main, 'Again')).toBe(true)
     await nextTick()
     expect((main.root.querySelector('[data-prks-role="research-notes-editor"]') as HTMLTextAreaElement).value).toBe('Again')
   })
@@ -502,7 +505,7 @@ describe('work research notes session', () => {
         <div data-prks-role="pdf-viewer"></div>
         <div data-prks-role="work-research-notes-anchor"></div>
       </div>`
-    expect(presentWorkResearchNotes(ctx, { id: 'work-a' }, 'Draft')).toBe(true)
+    expect(await open(ctx, 'Draft')).toBe(true)
     await nextTick()
     const editor = ctx.root.querySelector<HTMLTextAreaElement>('[data-prks-role="research-notes-editor"]')!
     const focus = ctx.root.querySelector<HTMLButtonElement>('[data-prks-role="work-notes-focus"]')!
@@ -530,16 +533,12 @@ describe('work research notes session', () => {
     ctx.setEntity('work', { id: 'work-a' })
     ctx.root.innerHTML = `
       <div class="work-workspace" data-work-id="work-a">
-        <div data-prks-role="work-research-notes-anchor">
-          <div class="work-notes-pane">
-            <textarea data-prks-role="research-notes-editor">shell</textarea>
-          </div>
-        </div>
+        <div data-prks-role="work-research-notes-anchor"></div>
       </div>`
     notesWindow.prksWorkNotesMarkEdit({ workId: 'work-a' }, 'work-a', 'Kept buffer', ctx)
     const text = notesWindow.prksResearchNotesTextForWork('work-a', 'server', ctx)
     expect(text).toBe('Kept buffer')
-    expect(presentWorkResearchNotes(ctx, { id: 'work-a' }, text)).toBe(true)
+    expect(await open(ctx, text)).toBe(true)
     await nextTick()
     const fields = ctx.root.querySelectorAll('[data-prks-role="research-notes-editor"]')
     expect(fields).toHaveLength(1)
@@ -566,9 +565,9 @@ describe('work research notes session', () => {
     const side = mount('side')
     shell(main)
     shell(side)
-    expect(presentWorkResearchNotes(main, { id: 'work-a' }, 'Main pane')).toBe(true)
-    expect(presentWorkResearchNotes(side, { id: 'work-a' }, 'Side pane')).toBe(true)
-    expect(presentWorkResearchNotes(main, { id: 'work-a' }, 'Main pane')).toBe(true)
+    expect(await open(main, 'Main pane')).toBe(true)
+    expect(await open(side, 'Side pane')).toBe(true)
+    expect(await open(main, 'Main pane')).toBe(true)
     await nextTick()
     const mainField = main.root.querySelector('[data-prks-role="research-notes-editor"]') as HTMLTextAreaElement
     const sideField = side.root.querySelector('[data-prks-role="research-notes-editor"]') as HTMLTextAreaElement
