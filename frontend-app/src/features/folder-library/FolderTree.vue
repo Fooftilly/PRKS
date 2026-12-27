@@ -67,8 +67,8 @@ function onCreate(event: MouseEvent): void {
     class="prks-folder-tree__empty-state"
   >
     <PrksInlineMessage class="prks-folder-tree__empty">{{ t('folders.tree.empty') }}</PrksInlineMessage>
-    <p class="prks-folder-tree__empty-hint" data-prks-edit>{{ t('folders.tree.firstFile') }}</p>
-    <PrksButton variant="primary" data-prks-edit @click="onNewFile">{{ t('folders.recent.newFile') }}</PrksButton>
+    <p class="prks-folder-tree__empty-hint">{{ t('folders.tree.firstFile') }}</p>
+    <PrksButton variant="primary" @click="onNewFile">{{ t('folders.recent.newFile') }}</PrksButton>
   </div>
   <div v-else-if="tree.empty" class="prks-folder-tree__empty-state">
     <PrksInlineMessage class="prks-folder-tree__empty">{{ t('folders.tree.empty') }}</PrksInlineMessage>

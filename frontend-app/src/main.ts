@@ -32,12 +32,12 @@ import { registerWorkResearchNotesBridge } from './features/work/research-note-s
 import { registerResearchNotesRecoveryBridge } from './features/work/research-notes-recovery'
 import { registerPrivateNotesRecoveryBridge } from './features/work/private-notes-recovery'
 import { registerFolderPrivateNotesRecoveryBridge } from './features/folder-detail/private-notes-recovery'
+import { registerLibraryRole } from './features/library-role/role'
 import { registerWorkDetailBridge } from './features/work/session'
 import { registerWorkPdfAnnotationPopupBridge } from './features/work/pdf-annotation-popup'
 import { registerPassageTitleLeave } from './features/passages/leave'
 import { registerWorkPdfAnnotationDrawerBridge } from './features/work/pdf-annotation-drawer'
 import { registerCitationsBridge } from './features/citations/session'
-import { registerLibraryRole } from './features/library-role/role'
 import { registerPageLabelsBridge } from './features/page-labels/session'
 import { mountPrksSetup, PRKS_SETUP_ROOT_ID } from './features/setup/mount'
 

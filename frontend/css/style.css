@@ -335,6 +335,7 @@ body {
     [data-prks-role$="-create-control"],
     #prks-ribbon-create, .quick-new, .ribbon-shortcut,
     [data-prks-action="work-details-mode"], .work-details-advanced, #prks-work-folder-edit-btn,
+    .prks-folder-tree__empty-hint, .prks-folder-tree__empty-state .prks-btn--primary,
     .annotation-row__edit-comment, .annotation-row__delete,
     [data-prks-role="work-passage-region"], [data-prks-role="work-passage-move-links"],
     nav a[href="#/processing-files"], #sidebar a[href="#/processing-files"],
@@ -358,6 +359,14 @@ body {
         .preview, .side-by-side, .prks-insert-concept, .prks-insert-argument, .prks-notes-more)
 ) {
     display: none !important;
+}
+
+@media (max-width: 900px) {
+    /* The tabs below stick at 49px, the height of the row with New File. */
+    [data-prks-read-only] #prks-top-ribbon {
+        min-height: 49px;
+        box-sizing: border-box;
+    }
 }
 
 /* An empty reminder card only invites typing. */
@@ -3172,7 +3181,7 @@ body.prks-workspace-dragging * {
     #prks-top-ribbon #prks-ribbon-new-file {
         min-height: 44px;
     }
-    #prks-top-ribbon { padding-block: 2px; min-height: 49px; box-sizing: border-box; }
+    #prks-top-ribbon { padding-block: 2px; }
     #prks-top-ribbon + .prks-workspace-tabs-shell { top: 49px; }
     #app-container > .prks-quick-nav { display: flex; }
 }

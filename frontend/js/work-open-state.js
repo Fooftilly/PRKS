@@ -201,13 +201,13 @@
     Object.assign(root, {
         PRKS_RECENT_OVERLAY_LIMIT: RECENT_LIMIT,
         prksRecentMoment: moment,
+        prksForgetWorkOpened: forgetOpened,
         prksOrderRecentRows: order,
         prksEffectiveRecent: effectiveRecent,
         prksMergeRecentOpen: mergeRecentOpen,
         prksRecentShowsOpen: showsOpen,
         prksRecentSnapshot: recentSnapshot,
         prksRecordWorkOpened: recordOpened,
-        prksForgetWorkOpened: forgetOpened,
         prksWorkOpenSyncHandler: handler,
     });
 })(typeof window === 'undefined' ? globalThis : window);

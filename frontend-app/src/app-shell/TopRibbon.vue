@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { openSyncDiagnostics } from '../features/settings/open-sync-diagnostics'
+import LibraryRoleStatus from '../features/library-role/LibraryRoleStatus.vue'
 import { computed, nextTick, ref } from 'vue'
 import {
   DropdownMenuContent,
@@ -18,7 +19,6 @@ import { CREATE_ACTIONS, paletteShortcutHint, syncQueueLabel, useAppChrome } fro
 import { t } from '../i18n'
 import { promptProject } from '../features/projects/intents'
 import { LIBRARY_LINKS, PROJECTS_LINK, PEOPLE_INDEX, PROCESSING_LINK, RESEARCH_LINKS, ORGANIZE_LINKS, navLinkLabel } from './catalog'
-import LibraryRoleStatus from '../features/library-role/LibraryRoleStatus.vue'
 import type { CreateAction, MissingBrowserFeature } from './chrome'
 import ShellIcon from '../components/PrksIcon.vue'
 
