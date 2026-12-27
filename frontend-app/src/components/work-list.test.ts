@@ -2,7 +2,7 @@ import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import PrksWorkList from './PrksWorkList.vue'
-import { workListsIn } from './work-lists'
+import { onWorkList, workListsIn, type WorkList } from './work-lists'
 
 const works = Array.from({ length: 150 }, (_, index) => ({ id: `W-${index + 1}`, title: `Study ${index + 1}` }))
 type Work = (typeof works)[number]
@@ -69,5 +69,17 @@ describe('a long file list', () => {
     expect(found?.drawn()).toBe(100)
     wrapper.unmount()
     expect(workListsIn(document.body)).toEqual([])
+  })
+
+  it('tells the page once when a list that it waits for is there', async () => {
+    const come = vi.fn((found: WorkList) => found.draw(100))
+    onWorkList(document.body, come)
+    const wrapper = list()
+    await nextTick()
+    expect(wrapper.findAll('a')).toHaveLength(100)
+    const second = list()
+    expect(come).toHaveBeenCalledTimes(1)
+    second.unmount()
+    wrapper.unmount()
   })
 })

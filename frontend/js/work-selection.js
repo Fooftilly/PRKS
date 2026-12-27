@@ -495,10 +495,25 @@
             if (state.keyFrom !== id || !state.anchor) state.anchor = id;
             state.keyFrom = next;
             selectRange(next);
-            workCards().find(other => other.getAttribute('data-work-id') === next && isCardVisible(other))
-                ?.querySelector('.work-card__checkbox')?.focus();
+            if (!focusCard(next)) {
+                drawFile(next);
+                void Promise.resolve().then(() => { if (state.keyFrom === next) focusCard(next); });
+            }
         }
         return true;
+    }
+
+    function focusCard(id) {
+        const card = workCards().find(other => other.getAttribute('data-work-id') === id && isCardVisible(other));
+        card?.querySelector('.work-card__checkbox')?.focus();
+        return !!card;
+    }
+
+    function drawFile(id) {
+        for (const list of root.prksWorkListsIn(pageContent())) {
+            const at = list.works().filter(work => work.shown).findIndex(work => work.id === id);
+            if (at >= 0) list.draw(at + 1);
+        }
     }
 
     function selectAllVisible() {

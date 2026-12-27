@@ -93,7 +93,7 @@ onBeforeUnmount(() => {
 <template>
   <template v-for="row in drawn" :key="rowKey(row)"><slot :row="row"></slot></template>
   <div ref="end" class="prks-work-list-end" :hidden="!more">
-    <p class="prks-scope-line" role="status">{{ more ? progress : '' }}</p>
+    <p role="status">{{ more ? progress : '' }}</p>
     <PrksButton v-if="more" size="sm" @click="drawMore">{{ t('components.fileList.more') }}</PrksButton>
   </div>
 </template>
@@ -109,7 +109,11 @@ onBeforeUnmount(() => {
   padding-block: var(--space-md);
 }
 .prks-work-list-end[hidden] { display: none; }
-.prks-work-list-end .prks-scope-line { margin: 0; }
+.prks-work-list-end p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
 @media (max-width: 900px), (any-pointer: coarse) {
   .prks-work-list-end .prks-btn { min-height: 44px; }
 }

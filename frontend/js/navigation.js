@@ -362,15 +362,21 @@
         return typeof root.prksWorkListsIn === 'function' ? root.prksWorkListsIn(ctx.root) : [];
     }
 
-    function prksCaptureCurrentRouteState(prevRoute, ctx) {
+    function prksCaptureCurrentRouteState(prevRoute, ctx, options) {
         if (!prevRoute || !prksIsRecognizedRoute(prevRoute)) return;
+        // A list that still loads has no place of its own yet.
+        if (ctx && ctx.awaitedPlace === prevRoute.canonicalHash) return;
         const tops = prksRouteScrollBoxes(ctx).map(function (box) { return (box && Number(box.scrollTop)) || 0; });
         const key = prevRoute.canonicalHash;
         if (ctx && ctx.navigation && ctx.navigation.routeStates && typeof ctx.navigation.routeStates.set === 'function') {
+            const fields = prksPageFilterFields(ctx);
+            const lists = prksWorkListsOf(ctx);
+            // A page that could not load is refreshed to the place the user left.
+            if (options && options.refresh && !fields.length && !lists.length) return;
             ctx.navigation.routeStates.set(key, {
                 tops: tops,
-                filters: prksPageFilterFields(ctx).map(function (field) { return field.value; }),
-                drawn: Math.max.apply(null, [0].concat(prksWorkListsOf(ctx).map(function (list) { return list.drawn(); }))),
+                filters: fields.map(function (field) { return field.value; }),
+                drawn: Math.max.apply(null, [0].concat(lists.map(function (list) { return list.drawn(); }))),
             });
             return;
         }
@@ -397,14 +403,20 @@
             const store = prksReadStore();
             saved = store.states[key];
         }
-        if (!saved || typeof saved !== 'object') return null;
+        if (ctx) ctx.awaitedPlace = '';
+        if (!saved || typeof saved !== 'object') {
+            prksStartFreshList(ctx);
+            return null;
+        }
         const tops = saved.tops;
         if (!Array.isArray(tops) || !tops.every(Number.isFinite)) return null;
         prksRestorePageFilters(ctx, saved.filters);
         // After Vue has applied the filter text, which starts a list at its first files.
         if (saved.drawn) {
             void Promise.resolve().then(function () {
-                prksWorkListsOf(ctx).forEach(function (list) { list.draw(saved.drawn); });
+                const lists = prksWorkListsOf(ctx);
+                lists.forEach(function (list) { list.draw(saved.drawn); });
+                if (!lists.length) prksAwaitListPlace(ctx, key, generation, saved);
             });
         }
         prksSetScrollTops(ctx, tops);
@@ -416,6 +428,29 @@
             });
         }
         return { scrollTop: Math.max.apply(null, tops) };
+    }
+
+    /** The files of the page still load. Their list goes to the saved place once it is there. */
+    function prksAwaitListPlace(ctx, key, generation, saved) {
+        if (typeof root.prksOnWorkList !== 'function' || !ctx.root || !ctx.isCurrent(generation)) return;
+        ctx.awaitedPlace = key;
+        root.prksOnWorkList(ctx.root, function (list) {
+            if (!ctx.isCurrent(generation)) return;
+            ctx.awaitedPlace = '';
+            list.draw(saved.drawn);
+            root.requestAnimationFrame(function () {
+                prksRouteScrollBoxes(ctx).forEach(function (box, index) {
+                    if (box && ctx.isCurrent(generation) && box.contains(list.el)) box.scrollTop = saved.tops[index];
+                });
+            });
+        });
+    }
+
+    /** One folder follows another in the same boxes, which keep the scroll place of the first. */
+    function prksStartFreshList(ctx) {
+        if (!ctx || !ctx.freshArrival) return;
+        const boxes = prksRouteScrollBoxes(ctx);
+        if (boxes[0]) boxes.forEach(function (box) { if (box) box.scrollTop = 0; });
     }
 
     function prksRestorePageFilters(ctx, values) {
@@ -439,6 +474,7 @@
      */
     function prksNoteRouteArrival(ctx, prevRoute, route, options) {
         ctx.routeArrival = null;
+        ctx.freshArrival = false;
         const opts = options || {};
         if (opts.internalRefresh || opts.workspaceSwitch) return;
         const back = !!opts.fromPopstate || ctx.backLinkTarget === route.canonicalHash;
@@ -446,6 +482,7 @@
         // Only going back returns to the place in a list. Another way to it starts at the top.
         if (!back && (!prevRoute || prevRoute.canonicalHash !== route.canonicalHash)) {
             ctx.navigation.routeStates.delete(route.canonicalHash);
+            ctx.freshArrival = !prevRoute || prksRoutePage(prevRoute) !== prksRoutePage(route);
         }
         if (!prevRoute) return;
         const from = prksRoutePage(prevRoute);

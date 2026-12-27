@@ -906,6 +906,7 @@ interface PrksVueGlobals {
   __prksPerformanceDiagnosticsRequested?: boolean
   prksOpenSettingsToLastCategory?: () => void
   prksLibraryFilterStoredNames?: () => { keys: string[] }
+  prksOnWorkList?: (root: Node, come: (list: import('./src/components/work-lists').WorkList) => void) => void
   prksWorkListsIn?: (root: Node | null | undefined) => import('./src/components/work-lists').WorkList[]
   prksVueAcceptWorkMetadataField?: (ctx: object, field: string, value: unknown, replace?: boolean) => boolean
   prksVuePresentRoute?: (request: unknown) => boolean

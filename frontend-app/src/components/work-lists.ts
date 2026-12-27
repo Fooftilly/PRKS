@@ -18,9 +18,15 @@ export interface WorkList {
 }
 
 const lists = new Set<WorkList>()
+const awaited = new WeakMap<Node, (list: WorkList) => void>()
 
 export function registerWorkList(list: WorkList): () => void {
   lists.add(list)
+  for (let node: Node | null = list.el; node; node = node.parentNode) {
+    const come = awaited.get(node)
+    awaited.delete(node)
+    come?.(list)
+  }
   return () => { lists.delete(list) }
 }
 
@@ -28,7 +34,13 @@ export function workListsIn(root: Node | null | undefined): WorkList[] {
   return root ? [...lists].filter((list) => root.contains(list.el)) : []
 }
 
+/** Calls `come` once, for the next file list that mounts in `root`. */
+export function onWorkList(root: Node, come: (list: WorkList) => void): void {
+  awaited.set(root, come)
+}
+
 export function registerWorkLists(target: Window = window): void {
+  target.prksOnWorkList = onWorkList
   target.prksWorkListsIn = workListsIn
 }
 
