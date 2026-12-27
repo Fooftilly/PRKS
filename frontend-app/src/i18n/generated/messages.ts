@@ -3865,7 +3865,6 @@ export interface MessageParams {
   'work.panel.abstractLabel': never
   'work.panel.author': never
   'work.panel.bibliographic': never
-  'work.panel.bibtexType': { type: string | number }
   'work.panel.copyBibtex': never
   'work.panel.delete': never
   'work.panel.deleteTitle': never

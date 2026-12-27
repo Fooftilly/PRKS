@@ -606,7 +606,7 @@ Bibliographic identity precedes contextual metadata. The card reads, top to bott
 2. `.work-card__meta` — stable bibliographic identity only: Author/Editor fallback credit line, then year.
    On a Person page the card leaves that person out: `with` and the other authors, or only the year (`personWorkCredit`).
 3. `.work-card__context` — route-specific, lower-emphasis context (added/opened date, search abstract excerpt, Person credit/role). This is what `options.subtitle` renders into; it is never concatenated into `.work-card__meta`.
-4. `.work-card__badges` — Progress status, document type, file size. Status/type stay at the bottom; do not promote them above the title.
+4. `.work-card__badges` — Progress status, document type, file size. Status/type stay at the bottom; do not promote them above the title. The file size is seen only where it has room beside them on their line.
 
 In Recently Opened, pair a clock with the localized date and time. In Recently added, pair a calendar-plus icon with the date. Keep these timestamps small and use secondary text for contrast. Allow the date to wrap in narrow lists. Keep the full localized subtitle as the link description, tooltip and visible fallback when the icon is unavailable.
 
@@ -742,8 +742,8 @@ Dense tiled reading is the primary stress case. Prefer **composition** over indi
 
 | Mode | Title authority | PDF toolbar identity |
 | --- | --- | --- |
-| Tiled | Tile header (and tab strip) | Do **not** repeat the Work title; doc-type badge may remain |
-| Stacked PDF (no `.page-header--work`) | PDF toolbar title (and tab strip) | Keep title + type. Wrap the badge within the toolbar when space is tight. |
+| Tiled | Tile header (and tab strip) | Do **not** repeat the Work title; document type may remain |
+| Stacked PDF (no `.page-header--work`) | PDF toolbar title (and tab strip) | Keep title + type. Wrap the type within the toolbar when space is tight. |
 | Stacked PDF, Work 520px wide or narrower | Contextual Back row, title at its end (and tab strip) | None. |
 | Stacked PDF in a low window (see Low windows) | PDF toolbar title (and tab strip) | Keep title + type after the back arrow. None in a Work 600px wide or narrower. |
 | Non-PDF Work | `.page-header--work` title | n/a |
@@ -1014,7 +1014,12 @@ Three different concepts. Do not use them interchangeably because everything is 
 | `.prks-badge` | Non-interactive categorical/status metadata. |
 | `.prks-nav-attention` | Non-interactive nav attention count (inbox / sync queue). Not a tag or chip. |
 
-Document-type badges are domain badges (`--doc-type-color`), not generic accent chips.
+**Reading status and document type** have one look each, on cards, in lists, in Search, in Details and in the PDF toolbar:
+
+- **Reading status** (`PrksStatusBadge`, `.status-badge`): a square, tinted badge with the symbol of the status and its name in normal capitals. It is the stronger of the two.
+- **Document type** (`PrksDocType`, `.prks-doc-type`): plain text after a small square in the colour of the type (`--doc-type-color`). Never fill, round or capitalize it.
+
+Symbol, name and text carry the meaning, so both read without colour. Details may set the status through its control; the look stays the same.
 
 Nav attention badges stay restrained: show only when the count is a known positive finite number. Hide when unknown (do not show “0” as a stand-in for unread). Prefer Processing and durable-sync queue cues over decorative counters on every nav item.
 

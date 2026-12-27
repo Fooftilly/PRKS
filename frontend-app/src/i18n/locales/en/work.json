@@ -96,7 +96,6 @@
     "sourceUrl": "Original URL",
     "status": "Status",
     "docType": "Document type",
-    "bibtexType": "BibTeX type: @{{type}}",
     "year": "Year:",
     "published": "Published:",
     "fieldLabel": "{{label}}:",

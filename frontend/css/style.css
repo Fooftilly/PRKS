@@ -2739,7 +2739,7 @@ body.prks-workspace-dragging * {
     padding: 1px var(--space-sm);
     border: 1px solid transparent;
     border-radius: var(--radius-sm);
-    background: var(--doc-type-color, var(--surface-muted));
+    background: var(--surface-muted);
     color: var(--text-primary);
     font-size: var(--text-2xs);
     font-weight: var(--weight-semibold);
@@ -4418,27 +4418,10 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     outline-offset: -2px;
 }
 
-.types-page .doc-type-badge {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-sm);
-    padding: 0;
-    border: none;
-    font-size: var(--text-md);
-    letter-spacing: normal;
-    text-transform: none;
+.types-page .prks-doc-type {
     color: var(--text-primary);
-    background: transparent;
-    overflow-wrap: anywhere;
-}
-
-.types-page .doc-type-badge::before {
-    content: "";
-    flex: none;
-    width: var(--space-sm);
-    height: var(--space-sm);
-    background: var(--doc-type-color);
-    border: 1px solid var(--doc-type-border);
+    font-size: var(--text-md);
+    font-weight: var(--weight-semibold);
 }
 
 .types-page__list-stats {
@@ -6517,10 +6500,22 @@ body.prks-bulk-selection-active .work-card__preview-btn.prks-icon-btn,
     min-width: 0;
 }
 
+/* One line high. Without room beside the status and the type, the size goes to a second line and is not seen. */
 .work-card__badges-right {
-    flex-shrink: 0;
-    margin-left: auto;
+    display: flex;
+    flex: 1 1 0;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    height: 1lh;
+    min-width: 0;
+    overflow: hidden;
     line-height: 1.2;
+}
+.work-card__badges-right::before {
+    content: "";
+    flex: 0 0 1px;
+    height: 1lh;
 }
 
 .work-card__file-size {
@@ -6564,10 +6559,8 @@ body.prks-bulk-selection-active .work-card__preview-btn.prks-icon-btn,
 .status-badge {
     padding: 3px 7px;
     border-radius: var(--radius-sm);
-    font-size: 0.62rem;
+    font-size: var(--text-xs);
     font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
     display: inline-flex;
     align-items: center;
     gap: var(--space-xs);
@@ -6585,13 +6578,11 @@ body.prks-bulk-selection-active .work-card__preview-btn.prks-icon-btn,
     right: 16px;
 }
 
-.status-badge.Not\.Started,
-.status-badge.Not.Started { background-color: var(--status-not-started); color: var(--status-not-started-text); }
-.status-badge.Planned { background-color: var(--status-planned); color: var(--status-planned-text); }
-.status-badge.In\.Progress,
-.status-badge.In.Progress { background-color: var(--status-progress); color: var(--status-progress-text); }
-.status-badge.Completed { background-color: var(--status-completed); color: var(--status-completed-text); }
-.status-badge.Paused { background-color: var(--status-paused); color: var(--status-paused-text); }
+.status-badge[data-status="Not Started"] { background-color: var(--status-not-started); color: var(--status-not-started-text); }
+.status-badge[data-status="Planned"] { background-color: var(--status-planned); color: var(--status-planned-text); }
+.status-badge[data-status="In Progress"] { background-color: var(--status-progress); color: var(--status-progress-text); }
+.status-badge[data-status="Completed"] { background-color: var(--status-completed); color: var(--status-completed-text); }
+.status-badge[data-status="Paused"] { background-color: var(--status-paused); color: var(--status-paused-text); }
 
 .graph-preview {
     height: 140px;
@@ -14636,12 +14627,6 @@ textarea[data-prks-autosize="1"] {
     font-weight: 600;
 }
 
-[data-prks-role="work-header-doc-type-slot"] {
-    display: inline-flex;
-    align-items: center;
-    min-height: 0;
-}
-
 .doc-content {
     background: var(--surface);
     padding: var(--space-md) var(--space-lg);
@@ -17842,51 +17827,31 @@ html.prks-force-mobile .top-ribbon .ribbon-btn {
     to { opacity: 1; }
 }
 
-/* BibTeX document type badges (fill/border colors often set inline from doc-types.js palette) */
-.doc-type-badge {
-    display: inline-block;
-    font-size: 0.65rem;
-    font-weight: 600;
-    letter-spacing: 0.02em;
-    text-transform: uppercase;
-    background: var(--doc-type-color, var(--surface-muted));
-    color: var(--text-inverse);
-    padding: 3px 8px;
-    border-radius: var(--radius-sm);
-    /* One declaration: a later `border` shorthand silently resets border-color,
-       which is how the per-type --doc-type-border stopped reaching the badge. */
-    border: 2px solid var(--doc-type-border, transparent);
-    vertical-align: middle;
-    line-height: 1.2;
+/* The name of a document type, after a square in the colour of the type (from doc-types.js). */
+.prks-doc-type {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--space-xs);
     max-width: 100%;
-    box-sizing: border-box;
-}
-
-.project-card .doc-type-badge,
-.list-view .doc-type-badge {
-    font-size: 0.6rem;
-    padding: 2px 6px;
-}
-
-.work-browse-collection .work-card__badges .doc-type-badge {
-    background: transparent;
     color: var(--text-secondary);
-    padding: 0;
-    border: none;
-    font-weight: var(--weight-medium);
-}
-.work-browse-collection .work-card__badges :is(.status-badge, .doc-type-badge) {
     font-size: var(--text-xs);
-    letter-spacing: normal;
-    text-transform: none;
+    font-weight: var(--weight-medium);
+    overflow-wrap: anywhere;
 }
+
+.prks-doc-type::before {
+    content: "";
+    flex: none;
+    box-sizing: border-box;
+    width: var(--space-sm);
+    height: var(--space-sm);
+    border: 1px solid var(--doc-type-border, var(--border-strong));
+    background: var(--doc-type-color, var(--surface-muted));
+}
+
 .work-browse-collection--cards .work-card__badges {
     margin-top: auto;
     padding-top: var(--space-sm);
-}
-.work-browse-collection--cards .work-card__badges-left {
-    flex: 1;
-    justify-content: space-between;
 }
 @container collection (min-width: 760px) {
     .work-browse-collection--list .work-card__badges-left {
@@ -17898,19 +17863,13 @@ html.prks-force-mobile .top-ribbon .ribbon-btn {
         grid-template-columns: minmax(0, 1fr) minmax(19rem, 38%);
     }
 }
-.page-header--work .doc-type-badge {
-    font-size: 0.62rem;
-    padding: 2px 6px;
-    line-height: 1.1;
-}
-
 @media (max-width: 900px) {
-    [data-prks-role="work-header-doc-type-slot"] {
+    [data-prks-role="work-header-doc-type"] {
         display: none;
     }
 }
 
-html.prks-force-mobile [data-prks-role="work-header-doc-type-slot"] {
+html.prks-force-mobile [data-prks-role="work-header-doc-type"] {
     display: none;
 }
 
