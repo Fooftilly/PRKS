@@ -254,4 +254,29 @@ describe('person save gate', () => {
     await pending
     expect(creates).toBe(0)
   })
+
+  it('opens the existing person the user picked, after the form is closed', async () => {
+    const gate = createPersonSaveGate()
+    const shell = modal('1')
+    const opened: (string | undefined)[] = []
+    await gate.save({
+      modal: () => shell,
+      isBusy: () => false,
+      setBusy: () => {},
+      readPayload: () => payload,
+      confirmCreate: async (_person, _stillApplies, openExisting) => {
+        openExisting('P-7')
+        return false
+      },
+      createPerson: async () => {
+        throw new Error('no person is created')
+      },
+      alert: async () => {},
+      afterCreate: async (person, stillOpening) => {
+        shell.classList.add('hidden')
+        if (stillOpening()) opened.push(person?.entity_id)
+      },
+    })
+    expect(opened).toEqual(['P-7'])
+  })
 })

@@ -2,7 +2,7 @@ import { nameDistance, nameFilterKey, nameHasWords, sameSpelling, similarNames }
 
 const SIMILAR_LIMIT = 5
 /** The tiers whose names can differ from the typed one in accents alone. */
-const FOLDED_TIERS = new Set([2, 3, 6])
+const FOLDED_TIERS = new Set([2, 3, 5])
 
 /** Rank already-matched choices before any display limit. Enter picks the first,
  * so the spelling typed comes before the same name with other accents. Preserve
@@ -51,7 +51,9 @@ function rankTiers<T>(
 ): T[][] {
   const key = nameFilterKey(query.trim())
   if (!key) return [[...matches], []]
-  const tiers: T[][] = [[], [], [], [], [], [], [], []]
+  // The whole name in another word order ("Colic, Ana") comes before a part of a longer one.
+  const distance = (item: T) => Math.min(...[nameOf(item), ...aliasesOf(item)].map(name => nameDistance(name, query)))
+  const tiers: T[][] = [[], [], [], [], [], [], [], [], [], []]
   for (const item of matches) {
     const name = nameFilterKey(nameOf(item))
     const exactAliases = aliasesOf(item).filter(alias => nameFilterKey(alias) === key)
@@ -59,10 +61,12 @@ function rankTiers<T>(
     else if (exactAliases.some(alias => sameSpelling(alias, query))) tiers[1].push(item)
     else if (name === key) tiers[2].push(item)
     else if (exactAliases.length) tiers[3].push(item)
-    else if (name.startsWith(key)) tiers[4].push(item)
-    else if (name.includes(key)) tiers[5].push(item)
-    else if ([name, ...aliasesOf(item)].some(text => nameFilterKey(text).includes(key) || nameHasWords(text, query))) tiers[6].push(item)
-    else tiers[7].push(item)
+    else if (distance(item) === 0) tiers[4].push(item)
+    else if (distance(item) === 1) tiers[5].push(item)
+    else if (name.startsWith(key)) tiers[6].push(item)
+    else if (name.includes(key)) tiers[7].push(item)
+    else if ([name, ...aliasesOf(item)].some(text => nameFilterKey(text).includes(key) || nameHasWords(text, query))) tiers[8].push(item)
+    else tiers[9].push(item)
   }
   return tiers
 }

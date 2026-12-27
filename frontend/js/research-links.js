@@ -133,19 +133,20 @@
     /**
      * How far a typed name is from an existing one: 0 for the same words in
      * any order (commas and hyphens do not count), 1 when only accents differ,
-     * 2 or 3 for one or two wrong letters, Infinity for another name.
+     * 2 or 3 for one or two wrong letters, Infinity for another name or other
+     * numbers ("Volume 1.2" is not "Volume 12").
      */
     function nameDistance(name, query) {
         const a = nameWords(name).map(singular);
         const b = nameWords(query).map(singular);
         if (!a.length || !b.length) return Infinity;
+        const digits = function (words) { return words.join(' ').replace(/[^\p{N}]+/gu, ' ').trim(); };
+        if (digits(a) !== digits(b)) return Infinity;
         const sorted = function (words) { return words.slice().sort().join(' '); };
         if (sorted(a) === sorted(b) || a.join('') === b.join('')) {
             const spelled = [name, query].map(function (raw) { return wordsOf(normalizeConceptKey(raw)); });
             return sorted(spelled[0]) === sorted(spelled[1]) || spelled[0].join('') === spelled[1].join('') ? 0 : 1;
         }
-        const digits = function (words) { return words.join(' ').replace(/[^\p{N}]+/gu, ' ').trim(); };
-        if (digits(a) !== digits(b)) return Infinity;
         const apart = function (left, right) {
             return lettersApart(left, right, lettersAllowed(left, right));
         };

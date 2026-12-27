@@ -957,7 +957,7 @@ async function run() {
             const idb = createFakeIndexedDBFactory();
             const store = mod.createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: idb, uuid: seqUuid });
             const nora = { id: 'P-NEW', first_name: 'Nora', last_name: 'Novel' };
-            const roles = [{ person_id: 'P-NEW', role_type: 'Author', credit_name: '' }];
+            const roles = ['Author', 'Editor'].map((role_type) => ({ person_id: 'P-NEW', role_type, credit_name: '' }));
             await assertRejects(
                 'a refused Work create leaves none of its new People',
                 store.createWork(Object.assign(videoFields(), { roles }), { people: [nora], tags: [{ id: '', name: 'Bad' }] }),
@@ -970,7 +970,8 @@ async function run() {
             assert('the Person keeps the id its credit names',
                 person && person.entity_id === 'P-NEW' && person.payload.last_name === 'Novel' &&
                 !Object.hasOwn(person.payload, 'id'));
-            assertEq('the Work waits for its new Person', batch.create.depends_on, [person.op_id]);
+            assertEq('the Work waits once for its new Person', batch.create.depends_on, [person.op_id]);
+            assertEq('the Work keeps both roles', batch.create.payload.roles.map((role) => role.role_type), ['Author', 'Editor']);
         }
 
         {

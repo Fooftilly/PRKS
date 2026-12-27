@@ -20498,6 +20498,22 @@ class WorkCreateWorkflowTests(_BrowserE2E):
                 page.locator("[data-upload-role-remove='0']").click()
                 rows.first.wait_for(state="detached")
 
+    def test_new_person_opens_the_existing_one_the_user_picks(self):
+        """#2303: a similar name is offered, and opening it creates nobody."""
+        server, page, _collector = self._start_app()
+        first, last = PERSON_DISPLAY.split(" ", 1)
+        count = "async () => (await (await fetch('/api/persons')).json()).length"
+        before = page.evaluate(count)
+        page.evaluate("() => { window.openModal('person-modal'); }")
+        page.locator("#person-modal:not(.hidden)").wait_for()
+        page.fill("#person-fname", last)
+        page.fill("#person-lname", first)
+        page.click("#save-person-btn")
+        page.locator("#prks-modal-confirm-ok", has_text=PERSON_DISPLAY).click()
+        page.locator(".person-profile", has_text=PERSON_DISPLAY).wait_for()
+        self.assertTrue(page.locator("#person-modal").is_hidden())
+        self.assertEqual(page.evaluate(count), before)
+
     def test_short_viewport_scrolls_body_and_keeps_create_visible(self):
         server, page, _collector = self._start_app()
         page.set_viewport_size({"width": 900, "height": 560})

@@ -19,6 +19,8 @@ describe('nameDistance', () => {
     ['Art', 'Ark'],
     ['Kos', 'Kit'],
     ['Volume 12', 'Volume 13'],
+    ['Volume 1.2', 'Volume 12'],
+    ['Volume 1 part 2', 'Volume 2 part 1'],
     ['Philosophy', 'Physiology'],
     ['Ana Čolić', 'Ana Marković'],
     ['Ana Čolić', ''],

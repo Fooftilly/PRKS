@@ -4009,7 +4009,8 @@
                         assertPersonIsNotBeingDeleted(rows, personId, 'credited on a file');
                         const personOp = personCreationDependency(rows, personId,
                             'they cannot be credited on a new file');
-                        if (personOp) deps.push(personOp.op_id);
+                        // One Person can hold several roles; an envelope names each prerequisite once.
+                        if (personOp && !deps.includes(personOp.op_id)) deps.push(personOp.op_id);
                     }
                     /* Validate every selected Tag BEFORE inserting CREATE_WORK
                      * so a doomed Tag cannot leave a half-committed Work. */
