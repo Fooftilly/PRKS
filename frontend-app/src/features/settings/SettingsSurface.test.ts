@@ -394,7 +394,7 @@ describe('Settings surface', () => {
     const wrapper = mountSurface()
     await nextTick()
     const input = wrapper.get<HTMLInputElement>('.prks-settings-search input')
-    await input.setValue('file')
+    await input.setValue('pdf')
     const results = wrapper.findAll('.prks-settings-results button')
     expect(results.length).toBeGreaterThan(1)
     await input.trigger('keydown', { key: 'ArrowDown', isComposing: true })
@@ -486,6 +486,11 @@ describe('Settings surface', () => {
     search.dispatchEvent(new Event('input'))
     await nextTick()
     expect(document.querySelectorAll('.prks-settings-results button').length > 0).toBe(owns)
+    expect(document.querySelector('[data-prks-role="import-citation-style-file"]') !== null).toBe(owns)
+    search.value = 'citation style file'
+    search.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(document.querySelectorAll('.prks-settings-results button')).toHaveLength(0)
   })
 
   it('hides nothing when a later opening cannot read the role', async () => {

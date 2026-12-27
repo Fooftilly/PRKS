@@ -550,7 +550,10 @@ describe('SettingsMembers', () => {
     expect((wrapper.get('#prks-member-sessions-current').element as HTMLInputElement).value).toBe('')
   })
 
-  it('shows no code that answers after Settings reopened, for a new code or a new account', async () => {
+  it.each([
+    ['closed', () => { dialogsClosed() }],
+    ['reopened', () => { settingsOpenCount.value += 1 }],
+  ])('shows no code that answers after Settings %s, for a new code or a new account', async (_when, change) => {
     const created = { ...EDITOR, user_id: 'U-NEW', login: 'bob', display_name: 'bob', setup_pending: true }
     let answer: (value: Answer) => void = () => undefined
     serve((method, url) => method === 'POST' && (url.endsWith('/setup-code') || url.endsWith('/api/members'))
@@ -569,7 +572,7 @@ describe('SettingsMembers', () => {
     for (const [start, reply, said] of steps) {
       await start()
       await flushPromises()
-      settingsOpenCount.value += 1
+      change()
       await flushPromises()
       answer(reply)
       await flushPromises()

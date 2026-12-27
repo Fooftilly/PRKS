@@ -60,7 +60,7 @@ watch(settingsActiveCategory, (now, before) => {
   if (now === 'members' && before !== 'members' && readBefore()) void list.refetch()
   if (now === 'members' && before !== 'members' && mode.isError.value) void mode.refetch()
 })
-// A code answered after Settings closed and reopened is not shown: it belongs to the earlier opening.
+// A code that is answered after Settings closed is not shown, also when Settings is open again.
 let opening = 0
 watch(settingsOpenCount, () => {
   opening += 1
@@ -305,6 +305,7 @@ watch(settingsOpenCount, () => {
   if (settingsActiveCategory.value === 'members' && sessionsOf.value !== null) void sessions.refetch()
 })
 onSettingsClosed(() => {
+  opening += 1
   codes.clear()
   ownerPassword.value = ''
   passwordError.value = ''

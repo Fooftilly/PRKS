@@ -293,8 +293,9 @@ watch(settingsActiveCategory, (category) => {
       </template>
     </CitationStyleChoices>
     <slot />
-    <label for="prks-import-citation-style-file" class="prks-sr-only" aria-hidden="true">{{ t('settings.export.imported.fileLabel') }}</label>
+    <label v-if="owns" for="prks-import-citation-style-file" class="prks-sr-only" aria-hidden="true">{{ t('settings.export.imported.fileLabel') }}</label>
     <input
+      v-if="owns"
       id="prks-import-citation-style-file"
       ref="fileInput"
       type="file"

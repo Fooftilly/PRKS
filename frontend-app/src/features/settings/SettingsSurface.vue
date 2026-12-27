@@ -98,7 +98,7 @@ const matches = computed(() => {
       }
     }
     for (const node of panel?.querySelectorAll<HTMLElement>(
-      '.prks-setting-row__label, label[for], [id^="prks-settings-"][id$="-heading"]',
+      '.prks-setting-row__label, label[for]:not([aria-hidden]), [id^="prks-settings-"][id$="-heading"]',
     ) ?? []) {
       if (node.id === 'prks-settings-language-heading') continue
       // A scope badge describes where a preference applies, not its name.
