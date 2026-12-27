@@ -4,6 +4,14 @@ import { fieldValue } from './dom'
 const LEAVE_MS = 200
 
 /**
+ * Whether a list may be browsed from the held choice. A choice that the list
+ * lacks filters on its text, so that Enter cannot swap in an unrelated row.
+ */
+export function inCatalogue(rows: readonly { id?: unknown }[], id: string): boolean {
+  return !!id && rows.some((row) => String(row.id) === id)
+}
+
+/**
  * The choice of a picker field, held while its text is a query. Typing
  * replaces the text; Escape, or leaving without a pick, puts the choice back.
  *

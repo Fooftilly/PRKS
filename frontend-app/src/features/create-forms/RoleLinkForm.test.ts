@@ -248,6 +248,23 @@ describe('Link Person to Work form', () => {
     expect(rows[0]?.textContent?.trim()).toBe('Compilers')
   })
 
+  it('offers no other file or person in place of a choice that the catalogue lacks', async () => {
+    await form().prepare(() => true)
+    ;(document.getElementById('role-work-id') as HTMLInputElement).value = 'W9'
+    const work = document.getElementById('role-work-search') as HTMLInputElement
+    work.value = 'Focused Work'
+    work.focus()
+    await flush()
+    expect(document.querySelectorAll('#role-work-results .result-item:not(.no-results)')).toHaveLength(0)
+
+    ;(document.getElementById('role-person-id') as HTMLInputElement).value = 'P9'
+    const person = document.getElementById('role-person-search') as HTMLInputElement
+    person.value = 'Gone Person'
+    person.focus()
+    await flush()
+    expect(document.querySelectorAll('#role-person-results .result-item--person-pick')).toHaveLength(0)
+  })
+
   it('finds a file typed without its accents, with the spelling typed first', async () => {
     stubs().prksOfflineWorksBrowseFetch = async () => ({
       value: ['Škola mišljenja', 'Škola', 'Skola'].map(title => ({ id: title, title })),

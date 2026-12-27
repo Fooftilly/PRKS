@@ -9,7 +9,7 @@ import { t } from '../../i18n'
 import { useDialogLifecycle, type DialogOpening } from '../../modal/dialogs'
 import { useComboboxPanel } from './combobox-panel'
 import { fieldValue, setFieldValue } from './dom'
-import { useHeldChoice } from './held-choice'
+import { inCatalogue, useHeldChoice } from './held-choice'
 import { finishFolderCreate, type FolderDraft, type PendingAttach } from './folder-effects'
 import { folderTitleConflicts, untitledFolderTitle, type FolderTitleRow } from './folder-rules'
 import { createFolderSaveGate } from './folder-save'
@@ -100,7 +100,7 @@ const heldParent = useHeldChoice('folder-parent-search', {
 
 function renderParents(): void {
   const id = parentId.value = fieldValue('folder-parent-id')
-  parentRows.value = parentOptions(folders, id ? '' : fieldValue('folder-parent-search'), folder =>
+  parentRows.value = parentOptions(folders, inCatalogue(folders, id) ? '' : fieldValue('folder-parent-search'), folder =>
     String(folder.title || t('createForms.folder.fallbackName')), { pickedId: id },
   )
   showParent()

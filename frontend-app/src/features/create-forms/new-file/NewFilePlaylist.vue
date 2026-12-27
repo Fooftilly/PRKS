@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { t } from '../../../i18n'
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { fieldValue, setFieldValue } from '../dom'
 import PrksButton from '../../../components/PrksButton.vue'
 import FilePickerOption from './FilePickerOption.vue'
 import { nameFilterKey, sameSpelling } from '../../name-filter'
 import { rankOptions } from './rank-options'
-import { useHeldChoice } from '../held-choice'
+import { inCatalogue, useHeldChoice } from '../held-choice'
 import { useInlineCombobox } from './combobox'
 import { alertMessage, loadList, runtime, type PlaylistRow } from './runtime'
 import { PLAYLIST_NOT_PICKED } from './save'
@@ -29,9 +29,7 @@ function normalize(value: unknown): string {
 
 function render(): void {
   const raw = fieldValue('work-video-playlist-search').trim()
-  // Browse from a chosen playlist only while the catalogue still holds it; a
-  // missing one filters on its text, so Enter cannot swap in an unrelated playlist.
-  const current = playlists.some(row => row.id === state.playlistId.value) ? state.playlistId.value : ''
+  const current = inCatalogue(playlists, state.playlistId.value) ? state.playlistId.value : ''
   const typed = current ? '' : raw
   const query = normalize(typed)
   hasQuery.value = !!query
@@ -48,6 +46,8 @@ const held = useHeldChoice('work-video-playlist-search', {
   read: () => (state.playlistId.value ? { id: state.playlistId.value, title: fieldValue('work-video-playlist-search') } : null),
   restore: choose,
 })
+
+watch(state.kind, held.drop)
 
 const combobox = useInlineCombobox('work-video-playlist-search', 'work-video-playlist-results', {
   onOpen: onFocus,

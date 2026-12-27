@@ -403,6 +403,29 @@ describe('New File playlist choices', () => {
     wrapper.unmount()
   })
 
+  it('forgets the playlist when the source changes', async () => {
+    vi.stubGlobal('fetchPlaylists', async () => [{ id: 's', title: 'Survey' }])
+    const { state, options } = setup()
+    state.kind.value = 'video'
+    const wrapper = mount(NewFilePlaylist, options)
+    const input = wrapper.get<HTMLInputElement>('#work-video-playlist-search')
+    input.element.focus()
+    await flushPromises()
+    await input.setValue('Sur')
+    await wrapper.get('.result-item:not(.result-item--create)').trigger('mousedown')
+    state.kind.value = 'pdf'
+    state.playlistId.value = ''
+    input.element.value = ''
+    await nextTick()
+    state.kind.value = 'video'
+    await nextTick()
+    input.element.focus()
+    await input.setValue('x')
+    wrapper.vm.close()
+    expect([state.playlistId.value, input.element.value]).toEqual(['', 'x'])
+    wrapper.unmount()
+  })
+
   it('keeps the first ArrowDown pressed while the playlists load', async () => {
     let finish!: () => void
     vi.stubGlobal('fetchPlaylists', () => new Promise(resolve => { finish = () => resolve([{ id: 's', title: 'Survey' }, { id: 'c', title: 'Coast' }]) }))

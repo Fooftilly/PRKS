@@ -8,7 +8,7 @@ import PrksIcon from '../../../components/PrksIcon.vue'
 import ParentOptionLabel from '../ParentOptionLabel.vue'
 import { ancestorPath, parentOptions, type ParentOption } from '../parent-options'
 import { fieldValue, setFieldValue } from '../dom'
-import { useHeldChoice } from '../held-choice'
+import { inCatalogue, useHeldChoice } from '../held-choice'
 import { useInlineCombobox } from './combobox'
 import { canonicalUncategorizedFolder, folderChoiceFor, FOLDER_NOT_PICKED } from './folder'
 import { alertMessage, loadList, runtime, type FolderRow } from './runtime'
@@ -41,7 +41,7 @@ function render(): void {
   // A committed label is not a filter. Keep Enter on the current destination
   // while letting the user browse alternatives without erasing the selection.
   const current = isCommitted() ? fieldValue('work-folder-id') : null
-  const query = current == null ? fieldValue('work-folder-search') : ''
+  const query = current == null || (current && !inCatalogue(all, current)) ? fieldValue('work-folder-search') : ''
   const options = parentOptions(catalogue, query, folderName, { limit: catalogue.length })
   const selected = options.findIndex(row => row.item.id === current)
   if (selected > 0) options.unshift(...options.splice(selected, 1))

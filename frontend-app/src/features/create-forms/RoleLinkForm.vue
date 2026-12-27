@@ -20,7 +20,7 @@ import { parseRoute } from '../../routing/route-model'
 import { fieldValue, setFieldValue } from './dom'
 import { newPersonFor, personLabel, personOptions, type NewPerson, type PersonFields as PersonRow, type PersonOption } from './person-options'
 import { focusInitialField } from './keyboard'
-import { useHeldChoice } from './held-choice'
+import { inCatalogue, useHeldChoice } from './held-choice'
 import { useInlineCombobox } from './new-file/combobox'
 import { LINK_ROLES, roleLinkInputReady, submitRoleLink, type RoleLinkResult } from './role-link/save'
 
@@ -113,7 +113,9 @@ function renderPeople(): void {
   shownPerson.value = fieldValue('role-person-id')
   createLabel.value = shownPerson.value ? '' : fieldValue('role-person-search').trim()
   const draft = newPerson.value
-  personRows.value = currentFirst(personOptions(draft ? [draft, ...persons()] : persons(), createLabel.value), (row) => String(row.person.id) === shownPerson.value)
+  const known = draft ? [draft, ...persons()] : persons()
+  const query = inCatalogue(known, shownPerson.value) ? '' : fieldValue('role-person-search').trim()
+  personRows.value = currentFirst(personOptions(known, query), (row) => String(row.person.id) === shownPerson.value)
   people.shown()
 }
 
@@ -199,7 +201,7 @@ const shownWork = ref('')
 
 function renderWorks(): void {
   shownWork.value = fieldValue('role-work-id')
-  const query = shownWork.value ? '' : fieldValue('role-work-search')
+  const query = inCatalogue(works.value, shownWork.value) ? '' : fieldValue('role-work-search')
   const needle = nameFilterKey(query)
   const rows = works.value
     .filter((work) => nameFilterKey(String(work.title || '')).includes(needle))

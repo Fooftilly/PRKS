@@ -87,6 +87,14 @@ describe('New File destination', () => {
     expect(results().some(row => row.attributes('aria-current'))).toBe(false)
   })
 
+  it('offers no other folder in place of a chosen folder that the catalogue lacks', async () => {
+    const { search, id, results } = setup([{ id: 'coast', title: 'Coast' }])
+    id.element.value = 'gone'
+    search.element.value = 'Survey'
+    await search.trigger('focus')
+    expect(results().map(row => row.text()).join()).not.toMatch(/Coast|Uncategorized/)
+  })
+
   it('only offers creation for a typed, available root name and commits the returned ID', async () => {
     const create = vi.fn().mockResolvedValue('new')
     vi.stubGlobal('createFolder', create)

@@ -10,7 +10,7 @@ import PrksField from '../../components/PrksField.vue'
 import { useDialogLifecycle } from '../../modal/dialogs'
 import { useComboboxPanel } from './combobox-panel'
 import { fieldValue, setFieldValue } from './dom'
-import { useHeldChoice } from './held-choice'
+import { inCatalogue, useHeldChoice } from './held-choice'
 import { createGroupSaveGate } from './group-save'
 import { serverRuleRefusal } from './server-rules'
 import { bindComboboxKeys, createSubmitKeyHandler, focusField, focusInvalidField, focusInitialField, markComboboxRendered } from './keyboard'
@@ -77,7 +77,7 @@ const heldParent = useHeldChoice('group-parent-search', {
 
 function renderParents(): void {
   const id = parentId.value = fieldValue('group-parent-id')
-  const typed = id || parentCreateName ? '' : fieldValue('group-parent-search').trim()
+  const typed = inCatalogue(groups, id) || parentCreateName ? '' : fieldValue('group-parent-search').trim()
   const rows: ParentRow[] = parentOptions(groups, typed, group => String(group.name || ''), { pickedId: id })
   const exact = !!typed && !!rows[0] && sameSpelling(rows[0].name, typed)
   if (parentCreateName) rows.unshift({ name: parentCreateName, create: true, picked: true })
