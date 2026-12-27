@@ -35,7 +35,7 @@ def seed_accented_names(storage_root: str) -> dict:
     db = open_library(StorageConfig.for_testing(storage_root))
     ids["cyrillic"] = works_fixtures.add_work(
         db.database, current_context(), db.storage,
-        "Ђурђевдан и свест", status="Not Started", doc_type="book")
+        "Ђурђевдан и свест", status="Planned", doc_type="book")
     ids["latin"] = works_fixtures.add_work(
         db.database, current_context(), db.storage,
         "Đurđevdan u pesmama", status="Not Started", doc_type="book")
