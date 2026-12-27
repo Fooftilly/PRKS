@@ -4672,11 +4672,23 @@ export interface components {
              * @description The entry's place in the file, from 1.
              */
             number: number;
+            /** @description A Work that is probably this entry. The entry can still be imported. */
+            probable: components["schemas"]["ImportProbableWork"] | null;
+            /**
+             * Probable Of Entry
+             * @description An earlier entry that is probably the same. The entry can still be imported.
+             */
+            probable_of_entry: number | null;
             /**
              * Skipped
              * @description The file's fields PRKS does not import.
              */
             skipped: string[];
+            /**
+             * Unknown Codes
+             * @description The LaTeX commands PRKS does not know, kept in the fields as written.
+             */
+            unknown_codes: string[];
         };
         /** @description An entry that cannot be imported, or text outside any entry (``number`` null). */
         ImportEntryError: {
@@ -4712,6 +4724,13 @@ export interface components {
              * @description The file's text, at most 5 MiB of characters and 500 entries.
              */
             text: string;
+        };
+        /** @description The Work of this Library with an entry's title, year and first author. */
+        ImportProbableWork: {
+            /** Title */
+            title: string;
+            /** Work Id */
+            work_id: string;
         };
         /** @description The previewed file again, with the entry numbers to create. */
         ImportRequest: {
@@ -9576,6 +9595,7 @@ export type ImportEntry = components['schemas']['ImportEntry'];
 export type ImportEntryError = components['schemas']['ImportEntryError'];
 export type ImportPreview = components['schemas']['ImportPreview'];
 export type ImportPreviewRequest = components['schemas']['ImportPreviewRequest'];
+export type ImportProbableWork = components['schemas']['ImportProbableWork'];
 export type ImportRequest = components['schemas']['ImportRequest'];
 export type ImportResult = components['schemas']['ImportResult'];
 export type InitialRole = components['schemas']['InitialRole'];

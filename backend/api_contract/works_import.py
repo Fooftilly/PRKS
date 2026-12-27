@@ -62,6 +62,15 @@ class ImportDuplicateWork(BaseModel):
     identifier: Literal["doi", "isbn"]
 
 
+class ImportProbableWork(BaseModel):
+    """The Work of this Library with an entry's title, year and first author."""
+
+    model_config = _FORBID
+
+    work_id: str
+    title: str
+
+
 class ImportEntry(BaseModel):
     model_config = _FORBID
 
@@ -71,8 +80,13 @@ class ImportEntry(BaseModel):
     entry_type: str = Field(description="The entry type as the file writes it.")
     fields: ImportedFields
     skipped: list[str] = Field(description="The file's fields PRKS does not import.")
+    unknown_codes: list[str] = Field(description="The LaTeX commands PRKS does not know, kept in the fields as written.")
     duplicate: Optional[ImportDuplicateWork] = Field(description="A Work with the same DOI or ISBN.")
     duplicate_of_entry: Optional[int] = Field(description="An earlier entry with the same DOI or ISBN.")
+    probable: Optional[ImportProbableWork] = Field(
+        description="A Work that is probably this entry. The entry can still be imported.")
+    probable_of_entry: Optional[int] = Field(
+        description="An earlier entry that is probably the same. The entry can still be imported.")
 
 
 class ImportEntryError(BaseModel):

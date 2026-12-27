@@ -1831,6 +1831,8 @@ export interface MessageParams {
   'processing.citation.aWork': never
   'processing.citation.choose': { bib: string | number; ris: string | number }
   'processing.citation.chooseAll': never
+  'processing.citation.counts': { fresh: string | number; known: string | number; probable: string | number }
+  'processing.citation.countsRepeated': { fresh: string | number; known: string | number; probable: string | number; repeated: string | number }
   'processing.citation.discard': never
   'processing.citation.duplicate': { identifier: string | number; work: string | number }
   'processing.citation.entriesIn': { file: string | number }
@@ -1849,7 +1851,10 @@ export interface MessageParams {
   'processing.citation.notUtf8': { file: string | number }
   'processing.citation.nowInLibrary': { work: string | number }
   'processing.citation.only': never
+  'processing.citation.onlyNew': never
   'processing.citation.pickerLabel': never
+  'processing.citation.probable': { work: string | number }
+  'processing.citation.probablySameAsEntry': { number: string | number }
   'processing.citation.reading': never
   'processing.citation.refused': never
   'processing.citation.retry': never
@@ -1860,6 +1865,8 @@ export interface MessageParams {
   'processing.citation.summaryFailed': { count: number; failed: string | number; file: string | number }
   'processing.citation.title': never
   'processing.citation.unconfirmed': never
+  'processing.citation.unknownCodes': { codes: string | number }
+  'processing.citation.withUnknownCodes': { count: number }
   'processing.queue.aWork': never
   'processing.queue.added': never
   'processing.queue.alreadyQueued': never

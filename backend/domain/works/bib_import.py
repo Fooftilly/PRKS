@@ -2,7 +2,9 @@
 
 :func:`preview` reads a file (``bib_import_parse``) and marks each entry
 whose DOI or ISBN a Work of this Library already has, or an earlier entry of
-the file already has, as a duplicate. :func:`commit` reads the same file
+the file already has, as a duplicate. An entry with the title, year and first
+author of one is marked as a probable duplicate, which the editor may still
+import. :func:`commit` reads the same file
 again and creates the chosen entries through
 ``work_commands.insert_without_files``: one SERIALIZABLE transaction, after
 the duplicate check runs again inside it, so a refusal creates nothing. The
@@ -13,12 +15,16 @@ Both need ``EDIT_LIBRARY``, as a manual edit does, and see only the acting
 Library's Works. A DOI matches case-insensitively in any spelling
 (``identifiers.doi_key``); an ISBN matches in either length
 (``identifiers.isbn_keys``), but only between whole publications: a chapter
-or a paper shares its book's ISBN.
+or a paper shares its book's ISBN. A probable match ignores case, accents and
+punctuation, and is none when both sides give another DOI, volume or issue.
 """
 
 from __future__ import annotations
 
 import logging
+import re
+import unicodedata
+from dataclasses import dataclass
 from typing import Any, LiteralString, Optional, cast
 
 
@@ -46,6 +52,23 @@ FROM prks.works w
 JOIN prks.manifestations m ON m.library_id = w.library_id AND m.work_id = w.id
 WHERE w.library_id = %(library_id)s
   AND (coalesce(m.doi, '') <> '' OR coalesce(m.isbn, '') <> '')
+ORDER BY w.created_at, w.id
+"""
+
+_CITATIONS: LiteralString = """
+SELECT w.id AS work_id, w.title, w.author_text, m.title AS version_title,
+       m.year, m.published_date, m.doi, m.volume, m.issue, a.name AS linked_author
+FROM prks.works w
+JOIN prks.manifestations m ON m.library_id = w.library_id AND m.work_id = w.id
+LEFT JOIN LATERAL (
+  SELECT coalesce(r.credit_name, nullif(p.last_name, ''), p.first_name) AS name
+  FROM prks.roles r
+  JOIN prks.persons p ON p.library_id = r.library_id AND p.id = r.person_id
+  WHERE r.library_id = w.library_id AND r.work_id = w.id AND r.role_type = 'Author'
+  ORDER BY r.order_index, r.seq
+  LIMIT 1
+) a ON true
+WHERE w.library_id = %(library_id)s
 ORDER BY w.created_at, w.id
 """
 
@@ -80,6 +103,77 @@ def _library_identifiers(scope: LibraryScope) -> dict[tuple[str, str], dict[str,
             found.setdefault(key, {"work_id": str(row["work_id"]), "title": str(row["title"] or ""),
                                    "identifier": key[0]})
     return found
+
+
+# Letters that no accent makes, so that decomposition leaves them.
+_BASE_LETTERS = str.maketrans({"\u0111": "d", "\u00f0": "d", "\u0142": "l", "\u00f8": "o", "\u0127": "h",
+                               "\u0131": "i", "\u00e6": "ae", "\u0153": "oe", "\u00fe": "th"})
+_NOT_WORD_RE = re.compile(r"[\W_]+")
+_YEAR_RE = re.compile(r"\d{4}")
+
+
+def _words(value: Optional[str]) -> str:
+    """``value`` without case, accents and punctuation: its words, one space apart."""
+    letters = unicodedata.normalize("NFKD", (value or "").casefold())
+    plain = "".join(c for c in letters if not unicodedata.combining(c)).translate(_BASE_LETTERS)
+    return _NOT_WORD_RE.sub(" ", plain).strip()
+
+
+def _family(name: Optional[str]) -> str:
+    """The last word of a ``Family, Given`` or ``Given Family`` name's family part."""
+    return _words((name or "").split(",", 1)[0]).rpartition(" ")[2]
+
+
+@dataclass(frozen=True)
+class _Citation:
+    """What tells one publication from another when it has no shared identifier."""
+
+    title: str
+    year: str
+    authors: frozenset[str]
+    parts: tuple[str, str, str]
+
+    @classmethod
+    def read(cls, title: Optional[str], fields: dict[str, Optional[str]], *linked: Optional[str]) -> _Citation:
+        year = _YEAR_RE.search(fields.get("year") or fields.get("published_date") or "")
+        names = ((fields.get("author_text") or "").split(";")[0], *linked)
+        return cls(_words(title), year.group() if year else "", frozenset(filter(None, map(_family, names))),
+                   (doi_key(fields.get("doi")) or "", _words(fields.get("volume")), _words(fields.get("issue"))))
+
+    def matches(self, other: _Citation) -> bool:
+        """Whether two of one title and year are probably one publication."""
+        return ((bool(self.authors & other.authors) or self.authors == other.authors)
+                and not any(mine and theirs and mine != theirs
+                            for mine, theirs in zip(self.parts, other.parts)))
+
+
+def _library_citations(scope: LibraryScope) -> list[tuple[_Citation, dict[str, str]]]:
+    found: list[tuple[_Citation, dict[str, str]]] = []
+    for row in scope.execute(_CITATIONS).fetchall():
+        work = {"work_id": str(row["work_id"]), "title": str(row["title"] or "")}
+        for title in dict.fromkeys(filter(None, (row["title"], row["version_title"]))):
+            found.append((_Citation.read(title, row, row["linked_author"]), work))
+    return found
+
+
+def _probable(entries: tuple[parse.ParsedEntry, ...], certain: dict[int, dict[str, Any]],
+              library: list[tuple[_Citation, dict[str, str]]]) -> dict[int, dict[str, Any]]:
+    """The probable duplicate of each entry that is no certain one, in the shape of :func:`_duplicates`."""
+    out: dict[int, dict[str, Any]] = {}
+    known: dict[tuple[str, str], list[tuple[_Citation, dict[str, Any]]]] = {}
+    for citation, work in library:
+        known.setdefault((citation.title, citation.year), []).append((citation, {"work": work}))
+    for entry in entries:
+        citation = _Citation.read(entry.fields["title"], {**entry.fields})
+        if not citation.title:
+            continue
+        alike = known.setdefault((citation.title, citation.year), [])
+        if entry.number not in certain:
+            hit = next((found for other, found in alike if citation.matches(other)), None)
+            if hit is not None:
+                out[entry.number] = hit
+        alike.append((citation, {"entry": entry.number}))
+    return out
 
 
 def _request(data: Any) -> tuple[str, str]:
@@ -121,7 +215,8 @@ def _duplicates(entries: tuple[parse.ParsedEntry, ...] | list[parse.ParsedEntry]
     return out
 
 
-def _entry_json(entry: parse.ParsedEntry, duplicate: Optional[dict[str, Any]]) -> dict[str, Any]:
+def _entry_json(entry: parse.ParsedEntry, duplicate: Optional[dict[str, Any]],
+                probable: Optional[dict[str, Any]]) -> dict[str, Any]:
     return {
         "number": entry.number,
         "line": entry.line,
@@ -129,8 +224,11 @@ def _entry_json(entry: parse.ParsedEntry, duplicate: Optional[dict[str, Any]]) -
         "entry_type": entry.entry_type,
         "fields": dict(entry.fields),
         "skipped": list(entry.skipped),
+        "unknown_codes": list(entry.unknown),
         "duplicate": (duplicate or {}).get("work"),
         "duplicate_of_entry": (duplicate or {}).get("entry"),
+        "probable": (probable or {}).get("work"),
+        "probable_of_entry": (probable or {}).get("entry"),
     }
 
 
@@ -139,14 +237,18 @@ def _error_json(error: parse.EntryError) -> dict[str, Any]:
 
 
 def preview(db: Database, ctx: RequestContext, data: Any) -> dict[str, Any]:
-    """``POST /api/works/import-preview``: the file's entries, duplicates marked, and its failures."""
+    """``POST /api/works/import-preview``: the file's entries, certain and probable duplicates marked, and its failures."""
     fmt, text = _request(data)
     result = _parsed(fmt, text)
-    library = library_query(db, ctx, _library_identifiers, capability=Capability.EDIT_LIBRARY)
-    duplicates = _duplicates(result.entries, library)
+    identifiers, citations = library_query(
+        db, ctx, lambda scope: (_library_identifiers(scope), _library_citations(scope)),
+        capability=Capability.EDIT_LIBRARY)
+    duplicates = _duplicates(result.entries, identifiers)
+    probable = _probable(result.entries, duplicates, citations)
     return {
         "format": fmt,
-        "entries": [_entry_json(entry, duplicates.get(entry.number)) for entry in result.entries],
+        "entries": [_entry_json(entry, duplicates.get(entry.number), probable.get(entry.number))
+                    for entry in result.entries],
         "errors": [_error_json(error) for error in result.errors],
     }
 
