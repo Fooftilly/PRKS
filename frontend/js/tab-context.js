@@ -472,6 +472,7 @@
             if (ctx.destroyed) return ctx.generation;
             teardownRuntime();
             ctx.generation += 1;
+            ctx.routeBegunAt = Date.now();
             // Invalidate in-flight hierarchy refills without resetting to zero —
             // a zero reset would reuse token gen=1 on consecutive routes when the
             // AbortController stub never aborts (no-AbortController environments).

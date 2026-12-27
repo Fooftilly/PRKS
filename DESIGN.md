@@ -739,13 +739,14 @@ Dense tiled reading is the primary stress case. Prefer **composition** over indi
 | Tiled | Tile header (and tab strip) | Do **not** repeat the Work title; doc-type badge may remain |
 | Stacked PDF (no `.page-header--work`) | PDF toolbar title (and tab strip) | Keep title + type. Wrap the badge within the toolbar when space is tight. |
 | Stacked PDF, Work 520px wide or narrower | Contextual Back row, title at its end (and tab strip) | None. |
+| Stacked PDF in a low window (see Low windows) | PDF toolbar title (and tab strip) | Keep title + type after the back arrow. None in a Work 600px wide or narrower. |
 | Non-PDF Work | `.page-header--work` title | n/a |
 
 A PDF toolbar with no room for its controls wraps to a second row. Every control stays inside the pane; none is cut off or needs a horizontal scroll. In a Work reader 750px wide or narrower, Highlight, Underline, Undo and Redo move into More tools, so the toolbar keeps one row on a phone held sideways. A reader 520px wide or narrower gives its height to the page: Zoom in and Zoom out move into the zoom menu, and in a Work, Previous and Next page move into More tools. Those four keep their menu open for the next press. Each entry of More tools shows its icon and its name. The toolbar then fits one row down to a 340px phone. A toolbar menu that is taller than the reader scrolls. On a device with a touch screen every toolbar control and menu entry is 44px high. A reader 520px wide or narrower then moves Pointer and Pan into More tools, after the page buttons, and its buttons are 40px wide, so that the toolbar still fits one row down to a 360px phone.
 
 Do not add a third in-pane title row. Right-panel Details may still show the Title field for editing — that is metadata, not chrome duplication of the tile header.
 
-**Contextual Back:** A detail page starts its title row with a back arrow (`.page-header > .prks-nav-back`): an icon link of 32 px, 44 px on a touch or narrow screen, centred on the first line of the title. Only the arrow is a link. Its tooltip and accessible name are “Back to” and the destination: the page the user came from, or the list of the record. The header content stands beside it, and a second line of the header (record kind above, counts below) starts at the title, not under the arrow. The `.prks-nav-back-row--work` row is for stacked PDF-without-header navigation. In a Work 520px wide or narrower it also shows the title; a long Back label takes at most 45% of the row. In **tiled** mode, suppress it — workspace tabs and pane chrome already provide orientation. Do not remove Back from stacked PDF Works.
+**Contextual Back:** A detail page starts its title row with a back arrow (`.page-header > .prks-nav-back`): an icon link of 32 px, 44 px on a touch or narrow screen, centred on the first line of the title. Only the arrow is a link. Its tooltip and accessible name are “Back to” and the destination: the page the user came from, or the list of the record. The header content stands beside it, and a second line of the header (record kind above, counts below) starts at the title, not under the arrow. The `.prks-nav-back-row--work` row is for stacked PDF-without-header navigation. In a Work 520px wide or narrower it also shows the title; a long Back label takes at most 45% of the row. In a low window the arrow alone stands at the start of the PDF toolbar. In **tiled** mode, suppress it — workspace tabs and pane chrome already provide orientation. Do not remove Back from stacked PDF Works.
 
 **PDF viewer in tiles:** Inside a tiled Work pane, the viewer must honor the pane’s height (`min-height: 0` on `.prks-pdf-viewer`). A large vendor min-height must not force Secondary panes to clip or waste chrome.
 
@@ -1018,9 +1019,20 @@ Application operational states:
 | offline | used | calm, not destructive; icon + “Offline” (`.prks-connectivity-indicator`) |
 | stale | used | visible but calm; cached data remains readable (`.prks-offline-banner`, “Offline · cached 18:42”) |
 | feature missing | used | the offline pill's look, one per feature, in the top bar for the whole visit: “Opens online only” (no service worker), “Edits cannot be saved” (no IndexedDB); the notices share one button that opens a popover with the full sentence of each, which is also its screen-reader text and the Settings → Diagnostics text; at least 44px tap area under `(any-pointer: coarse)` that overhangs the top bar padding, so the bar keeps its height; icon-only in a narrow main column (see Documented exceptions) (`.prks-feature-notice`, `docs/https.md` “Browser features”, gallery “Offline / PWA”) |
-| queued | used | not styled like error; “N changes queued” / “Waiting to sync” |
+| queued | used | not styled like error; “N changes queued”, and the reason it waits: “Waiting to sync”, “Offline · saved locally” or “Signed out · saved locally” (`prksUnsentStatus`) |
+| signed out | used | calm, not destructive; “Signed out” in the pill's look and a **Sign in** button in the top bar; in a main column under 720px only the button shows |
 | syncing | used | “Checking…” / “Syncing…” |
 | conflict | used | warning/danger with icon + “Conflict” |
+
+**Session end:** When the session of an open page ends, the sign-in dialog opens
+over the page, once in each window, after the user pauses typing. The page stays
+as it is behind the scrim: tabs, text and scroll position. The dialog fills in the
+login and offers **Not now** and **Copy my text** (everything written here that the
+server does not have). One sign-in ends the wait of every window, and the waiting
+changes are sent. Only panes that opened after the last good answer load again.
+Another account loads the page again. After a refused password the dialog also says
+whom to ask when the account was disabled or removed; the server itself does not
+tell that apart from a wrong password.
 
 Only implement operational states that exist today. Offline connectivity uses
 `offline` and `stale` for the disposable read cache. Durable local-first edits
@@ -1151,7 +1163,7 @@ Creating a Work is a short primary workflow with optional depth, not a database 
 
 Processing Inbox stays a separate workflow on the same queue. This dialog is not a post-creation PDF attach flow.
 
-**Files for Processing** keeps Find next to Previous and Next. Search the loaded PDFs by filename or live draft title, author and year. Selected and Unsaved filters can be combined. Hide batch actions while browsing matches and keep all edits and import choices intact. The unsaved count beside a blocked import opens the affected drafts, or goes straight to the file when only one needs saving. On touch screens, open the finder without summoning the keyboard. Enter opens a sole match, focuses the first of several results or stays in the field if there are none. Load more keeps the query and filters. Label the match count separately from the queue position.
+**Files for Processing** lists its queue beside the open file. In a narrow pane the queue is a short vertical list above the file, never a sideways strip, and file names wrap. A file has one selection checkbox, in the queue. A single file has no queue, so its card has the checkbox. The page keeps Find next to Previous and Next. Search the loaded PDFs by filename or live draft title, author and year. Selected and Unsaved filters can be combined. Hide batch actions while browsing matches and keep all edits and import choices intact. The unsaved count beside a blocked import opens the affected drafts, or goes straight to the file when only one needs saving. On touch screens, open the finder without summoning the keyboard. Enter opens a sole match, focuses the first of several results or stays in the field if there are none. Load more keeps the query and filters. Label the match count separately from the queue position.
 
 Keep upload progress, rejected files, draft errors and duplicate matches above routine receipts. A queued filename opens its draft without selecting it for import. Group successful uploads from the latest batch and imported Work links for this visit behind separate counts. Keep a single upload and up to three imported links directly available, and always the link of the newest one. Name each imported Work by its title. When an import removes the focused control, move focus to the link of the newest Work, and leave focus where it is if the person went on to something else. A draft without a title shows the title that the import gives it. Retire an upload receipt after import or removal, but retain duplicate Work links and the merge choice after import. A new drop replaces routine upload receipts and leaves imported links in place. Overlapping drops keep their progress and warnings, even if an older batch finishes last.
 
@@ -1213,6 +1225,10 @@ The shell is one visual system, not three.
 
 **Groups:** every destination is in one of three named groups. **Now** holds Recent, Progress and Files for Processing. **Research** holds Projects, Concepts, Positions, Arguments & Stances and Graph. **Library** holds Folders, People, Playlists, Tags, Publishers, File Types and Saved Views. Only the People roles and the Progress states are behind a disclosure. All rows fit a 1440 × 900 window while both are closed. The rail shows some of the destinations in the same order and with the same names. Search or jump lists all of them in these groups before the user types.
 
+**Current destination:** a Work has no entry of its own. The navigation marks the page that its contextual Back leads to: Recent, File Types, a Progress state, Folders. It marks nothing for a Work opened from Search, from another Work, or from an address.
+
+**Folder location band:** where the folder tree has no room, a folder page starts with its **Location**. The path shows the parent and the current folder in full, on more lines when needed. Longer paths shorten the names above the parent, with an ellipsis and the full name as tooltip. **At this level** lists at most three sibling folders as the rows of the folder tree, and one button opens **Browse hierarchy** for the others. The subfolders are listed by the page itself, not a second time in the band.
+
 **Sidebar disclosure (People/Progress):** tri-state per family — `unset` (no explicit choice), `expanded`, or `collapsed` — stored under `prks.nav.<family>Expanded` (`"1"`/`"0"`; missing key is `unset`). An explicit user choice always wins over the active route. Only while `unset` may entering a route inside that family (e.g. `#/people/role/Reviewer`) auto-expand it. Pressing the disclosure toggle always visibly flips the family — there is no "forced open" case that silently reopens it. A family whose active route it contains, but which is collapsed, still gets a restrained `nav-disclosure--contains-current` indicator (accent label/icon) distinct from the `.active`/`aria-current="page"` treatment reserved for the actual destination link. People keeps a real `#/people` link plus a separate small chevron toggle, since it has a real landing page; Progress has no landing page, so its whole row is one native `<button>` (icon + label + chevron) — not a link, and not a `<span>` wearing a click handler.
 
 **Account menu:** a ghost icon button (Lucide `user`, accessible name "Account") before Settings in the sidebar header, shown only for a password sign-in (`prksBrowserScope.authMode() === 'session'`). The menu names the signed-in user and has **Account settings** and **Sign out**, so signing out takes two clicks and is never beside Settings. An item runs after focus is back on the button.
@@ -1222,6 +1238,10 @@ The shell is one visual system, not three.
 **Top ribbon:** Canonical global command bar. Controls use the same button primitives as elsewhere; “ribbon button” is not a separate semantic button system. Global search (`.prks-palette-launch`) remains visually prominent but restrained. Keyboard hint chips stay square (not pill).
 
 **Right panel:** Contextual auxiliary role. PDF annotations live in the PDF viewer's Annotations drawer, not in the right panel. Cards, fields, and actions inside it use the same primitives as the main page, at denser sizing where needed. Do not create a separate right-panel design system.
+
+### Back
+
+The browser's Back (the Back button or gesture of a phone) closes the topmost layer first and leaves the page as it is. A layer is a dialog, an open menu, the open list of a field, a hint, the workspace menu, the folder picker, an annotation popup, or a menu of the PDF viewer (toolbar menus, the menus beside a selection). In a small window the navigation drawer, the Details panel, the annotation sheet, the outline and the notes drawer are layers too, because they cover the page. Back does what Escape does for that layer: a form with text asks first, and a list inside a dialog closes before the dialog. With no layer open, Back goes to the page before. The sign-in is not a layer: there is no page behind it to return to.
 
 ---
 
@@ -1252,6 +1272,8 @@ Design for desktop application, medium/narrow application window, mobile/narrow 
 - toolbars
 - future tiled tab contents
 - detail layouts
+
+**Low windows** (at most 500px high, 480px to 900px wide: a phone in landscape): most of the height goes to the page. The tab strip and the top ribbon share one row, without the brand. The contextual back arrow stands in the PDF toolbar. Together they take at most 100px above a PDF. The last item of the rail, **More**, stays at the bottom while the other items scroll under it. No action is removed.
 
 Every component should specify one of: fluid, compact, stacked, or overflow-scroll where semantically required. Do not hardcode `viewport >= X` into page components.
 
@@ -1592,7 +1614,7 @@ Each exception states the component, the rule being broken, why, and whether it 
 | Top-ribbon `.ribbon-btn` padding `7px 9px` | Control padding tokens | Ribbon fitting at narrow widths; not a second button type scale | Permanent |
 | Work `.page-header--work` padding `4px 6px` | Page-header padding | Workspace chrome tightness around the PDF/notes split | Permanent |
 | Component gallery fixture | Production inline-style policy | Gallery `<style>` and token/swatch inline styles are test-fixture layout only | Permanent |
-| Sign-in dialog (`#prks-sign-in`, `frontend/js/sign-in.js`) | Dialogs: Escape, backdrop and close through `requestModalClose`; a pristine modal closes; no per-modal key handler | It is what a signed-out browser sees, and nothing behind it can be used, so there is nothing to close back to. It has no close control and ignores Escape and the backdrop. It stops every `keydown` at the window in the capture phase, so the inert application's document-level shortcuts never run; typing, Tab and Enter keep their default action. A successful sign-in reloads the page | Permanent |
+| Sign-in dialog (`#prks-sign-in`, `frontend/js/sign-in.js`) | Dialogs: Escape, backdrop and close through `requestModalClose`; a pristine modal closes; no per-modal key handler | It is what a signed-out browser sees, and nothing behind it can be used, so there is nothing to close back to. It has no close control and ignores Escape and the backdrop. It stops every `keydown` at the window in the capture phase, so the inert application's document-level shortcuts never run; typing, Tab and Enter keep their default action. A successful sign-in reloads the page. Over a page whose session ended (“Session end” below the state table), Escape and “Not now” close it and the page stays | Permanent |
 | CI statistics page (`scripts/ci/ci_stats_site/`) | Summary without KPI tiles; no card per section; one theme system with system/light/dark choice; new components need a gallery entry | A standalone GitHub Pages report outside the application. It loads no PRKS CSS, so it keeps its own small token set and follows the system color scheme. Three summary tiles carry the headline numbers. Each chart is a bordered section. Pointer tooltips repeat values that the keyboard reaches through each chart's table | Permanent |
 | Browser feature notices and connection pill in a main column under 720px (`.prks-feature-notice`, `.prks-connectivity-indicator__label`) | Icon + text when the state matters | With their labels, the notices push New File out of the top bar on a 320px phone. So each notice shows its icon only, and beside a notice the connection pill shows its icon only too; their text stays in the accessibility tree. The notices share one button: a tap, a click, Enter or Space opens a Reka `Popover` with the full sentence of each, and Escape closes it and returns focus. The top bar has no room for an inline disclosure panel, so this is the shell's one floating popover; it uses the overlay tokens and no shadow. Settings → Diagnostics shows the same sentences without a tap. A main column of 720px or more shows icon + text | Permanent |
 | Future overlay shadow | `--shadow-*` is `none` | If a floating overlay later needs a shadow, document it here before shipping | Reserved |

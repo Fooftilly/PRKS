@@ -61,6 +61,15 @@ describe('Passage title leave', () => {
     expect(await assessPassageTitleLeave(pane('Mine'))).toEqual(BLOCKED)
   })
 
+  it('names the changed titles of a pane, also one whose Passage left the list', () => {
+    registerPassageTitleLeave(window)
+    const owner = pane('Mine')
+    owner.ui.passageTitlesStranded = { workId: 'W-1', generation: 3, drafts: [{ value: 'Of a deleted Passage' }] }
+    expect(window.prksChangedPassageTitles!(owner)).toEqual(['Mine', 'Of a deleted Passage'])
+    expect(window.prksChangedPassageTitles!(pane('Old'))).toEqual([])
+    expect(window.prksChangedPassageTitles!(pane('Mine', 4, 3))).toEqual([])
+  })
+
   it('registers one probe after the annotation comment', () => {
     const probes: LeaveProbe[] = []
     window.prksTabLeave = { registerProbe: (probe) => probes.push(probe) }

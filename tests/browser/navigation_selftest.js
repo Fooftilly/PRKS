@@ -107,7 +107,7 @@
             assertEq('graph nav', href(parse('#/graph')), '#/graph');
             assertEq('graph focus nav', href(parse('#/graph?focus=concept:C-1')), '#/graph');
             assertEq('search nav none', href(parse('#/search?q=secret')), null);
-            assertEq('work default nav', href(parse('#/works/W-1')), '#/folders');
+            assertEq('work with no known origin marks none', href(parse('#/works/W-1')), null);
             assertEq(
                 'work from search nav none',
                 href(parse('#/works/W-1'), parse('#/search?q=test')),
@@ -118,6 +118,17 @@
                 href(parse('#/works/W-1'), parse('#/recent')),
                 '#/recent'
             );
+            for (const [from, expected] of [
+                ['#/types/article', '#/types'],
+                ['#/folders/F-1', '#/folders'],
+                ['#/progress?status=Paused', '#/progress?status=Paused'],
+                ['#/people/P-1', '#/people'],
+                ['#/works/W-2', null],
+            ]) {
+                const origins = new Map([['#/works/W-1', { hash: from, name: parse(from).name, label: '' }]]);
+                const ctx = { navigation: { origins } };
+                assertEq('work from ' + from, href(parse('#/works/W-1'), root.prksReadOriginForRoute(parse('#/works/W-1'), ctx)), expected);
+            }
         }
 
         if (typeof root.prksDocumentTitleText === 'function') {

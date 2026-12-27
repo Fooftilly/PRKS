@@ -29,6 +29,7 @@ class SessionUser(BaseModel):
     model_config = _FORBID
 
     id: str
+    login: str = Field(description="What the user signs in with.")
     display_name: str
 
 

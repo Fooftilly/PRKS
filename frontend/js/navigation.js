@@ -189,10 +189,7 @@
     function prksSidebarHrefForRoute(route, originRoute) {
         if (!route || route.name === 'unknown') return null;
         if (route.name === 'work') {
-            if (originRoute && prksIsRecognizedRoute(originRoute) && originRoute.name !== 'work') {
-                return prksSidebarHrefForRoute(originRoute, null);
-            }
-            return '#/folders';
+            return originRoute ? prksSidebarHrefForRoute(prksParseRoute(originRoute.hash), null) : null;
         }
         if (route.name === 'search') return null;
         if (route.name === 'progress') return route.canonicalHash;
@@ -298,7 +295,8 @@
      * marker. Called only for the Main TabContext.
      */
     function prksSyncSidebarActive(route) {
-        const origin = prksReadOriginForRoute(route);
+        const main = typeof root.prksGetMainTabContext === 'function' ? root.prksGetMainTabContext() : null;
+        const origin = prksReadOriginForRoute(route, main);
         const href = prksSidebarHrefForRoute(route, origin);
         let progressStatus = null;
         if (route && route.name === 'progress' && route.params && route.params.status) {

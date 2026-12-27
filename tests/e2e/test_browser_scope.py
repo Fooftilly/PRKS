@@ -14,6 +14,8 @@ accounts of one Library, signed into one browser by `POST /api/login`.
   wait until the account signs in again.
 - Another account signing in under an open page retires that page's stores:
   nothing more is sent from it.
+- The sign-in dialog opens over a page whose session ended. The same account
+  goes on in the same page, in every window; its text waits for the sign-in.
 - Without a session the page opens no store at all.
 - The service worker serves each tab its own account's PDF cache: offline,
   two tabs of two accounts asking for the same path get different bytes, and
@@ -486,7 +488,8 @@ class BrowserScopeTests(unittest.TestCase):
         self.assertEqual(ops[0]["op_id"], op_id)
         self.assertEqual(ops[0]["status"], "pending", ops)
         self.assertIsNone(ops[0]["result"], "a held row is never settled")
-        # The open page stays usable: no sign-in dialog covers it or its unsaved text.
+        # "Not now" gives the page back, and it stays usable.
+        page.locator("#prks-sign-in-later").click()
         self.assertEqual(page.locator("#prks-sign-in").count(), 0)
         self.assertTrue(page.locator(".prks-folder-library").is_visible())
         self.assertFalse(page.evaluate("() => document.getElementById('page-content').closest('[inert]') !== null"))
@@ -494,6 +497,164 @@ class BrowserScopeTests(unittest.TestCase):
         self.sign_in(OWNER_LOGIN)
         self.wait_delivered(page)
         self.assertIsNone(page.evaluate("() => prksSync.held()"))
+
+    def open_work_with_reminders(self, before_load=None):
+        page = self.open_page(route="#/works/" + self.work_id, before_load=before_load)
+        page.locator(self.reminders).wait_for()
+        page.evaluate("() => { window.__sameLoad = true; }")
+        return page
+
+    @property
+    def reminders(self):
+        return "#prks-private-notes-work-" + self.work_id
+
+    def lose_session(self, page):
+        """The session ends, and the page learns it from the next refused request."""
+        self.expire_session()
+        page.evaluate("() => { void prksRequest('/api/persons', { cache: 'no-store' }, { dedupe: false }).catch(() => {}); }")
+        page.locator("#prks-sign-in").wait_for(state="visible", timeout=10000)
+
+    def continue_as(self, page, login):
+        library = self.server.library
+        assert library is not None
+        add_virtual_authenticator(page, library.passkeys[login])
+        page.fill("#prks-sign-in-login", login)
+        page.fill("#prks-sign-in-password", PASSWORD)
+        page.click("#prks-sign-in button[type=submit]")
+
+    def saved_reminders(self, page):
+        return page.evaluate("async (id) => (await (await fetch('/api/works/' + id)).json()).private_notes", self.work_id)
+
+    def test_a_page_whose_session_ended_goes_on_after_the_same_account_signs_in(self):
+        """#2294: the text of before and after the end is sent, and the page is the same one."""
+        self.sign_in(OWNER_LOGIN)
+        page = self.open_work_with_reminders()
+        self.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=self.server.origin)
+        page.evaluate("() => { prksNavigate('#/folders', { target: 'new-tab' }); }")
+        page.wait_for_function("() => prksWorkspaceSnapshot().tabs.length === 2")
+        tabs = page.evaluate(_TAB_ROUTES)
+        self.expire_session()
+        # The first save after the end finds it. More text follows before the dialog is there.
+        page.fill(self.reminders, "Typed before the end.")
+        page.locator(self.reminders).press("End")
+        page.locator(self.reminders).press_sequentially(" Typed after it.")
+        dialog = page.locator("#prks-sign-in")
+        dialog.wait_for(state="visible", timeout=10000)
+        text = page.input_value(self.reminders)
+        self.assertEqual(text, "Typed before the end. Typed after it.")
+        self.assertEqual(page.input_value("#prks-sign-in-password"), "", "the note's keys went to the password")
+        self.assertEqual(page.input_value("#prks-sign-in-login"), OWNER_LOGIN)
+        self.assertTrue(page.is_checked("#prks-sign-in-trusted"), "the device keeps its choice")
+        self.assertEqual(page.evaluate("() => document.activeElement.id"), "prks-sign-in-password")
+        page.locator("#prks-sign-in-copy-text").click()
+        page.locator("#prks-sign-in-notice", has_text="copied").wait_for()
+        self.assertIn(text, page.evaluate("() => navigator.clipboard.readText()"))
+
+        self.continue_as(page, OWNER_LOGIN)
+        dialog.wait_for(state="detached")
+        self.assertTrue(page.evaluate("() => window.__sameLoad"), "the page loaded again")
+        self.assertEqual(page.evaluate(_TAB_ROUTES), tabs)
+        self.assertEqual(page.input_value(self.reminders), text)
+        self.assertEqual(page.locator("body > [inert]").count(), 0)
+        self.wait_delivered(page)
+        self.assertEqual(self.saved_reminders(page), text)
+
+    def test_not_now_keeps_the_page_and_the_top_bar_offers_the_sign_in_again(self):
+        self.sign_in(OWNER_LOGIN)
+        page = self.open_work_with_reminders()
+        page.locator(self.reminders).focus()
+        self.lose_session(page)
+        page.keyboard.press("Escape")
+        self.assertEqual(page.locator("#prks-sign-in").count(), 0)
+        self.assertEqual(page.evaluate("() => '#' + document.activeElement.id"), self.reminders)
+        page.fill(self.reminders, "Written while signed out")
+        self.assertIn("Signed out", page.locator("#prks-signed-out").inner_text())
+        page.locator("#prks-sync-queue-cue").click()
+        page.locator("#settings-modal", has_text="Signed out · saved locally").wait_for()
+        page.locator("#settings-modal .close-btn").click()
+        # A page that cannot load now loads after the sign-in, without Retry.
+        other = self.server.ids["work_b"]
+        with page.expect_response(lambda answer: answer.status == 401 and other in answer.url):
+            page.evaluate("(id) => { prksNavigate('#/works/' + id, { target: 'new-tab', activate: true }); }", other)
+        page.wait_for_function("() => !prksGetFocusedTabContext().root.querySelector('[aria-busy=true]')")
+        self.assertEqual(page.locator("#prks-private-notes-work-" + other).count(), 0)
+
+        page.locator("#prks-signed-out button").click()
+        self.continue_as(page, OWNER_LOGIN)
+        page.locator("#prks-sign-in").wait_for(state="detached")
+        page.locator("#prks-private-notes-work-" + other).wait_for()
+        self.assertEqual(page.locator("#prks-signed-out").count(), 0)
+        self.wait_delivered(page)
+        self.assertEqual(self.saved_reminders(page), "Written while signed out")
+
+    def test_one_sign_in_ends_the_wait_of_every_window(self):
+        self.sign_in(OWNER_LOGIN)
+        first = self.open_work_with_reminders()
+        second = self.open_work_with_reminders()
+        self.lose_session(first)
+        self.lose_session(second)
+        started = self.context.new_page()
+        PageCollector(started, self.server.origin)
+        started.goto(self.server.origin + "/#/folders", wait_until="domcontentloaded")
+        started.locator("#prks-sign-in").wait_for(state="visible")
+        self.assertEqual([page.locator("#prks-sign-in").count() for page in (first, second, started)], [1, 1, 1])
+
+        first.bring_to_front()
+        self.continue_as(first, OWNER_LOGIN)
+        for page in (first, second, started):
+            page.locator("#prks-sign-in").wait_for(state="detached")
+        self.assertTrue(first.evaluate("() => window.__sameLoad"))
+        self.assertTrue(second.evaluate("() => window.__sameLoad"))
+        started.wait_for_selector(".prks-folder-library")
+
+    def test_another_account_that_signs_in_neither_sends_nor_shows_the_waiting_text(self):
+        assert self.server.library is not None
+        self.sign_in(OWNER_LOGIN)
+        page = self.open_work_with_reminders()
+        self.lose_session(page)
+        page.locator("#prks-sign-in-later").click()
+        page.fill(self.reminders, "Only for the owner")
+        wait_for_async(page, "async () => (await prksSync.store.listOperations()).length === 1",
+                       message="the text was not kept")
+        sent = self.sends(page)
+        page.locator("#prks-signed-out button").click()
+        with page.expect_navigation(wait_until="domcontentloaded"):
+            self.continue_as(page, READER)
+        page.locator(self.reminders).wait_for()
+        self.assertEqual(self.scope_user(page), self.server.library.accounts[READER])
+        self.assertEqual(page.input_value(self.reminders), "")
+        # The page itself records that this account opened the Work.
+        self.assertEqual([op["operation"] for op in page.evaluate(_OPS) if op["operation"] != "MARK_WORK_OPENED"], [])
+        self.assertEqual(sent, [])
+        self.assertNotIn("Only for the owner", self.saved_reminders(page) or "")
+
+    def test_the_copied_text_has_what_was_typed_into_an_open_editor(self):
+        self.sign_in(OWNER_LOGIN)
+        page = self.open_work_with_reminders()
+        self.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=self.server.origin)
+        page.locator("#panel-content button", has_text="Edit metadata").click()
+        page.fill("#meta-title", "A title nobody saved")
+        self.lose_session(page)
+        page.locator("#prks-sign-in-copy-text").click()
+        page.locator("#prks-sign-in-notice", has_text="copied").wait_for()
+        copied = page.evaluate("() => navigator.clipboard.readText()")
+        self.assertEqual(copied.splitlines(), ["Title", "A title nobody saved"])
+
+    def test_a_disabled_member_is_told_whom_to_ask_and_can_copy_the_text(self):
+        library = self.server.library
+        assert library is not None
+        self.sign_in(READER)
+        page = self.open_work_with_reminders()
+        self.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=self.server.origin)
+        with psycopg.connect(library.fixture_conninfo, autocommit=True) as conn:
+            conn.execute("UPDATE prks.users SET disabled_at = now() WHERE id = %s", (library.accounts[READER],))
+        page.fill(self.reminders, "The only copy")
+        page.locator("#prks-sign-in").wait_for(state="visible", timeout=10000)
+        self.continue_as(page, READER)
+        page.locator("#prks-sign-in-error", has_text="ask your Library owner").wait_for()
+        page.locator("#prks-sign-in-copy-text").click()
+        page.locator("#prks-sign-in-notice", has_text="copied").wait_for()
+        self.assertIn("The only copy", page.evaluate("() => navigator.clipboard.readText()"))
 
     def test_explicit_sign_out_retires_every_open_page_of_the_account(self):
         self.sign_in(OWNER_LOGIN)

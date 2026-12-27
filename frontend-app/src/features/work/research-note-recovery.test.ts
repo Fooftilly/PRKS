@@ -52,6 +52,7 @@ type W = Record<string, unknown> & {
   prksGetTabContext: (tabId: string) => Ctx
   prksDestroyAllTabContexts: () => void
   prksWorkNotesMarkEdit: (notes: object, workId: string, text: string, ctx: Ctx) => number
+  prksUnsavedResearchNotes: () => string[]
   prksEnqueueWorkResearchNotesSave: (ctx: Ctx, workId: string) => Promise<{ code: string; opId?: string | null }>
   prksResearchNotesTextForWork: (workId: string, serverText: string, ctx: Ctx) => string
   prksResetResearchDraftsForTest: () => void
@@ -331,6 +332,7 @@ describe('Research Notes edits reach the recovery writer', () => {
     await waitFor(async () => (await records())[0]?.pipeline?.state === 'blocked', 'blocked pipeline')
     const [record] = await records()
     expect(entry.state).toBe('blocked')
+    expect(win.prksUnsavedResearchNotes()).toContain('Saved note. A then B')
     expect(record!.pipeline).toMatchObject({
       blockedBase: { revision: 5, length: 'Saved note.'.length, fingerprint: recoveryApi.fingerprintText('Saved note.') },
       ownQueued: { opId: 'op-1' },

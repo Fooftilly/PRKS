@@ -273,9 +273,6 @@ interface PrksClassicGlobals {
     route: import('./src/app-shell/chrome').ShellChromeRoute | null,
     originRoute?: { name?: string; canonicalHash?: string; hash?: string } | null,
   ) => string | null
-  prksReadOriginForRoute?: (
-    route: import('./src/app-shell/chrome').ShellChromeRoute | null,
-  ) => { name?: string; hash?: string; label?: string } | null
   prksNavDisclosureExpanded?: (
     which: string,
     route: import('./src/app-shell/chrome').ShellChromeRoute | null,
@@ -442,6 +439,8 @@ interface PrksClassicGlobals {
   prksReleaseLazyWorkThumbs?: (root: ParentNode | null) => void
   /** `returnFocus` names the opener when it no longer holds focus (a busy button). */
   openModal?: (id: string, options?: { returnFocus?: HTMLElement | null; personId?: string }) => void
+  /** Shows the sign-in dialog again on a page whose session ended. */
+  prksOpenSignIn?: () => void
   __prksFolderDashboardState?: {
     vueOwned?: boolean
     container?: HTMLElement | null
@@ -778,7 +777,7 @@ interface PrksClassicGlobals {
   prksGetTabContext?: unknown
   prksHasPendingWorkAnnotationSync?: (ctx?: import('./src/features/work/pdf-adapter').WorkPdfOwner) => boolean
   prksIsAbortError?: unknown
-  prksIsSmallScreen?: unknown
+  prksIsSmallScreen?: () => boolean
   prksLayoutAnnotationDrawer?: (ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner) => boolean
   prksLibraryEpochHeaders?: () => Promise<Record<string, string>>
   /** Captured when opening Link file, before the role form reads its catalogues. */
@@ -937,6 +936,8 @@ interface PrksVueGlobals {
   prksHoldSettingsClose?: (close: () => void) => boolean
   /** Set by the Settings surface. ui.js calls it when the dialogs close. */
   prksSettingsClosed?: () => void
+  /** Unsaved Passage titles of a pane, for the copy that the sign-in dialog offers. */
+  prksChangedPassageTitles?: (pane: unknown) => string[]
   prksLibraryFilterStoredNames?: () => { keys: string[] }
   prksVueAcceptWorkMetadataField?: (ctx: object, field: string, value: unknown, replace?: boolean) => boolean
   prksVuePresentRoute?: (request: unknown) => boolean
@@ -976,6 +977,9 @@ interface PrksVueGlobals {
   prksCitations?: import('./src/features/citations/session').CitationsBridge
   prksVueApplyShellChrome?: (snapshot: import('./src/app-shell/chrome').ShellChromeSnapshot) => void
   __prksWorkspaceShellOwned?: boolean
+  /** The topmost dialog, menu or covering panel, and its close, for the browser's Back (`src/app-shell/top-layer.ts`). */
+  prksTopLayer?: () => HTMLElement | null
+  prksCloseTopLayer?: () => void
   openPersonProfileTemplateModal?: () => void
   prksMountWorkDetail?: (
     ctx: import('./src/features/work/session').WorkDetailPresentOwner,
@@ -1025,6 +1029,7 @@ interface PrksVueGlobals {
   prksSyncPageLeave?: (key: string, dirty: boolean, stillDirty: () => boolean) => void
   prksReleasePageLeave?: (key: string) => void
   prksReleasePageLeaveTab?: (tabId: string) => void
+  prksTabHasUnsavedEdit?: (tabId: string) => boolean
   /** Done of a Playlist with unsaved fields (`src/features/playlists/leave.ts`): saves them and answers true. */
   prksSavePlaylistEditForm?: (ctx: unknown) => boolean
   prksVueSyncWorkMetadataLeaveGuard?: (ctx: import('./src/features/work/metadata-session').WorkMetadataOwner | null | undefined) => void

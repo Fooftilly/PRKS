@@ -1738,6 +1738,14 @@ async function testLibraryEpoch() {
         JSON.stringify(last));
     await epoch.fetch('/api/tags', { method: 'POST', headers: { 'PRKS-Library-Epoch': '2' } });
     record('an explicit epoch is never replaced', calls[calls.length - 1].init.headers['PRKS-Library-Epoch'] === '2', '');
+    const refused = [];
+    const watched = createPrksLibraryEpoch({
+        scope: () => ({ noteUnauthorized: () => refused.push(1), noteEpoch: () => {}, pageEpoch: () => null }),
+        fetchImpl: async (url) => jsonResponse({}, url === '/api/refused' ? 401 : 403),
+    });
+    await watched.fetch('/api/refused', { method: 'GET' });
+    await watched.fetch('/api/forbidden', { method: 'GET' });
+    record('only a 401 asks the page to check its session', refused.length === 1, String(refused.length));
     const headers = await epoch.headers();
     record('headers() names the page\'s epoch', headers['PRKS-Library-Epoch'] === '3', JSON.stringify(headers));
 
