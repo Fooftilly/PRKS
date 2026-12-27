@@ -72,8 +72,8 @@ function normalizeAnnotation(raw: Record<string, unknown>): PrksAnnotation {
     };
 }
 
-function isFindShortcut(event: KeyboardEvent) {
-    if (event.repeat || (event.key !== 'f' && event.key !== 'F')) return false;
+function isFindShortcut(event: KeyboardEvent, letter: string | undefined) {
+    if (event.repeat || letter !== 'f') return false;
     return (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey;
 }
 
@@ -902,7 +902,7 @@ export async function createPrksPdfViewer(options: PrksPdfViewerOptions): Promis
     };
     if (options.onAnnotationChange) handle.onAnnotationEvent(options.onAnnotationChange);
     const onFindKey = (event: KeyboardEvent) => {
-        if (!isFindShortcut(event) || event.defaultPrevented || controller.hasSearchDriver()) return;
+        if (!isFindShortcut(event, options.shortcutLetter?.(event)) || event.defaultPrevented || controller.hasSearchDriver()) return;
         if (isForeignEditable(event.target)) return;
         event.preventDefault();
         handle.openSearch();

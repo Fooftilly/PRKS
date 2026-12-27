@@ -1,5 +1,5 @@
 import { rankNames } from '../../research-index/rankNames'
-import { nameFilterKey } from '../name-filter'
+import { keyHas, nameFilterKey } from '../name-filter'
 import { matchingExcerpt } from '../../research-index/matchingExcerpt'
 import type { PositionIndexItem } from './types'
 
@@ -7,8 +7,8 @@ import type { PositionIndexItem } from './types'
 export function matchPositionIndexItem(item: PositionIndexItem, query: string): boolean {
   const q = nameFilterKey(query)
   if (!q) return true
-  if (nameFilterKey(item.name).includes(q)) return true
-  return nameFilterKey(item.description).includes(q)
+  if (keyHas(nameFilterKey(item.name), q)) return true
+  return keyHas(nameFilterKey(item.description), q)
 }
 
 export function filterPositionIndexItems(

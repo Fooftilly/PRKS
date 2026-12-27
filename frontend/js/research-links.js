@@ -57,25 +57,56 @@
         return spelled.length ? spelled.concat(rows.filter(function (row) { return !spelled.includes(row); })) : rows;
     }
 
+    /* Serbian Cyrillic in Latin letters without accents, as prks.search_fold writes it. */
+    const SERBIAN = new Map((
+        'аa бb вv гg дd ђđ еe жz зz иi јj кk лl љlj мm нn њnj оo пp рr сs тt ћc уu фf хh цc чc џdz шs ёe ѐe ѝi'
+    ).split(' ').map(function (pair) { return [pair.charAt(0), pair.slice(1)]; }));
+    const SERBIAN_RE = new RegExp('[' + Array.from(SERBIAN.keys()).join('') + ']', 'g');
+
     /* Letters and punctuation that Unicode does not decompose, with the text
-     * PostgreSQL's unaccent gives them. */
+     * PostgreSQL's unaccent gives them. "đ" stays: keySpellings reads it. */
     const UNACCENTED = new Map((
-        'ªa ºo æae ðd øo þth đd ħh ıi ĳij ĸq ŀl łl ŋn œoe ŧt ǆdz ǉlj ǌnj ǳdz ' +
-        'ςσ ёе ¡! ¿? «<< »>> ‹< ›> ‐- ‑- ‒- –- —- ―- ʼ\' ‘\' ’\' ‚, ‛\' “" ”" „,, ‟" ′\' ″" …...'
+        'ªa ºo æae ðd øo þth ħh ıi ĳij ĸq ŀl łl ŋn œoe ŧt ǆdz ǉlj ǌnj ǳdz ' +
+        'ςσ ¡! ¿? «<< »>> ‹< ›> ‐- ‑- ‒- –- —- ―- ʼ\' ‘\' ’\' ‚, ‛\' “" ”" „,, ‟" ′\' ″" …...'
     ).split(' ').map(function (pair) { return [pair.charAt(0), pair.slice(1)]; }));
     const UNACCENTED_RE = new RegExp('[' + Array.from(UNACCENTED.keys()).join('') + ']', 'g');
 
     /* What an in-page filter compares. It folds a name as Search does
      * (prks.search_norm), so "culno" finds "Čulno". Two different names can
-     * share this key: use sameSpelling to decide whether a name exists. */
+     * share this key: use sameSpelling to decide whether a name exists, and
+     * keyHas, keyStarts and keyIs to compare two keys. */
     function nameFilterKey(raw) {
         const key = normalizeConceptKey(raw);
         if (!/[^\x00-\x7f]/.test(key)) return key;
-        return key.normalize('NFD')
+        return key.replace(SERBIAN_RE, function (char) { return SERBIAN.get(char); })
+            .normalize('NFD')
             .replace(/([\p{Script=Latin}\p{Script=Greek}])\p{Mn}+/gu, '$1')
             .normalize('NFC')
             .replace(/[\u0300-\u0362]/g, '')
             .replace(UNACCENTED_RE, function (char) { return UNACCENTED.get(char); });
+    }
+
+    /** "đ" is typed as "d" and as "dj". Two keys match when they match in one of these spellings. */
+    function keySpellings(key) {
+        return [key.replaceAll('đ', 'd'), key.replaceAll('đ', 'dj')];
+    }
+
+    function inOneSpelling(key, needle, matches) {
+        if (!key.includes('đ') && !needle.includes('đ')) return matches(key, needle);
+        const typed = keySpellings(needle);
+        return keySpellings(key).some(function (spelling, i) { return matches(spelling, typed[i]); });
+    }
+
+    function keyHas(key, needle) {
+        return inOneSpelling(key, needle, function (a, b) { return a.includes(b); });
+    }
+
+    function keyStarts(key, needle) {
+        return inOneSpelling(key, needle, function (a, b) { return a.startsWith(b); });
+    }
+
+    function keyIs(key, needle) {
+        return inOneSpelling(key, needle, function (a, b) { return a === b; });
     }
 
     function wordsOf(key) {
@@ -86,14 +117,30 @@
         return wordsOf(nameFilterKey(raw));
     }
 
-    /** Whether every word typed is in the name, in any order: "Čolić, Ana" finds "Ana Čolić". */
-    function nameHasWords(name, query) {
+    /** Whether every word typed is in one of the texts (or their keys), in any order. One letter is an initial. */
+    function textsHaveWords(texts, query) {
         const typed = nameWords(query);
         if (!typed.length) return false;
-        const words = nameWords(name);
+        const words = texts.flatMap(nameWords);
         return typed.every(function (word) {
-            return words.some(function (one) { return one.includes(word); });
+            return words.some(function (one) { return word.length > 1 ? keyHas(one, word) : keyStarts(one, word); });
         });
+    }
+
+    /** "Čolić, Ana" finds "Ana Čolić". */
+    function nameHasWords(name, query) {
+        return textsHaveWords([name], query);
+    }
+
+    /** Whether a filter finds a record by its texts (or their keys): one has the query as typed, or together they have its words. */
+    function textsMatch(texts, query) {
+        const needle = nameFilterKey(query);
+        return texts.some(function (text) { return keyHas(nameFilterKey(text), needle); }) || textsHaveWords(texts, query);
+    }
+
+    /** Whether a filter finds a name (or its key): as typed, or with the words in another order. */
+    function nameMatches(name, query) {
+        return textsMatch([name], query);
     }
 
     /* Letters added, left out, changed or swapped with the next one, up to `limit`; else Infinity. */
@@ -137,8 +184,16 @@
      * numbers ("Volume 1.2" is not "Volume 12").
      */
     function nameDistance(name, query) {
-        const a = nameWords(name).map(singular);
-        const b = nameWords(query).map(singular);
+        const typed = keySpellings(nameFilterKey(query));
+        const distances = keySpellings(nameFilterKey(name)).map(function (spelling, i) {
+            return keyDistance(spelling, typed[i], name, query);
+        });
+        return Math.min.apply(null, distances);
+    }
+
+    function keyDistance(nameKey, queryKey, name, query) {
+        const a = wordsOf(nameKey).map(singular);
+        const b = wordsOf(queryKey).map(singular);
         if (!a.length || !b.length) return Infinity;
         const digits = function (words) { return words.join(' ').replace(/[^\p{N}]+/gu, ' ').trim(); };
         if (digits(a) !== digits(b)) return Infinity;
@@ -511,9 +566,15 @@
         prksCanonicalConceptName: canonicalConceptName,
         prksNormalizeConceptKey: normalizeConceptKey,
         prksNameFilterKey: nameFilterKey,
+        prksKeySpellings: keySpellings,
+        prksKeyHas: keyHas,
+        prksKeyStarts: keyStarts,
+        prksKeyIs: keyIs,
         prksSameSpelling: sameSpelling,
         prksSpelledFirst: spelledFirst,
         prksNameHasWords: nameHasWords,
+        prksTextsMatch: textsMatch,
+        prksNameMatches: nameMatches,
         prksNameDistance: nameDistance,
         prksSimilarNames: similarNames,
         prksParseResearchMarkup: parseResearchMarkup,

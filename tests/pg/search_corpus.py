@@ -103,7 +103,7 @@ WORKS: tuple[CorpusWork, ...] = (
     CorpusWork("politika", "Πολιτικά", abstract="Για την πολιτεία και τους πολίτες."),
     CorpusWork("sokratis", "Σωκράτης και η απολογία"),
     CorpusWork("sokratis-notes", "Σημειώσεις", notes="Ο Σωκράτης αναφέρεται στο τέλος."),
-    # Serbian, Cyrillic and Latin, never transliterated.
+    # Serbian, Cyrillic and Latin.
     CorpusWork("drzava-cyr", "Држава", abstract="Дијалог о праведности."),
     CorpusWork("drzava-cyr-notes", "Белешке", notes="Држава, па онда закони."),
     CorpusWork("drzava-lat", "Država i pravo", abstract="Uvod u teoriju države."),
@@ -161,10 +161,10 @@ QUERIES: tuple[JudgedQuery, ...] = (
                 "Tonos folded; the title before the abstract."),
     JudgedQuery("σωκρατης", "el", {"sokratis": 3, "sokratis-notes": 1},
                 "Final sigma and tonos folded; title before note."),
-    JudgedQuery("држава", "sr-Cyrl", {"drzava-cyr": 3, "drzava-cyr-notes": 1},
-                "Cyrillic title before Cyrillic note; Latin Works are not found."),
-    JudgedQuery("drzava", "sr-Latn", {"drzava-lat": 3, "drzava-lat-notes": 1},
-                "Diacritics folded; Latin title before Latin note."),
+    JudgedQuery("држава", "sr-Cyrl", {"drzava-cyr": 3, "drzava-lat": 3, "drzava-cyr-notes": 1, "drzava-lat-notes": 1},
+                "Titles before notes, in both scripts."),
+    JudgedQuery("drzava", "sr-Latn", {"drzava-lat": 3, "drzava-cyr": 3, "drzava-lat-notes": 1, "drzava-cyr-notes": 1},
+                "Diacritics folded; titles before notes, in both scripts."),
     JudgedQuery("pravd", "sr-Latn", {"pravda": 3},
                 "A prefix of an inflected word."),
 )

@@ -34,4 +34,3 @@ export interface RecentlyAddedWork {
 export type FolderLibraryTab = 'folders' | 'recently-added'
 
 export const FOLDER_LIBRARY_TAB_KEY = 'prks-folder-library-tab'
-export const FOLDER_LIBRARY_FILTER_KEY = 'prks-folder-library-filter'

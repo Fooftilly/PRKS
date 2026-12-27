@@ -4,7 +4,8 @@
 "Čulno" by "culno"; ``prks.search_norm`` does so for Search. The test compares
 them on the letters and punctuation marks that titles and names use. The browser
 keeps no copy of the whole unaccent table: phonetic letters, symbols and
-fullwidth forms fold only in Search.
+fullwidth forms fold only in Search. The browser keeps "đ" in its key, which
+stands for "d" and "dj" there, as the two spellings do in ``prks.search_spellings``.
 """
 
 from __future__ import annotations
@@ -60,7 +61,7 @@ class NameFilterKeyTests(PostgresTestCase):
             "SELECT array_agg(prks.search_norm(name) ORDER BY n)"
             " FROM unnest(%s::text[]) WITH ORDINALITY AS names(name, n)", (names,)))[0]
         differing = [(name, key, norm) for name, key, norm in zip(names, keys, norms, strict=True)
-                     if key != norm]
+                     if key.replace("đ", "d") != norm]
         self.assertEqual(differing, [])
 
     def test_every_typed_character_folds_like_search(self) -> None:
@@ -68,7 +69,7 @@ class NameFilterKeyTests(PostgresTestCase):
 
     def test_names_fold_like_search(self) -> None:
         self.assert_folds_like_search([
-            "Šta je svest? Čulno iskustvo i žiža pažnje", "Đorđe Živković", "Свест и језик",
+            "Šta je svest? Čulno iskustvo i žiža pažnje", "Đorđe Živković", "Свест и језик", "Љиљана Њежић и Џемал Ђорђевић",
             "Ёлка и йод", "за\u0301мок", "L’été d’Œdipe — «Ægir»", "C\u030culno", "ΟΔΥΣΣΕΎΣ", "İstanbul",
             "Große Straße", "x\u030c", "…and then",
         ])

@@ -576,6 +576,7 @@ export interface MessageParams {
   'createForms.playlist.hint': never
   'createForms.playlist.intro': never
   'createForms.playlist.noResults': never
+  'createForms.playlist.notPicked': never
   'createForms.playlist.save': never
   'createForms.playlist.searchPlaceholder': never
   'createForms.playlist.titlePlaceholder': never
@@ -1175,7 +1176,6 @@ export interface MessageParams {
   'libraryRole.noImport': never
   'libraryRole.noPassages': never
   'libraryRole.noPublishers': never
-  'libraryRole.noTags': never
   'libraryRole.notes.copy': never
   'libraryRole.notes.notSaved': never
   'libraryRole.pdfReadOnly': never
@@ -2866,9 +2866,11 @@ export interface MessageParams {
   'setup.backupNote': never
   'setup.checking': never
   'setup.checkingFolder': never
+  'setup.codeExpired': { dataRoot: string | number }
   'setup.codeLost': { dataRoot: string | number }
   'setup.codeNotHandedOff': never
   'setup.codeUnavailable': { dataRoot: string | number }
+  'setup.codesNext': never
   'setup.continue': never
   'setup.displayName': never
   'setup.displayNameHelp': never
@@ -2910,6 +2912,11 @@ export interface MessageParams {
   'setup.optional': never
   'setup.ownerLoginUnconfirmed': { login: string | number }
   'setup.ownerLoginUnknown': { logins: string | number; ownerLogin: string | number }
+  'setup.passkeyCreate': never
+  'setup.passkeyCreating': never
+  'setup.passkeyLead': never
+  'setup.passkeyNext': never
+  'setup.passkeyTitle': never
   'setup.password': never
   'setup.passwordAgain': never
   'setup.reload': never
@@ -2922,7 +2929,14 @@ export interface MessageParams {
   'setup.reviewNote': never
   'setup.reviewTitle': never
   'setup.settingUp': never
+  'setup.starting': never
   'setup.step': { step: string | number; total: string | number }
+  'setup.steps.account': never
+  'setup.steps.codes': never
+  'setup.steps.label': never
+  'setup.steps.passkey': never
+  'setup.steps.review': never
+  'setup.steps.token': never
   'setup.stuckBody': never
   'setup.stuckTitle': never
   'setup.title': never
@@ -3067,6 +3081,7 @@ export interface MessageParams {
   'shortcuts.action.split': never
   'shortcuts.action.tabMenu': never
   'shortcuts.action.togglePreview': never
+  'shortcuts.action.undo': never
   'shortcuts.action.workspaceNext': never
   'shortcuts.action.workspacePrevious': never
   'shortcuts.group.file': never
@@ -3180,6 +3195,10 @@ export interface MessageParams {
   'signIn.missing': never
   'signIn.newPassword': never
   'signIn.newPasswordAgain': never
+  'signIn.ownerHint': never
+  'signIn.ownerPassword': never
+  'signIn.ownerPasswordAgain': never
+  'signIn.ownerSubmit': never
   'signIn.passkeyBusy': never
   'signIn.passkeyCancelled': never
   'signIn.passkeyNotCreated': never
@@ -3488,7 +3507,9 @@ export interface MessageParams {
   'tags.deleteConfirm.title': { name: string | number }
   'tags.deleteTag': never
   'tags.editTitle': never
-  'tags.empty': never
+  'tags.empty.heading': never
+  'tags.empty.message': never
+  'tags.empty.openFolders': never
   'tags.error.delete': never
   'tags.error.merge': never
   'tags.error.refresh': never
@@ -3547,6 +3568,32 @@ export interface MessageParams {
   'types.fileCount': { count: number }
   'types.files': never
   'types.title': never
+  'undo.action': never
+  'undo.atEnd': never
+  'undo.busy': never
+  'undo.change.folder': { count: number; target: string | number }
+  'undo.change.folderNone': { count: number }
+  'undo.change.folderUnnamed': { count: number }
+  'undo.change.groups': { count: number }
+  'undo.change.memberAdded': never
+  'undo.change.memberRemoved': never
+  'undo.change.order': never
+  'undo.change.personCredit': never
+  'undo.change.personLinked': never
+  'undo.change.personUnlinked': never
+  'undo.change.playlist': { target: string | number }
+  'undo.change.playlistNone': never
+  'undo.change.playlistUnnamed': never
+  'undo.change.status': { count: number; target: string | number }
+  'undo.change.tagAdded': { count: number; target: string | number }
+  'undo.change.tagRemoved': { count: number; target: string | number }
+  'undo.change.tagsAdded': { count: number }
+  'undo.change.tagsRemoved': { count: number }
+  'undo.done': { change: string | number }
+  'undo.hint': { change: string | number; keys: string | number }
+  'undo.kept': { count: number }
+  'undo.unavailable': never
+  'undo.working': never
   'work.annotations.applyMine': never
   'work.annotations.comment': never
   'work.annotations.commentPlaceholder': never

@@ -464,6 +464,7 @@ def bulk(req: Request) -> Response:
         "action": result.get("action"),
         "requested": result.get("requested"),
         "updated": result.get("updated"),
+        "changes": result.get("changes"),
     })
 
 

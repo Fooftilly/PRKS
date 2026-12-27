@@ -1,4 +1,4 @@
-import { nameFilterKey, nameRank, sameSpelling } from '../name-filter'
+import { nameFilterKey, nameMatches, nameRank, sameSpelling } from '../name-filter'
 
 interface HierarchyRow {
   id?: string
@@ -46,7 +46,7 @@ export function rankByNameThenPath<T>(
     const rank = nameRank(nameFilterKey(name), needle)
     const path = pathOf(row)
     if (rank < 3) tiers[rank === 0 && sameSpelling(name, query) ? 0 : rank + 1].push(row)
-    else if (path && nameFilterKey(`${path} → ${name}`).includes(needle)) tiers[4].push(row)
+    else if (path && nameMatches(`${path} → ${name}`, needle)) tiers[4].push(row)
     if (tiers[0].length === limit) break
   }
   return tiers.flat().slice(0, limit)

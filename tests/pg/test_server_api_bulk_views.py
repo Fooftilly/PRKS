@@ -62,6 +62,8 @@ class BulkTests(ServerApiTestCase):
         body = self.ok(self.bulk([a, a, b], status="Completed"))
         self.assertEqual((body["status"], body["action"], body["requested"], body["updated"]),
                          ("updated", "set_status", 2, 2))
+        self.assertEqual([(change["work_id"], change["previous"]) for change in body["changes"]],
+                         [(w, "Paused") for w in sorted((a, b))])
         self.assertNotIn("works", body)
         self.assertEqual([self.status(w) for w in (a, b, c)], ["Completed", "Completed", "Paused"])
 

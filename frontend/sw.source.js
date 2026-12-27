@@ -186,6 +186,7 @@
         '/js/doc-types.js',
         '/js/overview-primitives.js',
         '/js/combobox-keys.js',
+        '/js/shortcut-letter.js',
         '/js/ui.js',
         '/js/components/work-cards.js',
         '/js/folder-hierarchy-nav.js',

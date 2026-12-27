@@ -103,13 +103,11 @@ export function workCardSearchFields(work: PrksWorkCardWork): unknown[] {
   ]
 }
 
-/** Whether every word of a file filter key (`nameFilterKey(query)`) is in a card's fields or `extra` labels. */
+/** Whether a file filter key (`nameFilterKey(query)`) finds a card by its fields or `extra` labels. */
 export function workCardMatchesFilter(work: PrksWorkCardWork, needle: string, extra: readonly unknown[] = []): boolean {
   if (!needle) return true
-  const keys = [...workCardSearchFields(work), ...extra]
-    .filter((value) => value != null)
-    .map((value) => window.prksNameFilterKey(String(value)))
-  return needle.split(' ').every((term) => keys.some((key) => key.includes(term)))
+  const texts = [...workCardSearchFields(work), ...extra].filter((value) => value != null).map(String)
+  return window.prksTextsMatch(texts, needle)
 }
 
 export function workCardFileSizeLabel(work: PrksWorkCardWork | null | undefined): string {

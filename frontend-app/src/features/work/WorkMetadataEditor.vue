@@ -186,7 +186,7 @@ function saveEdits(): void {
 
 function onKeydown(event: KeyboardEvent): void {
   if (!(event.ctrlKey || event.metaKey) || event.altKey) return
-  if (event.key !== 'Enter' && event.key.toLowerCase() !== 's') return
+  if (event.key !== 'Enter' && window.prksShortcutLetter?.(event) !== 's') return
   event.preventDefault()
   saveEdits()
 }

@@ -7,7 +7,7 @@
 
 -- The text search configuration. `simple` only lowercases, so every text
 -- indexed with it, and every query token, is first passed through
--- prks.search_fold (NFC, then full case folding pinned to pg_unicode_fast):
+-- prks.search_fold (NFC, full case folding, Serbian Cyrillic as Latin):
 -- Greek final and medial sigma fold together and one Unicode
 -- implementation, PostgreSQL's, folds both sides. Diacritics fold through
 -- prks.search_unaccent, the dictionary prks.search_norm uses, for every
@@ -19,12 +19,17 @@ ALTER TEXT SEARCH CONFIGURATION prks.prks_search
   ALTER MAPPING FOR hword, hword_part, word, numword, numhword, hword_numpart
   WITH prks.search_unaccent, simple;
 
--- NFC and full case folding, the step before to_tsvector and to_tsquery
--- (§8.3). Every function it calls is IMMUTABLE.
-CREATE FUNCTION prks.search_fold(s text) RETURNS text
+-- prks.search_fold of a text, followed by the second spelling of each of its
+-- words with a "đ" (§8.3): a long text is not stored twice for one name.
+CREATE FUNCTION prks.search_words(s text) RETURNS text
   LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
 BEGIN ATOMIC
-  SELECT casefold(normalize(s, NFC) COLLATE pg_unicode_fast);
+  SELECT f || CASE WHEN strpos(f, 'đ') > 0 THEN
+      ' ' || (SELECT string_agg(replace(word, 'đ', 'dj'), ' ')
+              FROM unnest(string_to_array(regexp_replace(f, '[[:space:]]+', ' ', 'g'), ' ')) AS word
+              WHERE strpos(word, 'đ') > 0)
+    ELSE '' END
+  FROM (SELECT prks.search_fold(s) AS f) folded;
 END;
 
 -- One folded query token as a quoted prefix operand of to_tsquery, quoted by
@@ -37,6 +42,16 @@ CREATE FUNCTION prks.tsquery_prefix(f text) RETURNS text
   LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
 BEGIN ATOMIC
   SELECT '''' || replace(replace(f, '\', '\\'), '''', '''''') || ''':*';
+END;
+
+-- One query token in each spelling of its "đ" (§8.3). Every token chooses its
+-- own spelling, so "Đurić Đukić" also finds "Djuric Dukic".
+CREATE FUNCTION prks.tsquery_word(t text) RETURNS text
+  LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+BEGIN ATOMIC
+  SELECT CASE WHEN strpos(prks.search_fold(t), 'đ') > 0
+              THEN '(' || prks.tsquery_prefix(prks.search_fold(t)) || ' | ' || prks.tsquery_prefix(prks.search_dj(t)) || ')'
+              ELSE prks.tsquery_prefix(prks.search_fold(t)) END;
 END;
 
 -- A LIKE needle's literal text: `\`, `%` and `_` escaped for ESCAPE '\'.
@@ -66,19 +81,19 @@ CREATE FUNCTION prks.work_search_doc(title text, people text, author_text text, 
                                      notes text) RETURNS tsvector
   LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
 BEGIN ATOMIC
-  SELECT setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_fold(left(title, 50000))), 'A')
+  SELECT setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(left(title, 50000))), 'A')
       || setweight(to_tsvector('prks.prks_search'::regconfig,
-                               prks.search_fold(left(people || ' ' || author_text, 50000))), 'B')
-      || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_fold(left(abstract, 50000))), 'C')
-      || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_fold(left(notes, 50000))), 'D');
+                               prks.search_words(left(people || ' ' || author_text, 50000))), 'B')
+      || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(left(abstract, 50000))), 'C')
+      || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(left(notes, 50000))), 'D');
 END;
 
 CREATE FUNCTION prks.work_search_text(title text, author_text text, abstract text, notes text)
   RETURNS text
   LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
 BEGIN ATOMIC
-  SELECT prks.search_norm(concat_ws(' ', nullif(title, ''), nullif(author_text, ''),
-                                    nullif(abstract, ''), nullif(notes, '')));
+  SELECT prks.search_norm(prks.search_words(concat_ws(' ', nullif(title, ''), nullif(author_text, ''),
+                                                      nullif(abstract, ''), nullif(notes, ''))));
 END;
 
 -- One row per Work: its search document and the normalized text the
@@ -92,16 +107,16 @@ END;
 -- The *_norm columns are plain columns that the refresh writes through
 -- prks.search_norm; nothing generates or indexes that function's output.
 --   doc         title A, linked people and author text B, abstract C,
---               Research Note D (to_tsvector of prks.search_fold); each
+--               Research Note D (to_tsvector of prks.search_words); each
 --               of the four inputs contributes its first 50000 characters
 --               (at most about 700 kB of tsvector even for short distinct
 --               words), so a long note can never exceed PostgreSQL's 1 MB
 --               tsvector limit and fail the command that saved it. The rest
 --               stays in text_norm.
---   title_norm  search_norm(displayed title)
---   people_norm search_norm of each linked person's name and each alias,
+--   title_norm  search_spellings(displayed title)
+--   people_norm search_spellings of each linked person's name and each alias,
 --               one per line
---   text_norm   search_norm(title, author text, abstract, Research Note):
+--   text_norm   search_norm(search_words(title, author text, abstract, Research Note)):
 --               the infix fallback's text
 CREATE TABLE derived.work_search (
   library_id  text        NOT NULL,

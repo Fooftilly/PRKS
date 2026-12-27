@@ -2540,6 +2540,23 @@
             return { label: Array.from(label.trim()).slice(0, 300).join('') };
         }
 
+        /** @type {PrksUndoWrite | null} */
+        let undoing = null;
+        /**
+         * Every change `write` starts before it first waits is an undo. A refusal
+         * of one is dropped: an undo never asks the user to settle a conflict.
+         * `holds` reads the queue in the transaction that writes. When it answers
+         * false, nothing is written: another tab changed the queue since.
+         * @template T
+         * @param {() => T} write
+         * @param {PrksUndoWrite} how
+         * @returns {T}
+         */
+        function asUndo(write, how) {
+            undoing = how;
+            try { return write(); } finally { undoing = null; }
+        }
+
         /**
          * A transaction that records the user's intent. It runs under the
          * page's epoch: a newer one first moves the older operations out of
@@ -2551,6 +2568,9 @@
          */
         function runIntent(fn) {
             let conflictsChanged = false;
+            const how = undoing;
+            /** @type {PrksUndoContext | null} */
+            const undo = how && !how.ordinary ? { undo: true, order: how.order } : null;
             return runTransaction([STORE_OPERATIONS, STORE_METADATA, STORE_RESTORED], 'readwrite', async (request, setResult) => {
                 const epoch = epochOf(pageEpoch());
                 if (!epoch) throw localStoreError('unavailable', 'Sign in to keep changes on this device.');
@@ -2561,8 +2581,12 @@
                         'This library was restored on the server. Reload the page to keep working.');
                 }
                 if (!stored || compareEpochs(epoch, stored) > 0) await advanceEpochIn(request, epoch);
+                if (how && !how.holds(await request(STORE_OPERATIONS, s => s.getAll()))) {
+                    throw localStoreError('superseded', 'This change is not the one in the queue any more.');
+                }
                 const intent = Object.assign(request, {
                     libraryEpoch: epoch,
+                    undo,
                     conflictsChanged: () => { conflictsChanged = true; },
                 });
                 return fn(intent, setResult);
@@ -2875,6 +2899,7 @@
             });
             await assertDependenciesUsableIn(request, prepared);
             abandonUnownedWrite(stillOwns, true);
+            if (request.undo) localContext = Object.assign({}, localContext, request.undo);
             if (localContext != null) {
                 if (jsonByteLength(localContext) > 4096) throw localStoreError('invalid_context', 'Local context too large.');
                 prepared.local_context = JSON.parse(JSON.stringify(localContext));
@@ -8389,7 +8414,7 @@
             createWork: createWork,
             getWorkLifecycle: getWorkLifecycle,
             recordMergeRepair, listMergeRepairs, clearMergeRepair,
-            coalesceWorkTag, coalesceFolderTag, recordWorkOpened, saveWorkMetadataFields, saveWorkNote,
+            asUndo, coalesceWorkTag, coalesceFolderTag, recordWorkOpened, saveWorkMetadataFields, saveWorkNote,
             saveWorkSource,
             saveWorkPersonRole,
             savePdfAnnotation,

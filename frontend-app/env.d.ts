@@ -48,6 +48,33 @@ type MergeAttempt = ({ work_id: string, target_work_id: string } | { person_id: 
   & { attempt_id: string }
 
 interface PrksClassicGlobals {
+  prksObservedWorkField?: (workId: string, field: string) => Promise<{ value: string; revision: number } | null>
+  prksAcknowledgedWorkFolder?: (workId: string) => Promise<{ folder_id: string; revision: number } | null>
+  prksSetWorkFolderDurably?: (workId: string, folderId: string, observed: object, context: unknown) => Promise<unknown>
+  prksAcknowledgedWorkPlaylist?: (workId: string) => Promise<{ playlist_id: string; revision: number } | null>
+  prksSetWorkPlaylistDurably?: (workId: string, playlistId: string, observed: object, context: unknown) => Promise<unknown>
+  prksAcknowledgedPlaylistOrder?: (
+    playlistId: string, operations: readonly unknown[],
+  ) => Promise<{ work_ids: string[]; revision: number } | null>
+  prksPutPlaylistItemBack?: (order: readonly string[], id: string, before: readonly string[]) => string[]
+  prksReorderPlaylistItemsDurably?: (playlistId: string, workIds: readonly string[], observed: object) => Promise<unknown>
+  prksReadWorkTagOptions?: (workId: string) => Promise<{ value?: unknown } | null>
+  prksWorkTagBase?: (options: unknown, tagId: string) => { present: boolean; revision: number }
+  /** A Person's link to a Work as the server has it: `state` is the credit name, or null without a link. */
+  prksWorkPersonRoleBase?: (
+    workId: string, personId: string, roleType: string,
+  ) => Promise<{ state: string | null; revision: number } | null>
+  prksDurableOperationsOrNone?: () => Promise<readonly unknown[]>
+  prksAcknowledgedPersonGroupMembership?: (
+    groupId: string, personId: string, operations: readonly unknown[],
+  ) => Promise<{ present: boolean; revision: number } | null>
+  prksSetPersonGroupMemberDurably?: (
+    groupId: string, personId: string, present: boolean, observed: object,
+  ) => Promise<unknown>
+  /** Open pages of a Work show the Folder or Playlist it has now. */
+  prksShowPendingWorkPlacement?: (workId: string, part: string) => void
+  /** Open pages without an open form show what an undo restored. */
+  prksRepaintAfterUndo?: () => void
   prksCompareNames: (a: unknown, b: unknown) => number
   /** The page's sign-in scope (`frontend/js/browser-scope.js`): its sign-in mode and explicit sign-out. */
   prksBrowserScope?: import('./src/api/account').BrowserScopeSignOut
@@ -60,8 +87,14 @@ interface PrksClassicGlobals {
   prksNormalizeConceptKey?: (text: string) => string
   prksCanonicalConceptName: (text: string) => string
   prksNameFilterKey: (text: string) => string
+  prksKeySpellings: (key: string) => string[]
+  prksKeyHas: (key: string, needle: string) => boolean
+  prksKeyStarts: (key: string, needle: string) => boolean
+  prksKeyIs: (key: string, needle: string) => boolean
   prksSameSpelling: (a: string, b: string) => boolean
   prksNameHasWords: (name: string, query: string) => boolean
+  prksTextsMatch: (texts: readonly string[], query: string) => boolean
+  prksNameMatches: (name: string, query: string) => boolean
   prksNameDistance: (name: string, query: string) => number
   prksSimilarNames: <T>(rows: readonly T[], query: string, namesOf: (row: T) => readonly string[]) => T[]
   prksGenerateEntityId: (prefix: string, uuid: () => string) => string
@@ -165,6 +198,13 @@ interface PrksClassicGlobals {
   prksGetPasskey?: (options: Record<string, unknown>, signal?: AbortSignal) => Promise<Record<string, unknown>>
   /** `navigator.credentials.create` for server creation options, answered as JSON (`frontend/js/sign-in.js`). */
   prksCreatePasskey?: (options: Record<string, unknown>) => Promise<Record<string, unknown>>
+  /** Spends the owner's one-time code of first-run setup on a passkey (`frontend/js/sign-in.js`). */
+  prksCreateOwnerPasskey?: (fetchImpl: typeof fetch, code: string, password: string) => Promise<
+    | { ok: true; recoveryCodes: string[] | null; login: string }
+    | { ok: false; error: string; reason?: string | null }
+  >
+  /** The fixed message for a refused `prksCreateOwnerPasskey`. */
+  prksSetupMessage?: (result: { ok: boolean; error?: string; reason?: string | null }) => string
   /** Why a WebAuthn call failed: `passkey_unsupported` or `passkey_cancelled`. */
   prksPasskeyFailure?: (error: unknown) => 'passkey_unsupported' | 'passkey_cancelled'
   /** Copy, download and print a new set of recovery codes (`frontend/js/sign-in.js`). */
@@ -235,6 +275,7 @@ interface PrksClassicGlobals {
   prksMarkProcessingImportChanged?: () => void
   prksParsePublishedDateInput?: (raw: string) => string
   prksShowInlineComboboxResults?: (input: HTMLElement, results: HTMLElement) => void
+  prksShortcutLetter?: (event: KeyboardEvent) => string
   prksBindComboboxKeys?: (
     input: HTMLInputElement,
     results: HTMLElement,
@@ -460,6 +501,13 @@ interface PrksClassicGlobals {
       listOperations?: () => Promise<unknown>
       /** Changes kept for review after the Library was restored: never sent, kept until the user discards them. */
       listRestored?: () => Promise<unknown>
+      /** Changes that `write` starts at once are undos: a refused one is dropped. */
+      asUndo?: <T>(write: () => T, how: import('./src/features/undo/families').UndoWrite) => T
+      saveWorkMetadataFields?: (workId: string, changes: object, base: object) => Promise<unknown>
+      coalesceWorkTag?: (
+        workId: string, tagId: string, present: boolean, baseState: boolean, baseRevision: number, tag?: unknown,
+      ) => Promise<unknown>
+      saveWorkPersonRole?: (workId: string, link: object, observed: object, context: unknown) => Promise<unknown>
       discardRestored?: (opId: string) => Promise<unknown>
       /** Returns the changes held for the role to the queue. */
       resumeHeld?: () => Promise<number>
@@ -646,7 +694,7 @@ interface PrksClassicGlobals {
     shown: Record<string, string>,
   ) => Promise<Record<string, { value: string; revision: number } | null> | null>
   reorderPlaylist?: (playlistId: string, workIds: string[]) => Promise<unknown>
-  addWorkToPlaylist?: (playlistId: string, workId: string) => Promise<unknown>
+  addWorkToPlaylist?: (playlistId: string, workId: string, still?: () => boolean, title?: string) => Promise<unknown>
   removeWorkFromPlaylist?: (playlistId: string, workId: string) => Promise<unknown>
   deletePlaylistFromDetail?: (
     ctx: unknown,
@@ -941,6 +989,10 @@ interface PrksClassicGlobals {
  * in another Vue file. A Vue write of an undeclared window name fails.
  */
 interface PrksVueGlobals {
+  /** Says what the user just changed and offers Undo. */
+  prksShowChange?: (change: import('./src/features/undo/undo').Change) => void
+  /** The value the user saw before a change, a queued one included. */
+  prksValueBeforeChange?: (scope: import('./src/features/undo/families').ChangeScope, held: import('./src/features/undo/families').ChangeValue) => Promise<Pick<import('./src/features/undo/families').ChangeStep, 'before' | 'waiting'>>
   prksApplyNotesRole?: (ctx: unknown) => void
   prksModalHost?: import('./src/modal/types').PrksModalHostApi
   /**
@@ -957,7 +1009,6 @@ interface PrksVueGlobals {
   prksSettingsClosed?: () => void
   /** Unsaved Passage titles of a pane, for the copy that the sign-in dialog offers. */
   prksChangedPassageTitles?: (pane: unknown) => string[]
-  prksLibraryFilterStoredNames?: () => { keys: string[] }
   prksOnWorkList?: (root: Node, come: (list: import('./src/components/work-lists').WorkList) => void) => void
   prksWorkListsIn?: (root: Node | null | undefined) => import('./src/components/work-lists').WorkList[]
   prksVueAcceptWorkMetadataField?: (ctx: object, field: string, value: unknown, replace?: boolean) => boolean
