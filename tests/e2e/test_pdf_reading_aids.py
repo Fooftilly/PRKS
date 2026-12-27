@@ -278,6 +278,8 @@ class PdfReadingAidsTests(unittest.TestCase):
         box = _box(self.sheet(2))
         x, y = box["x"] + box["width"] * 0.15, box["y"] + box["height"] * (107 / 842)
         page.mouse.move(x, y)
+        # The reader shows the text cursor once it has read the text of the page.
+        page.wait_for_function("([x, y]) => getComputedStyle(document.elementFromPoint(x, y)).cursor === 'text'", arg=[x, y])
         page.mouse.down()
         page.mouse.move(x + 200, y, steps=5)
         page.mouse.up()
