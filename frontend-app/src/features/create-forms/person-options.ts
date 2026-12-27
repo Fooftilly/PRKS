@@ -1,5 +1,5 @@
 import { newRequestId } from '../../api/request-id'
-import { nameFilterKey } from '../name-filter'
+import { nameMatches } from '../name-filter'
 import { rankWithSimilar } from './new-file/rank-options'
 
 /** A person row as the shared People catalogue holds it. */
@@ -41,7 +41,7 @@ export function personOptions<P extends PersonFields>(persons: readonly P[], typ
   const query = typed.trim()
   const matches = persons.filter(person => w.personMatchesComboboxQuery
     ? w.personMatchesComboboxQuery(person, query)
-    : nameFilterKey(personLabel(person)).includes(nameFilterKey(query)))
+    : nameMatches(personLabel(person), query))
   return rankWithSimilar(persons, matches, query, personLabel, person => String(person.aliases || '').split(','))
     .map(({ item: person, similar }) => ({
       key: String(person.id),

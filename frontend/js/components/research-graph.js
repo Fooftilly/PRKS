@@ -320,8 +320,7 @@
         const out = [];
         for (let i = 0; i < nodes.length; i++) {
             const n = nodes[i];
-            const label = root.prksNameFilterKey(n.label || '');
-            if (label.indexOf(q) >= 0) out.push(n);
+            if (root.prksNameMatches(n.label || '', query)) out.push(n);
         }
         return root.prksSpelledFirst(out, query, function (n) { return n.label || ''; });
     }

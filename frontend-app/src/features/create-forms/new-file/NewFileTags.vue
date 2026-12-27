@@ -4,7 +4,7 @@ import { nextTick, ref } from 'vue'
 import { fieldValue, setFieldValue } from '../dom'
 import PrksButton from '../../../components/PrksButton.vue'
 import FilePickerOption from './FilePickerOption.vue'
-import { nameFilterKey } from '../../name-filter'
+import { keyIs, nameFilterKey } from '../../name-filter'
 import { rankWithSimilar } from './rank-options'
 import { useInlineCombobox } from './combobox'
 import { alertMessage, loadList, runtime, type TagRow } from './runtime'
@@ -58,7 +58,7 @@ async function render(): Promise<void> {
   const exact = (tag: TagRow) => w.prksTagExactMatch?.(tag, value) === true
   const aliasesOf = (tag: TagRow) => (Array.isArray(tag.aliases) ? tag.aliases.map(String) : [])
   const key = nameFilterKey(value)
-  const named = (tag: TagRow) => [name(tag), ...aliasesOf(tag)].some(text => nameFilterKey(text) === key)
+  const named = (tag: TagRow) => [name(tag), ...aliasesOf(tag)].some(text => keyIs(nameFilterKey(text), key))
   const matches = all.filter(tag => (attached.has(tag.id) ? !!key && named(tag) : w.prksTagMatchesQuery?.(tag, value) === true))
   createName.value = value && !all.some(exact) ? value : ''
   const open = all.filter(tag => !attached.has(tag.id))

@@ -9,6 +9,7 @@ const rootDir = path.resolve(__dirname, '../..');
 globalThis.prksOwnerResource = require(path.join(rootDir, 'frontend/js/owner-resource.js'));
 const tabContext = require(path.join(rootDir, 'frontend/js/tab-context.js'));
 require(path.join(rootDir, 'frontend/js/i18n.js'));
+require(path.join(rootDir, 'frontend/js/shortcut-letter.js'));
 const pdfRuntime = require(path.join(rootDir, 'frontend/js/pdf-work-runtime.js'));
 
 const { prksMountTabContext, prksDestroyAllTabContexts } = tabContext;

@@ -5976,8 +5976,8 @@ function prksTagKey(value) {
 
 function prksTagMatchesQuery(tag, query) {
     const key = prksTagKey(query);
-    return !key || prksTagKey(tag.name).includes(key) ||
-        prksTagAliasesList(tag).some(alias => prksTagKey(alias).includes(key));
+    return !key || prksKeyHas(prksTagKey(tag.name), key) ||
+        prksTagAliasesList(tag).some(alias => prksKeyHas(prksTagKey(alias), key));
 }
 
 function prksTagExactMatch(tag, query) {
@@ -5989,10 +5989,10 @@ function prksTagExactMatch(tag, query) {
 function prksTagComboboxLabel(tag, query) {
     const name = tag.name || '';
     const key = prksTagKey(query);
-    if (!key || prksTagKey(name) === key) return name;
+    if (!key || prksKeyIs(prksTagKey(name), key)) return name;
     const aliases = prksTagAliasesList(tag);
-    const hit = aliases.find(alias => prksTagKey(alias) === key) ||
-        aliases.find(alias => prksTagKey(alias).includes(key));
+    const hit = aliases.find(alias => prksKeyIs(prksTagKey(alias), key)) ||
+        aliases.find(alias => prksKeyHas(prksTagKey(alias), key));
     return hit ? String(hit) + ' → ' + name : name;
 }
 
@@ -6010,15 +6010,16 @@ function prksPanelTagChoices(catalog, assigned, query) {
         }
         const name = prksTagKey(tag.name);
         const aliases = prksTagAliasesList(tag).map(prksTagKey);
+        const named = aliases.some(alias => prksKeyIs(alias, key));
         const exact = prksTagExactMatch(tag, query);
         if (exact) create = false;
-        else if (assigned.has(tag.id) && name !== key && !aliases.includes(key)) continue;
+        else if (assigned.has(tag.id) && !prksKeyIs(name, key) && !named) continue;
         if (exact) groups[prksSameSpelling(tag.name, query) ? 0 : 1].push(tag);
-        else if (name === key) groups[2].push(tag);
-        else if (aliases.includes(key)) groups[3].push(tag);
-        else if (name.startsWith(key)) groups[4].push(tag);
-        else if (name.includes(key)) groups[5].push(tag);
-        else if (aliases.some(alias => alias.includes(key))) groups[6].push(tag);
+        else if (prksKeyIs(name, key)) groups[2].push(tag);
+        else if (named) groups[3].push(tag);
+        else if (prksKeyStarts(name, key)) groups[4].push(tag);
+        else if (prksKeyHas(name, key)) groups[5].push(tag);
+        else if (aliases.some(alias => prksKeyHas(alias, key))) groups[6].push(tag);
     }
     const matches = groups.flat().slice(0, 40);
     const similar = matches.length || !key ? [] : prksSimilarNames(
@@ -6798,8 +6799,8 @@ function formatPersonComboboxSubtitle(p) {
 function personMatchesComboboxQuery(p, q) {
     const key = prksNameFilterKey(q || '');
     if (!key) return true;
-    const has = (value) => prksNameFilterKey(String(value || '')).includes(key);
-    const named = (value) => has(value) || prksNameHasWords(value, q);
+    const has = (value) => prksKeyHas(prksNameFilterKey(String(value || '')), key);
+    const named = (value) => prksNameMatches(String(value || ''), key);
     return (
         named(`${p.first_name || ''} ${p.last_name || ''}`) ||
         String(p.aliases || '').split(',').some(named) ||
@@ -6914,7 +6915,7 @@ function initSearchableCombobox(inputId, resultsId, hiddenId, type, comboboxOpti
                 if (excludePersonIds?.has(String(item.id)) || !personMatchesComboboxQuery(item, val)) continue;
             } else {
                 if (type === 'work' && hostWorkId && String(item.id) === hostWorkId) continue;
-                if (!prksNameFilterKey(item.title || '').includes(val)) continue;
+                if (!prksNameMatches(item.title || '', val)) continue;
             }
             filtered.push(item);
             if (limit && filtered.length >= limit) break;

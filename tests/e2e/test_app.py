@@ -218,6 +218,17 @@ def tearDownModule():
         _BROWSER = None
 
 
+def press_cyrillic(page, key, code):
+    """Ctrl and a letter key, as Chrome reports them for a Cyrillic layout."""
+    session = page.context.new_cdp_session(page)
+    try:
+        for kind in ("rawKeyDown", "keyUp"):
+            session.send("Input.dispatchKeyEvent", {
+                "type": kind, "key": key, "code": code, "modifiers": 2, "windowsVirtualKeyCode": ord(code[-1])})
+    finally:
+        session.detach()
+
+
 class _BrowserE2E(unittest.TestCase):
     def _start_app(self, seed_fn=seed_library, *, install_clock=False):
         server = AppServer(seed_fn=seed_fn)
@@ -380,7 +391,7 @@ class AppShellAndNavigationTests(_BrowserE2E):
         page.keyboard.press("?")
         page.keyboard.press("/")
         self.assertTrue(opener.evaluate("el => el === document.activeElement"))
-        page.keyboard.press("Control+k")
+        press_cyrillic(page, "к", "KeyK")
         page.locator("#prks-command-palette-input").fill("keyboard shortcuts")
         page.locator('[role="option"][aria-selected="true"]', has_text="Keyboard shortcuts").wait_for()
         page.keyboard.press("Enter")
@@ -5227,7 +5238,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
             window.prksWorkspaceApplyRestoredFocus(tile.getAttribute('data-prks-tab-id'));
         }""")
         self.assertTrue(page.evaluate("() => document.activeElement.matches('.prks-tile')"))
-        page.keyboard.press("Control+f")
+        press_cyrillic(page, "ф", "KeyF")
         query = page.locator('[data-prks-role="pdf-viewer"] [data-prks-role="pdf-search-query"]')
         query.wait_for(state="visible")
         self._assert_pdf_shown(page)
@@ -19889,12 +19900,17 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         self.assertEqual(work["published_date"], "2020-02-01")
         self.assertEqual(len(work["roles"]), 1)
 
-    def test_folder_query_errors_on_leave_and_stale_folder_creates_nothing(self):
+    def test_a_folder_query_is_no_choice_and_stale_folder_creates_nothing(self):
         server, page, collector = self._start_app()
         self._open_new_file_ready(page)
         page.fill("#work-folder-search", "No Such Folder zz")
         page.locator("#work-title").click()
+        self._wait_work_modal_uncategorized(page)
+        self.assertFalse(page.locator("#work-folder-error").is_visible())
+        page.fill("#work-folder-search", "No Such Folder zz")
+        page.locator("#save-work-btn").focus()
         page.locator("#work-folder-error", has_text="Choose a folder from the list").wait_for()
+        self.assertEqual(page.locator("#work-folder-search").input_value(), "No Such Folder zz")
         page.locator("#work-folder-search").click()
         page.locator("#work-folder-search").fill("Uncategorized")
         page.locator("#folder-results .result-item", has_text="Uncategorized").first.click()

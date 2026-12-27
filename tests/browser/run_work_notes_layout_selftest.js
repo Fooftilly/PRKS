@@ -220,6 +220,10 @@ const sandbox = {
     prksNoteSave: require(path.join(rootDir, 'frontend/js/note-save.js')),
     prksNameFilterKey: require(path.join(rootDir, 'frontend/js/research-links.js')).prksNameFilterKey,
     prksSameSpelling: require(path.join(rootDir, 'frontend/js/research-links.js')).prksSameSpelling,
+    prksKeyIs: require(path.join(rootDir, 'frontend/js/research-links.js')).prksKeyIs,
+    prksKeyStarts: require(path.join(rootDir, 'frontend/js/research-links.js')).prksKeyStarts,
+    prksKeyHas: require(path.join(rootDir, 'frontend/js/research-links.js')).prksKeyHas,
+    prksNameMatches: require(path.join(rootDir, 'frontend/js/research-links.js')).prksNameMatches,
 };
 sandbox.window = sandbox;
 sandbox.globalThis = sandbox;

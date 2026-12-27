@@ -22,10 +22,13 @@ export function matchingExcerpt(value: string, query: string): string {
 
 /** Where a folded query hits `text`, as whole characters of the displayed spelling. */
 export function matchRange(text: string, query: string): { start: number; end: number } | null {
-  const needle = nameFilterKey(query)
-  const key = nameFilterKey(text)
+  const typed = window.prksKeySpellings(nameFilterKey(query))
+  const keys = window.prksKeySpellings(nameFilterKey(text))
+  const spelling = typed[0] ? keys.findIndex((key, i) => key.includes(typed[i])) : -1
+  if (spelling < 0) return null
+  const needle = typed[spelling]
+  const key = keys[spelling]
   const index = key.indexOf(needle)
-  if (!needle || index < 0) return null
   if (key === text.toLowerCase()) return { start: index, end: index + needle.length }
   // A space folded in isolation would disappear, so count it explicitly.
   // Folding can change the length of a character (ß → ss); both ends cover it whole.
@@ -33,7 +36,7 @@ export function matchRange(text: string, query: string): { start: number; end: n
   let start = 0
   let end = 0
   for (const char of text.match(/\P{M}\p{M}*|\p{M}+/gu) ?? []) {
-    offset += char === ' ' ? 1 : nameFilterKey(char).length
+    offset += char === ' ' ? 1 : window.prksKeySpellings(nameFilterKey(char))[spelling].length
     end += char.length
     if (offset <= index) start = end
     if (offset >= index + needle.length) break

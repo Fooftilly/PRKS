@@ -11191,12 +11191,13 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     margin: 0;
     overflow-wrap: anywhere;
 }
-#folder-results .result-item[aria-current="true"] {
+.result-item:has(> .prks-current-option) {
+    display: flex;
+    align-items: center;
     justify-content: space-between;
     gap: var(--space-sm);
 }
-#folder-results .result-item[aria-current="true"] > :last-child {
-    color: var(--accent-text);
+.prks-current-option {
     flex: none;
 }
 #work-modal.modal--create-file .form-pane {

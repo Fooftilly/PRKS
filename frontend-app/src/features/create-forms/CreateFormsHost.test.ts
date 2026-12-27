@@ -436,6 +436,32 @@ describe('create form host', () => {
     expect(groups).toBe(0)
   })
 
+  it('offers no unrelated parent when the chosen folder or group left the catalogue', async () => {
+    install()
+    const input = (id: string, value: string) => {
+      const field = document.getElementById(id) as HTMLInputElement
+      field.value = value
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    const w = stubs()
+    w.fetchFolders = async () => [{ id: 'F1', title: 'Alpha', parent_id: null }]
+    w.prksEnsureAllGroupsCache = async () => [{ id: 'G1', name: 'Alpha' }]
+    for (const kind of ['folder', 'group']) {
+      open(document.getElementById(`${kind}-modal`))
+      await flush()
+      input(`${kind}-parent-search`, 'Gone')
+      ;(document.getElementById(`${kind}-parent-id`) as HTMLInputElement).value = 'gone'
+      document.getElementById(`${kind}-parent-search`)?.dispatchEvent(new FocusEvent('focus'))
+      await flush()
+      const results = document.getElementById(`${kind}-parent-results`)
+      expect(results?.textContent, kind).not.toContain('Alpha')
+      input(`${kind}-parent-search`, 'Alp')
+      await flush()
+      expect(results?.textContent, kind).toContain('Alpha')
+      hideDialogs()
+    }
+  })
+
   it('reads a programmatic folder title and creates once for a double click', async () => {
     install()
     const w = stubs()

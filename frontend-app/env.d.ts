@@ -87,8 +87,14 @@ interface PrksClassicGlobals {
   prksNormalizeConceptKey?: (text: string) => string
   prksCanonicalConceptName: (text: string) => string
   prksNameFilterKey: (text: string) => string
+  prksKeySpellings: (key: string) => string[]
+  prksKeyHas: (key: string, needle: string) => boolean
+  prksKeyStarts: (key: string, needle: string) => boolean
+  prksKeyIs: (key: string, needle: string) => boolean
   prksSameSpelling: (a: string, b: string) => boolean
   prksNameHasWords: (name: string, query: string) => boolean
+  prksTextsMatch: (texts: readonly string[], query: string) => boolean
+  prksNameMatches: (name: string, query: string) => boolean
   prksNameDistance: (name: string, query: string) => number
   prksSimilarNames: <T>(rows: readonly T[], query: string, namesOf: (row: T) => readonly string[]) => T[]
   prksGenerateEntityId: (prefix: string, uuid: () => string) => string
@@ -267,6 +273,7 @@ interface PrksClassicGlobals {
   prksMarkProcessingImportChanged?: () => void
   prksParsePublishedDateInput?: (raw: string) => string
   prksShowInlineComboboxResults?: (input: HTMLElement, results: HTMLElement) => void
+  prksShortcutLetter?: (event: KeyboardEvent) => string
   prksBindComboboxKeys?: (
     input: HTMLInputElement,
     results: HTMLElement,

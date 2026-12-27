@@ -946,8 +946,9 @@ would otherwise fail the command that saved it. The full text stays in
   lowercases, which keeps Greek final `ς` and medial `σ` (and similar pairs)
   apart. Every text indexed with this configuration, in `derived.work_search`
   and `derived.asset_text` alike, is passed as `to_tsvector('prks.prks_search',
-  casefold(normalize(t, NFC) COLLATE pg_unicode_fast))`, and query tokens
-  are folded by the same expression in SQL (below), never by Python's
+  prks.search_words(t))`, and query tokens pass through `prks.search_fold`
+  (`casefold(normalize(t, NFC) COLLATE pg_unicode_fast)`, then the Serbian
+  letters below), never by Python's
   `str.casefold`. Indexed and queried lexemes therefore use one Unicode
   implementation, PostgreSQL's, whatever Python version PRKS runs on, and
   the folding check (§8.6) covers both sides.
@@ -956,6 +957,18 @@ would otherwise fail the command that saved it. The full text stays in
   and PRKS never stemmed. Prefix matching (`'term':*`) covers most
   inflection needs. Per-language
   stemming can be evaluated later per Manifestation `language`.
+- **Serbian letters.** `prks.search_fold` also writes the letters of the
+  Serbian Cyrillic alphabet in Latin, so "svest" finds "Свест" and the other
+  way round. Other Cyrillic letters (й, ы, я, …) stay. "ђ" becomes "đ", and
+  "đ" has two spellings: "d" (from `unaccent`) and "dj" (`prks.search_dj`).
+  The indexed side stores both: `prks.search_words` adds the "dj" spelling of
+  each word with a "đ", for `doc` and `text_norm`; `prks.search_spellings`
+  adds a second line, for `title_norm`, `people_norm` and the publisher and
+  author filters. In a query each word with a "đ" searches both
+  spellings on its own (`prks.tsquery_word`). "Djordje" and
+  "Dorde" therefore find "Đorđe", and "Đorđe" finds "Djordje". A text
+  without these letters is indexed and found as before. The in-page filters
+  compare the same way (`tests/pg/test_name_filter_key.py`).
 - **`unaccent`** folds diacritics in *search only*, so "cevapi" finds
   "ćevapi" and "Σωκράτης" is found by "σωκρατης". The default `unaccent`
   rules must be checked against the parity vectors for Greek tonos and
@@ -986,7 +999,7 @@ would otherwise fail the command that saved it. The full text stays in
   it). The tokens are bound as a `text[]` parameter, and
   every Unicode step happens in SQL. The FTS query is
   `to_tsquery('prks.prks_search', (SELECT string_agg(prks.tsquery_prefix(
-  casefold(normalize(t, NFC) COLLATE pg_unicode_fast)), ' & ')
+  prks.search_fold(t)), ' & ')
   FROM unnest($tokens) AS t))`, where `prks.tsquery_prefix(f) = '''' ||
   replace(replace(f, '\', '\\'), '''', '''''') || ''':*'` quotes the
   operand by `tsquery`'s own rules. `quote_literal` is not used: it follows
@@ -1003,9 +1016,9 @@ CREATE TABLE derived.work_search (
   library_id text NOT NULL,
   work_id    text PRIMARY KEY,
   doc        tsvector NOT NULL,      -- title A, people/author text B, abstract C, notes D
-  title_norm text NOT NULL,          -- search_norm(title) for trigram matching
+  title_norm text NOT NULL,          -- search_spellings(title) for trigram matching
   people_norm text NOT NULL,
-  text_norm  text NOT NULL,          -- search_norm(title, author text, abstract, notes)
+  text_norm  text NOT NULL,          -- search_norm(search_words(title, author text, abstract, notes))
   updated_at timestamptz NOT NULL
 );
 CREATE INDEX work_search_doc  ON derived.work_search USING gin (doc);
@@ -1091,7 +1104,7 @@ CREATE INDEX work_search_text_trgm ON derived.work_search USING gin (text_norm e
 - **Substring and fuzzy** (`pg_trgm`) replace every `LOWER(…) LIKE` path,
   including author and publisher filters, with Unicode-correct folding via
   `prks.search_norm(s) = ext.unaccent('prks.search_unaccent'::regdictionary,
-  casefold(normalize(s, NFC) COLLATE pg_unicode_fast))`, an `IMMUTABLE` SQL
+  prks.search_fold(s))`, an `IMMUTABLE` SQL
   function that uses the same dictionary, `prks.search_unaccent`, as the
   text search configuration. Like `identity_key` and the
   FTS path, it pins `casefold` to `pg_unicode_fast`, so a bound token and a
@@ -1318,7 +1331,8 @@ tokens use the new one, and searches would silently miss existing Works.
 | --- | --- |
 | Greek title "Πολιτεία", query "πολιτεια" / "ΠΟΛΙΤΕΙΑ" / "Πολιτ" | found (case, tonos, prefix) |
 | Final sigma "Σωκράτης" vs "σωκρατησ" | found |
-| Serbian Cyrillic "Држава" and Latin "Država", query "drzava" | Latin found; Cyrillic only by Cyrillic query (no transliteration; §16) |
+| Serbian Cyrillic "Држава" and Latin "Država", query "drzava" or "држава" | both found |
+| "Đorđe", "Ђорђе" and "Djordje", query "Djordje" or "Đorđe" | all found; "Dorde" finds the first two |
 | "ćevapi" / "cevapi" | found both ways in search; distinct as tag names |
 | Tag "Λόγος" then create "ΛΌΓΟΣ" | `NAME_TAKEN` |
 | Tag "Résumé" then create "Resume" | allowed (distinct identity) |
@@ -3235,8 +3249,7 @@ Approved with #619. Numbers are stable; other sections cite them.
    No NFKC and no diacritic folding for identity.
 4. **Search folding.** `unaccent` for search, verified against the Greek and
    Cyrillic parity vectors (§8.7), with a PRKS rules file only if the
-   defaults are wrong. Serbian Cyrillic↔Latin transliteration is deferred
-   beyond 0.8.
+   defaults are wrong. Serbian Cyrillic and Latin find each other (#2223).
 5. **Derived data (PG11).** Rebuildable indexes and extracted text live only
    in the separate `derived` schema of the same database, never backed up
    and always rebuildable.

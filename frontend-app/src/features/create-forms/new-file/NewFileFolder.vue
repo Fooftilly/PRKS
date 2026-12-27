@@ -8,6 +8,7 @@ import PrksIcon from '../../../components/PrksIcon.vue'
 import ParentOptionLabel from '../ParentOptionLabel.vue'
 import { ancestorPath, parentOptions, type ParentOption } from '../parent-options'
 import { fieldValue, setFieldValue } from '../dom'
+import { inCatalogue, useHeldChoice } from '../held-choice'
 import { useInlineCombobox } from './combobox'
 import { canonicalUncategorizedFolder, folderChoiceFor, FOLDER_NOT_PICKED } from './folder'
 import { alertMessage, loadList, runtime, type FolderRow } from './runtime'
@@ -40,7 +41,7 @@ function render(): void {
   // A committed label is not a filter. Keep Enter on the current destination
   // while letting the user browse alternatives without erasing the selection.
   const current = isCommitted() ? fieldValue('work-folder-id') : null
-  const query = current == null ? fieldValue('work-folder-search') : ''
+  const query = current == null || (current && !inCatalogue(all, current)) ? fieldValue('work-folder-search') : ''
   const options = parentOptions(catalogue, query, folderName, { limit: catalogue.length })
   const selected = options.findIndex(row => row.item.id === current)
   if (selected > 0) options.unshift(...options.splice(selected, 1))
@@ -49,7 +50,18 @@ function render(): void {
   combobox.shown()
 }
 
-const combobox = useInlineCombobox('work-folder-search', 'folder-results', { onOpen: render })
+const actionRow = ref<HTMLElement | null>(null)
+
+const held = useHeldChoice('work-folder-search', {
+  read: () => (isCommitted()
+    ? { id: fieldValue('work-folder-id'), label: fieldValue('work-folder-search'), isDefault: state.folderDefault.value, path: selectedPath.value }
+    : null),
+  restore: choice => choose(choice.id, choice.label, choice.isDefault, choice.path),
+  required: true,
+  within: focused => !!actionRow.value?.contains(focused),
+})
+
+const combobox = useInlineCombobox('work-folder-search', 'folder-results', { onOpen: render, onEscape: held.putBack })
 
 function choose(id: string, label: string, isDefault: boolean, path = ''): void {
   typedTitle.value = ''
@@ -63,17 +75,12 @@ function choose(id: string, label: string, isDefault: boolean, path = ''): void 
 function pick(row: ParentOption<FolderRow>): void {
   const id = row.item.id
   choose(id, row.name, !id, row.path)
+  held.picked()
   combobox.hide()
 }
 
-function onFocus(event: FocusEvent): void {
-  if (isCommitted() && event.target instanceof HTMLInputElement) {
-    try {
-      event.target.select()
-    } catch {
-      /* not selectable */
-    }
-  }
+function onFocus(): void {
+  held.onFocus()
   render()
 }
 
@@ -98,17 +105,12 @@ function validate(): void {
   state.errors.folder = FOLDER_NOT_PICKED()
 }
 
-const actionRow = ref<HTMLElement | null>(null)
-
 function onBlur(): void {
   const opening = state.currentOpening()
   combobox.onBlur()
-  // Let a row pick or the quick-create button commit first.
-  window.setTimeout(() => {
-    const row = actionRow.value
-    if (row && row.contains(document.activeElement)) return
+  held.onBlur(() => {
     if (state.isOpening(opening)) validate()
-  }, 250)
+  })
 }
 
 /** Shows `folderId`, or the default destination when it is empty. */
@@ -125,6 +127,8 @@ const creating = ref(false)
 
 async function quickCreate(): Promise<void> {
   if (creating.value || !canCreate.value) return
+  // The typed name is the choice now.
+  held.drop()
   const title = typedTitle.value
   // A keyboard press keeps focus on this action, which unmounts once the create settles.
   const fromAction = document.activeElement instanceof Element && !!document.activeElement.closest('.prks-file-create-folder')
@@ -156,6 +160,7 @@ async function quickCreate(): Promise<void> {
         return
       }
       choose(newId, title, false)
+      held.picked()
       combobox.hide()
     } finally {
       if (stillApplies()) {
@@ -178,6 +183,7 @@ async function quickCreate(): Promise<void> {
 
 /** Opening reset: a create from the last opening no longer holds the button. */
 function reset(): void {
+  held.drop()
   typedTitle.value = ''
   creating.value = false
   combobox.hideNow()
@@ -203,7 +209,7 @@ defineExpose({ applyFolder, isCommitted, reset, close: combobox.close })
           :aria-invalid="state.errors.folder ? 'true' : undefined"
           :data-prks-folder-default="state.folderDefault.value ? '1' : undefined"
           @focus="onFocus"
-          @click="!combobox.open.value && render()"
+          @click="!combobox.open.value && onFocus()"
           @input="onInput"
           @blur="onBlur"
         >
@@ -235,7 +241,7 @@ defineExpose({ applyFolder, isCommitted, reset, close: combobox.close })
           @mousedown.left.prevent="pick(row)"
         >
           <ParentOptionLabel :name="row.name" :path="row.path" icon="folder" />
-          <PrksIcon v-if="row.item.id === currentRow" name="check" size="nav" />
+          <PrksIcon v-if="row.item.id === currentRow" class="prks-current-option" name="check" size="nav" />
         </div>
       </div>
     </div>

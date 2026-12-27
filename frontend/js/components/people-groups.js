@@ -229,7 +229,7 @@ function prksBindGroupSearchComboboxElements(input, results, { hidden, excludedI
         for (const g of list) {
             if (excluded.has(String(g.id))) continue;
             const label = prksGroupRowLabel(g, list, byId);
-            if (!val || prksNameFilterKey(label).includes(val)) choices.push({ g, label });
+            if (!val || prksKeyHas(prksNameFilterKey(label), val)) choices.push({ g, label });
         }
         for (const { g, label } of prksSpelledFirst(choices, query, (choice) => choice.g.name || '').slice(0, 80)) {
             const div = document.createElement('div');

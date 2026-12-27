@@ -919,7 +919,7 @@ async function mountPlaylistAttachControls(work, ownerCtx) {
         if (!rows) return;
         const query = String(input.value || '');
         const key = prksNameFilterKey(query);
-        const matches = rows.filter((p) => prksNameFilterKey(p.title || '').includes(key));
+        const matches = rows.filter((p) => prksKeyHas(prksNameFilterKey(p.title || ''), key));
         const filtered = prksSpelledFirst(matches, query, (p) => p.title || '').slice(0, 40);
         results.innerHTML = '';
         if (filtered.length === 0) {
