@@ -576,6 +576,7 @@ export interface MessageParams {
   'createForms.playlist.hint': never
   'createForms.playlist.intro': never
   'createForms.playlist.noResults': never
+  'createForms.playlist.notPicked': never
   'createForms.playlist.save': never
   'createForms.playlist.searchPlaceholder': never
   'createForms.playlist.titlePlaceholder': never

@@ -44,6 +44,7 @@ function draft(overrides: Partial<NewFileDraft> = {}): NewFileDraft {
     videoChannel: '',
     videoPublished: '',
     playlistId: '',
+    playlistSearch: '',
     pdfSourceUrl: '',
     pdfPublished: '',
     thumbPage: '',
@@ -250,6 +251,10 @@ describe('validateDraft', () => {
 
   it('treats a blank People search as nothing typed', () => {
     expect(validateDraft(draft({ personSearch: '   ' }), rules)).toEqual([])
+    expect(validateDraft(draft({ playlistSearch: 'Lectures' }), rules)).toEqual([])
+    const video = { kind: 'video' as const, videoUrl: 'https://www.youtube.com/watch?v=abc', playlistSearch: 'Lectures' }
+    expect(validateDraft(draft(video), rules).map(([field]) => field)).toEqual(['playlist'])
+    expect(validateDraft(draft({ ...video, playlistId: 'PL1' }), rules)).toEqual([])
   })
 
   it('needs a YouTube URL for a video and ignores the PDF fields', () => {

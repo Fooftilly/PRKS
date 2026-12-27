@@ -153,7 +153,6 @@ class DesignSystemContractTests(unittest.TestCase):
         """A pressed, checked, current or matched item uses the shared quiet look (DESIGN.md, Selected / current state)."""
         allowed = {
             ".prks-role-credit-picker__check:has(.prks-role-credit-picker__enable-input:checked)::before",
-            '#folder-results .result-item[aria-current="true"] > :last-child',
             # Feedback while a file is dragged over it, not a selection.
             ".drop-zone.active",
         }

@@ -13,7 +13,7 @@ import { bindComboboxKeys, markComboboxRendered } from '../keyboard'
 export function useInlineCombobox(
   inputId: string,
   resultsId: string,
-  options: { onOpen: () => void; enterCreates?: boolean },
+  options: { onOpen: () => void; onEscape?: () => void; enterCreates?: boolean },
 ) {
   const panel = useComboboxPanel()
   let blurTimer: number | null = null
@@ -68,6 +68,7 @@ export function useInlineCombobox(
   function close(): boolean {
     if (!panel.open.value) return false
     cancelBlur()
+    options.onEscape?.()
     panel.hideNow()
     return true
   }
@@ -75,7 +76,7 @@ export function useInlineCombobox(
   onMounted(() => {
     bindComboboxKeys(inputId, resultsId, {
       onOpen: options.onOpen,
-      onEscape: () => panel.hideNow(),
+      onEscape: close,
       enterCreates: options.enterCreates,
     })
   })

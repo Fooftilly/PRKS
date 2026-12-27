@@ -19889,12 +19889,17 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         self.assertEqual(work["published_date"], "2020-02-01")
         self.assertEqual(len(work["roles"]), 1)
 
-    def test_folder_query_errors_on_leave_and_stale_folder_creates_nothing(self):
+    def test_a_folder_query_is_no_choice_and_stale_folder_creates_nothing(self):
         server, page, collector = self._start_app()
         self._open_new_file_ready(page)
         page.fill("#work-folder-search", "No Such Folder zz")
         page.locator("#work-title").click()
+        self._wait_work_modal_uncategorized(page)
+        self.assertFalse(page.locator("#work-folder-error").is_visible())
+        page.fill("#work-folder-search", "No Such Folder zz")
+        page.locator("#save-work-btn").focus()
         page.locator("#work-folder-error", has_text="Choose a folder from the list").wait_for()
+        self.assertEqual(page.locator("#work-folder-search").input_value(), "No Such Folder zz")
         page.locator("#work-folder-search").click()
         page.locator("#work-folder-search").fill("Uncategorized")
         page.locator("#folder-results .result-item", has_text="Uncategorized").first.click()
