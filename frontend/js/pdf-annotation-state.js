@@ -362,8 +362,10 @@
         // Every annotation save goes through the durable queue: without it
         // markup is read-only. Online, the saved annotations still load.
         const readOnly = typeof root.prksLibraryReadOnly === 'function' && root.prksLibraryReadOnly();
-        if (readOnly || !(await durableStoreWritable())) {
-            return { mode: 'preview', durable: false, reason: online ? 'online_read_only' : 'durable_unavailable' };
+        const storeWritable = await durableStoreWritable();
+        if (readOnly || !storeWritable) {
+            const offlineReason = storeWritable ? 'offline_read_only' : 'durable_unavailable';
+            return { mode: 'preview', durable: false, reason: online ? 'online_read_only' : offlineReason };
         }
         if (online) {
             if (!holdsAnnotationBase(runtime)) {

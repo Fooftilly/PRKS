@@ -2037,10 +2037,55 @@ async function testRole() {
     await runtime.wake();
     record('and the server gets it', sent.length === 2 && sent[1] === op.op_id && (await store.listOperations()).length === 0);
 
+    let changes = 0;
+    store.onHeldChanged(() => { changes += 1; });
+    const child = async () => {
+        const parent = await store.createFolder({ title: 'Parent' });
+        const parentId = parent.entity_id;
+        const inner = await store.createFolder({ title: 'Child', parent_id: parentId });
+        return [parent, inner];
+    };
+    const queued = async (id) => (await store.listOperations()).find((r) => r.op_id === id);
+    let [parent, inner] = await child();
+    record('the child folder waits for its parent', inner.depends_on.join() === parent.op_id);
+    await store.holdForRole();
+    await store.discardRestored(parent.op_id);
+    record('each move and discard is announced', changes === 2, String(changes));
+    await store.resumeHeld();
+    record('a change whose held prerequisite was discarded returns as a conflict',
+        (await queued(inner.op_id)).status === 'conflict' &&
+        (await queued(inner.op_id)).server_result.code === 'DEPENDENCY_FAILED');
+    await store.resolveConflict(inner.op_id, false);
+
+    [parent, inner] = await child();
+    await store.updateOperationSyncState(parent.op_id, { status: 'syncing' });
+    await store.holdForRole();
+    await store.updateOperationSyncState(parent.op_id, { status: 'acknowledged' });
+    await store.deleteAcknowledgedOperation(parent.op_id);
+    await store.resumeHeld();
+    record('a held change does not wait for a prerequisite the server already took',
+        (await queued(inner.op_id)).status === 'pending' && !(await queued(inner.op_id)).depends_on.length);
+    await store.holdForRole();
+    await store.discardRestored(inner.op_id);
+
+    [parent, inner] = await child();
+    await store.updateOperationSyncState(parent.op_id, { status: 'syncing' });
+    await store.holdForRole();
+    record('a refused prerequisite marks a held dependent',
+        (await store.markDependentsFailed(parent.op_id)).join() === inner.op_id &&
+        (await store.listRestored())[0].status === 'conflict' && (await store.listRestored())[0].held_for === 'role');
+    await store.updateOperationSyncState(parent.op_id, { status: 'acknowledged' });
+    await store.deleteAcknowledgedOperation(parent.op_id);
+    await store.discardRestored(inner.op_id);
+
     await note('Before a restore');
     await store.holdForRole();
     record('a held change of an older epoch joins the restored ones', (await store.advanceEpoch('2')) === 1
         && (await store.listRestored()).every((r) => !r.held_for && r.superseded_by_epoch === '2'));
+    session.pageEpoch = () => '2';
+    record('an open from before the restore is not listed', (await store.listOpenedHere()).length === 0);
+    await store.keepOpenedHere('W-3', '2026-11-02T00:00:00.000Z', null);
+    record('an open after it is', (await store.listOpenedHere()).map((r) => r.entity_id).join() === 'W-3');
     runtime.stop();
 }
 

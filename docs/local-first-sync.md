@@ -200,10 +200,13 @@ The coordinator names no family: adding one is a registration.
   (`read_only`), and the runtime sends nothing: `holdForRole()` moves the
   waiting operations to the store `restored` with `held_for: 'role'`. They
   return to the queue under their own ids only when the user asks
-  (`resumeHeld()`). A newer Library epoch turns a held operation into one
+  (`resumeHeld()`). A dependency that is in neither store by then has
+  succeeded, so it is dropped: a refused or discarded prerequisite marks its
+  dependents `DEPENDENCY_FAILED` in both stores. A newer Library epoch turns a held operation into one
   kept for review after a restore. An open that waits is dropped. A Reader's
   own opens never enter the queue: the store keeps the last 30 on the device
-  (`keepOpenedHere()`) and Recent adds them to the server's list.
+  (`keepOpenedHere()`) and Recent adds those of its Library epoch to the
+  server's list.
 - **Library epoch** (#629, §10.4 and §11.4 of `postgresql-architecture.md`).
   The page acts under the epoch its session named when it loaded
   (`prksBrowserScope.pageEpoch()`, recorded with the scope for an offline

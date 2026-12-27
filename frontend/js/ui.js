@@ -3908,7 +3908,6 @@ if (typeof prksOfflineRuntimeSubscribe === 'function') {
         prksForEachLiveTabContext(function (ctx) {
             const editor = ctx && ctx.getResource ? ctx.getResource('privateNotesEditor') : null;
             if (!editor || !editor.textarea) return;
-            editor.textarea.readOnly = false;
             if (editor.dirty) void prksEnqueuePrivateNotesSave(editor);
         });
     });
@@ -5528,6 +5527,7 @@ function renderFolderDetailsPanel(folder) {
     if (!folder) return `<p class="meta-row">${escapeHtml(prksI18n.t('folders.panel.notFound'))}</p>`;
     const desc = (folder.description || '').trim() || prksI18n.t('folders.panel.noDescription');
     const parentEditing =
+        !(typeof prksLibraryReadOnly === 'function' && prksLibraryReadOnly()) &&
         window.__prksFolderParentEdit &&
         typeof window.__prksFolderParentEdit === 'object' &&
         window.__prksFolderParentEdit[String(folder.id)] === true;

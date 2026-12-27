@@ -199,11 +199,16 @@
                 if (!event || permanentlyHeld()) return;
                 if (event.acknowledged && event.op) emit({ relayed: event });
                 else if (event.conflicted) emit(event.op ? { refused: event.op } : {});
+                else if (event.heldChanged) emit({ heldChanged: true });
             });
             if (typeof store.onConflictsChanged === 'function') {
                 stopConflictRelay = store.onConflictsChanged(() => relay.post({ conflicted: true }));
             }
         }
+        const stopHeldRelay = typeof store.onHeldChanged === 'function' ? store.onHeldChanged(() => {
+            emit({ heldChanged: true });
+            if (relay) relay.post({ heldChanged: true });
+        }) : null;
         // Another account signed in here, or this one signed out: nothing
         // more is sent from this page.
         if (deps.session && typeof deps.session.subscribe === 'function') {
@@ -732,7 +737,7 @@
         }
         return { wake, settled, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
             store, resolveConflict, changed() { emit(); void wake(); },
-            stop() { stopped = true; clearTimeout(timer); clearTimeout(leaseTimer); if (stopConflictRelay) stopConflictRelay(); },
+            stop() { stopped = true; clearTimeout(timer); clearTimeout(leaseTimer); if (stopConflictRelay) stopConflictRelay(); if (stopHeldRelay) stopHeldRelay(); },
             discarded: () => discarded.slice(), held: () => held };
     }
     /* Reachability is OBSERVED, never assumed. The offline runtime starts in a

@@ -2886,6 +2886,7 @@ async function prksMountPdfViewer(ctx, work, runtime, targetNode, initialPage, m
         runtime.annotationMutationReason === 'online_awaiting_base' ||
         runtime.annotationMutationReason === 'online_awaiting_bridge' ||
         runtime.annotationMutationReason === 'online_read_only' ||
+        runtime.annotationMutationReason === 'offline_read_only' ||
         runtime.annotationMutationReason === 'offline_awaiting_base' ||
         runtime.annotationMutationReason === 'offline_awaiting_bridge';
     if (needsPersistenceSetup) {
@@ -3016,6 +3017,7 @@ function prksReconcilePdfMutationMode(ctx, runtime) {
         runtime.annotationMutationReason === 'online_awaiting_base' ||
         runtime.annotationMutationReason === 'online_awaiting_bridge' ||
         runtime.annotationMutationReason === 'online_read_only' ||
+        runtime.annotationMutationReason === 'offline_read_only' ||
         runtime.annotationMutationReason === 'offline_awaiting_base' ||
         runtime.annotationMutationReason === 'offline_awaiting_bridge';
     if (runtime.mode === desired) {

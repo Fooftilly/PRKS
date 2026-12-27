@@ -1132,6 +1132,8 @@ export interface MessageParams {
   'libraryRole.pdfReadOnly': never
   'libraryRole.reader': never
   'libraryRole.readerDetail': never
+  'libraryRole.unsaved.message': never
+  'libraryRole.unsaved.title': never
   'localSave.argument.cycle': never
   'localSave.argument.deleted': never
   'localSave.argument.failed.create': never

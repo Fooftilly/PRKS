@@ -12,7 +12,7 @@ type Listener = (event: Record<string, unknown>) => void
 function page(initial: 'editor' | 'reader', kept: unknown[] = []) {
   const state = { role: initial, kept, scope: null as Listener | null, sync: null as Listener | null }
   const render = vi.fn(async () => undefined)
-  const pane = { lastResolvedRoute: { canonicalHash: '#/works/W-1' }, getResource: () => null }
+  const pane = { tabId: 'T-1', endEdits: vi.fn(), lastResolvedRoute: { canonicalHash: '#/works/W-1' }, getResource: () => null }
   const openModal = vi.fn()
   const store = {
     listRestored: vi.fn(async () => state.kept),
@@ -34,6 +34,7 @@ function page(initial: 'editor' | 'reader', kept: unknown[] = []) {
     prksChangeText: () => 'Mine',
     prksConfirmDestructive: vi.fn(async () => true),
     prksWorkPrivateNoteConflictDiscarded: vi.fn(),
+    prksAlertMessage: vi.fn(),
     openModal,
     closeModals: vi.fn(),
   })
@@ -43,7 +44,7 @@ function page(initial: 'editor' | 'reader', kept: unknown[] = []) {
     state.scope?.({ type: 'role', role, previous })
     await flushPromises()
   }
-  return { state, store, wake, changed, render, openModal, become }
+  return { state, store, wake, changed, render, openModal, pane, become }
 }
 
 describe('the role of the account', () => {
@@ -80,12 +81,58 @@ describe('the role of the account', () => {
     await flushPromises()
     expect(at.render).not.toHaveBeenCalled()
     const order: string[] = []
-    at.wake.mockImplementation(async () => { at.state.kept = [NOTE]; order.push('wake') })
+    at.wake.mockImplementation(async () => {
+      at.state.kept = [NOTE]
+      order.push('wake')
+      at.state.sync?.({ heldChanged: true })
+      await vi.waitFor(() => { expect(role.heldChanges.value).toEqual([NOTE]) })
+    })
     vi.mocked(window.prksWorkPrivateNoteConflictDiscarded!).mockImplementation(() => { order.push('note') })
     at.render.mockImplementation(async () => { order.push('render') })
     await at.become('reader')
-    expect(order).toEqual(['wake', 'note', 'render'])
+    await vi.waitFor(() => { expect(order).toEqual(['wake', 'note', 'render']) })
     expect(role.readOnly.value).toBe(true)
+  })
+
+  it('closes the open forms of a pane without typed text', async () => {
+    const at = page('editor')
+    role.registerLibraryRole(window)
+    await flushPromises()
+    await at.become('reader')
+    expect(at.pane.endEdits).toHaveBeenCalledOnce()
+    expect(at.pane.endEdits.mock.invocationCallOrder[0]!).toBeLessThan(at.render.mock.invocationCallOrder[0]!)
+    expect(window.prksAlertMessage).not.toHaveBeenCalled()
+    await at.become('editor')
+    expect(at.pane.endEdits).toHaveBeenCalledOnce()
+  })
+
+  it('leaves a pane with typed text as it is and says that the text cannot be saved', async () => {
+    const at = page('editor')
+    const { pageLeaveGuard } = await import('../../lifecycle/page-leave-guard')
+    let typed = true
+    pageLeaveGuard().hold('work-metadata:T-1', () => typed)
+    pageLeaveGuard().hold('work-metadata:T-11', () => true)
+    role.registerLibraryRole(window)
+    await flushPromises()
+    await at.become('reader')
+    expect(at.pane.endEdits).not.toHaveBeenCalled()
+    expect(at.render).not.toHaveBeenCalled()
+    expect(window.prksAlertMessage).toHaveBeenCalledOnce()
+    typed = false
+    await at.become('editor')
+    await at.become('reader')
+    expect(at.pane.endEdits).toHaveBeenCalledOnce()
+    expect(window.prksAlertMessage).toHaveBeenCalledOnce()
+  })
+
+  it('reads the held changes again when another page or Diagnostics changed them', async () => {
+    const at = page('reader', [NOTE])
+    role.registerLibraryRole(window)
+    await flushPromises()
+    at.state.kept = []
+    at.state.sync?.({ heldChanged: true })
+    await flushPromises()
+    expect(role.heldChanges.value).toEqual([])
   })
 
   it('follows a store it cannot read without a held change', async () => {
@@ -106,7 +153,7 @@ describe('the role of the account', () => {
     mounted.push(wrapper)
     expect(wrapper.text()).toContain('Reader')
     const open = wrapper.get('[data-prks-role="held-changes-open"]')
-    expect(open.text()).toBe('1 change not sent')
+    expect(open.text()).toBe('1 change on hold')
     await open.trigger('click')
     expect(at.openModal).toHaveBeenCalledWith(role.HELD_CHANGES_DIALOG_ID, { returnFocus: open.element })
   })

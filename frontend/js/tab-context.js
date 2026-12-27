@@ -466,6 +466,11 @@
             }
         }
 
+        /** Closes every open edit form at the pane's next render. */
+        ctx.endEdits = function () {
+            resetEditUi(ctx.ui);
+        };
+
         ctx.beginRoute = function (route) {
             if (ctx.destroyed) return ctx.generation;
             teardownRuntime();

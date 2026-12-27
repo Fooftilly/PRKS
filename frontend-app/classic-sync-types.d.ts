@@ -98,6 +98,7 @@ interface PrksSyncStore {
     beforeDiscard?: (row: PrksSyncOperation) => void,
   ): Promise<unknown>
   onConflictsChanged?(fn: () => void): () => void
+  onHeldChanged?(fn: () => void): () => void
 }
 
 /** The page's local store, as sync-runtime.js publishes it. */
@@ -167,6 +168,7 @@ interface PrksSyncRelayEvent {
   readonly operation?: string
   readonly op?: PrksSyncOperation
   readonly conflicted?: boolean
+  readonly heldChanged?: boolean
 }
 
 interface PrksSyncRelay {
@@ -183,6 +185,8 @@ interface PrksSyncEvent extends PrksSyncRelayEvent {
   readonly restored?: number
   /** The number of changes that left the queue because the account is a Reader. */
   readonly roleHeld?: number
+  /** The changes kept outside the queue are others now. */
+  readonly heldChanged?: boolean
 }
 
 /** The part of a fetch Response the runtime reads. */

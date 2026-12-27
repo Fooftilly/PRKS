@@ -152,7 +152,7 @@ A Saved View is not a snapshot of matching work IDs. If files, tags, authors, pu
 
 The Library owner gives each member a role in Settings > Members. A Reader can open, search and cite everything, and cannot change the Library. PRKS shows **Reader** at the top of the window and leaves out the controls that would change something. Research Notes open in preview. Files that a Reader opens are listed in **Recent** on that device only.
 
-If your role changes to Reader while a change still waits to be sent, PRKS does not send it. The button **changes not sent** at the top lists what waits; copy the text that you want to keep, or discard it. If you can edit again later, PRKS asks before it sends these changes. Text that you typed in Research Notes and that was not saved stays on the page with **Copy text**.
+If your role changes to Reader while a change still waits to be sent, PRKS does not send it. The button **changes on hold** at the top lists what waits; copy the text that you want to keep, or discard it. If you can edit again later, PRKS asks before it sends these changes. Text that you typed in Research Notes and that was not saved stays on the page with **Copy text**. A form in which you typed stays open too, so that you can copy the text.
 
 ## Account
 

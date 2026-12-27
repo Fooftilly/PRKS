@@ -1485,17 +1485,21 @@ _EDITING = """() => {
 }"""
 
 
+def _set_role(server, role):
+    library = server.library
+    assert library is not None
+    with psycopg.connect(library.fixture_conninfo, autocommit=True) as conn:
+        conn.execute(
+            "UPDATE prks.library_memberships SET role = %s WHERE library_id = %s AND user_id = %s",
+            (role, library.library_id, library.accounts[READER]),
+        )
+
+
 class ReaderRoleTests(_AccountPages):
     """#2293: a Reader sees no control the server refuses, and loses no text when the role changes."""
 
     def set_role(self, role):
-        library = self.server.library
-        assert library is not None
-        with psycopg.connect(library.fixture_conninfo, autocommit=True) as conn:
-            conn.execute(
-                "UPDATE prks.library_memberships SET role = %s WHERE library_id = %s AND user_id = %s",
-                (role, library.library_id, library.accounts[READER]),
-            )
+        _set_role(self.server, role)
 
     def open_as(self, role, route="#/folders"):
         self.set_role(role)
@@ -1664,6 +1668,29 @@ class ReaderRoleTests(_AccountPages):
                        message="the unsaved text was not copied")
         self.assertEqual(page.evaluate(_OPS), [])
 
+    def test_an_open_form_closes_for_a_new_reader_and_typed_text_stays(self):
+        page = self.open_as("editor", route="#/works/%s" % self.work_id)
+        edit = page.locator("[data-prks-action='work-details-mode']").first
+        title = page.locator("#meta-title")
+        edit.click()
+        title.wait_for()
+        self.set_role("reader")
+        self.wait_role(page, "reader")
+        title.wait_for(state="detached")
+
+        drawn = page.evaluate("() => prksGetFocusedTabContext().generation")
+        self.set_role("editor")
+        self.wait_role(page, "editor")
+        page.wait_for_function(
+            "(n) => { const ctx = prksGetFocusedTabContext(); return ctx.generation > n && !!ctx.getEntity('work'); }", arg=drawn)
+        edit.click()
+        title.fill("Typed by a former Editor")
+        self.set_role("reader")
+        self.wait_role(page, "reader")
+        page.get_by_text("The text you typed on the open page cannot be saved").wait_for()
+        page.keyboard.press("Escape")
+        self.assertEqual(title.input_value(), "Typed by a former Editor")
+        self.assertFalse(page.locator("#save-work-metadata-btn").is_visible())
 
 
 class BrowserScopePdfCacheTests(unittest.TestCase):
@@ -1783,6 +1810,27 @@ class BrowserScopePdfCacheTests(unittest.TestCase):
             }""",
             [name, self.pdf_path, body],
         )
+
+    def test_an_offline_reader_still_loads_the_saved_annotations(self):
+        _set_role(self.server, "reader")
+        self.sign_in(READER)
+        page = self.open_controlled_page()
+        loaded = """(reason) => {
+            const ctx = prksGetFocusedTabContext();
+            const pdf = ctx && ctx.getResource('pdf');
+            return !!pdf && !!pdf.viewer && pdf.annotationBaseReady === true && pdf.annotationMutationReason === reason;
+        }"""
+        route = "#/works/%s" % self.server.ids["work_a"]
+        page.evaluate("h => { prksNavigate(h); }", route)
+        page.wait_for_function(loaded, arg="online_read_only")
+        wait_for_async(
+            page, "async (path) => !!(await (await caches.open(await prksBrowserScope.dbName('pdf'))).match(path))",
+            arg=self.pdf_path, message="the PDF was never cached")
+        page.evaluate("() => { prksNavigate('#/folders'); }")
+        page.locator("[data-prks-folder-library-view]").wait_for()
+        self.context.set_offline(True)
+        page.evaluate("h => { prksNavigate(h); }", route)
+        page.wait_for_function(loaded, arg="offline_read_only")
 
     def test_an_unbound_tab_is_never_served_the_last_confirmed_accounts_pdf(self):
         self.sign_in(READER)
