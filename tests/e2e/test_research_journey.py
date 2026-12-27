@@ -734,6 +734,21 @@ class ResearchNoteReadingTests(_JourneyPage):
         self.assertEqual(page.locator(".work-print").count(), 0)
         self.assertTrue(page.locator(".CodeMirror").is_visible())
 
+    def test_paper_gets_only_the_focused_one_of_three_panes(self):
+        server, page, _context = self.start()
+        page.set_viewport_size({"width": 1700, "height": 900})
+        page.evaluate("id => { prksNavigate('#/works/' + id); }", server.ids["work_a"])
+        page.wait_for_selector(".CodeMirror")
+        for number, target in enumerate(("#/people/" + server.ids["person"], "#/folders/" + server.ids["folder"]), 1):
+            page.evaluate("h => { prksNavigate(h, { target: 'tile' }); }", target)
+            page.wait_for_function("n => document.querySelectorAll('.prks-workspace-canvas .prks-tile').length === n",
+                                   arg=number + 1)
+        page.locator(".prks-tile--focused h1, .prks-tile--focused h2", has_text=FOLDER_TITLE).first.wait_for()
+        _sheets, text, _corner = self.printed(page)
+        self.assertTrue(text.startswith(FOLDER_TITLE), text[:80])
+        self.assertNotIn(server.ids["work_a_title"], text)
+        self.assertNotIn("About", text)
+
     def test_the_look_of_the_preview_applies_at_once_and_stays_on_the_device(self):
         server, page, _context = self.start()
         self.open_work(page, server.ids["work_a"])

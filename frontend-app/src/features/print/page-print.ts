@@ -29,6 +29,12 @@ export function printedSourceLine(record: PrksWorkCardWork): string {
   ].filter(Boolean).join(' · ')
 }
 
+/** The record as the page shows it: with the changes that still wait to be sent. */
+function shownWork(work: Record<string, unknown>): PrksWorkCardWork {
+  const synced = window.prksEffectiveWorkSync?.(work) ?? work
+  return window.prksEffectiveWorkDetailRoles?.(synced) ?? synced
+}
+
 function notesHtml(page: PrintedPage): string {
   const notes = page.getResource?.('workNotes') as { editor?: NotesEditor } | null | undefined
   const markdown = notes?.editor?.value().trim()
@@ -77,9 +83,9 @@ export function registerPagePrint(host: Window): void {
     dataset.prksPrint = 'page'
     theme = dataset.theme
     dataset.theme = 'light'
-    const work = page.root.querySelector('.work-detail') ? page.getEntity?.('work') as PrksWorkCardWork | null : null
+    const work = page.root.querySelector('.work-detail') ? page.getEntity?.('work') as Record<string, unknown> | null : null
     if (!work) return
-    printed = printedWork(page, work)
+    printed = printedWork(page, shownWork(work))
     page.root.append(printed)
   })
   host.addEventListener('afterprint', clear)

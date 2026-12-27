@@ -64,6 +64,15 @@ describe('registerPagePrint', () => {
     expect(printing()).toBeUndefined()
   })
 
+  it('prints the title and the people that still wait to be sent', () => {
+    vi.stubGlobal('prksEffectiveWorkSync', (work: object) => ({ ...work, title: 'A title saved offline' }))
+    vi.stubGlobal('prksEffectiveWorkDetailRoles', (work: object) => ({ ...work, roles: [] }))
+    root.innerHTML = '<div class="work-detail"></div>'
+    window.dispatchEvent(new Event('beforeprint'))
+    expect(root.querySelector('.work-print h1')?.textContent).toBe('A title saved offline')
+    expect(root.querySelector('.work-print')?.textContent).not.toContain('Chalmers')
+  })
+
   it('does not promise notes that a Work does not have', () => {
     root.innerHTML = '<div class="work-detail"></div>'
     notes = ' \n'

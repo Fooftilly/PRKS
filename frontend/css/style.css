@@ -18173,7 +18173,8 @@ body.prks-bulk-selection-active #main-content {
         body > :not(#app-container),
         #app-container > :not(#main-content),
         #main-content > :not(#page-content),
-        .prks-workspace-canvas > :not(.prks-tile--focused),
+        .prks-workspace-canvas > :not(.prks-tile--focused, :has(.prks-tile--focused)),
+        .prks-workspace-split > :not(.prks-tile--focused, :has(.prks-tile--focused)),
         .prks-tab-root:has(> .work-print) > :not(.work-print)
     ),
     :root[data-prks-print] #page-content :is(
@@ -18184,8 +18185,8 @@ body.prks-bulk-selection-active #main-content {
     }
 
     :root[data-prks-print] :is(
-        body, #app-container, #main-content, #page-content, .prks-workspace-canvas, .prks-tile, .prks-tab-root,
-        .prks-folder-detail
+        body, #app-container, #main-content, #page-content, .prks-workspace-canvas, .prks-workspace-split, .prks-tile,
+        .prks-tab-root, .prks-folder-detail
     ),
     :root[data-prks-print] {
         display: block !important;

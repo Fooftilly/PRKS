@@ -724,7 +724,7 @@ interface PrksClassicGlobals {
     diagnostics?: () => import('./src/lifecycle/editor-recovery/diagnostics').RecoveryDiagnostics | null
     runtime?: () => import('./src/lifecycle/editor-recovery/runtime').EditorRecoveryRuntime | null
   }
-  prksEffectiveWorkDetailRoles?: unknown
+  prksEffectiveWorkDetailRoles?: (work: Record<string, unknown>) => Record<string, unknown>
   /** The Work with the metadata edits this device still has to send. */
   prksEffectiveWorkSync?: (work: Record<string, unknown>) => Record<string, unknown>
   prksEffectiveWorkSource?: unknown
