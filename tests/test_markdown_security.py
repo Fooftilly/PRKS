@@ -63,7 +63,6 @@ class MarkdownSecurityStructuralTests(unittest.TestCase):
         works = _read(_WORKS)
         self.assertIn("window.prksSanitizeMarkdownPreviewHtml = function", sanitize)
         self.assertNotIn("function prksSanitizeMarkdownPreviewHtml", works)
-        self.assertIn("return prksSanitizeMarkdownPreviewHtml(easyMDE.markdown(t));", works)
         self.assertIn("prksReplaceResearchRefs", works)
         self.assertNotIn(_BLACKLIST_SELECTOR, works)
         self.assertNotIn(_BLACKLIST_SELECTOR, sanitize)

@@ -172,6 +172,15 @@ const normalPreview = workApi.prksRenderResearchNotesLinks(
     'A normal [[Hamlet]] reference.', { concepts: [] }, works('hamlet', 'W-HAMLET'));
 record('ordinary Work wiki markers still resolve', normalPreview.includes('#/works/W-HAMLET'));
 
+global.EasyMDE = function () {};
+global.EasyMDE.prototype.markdown = (text) => '<p>' + text + '</p>';
+const sanitized = [];
+global.prksSanitizeMarkdownPreviewHtml = (html) => { sanitized.push(html); return 'clean'; };
+const noteCtx = { getEntity: () => null, getResource: () => null };
+const noteHtml = workApi.prksResearchNotesHtml(noteCtx, { id: 'W-1', text_content: '<img src=x onerror=alert(1)>' });
+record('the HTML of a note is the answer of the sanitizer', noteHtml === 'clean' &&
+    sanitized.length === 1 && sanitized[0] === '<p><img src=x onerror=alert(1)></p>');
+
 rows.forEach(function (r) {
     console.log((r.ok ? 'PASS  ' : 'FAIL  ') + r.name + (r.detail ? ' ' + r.detail : ''));
 });

@@ -2905,6 +2905,7 @@ if (typeof module !== 'undefined' && module.exports) {
         prksFilterWorksForWikiHint,
         prksFormatConceptMarkup,
         prksRenderResearchNotesLinks,
+        prksResearchNotesHtml,
         prksGetConceptLinkAutocompleteContext,
         prksConceptLinkCompletionPick,
         prksConceptPickerOptions,
