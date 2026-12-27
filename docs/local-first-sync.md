@@ -199,9 +199,10 @@ The coordinator names no family: adding one is a registration.
   again after any 403. For a Reader the store refuses every new intent
   (`read_only`), and the runtime sends nothing: `holdForRole()` moves the
   waiting operations to the store `restored` with `held_for: 'role'`. They
-  return to the queue under their own ids only when the user asks
-  (`resumeHeld()`). A dependency that is in neither store by then has
-  succeeded, so it is dropped: a refused or discarded prerequisite marks its
+  return to the queue unaltered only when the user asks (`resumeHeld()`), so
+  an operation that was already sent matches the envelope the server knows. An
+  acknowledged prerequisite stays in the queue while a held operation names it.
+  A refused or discarded prerequisite marks its
   dependents `DEPENDENCY_FAILED` in both stores. A newer Library epoch turns a held operation into one
   kept for review after a restore. An open that waits is dropped. A Reader's
   own opens never enter the queue: the store keeps the last 30 on the device

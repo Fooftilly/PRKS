@@ -2061,12 +2061,16 @@ async function testRole() {
     await store.updateOperationSyncState(parent.op_id, { status: 'syncing' });
     await store.holdForRole();
     await store.updateOperationSyncState(parent.op_id, { status: 'acknowledged' });
-    await store.deleteAcknowledgedOperation(parent.op_id);
+    record('an acknowledged prerequisite stays while a held change names it',
+        (await store.deleteAcknowledgedOperation(parent.op_id)) === false && !!(await queued(parent.op_id)));
     await store.resumeHeld();
-    record('a held change does not wait for a prerequisite the server already took',
-        (await queued(inner.op_id)).status === 'pending' && !(await queued(inner.op_id)).depends_on.length);
+    record('the held change returns with its envelope unaltered',
+        (await queued(inner.op_id)).status === 'pending' &&
+        (await queued(inner.op_id)).depends_on.join() === parent.op_id);
     await store.holdForRole();
     await store.discardRestored(inner.op_id);
+    record('without the held change the prerequisite goes',
+        (await store.deleteAcknowledgedOperation(parent.op_id)) === true);
 
     [parent, inner] = await child();
     await store.updateOperationSyncState(parent.op_id, { status: 'syncing' });

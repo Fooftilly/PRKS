@@ -2341,24 +2341,19 @@
 
         /**
          * The user asked to send the changes held for the role. They return
-         * to the queue under their own ids and in their own order. A
-         * prerequisite that is on neither side any more has succeeded: a
-         * refused or discarded one marked its dependents as failed.
+         * to the queue as they were and in their own order: a change that
+         * was sent before must be sent again unaltered.
          * Resolves the number of changes that returned.
          * @returns {Promise<number>}
          */
         function resumeHeld() {
             return runIntent(async (request, setResult) => {
                 const rows = await request(STORE_RESTORED, s => s.getAll());
-                const known = new Set((await queuedAndHeldIn(request)).map(row => row && row.op_id));
                 let sent = 0;
                 for (const row of (Array.isArray(rows) ? rows : [])) {
                     if (!row || row.held_for !== HELD_FOR_ROLE) continue;
                     const { held_for: _reason, held_at: _at, ...change } = row;
-                    await request(STORE_OPERATIONS, s => s.put(Object.assign(change, {
-                        last_error: null,
-                        depends_on: (change.depends_on || []).filter(/** @param {string} dep */ dep => known.has(dep)),
-                    })));
+                    await request(STORE_OPERATIONS, s => s.put(Object.assign(change, { last_error: null })));
                     await request(STORE_RESTORED, s => s.delete(row.op_id));
                     if (change.operation === 'CREATE_WORK' && change.status !== STATUS_CONFLICT) {
                         await putWorkLifecycleIn(request, change.entity_id, WORK_LIFECYCLE_CREATE, change.op_id);
@@ -8194,12 +8189,19 @@
         /**
          * Removes an operation the server has acknowledged. Refuses anything
          * else: dropping a pending or conflicted operation would silently
-         * discard the user's change.
+         * discard the user's change. Resolves false while a held change
+         * depends on it: that change must find it when it returns.
          * @param {string} opId
          * @returns {Promise<boolean>}
          */
         function deleteAcknowledgedOperation(opId) {
-            return runTransaction([STORE_OPERATIONS, STORE_METADATA], 'readwrite', function (request, setResult) {
+            return runTransaction([STORE_OPERATIONS, STORE_METADATA, STORE_RESTORED], 'readwrite', async function (request, setResult) {
+                const waiting = await request(STORE_RESTORED, s => s.getAll());
+                if ((Array.isArray(waiting) ? waiting : []).some(row => row && row.held_for === HELD_FOR_ROLE &&
+                    Array.isArray(row.depends_on) && row.depends_on.indexOf(String(opId)) !== -1)) {
+                    setResult(false);
+                    return undefined;
+                }
                 return request(STORE_OPERATIONS, function (store) {
                     return store.get(String(opId));
                 }).then(function (row) {
