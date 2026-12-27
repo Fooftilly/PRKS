@@ -117,3 +117,10 @@ it('checks when the note is used after a pause, not while text is typed', async 
   await settle()
   expect(request).toHaveBeenCalledTimes(2)
 })
+
+it('waits a full interval before the first slow check of a Work that just opened', async () => {
+  await vi.advanceTimersByTimeAsync(30_000)
+  expect(request).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(request).toHaveBeenCalledTimes(1)
+})

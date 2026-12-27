@@ -118,7 +118,12 @@ export function watchNotesFreshness(target: Window): NotesFreshness {
   root.addEventListener('focus', onLook)
   doc.addEventListener('visibilitychange', onLook)
   for (const name of use) doc.addEventListener(name, onUse, true)
-  const timer = root.setInterval(() => checkOpen(POLL_MS), TICK_MS)
+  const timer = root.setInterval(() => checkOpen(POLL_MS, (ctx) => {
+    if (checkedAt.has(ctx)) return true
+    // The Work was read when it opened, so its first check can wait.
+    checkedAt.set(ctx, Date.now())
+    return false
+  }), TICK_MS)
   const stopOnline = root.prksOfflineRuntimeSubscribe?.((state) => {
     if (state === 'online') onLook()
   })
