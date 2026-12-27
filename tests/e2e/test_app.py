@@ -4889,7 +4889,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
             """() => {
               const cm = document.querySelector('.CodeMirror').CodeMirror;
               const words = 'wrapped research note text '.repeat(14);
-              cm.setValue(Array.from({ length: 8 }, (_, i) => 'Paragraph ' + (i + 1) + ' ' + words).join('\\n\\n'));
+              cm.setValue(Array.from({ length: 7 }, (_, i) => 'Paragraph ' + (i + 1) + ' ' + words).join('\\n\\n'));
             }"""
         )
         page.locator(".work-notes-editor-wrap .editor-toolbar .preview").click()
@@ -5059,7 +5059,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
             """() => {
               const cm = document.querySelector('.CodeMirror').CodeMirror;
               const words = 'wrapped research note text '.repeat(14);
-              cm.setValue(Array.from({ length: 8 }, (_, i) => 'Paragraph ' + (i + 1) + ' ' + words).join('\\n\\n'));
+              cm.setValue(Array.from({ length: 7 }, (_, i) => 'Paragraph ' + (i + 1) + ' ' + words).join('\\n\\n'));
             }"""
         )
         button = page.locator(".work-notes-editor-wrap .editor-toolbar .preview")
