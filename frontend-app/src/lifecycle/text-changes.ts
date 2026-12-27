@@ -10,7 +10,9 @@ const MAX_LINE_PAIRS = 4_000_000
 
 /** Lines with their break, so that joining them gives the text back. */
 function linesOf(text: string): string[] {
-  return text.match(/[^\n]*\n|[^\n]+$/g) ?? []
+  const lines = text.split('\n')
+  const rest = lines.pop() ?? ''
+  return [...lines.map((line) => line + '\n'), ...(rest ? [rest] : [])]
 }
 
 /** The part that differs between two texts, without what they share at both ends. */
@@ -85,4 +87,13 @@ export function textChanges(old: string, next: string): TextChange[] {
   }
   add(a.slice(fromI), b.slice(fromJ))
   return changes.reverse()
+}
+
+/** Where a place in the old text is after the changes. A place in replaced text goes to its end. */
+export function placeAfter(changes: readonly TextChange[], place: number): number {
+  let moved = place
+  for (const { from, to, text } of changes) {
+    if (from <= place) moved += text.length - (Math.min(to, place) - from)
+  }
+  return moved
 }

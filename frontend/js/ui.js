@@ -2947,7 +2947,10 @@ function prksTakeNewerReminders(ctx, workId, base) {
             prksRepaintCleanPrivateNotes(family, ctx, workId);
             if (field.value === before) return;
             // Safari moves the focus to a field whose selection is set.
-            if (document.activeElement === field) field.setSelectionRange(start, end);
+            if (document.activeElement === field) {
+                const changes = window.prksNoteSave.textChanges(before, field.value);
+                field.setSelectionRange(window.prksNoteSave.placeAfter(changes, start), window.prksNoteSave.placeAfter(changes, end));
+            }
             field.scrollTop = top;
             prksPrivateNotesSetStatus(live, 'notes.reminders.updated');
             ctx.setTimer('remindersUpdatedStatus', setTimeout(function () {

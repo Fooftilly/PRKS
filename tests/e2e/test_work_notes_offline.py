@@ -657,6 +657,16 @@ class NewestNoteTests(_WorkNotesPage, unittest.TestCase):
                                arg=[self.REMINDERS, 'Return the book.'])
         page.locator('.prks-private-notes-status', has_text='Updated').wait_for()
 
+        # The caret stays beside the same word.
+        place = "s => { const f = document.querySelector(s); return f.value.slice(f.selectionStart); }"
+        page.evaluate("s => { const f = document.querySelector(s); f.focus(); f.setSelectionRange(7, 7); }", self.REMINDERS)
+        self.assertEqual(page.evaluate(place, self.REMINDERS), 'the book.')
+        self.other_device_writes_reminder(server, work, 'Call Ana.\nReturn the book.')
+        self.look(page)
+        page.wait_for_function("([s, t]) => document.querySelector(s).value === t",
+                               arg=[self.REMINDERS, 'Call Ana.\nReturn the book.'])
+        self.assertEqual(page.evaluate(place, self.REMINDERS), 'the book.')
+
         self.offline(page, context)
         self.other_device_writes_research(server, work, 'Written while this window was offline.')
         self.look(page)
