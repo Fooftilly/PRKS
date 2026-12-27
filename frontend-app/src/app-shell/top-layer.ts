@@ -19,6 +19,7 @@ const LAYERS = [
   '.combobox-results.is-open',
   '.prks-doc-type-menu__panel',
   '#prks-hint-popover',
+  '.work-status-control--open .work-status-control__row',
   '.pdf-annotation-popup',
   '.prks-pdf-toolbar__menu[role="menu"]',
   '.prks-pdf-selection-popup, .prks-pdf-annotation-menu',

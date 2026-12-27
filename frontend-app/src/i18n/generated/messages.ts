@@ -1307,6 +1307,8 @@ export interface MessageParams {
   'palette.context.exitSelection': never
   'palette.context.saveSearch': never
   'palette.context.selectFiles': never
+  'palette.context.setStatus': { status: string | number }
+  'palette.context.setStatusHint': never
   'palette.context.viewInGraph': never
   'palette.createPlaceholder': never
   'palette.createTitle': never
@@ -3730,6 +3732,8 @@ export interface MessageParams {
   'work.panel.sourceUrl': never
   'work.panel.sourceUrlLabel': never
   'work.panel.status': never
+  'work.panel.statusButton': { status: string | number }
+  'work.panel.statusFailed': never
   'work.panel.tagCount': { count: number }
   'work.panel.tagSearch': never
   'work.panel.tagSearchLabel': never

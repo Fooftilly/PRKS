@@ -57,6 +57,9 @@
         'workspace-previous': function () {
             if (typeof root.prksCycleNamedWorkspace === 'function') void root.prksCycleNamedWorkspace(-1);
         },
+        'set-work-status': function (row) {
+            if (typeof root.prksSetWorkStatus === 'function') void root.prksSetWorkStatus(row.workId, row.status);
+        },
         'reopen-tab': function () {
             void root.prksWorkspaceReopenTab();
         },
@@ -875,6 +878,24 @@
                 });
             }
         }
+        // Five rows would fill a palette without a query.
+        if (route && route.name === 'work' && normalizeQuery(state.query)) {
+            (root.PRKS_PROGRESS_STATUS_VALUES || []).forEach(function (status) {
+                const label = typeof root.prksWorkStatusLabel === 'function' ? root.prksWorkStatusLabel(status) : status;
+                out.push({
+                    id: 'set-status-' + status.toLowerCase().replace(/ /g, '-'),
+                    kind: 'context',
+                    actionId: 'set-work-status',
+                    workId: route.params.workId,
+                    status: status,
+                    label: T('palette.context.setStatus', { status: label }),
+                    subtitle: T('palette.context.setStatusHint'),
+                    keywords: ['set status ' + label, 'status ' + label, 'mark as ' + label],
+                    icon: (root.PRKS_PROGRESS_STATUS_ICON || {})[status] || 'circle',
+                    section: 'actions',
+                });
+            });
+        }
         if (route && route.name === 'saved-view-detail' && !active) {
             out.push({
                 id: 'edit-saved-view',
@@ -1536,7 +1557,7 @@
         if (kind === 'context') {
             const fn = CONTEXT_ACTIONS[row.actionId];
             closePalette({ restoreFocus: true });
-            if (typeof fn === 'function') fn();
+            if (typeof fn === 'function') fn(row);
         }
     }
 

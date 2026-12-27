@@ -1179,6 +1179,18 @@ Promise.resolve()
         assert('such a search offers no Save', ids().indexOf('save-search-view') < 0);
         root.prksCloseCommandPalette();
 
+        location.hash = '#/works/W-1';
+        root.prksOpenCommandPalette();
+        assert('an empty palette offers no status', ids().every(function (id) { return id.indexOf('set-status-') < 0; }));
+        root.prksCommandPaletteSetQuery('set status');
+        assertEq('an open file offers every status', ids().filter(function (id) { return id.indexOf('set-status-') === 0; }).length, 5);
+        const statusCalls = [];
+        root.prksSetWorkStatus = function (workId, status) { statusCalls.push([workId, status]); return Promise.resolve(true); };
+        root.prksCommandPaletteSetQuery('set status: paused');
+        root.prksCommandPaletteActivateFromPointer(ids().indexOf('set-status-paused'), {});
+        assertEq('a status command sets the status of the open file', JSON.stringify(statusCalls), '[["W-1","Paused"]]');
+        root.prksCloseCommandPalette();
+
         [['concept', '#/concepts/C-1'], ['position', '#/positions/P-1'], ['argument', '#/arguments/A-1']].forEach(function (row) {
             location.hash = row[1];
             root.prksOpenCommandPalette();

@@ -5,9 +5,9 @@ import { assetIdOf } from '../passages/model'
 import ProjectReferencesSection from '../projects/ProjectReferencesSection.vue'
 import { t } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
-import { roleLabel, workStatusLabel } from '../../domain/labels'
-import { isWorkStatus } from '../../domain/work-status'
+import { roleLabel } from '../../domain/labels'
 import { computed } from 'vue'
+import WorkStatusControl from './WorkStatusControl.vue'
 import WorkCitation from '../citations/WorkCitation.vue'
 import { workPanelBibFields, type WorkPanelPerson, type WorkPanelReadModel } from './panel-read'
 
@@ -64,14 +64,6 @@ const summaryParts = computed(() => {
   return parts.filter((part) => part.text.trim())
 })
 
-function statusClass(status: string): string {
-  return status.replace(/[^A-Za-z0-9 ]+/g, ' ').trim().replace(/\s+/g, ' ')
-}
-
-function statusText(status: string): string {
-  return isWorkStatus(status) ? workStatusLabel(status) : status
-}
-
 function peopleGroups(people: readonly WorkPanelPerson[]): { role: string; people: WorkPanelPerson[] }[] {
   const order: string[] = []
   const groups = new Map<string, WorkPanelPerson[]>()
@@ -118,21 +110,7 @@ function publisherHref(value: string): string {
     <p class="card-title">{{ model.display.title }}</p>
     <div class="card-heading-row card-heading-row--wrap">
       <span class="meta-row">{{ t('work.panel.status') }}</span>
-      <button
-        type="button" class="prks-btn prks-btn--ghost prks-btn--sm work-status-shortcut"
-        data-prks-action="work-details-mode" data-prks-action-arg="metadata" data-work-focus="status"
-        :title="t('work.panel.editStatus')"
-      >
-        <span class="prks-sr-only">{{ t('work.panel.editStatus') }}</span>
-        <span class="status-badge" :class="statusClass(model.display.status)">
-          <span
-            v-if="model.display.statusIcon"
-            class="prks-icon prks-icon--sm status-badge__icon"
-            :data-lucide="model.display.statusIcon"
-          ></span>
-          {{ statusText(model.display.status) }}
-        </span>
-      </button>
+      <WorkStatusControl :key="model.workId" :work-id="model.workId" :status="model.display.status" />
     </div>
     <div class="card-heading-row card-heading-row--wrap">
       <span class="meta-row">{{ t('work.panel.docType') }}</span>

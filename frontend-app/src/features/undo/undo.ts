@@ -59,6 +59,11 @@ function show(text: string, options: { target?: string; undoable?: boolean; note
   state.note = options.note ?? ''
 }
 
+/** Says why something was not saved, without Undo. The change before it can still be undone with the keyboard. */
+export function showProblem(text: string): void {
+  if (!state.busy) show(text)
+}
+
 export function hideMessage(): void {
   if (!state.busy) state.text = ''
 }
