@@ -808,9 +808,6 @@ function prksFolderSaveMessage(error, action) {
 async function prksFileWorkInFolder(workId, folderIdOrNull, still, title) {
     const observed = await prksAcknowledgedWorkFolder(workId);
     const step = { kind: 'folder', id: workId, after: folderIdOrNull == null ? '' : String(folderIdOrNull) };
-    if (observed && window.prksValueBeforeChange) {
-        Object.assign(step, await window.prksValueBeforeChange(step, observed.folder_id));
-    }
     /* The Work-panel handler's session fence. A failed check is a stale
      * no-op, not an unprepared base: the panel may have moved on while this
      * read was in flight. This wrapper owns that check. The durable setter
@@ -826,6 +823,8 @@ async function prksFileWorkInFolder(workId, folderIdOrNull, still, title) {
         err.prksFolderUnavailable = true;
         throw err;
     }
+    /* Asked for before the write and awaited after it: the queue answers in order, and the write does not wait. */
+    const before = window.prksValueBeforeChange?.(step, observed.folder_id);
     try {
         step.revision = observed.revision;
         step.saved = await prksSetWorkFolderDurably(
@@ -834,6 +833,7 @@ async function prksFileWorkInFolder(workId, folderIdOrNull, still, title) {
         throw new Error(prksFolderSaveMessage(error, 'localSave.folder.failed.moveFile'));
     }
     if (typeof prksShowPendingWorkPlacement === 'function') prksShowPendingWorkPlacement(workId, 'folder');
+    Object.assign(step, await before);
     const key = !step.after ? 'undo.change.folderNone' : (title ? 'undo.change.folder' : 'undo.change.folderUnnamed');
     window.prksShowChange?.({
         text: window.prksI18n.t(key, { count: 1, target: title }), target: title, steps: [step],

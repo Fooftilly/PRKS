@@ -548,10 +548,8 @@
              * tab's pre-ACK base and records nothing. That no-op is re-read
              * once against the server's base rather than taken as done. */
             const step = { kind: 'tag', id: state.workId, part: tagId, after: present, context: tag };
-            if (root.prksValueBeforeChange) {
-                Object.assign(step, await root.prksValueBeforeChange(step, base.present));
-                if (!live(ctx, state) || !owns(ctx, state)) return;
-            }
+            /* Asked for before the write and awaited after it: the queue answers in order, and the write does not wait. */
+            const before = root.prksValueBeforeChange && root.prksValueBeforeChange(step, base.present);
             const shown = state.operations.find(o => o.payload.tag_id === tagId && sentChange(o) &&
                 Number.isSafeInteger(o.base_revision));
             let reread = false;
@@ -581,6 +579,7 @@
                 }
             }
             queued = true;
+            Object.assign(step, await before);
             if (root.prksShowChange) {
                 root.prksShowChange({
                     text: root.prksI18n.t(present ? 'undo.change.tagAdded' : 'undo.change.tagRemoved', { count: 1, target: tag.name }),

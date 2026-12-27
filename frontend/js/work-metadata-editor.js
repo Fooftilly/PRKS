@@ -792,12 +792,12 @@
             if (!sessionOwned()) return;
             if (!live(ctx, state)) return;
             const step = { kind: 'status', id: workId, after: changes.status };
-            if (step.after !== undefined && root.prksValueBeforeChange) {
-                Object.assign(step, await root.prksValueBeforeChange(step, observed.fields.status.value));
-                if (!sessionOwned() || !live(ctx, state)) return;
-            }
+            /* Asked for before the write and awaited after it: the queue answers in order, and the write does not wait. */
+            const before = step.after !== undefined && root.prksValueBeforeChange
+                && root.prksValueBeforeChange(step, observed.fields.status.value);
             step.saved = await root.prksSync.store.saveWorkMetadataFields(workId, changes, observed.fields);
             root.prksSync.changed();
+            Object.assign(step, await before);
             if (observed.fields.status) step.revision = observed.fields.status.revision;
             if (step.after !== undefined && root.prksShowChange) {
                 const target = root.prksWorkStatusLabel ? root.prksWorkStatusLabel(step.after) : step.after;
