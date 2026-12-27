@@ -3,12 +3,16 @@
  * First-run setup (#612): the page a web process serves while it waits for
  * setup (frontend/setup.html, backend/api/setup.py).
  *
- * Three short steps: the setup token, the owner account and Library, then a
- * review with Finish setup. Nothing is written before Finish. The token is the
+ * Five short steps: the setup token, the owner account and Library, a review
+ * with Create Library, the owner's passkey, then the recovery codes. Nothing is
+ * written before Create Library. The token is the
  * claim: without the one the operator issued, nothing happens, and once
  * setup is done no token opens it again. A refused token returns to step 1;
- * any other refusal stays on the review with the reason. After setup the
- * page waits for PRKS to switch over to the application and opens it.
+ * any other refusal stays on the review with the reason. After Create Library
+ * the page waits for PRKS to switch over to the application, spends the
+ * owner's one-time code on a passkey with the password still in this page, and
+ * opens the application. A page that closes before that leaves the code to the
+ * sign-in page, which has to ask for the password again.
  *
  * When the server says the Library folder is still choosable (#720), the
  * token step offers "Use a different folder": with the same token, PRKS
@@ -22,6 +26,7 @@ import { newPasswordProblem, passwordRefusalMessage } from '../account/password-
 import { t } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
 import { computed, nextTick, onMounted, ref } from 'vue'
+import RecoveryCodes from '../account/RecoveryCodes.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -30,6 +35,7 @@ import {
   DEFAULT_LIBRARY_NAME,
   TOKEN_PATTERN,
   chooseFolder,
+  createOwnerPasskey,
   handOffSetupCode,
   readSetupState,
   submitSetup,
@@ -40,7 +46,7 @@ import {
   type SetupStorage,
 } from './setup-service'
 
-type Step = 'loading' | 'unreachable' | 'token' | 'account' | 'review' | 'opening' | 'opened' | 'stuck' | 'restart'
+type Step = 'loading' | 'unreachable' | 'token' | 'account' | 'review' | 'passkey' | 'codes' | 'opening' | 'opened' | 'stuck' | 'restart'
 
 const props = withDefaults(
   defineProps<{
@@ -53,6 +59,8 @@ const props = withDefaults(
     wait: () => waitForApplication(),
   },
 )
+
+const STEPS = ['token', 'account', 'review', 'passkey', 'codes'] as const
 
 const DATA_ROOT = 'DATA_ROOT'
 const OWNER_LOGIN = 'OWNER_LOGIN'
@@ -81,6 +89,12 @@ const finishError = ref('')
 const busy = ref(false)
 const unsentCode = ref('')
 const codeUnavailable = ref(false)
+const codeExpired = ref(false)
+// The owner's one-time code until a passkey spends it.
+const setupCode = ref('')
+const passkeyError = ref('')
+const recoveryCodes = ref<string[]>([])
+const recoveryLogin = ref('')
 // A setup answer may have been lost after setup committed it, code and all.
 const answerLost = ref(false)
 const codeLost = ref(false)
@@ -94,7 +108,16 @@ const chosenFolder = ref('')
 const choosing = ref(false)
 const heading = ref<HTMLElement | null>(null)
 
-const stepNumber = computed(() => (step.value === 'token' ? 1 : step.value === 'account' ? 2 : 3))
+const stepIndex = computed(() => STEPS.findIndex((name) => name === step.value))
+const stepNames = computed(() => [
+  t('setup.steps.token'), t('setup.steps.account'), t('setup.steps.review'), t('setup.steps.passkey'), t('setup.steps.codes'),
+])
+const codeProblem = computed(() => {
+  if (codeLost.value) return { id: 'setup-code-lost', text: t('setup.codeLost', { dataRoot: DATA_ROOT }) }
+  if (codeUnavailable.value) return { id: 'setup-code-unavailable', text: t('setup.codeUnavailable', { dataRoot: DATA_ROOT }) }
+  if (codeExpired.value) return { id: 'setup-code-expired', text: t('setup.codeExpired', { dataRoot: DATA_ROOT }) }
+  return null
+})
 const shownDisplayName = computed(() => displayName.value.trim() || login.value.trim())
 const resetLogin = computed(() => {
   if (lostLogins.value.length > 1) return OWNER_LOGIN
@@ -123,6 +146,10 @@ async function opening(): Promise<void> {
   await go('opening')
   const answer = await props.wait()
   if (answer !== null) {
+    if (setupCode.value && password.value && answer === 'sign-in') {
+      await go('passkey')
+      return
+    }
     codeLost.value = answerLost.value && answer === 'sign-in' && !unsentCode.value && !codeUnavailable.value
     if (unsentCode.value || codeUnavailable.value || codeLost.value) {
       await go('opened')
@@ -294,7 +321,8 @@ async function finish(): Promise<void> {
       libraryName: libraryName.value,
     })
     if (result.ok) {
-      password.value = ''
+      setupCode.value = result.setupCode ?? ''
+      if (!setupCode.value) password.value = ''
       passwordAgain.value = ''
       token.value = ''
       answerLost.value = false
@@ -331,6 +359,60 @@ async function finish(): Promise<void> {
   } finally {
     busy.value = false
   }
+}
+
+async function createPasskey(): Promise<void> {
+  if (busy.value) return
+  busy.value = true
+  passkeyError.value = ''
+  try {
+    const result = await createOwnerPasskey(setupCode.value, password.value)
+    if (!result.ok) {
+      if (result.error === 'result_lost') {
+        // The sign-in page says what to do next, unless the browser refused to keep the spend.
+        if (!unsentCode.value) {
+          leave()
+          return
+        }
+        password.value = ''
+        setupCode.value = ''
+        passkeyError.value = t('signIn.setupResultLost')
+        await go('opened')
+        return
+      }
+      if (result.error === 'setup_code_invalid') {
+        password.value = ''
+        setupCode.value = ''
+        unsentCode.value = ''
+        codeExpired.value = true
+        await go('opened')
+        return
+      }
+      // Another browser or address must enter the code by hand.
+      if (result.error === 'passkey_unsupported') unsentCode.value = setupCode.value
+      passkeyError.value = window.prksSetupMessage?.(result) || t('setup.error.failed')
+      return
+    }
+    password.value = ''
+    setupCode.value = ''
+    unsentCode.value = ''
+    if (!result.recoveryCodes?.length) {
+      leave()
+      return
+    }
+    recoveryCodes.value = result.recoveryCodes
+    recoveryLogin.value = result.login
+    await go('codes')
+  } finally {
+    busy.value = false
+  }
+}
+
+function leave(): void {
+  password.value = ''
+  setupCode.value = ''
+  recoveryCodes.value = []
+  props.openApplication()
 }
 
 onMounted(load)
@@ -372,13 +454,13 @@ defineExpose({ step })
       <h1 id="prks-setup-heading" ref="heading" class="prks-setup__title" tabindex="-1">
         {{ step === 'stuck' ? t('setup.stuckTitle') : t('setup.openedTitle') }}
       </h1>
+      <PrksInlineMessage v-if="passkeyError" tone="warning" status>{{ passkeyError }}</PrksInlineMessage>
       <PrksInlineMessage v-if="unsentCode" tone="warning" status>
         {{ t('setup.codeNotHandedOff') }}
         <code class="prks-mono" data-testid="setup-code">{{ unsentCode }}</code>
       </PrksInlineMessage>
-      <PrksInlineMessage v-if="codeUnavailable || codeLost" tone="warning" status
-        :data-testid="codeLost ? 'setup-code-lost' : 'setup-code-unavailable'">
-        {{ t(codeLost ? 'setup.codeLost' : 'setup.codeUnavailable', { dataRoot: DATA_ROOT }) }}
+      <PrksInlineMessage v-if="codeProblem" tone="warning" status :data-testid="codeProblem.id">
+        {{ codeProblem.text }}
         <code class="prks-mono" data-testid="setup-reset-command">{{ resetCommand }}</code>
         {{ t('setup.resetCommandTesting') }}
         <code class="prks-mono" data-testid="setup-reset-command-testing">{{ testingResetCommand }}</code>
@@ -392,7 +474,7 @@ defineExpose({ step })
       <PrksState
         v-if="step === 'opening'"
         kind="loading"
-        :message="t('setup.opening')"
+        :message="setupCode ? t('setup.starting') : t('setup.opening')"
       />
       <template v-else>
         <PrksInlineMessage v-if="step === 'stuck'" tone="warning" status>
@@ -405,7 +487,15 @@ defineExpose({ step })
     </template>
 
     <template v-else>
-      <p class="prks-setup__step">{{ t('setup.step', { step: stepNumber, total: 3 }) }}</p>
+      <p class="prks-setup__step">{{ t('setup.step', { step: stepIndex + 1, total: STEPS.length }) }}</p>
+      <ol class="prks-setup__steps" :aria-label="t('setup.steps.label')">
+        <li
+          v-for="(name, index) in stepNames"
+          :key="name"
+          class="prks-setup__steps-item"
+          :aria-current="index === stepIndex ? 'step' : undefined"
+        >{{ name }}</li>
+      </ol>
 
       <form v-if="step === 'token'" class="prks-stack" novalidate @submit.prevent="tokenNext">
         <h1 id="prks-setup-heading" ref="heading" class="prks-setup__title" tabindex="-1">{{ t('setup.title') }}</h1>
@@ -589,6 +679,30 @@ defineExpose({ step })
           <PrksButton variant="primary" type="submit">{{ t('setup.continue') }}</PrksButton>
         </div>
       </form>
+
+      <form v-else-if="step === 'passkey'" class="prks-stack" novalidate @submit.prevent="createPasskey">
+        <h1 id="prks-setup-heading" ref="heading" class="prks-setup__title" tabindex="-1">{{ t('setup.passkeyTitle') }}</h1>
+        <p class="prks-setup__lead">{{ t('setup.passkeyLead') }}</p>
+        <p class="prks-setup__note">{{ t('setup.passkeyNext') }}</p>
+        <PrksInlineMessage v-if="passkeyError" tone="error" status>{{ passkeyError }}</PrksInlineMessage>
+        <PrksInlineMessage v-if="unsentCode" tone="warning" status>
+          {{ t('setup.codeNotHandedOff') }}
+          <code class="prks-mono" data-testid="setup-code">{{ unsentCode }}</code>
+        </PrksInlineMessage>
+        <div class="prks-form-actions">
+          <PrksButton id="prks-setup-create-passkey" variant="primary" type="submit" :busy="busy" :busy-label="t('setup.passkeyCreating')">{{ t('setup.passkeyCreate') }}</PrksButton>
+        </div>
+      </form>
+
+      <div v-else-if="step === 'codes'" class="prks-stack">
+        <h1 id="prks-setup-heading" ref="heading" class="prks-setup__title" tabindex="-1">{{ t('signIn.recoveryCodesTitle') }}</h1>
+        <p class="prks-setup__lead">{{ t('signIn.recoveryCodesHint') }}</p>
+        <RecoveryCodes :codes="recoveryCodes" :login="recoveryLogin" list-id="prks-setup-recovery-code-list" id-prefix="prks-setup-recovery-codes" />
+        <p class="prks-setup__note">{{ t('setup.codesNext') }}</p>
+        <div class="prks-form-actions">
+          <PrksButton id="prks-setup-recovery-codes-done" variant="primary" @click="leave">{{ t('signIn.recoveryCodesDone') }}</PrksButton>
+        </div>
+      </div>
 
       <form v-else class="prks-stack" novalidate @submit.prevent="finish">
         <h1 id="prks-setup-heading" ref="heading" class="prks-setup__title" tabindex="-1">{{ t('setup.reviewTitle') }}</h1>

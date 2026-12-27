@@ -28,18 +28,24 @@ address and the exact `issue-token` command (with its `--root`) once.
 1. Run `issue-token` (any of the ways below) and copy the token.
 2. Open PRKS in a browser. Enter the token, then the owner's login, optional
    display name, password (twice) and the Library's name (default
-   `Library`), review, and press **Finish setup**.
+   `Library`), review, and press **Create Library**.
 3. PRKS runs the same bootstrap as `complete`, issues the owner a one-time
    code, stops the setup phase and starts serving the Library on the same
-   address. No session starts. The page hands the code to the sign-in page
-   (browser session storage) and opens it once PRKS answers. When the
-   browser refuses that storage, the page shows the code instead.
-4. On the sign-in page, under **Set up with a code**, the owner enters the
-   password again and the browser creates the owner's passkey. PRKS shows
-   ten recovery codes once. Then the owner signs in with the password and
-   the passkey ([login security](login-security.md), "Passkeys"). Open PRKS
-   by a host name such as `localhost`: browsers refuse a passkey on an IP
-   address.
+   address. No session starts. The page waits until PRKS answers.
+4. Press **Create passkey**. The page spends the code with the password it
+   still holds in memory (`POST /api/account/setup`), and the browser creates
+   the owner's passkey ([login security](login-security.md), "Passkeys").
+   Open PRKS by a host name such as `localhost`: browsers refuse a passkey on
+   an IP address. The page then says so and shows the code, to enter under
+   **Set up with a code** at another address or in another browser.
+5. Save the ten recovery codes, which show once. The sign-in page opens, and
+   the owner signs in with the password and the passkey.
+
+The page also keeps the code, never the password, in browser session storage
+until a passkey spends it. When the page closes or reloads before that, the
+sign-in page opens with the code filled in and asks for the password chosen
+during setup. When the browser refuses that storage, the setup page shows the
+code.
 
 Rules of the setup phase:
 
