@@ -446,6 +446,30 @@ class LongListTests(unittest.TestCase):
         expect(search).to_have_value("")
         expect(self.cards).to_have_count(60)
 
+    def test_back_finds_a_file_that_moved_after_the_drawn_ones(self):
+        from playwright.sync_api import expect
+
+        page = self.start("#/folders/" + self.server.ids["folder"])
+        expect(self.cards).to_have_count(60)
+        card = self.cards.first.locator(".work-card__link")
+        address = card.get_attribute("href")
+        card.click()
+        expect(self.main.get_by_role("heading", level=1)).to_contain_text("Study")
+
+        def rename(route):
+            answer = route.fetch()
+            folder = answer.json()
+            next(work for work in folder["works"] if address.endswith(work["id"]))["title"] = "Zettel"
+            route.fulfill(response=answer, json=folder)
+
+        page.route("**/api/folders/" + self.server.ids["folder"] + "*", rename)
+        page.go_back()
+        back = self.main.locator(f'.work-card__link[href="{address}"]')
+        expect(back).to_be_focused()
+        expect(back).to_be_in_viewport()
+        self.assertGreater(self.cards.count(), 700)
+        page.unroute_all(behavior="wait")
+
     def test_a_refresh_keeps_the_search_text_of_now(self):
         from playwright.sync_api import expect
 
