@@ -329,6 +329,24 @@
         });
     }
 
+    /**
+     * A page that a refresh keeps stays usable while the refresh reads: its place follows the user.
+     * A list that got shorter also scrolls its box, to its end. That is not the place of the user.
+     */
+    function prksFollowPlace(ctx) {
+        const place = ctx.navigation.routeStates.get(ctx.visit);
+        if (!place) return;
+        const reading = ctx.placeReading = new AbortController();
+        prksRouteScrollBoxes(ctx).forEach(function (box, index) {
+            if (box) box.addEventListener('scroll', function () {
+                const end = box.scrollHeight - box.clientHeight;
+                if (end < place.tops[index] && box.scrollTop >= end - 1) return;
+                place.tops[index] = box.scrollTop;
+                place.drawn = prksWorkListsOf(ctx).reduce(function (most, list) { return Math.max(most, list.drawn()); }, place.drawn);
+            }, { passive: true, signal: reading.signal });
+        });
+    }
+
     /** The filter fields of a page. The fields of the search form belong to its address. */
     function prksPageFilterFields(ctx) {
         const fields = ctx.root && ctx.root.querySelectorAll
@@ -409,6 +427,7 @@
             saved = store.states[key];
         }
         if (ctx) ctx.awaitedPlace = '';
+        if (ctx && ctx.placeReading) ctx.placeReading.abort();
         if (!saved || typeof saved !== 'object') {
             prksStartFreshList(ctx);
             return null;
@@ -416,6 +435,7 @@
         const tops = saved.tops;
         if (!Array.isArray(tops) || !tops.every(Number.isFinite)) return null;
         if (!ctx || !ctx.refreshed) prksRestorePageTab(ctx, saved.tab);
+        else if (prksPageTab(ctx) !== saved.tab) tops[0] = (prksRouteScrollBoxes(ctx)[0] || { scrollTop: 0 }).scrollTop;
         prksRestorePageFilters(ctx, saved.filters);
         // After Vue has applied the filter text, which starts a list at its first files.
         if (saved.drawn) {
@@ -498,6 +518,8 @@
         // A refresh keeps the page, and the user can choose another tab while it runs.
         ctx.refreshed = !!prevRoute && prevRoute.canonicalHash === route.canonicalHash && !opts.workspaceSwitch;
         ctx.keptFilters = ctx.refreshed ? new WeakSet(prksPageFilterFields(ctx)) : null;
+        if (ctx.placeReading) ctx.placeReading.abort();
+        if (ctx.refreshed) prksFollowPlace(ctx);
         if (opts.internalRefresh || opts.workspaceSwitch) return;
         const backLink = ctx.backLinkTarget === route.canonicalHash;
         const back = !!opts.fromPopstate || backLink;
