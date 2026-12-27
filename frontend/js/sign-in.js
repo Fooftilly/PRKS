@@ -299,14 +299,15 @@
 
     /**
      * The second step: the passkey answer, or a recovery code. Resolves like
-     * `postJson`, with `passkeyId` for a passkey answer.
+     * `postJson`, with `passkeyId` for a passkey answer. `trusted` only labels
+     * the session in the user's list; this browser keeps its own choice.
      */
-    function finishSignIn(fetchImpl, win, options, recoveryCode) {
+    function finishSignIn(fetchImpl, win, options, trusted, recoveryCode) {
         if (recoveryCode !== undefined) {
-            return postJson(fetchImpl, RECOVERY_PATH, { code: String(recoveryCode) }).then(signedInIfSuccess);
+            return postJson(fetchImpl, RECOVERY_PATH, { code: String(recoveryCode), trusted: trusted }).then(signedInIfSuccess);
         }
         return getPasskey(win, options).then(function (answer) {
-            return postJson(fetchImpl, PASSKEY_PATH, { credential: answer }).then(function (result) {
+            return postJson(fetchImpl, PASSKEY_PATH, { credential: answer, trusted: trusted }).then(function (result) {
                 return Object.assign(signedInIfSuccess(result), { passkeyId: answer.rawId });
             });
         }, function (err) { return { ok: false, error: webAuthnFailure(err), local: true }; });
@@ -859,7 +860,7 @@
             setPending(true);
             setBusy(true, passkeyButton, usingCode ? T('signIn.busy') : T('signIn.passkeyBusy'));
             showPasskeyError('');
-            return finishSignIn(coordinatedFetch, win, passkeyOptions, recoveryCode).then(function (result) {
+            return finishSignIn(coordinatedFetch, win, passkeyOptions, trusted.checked, recoveryCode).then(function (result) {
                 if (result.ok) {
                     // Signing in with the passkey of a spend whose answer was lost proves the spend.
                     if (lostSpend && lostSpend.passkeyId && result.passkeyId === lostSpend.passkeyId) {

@@ -1398,24 +1398,26 @@ async function testSignIn() {
         response: { clientDataJSON: buffer('{}'), authenticatorData: buffer('ad'), signature: buffer('sig'), userHandle: null } }); } });
     const finish = routes({ '/api/login/passkey': [200, { signed_in: true }], '/api/login/recovery': [200, { signed_in: true }] });
     const byPasskey = await signInApi.prksFinishSignIn(finish.fetchImpl, getter,
-        { challenge: 'AQID', rpId: 'localhost', allowCredentials: [{ type: 'public-key', id: 'BAU' }], userVerification: 'required' });
+        { challenge: 'AQID', rpId: 'localhost', allowCredentials: [{ type: 'public-key', id: 'BAU' }], userVerification: 'required' }, true);
     record('a passkey answer goes to /api/login/passkey and names its passkey', byPasskey.ok === true && byPasskey.passkeyId === 'Y3JlZA' && finish.calls[0].url === '/api/login/passkey'
+        && finish.calls[0].body.trusted === true
         && finish.calls[0].body.credential.response.signature === 'c2ln' && finish.calls[0].body.credential.response.userHandle === null);
     record('the browser gets the request challenge and allowed ids as bytes', new Uint8Array(asked[0].publicKey.challenge).join() === '1,2,3'
         && new Uint8Array(asked[0].publicKey.allowCredentials[0].id).join() === '4,5' && asked[0].publicKey.userVerification === 'required');
-    await signInApi.prksFinishSignIn(finish.fetchImpl, getter, null, ' abcd ');
-    record('a recovery code goes to /api/login/recovery', finish.calls[1].url === '/api/login/recovery' && finish.calls[1].body.code === ' abcd ');
+    await signInApi.prksFinishSignIn(finish.fetchImpl, getter, null, false, ' abcd ');
+    record('a recovery code goes to /api/login/recovery', finish.calls[1].url === '/api/login/recovery' && finish.calls[1].body.code === ' abcd '
+        && finish.calls[1].body.trusted === false);
     const cancelled = await signInApi.prksFinishSignIn(finish.fetchImpl,
         fakeWindow({ get: () => Promise.reject(Object.assign(new Error('x'), { name: 'NotAllowedError' })) }), { challenge: 'AQID' });
     record('a cancelled passkey sends nothing', cancelled.local === true && cancelled.error === 'passkey_cancelled' && finish.calls.length === 2);
     const cutOff = () => Promise.resolve({ ok: true, status: 200, json: () => Promise.reject(new SyntaxError('cut')) });
-    const cutRecovery = await signInApi.prksFinishSignIn(cutOff, getter, null, 'abcd');
+    const cutRecovery = await signInApi.prksFinishSignIn(cutOff, getter, null, false, 'abcd');
     record('a cut-off 200 to a recovery code is a sign-in, not a refusal', cutRecovery.ok === true && cutRecovery.unread === true);
     const cutPasskey = await signInApi.prksFinishSignIn(cutOff, getter, { challenge: 'AQID' });
     record('a cut-off 200 to a passkey answer is a sign-in with its passkey', cutPasskey.ok === true
         && cutPasskey.passkeyId === 'Y3JlZA');
     const refusedRecovery = await signInApi.prksFinishSignIn(
-        () => Promise.resolve(json({ error: 'recovery_code_invalid' }, 401)), getter, null, 'abcd');
+        () => Promise.resolve(json({ error: 'recovery_code_invalid' }, 401)), getter, null, false, 'abcd');
     record('a refused recovery code stays a refusal', refusedRecovery.ok === false
         && refusedRecovery.error === 'recovery_code_invalid');
 

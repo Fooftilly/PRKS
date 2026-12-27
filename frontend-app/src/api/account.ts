@@ -6,6 +6,7 @@
 import { t } from '../i18n'
 import { passwordRefusalMessage } from '../features/account/password-policy'
 import { PrksApiError, prksApiRequest } from './http'
+import { sessionDevice, type SessionDevice } from './session-device'
 
 export type AuthMode = 'session' | 'loopback-owner'
 
@@ -67,8 +68,10 @@ export function passwordChangeError(error: unknown): { field: 'current' | 'new' 
   return { field: 'form', message: t('settings.account.failed') }
 }
 
-export interface AccountSession {
+export interface AccountSession extends SessionDevice {
   id: string
+  /** The user's own name for the device. */
+  name: string | null
   createdAt: string
   lastUsedAt: string
   expiresAt: string
@@ -80,7 +83,8 @@ function sessionRow(value: unknown): AccountSession | null {
   if (!row || typeof row.id !== 'string' || typeof row.current !== 'boolean') return null
   const { created_at: createdAt, last_used_at: lastUsedAt, expires_at: expiresAt } = row
   if (typeof createdAt !== 'string' || typeof lastUsedAt !== 'string' || typeof expiresAt !== 'string') return null
-  return { id: row.id, createdAt, lastUsedAt, expiresAt, current: row.current }
+  const name = typeof row.name === 'string' ? row.name : null
+  return { id: row.id, name, ...sessionDevice(row), createdAt, lastUsedAt, expiresAt, current: row.current }
 }
 
 /** GET /api/account/sessions: the signed-in user's live sessions, most recently used first. */
@@ -93,6 +97,24 @@ export async function listAccountSessions(signal?: AbortSignal): Promise<Account
     throw new PrksApiError(t('settings.account.sessionsFailed'), 200, 'invalid_response', null, true)
   }
   return sessions as AccountSession[]
+}
+
+/** PATCH /api/account/sessions/<id>: the user's own name for that device. An empty name removes it. */
+export async function nameAccountSession(id: string, name: string): Promise<void> {
+  await prksApiRequest(`/api/account/sessions/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ name }),
+  })
+}
+
+/** Which place a refused name belongs to, and its message. */
+export function nameSessionError(error: unknown): { field: 'name' | 'form'; message: string } {
+  if (error instanceof PrksApiError && !error.local) {
+    if (error.status === 400) return { field: 'name', message: t('settings.sessionDevice.nameInvalid') }
+    if (error.status === 404) return { field: 'form', message: t('settings.account.sessionGone') }
+    if (error.status === 401) return { field: 'form', message: t('settings.account.sessionsSignedOut') }
+  }
+  return { field: 'form', message: t('settings.sessionDevice.nameFailed') }
 }
 
 /**

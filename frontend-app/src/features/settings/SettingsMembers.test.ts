@@ -386,7 +386,8 @@ describe('SettingsMembers', () => {
     const handler = serve((method, url) => {
       if (method === 'GET' && url.endsWith('/U-ED/sessions')) {
         return { status: 200, body: { sessions: [{ id: 's1', created_at: '2026-12-01T10:00:00+00:00',
-          last_used_at: '2026-12-02T10:00:00+00:00', expires_at: '2026-12-09T10:00:00+00:00' }] } }
+          last_used_at: '2026-12-02T10:00:00+00:00', expires_at: '2026-12-09T10:00:00+00:00',
+          browser: 'Edge', system: 'Windows', trusted: false }] } }
       }
       if (method === 'POST' && url.endsWith('/U-ED/sessions/end')) return { status: 200, body: { ended: 1 } }
       return undefined
@@ -394,6 +395,7 @@ describe('SettingsMembers', () => {
     const wrapper = await mountPanel()
     await row(wrapper, 'alice').get('[data-prks-member-action="sessions"]').trigger('click')
     await flushPromises()
+    expect(row(wrapper, 'alice').get('.prks-account-sessions__row').text()).toMatch(/^Edge on WindowsShared deviceSigned in /)
     const form = row(wrapper, 'alice').get('form')
     await form.trigger('submit')
     expect(wrapper.get('#prks-member-sessions-current-error').text()).toBe('Enter your current password.')
