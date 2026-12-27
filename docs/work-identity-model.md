@@ -1371,7 +1371,7 @@ The backfill rules:
   or annotation. That is necessarily before any Asset-bound revision or
   tombstone can exist for it, because a tombstone can only follow a value.
   Clearing values later never deletes the Asset. The projection shows it exactly as
-  today (`file_path` empty: "No file attached"), and none of its values or
+  today (`file_path` empty: "No PDF yet"), and none of its values or
   annotations are dropped or left without an owner.
 - A Work with **none** of these values gets a Manifestation and **no** Asset.
 - A non-video `source_url` goes to `manifestations.url`.

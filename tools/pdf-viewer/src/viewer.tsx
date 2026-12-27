@@ -16,6 +16,7 @@ import { useHistory } from '@embedpdf/react/history';
 import { useSearch } from '@embedpdf/react/search';
 import type { AnnotationRef } from '@embedpdf/engine-core';
 import { ViewerController } from './controller';
+import { assetBase, inspectPdf, PdfOpenError } from './inspect-pdf';
 import { buildPlugins, createEngine, srcToOpenInput } from './plugins';
 import { PageView } from './page-view';
 import {
@@ -45,7 +46,6 @@ import {
 } from './annotation-model';
 import { PrksTextToken } from './text-plugin';
 import { PrksSyncToken } from './sync-plugin';
-import { assetBase, inspectPdf, PdfOpenError } from './inspect-pdf';
 import type { PrksAnnotation, PrksPdfViewerHandle, PrksPdfViewerOptions, ViewerMode } from './types';
 import './styles.css';
 
