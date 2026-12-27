@@ -787,11 +787,13 @@ class CIReportTests(unittest.TestCase):
 
     def test_a_push_set_dispatch_is_not_a_full_run(self):
         jobs = {1: [_job(3, name="E2E (1/1)"), _job(1, name=report.E2E_PUSH_SET)],
-                2: [_job(3, name="E2E (1/20)"), _job(1, name="Full E2E gate")]}
+                2: [_job(3, name="E2E (1/20)"), _job(1, name="Full E2E gate")],
+                # A change that needs no browser test.
+                3: [_job(0, "skipped", name="E2E (1/1)"), _job(1, name="Full E2E gate")]}
         self.assertEqual(
             [report.run_scope("e2e-gate.yml", _run(number, "success", branch="master"), lambda run: jobs[run["id"]])
              for number in jobs],
-            ["push-set", "full"])
+            ["push-set", "full", "unknown"])
 
     def test_a_packaged_smoke_pass_neither_excuses_nor_clears_a_full_classic_failure(self):
         shard = "Packaged classic bundles (3/8)"
@@ -1104,6 +1106,7 @@ class CIReportTests(unittest.TestCase):
         gh.runs["e2e-gate.yml"] = [_run(5, "failure", branch="master", hours=3)]
         self.assertEqual(_ci(gh), "#2: 1 new")
         gh.runs["e2e-gate.yml"].insert(0, _run(6, "success", branch="master", hours=2))
+        gh.run_jobs[6] = [_job(3, name="E2E (1/20)")]
         self.assertEqual(_ci(gh), "#2: nothing new")
         gh.runs["e2e-gate.yml"].insert(0, _run(7, "failure", branch="master", hours=1, sha="f" * 40))
         self.assertEqual(_ci(gh), "#2: 1 new")
@@ -1196,6 +1199,7 @@ class CIReportTests(unittest.TestCase):
         self.assertIn("| fails on master | e2e-gate.yml | - | - |", gh.bodies(2)[-1])
         self.assertEqual(_ci(gh), "#2: nothing new")
         gh.runs["e2e-gate.yml"].insert(0, _run(6, "success", branch="master", hours=0.5))
+        gh.run_jobs[6] = [_job(3, name="E2E (1/20)")]
         self.assertEqual(_ci(gh), "#2: nothing new")
         self.assertIn('"regressions":[]', _sticky(gh))
         self.assertEqual(len(gh.bodies(2)), 2)

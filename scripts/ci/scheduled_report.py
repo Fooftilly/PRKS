@@ -730,6 +730,7 @@ CLASSIC = "e2e-classic-distribution-gate.yml"
 CLASSIC_SHARD = "Packaged classic bundles ("
 CLASSIC_SMOKE = "Packaged classic smoke"
 E2E = "e2e-gate.yml"
+E2E_SHARD = "E2E ("
 
 Jobs = Callable[[dict[str, Any]], list[dict[str, Any]]]
 
@@ -754,9 +755,9 @@ def run_scope(workflow: str, run: dict[str, Any], jobs: Jobs | None = None) -> s
     ran = {str(job.get("name", "")) for job in (jobs(run) if jobs else [])
            if int(job.get("run_attempt") or attempt) == attempt
            and job.get("conclusion") not in (None, "skipped")}
-    if workflow == E2E:
-        return "push-set" if E2E_PUSH_SET in ran else "full"
-    if any(name.startswith(CLASSIC_SHARD) for name in ran):
+    if workflow == E2E and E2E_PUSH_SET in ran:
+        return "push-set"
+    if any(name.startswith(E2E_SHARD if workflow == E2E else CLASSIC_SHARD) for name in ran):
         return "full"
     if CLASSIC_SMOKE in ran:
         return "smoke"

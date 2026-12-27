@@ -305,8 +305,9 @@ checks pass. Remove it when review sends the pull request back to work.
 The same label starts the deployment validation and, for a packaging change, the
 packaged shards (`docs/wiki/Testing.md`, `docs/e2e-performance.md`).
 
-A pull request whose base is not `master` starts no gate. To test it, dispatch
-the PRKS Test Gate and this workflow with `push_set=true` on its branch. Do not
+A pull request whose base is not `master` starts neither the PRKS Test Gate nor
+this workflow. To test it, dispatch both on its branch: the PRKS Test Gate
+without an input, and this workflow with `push_set=true`. Do not
 dispatch the full suite or the deployment validation: both run with the label
 after the base becomes `master`.
 
