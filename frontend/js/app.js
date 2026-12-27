@@ -2274,6 +2274,8 @@ async function prksHydratePendingWorkMetadata() {
     if (typeof prksRefreshPendingWorkPlaylists === 'function') {
         await prksRefreshPendingWorkPlaylists();
     }
+    /* And when each file was last OPENED, which any file list can sort by. */
+    if (typeof prksRefreshOpenTimes === 'function') await prksRefreshOpenTimes();
     /* And Concept NAMES. A Concept chip renders from synchronous code on
      * several surfaces, so a pending rename has to be known before the paint. */
     if (typeof prksRefreshPendingConceptNames === 'function') {
@@ -2318,19 +2320,33 @@ function prksEffectiveWorkRows(rows) {
     if (out && typeof prksApplyPendingWorkPlaylists === 'function') {
         out = prksApplyPendingWorkPlaylists(out);
     }
+    if (out && typeof prksApplyOpenTimes === 'function') out = prksApplyOpenTimes(out);
     return out;
 }
 
-/** Pending Person renames applied to the `roles[]` each Work row carries. */
+/** Pending Person renames applied to the `roles[]` or `linked_people[]` each Work row carries. */
 function prksEffectiveWorkRowPersonNames(rows) {
     if (!Array.isArray(rows) || typeof prksApplyPendingPersonNames !== 'function') return rows;
     let changed = false;
     const out = rows.map(function (row) {
-        if (!row || !Array.isArray(row.roles) || !row.roles.length) return row;
+        if (!row) return row;
         const roles = prksApplyPendingPersonNames(row.roles);
-        if (roles === row.roles) return row;
+        const links = prksApplyPendingPersonNames(row.linked_people);
+        if (roles === row.roles && links === row.linked_people) return row;
         changed = true;
-        return Object.assign({}, row, { roles: roles });
+        const named = Object.assign({}, row);
+        if (roles !== row.roles) named.roles = roles;
+        if (links !== row.linked_people) {
+            named.linked_people = links.map(function (link, index) {
+                if (link === row.linked_people[index]) return link;
+                const canonical = ((link.first_name || '') + ' ' + (link.last_name || '')).trim();
+                return Object.assign(link, {
+                    canonical_name: canonical, display_name: link.credit_name || canonical,
+                });
+            });
+            Object.assign(named, prksFlattenedWorkCredit(named.linked_people));
+        }
+        return named;
     });
     return changed ? out : rows;
 }
@@ -2938,7 +2954,7 @@ function prksPresentVueResearchGraph(ctx, contentDiv, detail) {
  * The one read behind Search and Saved View detail. Membership is the
  * server's (`fetchSearch`), and the response is never cached. A pending local
  * edit is not on the server yet, so the rows are overlaid with
- * `prksEffectiveWorksSync` after the pending maps are hydrated. The response
+ * `prksEffectiveWorkRows` and `prksEffectiveWorksSync` after the pending maps are hydrated. The response
  * itself is not rewritten. Callers check `stale()` after this resolves.
  * `error` is the failure of the read. It keeps a failed search apart from one
  * that matched nothing.
@@ -2956,8 +2972,9 @@ async function prksEffectiveSearchResults(query, tag, options, signal, stale) {
     if (stale()) return none;
     await prksHydratePendingWorkMetadata();
     if (stale()) return none;
+    const linked = prksEffectiveWorkRows(results);
     return {
-        rows: typeof prksEffectiveWorksSync === 'function' ? prksEffectiveWorksSync(results) : results,
+        rows: typeof prksEffectiveWorksSync === 'function' ? prksEffectiveWorksSync(linked) : linked,
         folders,
         error: null,
     };
@@ -3973,8 +3990,8 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
             case 'recent': {
                 // Served from its OWN snapshot, never recomputed from the
                 // stable catalog: the canonical order is top-N by
-                // last_opened_at with an id tie-break, and the catalog does
-                // not carry last_opened_at at all.
+                // last_opened_at with an id tie-break, and an open refreshes
+                // only this list.
                 const offlineRecent = await prksOfflineBrowseFetch(
                     PRKS_RECENT_LIST_KEY, PRKS_RECENT_DOMAIN, '/api/recent',
                     prksIsRecentIndexShape, routeSignal, { routeDisplay: true }

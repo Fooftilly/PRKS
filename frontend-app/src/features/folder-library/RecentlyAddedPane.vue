@@ -5,6 +5,7 @@ import { computed, inject, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
+import { useWorkSort } from '../../components/work-sort'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
 import { workCardCollectionFingerprint, workCardThumbOptions, type PrksWorkCardOptions } from '../../components/work-card'
 import { folderLibraryIntentsKey } from './intents'
@@ -43,6 +44,7 @@ const filtered = computed(() => {
   return effectiveRows.value.filter((w) => recentlyAddedMatchesQuery(w, q, props.folders))
 })
 
+const sorted = useWorkSort('added', filtered)
 const collectionClass = computed(() => {
   void props.generation
   const fn = window.prksWorkBrowseCollectionClass
@@ -118,7 +120,7 @@ defineExpose({ releaseThumbs: () => release() })
       </div>
       <template v-else>
         <PrksWorkCard
-          v-for="work in filtered"
+          v-for="work in sorted"
           :key="String(work.id ?? '')"
           :work="work"
           :options="workCardThumbOptions(offlineCached, cardContext(work))"

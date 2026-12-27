@@ -17,6 +17,7 @@ const vm = require('vm');
 
 const rootDir = path.resolve(__dirname, '../../..');
 const SOURCE = fs.readFileSync(path.join(rootDir, 'frontend/js/workspace-persistence.js'), 'utf8');
+const NAME_ORDER = fs.readFileSync(path.join(rootDir, 'frontend/js/name-order.js'), 'utf8');
 const MODEL = require(path.join(rootDir, 'frontend/js/workspace-model.js'));
 const SCOPE = 'IN-test.LIB-test.U-test';
 
@@ -295,6 +296,7 @@ function loadPage(env) {
         ctx.prksTestNow = env.now;
         vm.runInContext('Date.now = function () { return prksTestNow(); };', ctx);
     }
+    vm.runInContext(NAME_ORDER, ctx);
     vm.runInContext(SOURCE, ctx);
     ctx.storage = storage;
     ctx.closePage = function (keepQueued) {

@@ -40,17 +40,12 @@ export function acceptEffectiveRows(rows: unknown): ProgressBrowseRow[] {
   return out
 }
 
-/** Alphabetical title order, base sensitivity, matching the legacy Progress renderer. */
-export function compareProgressTitles(a: ProgressBrowseRow, b: ProgressBrowseRow): number {
-  return String(a.title || '').localeCompare(String(b.title || ''), undefined, { sensitivity: 'base' })
-}
-
 /**
  * Progress group membership. `status` on each row is already the effective
  * value. This filter does not read durable operations.
  */
 export function progressVisibleRows(rows: readonly ProgressBrowseRow[], status: ProgressStatus): ProgressBrowseRow[] {
-  return rows.filter((w) => w != null && w.status === status).sort(compareProgressTitles)
+  return rows.filter((w) => w != null && w.status === status)
 }
 
 export function progressFileCountLabel(count: number): string {

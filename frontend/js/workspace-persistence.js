@@ -707,7 +707,7 @@
 
     function sortRecords(records) {
         return records.sort(function (a, b) {
-            const byName = a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+            const byName = root.prksCompareNames(a.name, b.name);
             return byName || a.savedAt - b.savedAt;
         });
     }

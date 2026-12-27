@@ -574,6 +574,7 @@ async function warmAcknowledgementSurvivesActivation() {
         require(path.join(rootDir, 'frontend/js/workspace-tree.js'));
         require(path.join(rootDir, 'frontend/js/workspace-tabs.js'));
     }
+    require(path.join(rootDir, 'frontend/js/name-order.js'));
     require(path.join(rootDir, 'frontend/js/work-role-state.js'));
     global.buildWorkLinkedPersonsHtml = function (work) {
         rolePaints += 1;

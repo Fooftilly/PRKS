@@ -432,7 +432,7 @@ export function browserPlaylistIntents(
           channel: String(work.author_text || '').trim(),
           publishedDate: String(work.published_date || '').trim(),
         }))
-        .sort((a, b) => workTitleText(a.title).localeCompare(workTitleText(b.title), undefined, { sensitivity: 'base' }))
+        .sort((a, b) => window.prksCompareNames(workTitleText(a.title), workTitleText(b.title)))
       return { status: 'ready', choices }
     },
 

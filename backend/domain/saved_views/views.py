@@ -63,11 +63,9 @@ v.id, v.name, v.mode, v.search_q, v.search_tag, v.search_author, v.search_publis
 to_char(v.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS created_at,
 to_char(v.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS updated_at
 """
-# SQLite's LOWER(name): ASCII letters fold, everything else compares by code
-# point. An ASCII-only translate() under COLLATE "C" is the same order.
 _ALL_SQL: LiteralString = (
     "SELECT " + _COLUMNS + " FROM prks.saved_views v WHERE v.library_id = %(library_id)s"
-    " ORDER BY translate(v.name, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') COLLATE \"C\","
+    " ORDER BY v.name COLLATE prks.name_order,"
     " v.id COLLATE \"C\""
 )
 _ONE_SQL: LiteralString = (

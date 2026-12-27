@@ -63,14 +63,14 @@ WORK_SUMMARY_COLUMNS: tuple[str, ...] = (
 # Compact browse projection. Deliberately NOT the full work summary: the browse
 # routes (#/progress, #/types, #/types/:type, #/recent, Recently Added) render
 # shared Work cards plus a short per-route subtitle, and nothing there needs the
-# whole abstract, the bibliographic block (journal/volume/issue/pages/isbn/doi),
-# or the timestamps a card never shows. Carrying the full abstract measured at
+# whole abstract or the bibliographic block (journal/volume/issue/pages/isbn/doi).
+# The two timestamps are what a list sorts by. Carrying the full abstract measured at
 # ~59.5% of the /api/works payload while only #/progress reads it -- and only
 # its first 100 characters. See docs/agent-rules/offline-browse-protocol.md.
 WORK_BROWSE_COLUMNS: tuple[str, ...] = (
     "id", "title", "status", "doc_type", "file_path", "source_kind", "source_url",
     "thumb_url", "thumb_page", "author_text", "year", "published_date", "provider",
-    "provider_id",
+    "provider_id", "created_at", "last_opened_at",
 )
 # ``SELECT * FROM works`` on SQLite, less ``citation_manifestation_id`` (the
 # Slice-C projection drops it): the core of ``get_work``.
@@ -166,9 +166,7 @@ LEFT JOIN prks.playlists pl
 WHERE w.library_id = %(library_id)s
 """
 
-# Orders. SQLite compares ids and NOCASE titles byte-wise after folding ASCII
-# letters only; COLLATE "C" and an ASCII-only translate() give the same order
-# whatever the database's collation. `created_at` and `last_opened_at` order
+# Orders. `created_at` and `last_opened_at` order
 # at the precision they are rendered in, so equal rendered values fall back to
 # the id exactly as they do on SQLite.
 BY_CREATED_SQL: LiteralString = (
@@ -179,8 +177,7 @@ BY_OPENED_SQL: LiteralString = (
     " ORDER BY date_trunc('milliseconds', w.last_opened_at) DESC, w.id COLLATE \"C\" ASC"
 )
 BY_TITLE_SQL: LiteralString = (
-    " ORDER BY translate(COALESCE(m.title, w.title), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ',"
-    " 'abcdefghijklmnopqrstuvwxyz') COLLATE \"C\" ASC, w.id COLLATE \"C\" ASC"
+    " ORDER BY COALESCE(m.title, w.title) COLLATE prks.name_order, w.id COLLATE \"C\" ASC"
 )
 BY_ID_SQL: LiteralString = " AND w.id = %(work_id)s"
 BY_IDS_SQL: LiteralString = " AND w.id = ANY(%(work_ids)s)"
@@ -289,6 +286,8 @@ def _person_extras(core: Mapping[str, Any]) -> dict[str, Any]:
             "canonical_name": canonical_name(c["person"]),
             "credit_name": _trim(c["credit_name"]),
             "display_name": display_name(c),
+            "first_name": _trim(c["person"]["first_name"]),
+            "last_name": _trim(c["person"]["last_name"]),
         } for c in credits],
     }
 

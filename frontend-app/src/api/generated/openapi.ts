@@ -4929,6 +4929,16 @@ export interface components {
              * @description The credit name, else the canonical name.
              */
             display_name: string;
+            /**
+             * First Name
+             * @description The Person's first name; empty when none.
+             */
+            first_name: string;
+            /**
+             * Last Name
+             * @description The Person's last name: what a list by author sorts first.
+             */
+            last_name: string;
             /** Order Index */
             order_index: number;
             /** Person Id */
@@ -7709,7 +7719,7 @@ export interface components {
             /** Statement */
             statement?: string;
         };
-        /** @description ``GET /api/recently-added``: a card row with its creation, publisher and Folder. */
+        /** @description ``GET /api/recently-added``: a card row with its publisher and Folder. */
         RecentlyAddedWork: {
             /** Asset Count */
             asset_count: number;
@@ -7733,6 +7743,8 @@ export interface components {
             folder_id: string | null;
             /** Id */
             id: string;
+            /** Last Opened At */
+            last_opened_at: string | null;
             /**
              * Linked Authors
              * @description The Authors' display names, comma separated.
@@ -7773,12 +7785,14 @@ export interface components {
             /** Year */
             year: string | null;
         };
-        /** @description ``GET /api/recent``: a card row with its last open. */
+        /** @description ``GET /api/recent``: a card row. */
         RecentWork: {
             /** Asset Count */
             asset_count: number;
             /** Author Text */
             author_text: string | null;
+            /** Created At */
+            created_at: string;
             /** Doc Type */
             doc_type: string | null;
             /**
@@ -8742,6 +8756,8 @@ export interface components {
             asset_count: number;
             /** Author Text */
             author_text: string | null;
+            /** Created At */
+            created_at: string;
             /** Doc Type */
             doc_type: string | null;
             /**
@@ -8756,6 +8772,8 @@ export interface components {
             file_size_bytes: number | null;
             /** Id */
             id: string;
+            /** Last Opened At */
+            last_opened_at: string | null;
             /**
              * Linked Authors
              * @description The Authors' display names, comma separated.

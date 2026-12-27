@@ -19,6 +19,9 @@
     const state = {
         active: false,
         ids: new Set(),
+        /* The Work whose selection changed last: Shift extends from there. */
+        anchor: '',
+        rangeClick: false,
         submitting: false,
         sheetKind: null,
         catalogueReady: false,
@@ -140,7 +143,8 @@
             '</div>' +
             selectionAction('data-bulk-select-all', 'list-checks', T('bulk.selectAll')) +
             selectionAction('data-bulk-clear', 'square-dashed', T('bulk.clear')) +
-            selectionAction('data-bulk-exit', 'x', T('bulk.exit'));
+            selectionAction('data-bulk-exit', 'x', T('bulk.exit')) +
+            '<span class="prks-sr-only" role="status" data-bulk-announce></span>';
         document.body.appendChild(bar);
         root.prksRefreshIcons?.();
         bar.addEventListener('click', onToolbarClick);
@@ -183,6 +187,7 @@
             bar: bar,
             number: bar.querySelector('[data-bulk-number]'),
             count: bar.querySelector('[data-bulk-count]'),
+            announce: bar.querySelector('[data-bulk-announce]'),
             applyBtns: bar.querySelectorAll('[data-bulk-open]'),
         };
     }
@@ -201,6 +206,7 @@
         const label = countLabel(n);
         const els = toolbarEls();
         if (els.count) els.count.textContent = label;
+        if (els.announce) els.announce.textContent = state.active ? label : '';
         if (els.number) els.number.textContent = root.prksI18n.format.number(n);
         if (els.applyBtns) {
             els.applyBtns.forEach((btn) => {
@@ -417,6 +423,7 @@
         closeSheet();
         state.active = false;
         state.ids = new Set();
+        state.anchor = '';
         state.submitting = false;
         setToolbarVisible(false);
         decorateAll();
@@ -435,6 +442,7 @@
         if (!wid) return;
         if (on) state.ids.add(wid);
         else state.ids.delete(wid);
+        state.anchor = wid;
         const host = pageContent();
         if (host && host.querySelectorAll) {
             host.querySelectorAll('.project-card--work-card[data-work-id="' + cssEscape(wid) + '"]').forEach(decorateCard);
@@ -447,6 +455,41 @@
         const wid = String(id || '').trim();
         if (!wid) return;
         setSelected(wid, !state.ids.has(wid));
+    }
+
+    /** Selects from the last changed card to `id`, in the order on screen. Without a visible start, `id` alone. */
+    function selectRange(id) {
+        if (searchRefreshPending()) return;
+        const cards = workCards(false);
+        const place = wid => cards.findIndex(card => card.getAttribute('data-work-id') === wid);
+        const to = place(id);
+        const from = place(state.anchor);
+        if (to < 0) return;
+        cards.slice(Math.min(from < 0 ? to : from, to), Math.max(from, to) + 1)
+            .forEach(card => state.ids.add(card.getAttribute('data-work-id')));
+        if (from < 0) state.anchor = id;
+        decorateAll();
+        syncCountUi();
+        updateSheetConfirm();
+    }
+
+    /** Shift with an arrow key selects the card in focus and the next one, which gets the focus. */
+    function extendByKey(e) {
+        const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+        const card = e.target && e.target.closest && e.target.closest('.project-card--work-card[data-work-id]');
+        if (!step || !card) return false;
+        const cards = workCards(false);
+        const at = cards.indexOf(card);
+        const next = cards[at + step];
+        if (at < 0) return false;
+        if (next) {
+            const id = card.getAttribute('data-work-id');
+            if (state.keyFrom !== id || !state.anchor) state.anchor = id;
+            state.keyFrom = next.getAttribute('data-work-id');
+            selectRange(state.keyFrom);
+            next.querySelector('.work-card__checkbox')?.focus();
+        }
+        return true;
     }
 
     function selectAllVisible() {
@@ -462,6 +505,7 @@
 
     function clearSelected() {
         state.ids = new Set();
+        state.anchor = '';
         decorateAll();
         syncCountUi();
         updateSheetConfirm();
@@ -474,10 +518,10 @@
         return String(id).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
     }
 
-    /** The Work card whose selection a plain click changes. A click with a modifier key still opens the Work. */
+    /** The Work card whose selection a click changes. A click with Ctrl, Cmd or Alt still opens the Work. */
     function clickedCard(e) {
         if (!state.active || !e.target || !e.target.closest) return null;
-        if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || (e.button != null && e.button !== 0)) return null;
+        if (e.ctrlKey || e.metaKey || e.altKey || (e.button != null && e.button !== 0)) return null;
         const card = e.target.closest('.project-card--work-card[data-work-id]');
         const host = pageContent();
         return card && host && host.contains && !host.contains(card) ? null : card;
@@ -486,13 +530,23 @@
     function onCardClickCapture(e) {
         const card = clickedCard(e);
         if (!card) return;
-        if (e.target.closest('.work-card__select')) {
-            e.stopPropagation();
+        e.stopPropagation();
+        // The browser sets the checkbox itself. Its change event has no Shift key.
+        if (e.target.closest('.work-card__checkbox')) {
+            state.rangeClick = e.shiftKey;
             return;
         }
+        if (!e.shiftKey && e.target.closest('.work-card__select')) return;
         e.preventDefault();
-        e.stopPropagation();
-        if (!state.submitting) toggleId(card.getAttribute('data-work-id'));
+        if (state.submitting) return;
+        const id = card.getAttribute('data-work-id');
+        if (e.shiftKey) selectRange(id);
+        else toggleId(id);
+    }
+
+    /** Shift would mark the text between two clicks. */
+    function onCardMouseDownCapture(e) {
+        if (e.shiftKey && clickedCard(e)) e.preventDefault();
     }
 
     function onCardChange(e) {
@@ -502,7 +556,10 @@
         if (!target.classList || !target.classList.contains('work-card__checkbox')) return;
         const card = target.closest && target.closest('.project-card--work-card[data-work-id]');
         if (!card) return;
-        setSelected(card.getAttribute('data-work-id'), !!target.checked);
+        const range = state.rangeClick;
+        state.rangeClick = false;
+        if (range) selectRange(card.getAttribute('data-work-id'));
+        else setSelected(card.getAttribute('data-work-id'), !!target.checked);
     }
 
     function higherModalOpen() {
@@ -540,8 +597,13 @@
             exitSelection();
             return;
         }
-        if (e.key !== 'Enter' && e.key !== ' ') return;
         if (state.submitting) return;
+        if (e.shiftKey && !state.sheetKind && extendByKey(e)) {
+            e.preventDefault();
+            e.stopPropagation();
+            return;
+        }
+        if (e.key !== 'Enter' && e.key !== ' ') return;
         const target = e.target;
         if (!target || !target.closest) return;
         const blocking = target.closest('input, button, a, textarea, select, [contenteditable="true"]');
@@ -728,7 +790,7 @@
                 id: f.id, label: labelFn(f), title: f.title || T('bulk.folder'),
                 parent: byId.has(f.parent_id) ? labelFn(byId.get(f.parent_id)) : '',
             }))
-            .sort((a, b) => String(a.label).localeCompare(String(b.label), undefined, { sensitivity: 'base' }));
+            .sort((a, b) => root.prksCompareNames(a.label, b.label));
     }
 
     function choiceKey(text) {
@@ -890,7 +952,7 @@
     function renderTagsBody(tags) {
         const list = Array.isArray(tags) ? tags.slice() : [];
         list.sort((a, b) =>
-            String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' })
+            root.prksCompareNames(a.name, b.name)
         );
         let html =
             '<div class="prks-segmented prks-segmented--normal prks-bulk-tag-op" role="group" aria-label="' + esc(T('bulk.tagOperation')) + '">' +
@@ -1401,6 +1463,7 @@
         ensureToolbar();
         ensureSheet();
         document.addEventListener('click', onCardClickCapture, true);
+        document.addEventListener('mousedown', onCardMouseDownCapture, true);
         document.addEventListener('change', onCardChange);
         document.addEventListener('keydown', onKeydownCapture, true);
         wrapFinish();

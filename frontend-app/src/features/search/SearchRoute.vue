@@ -4,6 +4,7 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
+import PrksWorkSort from '../../components/PrksWorkSort.vue'
 import { NO_TEXT, t, type LiveText } from '../../i18n'
 import { usePendingAction } from '../../route-surface/pending-action'
 import SearchResultsCollection from './SearchResultsCollection.vue'
@@ -228,6 +229,7 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
             :text="busy ? t('common.status.loading') : undefined"
           />
         <div class="page-header__actions">
+          <PrksWorkSort list="search" :count="fileTotal" />
           <div v-show="fileTotal" ref="modeHost" class="work-html-slot" data-prks-search-mode-host></div>
           <PrksButton
             v-if="sourceView && canUpdateView"
@@ -340,6 +342,7 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
     <SearchResultsCollection
       v-if="submitted"
       :projection="projection.results"
+      sort-list="search"
       :retrying="busy || actionBusy('retry')"
       @retry="retry"
     />

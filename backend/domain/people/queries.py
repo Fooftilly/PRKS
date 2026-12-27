@@ -3,9 +3,7 @@
 Each function runs inside one
 :func:`~backend.domain.identity.library_scope.library_query` snapshot (the
 caller's), so a catalog and the memberships and counts on its rows come from
-one consistent read. Orders are SQLite's: ``NOCASE`` (ASCII letters fold,
-everything else by code point) is an ASCII-only ``translate()`` under
-``COLLATE "C"``, and a tie SQLite leaves to chance is broken by id.
+one consistent read. Equal names are ordered by id.
 """
 
 from __future__ import annotations
@@ -84,8 +82,8 @@ _MEMBER_IDS_SQL: LiteralString = """
 SELECT p.id FROM prks.persons p
 JOIN prks.person_group_members m ON m.library_id = p.library_id AND m.person_id = p.id
 WHERE p.library_id = %(library_id)s AND m.group_id = %(group_id)s
-ORDER BY translate(p.last_name, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') COLLATE "C",
-         translate(p.first_name, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') COLLATE "C",
+ORDER BY p.last_name COLLATE prks.name_order,
+         p.first_name COLLATE prks.name_order,
          p.id COLLATE "C"
 """
 

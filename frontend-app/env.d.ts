@@ -48,6 +48,7 @@ type MergeAttempt = ({ work_id: string, target_work_id: string } | { person_id: 
   & { attempt_id: string }
 
 interface PrksClassicGlobals {
+  prksCompareNames: (a: unknown, b: unknown) => number
   /** The page's sign-in scope (`frontend/js/browser-scope.js`): its sign-in mode and explicit sign-out. */
   prksBrowserScope?: import('./src/api/account').BrowserScopeSignOut
   /** The page's one message runtime, installed by `frontend/js/i18n.js` (`src/i18n/runtime-entry.ts`). */

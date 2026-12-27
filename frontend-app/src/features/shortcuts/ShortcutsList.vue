@@ -30,6 +30,7 @@ const groups: { name: PlainMessageKey; rows: Shortcut[] }[] = [
       { keys: [[t('shortcuts.key.escape')]], action: 'shortcuts.action.escape' },
       { keys: [[MOD, enter]], action: 'shortcuts.action.save' },
       { keys: [['P']], action: 'shortcuts.action.preview' },
+      { keys: [[SHIFT, click], [SHIFT, t('shortcuts.key.arrows')]], action: 'shortcuts.action.selectRange' },
       { keys: [[MOD, ALT, ']']], action: 'shortcuts.action.workspaceNext' },
       { keys: [[MOD, ALT, '[']], action: 'shortcuts.action.workspacePrevious' },
       { keys: [[SHIFT, 'F10']], action: 'shortcuts.action.tabMenu' },

@@ -7,6 +7,7 @@ import PrksCollectionFilter from '../../components/PrksCollectionFilter.vue'
 import { useCollectionFilter } from '../../components/use-collection-filter'
 import type { KeptFilter } from '../../route-surface/kept-filter'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
+import { useWorkSort } from '../../components/work-sort'
 import { t } from '../../i18n'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
 import { workCardCollectionFingerprint, workCardThumbOptions } from '../../components/work-card'
@@ -19,6 +20,7 @@ const props = defineProps<{
 
 const offlineCached = computed(() => props.projection.offlineCached === true)
 const rows = computed(() => props.projection.rows)
+const sorted = useWorkSort('type', rows)
 const { query, matching } = useCollectionFilter(rows, () => props.projection.docType, props.kept)
 function escapeHtml(value: string): string {
   return value
@@ -52,7 +54,7 @@ useWorkCardCollection(rootEl, {
 
 <template>
   <div ref="rootEl" class="types-page types-page--detail" data-prks-types-detail>
-    <PrksWorkBrowseHeader mode-id="prks-work-browse-mode-types" :generation="projection.generation">
+    <PrksWorkBrowseHeader mode-id="prks-work-browse-mode-types" sort-list="type" :count="rows.length" :generation="projection.generation">
       <template #context>
         <a class="types-page__index-link route-sidebar__link" href="#/types" data-prks-route="#/types" data-prks-middleclick-nav="1">
           <PrksIcon name="library" size="nav" />{{ t('types.title') }}
@@ -66,7 +68,7 @@ useWorkCardCollection(rootEl, {
     <div :class="collectionClass">
       <p v-if="!rows.length" class="tags-page__empty types-page__empty">{{ t('types.emptyType') }}</p>
       <PrksWorkCard
-        v-for="work in rows"
+        v-for="work in sorted"
         v-show="!matching || matching.has(work)"
         :key="String(work.id ?? '')"
         :work="work"

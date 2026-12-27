@@ -37,12 +37,7 @@ FIELD_SCOPE_TYPE = rules.FIELD_SCOPE_TYPE
 _NOT_FOUND = ("not_found", "Position not found.", 404)
 _IN_USE = ("position_in_use", "This Position is still targeted by an Argument or Stance.", 409)
 
-# SQLite's LOWER() folds ASCII letters only; an ASCII-only translate() under
-# COLLATE "C" is the same order.
-_NAME_ORDER: LiteralString = (
-    "translate(p.name, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') COLLATE \"C\","
-    " p.id COLLATE \"C\""
-)
+_NAME_ORDER: LiteralString = 'p.name COLLATE prks.name_order, p.id COLLATE "C"'
 _COLUMNS: LiteralString = """
 p.id, p.name, p.description,
 to_char(p.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS created_at,
@@ -62,7 +57,7 @@ JOIN prks.arguments a ON a.library_id = t.library_id AND a.id = t.argument_id
 JOIN prks.argument_verdicts v ON v.id = t.verdict_id
 WHERE t.library_id = %(library_id)s AND t.position_id = %(position_id)s
 ORDER BY v.sort_order,
-         translate(a.name, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') COLLATE "C",
+         a.name COLLATE prks.name_order,
          a.id COLLATE "C"
 """
 _LOCK_SQL: LiteralString = """
