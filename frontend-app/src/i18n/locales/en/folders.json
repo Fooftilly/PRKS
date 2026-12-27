@@ -17,7 +17,7 @@
   },
   "tree": {
     "empty": "No folders yet.",
-    "new": "New folder",
+    "new": "New Folder",
     "noMatch": "No folders match your search.",
     "create": "Create folder \"{{name}}\"",
     "hierarchy": "Folder hierarchy",

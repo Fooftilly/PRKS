@@ -64,7 +64,7 @@ describe('Folder Library route bridge', () => {
     }
   })
 
-  it('opens New File from the empty state and New folder from the toolbar', async () => {
+  it('opens New File from the empty state and New Folder from the toolbar', async () => {
     stubFolderLibraryWindow()
     window.prksOfflineRecentlyAddedFetch = async () => ({ source: 'server', value: [] })
     window.prksResolveOfflineRecentlyAdded = (answer) => (answer as { value: unknown[] }).value
@@ -76,7 +76,7 @@ describe('Folder Library route bridge', () => {
     presentFolderLibrary({ owner: owner(), host: el, folders: [], generation: 1 })
     const toolbar = el.querySelector('.prks-folder-library__folders-toolbar')
     const newFolder = toolbar?.querySelector<HTMLButtonElement>('.prks-folder-library__toolbar-actions button')
-    expect(newFolder?.textContent?.trim()).toBe('New folder')
+    expect(newFolder?.textContent?.trim()).toBe('New Folder')
     newFolder?.click()
     expect(openFolder).toHaveBeenCalledWith('', newFolder)
     await vi.waitFor(() => expect(el.querySelector('[data-pane="folders"] [data-prks-empty-library]')).not.toBeNull())
