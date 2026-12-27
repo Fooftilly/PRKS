@@ -37,7 +37,11 @@ interface Step extends ChangeStep {
   /** The operation that carries the change. */
   readonly op?: string
 }
-interface Undoable extends Change { readonly steps: readonly Step[] }
+interface Undoable extends Change {
+  readonly steps: readonly Step[]
+  /** What is left of an undo that could not finish. */
+  readonly rest?: boolean
+}
 
 let last: Undoable | null = null
 /** A change that was made while an undo waited for the server. */
@@ -266,8 +270,10 @@ export async function undoLast(): Promise<void> {
   if (!change || state.busy) return
   last = null
   running = change
-  sent = new Set()
-  kept = 0
+  if (!change.rest) {
+    sent = new Set()
+    kept = 0
+  }
   state.busy = true
   if (!state.text) show(change.text, { target: change.target, undoable: true })
   state.note = ''
@@ -303,7 +309,7 @@ export async function undoLast(): Promise<void> {
     newer = null
     offer(change)
   } else if (left.length) {
-    last = { ...change, steps: left }
+    last = { ...change, steps: left, rest: true }
     show(change.text, {
       target: change.target, undoable: true, note: t(outcome === 'busy' ? 'undo.busy' : 'undo.unavailable'),
     })

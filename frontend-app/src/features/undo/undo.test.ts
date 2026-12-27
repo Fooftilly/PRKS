@@ -268,6 +268,18 @@ it('keeps Undo for what this device cannot undo now', async () => {
   expect(writes.map(([id]) => id)).toEqual(['A', 'B'])
 })
 
+it.each(['before', 'after'])('counts what the server refused %s the second try', async (when) => {
+  rows = [statusRow('own', 'B', 'Planned')]
+  showChange({ text: 'two', steps: [status('A', 'Paused', 'Planned', 5), saved('own', 'B', 'Paused', 'Planned')] })
+  await undoLast()
+  const refuse = () => emit({ undoRefused: { op_id: 'undo-1' } })
+  if (when === 'before') refuse()
+  fields.set('B', { value: 'Paused', revision: 2 })
+  await undoLast()
+  if (when === 'after') refuse()
+  expect(message.text).toBe('1 item was changed somewhere else and stays as it is')
+})
+
 it('takes back its own change, not an equal one that came later', async () => {
   emit(answer('own-a', 'A', 'Planned', 4))
   emit({ relayed: answer('own-b', 'B', 'Planned', 6) })
