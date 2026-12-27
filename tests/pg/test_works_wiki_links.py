@@ -23,8 +23,10 @@ from tests.pg.test_works_facade import WorksFacadeTestCase
 from tests.narrowing import require
 from tests import people_fixtures
 from backend.domain.identity.library_scope import library_query
+from backend.domain.people import person_commands
 from backend.domain.works import work_commands
 from tests import works_fixtures
+from tests.request_keys import test_key
 
 _LINK = '<a href="#/{kind}/{id}" class="wiki-link" style="color:var(--accent); text-decoration:none;">{name}</a>'
 _UNRESOLVED = '<span class="wiki-link-unresolved" style="color:#ef4444;">[[{raw}]]</span>'
@@ -298,6 +300,34 @@ class AnswerTests(AnswerAssertions, WikiLinkTestCase):
             with self.subTest(text=text):
                 self.assertEqual(library_query(self.db, self.ctx, lambda scope, text=text: wiki_links.render(scope, text)),
                                  expected)
+
+    def test_a_link_with_an_id_names_only_that_record(self) -> None:
+        """A name that looks like an id takes a plain link, never the link of a picked record."""
+        late = works_fixtures.add_work(self.db, self.ctx, self.storage, "Late title")
+        person_id = people_fixtures.add_person(self.db, self.ctx, "Ada", "Lovelace")
+        for title in (late, person_id):
+            work_id = works_fixtures.add_work(self.db, self.ctx, self.storage, title)
+            self.sql("UPDATE prks.works SET created_at = '2000-01-01' WHERE id = %s", (work_id,))
+        text = f"[[work:{late}|A]] [[person:{person_id}|B]] [[work:{person_id}|C]]"
+        self.assertEqual(library_query(self.db, self.ctx, lambda scope: wiki_links.render(scope, text)), " ".join((
+            link("works", late, "Late title"), link("people", person_id, "Ada Lovelace"),
+            _UNRESOLVED.format(raw=f"work:{person_id}|C"))))
+
+    def assert_opens(self, marker: str, kind: str, record_id: str) -> None:
+        self.assertIn(f'href="#/{kind}/{record_id}"', library_query(
+            self.db, self.ctx, lambda scope: wiki_links.render(scope, marker)))
+
+    def test_a_link_with_the_id_of_a_merged_record_opens_the_one_it_became(self) -> None:
+        gone = works_fixtures.add_work(self.db, self.ctx, self.storage, "Gone")
+        kept = works_fixtures.add_work(self.db, self.ctx, self.storage, "Kept")
+        plan = work_commands.merge_preview(self.db, self.ctx, gone, kept)
+        work_commands.merge_works(self.db, self.ctx, gone, kept, plan["plan_token"], {}, test_key("POST /merge"))
+        self.assert_opens(f"[[work:{gone}|Gone]]", "works", kept)
+        gone = people_fixtures.add_person(self.db, self.ctx, "", "Gone")
+        kept = people_fixtures.add_person(self.db, self.ctx, "", "Kept")
+        plan = person_commands.merge_preview(self.db, self.ctx, gone, kept)
+        person_commands.merge_persons(self.db, self.ctx, gone, kept, plan["plan_token"], test_key("POST /merge"))
+        self.assert_opens(f"[[person:{gone}|Gone]]", "people", kept)
 
     def test_a_work_wins_over_a_person_and_the_first_row_wins(self) -> None:
         self.seed()

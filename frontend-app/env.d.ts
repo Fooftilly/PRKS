@@ -726,6 +726,8 @@ interface PrksClassicGlobals {
   }
   prksEffectiveWorkDetailRoles?: (work: Record<string, unknown>) => Record<string, unknown>
   /** The Work with the metadata edits this device still has to send. */
+  /** The whole note of the pane's Work as sanitized HTML, also before its editor started. */
+  prksResearchNotesHtml?: (ctx: unknown, work: unknown) => string
   prksEffectiveWorkSync?: (work: Record<string, unknown>) => Record<string, unknown>
   prksEffectiveWorkSource?: unknown
   prksEffectiveWorkTags?: (work: Record<string, unknown>, operations: unknown[]) => object[]

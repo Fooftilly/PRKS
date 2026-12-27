@@ -243,8 +243,6 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
         ('v-html="descriptionHtml"', SANITIZED),
     ),
     "frontend-app/src/features/print/page-print.ts": (
-        ('options: { previewRender(markdown: string): string }', SANITIZED),
-        ("return notes?.editor && markdown ? notes.editor.options.previewRender(markdown) : ''", SANITIZED),
         ('if (html) notes.innerHTML = html', SANITIZED),
     ),
     "frontend-app/src/features/projects/ProjectDetailRoute.vue": (

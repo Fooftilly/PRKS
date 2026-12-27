@@ -1056,6 +1056,21 @@ async function prksLoadConceptsNamedByNote(ctx, notes, work, generation) {
     if (preview) preview.innerHTML = notes.editor.options.previewRender(notes.editor.value());
 }
 
+function prksRenderResearchNotes(ctx, work, markdown) {
+    const linked = prksRenderResearchNotesLinks(markdown, prksPreviewResearchRefs(ctx, work),
+        ctx.getResource('wikiWorkMap'), ctx.getResource('wikiPersonMap'));
+    return prksSanitizeMarkdownPreviewHtml(EasyMDE.prototype.markdown.call({ options: {} }, linked));
+}
+
+/** The whole note of the pane's Work, for paper. The editor starts after several reads; until then the note is the Work's own. */
+function prksResearchNotesHtml(ctx, work) {
+    const notes = ctx.getResource('workNotes');
+    const text = notes && notes.editor ? notes.editor.value()
+        : prksResearchNotesTextForWork(work.id, work.text_content, ctx);
+    return text.trim() ? prksRenderResearchNotes(ctx, work, text) : '';
+}
+window.prksResearchNotesHtml = prksResearchNotesHtml;
+
 /** Use a distinct marker for names containing syntax delimiters. A legacy
  * [[concept:Name]] keeps its exact backslash/bracket meaning. URL encoding
  * only appears in the new marker, never in an existing Concept key. */
@@ -1825,9 +1840,7 @@ function initEasyMDE(ctx, work, ticket) {
         status: ["lines", "words", "cursor"],
         minHeight: "120px",
         previewRender: (plainText) => {
-            const t = prksRenderResearchNotesLinks(plainText, prksPreviewResearchRefs(ctx, work),
-                ctx.getResource('wikiWorkMap'), ctx.getResource('wikiPersonMap'));
-            return prksSanitizeMarkdownPreviewHtml(easyMDE.markdown(t));
+            return prksRenderResearchNotes(ctx, work, plainText);
         },
     });
 

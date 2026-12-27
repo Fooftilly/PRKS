@@ -39,10 +39,8 @@ describe('registerPagePrint', () => {
     vi.stubGlobal('prksGetFocusedTabContext', () => ({
       root,
       getEntity: () => WORK,
-      getResource: () => ({
-        editor: { value: () => notes, options: { previewRender: (text: string) => `<p>${text}</p>` } },
-      }),
     }))
+    vi.stubGlobal('prksResearchNotesHtml', () => notes)
   })
   afterEach(() => {
     window.dispatchEvent(new Event('afterprint'))
@@ -52,7 +50,7 @@ describe('registerPagePrint', () => {
 
   it('gives paper the whole note of a Work, and takes it away again', () => {
     root.innerHTML = '<div class="work-detail"></div>'
-    notes = 'All of it'
+    notes = '<p>All of it</p>'
     window.dispatchEvent(new Event('beforeprint'))
     expect(printing()).toBe('page')
     const printed = root.querySelector('.work-print')
@@ -75,7 +73,7 @@ describe('registerPagePrint', () => {
 
   it('does not promise notes that a Work does not have', () => {
     root.innerHTML = '<div class="work-detail"></div>'
-    notes = ' \n'
+    notes = ''
     window.dispatchEvent(new Event('beforeprint'))
     expect(root.querySelector('.work-print')?.textContent).not.toContain('Research Notes')
   })

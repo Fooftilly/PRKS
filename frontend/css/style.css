@@ -16533,11 +16533,11 @@ body > .CodeMirror-hints .CodeMirror-hint-active {
 }
 
 /* The look a reader chose for the preview (`NotesLookMenu.vue`). Paper keeps the default. */
-.work-notes-pane[data-notes-font="serif"] .work-notes-editor-wrap .editor-preview {
+.work-notes-pane[data-notes-font="serif"] .work-notes-editor-wrap :is(.editor-preview, .editor-preview-side) {
     font-family: var(--font-family-serif);
 }
 
-.work-notes-pane[data-notes-font="mono"] .work-notes-editor-wrap .editor-preview {
+.work-notes-pane[data-notes-font="mono"] .work-notes-editor-wrap :is(.editor-preview, .editor-preview-side) {
     font-family: var(--font-family-mono);
 }
 
@@ -16549,28 +16549,28 @@ body > .CodeMirror-hints .CodeMirror-hint-active {
     --notes-scale: 1.2;
 }
 
-.work-notes-pane[data-notes-size]:not([data-notes-size="normal"]) .work-notes-editor-wrap .editor-preview {
+.work-notes-pane[data-notes-size]:not([data-notes-size="normal"]) .work-notes-editor-wrap :is(.editor-preview, .editor-preview-side) {
     font-size: calc(0.95rem * var(--notes-scale));
 }
 
-.work-notes-pane[data-notes-size]:not([data-notes-size="normal"]) .work-notes-editor-wrap .editor-preview h1 {
+.work-notes-pane[data-notes-size]:not([data-notes-size="normal"]) .work-notes-editor-wrap :is(.editor-preview, .editor-preview-side) h1 {
     font-size: calc(var(--text-2xl) * var(--notes-scale));
 }
 
-.work-notes-pane[data-notes-size]:not([data-notes-size="normal"]) .work-notes-editor-wrap .editor-preview h2 {
+.work-notes-pane[data-notes-size]:not([data-notes-size="normal"]) .work-notes-editor-wrap :is(.editor-preview, .editor-preview-side) h2 {
     font-size: calc(var(--text-xl) * var(--notes-scale));
 }
 
-.work-notes-pane[data-notes-size]:not([data-notes-size="normal"]) .work-notes-editor-wrap .editor-preview :is(h3, h4, h5, h6) {
+.work-notes-pane[data-notes-size]:not([data-notes-size="normal"]) .work-notes-editor-wrap :is(.editor-preview, .editor-preview-side) :is(h3, h4, h5, h6) {
     font-size: calc(var(--text-lg) * var(--notes-scale));
 }
 
 /* About 70 letters: in Inter and a serif font a letter is narrower than the digit that `ch` measures. */
-.work-notes-pane[data-notes-width="text"] .work-notes-editor-wrap .editor-preview {
+.work-notes-pane[data-notes-width="text"] .work-notes-editor-wrap :is(.editor-preview, .editor-preview-side) {
     padding-inline: max(10px, calc((100% - 56ch) / 2));
 }
 
-.work-notes-pane[data-notes-width="text"][data-notes-font="mono"] .work-notes-editor-wrap .editor-preview {
+.work-notes-pane[data-notes-width="text"][data-notes-font="mono"] .work-notes-editor-wrap :is(.editor-preview, .editor-preview-side) {
     padding-inline: max(10px, calc((100% - 72ch) / 2));
 }
 

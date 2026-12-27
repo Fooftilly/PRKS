@@ -5,17 +5,11 @@ import { projectWorkPanelRead } from '../work/panel-read'
 interface PrintedPage {
   readonly root?: HTMLElement | null
   getEntity?(kind: string): unknown
-  getResource?(kind: string): unknown
 }
 
 const workDisplay = (work: PrksWorkCardWork) => projectWorkPanelRead({
   ownerTabId: '', ownerGeneration: 0, workId: String(work.id ?? ''), work: { ...work },
 }).display
-
-interface NotesEditor {
-  value(): string
-  options: { previewRender(markdown: string): string }
-}
 
 /** `David Chalmers, 1995 · Journal of Consciousness Studies 2(3), 200–219` */
 export function printedSourceLine(record: PrksWorkCardWork): string {
@@ -35,14 +29,8 @@ function shownWork(work: Record<string, unknown>): PrksWorkCardWork {
   return window.prksEffectiveWorkDetailRoles?.(synced) ?? synced
 }
 
-function notesHtml(page: PrintedPage): string {
-  const notes = page.getResource?.('workNotes') as { editor?: NotesEditor } | null | undefined
-  const markdown = notes?.editor?.value().trim()
-  return notes?.editor && markdown ? notes.editor.options.previewRender(markdown) : ''
-}
-
 function printedWork(page: PrintedPage, work: PrksWorkCardWork): HTMLElement {
-  const html = notesHtml(page)
+  const html = window.prksResearchNotesHtml?.(page, work) ?? ''
   const article = document.createElement('article')
   article.className = 'work-print'
   const title = document.createElement('h1')

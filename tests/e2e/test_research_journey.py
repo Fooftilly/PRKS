@@ -734,6 +734,20 @@ class ResearchNoteReadingTests(_JourneyPage):
         self.assertEqual(page.locator(".work-print").count(), 0)
         self.assertTrue(page.locator(".CodeMirror").is_visible())
 
+    def test_paper_gets_the_note_before_its_editor_started(self):
+        server, page, _context = self.start()
+        self.open_work(page, server.ids["work_a"])
+        self.write_note(page, "Kept **on the server**.")
+        page.evaluate("() => prksFlushPendingWorkResearchNotes(prksGetFocusedTabContext())")
+        self.wait_server_note(page, server.ids["work_a"], "Kept **on the server**.")
+        # The editor waits for the People list.
+        page.route("**/api/persons*", lambda _route: None)
+        page.reload(wait_until="domcontentloaded")
+        page.locator(".work-detail").wait_for()
+        text = self.printed(page)[1]
+        self.assertEqual(page.locator(".CodeMirror").count(), 0)
+        self.assertIn("Kept on the server.", text)
+
     def test_paper_gets_only_the_focused_one_of_three_panes(self):
         server, page, _context = self.start()
         page.set_viewport_size({"width": 1700, "height": 900})
@@ -765,6 +779,7 @@ class ResearchNoteReadingTests(_JourneyPage):
         after = page.locator(".editor-preview-active").evaluate(style)
         self.assertEqual(after[1], "Georgia")
         self.assertGreater(after[0], before[0] * 1.1)
+        self.assertEqual(page.locator(".editor-preview-side").evaluate(style), after)
         page.keyboard.press("Escape")
         self.assertFalse(menu.is_visible())
 
