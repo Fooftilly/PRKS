@@ -809,7 +809,7 @@ async function prksFileWorkInFolder(workId, folderIdOrNull, still, title) {
     const observed = await prksAcknowledgedWorkFolder(workId);
     const step = { kind: 'folder', id: workId, after: folderIdOrNull == null ? '' : String(folderIdOrNull) };
     if (observed && window.prksValueBeforeChange) {
-        step.before = await window.prksValueBeforeChange(step, observed.folder_id);
+        Object.assign(step, await window.prksValueBeforeChange(step, observed.folder_id));
     }
     /* The Work-panel handler's session fence. A failed check is a stale
      * no-op, not an unprepared base: the panel may have moved on while this

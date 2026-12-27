@@ -549,7 +549,7 @@
              * once against the server's base rather than taken as done. */
             const step = { kind: 'tag', id: state.workId, part: tagId, after: present, context: tag };
             if (root.prksValueBeforeChange) {
-                step.before = await root.prksValueBeforeChange(step, base.present);
+                Object.assign(step, await root.prksValueBeforeChange(step, base.present));
                 if (!live(ctx, state) || !owns(ctx, state)) return;
             }
             const shown = state.operations.find(o => o.payload.tag_id === tagId && sentChange(o) &&

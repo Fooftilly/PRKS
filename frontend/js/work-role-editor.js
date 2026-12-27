@@ -409,7 +409,7 @@
         const known = person || (root.prksFindPersonInCache ? root.prksFindPersonInCache(personId) : null);
         const step = { kind: 'role', id: workId, part: personId, role: roleType, after: desired,
             context: known ? { person: { id: personId, first_name: known.first_name || '', last_name: known.last_name || '' } } : null };
-        if (root.prksValueBeforeChange) step.before = await root.prksValueBeforeChange(step, base.state);
+        if (root.prksValueBeforeChange) Object.assign(step, await root.prksValueBeforeChange(step, base.state));
         if (typeof still === 'function' && !still()) return { code: 'stale' };
         try {
             step.revision = base.revision;

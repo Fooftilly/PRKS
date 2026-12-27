@@ -68,9 +68,9 @@ async function queue(): Promise<QueuedOperation[]> {
 }
 
 /** The value the user saw before a change: one that still waits to be sent, or `held`. */
-export async function valueBefore(scope: ChangeScope, held: ChangeValue): Promise<ChangeValue> {
+export async function valueBefore(scope: ChangeScope, held: ChangeValue): Promise<Pick<ChangeStep, 'before' | 'waiting'>> {
   const queued = queuedChange(scope, await queue())
-  return queued ? queued.value : held
+  return queued ? { before: queued.value, waiting: true } : { before: held, waiting: false }
 }
 
 /** Tells what the user just changed and offers Undo. It replaces the change before it. */
@@ -151,6 +151,12 @@ async function baseOf(step: Step, operations: readonly QueuedOperation[]): Promi
   return revision === null ? 'kept' : { value: step.after, revision }
 }
 
+/** The base of the waiting change of a step when the server has a newer value than the one it was made on. */
+function overtaken(step: Step, base: Observed, operations: readonly QueuedOperation[]): number | null {
+  const made = queuedChange(step, operations)?.op.base_revision
+  return typeof made === 'number' && base.revision > made ? made : null
+}
+
 type Outcome = 'done' | 'kept' | 'busy' | 'unavailable'
 
 async function undoStep(step: Step, first: readonly QueuedOperation[], deadline: number): Promise<Outcome> {
@@ -160,7 +166,13 @@ async function undoStep(step: Step, first: readonly QueuedOperation[], deadline:
     if (base === 'kept' || base === 'unavailable') return base
     if (base !== 'wait') {
       try {
-        const written = await writeBack(step, base, placeIn(step))
+        const made = overtaken(step, base, operations)
+        if (made !== null && !step.waiting) {
+          // Asking for the server's own value only takes the waiting change out of the queue.
+          await writeBack({ ...step, before: base.value }, base)
+          return 'kept'
+        }
+        const written = await writeBack(step, made === null ? base : { ...base, revision: made }, placeIn(step))
         for (const row of Array.isArray(written) ? written : [written]) {
           const id = (row as { op_id?: unknown } | null | undefined)?.op_id
           if (typeof id === 'string') sent.add(id)

@@ -16,6 +16,8 @@ export type ChangeValue = string | boolean | null | readonly string[]
 
 export interface ChangeStep extends ChangeScope {
   readonly before: ChangeValue
+  /** `before` is a change of the user that waited to be sent, not the server's value. */
+  readonly waiting?: boolean
   readonly after: ChangeValue
   /** The server's revision of `after`: from the answer to the change, or the one it was measured against. */
   readonly revision?: number
@@ -32,6 +34,7 @@ export interface QueuedOperation {
   readonly operation: string
   readonly entity_id: string
   readonly status: string
+  readonly base_revision?: number | null
   readonly payload: Readonly<Record<string, unknown>>
   readonly local_context?: { readonly undo?: unknown; readonly order?: unknown } | null
 }
@@ -203,7 +206,7 @@ export function readScope(scope: ChangeScope, operations: readonly QueuedOperati
 export function writeBack(step: ChangeStep, observed: Observed, order?: readonly string[]): Promise<unknown> {
   const store = window.prksSync?.store
   // What comes back is a change that the user made and that never reached the server: a refusal of it is for the user to settle.
-  if (store && !sameValue(observed.value, step.after) && !sameValue(observed.value, step.before)) {
+  if (store && step.waiting && !sameValue(observed.value, step.after) && !sameValue(observed.value, step.before)) {
     return FAMILIES[step.kind].write(step, observed)
   }
   if (!store?.asUndo) return Promise.reject(new Error('The durable queue is not available.'))
