@@ -249,7 +249,7 @@ async function open(options = {}) {
     world.paneWidth = 1200;
     const host = element();
     world.pane = pane;
-    world.status = () => status.children.map((child) => child.textContent).join();
+    world.status = () => status.children.map((child) => child.textContent || child.children.map((part) => part.textContent).join('')).join();
     /** The buttons of the conflict shown for an annotation, by their label. */
     world.conflict = (id) => {
         const row = status.children.find((child) => child.getAttribute('data-prks-annotation-conflict') === id);

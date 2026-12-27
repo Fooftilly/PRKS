@@ -420,6 +420,117 @@ class LongPageScrollTests(unittest.TestCase):
                 self.assertGreaterEqual(least_margin(), 12)
 
 
+class RecordPageHeaderTests(unittest.TestCase):
+    def start(self, **options):
+        server = AppServer(seed_fn=seed_folders_library)
+        self.addCleanup(server.stop_later)
+        server.start()
+        page, context, collector = open_app_page(_BROWSER, server.origin, **options)
+        self.addCleanup(context.close)
+        self.addCleanup(lambda: self.assertEqual(collector.pageerrors, []))
+        return page, server.ids
+
+    def test_only_the_arrow_on_the_title_line_goes_back(self):
+        page, ids = self.start()
+        pages = [
+            "#/people/" + ids["person_a"],
+            "#/people/groups/" + ids["person_group"],
+            "#/concepts/" + ids["concept_child"],
+            "#/positions/" + ids["position_a"],
+            "#/arguments/" + ids["argument_a"],
+            "#/folders/" + ids["folder_parent"],
+            "#/playlists/" + ids["playlist_a"],
+            "#/types/book",
+            "#/works/" + ids["playlist_video_one"],
+        ]
+        measure = """() => {
+            const arrow = document.querySelector('.prks-tile--main .page-header > .prks-nav-back');
+            const title = arrow.parentElement.querySelector('h2');
+            const text = document.createTreeWalker(title, NodeFilter.SHOW_TEXT, node =>
+                node.data.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP).nextNode();
+            const first = document.createRange();
+            const at = text.data.search(/\\S/);
+            first.setStart(text, at);
+            first.setEnd(text, at + 1);
+            const a = arrow.getBoundingClientRect(), t = first.getBoundingClientRect();
+            return { width: a.width, height: a.height, end: a.right, titleStart: t.left,
+                offset: Math.abs(a.top + a.height / 2 - t.top - t.height / 2),
+                name: arrow.getAttribute('aria-label'), tooltip: arrow.title };
+        }"""
+        for width, size in ((390, 44), (1440, 32)):
+            page.set_viewport_size({"width": width, "height": 900})
+            for route in pages:
+                with self.subTest(route=route.split("/")[1], width=width):
+                    page.evaluate("route => prksNavigate(route)", route)
+                    page.locator(".prks-tile--main .page-header > .prks-nav-back").wait_for()
+                    box = page.evaluate(measure)
+                    self.assertEqual((box["width"], box["height"]), (size, size))
+                    self.assertLessEqual(box["end"], box["titleStart"])
+                    self.assertLessEqual(box["offset"], 2)
+                    self.assertTrue(box["name"].startswith("Back to "), box["name"])
+                    self.assertEqual(box["tooltip"], box["name"])
+
+    def test_a_narrow_page_gives_a_record_name_its_own_row(self):
+        page, ids = self.start()
+        for width in (390, 360):
+            page.set_viewport_size({"width": width, "height": 844})
+            for route in ("concepts/" + ids["concept_child"], "positions/" + ids["position_a"], "arguments/" + ids["argument_a"]):
+                with self.subTest(route=route.split("/")[0], width=width):
+                    page.evaluate("route => prksNavigate(route)", "#/" + route)
+                    header = page.locator(".prks-tile--main .prks-record-header")
+                    header.locator(".page-header__actions").wait_for()
+                    name = header.locator("h2").bounding_box()
+                    actions = header.locator(".page-header__actions").bounding_box()
+                    row = header.bounding_box()
+                    assert name is not None and actions is not None and row is not None
+                    self.assertGreaterEqual(actions["y"], name["y"] + name["height"])
+                    self.assertGreaterEqual(name["width"], row["width"] - 49)
+
+    def test_the_collapsed_notes_row_shows_the_whole_save_status(self):
+        page, ids = self.start()
+        for width, height in ((360, 640), (390, 844), (820, 1180)):
+            page.set_viewport_size({"width": width, "height": height})
+            with self.subTest(width=width):
+                page.evaluate("id => prksNavigate('#/works/' + id)", ids["work_a"])
+                label = page.locator(
+                    ".prks-tile--main .work-workspace--notes-collapsed .work-annotation-sync-status--saved "
+                    ".work-annotation-sync-status__label")
+                label.wait_for()
+                self.assertEqual(label.text_content(), "PDF annotations saved")
+                shown = label.evaluate("""el => ({
+                    text: getComputedStyle(el, '::after').content, fits: el.scrollWidth <= el.clientWidth,
+                    end: el.getBoundingClientRect().right,
+                    rowEnd: el.closest('.work-notes-pane-header').getBoundingClientRect().right })""")
+                self.assertIn('"Saved"', shown["text"])
+                self.assertTrue(shown["fits"])
+                self.assertLessEqual(shown["end"], shown["rowEnd"])
+                page.evaluate("() => prksNavigate('#/recent')")
+                page.locator(".prks-tile--main .work-workspace").wait_for(state="detached")
+
+    def test_example_text_has_the_readable_colour_in_every_field(self):
+        page, ids = self.start()
+        fields = ".prks-tile--main :is(input, textarea)[placeholder]"
+        routes = {route: fields for route in ("#/folders", "#/people", "#/tags", "#/publishers", "#/concepts", "#/progress")}
+        routes["#/works/" + ids["work_a"]] = "#panel-content textarea[placeholder]"
+        for theme in ("light", "dark"):
+            page.evaluate("theme => { document.documentElement.dataset.theme = theme; }", theme)
+            for route, field in routes.items():
+                with self.subTest(route=route.split("/")[1], theme=theme):
+                    page.evaluate("route => prksNavigate(route)", route)
+                    page.locator(field).first.wait_for()
+                    wrong = page.evaluate("""() => {
+                        const probe = document.body.appendChild(document.createElement('i'));
+                        probe.style.color = 'var(--text-tertiary)';
+                        const wanted = getComputedStyle(probe).color;
+                        probe.remove();
+                        return [...document.querySelectorAll(':is(input, textarea)[placeholder]')].filter(field => {
+                            const style = getComputedStyle(field, '::placeholder');
+                            return style.color !== wanted || style.opacity !== '1';
+                        }).map(field => field.id || field.className);
+                    }""")
+                    self.assertEqual(wrong, [])
+
+
 class WorkCitationTests(unittest.TestCase):
     """Citation V1 (#41): the Work panel formats the saved record with the
     vendored citeproc-js and CSL style, served by PRKS under its CSP."""
