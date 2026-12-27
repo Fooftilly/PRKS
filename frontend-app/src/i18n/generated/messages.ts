@@ -3412,7 +3412,9 @@ export interface MessageParams {
   'tags.deleteConfirm.title': { name: string | number }
   'tags.deleteTag': never
   'tags.editTitle': never
-  'tags.empty': never
+  'tags.empty.heading': never
+  'tags.empty.message': never
+  'tags.empty.openFolders': never
   'tags.error.delete': never
   'tags.error.merge': never
   'tags.error.refresh': never
