@@ -13,6 +13,7 @@ from urllib.parse import unquote, urlparse
 from tests.e2e.fixtures import (
     EXTERNAL_STAMP_COMMENT,
     EXTERNAL_UNDERLINE_COMMENT,
+    FOLDER_TAG_NAME,
     IMPORTED_HIGHLIGHT_COMMENT,
     MINIMAL_PDF,
     OUTLINE_PDF,
@@ -21,6 +22,7 @@ from tests.e2e.fixtures import (
     WORK_B_TITLE,
     seed_graph_context_library,
     seed_external_markup_library,
+    seed_folders_library,
     seed_imported_highlight_library,
     seed_library,
     seed_person_profile_draft_library,
@@ -237,6 +239,71 @@ class _BrowserE2E(unittest.TestCase):
 
 
 class AppShellAndNavigationTests(_BrowserE2E):
+    def test_details_belongs_to_the_page_in_the_main_area(self):
+        server, page, collector = self._start_app(seed_fn=seed_folders_library)
+        ids = server.ids
+
+        def go(path):
+            # The navigation is not awaited: some reads below stay unanswered.
+            page.evaluate("hash => { prksNavigate(hash); }", "#/" + path)
+
+        panel = page.locator("#right-panel")
+        content = page.locator("#panel-content")
+        held = []
+        page.route("**/api/persons*", held.append)
+        page.route("**/api/persons/**", held.append)
+
+        def answer_with_500():
+            while held:
+                held.pop().fulfill(status=500, content_type="application/json", body='{"error": "Unavailable."}')
+
+        # A read can be asked for again before the page gives up on it.
+        def fail_the_page():
+            deadline = time.monotonic() + 20
+            while page.locator(".prks-tile--main #prks-route-retry").count() == 0:
+                self.assertLess(time.monotonic(), deadline, "The page did not report the failed read")
+                answer_with_500()
+                page.evaluate("() => new Promise(requestAnimationFrame)")
+
+        folder = "folders/" + ids["folder_parent"]
+        go(folder)
+        content.get_by_text(FOLDER_TAG_NAME).wait_for()
+        go("people")
+        page.locator(".prks-route-loading").wait_for()
+        self.assertFalse(panel.is_visible())
+        self.assertEqual(content.text_content(), "")
+        fail_the_page()
+        self.assertFalse(panel.is_visible())
+        self.assertNotIn(FOLDER_TAG_NAME, content.text_content())
+
+        page.go_back()
+        content.get_by_text(FOLDER_TAG_NAME).wait_for()
+        self.assertTrue(panel.is_visible())
+        go("people/any")
+        page.locator(".prks-route-loading").wait_for()
+        self.assertTrue(panel.is_visible())
+        self.assertEqual(content.text_content(), "")
+        fail_the_page()
+        self.assertFalse(panel.is_visible())
+
+        go(folder)
+        content.get_by_text(FOLDER_TAG_NAME).wait_for()
+        go("no-such-page")
+        page.locator(".prks-not-found-path").wait_for()
+        self.assertFalse(panel.is_visible())
+        self.assertNotIn(FOLDER_TAG_NAME, content.text_content())
+
+        go("people")
+        page.locator(".prks-route-loading").wait_for()
+        page.reload(wait_until="domcontentloaded")
+        self.assertFalse(panel.is_visible())
+        page.locator(".prks-route-loading").wait_for()
+        self.assertFalse(panel.is_visible())
+        self.assertTrue(all("status of 500" in line for line in collector.console_errors), collector.console_errors)
+        self.assertTrue(all("/api/persons" in line for line in collector.http_5xx), collector.http_5xx)
+        collector.console_errors.clear()
+        collector.http_5xx.clear()
+
     def test_app_loads_and_real_navigation(self):
         server, page, _collector = self._start_app()
         page.wait_for_selector("#sidebar")
@@ -288,6 +355,91 @@ class AppShellAndNavigationTests(_BrowserE2E):
                     route.continue_()
                 page.wait_for_selector(".prks-folder-library")
                 self.assertEqual(page.locator("#prks-app-loading").count(), 0)
+
+    def test_single_key_shortcuts(self):
+        server, page, _collector = self._start_app()
+        page.keyboard.press("/")
+        self.assertEqual(page.evaluate("document.activeElement.id"), "prks-folder-library-search")
+        page.keyboard.type("?/")
+        self.assertEqual(page.locator("#prks-folder-library-search").input_value(), "?/")
+        page.goto(server.origin + "/#/concepts")
+        page.locator("#prks-concept-search").wait_for()
+        opener = page.locator(".page-header button:visible", has_text="New Concept").first
+        opener.focus()
+        page.keyboard.press("?")
+        dialog = page.locator("#shortcuts-modal[data-prks-dialog-ready]")
+        switch = dialog.get_by_role("switch")
+        switch.wait_for()
+        self.assertTrue(switch.evaluate("el => el === document.activeElement"))
+        switch.click()
+        page.keyboard.press("Escape")
+        dialog.wait_for(state="hidden")
+        self.assertTrue(opener.evaluate("el => el === document.activeElement"))
+        page.keyboard.press("?")
+        page.keyboard.press("/")
+        self.assertTrue(opener.evaluate("el => el === document.activeElement"))
+        page.keyboard.press("Control+k")
+        page.locator("#prks-command-palette-input").fill("keyboard shortcuts")
+        page.locator('[role="option"][aria-selected="true"]', has_text="Keyboard shortcuts").wait_for()
+        page.keyboard.press("Enter")
+        dialog.wait_for()
+        self.assertEqual(dialog.get_by_role("switch").get_attribute("aria-checked"), "false")
+
+    def test_the_shortcut_list_names_the_keys_of_the_notes_editor(self):
+        server, page, _collector = self._start_app()
+        page.evaluate("id => void prksNavigate('#/works/' + id)", server.ids["work_a"])
+        page.wait_for_function("() => prksGetFocusedTabContext()?.getResource('workNotes')?.editor?.codemirror")
+        # The editor also names keys for its own typing help, and "Ctrl+Alt+1", which CodeMirror does not read.
+        bound = page.evaluate("""() => Object.keys(
+            prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.options.extraKeys
+        ).filter((key) => !key.includes('+') && !['Enter', 'Tab', 'Shift-Tab', 'Esc'].includes(key))""")
+        page.evaluate("() => openModal('shortcuts-modal')")
+        group = page.locator("#shortcuts-modal section", has=page.get_by_role("heading", name="In Research Notes"))
+        group.wait_for()
+        listed = group.locator(".shortcuts__combo").evaluate_all(
+            "combos => combos.map((combo) => [...combo.children].map((key) => key.textContent).join('-'))"
+        )
+        # A Mac shows symbols; CodeMirror has names.
+        listed = [keys.replace("⌘", "Cmd").replace("⌥", "Alt") for keys in listed]
+        self.assertEqual(sorted(listed), sorted(bound))
+
+    def test_prompts_give_focus_back_to_their_button(self):
+        server, page, _collector = self._start_app()
+        page.evaluate("""async () => prksRequest('/api/saved-views', {
+            method: 'POST', headers: {'Content-Type': 'application/json', 'PRKS-Request-Key': crypto.randomUUID()},
+            body: JSON.stringify({name: 'Focus', search: {mode: 'all', q: 'E2E', tag: '', author: '', publisher: ''}}),
+        })""")
+        concept = page.evaluate("async () => (await (await prksRequest('/api/concepts')).json())[0].id")
+        openers = {
+            "#/positions": ["New Position"],
+            "#/arguments": ["New Argument", "New Stance"],
+            "#/concepts": ["New Concept"],
+            f"#/concepts/{concept}": ["Rename", "Edit"],
+            "#/views": ["Edit"],
+            "#/playlists": ["New playlist"],
+            "#/people": ["New Person"],
+            "#/people/groups": ["New Group"],
+        }
+        for route, labels in openers.items():
+            page.evaluate("hash => void prksNavigate(hash)", route)
+            page.wait_for_function("hash => location.hash === hash", arg=route)
+            for label in labels:
+                buttons = page.get_by_role("button", name=label, exact=True).filter(visible=True)
+                buttons.first.wait_for()
+                for index in range(buttons.count()):
+                    with self.subTest(route=route, label=label, index=index):
+                        button = buttons.nth(index)
+                        button.focus()
+                        page.keyboard.press("Enter")
+                        dialog = page.locator("[aria-modal='true']:visible").last
+                        dialog.wait_for()
+                        page.wait_for_function(
+                            "() => document.activeElement?.closest('[aria-modal=\"true\"], .modal')"
+                        )
+                        page.keyboard.press("Escape")
+                        page.wait_for_function(
+                            "el => el === document.activeElement", arg=button.element_handle(), timeout=5000
+                        )
 
     def test_palette_enter_prefers_exact_person_to_note_mention(self):
         def seed(storage_root):
@@ -11809,6 +11961,8 @@ class TabContextHostRootTests(_BrowserE2E):
                 page.evaluate("() => document.getElementById('panel-content').dataset.prksOwnerTabId"),
                 work_b_tab_id,
             )
+            # The citing Arguments are read after the panel is shown.
+            page.locator("#panel-content [data-prks-work-arguments]").locator("p, a").first.wait_for(state="attached")
             before = page.evaluate(
                 """(id) => {
                     const ctx = window.prksGetTabContext(id);
@@ -13629,6 +13783,7 @@ class WorkspaceTilingTests(_BrowserE2E):
                 }""",
                 timeout=15000,
             )
+            page.locator("#panel-content [data-prks-work-arguments]").locator("p, a").first.wait_for(state="attached")
             before = page.evaluate(
                 """() => ({
                     owner: document.getElementById('panel-content').dataset.prksOwnerTabId,

@@ -47,6 +47,15 @@ const POST_PORT_FOCUS = {
     },
 };
 
+// The Search parameters added after the port. The oracle leaves them out.
+function withPostPortParams(want) {
+    if (!want || want.name !== 'search') return want;
+    const query = want.hash.slice((want.hash + '?').indexOf('?') + 1);
+    const usp = new URLSearchParams(query);
+    const added = { view: usp.get('view') || '', rev: usp.get('rev') || '' };
+    return Object.assign({}, want, { params: Object.assign({}, want.params, added) });
+}
+
 function record(name, ok, detail) {
     if (ok) passed += 1;
     else failed += 1;
@@ -83,7 +92,7 @@ function generate(corpus) {
         '', 'x', '12', 'a%20b', '%E0%A4', '..', '/', 'abc/def', 'People', 'Author', 'author', 'Mentioned',
         'In%20Progress', 'in-progress', 'completed', 'concept:abc', 'work:1.2-x', 'bad:1', '?', '?q=1',
         '?status=Planned', '?status=%E0%A4', '?focus=concept:a1', '?focus=bad:1', '?kind=objection',
-        '?q=a&author=b&sort=x&tag=1&tag=2&publisher=p&any=1',
+        '?q=a&author=b&sort=x&tag=1&tag=2&publisher=p&any=1', '?q=a&view=SV%201&rev=3',
     ];
     const bases = [
         '#/', '#/folders/', '#/works/', '#/people/', '#/people/role/', '#/people/groups/', '#/progress/',
@@ -115,7 +124,7 @@ Object.keys(POST_PORT_EXPECTED).concat(Object.keys(POST_PORT_FOCUS)).forEach(fun
 
 let routeDiffs = 0;
 corpus.forEach(function (input) {
-    const want = oracle.prksParseRoute(input);
+    const want = withPostPortParams(oracle.prksParseRoute(input));
     const viaModel = model.parseRoute(input);
     const viaNav = nav.prksParseRoute(input);
     const label = JSON.stringify(input === undefined ? '<undefined>' : input);
