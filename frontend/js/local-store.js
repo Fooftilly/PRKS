@@ -2317,19 +2317,20 @@
             return { label: Array.from(label.trim()).slice(0, 300).join('') };
         }
 
-        /** @type {PrksUndoContext | null} */
+        /** @type {PrksUndoWrite | null} */
         let undoing = null;
         /**
          * Every change `write` starts before it first waits is an undo. A refusal
          * of one is dropped: an undo never asks the user to settle a conflict.
-         * `order` is kept with it: the place a file had in the Playlist it goes back to.
+         * `holds` reads the queue in the transaction that writes. When it answers
+         * false, nothing is written: another tab changed the queue since.
          * @template T
          * @param {() => T} write
-         * @param {readonly string[]} [order]
+         * @param {PrksUndoWrite} how
          * @returns {T}
          */
-        function asUndo(write, order) {
-            undoing = order ? { undo: true, order: order } : { undo: true };
+        function asUndo(write, how) {
+            undoing = how;
             try { return write(); } finally { undoing = null; }
         }
 
@@ -2340,7 +2341,9 @@
          */
         function runIntent(fn) {
             let conflictsChanged = false;
-            const undo = undoing;
+            const how = undoing;
+            /** @type {PrksUndoContext | null} */
+            const undo = how && !how.ordinary ? { undo: true, order: how.order } : null;
             return runTransaction([STORE_OPERATIONS, STORE_METADATA, STORE_RESTORED], 'readwrite', async (request, setResult) => {
                 const epoch = epochOf(pageEpoch());
                 if (!epoch) throw localStoreError('unavailable', 'Sign in to keep changes on this device.');
@@ -2350,6 +2353,9 @@
                         'This library was restored on the server. Reload the page to keep working.');
                 }
                 if (!stored || compareEpochs(epoch, stored) > 0) await advanceEpochIn(request, epoch);
+                if (how && !how.holds(await request(STORE_OPERATIONS, s => s.getAll()))) {
+                    throw localStoreError('superseded', 'This change is not the one in the queue any more.');
+                }
                 const intent = Object.assign(request, {
                     libraryEpoch: epoch,
                     undo,

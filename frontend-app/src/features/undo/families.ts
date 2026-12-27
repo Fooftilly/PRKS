@@ -45,6 +45,15 @@ export interface Observed {
   readonly revision: number
 }
 
+export interface UndoWrite {
+  /** Whether the queue still is what the undo was measured against. */
+  readonly holds: (operations: readonly QueuedOperation[]) => boolean
+  /** The files around a file that goes back to a Playlist, itself included. */
+  readonly order?: readonly string[]
+  /** A change of the user comes back that the server never had, so a refusal of it is a conflict. */
+  readonly ordinary?: boolean
+}
+
 interface Family {
   /** The value a queued operation asks for, or undefined when it is about something else. */
   queued(op: QueuedOperation, scope: ChangeScope): ChangeValue | undefined
@@ -203,13 +212,9 @@ export function readScope(scope: ChangeScope, operations: readonly QueuedOperati
   return FAMILIES[scope.kind].read(scope, operations)
 }
 
-/** The durable save starts in this call, so the store marks it as an undo. `order` stays with it until it is sent. */
-export function writeBack(step: ChangeStep, observed: Observed, order?: readonly string[]): Promise<unknown> {
+/** The durable save starts in this call, so the store takes `how` with it. */
+export function writeBack(step: ChangeStep, observed: Observed, how: UndoWrite): Promise<unknown> {
   const store = window.prksSync?.store
-  // What comes back is a change that the user made and that never reached the server: a refusal of it is for the user to settle.
-  if (store && step.waiting && !sameValue(observed.value, step.after) && !sameValue(observed.value, step.before)) {
-    return FAMILIES[step.kind].write(step, observed)
-  }
   if (!store?.asUndo) return Promise.reject(new Error('The durable queue is not available.'))
-  return store.asUndo(() => FAMILIES[step.kind].write(step, observed), order)
+  return store.asUndo(() => FAMILIES[step.kind].write(step, observed), how)
 }

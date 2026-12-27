@@ -93,6 +93,10 @@ the message after the undo counts it. When the undo brings back an earlier chang
 of the user that still waits, that change stays an ordinary one: a refusal of it
 is a conflict.
 
+The transaction that writes an undo first reads the queue again (`holds`). When
+another tab changed that queue entry since, nothing is written and the undo is
+measured again, so it never replaces a newer change.
+
 An undo of a change that was never sent only takes that change out of the queue
 when the server has a newer value, and the message counts it as kept. An earlier
 waiting change comes back on the base it was made on, so the server reports the
