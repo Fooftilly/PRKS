@@ -3002,18 +3002,19 @@ function prksStopPageEnterAnimation(contentDiv) {
     run.abort();
 }
 
+/** The Animations setting of the device, or the choice of the system while it is System. */
+function prksAnimationsReduced() {
+    const animations = document.documentElement.getAttribute('data-prks-animations');
+    if (animations) return animations === 'reduced';
+    return typeof window.matchMedia === 'function'
+        && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+window.prksAnimationsReduced = prksAnimationsReduced;
+
 function prksPlayPageEnterAnimation(contentDiv) {
     if (!contentDiv) return;
     if (contentDiv.closest && contentDiv.closest('.prks-workspace-canvas--tiled')) return;
-    const animations = document.documentElement.getAttribute('data-prks-animations');
-    if (animations === 'reduced') return;
-    if (
-        animations !== 'on' &&
-        typeof window.matchMedia === 'function' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    ) {
-        return;
-    }
+    if (prksAnimationsReduced()) return;
     if (contentDiv.querySelector('.prks-route-loading')) return;
     prksStopPageEnterAnimation(contentDiv);
     contentDiv.classList.remove('prks-page-enter');

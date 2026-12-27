@@ -6871,7 +6871,7 @@ function prksShowInlineComboboxResults(input, results) {
     if (input && typeof input.scrollIntoView === 'function') {
         window.setTimeout(() => {
             try {
-                input.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+                input.scrollIntoView({ block: 'nearest', behavior: window.prksAnimationsReduced?.() ? 'auto' : 'smooth' });
             } catch (_e) {
                 input.scrollIntoView({ block: 'nearest' });
             }

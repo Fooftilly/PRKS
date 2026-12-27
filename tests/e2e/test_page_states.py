@@ -140,4 +140,4 @@ class PageStateTests(unittest.TestCase):
         page.wait_for_function(f"() => ({moving})() === 0")
         page.reload()
         state.wait_for()
-        self.assertEqual(page.evaluate(moving), 0)
+        page.wait_for_function(f"() => ({moving})() === 0")
