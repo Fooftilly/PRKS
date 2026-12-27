@@ -489,11 +489,11 @@ Do not use raw `<button style="background:none;border:none">` for new UI.
 
 All controls share height, border, background, text, focus ring, disabled state, and error state. Textareas use the same border/surface/focus language but are not forced to fixed control height.
 
+Example text has one colour in every field, theme and browser: the global `::placeholder` rule (`--text-tertiary`, full opacity). Do not set it for one field.
+
 Preserve specialized EasyMDE, combobox, and segmented controls; their outer visual treatment must conform.
 
 `.prks-field__label` is `text-xs` / 600. Do not uppercase it.
-
-Example text has one colour in every field, theme and browser: the global `::placeholder` rule (`--text-tertiary`, full opacity). Do not set it for one field.
 
 Migrated Vue forms wrap ordinary labeled native `input` / `select` / `textarea` in `PrksField`. The native control binds slot props `labelledBy` and `describedBy`: the label id, then help and error ids composed in that order (not replaced). Comboboxes, segmented status, EasyMDE, and search-advanced rows stay specialized and do not go through `PrksField`. Projects and the Argument editor use `PrksChoiceGroup` for short single-choice lists. Each group uses native radio inputs and adapts to its pane. For larger verdict lists or a saved verdict outside the catalog, the Argument editor keeps its compact label and select as direct flex children of `.prks-arg-row`. `PrksField` has no `required` prop; `.prks-field__required` remains the CSS marker for surfaces that actually mark required (Work create).
 
