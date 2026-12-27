@@ -1503,14 +1503,19 @@ export interface MessageParams {
   'pdfViewer.drawRegion': never
   'pdfViewer.highlight': never
   'pdfViewer.nextPage': never
+  'pdfViewer.noRoomForTwo': never
+  'pdfViewer.onePage': never
   'pdfViewer.pageColor': never
   'pdfViewer.pageColorDark': never
   'pdfViewer.pageColorWarm': never
   'pdfViewer.pageColorWhite': never
+  'pdfViewer.pagesInRow': never
   'pdfViewer.pagesWithoutText': { count: number; without: string | number }
   'pdfViewer.previousPage': never
   'pdfViewer.redo': never
   'pdfViewer.scan': never
+  'pdfViewer.twoPages': never
+  'pdfViewer.twoPagesCover': never
   'pdfViewer.underline': never
   'pdfViewer.undo': never
   'pdfViewer.zoomIn': never

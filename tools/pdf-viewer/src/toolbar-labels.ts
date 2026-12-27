@@ -16,6 +16,11 @@ export const TOOLBAR_LABELS = {
     transcribeRegion: 'Transcribe a region',
     drawRegion: 'Drag a rectangle on the page. Esc cancels.',
     closeNotice: 'Close',
+    onePage: 'One page',
+    twoPages: 'Two pages',
+    twoPagesCover: 'Two pages with a cover',
+    pagesInRow: 'Pages side by side',
+    noRoomForTwo: 'Two pages need a wider pane.',
     pageColor: 'Page color',
     pageColors: { white: 'White', warm: 'Warm', dark: 'Dark' },
 };
