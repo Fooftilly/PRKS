@@ -295,6 +295,16 @@ class SearchSavedViewsRouteSurfaceTests(unittest.TestCase):
         page.locator(".prks-tile--main #prks-save-view-btn").click()
         page.wait_for_selector("#saved-view-modal:not(.hidden)", timeout=15000)
         self.assertEqual(page.locator("#saved-view-q").input_value(), "Related Work")
+        # The criteria that the dialog brings are not a change of the user.
+        page.wait_for_selector("#saved-view-modal[data-prks-dialog-ready]")
+        page.keyboard.press("Escape")
+        page.wait_for_selector("#saved-view-modal", state="hidden")
+        page.locator(".prks-tile--main #prks-save-view-btn").click()
+        page.wait_for_selector("#saved-view-modal[data-prks-dialog-ready]")
+        page.locator("#saved-view-name").fill("Typed, not saved")
+        page.keyboard.press("Escape")
+        page.locator("#prks-modal-unsaved-confirm-cancel").click()
+        self.assertEqual(page.locator("#saved-view-name").input_value(), "Typed, not saved")
         modes = page.get_by_role("radiogroup", name="Search mode")
         self.assertEqual(modes.get_by_role("radio").count(), 3)
         self.assertTrue(modes.evaluate("el => el.scrollWidth <= el.clientWidth"))
@@ -340,8 +350,8 @@ class SearchSavedViewsRouteSurfaceTests(unittest.TestCase):
         self.assertTrue(actions.evaluate("el => el.offsetHeight <= 48"))
         self.assertTrue(actions.get_by_role("link", name="Open as Search").is_visible())
         page.set_viewport_size(original)
-        # The workspace measures its width after the resize; until then it refuses the split below.
-        page.wait_for_function("() => !window.prksWorkspaceIsNarrowFallback()")
+        # A split opens only after the workspace has left its narrow layout.
+        page.wait_for_function("() => window.prksWorkspaceIsNarrowFallback() === false")
 
         # A Secondary navigation leaves the Main Saved View tree alone.
         page.evaluate(

@@ -39,5 +39,17 @@
     "loadFailed": "PRKS could not load the security notices.",
     "dismissFailed": "PRKS could not dismiss the notices. Try again.",
     "retry": "Try again"
+  },
+  "recoveryCodes": {
+    "copy": "Copy",
+    "download": "Download",
+    "print": "Print",
+    "copied": "The codes were copied.",
+    "copyFailed": "PRKS could not copy the codes. Select them and copy them, or download them.",
+    "title": "PRKS recovery codes",
+    "address": "Address: {{address}}",
+    "login": "Login: {{login}}",
+    "made": "Made: {{time}}",
+    "warning": "Keep these codes as safe as a password. Together with your password, each code signs in once without your passkey. New codes make these ones useless."
   }
 }

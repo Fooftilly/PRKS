@@ -279,6 +279,7 @@ class RecoveryCodes(BaseModel):
     recovery_codes_set: str = Field(
         description="The id of the new set. A later GET /api/account/passkeys that names another set means "
                     "these codes were replaced.")
+    login: str = Field(description="The user's login, for the copy of the codes that the user saves.")
 
 
 class MemberSession(BaseModel):

@@ -718,7 +718,7 @@ class DurablePersonGroupTests(unittest.TestCase):
         page.evaluate("() => { void prksNavigate('#/people'); }")
         page.locator('#prks-modal-confirm:not(.hidden)').wait_for()
         self.assertEqual(page.locator('#prks-modal-confirm-title').inner_text(),
-                         'Discard profile changes?')
+                         'Discard unsaved changes?')
         page.locator('#prks-modal-confirm-cancel').click()
         self.assertEqual(page.locator('#pd-about').input_value(), 'Unsaved biography')
         page.locator('.person-panel-edit button', has_text='Cancel').click()

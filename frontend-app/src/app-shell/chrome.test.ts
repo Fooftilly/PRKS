@@ -5,6 +5,7 @@ import routeSource from '../../../frontend/js/route-model.js?raw'
 import navSource from '../../../frontend/js/navigation.js?raw'
 import AppChrome from './AppChrome.vue'
 import * as projectRecords from '../features/projects/records'
+import { PEOPLE_ROLES } from '../domain/people-roles'
 import { isRecognizedRoute, parseRoute } from '../routing/route-model'
 import { activeNavHref, emptyShellChrome } from './chrome'
 import { resetSettingsNavigationForTests, settingsActiveCategory, settingsSignOutRequested } from '../features/settings/navigation'
@@ -34,7 +35,7 @@ function hosts(): void {
 }
 
 function clearPrefs(): void {
-  for (const key of ['prks.nav.peopleExpanded', 'prks.nav.researchExpanded', 'prks.nav.progressExpanded']) {
+  for (const key of ['prks.nav.peopleExpanded', 'prks.nav.progressExpanded']) {
     localStorage.removeItem(key)
   }
 }
@@ -122,15 +123,43 @@ describe('app chrome presentation', () => {
     await flushPromises()
   }
 
-  it('shows Sign out only for a password sign-in', async () => {
-    expect(document.querySelector('#prks-sign-out-btn')).toBeNull()
+  async function chooseAccountItem(name: string): Promise<void> {
+    await pointerOpen('prks-account-btn')
+    const item = Array.from(document.querySelectorAll<HTMLElement>('#prks-account-menu [role="menuitem"]'))
+      .find((entry) => entry.textContent?.trim() === name)
+    if (!item) throw new Error('missing menu item ' + name)
+    item.click()
+    await settle()
+    await flushPromises()
+  }
+
+  it('shows the account menu only for a password sign-in', async () => {
+    expect(document.querySelector('#prks-account-btn')).toBeNull()
     await remountWithScope('loopback-owner')
-    expect(document.querySelector('#prks-sign-out-btn')).toBeNull()
+    expect(document.querySelector('#prks-account-btn')).toBeNull()
     await remountWithScope('session')
-    expect(document.querySelector('#prks-sign-out-btn')?.getAttribute('aria-label')).toBe('Sign out')
+    expect(document.querySelector('#prks-account-btn')?.getAttribute('aria-label')).toBe('Account')
+    expect(document.querySelector('#prks-sign-out-btn')).toBeNull()
   })
 
-  it('shows Sign out once an offline start learns the sign-in mode', async () => {
+  it('names the signed-in user and opens the account settings', async () => {
+    onTestFinished(resetSettingsNavigationForTests)
+    const opened: string[] = []
+    window.openModal = (id: string) => { opened.push(id) }
+    vi.stubGlobal('fetch', async () => Response.json({ auth_mode: 'session', user: { id: 'U-1', display_name: 'Ada Reader' } }))
+    onTestFinished(() => { vi.unstubAllGlobals() })
+    await remountWithScope('session')
+    await pointerOpen('prks-account-btn')
+    await flushPromises()
+    expect(document.querySelector('#prks-account-menu')?.textContent).toContain('Signed in as Ada Reader')
+    await pressOn(document.querySelector('#prks-account-menu'), 'Escape')
+    await chooseAccountItem('Account settings')
+    expect(opened).toEqual(['settings-modal'])
+    expect(settingsActiveCategory.value).toBe('account')
+    expect(settingsSignOutRequested.value).toBe(false)
+  })
+
+  it('shows the account menu once an offline start learns the sign-in mode', async () => {
     let mode: string | null = null
     const listeners: ((event: { type?: string }) => void)[] = []
     wrapper?.unmount()
@@ -149,11 +178,11 @@ describe('app chrome presentation', () => {
     })
     wrapper = mount(AppChrome, { attachTo: document.body })
     await flushPromises()
-    expect(document.querySelector('#prks-sign-out-btn')).toBeNull()
+    expect(document.querySelector('#prks-account-btn')).toBeNull()
     mode = 'session'
     for (const listener of listeners) listener({ type: 'auth-mode' })
     await flushPromises()
-    expect(document.querySelector('#prks-sign-out-btn')).not.toBeNull()
+    expect(document.querySelector('#prks-account-btn')).not.toBeNull()
   })
 
   it('signs out through the browser scope and reports a failure', async () => {
@@ -162,8 +191,7 @@ describe('app chrome presentation', () => {
       calls += 1
       throw new Error('sign_out_failed')
     })
-    await click('#prks-sign-out-btn')
-    await flushPromises()
+    await chooseAccountItem('Sign out')
     expect(calls).toBe(1)
     expect(document.querySelector('#sidebar [role="alert"]')?.textContent).toBe('PRKS could not sign you out. Try again.')
   })
@@ -180,12 +208,34 @@ describe('app chrome presentation', () => {
     window.openModal = (id: string) => { opened.push(id) }
     let calls = 0
     await remountWithScope('session', async () => { calls += 1 }, false)
-    await click('#prks-sign-out-btn')
-    await flushPromises()
+    await chooseAccountItem('Sign out')
     expect(calls).toBe(0)
     expect(opened).toEqual(['settings-modal'])
     expect(settingsActiveCategory.value).toBe('account')
     expect(settingsSignOutRequested.value).toBe(true)
+  })
+
+  it('groups the sidebar as Now, Research and Library, and the rail keeps its order', () => {
+    const groups: Record<string, string[]> = {}
+    let group = ''
+    for (const item of document.querySelectorAll<HTMLElement>('#sidebar .nav-menu > li')) {
+      if (item.classList.contains('nav-section')) group = item.textContent ?? ''
+      else (groups[group] ??= []).push(item.querySelector('.nav-link__label')?.textContent ?? '')
+    }
+    expect(groups).toEqual({
+      Now: ['Recent', 'Progress', 'Files for Processing'],
+      Research: ['Projects', 'Concepts', 'Positions', 'Arguments & Stances', 'Graph'],
+      Library: ['Folders', 'People', 'Playlists', 'Tags', 'Publishers', 'File Types', 'Saved Views'],
+    })
+    const order = Object.values(groups).flat()
+    const rail = Array.from(document.querySelectorAll('.prks-quick-nav > a'), (link) => link.textContent?.trim() ?? '')
+    expect(rail.length).toBeGreaterThan(5)
+    expect(rail).toEqual(order.filter((name) => rail.includes(name)))
+  })
+
+  it('lists every people role below People, in the order of the domain registry', () => {
+    const hrefs = [...document.querySelectorAll('#prks-nav-people-children a')].map((link) => link.getAttribute('href'))
+    expect(hrefs).toEqual([...PEOPLE_ROLES.map((role) => `#/people/role/${role}`), '#/people/groups'])
   })
 
   it('marks one sidebar destination from the published Main route', async () => {
@@ -243,7 +293,7 @@ describe('app chrome presentation', () => {
     expect(people?.classList.contains('nav-disclosure--contains-current')).toBe(false)
   })
 
-  it.each(['people', 'progress', 'research'])('opens and remembers its own list for %s', async (name) => {
+  it.each(['people', 'progress'])('opens and remembers its own list for %s', async (name) => {
     publish('#/folders')
     await nextTick()
     const toggle = document.querySelector(`[data-nav-disclosure-toggle="${name}"]`)!
@@ -261,12 +311,12 @@ describe('app chrome presentation', () => {
 
   it('opens the tiled rail from a full-row disclosure without toggling it shut', async () => {
     document.getElementById('app-container')?.classList.add('app-container--tiled')
-    localStorage.setItem('prks.nav.researchExpanded', '1')
+    localStorage.setItem('prks.nav.progressExpanded', '1')
     classicWindow.prksSyncNavDisclosures?.()
     await nextTick()
-    const research = document.querySelector('[data-nav-disclosure="research"]')
-    const list = document.getElementById('prks-nav-research-children')
-    expect(research?.classList.contains('nav-disclosure--open')).toBe(true)
+    const family = document.querySelector('[data-nav-disclosure="progress"]')
+    const list = document.getElementById('prks-nav-progress-children')
+    expect(family?.classList.contains('nav-disclosure--open')).toBe(true)
     expect(list?.hasAttribute('hidden')).toBe(false)
 
     let opens = 0
@@ -274,11 +324,11 @@ describe('app chrome presentation', () => {
       if (forceOpen === true) opens += 1
       document.body.classList.add('prks-sidebar-open')
     }
-    await click('[data-nav-disclosure-toggle="research"]')
+    await click('[data-nav-disclosure-toggle="progress"]')
     expect(opens).toBe(1)
     expect(document.body.classList.contains('prks-sidebar-open')).toBe(true)
-    expect(localStorage.getItem('prks.nav.researchExpanded')).toBe('1')
-    expect(document.querySelector('[data-nav-disclosure-toggle="research"]')?.getAttribute('aria-expanded')).toBe('true')
+    expect(localStorage.getItem('prks.nav.progressExpanded')).toBe('1')
+    expect(document.querySelector('[data-nav-disclosure-toggle="progress"]')?.getAttribute('aria-expanded')).toBe('true')
     expect(list?.hasAttribute('hidden')).toBe(false)
 
     const progress = document.querySelector('[data-nav-disclosure-toggle="progress"]')
@@ -306,8 +356,8 @@ describe('app chrome presentation', () => {
     return event
   }
 
-  async function pointerOpen(): Promise<HTMLButtonElement> {
-    const chevron = document.getElementById('prks-ribbon-new-more') as HTMLButtonElement
+  async function pointerOpen(id = 'prks-ribbon-new-more'): Promise<HTMLButtonElement> {
+    const chevron = document.getElementById(id) as HTMLButtonElement
     chevron.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0 }))
     chevron.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }))
     await settle()

@@ -276,12 +276,15 @@ export interface NewRecoveryCodes {
   codes: string[]
   /** The id of the new set; a later list read that names another set means these codes were replaced. */
   set: string
+  /** Whose codes these are, for a saved copy. */
+  login: string
 }
 
 function newCodes(value: unknown): NewRecoveryCodes {
-  const { recovery_codes: codes, recovery_codes_set: set } = record(value)
-  if (!Array.isArray(codes) || !codes.every((code) => typeof code === 'string') || typeof set !== 'string') throw invalid()
-  return { codes: codes as string[], set }
+  const { recovery_codes: codes, recovery_codes_set: set, login } = record(value)
+  if (!Array.isArray(codes) || !codes.every((code) => typeof code === 'string') || typeof set !== 'string'
+    || typeof login !== 'string') throw invalid()
+  return { codes: codes as string[], set, login }
 }
 
 /**

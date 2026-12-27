@@ -867,10 +867,10 @@ async function mountPlaylistAttachControls(work, ownerCtx) {
 
     function renderDropdown() {
         if (!rows) return;
-        const q = String(input.value || '').trim().toLowerCase();
-        const filtered = !q
-            ? rows.slice(0, 40)
-            : rows.filter((p) => String(p.title || '').toLowerCase().includes(q)).slice(0, 40);
+        const query = String(input.value || '');
+        const key = prksNameFilterKey(query);
+        const matches = rows.filter((p) => prksNameFilterKey(p.title || '').includes(key));
+        const filtered = prksSpelledFirst(matches, query, (p) => p.title || '').slice(0, 40);
         results.innerHTML = '';
         if (filtered.length === 0) {
             results.innerHTML = `<div class="result-item no-results">${prksPlEsc(prksI18n.t('playlists.attach.noResults'))}</div>`;

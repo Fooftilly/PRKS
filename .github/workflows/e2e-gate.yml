@@ -8,6 +8,10 @@ on:
     types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
     inputs:
+      push_set:
+        description: "Run the push set in place of the full suite (a stacked pull request, whose base is not master)"
+        type: boolean
+        default: false
       profile:
         description: "Collect per-test infrastructure phase timings (diagnostic only)"
         type: boolean
@@ -149,15 +153,16 @@ jobs:
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
+          BASE_REF: ${{ github.base_ref || 'master' }}
+          PUSH_SET: ${{ inputs.push_set }}
         run: |
           set -euo pipefail
-          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+          if [[ "$EVENT_NAME" == "pull_request" || "$PUSH_SET" == "true" ]]; then
             git fetch --no-tags --depth=1 origin "$BASE_REF"
             echo "ref=origin/$BASE_REF" >> "$GITHUB_OUTPUT"
             echo "force=0" >> "$GITHUB_OUTPUT"
           else
-            # workflow_dispatch (incl. master CI after merges) always runs the complete suite.
+            # Any other workflow_dispatch (incl. master CI after merges) runs the complete suite.
             echo "ref=" >> "$GITHUB_OUTPUT"
             echo "force=1" >> "$GITHUB_OUTPUT"
           fi
@@ -172,13 +177,13 @@ jobs:
           # A pull request runs the push set until it has the label. Dependabot
           # pull requests need no label: nobody works on them between pushes.
           PRKS_E2E_CI_PUSH_SET: >-
-            ${{ github.event_name == 'pull_request' &&
+            ${{ (inputs.push_set || github.event_name == 'pull_request' &&
             !contains(github.event.pull_request.labels.*.name, 'full-e2e') &&
-            github.event.pull_request.user.login != 'dependabot[bot]' && '1' || '' }}
-          # Only manual runs expose the width input; the planner owns validation.
-          PRKS_E2E_CI_MANUAL_SHARDS: ${{ github.event_name == 'workflow_dispatch' && inputs.shard_count || '' }}
-          PRKS_E2E_CI_MANUAL_JOBS: ${{ github.event_name == 'workflow_dispatch' && inputs.local_jobs || '' }}
-          PRKS_E2E_CI_MANUAL_SHARD_SUBSET: ${{ github.event_name == 'workflow_dispatch' && inputs.shards || '' }}
+            github.event.pull_request.user.login != 'dependabot[bot]') && '1' || '' }}
+          # Only manual full runs expose the width input; the planner owns validation.
+          PRKS_E2E_CI_MANUAL_SHARDS: ${{ github.event_name == 'workflow_dispatch' && !inputs.push_set && inputs.shard_count || '' }}
+          PRKS_E2E_CI_MANUAL_JOBS: ${{ github.event_name == 'workflow_dispatch' && !inputs.push_set && inputs.local_jobs || '' }}
+          PRKS_E2E_CI_MANUAL_SHARD_SUBSET: ${{ github.event_name == 'workflow_dispatch' && !inputs.push_set && inputs.shards || '' }}
         run: |
           set -euo pipefail
           if [[ "${{ steps.base.outputs.force }}" == "1" ]]; then

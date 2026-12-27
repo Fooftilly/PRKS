@@ -20,6 +20,7 @@ const { createPrksLocalStore } = require('../../frontend/js/local-store.js');
 const { createPrksOfflineStore } = require('../../frontend/js/offline-store.js');
 const { createPrksOfflineRuntime } = require('../../frontend/js/offline-runtime.js');
 const readOrder = require('./lib/read_order.js');
+require('../../frontend/js/concept-state.js');
 
 const CONCEPT = 'C-1';
 const PATH = '/api/concepts/' + CONCEPT;
@@ -81,22 +82,28 @@ async function browser() {
     return { server, cache, tab, release };
 }
 
-/** The production probe on `runtime`, with `ops` as the durable queue. */
-function missingRoutes(link, hashes, ops, lifecycle) {
+/** The production probes on `runtime`, with `ops` as the durable queue. */
+function probes(link, ops, lifecycle) {
     const runtime = link.runtime;
     const context = {
         prksRequest: link.direct,
         encodeURIComponent,
         prksParseRoute: nav.prksParseRoute,
         prksReadDurableOperations: async () => ops || [],
+        prksDurableOperationsOrNone: async () => ops || [],
+        prksEffectiveConcepts: globalThis.prksEffectiveConcepts,
+        prksPersonCanonicalName: () => '',
         prksOfflineReadEntity: (kind, id, p, opts) => runtime.readThroughEntity(kind, id, p, opts),
         PRKS_CONCEPTS_DOMAIN: 'concepts',
         prksIsConceptShape: isConcept,
     };
     if (lifecycle) context.prksResolveWorkLifecycle = lifecycle;
     vm.runInNewContext(workKeySource + probeSource, context);
-    context.hashes = hashes;
-    return vm.runInContext('prksWorkspaceMissingRoutes(hashes)', context);
+    return context;
+}
+
+function missingRoutes(link, hashes, ops, lifecycle) {
+    return probes(link, ops, lifecycle).prksWorkspaceMissingRoutes(hashes);
 }
 
 const readConcept = runtime => runtime.readThroughEntity('concept', CONCEPT, PATH,
@@ -260,7 +267,21 @@ async function aDeletedWorkLeavesTheCache() {
     assert.equal(await world.cache().getEntity('work', WORK), null, 'the 404 drops the cached Work');
 }
 
+async function aTitleHasTheUnsentChanges() {
+    const op = (operation, id, payload) => ({ entity_type: 'concept', operation, entity_id: id, payload, status: 'pending' });
+    const world = await cachedWorld();
+    const page = world.tab();
+    assert.equal(await probes(page).prksWorkspaceRecordTitle(HASH), 'Old');
+    page.offline = true;
+    const renamed = [op('SET_CONCEPT_IDENTITY', CONCEPT, { name: 'New', aliases: [] })];
+    assert.equal(await probes(page, renamed).prksWorkspaceRecordTitle(HASH), 'New', 'an unsent rename');
+    const created = [op('CREATE_CONCEPT', 'C-2', { name: 'Local' })];
+    assert.equal(await probes(page, created).prksWorkspaceRecordTitle('#/concepts/C-2'), 'Local', 'an unsent create');
+    assert.equal(await probes(page).prksWorkspaceRecordTitle('#/concepts/C-3'), null, 'a record this device does not have');
+}
+
 async function main() {
+    await aTitleHasTheUnsentChanges();
     await aDeletedRecordLeavesTheCache();
     await anUnreachableServerProvesNothing();
     await aServerErrorOrBadAnswerProvesNothing();

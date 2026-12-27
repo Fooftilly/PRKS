@@ -1003,7 +1003,7 @@ def _new_recovery_codes(auth: WebAuth, request: HttpRequest) -> Union[Reply, _An
     if result.outcome is not FactorOutcome.DONE or result.recovery_codes is None:
         return _factor_refusal(result)
     return Reply(200, {"recovery_codes": list(result.recovery_codes),
-                       "recovery_codes_set": str(result.recovery_codes_set)})
+                       "recovery_codes_set": str(result.recovery_codes_set), "login": result.login})
 
 
 def _notice_versions(value: object) -> Optional[list[int]]:

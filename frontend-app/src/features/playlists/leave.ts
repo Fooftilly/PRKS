@@ -102,10 +102,7 @@ export async function assessPlaylistEditLeave(ctx: unknown): Promise<LeaveAssess
   const blocked = { status: 'rejected-unsaved-edit', feature: PLAYLIST_EDIT_FEATURE } as const
   const confirm = window.prksConfirmUnsavedRouteLeave
   if (typeof confirm !== 'function') return blocked
-  const ok = await confirm({
-    title: t('playlists.leave.title'),
-    message: t('playlists.leave.message'),
-  })
+  const ok = await confirm({ message: t('playlists.leaveMessage') })
   return ok ? null : blocked
 }
 

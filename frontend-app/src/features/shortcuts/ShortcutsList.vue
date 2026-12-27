@@ -53,7 +53,17 @@ const groups: { name: PlainMessageKey; rows: Shortcut[] }[] = [
       { keys: [[ALT, enter]], action: 'shortcuts.action.split' },
     ],
   },
-  { name: 'shortcuts.group.file', rows: [{ keys: [[MOD, 'F']], action: 'shortcuts.action.find' }] },
+  {
+    name: 'shortcuts.group.file',
+    rows: [
+      { keys: [[MOD, 'F']], action: 'shortcuts.action.find' },
+      { keys: [[t('shortcuts.key.arrows')]], action: 'shortcuts.action.pdfStep' },
+      { keys: [[t('shortcuts.key.pageDown')], [t('shortcuts.key.space')]], action: 'shortcuts.action.pdfForward' },
+      { keys: [[t('shortcuts.key.pageUp')], [SHIFT, t('shortcuts.key.space')]], action: 'shortcuts.action.pdfBack' },
+      { keys: [[t('shortcuts.key.home')]], action: 'shortcuts.action.pdfFirst' },
+      { keys: [[t('shortcuts.key.end')]], action: 'shortcuts.action.pdfLast' },
+    ],
+  },
   {
     name: 'shortcuts.group.notes',
     rows: [
@@ -64,6 +74,8 @@ const groups: { name: PlainMessageKey; rows: Shortcut[] }[] = [
       { keys: [[MOD, 'L']], action: 'shortcuts.action.bulletList' },
       { keys: [[MOD, ALT, 'L']], action: 'shortcuts.action.numberedList' },
       { keys: [[SHIFT, MOD, 'L']], action: 'shortcuts.action.checkList' },
+      { keys: [[MOD, ']']], action: 'shortcuts.action.indent' },
+      { keys: [[MOD, '[']], action: 'shortcuts.action.outdent' },
       { keys: [[MOD, "'"]], action: 'shortcuts.action.quote' },
       { keys: [[MOD, ALT, 'C']], action: 'shortcuts.action.code' },
       { keys: [[MOD, ALT, 'I']], action: 'shortcuts.action.image' },

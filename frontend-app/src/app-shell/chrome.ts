@@ -43,7 +43,7 @@ export interface NavTarget {
   status?: string
 }
 
-export type NavFamily = 'people' | 'research' | 'progress'
+export type NavFamily = 'people' | 'progress'
 
 export interface CreateAction {
   id: string

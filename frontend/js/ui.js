@@ -34,6 +34,8 @@ const PRKS_MODAL_UNSAVED_CONFIRM_IDS = new Set([
     'person-modal',
     'group-modal',
     'role-modal',
+    'playlist-modal',
+    'saved-view-modal',
 ]);
 
 function prksGetModalBaselineStore() {
@@ -123,9 +125,12 @@ function prksDialogHostFor(id) {
 }
 
 function prksHideAllModalShells() {
+    const settingsModal = document.getElementById('settings-modal');
+    const settingsWasOpen = settingsModal && !settingsModal.classList.contains('hidden');
     document.querySelectorAll('.modal:not([data-prks-dialog])').forEach(m => m.classList.add('hidden'));
     const host = window.prksModalHost;
     if (host && typeof host.hideDialogs === 'function') host.hideDialogs();
+    if (settingsWasOpen && typeof window.prksSettingsClosed === 'function') window.prksSettingsClosed();
 }
 
 function prksGetActiveModalId() {
@@ -400,7 +405,7 @@ function prksConfirmDestructive(options) {
 function prksConfirmUnsavedRouteLeave(options) {
     const o = options && typeof options === 'object' ? options : {};
     return prksConfirmDialog({
-        title: o.title ?? prksI18n.t('dialogs.discard.title'),
+        title: prksI18n.t('dialogs.discard.title'),
         message: o.message ?? prksI18n.t('dialogs.discard.message'),
         confirmLabel: prksI18n.t('dialogs.discard.confirm'),
         cancelLabel: prksI18n.t('dialogs.discard.keep'),
@@ -463,7 +468,8 @@ function prksDismissModalInnerEscapeLayer() {
 function requestModalClose(reason) {
     if (prksIsModalConfirmOpen() || prksIsModalUnsavedConfirmOpen()) return false;
     const activeModalId = prksGetActiveModalId();
-    if (activeModalId && prksModalHasUnsavedChanges(activeModalId)) {
+    // A form that closes itself after a save has nothing left to lose.
+    if (reason !== 'save' && activeModalId && prksModalHasUnsavedChanges(activeModalId)) {
         prksOpenModalUnsavedConfirm(() => {
             closeModals();
         });
@@ -1088,6 +1094,7 @@ function closeModals() {
 window.prksDismissModalInnerEscapeLayer = prksDismissModalInnerEscapeLayer;
 window.prksCloseStandalonePageModal = prksCloseStandalonePageModal;
 window.requestModalClose = requestModalClose;
+window.prksModalHasUnsavedChanges = prksModalHasUnsavedChanges;
 window.initModalCloseUi = initModalCloseUi;
 window.prksConfirmDialog = prksConfirmDialog;
 window.prksAlertDialog = prksAlertDialog;
@@ -4882,7 +4889,6 @@ function prksAssessWorkMetadataLeave(ctx) {
         return { status: 'rejected-unsaved-edit', feature: 'work-metadata' };
     }
     return prksConfirmUnsavedRouteLeave({
-        title: prksI18n.t('panel.metadata.discardTitle'),
         message: prksI18n.t('panel.metadata.discardWork'),
     }).then(function (ok) {
         return ok ? null : { status: 'rejected-unsaved-edit', feature: 'work-metadata' };
@@ -5044,11 +5050,7 @@ async function prksCancelWorkMetaEdit() {
     if (!ownerCtx || !ownerCtx.ui || !work) return;
     prksCaptureWorkMetaDraft(ownerCtx);
     if (prksWorkMetaDraftIsDirty(ownerCtx, work)) {
-        const confirmed = await prksConfirmDestructive({
-            title: prksI18n.t('panel.metadata.discardTitle'),
-            message: prksI18n.t('panel.metadata.discardEdits'),
-            confirmLabel: prksI18n.t('dialogs.discard.confirm'),
-        });
+        const confirmed = await prksConfirmUnsavedRouteLeave({ message: prksI18n.t('panel.metadata.discardWork') });
         if (!confirmed) return;
     }
     if (!ownerCtx.ui || ownerCtx.destroyed || ownerCtx.ui.workDetailsMode !== 'metadata') return;
@@ -5996,7 +5998,7 @@ function prksTagAliasesList(tag) {
 }
 
 /* Tag names and aliases share one identity namespace on the server, so every
- * tag picker matches them through the same folded key. */
+ * tag picker searches both. */
 function prksTagKey(value) {
     return prksNameFilterKey(String(value || ''));
 }
@@ -6008,9 +6010,8 @@ function prksTagMatchesQuery(tag, query) {
 }
 
 function prksTagExactMatch(tag, query) {
-    const key = prksTagKey(query);
-    return !!key && (prksTagKey(tag.name) === key ||
-        prksTagAliasesList(tag).some(alias => prksTagKey(alias) === key));
+    return !!String(query || '').trim() &&
+        [tag.name, ...prksTagAliasesList(tag)].some(name => prksSameSpelling(name, query));
 }
 
 /** Show the matching alias alongside the canonical name. */
@@ -6028,7 +6029,7 @@ function prksTagComboboxLabel(tag, query) {
  * An already assigned exact name also rules out creating a duplicate. */
 function prksPanelTagChoices(catalog, assigned, query) {
     const key = prksTagKey(query);
-    const groups = [[], [], [], [], []];
+    const groups = [[], [], [], [], [], [], []];
     let create = !!key;
     for (const tag of catalog) {
         if (!key) {
@@ -6038,14 +6039,15 @@ function prksPanelTagChoices(catalog, assigned, query) {
         }
         const name = prksTagKey(tag.name);
         const aliases = prksTagAliasesList(tag).map(prksTagKey);
-        const exactAlias = aliases.includes(key);
-        if (name === key || exactAlias) create = false;
-        else if (assigned.has(tag.id)) continue;
-        if (name === key) groups[0].push(tag);
-        else if (exactAlias) groups[1].push(tag);
-        else if (name.startsWith(key)) groups[2].push(tag);
-        else if (name.includes(key)) groups[3].push(tag);
-        else if (aliases.some(alias => alias.includes(key))) groups[4].push(tag);
+        const exact = prksTagExactMatch(tag, query);
+        if (exact) create = false;
+        else if (assigned.has(tag.id) && name !== key && !aliases.includes(key)) continue;
+        if (exact) groups[prksSameSpelling(tag.name, query) ? 0 : 1].push(tag);
+        else if (name === key) groups[2].push(tag);
+        else if (aliases.includes(key)) groups[3].push(tag);
+        else if (name.startsWith(key)) groups[4].push(tag);
+        else if (name.includes(key)) groups[5].push(tag);
+        else if (aliases.some(alias => alias.includes(key))) groups[6].push(tag);
     }
     return { matches: groups.flat().slice(0, 40), create };
 }
@@ -6910,7 +6912,7 @@ function initSearchableCombobox(inputId, resultsId, hiddenId, type, comboboxOpti
 
     function renderResults() {
         const valRaw = input.value || '';
-        const val = valRaw.toLowerCase();
+        const val = prksNameFilterKey(valRaw);
         const data =
             type === 'person'
                 ? (Array.isArray(window.allPersons) ? window.allPersons : allPersons)
@@ -6921,18 +6923,21 @@ function initSearchableCombobox(inputId, resultsId, hiddenId, type, comboboxOpti
         const hostWorkEl = hostWorkInputId ? document.getElementById(hostWorkInputId) : null;
         const hostWorkId = hostWorkEl && hostWorkEl.value ? String(hostWorkEl.value).trim() : '';
         // Bound suggestions on focus. A typed query always searches the whole catalogue.
-        const limit = type === 'person' && !val.trim() ? comboboxOptions.initialPersonLimit : null;
+        const limit = type === 'person' && !val ? comboboxOptions.initialPersonLimit : null;
         const filtered = [];
         for (const item of data) {
             if (type === 'person') {
                 if (excludePersonIds?.has(String(item.id)) || !personMatchesComboboxQuery(item, val)) continue;
             } else {
                 if (type === 'work' && hostWorkId && String(item.id) === hostWorkId) continue;
-                if (!(item.title || '').toLowerCase().includes(val)) continue;
+                if (!prksNameFilterKey(item.title || '').includes(val)) continue;
             }
             filtered.push(item);
             if (limit && filtered.length >= limit) break;
         }
+
+        const nameOf = (item) =>
+            type === 'person' ? `${item.first_name || ''} ${item.last_name || ''}`.trim() : item.title || '';
 
         results.innerHTML = '';
         if (type === 'person' && valRaw.trim() && typeof comboboxOptions.onQuickCreate === 'function') {
@@ -6960,11 +6965,8 @@ function initSearchableCombobox(inputId, resultsId, hiddenId, type, comboboxOpti
                 results.appendChild(empty);
             }
         } else {
-            filtered.forEach(item => {
-                const label =
-                    type === 'person'
-                        ? `${item.first_name || ''} ${item.last_name || ''}`.trim()
-                        : item.title || '';
+            prksSpelledFirst(filtered, valRaw, nameOf).forEach(item => {
+                const label = nameOf(item);
                 const div = document.createElement('div');
                 div.className =
                     type === 'person' ? 'result-item result-item--person-pick' : 'result-item';
