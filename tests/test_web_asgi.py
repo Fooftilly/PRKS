@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import itertools
 import contextlib
+import gzip
 import http.client
 import json
 import logging
@@ -32,6 +33,7 @@ apply_isolated_test_env(_PROJECT)
 
 from backend import server as server_module  # noqa: E402
 from backend.web import dispatch as dispatch_module  # noqa: E402
+from backend.web import static as static_module  # noqa: E402
 from backend.web.app import FRONTEND_DIR, App  # noqa: E402
 from backend.web.http import Response  # noqa: E402
 from backend.web import asgi  # noqa: E402
@@ -425,6 +427,95 @@ const handlers = sw.createHandlers({
             "GET", "/favicon.svg", headers={"If-Modified-Since": headers["last-modified"], "If-None-Match": '"x"'}
         )
         self.assertEqual(status, 200)
+
+    def test_text_files_are_sent_gzipped_to_a_client_that_accepts_it(self):
+        for path in ("/", "/css/style.css", "/js/app.js", "/favicon.svg", "/manifest.webmanifest"):
+            with self.subTest(path=path):
+                _, plain, headers = self.request("GET", path)
+                self.assertIsNone(headers.get("content-encoding"))
+                self.assertEqual(headers.get("vary"), "Accept-Encoding")
+                status, body, zipped = self.request("GET", path, headers={"Accept-Encoding": "br, gzip"})
+                self.assertEqual((status, zipped.get("content-encoding")), (200, "gzip"))
+                self.assertEqual(zipped.get("vary"), "Accept-Encoding")
+                self.assertEqual(zipped.get("content-length"), str(len(body)))
+                self.assertEqual(gzip.decompress(body), plain)
+                for name in ("content-type", "cache-control", "last-modified"):
+                    self.assertEqual(zipped.get(name), headers.get(name))
+                self.assertNotEqual(zipped.get("etag"), headers.get("etag"))
+                _, refused, _ = self.request("GET", path, headers={"Accept-Encoding": "gzip;q=0, *"})
+                self.assertEqual(refused, plain)
+
+    def test_files_that_gzip_does_not_shrink_are_sent_as_they_are(self):
+        with tempfile.TemporaryDirectory() as frontend:
+            for name in ("tiny.js", "picture.png"):
+                with open(os.path.join(frontend, name), "wb") as handle:
+                    handle.write(b"x" if name == "tiny.js" else b"x" * 5000)
+            with mock.patch.object(self.httpd.prks_app, "frontend_dir", frontend):
+                for path in ("/tiny.js", "/picture.png"):
+                    with self.subTest(path=path):
+                        _, body, headers = self.request("GET", path, headers={"Accept-Encoding": "gzip"})
+                        self.assertEqual(body.strip(b"x"), b"")
+                        self.assertIsNone(headers.get("content-encoding"))
+                        self.assertIsNone(headers.get("vary"))
+                        self.assertTrue(headers.get("etag"))
+
+    def test_an_entity_tag_names_one_encoding_of_one_version(self):
+        with tempfile.TemporaryDirectory() as frontend:
+            script = os.path.join(frontend, "app.js")
+
+            def write(text, mtime):
+                with open(script, "w", encoding="utf-8") as handle:
+                    handle.write(text)
+                os.utime(script, (mtime, mtime))
+
+            def get(**headers):
+                return self.request("GET", "/app.js", headers={k.replace("_", "-"): v for k, v in headers.items()})
+
+            write("one();\n" * 500, 2_000_000)
+            with mock.patch.object(self.httpd.prks_app, "frontend_dir", frontend):
+                plain, zipped = get()[2]["etag"], get(Accept_Encoding="gzip")[2]["etag"]
+                for tag, accept in ((plain, "identity"), (zipped, "gzip")):
+                    status, body, headers = get(If_None_Match=tag, Accept_Encoding=accept)
+                    self.assertEqual((status, body, headers.get("etag")), (304, b"", tag))
+                    self.assertEqual(headers.get("vary"), "Accept-Encoding")
+                    self.assertEqual(headers.get("cache-control"), "public, max-age=0, must-revalidate")
+                self.assertEqual(get(If_None_Match=plain, Accept_Encoding="gzip")[0], 200)
+                # Another release can hold an older file of the same size.
+                write("two();\n" * 500, 1_000_000)
+                status, body, headers = get(If_None_Match=zipped, Accept_Encoding="gzip")
+                self.assertEqual((status, gzip.decompress(body)), (200, b"two();\n" * 500))
+                self.assertNotEqual(headers["etag"], zipped)
+
+    def test_parallel_requests_compress_a_file_once(self):
+        with tempfile.TemporaryDirectory() as frontend:
+            with open(os.path.join(frontend, "app.js"), "w", encoding="utf-8") as handle:
+                handle.write("one();\n" * 20_000)
+            compress = gzip.compress
+            with (
+                mock.patch.object(self.httpd.prks_app, "frontend_dir", frontend),
+                mock.patch.object(static_module.gzip, "compress", side_effect=compress) as calls,
+                ThreadPoolExecutor(6) as pool,
+            ):
+                answers = list(pool.map(
+                    lambda _: self.request("GET", "/app.js", headers={"Accept-Encoding": "gzip"}), range(12)))
+            self.assertEqual({(status, gzip.decompress(body)) for status, body, _ in answers},
+                             {(200, b"one();\n" * 20_000)})
+            self.assertEqual(calls.call_count, 1)
+
+    def test_two_paths_to_one_file_keep_one_compressed_copy(self):
+        # A hard link stands for the many spellings of one path on a file system that ignores case.
+        with tempfile.TemporaryDirectory() as frontend:
+            with open(os.path.join(frontend, "app.js"), "w", encoding="utf-8") as handle:
+                handle.write("one();\n" * 20_000)
+            os.link(os.path.join(frontend, "app.js"), os.path.join(frontend, "APP.js"))
+            versions = static_module.StaticVersions()
+            found = []
+            for name in ("app.js", "APP.js", "app.js"):
+                with open(os.path.join(frontend, name), "rb") as handle:
+                    found.append(versions.of(os.path.join(frontend, name), handle))
+                    self.assertEqual(handle.tell(), 0)
+            self.assertIs(found[0], found[1])
+            self.assertIs(found[0], found[2])
 
     def test_symlinks_out_of_the_frontend_are_not_followed(self):
         with tempfile.TemporaryDirectory() as frontend, tempfile.TemporaryDirectory() as outside:

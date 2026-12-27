@@ -335,6 +335,27 @@ class AppShellAndNavigationTests(_BrowserE2E):
         page.wait_for_function("() => location.hash === '#/graph' || location.hash.indexOf('#/graph?') === 0")
         page.locator("h2", has_text="Research Graph").wait_for()
 
+    def test_a_loading_message_shows_until_the_scripts_paint_the_page(self):
+        _server, page, collector = self._start_app()
+        self.collector = collector
+        for size in ({"width": 390, "height": 844}, {"width": 1280, "height": 800}):
+            with self.subTest(size=size):
+                page.set_viewport_size(size)
+                held = []
+                page.route("**/vue/prks-vue.js", held.append)
+                page.reload(wait_until="commit")
+                page.wait_for_function("""() => {
+                    const text = document.querySelector('#prks-app-loading p');
+                    const box = text?.getBoundingClientRect();
+                    return !!box && document.elementFromPoint(box.x + 5, box.y + box.height / 2) === text
+                        && text.textContent === 'Loading PRKS\u2026';
+                }""")
+                page.unroute("**/vue/prks-vue.js")
+                for route in held:
+                    route.continue_()
+                page.wait_for_selector(".prks-folder-library")
+                self.assertEqual(page.locator("#prks-app-loading").count(), 0)
+
     def test_single_key_shortcuts(self):
         server, page, _collector = self._start_app()
         page.keyboard.press("/")

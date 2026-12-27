@@ -94,7 +94,13 @@
             </div>
             <p id="prks-workspace-status" class="prks-workspace-status meta-row" hidden aria-hidden="true"></p>
             <div id="prks-workspace-live" class="prks-sr-only" aria-live="polite"></div>
-            <div id="page-content"></div>
+            <div id="page-content">
+                <!-- Shows while the scripts load. The workspace canvas replaces it (WorkspaceShell.vue). -->
+                <div id="prks-app-loading" class="prks-route-loading" role="status">
+                    <p class="meta-row" data-i18n="shell.loadingApp">Loading PRKS…</p>
+                    <div class="prks-route-loading__bar" aria-hidden="true"></div>
+                </div>
+            </div>
             <div id="prks-tab-warm-parking" hidden aria-hidden="true"></div>
         </main>
 
