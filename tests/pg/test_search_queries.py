@@ -80,11 +80,48 @@ class VectorTests(SearchQueryTestCase):
         self.assertEqual(self.found("σωκρατησ"), [work])
         self.assertEqual(self.found("ΣΩΚΡΑΤΗΣ"), [work])
 
-    def test_serbian_scripts_are_not_transliterated(self) -> None:
-        cyrillic = works_fixtures.add_work(self.db, self.ctx, self.storage, "Држава")
-        latin = works_fixtures.add_work(self.db, self.ctx, self.storage, "Država")
-        self.assertEqual(self.found("drzava"), [latin])
-        self.assertEqual(self.found("држава"), [cyrillic])
+    def test_both_serbian_scripts_find_each_other(self) -> None:
+        for cyrillic, latin, typed in (("Држава", "Država", "drzava"), ("Љубав и Њежност", "Ljubav i Nježnost", "njezn"),
+                                       ("Џеп", "Džep", "dzep"), ("Свест", "Svest", "svest")):
+            works = {works_fixtures.add_work(self.db, self.ctx, self.storage, title) for title in (cyrillic, latin)}
+            for query in (cyrillic, latin, typed):
+                with self.subTest(query=query):
+                    self.assertEqual(set(self.found(query)), works)
+
+    def test_a_name_is_found_with_d_stroke_or_dj(self) -> None:
+        def add(title: str, **fields: Any) -> str:
+            return works_fixtures.add_work(self.db, self.ctx, self.storage, title, **fields)
+
+        latin, cyrillic, plain = add("Đorđe Đurić"), add("Ђорђе Ђурић"), add("Djordje Djuric")
+        noted = add("Beleške", text_content="Razgovor sa Đorđem, posle ručka.")
+        english = add("Adjustment of a fjord")
+        for query in ("Djordje Djuric", "Đorđe Đurić", "ђорђе ђурић", "Đorđe Djuric"):
+            with self.subTest(query=query):
+                self.assertEqual(set(self.found(query)), {latin, cyrillic, plain})
+        self.assertEqual(set(self.found("dorde")), {latin, cyrillic, noted})
+        self.assertEqual(set(self.found("djordje")), {latin, cyrillic, plain, noted})
+        self.assertEqual(set(self.found("ordj")), {latin, cyrillic, plain, noted})
+        mixed = add("Djuric Dukic")
+        noted_mixed = add("Zapis", text_content="Nadjurić i podukić")
+        for query in ("Đurić Đukić", "đurić dukić"):
+            self.assertEqual(set(self.found(query)), {mixed, noted_mixed})
+        self.assertEqual(self.found("nađurić đukić"), [noted_mixed])
+        self.assertEqual(self.found("nađurić ođukić ađukić"), [])
+        self.assertEqual(self.found("adjust"), [english])
+        self.assertEqual(self.found("adust"), [])
+
+    def test_author_and_publisher_filters_know_both_spellings(self) -> None:
+        def add(title: str, **fields: Any) -> str:
+            return works_fixtures.add_work(self.db, self.ctx, self.storage, title, **fields)
+
+        books = {add("One", author_text="Đorđe Đurić", publisher="Просвета Ђак"),
+                 add("Two", author_text="Djordje Djuric", publisher="Prosveta Djak")}
+        for author in ("đorđe đur", "Djordje Djur", "ђорђе"):
+            with self.subTest(author=author):
+                self.assertEqual(set(library_query(self.db, self.ctx, lambda scope, name=author: queries.author_work_ids(scope, name))), books)
+        for publisher in ("prosveta đak", "Просвета ђак", "prosveta djak"):
+            with self.subTest(publisher=publisher):
+                self.assertEqual(set(library_query(self.db, self.ctx, lambda scope, name=publisher: queries.publisher_work_ids(scope, name))), books)
 
     def test_diacritics_fold_both_ways(self) -> None:
         accented = works_fixtures.add_work(self.db, self.ctx, self.storage, "ćevapi")
@@ -128,14 +165,14 @@ class VectorTests(SearchQueryTestCase):
         self.assertEqual(self.found("a\\b"), [both])
 
     def test_nfd_queries_find_what_nfc_queries_find(self) -> None:
-        works_fixtures.add_work(self.db, self.ctx, self.storage, "Чайка", text_content="Trešnja")
+        seagull = works_fixtures.add_work(self.db, self.ctx, self.storage, "Чайка", text_content="Trešnja")
         works_fixtures.add_work(self.db, self.ctx, self.storage, "İstanbul")
         for text in ("й", "чай", "Trešnja", "šnja", "İstanbul"):
             with self.subTest(text=text):
                 nfc = self.found(unicodedata.normalize("NFC", text))
                 self.assertEqual(self.found(unicodedata.normalize("NFD", text)), nfc)
         self.assertEqual(len(self.found(unicodedata.normalize("NFD", "й"))), 1)
-        self.assertEqual(self.found(unicodedata.normalize("NFD", "и")), [])
+        self.assertNotIn(seagull, self.found(unicodedata.normalize("NFD", "и")))
         self.assertEqual(len(self.found(unicodedata.normalize("NFD", "šnja"))), 1)
 
 

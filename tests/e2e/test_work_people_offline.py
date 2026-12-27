@@ -508,6 +508,28 @@ class OfflineWorkPeopleTests(unittest.TestCase):
         self.assertEqual(self.roles(server, work), {(server.ids['jane'], 'Author')})
         self.assertEqual(self.detail_people(page), [JANE_DISPLAY])
 
+    def test_undo_links_and_unlinks_on_the_open_file(self):
+        server, page, _ = self.start()
+        work = server.ids['people_work']
+        self.manage_people(page, work)
+        self.link(page, JANE_DISPLAY)
+        self.wait_detail_people(page, present=[JANE_DISPLAY])
+        page.locator('[data-prks-role="change-undo"]').click()
+        self.wait_detail_people(page, absent=[JANE_DISPLAY])
+        self.pending(page, 0)
+        self.assertEqual(self.roles(server, work), set())
+
+        self.link(page, JANE_DISPLAY, credit='J. Austen')
+        self.pending(page, 0)
+        self.unlink(page, server.ids['jane'])
+        self.wait_detail_people(page, absent=[JANE_DISPLAY, 'J. Austen'])
+        page.locator('[data-prks-role="change-undo"]').click()
+        page.locator('[data-prks-role="change-message"]', has_text='Undone').wait_for()
+        self.pending(page, 0)
+        self.assertEqual(self.roles(server, work), {(server.ids['jane'], 'Author')})
+        credits = self.db_for(server).query('SELECT credit_name FROM prks.roles WHERE work_id = %s', params=(work,))
+        self.assertEqual([row['credit_name'] for row in credits], ['J. Austen'])
+
     # ---- 9: never-sent opposite cancel (thin UI boundary) -------------------
 
     def test_linking_and_unlinking_before_it_sends_leaves_no_intent(self):

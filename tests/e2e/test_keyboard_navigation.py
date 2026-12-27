@@ -70,6 +70,10 @@ def _seed(storage_root: str) -> dict:
     return ids
 
 
+_BROWSER_COLOURED_LINKS = """links => links.filter(link => link.checkVisibility()
+    && ['rgb(0, 0, 238)', 'rgb(158, 158, 255)'].includes(getComputedStyle(link).color)).map(link => link.outerHTML)"""
+
+
 class KeyboardNavigationTests(unittest.TestCase):
     def start(self, width=1440, height=900):
         server = AppServer(seed_fn=_seed)
@@ -146,7 +150,7 @@ class KeyboardNavigationTests(unittest.TestCase):
         expect(side.locator("h1", has_text=FOLDER_CHILD_TITLE)).to_be_focused()
         expect(page.locator(".prks-tile--main h1")).to_have_text(FOLDER_UNVISITED_TITLE)
 
-    def test_every_page_has_one_title_and_no_skipped_heading_level(self):
+    def test_every_page_has_one_title_no_skipped_heading_level_and_no_unstyled_link(self):
         ids, page = self.start()
         pages = {
             "#/folders": "Folder Library",
@@ -177,6 +181,7 @@ class KeyboardNavigationTests(unittest.TestCase):
                     "all => all.map(h => Number(h.tagName[1]))")
                 self.assertEqual((levels[0], levels.count(1)), (1, 1), levels)
                 self.assertTrue(all(after - before <= 1 for before, after in zip(levels, levels[1:])), levels)
+                self.assertEqual(page.locator("a[href]").evaluate_all(_BROWSER_COLOURED_LINKS), [])
         self.assertEqual(page.locator("#page-content").evaluate("el => el.ownerDocument.querySelectorAll('h1').length"), 1)
 
     def test_every_control_shows_its_whole_focus_outline(self):

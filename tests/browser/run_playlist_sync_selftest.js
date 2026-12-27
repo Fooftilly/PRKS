@@ -47,6 +47,25 @@ const tick = () => new Promise(resolve => setTimeout(resolve, 1));
 async function settle() { for (let i = 0; i < 16; i++) await tick(); }
 const newStore = () => createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: createFakeIndexedDBFactory(), uuid });
 
+{
+    const row = id => ({ id });
+    const waiting = (id, order, extra) => ({
+        op_id: "back-" + id, operation: "SET_WORK_PLAYLIST", entity_type: "work", entity_id: id, status: "pending",
+        payload: { playlist_id: "P" }, local_context: { undo: true, order }, ...extra,
+    });
+    const shown = operations => globalThis.prksEffectivePlaylistDetail(
+        { id: "P", items: [row("A"), row("C")] }, operations, [row("B"), row("D")]).items.map(item => item.id);
+    assert.deepEqual(shown([waiting("B", ["A", "B", "C"])]), ["A", "B", "C"], "a waiting undo shows the file in its old place");
+    assert.deepEqual(shown([waiting("B", ["B", "A"])]), ["B", "A", "C"], "also in front");
+    assert.deepEqual(shown([waiting("B", ["A", "B", "D", "C"]), waiting("D", ["A", "B", "D", "C"], { sequence: 2 })]),
+        ["A", "B", "D", "C"], "two files keep their order");
+    assert.deepEqual(shown([waiting("B", ["A", "B", "C"], { local_context: null })]), ["A", "C", "B"], "an added file goes to the end");
+    assert.deepEqual(shown([waiting("B", ["A", "B", "C"]), {
+        op_id: "drag", operation: "REORDER_PLAYLIST_ITEMS", entity_type: "playlist", entity_id: "P", status: "pending",
+        payload: { work_ids: ["C", "B", "A"] },
+    }]), ["C", "B", "A"], "a newer order stays");
+}
+
 function baseAt(revisions, values) {
     const base = {};
     globalThis.PRKS_PLAYLIST_FIELDS.forEach(function (name) {

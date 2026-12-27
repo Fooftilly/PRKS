@@ -45,7 +45,27 @@ BEGIN ATOMIC
     COLLATE pg_unicode_fast);
 END;
 
--- Search normalization (§8.3): NFC, full case folding, then diacritic folding
+-- The letters search compares (§8.3), before diacritics fold: NFC, full case
+-- folding pinned to pg_unicode_fast, and Serbian Cyrillic written in Latin.
+-- "ђ" becomes "đ", which prks.search_dj can still write as "dj".
+CREATE FUNCTION prks.search_fold(s text) RETURNS text
+  LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+BEGIN ATOMIC
+  SELECT replace(replace(replace(
+    translate(casefold(normalize(s, NFC) COLLATE pg_unicode_fast),
+              'абвгдђежзијклмнопрстћуфхцчшёѐѝ', 'abvgdđezzijklmnoprstcufhccseei'),
+    'љ', 'lj'), 'њ', 'nj'), 'џ', 'dz');
+END;
+
+-- The second spelling of "đ". Search matches "Đorđe" as "Dorde" and as
+-- "Djordje"; without a "đ" in the text it equals prks.search_fold.
+CREATE FUNCTION prks.search_dj(s text) RETURNS text
+  LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+BEGIN ATOMIC
+  SELECT replace(prks.search_fold(s), 'đ', 'dj');
+END;
+
+-- Search normalization (§8.3): prks.search_fold, then diacritic folding
 -- through prks.search_unaccent. unaccent is STABLE and reads rules from the
 -- server's disk, so IMMUTABLE here is a promise PRKS makes, not one PostgreSQL
 -- checks: the rules are fixed per image, and nothing indexes or defaults to
@@ -55,9 +75,16 @@ END;
 CREATE FUNCTION prks.search_norm(s text) RETURNS text
   LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
 BEGIN ATOMIC
-  SELECT ext.unaccent(
-    'prks.search_unaccent'::regdictionary,
-    casefold(normalize(s, NFC) COLLATE pg_unicode_fast));
+  SELECT ext.unaccent('prks.search_unaccent'::regdictionary, prks.search_fold(s));
+END;
+
+-- A text a search looks inside: search_norm, and on another line its second
+-- spelling when the text has a "đ". IMMUTABLE on the same promise.
+CREATE FUNCTION prks.search_spellings(s text) RETURNS text
+  LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+BEGIN ATOMIC
+  SELECT prks.search_norm(s)
+      || CASE WHEN strpos(prks.search_fold(s), 'đ') > 0 THEN E'\n' || prks.search_norm(prks.search_dj(s)) ELSE '' END;
 END;
 
 -- The current search folding (§8.6): the rules file of prks.search_unaccent

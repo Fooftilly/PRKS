@@ -170,6 +170,26 @@
         return out;
     }
 
+    /** `order` with `id` beside the file it followed in `before`, or in front of the one that followed it. */
+    function putBack(order, id, before) {
+        const rest = order.filter(one => one !== id);
+        const place = before.indexOf(id);
+        const previous = before.slice(0, place).reverse().find(one => rest.includes(one));
+        const next = before.slice(place + 1).find(one => rest.includes(one));
+        const at = previous !== undefined ? rest.indexOf(previous) + 1
+            : next !== undefined ? rest.indexOf(next) : rest.length;
+        return [...rest.slice(0, at), id, ...rest.slice(at)];
+    }
+
+    /** `work id -> the files around it` for every waiting undo that puts a file back into this Playlist. */
+    function pendingPlaces(operations, playlistId) {
+        return new Map((operations || [])
+            .filter(op => op && op.operation === 'SET_WORK_PLAYLIST' && op.status !== 'acknowledged' &&
+                op.payload && op.payload.playlist_id === playlistId &&
+                op.local_context && op.local_context.undo === true && Array.isArray(op.local_context.order))
+            .map(op => [op.entity_id, op.local_context.order.map(String)]));
+    }
+
     /* ---- effective projections ---- */
 
     /**
@@ -234,6 +254,8 @@
         let changed = false;
         if (memberships.size) {
             const byId = new Map(items.map(item => [String(item && item.id), item]));
+            const places = pendingPlaces(operations, playlist.id);
+            let order = Array.from(byId.keys());
             const lookup = new Map((Array.isArray(works) ? works : [])
                 .map(row => [String(row && row.id), row]));
             memberships.forEach(function (desired, workId) {
@@ -242,13 +264,14 @@
                     const row = lookup.get(workId);
                     if (!row) return;
                     byId.set(workId, row);
+                    order = places.has(workId) ? putBack(order, workId, places.get(workId)) : order.concat(workId);
                     changed = true;
                 } else if (byId.has(workId)) {
                     byId.delete(workId);
                     changed = true;
                 }
             });
-            if (changed) items = Array.from(byId.values());
+            if (changed) items = order.filter(id => byId.has(id)).map(id => byId.get(id));
         }
         if (orders.has(playlist.id)) {
             const ordered = applyOrder(items, orders.get(playlist.id));
@@ -893,6 +916,7 @@
         prksPendingWorkPlaylists: pendingWorkPlaylists,
         prksPendingPlaylistOrders: pendingOrders,
         prksApplyPlaylistOrder: applyOrder,
+        prksPutPlaylistItemBack: putBack,
         prksEffectivePlaylists: effectivePlaylists,
         prksEffectivePlaylistDetail: effectivePlaylistDetail,
         prksEffectiveWorkPlaylist: effectiveWorkPlaylist,

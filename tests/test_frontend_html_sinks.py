@@ -196,9 +196,6 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
         ("split.innerHTML = iconHtml('columns-2');", ICON),
         ("close.innerHTML = iconHtml('x');", ICON),
     ),
-    "frontend-app/src/app-shell/SidebarNav.vue": (
-        ('v-html="processingBadge"', ICON),
-    ),
     "frontend-app/src/app-shell/TopRibbon.vue": (
         ('v-html="syncBadge"', ICON),
     ),

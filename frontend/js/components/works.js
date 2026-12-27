@@ -1034,8 +1034,8 @@ function prksFilterPdfAnnForHint(rows, query) {
     for (const w of rows) {
         const idl = prksNameFilterKey(w.id || '');
         const dl = prksNameFilterKey(w.displayText || '');
-        if (idl.startsWith(ql) || dl.startsWith(ql)) pref.push(w);
-        else if (idl.includes(ql) || dl.includes(ql)) sub.push(w);
+        if (prksKeyStarts(idl, ql) || prksKeyStarts(dl, ql)) pref.push(w);
+        else if (prksKeyHas(idl, ql) || prksKeyHas(dl, ql)) sub.push(w);
         if (pref.length >= PRKS_WIKI_HINT_MAX) break;
     }
     if (pref.length >= PRKS_WIKI_HINT_MAX) return pref.slice(0, PRKS_WIKI_HINT_MAX);
@@ -1275,9 +1275,9 @@ function prksRankNameMatches(rows, query, limit, nameOf, haystackOf) {
     for (const row of rows) {
         const name = prksNameFilterKey(nameOf(row));
         let tier = 3;
-        if (name === key) tier = prksSameSpelling(nameOf(row), query) ? 0 : 1;
-        else if (name.startsWith(key)) tier = 2;
-        else if (!name.includes(key) && !(haystackOf && haystackOf(row).some((text) => prksNameFilterKey(text).includes(key)))) continue;
+        if (prksKeyIs(name, key)) tier = prksSameSpelling(nameOf(row), query) ? 0 : 1;
+        else if (prksKeyStarts(name, key)) tier = 2;
+        else if (!prksNameMatches(name, key) && !(haystackOf && haystackOf(row).some((text) => prksNameMatches(text, key)))) continue;
         if (tiers[tier].length < limit) tiers[tier].push(row);
         if (tiers[0].length === limit) break;
     }

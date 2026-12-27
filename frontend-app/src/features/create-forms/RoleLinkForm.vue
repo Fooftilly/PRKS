@@ -15,7 +15,7 @@ import { roleLabel } from '../../domain/labels'
 import { nextTick, onMounted, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import { useDialogLifecycle } from '../../modal/dialogs'
-import { nameFilterKey, sameSpelling } from '../name-filter'
+import { keyIs, nameFilterKey, nameMatches, sameSpelling } from '../name-filter'
 import { parseRoute } from '../../routing/route-model'
 import { fieldValue, setFieldValue } from './dom'
 import { newPersonFor, personLabel, personOptions, type NewPerson, type PersonFields as PersonRow, type PersonOption } from './person-options'
@@ -96,7 +96,7 @@ function exactFirst<T extends { label: string }>(rows: T[], query: string): T[] 
   if (!needle) return rows
   const tiers: T[][] = [[], [], []]
   for (const row of rows) {
-    if (nameFilterKey(row.label) !== needle) tiers[2].push(row)
+    if (!keyIs(nameFilterKey(row.label), needle)) tiers[2].push(row)
     else tiers[sameSpelling(row.label, query) ? 0 : 1].push(row)
   }
   return tiers.flat()
@@ -202,9 +202,8 @@ const shownWork = ref('')
 function renderWorks(): void {
   shownWork.value = fieldValue('role-work-id')
   const query = inCatalogue(works.value, shownWork.value) ? '' : fieldValue('role-work-search')
-  const needle = nameFilterKey(query)
   const rows = works.value
-    .filter((work) => nameFilterKey(String(work.title || '')).includes(needle))
+    .filter((work) => nameMatches(String(work.title || ''), query))
     .map((work) => ({ key: String(work.id), work, label: String(work.title || '') }))
   workRows.value = currentFirst(exactFirst(rows, query), (row) => String(row.work.id) === shownWork.value)
   files.shown()

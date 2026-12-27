@@ -109,7 +109,7 @@ export function workCardMatchesFilter(work: PrksWorkCardWork, needle: string, ex
   const keys = [...workCardSearchFields(work), ...extra]
     .filter((value) => value != null)
     .map((value) => window.prksNameFilterKey(String(value)))
-  return needle.split(' ').every((term) => keys.some((key) => key.includes(term)))
+  return needle.split(/[ ,]+/).every((term) => keys.some((key) => window.prksKeyHas(key, term)))
 }
 
 export function workCardFileSizeLabel(work: PrksWorkCardWork | null | undefined): string {

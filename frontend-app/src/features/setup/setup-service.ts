@@ -83,6 +83,14 @@ export function handOffSetupCode(code: string, storage: () => Storage = () => wi
 
 type Fetch = typeof fetch
 
+export type OwnerPasskeyResult = Awaited<ReturnType<NonNullable<Window['prksCreateOwnerPasskey']>>>
+
+/** Spends the owner's one-time code on a passkey, with the password chosen in setup (frontend/js/sign-in.js). */
+export async function createOwnerPasskey(code: string, password: string): Promise<OwnerPasskeyResult> {
+  const create = window.prksCreateOwnerPasskey
+  return create ? create((input, init) => fetch(input, init), code, password) : { ok: false, error: 'unavailable' }
+}
+
 function isState(value: unknown): value is SetupState {
   return value === 'unconfigured' || value === 'bootstrapping' || value === 'ready'
 }

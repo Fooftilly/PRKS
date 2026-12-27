@@ -535,6 +535,21 @@
         return Object.assign({}, data, { value: op.payload.value });
     }
 
+    /** The acknowledged value of one field and its revision, or null when this device cannot tell. */
+    async function observedWorkField(workId, field) {
+        if (!FIELD_SET.has(field)) return null;
+        try {
+            const state = await readState(workId);
+            const work = await root.prksOfflineReadEntity(
+                'work', workId, '/api/works/' + encodeURIComponent(workId), {});
+            if (!state || !state.value || !work || work.source === 'unavailable') return null;
+            const base = observedFields(state.value, work.value)[field];
+            return base && revision(base.revision) ? base : null;
+        } catch (_) {
+            return null;
+        }
+    }
+
     /**
      * Save ONE Work field durably, from outside the metadata editor.
      *
@@ -556,20 +571,9 @@
      */
     async function saveWorkField(workId, field, draftValue, options) {
         const label = (options && options.label) || LABEL_TEXT[field] || field;
-        if (!root.prksSync || !FIELD_SET.has(field)) return { code: 'unavailable' };
-        let observed;
-        try {
-            const state = await readState(workId);
-            const work = await root.prksOfflineReadEntity(
-                'work', workId, '/api/works/' + encodeURIComponent(workId), {});
-            if (!state || !state.value || !work || work.source === 'unavailable') {
-                return { code: 'unavailable' };
-            }
-            observed = { fields: observedFields(state.value, work.value) };
-        } catch (_) {
-            return { code: 'unavailable' };
-        }
-        if (!observed.fields[field] || !revision(observed.fields[field].revision)) return { code: 'unavailable' };
+        const base = root.prksSync ? await observedWorkField(workId, field) : null;
+        if (!base) return { code: 'unavailable' };
+        const observed = { fields: { [field]: base } };
         const changes = dirtyFields({ [field]: draftValue }, observed);
         if (!Object.prototype.hasOwnProperty.call(changes, field)) return { code: 'unchanged' };
         const tooLong = fieldLimitError(field, changes[field], label);
@@ -998,6 +1002,7 @@
         prksIsWorkMetadataStateShape: stateShape,
         prksReadWorkMetadataState: readState,
         prksSaveWorkFieldDurably: saveWorkField,
+        prksObservedWorkField: observedWorkField,
         prksEffectiveWorkMetadata: effectiveWork,
         prksWorkMetadataFieldOperations: fieldOperations,
         prksDirtyWorkMetadataFields: dirtyFields,

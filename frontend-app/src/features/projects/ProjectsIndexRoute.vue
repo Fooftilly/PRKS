@@ -11,7 +11,6 @@ import PrksState from '../../components/PrksState.vue'
 import { t } from '../../i18n'
 import { usePendingAction } from '../../route-surface/pending-action'
 import { useResearchIndexList } from '../../research-index/useResearchIndexList'
-import { PROJECT_INDEX_FILTER_KEY } from '../stored-filter'
 import { PROJECT_STATES, type ProjectState, type ProjectSummary } from '../../api/projects'
 import { useConnected } from '../../components/use-connected'
 import type { ProjectIntents } from './intents'
@@ -68,7 +67,6 @@ const {
   clearSearch,
   openSingleMatch,
 } = useResearchIndexList<ProjectSummary>({
-  filterKey: PROJECT_INDEX_FILTER_KEY,
   icon: 'telescope',
   filter: (items, query) => rankProjects(items.filter((item) =>
     (selectedState.value === 'all' || item.state === selectedState.value) && matchesProject(item, query),
@@ -105,7 +103,8 @@ function onCreate(): void {
           @click="onCreate"
          />
       </div>
-      <div v-if="showToolbar" class="prks-directory-header__tools">
+      <!-- In the page before the Projects are read, so that Back can restore its text. -->
+      <div v-show="showToolbar" class="prks-directory-header__tools">
         <PrksNameFilter
           v-model="searchQuery"
           input-id="prks-project-search"

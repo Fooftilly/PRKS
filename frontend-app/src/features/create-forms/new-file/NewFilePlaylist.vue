@@ -4,7 +4,7 @@ import { ref, watch } from 'vue'
 import { fieldValue, setFieldValue } from '../dom'
 import PrksButton from '../../../components/PrksButton.vue'
 import FilePickerOption from './FilePickerOption.vue'
-import { nameFilterKey, sameSpelling } from '../../name-filter'
+import { keyHas, nameFilterKey, sameSpelling } from '../../name-filter'
 import { rankOptions } from './rank-options'
 import { inCatalogue, useHeldChoice } from '../held-choice'
 import { useInlineCombobox } from './combobox'
@@ -33,7 +33,7 @@ function render(): void {
   const typed = current ? '' : raw
   const query = normalize(typed)
   hasQuery.value = !!query
-  const matches = loading.value ? [] : playlists.filter(row => normalize(row.title).includes(query))
+  const matches = loading.value ? [] : playlists.filter(row => keyHas(normalize(row.title), query))
   const ranked = rankOptions(matches, typed, row => String(row.title || ''))
   const selected = current ? ranked.findIndex(row => row.id === current) : -1
   if (selected > 0) ranked.unshift(...ranked.splice(selected, 1))
