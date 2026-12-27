@@ -16,6 +16,21 @@ export function sameSpelling(a: string, b: string): boolean {
   return window.prksSameSpelling(a, b)
 }
 
+/** 0: the same words in any order. 1: with other accents. 2 or 3: one or two wrong letters. Infinity: another name. */
+export function nameDistance(name: string, query: string): number {
+  return window.prksNameDistance(name, query)
+}
+
+/** Whether every word typed is in the name, in any order. */
+export function nameHasWords(name: string, query: string): boolean {
+  return window.prksNameHasWords(name, query)
+}
+
+/** The rows with a name close to the one typed, nearest first. */
+export function similarNames<T>(rows: readonly T[], query: string, namesOf: (row: T) => readonly string[]): T[] {
+  return window.prksSimilarNames(rows, query, namesOf)
+}
+
 /** Matched rows with the names spelled as typed first. */
 export function spelledFirst<T>(rows: T[], query: string, nameOf: (row: T) => string): T[] {
   return window.prksSpelledFirst(rows, query, nameOf)

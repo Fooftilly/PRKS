@@ -7,6 +7,7 @@ import re
 import unittest
 
 from backend.domain.works import bibtex_format
+from backend.domain.works.bib_import_parse import parse_bibtex
 from backend.domain.works.bibtex_format import format_bibtex
 from backend.domain.works.metadata_rules import DOC_TYPES
 from tests.bibtex_entry import assert_one_bibtex_entry
@@ -117,6 +118,19 @@ class DoiTests(EntryTestCase):
                 before = copy.deepcopy(record)
                 format_bibtex(record, [], {}, video=False)
                 self.assertEqual(record, before)
+
+
+class RoundTripTests(EntryTestCase):
+    def test_the_import_reads_back_the_exported_text(self) -> None:
+        record = {
+            "title": "Đaci -- i --- „đačić“ – a — ``b'' ''c'' `d' \\DJ {x} 50% & $5", "author_text": "Đurić, Slavko; Žižek -- Bo, Ana",
+            "journal": "Œuvres – Łódź -- Příliš", "publisher": "", "location": "Đakovo; Niš -- Pirot", "edition": "2--3",
+            "year": "1990--1991", "volume": "1--2", "issue": "3--4", "pages": "12--34", "abstract": "First --- one.\n\nSecond ``two''.",
+            "isbn": "978-0-306-40615-7", "doi": "10.1000/a--b", "source_url": "https://example.org/a--b''c",
+        }
+        read = parse_bibtex(self.entry(record)).entries[0]
+        self.assertEqual(read.fields, {**{k: v for k, v in record.items() if v}, "doc_type": "article"})
+        self.assertEqual((read.skipped, read.unknown), ((), ()))
 
 
 class NoteTests(unittest.TestCase):

@@ -5,7 +5,7 @@ import { fieldValue, setFieldValue } from '../dom'
 import PrksButton from '../../../components/PrksButton.vue'
 import FilePickerOption from './FilePickerOption.vue'
 import { nameFilterKey } from '../../name-filter'
-import { rankOptions } from './rank-options'
+import { rankWithSimilar } from './rank-options'
 import { useInlineCombobox } from './combobox'
 import { alertMessage, loadList, runtime, type TagRow } from './runtime'
 import { useNewFileState } from './state'
@@ -17,6 +17,7 @@ interface TagOption {
   tag: TagRow
   label: string
   added: boolean
+  similar: boolean
 }
 
 const rows = ref<TagOption[]>([])
@@ -60,11 +61,13 @@ async function render(): Promise<void> {
   const named = (tag: TagRow) => [name(tag), ...aliasesOf(tag)].some(text => nameFilterKey(text) === key)
   const matches = all.filter(tag => (attached.has(tag.id) ? !!key && named(tag) : w.prksTagMatchesQuery?.(tag, value) === true))
   createName.value = value && !all.some(exact) ? value : ''
-  rows.value = rankOptions(matches, value, name, aliasesOf).slice(0, 40).map(tag => ({
+  const open = all.filter(tag => !attached.has(tag.id))
+  rows.value = rankWithSimilar(open, matches, value, name, aliasesOf).slice(0, 40).map(({ item: tag, similar }) => ({
     key: tag.id,
     tag,
     label: w.prksTagComboboxLabel?.(tag, value) ?? name(tag),
     added: attached.has(tag.id),
+    similar,
   }))
   if (!createName.value && rows.value.length === 0) {
     combobox.hide()
@@ -198,14 +201,6 @@ defineExpose({ reset, close: combobox.close })
       >
         <div v-if="loading" class="result-item no-results">{{ t('common.status.loading') }}</div>
         <div
-          v-if="createName"
-          class="result-item result-item--create"
-          :aria-disabled="pending || undefined"
-          @mousedown.left.prevent="create"
-        >
-          <FilePickerOption icon="plus" :label="t('createForms.tags.createRow', { name: createName })" :enter="!pending && !rows.length" />
-        </div>
-        <div
           v-for="(row, index) in rows"
           :key="row.key"
           class="result-item"
@@ -216,8 +211,17 @@ defineExpose({ reset, close: combobox.close })
             :icon="row.added ? 'check' : 'tag'"
             :label="row.label"
             :detail="row.added ? t('createForms.tags.alreadyAdded') : undefined"
+            :similar="row.similar"
             :enter="!pending && index === 0 && hasQuery"
           />
+        </div>
+        <div
+          v-if="createName"
+          class="result-item result-item--create"
+          :aria-disabled="pending || undefined"
+          @mousedown.left.prevent="create"
+        >
+          <FilePickerOption icon="plus" :label="t('createForms.tags.createRow', { name: createName })" :enter="!pending && !rows.length" />
         </div>
       </div>
     </div>

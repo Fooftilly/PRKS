@@ -67,6 +67,7 @@ describe('buildFolderTree', () => {
     expect(filtered.nodes[0]?.children[0]?.children[0]).toMatchObject({ id: 'grand', match: true })
     expect(filtered.allCollapsed).toBe(true)
     expect(buildFolderTree(tree, 'missing', new Set()).emptySearch).toBe(true)
+    expect(buildFolderTree([row('s', 'Seminar', null)], 'semniar', new Set())).toMatchObject({ similar: true, matchCount: 0, emptySearch: false })
   })
 
   it('shows Folders whose waiting moves put each under the other', () => {

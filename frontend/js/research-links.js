@@ -78,6 +78,92 @@
             .replace(UNACCENTED_RE, function (char) { return UNACCENTED.get(char); });
     }
 
+    function wordsOf(key) {
+        return key.split(/[\s,.'/-]+/).filter(Boolean);
+    }
+
+    function nameWords(raw) {
+        return wordsOf(nameFilterKey(raw));
+    }
+
+    /** Whether every word typed is in the name, in any order: "Čolić, Ana" finds "Ana Čolić". */
+    function nameHasWords(name, query) {
+        const typed = nameWords(query);
+        if (!typed.length) return false;
+        const words = nameWords(name);
+        return typed.every(function (word) {
+            return words.some(function (one) { return one.includes(word); });
+        });
+    }
+
+    /* Letters added, left out, changed or swapped with the next one, up to `limit`; else Infinity. */
+    function lettersApart(a, b, limit) {
+        if (Math.abs(a.length - b.length) > limit) return Infinity;
+        let before = [];
+        let above = Array.from({ length: b.length + 1 }, function (_v, j) { return j; });
+        for (let i = 1; i <= a.length; i += 1) {
+            const row = [i];
+            for (let j = 1; j <= b.length; j += 1) {
+                const changed = a[i - 1] === b[j - 1] ? 0 : 1;
+                row[j] = Math.min(above[j] + 1, row[j - 1] + 1, above[j - 1] + changed);
+                if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+                    row[j] = Math.min(row[j], before[j - 2] + 1);
+                }
+            }
+            if (Math.min.apply(null, row) > limit) return Infinity;
+            before = above;
+            above = row;
+        }
+        return above[b.length] <= limit ? above[b.length] : Infinity;
+    }
+
+    function singular(word) {
+        return word.length > 4 ? word.replace(/ies$/, 'y') : word;
+    }
+
+    /* Short names differ by a letter without being related, and so do longer
+     * ones that start differently ("realism", "dualism"). */
+    function lettersAllowed(a, b) {
+        const shorter = Math.min(a.length, b.length);
+        if (shorter < 4) return 0;
+        if (a[0] !== b[0]) return shorter > 5 ? 1 : 0;
+        return shorter > 6 ? 2 : 1;
+    }
+
+    /**
+     * How far a typed name is from an existing one: 0 for the same words in
+     * any order (commas and hyphens do not count), 1 when only accents differ,
+     * 2 or 3 for one or two wrong letters, Infinity for another name or other
+     * numbers ("Volume 1.2" is not "Volume 12").
+     */
+    function nameDistance(name, query) {
+        const a = nameWords(name).map(singular);
+        const b = nameWords(query).map(singular);
+        if (!a.length || !b.length) return Infinity;
+        const digits = function (words) { return words.join(' ').replace(/[^\p{N}]+/gu, ' ').trim(); };
+        if (digits(a) !== digits(b)) return Infinity;
+        const sorted = function (words) { return words.slice().sort().join(' '); };
+        if (sorted(a) === sorted(b) || a.join('') === b.join('')) {
+            const spelled = [name, query].map(function (raw) { return wordsOf(normalizeConceptKey(raw)); });
+            return sorted(spelled[0]) === sorted(spelled[1]) || spelled[0].join('') === spelled[1].join('') ? 0 : 1;
+        }
+        const apart = function (left, right) {
+            return lettersApart(left, right, lettersAllowed(left, right));
+        };
+        return 1 + Math.min(apart(a.join(''), b.join('')), apart(sorted(a), sorted(b)));
+    }
+
+    /** The rows with a name close to the one typed, nearest first. */
+    function similarNames(rows, query, namesOf) {
+        if (!nameWords(query).length) return [];
+        const tiers = [[], [], [], []];
+        for (const row of rows) {
+            const distance = Math.min.apply(null, namesOf(row).map(function (name) { return nameDistance(name, query); }));
+            if (tiers[distance]) tiers[distance].push(row);
+        }
+        return tiers.flat();
+    }
+
     /* The first index of `needle` at or after `from`, for a scan whose `from`
      * never decreases: each part of the text is searched once, so a note of
      * unclosed markers stays linear. */
@@ -427,6 +513,9 @@
         prksNameFilterKey: nameFilterKey,
         prksSameSpelling: sameSpelling,
         prksSpelledFirst: spelledFirst,
+        prksNameHasWords: nameHasWords,
+        prksNameDistance: nameDistance,
+        prksSimilarNames: similarNames,
         prksParseResearchMarkup: parseResearchMarkup,
         prksReplaceResearchRefs: replaceResearchRefs,
     };

@@ -4689,11 +4689,23 @@ export interface components {
              * @description The entry's place in the file, from 1.
              */
             number: number;
+            /** @description A Work that is probably this entry. The entry can still be imported. */
+            probable: components["schemas"]["ImportProbableWork"] | null;
+            /**
+             * Probable Of Entry
+             * @description An earlier entry that is probably the same. The entry can still be imported.
+             */
+            probable_of_entry: number | null;
             /**
              * Skipped
              * @description The file's fields PRKS does not import.
              */
             skipped: string[];
+            /**
+             * Unknown Codes
+             * @description The LaTeX commands PRKS does not know, kept in the fields as written.
+             */
+            unknown_codes: string[];
         };
         /** @description An entry that cannot be imported, or text outside any entry (``number`` null). */
         ImportEntryError: {
@@ -4729,6 +4741,13 @@ export interface components {
              * @description The file's text, at most 5 MiB of characters and 500 entries.
              */
             text: string;
+        };
+        /** @description The Work of this Library with an entry's title, year and first author. */
+        ImportProbableWork: {
+            /** Title */
+            title: string;
+            /** Work Id */
+            work_id: string;
         };
         /** @description The previewed file again, with the entry numbers to create. */
         ImportRequest: {
@@ -7007,6 +7026,39 @@ export interface components {
             /** Work Id */
             work_id: string;
         };
+        /** @description POST /api/processing-items/{id}/import: what a form chose. The body may be left out. */
+        ProcessingItemImportRequest: {
+            /**
+             * New People
+             * @description People to create and credit in the transaction that creates the Work. A refused import creates none.
+             * @default []
+             */
+            new_people?: components["schemas"]["ProcessingNewPerson"][];
+            /**
+             * Person Ids
+             * @description People the draft's roles must still credit; refused when a Person was deleted.
+             * @default []
+             */
+            person_ids?: string[];
+            /**
+             * Revision
+             * @description The draft revision the caller wrote; refused when the draft changed since, also for an item imported from another revision.
+             * @default null
+             */
+            revision?: number | null;
+            /**
+             * Tag Ids
+             * @description Tags the draft must still link; refused when a Tag was deleted.
+             * @default []
+             */
+            tag_ids?: string[];
+            /**
+             * Target Folder Id
+             * @description File the Work in this Folder ("": Uncategorized) instead of the draft's target; refused when the Folder is gone.
+             * @default null
+             */
+            target_folder_id?: string | null;
+        };
         /** @description GET /api/processing-items: one page of ``ready`` items, oldest upload first. */
         ProcessingItemPage: {
             /** Items */
@@ -7221,6 +7273,35 @@ export interface components {
             created: boolean;
             duplicates: components["schemas"]["ProcessingDuplicates"];
             item: components["schemas"]["ProcessingItem"];
+        };
+        ProcessingNewCredit: {
+            /**
+             * Credit Name
+             * @description The name as credited on the Work; empty when none.
+             * @default
+             */
+            credit_name?: string;
+            /**
+             * Position
+             * @description Its place among all credits of the Work, those of the draft included.
+             */
+            position: number;
+            /** Role Type */
+            role_type: string;
+        };
+        ProcessingNewPerson: {
+            /** Credits */
+            credits: components["schemas"]["ProcessingNewCredit"][];
+            /**
+             * First Name
+             * @default
+             */
+            first_name?: string;
+            /**
+             * Last Name
+             * @default
+             */
+            last_name?: string;
         };
         /** @description ``POST /api/projects``. Omitted text is empty; the state defaults to ``active``. */
         ProjectCreateRequest: {
@@ -9629,6 +9710,7 @@ export type ImportEntry = components['schemas']['ImportEntry'];
 export type ImportEntryError = components['schemas']['ImportEntryError'];
 export type ImportPreview = components['schemas']['ImportPreview'];
 export type ImportPreviewRequest = components['schemas']['ImportPreviewRequest'];
+export type ImportProbableWork = components['schemas']['ImportProbableWork'];
 export type ImportRequest = components['schemas']['ImportRequest'];
 export type ImportResult = components['schemas']['ImportResult'];
 export type InitialRole = components['schemas']['InitialRole'];
@@ -9772,10 +9854,13 @@ export type ProcessingImportResults = components['schemas']['ProcessingImportRes
 export type ProcessingItem = components['schemas']['ProcessingItem'];
 export type ProcessingItemDraft = components['schemas']['ProcessingItemDraft'];
 export type ProcessingItemImported = components['schemas']['ProcessingItemImported'];
+export type ProcessingItemImportRequest = components['schemas']['ProcessingItemImportRequest'];
 export type ProcessingItemPage = components['schemas']['ProcessingItemPage'];
 export type ProcessingItemRefusal = components['schemas']['ProcessingItemRefusal'];
 export type ProcessingItemUpdateRequest = components['schemas']['ProcessingItemUpdateRequest'];
 export type ProcessingItemUploaded = components['schemas']['ProcessingItemUploaded'];
+export type ProcessingNewCredit = components['schemas']['ProcessingNewCredit'];
+export type ProcessingNewPerson = components['schemas']['ProcessingNewPerson'];
 export type ProjectCreateRequest = components['schemas']['ProjectCreateRequest'];
 export type ProjectDeleted = components['schemas']['ProjectDeleted'];
 export type ProjectDetail = components['schemas']['ProjectDetail'];
@@ -15861,16 +15946,7 @@ export interface operations {
         /** @description A JSON object; may be left out. Left out, the request still sends Content-Type: application/json (else 415). */
         requestBody?: {
             content: {
-                "application/json": {
-                    /** @description People the draft's roles must still credit; refused when a Person was deleted. */
-                    person_ids?: string[];
-                    /** @description The draft revision the caller wrote; refused when the draft changed since, also for an item imported from another revision. */
-                    revision?: number;
-                    /** @description Tags the draft must still link; refused when a Tag was deleted. */
-                    tag_ids?: string[];
-                    /** @description File the Work in this Folder ("": Uncategorized) instead of the draft's target; refused when the Folder is gone. */
-                    target_folder_id?: string;
-                };
+                "application/json": components["schemas"]["ProcessingItemImportRequest"];
             };
         };
         responses: {

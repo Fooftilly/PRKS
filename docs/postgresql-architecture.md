@@ -2560,7 +2560,9 @@ item's `PROCESSING_OBJECT_UNREADABLE`; the item stays `ready` for a retry.
    `ingest_sha256` and `content_sha256`. The key is already adopted by this
    Library, so `create_work` takes the per-object lock and re-checks it
    like any adoption. Then the roles, tags and folder filing, through their
-   own commands.
+   own commands. The request can name new People with their credits
+   (`new_people`): they are created here too, each credit at its `position`
+   among the item's roles, so a refused import leaves no Person.
 4. Delete the draft (with its roles and tags), set `status = 'imported'`,
    `imported_at` and `imported_work_id`, and clear `object_locator`. The
    key moves from the item to the Asset inside this transaction, under its
