@@ -95,6 +95,17 @@ describe('the role of the account', () => {
     expect(role.readOnly.value).toBe(true)
   })
 
+  it('closes an open command palette, which offers what the last role could do', async () => {
+    const at = page('editor')
+    window.prksCloseCommandPalette = vi.fn()
+    role.registerLibraryRole(window)
+    await flushPromises()
+    expect(window.prksCloseCommandPalette).not.toHaveBeenCalled()
+    at.wake.mockImplementation(() => new Promise(() => undefined))
+    await at.become('reader')
+    expect(window.prksCloseCommandPalette).toHaveBeenCalledOnce()
+  })
+
   it('closes the open forms of a pane without typed text', async () => {
     const at = page('editor')
     role.registerLibraryRole(window)

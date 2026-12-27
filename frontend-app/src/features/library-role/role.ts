@@ -136,7 +136,11 @@ export function registerLibraryRole(target: Window): void {
   target.prksApplyNotesRole = applyNotesRole
   target.document.addEventListener('submit', holdHiddenSave, true)
   scope.subscribe((event) => {
-    if (event?.type === 'role') follow(true)
+    if (event?.type !== 'role') return
+    // The lists that are open offer what the last role could do.
+    readOnly.value = target.prksLibraryReadOnly?.() === true
+    target.prksCloseCommandPalette?.()
+    follow(true)
   })
   target.prksSync?.subscribe?.((event) => {
     const moved = (event as { roleHeld?: number; restored?: number; heldChanged?: boolean } | undefined) ?? {}

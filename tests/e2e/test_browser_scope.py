@@ -1675,6 +1675,21 @@ class ReaderRoleTests(_AccountPages):
         names = page.locator("#prks-command-palette [role='option']").all_inner_texts()
         self.assertEqual([name for name in names if re.match(r"(New|Add|Link|Import|Save)\b", name.strip())], [])
 
+    def test_an_open_menu_or_palette_closes_for_a_new_reader(self):
+        page = self.open_as("editor")
+        for opened, trigger in (
+            ("#prks-create-menu", lambda: page.locator("#prks-ribbon-create [aria-haspopup='menu']").click()),
+            ("#prks-command-palette", lambda: page.keyboard.press("Control+k")),
+        ):
+            with self.subTest(opened=opened):
+                trigger()
+                page.locator(opened).wait_for()
+                self.set_role("reader")
+                self.wait_role(page, "reader")
+                page.locator(opened).wait_for(state="hidden")
+                self.set_role("editor")
+                self.wait_role(page, "editor")
+
     def test_an_empty_library_invites_a_reader_to_nothing(self):
         self.server.stop_later()
         self.server = AppServer(auth="session", members=(READER,))
