@@ -103,24 +103,25 @@ describe('People projections', () => {
 })
 
 describe('the credit line of a file on a person page', () => {
-  const credit = (work: Record<string, unknown>) => {
-    const person = personDetailFromRow({ ...ada, works: [{ id: 'W1', title: 'Notes', role_type: 'Author', ...work }] })
-    return personWorkCredit(person!.works[0]!, 'Ada Lovelace')
+  const by = (person_id: string, role_type: string, display_name: string) => ({ person_id, role_type, display_name })
+  const babbage = by('P2', 'Author', 'Babbage, Jr., Charles')
+  const credit = (linked_people: unknown, work: Record<string, unknown> = {}) => {
+    const person = personDetailFromRow({ ...ada, works: [{ id: 'W1', title: 'Notes', linked_people, ...work }] })
+    return personWorkCredit(person!.works[0]!, person!.id)
   }
 
-  it('leaves the person out and names the other authors', () => {
-    expect(credit({ linked_authors: 'Ada Lovelace' })).toBe('')
-    expect(credit({ linked_authors: 'Ada Lovelace, Charles Babbage, Mary Somerville' })).toBe('with Charles Babbage and Mary Somerville')
-    expect(credit({ linked_authors: 'Charles Babbage, A. A. L.', credit_name: 'A. A. L.' })).toBe('with Charles Babbage')
-    expect(credit({ linked_authors: 'Ada King' })).toBe('')
-    expect(credit({ linked_authors: 'Ada King, Charles Babbage' })).toBe('Author: Ada King, Charles Babbage')
+  it('leaves the person out by identity and names the other authors', () => {
+    expect(credit([by('P1', 'Author', 'Lovelace, Ada')])).toBe('')
+    expect(credit([by('P1', 'Author', 'A. A. L.'), babbage])).toBe('with Babbage, Jr., Charles')
+    expect(credit([babbage, by('P1', 'Author', 'Ada Lovelace'), by('P3', 'Author', 'Ada Lovelace'), by('P4', 'Editor', 'Mary Somerville')]))
+      .toBe('with Babbage, Jr., Charles and Ada Lovelace')
+    expect(credit([by('P1', 'Editor', 'Ada Lovelace'), by('P1', 'Author', 'Ada Lovelace')])).toBe('')
   })
 
   it('keeps the author line when the person has another role', () => {
-    expect(credit({ role_type: 'Translator', linked_authors: 'Luigi Menabrea' })).toBe('Author: Luigi Menabrea')
-    expect(credit({ role_type: 'Editor', author_text: 'Luigi Menabrea' })).toBe('Author: Luigi Menabrea')
-    expect(credit({ role_type: 'Editor', primary_editor: 'Ada Lovelace' })).toBe('')
-    expect(credit({ role_type: 'Reviewer', primary_editor: 'Richard Taylor' })).toBe('Editor: Richard Taylor')
-    expect(credit({ role_type: 'Editor', roles: ['Editor', 'Author'], linked_authors: 'Ada Lovelace' })).toBe('')
+    expect(credit([by('P1', 'Translator', 'Ada Lovelace'), babbage], { linked_authors: 'Babbage, Jr., Charles' })).toBe('Author: Babbage, Jr., Charles')
+    expect(credit([by('P1', 'Editor', 'Ada Lovelace')], { author_text: 'Luigi Menabrea' })).toBe('Author: Luigi Menabrea')
+    expect(credit([by('P1', 'Editor', 'Ada Lovelace')], { primary_editor: 'Ada Lovelace' })).toBe('')
+    expect(credit([by('P1', 'Reviewer', 'Ada Lovelace')], { primary_editor: 'Richard Taylor' })).toBe('Editor: Richard Taylor')
   })
 })

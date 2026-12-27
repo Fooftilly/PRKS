@@ -580,7 +580,7 @@ useWorkCardCollection(worksHost, {
               >
                 <PrksWorkCard
                   :work="personWorkAsCard(work)"
-                  :options="workCardThumbOptions(projection.offlineCached, { subtitle: work.subtitle || undefined, credit: personWorkCredit(work, displayName) })"
+                  :options="workCardThumbOptions(projection.offlineCached, { subtitle: work.subtitle || undefined, credit: personWorkCredit(work, person?.id ?? '') })"
                 />
                 <PrksIconButton
                   v-if="projection.worksEditing"

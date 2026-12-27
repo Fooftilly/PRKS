@@ -33,6 +33,7 @@ const page = window as unknown as {
   prksPersonViewInGraph: () => void
   openPersonProfileEdit: () => void
   personLifespanDisplay: (person: object) => string
+  parsePersonBirthDeathField: (text: string) => string | null
   prksBindPersonProfileDraft: (ctx: Ctx, id: string, fields: object, groups: object[], replace: boolean) => void
   deletePerson: () => Promise<void>
   savePersonProfileDraft: (ctx: Ctx, id: string, draft: object, shown: object, groups: string[], shownGroups: string[], session: number) => Promise<{ ok: boolean }>
@@ -166,10 +167,25 @@ describe('a lifespan', () => {
     [{ birth_date: '1966-04-20' }, 'Born Apr 20, 1966'],
     [{ birth_date: '1942', death_date: '2024-05-03' }, '1942 – May 3, 2024'],
     [{ birth_date: '-428', death_date: '-348-03-05' }, '428 BC – Mar 5, 348 BC'],
+    [{ birth_date: '-385-02-29' }, 'Born Feb 29, 385 BC'],
+    [{ birth_date: '-384-02-29' }, 'Born 29/02/-384'],
     [{ death_date: '1903' }, 'Died 1903'],
     [{}, ''],
   ])('of %o reads %s', (person, text) => {
     expect(page.personLifespanDisplay(person)).toBe(text)
+  })
+})
+
+describe('a date of birth', () => {
+  it.each([
+    ['29/02/-385', '-385-02-29'],
+    ['29/02/-384', null],
+    ['29/02/2000', '2000-02-29'],
+    ['29/02/1900', null],
+    ['31/04/50', null],
+    ['15/03/50', '50-03-15'],
+  ])('%s is kept as %s', (typed, stored) => {
+    expect(page.parsePersonBirthDeathField(typed)).toBe(stored)
   })
 })
 

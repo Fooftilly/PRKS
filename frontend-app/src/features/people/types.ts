@@ -23,13 +23,17 @@ export interface PersonIndexItem {
   readonly groups: readonly PersonGroupChip[]
 }
 
+/** One person's role on a file. */
+export interface PersonWorkCredit {
+  readonly personId: string
+  readonly role: string
+  readonly name: string
+}
+
 export interface PersonWorkItem {
   readonly id: string
   readonly title: string
   readonly roleType: string
-  /** Every role of this person on the file. */
-  readonly roles: readonly string[]
-  readonly creditName: string
   readonly orderIndex: string
   readonly subtitle: string
   readonly filePath: string
@@ -41,6 +45,7 @@ export interface PersonWorkItem {
   readonly publishedDate: string
   readonly sizeBytes: number | null
   readonly linkedAuthors: string
+  readonly people: readonly PersonWorkCredit[]
   readonly authorText: string
   readonly primaryAuthor: string
   readonly primaryEditor: string

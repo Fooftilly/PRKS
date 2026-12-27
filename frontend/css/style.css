@@ -5579,8 +5579,18 @@ i.prks-icon[data-lucide="x"]::before {
 /* The arrow stands before the title, so the header keeps its layout beside it. */
 .page-header:has(> .prks-nav-back) {
     --prks-back-size: var(--control-height-md);
+    --prks-back-inset: calc(var(--prks-back-size) + var(--space-xs));
     position: relative;
-    padding-inline-start: calc(var(--prks-back-size) + var(--space-xs));
+    padding-inline-start: var(--prks-back-inset);
+}
+
+/* Actions that wrap below the title have the full width, also below the arrow. */
+.page-header:has(> .prks-nav-back) .page-header__title-row {
+    margin-inline-start: calc(-1 * var(--prks-back-inset));
+}
+
+.page-header:has(> .prks-nav-back) .page-header__title-row > :first-child {
+    margin-inline-start: var(--prks-back-inset);
 }
 
 .page-header > .prks-nav-back {

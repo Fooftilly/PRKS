@@ -7,9 +7,14 @@ function isLeapYearProleptic(y) {
     return y % 4 === 0;
 }
 
+/** A stored year -384 is 384 BC. The calendar counts a year 0, so there it is -383. */
+function personCalendarYear(year) {
+    return year < 0 ? year + 1 : year;
+}
+
 function daysInMonthPerson(year, month) {
     const dim = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-    if (month === 2 && isLeapYearProleptic(year)) return 29;
+    if (month === 2 && isLeapYearProleptic(personCalendarYear(year))) return 29;
     return dim[month - 1];
 }
 
@@ -59,8 +64,6 @@ function parsePersonBirthDeathField(text) {
     if (month < 1 || month > 12) return null;
     const dim = daysInMonthPerson(year, month);
     if (day < 1 || day > dim) return null;
-    const dt = new Date(year, month - 1, day);
-    if (dt.getFullYear() !== year || dt.getMonth() !== month - 1 || dt.getDate() !== day) return null;
     return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
@@ -83,8 +86,8 @@ function personDateToLongDisplayFormat(stored) {
     const year = parseInt(m[1], 10);
     const month = parseInt(m[2], 10);
     const day = parseInt(m[3], 10);
-    if (!year || month < 1 || month > 12) return personDateToDisplayFormat(t);
-    return prksI18n.format.calendarDate(year < 0 ? year + 1 : year, month, day);
+    if (!year || month < 1 || month > 12 || day < 1 || day > daysInMonthPerson(year, month)) return personDateToDisplayFormat(t);
+    return prksI18n.format.calendarDate(personCalendarYear(year), month, day);
 }
 
 function personLifespanDisplay(person) {
@@ -1104,6 +1107,7 @@ const PRKS_PERSON_WORK_CARD_KEYS = [
     'published_date',
     'file_size_bytes',
     'linked_authors',
+    'linked_people',
     'author_text',
     'primary_author',
     'primary_editor',
@@ -1136,12 +1140,12 @@ function prksPersonViewRecord(ctx, person) {
         if (!workId) return null;
         const roles = rolesByWork.get(workId) || [];
         const role = (w && w.role_type) || roles[0] || 'Linked';
-        const credit = (person.works || [])
-            .filter((x) => x && String(x.id) === workId)
-            .map((x) => (x.credit_name != null ? String(x.credit_name).trim() : ''))
-            .find(Boolean) || '';
         let subtitle = role;
         if (!worksEditing) {
+            const credit = (person.works || [])
+                .filter((x) => x && String(x.id) === workId)
+                .map((x) => (x.credit_name != null ? String(x.credit_name).trim() : ''))
+                .find(Boolean) || '';
             const roleContext = (roles.length ? roles : [role]).join(' · ');
             subtitle = credit ? (roleContext ? roleContext + ' · ' + credit : credit) : roleContext;
         }
@@ -1149,8 +1153,6 @@ function prksPersonViewRecord(ctx, person) {
             id: workId,
             title: w && w.title,
             role_type: role,
-            roles: roles.length ? roles : [role],
-            credit_name: credit,
             order_index: w && w.order_index != null && w.order_index !== '' ? String(w.order_index) : '0',
             subtitle: subtitle,
         });
