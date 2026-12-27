@@ -7,7 +7,7 @@ import PrksPageState from '../../components/PrksPageState.vue'
 import PrksPictureState from '../../components/PrksPictureState.vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import { readOnly } from '../library-role/role'
-import { nameFilterKey } from '../name-filter'
+import { keyIs, nameFilterKey, textsMatch } from '../name-filter'
 import { browserConceptIntents, type ConceptIntentOwner } from '../concepts/intents'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksDisclosureButton from '../../components/PrksDisclosureButton.vue'
@@ -60,13 +60,12 @@ const query = computed(() => term.value.trim() ? nameFilterKey(term.value) : '')
 const links = computed(() => {
   const edges = projection.value?.edges ?? []
   if (!query.value) return edges
-  const words = query.value.split(' ')
   const exact: typeof edges = []
   const partial: typeof edges = []
   for (const edge of edges) {
     const fields = [records.value.get(edge.source)?.label ?? '', records.value.get(edge.target)?.label ?? '', edge.label].map(nameFilterKey)
-    if (fields.includes(query.value)) exact.push(edge)
-    else if (words.every(word => fields.some(field => field.includes(word)))) partial.push(edge)
+    if (fields.some(field => keyIs(field, query.value))) exact.push(edge)
+    else if (textsMatch(fields, query.value)) partial.push(edge)
   }
   return exact.concat(partial)
 })

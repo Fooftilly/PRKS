@@ -3783,9 +3783,34 @@ export interface components {
              */
             work_ids: string[];
         };
+        /** @description One change a bulk action made; a client undoes it against ``revision``. */
+        BulkWorkChange: {
+            /**
+             * Previous
+             * @description ``set_status`` and ``move_folder``: the status or Folder id before; an empty string is no Folder.
+             */
+            previous?: string;
+            /**
+             * Revision
+             * @description The revision of the changed value after this change.
+             */
+            revision: number;
+            /**
+             * Tag Id
+             * @description ``add_tags`` and ``remove_tags``: the Tag linked or unlinked.
+             */
+            tag_id?: string;
+            /** Work Id */
+            work_id: string;
+        };
         BulkWorkResult: {
             /** Action */
             action: string;
+            /**
+             * Changes
+             * @description Only what changed; a Work already in the wanted state is absent.
+             */
+            changes: components["schemas"]["BulkWorkChange"][];
             /**
              * Requested
              * @description The distinct Works named.
@@ -9667,6 +9692,7 @@ export type BibtexExportFieldsPatch = components['schemas']['BibtexExportFieldsP
 export type BulkMoveFolder = components['schemas']['BulkMoveFolder'];
 export type BulkSetStatus = components['schemas']['BulkSetStatus'];
 export type BulkTags = components['schemas']['BulkTags'];
+export type BulkWorkChange = components['schemas']['BulkWorkChange'];
 export type BulkWorkResult = components['schemas']['BulkWorkResult'];
 export type CitationsBibtex = components['schemas']['CitationsBibtex'];
 export type CitationsCslJson = components['schemas']['CitationsCslJson'];

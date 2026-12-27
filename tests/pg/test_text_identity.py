@@ -156,8 +156,10 @@ class SearchNormSqlTests(PostgresTestCase):
     def test_uses_the_one_prks_dictionary(self) -> None:
         row = fetch_one(
             self.conn.execute(
-                "SELECT pg_get_functiondef('prks.search_norm(text)'::regprocedure)"
+                "SELECT pg_get_functiondef('prks.search_norm(text)'::regprocedure),"
+                " pg_get_functiondef('prks.search_fold(text)'::regprocedure)"
             )
         )
         self.assertIn("'prks.search_unaccent'::regdictionary", row[0])
-        self.assertIn("COLLATE pg_unicode_fast", row[0])
+        self.assertIn("prks.search_fold(s)", row[0])
+        self.assertIn("COLLATE pg_unicode_fast", row[1])

@@ -12,6 +12,7 @@ import {
   renamePasskey,
   type AccountPasskey,
 } from '../../api/passkeys'
+import RecoveryCodes from '../account/RecoveryCodes.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -52,8 +53,7 @@ const renameError = ref('')
 const confirmingRemove = ref<string | null>(null)
 const codes = ref<string[] | null>(null)
 const codesSet = ref<string | null>(null)
-const codesStatus = ref('')
-let codesLogin = ''
+const codesLogin = ref('')
 const codesWarning = ref('')
 let codesShownAfter = 0
 let codesChecked = false
@@ -71,8 +71,6 @@ function retireCheckedSet(): void {
 
 function forgetCodes(): void {
   codes.value = null
-  codesStatus.value = ''
-  window.prksForgetPrintedRecoveryCodes?.()
 }
 
 function reset(): void {
@@ -249,7 +247,7 @@ function replaceCodes(): void {
     const made = await newRecoveryCodes(list.data.value?.recoveryCodesSet ?? null)
     if (current()) {
       codes.value = made.codes
-      codesLogin = made.login
+      codesLogin.value = made.login
       codesSet.value = made.set
       codesChecked = false
       codesShownAfter = readsStarted
@@ -258,31 +256,6 @@ function replaceCodes(): void {
     }
     return t('settings.passkeys.codesMade')
   })
-}
-
-async function copyCodes(): Promise<void> {
-  const shown = codes.value
-  if (!shown) return
-  codesStatus.value = ''
-  let message: string
-  try {
-    if (!window.prksCopyRecoveryCodes) throw new Error('sign-in.js is not loaded')
-    await window.prksCopyRecoveryCodes(shown)
-    message = t('account.recoveryCodes.copied')
-  } catch {
-    message = t('account.recoveryCodes.copyFailed')
-  }
-  if (codes.value === shown) codesStatus.value = message
-}
-
-function downloadCodes(): void {
-  codesStatus.value = ''
-  if (codes.value) window.prksDownloadRecoveryCodes?.(codes.value, codesLogin)
-}
-
-function printCodes(): void {
-  codesStatus.value = ''
-  if (codes.value) window.prksPrintRecoveryCodes?.(codes.value, codesLogin)
 }
 </script>
 
@@ -410,15 +383,13 @@ function printCodes(): void {
     </p>
     <template v-if="codes">
       <p class="prks-settings-hint">{{ t('settings.passkeys.codesShownOnce') }}</p>
-      <ul id="prks-account-recovery-codes" class="prks-recovery-codes" translate="no">
-        <li v-for="code in codes" :key="code">{{ code }}</li>
-      </ul>
-      <div class="prks-form-actions">
-        <PrksButton id="prks-recovery-codes-copy" variant="secondary" @click="copyCodes">{{ t('account.recoveryCodes.copy') }}</PrksButton>
-        <PrksButton id="prks-recovery-codes-download" variant="secondary" @click="downloadCodes">{{ t('account.recoveryCodes.download') }}</PrksButton>
-        <PrksButton id="prks-recovery-codes-print" variant="secondary" @click="printCodes">{{ t('account.recoveryCodes.print') }}</PrksButton>
-      </div>
-      <p id="prks-recovery-codes-status" class="prks-settings-hint" role="status">{{ codesStatus }}</p>
+      <RecoveryCodes
+        :key="codes[0]"
+        :codes="codes"
+        :login="codesLogin"
+        list-id="prks-account-recovery-codes"
+        id-prefix="prks-recovery-codes"
+      />
       <div class="prks-form-actions">
         <PrksButton id="prks-recovery-codes-saved" variant="primary" @click="closeCodes">{{ t('settings.passkeys.codesSaved') }}</PrksButton>
       </div>

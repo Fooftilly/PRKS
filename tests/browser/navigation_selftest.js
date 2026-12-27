@@ -444,19 +444,6 @@
             }
 
             try {
-                root.sessionStorage.setItem('prks-people-library-filter', 'Adorno');
-            } catch (_e) {}
-            root.prksCaptureCurrentRouteState(parse('#/people'));
-            try {
-                assertEq(
-                    'people filter not overwritten by route state',
-                    root.sessionStorage.getItem('prks-people-library-filter'),
-                    'Adorno'
-                );
-                root.sessionStorage.removeItem('prks-people-library-filter');
-            } catch (_e) {}
-
-            try {
                 root.sessionStorage.removeItem(root.PRKS_ROUTE_STATES_KEY);
             } catch (_e) {}
             for (let i = 0; i < 60; i++) {

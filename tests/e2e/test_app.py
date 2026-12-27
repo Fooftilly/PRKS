@@ -218,6 +218,17 @@ def tearDownModule():
         _BROWSER = None
 
 
+def press_cyrillic(page, key, code):
+    """Ctrl and a letter key, as Chrome reports them for a Cyrillic layout."""
+    session = page.context.new_cdp_session(page)
+    try:
+        for kind in ("rawKeyDown", "keyUp"):
+            session.send("Input.dispatchKeyEvent", {
+                "type": kind, "key": key, "code": code, "modifiers": 2, "windowsVirtualKeyCode": ord(code[-1])})
+    finally:
+        session.detach()
+
+
 class _BrowserE2E(unittest.TestCase):
     def _start_app(self, seed_fn=seed_library, *, install_clock=False):
         server = AppServer(seed_fn=seed_fn)
@@ -380,7 +391,7 @@ class AppShellAndNavigationTests(_BrowserE2E):
         page.keyboard.press("?")
         page.keyboard.press("/")
         self.assertTrue(opener.evaluate("el => el === document.activeElement"))
-        page.keyboard.press("Control+k")
+        press_cyrillic(page, "к", "KeyK")
         page.locator("#prks-command-palette-input").fill("keyboard shortcuts")
         page.locator('[role="option"][aria-selected="true"]', has_text="Keyboard shortcuts").wait_for()
         page.keyboard.press("Enter")
@@ -567,6 +578,64 @@ class AppShellAndNavigationTests(_BrowserE2E):
             self.assertEqual(page.evaluate(surface, "#sidebar"), sidebar)
             page.keyboard.press("Escape")
             page.wait_for_function("() => !document.body.classList.contains('prks-sidebar-open')")
+
+
+    def test_the_rail_counts_the_waiting_files_and_keeps_its_height(self):
+        server, page, _collector = self._start_app()
+        uploaded = page.evaluate("""async url => {
+            const body = new Blob([await (await fetch(url)).arrayBuffer()], { type: 'application/pdf' });
+            const headers = { 'Idempotency-Key': crypto.randomUUID(), 'PRKS-Filename': 'waiting.pdf' };
+            return (await prksRequest('/api/processing-items', { method: 'POST', body, headers })).status;
+        }""", server.ids["pdf_path"])
+        self.assertEqual(uploaded, 201)
+        page.reload()
+        entry = page.locator(".prks-quick-nav > a[href='#/processing-files']")
+        layout = """a => {
+            const range = document.createRange();
+            range.selectNodeContents([...a.childNodes].findLast(node => node.nodeType === 3 && node.data.trim()));
+            const lines = new Set([...range.getClientRects()].filter(r => r.width > 1).map(r => r.top)).size;
+            return [a.getBoundingClientRect().height, lines, a.scrollWidth <= a.clientWidth];
+        }"""
+        for width in (1440, 820):
+            page.set_viewport_size({"width": width, "height": 1180})
+            if width == 1440:
+                page.locator(".ribbon-rail-toggle").click()
+            page.evaluate("() => { prksNavigate('#/recent'); }")
+            page.locator(".prks-quick-nav > a[href='#/recent'][aria-current]").wait_for()
+            self.assertEqual(entry.locator(".prks-nav-attention").text_content(), "1")
+            self.assertEqual(entry.get_attribute("aria-label"), "Files for Processing, 1 waiting")
+            closed = entry.evaluate(layout)
+            self.assertEqual(closed[1:], [2, True])
+            entry.click()
+            page.locator(".prks-quick-nav > a[href='#/processing-files'][aria-current]").wait_for()
+            self.assertEqual(entry.evaluate(layout), closed)
+
+    def test_a_long_tab_name_keeps_close_in_view_on_phones(self):
+        server, page, _collector = self._start_app()
+        from backend.domain.works import work_commands
+        from tests.e2e.library_store import library_for
+
+        titles = {server.ids["work_a"]: "On the relation of words " * 6, server.ids["work_b"]: "W" * 150}
+        for work, title in titles.items():
+            library_for(server).run(work_commands.update_metadata, work, {"title": title.strip()})
+        bar = page.locator(".prks-workspace-tabs")
+        for count, (work, title) in enumerate(titles.items(), 1):
+            page.evaluate("([id, options]) => { prksNavigate('#/works/' + id, options); }",
+                          [work, {"target": "new-tab", "activate": True} if count > 1 else {}])
+            tab = page.locator(".prks-workspace-tab.is-main", has_text=title.strip())
+            tab.wait_for()
+            for width in (360, 390, 430):
+                with self.subTest(width=width, tabs=count):
+                    page.set_viewport_size({"width": width, "height": 844})
+                    tab.scroll_into_view_if_needed()
+                    close = require(tab.locator(".prks-workspace-tab__close").bounding_box())
+                    box = require(bar.bounding_box())
+                    self.assertGreaterEqual(close["x"], box["x"])
+                    self.assertLessEqual(close["x"] + close["width"], box["x"] + box["width"] + 0.5)
+                    self.assertGreaterEqual(close["width"], 44)
+                    name = tab.locator(".prks-workspace-tab__title")
+                    self.assertTrue(name.evaluate(
+                        "el => el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow === 'ellipsis'"))
 
 
 class ResearchNoteConceptGraphTests(_BrowserE2E):
@@ -5169,7 +5238,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
             window.prksWorkspaceApplyRestoredFocus(tile.getAttribute('data-prks-tab-id'));
         }""")
         self.assertTrue(page.evaluate("() => document.activeElement.matches('.prks-tile')"))
-        page.keyboard.press("Control+f")
+        press_cyrillic(page, "ф", "KeyF")
         query = page.locator('[data-prks-role="pdf-viewer"] [data-prks-role="pdf-search-query"]')
         query.wait_for(state="visible")
         self._assert_pdf_shown(page)
@@ -5469,19 +5538,19 @@ class ResearchNotesLayoutTests(_BrowserE2E):
 
 
 class PeopleSearchEmptyRoleTests(_BrowserE2E):
-    def test_retained_query_does_not_hide_empty_role_explanation(self):
+    def test_a_role_starts_without_the_filter_of_the_whole_list(self):
         _server, page, _collector = self._start_app()
         page.locator('#sidebar a.nav-link[href="#/people"]').click()
         page.wait_for_function("() => location.hash === '#/people'")
         page.locator("#prks-people-library-search").fill("E2E")
-        page.wait_for_timeout(200)
         page.evaluate("() => window.prksNavigate('#/people/role/Reviewer')")
         role_empty = page.locator(".prks-people-library__empty")
         role_empty.wait_for()
         self.assertIn("No people with the Reviewer role yet.", role_empty.inner_text())
         self.assertNotIn("No people match your search.", role_empty.inner_text())
         self.assertEqual(page.locator("#prks-people-library-search-clear").count(), 0)
-        self.assertEqual(page.evaluate("() => sessionStorage.getItem('prks-people-library-filter')"), "E2E")
+        page.go_back()
+        page.wait_for_function("() => document.querySelector('#prks-people-library-search')?.value === 'E2E'")
 
         page.evaluate("() => window.prksNavigate('#/people/role/Mentioned')")
         page.get_by_text("Unknown role filter.").wait_for()
@@ -19831,12 +19900,17 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         self.assertEqual(work["published_date"], "2020-02-01")
         self.assertEqual(len(work["roles"]), 1)
 
-    def test_folder_query_errors_on_leave_and_stale_folder_creates_nothing(self):
+    def test_a_folder_query_is_no_choice_and_stale_folder_creates_nothing(self):
         server, page, collector = self._start_app()
         self._open_new_file_ready(page)
         page.fill("#work-folder-search", "No Such Folder zz")
         page.locator("#work-title").click()
+        self._wait_work_modal_uncategorized(page)
+        self.assertFalse(page.locator("#work-folder-error").is_visible())
+        page.fill("#work-folder-search", "No Such Folder zz")
+        page.locator("#save-work-btn").focus()
         page.locator("#work-folder-error", has_text="Choose a folder from the list").wait_for()
+        self.assertEqual(page.locator("#work-folder-search").input_value(), "No Such Folder zz")
         page.locator("#work-folder-search").click()
         page.locator("#work-folder-search").fill("Uncategorized")
         page.locator("#folder-results .result-item", has_text="Uncategorized").first.click()

@@ -23,6 +23,7 @@ export const FIELD_CONTROL_IDS: Record<NewFileField, string> = {
   people: 'upload-person-search',
   date: 'work-date',
   videoDate: 'work-video-published-date',
+  playlist: 'work-video-playlist-search',
 }
 
 /** A quick-create started from one opening of the dialog. */
@@ -51,6 +52,7 @@ export function createNewFileState() {
     people: '',
     date: '',
     videoDate: '',
+    playlist: '',
   })
   const peopleError = ref('')
   const status = ref('')

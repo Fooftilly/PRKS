@@ -15,7 +15,6 @@ provide(folderLibraryIntentsKey, {
   switchTab: (tab) => current.value.switchTab(tab),
   readTreeChrome: () => current.value.readTreeChrome(),
   writeExpanded: (ids) => current.value.writeExpanded(ids),
-  writeLibraryQuery: (query) => current.value.writeLibraryQuery(query),
   loadRecentlyAdded: (force, cache) => current.value.loadRecentlyAdded(force, cache),
   bindFolderOfflineState: (root) => current.value.bindFolderOfflineState(root),
   scheduleGlance: (root, options) => current.value.scheduleGlance(root, options),

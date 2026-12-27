@@ -13,7 +13,7 @@ import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import type { EditStatus } from '../../components/edit-status'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import { useFocusHold } from '../../components/focusHold'
-import { nameFilterKey } from '../name-filter'
+import { nameFilterKey, nameMatches } from '../name-filter'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksField from '../../components/PrksField.vue'
@@ -189,7 +189,7 @@ const memberKey = computed(() => nameFilterKey(memberQuery.value))
 const filteredMembers = computed(() => {
   const members = group.value?.members ?? []
   if (!memberKey.value) return members
-  return members.filter(member => nameFilterKey(memberName(member)).includes(memberKey.value))
+  return members.filter(member => nameMatches(memberName(member), memberKey.value))
 })
 
 function openOnlyMember(): void {

@@ -1178,6 +1178,7 @@ window.prksMountPdfPreview = function (target, src, title) {
         mode: 'preview',
         documentTitle: title || 'Document',
         toolbarLabels: prksPdfToolbarLabels(),
+        shortcutLetter: window.prksShortcutLetter,
         pageColor: prksPdfPageColor,
         onError: (err) => console.error('PDF preview failed', err),
     });

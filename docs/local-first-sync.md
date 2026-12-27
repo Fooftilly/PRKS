@@ -84,6 +84,24 @@ ordering barriers that do **not** require a dependent operation to succeed
 (for example, a Group child creation that may be cancelled or refused).
 The coordinator names no family: adding one is a registration.
 
+An undo is an ordinary change that starts inside `store.asUndo()`, which marks
+its row with `local_context.undo`. The server does not know the difference. The
+base revision is the one of the change it takes back, so the server refuses it
+when somebody changed the value later. The coordinator drops a refused undo and
+emits `undoRefused` instead of making a conflict: the newer value stays, and
+the message after the undo counts it. When the undo brings back an earlier change
+of the user that still waits, that change stays an ordinary one: a refusal of it
+is a conflict.
+
+The transaction that writes an undo first reads the queue again (`holds`). When
+another tab changed that queue entry since, nothing is written and the undo is
+measured again, so it never replaces a newer change.
+
+An undo of a change that was never sent only takes that change out of the queue
+when the server has a newer value, and the message counts it as kept. An earlier
+waiting change comes back on the base it was made on, so the server reports the
+conflict.
+
 ## Storage and ownership
 
 - **Every store is per account** (#629, `docs/postgresql-architecture.md`

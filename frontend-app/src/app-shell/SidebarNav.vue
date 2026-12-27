@@ -17,6 +17,7 @@ import {
   disclosureContainsCurrent,
   disclosureExpanded,
   peopleToggleLabel,
+  processingName,
   toggleNavDisclosure,
   useAppChrome,
   type NavFamily,
@@ -57,13 +58,6 @@ const progressOpen = computed(() => familyOpen('progress'))
 const peopleContains = computed(() => familyContains('people'))
 const progressContains = computed(() => familyContains('progress'))
 const peopleLabel = computed(() => peopleToggleLabel(peopleOpen.value))
-
-const processingBadge = computed(() => {
-  const count = chrome.value.processingCount
-  if (count == null || !Number.isFinite(count)) return ''
-  const ariaLabel = t('shell.nav.processingCount', { count })
-  return window.prksNavAttentionBadgeHtml?.({ count, ariaLabel }) ?? ''
-})
 
 function isCurrent(href: string): boolean {
   return currentHref.value === href
@@ -158,9 +152,8 @@ function toggleSidebar(forceOpen?: boolean): void {
       </ul>
     </li>
     <li>
-      <SidebarLink :link="PROCESSING_LINK" :current="isCurrent(PROCESSING_LINK.href)" data-prks-role="nav-processing">
-        <!-- Badge markup is the classic attention primitive. Count text is numeric. -->
-        <span data-prks-role="nav-processing-badge" v-html="processingBadge"></span>
+      <SidebarLink :link="PROCESSING_LINK" :current="isCurrent(PROCESSING_LINK.href)" :aria-label="processingName(chrome.processingCount)" data-prks-role="nav-processing">
+        <span v-if="chrome.processingCount" class="prks-nav-attention" data-prks-role="nav-processing-badge">{{ chrome.processingCount }}</span>
       </SidebarLink>
     </li>
 

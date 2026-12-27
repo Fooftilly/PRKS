@@ -190,6 +190,7 @@ function readDraft(): NewFileDraft {
     videoChannel: fieldValue('work-video-channel'),
     videoPublished: fieldValue('work-video-published-date'),
     playlistId: state.playlistId.value,
+    playlistSearch: fieldValue('work-video-playlist-search'),
     pdfSourceUrl: fieldValue('work-pdf-source-url'),
     pdfPublished: fieldValue('work-date'),
     thumbPage: fieldValue('work-thumb-page'),
