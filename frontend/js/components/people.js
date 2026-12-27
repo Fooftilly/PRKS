@@ -7,9 +7,14 @@ function isLeapYearProleptic(y) {
     return y % 4 === 0;
 }
 
+/** A stored year -384 is 384 BC. The calendar counts a year 0, so there it is -383. */
+function personCalendarYear(year) {
+    return year < 0 ? year + 1 : year;
+}
+
 function daysInMonthPerson(year, month) {
     const dim = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-    if (month === 2 && isLeapYearProleptic(year)) return 29;
+    if (month === 2 && isLeapYearProleptic(personCalendarYear(year))) return 29;
     return dim[month - 1];
 }
 
@@ -59,14 +64,7 @@ function parsePersonBirthDeathField(text) {
     if (month < 1 || month > 12) return null;
     const dim = daysInMonthPerson(year, month);
     if (day < 1 || day > dim) return null;
-    const dt = new Date(year, month - 1, day);
-    if (dt.getFullYear() !== year || dt.getMonth() !== month - 1 || dt.getDate() !== day) return null;
     return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-}
-
-function personMonthName(month) {
-    return new Intl.DateTimeFormat(prksI18n.formattingLocale, { month: 'long', timeZone: 'UTC' })
-        .format(Date.UTC(2000, month - 1, 1));
 }
 
 function formatPersonYearForLongDisplay(y) {
@@ -75,7 +73,7 @@ function formatPersonYearForLongDisplay(y) {
     return String(y);
 }
 
-/** Readable lifetime text in About (not edit fields): e.g. 20 February 2001; year-only 1903 or 428 BC. */
+/** Readable lifetime text in About (not edit fields): in the region's date format; year-only 1903 or 428 BC. */
 function personDateToLongDisplayFormat(stored) {
     if (!stored || typeof stored !== 'string') return '';
     const t = stored.trim();
@@ -88,12 +86,8 @@ function personDateToLongDisplayFormat(stored) {
     const year = parseInt(m[1], 10);
     const month = parseInt(m[2], 10);
     const day = parseInt(m[3], 10);
-    if (month < 1 || month > 12) return personDateToDisplayFormat(t);
-    return prksI18n.t('people.date.long', {
-        day: day,
-        month: personMonthName(month),
-        year: formatPersonYearForLongDisplay(year),
-    });
+    if (!year || month < 1 || month > 12 || day < 1 || day > daysInMonthPerson(year, month)) return personDateToDisplayFormat(t);
+    return prksI18n.format.calendarDate(personCalendarYear(year), month, day);
 }
 
 function personLifespanDisplay(person) {
@@ -1112,6 +1106,7 @@ const PRKS_PERSON_WORK_CARD_KEYS = [
     'published_date',
     'file_size_bytes',
     'linked_authors',
+    'linked_people',
     'author_text',
     'primary_author',
     'primary_editor',

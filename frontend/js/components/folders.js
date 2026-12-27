@@ -333,10 +333,10 @@ function prksFolderLibraryCatalogGlanceParts(folders) {
         workSum += n;
     }
     return [
-        folderCount + (folderCount === 1 ? ' folder' : ' folders'),
+        prksI18n.t('folders.library.folders', { count: folderCount }),
         /* Σ folder work_count is filed membership only — not the whole library. */
         workSumKnown
-            ? workSum + (workSum === 1 ? ' file in folders' : ' files in folders')
+            ? prksI18n.t('folders.library.filesInFolders', { count: workSum })
             : null,
     ];
 }
