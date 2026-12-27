@@ -497,7 +497,7 @@
             state.keyFrom = next;
             selectRange(next);
             if (!focusCard(next)) {
-                drawFile(next);
+                root.prksWorkListsIn(pageContent()).forEach(list => list.drawFile(next));
                 void Promise.resolve().then(() => { if (state.keyFrom === next) focusCard(next); });
             }
         }
@@ -508,13 +508,6 @@
         const card = workCards().find(other => other.getAttribute('data-work-id') === id && isCardVisible(other));
         card?.querySelector('.work-card__checkbox')?.focus();
         return !!card;
-    }
-
-    function drawFile(id) {
-        for (const list of root.prksWorkListsIn(pageContent())) {
-            const at = list.works().filter(work => work.shown).findIndex(work => work.id === id);
-            if (at >= 0) list.draw(at + 1);
-        }
     }
 
     function selectAllVisible() {
