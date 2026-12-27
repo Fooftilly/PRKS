@@ -783,6 +783,18 @@ class PublisherCatalogTests(CatalogTestCase):
         self.assertEqual(self.rename(self.publisher("Verso"), "Verso Books"),
                          {"name": "Verso Books", "aliases": [], "work_count": 0})
 
+    def test_a_saved_view_of_another_library_never_keeps_a_former_name(self) -> None:
+        def view() -> None:
+            saved_view_commands.create(
+                self.db, self.ctx, "View", {"mode": "advanced", "q": "", "tag": "", "author": "", "publisher": "djak"},
+                test_key("POST /api/saved-views"))
+
+        with facade_context.acting_as(self.other_actor().context):
+            view()
+        self.assertEqual(self.rename(self.publisher("Ђак"), "Prosveta")["aliases"], [])
+        view()
+        self.assertEqual(self.rename(self.publisher("Đak"), "Nolit")["aliases"], ["Đak"])
+
     def test_a_spacing_only_rename_keeps_the_works_of_a_saved_view(self) -> None:
         oup = self.publisher("Oxford  UP", "OUP")
         self.works("OUP")

@@ -235,7 +235,7 @@
                 for (const row of section.querySelectorAll('[data-prks-overview-tab]')) {
                     const title = row.querySelector('.prks-workspace-overview__title');
                     const route = row.querySelector('.prks-workspace-overview__route');
-                    row.hidden = !root.prksKeyHas(root.prksNameFilterKey(title.textContent), query) &&
+                    row.hidden = !root.prksNameMatches(title.textContent, query) &&
                         !(route && root.prksKeyHas(root.prksNameFilterKey(route.textContent), query));
                     if (row.hidden) continue;
                     count += 1;

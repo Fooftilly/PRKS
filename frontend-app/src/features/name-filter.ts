@@ -39,6 +39,11 @@ export function nameHasWords(name: string, query: string): boolean {
   return window.prksNameHasWords(name, query)
 }
 
+/** Whether a filter finds a record by its texts: one has the query as typed, or together they have its words. */
+export function textsMatch(texts: readonly string[], query: string): boolean {
+  return window.prksTextsMatch(texts, query)
+}
+
 /** Whether a filter finds a name (or its key): as typed, or with the words in another order. */
 export function nameMatches(name: string, query: string): boolean {
   return window.prksNameMatches(name, query)

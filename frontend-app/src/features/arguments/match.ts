@@ -1,5 +1,5 @@
 import { rankNames } from '../../research-index/rankNames'
-import { keyHas, nameFilterKey } from '../name-filter'
+import { keyHas, nameFilterKey, nameMatches } from '../name-filter'
 import { matchingExcerpt } from '../../research-index/matchingExcerpt'
 import { t, type PlainMessageKey } from '../../i18n'
 import type { ArgumentIndexItem, ArgumentKind, ArgumentKindFilter } from './types'
@@ -16,7 +16,7 @@ function findArgumentHit(item: ArgumentIndexItem, query: string): ArgumentHit | 
   }
   const target = item.targets.find(target => keyHas(nameFilterKey(target.name), key))
   if (target) return { field: 'target', text: target.name }
-  const source = item.sources.find(source => keyHas(nameFilterKey(source.work_title), key))
+  const source = item.sources.find(source => nameMatches(source.work_title, query))
   if (source) return { field: 'source', text: source.work_title }
   if (keyHas(nameFilterKey(item.main_text), key)) return { field: 'body', text: item.main_text }
 }

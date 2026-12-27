@@ -1169,7 +1169,7 @@
             const query = key(search.value);
             let matches = 0;
             for (const { label, text } of choices) {
-                label.hidden = !root.prksKeyHas(text, query);
+                label.hidden = !root.prksNameMatches(text, query);
                 if (!label.hidden) matches++;
             }
             list.scrollTop = 0;

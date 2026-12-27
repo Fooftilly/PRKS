@@ -301,6 +301,21 @@ class IsolationTests(SearchQueryTestCase):
         self.assertNotIn(other, library_query(self.db, self.ctx, lambda scope: queries.author_work_ids(scope, "ann")))
         self.assertEqual(library_query(self.db, self.ctx, lambda scope: queries.publisher_work_ids(scope, "press")), [mine])
 
+    def test_another_librarys_works_are_never_found_by_another_spelling(self) -> None:
+        contexts = (self.ctx, self.other_actor().context)
+        works = []
+        for context in contexts:
+            self.bind(context)
+            works.append(works_fixtures.add_work(self.db, self.ctx, self.storage, "Đački dom",
+                                                 author_text="Đorđe", publisher="Просвета Ђак"))
+        for context, work in zip(contexts, works):
+            self.bind(context)
+            for text in ("djacki", "ђачки"):
+                with self.subTest(work=work, text=text):
+                    self.assertEqual(self.found(text), [work])
+            self.assertEqual(library_query(self.db, context, lambda scope: queries.author_work_ids(scope, "djordje")), [work])
+            self.assertEqual(library_query(self.db, context, lambda scope: queries.publisher_work_ids(scope, "prosveta djak")), [work])
+
     def test_a_publisher_label_never_brings_in_another_librarys_works(self) -> None:
         contexts = (self.ctx, self.other_actor().context)
         works = []

@@ -776,7 +776,7 @@
             const score = bestScore(labels, q);
             if (score <= 0) continue;
             const label = labels[0] || String(item.title || item.name || item.id);
-            const exact = normalizeQuery(label) !== q ? 0 : root.prksSameSpelling(label, state.query) ? 2 : 1;
+            const exact = !root.prksKeyIs(normalizeQuery(label), q) ? 0 : root.prksSameSpelling(label, state.query) ? 2 : 1;
             ranked.push({ item: item, label: label, exact: exact, score: score, index: i });
         }
         // The exact display name, as spelled in the query first, must survive the per-kind limit so it can lead the results.

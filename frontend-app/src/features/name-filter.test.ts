@@ -1,6 +1,6 @@
 import '../../../frontend/js/research-links.js'
 import { describe, expect, it } from 'vitest'
-import { filterNames, indexName, keyHas, keyIs, keyStarts, nameDistance, nameFilterKey, nameHasWords, nameMatches, similarNames } from './name-filter'
+import { filterNames, indexName, keyHas, keyIs, keyStarts, nameDistance, nameFilterKey, nameHasWords, nameMatches, similarNames, textsMatch } from './name-filter'
 
 describe('nameDistance', () => {
   it.each([
@@ -86,6 +86,15 @@ describe('nameHasWords', () => {
   it('takes one letter as an initial', () => {
     expect(nameHasWords('Ada Lovelace', 'Lovelace, A.')).toBe(true)
     expect(nameHasWords('Immanuel Kant', 'E. K.')).toBe(false)
+  })
+})
+
+describe('textsMatch', () => {
+  it('takes each word from any text, and one letter only as an initial', () => {
+    const texts = ['Notes on the Analytical Engine', 'Ada Lovelace', '1843']
+    expect(textsMatch(texts, 'Lovelace, A. 1843')).toBe(true)
+    expect(textsMatch(texts, 'Lovelace, V.')).toBe(false)
+    expect(textsMatch(texts, 'lytical eng')).toBe(true)
   })
 })
 

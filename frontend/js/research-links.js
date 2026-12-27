@@ -117,19 +117,30 @@
         return wordsOf(nameFilterKey(raw));
     }
 
-    /** Whether every word typed is in the name, in any order: "Čolić, Ana" finds "Ana Čolić". One letter is an initial. */
-    function nameHasWords(name, query) {
+    /** Whether every word typed is in one of the texts (or their keys), in any order. One letter is an initial. */
+    function textsHaveWords(texts, query) {
         const typed = nameWords(query);
         if (!typed.length) return false;
-        const words = nameWords(name);
+        const words = texts.flatMap(nameWords);
         return typed.every(function (word) {
             return words.some(function (one) { return word.length > 1 ? keyHas(one, word) : keyStarts(one, word); });
         });
     }
 
+    /** "Čolić, Ana" finds "Ana Čolić". */
+    function nameHasWords(name, query) {
+        return textsHaveWords([name], query);
+    }
+
+    /** Whether a filter finds a record by its texts (or their keys): one has the query as typed, or together they have its words. */
+    function textsMatch(texts, query) {
+        const needle = nameFilterKey(query);
+        return texts.some(function (text) { return keyHas(nameFilterKey(text), needle); }) || textsHaveWords(texts, query);
+    }
+
     /** Whether a filter finds a name (or its key): as typed, or with the words in another order. */
     function nameMatches(name, query) {
-        return keyHas(nameFilterKey(name), nameFilterKey(query)) || nameHasWords(name, query);
+        return textsMatch([name], query);
     }
 
     /* Letters added, left out, changed or swapped with the next one, up to `limit`; else Infinity. */
@@ -562,6 +573,7 @@
         prksSameSpelling: sameSpelling,
         prksSpelledFirst: spelledFirst,
         prksNameHasWords: nameHasWords,
+        prksTextsMatch: textsMatch,
         prksNameMatches: nameMatches,
         prksNameDistance: nameDistance,
         prksSimilarNames: similarNames,
