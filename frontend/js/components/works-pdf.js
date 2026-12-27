@@ -1113,6 +1113,11 @@ function prksPdfToolbarLabels() {
         transcribeRegion: prksI18n.t('passages.region.action'),
         drawRegion: prksI18n.t('pdfViewer.drawRegion'),
         closeNotice: prksI18n.t('common.action.close'),
+        onePage: prksI18n.t('pdfViewer.onePage'),
+        twoPages: prksI18n.t('pdfViewer.twoPages'),
+        twoPagesCover: prksI18n.t('pdfViewer.twoPagesCover'),
+        pagesInRow: prksI18n.t('pdfViewer.pagesInRow'),
+        noRoomForTwo: prksI18n.t('pdfViewer.noRoomForTwo'),
         pageColor: prksI18n.t('pdfViewer.pageColor'),
         pageColors: {
             white: prksI18n.t('pdfViewer.pageColorWhite'),
@@ -1481,6 +1486,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         const session = runtime.pageSession;
         if (!session || !openedAt || openedAt.viewer !== next) return;
         if (session.zoom !== openedAt.zoom) next.setZoom(session.zoom);
+        if (session.spread !== openedAt.spread) next.setSpread(session.spread);
         if (session.pageNumber !== openedAt.page) next.goToPage(session.pageNumber);
     }
 
@@ -1499,7 +1505,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         const { options, owner } = prksPdfViewerOptions(ctx, work, runtime, generation);
         const created = await createPrksPdfViewer({ ...options, target, src, mode: desiredMode, initialPage });
         owner.viewer = created;
-        openedAt = { viewer: created, page: initialPage, zoom: options.initialZoom };
+        openedAt = { viewer: created, page: initialPage, zoom: options.initialZoom, spread: options.initialSpread };
         return created;
     }
 
@@ -2117,6 +2123,7 @@ function createPdfLastPageController(work, runtime) {
                     p: Math.floor(p),
                     n: Number.isFinite(n) ? Math.floor(n) : undefined,
                     z: s.zoom,
+                    s: s.spread,
                 })
             );
             changed = false;
@@ -2156,8 +2163,9 @@ function createPdfLastPageController(work, runtime) {
             const p = o && o.p != null ? Number(o.p) : NaN;
             const n = o && o.n != null ? Number(o.n) : null;
             const z = o && (o.z === 'fit-width' || o.z === 'fit-page' || (Number.isFinite(o.z) && o.z > 0)) ? o.z : undefined;
+            const s = o && ['one', 'two', 'cover'].includes(o.s) ? o.s : undefined; // i18n-exempt: stored values
             if (!Number.isFinite(p) || p < 1) return null;
-            return { p: Math.floor(p), n: Number.isFinite(n) ? Math.floor(n) : null, z };
+            return { p: Math.floor(p), n: Number.isFinite(n) ? Math.floor(n) : null, z, s };
         } catch (_e) {
             return null;
         }
@@ -2175,6 +2183,7 @@ function createPdfLastPageController(work, runtime) {
             pageNumber: initialPage,
             totalPages: stored && stored.n != null ? stored.n : undefined,
             zoom: rememberOn && stored ? stored.z : undefined,
+            spread: rememberOn && stored ? stored.s : undefined,
         };
     }
 
@@ -2208,6 +2217,7 @@ function createPdfLastPageController(work, runtime) {
                     pageNumber: pn,
                     totalPages: Number.isFinite(tn) ? tn : undefined,
                     zoom: runtime.pageSession && runtime.pageSession.zoom,
+                    spread: runtime.pageSession && runtime.pageSession.spread,
                 };
             }
             persistDebounced();
@@ -2215,6 +2225,11 @@ function createPdfLastPageController(work, runtime) {
         onZoomChange(zoom) {
             if (!alive || !runtime || !runtime.pageSession) return;
             runtime.pageSession.zoom = zoom;
+            persistDebounced();
+        },
+        onSpreadChange(spread) {
+            if (!alive || !runtime || !runtime.pageSession) return;
+            runtime.pageSession.spread = spread;
             persistDebounced();
         },
         detach,
@@ -2919,8 +2934,10 @@ function prksPdfViewerOptions(ctx, work, runtime, generation) {
         toolbarLabels: prksPdfToolbarLabels(),
         pageColor: prksPdfPageColor,
         initialZoom: (runtime.pageSession && runtime.pageSession.zoom) || undefined,
+        initialSpread: (runtime.pageSession && runtime.pageSession.spread) || undefined,
         onPageChange: (info) => lastPage()?.onPageChange(info),
         onZoomChange: (zoom) => lastPage()?.onZoomChange(zoom),
+        onSpreadChange: (spread) => lastPage()?.onSpreadChange(spread),
         ...prksPdfAnnotationPopupCallbacks(ctx, runtime, generation, owner),
         onAnnotationDrawerToggle: function () {
             if (typeof ctx.isCurrent === 'function' && !ctx.isCurrent(generation)) return;
