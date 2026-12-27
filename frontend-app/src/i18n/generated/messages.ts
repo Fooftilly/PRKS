@@ -332,8 +332,13 @@ export interface MessageParams {
   'components.workCard.filter': never
   'components.workCard.noPreview': never
   'components.workCard.noVideoPreview': never
+  'components.workCard.openPreview': { title: string | number }
+  'components.workCard.openPreviewTooltip': never
   'components.workCard.previewOffline': never
   'components.workCard.untitled': never
+  'components.workPreview.failed': never
+  'components.workPreview.open': never
+  'components.workPreview.page': { page: string | number }
   'components.workspace.close': never
   'components.workspace.closeTab': { title: string | number }
   'components.workspace.drafting': never
