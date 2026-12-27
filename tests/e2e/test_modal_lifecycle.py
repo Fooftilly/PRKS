@@ -62,6 +62,7 @@ class ModalLifecycleTests(unittest.TestCase):
         server = AppServer(seed_fn=seed_library)
         self.addCleanup(server.stop_later)
         server.start()
+        self.ids = server.ids
         page, context, collector = open_app_page(_BROWSER, server.origin)
         self.addCleanup(context.close)
         self.addCleanup(collector.assert_clean)
@@ -723,3 +724,103 @@ class ModalLifecycleTests(unittest.TestCase):
         page.reload()
         page.wait_for_selector("#sidebar")
         self.assertEqual(dialogs, [])
+    # Back closes the topmost layer, and only then changes the page (#2222).
+    HASH = "() => location.hash"
+
+    def _back(self, page):
+        page.evaluate("() => { history.back(); }")
+
+    def _still_here(self, page, title):
+        """No other page was shown and the address is the one of the page."""
+        self.assertEqual(page.evaluate("() => window.__pages"), [])
+        page.wait_for_function("hash => location.hash === hash", arg=self.here)
+        self.assertEqual(page.locator(".prks-tile--main h2", has_text=title).count(), 1)
+
+    def _on_a_person(self, page):
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.evaluate("() => { prksNavigate('#/people'); }")
+        page.locator(".prks-people-list__title", has_text=PERSON_DISPLAY).wait_for()
+        page.locator(".prks-people-list__title", has_text=PERSON_DISPLAY).click()
+        page.locator(".prks-tile--main h2", has_text=PERSON_DISPLAY).wait_for()
+        self.here = page.evaluate(self.HASH)
+        self.length = page.evaluate("() => history.length")
+        page.evaluate("""() => {
+            window.__pages = [];
+            const navigate = window.handleRoute;
+            window.handleRoute = function (...args) { window.__pages.push(location.hash); return navigate.apply(this, args); };
+        }""")
+
+    def test_back_closes_panels_menus_and_dialogs_one_at_a_time(self):
+        page = self._start()
+        self._on_a_person(page)
+
+        page.locator("#prks-mobile-details-btn").click()
+        page.locator("body.prks-right-panel-open").wait_for()
+        self._back(page)
+        page.locator("body:not(.prks-right-panel-open)").wait_for()
+        self._still_here(page, PERSON_DISPLAY)
+
+        page.locator(".prks-quick-nav").get_by_role("button", name="More", exact=True).click()
+        page.locator("body.prks-sidebar-open").wait_for()
+        self._back(page)
+        page.locator("body:not(.prks-sidebar-open)").wait_for()
+        self._still_here(page, PERSON_DISPLAY)
+
+        page.locator(".quick-new").click()
+        page.locator("#prks-create-menu").wait_for()
+        self._back(page)
+        page.locator("#prks-create-menu").wait_for(state="detached")
+        self._still_here(page, PERSON_DISPLAY)
+
+        page.evaluate("() => { openModal('work-modal'); }")
+        _wait_baseline(page, "work-modal")
+        page.fill("#work-title", "A typed title")
+        self._back(page)
+        page.locator("#prks-modal-unsaved-confirm-cancel").wait_for()
+        self._still_here(page, PERSON_DISPLAY)
+        self._back(page)
+        page.locator("#prks-modal-unsaved-confirm").wait_for(state="hidden")
+        self.assertEqual(page.input_value("#work-title"), "A typed title")
+        self._back(page)
+        page.locator("#prks-modal-unsaved-confirm-discard").click()
+        page.locator("#work-modal").wait_for(state="hidden")
+        self._still_here(page, PERSON_DISPLAY)
+
+        page.locator("#prks-mobile-details-btn").click()
+        page.locator("body.prks-right-panel-open").wait_for()
+        page.locator("#prks-right-panel-close").click()
+        page.locator("body:not(.prks-right-panel-open)").wait_for()
+        self.assertEqual(page.evaluate("() => history.length"), self.length)
+        self._back(page)
+        page.locator(".prks-people-list__title", has_text=PERSON_DISPLAY).wait_for()
+        self.assertEqual(page.evaluate(self.HASH), "#/people")
+
+    def test_back_closes_a_dialog_on_the_first_page_of_the_browser_tab(self):
+        page = self._start()
+        page.set_viewport_size({"width": 390, "height": 844})
+        self.assertEqual(page.evaluate("() => history.state.prksEntry"), 0)
+        here = page.evaluate(self.HASH)
+        for _ in range(2):
+            page.evaluate("() => { openModal('work-modal'); }")
+            _wait_baseline(page, "work-modal")
+            page.wait_for_function("() => history.state.prksEntry === 1")
+            self._back(page)
+            page.locator("#work-modal").wait_for(state="hidden")
+            page.wait_for_function("() => history.state.prksEntry === 1")
+            self.assertEqual(page.evaluate(self.HASH), here)
+        page.evaluate("() => { prksNavigate('#/people'); }")
+        page.locator(".prks-people-list__title", has_text=PERSON_DISPLAY).wait_for()
+        self._back(page)
+        page.wait_for_function("hash => location.hash === hash", arg=here)
+
+    def test_back_collapses_the_notes_of_a_pdf_on_a_phone(self):
+        page = self._start()
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.evaluate("id => { prksNavigate('#/works/' + id); }", self.ids["work_a"])
+        page.locator(".work-workspace--notes-collapsed").wait_for()
+        page.locator("[data-prks-role='work-notes-collapse-btn'][aria-expanded='false']").click()
+        page.locator(".work-workspace--notes-drawer:not(.work-workspace--notes-collapsed)").wait_for()
+        here = page.evaluate(self.HASH)
+        self._back(page)
+        page.locator(".work-workspace--notes-collapsed").wait_for()
+        page.wait_for_function("hash => location.hash === hash", arg=here)
