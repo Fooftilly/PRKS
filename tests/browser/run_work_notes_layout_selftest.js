@@ -219,6 +219,7 @@ const sandbox = {
     prksWorkspaceWidthIsNarrow: tilingApi.prksWorkspaceWidthIsNarrow,
     prksNoteSave: require(path.join(rootDir, 'frontend/js/note-save.js')),
     prksNameFilterKey: require(path.join(rootDir, 'frontend/js/research-links.js')).prksNameFilterKey,
+    prksSameSpelling: require(path.join(rootDir, 'frontend/js/research-links.js')).prksSameSpelling,
 };
 sandbox.window = sandbox;
 sandbox.globalThis = sandbox;
@@ -251,6 +252,7 @@ function testNotesToolbarNavigation() {
     sandbox.prksBindNotesToolbar({
         closest: () => null,
         classList: { contains: name => name === 'disabled-for-preview' && preview },
+        querySelector: () => null,
         querySelectorAll: () => buttons,
         setAttribute() {},
         addEventListener(name, fn) { keys[name] = fn; },
@@ -739,6 +741,8 @@ function testResearchPickerRanking() {
     assertEq('blank search keeps source order', sandbox.prksResearchPickerMatches(rows, '')[0].label, 'West marsh 0');
     const folded = sandbox.prksResearchPickerMatches([{ label: 'Strassenbau' }, { label: 'Straße' }], sandbox.prksNameFilterKey('STRASSE'));
     assertEq('the name key folds case and ß before ranking', folded.map((row) => row.label).join('|'), 'Straße|Strassenbau');
+    const accents = sandbox.prksResearchPickerMatches(['Škola', 'Skola', 'Skolastika'].map((label) => ({ label })), 'skola');
+    assertEq('names match without accents, the spelling typed first', accents.map((row) => row.label).join('|'), 'Skola|Škola|Skolastika');
     assertEq('aliases remain searchable', sandbox.prksResearchPickerMatches([{ label: 'Shore', haystack: 'coast' }], 'coast').length, 1);
 }
 

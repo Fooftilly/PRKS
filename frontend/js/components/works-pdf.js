@@ -1415,6 +1415,15 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
     runtime.syncState = syncState;
 
     let worker = null;
+    // The place the last replacement opened at. The user can move the old viewer until it shows.
+    let openedAt = null;
+
+    function followOldViewer(next) {
+        const session = runtime.pageSession;
+        if (!session || !openedAt || openedAt.viewer !== next) return;
+        if (session.zoom !== openedAt.zoom) next.setZoom(session.zoom);
+        if (session.pageNumber !== openedAt.page) next.goToPage(session.pageNumber);
+    }
 
     async function createReplacementViewer(target, newPath, desiredMode) {
         const pageSession = runtime.pageSession;
@@ -1431,6 +1440,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         const { options, owner } = prksPdfViewerOptions(ctx, work, runtime, generation);
         const created = await createPrksPdfViewer({ ...options, target, src, mode: desiredMode, initialPage });
         owner.viewer = created;
+        openedAt = { viewer: created, page: initialPage, zoom: options.initialZoom };
         return created;
     }
 
@@ -1464,6 +1474,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
         createViewer: createReplacementViewer,
         viewerMounted(next) {
             viewer = next;
+            followOldViewer(next);
             watchAnnotationRead(next);
         },
         viewerDetached(old) {
@@ -1594,14 +1605,30 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
 
     const SYNC_TONES = ['hidden', 'saving', 'saved', 'warning', 'error', 'conflict', 'local', 'materializing', 'offline'];
 
-    function paintSyncLabel(el, tone, label) {
+    /** What the collapsed Notes row has room for. */
+    const SYNC_SHORT_LABELS = {
+        saving: 'work.annotations.short.saving',
+        saved: 'work.annotations.short.saved',
+        warning: 'work.annotations.short.pdfBehind',
+        error: 'work.annotations.short.notSaved',
+        conflict: 'work.annotations.short.conflict',
+        local: 'work.annotations.short.local',
+        materializing: 'work.annotations.short.saving',
+        offline: 'work.annotations.short.offline',
+    };
+
+    function paintSyncLabel(el, tone, label, shortKey) {
         SYNC_TONES.forEach(function (t) { el.classList.remove('work-annotation-sync-status--' + t); });
         el.replaceChildren();
         el.classList.add('work-annotation-sync-status--' + (SYNC_TONES.indexOf(tone) === -1 ? 'saved' : tone));
         const labelEl = document.createElement('span');
         labelEl.className = 'work-annotation-sync-status__label';
-        labelEl.textContent = label;
         labelEl.title = label;
+        labelEl.setAttribute('data-prks-short', prksI18n.t(shortKey || SYNC_SHORT_LABELS[tone]));
+        const textEl = document.createElement('span');
+        textEl.className = 'work-annotation-sync-status__text';
+        textEl.textContent = label;
+        labelEl.appendChild(textEl);
         el.appendChild(labelEl);
     }
 
@@ -1636,6 +1663,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
 
             let tone = 'saved';
             let label;
+            let shortKey;
             if (conflicts.length) {
                 tone = 'conflict';
                 label = 'Conflict';
@@ -1645,6 +1673,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
             } else if (materializeFailed) {
                 tone = 'error';
                 label = 'Materialization failed';
+                shortKey = SYNC_SHORT_LABELS.warning;
             } else if (edits.localEditUnrecorded()) {
                 tone = 'saving';
                 label = 'Saving…';
@@ -1671,6 +1700,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
             } else if (runtime.annotationMutationReason === 'annotations_unreadable') {
                 tone = 'error';
                 label = prksI18n.t('work.annotations.unreadable');
+                shortKey = 'work.annotations.short.readOnly';
             } else if (!online) {
                 tone = 'offline';
                 label = runtime.annotationMutationAllowed === true
@@ -1678,6 +1708,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                     : 'Offline · read-only';
             } else if (runtime._annotationCatchUpBlocksMutation) {
                 tone = 'offline';
+                shortKey = 'work.annotations.short.readOnly';
                 label = prksI18n.t(!runtime.annotationDocumentReplaced
                     ? 'work.annotations.reloading'
                     : runtime.annotationDocumentAwaitsComment
@@ -1690,6 +1721,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                 // The saved PDF lacks these whether or not this browser can write.
                 const lacking = window.prksPdfAnnotationsMissingFromPdf(runtime).length;
                 tone = lacking ? 'warning' : 'offline';
+                shortKey = 'work.annotations.short.readOnly';
                 label = lacking
                     ? prksI18n.t('work.annotations.readOnlyPdfIncomplete', { count: lacking })
                     : prksI18n.t('work.annotations.readOnlyNoStorage');
@@ -1708,7 +1740,7 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
                 label = t ? prksI18n.t('work.annotations.savedAt', { time: t }) : prksI18n.t('work.annotations.saved');
             }
 
-            paintSyncLabel(el, tone, label);
+            paintSyncLabel(el, tone, label, shortKey);
 
             for (let i = 0; i < conflicts.length; i += 1) {
                 paintAnnotationConflictRow(el, conflicts[i]);
@@ -2004,6 +2036,7 @@ function createPdfLastPageController(work, runtime) {
     let debounceTimer = null;
     let alive = true;
     let persistOk = false;
+    let changed = false;
     const openedAt = Date.now();
 
     function debounceClear() {
@@ -2024,13 +2057,15 @@ function createPdfLastPageController(work, runtime) {
                 JSON.stringify({
                     p: Math.floor(p),
                     n: Number.isFinite(n) ? Math.floor(n) : undefined,
+                    z: s.zoom,
                 })
             );
+            changed = false;
         } catch (_e) {}
     }
 
     function persistNow() {
-        if (!persistOk) return;
+        if (!changed) return;
         const enabled =
             typeof window.prksGetPdfRememberLastPageEnabled === 'function' &&
             window.prksGetPdfRememberLastPageEnabled();
@@ -2039,7 +2074,8 @@ function createPdfLastPageController(work, runtime) {
     }
 
     function persistDebounced() {
-        if (!persistOk || !alive) return;
+        if (!alive) return;
+        changed = true;
         const enabled =
             typeof window.prksGetPdfRememberLastPageEnabled === 'function' &&
             window.prksGetPdfRememberLastPageEnabled();
@@ -2049,8 +2085,7 @@ function createPdfLastPageController(work, runtime) {
         debounceClear();
         debounceTimer = setTimeout(() => {
             debounceTimer = null;
-            if (!persistOk || !alive) return;
-            persistNow();
+            if (alive) persistNow();
         }, PRKS_PDF_LAST_PAGE_DEBOUNCE_MS);
     }
 
@@ -2061,8 +2096,9 @@ function createPdfLastPageController(work, runtime) {
             const o = JSON.parse(raw);
             const p = o && o.p != null ? Number(o.p) : NaN;
             const n = o && o.n != null ? Number(o.n) : null;
+            const z = o && (o.z === 'fit-width' || o.z === 'fit-page' || (Number.isFinite(o.z) && o.z > 0)) ? o.z : undefined;
             if (!Number.isFinite(p) || p < 1) return null;
-            return { p: Math.floor(p), n: Number.isFinite(n) ? Math.floor(n) : null };
+            return { p: Math.floor(p), n: Number.isFinite(n) ? Math.floor(n) : null, z };
         } catch (_e) {
             return null;
         }
@@ -2079,6 +2115,7 @@ function createPdfLastPageController(work, runtime) {
             workId,
             pageNumber: initialPage,
             totalPages: stored && stored.n != null ? stored.n : undefined,
+            zoom: rememberOn && stored ? stored.z : undefined,
         };
     }
 
@@ -2111,8 +2148,14 @@ function createPdfLastPageController(work, runtime) {
                     workId,
                     pageNumber: pn,
                     totalPages: Number.isFinite(tn) ? tn : undefined,
+                    zoom: runtime.pageSession && runtime.pageSession.zoom,
                 };
             }
+            persistDebounced();
+        },
+        onZoomChange(zoom) {
+            if (!alive || !runtime || !runtime.pageSession) return;
+            runtime.pageSession.zoom = zoom;
             persistDebounced();
         },
         detach,
@@ -2803,6 +2846,8 @@ function prksPdfPageLabelsRequest(work, runtime) {
  */
 function prksPdfViewerOptions(ctx, work, runtime, generation) {
     const owner = { viewer: null };
+    // A replacement loads while the viewer before it still shows: only the shown one tells the place.
+    const lastPage = () => (!runtime.viewer || runtime.viewer === owner.viewer ? runtime.lastPage : null);
     const typeMeta = typeof prksDocTypeMeta === 'function' ? prksDocTypeMeta(work.doc_type) : null;
     const options = {
         annotationAuthor: typeof getPrksAnnotationAuthor === 'function' ? getPrksAnnotationAuthor() : 'You',
@@ -2813,7 +2858,9 @@ function prksPdfViewerOptions(ctx, work, runtime, generation) {
         documentTypeColor: typeMeta && typeMeta.color ? typeMeta.color : undefined,
         documentTypeBorder: typeMeta && typeMeta.border ? typeMeta.border : undefined,
         toolbarLabels: prksPdfToolbarLabels(),
-        onPageChange: (info) => runtime.lastPage && runtime.lastPage.onPageChange(info),
+        initialZoom: (runtime.pageSession && runtime.pageSession.zoom) || undefined,
+        onPageChange: (info) => lastPage()?.onPageChange(info),
+        onZoomChange: (zoom) => lastPage()?.onZoomChange(zoom),
         ...prksPdfAnnotationPopupCallbacks(ctx, runtime, generation, owner),
         onAnnotationDrawerToggle: function () {
             if (typeof ctx.isCurrent === 'function' && !ctx.isCurrent(generation)) return;

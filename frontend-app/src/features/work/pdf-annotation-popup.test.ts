@@ -94,7 +94,6 @@ describe('annotation comment leave guard', () => {
       feature: 'pdf-annotation-comment',
     })
     expect(confirm).toHaveBeenCalledWith({
-      title: 'Discard comment?',
       message: 'Your unsaved annotation comment will be discarded.',
     })
     confirm.mockResolvedValue(true)

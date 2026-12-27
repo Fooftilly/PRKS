@@ -5,6 +5,7 @@
   "navigation": "Quick navigation",
   "skipContent": "Skip to content",
   "documentTitle": "PRKS - Personal Research Knowledge System",
+  "loadingApp": "Loading PRKS…",
   "setupTitle": "Set up PRKS",
   "brand": {
     "tagline": "Personal Research",
@@ -12,8 +13,8 @@
     "home": "Home, Folder Library"
   },
   "nav": {
+    "now": "Now",
     "library": "Library",
-    "organize": "Organize",
     "folders": "Folders",
     "recent": "Recent",
     "savedViews": "Saved Views",
@@ -48,6 +49,11 @@
       "afterword": "Afterword writers"
     }
   },
+  "account": {
+    "label": "Account",
+    "signedInAs": "Signed in as {{name}}",
+    "settings": "Account settings"
+  },
   "ribbon": {
     "openNavigation": "Open navigation",
     "menu": "Menu",
@@ -79,10 +85,7 @@
     "newFile": "New File",
     "newFolder": "New Folder",
     "newPerson": "New Person",
-    "newGroup": "New Group",
-    "newAuthor": "New Author",
-    "linkPersonToWork": "Link Person to Work",
-    "chooserTitle": "Create New Entity"
+    "newGroup": "New Group"
   },
   "tabs": {
     "savedWorkspaces": "Saved workspaces",

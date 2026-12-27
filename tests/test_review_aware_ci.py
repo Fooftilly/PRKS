@@ -41,7 +41,7 @@ REQUIRED_CONDITIONS = {
     "unit-api-contract": "${{ !cancelled() }}",
     "postgres-helpers": "${{ always() && !cancelled() && github.event_name != 'schedule' }}",
     "e2e-result": "always() && !cancelled() && (github.event.action != 'labeled' || github.event.label.name == 'full-e2e')",
-    "gate": "${{ !cancelled() }}",
+    "gate": "!cancelled() && (github.event.action != 'labeled' || github.event.label.name == 'full-e2e')",
 }
 # Cheap jobs that run while tests are deferred.
 UNGATED_JOBS = {
@@ -1467,7 +1467,7 @@ class AttemptSummaryTests(unittest.TestCase):
         self.assertEqual(rg.classify_attempt([]), "no-gate")
 
 
-# e2e-gate.yml alone also runs when a label is added.
+# Every gated workflow but test-gate.yml also runs when a label is added.
 LABEL_CONDITION = "(github.event.action != 'labeled' || github.event.label.name == 'full-e2e')"
 
 
@@ -1507,9 +1507,13 @@ class WorkflowTests(unittest.TestCase):
         cls.flows = {Path(path).name: _load(ROOT / path) for path in rg.GATED_WORKFLOWS}
 
     def test_every_gated_workflow_has_the_same_gate_job(self):
-        jobs = [dict(flow["jobs"]["review-gate"]) for flow in self.flows.values()]
-        (e2e,) = [job for job in jobs if job["if"].startswith(LABEL_CONDITION)]
-        e2e["if"] = e2e["if"].removeprefix(LABEL_CONDITION + " && ")
+        jobs = []
+        for name, flow in self.flows.items():
+            job = dict(flow["jobs"]["review-gate"])
+            labelled = "labeled" in flow["on"]["pull_request"].get("types", [])
+            self.assertEqual((labelled, job["if"].startswith(LABEL_CONDITION)), (name != "test-gate.yml",) * 2, name)
+            job["if"] = job["if"].removeprefix(LABEL_CONDITION + " && ")
+            jobs.append(job)
         for job in jobs[1:]:
             self.assertEqual(job, jobs[0])
         others = [

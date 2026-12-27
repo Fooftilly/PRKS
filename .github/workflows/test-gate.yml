@@ -28,7 +28,7 @@ jobs:
   review-gate:
     # Review-aware CI (docs/review-aware-ci.md). A deferral fails this job
     # and every required gate of this workflow; it never skips one. Keep
-    # this job identical in every gated workflow.
+    # this job identical in every gated workflow, but for the label condition.
     name: Review-aware CI
     if: >-
       github.event_name == 'pull_request' &&

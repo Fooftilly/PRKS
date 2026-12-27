@@ -229,10 +229,7 @@ export async function assessAnnotationCommentLeave(ctx: unknown): Promise<LeaveA
   const blocked = { status: 'rejected-unsaved-edit', feature: ANNOTATION_COMMENT_FEATURE } as const
   const confirm = window.prksConfirmUnsavedRouteLeave
   if (typeof confirm !== 'function') return blocked
-  const ok = await confirm({
-    title: t('work.annotations.discardTitle'),
-    message: t('work.annotations.discardBody'),
-  })
+  const ok = await confirm({ message: t('work.annotations.discardBody') })
   return ok ? null : blocked
 }
 

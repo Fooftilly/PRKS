@@ -32,7 +32,7 @@ const truncatedHit = computed(() => hit.value && hit.value.before + hit.value.te
 const expanded = ref(false)
 const { copyText, message: copyMessage } = useCopyFeedback()
 
-function copyQuote(): Promise<void> {
+function copyQuote(): Promise<boolean> {
   return copyText('quote', props.quote)
 }
 </script>

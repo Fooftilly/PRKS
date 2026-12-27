@@ -489,7 +489,7 @@ class RefusalTests(RestoreTestCase):
             # A backup's _start_run, held open: the Library row is locked and its run inserted.
             instance_scope(starting)
             starting.execute(backup_module._START_SQL, (self.actor.library_id,))
-            starting.execute(backup_module._INSERT_RUN_SQL, (self.actor.library_id, 300))
+            starting.execute(backup_module._INSERT_RUN_SQL, (self.actor.library_id, self.actor.context.user_id, 300))
             committer.start()
 
         self.refused(self.archive, "backup_running", hooks={restore.HOOK_STAGED: backup_starts})

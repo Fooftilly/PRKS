@@ -40,7 +40,8 @@ import threading
 import time
 import uuid
 from collections.abc import Callable, Iterator
-from datetime import timedelta
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Any, LiteralString, Optional
 
 import psycopg
@@ -95,9 +96,10 @@ _ACTIVE_BACKUP_JOB_SQL: LiteralString = (
 _JOB_STATUS_SQL: LiteralString = (
     "SELECT state, progress FROM prks.jobs WHERE library_id = %(library_id)s AND id = %(job_id)s"
 )
-_LIBRARY_RUN_STATE_SQL: LiteralString = (
-    "SELECT state, finished_at <= now() - make_interval(secs => %(lifetime)s) AS expired"
-    " FROM prks.backup_runs WHERE library_id = %(library_id)s AND id = %(run_id)s"
+_LIBRARY_RUN_SQL: LiteralString = (
+    "SELECT b.state, b.finished_at <= now() - make_interval(secs => %(lifetime)s) AS expired, b.started_at,"
+    " l.name AS library_name FROM prks.backup_runs b JOIN prks.libraries l ON l.id = b.library_id"
+    " WHERE b.library_id = %(library_id)s AND b.id = %(run_id)s"
 )
 
 
@@ -305,15 +307,24 @@ def backup_job_status(db: Database, ctx: RequestContext,
     return (row["state"], row["progress"] or {}) if row is not None else None
 
 
-def published_archive(db: Database, ctx: RequestContext, root: str, run_id: uuid.UUID) -> Optional[str]:
+@dataclass(frozen=True)
+class PublishedArchive:
+    path: str
+    library_name: str
+    made: datetime
+
+
+def published_archive(db: Database, ctx: RequestContext, root: str, run_id: uuid.UUID) -> Optional[PublishedArchive]:
     """The archive of a ``published`` backup run of the actor's Library younger than :data:`ARCHIVE_LIFETIME`, or None."""
     row = library_query(db, ctx, lambda scope: scope.execute(
-        _LIBRARY_RUN_STATE_SQL, {"run_id": run_id, "lifetime": ARCHIVE_LIFETIME.total_seconds()}).fetchone(),
+        _LIBRARY_RUN_SQL, {"run_id": run_id, "lifetime": ARCHIVE_LIFETIME.total_seconds()}).fetchone(),
         capability=Capability.ADMIN_LIBRARY)
     if row is None or row["state"] != "published" or row["expired"]:
         return None
     path = os.path.join(archive_dir(root), f"{run_id}{BACKUP_EXTENSION}")
-    return path if staged.regular_file(path) else None
+    if not staged.regular_file(path):
+        return None
+    return PublishedArchive(path, row["library_name"], row["started_at"])
 
 
 def prune_archives(conninfo: str, directory: str) -> int:

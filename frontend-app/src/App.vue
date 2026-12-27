@@ -9,6 +9,7 @@
     <CreateFormsHost />
     <SettingsDialogs />
     <WorkspacesDialog />
+    <WorkPreviewDialog />
     <WorkMergeDialog />
     <PersonMergeDialog />
     <PageLabelsDialog />
@@ -29,6 +30,7 @@ import CommandPalette from './palette/CommandPalette.vue'
 import ModalHost from './modal/ModalHost.vue'
 import WorkspaceShell from './workspace-shell/WorkspaceShell.vue'
 import WorkspacesDialog from './features/workspaces/WorkspacesDialog.vue'
+import WorkPreviewDialog from './components/WorkPreviewDialog.vue'
 import WorkMergeDialog from './features/work-merge/WorkMergeDialog.vue'
 import PersonMergeDialog from './features/person-merge/PersonMergeDialog.vue'
 import PageLabelsDialog from './features/page-labels/PageLabelsDialog.vue'

@@ -346,7 +346,7 @@ async function discardOpenTitle(): Promise<boolean> {
   if (!open || !base || draft.value === base.title) return true
   const confirm = window.prksConfirmUnsavedRouteLeave
   if (typeof confirm !== 'function') return false
-  const ok = await confirm({ title: t('passages.discardTitle'), message: t('passages.discardBody') })
+  const ok = await confirm({ message: t('passages.discardBody') })
   return ok && mounted && editing.value === open && !busy.value
 }
 

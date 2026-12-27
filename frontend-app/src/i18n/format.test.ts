@@ -31,6 +31,19 @@ describe('locale-aware formatters', () => {
     expect(us.time(instant, { seconds: true })).toMatch(/\d{1,2}:\d{2}:\d{2}/)
   })
 
+  it('format a calendar day in every time zone and era', () => {
+    vi.stubEnv('TZ', 'Pacific/Kiritimati')
+    try {
+      const us = createFormatters('en-US')
+      expect(us.calendarDate(1966, 4, 20)).toBe('Apr 20, 1966')
+      expect(us.calendarDate(50, 3, 1)).toBe('Mar 1, 50')
+      expect(us.calendarDate(-347, 3, 5)).toBe('Mar 5, 348 BC')
+      expect(createFormatters('de-DE').calendarDate(1966, 4, 20)).toBe('20.04.1966')
+    } finally {
+      vi.stubEnv('TZ', 'UTC')
+    }
+  })
+
   it('accept ISO strings and refuse non-instants', () => {
     const f = createFormatters('en-US')
     expect(f.date('2026-09-05T14:30:15Z', 'medium')).toBe('Sep 5, 2026')

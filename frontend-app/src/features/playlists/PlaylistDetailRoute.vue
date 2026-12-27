@@ -7,7 +7,7 @@ import type { EditStatus } from '../../components/edit-status'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import { useFocusHold } from '../../components/focusHold'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
-import { nameFilterKey } from '../name-filter'
+import { nameFilterKey, spelledFirst } from '../name-filter'
 import PrksField from '../../components/PrksField.vue'
 import PrksIconButton from '../../components/PrksIconButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
@@ -80,7 +80,7 @@ const matchingChoices = computed(() => {
     else if (title.includes(query)) titles.push(choice)
     else if (channel.includes(query)) details.push(choice)
   }
-  return [...exact, ...titles, ...details].slice(0, 30)
+  return [...spelledFirst(exact, addQuery.value, choice => workTitleText(choice.title)), ...titles, ...details].slice(0, 30)
 })
 
 const filteredChoices = computed(() => matchingChoices.value.map(choice => ({
@@ -170,7 +170,7 @@ function formChanged(): boolean {
   return differs(fieldBaseline.value) && !(submitted.value && !differs(submitted.value))
 }
 
-const releaseForm = intents?.trackForm(formChanged)
+const releaseForm = intents?.trackForm({ changed: formChanged, save: () => void onSave() })
 watch([draft, fieldBaseline, submitted, editing], () => intents?.formChanged(), { deep: true, flush: 'sync' })
 onBeforeUnmount(() => releaseForm?.())
 

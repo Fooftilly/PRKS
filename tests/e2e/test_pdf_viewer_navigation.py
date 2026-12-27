@@ -64,6 +64,10 @@ _FOCUSED_TITLE = """() => {
     return title ? title.textContent : null;
 }"""
 
+_PAGE_TOPS = """(root) => Object.fromEntries([...root.querySelectorAll('.prks-pdf-page')].map((page) => [
+    page.dataset.prksPageIndex, page.getBoundingClientRect().top,
+]))"""
+
 _FULL_OUTLINE = [
     [1, "Part One"],
     [2, "Chapter 1.1"],
@@ -282,6 +286,113 @@ class PdfViewerNavigationTests(unittest.TestCase):
             )
         )
 
+    def _zoom(self, viewer):
+        """The zoom in the toolbar once it rests: a fitted page follows the pane until the page around it settles."""
+        return viewer.page.evaluate("""async (label) => {
+            for (let shown = label.textContent, frames = 0; frames < 30; frames += 1) {
+                await new Promise(requestAnimationFrame);
+                if (label.textContent !== shown) { shown = label.textContent; frames = 0; }
+            }
+            return label.textContent;
+        }""", viewer.locator(".prks-pdf-toolbar__zoom-pct").element_handle())
+
+    def _page_tops(self, viewer):
+        """The screen position of each mounted page, by page index. A page far from the view is not mounted."""
+        return viewer.evaluate(_PAGE_TOPS)
+
+    def _wait_moved(self, viewer, before, low, high):
+        """Waits until the pages moved up by ``low`` to ``high`` pixels since ``before``."""
+        viewer.page.wait_for_function(
+            """([root, before, low, high]) => {
+                const now = (%s)(root);
+                const same = Object.keys(now).find((index) => index in before);
+                const moved = same === undefined ? NaN : before[same] - now[same];
+                return moved >= low && moved <= high;
+            }""" % _PAGE_TOPS,
+            arg=[viewer.element_handle(), before, low, high],
+        )
+
+    def test_reading_keys_move_only_the_focused_reader(self):
+        server, page = self._start(width=1900)
+        self._open_work(page, server.ids["work_b"], WORK_B_TITLE)
+        page.evaluate("id => { prksNavigate('#/works/' + encodeURIComponent(id), { target: 'tile' }); }", server.ids["work_a"])
+        viewer = page.locator(".prks-tile--main " + _VIEWER)
+        other = page.locator(".prks-tile:not(.prks-tile--main) " + _VIEWER)
+        for reader in (viewer, other):
+            reader.locator(".prks-pdf-page").first.wait_for()
+        pages = viewer.locator(".prks-pdf-viewport")
+        pages.click(position={"x": 60, "y": 60})
+        page.wait_for_function("node => document.activeElement === node", arg=pages.element_handle())
+        start, still = self._page_tops(viewer), self._page_tops(other)
+
+        page.keyboard.press("ArrowDown")
+        self._wait_moved(viewer, start, 59, 61)
+        page.keyboard.press("ArrowUp")
+        self._wait_moved(viewer, start, -1, 1)
+        height = pages.bounding_box()["height"]
+        for forward, back in (("PageDown", "PageUp"), ("Space", "Shift+Space")):
+            page.keyboard.press(forward)
+            self._wait_moved(viewer, start, height * 0.85, height * 0.95)
+            page.keyboard.press(back)
+            self._wait_moved(viewer, start, -1, 1)
+        number = viewer.locator(".prks-pdf-toolbar input").first
+        page.keyboard.press("End")
+        self._wait_page(viewer, 5)
+        self.assertEqual(number.input_value(), "5")
+        page.keyboard.press("Home")
+        self._wait_moved(viewer, start, -1, 1)
+        self.assertEqual(self._page_tops(other), still)
+
+        number.focus()
+        for key in ("End", "Home", "ArrowDown", "PageDown"):
+            page.keyboard.press(key)
+        page.evaluate("() => new Promise(requestAnimationFrame)")
+        self._wait_moved(viewer, start, -1, 1)
+
+        page.keyboard.press("Escape")
+        pages.focus()
+        page.keyboard.press("Shift+Tab")
+        self.assertFalse(pages.evaluate("node => node === document.activeElement"))
+        page.keyboard.press("Tab")
+        self.assertTrue(pages.evaluate("node => node === document.activeElement"))
+        page.keyboard.press("End")
+        self._wait_page(viewer, 5)
+
+    def test_a_pdf_opens_with_the_zoom_that_was_used_last(self):
+        server, page = self._start(width=1900)
+        work_a, work_b = server.ids["work_a"], server.ids["work_b"]
+        self._open_work(page, work_b, WORK_B_TITLE)
+        viewer = page.locator(_VIEWER)
+        fit = self._zoom(viewer)
+        viewer.get_by_role("button", name="Zoom in").click()
+        page.wait_for_function("([node, fit]) => node.textContent !== fit", arg=[
+            viewer.locator(".prks-pdf-toolbar__zoom-pct").element_handle(), fit,
+        ])
+        chosen = self._zoom(viewer)
+
+        self._open_work(page, work_a, WORK_A_TITLE)
+        self.assertEqual(self._zoom(viewer), fit)
+        self._open_work(page, work_b, WORK_B_TITLE)
+        self.assertEqual(self._zoom(viewer), chosen)
+        page.reload(wait_until="domcontentloaded")
+        _wait_pdf_viewer(page)
+        self.assertEqual(self._zoom(viewer), chosen)
+
+        viewer.locator(".prks-pdf-toolbar__zoom").click()
+        viewer.get_by_role("menuitem", name="Fit width").click()
+        page.wait_for_function("([node, fit]) => node.textContent === fit", arg=[
+            viewer.locator(".prks-pdf-toolbar__zoom-pct").element_handle(), fit,
+        ])
+        self._open_work(page, work_a, WORK_A_TITLE)
+        page.set_viewport_size({"width": 1500, "height": 900})
+        self._open_work(page, work_b, WORK_B_TITLE)
+        narrow = self._zoom(viewer)
+        self.assertLess(int(narrow.rstrip("%")), int(fit.rstrip("%")))
+        page.set_viewport_size({"width": 1900, "height": 900})
+        page.wait_for_function("([node, fit]) => node.textContent === fit", arg=[
+            viewer.locator(".prks-pdf-toolbar__zoom-pct").element_handle(), fit,
+        ])
+
     def test_outline_jump_ends_the_last_page_restore(self):
         server, page = self._start(width=2000)
         work_id = server.ids["work_b"]
@@ -427,6 +538,8 @@ class PdfViewerNavigationTests(unittest.TestCase):
         shown = page.locator(_VIEWER + ":visible")
         shown.locator(".prks-pdf-page").first.wait_for()
         self._wait_page(shown, 4)
+        # The remembered page can also be 4: the jump also opens the annotation.
+        page.locator('[data-prks-role="pdf-annotation-popup"][data-prks-annotation-id="far-note"]:visible').wait_for()
 
     def test_find_in_document_counts_and_steps_through_matches(self):
         server, page = self._start()

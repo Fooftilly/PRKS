@@ -7,6 +7,7 @@
 import { shallowReactive } from 'vue'
 import type { RelSummaryPart } from '../../components/relSummary'
 import { workCardCreditText } from '../../components/work-card'
+import { t } from '../../i18n'
 import { describeWorkDetail } from './detail-model'
 import type { WorkMainSurfaceModel } from './main-surface'
 import { presentWorkResearchNotes } from './research-note-session'
@@ -67,8 +68,8 @@ function relSummaryParts(
   return [
     folderPart,
     credit || null,
-    peopleN != null && peopleN > 0 ? peopleN + (peopleN === 1 ? ' person' : ' people') : null,
-    tagsN != null && tagsN > 0 ? tagsN + (tagsN === 1 ? ' tag' : ' tags') : null,
+    peopleN != null && peopleN > 0 ? t('work.panel.peopleCount', { count: peopleN }) : null,
+    tagsN != null && tagsN > 0 ? t('work.panel.tagCount', { count: tagsN }) : null,
   ]
 }
 
@@ -248,18 +249,15 @@ export async function mountWorkDetail(
         try {
           const works = fetchWorks ? await fetchWorks({ signal: routeSignal } as never) : []
           if (!isCurrent()) return
-          const titleMap = classic('prksBuildWorkTitleLowerToIdMap')
+          const workMap = classic('prksBuildWikiWorkMap')
           const wikiList = classic('prksBuildWikiAutocompleteWorkList')
-          if (ctx.setResource && titleMap && wikiList) {
-            ctx.setResource('wikiTitleMap', titleMap(works as never))
+          if (ctx.setResource && workMap && wikiList) {
+            ctx.setResource('wikiWorkMap', workMap(works as never))
             ctx.setResource('wikiWorkList', wikiList(works as never))
           }
         } catch {
           if (!isCurrent()) return
-          if (ctx.setResource) {
-            ctx.setResource('wikiTitleMap', {})
-            ctx.setResource('wikiWorkList', [])
-          }
+          if (ctx.setResource) ctx.setResource('wikiWorkList', [])
         }
         const fetchPeople = classic('prksOfflinePeopleFetch')
         try {

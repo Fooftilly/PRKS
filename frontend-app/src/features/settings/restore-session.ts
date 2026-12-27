@@ -14,6 +14,10 @@ export const restoreSession = reactive({
   busy: false,
   /** The server holds a verified upload that a restore can use. */
   staged: false,
+  /** The verified backup's summary, which the dialog compares with the current library. */
+  backup: null as Record<string, unknown> | null,
+  /** The dialog shows both libraries, so the word can be typed. */
+  compared: false,
   /** The confirmation dialog's typed word and its outcome line. */
   confirmText: '',
   confirmStatus: NO_TEXT as LiveText,
@@ -27,7 +31,7 @@ export function setRestoreHandler(handler: (() => Promise<void>) | null): void {
 }
 
 export function confirmReady(): boolean {
-  return !restoreSession.busy && restoreSession.staged && restoreSession.confirmText.trim() === RESTORE_CONFIRM_WORD
+  return !restoreSession.busy && restoreSession.staged && restoreSession.compared && restoreSession.confirmText.trim() === RESTORE_CONFIRM_WORD
 }
 
 /** The dialog's Restore: runs the panel's restore once the word is typed. */
@@ -37,6 +41,7 @@ export function requestRestore(): Promise<void> {
 }
 
 export function resetRestoreConfirm(): void {
+  restoreSession.compared = false
   restoreSession.confirmText = ''
   restoreSession.confirmStatus = NO_TEXT
 }

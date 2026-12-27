@@ -216,12 +216,15 @@ function prksBindGroupSearchComboboxElements(input, results, { hidden, excludedI
         const byId = new Map(list.map((x) => [x.id, x]));
         const excluded = excludedIds();
         const query = input.value;
-        const val = query.toLowerCase().trim();
+        const val = prksNameFilterKey(query);
         results.innerHTML = '';
+        const choices = [];
         for (const g of list) {
             if (excluded.has(String(g.id))) continue;
             const label = prksGroupRowLabel(g, list, byId);
-            if (val && !label.toLowerCase().includes(val)) continue;
+            if (!val || prksNameFilterKey(label).includes(val)) choices.push({ g, label });
+        }
+        for (const { g, label } of prksSpelledFirst(choices, query, (choice) => choice.g.name || '').slice(0, 80)) {
             const div = document.createElement('div');
             div.className = 'result-item';
             div.textContent = label;
@@ -241,10 +244,9 @@ function prksBindGroupSearchComboboxElements(input, results, { hidden, excludedI
                 prksHideInlineComboboxResults(results);
             };
             results.appendChild(div);
-            if (results.childElementCount === 80) break;
         }
         if (!results.childElementCount) {
-            const match = onPick && prksPersonEditFindGroupByNameInsensitive(val, list);
+            const match = onPick && prksPersonEditFindGroupByNameInsensitive(query, list);
             const message = !onPick ? prksI18n.t('personGroups.detail.parentNoMatch')
                 : match && excluded.has(String(match.id)) ? prksI18n.t('personGroups.chips.selected')
                 : prksI18n.t('personGroups.chips.noMatch');

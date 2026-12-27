@@ -152,7 +152,6 @@ class DesignSystemContractTests(unittest.TestCase):
     def test_selected_and_current_rules_never_use_accent(self):
         """A pressed, checked, current or matched item uses the shared quiet look (DESIGN.md, Selected / current state)."""
         allowed = {
-            ".prks-quick-nav > a[aria-current]",
             ".prks-role-credit-picker__check:has(.prks-role-credit-picker__enable-input:checked)::before",
             '#folder-results .result-item[aria-current="true"] > :last-child',
             # Feedback while a file is dragged over it, not a selection.
@@ -192,9 +191,22 @@ class DesignSystemContractTests(unittest.TestCase):
         for body in themes:
             tokens = dict(re.findall(r"(--[a-z-]+):\s*(#[0-9a-f]{6});", body))
             for ink in ("--accent-text", "--text-primary", "--text-secondary", "--text-tertiary", "--text-danger", "--text-success"):
-                for surface in ("--surface", "--surface-muted", "--surface-inset", "--sidebar-bg"):
+                for surface in ("--surface", "--surface-muted", "--surface-inset", "--panel-bg"):
                     with self.subTest(ink=ink, surface=surface, background=tokens[surface]):
                         self.assertGreaterEqual(_contrast(tokens[ink], tokens[surface]), 4.5)
+
+    def test_light_theme_navigation_meets_contrast(self):
+        css = _read(_CSS)
+        light = dict(re.findall(r"(--[a-z-]+):\s*(#[0-9a-f]{6});", _group(r":root[^{]*\{([^}]*)\}", css, "light tokens")))
+        statuses = _group(r"#sidebar \{\s*(--status[^}]*)\}", css, "sidebar status colours")
+        for state in ("--nav-bg", "--nav-hover", "--nav-selected"):
+            for ink, least in (("--nav-text", 4.5), ("--nav-text-secondary", 4.5), ("--nav-focus-ring", 3)):
+                with self.subTest(ink=ink, on=state):
+                    self.assertGreaterEqual(_contrast(light[ink], light[state]), least)
+            for name, colour in re.findall(r"(--status-[a-z-]+):\s*(#[0-9a-f]{6});", statuses):
+                with self.subTest(icon=name, on=state):
+                    self.assertGreaterEqual(_contrast(colour, light[state]), 3)
+        self.assertGreaterEqual(_contrast(light["--nav-text-tertiary"], light["--nav-bg"]), 4.5)
 
     def test_primary_button_text_meets_aa_contrast_in_both_themes(self):
         css = _read(_CSS)

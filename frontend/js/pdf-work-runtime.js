@@ -442,7 +442,7 @@
     function annotationDrawerStatus(runtime) {
         const list = runtime.annotationList;
         const count = list && Array.isArray(list.items) ? list.items.length : 0;
-        return count + (count === 1 ? ' annotation' : ' annotations');
+        return prksI18n.t('work.annotations.count', { count: count });
     }
 
     function annotationDrawerPublished(runtime) {

@@ -16,6 +16,7 @@ import { roleLabel } from '../../domain/labels'
 import { nextTick, onMounted, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import { useDialogLifecycle } from '../../modal/dialogs'
+import { nameFilterKey, sameSpelling } from '../name-filter'
 import { parseRoute } from '../../routing/route-model'
 import { fieldValue, setFieldValue } from './dom'
 import { focusInitialField } from './keyboard'
@@ -112,33 +113,32 @@ function personLabel(person: PersonRow): string {
 
 // Enter takes the first real row. Keep catalogue order within equal matches.
 function exactFirst<T extends { label: string }>(rows: T[], query: string): T[] {
-  if (!query) return rows
-  const exact: T[] = []
-  const other: T[] = []
+  const needle = nameFilterKey(query)
+  if (!needle) return rows
+  const tiers: T[][] = [[], [], []]
   for (const row of rows) {
-    if (row.label.toLowerCase() === query) exact.push(row)
-    else other.push(row)
+    if (nameFilterKey(row.label) !== needle) tiers[2].push(row)
+    else tiers[sameSpelling(row.label, query) ? 0 : 1].push(row)
   }
-  return exact.concat(other)
+  return tiers.flat()
 }
 
 function renderPeople(): void {
   // A pending quick-create owns the search until it settles: no other pick.
   if (personLocked.value) return
-  const raw = fieldValue('role-person-search')
-  const query = raw.toLowerCase()
+  const query = fieldValue('role-person-search')
   const w = runtime()
   const matches = typeof w.personMatchesComboboxQuery === 'function' ? w.personMatchesComboboxQuery : null
-  createLabel.value = raw.trim()
+  createLabel.value = query.trim()
   const rows = persons()
-    .filter((person) => (matches ? matches(person, query) : personLabel(person).toLowerCase().includes(query)))
+    .filter((person) => (matches ? matches(person, query) : nameFilterKey(personLabel(person)).includes(nameFilterKey(query))))
     .map((person) => ({
       key: String(person.id),
       person,
       label: personLabel(person),
       subtitle: typeof w.formatPersonComboboxSubtitle === 'function' ? w.formatPersonComboboxSubtitle(person) : '',
     }))
-  personRows.value = exactFirst(rows, query.trim())
+  personRows.value = exactFirst(rows, query)
   people.shown()
 }
 
@@ -200,9 +200,10 @@ interface WorkOption {
 const workRows = ref<WorkOption[]>([])
 
 function renderWorks(): void {
-  const query = fieldValue('role-work-search').trim().toLowerCase()
+  const query = fieldValue('role-work-search')
+  const needle = nameFilterKey(query)
   const rows = works.value
-    .filter((work) => String(work.title || '').toLowerCase().includes(query))
+    .filter((work) => nameFilterKey(String(work.title || '')).includes(needle))
     .map((work) => ({ key: String(work.id), work, label: String(work.title || '') }))
   workRows.value = exactFirst(rows, query)
   files.shown()
@@ -431,12 +432,13 @@ defineExpose({ prepare, focusInitial, closeOpenList })
         :class="{ hidden: !error }"
         role="alert"
       >{{ error }}</p>
-      <label for="role-person-search">{{ t('createForms.roleLink.person') }}</label>
+      <label for="role-person-search">{{ t('createForms.roleLink.person') }} <span class="prks-field__required" aria-hidden="true">{{ t('common.required') }}</span></label>
       <div class="tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell">
         <div class="tag-add-shell__field">
           <span class="tag-add-shell__icon"><PrksIcon name="user" size="sm" /></span>
           <input
             id="role-person-search"
+            aria-required="true"
             type="text"
             class="tag-add-shell__input"
             :placeholder="t('createForms.roleLink.personPlaceholder')"
@@ -483,12 +485,13 @@ defineExpose({ prepare, focusInitial, closeOpenList })
           </div>
         </div>
       </div>
-      <label for="role-work-search">{{ t('createForms.roleLink.file') }}</label>
+      <label for="role-work-search">{{ t('createForms.roleLink.file') }} <span class="prks-field__required" aria-hidden="true">{{ t('common.required') }}</span></label>
       <div class="tag-add-shell combobox-container tag-add-shell--flush prks-inline-combobox-shell">
         <div class="tag-add-shell__field">
           <span class="tag-add-shell__icon"><PrksIcon name="file-text" size="sm" /></span>
           <input
             id="role-work-search"
+            aria-required="true"
             type="text"
             class="tag-add-shell__input"
             :placeholder="t('createForms.roleLink.filePlaceholder')"
@@ -584,7 +587,6 @@ defineExpose({ prepare, focusInitial, closeOpenList })
   <Teleport defer to="#role-modal-footer">
     <PrksButton
       id="save-role-btn"
-      class="role-link-save"
       icon="link"
       variant="primary"
       :busy="busy"
@@ -595,9 +597,6 @@ defineExpose({ prepare, focusInitial, closeOpenList })
 </template>
 
 <style scoped>
-.role-link-save {
-  flex: 1 1 auto;
-}
 .role-link-form .tag-add-shell__field {
   padding-inline-end: var(--space-xs);
 }

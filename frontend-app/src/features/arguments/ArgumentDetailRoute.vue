@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { computed, inject, nextTick, ref, watch } from 'vue'
+import { computed, inject, nextTick, onMounted, ref, watch } from 'vue'
 import ProjectReferencesSection from '../projects/ProjectReferencesSection.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksChoiceGroup from '../../components/PrksChoiceGroup.vue'
@@ -12,6 +12,7 @@ import PrksResearchSectionHead from '../../components/PrksResearchSectionHead.vu
 import ArgumentSectionJumps from './ArgumentSectionJumps.vue'
 import { jumpToSection } from '../../components/sectionJump'
 import { argumentDomScopeKey } from './dom-scope'
+import { takeNewArgumentEntry } from './create'
 import { argumentIntentsKey } from './intents'
 import { useArgumentPendingAction } from './pending-action'
 import { defaultArgumentVerdict } from './match'
@@ -73,6 +74,7 @@ const mainTextHtml = computed(() => {
 })
 
 const readView = ref<HTMLElement | null>(null)
+const mainText = ref<HTMLTextAreaElement | null>(null)
 
 function jumpTo(headingId: string): void {
   jumpToSection(readView.value?.querySelector<HTMLElement>('#' + headingId))
@@ -147,6 +149,17 @@ async function onEdit(): Promise<void> {
     editing.value = true
   })
 }
+
+/** The next step after creating an entry is to write it. */
+async function openNewEntry(): Promise<void> {
+  const current = argument.value
+  if (!ready.value || !current || !takeNewArgumentEntry(current.id)) return
+  await onEdit()
+  await nextTick()
+  mainText.value?.focus()
+}
+onMounted(openNewEntry)
+watch(() => argument.value?.id, openNewEntry, { flush: 'post' })
 
 function onCancel(): void {
   leaveEdit()
@@ -307,8 +320,8 @@ watch(
       </p>
     </template>
     <template v-else-if="ready && argument">
-      <div class="prks-page-header page-header">
-        <div class="page-header__title-row">
+      <div class="prks-page-header page-header prks-record-header">
+        <div class="page-header__title-row prks-record-header__title-row">
           <div>
             <p class="saved-view-detail__kicker">{{ kindLabel }}</p>
             <h2 class="prks-page-title">{{ argument.name || argument.id }}</h2>
@@ -443,7 +456,7 @@ watch(
           :disabled="actionBusy('save')"
         />
         <PrksField v-slot="{ labelledBy, describedBy }" :label="t('arguments.detail.mainText')" for-id="prks-arg-text">
-          <textarea id="prks-arg-text" v-model="draft.main_text" :disabled="actionBusy('save')" class="textarea-md" rows="6" :aria-labelledby="labelledBy" :aria-describedby="describedBy"></textarea>
+          <textarea id="prks-arg-text" ref="mainText" v-model="draft.main_text" :disabled="actionBusy('save')" class="textarea-md" rows="6" :aria-labelledby="labelledBy" :aria-describedby="describedBy"></textarea>
         </PrksField>
         <div class="argument-relations" ref="targetSection">
           <div class="argument-relations__head">

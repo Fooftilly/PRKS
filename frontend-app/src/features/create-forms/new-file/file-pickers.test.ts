@@ -80,6 +80,25 @@ describe('New File tag choices', () => {
     wrapper.unmount()
   })
 
+  it('finds a tag typed without its accents and still offers the new spelling', async () => {
+    vi.stubGlobal('fetchTags', async () => [
+      { id: 'a', name: 'Estetika', aliases: ['Čulnost'] },
+      { id: 'b', name: 'Čulno iskustvo' },
+      { id: 'c', name: 'Čulno' },
+    ])
+    const { options } = setup()
+    const wrapper = mount(NewFileTags, options)
+    const input = wrapper.get('#upload-tag-search')
+    const shown = async (query: string) => {
+      await input.setValue(query)
+      await flushPromises()
+      return wrapper.findAll('.result-item').map(row => row.text())
+    }
+    expect(await shown('culno')).toEqual(['Create tag "culno"', 'Čulno', 'Čulno iskustvo', 'Čulnost → Estetika'])
+    expect(await shown('čulno')).toEqual(['Čulno', 'Čulno iskustvo', 'Čulnost → Estetika'])
+    wrapper.unmount()
+  })
+
   it('never acts on an earlier query or opening while the next read is pending', async () => {
     const pending: Array<() => void> = []
     const tags = [{ id: 'm', name: 'Marsh' }]
@@ -214,6 +233,24 @@ describe('New File tag choices', () => {
 })
 
 describe('New File playlist choices', () => {
+  it('leads with the spelling typed and offers only a spelling no playlist has', async () => {
+    vi.stubGlobal('fetchPlaylists', async () => ['Skolastika', 'Skola', 'Škola'].map(title => ({ id: title, title })))
+    const { state, options } = setup()
+    state.kind.value = 'video'
+    const wrapper = mount(NewFilePlaylist, options)
+    const input = wrapper.get<HTMLInputElement>('#work-video-playlist-search')
+    input.element.focus()
+    const shown = async (query: string) => {
+      await input.setValue(query)
+      await flushPromises()
+      return wrapper.findAll('.result-item').map(row => row.text())
+    }
+    expect(await shown('Škola')).toEqual(['Škola', 'Skola', 'Skolastika'])
+    expect(await shown('skola')).toEqual(['Skola', 'Škola', 'Skolastika'])
+    expect(await shown('školastika')).toEqual(['Create playlist "školastika"', 'Skolastika'])
+    wrapper.unmount()
+  })
+
   it('ranks before limiting, then reopens for browsing and clears the selection', async () => {
     const list = [
       ...Array.from({ length: 42 }, (_, i) => ({ id: String(i), title: `Field survey ${i}` })),
