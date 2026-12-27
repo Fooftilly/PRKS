@@ -1,32 +1,57 @@
 import { workStatusLabel } from '../../domain/labels'
 import { isWorkStatus, type WorkStatus } from '../../domain/work-status'
 import { t } from '../../i18n'
-import { readScope, type ChangeScope } from '../undo/families'
-import { showChange, showProblem, valueBefore } from '../undo/undo'
+import { queuedChange, readScope, type ChangeScope } from '../undo/families'
+import { queue, showChange, showProblem } from '../undo/undo'
 
 function storeCode(error: unknown): unknown {
   return (error as { prksLocalStoreCode?: unknown } | null)?.prksLocalStoreCode
 }
 
+/** Where the user chose a status. */
+export interface StatusPlace {
+  /** False once the file left it. */
+  readonly live: () => boolean
+  /** The statuses it showed when the user chose, and shows now. */
+  readonly shown: () => readonly string[]
+}
+
+let latest: Promise<unknown> = Promise.resolve()
+
 /**
  * Saves the status of a file at once, also offline, and offers Undo. False: nothing was saved, and a message says so.
- * Nothing happens once `live` answers false: the file left the place where the user chose.
+ * Choices are saved one after the other. Nothing happens once the file left `place`.
  */
-export async function setWorkStatus(workId: string, status: WorkStatus, live: () => boolean = () => true): Promise<boolean> {
+export function setWorkStatus(workId: string, status: WorkStatus, place: StatusPlace): Promise<boolean> {
+  const saved = latest.then(() => save(workId, status, place))
+  latest = saved
+  return saved
+}
+
+async function save(workId: string, status: WorkStatus, { live, shown }: StatusPlace): Promise<boolean> {
   const scope = { kind: 'status', id: workId } as const satisfies ChangeScope
   try {
     const observed = await readScope(scope, [])
     if (!observed) throw new Error('The saved status is not known.')
-    const held = await valueBefore(scope, observed.value)
-    if (held.before === status || !live()) return true
-    const save = window.prksSync?.store?.saveWorkMetadataFields
-    if (!save) throw new Error('The durable queue is not available.')
-    const saved = await save(workId, { status }, { status: observed })
+    const waiting = queuedChange(scope, await queue())
+    const before = waiting ? waiting.value : observed.value
+    if (!live()) return true
+    if (!waiting && !shown().includes(String(observed.value))) {
+      showProblem(t('work.panel.statusMoved'))
+      window.prksShowWorkFieldValue?.(workId, 'status', String(observed.value))
+      return false
+    }
+    if (before === status) return true
+    const store = window.prksSync?.store
+    if (!store?.saveWorkMetadataFields) throw new Error('The durable queue is not available.')
+    // A waiting change keeps the base it was made on, so the server still reports a change of another device.
+    const revision = Math.min(observed.revision, waiting?.op.base_revision ?? observed.revision)
+    const saved = await store.saveWorkMetadataFields(workId, { status }, { status: { ...observed, revision } })
     window.prksSync?.changed?.()
     const target = workStatusLabel(status)
     showChange({
       text: t('undo.change.status', { count: 1, target }), target,
-      steps: [{ ...scope, ...held, after: status, revision: observed.revision, saved }],
+      steps: [{ ...scope, before, waiting: !!waiting, after: status, revision, saved }],
     })
     return true
   } catch (error) {
@@ -42,5 +67,5 @@ export function keepStatusBase(workId: string): void {
 }
 
 export function registerWorkStatus(target: Window): void {
-  target.prksSetWorkStatus = (workId, status, live) => isWorkStatus(status) ? setWorkStatus(workId, status, live) : Promise.resolve(false)
+  target.prksSetWorkStatus = (workId, status, place) => isWorkStatus(status) ? setWorkStatus(workId, status, place) : Promise.resolve(false)
 }

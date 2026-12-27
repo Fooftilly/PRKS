@@ -94,10 +94,13 @@ function onKey(event: KeyboardEvent): void {
 
 async function choose(status: WorkStatus): Promise<void> {
   if (!open.value) return
-  const changes = status !== current.value
+  const seen = current.value
+  const changes = status !== seen
   if (changes) chosen.value = status
   void close(true)
-  if (changes && !await setWorkStatus(props.workId, status, () => mounted) && chosen.value === status) chosen.value = null
+  if (!changes) return
+  const place = { live: () => mounted, shown: () => [seen, props.status] }
+  if (!await setWorkStatus(props.workId, status, place) && chosen.value === status) chosen.value = null
 }
 
 let mounted = true
@@ -117,6 +120,7 @@ onBeforeUnmount(() => {
     <button
       ref="button" type="button" class="prks-btn prks-btn--ghost prks-btn--sm work-status-shortcut"
       :aria-label="t('work.panel.statusButton', { status: label })" :aria-expanded="open" :aria-controls="open ? rowId : undefined"
+      :tabindex="open ? -1 : undefined"
       @click="open ? close(true) : show()"
     >
       <span class="status-badge" :class="current">

@@ -87,6 +87,55 @@ it('saves nothing once the file left the page', async () => {
   expect(message.text).toBe('')
 })
 
+it('saves two quick choices in the order of the user', async () => {
+  const answers: (() => void)[] = []
+  let queued: unknown[] = []
+  target.prksDurableOperationsOrNone = async () => queued
+  target.prksObservedWorkField = () => new Promise((resolve) => answers.push(() => resolve(base)))
+  await openIt()
+  await choices()[3].trigger('click')
+  await flushPromises()
+  await openIt()
+  await choices()[2].trigger('click')
+  await flushPromises()
+  expect(answers).toHaveLength(1)
+  answers[0]()
+  await flushPromises()
+  queued = [{ op_id: 'one', operation: 'SET_WORK_METADATA_FIELD', entity_id: 'W', status: 'pending', base_revision: 4, payload: { field: 'status', value: 'Completed' } }]
+  answers[1]()
+  await flushPromises()
+  expect(writes.map((one) => one[1])).toEqual([{ status: 'Completed' }, { status: 'In Progress' }])
+})
+
+it('saves nothing over a status that another device set and the page did not show', async () => {
+  base = { value: 'Paused', revision: 5 }
+  await openIt()
+  await choices()[3].trigger('click')
+  await flushPromises()
+  expect(writes).toEqual([])
+  expect(opener().attributes('aria-label')).toBe('Status: In Progress')
+  expect(message).toMatchObject({ text: 'The status was changed somewhere else. Nothing was saved: choose again.', undoable: false })
+})
+
+it('keeps the base of a change that waits', async () => {
+  base = { value: 'Paused', revision: 5 }
+  target.prksDurableOperationsOrNone = async () => [{ op_id: 'one', operation: 'SET_WORK_METADATA_FIELD', entity_id: 'W',
+    status: 'pending', base_revision: 4, payload: { field: 'status', value: 'In Progress' } }]
+  await openIt()
+  await choices()[3].trigger('click')
+  await flushPromises()
+  expect(writes).toEqual([['W', { status: 'Completed' }, { status: { value: 'Paused', revision: 4 } }]])
+})
+
+it('takes the hidden opener out of the tab order while the symbols show', async () => {
+  await openIt()
+  expect(opener().attributes('tabindex')).toBe('-1')
+  await choices()[2].trigger('keydown', { key: 'Escape' })
+  await flushPromises()
+  expect(opener().attributes('tabindex')).toBeUndefined()
+  expect(focusedName()).toBe('Status: In Progress')
+})
+
 it('moves with the arrows without saving, and shows the name of the symbol', async () => {
   await openIt()
   await choices()[2].trigger('keydown', { key: 'ArrowRight' })

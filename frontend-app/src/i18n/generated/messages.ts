@@ -3748,6 +3748,7 @@ export interface MessageParams {
   'work.panel.status': never
   'work.panel.statusButton': { status: string | number }
   'work.panel.statusFailed': never
+  'work.panel.statusMoved': never
   'work.panel.tagCount': { count: number }
   'work.panel.tagSearch': never
   'work.panel.tagSearchLabel': never

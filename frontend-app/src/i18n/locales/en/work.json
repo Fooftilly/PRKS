@@ -88,6 +88,7 @@
     "tagCount_other": "{{count}} tags",
     "editStatus": "Edit status",
     "statusButton": "Status: {{status}}",
+    "statusMoved": "The status was changed somewhere else. Nothing was saved: choose again.",
     "statusFailed": "PRKS could not save the status. The old status stays.",
     "person": "Person",
     "thumbPage": "Thumbnail page",

@@ -75,6 +75,8 @@ interface PrksClassicGlobals {
   prksShowPendingWorkPlacement?: (workId: string, part: string) => void
   /** Open pages without an open form show what an undo restored. */
   prksRepaintAfterUndo?: () => void
+  /** Open pages of a file take one field of it that a read of the server found. */
+  prksShowWorkFieldValue?: (workId: string, field: string, value: string) => void
   prksCompareNames: (a: unknown, b: unknown) => number
   /** The page's sign-in scope (`frontend/js/browser-scope.js`): its sign-in mode and explicit sign-out. */
   prksBrowserScope?: import('./src/api/account').BrowserScopeSignOut
@@ -960,7 +962,7 @@ interface PrksClassicGlobals {
 interface PrksVueGlobals {
   /** Says what the user just changed and offers Undo. */
   /** Saves the status of a file at once, with Undo (`features/work/work-status.ts`). */
-  prksSetWorkStatus?: (workId: string, status: string, live?: () => boolean) => Promise<boolean>
+  prksSetWorkStatus?: (workId: string, status: string, place: import('./src/features/work/work-status').StatusPlace) => Promise<boolean>
   prksShowChange?: (change: import('./src/features/undo/undo').Change) => void
   /** The value the user saw before a change, a queued one included. */
   prksValueBeforeChange?: (scope: import('./src/features/undo/families').ChangeScope, held: import('./src/features/undo/families').ChangeValue) => Promise<Pick<import('./src/features/undo/families').ChangeStep, 'before' | 'waiting'>>

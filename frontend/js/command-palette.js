@@ -58,7 +58,7 @@
             if (typeof root.prksCycleNamedWorkspace === 'function') void root.prksCycleNamedWorkspace(-1);
         },
         'set-work-status': function (row) {
-            if (typeof root.prksSetWorkStatus === 'function') void root.prksSetWorkStatus(row.workId, row.status, row.live);
+            if (typeof root.prksSetWorkStatus === 'function') void root.prksSetWorkStatus(row.workId, row.status, row.place);
         },
         'reopen-tab': function () {
             void root.prksWorkspaceReopenTab();
@@ -884,6 +884,10 @@
         // Five rows would fill a palette without a query.
         if (work && normalizeQuery(state.query)) {
             const generation = pane.generation;
+            const place = {
+                live: function () { return pane.isCurrent(generation); },
+                shown: function () { return [work.status, (pane.getEntity('work') || work).status]; },
+            };
             (root.PRKS_PROGRESS_STATUS_VALUES || []).forEach(function (status) {
                 const label = typeof root.prksWorkStatusLabel === 'function' ? root.prksWorkStatusLabel(status) : status;
                 out.push({
@@ -891,7 +895,7 @@
                     kind: 'context',
                     actionId: 'set-work-status',
                     workId: work.id,
-                    live: function () { return pane.isCurrent(generation); },
+                    place: place,
                     status: status,
                     label: T('palette.context.setStatus', { status: label }),
                     subtitle: T('palette.context.setStatusHint'),

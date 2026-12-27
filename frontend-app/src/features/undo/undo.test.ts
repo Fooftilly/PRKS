@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChangeStep } from './families'
-import { canUndo, hideMessage, message, registerUndo, showChange, undoLast, valueBefore } from './undo'
+import { canUndo, hideMessage, message, registerUndo, showChange, showProblem, undoLast, valueBefore } from './undo'
 
 interface Row {
   op_id: string
@@ -308,6 +308,14 @@ it('tries again when the change is sent while its base is read', async () => {
   showChange({ text: 'one', steps: [saved('own', 'A', 'Paused', 'Planned')] })
   await undoLast()
   expect(writes).toEqual([['A', { status: 'Paused' }, { status: { value: 'Planned', revision: 4 } }]])
+})
+
+it('shows a problem that came while an undo ran with its result', async () => {
+  showChange({ text: 'one', steps: [status('A', 'Paused', 'Planned', 5)] })
+  const undone = undoLast()
+  showProblem('Not saved')
+  await undone
+  expect(message).toMatchObject({ text: 'Undone: one', note: 'Not saved' })
 })
 
 it('offers a change made while an undo waits', async () => {

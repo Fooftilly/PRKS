@@ -938,6 +938,16 @@
         return resolveFieldConflict(ctx, state, op, apply, group);
     };
 
+    /** Open pages of a Work take one field of it that a read of the server found. */
+    root.prksShowWorkFieldValue = function (workId, field, value) {
+        root.prksForEachLiveTabContext(function (ctx) {
+            const held = ctx.getEntity('work');
+            if (!held || String(held.id) !== String(workId)) return;
+            ctx.setEntity('work', Object.assign({}, held, { [field]: value }));
+            const state = ctx.getResource('workMetadataEditor');
+            if (state && state.workId === workId) void safePaint(ctx, state);
+        });
+    };
     root.prksMountWorkMetadataEditor = mount;
     root.prksSaveWorkMetadataFields = save;
     root.prksSaveWorkMetadataEdits = saveEdits;

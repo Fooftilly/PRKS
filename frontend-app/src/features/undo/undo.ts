@@ -61,16 +61,20 @@ function show(text: string, options: { target?: string; undoable?: boolean; note
   state.note = options.note ?? ''
 }
 
+/** Why something was not saved while an undo ran: it shows with the result of the undo. */
+let problem = ''
+
 /** Says why something was not saved, without Undo. The change before it can still be undone with the keyboard. */
 export function showProblem(text: string): void {
-  if (!state.busy) show(text)
+  if (state.busy) problem = text
+  else show(text)
 }
 
 export function hideMessage(): void {
   if (!state.busy) state.text = ''
 }
 
-async function queue(): Promise<QueuedOperation[]> {
+export async function queue(): Promise<QueuedOperation[]> {
   return await window.prksDurableOperationsOrNone?.() as QueuedOperation[] | undefined ?? []
 }
 
@@ -313,6 +317,8 @@ export async function undoLast(): Promise<void> {
       target: change.target, undoable: true, note: t(outcome === 'busy' ? 'undo.busy' : 'undo.unavailable'),
     })
   } else showResult(change)
+  if (problem) state.note = [state.note, problem].filter(Boolean).join(' ')
+  problem = ''
 }
 
 let finished: Change | null = null
@@ -355,6 +361,7 @@ export function registerUndo(target: Window): () => void {
     sent = new Set()
     answers.clear()
     newer = null
+    problem = ''
     state.text = ''
     state.busy = false
   }

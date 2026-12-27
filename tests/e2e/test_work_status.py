@@ -139,6 +139,21 @@ class WorkStatusTests(unittest.TestCase):
         self.assertEqual(require(library_for(server).run(work_commands.detail, other))['status'], 'Completed')
         self.assertEqual(self.stored(server), before)
 
+    def test_a_status_from_another_device_is_shown_before_it_can_be_replaced(self):
+        server, page, _context = self.start()
+        library_for(server).run(work_commands.update_metadata, server.ids['works'][0], {'status': 'Paused'})
+        page.locator(STATUS).click()
+        page.locator(ROW).get_by_role('button', name='Completed', exact=True).click()
+        page.locator(MESSAGE, has_text='The status was changed somewhere else').wait_for()
+        self.shows(page, 'Paused')
+        self.assertEqual(self.stored(server), 'Paused')
+        page.locator(STATUS).click()
+        page.locator(ROW).get_by_role('button', name='Completed', exact=True).click()
+        page.locator(MESSAGE, has_text='1 file is now Completed').wait_for()
+        self.shows(page, 'Completed')
+        self.synced(page)
+        self.assertEqual(self.stored(server), 'Completed')
+
     def test_touch_symbols_are_large_and_back_closes_them(self):
         _server, page, _context = self.start()
         page.set_viewport_size({'width': 390, 'height': 844})
