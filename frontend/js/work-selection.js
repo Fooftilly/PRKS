@@ -1459,10 +1459,6 @@
         prksWorkSelectionIsActive: function () {
             return !!state.active;
         },
-        /** A list has drawn more cards. */
-        prksWorkSelectionDecorate: function () {
-            if (state.active) decorateAll();
-        },
         prksWorkSelectionTakesClick: function (e) {
             return !!clickedCard(e);
         },
