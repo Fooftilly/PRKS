@@ -433,7 +433,7 @@ class ProcessingQueueTests(unittest.TestCase):
         for name in ("queue-two.pdf", "queue-three.pdf"):
             queued = self.review(page, name)
             expect(queued).to_contain_text("“%s”" % name.removesuffix(".pdf"))
-            queued.locator("[data-processing-select]").check()
+            page.locator(".processing-review__row", has_text=name).get_by_role("checkbox").check()
         page.locator("[data-processing-import-selected]").click()
         for title in ("queue-three", "queue-two"):
             page.locator("[data-processing-imported] a", has_text="Imported “%s”." % title).wait_for()
