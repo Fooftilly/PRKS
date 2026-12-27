@@ -436,7 +436,10 @@
                     delete slot.editRevision;
                 }
                 /* Last, so its preview renders with the references above. */
-                if (editor !== true) root.prksResearchNotesApplyText(editor, body);
+                if (editor !== true) {
+                    if (gate && gate.keepPlace) root.prksResearchNotesApplyInPlace(editor, body);
+                    else root.prksResearchNotesApplyText(editor, body);
+                }
                 if (gate && typeof gate.applied === 'function') gate.applied();
             });
     }
@@ -446,6 +449,7 @@
      * The editor takes the server's body and revision only while it still
      * shows `shown`. An optional `gate.accept()` can still refuse the body
      * and revision at that moment; `gate.applied()` runs once both are taken.
+     * `gate.keepPlace` leaves the caret, the scroll position and the undo steps.
      */
     function adoptServerNote(ctx, workId, kind, shown, gate) {
         if (!ctx || ctx.destroyed) return;

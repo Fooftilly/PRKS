@@ -229,7 +229,7 @@ class FoldersOfflineTests(unittest.TestCase):
                     if (!branch || !parent || !child) return false;
                     const collapsed = label === 'Expand all';
                     if (branch.classList.contains('is-collapsed') !== collapsed ||
-                        parent.getAttribute('aria-expanded') !== (collapsed ? 'false' : 'true')) {
+                        parent.querySelector('[role="treeitem"]').getAttribute('aria-expanded') !== (collapsed ? 'false' : 'true')) {
                         return false;
                     }
                     const b = branch.getBoundingClientRect();
@@ -597,7 +597,7 @@ class FoldersOfflineTests(unittest.TestCase):
         return form, form.get_by_label('Name'), form.get_by_label('Description')
 
     def heading(self, page, text):
-        page.locator('.prks-folder-detail__header h2', has_text=text).wait_for()
+        page.locator('.prks-folder-detail__header h1', has_text=text).wait_for()
 
     def test_a_folder_is_renamed_and_described_on_its_page_offline_and_synced_later(self):
         server, page, context, _c = self.start()

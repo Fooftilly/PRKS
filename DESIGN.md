@@ -261,7 +261,7 @@ outline: 2px solid var(--focus-ring);
 outline-offset: 2px;
 ```
 
-All interactive primitives must expose equivalent keyboard focus. Do not implement focus solely as a subtle background change.
+One base rule in `style.css` gives every focusable element this outline. A component changes only the offset, and only where a scrolling or clipping parent would cut the outline. A field shell draws the outline around the whole field. All interactive primitives must expose equivalent keyboard focus. Do not implement focus solely as a subtle background change.
 
 ### Selected / current state
 
@@ -789,6 +789,8 @@ An expanded Notes pane beside a PDF has a Show notes only toggle. It covers the 
 
 While an on-screen keyboard covers the page of a touch-first device, the focused Notes editor fits the visible area above it, and Hide keyboard closes the keyboard. The frame keeps at least one visible line around the caret, also when a notice appears above the editor while typing. The header stays one row: save and sync cues sit beside the title and are shortened. An annotation conflict shows only the short `Conflict` cue, and draft review waits; their buttons return when the keyboard closes. The unprotected-recovery warning stays visible on one line.
 
+An open note and the Reminders of a file follow the newest saved text while PRKS is online. PRKS looks after a save in another window of the browser, when the window gets the focus, when the connection returns, when the note is used after a pause, and every 30 seconds while the page is visible. Without own changes the new text appears by itself, the caret, the reading position and the own undo steps stay, and the save line says “Updated” for four seconds. A note with own changes keeps them; its save never replaces a text that this window did not show.
+
 While a note opens, the Notes pane already has its final place and size, and the PDF beside it keeps its width. The tools are visible and inactive. After 300 ms the pane shows “Opening your note…” and a picture of a pen that writes lines; its loop has no visible restart, and with reduced motion the finished lines stand still. The pane takes no text before the editor is there. The editor takes the focus only when the user had already clicked or tabbed into the note. When the editor cannot start, the pane says so, shows the note as text for reading, and offers **Try again**.
 
 Collapsed disclosure must stay visible in every Work that has Notes. Reclaimed space goes to the PDF (or existing research context), never to empty decorative padding.
@@ -1267,7 +1269,21 @@ Every clickable non-native interaction must be keyboard-operable.
 
 ### Focus
 
-Always visible with keyboard navigation. The focus-visible contract above is mandatory for interactive primitives.
+Always visible with keyboard navigation. The focus-visible contract above is mandatory for interactive primitives. A closed drawer is hidden, so its controls are not Tab stops.
+
+After a page opens, the focus moves to its title. After going back, it moves to the link that had been opened, if the page still shows it. The focus stays in the pane that opened the page. A page that only changed its search or filter gives the focus back to the control that did it. The focus does not move when the user or the page has moved it in the meantime, for example to a linked question.
+
+### Headings
+
+The title of a page is its only level 1 heading, and each pane of a split has its own. Sections use level 2 and their parts level 3, without a gap. A PDF Work shows its title in the reader, so its level 1 heading is visually hidden.
+
+### Trees
+
+The folder tree and the group tree follow the [navigation tree](https://www.w3.org/WAI/ARIA/apg/patterns/treeview/examples/treeview-navigation/) pattern through `useTreeKeys`. A tree is one Tab stop. Up, Down, Home, End and letters move between the shown rows. Right opens a row or goes to its first child. Left closes a row or goes to its parent. Enter opens the page. The arrow beside a row is for the pointer only.
+
+### Forced colours
+
+Forced colours remove the fills of the selected state. One rule in `style.css` fills `aria-current`, `aria-selected`, `aria-checked` and `aria-pressed` items with the system colours `Highlight` and `HighlightText`, and the focus stays an outline. Mark each selected item with one of these attributes, not only with a class.
 
 ### Touch target
 

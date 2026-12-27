@@ -392,7 +392,7 @@ class LongPageScrollTests(unittest.TestCase):
             return page.evaluate("""() => Math.min(...['main', 'secondary'].map((pane) => {
                 const body = document.querySelector(`.prks-tile--${pane} .prks-tile__body`);
                 const left = body.getBoundingClientRect().left;
-                const text = [...body.querySelectorAll('h2, h3, a, button')]
+                const text = [...body.querySelectorAll('h1, h2, h3, a, button')]
                     .map((node) => node.getBoundingClientRect()).filter((box) => box.width > 0);
                 return Math.min(...text.map((box) => box.left - left));
             }))""")
@@ -445,7 +445,7 @@ class RecordPageHeaderTests(unittest.TestCase):
         ]
         measure = """() => {
             const arrow = document.querySelector('.prks-tile--main .page-header > .prks-nav-back');
-            const title = arrow.parentElement.querySelector('h2');
+            const title = arrow.parentElement.querySelector('h1');
             const text = document.createTreeWalker(title, NodeFilter.SHOW_TEXT, node =>
                 node.data.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP).nextNode();
             const first = document.createRange();
@@ -479,7 +479,7 @@ class RecordPageHeaderTests(unittest.TestCase):
                     page.evaluate("route => prksNavigate(route)", "#/" + route)
                     header = page.locator(".prks-tile--main .prks-record-header")
                     header.locator(".page-header__actions").wait_for()
-                    name = header.locator("h2").bounding_box()
+                    name = header.locator("h1").bounding_box()
                     actions = header.locator(".page-header__actions").bounding_box()
                     row = header.bounding_box()
                     assert name is not None and actions is not None and row is not None

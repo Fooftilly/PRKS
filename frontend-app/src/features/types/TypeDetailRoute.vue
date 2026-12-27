@@ -58,7 +58,7 @@ useWorkCardCollection(rootEl, {
           <PrksIcon name="library" size="nav" />{{ t('types.title') }}
         </a>
       </template>
-      <h2 class="prks-page-title">{{ t('types.files') }}</h2>
+      <h1 class="prks-page-title">{{ t('types.files') }}</h1>
       <span class="work-html-slot" v-html="badgeHtml"></span>
       <PrksScopeLine :text="typeFileCountLabel(rows.length)" />
     </PrksWorkBrowseHeader>

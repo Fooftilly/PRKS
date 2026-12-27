@@ -468,7 +468,7 @@ onBeforeUnmount(() => {
   <div ref="rootEl" class="prks-folder-library" data-prks-folder-library-view>
     <template v-if="unavailable">
       <div class="prks-page-header page-header">
-        <h2 class="prks-page-title">{{ t('folders.library.unavailable') }}</h2>
+        <h1 class="prks-page-title">{{ t('folders.library.unavailable') }}</h1>
       </div>
       <PrksInlineMessage data-prks-role="offline-unavailable">
         {{ t('common.offline.listNotCached') }}
@@ -476,7 +476,7 @@ onBeforeUnmount(() => {
     </template>
     <template v-else>
       <div class="prks-page-header page-header prks-folder-library__header">
-        <h2 class="prks-page-title">{{ t('folders.library.title') }}</h2>
+        <h1 class="prks-page-title">{{ t('folders.library.title') }}</h1>
         <div data-prks-role="folder-library-glance-host">
           <p v-if="glanceParts.length" class="prks-page-summary" :aria-label="t('folders.library.glance')">
             <template v-for="(part, index) in glanceParts" :key="`${part.text}:${index}`">
