@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { formatters, t } from '../i18n'
 import PrksButton from './PrksButton.vue'
-import type { PrksWorkCardWork } from './work-card'
+import { workCardId, type PrksWorkCardWork } from './work-card'
 import { listedWork, registerWorkList } from './work-lists'
 
 const STEP = 60
@@ -63,11 +63,13 @@ let unregister = (): void => {}
 onMounted(() => {
   const el = end.value
   if (!el) return
+  const draw = (count: number): void => { limit.value = Math.max(limit.value, count) }
   unregister = registerWorkList({
     el,
     works: () => props.rows.map((row) => listedWork(workOf(row), !props.matching || props.matching.has(row))),
     drawn: () => drawn.value.length,
-    draw: (count) => { limit.value = Math.max(limit.value, count) },
+    draw,
+    drawFile: (id) => { draw(shown.value.findIndex((row) => workCardId(workOf(row)) === id) + 1) },
   })
   if (!('IntersectionObserver' in window)) return
   // scrollMargin also reaches past the edge of the box that scrolls. Without it the cards come at the end itself.

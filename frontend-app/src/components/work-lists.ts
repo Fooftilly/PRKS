@@ -15,6 +15,8 @@ export interface WorkList {
   drawn(): number
   /** Draws at least `count` files. */
   draw(count: number): void
+  /** Draws the files up to this one, when the list shows it. */
+  drawFile(id: string): void
 }
 
 const lists = new Set<WorkList>()

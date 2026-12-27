@@ -442,12 +442,18 @@
         if (!ctx || !ctx.refreshed) prksRestorePageTab(ctx, saved.tab);
         else if (prksPageTab(ctx) !== saved.tab) tops[0] = (prksRouteScrollBoxes(ctx)[0] || { scrollTop: 0 }).scrollTop;
         prksRestorePageFilters(ctx, saved.filters);
+        // The opened file can have a new place in the list, after the files drawn before.
+        const opened = ctx && ctx.routeArrival && ctx.routeArrival.back ? ctx.routeArrival.work : '';
+        const draw = function (list) {
+            list.draw(saved.drawn);
+            if (opened) list.drawFile(opened);
+        };
         // After Vue has applied the filter text, which starts a list at its first files.
         if (saved.drawn) {
             void Promise.resolve().then(function () {
                 const lists = prksWorkListsOf(ctx);
-                lists.forEach(function (list) { list.draw(saved.drawn); });
-                if (!lists.length) prksAwaitListPlace(ctx, key, generation, saved);
+                lists.forEach(draw);
+                if (!lists.length) prksAwaitListPlace(ctx, key, generation, saved, draw);
             });
         }
         prksSetScrollTops(ctx, tops);
@@ -462,13 +468,13 @@
     }
 
     /** The files of the page still load. Their list goes to the saved place once it is there. */
-    function prksAwaitListPlace(ctx, key, generation, saved) {
+    function prksAwaitListPlace(ctx, key, generation, saved, draw) {
         if (typeof root.prksOnWorkList !== 'function' || !ctx.root || !ctx.isCurrent(generation)) return;
         ctx.awaitedPlace = key;
         root.prksOnWorkList(ctx.root, function (list) {
             if (!ctx.isCurrent(generation)) return;
             ctx.awaitedPlace = '';
-            list.draw(saved.drawn);
+            draw(list);
             root.requestAnimationFrame(function () {
                 if (!ctx.isCurrent(generation)) return;
                 prksRouteScrollBoxes(ctx).forEach(function (box, index) {
@@ -542,6 +548,7 @@
         if (!back && focused && ctx.root && ctx.root.contains(focused)) ctx.openedLinks.set(from, prksLinkPlace(focused));
         ctx.routeArrival = {
             from: from,
+            work: prevRoute.name === 'work' ? prevRoute.params.workId : '',
             opened: ctx.openedLinks.get(prksRoutePage(route)),
             back: back,
             focused: focused,
