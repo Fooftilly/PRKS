@@ -9,7 +9,7 @@ type Range = { start: Position; end: Position };
 /** The part of the selection capability the PRKS menus read. */
 export interface SelectionSource {
     getSnapshot(): { pages: readonly { page: PageRef; segments: readonly { rect: Rect }[] }[]; range: Range | null };
-    readTextInRange(range: Range): Promise<string>;
+    canCopy(): boolean;
     clear(): void;
 }
 
@@ -39,31 +39,43 @@ export function pageSelections(source: SelectionSource, pageIndexOf: (page: Page
     return out;
 }
 
-/**
- * The selected text of each page, in page order. A part of the range that
- * ends where the next page starts reads that page break as a line break,
- * which is not part of the page's text.
- */
-export async function pageTexts(source: SelectionSource): Promise<string[]> {
+/** The chosen characters of each selected page; the engine clamps an end past the last one. */
+export type SelectedPart = { pageIndex: number; ranges: { start: number; count: number }[] };
+
+export function selectedParts(source: SelectionSource, pageIndexOf: (page: PageRef) => number): SelectedPart[] {
     const { pages, range } = source.getSnapshot();
-    if (!range || !pages.length) return [];
-    const parts: string[] = [];
-    for (let i = 0; i < pages.length; i += 1) {
-        const start: Position = i === 0 ? range.start : { page: pages[i].page, index: 0 };
-        const last = i === pages.length - 1;
-        const end: Position = last ? range.end : { page: pages[i + 1].page, index: 0 };
-        const text = await source.readTextInRange({ start, end });
-        parts.push(last ? text : text.replace(/\r?\n$/, ''));
-    }
-    return parts;
+    if (!range) return [];
+    return pages.map(({ page }, at) => {
+        const start = at === 0 ? range.start.index : 0;
+        const end = at === pages.length - 1 && range.end.index > 0 ? range.end.index : Infinity;
+        return { pageIndex: pageIndexOf(page), ranges: [{ start, count: end - start }] };
+    });
+}
+
+export type ReadParts = (parts: readonly SelectedPart[]) => Promise<string>;
+
+/**
+ * The selected text as it is read: the one text that the Copy button, the copy shortcut and Save as Passage give.
+ */
+export async function selectedText(
+    source: SelectionSource,
+    pageIndexOf: (page: PageRef) => number,
+    read: ReadParts,
+): Promise<string> {
+    if (!source.canCopy()) throw new Error('This PDF does not allow its text to be copied.');
+    return read(selectedParts(source, pageIndexOf));
 }
 
 /** The selection as the scope a Passage capture reads. */
-export function selectionScope(source: SelectionSource, pageIndexOf: (page: PageRef) => number): SelectionScope {
+export function selectionScope(
+    source: SelectionSource,
+    pageIndexOf: (page: PageRef) => number,
+    readText: () => Promise<string>,
+): SelectionScope {
     return {
         getSelectedText: () => ({
             wait: (done, failed) => {
-                pageTexts(source).then(done, failed);
+                readText().then(done, failed);
             },
         }),
         getFormattedSelection: () => pageSelections(source, pageIndexOf),

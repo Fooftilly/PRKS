@@ -23,6 +23,10 @@ Every step is the PostgreSQL maintenance lane's:
   (:func:`backend.domain.maintenance.restore.restore_library`) from a private,
   locked copy, then removes the staged file. The answer carries the new
   epoch, so the browser's pending work from before is fenced (§10.4).
+- ``POST /api/backups/contents`` ``{"token"}`` lists the entries of the staged
+  archive with their state in the actor's Library, and
+  ``POST /api/backups/bring-back`` ``{"token", "entries"}`` adds missing ones
+  (:mod:`backend.domain.maintenance.bring_back`). The staged file stays.
 
 Every route requires ``ADMIN_LIBRARY`` in its own authorized snapshot first,
 so only an owner learns whether a backup or a staged upload exists.
@@ -39,13 +43,18 @@ import os
 import re
 import time
 import uuid
-from typing import TYPE_CHECKING, Any, Callable, Optional
+from typing import TYPE_CHECKING, Any, Callable, Optional, TypeVar
 
+from backend.api.common import typed_body
 from backend.api_contract.maintenance import (
+    BackupEntries,
     BackupOverview,
     BackupProgressLine,
     BackupRefusal,
     BackupStaged,
+    BringBackRequest,
+    BroughtBack,
+    ContentsRequest,
     Restored,
     RestoreRequest,
 )
@@ -62,6 +71,7 @@ from backend.web.routing import Body, Outcome, route
 if TYPE_CHECKING:
     from backend.domain.maintenance.jobs import PublishedArchive
 
+T = TypeVar("T")
 LOGGER = logging.getLogger("prks.api.maintenance")
 
 # How often progress polls the backup job.
@@ -179,66 +189,93 @@ def stage_upload(library: Any, ctx: Any, root: str, receive: Callable[[str], Non
     return {"token": result.token, "verified": True, "summary": result.summary, "warnings": []}
 
 
-def restore_staged(library: Any, ctx: Any, root: str, data: dict[str, Any]) -> tuple[int, dict[str, Any], Optional[int]]:
-    """Restore a staged archive over the actor's Library: ``(status, body, new epoch or None)``."""
+class _Refused(Exception):
+    def __init__(self, status: int, reason: str, message: str) -> None:
+        super().__init__(reason)
+        self.status = status
+        self.body = {"error": message, "reason": reason}
+
+
+def _with_staged(library: Any, ctx: Any, root: str, data: dict[str, Any], event: Event, failed: str,
+                 act: Callable[[Any, str], T]) -> tuple[T, str]:
+    """``act(storage, private_path)`` on the upload the request names: ``(its answer, the staged path)``.
+
+    Records every outcome except success, and raises :class:`_Refused` for one
+    that has an answer. ``failed`` opens the message of a run that failed.
+    """
     from backend.api.session import record_route_refusal
     from backend.domain.identity.authorization import AccessRefused, record_privilege_refusal
     from backend.domain.maintenance import jobs as backup_jobs
     from backend.domain.maintenance import restore, staged
     from backend.domain.objects.jobs import root_storage
 
-    backup_jobs.authorize_admin(library.database, ctx)
     token = data.get("token")
     token = token.strip() if isinstance(token, str) else ""
-    if data.get("confirm") != CONFIRM:
-        _record(Event.BACKUP_RESTORE, EventOutcome.REFUSED, ctx, "confirmation_required")
-        return 400, {"error": "Type RESTORE to confirm.", "reason": "confirmation_required"}, None
     try:
         archive = staged.find_staged(root, token, ctx.user_id)
     except Exception as exc:
-        _record(Event.BACKUP_RESTORE, EventOutcome.FAILURE, ctx, _lookup_reason(exc))
+        _record(event, EventOutcome.FAILURE, ctx, _lookup_reason(exc))
         raise
     if archive is None:
-        _record(Event.BACKUP_RESTORE, EventOutcome.REFUSED, ctx, "unknown_token")
-        return 400, {"error": UPLOAD_GONE, "reason": "unknown_token"}, None
+        _record(event, EventOutcome.REFUSED, ctx, "unknown_token")
+        raise _Refused(400, "unknown_token", UPLOAD_GONE)
     storage = root_storage(root)
     if storage is None:
-        _record(Event.BACKUP_RESTORE, EventOutcome.REFUSED, ctx, "sqlite_catalogue")
-        return 409, {"error": "This data root still holds a SQLite catalogue.", "reason": "sqlite_catalogue"}, None
+        _record(event, EventOutcome.REFUSED, ctx, "sqlite_catalogue")
+        raise _Refused(409, "sqlite_catalogue", "This data root still holds a SQLite catalogue.")
     try:
         with backup_jobs.held_staged(archive, root) as private:
-            result = restore.restore_library(library.database.config.conninfo, storage, private,
-                                             ctx.library_id, owner_user_id=ctx.user_id,
-                                             staging_dir=backup_jobs.restore_dir(root),
-                                             expected_epoch=ctx.epoch,
-                                             step_up_session=ctx.session_id if ctx.step_up else None,
-                                             actor=ctx.user_id)
+            return act(storage, private), archive
     except restore.RestoreFailed as exc:
-        _record(Event.BACKUP_RESTORE, EventOutcome.FAILURE, ctx, exc.reason)
+        _record(event, EventOutcome.FAILURE, ctx, exc.reason)
         record_privilege_refusal(exc, ctx.user_id, ctx.library_id)
-        return 409, {"error": f"Restore failed. Current PRKS data was not changed. {exc.message}",
-                     "reason": exc.reason}, None
+        raise _Refused(409, exc.reason, f"{failed} {exc.message}") from None
     except backup_jobs.CopyFailed as exc:
         if not _still_staged(root, token, ctx.user_id):
             # The upload passed its hour after the lookup, and the sweep holds or removed it.
-            _record(Event.BACKUP_RESTORE, EventOutcome.REFUSED, ctx, "unknown_token")
-            return 400, {"error": UPLOAD_GONE, "reason": "unknown_token"}, None
-        _record(Event.BACKUP_RESTORE, EventOutcome.FAILURE, ctx, exc.reason)
-        return 507, {"error": "The backup could not be prepared for the restore; nothing was changed.",
-                     "reason": exc.reason}, None
+            _record(event, EventOutcome.REFUSED, ctx, "unknown_token")
+            raise _Refused(400, "unknown_token", UPLOAD_GONE) from None
+        _record(event, EventOutcome.FAILURE, ctx, exc.reason)
+        raise _Refused(507, exc.reason, "The backup could not be prepared; nothing was changed.") from None
     except backup_jobs.StagedLost as exc:
         if isinstance(exc.__cause__, AccessRefused):
             # The refusal stays a security event although the lost upload decides the answer.
             record_route_refusal(exc.__cause__, ctx)
         record_privilege_refusal(exc, ctx.user_id, ctx.library_id)
-        _record(Event.BACKUP_RESTORE, EventOutcome.FAILURE, ctx, "staged_lost")
-        return 507, {"error": "The uploaded backup could not be kept; nothing was changed. "
-                              "Choose the backup file again.", "reason": "staged_lost"}, None
+        _record(event, EventOutcome.FAILURE, ctx, "staged_lost")
+        raise _Refused(507, "staged_lost", "The uploaded backup could not be kept; nothing was changed. "
+                                           "Choose the backup file again.") from None
     except AccessRefused:
         raise
     except Exception as exc:
-        _record(Event.BACKUP_RESTORE, EventOutcome.FAILURE, ctx, _failure_reason(exc))
+        _record(event, EventOutcome.FAILURE, ctx, _failure_reason(exc))
         raise
+
+
+def restore_staged(library: Any, ctx: Any, root: str, data: dict[str, Any]) -> tuple[int, dict[str, Any], Optional[int]]:
+    """Restore a staged archive over the actor's Library: ``(status, body, new epoch or None)``."""
+    from backend.domain.maintenance import jobs as backup_jobs
+    from backend.domain.maintenance import staged
+    from backend.domain.maintenance.restore import RestoreResult, restore_library
+
+    backup_jobs.authorize_admin(library.database, ctx)
+    if data.get("confirm") != CONFIRM:
+        _record(Event.BACKUP_RESTORE, EventOutcome.REFUSED, ctx, "confirmation_required")
+        return 400, {"error": "Type RESTORE to confirm.", "reason": "confirmation_required"}, None
+
+    def act(storage: Any, private: str) -> RestoreResult:
+        return restore_library(library.database.config.conninfo, storage, private,
+                                       ctx.library_id, owner_user_id=ctx.user_id,
+                                       staging_dir=backup_jobs.restore_dir(root),
+                                       expected_epoch=ctx.epoch,
+                                       step_up_session=ctx.session_id if ctx.step_up else None,
+                                       actor=ctx.user_id)
+
+    try:
+        result, archive = _with_staged(library, ctx, root, data, Event.BACKUP_RESTORE,
+                                       "Restore failed. Current PRKS data was not changed.", act)
+    except _Refused as exc:
+        return exc.status, exc.body, None
     try:
         staged.discard(archive)
     except OSError as exc:
@@ -250,6 +287,42 @@ def restore_staged(library: Any, ctx: Any, root: str, data: dict[str, Any]) -> t
     _record(Event.BACKUP_RESTORE, EventOutcome.SUCCESS, ctx)
     return 200, {"status": "restored", "epoch": result.epoch, "objects_held": result.objects_held,
                  "warnings": []}, result.epoch
+
+
+def bring_back_staged(library: Any, ctx: Any, root: str, data: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """Add missing entries of a staged archive to the actor's Library; the upload stays for more."""
+    from backend.domain.maintenance import bring_back
+    from backend.domain.maintenance import jobs as backup_jobs
+
+    backup_jobs.authorize_admin(library.database, ctx)
+    chosen = [(entry["kind"], entry["id"]) for entry in data["entries"]]
+    try:
+        result, _archive = _with_staged(
+            library, ctx, root, data, Event.BACKUP_BRING_BACK, "Nothing was brought back.",
+            lambda storage, private: bring_back.bring_back(library.database, ctx, storage, private, chosen,
+                                                           staging_dir=backup_jobs.restore_dir(root)))
+    except _Refused as exc:
+        return exc.status, exc.body
+    _record(Event.BACKUP_BRING_BACK, EventOutcome.SUCCESS, ctx)
+    return 200, {"added": dict(result.added)}
+
+
+def staged_contents(library: Any, ctx: Any, root: str, data: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    """The entries of a staged archive beside the actor's Library."""
+    from backend.domain.maintenance import bring_back, staged
+    from backend.domain.maintenance import jobs as backup_jobs
+    from backend.domain.maintenance.archive import ArchiveRefused
+
+    backup_jobs.authorize_admin(library.database, ctx)
+    path = staged.find_staged(root, str(data["token"]).strip(), ctx.user_id)
+    try:
+        if path is not None:
+            return 200, bring_back.contents(library.database, ctx, path)
+    except FileNotFoundError:
+        pass  # the sweep removed the upload after the lookup
+    except ArchiveRefused as exc:
+        return 409, {"error": exc.message, "reason": exc.reason}
+    return 400, {"error": UPLOAD_GONE, "reason": "unknown_token"}
 
 
 def _still_staged(root: str, token: str, user_id: Any) -> bool:
@@ -373,6 +446,24 @@ def restore(req: Request) -> Response:
     return json_response(req, status, body)
 
 
+def contents(req: Request) -> Response:
+    """``POST /api/backups/contents``: what a staged archive holds, and what the Library lacks."""
+    data, refusal = typed_body(req, ContentsRequest)
+    if refusal is not None:
+        return refusal
+    status, body = staged_contents(req.library, req.ctx, req.app.require_storage().root, data)
+    return json_response(req, status, body if status == 200 else {**body, "request_id": req.request_id})
+
+
+def bring_back(req: Request) -> Response:
+    """``POST /api/backups/bring-back``: add missing entries of a staged archive."""
+    data, refusal = typed_body(req, BringBackRequest)
+    if refusal is not None:
+        return refusal
+    status, body = bring_back_staged(req.library, req.ctx, req.app.require_storage().root, data)
+    return json_response(req, status, body if status == 200 else {**body, "request_id": req.request_id})
+
+
 def _utc_offset(raw: str) -> int:
     """Minutes from UTC, or 0 for a value no time zone has: the name alone depends on it."""
     minutes = int(raw) if re.fullmatch(r"-?[0-9]{1,3}", raw) else 0
@@ -471,6 +562,24 @@ ROUTES = (
          507: error("The staged archive could not be prepared for the restore, or could not be kept after a "
                     "restore that did not run (staged_lost: the token is gone); nothing changed.", BackupRefusal)},
         request=body(RestoreRequest))),
+    route("POST", "/api/backups/contents", contents, outcome=Outcome.NO_EFFECT, contract=Operation(
+        "backupContents", "List a staged archive's entries beside the Library", _TAG,
+        {200: ok(BackupEntries, "Every entry of the archive with its state in the Library."),
+         400: error("A body of the wrong shape, or an unknown token (unknown_token).", BackupRefusal),
+         409: error("An archive of another Library (other_library), or one this PRKS version cannot read "
+                    "(`reason`).", BackupRefusal)},
+        request=body(ContentsRequest), description="Changes nothing.")),
+    route("POST", "/api/backups/bring-back", bring_back, outcome=Outcome.IDEMPOTENT, step_up=True, contract=Operation(
+        "bringBackEntries", "Add missing entries of a staged archive to the Library", _TAG,
+        {200: ok(BroughtBack, "Added, with the entries they need."),
+         400: error("A body of the wrong shape, or an unknown token (unknown_token).", BackupRefusal),
+         409: error("Nothing was added (`reason`); library_changed: an entry is not missing any more.",
+                    BackupRefusal),
+         507: error("The staged archive could not be prepared, or could not be kept (staged_lost: the token is "
+                    "gone); nothing was added.", BackupRefusal)},
+        request=body(BringBackRequest),
+        description="Entries that the Library has are never changed. All entries are added, or none. "
+                    "Sent again, it is refused (library_changed): the entries are not missing any more.")),
     route("GET", "/api/backups/download", download, step_up=True, contract=Operation(
         "downloadBackup", "Download a published backup archive", _TAG,
         {200: ok(BINARY, "The archive.", media_type="application/octet-stream",

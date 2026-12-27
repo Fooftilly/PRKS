@@ -46,7 +46,7 @@ export async function srcToOpenInput(src: ViewerSrc): Promise<OpenInput> {
 
 export function buildPlugins(initialZoom: ReaderZoom) {
     return [
-        stagePlugin({ zoom: typeof initialZoom === 'number' ? { level: initialZoom } : { mode: initialZoom }, scrollBehavior: 'instant', scrollChaining: false }),
+        stagePlugin({ zoom: typeof initialZoom === 'number' ? { level: initialZoom } : { mode: initialZoom === 'auto' ? 'fit-width' : initialZoom }, scrollBehavior: 'instant', scrollChaining: false }),
         renderPlugin(),
         interactionPlugin(),
         selectionPlugin(),

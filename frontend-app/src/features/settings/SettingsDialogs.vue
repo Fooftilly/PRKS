@@ -2,6 +2,7 @@
 import { nextTick, onMounted } from 'vue'
 import { t } from '../../i18n'
 import ModalDialog from '../../modal/ModalDialog.vue'
+import BringBackForm from './BringBackForm.vue'
 import RestoreConfirmForm from './RestoreConfirmForm.vue'
 import { showRestoreResult } from './restore-result'
 
@@ -16,5 +17,8 @@ onMounted(() => void nextTick(showRestoreResult))
   -->
   <ModalDialog id="prks-restore-confirm-modal" :title="t('settings.restore.dialogTitle')">
     <RestoreConfirmForm />
+  </ModalDialog>
+  <ModalDialog id="prks-bring-back-modal" :title="t('settings.bringBack.dialogTitle')" body-class="modal-body--scroll" fit-viewport>
+    <BringBackForm />
   </ModalDialog>
 </template>

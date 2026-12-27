@@ -9,6 +9,7 @@ import I18nText from '../../i18n/I18nText'
 import { roleLabel, workStatusLabel } from '../../domain/labels'
 import { isWorkStatus } from '../../domain/work-status'
 import { computed } from 'vue'
+import WorkStatusControl from './WorkStatusControl.vue'
 import WorkCitation from '../citations/WorkCitation.vue'
 import { workPanelBibFields, type WorkPanelPerson, type WorkPanelReadModel } from './panel-read'
 
@@ -120,22 +121,7 @@ function publisherHref(value: string): string {
     <div class="card-heading-row card-heading-row--wrap">
       <span class="meta-row">{{ t('work.panel.status') }}</span>
       <span v-if="readOnly" class="status-badge" :class="statusClass(model.display.status)">{{ statusText(model.display.status) }}</span>
-      <button
-        v-else
-        type="button" class="prks-btn prks-btn--ghost prks-btn--sm work-status-shortcut"
-        data-prks-action="work-details-mode" data-prks-action-arg="metadata" data-work-focus="status"
-        :title="t('work.panel.editStatus')"
-      >
-        <span class="prks-sr-only">{{ t('work.panel.editStatus') }}</span>
-        <span class="status-badge" :class="statusClass(model.display.status)">
-          <span
-            v-if="model.display.statusIcon"
-            class="prks-icon prks-icon--sm status-badge__icon"
-            :data-lucide="model.display.statusIcon"
-          ></span>
-          {{ statusText(model.display.status) }}
-        </span>
-      </button>
+      <WorkStatusControl v-else :key="model.workId" :work-id="model.workId" :status="model.display.status" />
     </div>
     <div class="card-heading-row card-heading-row--wrap">
       <span class="meta-row">{{ t('work.panel.docType') }}</span>

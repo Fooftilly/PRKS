@@ -79,6 +79,7 @@ const apiSource = fs.readFileSync(path.join(rootDir, 'frontend/js/api.js'), 'utf
 load('frontend/js/research-links.js');
 load('frontend/js/components/folders.js');
 load('frontend/js/components/playlists.js');
+load('frontend/js/editor-base.js');
 load('frontend/js/work-tag-editor.js');
 load('frontend/js/folder-tag-editor.js');
 

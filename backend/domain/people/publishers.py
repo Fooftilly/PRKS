@@ -90,6 +90,15 @@ DELETE FROM prks.publisher_aliases WHERE library_id = %(library_id)s AND id = %(
 _DELETE_PUBLISHER_ROW_SQL: LiteralString = """
 DELETE FROM prks.publishers WHERE library_id = %(library_id)s AND id = %(publisher_id)s
 """
+_WORK_USES_SQL: LiteralString = """
+SELECT EXISTS (
+  SELECT 1 FROM prks.works w
+  JOIN prks.manifestations m
+    ON m.library_id = w.library_id AND m.id = w.primary_manifestation_id AND m.work_id = w.id
+  JOIN prks.publisher_keys k ON k.library_id = w.library_id AND k.key = prks.identity_key(m.publisher)
+  WHERE w.library_id = %(library_id)s AND k.publisher_id = %(publisher_id)s
+) AS used
+"""
 _DELETE_ALIAS_SQL: LiteralString = """
 DELETE FROM prks.publisher_aliases
 WHERE library_id = %(library_id)s AND publisher_id = %(publisher_id)s
@@ -119,6 +128,10 @@ FROM (SELECT prks.identity_key(m.publisher) AS key, count(*) AS n
 JOIN prks.publisher_keys k ON k.library_id = %(library_id)s AND k.key = labels.key
 GROUP BY k.publisher_id
 """
+
+
+class PublisherInUse(Exception):
+    """A Work has the publisher's name or one of its aliases."""
 
 
 def _clean(value: Optional[str]) -> str:
@@ -228,7 +241,15 @@ def delete_alias(scope: LibraryScope, publisher_id: str, alias: Optional[str]) -
 
 
 def delete_publisher(scope: LibraryScope, publisher_id: str) -> None:
-    """``delete_publisher``: the publisher, its aliases and its keys; absent is a no-op."""
+    """``delete_publisher``: the publisher, its aliases and its keys; absent is a no-op.
+
+    Raises :class:`PublisherInUse` while a Work uses the name or an alias.
+    """
+    # The row lock makes an alias that is being added wait or be seen here.
+    scope.execute(_LOCK_SQL, {"publisher_id": publisher_id})
+    used = scope.execute(_WORK_USES_SQL, {"publisher_id": publisher_id}).fetchone()
+    if used is not None and used["used"]:
+        raise PublisherInUse
     scope.execute(_DELETE_PUBLISHER_ROW_SQL, {"publisher_id": publisher_id})
 
 

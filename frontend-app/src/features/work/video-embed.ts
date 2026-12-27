@@ -89,6 +89,14 @@ function youtubeIdFromUrl(sourceUrl: string): string {
   return ''
 }
 
+/** The YouTube id a source names; an id that is not well-formed never falls through to the URL. */
+function youtubeId(source: WorkVideoSource): string {
+  if ((asText(source.provider) || 'youtube') !== 'youtube') return ''
+  const providerId = asText(source.providerId)
+  if (providerId) return isProviderId(providerId) ? providerId : ''
+  return youtubeIdFromUrl(asText(source.sourceUrl))
+}
+
 /** An embed src we built, or '' when the id cannot stay on that exact URL. */
 function embedSrc(id: string): string {
   if (!isProviderId(id)) return ''
@@ -128,22 +136,22 @@ function safeLink(raw: string): string {
  * URL. Anything else is an external http(s) link, or unavailable.
  */
 export function resolveWorkVideoEmbed(source: WorkVideoSource): WorkVideoPresentation {
-  const provider = asText(source.provider) || 'youtube'
-  const providerId = asText(source.providerId)
-  const sourceUrl = asText(source.sourceUrl)
-  let id = ''
-  if (provider === 'youtube') {
-    if (providerId) {
-      id = isProviderId(providerId) ? providerId : ''
-    } else {
-      id = youtubeIdFromUrl(sourceUrl)
-    }
-  }
+  const id = youtubeId(source)
   if (id) {
     const src = embedSrc(id)
     if (src) return { state: 'embed', src }
   }
-  const href = safeLink(sourceUrl)
+  const href = safeLink(asText(source.sourceUrl))
   if (href) return { state: 'link', href }
   return { state: 'unavailable' }
+}
+
+/** The page of the video on YouTube: the stored address when it names this video, as it can hold a start time. */
+export function youtubePage(source: WorkVideoSource): string {
+  const id = youtubeId(source)
+  if (!id || !embedSrc(id)) return ''
+  const stored = asText(source.sourceUrl)
+  const url = youtubeIdFromUrl(stored) === id ? safeLink(stored) : ''
+  if (!url || /\/\/[^/]*@/.test(url) || new URL(url).pathname.startsWith('/embed/')) return `${YOUTUBE_EMBED_ORIGIN}/watch?v=${id}`
+  return url
 }

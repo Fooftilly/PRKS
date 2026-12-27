@@ -133,6 +133,7 @@ class Event(Enum):
     BACKUP_DOWNLOAD = "backup.download"
     BACKUP_UPLOAD = "backup.upload"
     BACKUP_RESTORE = "backup.restore"
+    BACKUP_BRING_BACK = "backup.bring_back"
     CONTROL_REFUSED = "control.refused"
     CONFIG_CHANGE = "config.change"
     CSP_VIOLATION = "csp.violation"

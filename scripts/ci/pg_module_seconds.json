@@ -13,6 +13,7 @@
  "tests.pg.test_backup_export": 18.4,
  "tests.pg.test_backup_tables": 0.4,
  "tests.pg.test_bootstrap_tokens": 3.0,
+ "tests.pg.test_bring_back": 31.0,
  "tests.pg.test_citation_styles_api": 2.9,
  "tests.pg.test_concepts": 5.4,
  "tests.pg.test_concepts_sync": 4.9,

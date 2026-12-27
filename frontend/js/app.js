@@ -2694,6 +2694,14 @@ function prksOfflineRefreshPanes() {
     prksForEachMountedTabContext(ctx => { void prksOfflineMaybeRefreshRoute(ctx); });
 }
 
+/** Every open page reads the server again. A file that is read now and a page with an edit in progress stay as they are. */
+function prksRefreshOpenPages() {
+    prksForEachMountedTabContext(ctx => {
+        if (!ctx.getEntity('work')) void prksOfflineMaybeRefreshRoute(ctx, () => true);
+    });
+}
+window.prksRefreshOpenPages = prksRefreshOpenPages;
+
 /** The read waits for the queue: one that lands between sending an edit and
  * its acknowledgement cannot prove that ACK, which then drops the cached copy. */
 async function prksOfflineMaybeRefreshRoute(ctx, lacksReads) {
