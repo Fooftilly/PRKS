@@ -45,6 +45,7 @@ const groupImports = computed(() => props.state.imported.length > 3)
 const importedList = ref<HTMLElement | null>(null)
 
 defineExpose({
+  attention,
   /** Moves focus to the link of the newest imported Work, which also scrolls it into view. */
   focusImported: () => importedList.value?.querySelector('a')?.focus(),
 })

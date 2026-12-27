@@ -37,6 +37,47 @@ function fields(wrapper: ReturnType<typeof mount>) {
 }
 
 describe('Processing queue page', () => {
+  it.each([
+    ['all done after files came in', [{ id: 'W1' }], 'All done'],
+    ['nothing yet in a new library', [], 'Nothing here yet'],
+  ])('says %s', async (_name, files, heading) => {
+    vi.stubGlobal('prksOfflineRecentlyAddedFetch', async () => files)
+    vi.stubGlobal('prksResolveOfflineRecentlyAdded', (rows: unknown) => rows)
+    const { api } = deferredImports()
+    let answer: (page: { items: never[], nextCursor: null }) => void = () => {}
+    vi.mocked(api.list).mockReturnValue(new Promise((resolve) => { answer = resolve }))
+    const queue = new ProcessingQueue(api)
+    const wrapper = mount(ProcessingQueueRoute, { props: { queue, folders: [], docTypes: [] } })
+    await flushPromises()
+    expect(wrapper.find('[data-processing-empty]').exists()).toBe(false)
+    answer({ items: [], nextCursor: null })
+    await flushPromises()
+    expect(wrapper.get('[data-processing-empty] h2').text()).toBe(heading)
+    expect(wrapper.findAll('[data-processing-upload]')).toHaveLength(1)
+    queue.state.uploading = 1
+    await flushPromises()
+    expect(wrapper.find('[data-processing-empty] h2').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('does not say that all is done when the queue cannot be read or a file needs attention', async () => {
+    const { api } = deferredImports()
+    vi.mocked(api.list).mockRejectedValueOnce(new Error('no answer')).mockResolvedValue({ items: [], nextCursor: null })
+    vi.mocked(api.upload).mockRejectedValue(new Error('no answer'))
+    const queue = new ProcessingQueue(api)
+    const wrapper = mount(ProcessingQueueRoute, { props: { queue, folders: [], docTypes: [] } })
+    await flushPromises()
+    expect(wrapper.find('[data-processing-load-error]').exists()).toBe(true)
+    expect(wrapper.find('[data-processing-empty]').exists()).toBe(false)
+    await queue.load()
+    await flushPromises()
+    expect(wrapper.get('[data-processing-empty]').text()).toContain('All done')
+    await queue.upload([new File(['x'], 'broken.pdf')])
+    await flushPromises()
+    expect(wrapper.get('[data-processing-empty]').text()).toBe('No PDF files waiting for processing.')
+    wrapper.unmount()
+  })
+
   it('selects and clears idle cards while another card is saving', async () => {
     const { api } = deferredImports()
     vi.mocked(api.list).mockResolvedValue({

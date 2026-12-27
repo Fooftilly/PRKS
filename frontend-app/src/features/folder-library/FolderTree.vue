@@ -2,7 +2,9 @@
 import { t } from '../../i18n'
 import { computed, onMounted, onUpdated, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
+import PrksEmptyLibrary from '../../components/PrksEmptyLibrary.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
+import { useLibraryEmpty } from '../../components/use-library-empty'
 import { useTreeKeys } from '../../components/tree-keys'
 import FolderTreeNode from './FolderTreeNode.vue'
 import { buildFolderTree } from './tree'
@@ -29,7 +31,6 @@ const props = withDefaults(
 const emit = defineEmits<{
   toggle: [folderId: string]
   create: [query: string, opener: HTMLElement]
-  newFile: [opener: HTMLElement]
   clear: []
 }>()
 
@@ -48,33 +49,24 @@ const tree = computed(() =>
   }),
 )
 
+const libraryEmpty = useLibraryEmpty(() => tree.value.empty && props.variant === 'library')
+
 const { onKeydown, onFocusin } = useTreeKeys(() => tree.value.nodes, (id) => emit('toggle', id))
 
 const filtering = computed(() => props.filterQuery.trim() !== '')
 const createQuery = computed(() => props.filterQuery.trim())
 
-function onNewFile(event: MouseEvent): void {
-  // A pointer click does not focus buttons in WebKit.
-  if (event.currentTarget instanceof HTMLElement) emit('newFile', event.currentTarget)
-}
-
 function onCreate(event: MouseEvent): void {
+  // A pointer click does not focus buttons in WebKit.
   if (event.currentTarget instanceof HTMLElement) emit('create', createQuery.value, event.currentTarget)
 }
 </script>
 
 <template>
   <div ref="iconRoot" style="display: contents">
-  <div
-    v-if="tree.empty && variant === 'library'"
-    class="prks-folder-tree__empty-state"
-  >
-    <PrksInlineMessage class="prks-folder-tree__empty">{{ t('folders.tree.empty') }}</PrksInlineMessage>
-    <p class="prks-folder-tree__empty-hint">{{ t('folders.tree.firstFile') }}</p>
-    <PrksButton variant="primary" @click="onNewFile">{{ t('folders.recent.newFile') }}</PrksButton>
-  </div>
+  <PrksEmptyLibrary v-if="libraryEmpty" />
   <div v-else-if="tree.empty" class="prks-folder-tree__empty-state">
-    <PrksInlineMessage class="prks-folder-tree__empty">{{ t('folders.tree.empty') }}</PrksInlineMessage>
+    <PrksInlineMessage v-if="variant === 'detail' || libraryEmpty === false" class="prks-folder-tree__empty">{{ t('folders.tree.empty') }}</PrksInlineMessage>
   </div>
   <div
     v-else-if="tree.emptySearch && variant === 'library'"

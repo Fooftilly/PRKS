@@ -538,6 +538,7 @@ interface PrksClassicGlobals {
   prksConfirmDestructive?: (opts: PrksConfirmDestructiveOptions) => Promise<boolean>
   prksAlertDialog?: (opts: PrksAlertOptions) => Promise<void>
   prksNavigate?: (hash: string, options?: PrksNavigateOptions) => void
+  prksContextFromElement?: (element: Element | null) => { tabId: string; lastResolvedRoute?: { canonicalHash?: string } | null } | null
   prksGraphFocusHash?: (kind: string, id: string) => string
   prksTabContextOwnsEntityRoute?: (
     ctx: unknown,

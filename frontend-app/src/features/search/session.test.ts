@@ -130,7 +130,7 @@ describe('Search route bridge', () => {
     present(3, null)
     await nextTick()
     expect(el.querySelector('[data-prks-search-failed]')).toBeNull()
-    expect(el.textContent).toContain('No results found')
+    expect(el.querySelector('[data-search-empty]')?.textContent).toContain('No match for “x”')
   })
 
   it('renders the all-fields form and submits through the owning tab', async () => {
@@ -257,14 +257,15 @@ describe('Search route bridge', () => {
     const request = { q: 'salt marsh', author: 'Kovac', publisher: 'Coastal' }
     presentSearch({ owner: pane, host: el, request, rows: [], generation: 1 })
     const retry = () => el.querySelector<HTMLButtonElement>('[data-search-broaden]')
-    expect(retry()?.textContent).toContain('salt marsh')
+    expect(el.querySelector('[data-search-empty] h2')?.textContent).toBe('No match for “salt marsh”')
+    expect(retry()?.disabled).toBe(false)
     retry()!.click()
     expect(navigate).toHaveBeenCalledWith('#/search?any=1&q=salt+marsh', { tabId: 'other' })
     const input = el.querySelector<HTMLInputElement>('#search-author-input')!
     input.value = 'New author'
     input.dispatchEvent(new Event('input'))
     await nextTick()
-    expect(retry()).toBeNull()
+    expect(retry()?.disabled).toBe(true)
     el.querySelector<HTMLButtonElement>('[data-search-reset]')!.click()
     await nextTick()
     pane.state.generation = 2
@@ -451,7 +452,7 @@ describe('Search route bridge', () => {
     const el = host()
     presentSearch({ owner: pane, host: el, request: { q: 'kant' }, rows: [], generation: 1 })
     await nextTick()
-    const shown = () => [el.querySelector('.prks-page-title')?.textContent, el.querySelector('.prks-inline-message')?.textContent?.trim()]
+    const shown = () => [el.querySelector('.prks-page-title')?.textContent, el.querySelector('[data-search-empty]')?.textContent?.trim()]
     const english = shown()
     expect(english[0]).toContain('kant')
     window.prksI18n!.setPreference('en-XA')

@@ -47,7 +47,6 @@ export interface MessageParams {
   'aliases.remove': never
   'aliases.removeAlias': { alias: string | number }
   'aliases.showOnly': never
-  'arguments.detail.back': never
   'arguments.detail.discardEdits': { name: string | number }
   'arguments.detail.mainText': never
   'arguments.detail.mentions': never
@@ -264,7 +263,6 @@ export interface MessageParams {
   'common.noResults': never
   'common.noTags': never
   'common.noneYet': never
-  'common.offline.itemUnavailable': never
   'common.offline.listNotCached': never
   'common.requestFailed': never
   'common.required': never
@@ -305,6 +303,9 @@ export interface MessageParams {
   'components.dialog.unsavedTitle': never
   'components.editStatus.conflict': never
   'components.editStatus.error': never
+  'components.emptyLibrary.heading': never
+  'components.emptyLibrary.import': { bib: string | number; ris: string | number }
+  'components.emptyLibrary.message': never
   'components.fileList.drawn': { count: number; drawn: string | number }
   'components.fileList.more': never
   'components.fileOrder.added': never
@@ -321,6 +322,7 @@ export interface MessageParams {
   'components.fileOrder.year': never
   'components.palette.placeholder': never
   'components.palette.title': never
+  'components.pictureState.stop': never
   'components.refusedChanges.more': { count: number }
   'components.refusedChanges.notSaved': never
   'components.refusedChanges.review': never
@@ -355,7 +357,6 @@ export interface MessageParams {
   'concepts.detail.addParent': never
   'concepts.detail.aliasCount': { count: number }
   'concepts.detail.aliases': never
-  'concepts.detail.back': never
   'concepts.detail.definition': never
   'concepts.detail.mentions': never
   'concepts.detail.noAliases': never
@@ -1021,8 +1022,6 @@ export interface MessageParams {
   'folders.panel.tags': never
   'folders.panel.topLevel': never
   'folders.recent.added': { date: string | number }
-  'folders.recent.empty': never
-  'folders.recent.hint': never
   'folders.recent.newFile': never
   'folders.recent.noMatch': never
   'folders.recent.unavailable': never
@@ -1033,7 +1032,6 @@ export interface MessageParams {
   'folders.tree.expand': never
   'folders.tree.fallbackTitle': never
   'folders.tree.files': { count: number }
-  'folders.tree.firstFile': never
   'folders.tree.hierarchy': never
   'folders.tree.new': never
   'folders.tree.noMatch': never
@@ -1048,12 +1046,12 @@ export interface MessageParams {
   'graph.edge.respondsTo': never
   'graph.edge.subconcept': never
   'graph.edge.subconceptOf': never
-  'graph.emptyHelp': never
+  'graph.empty.heading': never
+  'graph.empty.message': never
   'graph.emptyLinks': never
   'graph.failure.coreOffline': never
   'graph.failure.load': never
   'graph.failure.offline': never
-  'graph.failure.offlineHint': never
   'graph.failure.peopleOffline': never
   'graph.failure.tooLarge': never
   'graph.failure.tooLargeShort': never
@@ -1113,7 +1111,6 @@ export interface MessageParams {
   'graph.noMatches': never
   'graph.nodes': never
   'graph.open': { kind: string | number }
-  'graph.openConcepts': never
   'graph.projectsUnavailable': never
   'graph.relation.author': never
   'graph.relation.mention': never
@@ -1608,7 +1605,6 @@ export interface MessageParams {
   'personGroups.detail.advanced': never
   'personGroups.detail.all': never
   'personGroups.detail.allMembers': never
-  'personGroups.detail.back': never
   'personGroups.detail.clearParent': never
   'personGroups.detail.couldNotDelete': never
   'personGroups.detail.couldNotSave': never
@@ -1792,7 +1788,6 @@ export interface MessageParams {
   'playlists.leave.message': never
   'playlists.leave.title': never
   'positions.detail.arguments': never
-  'positions.detail.back': never
   'positions.detail.description': never
   'positions.detail.newArgument': never
   'positions.detail.newStance': never
@@ -1878,6 +1873,7 @@ export interface MessageParams {
   'processing.citation.unconfirmed': never
   'processing.queue.aWork': never
   'processing.queue.added': never
+  'processing.queue.allDone': never
   'processing.queue.alreadyQueued': never
   'processing.queue.andMore': never
   'processing.queue.deleteConfirm': never
@@ -1885,6 +1881,7 @@ export interface MessageParams {
   'processing.queue.deleteFailed': never
   'processing.queue.deleteMessage': never
   'processing.queue.deleteTitle': { file: string | number }
+  'processing.queue.doneText': never
   'processing.queue.drop': never
   'processing.queue.empty': never
   'processing.queue.find': never
@@ -1904,6 +1901,8 @@ export interface MessageParams {
   'processing.queue.needsAttention': { count: string | number }
   'processing.queue.next': never
   'processing.queue.noMatches': never
+  'processing.queue.nothingText': never
+  'processing.queue.nothingYet': never
   'processing.queue.onlyPdf': never
   'processing.queue.pickerLabel': never
   'processing.queue.placeholder': never
@@ -1936,7 +1935,6 @@ export interface MessageParams {
   'projects.chooseQuestion': never
   'projects.detail.addOpenProblem': never
   'projects.detail.addQuestion': never
-  'projects.detail.back': never
   'projects.detail.deleteConfirm.message': never
   'projects.detail.deleteConfirm.title': never
   'projects.detail.deleteProject': never
@@ -2109,7 +2107,6 @@ export interface MessageParams {
   'publishers.renameHelp': never
   'publishers.stats': { aliases: string | number; files: string | number }
   'publishers.title': never
-  'publishers.tryAgain': never
   'publishers.viewFiles': { name: string | number }
   'recent.browse': never
   'recent.empty': never
@@ -2146,14 +2143,36 @@ export interface MessageParams {
   'routes.savedViews.title': never
   'routes.search.back': never
   'routes.search.title': never
+  'routes.state.back': never
+  'routes.state.failed': never
+  'routes.state.failedText': { page: string | number }
+  'routes.state.gone.argument': never
+  'routes.state.gone.concept': never
+  'routes.state.gone.file': never
+  'routes.state.gone.folder': never
+  'routes.state.gone.group': never
+  'routes.state.gone.person': never
+  'routes.state.gone.playlist': never
+  'routes.state.gone.position': never
+  'routes.state.gone.project': never
+  'routes.state.gone.record': never
+  'routes.state.gone.savedView': never
+  'routes.state.missing': never
+  'routes.state.offline': never
+  'routes.state.offlineText': { page: string | number }
+  'routes.state.openPage': { page: string | number }
+  'routes.state.reason': { reason: string | number; time: string | number }
+  'routes.state.retry': never
+  'routes.state.serverError': { page: string | number; status: string | number }
+  'routes.state.thisPage': never
+  'routes.state.unsaved': never
+  'routes.state.unsavedText': never
   'routes.tags.title': never
   'routes.typeDetail.back': never
   'routes.typeDetail.title': never
   'routes.types.back': never
   'routes.types.title': never
   'routes.unknown.back': never
-  'routes.unknown.goToFolders': never
-  'routes.unknown.loadFailed': never
   'routes.unknown.loadFailedTitle': never
   'routes.unknown.loading': never
   'routes.unknown.noPage': { hash: string | number }
@@ -2162,7 +2181,6 @@ export interface MessageParams {
   'routes.unknown.title': never
   'routes.work.loading': never
   'routes.work.title': never
-  'savedViews.back': never
   'savedViews.deleteConfirm.message': never
   'savedViews.deleteConfirm.title': never
   'savedViews.deleteView': never
@@ -2210,7 +2228,6 @@ export interface MessageParams {
   'savedViews.opening': never
   'savedViews.searchOrJump': never
   'savedViews.title': never
-  'savedViews.tryAgain': never
   'search.allLabel': never
   'search.allPlaceholder': never
   'search.applied': never
@@ -2225,6 +2242,10 @@ export interface MessageParams {
   'search.fromViewDeleted': never
   'search.keywordsLabel': never
   'search.keywordsPlaceholder': never
+  'search.noMatch.all': never
+  'search.noMatch.heading': { query: string | number }
+  'search.noMatch.message': never
+  'search.noMatch.messageAll': never
   'search.noResults': never
   'search.noTaggedFiles': never
   'search.nothingTagged': never
@@ -2253,7 +2274,6 @@ export interface MessageParams {
   'search.title.tag': { tag: string | number }
   'search.tooComplex': never
   'search.tooLong': never
-  'search.tryAll': { q: string | number }
   'search.unsavable': never
   'search.updateView': never
   'search.updateViewHint': { name: string | number }
@@ -2320,6 +2340,12 @@ export interface MessageParams {
   'settings.account.thisBrowser': never
   'settings.account.title': never
   'settings.account.tooMany': never
+  'settings.animations.choose': never
+  'settings.animations.heading': never
+  'settings.animations.help': never
+  'settings.animations.on': never
+  'settings.animations.reduced': never
+  'settings.animations.system': never
   'settings.backup.choose': never
   'settings.backup.chooseFirst': never
   'settings.backup.clearFile': never
@@ -3338,7 +3364,6 @@ export interface MessageParams {
   'types.docType.techreport': never
   'types.docType.unpublished': never
   'types.docTypeMenu': never
-  'types.empty': never
   'types.emptyType': never
   'types.fileCount': { count: number }
   'types.files': never

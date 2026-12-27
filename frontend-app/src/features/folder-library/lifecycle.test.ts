@@ -17,7 +17,6 @@ afterEach(() => {
 
 const noopIntents = {
   createFolder: () => {},
-  openWorkModal: () => {},
   navigateFolder: () => {},
   switchTab: () => {},
   loadRecentlyAdded: async () => ({

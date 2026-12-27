@@ -50,7 +50,6 @@ A generic Agent Skill (including frontend-design advice) may critique compositio
 - add decorative shadows
 - create marketing-site hero layouts
 - turn every section into a card
-- add decorative animation
 
 `DESIGN.md` wins.
 
@@ -162,7 +161,6 @@ Avoid:
 - huge page titles
 - oversized whitespace
 - pill-shaped controls everywhere
-- decorative animations
 - marketing-site layout conventions
 - emoji as UI icons
 
@@ -388,9 +386,9 @@ Most PRKS controls use 32px on desktop, 28px dense/small, 36px primary/global ch
 
 Use motion for hover/focus color, small press state, modal appearance, and panel disclosure.
 
-Avoid large slide animations, spring/bounce, decorative movement, and content flying across the screen.
+Avoid large slide animations, spring/bounce, and content flying across the screen. Decorative movement stays inside its picture, never moves content or controls, can be stopped, and stands still with reduced motion.
 
-All meaningful animation must respect `prefers-reduced-motion: reduce`. No functionality may depend on animation finishing.
+All animation must respect the setting **Settings → General → Animations** (System, On, Reduced). System follows `prefers-reduced-motion: reduce`. Scripts read `animationsReduced` from `frontend-app/src/motion.ts`; CSS uses the block "Reduced motion" in `style.css`. No functionality may depend on animation finishing.
 
 ---
 
@@ -1050,7 +1048,11 @@ Rules:
 .prks-state--warning
 ```
 
-An empty state contains at most: optional icon, short heading, short explanation, one primary or secondary action. Avoid giant illustration-driven empty pages. Keep them compact.
+An empty state contains at most: optional icon or one picture of the shared set (200 × 140), short heading, short explanation, up to two actions. A picture is only for a state that fills the page area. Keep every other state compact.
+
+- `PrksPictureState` is the state with a picture, and `PrksPicture` holds the shared set. The picture has no text and is hidden from assistive technology. In a narrow or short area only the text stays. "Stop animations" shows while a picture moves.
+- `PrksPageState` is a page that has nothing to show: `offline`, `unsaved` (not on this device), `missing` and `failed`. It names what is missing, gives the reason and the time in one quiet line, and offers the next step. An offline page loads by itself when the connection is back.
+- `PrksEmptyLibrary` is the state of every file list in a Library without files. A list that is empty for another reason uses its own short text.
 
 `.prks-inline-message` remains valid for compact in-flow messages (form feedback, “not found”). Prefer `.prks-state` when the message *is* the page content. Tones: neutral (default), `--error` (danger text), and `--warning` (warning text) for a calm in-flow caution such as Research Notes “Not protected if the browser closes”. `PrksInlineMessage` exposes these as `tone`.
 
@@ -1254,7 +1256,7 @@ Never the sole carrier of state.
 
 ### Reduced motion
 
-Respect `prefers-reduced-motion: reduce`. No functionality depends on animation finishing.
+Respect the setting **Animations** and, with its value System, `prefers-reduced-motion: reduce`. No functionality depends on animation finishing.
 
 ### Text zoom
 

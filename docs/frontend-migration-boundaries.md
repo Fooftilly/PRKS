@@ -293,6 +293,10 @@ Every live dialog and dialog-like surface, with its owner and its decision.
 - The `env.d.ts` declaration of `prksSearchQueryCodec`: Vue imports
   `src/features/search/codec.ts`; only classic callers read the generated
   global.
+- Page states (offline, not on this device, missing, failed): `PrksPageState`,
+  presented by `prksRenderPageState` through the `unknown` route surface.
+- Research Graph failures: the renderer sends `prks-graph-failure`, and the Vue
+  toolbar route shows the message.
 - `prksRelSummaryHtml`: the Work header relationship strip is Vue
   `PrksRelSummary`, which now links same-app routes.
 - `prksScopeLineHtml`, `prksPaintScopeHost`: Vue `PrksScopeLine` and

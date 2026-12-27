@@ -1703,20 +1703,20 @@
             return '<p class="meta-row" role="status" data-prks-role="graph-derived-off">' + esc(T('graph.derivedOff')) + '</p>';
         }
 
-        function graphFailureMarkup(opts) {
-            if (opts && opts.tooLarge) {
-                return '<p class="prks-inline-message" role="status">' + esc(T('graph.failure.tooLarge')) + '</p>';
-            }
-            if (opts && opts.offlineUnavailable) {
-                return (
-                    '<div class="prks-inline-message" data-prks-role="offline-unavailable" role="status">' +
-                    '<p>' +
-                    esc(T(includePeople ? 'graph.failure.variantOffline' : 'graph.failure.offline')) +
-                    '</p>' +
-                    '<p>' + esc(T('graph.failure.offlineHint')) + '</p></div>'
-                );
-            }
-            return '<p class="prks-inline-message" role="status">' + esc(T('graph.failure.load')) + '</p>';
+        /** Vue shows the failure in place of the graph. */
+        function publishGraphFailure(host, opts) {
+            const target = liveDom || host;
+            if (!target || !target.dispatchEvent || typeof CustomEvent !== 'function') return;
+            const offline = opts.offlineUnavailable;
+            target.dispatchEvent(new CustomEvent('prks-graph-failure', {
+                bubbles: true,
+                detail: {
+                    kind: opts.tooLarge ? 'too-large' : offline ? 'offline' : 'failed',
+                    message: T(opts.tooLarge
+                        ? 'graph.failure.tooLarge'
+                        : !offline ? 'graph.failure.load' : includePeople ? 'graph.failure.variantOffline' : 'graph.failure.offline'),
+                },
+            }));
         }
 
         function usesAdoptedShell(host) {
@@ -1744,6 +1744,7 @@
                         changes: NODE_FILTER_KEYS.concat(EDGE_FILTER_KEYS).filter(function (key) {
                             return !!filters[key] !== !!routeFilters[key];
                         }).length,
+                        total: snapshot && Array.isArray(snapshot.nodes) ? snapshot.nodes.length : 0,
                         nodes: visible.nodes,
                         edges: visible.edges.map(function (edge) {
                             return { id: edge.id, source: edge.source, target: edge.target, label: canvasLabelForEdge(edge) };
@@ -1751,11 +1752,9 @@
                     },
                 }));
             }
-            const empty = queryRole('graph-empty');
             const summary = queryRole('graph-summary');
-            if (!empty || !summary) return;
+            if (!summary) return;
             const ready = visible && snapshot && Array.isArray(snapshot.nodes);
-            empty.hidden = !ready || snapshot.nodes.length > 0;
             const showSummary = ready && snapshot.nodes.length > 0 && visible.nodes.length <= 5;
             summary.hidden = !showSummary;
             if (!showSummary) summary.textContent = '';
@@ -1772,7 +1771,8 @@
             const failed = htmlOpts && (htmlOpts.tooLarge || htmlOpts.offlineUnavailable || htmlOpts.loadError);
             if (failed) {
                 updateGraphSummary(null);
-                body.innerHTML = graphFailureMarkup(htmlOpts);
+                body.innerHTML = '';
+                publishGraphFailure(host, htmlOpts);
                 return true;
             }
             if (!queryGraphRole(host, 'graph-canvas') && !(liveDom && queryGraphRole(liveDom, 'graph-canvas'))) {

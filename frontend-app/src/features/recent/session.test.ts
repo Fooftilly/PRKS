@@ -85,6 +85,23 @@ describe('Recent route bridge', () => {
     expect(calls).toEqual([])
   })
 
+  it('tells an empty library from one where no file was opened', async () => {
+    window.prksResolveOfflineRecentlyAdded = (rows) => rows as unknown[]
+    try {
+      for (const [files, library] of [[[], true], [[{ id: 'W1' }], false]] as const) {
+        window.prksOfflineRecentlyAddedFetch = async () => files as never
+        const el = host()
+        presentRecent({ owner: owner(), host: el, rows: [], generation: 1 })
+        await new Promise((resolve) => setTimeout(resolve))
+        expect(!!el.querySelector('[data-prks-empty-library]')).toBe(library)
+        expect(!!el.querySelector('.recent-empty')).toBe(!library)
+      }
+    } finally {
+      delete window.prksOfflineRecentlyAddedFetch
+      delete window.prksResolveOfflineRecentlyAdded
+    }
+  })
+
   it('paints the empty collection and ignores a stale generation', async () => {
     const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)

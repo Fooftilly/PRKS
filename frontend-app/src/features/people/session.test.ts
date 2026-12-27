@@ -131,7 +131,7 @@ describe('People route surface', () => {
       generation: 5,
     })
     expect(mainHost.querySelector('[data-prks-role="offline-unavailable"]')?.textContent).toContain(
-      'This list has not been cached on this device.',
+      'We will load People as soon as the connection is back.',
     )
     expect(mainHost.textContent).toContain('People not available offline')
     expect(mainHost.textContent).not.toContain('Ada Lovelace')

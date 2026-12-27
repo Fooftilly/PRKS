@@ -140,11 +140,10 @@ describe.each(RECORDS)('the $index pages', ({ record, index, retain, label, row,
     answers.set(`/api/${index}`, [row('R1', 'Old')])
     const { host } = await render(ctx, `#/${index}`)
     host.innerHTML = `<div data-prks-${index}-index-view></div>`
-    dismissRoute.mockClear()
     answers.set(`/api/${index}`, 500)
     await render(ctx, `#/${index}`)
-    expect(dismissRoute).toHaveBeenCalledWith(ctx)
-    expect(ctx.root.querySelector('#prks-route-retry')).not.toBeNull()
+    expect(presented.at(-1)).toMatchObject({ feature: 'page-state', state: { kind: 'failed', reason: expect.stringContaining('500') } })
+    expect(ctx.root.querySelector(`[data-prks-${index}-index-view]`)).toBeNull()
   })
 })
 
@@ -258,9 +257,8 @@ describe('the Types pages', () => {
     setReachable(false)
     for (const hash of ['#/types', '#/types/book']) {
       await page.prksRenderTabRoute(ctx, hash, { leaveApproved: true })
-      expect(presented).toEqual([])
+      expect(presented.splice(0)).toMatchObject([{ feature: 'page-state', state: { kind: 'offline', reason: 'Types not available offline' } }])
       expect(document.title).toContain('Types not available offline')
-      expect(ctx.root.querySelector('[data-prks-role="offline-unavailable"]')).not.toBeNull()
     }
     setReachable(true)
     read()
@@ -336,6 +334,6 @@ it('the Publishers page needs a connection', async () => {
   await render(ctx, '#/types')
   presented.length = 0
   await render(ctx, '#/publishers')
-  expect(presented).toEqual([])
+  expect(presented).toMatchObject([{ feature: 'page-state', state: { kind: 'offline', page: 'Publishers' } }])
   expect(document.title).toContain('Publishers require a connection')
 })

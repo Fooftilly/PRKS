@@ -400,7 +400,7 @@ describe('Saved Views index route', () => {
     const main = host()
     presentSavedViewsIndex({ owner: indexOwner('main', 2), host: main, generation: 2 })
     await flush()
-    expect(main.querySelector('[data-saved-views-load-error]')?.textContent).toContain('Could not load Saved Views.')
+    expect(main.querySelector('[data-saved-views-load-error]')?.textContent).toContain('Could not load Saved Views')
     expect(main.querySelector('.saved-views-page__empty')).toBeNull()
     main.querySelector<HTMLButtonElement>('[data-saved-views-load-error] button')?.click()
     await flush()
@@ -646,14 +646,12 @@ describe('Saved View detail route', () => {
     presentSavedViewDetail({ owner: main, host: mainHost, availability: 'not-found', viewId: 'gone', generation: 3 })
     presentSavedViewDetail({ owner: other, host: otherHost, availability: 'ready', view: VIEW, rows: [{ id: 'w2' }], generation: 1 })
     presentSavedViewDetail({ owner: failed, host: failedHost, availability: 'error', viewId: 'SV 1', generation: 1 })
-    expect(mainHost.querySelector('.prks-page-title')?.textContent).toBe('Saved View not found.')
+    expect(mainHost.querySelector('[data-prks-page-state="missing"]')?.textContent).toContain('Saved View not found')
     expect(mainHost.querySelector('a[href="#/views"]')).not.toBeNull()
-    expect(failedHost.querySelector('[data-prks-saved-view-load-error] .prks-page-title')?.textContent).toBe(
-      'Could not load Saved View.',
-    )
+    expect(failedHost.querySelector('[data-prks-saved-view-load-error]')?.textContent).toContain('Could not load Saved View')
     expect(failedHost.querySelector('[data-prks-saved-view-not-found]')).toBeNull()
     const retry = failedHost.querySelector<HTMLButtonElement>('[data-prks-saved-view-load-error] button')!
-    expect(mainHost.querySelector('[data-prks-saved-view-not-found] button')).toBeNull()
+    expect(mainHost.querySelector('[data-prks-saved-view-not-found] .prks-btn[id]')).toBeNull()
     retry.click()
     expect(window.prksNavigate).toHaveBeenCalledWith('#/views/SV%201', { tabId: 'third', replace: true })
     await Promise.resolve()

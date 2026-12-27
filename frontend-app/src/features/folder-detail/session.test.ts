@@ -590,7 +590,7 @@ describe('Folder detail route bridge', () => {
       folderId: 'missing',
       generation: 1,
     })
-    expect(el.querySelector('.prks-inline-message--error')?.textContent).toBe('Folder not found.')
+    expect(el.querySelector('[data-prks-page-state="missing"]')?.textContent).toContain('Folder not found')
     expect(el.querySelector('[data-prks-role="folder-detail"]')).toBeNull()
     expect(readRouteSurface(pane)?.canonicalHash).toBe('#/folders/missing')
   })

@@ -25,7 +25,7 @@ Only the checks below run as tests. Anything not listed here has not been verifi
 
 **Assistive technology.** PRKS has **not** been tested with any screen reader (for example NVDA, JAWS, VoiceOver, Orca or TalkBack), screen magnifier, voice control or switch access. Reports from people who use them are especially welcome.
 
-**Reduced motion.** The interface honors the `prefers-reduced-motion: reduce` setting by removing transitions. This is implemented in CSS but has no dedicated test.
+**Reduced motion.** The interface honors the `prefers-reduced-motion: reduce` setting by removing transitions and by showing pictures without movement. **Settings → General → Animations** overrides it for one browser, and a moving picture has a "Stop animations" button. `tests/e2e/test_page_states.py` covers the pictures.
 
 **Themes and layout.** Settings offers System, Light and Dark themes and a **Force mobile layout** option (drawer navigation and an overlay details panel). Neither a high-contrast theme nor support for forced colors (Windows High Contrast) exists yet. Browser zoom and 320 px reflow have not been tested.
 

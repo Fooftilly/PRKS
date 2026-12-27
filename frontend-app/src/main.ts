@@ -38,6 +38,7 @@ import { registerWorkPdfAnnotationPopupBridge } from './features/work/pdf-annota
 import { registerPassageTitleLeave } from './features/passages/leave'
 import { registerWorkPdfAnnotationDrawerBridge } from './features/work/pdf-annotation-drawer'
 import { registerCitationsBridge } from './features/citations/session'
+import { registerPageStatePresenter } from './route-surface/page-state'
 import { registerPageLabelsBridge } from './features/page-labels/session'
 import { mountPrksSetup, PRKS_SETUP_ROOT_ID } from './features/setup/mount'
 
@@ -91,3 +92,4 @@ registerPassageTitleLeave(window)
 registerWorkPdfAnnotationDrawerBridge(window)
 registerCitationsBridge(window)
 registerPageLabelsBridge(window)
+registerPageStatePresenter(window)

@@ -75,7 +75,6 @@ describe('Folder Library route lifecycle hardening', () => {
 
   const baseIntents = {
     createFolder: () => {},
-    openWorkModal: () => {},
     navigateFolder: () => {},
     switchTab: () => {},
     readTreeChrome: () => ({ expandedIds: [], libraryQuery: null }),

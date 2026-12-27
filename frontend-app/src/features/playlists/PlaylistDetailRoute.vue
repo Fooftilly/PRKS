@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { t, type LiveText } from '../../i18n'
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, onUpdated, ref, shallowRef, useId, watch } from 'vue'
+import PrksPageState from '../../components/PrksPageState.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksEditStatus from '../../components/PrksEditStatus.vue'
 import type { EditStatus } from '../../components/edit-status'
@@ -11,7 +12,6 @@ import { nameFilterKey } from '../name-filter'
 import PrksField from '../../components/PrksField.vue'
 import PrksIconButton from '../../components/PrksIconButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
-import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { playlistTitleText, playlistVideoSubtitle, workTitleText } from './format'
 import { playlistIntentsKey, type PlaylistSaveResult, type PlaylistVideoChoice } from './intents'
 import { usePlaylistPendingAction } from './pending-action'
@@ -627,19 +627,14 @@ function onAddFocusOut(event: FocusEvent): void {
 
 <template>
   <div ref="rootEl" data-prks-playlist-detail-view v-on="filterFocus.section">
-    <template v-if="unavailable">
-      <div class="prks-page-header page-header">
-        <h1 class="prks-page-title">{{ t('playlists.detail.unavailable') }}</h1>
-      </div>
-      <PrksInlineMessage data-prks-role="offline-unavailable">
-        {{ t('common.offline.itemUnavailable') }}
-      </PrksInlineMessage>
-    </template>
-    <template v-else-if="notFound || !playlist">
-      <div class="prks-page-header page-header">
-        <h1 class="prks-page-title">{{ t('playlists.detail.notFound') }}</h1>
-      </div>
-    </template>
+    <PrksPageState v-if="unavailable" kind="unsaved" :reason="t('playlists.detail.unavailable')" />
+    <PrksPageState
+      v-else-if="notFound || !playlist"
+      kind="missing"
+      :reason="t('playlists.detail.notFound')"
+      record="playlist"
+      :list="{ label: t('routes.playlists.title'), href: '#/playlists' }"
+    />
     <div
       v-else
       class="prks-playlist-detail"

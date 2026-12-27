@@ -173,6 +173,7 @@ DEFAULT_E2E_MODULES = (
     "tests.e2e.test_person_create_offline",
     "tests.e2e.test_person_edit_offline",
     "tests.e2e.test_modal_lifecycle",
+    "tests.e2e.test_page_states",
     "tests.e2e.test_wait_for_async",
     # PG-C1 flows: restore through Settings, the Processing upload queue, the
     # Research-ACK fence.

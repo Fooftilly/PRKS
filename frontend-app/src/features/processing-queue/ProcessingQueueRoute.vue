@@ -4,6 +4,8 @@ import ProcessingActivity from './ProcessingActivity.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
+import PrksPictureState from '../../components/PrksPictureState.vue'
+import { useLibraryEmpty } from '../../components/use-library-empty'
 import type { ProcessingItem } from '../../api/processing-items'
 import type { ProcessingQueue, ProcessingQueueOption } from './queue'
 import type { MergeOpener } from '../work-merge/model'
@@ -133,6 +135,11 @@ let mounted = true
 onBeforeUnmount(() => { mounted = false })
 
 const activity = ref<InstanceType<typeof ProcessingActivity> | null>(null)
+
+const emptyQueue = computed(() => state.loaded && !state.items.length)
+const libraryEmpty = useLibraryEmpty(() => emptyQueue.value && !state.imported.length)
+const allDone = computed(() => emptyQueue.value && !state.loadError() && !state.uploading && !activity.value?.attention &&
+  (state.imported.length > 0 || libraryEmpty.value !== null))
 
 /** An import removes the focused control. Focus goes to the new Work's link, unless the person went on. */
 async function followImport(run: () => Promise<void>): Promise<void> {
@@ -309,7 +316,14 @@ onMounted(() => {
         </div>
       </nav>
       <div class="list-view" data-processing-list>
-        <p v-if="state.loaded && !state.items.length" class="meta-row" data-processing-empty>{{ t('processing.queue.empty') }}</p>
+        <PrksPictureState
+          v-if="allDone"
+          picture="tray"
+          :heading="t(libraryEmpty ? 'processing.queue.nothingYet' : 'processing.queue.allDone')"
+          :message="t(libraryEmpty ? 'processing.queue.nothingText' : 'processing.queue.doneText')"
+          data-processing-empty
+        />
+        <p v-else-if="emptyQueue && !state.loadError()" class="meta-row" data-processing-empty>{{ t('processing.queue.empty') }}</p>
         <ProcessingQueueCard
           ref="cards"
           v-for="item in state.items"

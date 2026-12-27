@@ -71,7 +71,6 @@
   "detail": {
     "kicker": "Research Project",
     "notFound": "Research Project not found.",
-    "back": "Back to Research Projects",
     "loading": "Loading Research Project…",
     "unavailable": "Research Project not available offline",
     "loadError": "Could not load this Research Project.",

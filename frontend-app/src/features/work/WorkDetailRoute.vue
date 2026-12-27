@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
+import PrksPageState from '../../components/PrksPageState.vue'
 import WorkMainSurface from './WorkMainSurface.vue'
 import type { WorkMainSurfaceModel } from './main-surface'
 
@@ -10,10 +11,12 @@ defineProps<{
 </script>
 
 <template>
-  <p
+  <PrksPageState
     v-if="availability !== 'ready' || !surface"
-    class="prks-inline-message prks-inline-message--error"
-  >{{ t('work.surface.notFound') }}</p>
+    kind="missing"
+    :reason="t('work.surface.notFound')"
+    record="file"
+  />
   <WorkMainSurface
     v-else
     :show-header="surface.showHeader"

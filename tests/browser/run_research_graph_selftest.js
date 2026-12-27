@@ -633,7 +633,6 @@ function makeGraphHost() {
                 return findResults;
             }
             if (sel === '#prks-graph-inspector') return inspector;
-            if (sel === '[data-prks-role="graph-empty"]') return empty;
             if (sel === '[data-prks-role="graph-summary"]') return summary;
             if (sel === '[data-prks-role="graph-status"]') return status;
             if (sel === '#prks-graph-canvas' || sel === '[data-prks-role="graph-canvas"]') return canvas;
@@ -749,7 +748,7 @@ function makeCtx(tabId) {
     ]) {
         const host = makeGraphHost();
         await g.renderResearchGraph(host, { loadSnapshot: async () => ({ snapshot: { nodes, edges: [] } }) });
-        assertEq(rows, name + ' guidance', host.querySelector('[data-prks-role="graph-empty"]').hidden, !empty);
+        assertEq(rows, name + ' guidance', host._connections().total === 0, empty);
         const message = host.querySelector('[data-prks-role="graph-summary"]');
         assertEq(rows, name + ' summary', message.textContent, summary);
         assertEq(rows, name + ' summary visibility', message.hidden, !summary);
@@ -773,7 +772,7 @@ function makeCtx(tabId) {
     assertEq(rows, 'filtering all nodes updates summary', filterSummary.textContent, 'No records match the current graph filters.');
     assertEq(rows, 'a filter turned off counts as a change', filterHost._connections().changes, 1);
     assertEq(rows, 'filtered-empty summary is visible', filterSummary.hidden, false);
-    assertEq(rows, 'filtered-empty hides first-concept guidance', filterHost.querySelector('[data-prks-role="graph-empty"]').hidden, true);
+    assertEq(rows, 'filtered-empty hides first-concept guidance', filterHost._connections().total, 2);
     conceptsFilter.checked = true;
     conceptsFilter._on.change();
     assertEq(rows, 'restoring concepts restores counts', filterSummary.textContent, 'Visible records: 2. Relationships: 1.');

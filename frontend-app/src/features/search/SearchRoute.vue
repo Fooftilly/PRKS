@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, ref, shallowRef, watch, type Ref } from 
 import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
+import PrksPictureState from '../../components/PrksPictureState.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksWorkSort from '../../components/PrksWorkSort.vue'
 import { NO_TEXT, t, type LiveText } from '../../i18n'
@@ -65,8 +66,7 @@ const clearQueryLabel = computed(() => t('search.removeFilter', {
   field: request.value.any ? t('search.allLabel') : t('search.keywordsLabel'),
   value: request.value.q,
 }))
-const canBroaden = computed(() => showForm.value && !request.value.any && !!request.value.q &&
-  !failed.value && !scopeTotal.value && !busy.value && !changed.value)
+const canSearchAll = computed(() => !request.value.any && !!request.value.q)
 
 const { status: sourceStatus, view: sourceView, reload: reloadSource } = useSourceView(() => props.projection.source)
 const updateError = shallowRef<LiveText>(NO_TEXT)
@@ -100,7 +100,7 @@ function retry(): void {
 }
 
 function broaden(): void {
-  if (canBroaden.value) props.intents.run({ any: true, q: request.value.q, author: '', publisher: '' })
+  props.intents.run({ any: true, q: request.value.q, author: '', publisher: '' })
 }
 
 function removeCriterion(field?: 'q' | 'author' | 'publisher'): void {
@@ -345,17 +345,19 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
       sort-list="search"
       :retrying="busy || actionBusy('retry')"
       @retry="retry"
-    />
-    <PrksButton
-      v-if="canBroaden"
-      class="search-broaden"
-      icon="layers"
-      data-search-broaden
-      :title="t('search.tryAll', { q: request.q })"
-      @click="broaden"
     >
-      <span>{{ t('search.tryAll', { q: request.q }) }}</span>
-    </PrksButton>
+      <template v-if="showForm" #empty>
+        <PrksPictureState
+          picture="shelf-search"
+          :heading="t('search.noMatch.heading', { query: request.q || request.author || request.publisher })"
+          :message="t(canSearchAll ? 'search.noMatch.message' : 'search.noMatch.messageAll')"
+          data-search-empty
+        >
+          <PrksButton v-if="canSearchAll" variant="primary" :disabled="busy || changed" data-search-broaden @click="broaden">{{ t('search.noMatch.all') }}</PrksButton>
+          <PrksButton :disabled="busy" @click="intents.clear()">{{ t('common.clearSearch') }}</PrksButton>
+        </PrksPictureState>
+      </template>
+    </SearchResultsCollection>
   </div>
 </template>
 
@@ -421,23 +423,10 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
 [data-prks-search-view] :deep([data-prks-search-results] > .prks-inline-message) {
   grid-column: 1 / -1;
 }
-.search-broaden {
-  margin-top: var(--space-sm);
-  max-width: 100%;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.search-broaden > span {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
 @media (max-width: 900px), (any-pointer: coarse) {
   .search-source > :is(a, .prks-btn) { display: inline-flex; align-items: center; min-height: 44px; }
   .search-heading > .prks-btn:has(svg),
-  .search-criteria .prks-btn,
-  .search-broaden { min-height: 44px; min-width: 44px; }
+  .search-criteria .prks-btn { min-height: 44px; min-width: 44px; }
   .search-advanced .tag-add-shell__input { font-size: max(1rem, 16px); }
 }
 </style>

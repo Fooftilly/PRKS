@@ -1102,7 +1102,7 @@ class OfflineFoundationTests(unittest.TestCase):
         page.evaluate("id => { void window.prksNavigate('#/works/' + id); }", work_b)
         page.wait_for_selector('[data-prks-role="offline-unavailable"]')
         self.assertIn(
-            "This item is not available offline.",
+            "This page was not opened on this device before",
             page.locator('[data-prks-role="offline-unavailable"]').inner_text(),
         )
         self.assertNotIn(WORK_B_TITLE, page.locator("#page-content").inner_text())
@@ -1115,8 +1115,7 @@ class OfflineFoundationTests(unittest.TestCase):
         ):
             with self.subTest(route=route):
                 page.evaluate("hash => { void window.prksNavigate(hash); }", route)
-                page.locator("#page-content .prks-page-title", has_text=heading).wait_for()
-                page.locator('#page-content [data-prks-role="offline-unavailable"]').wait_for()
+                page.locator('#page-content [data-prks-role="offline-unavailable"]', has_text=heading).wait_for()
 
     def test_previously_opened_pdf_reopens_offline(self):
         """Scenario 3: a fully opened PDF is cached whole-file; offline, reopening

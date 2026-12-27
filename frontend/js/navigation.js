@@ -584,7 +584,8 @@
                 // On a touch screen the focus would open the keyboard over the results.
                 const touch = root.matchMedia && root.matchMedia('(pointer: coarse)').matches;
                 if (control && ctx.root.contains(control) && !touch) control.focus({ preventScroll: true });
-                return;
+                // The Retry button leaves with the page state that it replaced.
+                if (control || arrival.control !== 'prks-route-retry' && arrival.control !== 'prks-route-wait-retry') return;
             }
             const link = arrival.back ? prksArrivalLink(ctx.root, arrival.from, arrival.opened) : null;
             if (link) {
@@ -1015,33 +1016,6 @@
         root.location.hash = target;
     }
 
-    function prksRenderRouteError(contentDiv, ctx, failedHash, generation) {
-        if (!contentDiv) return;
-        contentDiv.innerHTML =
-            '<div class="prks-page-header page-header"><h1 class="prks-page-title">' +
-            prksEscapeNavText(T('routes.unknown.loadFailedTitle')) + '</h1></div>' +
-            '<p class="prks-inline-message">' + prksEscapeNavText(T('routes.unknown.loadFailed')) + '</p>' +
-            '<p><button type="button" class="prks-btn prks-btn--primary" id="prks-route-retry">' +
-            prksEscapeNavText(T('common.action.retry')) + '</button></p>';
-        contentDiv.removeAttribute('aria-busy');
-        const btn = contentDiv.querySelector('#prks-route-retry');
-        if (btn) {
-            btn.onclick = function () {
-                if (
-                    ctx &&
-                    typeof ctx.isCurrent === 'function' &&
-                    typeof generation === 'number' &&
-                    !ctx.isCurrent(generation)
-                ) {
-                    return;
-                }
-                const retryHash = failedHash || (ctx && ctx.route && (ctx.route.canonicalHash || ctx.route.hash));
-                if (!retryHash) return;
-                prksNavigate(retryHash, { replace: true, tabId: ctx && ctx.tabId });
-            };
-        }
-    }
-
     function prksFinishRouteRender(ctx, route, generation, contentDiv, options) {
         if (!ctx || typeof ctx.isCurrent !== 'function') return false;
         if (!ctx.isCurrent(generation)) return false;
@@ -1135,7 +1109,6 @@
         prksPublishRouteSidebar: prksPublishRouteSidebar,
         prksIsRouteGenCurrent: prksIsRouteGenCurrent,
         prksFinishRouteRender: prksFinishRouteRender,
-        prksRenderRouteError: prksRenderRouteError,
         prksSidebarHrefForRoute: prksSidebarHrefForRoute,
         prksIsRecognizedRoute: prksIsRecognizedRoute,
         prksValidateOriginRecord: prksValidateOriginRecord,

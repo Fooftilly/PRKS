@@ -236,7 +236,7 @@ class ConceptsRouteSurfaceTests(unittest.TestCase):
         page.wait_for_function(
             """() => {
                 const tile = document.querySelector('.prks-tile--main');
-                const title = tile && tile.querySelector('.prks-page-title');
+                const title = tile && tile.querySelector('[data-prks-page-state]');
                 return !!(title && /Concept not found/i.test(title.textContent || ''));
             }""",
             timeout=15000,
@@ -267,7 +267,7 @@ class ConceptsRouteSurfaceTests(unittest.TestCase):
         page.wait_for_function(
             """() => {
                 const tile = document.querySelector('.prks-tile--main');
-                const title = tile && tile.querySelector('.prks-page-title');
+                const title = tile && tile.querySelector('[data-prks-page-state]');
                 return !!(title && /not available offline/i.test(title.textContent || ''));
             }""",
             timeout=20000,

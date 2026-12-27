@@ -7,7 +7,7 @@ import { t } from '../../i18n'
 import type { LinkTargetType, ProjectReference } from '../../api/projects'
 import { prksQueryClient } from '../../query/client'
 import { prksQueryKeys } from '../../query/keys'
-import { useConnected } from './connected'
+import { useConnected } from '../../components/use-connected'
 import {
   effectiveProjectReferences,
   projectOperations,

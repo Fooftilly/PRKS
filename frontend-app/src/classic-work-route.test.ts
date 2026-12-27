@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { finishFolderCreate } from './features/create-forms/folder-effects'
 import {
-  answers, type ClassicContext, closeClassicPage, loadClassicPage, openClassicPage, page, requests, setReachable,
+  answers, presented, type ClassicContext, closeClassicPage, loadClassicPage, openClassicPage, page, requests, setReachable,
 } from './test-support/classic-page'
 
 interface Shown {
@@ -32,7 +32,7 @@ const serve = (title: string, more: object = {}) => answers.set(`/api/works/${id
 const open = (options: object = {}) => page.prksRenderTabRoute(ctx, `#/works/${id}`, { leaveApproved: true, ...options })
 const shown = () => (ctx.getResource as (kind: string) => Shown)('workRouteProjection')
 const banner = () => ctx.root.querySelector('[data-prks-role="offline-provenance-banner"]')
-const unavailable = () => ctx.root.querySelector('[data-prks-role="offline-unavailable"]')
+const unavailable = () => presented.find(({ feature, state }) => feature === 'page-state' && (state as { kind: string }).kind === 'unsaved')
 
 beforeAll(async () => {
   await loadClassicPage()
@@ -98,7 +98,7 @@ describe('the page of a file', () => {
     await open()
     expect(shown()).toMatchObject({ availability: 'unavailable', work: null })
     expect(document.title).toContain('File not available offline')
-    expect(unavailable()).not.toBeNull()
+    expect(unavailable()).toBeDefined()
     expect(mount).not.toHaveBeenCalled()
   })
 
@@ -123,7 +123,7 @@ describe('the page of a file', () => {
     await open()
     expect(shown()).toMatchObject({ availability: 'unavailable', lifecycle: 'pending-delete', work: null })
     expect(ctx.getEntity('work')).toBeNull()
-    expect(unavailable()).not.toBeNull()
+    expect(unavailable()).toBeDefined()
     expect(mount).not.toHaveBeenCalled()
     expect(requests).not.toContain(`/api/works/${id}`)
   })
@@ -214,7 +214,7 @@ describe('a file with a copy on this device', () => {
     })
     finish(operations)
     await vi.waitFor(() => expect(shown()).toMatchObject({ availability: 'unavailable', lifecycle: 'pending-delete' }))
-    expect(unavailable()).not.toBeNull()
+    expect(unavailable()).toBeDefined()
   })
 
   it('leaves the page that the user opened before the queue was read alone', async () => {

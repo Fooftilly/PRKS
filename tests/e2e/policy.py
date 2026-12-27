@@ -171,6 +171,7 @@ FEATURES = {
             "tests.e2e.test_app.RequestCoordinatorTests",
             "tests.e2e.test_app.MarkdownFixtureTests",
             "tests.e2e.test_app.DesignSystemGalleryTests",
+            "tests.e2e.test_page_states",
         ),
     },
     "tabs": {

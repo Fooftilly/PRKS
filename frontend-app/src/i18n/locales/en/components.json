@@ -76,5 +76,13 @@
   "sameName": {
     "open": "Open existing",
     "another": "Create another"
+  },
+  "pictureState": {
+    "stop": "Stop animations"
+  },
+  "emptyLibrary": {
+    "heading": "Your library is empty",
+    "message": "Add your first PDF. You can sort it into folders later.",
+    "import": "Import {{bib}} or {{ris}}"
   }
 }

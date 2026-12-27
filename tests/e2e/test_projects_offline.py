@@ -127,13 +127,13 @@ class ProjectsOfflineTests(unittest.TestCase):
             ("projects/unknown", "Research Project not available offline"),
         ):
             page.evaluate("hash => prksNavigate(hash)", f"#/{route}")
-            main.get_by_role("heading", name=title).wait_for()
+            main.locator("[data-prks-page-state]", has_text=title).wait_for()
             self.assertNotIn("Could not load", main.inner_text())
             self.assertNotIn("yet", main.inner_text())
             self.assertFalse(page.locator("#right-panel").is_visible())
 
         page.evaluate("() => prksNavigate('#/projects')")
-        main.locator("[data-prks-projects-unavailable]").wait_for()
+        main.locator("[data-prks-page-state='offline']").wait_for()
         self.reconnect(page, context)
         main.get_by_text("No Research Projects yet.").wait_for()
         self.offline(page, context)

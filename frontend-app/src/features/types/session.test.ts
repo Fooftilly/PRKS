@@ -95,7 +95,7 @@ describe('File types route bridge', () => {
     const pane = owner()
     const el = host()
     presentTypesIndex({ owner: pane, host: el, rows: [], generation: 2 })
-    expect(el.querySelector('.types-page__empty')?.textContent).toContain('No files in library yet')
+    expect(el.querySelector('[data-prks-empty-library] h2')?.textContent).toBe('Your library is empty')
     dismissRouteSurface(pane)
     presentTypesIndex({
       owner: pane,
