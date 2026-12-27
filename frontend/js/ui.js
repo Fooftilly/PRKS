@@ -1391,12 +1391,13 @@ async function prksPeopleForSameNameCheck() {
     return rows || (Array.isArray(window.allPersons) ? window.allPersons : []);
 }
 
-/** Persons with `name`, or `similar` ones too: the same words in another order or with other accents. */
+/** Persons with `name`; with `similar`, those with a name close to it too, nearest first, as the pickers have it. */
 async function prksPersonsSharingName(name, similar) {
     if (typeof prksOfflinePeopleFetch !== 'function') return [];
-    const same = similar ? (one) => window.prksNameDistance(one, name) <= 1 : (one) => window.prksSameSpelling(one, name);
-    const rows = await prksPeopleForSameNameCheck();
-    const matches = rows.filter((p) => p && [personDisplayName(p)].concat(prksParsePersonAliases(p)).some(same));
+    const namesOf = (p) => [personDisplayName(p)].concat(prksParsePersonAliases(p));
+    const rows = (await prksPeopleForSameNameCheck()).filter(Boolean);
+    if (similar) return window.prksSimilarNames(rows, name, namesOf);
+    const matches = rows.filter((p) => namesOf(p).some((one) => window.prksSameSpelling(one, name)));
     return window.prksSpelledFirst(matches, name, personDisplayName);
 }
 

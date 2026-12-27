@@ -96,7 +96,7 @@ async function run() {
     assert.strictEqual(confirms.length, 0);
     const opened = [];
     const askSimilar = (name) => global.prksConfirmCreateAnotherPerson(name, () => true, (id) => opened.push(id));
-    for (const name of ['Ana Colic', 'Čolić, Ana']) {
+    for (const name of ['Ana Colic', 'Čolić, Ana', 'Ana Čorić']) {
         answer = true;
         assert.strictEqual(await askSimilar(name), false, 'opening the Person creates none');
         const similar = confirms.pop();
@@ -111,7 +111,7 @@ async function run() {
     assert.strictEqual(await askSimilar('Ana Colic'), false);
     assert.deepStrictEqual(opened, []);
     confirms.length = 0;
-    assert.strictEqual(await askSimilar('Ana Čorić'), true, 'another letter is another name');
+    assert.strictEqual(await askSimilar('Ana Marić'), true, 'another name');
     assert.strictEqual(confirms.length, 0);
 
     /* Another open prompt is never displaced. */
