@@ -590,6 +590,12 @@ Both share surface, border, selection, hover, focus, and metadata hierarchy. Wor
 
 **List filters.** The Folder Library, People, Concepts, Positions, Arguments and Projects lists keep the filter text for the browser tab. Opening a row and going Back shows the same filtered rows. Clear removes the text for good.
 
+**Long file lists** draw the first 60 files and add 60 more when the end comes near. At the end stand “60 of 848 files” and the small **Show more files** button for the keyboard, which moves the focus to the first new file. The filter, the counts, Select all, a Shift range and the order work on all files of the list. Every file list uses `PrksWorkList`.
+
+**The place in a list.** Back and Forward return to the scroll position, the filter text and the file that was opened. Any other way to a file list starts at the top without a filter. Each tab and pane keeps its own places.
+
+**The folder list beside an open folder** starts with the open folder in the middle and its parents open. It moves only when that row is not in view, and never moves the page.
+
 **Search results** keep the result count with Cards, List, Save View and Select. The results of a tag, also in a Saved View, list the tagged Folders by path above the tagged files. On the Search page the count holds both. Cards, List and Select are for the files. On a narrow pane, give the heading its own line. Keep All fields and Advanced available as direct buttons. Switching modes preserves the draft until submission. Save View uses the displayed results. A tag search keeps its tag heading and has no free-text form. A search opened from a Saved View names that view above the heading, with a link, and keeps it while the criteria change. When the submitted criteria differ from the view, **Update view** saves them into it and shows the view; Save View then reads “Save as new view”. A view that changed elsewhere is not replaced without a second press: the message gives its new criteria.
 
 **Saved Views** use one link per row for the name and search summary. Show the full name and up to two lines of criteria. Edit exposes every filter. Place Edit and quiet Delete beside it. The detail header shows the saved criteria and the result count under the name and keeps Cards, List, Open as Search, Select, Edit and Delete together. In the editor, use labelled segments for All, Advanced and Tag with native radio navigation. Keep Author and Publisher side by side and allow Enter to save from text fields.

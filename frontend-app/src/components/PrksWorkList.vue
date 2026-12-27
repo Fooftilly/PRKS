@@ -38,12 +38,16 @@ watch(() => props.scope, () => { limit.value = STEP })
 
 const workOf = (row: Row): PrksWorkCardWork => props.workOf?.(row) ?? row
 
-watch(drawn, () => {
+watch([drawn, () => props.rows], ([cards, rows], [cardsBefore, rowsBefore]) => {
   const list = end.value?.parentElement
   if (!list) return
+  window.prksWorkSelectionDecorate?.()
+  // The collection prepares the cards of files that are new in its source (useWorkCardCollection).
+  const known = rows === rowsBefore ? null : new Set(rowsBefore.map(props.rowKey))
+  const before = new Set(cardsBefore.map(props.rowKey))
+  if (!cards.map(props.rowKey).some((key) => !before.has(key) && (!known || known.has(key)))) return
   window.prksRefreshIcons?.(list)
   if (!props.suppressThumbs) window.prksInitLazyWorkThumbs?.(list)
-  window.prksWorkSelectionDecorate?.()
 }, { flush: 'post' })
 
 async function drawMore(): Promise<void> {
@@ -90,7 +94,7 @@ onBeforeUnmount(() => {
   <template v-for="row in drawn" :key="rowKey(row)"><slot :row="row"></slot></template>
   <div ref="end" class="prks-work-list-end" :hidden="!more">
     <p class="prks-scope-line" role="status">{{ more ? progress : '' }}</p>
-    <PrksButton size="sm" @click="drawMore">{{ t('components.fileList.more') }}</PrksButton>
+    <PrksButton v-if="more" size="sm" @click="drawMore">{{ t('components.fileList.more') }}</PrksButton>
   </div>
 </template>
 

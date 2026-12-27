@@ -224,12 +224,38 @@ function onToggleFolder(folderId: string): void {
   rememberExpanded()
 }
 
+let openRowShown = ''
+/** Puts the row of the open folder in the middle of the list, once for each folder, unless it is in view. */
+function showOpenRow(): void {
+  const host = treeHost.value
+  const id = folder.value?.id ?? ''
+  // A narrow pane hides the list until it gets wider.
+  if (!host?.clientHeight || openRowShown === id) return
+  const row = host.querySelector('[aria-current="page"]')
+  if (!row) return
+  openRowShown = id
+  const list = host.getBoundingClientRect()
+  const at = row.getBoundingClientRect()
+  if (at.top >= list.top && at.bottom <= list.bottom) return
+  host.scrollTop += at.top - list.top - (list.height - at.height) / 2
+}
+watch(() => [hierarchyStatus.value, folder.value?.id, hierarchyRows.value], showOpenRow, { flush: 'post' })
+
+let treeSize: ResizeObserver | null = null
+watch(treeHost, (host) => {
+  treeSize?.disconnect()
+  if (!host || !('ResizeObserver' in window)) return
+  treeSize = new ResizeObserver(showOpenRow)
+  treeSize.observe(host)
+}, { flush: 'post' })
+
 onMounted(() => {
   paintMode()
   commitSurface()
 })
 
 onUnmounted(() => {
+  treeSize?.disconnect()
   treeApplyAlive = false
   clearTreeApply(boundTreeHost)
 })

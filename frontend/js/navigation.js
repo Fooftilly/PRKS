@@ -440,12 +440,15 @@
     function prksNoteRouteArrival(ctx, prevRoute, route, options) {
         ctx.routeArrival = null;
         const opts = options || {};
-        if (!prevRoute || opts.internalRefresh || opts.workspaceSwitch) return;
-        const from = prksRoutePage(prevRoute);
+        if (opts.internalRefresh || opts.workspaceSwitch) return;
         const back = !!opts.fromPopstate || ctx.backLinkTarget === route.canonicalHash;
         ctx.backLinkTarget = null;
         // Only going back returns to the place in a list. Another way to it starts at the top.
-        if (!back && prevRoute.canonicalHash !== route.canonicalHash) ctx.navigation.routeStates.delete(route.canonicalHash);
+        if (!back && (!prevRoute || prevRoute.canonicalHash !== route.canonicalHash)) {
+            ctx.navigation.routeStates.delete(route.canonicalHash);
+        }
+        if (!prevRoute) return;
+        const from = prksRoutePage(prevRoute);
         const focused = document.activeElement;
         const samePage = from === prksRoutePage(route);
         if (!ctx.openedLinks) ctx.openedLinks = new Map();
@@ -486,7 +489,7 @@
      * or filter gives the focus back to the control that did it. The focus stays
      * where it is when the user or the page itself moved it in the meantime.
      */
-    function prksFocusRouteArrival(ctx, route, generation) {
+    function prksFocusRouteArrival(ctx, generation, scrolled) {
         const arrival = ctx.routeArrival;
         ctx.routeArrival = null;
         if (!arrival || !ctx.root || typeof root.requestAnimationFrame !== 'function') return;
@@ -506,7 +509,7 @@
             const link = arrival.back ? prksArrivalLink(ctx.root, arrival.from, arrival.opened) : null;
             if (link) {
                 link.focus({ preventScroll: true });
-                link.scrollIntoView({ block: 'nearest' });
+                if (!scrolled) link.scrollIntoView({ block: 'nearest' });
                 return;
             }
             const heading = ctx.root.querySelector('h1');
@@ -956,7 +959,7 @@
 
         const restored = prksRestoreRouteState(ctx, route, generation);
         prksMountContextualBack(ctx, route, generation, contentDiv);
-        prksFocusRouteArrival(ctx, route, generation);
+        prksFocusRouteArrival(ctx, generation, !!restored);
 
         const cd = contentDiv || (ctx && ctx.root ? ctx.root : null);
         const resolvedTitle = prksResolvedRouteTitle(route, opts);

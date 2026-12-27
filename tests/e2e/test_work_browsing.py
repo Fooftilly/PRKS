@@ -419,6 +419,130 @@ if __name__ == "__main__":
     unittest.main()
 
 
+LONG_LIST = 804
+
+
+def seed_large_library(storage_root: str) -> dict:
+    """One folder with a long file list, after many folders of its level, and a folder inside it."""
+    from backend.domain.organization import folder_commands
+    from tests import works_fixtures
+
+    db = open_library(StorageConfig.for_testing(storage_root))
+    ctx = current_context()
+    for number in range(40):
+        folder_commands.create(db.database, ctx, f"Folder {number}")
+    folder = folder_commands.create(db.database, ctx, "Zeta")
+    inner = folder_commands.create(db.database, ctx, "Zeta inside", "", folder)
+    for number in range(1, LONG_LIST + 1):
+        title = f"Study {number}" + (" of memory" if number % 100 == 0 else "")
+        work = works_fixtures.add_work(db.database, ctx, db.storage, title, status="Not Started", doc_type="article")
+        folder_commands.file_work(db.database, ctx, folder, work)
+    return {"folder": folder, "inner": inner}
+
+
+class LongListTests(unittest.TestCase):
+    """A long list draws its first files, works on all of them, and keeps its place when the user goes back."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.server = AppServer(seed_fn=seed_large_library)
+        cls.addClassCleanup(cls.server.stop_later)
+        cls.server.start()
+
+    def start(self, route):
+        page, context, collector = open_app_page(_BROWSER, self.server.origin)
+        self.addCleanup(context.close)
+        self.addCleanup(lambda: self.assertEqual(collector.pageerrors, []))
+        self.main = page.locator(".prks-tile--main")
+        self.cards = self.main.locator(".project-card--work-card")
+        self.go(page, route)
+        self.cards.first.wait_for(timeout=15000)
+        return page
+
+    def go(self, page, route):
+        page.evaluate("route => { prksNavigate(route); }", route)
+
+    def test_all_files_work_when_only_the_first_are_drawn(self):
+        from playwright.sync_api import expect
+
+        page = self.start("#/progress?status=Not%20Started")
+        expect(self.cards).to_have_count(60)
+        end = self.main.locator(".prks-work-list-end")
+        expect(end.get_by_role("status")).to_have_text(f"60 of {LONG_LIST} files")
+
+        more = end.get_by_role("button", name="Show more files")
+        more.scroll_into_view_if_needed()
+        expect(self.cards.nth(100)).to_be_attached()
+        drawn = self.cards.count()
+        more.press("Enter")
+        expect(self.cards.nth(drawn).locator(".work-card__link")).to_be_focused()
+
+        search = self.main.get_by_role("searchbox")
+        search.fill("memory")
+        expect(self.cards).to_have_count(LONG_LIST // 100)
+        expect(self.main.locator(".prks-work-list-end")).to_be_hidden()
+        search.fill("")
+        page.get_by_role("button", name="Select", exact=True).click()
+        page.get_by_role("button", name="Select all", exact=False).click()
+        expect(page.locator("#prks-bulk-toolbar [role='status']")).to_have_text(f"{LONG_LIST} selected")
+
+    def test_back_returns_to_the_same_file_and_search_text(self):
+        from playwright.sync_api import expect
+
+        page = self.start("#/progress?status=Not%20Started")
+        for _ in range(3):
+            self.main.locator(".prks-work-list-end").scroll_into_view_if_needed()
+            drawn = self.cards.count()
+            expect(self.cards.nth(drawn)).to_be_attached()
+        card = self.cards.nth(150).locator(".work-card__link")
+        card.scroll_into_view_if_needed()
+        address, before = card.get_attribute("href"), card.bounding_box()
+        card.click()
+        expect(self.main.get_by_role("heading", level=1)).to_have_text("Study 151")
+        page.go_back()
+        back = self.main.locator(f'.work-card__link[href="{address}"]')
+        expect(back).to_be_focused()
+        self.assertAlmostEqual(back.bounding_box()["y"], before["y"], delta=2)
+
+        self.go(page, "#/folders/" + self.server.ids["folder"])
+        search = self.main.get_by_role("searchbox", name="Search files")
+        search.fill("memory")
+        expect(self.cards).to_have_count(LONG_LIST // 100)
+        self.cards.nth(5).locator(".work-card__link").click()
+        expect(search).to_have_count(0)
+        page.go_back()
+        expect(search).to_have_value("memory")
+        expect(self.cards).to_have_count(LONG_LIST // 100)
+
+        self.go(page, "#/recent")
+        expect(self.main.get_by_role("heading", level=1)).to_have_text("Recent")
+        self.go(page, "#/folders/" + self.server.ids["folder"])
+        expect(search).to_have_value("")
+        expect(self.cards).to_have_count(60)
+
+    def test_the_folder_list_shows_the_open_folder(self):
+        from playwright.sync_api import expect
+
+        page = self.start("#/folders/" + self.server.ids["folder"])
+        tree = self.main.locator(".prks-folder-detail__tree-scroll")
+        opened = tree.locator('[aria-current="page"]')
+        expect(opened).to_contain_text("Zeta")
+        expect(opened).to_be_in_viewport(ratio=1)
+        self.assertEqual(self.main.locator(".prks-folder-detail__main").evaluate("box => box.scrollTop"), 0)
+
+        place = tree.evaluate("box => box.scrollTop")
+        self.assertGreater(place, 0)
+        tree.locator(".prks-folder-tree__link", has_text="Folder 39").click()
+        expect(opened).to_contain_text("Folder 39")
+        self.assertEqual(tree.evaluate("box => box.scrollTop"), place)
+
+        self.go(page, "#/recent")
+        expect(self.main.get_by_role("heading", level=1)).to_have_text("Recent")
+        self.go(page, "#/folders/" + self.server.ids["inner"])
+        expect(opened).to_contain_text("Zeta inside")
+        expect(opened).to_be_in_viewport(ratio=1)
+
+
 class FileOrderTests(unittest.TestCase):
     """One Sort control orders each file list, and a range follows that order."""
 
@@ -477,9 +601,9 @@ class FileOrderTests(unittest.TestCase):
 
         page.get_by_role("button", name="Clear", exact=True).click()
         page.locator(".prks-tile--main .prks-collection-filter input").fill("Chapter 1")
-        expect(cards.filter(visible=True)).to_have_count(3)
+        expect(cards).to_have_count(3)
         cards.nth(0).click()
-        cards.nth(3).locator(".work-card__checkbox").click(modifiers=["Shift"])
+        cards.nth(2).locator(".work-card__checkbox").click(modifiers=["Shift"])
         expect(selected).to_have_count(3)
 
         page.get_by_role("button", name="Clear", exact=True).click()
@@ -489,7 +613,7 @@ class FileOrderTests(unittest.TestCase):
         cards.nth(0).locator(".work-card__checkbox").focus()
         page.keyboard.press("Shift+ArrowDown")
         expect(selected).to_have_count(2)
-        expect(cards.nth(2).locator(".work-card__checkbox")).to_be_focused()
+        expect(cards.nth(1).locator(".work-card__checkbox")).to_be_focused()
 
     def test_an_entry_without_a_file_says_so(self):
         from playwright.sync_api import expect
