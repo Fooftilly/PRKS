@@ -158,6 +158,7 @@ class WorkStatusTests(unittest.TestCase):
 
     def test_a_reader_sees_the_status_without_the_control(self):
         server, page, _context = self.start()
+        assert server.library is not None
         with psycopg.connect(server.library.fixture_conninfo) as conn:
             conn.execute("UPDATE prks.library_memberships SET role = 'reader'")
         page.reload()
