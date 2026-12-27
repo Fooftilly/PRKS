@@ -11,7 +11,7 @@ import { t } from '../../i18n'
 import { computed, nextTick, onBeforeUnmount, onMounted, onUpdated, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
-import { nameFilterKey } from '../name-filter'
+import { keyHas, nameFilterKey } from '../name-filter'
 import PrksField from '../../components/PrksField.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksState from '../../components/PrksState.vue'
@@ -48,7 +48,7 @@ const filter = ref('')
 const needle = computed(() => filter.value && nameFilterKey(filter.value))
 const showFilter = computed(() => items.value.length > 1 || !!filter.value)
 const matches = computed(() => needle.value
-  ? items.value.filter(item => nameFilterKey(item.name).includes(needle.value))
+  ? items.value.filter(item => keyHas(nameFilterKey(item.name), needle.value))
   : items.value)
 const activeItems = computed(() => matches.value.filter(item => !item.archived))
 const archivedItems = computed(() => matches.value.filter(item => item.archived))

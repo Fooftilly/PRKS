@@ -4,7 +4,7 @@ import { useEventListener } from '@vueuse/core'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import { t } from '../../i18n'
-import { nameFilterKey } from '../name-filter'
+import { nameFilterKey, nameMatches } from '../name-filter'
 import type { ProcessingQueue } from './queue'
 
 const props = defineProps<{
@@ -30,10 +30,8 @@ const files = computed(() => state.items.map((item, index) => {
   return { id: item.id, position: index + 1, title, detail, key: nameFilterKey([title, detail].join(' ')) }
 }))
 const results = computed(() => {
-  // Every word must match somewhere, like the other file filters.
-  const terms = nameFilterKey(query.value).split(' ')
   return files.value.filter(row => (!selected.value || state.selected.has(row.id))
-    && (!unsaved.value || state.dirty.has(row.id)) && terms.every(term => row.key.includes(term)))
+    && (!unsaved.value || state.dirty.has(row.id)) && nameMatches(row.key, query.value))
 })
 watch([query, selected, unsaved], () => {
   if (list.value) list.value.scrollTop = 0

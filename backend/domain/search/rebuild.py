@@ -149,7 +149,7 @@ LIMIT %(batch)s
 """
 _REFOLD: LiteralString = """
 UPDATE derived.asset_text
-SET doc = strip(to_tsvector('prks.prks_search'::regconfig, prks.search_fold(text))), updated_at = now()
+SET doc = strip(to_tsvector('prks.prks_search'::regconfig, prks.search_words(text))), updated_at = now()
 WHERE library_id = %(library_id)s AND asset_id = ANY(%(asset_ids)s::text[])
 """
 _TEXT_ORPHANS: LiteralString = """

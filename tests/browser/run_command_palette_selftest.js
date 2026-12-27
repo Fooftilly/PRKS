@@ -1029,6 +1029,16 @@ Promise.resolve()
         assertEq('an exact person after the person limit leads', ids()[0], 'open-person-P-JO');
         root.prksCloseCommandPalette();
         root.fetchPersons = function () {
+            return Promise.resolve(['Adams', 'Baker', 'Clark', 'Davis'].map(function (last, i) {
+                return { id: 'P-D' + i, first_name: 'Đorđe', last_name: last };
+            }).concat([{ id: 'P-DJ', first_name: 'Đorđe', last_name: '' }]));
+        };
+        root.prksOpenCommandPalette();
+        root.prksCommandPaletteSetQuery('Djordje');
+        await new Promise(function (r) { setTimeout(r, 0); });
+        assertEq('an exact person in another spelling leads past the limit', ids()[0], 'open-person-P-DJ');
+        root.prksCloseCommandPalette();
+        root.fetchPersons = function () {
             return Promise.resolve([{ id: 'P-SS', first_name: 'Straße', last_name: '' }]);
         };
         root.prksOpenCommandPalette();

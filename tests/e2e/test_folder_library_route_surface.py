@@ -29,10 +29,17 @@ def tearDownModule():
 
 def seed_accented_names(storage_root: str) -> dict:
     from backend.domain.organization import folder_commands
-    from tests import works_fixtures
+    from tests import people_fixtures, works_fixtures
 
     ids = seed_folders_library(storage_root)
     db = open_library(StorageConfig.for_testing(storage_root))
+    ids["cyrillic"] = works_fixtures.add_work(
+        db.database, current_context(), db.storage,
+        "Ђурђевдан и свест", status="Planned", doc_type="book")
+    ids["latin"] = works_fixtures.add_work(
+        db.database, current_context(), db.storage,
+        "Đurđevdan u pesmama", status="Not Started", doc_type="book")
+    ids["person"] = people_fixtures.add_person(db.database, current_context(), "Đorđe", "Balašević")
     ids["accented"] = works_fixtures.add_work(
         db.database, current_context(), db.storage,
         "Šta je svest? Čulno iskustvo i žiža pažnje", status="Not Started", doc_type="book")
@@ -166,6 +173,39 @@ class FolderLibraryRouteSurfaceTests(unittest.TestCase):
         expect(main.locator("[data-prks-folder-detail-tree-host] .prks-folder-tree__row").first).to_be_visible()
         page.locator('#sidebar a.nav-link[href="#/folders"]').click()
         expect(search).to_have_value("")
+
+    def test_search_and_filters_find_both_serbian_scripts(self):
+        from playwright.sync_api import expect
+
+        server = AppServer(seed_fn=seed_accented_names)
+        self.addCleanup(server.stop_later)
+        server.start()
+        page, context, collector = open_app_page(_BROWSER, server.origin)
+        self.addCleanup(context.close)
+        self.addCleanup(lambda: self.assertEqual(collector.pageerrors, []))
+        main = page.locator(".prks-tile--main")
+        page.evaluate("() => prksNavigate('#/folders')")
+        main.locator('.prks-folder-library__tab-btn[data-tab="recently-added"]').click()
+        cards = main.locator("#prks-folder-library-recently-added .project-card--work-card")
+        for query in ("Djurdjevdan", "Đurđevdan", "Ђурђевдан", "durdevdan"):
+            main.locator("#prks-folder-library-files-search").fill(query)
+            expect(cards).to_have_count(2)
+        main.locator("#prks-folder-library-files-search").fill("svest pesma")
+        expect(cards).to_have_count(0)
+
+        for query in ("Djurdjevdan", "Đurđevdan", "Ђурђевдан", "svest djurdjevdan"):
+            page.evaluate("q => prksNavigate('#/search?q=' + encodeURIComponent(q))", query)
+            results = main.locator(".project-card--work-card")
+            expect(results).to_have_count(1 if query.startswith("svest") else 2)
+
+        page.evaluate("() => prksNavigate('#/people')")
+        for query in ("Djordje", "Ђорђе Балашевић", "Balašević, Djordje"):
+            main.locator("#prks-people-library-search").fill(query)
+            expect(main.get_by_role("link", name="Đorđe Balašević")).to_have_count(1)
+
+        page.keyboard.press("Control+k")
+        page.locator("#prks-command-palette-input").fill("Balasevic Djordje")
+        expect(page.locator(".prks-command-palette__option-label").filter(has_text="Đorđe Balašević")).to_be_visible()
 
     def test_filters_find_accented_names_typed_without_accents(self):
         """The page filters fold names as Search does, and offer the spelling typed first."""

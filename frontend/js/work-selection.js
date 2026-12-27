@@ -851,9 +851,9 @@
     }
 
     function nameRank(name, query) {
-        if (name === query) return 0;
-        if (name.startsWith(query)) return 1;
-        return name.includes(query) ? 2 : 3;
+        if (root.prksKeyIs(name, query)) return 0;
+        if (root.prksKeyStarts(name, query)) return 1;
+        return root.prksNameMatches(name, query) ? 2 : 3;
     }
 
     function choiceSearch(folders) {
@@ -922,7 +922,7 @@
                     }
                 }
                 if (choice.detail && choice.detail.textContent !== hint) choice.detail.textContent = hint;
-                const shown = selectedOnly ? input.checked : !query || (!unfile && (rank < 3 || path.includes(query)));
+                const shown = selectedOnly ? input.checked : !query || (!unfile && (rank < 3 || root.prksNameMatches(path, query)));
                 label.hidden = !shown;
                 // A hidden destination must never remain actionable.
                 if (folders && !shown) input.checked = false;
@@ -1169,7 +1169,7 @@
             const query = key(search.value);
             let matches = 0;
             for (const { label, text } of choices) {
-                label.hidden = !text.includes(query);
+                label.hidden = !root.prksNameMatches(text, query);
                 if (!label.hidden) matches++;
             }
             list.scrollTop = 0;

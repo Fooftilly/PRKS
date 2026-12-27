@@ -93,8 +93,8 @@ class CommandRefreshTests(SearchTestCase):
         person = people_fixtures.add_person(self.db, self.ctx, "Fyodor", "Dostoevsky")
         role_commands.add(self.db, self.ctx, person, first, "Author")
         role_commands.add(self.db, self.ctx, person, second, "Author", "Ф. М. Достоевский")
-        # й is a letter of its own and is kept (§8.7).
-        promoted = "ф. м. достоевский"
+        # Serbian letters read as Latin; й is not one of them and stays (§8.3).
+        promoted = "f. m. dostoevskiй"
         self.assertIn(promoted, self.norm(first, "people_norm").split("\n"))
         self.assertIn(promoted, self.norm(second, "people_norm").split("\n"))
 
