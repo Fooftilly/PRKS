@@ -67,5 +67,6 @@ function reverse(): void {
 }
 @media (max-width: 900px), (any-pointer: coarse) {
   .prks-work-sort__field { height: 44px; }
+  .prks-work-sort .prks-icon-btn { width: 44px; height: 44px; }
 }
 </style>
