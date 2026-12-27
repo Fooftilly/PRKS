@@ -15,6 +15,7 @@ from unittest import mock
 
 import pymupdf
 
+from backend.domain.annotations import annotation_commands
 from backend.domain.entity_ids import generate
 from backend.domain.objects import lifecycle
 from backend.domain.objects.lifecycle import Settled
@@ -29,10 +30,12 @@ from tests.pg.test_http_processing import ProcessingHttpTestCase
 from tests.pg.test_objects_replace import sha
 
 
-def pages(count: int) -> bytes:
+def pages(count: int, blank: tuple[int, ...] = ()) -> bytes:
     with pymupdf.open() as document:
         for number in range(count):
             page = document.new_page()
+            if number + 1 in blank:
+                continue
             for line in range(40):
                 page.insert_text((72, 72 + line * 15), f"Page {number + 1}, line {line + 1} of the text")
         out = io.BytesIO()
@@ -133,8 +136,8 @@ class AddPdfTests(FirstFileTestCase):
 
 
 class ProcessingItemTests(FirstFileTestCase):
-    def import_into(self, item: dict[str, Any], work_id: str) -> Response:
-        return self.send("POST", f"/api/processing-items/{item['id']}/import", {"work_id": work_id})
+    def import_into(self, item: dict[str, Any], work_id: str, **more: Any) -> Response:
+        return self.send("POST", f"/api/processing-items/{item['id']}/import", {"work_id": work_id, **more})
 
     def test_a_work_takes_the_file_of_a_processing_item_once(self) -> None:
         work_id, data = self.work(), pages(2)
@@ -147,6 +150,14 @@ class ProcessingItemTests(FirstFileTestCase):
         self.assertEqual(self.ok(self.get("/api/processing-items"))["items"], [])
         self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.works")[0]["n"], 1)
         self.refused(self.import_into(item, self.work()), 409, "PROCESSING_ITEM_IMPORTED")
+
+    def test_a_retry_with_the_revision_answers_the_first_import(self) -> None:
+        work_id, item = self.work(), self.upload(pages(1))
+        first = self.ok(self.import_into(item, work_id, revision=item["revision"]))
+        self.assertEqual(self.ok(self.import_into(item, work_id, revision=item["revision"])), first)
+        # A new Work is another choice.
+        self.refused(self.send("POST", f"/api/processing-items/{item['id']}/import", {"revision": item["revision"]}),
+                     409, "REVISION_CONFLICT")
 
     def test_an_item_stays_in_the_queue_when_the_work_cannot_take_it(self) -> None:
         item = self.upload(pages(1))
@@ -175,6 +186,41 @@ class RepairTests(FirstFileTestCase):
         self.assertIn(asset["source_locator"], self.names())
         self.settle_all()
         self.assertIn(asset["source_locator"], self.names())
+
+    def text_of_pages(self, work_id: str) -> list[str]:
+        with pymupdf.open(stream=self.shown(work_id), filetype="pdf") as copy:
+            return [copy.load_page(number).get_text()[:7].strip() for number in range(copy.page_count)]
+
+    def test_a_blank_page_stays_and_a_lost_page_leaves_its_place(self) -> None:
+        whole = pages(8, blank=(2, 7))
+        lost = whole.index(b"/Type/Page/", whole.index(b"/Type/Page/", whole.index(b"/Type/Page/") + 1) + 1)
+        self.assertGreater(lost, 0)
+        damaged = whole[:lost] + b"X" * 40 + whole[lost + 40:-300]
+        work_id = self.work()
+        self.ok(self.add(work_id, damaged))
+        self.assertEqual(self.ok(self.repair(work_id))["pages"], 7)
+        self.assertEqual(self.text_of_pages(work_id),
+                         ["Page 1,", "", "", "Page 4,", "Page 5,", "Page 6,", "", "Page 8,"])
+
+    def test_a_file_that_arrives_during_a_repair_stays(self) -> None:
+        whole, other = pages(12), pages(3)
+        work_id = self.work()
+        self.ok(self.add(work_id, whole[:int(len(whole) * 0.66)]))
+        lock = annotation_commands.store.lock_for_rewrite
+        replaced: list[int] = []
+
+        def late(scope: Any, locked: str) -> Any:
+            if not replaced:
+                replaced.append(0)
+                replaced[0] = self.add(work_id, other, "").status
+            return lock(scope, locked)
+
+        with mock.patch.object(annotation_commands.store, "lock_for_rewrite", side_effect=late):
+            refused = self.repair(work_id)
+        self.assertEqual((refused.status, refused.body["code"]), (409, "ANNOTATION_DOCUMENT_REPLACED"))
+        self.assertEqual((replaced, self.shown(work_id)), ([200], other))
+        self.settle_all()
+        self.assertEqual(self.shown(work_id), other)
 
     def test_a_file_without_a_readable_page_stays_as_it_is(self) -> None:
         damaged = pages(12)[:400]

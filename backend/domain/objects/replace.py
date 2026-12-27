@@ -156,12 +156,14 @@ def pristine(scope: LibraryScope, storage: StorageBackend, work_id: str) -> Unio
 
 def commit(scope: LibraryScope, storage: StorageBackend, work_id: str, written: IngestedPdf, *,
            keep_page_labels: bool = False,
-           new_labels: Optional[page_labels.Native] = None) -> Union[Replaced, str]:
+           new_labels: Optional[page_labels.Native] = None, repaired: bool = False) -> Union[Replaced, str]:
     """Make ``written`` the Work's PDF; a refusal code (its keys claimed) when it does not.
 
     ``NOT_FOUND`` when the Work has no managed PDF. ``UNREADABLE`` when
     ``keep_page_labels`` has a mapping to keep and no ``new_labels``, the
-    page count and labels of ``written``, to keep it for.
+    page count and labels of ``written``, to keep it for. ``repaired`` says that
+    ``written`` is a repaired copy of the upload the Work has: ``new_labels``
+    is then what the Work shows, because the damaged upload cannot say it.
 
     Runs in the caller's Library command. Raises ``lifecycle.ObjectMissing``
     (the command rolls back) when a new key is gone or not the bytes written.
@@ -185,7 +187,8 @@ def commit(scope: LibraryScope, storage: StorageBackend, work_id: str, written: 
         storage_locator=written.working.key.name, source_locator=source, sha256=written.working.sha256,
         ingest_sha256=written.source.sha256, size=written.working.size, materialized=materialized))
     search_text.content_changed(scope, asset_id, written.working.sha256)
-    page_labels.document_replaced(scope, asset_id, kept=new_labels if keep_page_labels else None)
+    page_labels.document_replaced(scope, asset_id, kept=new_labels if keep_page_labels else None,
+                                  repaired=repaired)
     new = {written.working.key.name, written.source.key.name}
     stale = sorted({str(name) for name in (old["storage_locator"], old["source_locator"])
                     if name is not None} - new)

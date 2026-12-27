@@ -22,6 +22,7 @@ from backend.domain.annotations import annotation_commands
 from backend.domain.identity.authorization import AccessRefused, Capability
 from backend.domain.identity.library_scope import library_command
 from backend.domain.objects import malware_scan
+from backend.domain.annotations import annotation_commands
 from backend.domain.page_labels import commands, materialize, rules, store
 from backend.domain.page_labels.rules import PageLabelsRefused
 from backend.domain.works import work_commands
@@ -134,6 +135,45 @@ class PageLabelTestCase(MaterializeTestCase):
         return [row["payload"]["asset_id"] for row in self.sql(
             "SELECT payload FROM prks.jobs WHERE kind = %s AND state = 'queued' ORDER BY created_at",
             (materialize.KIND,))]
+
+
+class RepairedPdfTests(PageLabelTestCase):
+    """A repaired copy shows its own page count and labels; its damaged upload cannot say them (#2312)."""
+
+    def damaged(self) -> str:
+        whole = pdf(12, native((0, "r", "", 1), (4, "D", "", 1)), text="page " * 200)
+        return self.add(whole[:len(whole) // 2])
+
+    def repair(self, work_id: str) -> int:
+        return int(annotation_commands.repair_pdf(self.db, self.ctx, self.objects, work_id)["pages"])
+
+    def test_the_row_describes_the_copy(self) -> None:
+        work_id = self.damaged()
+        before = self.read_labels(work_id)
+        self.assertEqual(before["page_count"], 12)
+        count = self.repair(work_id)
+        after = self.read_labels(work_id)
+        self.assertTrue(4 < count < 12, count)
+        self.assertEqual((after["page_count"], after["source"]), (count, "pdf"))
+        self.assertGreater(after["revision"], before["revision"])
+        self.assertEqual(self.write_labels(work_id), "marked")
+        self.assertEqual(held(self.working(work_id)), ["i", "ii", "iii", "iv", *map(str, range(1, count - 3))])
+        self.assertTrue(self.read_labels(work_id)["pdf_current"])
+
+    def test_a_mapping_can_be_set_and_taken_back(self) -> None:
+        work_id = self.damaged()
+        count = self.repair(work_id)
+        self.save(work_id, [rule(0, first_number=100)])
+        self.assertEqual(self.read_labels(work_id)["ranges"], [rule(0, first_number=100)])
+        self.assertEqual(self.write_labels(work_id), "written")
+        self.assertEqual(held(self.working(work_id))[0], "100")
+        self.assertEqual(self.repair(work_id), count)
+        self.assertEqual(self.read_labels(work_id)["ranges"], [rule(0, first_number=100)])
+        self.assertEqual(self.write_labels(work_id), "written")
+        self.assertEqual(held(self.working(work_id))[0], "100")
+        self.save(work_id, None)
+        self.assertEqual(self.write_labels(work_id), "written")
+        self.assertEqual(held(self.working(work_id)), ["i", "ii", "iii", "iv", *map(str, range(1, count - 3))])
 
 
 class ReadTests(PageLabelTestCase):

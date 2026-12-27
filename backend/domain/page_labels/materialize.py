@@ -14,7 +14,8 @@ that changes the row or gives the Asset new working bytes.
 4. Otherwise read the labels the working bytes hold. The wanted ones are
    the user's mapping. Without one they are the upload's own rules as the
    pristine bytes hold them, not the row's copy, which
-   ``rules.from_pdf_rules`` bounds. When the bytes hold the wanted labels,
+   ``rules.from_pdf_rules`` bounds. Only a repaired PDF takes the row's copy,
+   because its damaged upload does not hold the pages it shows. When the bytes hold the wanted labels,
    only the row is marked.
 5. Otherwise write a copy with the wanted labels through
    ``objects.ingest.store_pdf`` (fresh keys, hashed, linearized like every
@@ -136,17 +137,28 @@ def keeps_mapping(scope: LibraryScope, asset_id: str) -> bool:
     return labels is not None and labels.custom is not None
 
 
-def document_replaced(scope: LibraryScope, asset_id: str, *, kept: Optional[Native] = None) -> None:
+def document_replaced(scope: LibraryScope, asset_id: str, *, kept: Optional[Native] = None,
+                      repaired: bool = False) -> None:
     """The Asset holds another document now; the caller holds its locks.
 
     The row belonged to the old document and is dropped. With ``kept``, the
     new document's page count and labels, the user's mapping stays: here it
     loses the ranges the new document has no page for, so a later
-    replacement cannot bring them back.
+    replacement cannot bring them back. ``repaired`` keeps ``kept`` also
+    without a mapping: it describes the copy of a damaged upload, and its
+    revision advances, so a client that read the damaged file is stale.
     """
     asset = store.read_asset(scope, asset_id)
     labels = store.read_labels(scope, asset_id)
-    if asset is None or labels is None:
+    if asset is None:
+        return
+    if repaired and kept is not None:
+        custom = None if labels is None or labels.custom is None else rules.within(labels.custom, kept[0])
+        store.save_native(scope, asset, *kept)
+        store.set_custom(scope, asset, custom)
+        enqueue(scope, asset_id)
+        return
+    if labels is None:
         return
     if kept is None or labels.custom is None:
         store.drop(scope, asset_id)
@@ -311,9 +323,20 @@ def refresh_native(scope: LibraryScope, seen: store.Asset, page_count: int, nati
     return True
 
 
-def _upload_rules(storage: StorageBackend, asset: store.Asset) -> list[PdfRule]:
-    """The upload's own labels: what the working bytes hold while the user has set no mapping."""
-    page_count, found = _read(storage, StorageKey(NAMESPACE_ASSET_OBJECTS, asset.pristine_locator))
+def _own_rules(storage: StorageBackend, asset: store.Asset, labels: store.Labels) -> list[PdfRule]:
+    """The document's own labels: what the working bytes hold while the user has set no mapping.
+
+    The row's copy when the upload cannot be read or has another number of
+    pages than the row: the working bytes are then a repaired copy of it.
+    """
+    try:
+        page_count, found = _read(storage, StorageKey(NAMESPACE_ASSET_OBJECTS, asset.pristine_locator))
+    except PageLabelsTimeout:
+        raise
+    except PageLabelsUnreadable:
+        page_count, found = 0, []
+    if page_count != labels.page_count:
+        return rules.in_force(rules.to_pdf_rules(rules.pdf_form(labels.native)), labels.page_count)
     return rules.in_force(found, page_count)
 
 
@@ -384,7 +407,7 @@ def _one_pass(command: Command, storage: StorageBackend, asset_id: str) -> Optio
     if labels.materialized(asset):
         return "current"
     custom = labels.custom
-    wanted = _upload_rules(storage, asset) if custom is None else rules.to_pdf_rules(rules.pdf_form(custom))
+    wanted = _own_rules(storage, asset, labels) if custom is None else rules.to_pdf_rules(rules.pdf_form(custom))
     working = StorageKey(NAMESPACE_ASSET_OBJECTS, asset.storage_locator)
     page_count, found = _read(storage, working)
     if custom is None:

@@ -98,7 +98,7 @@ class Chosen:
         """What an import records of a form's choice; None without a revision (a queue import)."""
         if self.revision is None:
             return None
-        chosen = [self.revision, self.folder_id, sorted(self.person_ids), sorted(self.tag_ids)]
+        chosen = [self.revision, self.folder_id, sorted(self.person_ids), sorted(self.tag_ids), self.work_id]
         return hashlib.sha256(json.dumps(chosen, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
@@ -137,7 +137,7 @@ def _file_of(row: dict[str, Any]) -> Any:
 
 
 def _give_to_work(scope: LibraryScope, storage: StorageBackend, item_id: str, ids: NewIds, row: dict[str, Any],
-                  work_id: str) -> Imported:
+                  work_id: str, choice: Optional[str]) -> Imported:
     """Make the item's file the PDF of a Work that has none; the Work's details stay, the draft's are dropped."""
     from backend.domain.works import commands
 
@@ -146,7 +146,7 @@ def _give_to_work(scope: LibraryScope, storage: StorageBackend, item_id: str, id
         code = items.WORK_NOT_FOUND if refused == commands.WORK_NOT_FOUND else refused
         raise items.Refused(code, items.item(scope, item_id))
     scope.execute(items.DROP_DRAFT_SQL, {"item_id": item_id})
-    scope.execute(_MARK_IMPORTED_SQL, {"item_id": item_id, "work_id": work_id, "choice": None})
+    scope.execute(_MARK_IMPORTED_SQL, {"item_id": item_id, "work_id": work_id, "choice": choice})
     (work,) = scope.execute(_WORK_TITLE_SQL, {"work_id": work_id})
     return Imported(item_id, work_id, str(work["title"]), False)
 
@@ -203,7 +203,7 @@ def import_item(scope: LibraryScope, storage: StorageBackend, item_id: str, ids:
     if row is None or draft is None:  # pragma: no cover - a ready item has both, under the lock
         raise RuntimeError("a ready item has no draft")
     if chosen.work_id is not None:
-        return _give_to_work(scope, storage, item_id, ids, dict(row), chosen.work_id)
+        return _give_to_work(scope, storage, item_id, ids, dict(row), chosen.work_id, chosen.digest())
     folder_id = chosen.folder_id
     if folder_id and not folders.share(scope, folder_id):
         raise items.Refused(items.FOLDER_NOT_FOUND, items.item(scope, item_id))

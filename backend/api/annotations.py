@@ -327,7 +327,7 @@ ROUTES = (
         request=body(AdoptRequest))),
     route("POST", _WORK + "/pdf/repair", repair_pdf, outcome=Outcome.IDEMPOTENT, cost=Cost.RENDER, contract=Operation(
         "repairWorkPdf", "Replace a damaged PDF with a readable copy", _TAG,
-        {200: ok(PdfRepaired, "Repaired: what the Asset now holds, and the number of pages in it."),
+        {200: ok(PdfRepaired, "Repaired: what the Asset now holds, and the number of pages that can be read."),
          404: error("No such Work, or it has no managed PDF."),
          409: error("The Work's document was replaced meanwhile (ANNOTATION_DOCUMENT_REPLACED)."),
          422: error("No page can be read; the Work keeps its file (PDF_NOT_REPAIRABLE)."),

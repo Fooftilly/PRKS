@@ -172,7 +172,7 @@ PdfWritten = Union[PdfReplaced, PdfMaterialized]
 class PdfRepaired(PdfReplaced):
     """``POST /api/works/{id}/pdf/repair``: the repaired copy the Work now shows."""
 
-    pages: int
+    pages: int = Field(description="The pages that can be read. A lost page between them is blank in the copy.")
 
 
 class MaterializationStale(BaseModel):

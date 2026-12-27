@@ -5888,7 +5888,10 @@ export interface components {
             ingest_sha256: string;
             /** Materialized Pdf Annotation Revision */
             materialized_pdf_annotation_revision: number;
-            /** Pages */
+            /**
+             * Pages
+             * @description The pages that can be read. A lost page between them is blank in the copy.
+             */
             pages: number;
             /**
              * Pdf Missing Annotation Ids
@@ -19560,7 +19563,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Repaired: what the Asset now holds, and the number of pages in it. */
+            /** @description Repaired: what the Asset now holds, and the number of pages that can be read. */
             200: {
                 headers: {
                     [name: string]: unknown;

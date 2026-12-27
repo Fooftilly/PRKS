@@ -358,6 +358,7 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
                                                        body={"viewer_annotations": [],
                                                              "source_sha256": "@paper.source"}),
     "POST /api/works/{work_id}/pdf": Case(path={"work_id": "@paper"}, body=pdf_bytes("Xlib replacement")),
+    "POST /api/works/{work_id}/pdf/repair": Case(path={"work_id": "@pdfwork"}, body={}),
     "GET /api/assets/{asset_id}/content": Case(path={"asset_id": "@pdfwork.asset"}),
     "HEAD /api/assets/{asset_id}/content": Case(path={"asset_id": "@pdfwork.asset"}),
     "POST /api/citations": Case(body={"work_ids": ["@work"], "format": "csl-json"}, shows="@work.name"),
@@ -491,7 +492,8 @@ CASES.update({
         path={"item_id": "@item"}, body={"target_folder_id": "@folder", "person_ids": ["@person"],
                                          "tag_ids": ["@tag"]}, ok=(201,),
         setup=_link("PATCH", "/api/processing-items/@item", {"revision": 0, "roles": [_ROLE],
-                                                             "tags": [{"id": "@tag"}]})),),
+                                                             "tags": [{"id": "@tag"}]})),
+        Case(path={"item_id": "@item"}, body={"work_id": "@work"})),
     "PATCH /api/processing-items/{item_id}": (Case(path={"item_id": "@item"}, body={
         "revision": 0, "target_folder_id": "@folder",
         "roles": [{"person_id": "@person", "person_name": "@person.name", "role_type": "Author", "order_index": 0}],
@@ -564,7 +566,7 @@ NOT_LIBRARY_INPUTS: dict[str, dict[str, str]] = {
     "POST /api/works": {"body.provider_id": "the video provider's id of the video"},
     "POST /api/works/{work_id}/pdf": {"query.materialized_annotation_set_revision": "a revision of the Work's own set",
                                       "query.source_sha256": "compared with the Work's own document",
-                                      "query.keep_page_labels": "a flag"},
+                                      "query.keep_page_labels": "a flag", "query.first": "a flag"},
 }
 
 
@@ -797,6 +799,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
         "body.person_ids": (409, "PERSON_NOT_FOUND"),
         "body.tag_ids": (409, "TAG_NOT_FOUND"),
         "body.target_folder_id": (409, "FOLDER_NOT_FOUND"),
+        "body.work_id": (409, "WORK_NOT_FOUND"),
         "path.item_id": (404, "ENTITY_NOT_FOUND"),
     },
     "POST /api/publishers/{publisher_id}/aliases": {"path.publisher_id": (400, "publisher not found")},
@@ -823,6 +826,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "POST /api/works/{work_id}/annotations": {"path.work_id": (404, "work_not_found")},
     "POST /api/works/{work_id}/annotations/adopt": {"path.work_id": (404, "work_not_found")},
     "POST /api/works/{work_id}/pdf": {"path.work_id": (404, "Work not found")},
+    "POST /api/works/{work_id}/pdf/repair": {"path.work_id": (404, "Work has no managed PDF")},
     "POST /api/works/{work_id}/opened": {"path.work_id": (404, "Work not found")},
     "POST /api/works/{work_id}/merge-preview": {"path.work_id": (404, "ENTITY_NOT_FOUND"),
                                                 "body.target_work_id": (404, "ENTITY_NOT_FOUND")},

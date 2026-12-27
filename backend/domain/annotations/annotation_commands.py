@@ -206,8 +206,8 @@ def add_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, work_id:
 def repair_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, work_id: str) -> dict[str, Any]:
     """Show a repaired copy of the Work's damaged PDF; the uploaded file stays as its source.
 
-    The answer of :func:`replace_pdf` with ``pages``, the number of pages the
-    copy holds. Raises ``pdf_repair.NotRepairable`` when nothing can be read,
+    The answer of :func:`replace_pdf` with ``pages``, the number of pages that
+    can be read. Raises ``pdf_repair.NotRepairable`` when nothing can be read,
     and ``ValueError`` with ``DOCUMENT_REPLACED_CODE`` when the Work got
     another file meanwhile.
     """
@@ -226,10 +226,13 @@ def repair_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, work_
     labels = _page_labels(storage, ingest.IngestedPdf(source=working, working=working, linearize="repaired"))
 
     def commit(scope: LibraryScope) -> Union[replace.Replaced, str]:
+        # The source is compared under the locks a replacement takes, so none can land after it.
+        store.lock_for_rewrite(scope, work_id)
         if replace.pristine(scope, storage, work_id) != source:
             lifecycle.release(scope, working.key)
             return DOCUMENT_REPLACED_CODE
-        return replace.commit(scope, storage, work_id, written, keep_page_labels=True, new_labels=labels)
+        return replace.commit(scope, storage, work_id, written, keep_page_labels=True, new_labels=labels,
+                              repaired=True)
 
     done = _command(db, ctx, commit)
     if isinstance(done, str):

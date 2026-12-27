@@ -17560,7 +17560,7 @@
         },
         "responses": {
           "200": {
-            "description": "Repaired: what the Asset now holds, and the number of pages in it.",
+            "description": "Repaired: what the Asset now holds, and the number of pages that can be read.",
             "content": {
               "application/json": {
                 "schema": {
@@ -25213,6 +25213,7 @@
             "type": "string"
           },
           "pages": {
+            "description": "The pages that can be read. A lost page between them is blank in the copy.",
             "title": "Pages",
             "type": "integer"
           }
