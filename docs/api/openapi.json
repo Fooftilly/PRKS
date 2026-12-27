@@ -20307,6 +20307,36 @@
         ],
         "type": "object"
       },
+      "BulkWorkChange": {
+        "additionalProperties": false,
+        "description": "One change a bulk action made; a client undoes it against ``revision``.",
+        "properties": {
+          "work_id": {
+            "title": "Work Id",
+            "type": "string"
+          },
+          "tag_id": {
+            "description": "``add_tags`` and ``remove_tags``: the Tag linked or unlinked.",
+            "title": "Tag Id",
+            "type": "string"
+          },
+          "previous": {
+            "description": "``set_status`` and ``move_folder``: the status or Folder id before; an empty string is no Folder.",
+            "title": "Previous",
+            "type": "string"
+          },
+          "revision": {
+            "description": "The revision of the changed value after this change.",
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "work_id",
+          "revision"
+        ],
+        "type": "object"
+      },
       "BulkWorkResult": {
         "additionalProperties": false,
         "properties": {
@@ -20328,13 +20358,22 @@
             "description": "Equal to ``requested``: every selected Work, changed or not.",
             "title": "Updated",
             "type": "integer"
+          },
+          "changes": {
+            "description": "Only what changed; a Work already in the wanted state is absent.",
+            "items": {
+              "$ref": "#/components/schemas/BulkWorkChange"
+            },
+            "title": "Changes",
+            "type": "array"
           }
         },
         "required": [
           "status",
           "action",
           "requested",
-          "updated"
+          "updated",
+          "changes"
         ],
         "type": "object"
       },

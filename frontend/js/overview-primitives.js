@@ -140,9 +140,7 @@
             '<span class="prks-nav-attention"' +
             (aria ? ' aria-label="' + escapeText(aria) + '"' : '') +
             '>' +
-            '<span class="prks-nav-attention__count">' +
             escapeText(String(n)) +
-            '</span>' +
             '</span>'
         );
     }

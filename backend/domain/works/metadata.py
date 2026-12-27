@@ -199,8 +199,8 @@ _SET_WORKS: dict[str, LiteralString] = {
 }
 
 
-def set_synced_work_field(scope: LibraryScope, work_ids: list[str], field: str, wire: str) -> list[str]:
-    """:func:`set_synced_field` of a Work-row field on several Works; the ids that changed, sorted.
+def set_synced_work_field(scope: LibraryScope, work_ids: list[str], field: str, wire: str) -> dict[str, str]:
+    """:func:`set_synced_field` of a Work-row field on several Works; the wire value each changed Work had, by id.
 
     The caller holds every Work row lock. Every scope is locked, as one
     Work's edit locks its scope, and only the changed ones advance.
@@ -212,15 +212,16 @@ def set_synced_work_field(scope: LibraryScope, work_ids: list[str], field: str, 
     revisions.lock_many(scope, [(SCOPE_TYPE, scope_id(work_id, field)) for work_id in ids])
     desired = rules.wire_to_database(field, wire)
     rows = scope.execute(_WORK_VALUES[column], {"work_ids": ids}).fetchall()
-    changing = sorted(str(row["id"]) for row in rows
-                      if rules.wire_to_database(field, row["value"]) != desired)
+    previous = {str(row["id"]): rules.database_to_wire(field, row["value"]) for row in rows
+                if rules.wire_to_database(field, row["value"]) != desired}
+    changing = sorted(previous)
     if not changing:
-        return []
+        return {}
     scope.execute(_SET_WORKS[column], {"work_ids": changing, "value": desired})
     if column in SEARCHED_WORK_COLUMNS:
         search_refresh.refresh_work_search(scope, changing)
     revisions.advance_many(scope, [(SCOPE_TYPE, scope_id(work_id, field)) for work_id in changing])
-    return changing
+    return previous
 
 
 def apply_field_operation(scope: LibraryScope, work_id: str, field: str, value: str,
