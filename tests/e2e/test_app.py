@@ -19217,6 +19217,28 @@ class WorkspaceDragDropTests(_BrowserE2E):
 
 
 class WorkCreateWorkflowTests(_BrowserE2E):
+    def test_search_and_new_file_keep_their_words_beside_details(self):
+        server, page, _collector = self._start_app()
+        search = page.locator("#prks-command-palette-launch")
+        search_word = search.locator(".prks-palette-launch__label")
+        file_word = page.locator("#prks-ribbon-new-file .ribbon-btn__label")
+        for path in ("#/people/" + server.ids["person"], "#/works/" + server.ids["work_a"]):
+            page.evaluate("hash => { prksNavigate(hash); }", path)
+            page.wait_for_function("hash => location.hash === hash", arg=path)
+            page.locator("#right-panel").wait_for()
+            for width in (1440, 1280, 1100):
+                with self.subTest(path=path.split("/")[1], width=width):
+                    page.set_viewport_size({"width": width, "height": 800})
+                    self.assertTrue(search_word.is_visible())
+                    self.assertTrue(file_word.is_visible())
+                    left, right = search.bounding_box(), page.locator("#prks-ribbon-create").bounding_box()
+                    assert left is not None and right is not None
+                    self.assertLess(left["x"] + left["width"], right["x"])
+            page.set_viewport_size({"width": 960, "height": 800})
+            self.assertTrue(file_word.is_visible())
+            self.assertFalse(search_word.is_visible())
+            self.assertEqual(search.get_attribute("title"), "Search or jump")
+
     def test_unified_create_control_and_menu(self):
         _server, page, _collector = self._start_app()
         page.wait_for_selector("#prks-ribbon-create")

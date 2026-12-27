@@ -5635,7 +5635,7 @@ i.prks-icon[data-lucide="x"]::before {
     overscroll-behavior: contain;
 }
 
-/* Narrow main column (sidebar + details): icon-only quick actions, no horizontal scroll */
+/* Beside Details the row gives up its words in steps: the shortcut first, then Search, then New File. */
 @container prks-main (max-width: 720px) {
     .top-ribbon {
         overflow-x: hidden;
@@ -5648,26 +5648,34 @@ i.prks-icon[data-lucide="x"]::before {
         overflow-clip-margin: var(--space-xs);
     }
 
-    .top-ribbon__center .ribbon-btn__label {
-        display: none;
-    }
-
     .top-ribbon__center .ribbon-btn {
         padding: 7px 9px;
-        gap: 0;
     }
 
     .prks-palette-launch {
+        flex: 0 1 auto;
+    }
+
+    .prks-palette-launch__hint {
+        display: none;
+    }
+}
+
+@container prks-main (max-width: 480px) {
+    .prks-palette-launch {
         flex: 0 0 auto;
-        max-width: none;
         width: 36px;
-        height: 36px;
         padding: 0;
         justify-content: center;
     }
 
-    .prks-palette-launch__label,
-    .prks-palette-launch__hint {
+    .prks-palette-launch__label {
+        display: none;
+    }
+}
+
+@container prks-main (max-width: 340px) {
+    .top-ribbon__center .ribbon-btn__label {
         display: none;
     }
 }
