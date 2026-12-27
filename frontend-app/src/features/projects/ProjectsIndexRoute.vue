@@ -26,7 +26,8 @@ const props = defineProps<{
 const { projects, loaded, loading, loadFailed, refreshFailed, retry } = useProjectsList()
 const { actionBusy, actionBlocked, withBusy } = usePendingAction()
 // The list does not refetch on reconnect by itself.
-useConnected(retry)
+const connected = useConnected(retry)
+const unavailable = computed(() => loadFailed.value && !connected.value)
 
 type StateChoice = ProjectState | 'all'
 const stateGroupId = projectEditorDomId('state-filter')
@@ -72,7 +73,7 @@ const {
     (selectedState.value === 'all' || item.state === selectedState.value) && matchesProject(item, query),
   ), query),
   items: projects,
-  unavailable: computed(() => false),
+  unavailable,
   generation: computed(() => props.generation),
   rootEl,
   titleIconHost,
@@ -89,7 +90,7 @@ function onCreate(): void {
       <div class="page-header__title-row">
         <h2 class="prks-page-title">
           <span ref="titleIconHost" aria-hidden="true"></span>
-          {{ t('projects.index.title') }}
+          {{ t(unavailable ? 'projects.index.unavailable' : 'projects.index.title') }}
         </h2>
         <PrksScopeLine v-if="showToolbar" v-bind="scopeLine" :filter="selectedState !== 'all' || scopeLine.filter" />
       </div>
@@ -131,6 +132,9 @@ function onCreate(): void {
       </PrksButton>
     </PrksInlineMessage>
     <PrksState v-if="loading" kind="loading" :message="t('projects.index.loading')" />
+    <PrksInlineMessage v-else-if="unavailable" data-prks-projects-unavailable>
+      {{ t('common.offline.listNotCached') }}
+    </PrksInlineMessage>
     <PrksState v-else-if="loadFailed" kind="error" :message="t('projects.error.load')" data-prks-projects-load-error>
       <PrksButton variant="secondary" size="sm" @click="retry">{{ t('projects.index.tryAgain') }}</PrksButton>
     </PrksState>

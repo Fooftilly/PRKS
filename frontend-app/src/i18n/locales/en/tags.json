@@ -3,6 +3,7 @@
   "remaining": "Other tags",
   "unused": "Unused",
   "title": "All tags",
+  "unavailable": "Tags not available offline",
   "empty": "No tags yet. Add tags to files or folders from the details panel.",
   "mergeNamed": "Merge {{name}} into another tag",
   "mergeInto": "Merge into another tag",

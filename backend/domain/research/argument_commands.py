@@ -88,6 +88,11 @@ def detail_with_mentions(db: Database, ctx: RequestContext, argument_id: str) ->
     return library_query(db, ctx, read)
 
 
+def usage(db: Database, ctx: RequestContext, argument_id: str) -> Optional[dict[str, int]]:
+    """The Research Notes and responses that keep the Argument from being deleted; ``None`` when absent."""
+    return library_query(db, ctx, lambda scope: arguments.usage(scope, argument_id))
+
+
 def sync_state(db: Database, ctx: RequestContext, argument_id: str) -> Optional[dict[str, Any]]:
     """Field revisions plus the sources and targets aggregates; ``None`` when absent."""
     return library_query(db, ctx, lambda scope: arguments.sync_state(scope, argument_id))

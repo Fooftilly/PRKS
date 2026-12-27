@@ -173,7 +173,7 @@
         });
         const out = [];
         byId.forEach(function (row) {
-            if (row) out.push(applyFields(row, pendingFieldValues(operations, row.id)));
+            if (row) out.push(effectiveArgumentDetail(row, operations));
         });
         pendingDeletions(operations).forEach(function (argumentId) {
             for (let i = out.length - 1; i >= 0; i -= 1) {
@@ -191,7 +191,7 @@
         });
     }
 
-    /** One Argument's detail, with its pending fields and aggregates applied. */
+    /** One Argument, as a detail or as a row of the list, with its pending fields and aggregates applied. */
     function effectiveArgumentDetail(argument, operations) {
         if (!argument || typeof argument !== 'object') return argument;
         const out = applyFields(argument, pendingFieldValues(operations, argument.id));
@@ -256,7 +256,7 @@
             const base = byId.get(row.type + ':' + row.id);
             return Object.assign({}, base || {}, {
                 type: row.type, id: row.id, verdict_id: row.verdict_id,
-            });
+            }, base && base.verdict_id !== row.verdict_id ? { verdict_label: '' } : {});
         });
     }
 
@@ -293,6 +293,17 @@
         }
         setPendingArgumentNames(operations);
         return operations;
+    }
+
+    /** Identifies the waiting changes that decide which Arguments there are and what a row of them says. */
+    async function queuedArgumentChanges() {
+        let operations = [];
+        try {
+            operations = await root.prksSync.store.listOperations();
+        } catch (_e) { /* Without a readable queue the acknowledged rows still show. */ }
+        return operations.filter(op => /ARGUMENT|POSITION/.test(op.operation))
+            // A later edit can replace the payload of a queued row in place.
+            .map(op => op.op_id + ' ' + op.status + ' ' + JSON.stringify(op.payload)).join('\n');
     }
 
     /** A pending rename applied to any `{id, name}`-shaped rows. */
@@ -1050,6 +1061,7 @@
         prksEffectiveArgumentDetail: effectiveArgumentDetail,
         prksEffectiveTargetingRows: effectiveTargetingRows,
         prksSetPendingArgumentNames: setPendingArgumentNames,
+        prksQueuedArgumentChanges: queuedArgumentChanges,
         prksRefreshPendingArgumentNames: refreshPendingArgumentNames,
         prksApplyPendingArgumentNames: applyPendingArgumentNames,
         prksApplyPendingArgumentNamesToTargets: applyPendingArgumentNamesToTargets,

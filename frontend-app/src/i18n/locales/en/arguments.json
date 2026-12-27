@@ -58,6 +58,11 @@
     "noMentions": "Not mentioned in research notes.",
     "pagesShort": "pp. {{pages}}"
   },
+  "work": {
+    "title": "Arguments & Stances",
+    "none": "No Argument or Stance has this Work as a source.",
+    "target": "{{verdict}} · {{name}}"
+  },
   "form": {
     "kind": "Kind",
     "choose": "Choose…",
@@ -78,7 +83,12 @@
       "argument": "Delete Argument",
       "stance": "Delete Stance"
     },
-    "deleteMessage": "Remove note references and incoming responses first if deletion is blocked.",
+    "deleteMessage": "No other Argument or Stance responds to it, and no research note mentions it.",
+    "hasResponses_one": "{{count}} Argument or Stance responds to “{{name}}”. Remove it from “Responds to” there first.",
+    "hasResponses_other": "{{count}} Arguments or Stances respond to “{{name}}”. Remove it from “Responds to” in each one first.",
+    "hasMentions_one": "{{count}} research note mentions “{{name}}”. Remove that mention first.",
+    "hasMentions_other": "{{count}} research notes mention “{{name}}”. Remove those mentions first.",
+    "blockersListed": "This page lists them.",
     "couldNotCreate": {
       "argument": "Could not create Argument",
       "stance": "Could not create Stance"

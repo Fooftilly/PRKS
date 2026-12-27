@@ -82,6 +82,11 @@ def snapshot(db: Database, ctx: RequestContext, work_id: str) -> Optional[dict[s
     return library_query(db, ctx, lambda scope: store.snapshot(scope, work_id))
 
 
+def locations(db: Database, ctx: RequestContext, annotation_id: str) -> list[dict[str, Any]]:
+    """The Works of the Library that show an annotation with this id, and its page in each."""
+    return library_query(db, ctx, lambda scope: store.locations(scope, annotation_id))
+
+
 def materialization(db: Database, ctx: RequestContext, work_id: str) -> Optional[dict[str, Any]]:
     """Whether the stored bytes embed the current annotation set, ``None`` for a missing Work."""
     return library_query(db, ctx, lambda scope: store.materialization(scope, work_id))
