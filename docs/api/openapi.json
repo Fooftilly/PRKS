@@ -17294,6 +17294,16 @@
             "description": "True: the Work has no file yet and gets this one. Its details, notes and links stay. A file that is there is never replaced (WORK_HAS_FILE)."
           },
           {
+            "name": "replaces",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "description": "On a replacement: the content URL of the PDF to replace, with its version, as the Work names it. Other bytes stay (ANNOTATION_DOCUMENT_REPLACED). Left out: the bytes replace what is there."
+          },
+          {
             "name": "Content-Length",
             "in": "header",
             "required": true,
@@ -17344,7 +17354,7 @@
             }
           },
           "400": {
-            "description": "An invalid materialization revision, a materialization revision or a source_sha256 without the other, a keep_page_labels that is not true or false, a bad Content-Length (invalid_request), a body shorter than Content-Length (PDF_UPLOAD_INCOMPLETE), or a mapping to keep for a file that cannot be read as a PDF (PAGE_LABELS_UNREADABLE). Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "description": "An invalid materialization revision, a materialization revision or a source_sha256 without the other, a keep_page_labels that is not true or false, a replaces that names no version of a PDF or stands beside first or a set revision, a bad Content-Length (invalid_request), a body shorter than Content-Length (PDF_UPLOAD_INCOMPLETE), or a mapping to keep for a file that cannot be read as a PDF (PAGE_LABELS_UNREADABLE). Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -17380,7 +17390,7 @@
             }
           },
           "409": {
-            "description": "The claimed set revision is not the current one, or the Work's document was replaced since the viewer loaded it; or, with first, the Work has a file already (WORK_HAS_FILE). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "description": "The claimed set revision is not the current one, or the Work's document was replaced since the viewer loaded it, or is not the one replaces names; or, with first, the Work has a file already (WORK_HAS_FILE). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -17548,15 +17558,14 @@
           }
         ],
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "type": "object"
+                "$ref": "#/components/schemas/PdfRepairRequest"
               }
             }
-          },
-          "description": "A JSON object, ignored; may be left out. Left out, the request still sends Content-Type: application/json (else 415)."
+          }
         },
         "responses": {
           "200": {
@@ -17570,7 +17579,14 @@
             }
           },
           "400": {
-            "$ref": "#/components/responses/BadRequest"
+            "description": "No file_path, or one that names no version of a PDF (invalid_request). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/NotAuthenticated"
@@ -17589,7 +17605,7 @@
             }
           },
           "409": {
-            "description": "The Work's document was replaced meanwhile (ANNOTATION_DOCUMENT_REPLACED). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "description": "The Work has other bytes than file_path names: another file, or the copy an earlier call made (ANNOTATION_DOCUMENT_REPLACED). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -25157,6 +25173,20 @@
           "pdf_missing_annotation_ids",
           "export_sha256",
           "export_byte_size"
+        ],
+        "type": "object"
+      },
+      "PdfRepairRequest": {
+        "properties": {
+          "file_path": {
+            "description": "The content URL of the document that did not open, with its version, as the Work names it.",
+            "maxLength": 200,
+            "title": "File Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file_path"
         ],
         "type": "object"
       },

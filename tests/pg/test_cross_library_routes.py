@@ -358,7 +358,8 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
                                                        body={"viewer_annotations": [],
                                                              "source_sha256": "@paper.source"}),
     "POST /api/works/{work_id}/pdf": Case(path={"work_id": "@paper"}, body=pdf_bytes("Xlib replacement")),
-    "POST /api/works/{work_id}/pdf/repair": Case(path={"work_id": "@pdfwork"}, body={}),
+    "POST /api/works/{work_id}/pdf/repair": Case(path={"work_id": "@pdfwork"},
+                                                  body={"file_path": "@pdfwork.file_path"}),
     "GET /api/assets/{asset_id}/content": Case(path={"asset_id": "@pdfwork.asset"}),
     "HEAD /api/assets/{asset_id}/content": Case(path={"asset_id": "@pdfwork.asset"}),
     "POST /api/citations": Case(body={"work_ids": ["@work"], "format": "csl-json"}, shows="@work.name"),
@@ -566,6 +567,7 @@ NOT_LIBRARY_INPUTS: dict[str, dict[str, str]] = {
     "POST /api/works": {"body.provider_id": "the video provider's id of the video"},
     "POST /api/works/{work_id}/pdf": {"query.materialized_annotation_set_revision": "a revision of the Work's own set",
                                       "query.source_sha256": "compared with the Work's own document",
+                                      "query.replaces": "compared with the Work's own document",
                                       "query.keep_page_labels": "a flag", "query.first": "a flag"},
 }
 
@@ -1012,6 +1014,7 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
         notes = {"text_content": f"{name} research note", "private_notes": f"{name} private note"}
         self.ok(side, "PATCH", f"/api/works/{made['id']}", notes)
         detail = self.ok(side, "GET", f"/api/works/{made['id']}")
+        made["file_path"] = detail["file_path"]
         made["asset"], made["version"] = detail.get("primary_asset_id"), detail["primary_manifestation_id"]
         if kind == "paper":
             made["source"] = self.ok(side, "GET", f"/api/works/{made['id']}/annotations-snapshot")["source_sha256"]
@@ -1208,6 +1211,16 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
         for side, ids in ((A, {ours.body["id"], made.body["id"]}), (B, {theirs.body["id"]})):
             listed = {style["id"] for style in self.ok(side, "GET", "/api/citation-styles")["styles"]}
             self.assertEqual(listed, ids)
+
+    def test_a_first_pdf_reaches_no_work_of_another_library(self) -> None:
+        ours, theirs = self.make(A, "work")["id"], self.make(B, "work")["id"]
+        before = self.fingerprint()
+        crossed = self.send(A, "POST", f"/api/works/{theirs}/pdf?first=true", pdf_bytes("Xlib first"))
+        self.assertEqual(answer(crossed), (404, "Work not found"), crossed.raw[:300])
+        self.assertEqual(self.changed(before), set())
+        nowhere = self.send(A, "POST", f"/api/works/{unknown(theirs)}/pdf?first=true", pdf_bytes("Xlib first"))
+        self.assertEqual(whole(nowhere), whole(crossed))
+        self.ok(A, "POST", f"/api/works/{ours}/pdf?first=true", pdf_bytes("Xlib first"))
 
     def test_browse_publishers_belong_to_the_acting_library(self) -> None:
         worlds = {side: Built(self, side) for side in (A, B)}

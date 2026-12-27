@@ -145,6 +145,7 @@
     "malware": "The malware scanner refused this file. The entry is unchanged.",
     "hasFile": "This entry has a file already. Reload the page to see it.",
     "itemGone": "This PDF is no longer in Files for Processing. The entry is unchanged.",
+    "itemChanged": "The details of this PDF changed after the list was shown. Read them again, then choose it.",
     "notRepairable": "No page of this PDF can be read. Replace the file.",
     "changedElsewhere": "The file was changed elsewhere. Reload the page to see it.",
     "noAnswer": "PRKS did not answer. Check the connection and try again.",

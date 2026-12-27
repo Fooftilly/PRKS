@@ -28,6 +28,7 @@ from backend.domain.page_labels.rules import PageLabelsRefused
 from backend.domain.works import work_commands
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageKey
 from tests import works_fixtures
+from tests.narrowing import require
 from tests.request_keys import test_key
 from tests.pg.test_annotations import HIGHLIGHT
 from tests.pg.test_annotations_materialize import MaterializeTestCase, writing
@@ -145,7 +146,8 @@ class RepairedPdfTests(PageLabelTestCase):
         return self.add(whole[:len(whole) // 2])
 
     def repair(self, work_id: str) -> int:
-        return int(annotation_commands.repair_pdf(self.db, self.ctx, self.objects, work_id)["pages"])
+        shown = require(work_commands.detail(self.db, self.ctx, work_id))["file_path"]
+        return int(annotation_commands.repair_pdf(self.db, self.ctx, self.objects, work_id, shown)["pages"])
 
     def test_the_row_describes_the_copy(self) -> None:
         work_id = self.damaged()

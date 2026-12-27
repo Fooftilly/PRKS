@@ -12,6 +12,7 @@ import io
 import os
 from typing import Any, Optional
 from unittest import mock
+from urllib.parse import quote
 
 import pymupdf
 
@@ -129,7 +130,9 @@ class AddPdfTests(FirstFileTestCase):
         work_id = self.work()
         before = self.detail(work_id)
         for data, query, status in ((b"<html>not a pdf</html>", "?first=true", 415), (pages(1), "", 404),
-                                    (pages(1), "?first=yes", 400), (pages(1), "?first=true&keep_page_labels=true", 400)):
+                                    (pages(1), "?first=yes", 400), (pages(1), "?first=true&keep_page_labels=true", 400),
+                                    (pages(1), "?replaces=paper.pdf", 400),
+                                    (pages(1), f"?replaces=/api/assets/{generate('AS')}/content", 400)):
             self.assertEqual(self.add(work_id, data, query).status, status, query)
         self.assertEqual(self.add(generate("W"), pages(1)).status, 404)
         self.assertEqual(self.detail(work_id), before)
@@ -167,8 +170,9 @@ class ProcessingItemTests(FirstFileTestCase):
 
 
 class RepairTests(FirstFileTestCase):
-    def repair(self, work_id: str) -> Response:
-        return self.send("POST", f"/api/works/{work_id}/pdf/repair", {})
+    def repair(self, work_id: str, shown: Optional[str] = None) -> Response:
+        return self.send("POST", f"/api/works/{work_id}/pdf/repair",
+                         {"file_path": shown or self.detail(work_id)["file_path"]})
 
     def test_a_repaired_copy_is_shown_and_the_uploaded_file_stays(self) -> None:
         whole = pages(12)
@@ -222,6 +226,27 @@ class RepairTests(FirstFileTestCase):
         self.settle_all()
         self.assertEqual(self.shown(work_id), other)
 
+    def test_a_page_that_shows_an_earlier_document_changes_nothing(self) -> None:
+        work_id, other = self.work(), pages(3)
+        shown = self.ok(self.add(work_id, pages(12)[:4000]))["file_path"]
+        self.ok(self.add(work_id, other, f"?replaces={quote(shown, safe='')}"))
+        before = self.detail(work_id), self.sql("SELECT canonical_annotation_set_revision FROM prks.assets")
+        for late in (self.repair(work_id, shown), self.add(work_id, pages(1), f"?replaces={quote(shown, safe='')}")):
+            self.assertEqual((late.status, late.body["code"]), (409, "ANNOTATION_DOCUMENT_REPLACED"), late.raw)
+        self.assertEqual((self.detail(work_id), self.sql("SELECT canonical_annotation_set_revision FROM prks.assets")),
+                         before)
+        self.assertEqual(self.shown(work_id), other)
+
+    def test_a_repair_sent_again_is_refused_and_keeps_the_copy(self) -> None:
+        whole = pages(12)
+        work_id = self.work()
+        shown = self.ok(self.add(work_id, whole[:int(len(whole) * 0.66)]))["file_path"]
+        self.ok(self.repair(work_id, shown))
+        copy = self.detail(work_id)
+        again = self.repair(work_id, shown)
+        self.assertEqual((again.status, again.body["code"]), (409, "ANNOTATION_DOCUMENT_REPLACED"), again.raw)
+        self.assertEqual(self.detail(work_id), copy)
+
     def test_a_file_without_a_readable_page_stays_as_it_is(self) -> None:
         damaged = pages(12)[:400]
         work_id = self.work()
@@ -232,9 +257,11 @@ class RepairTests(FirstFileTestCase):
         self.assertEqual((self.detail(work_id), self.shown(work_id)), (before, damaged))
 
     def test_a_repair_needs_a_pdf_and_a_host_that_can_read_it(self) -> None:
-        self.assertEqual(self.repair(self.work()).status, 404)
         work_id = self.work()
-        self.ok(self.add(work_id, pages(1)))
+        shown = self.ok(self.add(work_id, pages(1)))["file_path"]
+        self.assertEqual(self.repair(self.work(), shown).status, 404)
+        for body in ({}, {"file_path": 7}, {"file_path": shown.partition("?")[0]}):
+            self.assertEqual(self.send("POST", f"/api/works/{work_id}/pdf/repair", body).status, 400, body)
         with mock.patch.object(pdf_repair.restricted_process, "run",
                                return_value=restricted_process.Outcome("unconfined", {}, None, None)):
             self.assertEqual(self.repair(work_id).status, 503)

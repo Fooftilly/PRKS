@@ -91,8 +91,8 @@ ROWS: tuple[Row, ...] = (
         verify="note_saved"),
     Row("annotations", READ, "GET", "/api/works/{work}/annotations"),
     Row("annotations", EDIT, "POST", "/api/works/{work}/annotations", {"annotations_json": "[]", "canonical_annotation_set_revision": 0}),
-    # The matrix Work's PDF holds no page.
-    Row("annotations", EDIT, "POST", "/api/works/{work}/pdf/repair", {}, allowed=(422,)),
+    # One caller's repair changes the bytes, so the document the next caller names is gone.
+    Row("annotations", EDIT, "POST", "/api/works/{work}/pdf/repair", {"file_path": "{pdf}"}, allowed=(409,)),
     Row("page_labels", READ, "GET", "/api/works/{work}/page-labels"),
     # One caller's save moves the revision, so the next caller's base is stale.
     Row("page_labels", EDIT, "PUT", "/api/works/{work}/page-labels",
@@ -204,8 +204,8 @@ class AuthorizationMatrixTests(HttpAuthTestCase):
                 "tag": tag_commands.create(self.facade.database, current_context(), "Seeded tag")["id"],
                 "person": people_fixtures.add_person(self.facade.database, current_context(), "Ada", "Lovelace", image_url="https://portrait.invalid/ada.jpg"),
             }
-            self.ids["asset"] = require(work_commands.detail(self.facade.database, current_context(),
-                                                             self.ids["work"]))["primary_asset_id"]
+            shown = require(work_commands.detail(self.facade.database, current_context(), self.ids["work"]))
+            self.ids["asset"], self.ids["pdf"] = shown["primary_asset_id"], shown["file_path"]
             cached = person_commands.cache_portrait(self.facade.database, current_context(), LocalFilesystemStorage.for_config(require(self.facade.storage)), 
                 self.ids["person"], lambda _url: PortraitImage(portrait.getvalue(), "jpeg"))
             assert cached is not None, "the portrait was not cached"

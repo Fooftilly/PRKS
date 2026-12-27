@@ -147,8 +147,11 @@ def materialize_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, 
 
 
 def replace_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, work_id: str,
-                write: Writer, *, keep_page_labels: bool = False) -> dict[str, Any]:
+                write: Writer, *, shown: Optional[str] = None, keep_page_labels: bool = False) -> dict[str, Any]:
     """Replace the Work's managed PDF with the document ``write`` produces.
+
+    ``shown`` is the content URL of the document the person chose to replace:
+    another one stays (``ANNOTATION_DOCUMENT_REPLACED``).
 
     One command adopts the bytes under the Work and Asset locks
     (:func:`backend.domain.objects.replace.commit`), which also queues the new
@@ -156,14 +159,14 @@ def replace_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, work
     ``keep_page_labels`` has a mapping to keep and the document cannot be
     read as a PDF.
     """
-    refused = library_query(db, ctx, lambda scope: replace.check(scope, work_id),
+    refused = library_query(db, ctx, lambda scope: replace.check(scope, work_id, shown),
                             capability=Capability.EDIT_LIBRARY)
     if refused is not None:
         _raise_refused(refused)
     written = _store_pdf(db, ctx, storage, "replaced.pdf", write, "work-pdf-overwrite")
     labels = _labels(storage, written)
     new_labels = _page_labels(storage, written) if keep_page_labels else None
-    done = _command(db, ctx, lambda scope: replace.commit(scope, storage, work_id, written,
+    done = _command(db, ctx, lambda scope: replace.commit(scope, storage, work_id, written, shown=shown,
                                                           keep_page_labels=keep_page_labels,
                                                           new_labels=new_labels))
     if isinstance(done, str):
@@ -203,17 +206,20 @@ def add_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, work_id:
         written.working.size, 0, 0, ()))
 
 
-def repair_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, work_id: str) -> dict[str, Any]:
+def repair_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, work_id: str,
+               shown: str) -> dict[str, Any]:
     """Show a repaired copy of the Work's damaged PDF; the uploaded file stays as its source.
 
     The answer of :func:`replace_pdf` with ``pages``, the number of pages that
-    can be read. Raises ``pdf_repair.NotRepairable`` when nothing can be read,
-    and ``ValueError`` with ``DOCUMENT_REPLACED_CODE`` when the Work got
-    another file meanwhile.
+    can be read. ``shown`` is the content URL of the document that did not
+    open. Raises ``pdf_repair.NotRepairable`` when nothing can be read, and
+    ``ValueError`` with ``DOCUMENT_REPLACED_CODE`` when the Work has other
+    bytes now: another file, or the copy an earlier call made.
     """
     from backend.pdf import pdf_repair
 
-    source = library_query(db, ctx, lambda scope: replace.pristine(scope, storage, work_id),
+    source = library_query(db, ctx, lambda scope: (replace.check(scope, work_id, shown)
+                                                   or replace.pristine(scope, storage, work_id)),
                            capability=Capability.EDIT_LIBRARY)
     if isinstance(source, str):
         _raise_refused(source)
@@ -227,8 +233,8 @@ def repair_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, work_
 
     def commit(scope: LibraryScope) -> Union[replace.Replaced, str]:
         # The source is compared under the locks a replacement takes, so none can land after it.
-        store.lock_for_rewrite(scope, work_id)
-        if replace.pristine(scope, storage, work_id) != source:
+        target = store.lock_for_rewrite(scope, work_id)
+        if replace.refusal(target, shown) or replace.pristine(scope, storage, work_id) != source:
             lifecycle.release(scope, working.key)
             return DOCUMENT_REPLACED_CODE
         return replace.commit(scope, storage, work_id, written, keep_page_labels=True, new_labels=labels,

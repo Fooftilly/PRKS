@@ -54,12 +54,16 @@ async function open(): Promise<void> {
 const recovered = ref<number | null>(null)
 
 async function repair(): Promise<void> {
+  if (props.problem.kind === 'locked') return
+  const { file } = props.problem
   let pages = 0
-  if (await change('repair', async () => { pages = await repairWorkPdf(props.workId) })) recovered.value = pages
+  if (await change('repair', async () => { pages = await repairWorkPdf(props.workId, file) })) recovered.value = pages
 }
 
 async function replace(file: File | null): Promise<void> {
-  if (file && await change('replace', () => replaceWorkPdf(props.workId, file))) reload()
+  if (!file || props.problem.kind === 'locked') return
+  const present = props.problem.file
+  if (await change('replace', () => replaceWorkPdf(props.workId, file, present))) reload()
 }
 </script>
 

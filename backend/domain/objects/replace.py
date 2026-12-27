@@ -56,18 +56,19 @@ markup bounds the memory or the commands used.
 
 from __future__ import annotations
 
-from backend.domain.objects.content_url import asset_content_url
 from dataclasses import dataclass
 from typing import Any, LiteralString, Optional, Union
 
 from backend.domain.annotations import store as annotation_store
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.objects import lifecycle
+from backend.domain.objects.content_url import asset_content_url, is_current_version, parse_content_url
 from backend.domain.objects.ingest import IngestedPdf
 from backend.domain.page_labels import materialize as page_labels
 from backend.domain.page_labels.rules import UNREADABLE
 from backend.domain.people import roles
 from backend.domain.search import text as search_text
+from backend.pdf.pdf_materialization import DOCUMENT_REPLACED_CODE
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageBackend, StorageKey
 
 NOT_FOUND = "ENTITY_NOT_FOUND"
@@ -122,10 +123,24 @@ class Replaced:
     released: tuple[str, ...]  # old keys claimed for cleanup
 
 
-def check(scope: LibraryScope, work_id: str) -> Optional[str]:
-    """None when the Work has a managed PDF to replace, else ``NOT_FOUND``; reads only."""
-    target = annotation_store.read_target(scope, work_id)
-    return NOT_FOUND if target is None or target.asset_id is None else None
+def refusal(target: Optional[annotation_store.Target], shown: Optional[str]) -> Optional[str]:
+    """Why the PDF of ``target`` may not be replaced, or None.
+
+    ``shown`` is the content URL of the document the person decided about:
+    ``DOCUMENT_REPLACED_CODE`` when the Work has other bytes now.
+    """
+    if target is None or target.asset_id is None:
+        return NOT_FOUND
+    if shown is None:
+        return None
+    asset_id, version = parse_content_url(shown) or (None, None)
+    same = asset_id == target.asset_id and is_current_version(version, target.content_sha256)
+    return None if same else DOCUMENT_REPLACED_CODE
+
+
+def check(scope: LibraryScope, work_id: str, shown: Optional[str] = None) -> Optional[str]:
+    """:func:`refusal` for the Work as it is now; reads only."""
+    return refusal(annotation_store.read_target(scope, work_id), shown)
 
 
 def _keys(written: IngestedPdf) -> list[StorageKey]:
@@ -155,11 +170,11 @@ def pristine(scope: LibraryScope, storage: StorageBackend, work_id: str) -> Unio
 
 
 def commit(scope: LibraryScope, storage: StorageBackend, work_id: str, written: IngestedPdf, *,
-           keep_page_labels: bool = False,
+           shown: Optional[str] = None, keep_page_labels: bool = False,
            new_labels: Optional[page_labels.Native] = None, repaired: bool = False) -> Union[Replaced, str]:
     """Make ``written`` the Work's PDF; a refusal code (its keys claimed) when it does not.
 
-    ``NOT_FOUND`` when the Work has no managed PDF. ``UNREADABLE`` when
+    :func:`refusal` for ``shown``. ``UNREADABLE`` when
     ``keep_page_labels`` has a mapping to keep and no ``new_labels``, the
     page count and labels of ``written``, to keep it for. ``repaired`` says that
     ``written`` is a repaired copy of the upload the Work has: ``new_labels``
@@ -169,8 +184,9 @@ def commit(scope: LibraryScope, storage: StorageBackend, work_id: str, written: 
     (the command rolls back) when a new key is gone or not the bytes written.
     """
     target = annotation_store.lock_for_rewrite(scope, work_id)
-    if target is None or target.asset_id is None:
-        return refuse(scope, written, NOT_FOUND)
+    refused = refusal(target, shown)
+    if target is None or target.asset_id is None or refused is not None:
+        return refuse(scope, written, refused or NOT_FOUND)
     asset_id = target.asset_id
     if keep_page_labels and new_labels is None and page_labels.keeps_mapping(scope, asset_id):
         return refuse(scope, written, UNREADABLE)

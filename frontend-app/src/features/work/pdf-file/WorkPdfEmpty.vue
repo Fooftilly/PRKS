@@ -14,6 +14,7 @@ const props = defineProps<{ workId: string }>()
 const root = ref<HTMLElement | null>(null)
 const picker = ref<HTMLInputElement | null>(null)
 const queueButton = ref<InstanceType<typeof PrksButton> | null>(null)
+const queue = ref<InstanceType<typeof QueuedPdfPicker> | null>(null)
 const choosing = ref(false)
 const dragging = ref(false)
 let dragDepth = 0
@@ -23,8 +24,11 @@ async function add(file: File | null): Promise<void> {
   if (file && await change('add', () => addWorkPdf(props.workId, file))) reload()
 }
 
-async function addQueued(itemId: string): Promise<void> {
-  if (!await change('queue', () => addQueuedPdf(props.workId, itemId))) return
+async function addQueued(itemId: string, revision: number): Promise<void> {
+  if (!await change('queue', () => addQueuedPdf(props.workId, itemId, revision))) {
+    void queue.value?.load()
+    return
+  }
   void window.prksRefreshProcessingNavBadge?.()
   reload()
 }
@@ -77,7 +81,7 @@ function dropped(event: DragEvent): void {
     </PrksPictureState>
     <PrksInlineMessage v-if="failure()" class="work-pdf-state__below" tone="error" status data-prks-pdf-file-error>{{ failure() }}</PrksInlineMessage>
     <QueuedPdfPicker
-      v-if="choosing && !blocked" class="work-pdf-state__below" :disabled="!!working"
+      v-if="choosing && !blocked" ref="queue" class="work-pdf-state__below" :disabled="!!working"
       @choose="addQueued" @close="closeQueue"
     />
     <input ref="picker" class="hidden" type="file" accept="application/pdf,.pdf" :aria-label="t('work.pdfFile.add')" @change="add(pickedFile($event))">

@@ -17,22 +17,22 @@ export async function addWorkPdf(workId: string, file: Blob): Promise<void> {
   await prksApiRequest(pdfPath(workId), { method: 'POST', body: pdfBody(file), query: { first: 'true' } })
 }
 
-/** Show this PDF in place of the present one. */
-export async function replaceWorkPdf(workId: string, file: Blob): Promise<void> {
-  await prksApiRequest(pdfPath(workId), { method: 'POST', body: pdfBody(file) })
+/** Show this PDF in place of the one at the content URL `present`. Another one stays. */
+export async function replaceWorkPdf(workId: string, file: Blob, present: string): Promise<void> {
+  await prksApiRequest(pdfPath(workId), { method: 'POST', body: pdfBody(file), query: { replaces: present } })
 }
 
-/** Give a Work without a file the PDF of an item in Files for Processing, which leaves the queue. */
-export async function addQueuedPdf(workId: string, itemId: string): Promise<void> {
+/** Give a Work without a file the PDF of an item in Files for Processing, which leaves the queue: only at the `revision` a person saw. */
+export async function addQueuedPdf(workId: string, itemId: string, revision: number): Promise<void> {
   await prksApiRequest(`${PROCESSING_ITEMS_PATH}/${encodeURIComponent(itemId)}/import`, {
     method: 'POST',
-    body: JSON.stringify({ work_id: workId }),
+    body: JSON.stringify({ work_id: workId, revision }),
   })
 }
 
-/** Show a readable copy of a damaged PDF. Answers how many pages the copy holds. */
-export async function repairWorkPdf(workId: string): Promise<number> {
-  const answer = await prksApiRequest(pdfPath(workId, '/repair'), { method: 'POST', body: '{}' })
+/** Show a readable copy of the damaged PDF at the content URL `present`. Answers how many pages the copy holds. */
+export async function repairWorkPdf(workId: string, present: string): Promise<number> {
+  const answer = await prksApiRequest(pdfPath(workId, '/repair'), { method: 'POST', body: JSON.stringify({ file_path: present }) })
   const pages = (answer as { pages?: unknown } | null)?.pages
   if (typeof pages !== 'number') throw new PrksApiError(t('common.unreadableAnswer'), 200, 'invalid_response')
   return pages
@@ -44,6 +44,7 @@ const REFUSALS: Record<string, LiveText> = {
   MALWARE_DETECTED: () => t('work.pdfFile.malware'),
   WORK_HAS_FILE: () => t('work.pdfFile.hasFile'),
   PROCESSING_ITEM_IMPORTED: () => t('work.pdfFile.itemGone'),
+  REVISION_CONFLICT: () => t('work.pdfFile.itemChanged'),
   PDF_NOT_REPAIRABLE: () => t('work.pdfFile.notRepairable'),
   ANNOTATION_DOCUMENT_REPLACED: () => t('work.pdfFile.changedElsewhere'),
 }

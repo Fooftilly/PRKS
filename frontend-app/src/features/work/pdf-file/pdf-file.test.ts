@@ -74,7 +74,7 @@ describe('a Work without a file', () => {
   })
 
   it('gives the chosen waiting PDF to the entry', async () => {
-    const waiting = processingItemRow({ id: 'PI-1', original_filename: 'human-condition.pdf' })
+    const waiting = processingItemRow({ id: 'PI-1', original_filename: 'human-condition.pdf', revision: 4 })
     const row = { ...waiting, draft: { ...waiting.draft, title: 'The Human Condition', author_text: 'Arendt', year: '1958' } }
     answers['/api/processing-items?limit=50'] = { status: 200, body: { items: [row], next_cursor: null } }
     answers['/api/processing-items/PI-1/import'] = { status: 200, body: { item_id: 'PI-1', work_id: 'W1', title: 'x', created: false } }
@@ -85,8 +85,24 @@ describe('a Work without a file', () => {
     expect(choice.text()).toBe('The Human Conditionhuman-condition.pdf · Arendt · 1958')
     await choice.trigger('click')
     await flushPromises()
-    expect(changes()).toEqual([{ url: '/api/processing-items/PI-1/import', method: 'POST', body: '{"work_id":"W1"}' }])
+    expect(changes()).toEqual([{ url: '/api/processing-items/PI-1/import', method: 'POST', body: '{"work_id":"W1","revision":4}' }])
     expect(navigate).toHaveBeenCalled()
+  })
+
+  it('shows the waiting PDF as it is now after its details changed', async () => {
+    const row = processingItemRow({ id: 'PI-1', revision: 1 })
+    answers['/api/processing-items?limit=50'] = { status: 200, body: { items: [row], next_cursor: null } }
+    await empty()
+    await button('Files for Processing').trigger('click')
+    await flushPromises()
+    const edited = { ...row, revision: 2, draft: { ...row.draft, title: 'Vita Activa' } }
+    answers['/api/processing-items?limit=50'] = { status: 200, body: { items: [edited], next_cursor: null } }
+    answers['/api/processing-items/PI-1/import'] = { status: 409, body: { error: 'changed', code: 'REVISION_CONFLICT', item: edited } }
+    await wrapper!.get('[data-prks-queued-pdfs] li button').trigger('click')
+    await flushPromises()
+    expect(wrapper!.get('[data-prks-pdf-file-error]').text()).toBe('The details of this PDF changed after the list was shown. Read them again, then choose it.')
+    expect(wrapper!.get('[data-prks-queued-pdfs] li button').text()).toContain('Vita Activa')
+    expect(navigate).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -127,10 +143,24 @@ describe('a PDF that does not show', () => {
     expect(wrapper!.get('a[download]').attributes('href')).toBe('/api/assets/A/content')
     await button('Try to repair it').trigger('click')
     await flushPromises()
+    expect(changes()).toEqual([{ url: '/api/works/W1/pdf/repair', method: 'POST', body: '{"file_path":"/api/assets/A/content"}' }])
     expect(wrapper!.text()).toContain('5 pages were recovered.')
     expect(navigate).not.toHaveBeenCalled()
     await button('Show the PDF').trigger('click')
     expect(navigate).toHaveBeenCalled()
+  })
+
+  it('replaces only the PDF that did not open', async () => {
+    const url = '/api/works/W1/pdf?replaces=%2Fapi%2Fassets%2FA%2Fcontent%3Fv%3D1'
+    answers[url] = { status: 409, body: { error: 'x', code: 'ANNOTATION_DOCUMENT_REPLACED' } }
+    await problem({ kind: 'damaged', file: '/api/assets/A/content?v=1' })
+    const input = wrapper!.get<HTMLInputElement>('input[type="file"]')
+    Object.defineProperty(input.element, 'files', { value: [pdf()] })
+    await input.trigger('change')
+    await flushPromises()
+    expect(changes().map((request) => request.url)).toEqual([url])
+    expect(wrapper!.get('[data-prks-pdf-file-error]').text()).toBe('The file was changed elsewhere. Reload the page to see it.')
+    expect(navigate).not.toHaveBeenCalled()
   })
 
   it('keeps the actions when no page can be read', async () => {

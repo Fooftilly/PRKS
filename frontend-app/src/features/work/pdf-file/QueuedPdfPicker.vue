@@ -9,7 +9,7 @@ import { nameFilterKey } from '../../name-filter'
 
 /** Choose one PDF that waits in Files for Processing. */
 defineProps<{ disabled: boolean }>()
-const emit = defineEmits<{ choose: [itemId: string]; close: [] }>()
+const emit = defineEmits<{ choose: [itemId: string, revision: number]; close: [] }>()
 
 const heading = ref<HTMLElement | null>(null)
 const headingId = useId()
@@ -18,18 +18,18 @@ const failure = shallowRef<LiveText>(() => '')
 const term = ref('')
 const request = new AbortController()
 
-const named = computed(() => (items.value ?? []).map(({ id, original_filename: file, draft }) => {
+const named = computed(() => (items.value ?? []).map(({ id, revision, original_filename: file, draft }) => {
   const title = draft?.title?.trim() || file
   const detail = [title === file ? '' : file, draft?.author_text, draft?.year].filter(Boolean).join(' · ')
-  return { id, title, detail, key: nameFilterKey(`${title} ${detail}`) }
+  return { id, revision, title, detail, key: nameFilterKey(`${title} ${detail}`) }
 }))
 const shown = computed(() => {
   const words = nameFilterKey(term.value).split(' ')
   return named.value.filter((item) => words.every((word) => item.key.includes(word)))
 })
 
-onMounted(async () => {
-  void nextTick(() => heading.value?.focus())
+/** Reads the queue as it is now. */
+async function load(): Promise<void> {
   try {
     const all: ProcessingItem[] = []
     let cursor: string | null = null
@@ -45,6 +45,12 @@ onMounted(async () => {
       failure.value = () => text || t('work.pdfFile.queueFailed')
     }
   }
+}
+defineExpose({ load })
+
+onMounted(() => {
+  void nextTick(() => heading.value?.focus())
+  void load()
 })
 onBeforeUnmount(() => request.abort())
 </script>
@@ -63,7 +69,7 @@ onBeforeUnmount(() => request.abort())
       <PrksNameFilter v-if="items.length > 6" v-model="term" :input-id="`${headingId}-find`" :label="t('processing.queue.search')" :placeholder="t('processing.queue.placeholder')" />
       <ul class="queued-pdfs__list">
         <li v-for="item in shown" :key="item.id">
-          <button type="button" class="queued-pdfs__row" :disabled="disabled" @click="emit('choose', item.id)">
+          <button type="button" class="queued-pdfs__row" :disabled="disabled" @click="emit('choose', item.id, item.revision)">
             <span class="queued-pdfs__name">{{ item.title }}</span>
             <span v-if="item.detail" class="meta-row">{{ item.detail }}</span>
           </button>

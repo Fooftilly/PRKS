@@ -3634,6 +3634,7 @@ export interface MessageParams {
   'work.pdfFile.failed': never
   'work.pdfFile.failedHint': never
   'work.pdfFile.hasFile': never
+  'work.pdfFile.itemChanged': never
   'work.pdfFile.itemGone': never
   'work.pdfFile.locked': never
   'work.pdfFile.lockedHint': never

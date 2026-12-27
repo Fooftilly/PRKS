@@ -5908,6 +5908,13 @@ export interface components {
             /** Work Id */
             work_id: string;
         };
+        PdfRepairRequest: {
+            /**
+             * File Path
+             * @description The content URL of the document that did not open, with its version, as the Work names it.
+             */
+            file_path: string;
+        };
         /** @description The Work's PDF was replaced. */
         PdfReplaced: {
             /** Byte Size */
@@ -9738,6 +9745,7 @@ export type PasswordSetupRequest = components['schemas']['PasswordSetupRequest']
 export type PdfAnnotation = components['schemas']['PdfAnnotation'];
 export type PdfMaterialized = components['schemas']['PdfMaterialized'];
 export type PdfRepaired = components['schemas']['PdfRepaired'];
+export type PdfRepairRequest = components['schemas']['PdfRepairRequest'];
 export type PdfReplaced = components['schemas']['PdfReplaced'];
 export type PerformanceCounters = components['schemas']['PerformanceCounters'];
 export type PerformanceDiagnosticsReset = components['schemas']['PerformanceDiagnosticsReset'];
@@ -19397,6 +19405,8 @@ export interface operations {
                 keep_page_labels?: boolean;
                 /** @description The set revision the bytes render: they are the viewer's annotated PDF. Left out: the bytes replace the Work's PDF. */
                 materialized_annotation_set_revision?: number;
+                /** @description On a replacement: the content URL of the PDF to replace, with its version, as the Work names it. Other bytes stay (ANNOTATION_DOCUMENT_REPLACED). Left out: the bytes replace what is there. */
+                replaces?: string;
                 /** @description Required with the set revision: the document the viewer rendered, as the annotations snapshot names it. */
                 source_sha256?: string;
             };
@@ -19425,7 +19435,7 @@ export interface operations {
                     "application/json": components["schemas"]["PdfReplaced"] | components["schemas"]["PdfMaterialized"];
                 };
             };
-            /** @description An invalid materialization revision, a materialization revision or a source_sha256 without the other, a keep_page_labels that is not true or false, a bad Content-Length (invalid_request), a body shorter than Content-Length (PDF_UPLOAD_INCOMPLETE), or a mapping to keep for a file that cannot be read as a PDF (PAGE_LABELS_UNREADABLE). Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            /** @description An invalid materialization revision, a materialization revision or a source_sha256 without the other, a keep_page_labels that is not true or false, a replaces that names no version of a PDF or stands beside first or a set revision, a bad Content-Length (invalid_request), a body shorter than Content-Length (PDF_UPLOAD_INCOMPLETE), or a mapping to keep for a file that cannot be read as a PDF (PAGE_LABELS_UNREADABLE). Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -19454,7 +19464,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
-            /** @description The claimed set revision is not the current one, or the Work's document was replaced since the viewer loaded it; or, with first, the Work has a file already (WORK_HAS_FILE). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description The claimed set revision is not the current one, or the Work's document was replaced since the viewer loaded it, or is not the one replaces names; or, with first, the Work has a file already (WORK_HAS_FILE). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -19556,10 +19566,9 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description A JSON object, ignored; may be left out. Left out, the request still sends Content-Type: application/json (else 415). */
-        requestBody?: {
+        requestBody: {
             content: {
-                "application/json": Record<string, never>;
+                "application/json": components["schemas"]["PdfRepairRequest"];
             };
         };
         responses: {
@@ -19572,7 +19581,15 @@ export interface operations {
                     "application/json": components["schemas"]["PdfRepaired"];
                 };
             };
-            400: components["responses"]["BadRequest"];
+            /** @description No file_path, or one that names no version of a PDF (invalid_request). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
             /** @description No such Work, or it has no managed PDF. */
@@ -19584,7 +19601,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
-            /** @description The Work's document was replaced meanwhile (ANNOTATION_DOCUMENT_REPLACED). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description The Work has other bytes than file_path names: another file, or the copy an earlier call made (ANNOTATION_DOCUMENT_REPLACED). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;
