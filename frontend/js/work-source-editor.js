@@ -15,7 +15,13 @@
         ? root.prksOfflineOperationOrder(op) : null;
 
     const T = (key, params) => root.prksI18n.t(key, params);
-    const unavailable = () => T('sync.sourceEditor.unavailable');
+    const editorBase = () => root.prksEditorBase ||
+        (typeof module !== 'undefined' && module.exports && typeof require === 'function'
+            ? require('./editor-base.js') : null);
+    const BASE_TEXTS = {
+        loading: 'sync.sourceEditor.loading', loadFailed: 'sync.sourceEditor.loadFailed', unavailable: 'sync.sourceEditor.unavailable',
+    };
+    const missingText = state => editorBase().missingText(state, BASE_TEXTS);
 
     function panelOf() { return document.getElementById('panel-content'); }
     function sectionOf() {
@@ -56,14 +62,14 @@
             root.prksVueWorkMetadataEditorOwns(ctx)) {
             root.prksVueApplyWorkMetadataChrome(String(ctx.tabId), state.workId, [{
                 name: 'source',
-                status: state.error || (editable ? statusText(state.operations) : unavailable()),
+                status: state.error || (editable ? statusText(state.operations) : missingText(state)),
                 hasError: !!state.error,
                 saveDisabled: !editable || busy,
                 fields: {
                     source_url: {
                         disabled: !editable || busy,
                         title: !editable || busy
-                            ? (editable ? T('sync.sourceEditor.busy') : unavailable())
+                            ? (editable ? T('sync.sourceEditor.busy') : missingText(state))
                             : '',
                     },
                 },
@@ -75,7 +81,7 @@
         if (input) {
             input.disabled = !editable || busy;
             input.title = input.disabled
-                ? (editable ? T('sync.sourceEditor.busy') : unavailable()) : '';
+                ? (editable ? T('sync.sourceEditor.busy') : missingText(state)) : '';
         }
         const save = section.querySelector('#save-work-source-btn');
         if (save) save.disabled = !editable || busy;
@@ -84,7 +90,7 @@
         if (!status) return;
         status.replaceChildren();
         status.appendChild(document.createTextNode(
-            state.error || (editable ? statusText(state.operations) : unavailable())));
+            state.error || (editable ? statusText(state.operations) : missingText(state))));
         for (const op of state.operations.filter(o => o.status === 'conflict')) {
             status.appendChild(conflictRow(ctx, state, op));
         }
@@ -428,7 +434,11 @@
         } catch (_) { /* the next online read repopulates it */ }
     }
 
-    async function readBase(ctx, state, options) {
+    function readBase(ctx, state, options) {
+        return editorBase().reading(state, () => void safePaint(ctx, state), () => readObserved(ctx, state, options));
+    }
+
+    async function readObserved(ctx, state, options) {
         const readVersion = state.readVersion = (state.readVersion || 0) + 1;
         const adopt = !!(options && options.adopt);
         /* ONE answer is the whole base. The source state carries the revision

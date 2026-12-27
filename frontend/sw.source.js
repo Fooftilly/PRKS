@@ -180,6 +180,7 @@
         '/js/pdf-annotation-reconcile.js',
         '/js/sync-diagnostics.js',
         '/js/sync-runtime.js',
+        '/js/editor-base.js',
         '/js/work-tag-editor.js',
         '/js/folder-tag-editor.js',
         '/js/api.js',

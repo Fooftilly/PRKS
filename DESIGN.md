@@ -1101,6 +1101,8 @@ An empty state contains at most: optional icon or one picture of the shared set 
 - `PrksPageState` is a page that has nothing to show: `offline`, `unsaved` (not on this device), `missing` and `failed`. It names what is missing, gives the reason and the time in one quiet line, and offers the next step. An offline page loads by itself when the connection is back.
 - `PrksEmptyLibrary` is the state of every file list in a Library without files. A list that is empty for another reason uses its own short text.
 
+A Details editor that waits for its data shows an empty status line of one row, and “Loading …” after 300 ms. It says “not available offline” only when PRKS cannot reach the server. A read that failed for another reason says that it could not be loaded and how to try again. An empty list (“No tags yet”) needs an answer from the server or this device.
+
 `.prks-inline-message` remains valid for compact in-flow messages (form feedback, “not found”). Prefer `.prks-state` when the message *is* the page content. Tones: neutral (default), `--error` (danger text), and `--warning` (warning text) for a calm in-flow caution such as Research Notes “Not protected if the browser closes”. `PrksInlineMessage` exposes these as `tone`.
 
 ### Dialogs

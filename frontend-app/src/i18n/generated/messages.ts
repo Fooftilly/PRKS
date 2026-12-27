@@ -3203,6 +3203,8 @@ export interface MessageParams {
   'sync.metadataEditor.failedBib': never
   'sync.metadataEditor.failedIdentity': never
   'sync.metadataEditor.failedStatus': never
+  'sync.metadataEditor.loadFailed': never
+  'sync.metadataEditor.loading': never
   'sync.metadataEditor.nextConflict': { count: string | number }
   'sync.metadataEditor.notFound': never
   'sync.metadataEditor.previewLabel': never
@@ -3389,6 +3391,8 @@ export interface MessageParams {
   'sync.review.server': never
   'sync.roleEditor.conflict': never
   'sync.roleEditor.link': never
+  'sync.roleEditor.loadFailed': never
+  'sync.roleEditor.loading': never
   'sync.roleEditor.unavailable': never
   'sync.sizeKb': { size: string | number }
   'sync.sourceEditor.apply': never
@@ -3397,6 +3401,8 @@ export interface MessageParams {
   'sync.sourceEditor.differs': { local: string | number; server: string | number }
   'sync.sourceEditor.discard': never
   'sync.sourceEditor.invalidUrl': never
+  'sync.sourceEditor.loadFailed': never
+  'sync.sourceEditor.loading': never
   'sync.sourceEditor.notFound': never
   'sync.sourceEditor.notVideo': never
   'sync.sourceEditor.protocol': { code: string | number }
@@ -3417,6 +3423,8 @@ export interface MessageParams {
   'sync.tagEditor.busy': never
   'sync.tagEditor.create': { name: string | number }
   'sync.tagEditor.deleted': { name: string | number }
+  'sync.tagEditor.loadFailed': never
+  'sync.tagEditor.loading': never
   'sync.tagEditor.merged': { name: string | number; target: string | number }
   'sync.tagEditor.notFoundFolder': never
   'sync.tagEditor.notFoundWork': never
