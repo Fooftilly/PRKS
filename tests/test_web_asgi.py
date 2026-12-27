@@ -502,6 +502,21 @@ const handlers = sw.createHandlers({
                              {(200, b"one();\n" * 20_000)})
             self.assertEqual(calls.call_count, 1)
 
+    def test_two_paths_to_one_file_keep_one_compressed_copy(self):
+        # A hard link stands for the many spellings of one path on a file system that ignores case.
+        with tempfile.TemporaryDirectory() as frontend:
+            with open(os.path.join(frontend, "app.js"), "w", encoding="utf-8") as handle:
+                handle.write("one();\n" * 20_000)
+            os.link(os.path.join(frontend, "app.js"), os.path.join(frontend, "APP.js"))
+            versions = static_module.StaticVersions()
+            found = []
+            for name in ("app.js", "APP.js", "app.js"):
+                with open(os.path.join(frontend, name), "rb") as handle:
+                    found.append(versions.of(os.path.join(frontend, name), handle))
+                    self.assertEqual(handle.tell(), 0)
+            self.assertIs(found[0], found[1])
+            self.assertIs(found[0], found[2])
+
     def test_symlinks_out_of_the_frontend_are_not_followed(self):
         with tempfile.TemporaryDirectory() as frontend, tempfile.TemporaryDirectory() as outside:
             secret = os.path.join(outside, "secret.html")

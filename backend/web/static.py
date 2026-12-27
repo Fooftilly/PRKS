@@ -72,7 +72,8 @@ class StaticVersion:
 class StaticVersions:
     """The current version of each frontend file that was requested.
 
-    Holds at most one entry per file, so it is bounded by the gzip size of the
+    Holds at most one entry per file, also where a file system that ignores
+    case gives it many paths, so it is bounded by the gzip size of the
     frontend (about 8 MB). An entry counts only for the file's identity, time
     and size it was read at: an edited file in a checkout is read again.
     """
@@ -88,6 +89,8 @@ class StaticVersions:
         # The lock covers the compression: parallel first visits do it once.
         with self._lock:
             entry = self._entries.get(file_path)
+            if entry is None:
+                entry = next((known for known in self._entries.values() if known[0] == identity), None)
             if entry is not None and entry[0] == identity:
                 return entry[1]
             content = f.read()
