@@ -10,6 +10,8 @@ export type TimeStyle = 'short' | 'medium'
 export interface Formatters {
   readonly locale: string
   date(value: unknown, dateStyle?: DateStyle): string
+  /** A day with no time or zone. `year` is astronomical: 0 is 1 BC. */
+  calendarDate(year: number, month: number, day: number): string
   dateTime(value: unknown, options?: { date?: DateStyle; time?: TimeStyle }): string
   time(value: unknown, options?: { seconds?: boolean }): string
   number(value: number, options?: Intl.NumberFormatOptions): string
@@ -56,6 +58,14 @@ export function createFormatters(locale: string): Formatters {
     date(value, dateStyle = 'medium') {
       const date = toInstant(value)
       return date ? dateTimeFormat({ dateStyle }).format(date) : ''
+    },
+    calendarDate(year, month, day) {
+      const date = new Date(0)
+      date.setUTCFullYear(year, month - 1, day)
+      // `dateStyle` does not combine with an era.
+      const style: Intl.DateTimeFormatOptions =
+        year > 0 ? { dateStyle: 'medium' } : { year: 'numeric', month: 'short', day: 'numeric', era: 'short' }
+      return dateTimeFormat({ ...style, timeZone: 'UTC' }).format(date)
     },
     dateTime(value, options = {}) {
       const date = toInstant(value)

@@ -1,12 +1,14 @@
 import { nextTick } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { VueQueryPlugin } from '@tanstack/vue-query'
 import Root from './App.vue'
 import { mountPrksVue, PRKS_VUE_ROOT_ID } from './mount'
+import { createPrksQueryClient } from './query/client'
 
 describe('PRKS Vue bootstrap', () => {
   it('renders a hidden ready marker and no visible text', () => {
-    const wrapper = mount(Root)
+    const wrapper = mount(Root, { global: { plugins: [[VueQueryPlugin, { queryClient: createPrksQueryClient() }]] } })
     const marker = wrapper.get('[data-prks-vue-bootstrap="ready"]')
     expect(marker.attributes('hidden')).toBeDefined()
     expect(marker.text()).toBe('')

@@ -4,6 +4,7 @@
  * Each stdin line is a JSON request; each stdout line is its answer:
  *   {"parse": text}        -> refs with code-point offsets (Python's indices)
  *   {"keys": [names...]}   -> prksNormalizeConceptKey of each name
+ *   {"filterKeys": [...]}  -> prksNameFilterKey of each name
  */
 const path = require('path');
 const readline = require('readline');
@@ -27,6 +28,9 @@ function answer(request) {
                 return [codePoints(text, r.start), codePoints(text, r.end), r.argumentId, r.label];
             }),
         };
+    }
+    if (Object.prototype.hasOwnProperty.call(request, 'filterKeys')) {
+        return { keys: request.filterKeys.map(api.prksNameFilterKey) };
     }
     return { keys: request.keys.map(function (name) { return api.prksNormalizeConceptKey(name); }) };
 }

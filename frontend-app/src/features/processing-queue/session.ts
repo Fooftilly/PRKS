@@ -51,7 +51,7 @@ interface QueueRoot {
   prksSetProcessingAttentionCount?: (count: number | null) => void
   prksProcessingQueueCount?: (options?: { signal?: AbortSignal }) => Promise<number>
   prksTabLeave?: { registerProbe?: (probe: LeaveProbe) => void }
-  prksConfirmUnsavedRouteLeave?: (options: { title: string; message: string }) => Promise<boolean> | boolean
+  prksConfirmUnsavedRouteLeave?: (options: { message: string }) => Promise<boolean> | boolean
 }
 
 /** The queue each owner (TabContext) shows; a card clears its dirty mark when it unmounts. */
@@ -71,10 +71,7 @@ export async function assessProcessingQueueLeave(ctx: unknown): Promise<LeaveAss
   const blocked = { status: 'rejected-unsaved-edit', feature: PROCESSING_QUEUE_FEATURE } as const
   const confirm = (globalThis as QueueRoot).prksConfirmUnsavedRouteLeave
   if (typeof confirm !== 'function') return blocked
-  const ok = await confirm({
-    title: t('processing.queue.leaveTitle'),
-    message: t('processing.queue.leaveMessage'),
-  })
+  const ok = await confirm({ message: t('processing.queue.leaveMessage') })
   return ok ? null : blocked
 }
 

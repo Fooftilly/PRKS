@@ -19,6 +19,7 @@ import syncReconcileSource from '../../../../frontend/js/sync-reconcile.js?raw'
 import workNoteRecoverySource from '../../../../frontend/js/work-note-recovery.js?raw'
 import { TEST_NAMES, createFakeBrowser } from '../../lifecycle/editor-recovery/test-support/fake-env'
 import { createFakeIdb, settle } from '../../lifecycle/editor-recovery/test-support/fake-idb'
+import { codeMirrorOptions, type CodeMirrorOptions } from './test-support/codemirror-options'
 import { createNoteQueue, memoryStorage, startRecoveryPage, type NoteRow, type RecoveryPage } from './test-support/work-note-harness'
 
 const workNotesStateSource = syncReconcileSource + '\n' + workNotesStateClassic
@@ -95,12 +96,13 @@ function readAnswer(type: string, workId: string) {
 type Mde = { text: string; handlers: Map<string, () => void> }
 class FakeEasyMDE {
   record: Mde
-  codemirror: { getInputField: () => HTMLElement; on: (e: string, h: () => void) => void; off: (e: string, h: () => void) => void }
+  codemirror: { getInputField: () => HTMLElement; on: (e: string, h: () => void) => void; off: (e: string, h: () => void) => void } & CodeMirrorOptions
   constructor(options: { element: HTMLTextAreaElement }) {
     const record: Mde = { text: options.element.value, handlers: new Map() }
     this.record = record
     const input = document.createElement('textarea')
     this.codemirror = {
+      ...codeMirrorOptions(),
       getInputField: () => input,
       on: (event, handler) => { record.handlers.set(event, handler) },
       off: (event, handler) => { if (record.handlers.get(event) === handler) record.handlers.delete(event) },

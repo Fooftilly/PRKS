@@ -16,6 +16,8 @@ function paint(): void {
   const icon = window.prksIcon
   node.innerHTML =
     typeof icon === 'function' ? icon(props.name, { size: 'sm', className: props.svgClass || '' }) : ''
+  // No route render follows a tab that opens in the background.
+  window.prksRefreshIcons?.(node)
 }
 
 onMounted(paint)

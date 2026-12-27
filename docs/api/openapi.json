@@ -2468,7 +2468,7 @@
                 "description": "`attachment` with a file name the server makes.",
                 "schema": {
                   "type": "string",
-                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"(; filename\\*=UTF-8\\'\\'[A-Za-z0-9%._~-]+)?$"
                 },
                 "required": true
               },
@@ -2507,7 +2507,7 @@
                 "description": "`attachment` with a file name the server makes.",
                 "schema": {
                   "type": "string",
-                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"(; filename\\*=UTF-8\\'\\'[A-Za-z0-9%._~-]+)?$"
                 },
                 "required": true
               },
@@ -2621,7 +2621,7 @@
                 "description": "`attachment` with a file name the server makes.",
                 "schema": {
                   "type": "string",
-                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"(; filename\\*=UTF-8\\'\\'[A-Za-z0-9%._~-]+)?$"
                 },
                 "required": true
               },
@@ -2652,7 +2652,7 @@
                 "description": "`attachment` with a file name the server makes.",
                 "schema": {
                   "type": "string",
-                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"(; filename\\*=UTF-8\\'\\'[A-Za-z0-9%._~-]+)?$"
                 },
                 "required": true
               },
@@ -2776,6 +2776,44 @@
         ]
       }
     },
+    "/api/backups": {
+      "get": {
+        "operationId": "backupOverview",
+        "summary": "Read the last backup and what a restore would replace",
+        "tags": [
+          "backups"
+        ],
+        "responses": {
+          "200": {
+            "description": "The last backup and the Library's contents.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupOverview"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
     "/api/backups/download": {
       "get": {
         "operationId": "downloadBackup",
@@ -2792,6 +2830,17 @@
               "type": "string"
             },
             "description": "The `ready` line's token."
+          },
+          {
+            "name": "utc_offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": -840,
+              "maximum": 840
+            },
+            "description": "Minutes from UTC of the time in the file name; UTC when left out."
           }
         ],
         "responses": {
@@ -2802,7 +2851,7 @@
                 "description": "`attachment` with a file name the server makes.",
                 "schema": {
                   "type": "string",
-                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"(; filename\\*=UTF-8\\'\\'[A-Za-z0-9%._~-]+)?$"
                 },
                 "required": true
               }
@@ -8509,7 +8558,7 @@
                 "description": "`attachment` with a file name the server makes.",
                 "schema": {
                   "type": "string",
-                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"(; filename\\*=UTF-8\\'\\'[A-Za-z0-9%._~-]+)?$"
                 },
                 "required": true
               }
@@ -10531,7 +10580,7 @@
                 "description": "`attachment` with a file name the server makes.",
                 "schema": {
                   "type": "string",
-                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"(; filename\\*=UTF-8\\'\\'[A-Za-z0-9%._~-]+)?$"
                 },
                 "required": true
               },
@@ -10570,7 +10619,7 @@
                 "description": "`attachment` with a file name the server makes.",
                 "schema": {
                   "type": "string",
-                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"(; filename\\*=UTF-8\\'\\'[A-Za-z0-9%._~-]+)?$"
                 },
                 "required": true
               },
@@ -10675,7 +10724,7 @@
                 "description": "`attachment` with a file name the server makes.",
                 "schema": {
                   "type": "string",
-                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"(; filename\\*=UTF-8\\'\\'[A-Za-z0-9%._~-]+)?$"
                 },
                 "required": true
               },
@@ -10706,7 +10755,7 @@
                 "description": "`attachment` with a file name the server makes.",
                 "schema": {
                   "type": "string",
-                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"(; filename\\*=UTF-8\\'\\'[A-Za-z0-9%._~-]+)?$"
                 },
                 "required": true
               },
@@ -12642,7 +12691,7 @@
                 "description": "`attachment` with a file name the server makes.",
                 "schema": {
                   "type": "string",
-                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"(; filename\\*=UTF-8\\'\\'[A-Za-z0-9%._~-]+)?$"
                 },
                 "required": true
               },
@@ -18070,7 +18119,7 @@
                 "description": "`attachment` with a file name the server makes.",
                 "schema": {
                   "type": "string",
-                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"$"
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"(; filename\\*=UTF-8\\'\\'[A-Za-z0-9%._~-]+)?$"
                 },
                 "required": true
               }
@@ -19633,6 +19682,30 @@
         ],
         "type": "object"
       },
+      "BackupOverview": {
+        "additionalProperties": false,
+        "description": "``GET /api/backups``: the last backup, and what a restore would replace.",
+        "properties": {
+          "last_backup": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LastBackup"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "library": {
+            "$ref": "#/components/schemas/LibraryContents"
+          }
+        },
+        "required": [
+          "last_backup",
+          "library"
+        ],
+        "type": "object"
+      },
       "BackupProgressLine": {
         "description": "One NDJSON line of ``POST /api/backups/progress``; ``ready`` or ``failed`` is the last.",
         "discriminator": {
@@ -19675,11 +19748,6 @@
             "title": "Token",
             "type": "string"
           },
-          "filename": {
-            "description": "The archive's file name.",
-            "title": "Filename",
-            "type": "string"
-          },
           "warnings": {
             "items": {
               "type": "string"
@@ -19692,7 +19760,6 @@
           "phase",
           "percent",
           "token",
-          "filename",
           "warnings"
         ],
         "type": "object"
@@ -22668,6 +22735,74 @@
           "released",
           "reaped",
           "errors"
+        ],
+        "type": "object"
+      },
+      "LastBackup": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Display name of who asked for it. null: the host operator, or an account that is gone.",
+            "title": "Created By"
+          }
+        },
+        "required": [
+          "created_at",
+          "created_by"
+        ],
+        "type": "object"
+      },
+      "LibraryContents": {
+        "additionalProperties": false,
+        "description": "The counts of ``StagedSummary`` for the Library as it is now.",
+        "properties": {
+          "works": {
+            "title": "Works",
+            "type": "integer"
+          },
+          "pdf_files": {
+            "title": "Pdf Files",
+            "type": "integer"
+          },
+          "persons": {
+            "title": "Persons",
+            "type": "integer"
+          },
+          "annotations": {
+            "title": "Annotations",
+            "type": "integer"
+          },
+          "changed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest date of a stored record. A deletion does not move it. null: no records.",
+            "title": "Changed At"
+          }
+        },
+        "required": [
+          "works",
+          "pdf_files",
+          "persons",
+          "annotations",
+          "changed_at"
         ],
         "type": "object"
       },
@@ -31037,11 +31172,17 @@
             "description": "The id of the new set. A later GET /api/account/passkeys that names another set means these codes were replaced.",
             "title": "Recovery Codes Set",
             "type": "string"
+          },
+          "login": {
+            "description": "The user's login, for the copy of the codes that the user saves.",
+            "title": "Login",
+            "type": "string"
           }
         },
         "required": [
           "recovery_codes",
-          "recovery_codes_set"
+          "recovery_codes_set",
+          "login"
         ],
         "type": "object"
       },

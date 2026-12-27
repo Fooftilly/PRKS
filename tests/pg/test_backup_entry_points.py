@@ -414,11 +414,11 @@ class BackupJobTests(BackupTestCase):
 
     def test_a_published_archive_is_offered_and_kept_for_24_hours_only(self) -> None:
         kept, run_id = self.published_archive_file()
-        self.assertEqual(backup_jobs.published_archive(self.db, self.actor.context, self.storage.root, run_id), kept)
+        self.assertEqual(self.offered(run_id), kept)
         stranger = provision_actor(self.db, name="Other")
         self.assertIsNone(backup_jobs.published_archive(self.db, stranger.context, self.storage.root, run_id))
         self.finished(run_id, "23 hours 59 minutes")
-        self.assertEqual(backup_jobs.published_archive(self.db, self.actor.context, self.storage.root, run_id), kept)
+        self.assertEqual(self.offered(run_id), kept)
         self.lane.tick(self.db)
         self.assertTrue(os.path.exists(kept))
         self.finished(run_id, "24 hours 1 minute")
@@ -454,6 +454,11 @@ class BackupJobTests(BackupTestCase):
                                        "sweep=archives reason=EACCES count=1"])
         self.lane.tick(self.db)
         self.assertFalse(os.path.exists(kept))
+
+    def offered(self, run_id: uuid.UUID) -> str:
+        archive = backup_jobs.published_archive(self.db, self.actor.context, self.storage.root, run_id)
+        assert archive is not None
+        return archive.path
 
     def published_archive_file(self) -> tuple[str, uuid.UUID]:
         published = self.backup(library_id=None)

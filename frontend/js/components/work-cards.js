@@ -255,7 +255,7 @@ function prksWorkThumbSrcMap() {
     return window.__prksWorkThumbSrcByEl || null;
 }
 
-/** Remember a rebuilt (untainted) thumb URL for preview/hydrate — never read URL attrs back. */
+/** Remember a rebuilt (untainted) thumb URL for hydration — never read URL attrs back. */
 function prksRememberWorkThumbSrc(thumbEl, src) {
     const map = prksWorkThumbSrcMap();
     if (!map || !thumbEl || !src) return;
@@ -296,26 +296,6 @@ function prksLookupRegisteredWorkThumbUrl(workId) {
     const id = String(workId == null ? '' : workId).trim();
     if (!id) return '';
     const src = prksWorkThumbUrlByWorkId().get(id);
-    return src ? String(src) : '';
-}
-
-function prksPreviewImgSrcMap() {
-    if (!window.__prksPreviewSrcByImg && typeof WeakMap !== 'undefined') {
-        window.__prksPreviewSrcByImg = new WeakMap();
-    }
-    return window.__prksPreviewSrcByImg || null;
-}
-
-function prksRememberPreviewImgSrc(img, src) {
-    const map = prksPreviewImgSrcMap();
-    if (!map || !img || !src) return;
-    map.set(img, src);
-}
-
-function prksRecallPreviewImgSrc(img) {
-    const map = prksPreviewImgSrcMap();
-    if (!map || !img) return '';
-    const src = map.get(img);
     return src ? String(src) : '';
 }
 
@@ -521,158 +501,6 @@ function prksInitLazyWorkThumbs(root) {
     });
 }
 
-/* ---------- Quick preview (hover / keyboard; same thumb URL, no reader) ---------- */
-
-function prksWorkThumbPreviewEl() {
-    let el = document.getElementById('prks-work-thumb-preview');
-    if (el) return el;
-    el = document.createElement('div');
-    el.id = 'prks-work-thumb-preview';
-    el.className = 'work-card-preview';
-    // Decorative enlarge of an existing thumb — not a dialog/AT landmark.
-    el.setAttribute('aria-hidden', 'true');
-    el.hidden = true;
-    const frame = document.createElement('div');
-    frame.className = 'work-card-preview__frame work-card-preview__frame--pdf';
-    const img = document.createElement('img');
-    img.className = 'work-card-preview__img';
-    img.alt = '';
-    frame.appendChild(img);
-    el.appendChild(frame);
-    document.body.appendChild(el);
-    return el;
-}
-
-function prksForgetPreviewImgSrc(img) {
-    const map = prksPreviewImgSrcMap();
-    if (map && img) map.delete(img);
-}
-
-function prksHideWorkThumbPreview() {
-    const el = document.getElementById('prks-work-thumb-preview');
-    if (!el) return;
-    el.hidden = true;
-    el.classList.remove('work-card-preview--visible');
-    const img = el.querySelector('.work-card-preview__img');
-    if (img) {
-        // Clear both the live src and the WeakMap recall so the next show of
-        // the same URL re-enters the assign/createElement path (otherwise
-        // recall === src skips assign and the frame stays blank).
-        img.removeAttribute('src');
-        prksForgetPreviewImgSrc(img);
-    }
-    window.__prksWorkThumbPreviewSource = null;
-}
-
-/**
- * Dismiss the quick preview when its owning browse subtree is about to be
- * replaced or unmounted. Scoped to `root` so another mounted pane's preview
- * is left alone. With no root, dismiss only if the source left the document.
- * @param {ParentNode|null} [root]
- */
-function prksWorkThumbPreviewSourceConnected(src) {
-    if (!src) return false;
-    if (typeof src.isConnected === 'boolean') return src.isConnected;
-    return !!(typeof document !== 'undefined' && document.contains && document.contains(src));
-}
-
-function prksWorkThumbPreviewSourceUnder(root, src) {
-    if (!root || !src) return false;
-    if (typeof root.contains === 'function') return !!root.contains(src);
-    let n = src;
-    while (n) {
-        if (n === root) return true;
-        n = n.parentNode;
-    }
-    return false;
-}
-
-function prksReleaseWorkThumbPreview(root) {
-    const src = window.__prksWorkThumbPreviewSource;
-    if (!src) return;
-    // Folder→Folder preserve keeps the shell and may detach the previous
-    // thumb before a contains(root) check. A disconnected source is this
-    // pane's leftover body-mounted preview, not another tile's live one.
-    if (root) {
-        if (prksWorkThumbPreviewSourceUnder(root, src) || !prksWorkThumbPreviewSourceConnected(src)) {
-            prksHideWorkThumbPreview();
-        }
-        return;
-    }
-    if (!prksWorkThumbPreviewSourceConnected(src)) prksHideWorkThumbPreview();
-}
-
-function prksPositionWorkThumbPreview(el, anchor) {
-    if (!el || !anchor || typeof anchor.getBoundingClientRect !== 'function') return;
-    const rect = anchor.getBoundingClientRect();
-    const margin = 8;
-    const vw = window.innerWidth || document.documentElement.clientWidth || 0;
-    const vh = window.innerHeight || document.documentElement.clientHeight || 0;
-    el.style.visibility = 'hidden';
-    el.hidden = false;
-    el.classList.add('work-card-preview--visible');
-    const pw = el.offsetWidth || 320;
-    const ph = el.offsetHeight || 240;
-    let left = rect.right + margin;
-    let top = rect.top;
-    if (left + pw + margin > vw) {
-        left = rect.left - pw - margin;
-    }
-    if (left < margin) left = Math.max(margin, (vw - pw) / 2);
-    if (top + ph + margin > vh) {
-        top = Math.max(margin, vh - ph - margin);
-    }
-    if (top < margin) top = margin;
-    el.style.left = Math.round(left) + 'px';
-    el.style.top = Math.round(top) + 'px';
-    el.style.visibility = '';
-}
-
-/**
- * Show a larger preview of an existing thumb asset. Does not open the Work.
- * Resolves the URL without reading URL-bearing DOM attributes into an HTML sink.
- * @param {Element} thumbEl
- */
-function prksShowWorkThumbPreview(thumbEl) {
-    if (!thumbEl || !thumbEl.getAttribute) return;
-    if (thumbEl.classList.contains('work-card__thumb--empty')) return;
-    if (thumbEl.classList.contains('work-card__thumb--error')) return;
-    const src = prksResolveWorkThumbSrc(thumbEl);
-    if (!src) return;
-    const kindRaw = String(thumbEl.getAttribute('data-prks-thumb-preview-kind') || 'pdf');
-    const kind = kindRaw === 'video' ? 'video' : 'pdf';
-    const el = prksWorkThumbPreviewEl();
-    const frame = el.querySelector('.work-card-preview__frame');
-    let img = el.querySelector('.work-card-preview__img');
-    if (!frame) return;
-    frame.classList.toggle('work-card-preview__frame--pdf', kind !== 'video');
-    frame.classList.toggle('work-card-preview__frame--video', kind === 'video');
-    // Fresh <img> each distinct src: createElement + property assign; never
-    // setAttribute('src', …) with anything that touched the DOM as text.
-    // Same-URL reopen after hide: WeakMap was cleared, so recall !== src and
-    // we recreate; if an img is reused with matching recall but empty src,
-    // re-assign so the frame is never blank.
-    if (!img || prksRecallPreviewImgSrc(img) !== src) {
-        const fresh = document.createElement('img');
-        fresh.className = 'work-card-preview__img';
-        fresh.alt = '';
-        prksAssignImgSrc(fresh, src);
-        prksRememberPreviewImgSrc(fresh, src);
-        if (img) frame.replaceChild(fresh, img);
-        else frame.appendChild(fresh);
-        img = fresh;
-    } else {
-        prksAssignImgSrc(img, src);
-    }
-    window.__prksWorkThumbPreviewSource = thumbEl;
-    prksPositionWorkThumbPreview(el, thumbEl);
-}
-
-function prksWorkThumbFromCard(card) {
-    if (!card || !card.querySelector) return null;
-    return card.querySelector('.work-card__thumb[data-prks-thumb-preview-kind]');
-}
-
 function prksWorkCardFromNode(t) {
     if (!t || !t.closest) return null;
     return t.closest('.project-card--work-card[data-work-id]');
@@ -691,23 +519,6 @@ function prksWorkCardFromEventTarget(t) {
     return prksWorkCardFromNode(t);
 }
 
-/**
- * Hover open/close is the thumbnail slot only (pre-#451 Work-card contract).
- * Keyboard P still opens from the native work-card__link.
- */
-function prksWorkThumbFromHoverTarget(t) {
-    if (!t || !t.closest) return null;
-    if (t.closest('.work-card__select, input, button, textarea, select')) return null;
-    return t.closest('.work-card__thumb[data-prks-thumb-preview-kind]');
-}
-
-function prksWorkThumbPointerStillInside(thumb, related) {
-    if (!thumb || !related) return false;
-    if (typeof thumb.contains === 'function' && thumb.contains(related)) return true;
-    const preview = document.getElementById('prks-work-thumb-preview');
-    return !!(preview && typeof preview.contains === 'function' && preview.contains(related));
-}
-
 function prksWorkCardBulkOwnsKeys() {
     if (typeof window.prksWorkSelectionIsActive === 'function' && window.prksWorkSelectionIsActive()) {
         return true;
@@ -718,30 +529,6 @@ function prksWorkCardBulkOwnsKeys() {
 if (typeof document !== 'undefined' && !window.__prksWorkCardKeyNavBound) {
     window.__prksWorkCardKeyNavBound = true;
     document.addEventListener('keydown', function (e) {
-        if (e.key === 'Escape') {
-            const preview = document.getElementById('prks-work-thumb-preview');
-            if (preview && !preview.hidden) {
-                e.preventDefault();
-                prksHideWorkThumbPreview();
-                return;
-            }
-        }
-        /* Preview without navigating: P while the Work card or its native link is focused. */
-        if (
-            (e.key === 'p' || e.key === 'P') &&
-            !e.metaKey &&
-            !e.ctrlKey &&
-            !e.altKey
-        ) {
-            const card = prksWorkCardFromEventTarget(e.target);
-            if (!card) return;
-            const thumb = prksWorkThumbFromCard(card);
-            if (thumb) {
-                e.preventDefault();
-                prksShowWorkThumbPreview(thumb);
-            }
-            return;
-        }
         if (e.key !== 'Enter' && e.key !== ' ') return;
         const card = prksWorkCardFromEventTarget(e.target);
         if (!card) return;
@@ -755,55 +542,8 @@ if (typeof document !== 'undefined' && !window.__prksWorkCardKeyNavBound) {
             '';
         if (!hash) return;
         e.preventDefault();
-        prksHideWorkThumbPreview();
         if (typeof window.prksNavigate === 'function') window.prksNavigate(hash);
     });
-
-    document.addEventListener(
-        'pointerover',
-        function (e) {
-            const t = e.target;
-            const thumb = prksWorkThumbFromHoverTarget(t);
-            if (!thumb) return;
-            if (t && t.closest && t.closest('[aria-busy="true"]')) return;
-            if (window.matchMedia && window.matchMedia('(hover: none)').matches) return;
-            prksShowWorkThumbPreview(thumb);
-        },
-        true
-    );
-
-    document.addEventListener(
-        'pointerout',
-        function (e) {
-            const thumb = prksWorkThumbFromHoverTarget(e.target);
-            if (!thumb) return;
-            if (prksWorkThumbPointerStillInside(thumb, e.relatedTarget)) return;
-            if (window.__prksWorkThumbPreviewSource === thumb) prksHideWorkThumbPreview();
-        },
-        true
-    );
-
-    document.addEventListener(
-        'focusout',
-        function () {
-            /* Keep keyboard preview until Escape or another card action. */
-        },
-        true
-    );
-
-    if (typeof window.addEventListener === 'function') {
-        window.addEventListener(
-            'scroll',
-            function () {
-                if (window.__prksWorkThumbPreviewSource) prksHideWorkThumbPreview();
-            },
-            true
-        );
-
-        window.addEventListener('resize', function () {
-            if (window.__prksWorkThumbPreviewSource) prksHideWorkThumbPreview();
-        });
-    }
 }
 
 window.prksInitLazyWorkThumbs = prksInitLazyWorkThumbs;
@@ -818,6 +558,3 @@ window.prksWorkBrowseCollectionClass = prksWorkBrowseCollectionClass;
 window.prksWorkBrowseModeToggleHtml = prksWorkBrowseModeToggleHtml;
 window.prksBindWorkBrowseMode = prksBindWorkBrowseMode;
 window.prksApplyWorkBrowseModeToDom = prksApplyWorkBrowseModeToDom;
-window.prksShowWorkThumbPreview = prksShowWorkThumbPreview;
-window.prksHideWorkThumbPreview = prksHideWorkThumbPreview;
-window.prksReleaseWorkThumbPreview = prksReleaseWorkThumbPreview;

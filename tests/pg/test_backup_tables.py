@@ -10,8 +10,11 @@ for every key that cannot be deferred. Then the run tables' own rules
 
 from __future__ import annotations
 
+import re
+
 import psycopg
 
+from backend.domain.maintenance.overview import _LAST_CHANGE_SQL
 from backend.domain.maintenance import tables
 from backend.domain.maintenance.tables import (
     BACKUP_CONTENT_TABLES,
@@ -79,6 +82,14 @@ class BackupTableClassificationTests(PostgresTestCase):
         for table, column in content_generated:
             with self.subTest(table=table, column=column):
                 self.assertNotIn(column, [c.name for c in tables.exported_columns(self.conn, table)])
+
+    def test_the_last_change_reads_every_dated_content_table(self) -> None:
+        # The answers of earlier requests, a cache and pending file deletions are no records of the user.
+        ledgers = {"prks.sync_operations", "prks.request_outcomes", "prks.object_cleanup_claims", "prks.remote_images"}
+        dated = {table for table, columns in tables.interchange_contract(self.conn).items()
+                 if any(c["type"] == "timestamptz" for c in columns)}
+        read = set(re.findall(r"FROM (prks\.\w+)", _LAST_CHANGE_SQL))
+        self.assertEqual(read, dated - ledgers)
 
     def test_unsupported_types_are_refused_not_copied_as_text(self) -> None:
         with self.assertRaises(UnsupportedColumnType):

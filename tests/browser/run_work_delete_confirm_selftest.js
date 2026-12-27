@@ -1,30 +1,41 @@
 #!/usr/bin/env node
 'use strict';
 
-/* The confirmation of a Work delete states the Passages it removes. */
+/* The confirmation of a Work delete names what it removes. */
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 global.window = global;
 require('../../frontend/js/i18n.js');
+const api = fs.readFileSync(path.join(__dirname, '../../frontend/js/api.js'), 'utf8');
+(0, eval)(api.slice(api.indexOf('function prksInferWorkSourceKind'), api.indexOf('function prksFolderSaveMessage')));
 const { deleteWork } = require('../../frontend/js/components/works.js');
 
-async function asked(count) {
+const pdf = { file_path: '/api/pdfs/a.pdf' };
+const video = { source_kind: 'video', source_url: 'https://www.youtube.com/watch?v=x' };
+
+async function asked(count, { work = pdf, drafts = false } = {}) {
     const messages = [];
     global.prksCountWorkPassages = async () => count;
+    global.prksWorkHasNoteDrafts = async id => id === 'W-1' && drafts;
     global.prksConfirmDestructive = async options => { messages.push(options.message); return false; };
-    await deleteWork('W-1', { generation: 1, isCurrent: () => true });
+    await deleteWork('W-1', { generation: 1, isCurrent: () => true, getEntity: () => work });
     assert.equal(messages.length, 1);
     return messages[0];
 }
 
 async function main() {
-    const base = global.prksI18n.t('work.delete.message');
-    assert.equal(await asked(0), base, 'no Passage, no sentence');
-    assert.equal(await asked(1), base + ' It also deletes 1 Passage on its files.');
-    assert.equal(await asked(3), base + ' It also deletes 3 Passages on its files.');
-    assert.equal(await asked(null), base + ' It also deletes any Passages on its files.',
+    const final = ' You cannot undo it.';
+    assert.equal(await asked(0), 'This deletes the PDF, its notes and its highlights.' + final);
+    assert.equal(await asked(1), 'This deletes the PDF, its notes, its highlights and 1 Passage.' + final);
+    assert.equal(await asked(3), 'This deletes the PDF, its notes, its highlights and 3 Passages.' + final);
+    assert.equal(await asked(null), 'This deletes the PDF, its notes, its highlights and any Passages.' + final,
         'an unknown count still warns');
-    delete global.prksCountWorkPassages;
-    assert.equal(await asked(undefined), base + ' It also deletes any Passages on its files.');
+    assert.equal(await asked(0, { work: video }), 'This deletes the file and its notes.' + final,
+        'a video has no PDF or highlights');
+    assert.equal(await asked(null, { work: video }), 'This deletes the file and its notes.' + final);
+    assert.equal(await asked(0, { drafts: true }), 'This deletes the PDF, its notes and its highlights.' + final +
+        ' Text of its notes that is not saved yet can be lost too.', 'drafts are named only when there are some');
 
     let current = true;
     const opened = [];
@@ -34,7 +45,7 @@ async function main() {
     await deleteWork('W-1', { generation: 1, isCurrent: () => current });
     assert.deepEqual(opened, [], 'a count read after the user left the Work opens no confirmation');
     delete global.prksTabContextOwnsEntityRoute;
-    console.log('6 passed, 0 failed');
+    console.log('8 passed, 0 failed');
 }
 
 main().catch(error => { console.error(error); process.exit(1); });

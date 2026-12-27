@@ -13,13 +13,17 @@ import shutil
 import tempfile
 import time
 import unittest
+import uuid
 from typing import Any
 from unittest import mock
 
 import psycopg
+from psycopg import sql
 
 from backend.api import maintenance
+from backend.api_contract.maintenance import BackupOverview
 from backend.domain.maintenance import staged
+from backend.domain.maintenance.overview import library_overview
 from backend.db.config import DatabaseConfig
 from backend.db.database import Database
 from backend.domain.identity.authorization import AccessRefused, Refusal
@@ -57,12 +61,47 @@ class MaintenanceApiTests(unittest.TestCase):
             lambda: maintenance.restore_staged(self.library, reader, self.root,
                                                {"token": "0" * 32, "confirm": "RESTORE"}),
             lambda: maintenance.archive_for_download(self.library, reader, self.root, "0" * 32),
+            lambda: library_overview(self.db, reader),
         )
         for call in calls:
             with self.subTest(call=call), self.assertRaises(AccessRefused) as caught:
                 call()
             self.assertIs(caught.exception.refusal, Refusal.FORBIDDEN)
         self.assertEqual(received, [])  # refused before the body is read
+
+    def test_the_overview_names_the_last_backup_and_counts_what_an_archive_counts(self) -> None:
+        ctx = self.owner.context
+        empty = library_overview(self.db, ctx)
+        self.assertEqual(empty, {"last_backup": None, "library": {
+            "works": 0, "pdf_files": 0, "persons": 0, "annotations": 0, "changed_at": None}})
+        other = provision_actor(self.db, name="Other").context
+        with psycopg.connect(self.harness.fixture_conninfo(self.db_name), autocommit=True) as conn:
+            for library in (ctx.library_id, other.library_id):
+                conn.execute("INSERT INTO prks.persons (id, library_id, last_name, updated_at)"
+                             " VALUES (%s, %s, 'Counted', '2026-12-26 19:00+00')", (f"P-{uuid.uuid4().hex.upper()}", library))
+            for library, user, state, made in (
+                    (ctx.library_id, ctx.user_id, "published", "2026-12-25 10:00+00"),
+                    (ctx.library_id, None, "published", "2026-12-24 10:00+00"),
+                    (ctx.library_id, None, "failed", "2026-12-26 10:00+00"),
+                    (other.library_id, other.user_id, "published", "2026-12-26 11:00+00")):
+                conn.execute("INSERT INTO prks.backup_runs (library_id, requested_by, state, started_at, finished_at,"
+                             " archive_bytes, archive_sha256) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                             (library, user, state, made, made, 1 if state == "published" else None,
+                              "0" * 64 if state == "published" else None))
+            name = conn.execute("SELECT display_name FROM prks.users WHERE id = %s", (ctx.user_id,)).fetchone()
+        assert name is not None
+        shown = library_overview(self.db, ctx)
+        BackupOverview.model_validate(shown)
+        self.assertEqual(shown["last_backup"], {"created_at": "2026-12-25T10:00:00+00:00", "created_by": name[0]})
+        self.assertEqual((shown["library"]["persons"], shown["library"]["changed_at"]), (1, "2026-12-26T19:00:00+00:00"))
+        # A change that only one table of the backup records.
+        with psycopg.connect(self.harness.fixture_conninfo(self.db_name), autocommit=True) as conn:
+            for table, title, prefix, moment in (("positions", "name", "P", "2026-12-27"),
+                                                 ("research_projects", "title", "RP", "2026-12-28")):
+                conn.execute(sql.SQL("INSERT INTO prks.{} (id, library_id, {}, updated_at) VALUES (%s, %s, 'Later', %s)").format(
+                    sql.Identifier(table), sql.Identifier(title)), (f"{prefix}-{uuid.uuid4().hex.upper()}", ctx.library_id, moment))
+                changed = library_overview(self.db, ctx)["library"]["changed_at"]
+                self.assertTrue(changed.startswith(moment), (table, changed))
 
     def test_a_staged_token_is_bound_to_the_user_who_uploaded_it(self) -> None:
         token = "a" * 32
@@ -118,7 +157,6 @@ class MaintenanceApiTests(unittest.TestCase):
         # The token exists only in the ``ready`` line: the stream must not give
         # up on a backup that runs long, however many polls it takes.
         import json
-        import uuid
 
         ctx = self.owner.context
         lines: list[dict[str, Any]] = []

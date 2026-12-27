@@ -33,7 +33,6 @@ describe('Passage title leave', () => {
     window.prksConfirmUnsavedRouteLeave = vi.fn(async () => false)
     expect(await assessPassageTitleLeave(owner)).toEqual(BLOCKED)
     expect(window.prksConfirmUnsavedRouteLeave).toHaveBeenCalledWith({
-      title: 'Discard the title?',
       message: 'Your unsaved Passage title will be discarded.',
     })
     expect(owner.ui.passageTitleDraft).toBeDefined()

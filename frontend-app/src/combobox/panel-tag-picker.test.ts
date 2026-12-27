@@ -66,6 +66,23 @@ function picker() {
   return { input, clear, results, picked, release, open }
 }
 
+describe('panel tag choices', () => {
+  it('finds accented names and offers a spelling no tag has yet', () => {
+    const { prksPanelTagChoices } = window as unknown as {
+      prksPanelTagChoices: (catalog: Tag[], assigned: Set<string>, query: string) => { matches: Tag[]; create: boolean }
+    }
+    const catalog = ['Skolastika', 'Škola', 'Skola'].map(name => ({ id: name, name }))
+    const choices = (query: string, rows = catalog, assigned: string[] = []) => {
+      const { matches, create } = prksPanelTagChoices(rows, new Set(assigned), query)
+      return [create, ...matches.map(tag => tag.name)]
+    }
+    expect(choices('skola')).toEqual([false, 'Skola', 'Škola', 'Skolastika'])
+    expect(choices('skola', catalog.slice(0, 2))).toEqual([true, 'Škola', 'Skolastika'])
+    expect(choices('skola', catalog.slice(0, 2), ['Škola', 'Skolastika'])).toEqual([true, 'Škola'])
+    expect(choices('škola', catalog, ['Škola'])).toEqual([false, 'Škola', 'Skola', 'Skolastika'])
+  })
+})
+
 describe('panel tag picker keyboard choice', () => {
   it('Clear after an ArrowDown on a disabled match does not pick the first tag on Enter', async () => {
     const box = picker()

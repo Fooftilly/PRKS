@@ -280,9 +280,7 @@
             Array.isArray(hierarchyRows) && list === hierarchyRows
                 ? ensureHierarchyPathCache()
                 : new Map();
-        const q = String(query || '')
-            .trim()
-            .toLowerCase();
+        const q = root.prksNameFilterKey(query);
         const max = typeof limit === 'number' && limit > 0 ? limit : FILTER_LIMIT;
         if (!q) return [];
         const scored = [];
@@ -290,17 +288,16 @@
             const row = list[i];
             if (!row || row.id == null || hiddenInLibrary(row, list)) continue;
             const title = String(row.title || T('folders.nav.untitled'));
-            const titleLower = title.toLowerCase();
             const path = pathLabelFor(String(row.id), byId, pathCache);
-            const pathLower = path.toLowerCase();
-            const rank = filterMatchRank(titleLower, pathLower, q);
+            const rank = filterMatchRank(root.prksNameFilterKey(title), root.prksNameFilterKey(path), q);
             if (rank > 3) continue;
             scored.push({
                 id: String(row.id),
                 title: title,
                 path: path,
                 parent_id: row.parent_id == null || row.parent_id === '' ? null : String(row.parent_id),
-                _rank: rank,
+                // The spelling typed comes before the same title with other accents.
+                _rank: root.prksSameSpelling(title, query) ? -1 : rank,
             });
         }
         scored.sort(function (a, b) {

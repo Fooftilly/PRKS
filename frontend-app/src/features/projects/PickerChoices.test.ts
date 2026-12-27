@@ -85,3 +85,18 @@ it('filters by name key and announces through one status that stays mounted', as
   expect(host.querySelector('[role="status"]')).toBe(status)
   expect(status.textContent).toBe('No results found')
 })
+
+it('lists the name spelled as typed first', async () => {
+  const names = ['Škola', 'Skola'].map((label) => ({ label, actions: [{ label: 'Related', select: vi.fn() }] }))
+  mount(async () => ({ rows: [...names, ...rows] })).click()
+  await flush()
+  const field = host.querySelector('input')!
+  const shown = async (typed: string) => {
+    field.value = typed
+    field.dispatchEvent(new Event('input'))
+    await nextTick()
+    return [...host.querySelectorAll('.choice-row')].map((row) => /[SŠ]kola/.exec(row.textContent ?? '')?.[0])
+  }
+  expect(await shown('skola')).toEqual(['Skola', 'Škola'])
+  expect(await shown('škola')).toEqual(['Škola', 'Skola'])
+})

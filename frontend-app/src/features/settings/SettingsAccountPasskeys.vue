@@ -18,14 +18,14 @@ import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
 import { prksQueryKeys } from '../../query/keys'
 import { refreshAccount, rereadOnReturn } from './accountRefresh'
-import { settingsActiveCategory, settingsOpenCount } from './navigation'
+import { settingsActiveCategory, settingsCloseCount, settingsOpenCount } from './navigation'
 import { retryWithFocus } from './retryFocus'
 
 /**
  * Passkeys and recovery codes (#1782): add, rename and remove passkeys, and
  * replace the recovery codes. Adding, removing and new codes need a step-up:
  * the browser asks for a passkey first when the last one is older than five
- * minutes. New codes show once and are forgotten when Settings reopens.
+ * minutes. New codes show once and are forgotten when Settings closes.
  */
 const queryClient = useQueryClient()
 let readsStarted = 0
@@ -52,6 +52,8 @@ const renameError = ref('')
 const confirmingRemove = ref<string | null>(null)
 const codes = ref<string[] | null>(null)
 const codesSet = ref<string | null>(null)
+const codesStatus = ref('')
+let codesLogin = ''
 const codesWarning = ref('')
 let codesShownAfter = 0
 let codesChecked = false
@@ -67,8 +69,14 @@ function retireCheckedSet(): void {
   if (codesChecked && !list.isFetching.value && !list.isError.value) codesSet.value = null
 }
 
-function reset(): void {
+function forgetCodes(): void {
   codes.value = null
+  codesStatus.value = ''
+  window.prksForgetPrintedRecoveryCodes?.()
+}
+
+function reset(): void {
+  forgetCodes()
   retireCheckedSet()
   confirmingCodes.value = false
   confirmingRemove.value = null
@@ -79,7 +87,7 @@ function reset(): void {
 }
 
 rereadOnReturn(queryClient, prksQueryKeys.account.passkeys(), list)
-watch(settingsOpenCount, reset)
+watch([settingsOpenCount, settingsCloseCount], reset)
 
 // New codes that a later replacement made worthless must not be trusted, also after the holder
 // saved them. Only a read started after the codes arrived can tell: an earlier one may predate
@@ -93,7 +101,7 @@ watch(() => list.data.value, (data) => {
   }
   codesSet.value = null
   const focused = document.activeElement?.id === 'prks-recovery-codes-saved'
-  codes.value = null
+  forgetCodes()
   if (status.value === t('settings.passkeys.codesMade')) status.value = ''
   codesWarning.value = t('settings.passkeys.codesReplaced')
   if (focused) focusSoon('prks-recovery-codes-new')
@@ -152,7 +160,7 @@ function openCodes(): void {
 }
 
 function closeCodes(): void {
-  codes.value = null
+  forgetCodes()
   retireCheckedSet()
   confirmingCodes.value = false
   focusSoon(list.isError.value ? 'prks-account-passkeys-retry' : 'prks-recovery-codes-new')
@@ -163,16 +171,17 @@ function when(value: string | null): string {
 }
 
 /**
- * Run one action. An answer that arrives after Settings reopened shows
- * nothing, so a reopening still hides the recovery codes.
+ * Run one action. An answer that arrives after Settings closed shows
+ * nothing, so the recovery codes never wait in a closed window.
  */
 async function act(key: string, run: (current: () => boolean) => Promise<string>): Promise<void> {
   if (locked.value) return
   busy.value = key
   formError.value = ''
   status.value = ''
-  const opening = settingsOpenCount.value
-  const current = () => settingsOpenCount.value === opening
+  const visit = () => settingsOpenCount.value + settingsCloseCount.value
+  const started = visit()
+  const current = () => visit() === started
   try {
     const message = await run(current)
     if (current()) status.value = message
@@ -240,6 +249,7 @@ function replaceCodes(): void {
     const made = await newRecoveryCodes(list.data.value?.recoveryCodesSet ?? null)
     if (current()) {
       codes.value = made.codes
+      codesLogin = made.login
       codesSet.value = made.set
       codesChecked = false
       codesShownAfter = readsStarted
@@ -248,6 +258,31 @@ function replaceCodes(): void {
     }
     return t('settings.passkeys.codesMade')
   })
+}
+
+async function copyCodes(): Promise<void> {
+  const shown = codes.value
+  if (!shown) return
+  codesStatus.value = ''
+  let message: string
+  try {
+    if (!window.prksCopyRecoveryCodes) throw new Error('sign-in.js is not loaded')
+    await window.prksCopyRecoveryCodes(shown)
+    message = t('account.recoveryCodes.copied')
+  } catch {
+    message = t('account.recoveryCodes.copyFailed')
+  }
+  if (codes.value === shown) codesStatus.value = message
+}
+
+function downloadCodes(): void {
+  codesStatus.value = ''
+  if (codes.value) window.prksDownloadRecoveryCodes?.(codes.value, codesLogin)
+}
+
+function printCodes(): void {
+  codesStatus.value = ''
+  if (codes.value) window.prksPrintRecoveryCodes?.(codes.value, codesLogin)
 }
 </script>
 
@@ -378,6 +413,12 @@ function replaceCodes(): void {
       <ul id="prks-account-recovery-codes" class="prks-recovery-codes" translate="no">
         <li v-for="code in codes" :key="code">{{ code }}</li>
       </ul>
+      <div class="prks-form-actions">
+        <PrksButton id="prks-recovery-codes-copy" variant="secondary" @click="copyCodes">{{ t('account.recoveryCodes.copy') }}</PrksButton>
+        <PrksButton id="prks-recovery-codes-download" variant="secondary" @click="downloadCodes">{{ t('account.recoveryCodes.download') }}</PrksButton>
+        <PrksButton id="prks-recovery-codes-print" variant="secondary" @click="printCodes">{{ t('account.recoveryCodes.print') }}</PrksButton>
+      </div>
+      <p id="prks-recovery-codes-status" class="prks-settings-hint" role="status">{{ codesStatus }}</p>
       <div class="prks-form-actions">
         <PrksButton id="prks-recovery-codes-saved" variant="primary" @click="closeCodes">{{ t('settings.passkeys.codesSaved') }}</PrksButton>
       </div>
