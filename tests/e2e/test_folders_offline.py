@@ -637,7 +637,8 @@ class FoldersOfflineTests(unittest.TestCase):
             return folder.title === 'Tidal flats' && folder.description === 'Mud and sand';
         }""", arg=ids['folder_parent'], message='the folder edit was not synchronized')
 
-        page.wait_for_function("() => prksSync.store.listOperations().then(rows => !rows.length)")
+        wait_for_async(page, "() => prksSync.store.listOperations().then(rows => !rows.length)",
+                       message='the folder edit did not leave the queue')
         context.set_offline(True)
         page.wait_for_function("() => prksOfflineRuntimeState() !== 'online'")
         self.detail(page, ids['folder_parent'])
