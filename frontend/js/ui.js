@@ -813,7 +813,6 @@ const PRKS_CLICK_ACTIONS = Object.freeze({
     'modal-close': { run: () => requestModalClose('button') },
     'open-modal': { run: (el) => openModal(el.dataset.prksActionArg) },
     'work-details-mode': { run: (el) => window.prksSetWorkDetailsMode(el.dataset.prksActionArg, el.dataset.workFocus) },
-    'person-group-edit': { run: () => window.openPersonGroupEdit() },
     'person-edit-open': { run: () => window.openPersonProfileEdit() },
     'person-delete': { run: () => window.deletePerson() },
     'person-merge': { run: (el) => window.prksOpenPersonMergeFromProfile(el) },
