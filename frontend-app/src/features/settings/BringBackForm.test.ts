@@ -188,3 +188,25 @@ it.each([
   expect(wrapper.find('#prks-bring-back-done').exists()).toBe(false)
   expect(window.prksOfflineMarkRecordsAdded).toHaveBeenCalledTimes(refreshed)
 })
+
+it('sends the same entries again after a step-up, whatever a new opening shows', async () => {
+  let prove!: (credential: unknown) => void
+  window.prksGetPasskey = () => new Promise((resolve) => { prove = resolve }) as never
+  vi.stubGlobal('fetch', vi.fn(async (url: string) =>
+    json(String(url).endsWith('/options') ? { passkey: {} } : { step_up_seconds_left: 300 })))
+  answers['bring-back'] = () => (bodies('/bring-back').length === 1
+    ? json({ error: 'step_up_required' }, 403) : json({ added: { work: 1 } }))
+  await boxes()[0]!.setValue(true)
+  await by('submit').trigger('click')
+  await flushPromises()
+  hideDialogs()
+  await open()
+  await boxes()[2]!.setValue(true)
+  prove({ id: 'k' })
+  await flushPromises()
+  const [first, second] = bodies('/bring-back')
+  expect(second).toEqual(first)
+  expect(boxes()[2]!.element.checked).toBe(true)
+  delete window.prksGetPasskey
+  vi.unstubAllGlobals()
+})

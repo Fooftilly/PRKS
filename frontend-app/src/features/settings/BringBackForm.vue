@@ -125,8 +125,9 @@ async function submit(): Promise<void> {
   failure.value = done.value = NO_TEXT
   const token = restoreSession.token
   const own = opening
+  const submitted = chosenEntries.value
   try {
-    const added = await withStepUp(() => bringBackEntries(token, chosenEntries.value))
+    const added = await withStepUp(() => bringBackEntries(token, submitted))
     refreshPages()
     if (own !== opening) return
     chosen.value = new Set()
