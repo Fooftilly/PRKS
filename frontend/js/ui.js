@@ -5329,7 +5329,8 @@ function prksStatusBadgeHtml(status) {
     const icon = typeof prksProgressStatusIconHtml === 'function'
         ? prksProgressStatusIconHtml(status, { className: 'status-badge__icon', size: 'sm' })
         : '';
-    return `<span class="status-badge" data-status="${escapeHtml(status)}">${icon}${escapeHtml(status)}</span>`;
+    const label = typeof prksWorkStatusLabel === 'function' ? prksWorkStatusLabel(status) : status;
+    return `<span class="status-badge" data-status="${escapeHtml(status)}">${icon}${escapeHtml(label)}</span>`;
 }
 
 function prksWorkPanelViewShellHtml(work, parts) {
