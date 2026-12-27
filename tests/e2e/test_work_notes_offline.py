@@ -610,7 +610,11 @@ class NewestNoteTests(_WorkNotesPage, unittest.TestCase):
         }"""
         before = other.evaluate(view)
 
-        newer = 'A new first line.\n\n' + own
+        # The caret and the own change are between two changes of the other window.
+        def around(text):
+            return 'A new first line.\n\n' + text.replace('Paragraph 58 of', 'Paragraph 58, corrected, of')
+
+        newer = around(own)
         self.set_notes(page, newer)
         self.shows(other, newer)
         other.locator(self.STATUS, has_text='Updated').wait_for()
@@ -619,11 +623,27 @@ class NewestNoteTests(_WorkNotesPage, unittest.TestCase):
 
         # Undo takes back this window's own change and not the other window's.
         other.evaluate("() => prksGetFocusedTabContext().getResource('workNotes').editor.codemirror.undo()")
-        undone = 'A new first line.\n\n' + self.LONG
+        undone = around(self.LONG)
         self.shows(other, undone)
         self.shows(page, undone)
         self.assertEqual(self.server_text(server, work), undone)
         self.pending(other, 'SET_WORK_RESEARCH_NOTE', 0)
+
+    def test_the_preview_shows_the_newer_text_and_undo_keeps_it(self):
+        server, page, _context = self.start()
+        work = server.ids['work_a']
+        self.set_notes(page, self.LONG)
+        self.pending(page, 'SET_WORK_RESEARCH_NOTE', 0)
+        page.evaluate("() => prksGetFocusedTabContext().getResource('workNotes').editor.togglePreview()")
+        self.other_device_writes_research(server, work, 'Written on the phone.')
+        self.look(page)
+        page.locator('.editor-preview-active').get_by_text('Written on the phone.').wait_for()
+        page.evaluate("""() => {
+            const editor = prksGetFocusedTabContext().getResource('workNotes').editor;
+            editor.togglePreview();
+            editor.codemirror.undo();
+        }""")
+        self.assertEqual(self.editor_text(page), 'Written on the phone.')
 
     def test_a_note_from_another_device_shows_on_focus_and_on_reconnect(self):
         server, page, context = self.start()

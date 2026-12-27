@@ -501,26 +501,13 @@ function prksResearchNotesApplyText(notes, text) {
 }
 
 /**
- * Changes only the part of the open note that differs from `text`. The caret, the
+ * Changes only the parts of the open note that differ from `text`. The caret, the
  * line at the top and the undo steps of this window stay.
  */
 function prksResearchNotesApplyInPlace(notes, text) {
     const editor = notes.editor;
     const cm = editor.codemirror;
-    if (editor.isPreviewActive()) {
-        const preview = cm.getWrapperElement().querySelector('.editor-preview');
-        const top = preview ? preview.scrollTop : 0;
-        prksResearchNotesApplyText(notes, text);
-        if (preview) preview.scrollTop = top;
-        return;
-    }
-    const old = cm.getValue();
     const next = cm.getDoc().splitLines(text).join('\n');
-    const shorter = Math.min(old.length, next.length);
-    let start = 0;
-    while (start < shorter && old[start] === next[start]) start += 1;
-    let end = 0;
-    while (end < shorter - start && old[old.length - 1 - end] === next[next.length - 1 - end]) end += 1;
     const top = cm.getScrollInfo().top;
     const line = cm.lineAtHeight(top, 'local');
     const handle = cm.getLineHandle(line);
@@ -530,13 +517,25 @@ function prksResearchNotesApplyInPlace(notes, text) {
     const from = cm.getDoc().linkedDoc({ sharedHist: false });
     notes.applyingRecovery = true;
     try {
-        from.replaceRange(next.slice(start, next.length - end), from.posFromIndex(start), from.posFromIndex(old.length - end));
+        cm.operation(function () {
+            for (const change of window.prksNoteSave.textChanges(cm.getValue(), next)) {
+                from.replaceRange(change.text, from.posFromIndex(change.from), from.posFromIndex(change.to));
+            }
+        });
     } finally {
         notes.applyingRecovery = false;
         cm.getDoc().unlinkDoc(from);
     }
     const now = handle ? cm.getLineNumber(handle) : null;
     cm.scrollTo(null, now === null ? top : cm.heightAtLine(now, 'local') + below);
+    prksRefreshResearchNotesPreview(cm.getWrapperElement(), notes);
+}
+
+function prksRefreshResearchNotesPreview(wrap, notes) {
+    const preview = wrap && wrap.querySelector('.editor-preview-active, .editor-preview-active-side');
+    const top = preview ? preview.scrollTop : 0;
+    if (preview) preview.innerHTML = notes.editor.options.previewRender(notes.editor.value());
+    if (preview) preview.scrollTop = top;
 }
 
 const PRKS_NOTES_UPDATED_MS = 4000;
@@ -1116,9 +1115,7 @@ async function prksLoadConceptsNamedByNote(ctx, notes, work, generation) {
         const listed = keysOf(concepts);
         named.filter(key => listed.has(key)).forEach(key => read.add(key));
     }
-    const wrap = ctx.query('.work-notes-editor-wrap');
-    const preview = wrap && wrap.querySelector('.editor-preview-active, .editor-preview-active-side');
-    if (preview) preview.innerHTML = notes.editor.options.previewRender(notes.editor.value());
+    prksRefreshResearchNotesPreview(ctx.query('.work-notes-editor-wrap'), notes);
 }
 
 function prksRenderResearchNotes(ctx, work, markdown) {

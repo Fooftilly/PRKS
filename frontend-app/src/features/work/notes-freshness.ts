@@ -10,9 +10,9 @@ const TICK_MS = 10_000
 const PAUSE_MS = 5_000
 
 const KINDS = ['work-research-note', 'work-private-note'] as const
-type NoteKind = typeof KINDS[number]
+export type NoteKind = typeof KINDS[number]
 
-interface NoteOwner {
+export interface NoteOwner {
   mounted?: boolean
   destroyed?: boolean
   generation?: number
@@ -21,21 +21,15 @@ interface NoteOwner {
   getResource?: (name: string) => unknown
 }
 
-interface NoteBase { value: string; revision: number }
+export interface NoteBase { value: string; revision: number }
 
+/** Globals that `env.d.ts` declares as unknown. */
 interface NoteGlobals {
-  prksForEachLiveTabContext?: (visit: (ctx: NoteOwner) => void) => void
-  prksOfflineRuntimeState?: () => string
-  prksOfflineRuntimeSubscribe?: (listener: (state: string) => void) => () => void
   prksRequest?: (url: string, init: RequestInit, policy: { priority: string }) => Promise<Response>
   prksRefreshPendingWorkNotes?: () => Promise<unknown>
-  prksPendingWorkNoteRows?: (workId: string, kind: NoteKind) => unknown[]
-  prksWorkNoteObserved?: (ctx: NoteOwner, kind: NoteKind) => NoteBase | null
-  prksTakeNewerResearchNote?: (ctx: NoteOwner, workId: string, base: NoteBase) => void
-  prksTakeNewerReminders?: (ctx: NoteOwner, workId: string, base: NoteBase) => void
 }
 
-type FreshnessWindow = Window & NoteGlobals & Pick<Window, 'prksSync'>
+type FreshnessWindow = Omit<Window, keyof NoteGlobals> & NoteGlobals
 
 interface NotesState { research_note_revision?: unknown; private_note_revision?: unknown }
 

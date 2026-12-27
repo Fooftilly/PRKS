@@ -16,3 +16,4 @@ export {
   saveInFlight,
   settleSave,
 } from './note-save'
+export { textChanges } from './text-changes'
