@@ -1945,7 +1945,8 @@
                         person_id: result.person_id, role_type: result.role_type,
                         order_index: previous ? previous.order_index : null,
                         canonical_name: canonical,
-                        sort_name: (previous && previous.sort_name) || root.prksPersonSortName(result),
+                        first_name: (previous || result).first_name || '',
+                        last_name: (previous || result).last_name || '',
                         credit_name: result.credit_name,
                         display_name: result.credit_name || canonical,
                     });

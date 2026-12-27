@@ -5,7 +5,6 @@
 
 /* name-order.js. */
 declare var prksCompareNames: (a: unknown, b: unknown) => number
-declare var prksPersonSortName: (person: unknown) => string
 
 /* request-coordinator.js, browser-scope.js, offline-runtime.js, local-store.js. */
 declare var prksRequest: (url: string, init?: RequestInit, policy?: PrksRequestPolicy) => Promise<Response>

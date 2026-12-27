@@ -2324,16 +2324,29 @@ function prksEffectiveWorkRows(rows) {
     return out;
 }
 
-/** Pending Person renames applied to the `roles[]` each Work row carries. */
+/** Pending Person renames applied to the `roles[]` or `linked_people[]` each Work row carries. */
 function prksEffectiveWorkRowPersonNames(rows) {
     if (!Array.isArray(rows) || typeof prksApplyPendingPersonNames !== 'function') return rows;
     let changed = false;
     const out = rows.map(function (row) {
-        if (!row || !Array.isArray(row.roles) || !row.roles.length) return row;
+        if (!row) return row;
         const roles = prksApplyPendingPersonNames(row.roles);
-        if (roles === row.roles) return row;
+        const links = prksApplyPendingPersonNames(row.linked_people);
+        if (roles === row.roles && links === row.linked_people) return row;
         changed = true;
-        return Object.assign({}, row, { roles: roles });
+        const named = Object.assign({}, row);
+        if (roles !== row.roles) named.roles = roles;
+        if (links !== row.linked_people) {
+            named.linked_people = links.map(function (link, index) {
+                if (link === row.linked_people[index]) return link;
+                const canonical = ((link.first_name || '') + ' ' + (link.last_name || '')).trim();
+                return Object.assign(link, {
+                    canonical_name: canonical, display_name: link.credit_name || canonical,
+                });
+            });
+            Object.assign(named, prksFlattenedWorkCredit(named.linked_people));
+        }
+        return named;
     });
     return changed ? out : rows;
 }

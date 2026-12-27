@@ -132,7 +132,7 @@
             const credit = String(role.credit_name || '').trim();
             return {
                 person_id: role.id, role_type: role.role_type, order_index: role.order_index,
-                canonical_name: canonical, sort_name: root.prksPersonSortName(role),
+                canonical_name: canonical, first_name: role.first_name || '', last_name: role.last_name || '',
                 credit_name: credit, display_name: credit || canonical,
             };
         });

@@ -4,7 +4,7 @@ import type { WorkSort } from './work-sort'
 
 const works = [
   { id: 'W1', title: 'Chapter 10', year: '1999', created_at: '2026-01-03', last_opened_at: '',
-    linked_people: [{ role_type: 'Editor', sort_name: 'Aalto Ann' }, { role_type: 'Author', sort_name: 'Young Iris' }] },
+    linked_people: [{ role_type: 'Editor', first_name: 'Ann', last_name: 'Aalto' }, { role_type: 'Author', first_name: 'Iris', last_name: 'Young' }] },
   { id: 'W2', title: 'Chapter 2', year: '', created_at: '2026-01-01', last_opened_at: '2026-02-01', author_text: 'Čapek, K.' },
   { id: 'W3', title: 'chapter 1', year: '2004', created_at: '2026-01-02', last_opened_at: '2026-02-02', primary_author: 'Dole' },
 ]
