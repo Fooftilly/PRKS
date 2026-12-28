@@ -32,7 +32,11 @@
   0%, 100% { fill: transparent; }
   40% { fill: color-mix(in srgb, var(--logo-accent) 60%, transparent); }
 }
+/* Still logo: Animations: Reduced, or the setting of the system while PRKS follows it.
+   Animations: On in PRKS wins over the system. */
+:root[data-prks-animations="reduced"] .prks-logo__rest { visibility: hidden !important; }
+:root[data-prks-animations="reduced"] .prks-logo :is(.pages, .cover, .pen, .base, .wire, .knot) { animation: none !important; stroke-dasharray: none !important; }
 @media (prefers-reduced-motion: reduce) {
-  .prks-logo.is-clicked .prks-logo__rest { visibility: hidden; }
-  .prks-logo :is(.pages, .cover, .pen, .base, .wire, .knot) { animation: none !important; stroke-dasharray: none !important; }
+  :root:not([data-prks-animations="on"]) .prks-logo__rest { visibility: hidden !important; }
+  :root:not([data-prks-animations="on"]) .prks-logo :is(.pages, .cover, .pen, .base, .wire, .knot) { animation: none !important; stroke-dasharray: none !important; }
 }
