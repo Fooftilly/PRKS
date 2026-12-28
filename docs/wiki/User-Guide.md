@@ -128,7 +128,7 @@ A note can hold more than plain Markdown. The preview shows these forms:
 
 Paragraphs in Arabic, Hebrew and other scripts that are written from right to left begin at the right in the preview. The editor turns to the right when most letters of the note are from such a script.
 
-Use the two level buttons above the note, or Alt+Shift+→ and Alt+Shift+← (Ctrl+Shift+→ and ← on a Mac), to move a list item or a quote one level deeper or back.
+Use the two level buttons above the note, or Alt+Shift+→ and Alt+Shift+← (⌃⌘→ and ⌃⌘← on a Mac), to move a list item or a quote one level deeper or back.
 
 PRKS loads the program for formulas with the first formula. Open a note with a formula once while you are online. After that, formulas also work offline.
 

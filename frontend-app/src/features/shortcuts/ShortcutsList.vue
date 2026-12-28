@@ -13,7 +13,7 @@ const mac = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgen
 const MOD = mac ? '⌘' : 'Ctrl'
 const ALT = mac ? '⌥' : 'Alt'
 const SHIFT = t('shortcuts.key.shift')
-const LEVEL = [SHIFT, mac ? '⌃' : ALT]
+const LEVEL = mac ? [MOD, '⌃'] : [SHIFT, ALT]
 const enter = t('shortcuts.key.enter')
 const click = t('shortcuts.key.click')
 

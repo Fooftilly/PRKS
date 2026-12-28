@@ -836,7 +836,7 @@ A new control that is not a `button`, a form field, a `nav` or a `toolbar` MUST 
 
 ### Find in Research Notes
 
-Tab and Shift+Tab leave the editor and never change the note. **One level deeper** and **One level back** move the selected list items, with the items under them, or the selected quotes. They are two tools in the toolbar, disabled where they can do nothing, and the keys Alt+Shift+→ and Alt+Shift+← (Ctrl+Shift+→ and ← on a Mac). The Notes help, the tooltips and the list of keyboard shortcuts name these keys. A shortcut MUST NOT name a sign that a common keyboard layout does not have; where the place of a key counts, show the sign that the browser reports for it.
+Tab and Shift+Tab leave the editor and never change the note. **One level deeper** and **One level back** move the selected list items, with the items under them, or the selected quotes. They are two tools in the toolbar, disabled where they can do nothing, and the keys Alt+Shift+→ and Alt+Shift+← (⌃⌘→ and ⌃⌘← on a Mac). The Notes help, the tooltips and the list of keyboard shortcuts name these keys. A shortcut MUST NOT name a sign that a common keyboard layout does not have; where the place of a key counts, show the sign that the browser reports for it.
 
 Headings in the source stay close to the text: 20px for level 1, 17px for level 2, bold text for the rest. The Notes preview and the text of a Concept, Position or Argument share one style for rendered Markdown.
 

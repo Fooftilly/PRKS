@@ -1834,12 +1834,12 @@ function prksWorkNotesSessionLive(ctx, notes, generation) {
     return typeof ctx.getResource === 'function' && ctx.getResource('workNotes') === notes;
 }
 
-// Option+Shift+arrow selects words on a Mac. The arrows are on every keyboard, brackets are not.
+// On a Mac, Option+Shift+arrow selects words and Ctrl+Shift+arrow changes the desktop. The arrows are on every keyboard, brackets are not.
 const prksNotesOnMac = () => /Mac|iPhone|iPad|iPod/.test(navigator.platform);
 
 function prksNoteLevelKey(arrow) {
     // i18n-exempt: names of keys
-    return (prksNotesOnMac() ? '⌃⇧' : 'Alt+Shift+') + arrow;
+    return (prksNotesOnMac() ? '⌃⌘' : 'Alt+Shift+') + arrow;
 }
 
 function prksMoveNotesLevel(ctx, cm, step) {
@@ -2033,7 +2033,7 @@ function initEasyMDE(ctx, work, ticket) {
     });
 
     // Tab belongs to the page: it leaves the editor.
-    const levelKey = prksNotesOnMac() ? 'Shift-Ctrl-' : 'Shift-Alt-';
+    const levelKey = prksNotesOnMac() ? 'Cmd-Ctrl-' : 'Shift-Alt-';
     easyMDE.codemirror.setOption('extraKeys', {
         ...easyMDE.codemirror.getOption('extraKeys'), Tab: false, 'Shift-Tab': false,
         [levelKey + 'Right']: (cm) => prksMoveNotesLevel(ctx, cm, 1),
