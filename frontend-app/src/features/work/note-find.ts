@@ -33,6 +33,9 @@ function lower(letter: string): string {
   return (capital.length === letter.length ? capital : letter).toLowerCase()
 }
 
+/** The dot below an Indian letter or the voice mark of a Japanese one makes another letter of it. */
+const OTHER_LETTER = /[\u093c\u09bc\u0a3c\u0abc\u0b3c\u0cbc\u3099\u309a]/
+
 /** Case and accents do not count. `starts` and `ends` give the place of each folded letter in the text. */
 function fold(text: string) {
   const starts: number[] = []
@@ -67,8 +70,12 @@ export function noteFinder(text: string) {
     const needle = fold(query).folded
     if (!needle) return found
     any ??= fold(text)
-    for (let at = any.folded.indexOf(needle); at >= 0; at = any.folded.indexOf(needle, at + needle.length)) {
-      found.push({ from: any.starts[at]!, to: any.ends[at + needle.length - 1]! })
+    const { folded, starts, ends } = any
+    for (let at = folded.indexOf(needle); at >= 0;) {
+      const end = at + needle.length
+      const whole = starts[at - 1] !== starts[at] && starts[end] !== starts[end - 1] && !OTHER_LETTER.test(folded[end] ?? '')
+      if (whole) found.push({ from: starts[at]!, to: ends[end - 1]! })
+      at = folded.indexOf(needle, whole ? end : at + 1)
     }
     return found
   }

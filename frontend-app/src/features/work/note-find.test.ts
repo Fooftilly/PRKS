@@ -45,6 +45,9 @@ describe('Find in Research Notes', () => {
     expect(find('ΛΟΓΟΣ λόγος', 'λογοσ').map(([at]) => at)).toEqual([0, 6])
     expect(find('Škola, škola, skola', 'škola', true)).toEqual([[7, 'škola']])
     expect(find('각 가', '가')).toEqual([[2, '가']])
+    expect(find('\u09df \u09af', '\u09af')).toEqual([[2, '\u09af']])
+    expect(find('\u09af\u09bc \u09af', '\u09af')).toEqual([[3, '\u09af']])
+    expect(find('\u09af\u09bc \u09df', '\u09df').map(([at]) => at)).toEqual([0, 3])
     expect(find('がか', 'か')).toEqual([[1, 'か']])
   })
 
