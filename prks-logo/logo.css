@@ -1,0 +1,38 @@
+/* PRKS logo, drawn inline. It takes the text colour; the pen and the bulb take --logo-accent. */
+.prks-logo { display: block; --logo-accent: #5b5af0; }
+.prks-logo :is(.pen, .base) { stroke: var(--logo-accent); }
+.prks-logo .cover { stroke-width: 2.75; }
+.prks-logo[viewBox="0 0 32 32"] .cover { stroke-width: 2; }
+.prks-logo .wire { stroke-width: 2.5; }
+.prks-logo .knot { fill: currentColor; stroke: none; transform-box: fill-box; transform-origin: center; }
+.prks-logo__rest { visibility: hidden; }
+
+/* Click: one second. A pale logo stays visible while the lines are drawn again. */
+.prks-logo.is-clicked .prks-logo__rest { visibility: visible; opacity: 0.25; }
+.is-clicked .prks-logo__ink :is(.pages, .cover, .pen, .base, .wire) { stroke-dasharray: 1; }
+.is-clicked .prks-logo__ink .pages { animation: prks-logo-draw 360ms ease-in-out both; }
+.is-clicked .prks-logo__ink .cover { animation: prks-logo-draw 360ms 80ms ease-in-out both; }
+.is-clicked .prks-logo__ink .pen { animation: prks-logo-draw 420ms 140ms ease-in-out both, prks-logo-glow 400ms 620ms ease-out both; }
+.is-clicked .prks-logo__ink .base { animation: prks-logo-draw 120ms 460ms ease-out both; }
+.is-clicked .prks-logo__ink .wire { animation: prks-logo-draw 160ms 480ms ease-out both; }
+.is-clicked .prks-logo__ink .knot { animation: prks-logo-pop 160ms 600ms ease-out both; }
+
+/* Start screen: the same order, slower, once. */
+.is-starting .prks-logo__ink :is(.pages, .cover, .pen, .base, .wire) { stroke-dasharray: 1; }
+.is-starting .prks-logo__ink .pages { animation: prks-logo-draw 800ms ease-in-out both; }
+.is-starting .prks-logo__ink .cover { animation: prks-logo-draw 800ms 200ms ease-in-out both; }
+.is-starting .prks-logo__ink .pen { animation: prks-logo-draw 900ms 350ms ease-in-out both, prks-logo-glow 900ms 1650ms ease-out both; }
+.is-starting .prks-logo__ink .base { animation: prks-logo-draw 200ms 1150ms ease-out both; }
+.is-starting .prks-logo__ink .wire { animation: prks-logo-draw 350ms 1200ms ease-out both; }
+.is-starting .prks-logo__ink .knot { animation: prks-logo-pop 250ms 1500ms ease-out both; }
+
+@keyframes prks-logo-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes prks-logo-pop { from { transform: scale(0); } to { transform: none; } }
+@keyframes prks-logo-glow {
+  0%, 100% { fill: transparent; }
+  40% { fill: color-mix(in srgb, var(--logo-accent) 60%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .prks-logo.is-clicked .prks-logo__rest { visibility: hidden; }
+  .prks-logo :is(.pages, .cover, .pen, .base, .wire, .knot) { animation: none !important; stroke-dasharray: none !important; }
+}

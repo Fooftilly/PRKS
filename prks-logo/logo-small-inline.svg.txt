@@ -1,0 +1,4 @@
+<svg class="prks-logo" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="miter" aria-hidden="true">
+  <g class="prks-logo__rest"><path class="pages" pathLength="1" d="M13.375 19.4L4.5 16.5V23.3L16 26.7L27.5 23.3V16.5L18.625 19.4"/><path class="pages" pathLength="1" stroke-width="2" d="M1.25 18.5V26.6L16 30.6L30.75 26.6V18.5"/><path class="pen" pathLength="1" d="M16 23.2L13.375 18.21V15.62L8.75 11V6L12.5 2.25H19.5L23.25 6V11L18.625 15.62V18.21Z"/><path class="base" pathLength="1" d="M13.375 16.43H18.625"/></g>
+  <g class="prks-logo__ink"><path class="pages" pathLength="1" d="M13.375 19.4L4.5 16.5V23.3L16 26.7L27.5 23.3V16.5L18.625 19.4"/><path class="pages" pathLength="1" stroke-width="2" d="M1.25 18.5V26.6L16 30.6L30.75 26.6V18.5"/><path class="pen" pathLength="1" d="M16 23.2L13.375 18.21V15.62L8.75 11V6L12.5 2.25H19.5L23.25 6V11L18.625 15.62V18.21Z"/><path class="base" pathLength="1" d="M13.375 16.43H18.625"/></g>
+</svg>
