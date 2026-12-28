@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import PrksDocType from '../../components/PrksDocType.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksWorkBrowseHeader from '../../components/PrksWorkBrowseHeader.vue'
@@ -23,20 +24,6 @@ const offlineCached = computed(() => props.projection.offlineCached === true)
 const rows = computed(() => props.projection.rows)
 const sorted = useWorkSort('type', rows)
 const { query, matching } = useCollectionFilter(rows, () => props.projection.docType, props.kept)
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-}
-
-const badgeHtml = computed(() => {
-  const fn = window.prksDocTypeBadgeHtml
-  if (typeof fn === 'function') return fn(props.projection.docType)
-  // i18n-exempt: badge markup around a translated label
-  return `<span class="status-badge Planned">${escapeHtml(props.projection.label)}</span>`
-})
 const collectionClass = computed(() => {
   void props.projection.generation
   const fn = window.prksWorkBrowseCollectionClass
@@ -62,7 +49,7 @@ useWorkCardCollection(rootEl, {
         </a>
       </template>
       <h1 class="prks-page-title">{{ t('types.files') }}</h1>
-      <span class="work-html-slot" v-html="badgeHtml"></span>
+      <PrksDocType :type="projection.docType" />
       <PrksScopeLine :text="typeFileCountLabel(rows.length)" />
     </PrksWorkBrowseHeader>
     <PrksCollectionFilter v-model="query" :collection="rootEl" :total="rows.length" :shown="matching?.size" />

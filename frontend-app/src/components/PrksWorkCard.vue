@@ -2,6 +2,8 @@
 import { computed, ref, watch } from 'vue'
 import { newDomId } from './dom-id'
 import PrksIcon from './PrksIcon.vue'
+import PrksDocType from './PrksDocType.vue'
+import PrksStatusBadge from './PrksStatusBadge.vue'
 import PrksIconButton from './PrksIconButton.vue'
 import { t } from '../i18n'
 import { openWorkPreview } from './work-preview'
@@ -16,7 +18,6 @@ import {
   workCardIsVideoKind,
   workCardResolvedThumbPage,
   workCardStatus,
-  workCardStatusClass,
   workCardThumbUrl,
   workCardTitle,
   workCardYearPlain,
@@ -34,7 +35,6 @@ const title = computed(() => workCardTitle(props.work))
 const workId = computed(() => workCardId(props.work))
 const href = computed(() => workCardHref(props.work))
 const status = computed(() => workCardStatus(props.work))
-const statusClass = computed(() => workCardStatusClass(status.value))
 const credit = computed(() => options.value.credit ?? workCardCreditText(props.work))
 const year = computed(() => workCardYearPlain(props.work))
 const meta = computed(() => [credit.value, year.value].filter(Boolean).join(' · '))
@@ -45,7 +45,7 @@ const subtitle = computed(() => {
 const id = newDomId()
 /** The visible facts of the card, for the description of its link: the title alone is the name. */
 const facts = computed(() => [
-  meta.value && 'meta', status.value && 'status', typeBadgeHtml.value && 'type', subtitle.value && 'context',
+  meta.value && 'meta', status.value && 'status', !options.value.hideDocTypeBadge && 'type', subtitle.value && 'context',
 ].filter(Boolean).map((part) => `${id}-${part}`).join(' ') || undefined)
 const fileSizeLabel = computed(() => workCardFileSizeLabel(props.work))
 const isVideoKind = computed(() => workCardIsVideoKind(props.work))
@@ -56,16 +56,6 @@ const thumbPage = computed(() =>
   thumbSrc.value && !isVideoKind.value ? String(workCardResolvedThumbPage(props.work, options.value)) : '',
 )
 const emptyTitle = computed(() => workCardEmptyThumbTitle(props.work, options.value))
-const statusIconHtml = computed(() => {
-  if (!status.value) return ''
-  const fn = window.prksProgressStatusIconHtml
-  return typeof fn === 'function' ? fn(status.value, { className: 'status-badge__icon', size: 'sm' }) : ''
-})
-const typeBadgeHtml = computed(() => {
-  if (options.value.hideDocTypeBadge) return ''
-  const fn = window.prksDocTypeBadgeHtml
-  return typeof fn === 'function' ? fn(String(props.work.doc_type ?? '')) : ''
-})
 
 watch(
   () => [workId.value, thumbSrc.value] as const,
@@ -141,10 +131,8 @@ function onPreviewKey(event: KeyboardEvent): void {
         <div v-else-if="subtitle" :id="`${id}-context`" class="work-card__context">{{ subtitle }}</div>
         <div class="work-card__badges">
           <div class="work-card__badges-left">
-            <span v-if="status" :id="`${id}-status`" class="status-badge" :class="statusClass">
-              <span v-if="statusIconHtml" style="display: contents" v-html="statusIconHtml"></span>{{ status }}
-            </span>
-            <span v-if="typeBadgeHtml" :id="`${id}-type`" style="display: contents" v-html="typeBadgeHtml"></span>
+            <PrksStatusBadge v-if="status" :id="`${id}-status`" :status="status" />
+            <PrksDocType v-if="!options.hideDocTypeBadge" :id="`${id}-type`" :type="String(work.doc_type ?? '')" />
           </div>
           <div v-if="fileSizeLabel" class="work-card__badges-right">
             <span class="work-card__file-size">{{ fileSizeLabel }}</span>

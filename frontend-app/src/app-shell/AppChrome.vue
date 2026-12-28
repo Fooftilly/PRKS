@@ -3,6 +3,7 @@ import { onMounted, onUnmounted, provide, ref, watch } from 'vue'
 import { chromeKey, shellChromeFrom, type ShellChromeRoute, type ShellChromeSnapshot } from './chrome'
 import SidebarNav from './SidebarNav.vue'
 import TopRibbon from './TopRibbon.vue'
+import WorkLayoutSwitch from './WorkLayoutSwitch.vue'
 
 const props = defineProps<{
   snapshot?: ShellChromeSnapshot | null
@@ -11,6 +12,7 @@ const props = defineProps<{
 const chrome = ref<ShellChromeSnapshot>(shellChromeFrom(props.snapshot))
 const sidebarReady = ref(false)
 const ribbonReady = ref(false)
+const layoutReady = ref(false)
 let apply: ((snapshot: ShellChromeSnapshot) => void) | null = null
 
 provide(chromeKey, chrome)
@@ -37,6 +39,7 @@ watch(
 onMounted(() => {
   sidebarReady.value = document.getElementById('sidebar') != null
   ribbonReady.value = document.getElementById('prks-top-ribbon') != null
+  layoutReady.value = document.getElementById('prks-work-layout-host') != null
   apply = (snapshot) => assign(snapshot)
   window.prksVueApplyShellChrome = apply
   if (props.snapshot) assign(props.snapshot)
@@ -56,5 +59,8 @@ onUnmounted(() => {
   </Teleport>
   <Teleport v-if="ribbonReady" to="#prks-top-ribbon">
     <TopRibbon />
+  </Teleport>
+  <Teleport v-if="layoutReady" to="#prks-work-layout-host">
+    <WorkLayoutSwitch />
   </Teleport>
 </template>

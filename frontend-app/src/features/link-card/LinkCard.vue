@@ -2,10 +2,8 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { PopoverAnchor, PopoverContent, PopoverPortal, PopoverRoot } from 'reka-ui'
 import PrksButton from '../../components/PrksButton.vue'
-import { workCardStatusClass } from '../../components/work-card'
+import PrksStatusBadge from '../../components/PrksStatusBadge.vue'
 import { newDomId } from '../../components/dom-id'
-import { workStatusLabel } from '../../domain/labels'
-import type { WorkStatus } from '../../domain/work-status'
 import { t } from '../../i18n'
 import { watchLinks, type OpenedLink } from './opener'
 import { linkCardContent, linkTarget, similarRecords, type LinkCardContent, type SimilarRecord } from './records'
@@ -146,8 +144,6 @@ function go(href: string, beside: boolean): void {
   window.prksNavigate?.(href, { target: beside ? 'tile' : 'current', ...(tabId ? { tabId } : {}) })
 }
 
-const statusLabel = (status: string) => workStatusLabel(status as WorkStatus)
-
 let stop: (() => void) | undefined
 onMounted(() => {
   stop = watchLinks({
@@ -197,7 +193,7 @@ onBeforeUnmount(() => {
               <p v-if="card.content.credit" class="prks-link-card__line" dir="auto">{{ card.content.credit }}</p>
               <p v-if="card.content.text" class="prks-link-card__text" dir="auto">{{ card.content.text }}</p>
               <p v-if="card.content.status || card.content.facts" class="prks-link-card__facts">
-                <span v-if="card.content.status" class="status-badge" :class="workCardStatusClass(card.content.status)">{{ statusLabel(card.content.status) }}</span>
+                <PrksStatusBadge v-if="card.content.status" :status="card.content.status" />
                 <span v-if="card.content.facts">{{ card.content.facts }}</span>
               </p>
             </template>

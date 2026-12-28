@@ -42,6 +42,8 @@
     "linkCard": "Show a card about the record behind a link in a text",
     "preview": "Show a larger thumbnail of the focused file",
     "open": "Open the selected result",
+    "layoutNext": "Next layout: Read, Read + notes, Everything",
+    "layoutPrevious": "Layout before",
     "find": "Find in the document",
     "pdfStep": "Move the PDF pages a little, with focus on them",
     "pdfForward": "Read on by one screen",
