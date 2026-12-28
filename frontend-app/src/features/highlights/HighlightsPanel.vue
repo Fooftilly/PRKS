@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useQuery } from '@tanstack/vue-query'
 import { computed, nextTick, reactive, ref, shallowRef, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -7,9 +8,10 @@ import PrksState from '../../components/PrksState.vue'
 import { newDomId } from '../../components/dom-id'
 import { useConnected } from '../../components/use-connected'
 import { t } from '../../i18n'
-import { effectiveProjectReferences, projectOperations, readProjectReferences, watchProjects } from '../projects/records'
+import { effectiveProjectReferences, projectOperations, PROJECTS_READ_META, readProjectReferences, watchProjects } from '../projects/records'
+import { prksQueryClient } from '../../query/client'
+import { prksQueryKeys } from '../../query/keys'
 import { highlightMeanings } from '../work/highlight-meanings'
-import type { ProjectReference } from '../../api/projects'
 import HighlightCard from './HighlightCard.vue'
 import {
   isLinked, linkedHighlights, noteMarkup, plainTextMarkup, scopeKey, type Highlight, type HighlightScope, type HighlightsRecord,
@@ -40,15 +42,29 @@ const meaning = ref('')
 /* Each record starts at its project, else at its folder. A choice stays while the page is open. */
 const workId = computed(() => (props.record.type === 'work' ? props.record.id : ''))
 const recordKey = computed(() => `${props.record.type}:${props.record.id}`)
-const references = shallowRef<readonly ProjectReference[] | null>(null)
 const chosen = reactive(new Map<string, string>())
 watchProjects()
 const waiting = projectOperations()
+const referencesKey = computed(() => prksQueryKeys.projects.references(recordKey.value))
+const takesLinks = computed(() => props.record.type !== 'project')
+const references = useQuery({
+  queryKey: referencesKey,
+  queryFn: ({ signal }) => {
+    const { type, id } = props.record
+    return type === 'project' ? [] : readProjectReferences(type, id, signal)
+  },
+  enabled: computed(() => active.value && takesLinks.value),
+  retry: false,
+  staleTime: 0,
+  // An old answer would first show the highlights of another scope.
+  gcTime: 0,
+  meta: PROJECTS_READ_META,
+}, prksQueryClient())
 const projects = computed(() => {
   const named = new Map<string, string>()
   const { type, id, name = '' } = props.record
   if (type === 'project') return named.set(id, name)
-  for (const row of effectiveProjectReferences(references.value ?? [], type, id, waiting.value)) {
+  for (const row of effectiveProjectReferences(references.data.value ?? [], type, id, waiting.value)) {
     named.set(row.project_id, row.project_title)
   }
   return named
@@ -73,19 +89,8 @@ const scopeChoice = computed({
   set: (key: string) => { chosen.set(recordKey.value, key) },
 })
 
-async function readReferences(): Promise<void> {
-  const key = recordKey.value
-  const { type, id } = props.record
-  const rows = type === 'project' ? [] : await readProjectReferences(type, id).catch(() => [])
-  if (key === recordKey.value) references.value = rows
-}
-watch(() => [recordKey.value, props.visible] as const, ([key, visible], before) => {
-  if (key !== before?.[0]) references.value = null
-  if (visible) void readReferences()
-}, { immediate: true })
-
 const query = shallowRef<HighlightQuery | null>(null)
-watch(() => [references.value === null, scopeKey(scope.value), words.value.trim(), meaning.value] as const, ([unknown, , typed, id]) => {
+watch(() => [takesLinks.value && references.isPending.value, scopeKey(scope.value), words.value.trim(), meaning.value] as const, ([unknown, , typed, id]) => {
   if (unknown) {
     query.value = null
     return
@@ -98,7 +103,7 @@ watch(() => [references.value === null, scopeKey(scope.value), words.value.trim(
 
 const { phase, visible: rows, works, count, stored, unsent, hasMore, more, showMore, read } = useHighlights(query, active)
 useConnected(() => {
-  void readReferences()
+  if (active.value && takesLinks.value) void references.refetch()
   void read()
 })
 
