@@ -563,7 +563,7 @@ interface PrksClassicGlobals {
   /** Reads the queue again: its operations, or null when it could not be read. */
   prksRefreshPendingPdfAnnotations?: () => Promise<readonly unknown[] | null>
   prksEffectiveWorkReferences?: (kind: string, value: Record<string, unknown>) => Record<string, unknown>
-  prksOfflinePeekEntity?: (kind: string, id: string) => Promise<unknown>
+  prksOfflinePeekEntity?: (kind: string, id: string, domain?: string) => Promise<unknown>
   /** Shows a highlight in the PDF of the pane, else beside its note. */
   prksShowHighlightBeside?: (
     place: { id: string; workId: string; pageIndex: number },
