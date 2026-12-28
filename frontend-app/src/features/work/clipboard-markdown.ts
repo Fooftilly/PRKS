@@ -2,6 +2,7 @@
 const MAX_HTML = 2_000_000
 const MAX_ELEMENTS = 50_000
 const MAX_DEPTH = 100
+const MAX_CELLS = 20_000
 
 const MEANING = 'h1,h2,h3,h4,h5,h6,strong,em,a,li,blockquote,pre,code,table,hr,del'
 const BLOCK = 'h1,h2,h3,h4,h5,h6,p,div,ul,ol,li,blockquote,pre,table,hr,section,article,main,header,footer,nav,aside,figure,figcaption,address,details,summary,form,fieldset,dl,dt,dd'
@@ -202,8 +203,23 @@ function listText(list: Element): string {
   }).join('\n')
 }
 
+const span = (cell: Element, name: string) => Math.min(100, Math.max(1, Number(cell.getAttribute(name)) || 1))
+
+/** Whether the table stays small when merged cells and short rows are written in full. */
+function fits(table: Element): boolean {
+  let width = 0
+  let cells = 0
+  const rows = table.querySelectorAll('tr')
+  for (const row of rows) {
+    const own = cellsOf(row).reduce((sum, cell) => sum + span(cell, 'colspan'), 0)
+    width = Math.max(width, own)
+    // A cell that goes on below makes the rows under it wider.
+    cells += cellsOf(row).reduce((sum, cell) => sum + span(cell, 'colspan') * span(cell, 'rowspan'), 0)
+  }
+  return cells <= MAX_CELLS && rows.length * width <= MAX_CELLS
+}
+
 function tableText(table: Element): string {
-  const span = (cell: Element, name: string) => Math.min(100, Math.max(1, Number(cell.getAttribute(name)) || 1))
   // How many more rows a cell above takes, by column. Its text stands in its first row only.
   const taken: number[] = []
   const rows = [...table.querySelectorAll('tr')].map((row) => {
@@ -216,7 +232,8 @@ function tableText(table: Element): string {
     }
     for (const cell of cellsOf(row)) {
       skip()
-      const text = oneLine(inline(cell)).replace(/\|/g, '\\|')
+      // A `|` needs an odd number of backslashes before it, or it ends the cell.
+      const text = oneLine(inline(cell)).replace(/(\\*)\|/g, (_, marks: string) => `${marks}${marks.length % 2 ? '\\\\' : '\\'}|`)
       for (let part = 0; part < span(cell, 'colspan'); part += 1) {
         taken[texts.length] = span(cell, 'rowspan') - 1
         texts.push(part ? '' : text)
@@ -299,6 +316,7 @@ export function clipboardMarkdown(html: string): string | null {
   links(body)
   lists(body)
   tables(body)
+  if ([...body.querySelectorAll('table')].some((table) => !fits(table))) return null
   if (!body.querySelector(MEANING)) return null
   return blocks(body).join('\n\n') || null
 }

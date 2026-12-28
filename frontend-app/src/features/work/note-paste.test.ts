@@ -16,6 +16,8 @@ function paste(note: string, data: Record<string, string>): string | null {
     getLine: (line) => bare.split('\n')[line]!,
     getTokenAt: ({ line, ch }) => {
       const row = bare.split('\n')[line]!
+      const label = /\[[^\]]*\](?=\()/.exec(row)
+      if (label && ch > label.index && ch <= label.index + label[0].length) return { type: 'link' }
       if (row.startsWith('    ')) return { type: 'comment' }
       for (const span of row.matchAll(/(`+)(.+?)\1/g)) {
         if (ch <= span.index || ch > span.index + span[0].length) continue
@@ -45,6 +47,7 @@ describe('pasting into a note', () => {
     expect(paste('See | now', url)).toBeNull()
     expect(paste('«https://example.org/»', url)).toBeNull()
     expect(paste('[a](«b»)', url)).toBeNull()
+    expect(paste('[«a»](https://example.org/)', url)).toBeNull()
     expect(paste('«a\nb»', url)).toBeNull()
     expect(paste('`«a»`', url)).toBeNull()
     expect(paste('«word»', { 'text/plain': 'javascript:alert(1)' })).toBeNull()
@@ -52,6 +55,8 @@ describe('pasting into a note', () => {
 
   it('keeps the format, and sets blocks apart from the text around them', () => {
     expect(paste('A | c', { 'text/plain': 'b', 'text/html': '<b>b</b>' })).toBe('A **b** c')
+    expect(paste('A |c', { 'text/plain': 'b ', 'text/html': '<b>b </b>' })).toBe('A **b** c')
+    expect(paste('A|c', { 'text/plain': ' b', 'text/html': '<b> b</b>' })).toBe('A **b**c')
     expect(paste('A |c', { 'text/plain': 'T', 'text/html': '<h2>T</h2>' })).toBe('A \n\n## T\n\nc')
     expect(paste('A | c', { 'text/plain': '', 'text/html': '<hr>' })).toBe('A \n\n---\n\n c')
     expect(paste('A\n\n|', { 'text/plain': 'T', 'text/html': '<h2>T</h2>' })).toBe('A\n\n## T')

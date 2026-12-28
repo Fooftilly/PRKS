@@ -10,6 +10,17 @@ describe('Markdown of a clipboard', () => {
       .toBe('## Shore line\n\nA **bold** and *slanted* [link](https://example.org/a_%28b%29).\n\n- one\n  - deeper\n- two\n\n3. three\n4. four\n\n> Said\n>\n> more\n\nUse `a_b*c`\n\n```js\nif (a) {\n  b\n}\n```')
   })
 
+  it('leaves a table that would grow far beyond its HTML to the plain text', () => {
+    const wide = `<tr>${'<td colspan="100">a</td>'.repeat(300)}</tr>`
+    expect(clipboardMarkdown(`<b>a</b><table>${wide}${'<tr><td>b</td></tr>'.repeat(300)}</table>`)).toBeNull()
+    expect(clipboardMarkdown(`<table>${'<tr><td colspan="100" rowspan="100">a</td><td>b</td></tr>'.repeat(3)}</table>`)).toBeNull()
+  })
+
+  it('keeps a backslash before a pipe inside a cell', () => {
+    expect(clipboardMarkdown('<table><tr><th>a</th><th><code>x\\|y</code></th></tr><tr><td>b</td><td>x\\|y</td></tr></table>'))
+      .toBe('| a | `x\\\\\\|y` |\n| --- | --- |\n| b | x\\\\\\|y |')
+  })
+
   it('makes a table of a grid, and text of a table that is only layout', () => {
     expect(clipboardMarkdown('<table><tr><th>Name</th><th>Page | line</th></tr><tr><td><b>A</b></td><td>1<br>2</td></tr><tr><td colspan="2">all</td></tr></table>'))
       .toBe('| Name | Page \\| line |\n| --- | --- |\n| **A** | 1 2 |\n| all |  |')
