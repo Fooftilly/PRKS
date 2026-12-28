@@ -30,10 +30,11 @@ export function writtenHref(marker: string, href: string): string {
 /** A link with a place in a note: opened in whatever pane, its file shows that place. */
 export function expectNotePlaceOfLink(event: Event): void {
   const link = event.target instanceof Element ? event.target.closest<HTMLElement>('a[data-prks-note-place]') : null
-  if (!link) return
   const { button, ctrlKey, metaKey, shiftKey } = event as MouseEvent
+  // Shift opens a window of its own, which knows nothing of this one.
+  if (!link || shiftKey) return
   // The note of a tab in the background opens only when the user goes to that tab.
-  const later = button === 1 || ctrlKey || metaKey || shiftKey
+  const later = button === 1 || ctrlKey || metaKey
   expectNotePlace(JSON.parse(link.dataset.prksNotePlace!) as NotePlace, later ? Infinity : undefined)
 }
 
