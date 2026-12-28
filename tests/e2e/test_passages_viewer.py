@@ -114,6 +114,14 @@ _FIRST_PASSAGE_SHOWN = """() => {
     return box.bottom > area.top && box.top < area.bottom;
 }"""
 
+# The reader went to a place low on page 1: that place is in view and the top of the page is not.
+_LOW_PLACE_SHOWN = """(fy) => {
+    const area = document.querySelector('.prks-pdf-viewport').getBoundingClientRect();
+    const box = document.querySelector('.prks-pdf-page[data-prks-page-index="0"]')?.getBoundingClientRect();
+    const at = box && box.top + box.height * fy;
+    return !!box && box.top < area.top - 50 && at > area.top && at < area.bottom;
+}"""
+
 
 class PassageViewerTests(unittest.TestCase):
     def start(self, before_open=None, seed_fn=seed_library, title=WORK_A_TITLE):
@@ -303,8 +311,16 @@ class PassageViewerTests(unittest.TestCase):
 
     def test_the_link_in_the_note_of_another_file_opens_the_passage(self):
         server, page, _context = self.start()
-        self.capture(page)
-        page.locator(".prks-pdf-selection-popup").get_by_role("status").get_by_text("Passage saved").wait_for()
+        page.locator('[data-prks-role="work-passage-region"]').click()
+        page.locator('[data-prks-role="pdf-passage-region"]').first.wait_for()
+        start = self.show_point(page, 0, 0.3, 0.7)
+        page.mouse.move(start["x"], start["y"])
+        page.mouse.down()
+        page.mouse.move(start["x"] + 90, start["y"] + 25, steps=6)
+        page.mouse.up()
+        page.locator("textarea.prks-modal-prompt__input").fill("The greeting in the margin")
+        page.locator("#prks-modal-confirm-ok").click()
+        page.locator(_ROW).wait_for()
         self.settled(page)
         passage_id = page.evaluate(_SERVER_ROWS, server.ids["work_a"])[0]["id"]
         o._open_work_from_home(page, WORK_B_TITLE)
@@ -321,7 +337,7 @@ class PassageViewerTests(unittest.TestCase):
         links.first.click()
         page.wait_for_function("(id) => location.hash === '#/works/' + id", arg=server.ids["work_a"])
         _wait_pdf_viewer(page)
-        page.wait_for_function(_FIRST_PASSAGE_SHOWN)
+        page.wait_for_function(_LOW_PLACE_SHOWN, arg=0.7)
 
     def test_a_passage_of_a_highlight_goes_to_the_end_of_an_untouched_note(self):
         _server, page, _context = self.start()
