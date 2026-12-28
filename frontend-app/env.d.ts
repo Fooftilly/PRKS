@@ -995,6 +995,12 @@ interface PrksClassicGlobals {
  * in another Vue file. A Vue write of an undeclared window name fails.
  */
 interface PrksVueGlobals {
+  /** How many notes link to a record; null when this device does not know (`features/note-mentions`). */
+  prksCountNoteMentions?: (type: 'work' | 'person', id: string) => Promise<number | null>
+  /** The links of the notes, or what they open, changed: what was read before is out of date. */
+  prksNoteMentionsChanged?: () => void
+  prksExpectNotePlaceOfLink?: (link: HTMLElement, tabId?: string) => void
+  prksShowExpectedNotePlace?: (workId: string, tabId: string, editor: import('./src/features/work/note-find').NoteEditor, workspace: Element) => void
   /** Says what the user just changed and offers Undo. */
   /** Saves the status of a file at once, with Undo (`features/work/work-status.ts`). */
   prksSetWorkStatus?: (workId: string, status: string, place: import('./src/features/work/work-status').StatusPlace) => Promise<boolean>

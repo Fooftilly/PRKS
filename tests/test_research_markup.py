@@ -3,6 +3,7 @@ import json
 import os
 import shutil
 import subprocess
+import time
 import unittest
 
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -66,6 +67,27 @@ class ResearchMarkupTests(unittest.TestCase):
             (ref.start, ref.end, ref.raw, ref.argument_id, ref.label),
             (4, 39, "[[argument: A-1 | first | second ]]", "A-1", "first | second"),
         )
+
+    def test_record_links(self):
+        def links(text):
+            return [(link.kind, link.target) for link in parse_research_markup(text).record_links]
+
+        self.assertEqual(links("[[work:W-1|A title]] and [[person:P-2]]"), [("work", "W-1"), ("person", "P-2")])
+        self.assertEqual(links("[[ Das Kapital | the book ]] by [[MARX]]"), [("name", "das kapital"), ("name", "marx")])
+        self.assertEqual(links("[[work:none]]"), [("name", "work:none")])
+        (link,) = parse_research_markup("On [[Capital]].").record_links
+        self.assertEqual((link.start, link.end), (3, 14))
+        for text in ("`[[Capital]]`", "```\n[[Capital]]\n```", "\\[[Capital]]", "[[Cap\nital]]", "[[a]b]]", "[[ ]]", "[[|x]]",
+                     "[[concept:Capital]]", "[[Concept: ]]", "[[argument:A-1]]", "[[pdf:x|y]]", "[[Capital"):
+            with self.subTest(text=text):
+                self.assertEqual(links(text), [])
+
+    def test_many_unclosed_record_links_stay_linear(self):
+        for text in ("[[a] " * 40_000 + "]]", "[[a " * 200_000 + "]]"):
+            started = time.process_time()
+            links = parse_research_markup(text).record_links
+            self.assertLess(time.process_time() - started, 5)
+            self.assertEqual(len(links), text.startswith("[[a "))
 
     def test_ref_spans_cover_the_whole_marker(self):
         text = "See [[concept:A]] and [[concept-encoded:B%20C]]."

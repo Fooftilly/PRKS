@@ -1520,6 +1520,8 @@ export interface MessageParams {
   'people.delete.failed': never
   'people.delete.failedTitle': never
   'people.delete.hasLinks': never
+  'people.delete.mentions': { count: number }
+  'people.delete.mentionsUnknown': never
   'people.delete.message': never
   'people.delete.notAllowed': never
   'people.delete.title': never
@@ -3658,6 +3660,8 @@ export interface MessageParams {
   'work.delete.drafts': never
   'work.delete.failed': never
   'work.delete.final': never
+  'work.delete.mentions': { count: number }
+  'work.delete.mentionsUnknown': never
   'work.delete.other': never
   'work.delete.pdf': never
   'work.delete.pdfPassages': { count: number }
@@ -3738,6 +3742,8 @@ export interface MessageParams {
   'work.meta.year': never
   'work.meta.youtubeHelp': never
   'work.meta.youtubeUrl': never
+  'work.noteMentions.showAll': { count: string | number }
+  'work.noteMentions.title': never
   'work.notes.ambiguousLink': { count: string | number }
   'work.notes.argument': never
   'work.notes.closeFind': never

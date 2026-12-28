@@ -2,6 +2,7 @@
 import WorkArgumentsSection from '../arguments/WorkArgumentsSection.vue'
 import WorkPassagesSection from '../passages/WorkPassagesSection.vue'
 import { assetIdOf } from '../passages/model'
+import NoteMentionsSection from '../note-mentions/NoteMentionsSection.vue'
 import ProjectReferencesSection from '../projects/ProjectReferencesSection.vue'
 import { t } from '../../i18n'
 import { readOnly } from '../library-role/role'
@@ -28,6 +29,7 @@ const props = defineProps<{
     playlist: boolean
     citation: boolean
     arguments: boolean
+    mentions: boolean
     projects: boolean
     passages: boolean
   }
@@ -174,6 +176,10 @@ function publisherHref(value: string): string {
       :pdf-asset-id="assetIdOf(model.editor.filePath)"
       :work-title="model.display.title"
     />
+  </Teleport>
+
+  <Teleport v-if="slots.mentions" to="[data-prks-role='work-panel-mentions']">
+    <NoteMentionsSection type="work" :id="model.workId" :name="model.display.title" variant="card" />
   </Teleport>
 
   <Teleport v-if="slots.projects" to="[data-prks-role='work-panel-projects']">

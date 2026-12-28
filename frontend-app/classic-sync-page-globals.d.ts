@@ -10,6 +10,7 @@ declare var prksCompareNames: (a: unknown, b: unknown) => number
 declare var prksRequest: (url: string, init?: RequestInit, policy?: PrksRequestPolicy) => Promise<Response>
 declare var prksBrowserScope: PrksBrowserScope
 declare var prksOfflineRuntimeState: () => string
+declare var prksNoteMentionsChanged: (() => void) | undefined
 declare var prksOfflineRuntimeSubscribe: (fn: (state: string) => void) => () => void
 declare var createPrksLocalStore: () => PrksPageLocalStore
 
