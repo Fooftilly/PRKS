@@ -1737,9 +1737,15 @@ async function prksNameArgumentRows(rows, ops) {
     });
 }
 
-/** The same for source rows: an unsent citation carries only its Work's id. */
-async function prksNameArgumentSources(sources) {
-    if (!Array.isArray(sources) || sources.every(row => !row || row.work_title)) return sources;
+/** The same for source rows: an unsent citation carries only the ids of its Work and its Passage. */
+async function prksNameArgumentSources(listed) {
+    if (!Array.isArray(listed)) return listed;
+    const sources = await Promise.all(listed.map(async row => {
+        if (!row || !row.passage_id || row.passage) return row;
+        const found = await window.prksLocatePassage(String(row.passage_id), String(row.work_id));
+        return found.row ? Object.assign({}, row, { passage: found.row }) : row;
+    }));
+    if (sources.every(row => !row || row.work_title)) return sources;
     let works = [];
     try {
         await prksHydratePendingWorkMetadata();

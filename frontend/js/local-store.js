@@ -558,6 +558,7 @@
         const out = [];
         for (const row of rows) {
             if (!quotes(row)) { out.push(row); continue; }
+            /** @type {Record<string, unknown>} */
             const plain = Object.assign({}, row);
             delete plain.passage_id;
             delete plain.passage;
@@ -5209,6 +5210,15 @@
                 (removed.depends_on || []).indexOf(made.op_id) !== -1 ? [made, removed] : [];
         }
 
+        /** The Passages that an unsent citation list took out of the Argument.
+         * @param {PrksStoredOperation | undefined} row
+         * @returns {string[]}
+         */
+        function replacedPassages(row) {
+            const held = row && row.local_context && row.local_context.replaced_passages;
+            return Array.isArray(held) ? held : [];
+        }
+
         /** Takes a Passage out of the citation lists that were never sent, so none of them needs it.
          * @param {PrksStoreRequest} request
          * @param {PrksStoredOperation[]} rows
@@ -5220,19 +5230,17 @@
             /** @type {PrksStoredOperation[]} */
             const out = [];
             for (const row of rows) {
-                const cites = (row.operation === 'CREATE_ARGUMENT' || row.operation === 'SET_ARGUMENT_SOURCES') &&
-                    row.status === STATUS_PENDING && !row.attempt_count && Array.isArray(row.payload.sources) &&
-                    row.payload.sources.some((/** @type {unknown} */ s) => argumentSourceRow(s).passage_id === passageId);
-                if (!cites) { out.push(row); continue; }
+                const cited = (row.operation === 'CREATE_ARGUMENT' || row.operation === 'SET_ARGUMENT_SOURCES') &&
+                    row.status === STATUS_PENDING && !row.attempt_count && row.payload.sources;
+                if (!Array.isArray(cited) || !cited.some((/** @type {unknown} */ s) => argumentSourceRow(s).passage_id === passageId)) { out.push(row); continue; }
                 const next = Object.assign({}, row, {
                     payload: Object.assign({}, row.payload,
-                        { sources: argumentSourcesWithoutPassages(row.payload.sources, id => id === passageId) }),
+                        { sources: argumentSourcesWithoutPassages(cited, id => id === passageId) }),
                     depends_on: (row.depends_on || []).filter(id => !creation || id !== creation.op_id),
                 });
                 if (row.operation === 'SET_ARGUMENT_SOURCES') {
-                    const held = (row.local_context && row.local_context.replaced_passages) || [];
                     next.local_context = Object.assign({}, row.local_context,
-                        { replaced_passages: held.concat(passageId) });
+                        { replaced_passages: replacedPassages(row).concat(passageId) });
                 }
                 await request(STORE_OPERATIONS, s => s.put(next));
                 out.push(next);
@@ -6447,7 +6455,9 @@
             for (const source of sources) {
                 assertWorkIsNotBeingDeleted(rows, source.work_id, 'cited');
                 if (!source.passage_id) continue;
-                assertPassageIsNotBeingDeleted(rows, source.passage_id, 'cited');
+                if (operationsNamingPassage(rows, source.passage_id).some(row => row.operation === 'DELETE_PASSAGE')) {
+                    throw localStoreError('source_deleted', 'That Passage is being deleted, so nothing can cite it.');
+                }
                 const op = passageCreationDependency(rows, source.passage_id, 'nothing can cite it');
                 if (op && waitFor.indexOf(op.op_id) === -1) waitFor.push(op.op_id);
             }
@@ -6686,8 +6696,7 @@
                      * already: its deletion changes the list on the server too,
                      * so it waits for this row (`deleteReadyToSend`). */
                     /** @type {Set<string>} */
-                    const replaced = new Set(
-                        (existing && existing.local_context && existing.local_context.replaced_passages) || []);
+                    const replaced = new Set(replacedPassages(existing));
                     for (const row of observed.sources) {
                         const quoted = argumentSourceRow(row).passage_id;
                         if (quoted) replaced.add(quoted);

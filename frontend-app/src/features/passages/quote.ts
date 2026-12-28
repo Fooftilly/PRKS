@@ -59,6 +59,16 @@ function pagesOf(place: CitedPages): string {
     : t('passages.saved.pages', { first, last })
 }
 
+const SOURCE_PAGES_MAX = 100
+
+/** The pages as a source of an Argument keeps them: "4" or "4–6". */
+export function sourcePages(place: CitedPages): string {
+  const range = (first: string, last: string) => (place.page_index_start === place.page_index_end ? first : `${first}–${last}`)
+  const [first, last] = [String(place.page_index_start + 1), String(place.page_index_end + 1)]
+  const labels = range(place.page_label_start || first, place.page_label_end || last)
+  return Array.from(labels).length > SOURCE_PAGES_MAX ? range(first, last) : labels
+}
+
 /** "Chalmers 1995, p. 4". A file without an author gives its title. */
 export function citeLabel(work: CitedWork, place: CitedPages): string {
   const authors = authorsOf(work)

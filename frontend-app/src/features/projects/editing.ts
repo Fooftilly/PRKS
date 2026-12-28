@@ -22,8 +22,7 @@ import {
   refreshProjectOperations,
   type ProjectStore,
 } from './records'
-import { loadPickerCatalogs, pickerTitle, pickRecord, projectPickerItems, workPassageItems } from './picker'
-import { readWorkPassages } from '../passages/records'
+import { loadPickerCatalogs, pickerTitle, pickRecord, projectPickerItems, workPassageChoices, type PickerItem } from './picker'
 import { linkLabel, movedOrder } from './view'
 
 /** `null` when the write landed; otherwise what the editor shows. */
@@ -398,24 +397,12 @@ export function projectEditing(projectId: string, current: () => ProjectDetail, 
       for (const item of items) {
         if (item.pickType === 'work') item.kind = t('projects.link.wholeWork')
       }
-      const picked = await pickRecord(pickerTitle(role), items, {
-        type: 'work',
-        label: t('projects.choosePassage'),
+      const picked = await pickRecord(pickerTitle(role), items, workPassageChoices<PickerItem>({
+        action: t('projects.linkPassage'),
         context: question?.statement,
-        async load(work, select) {
-          const passages = await readWorkPassages(work.id)
-          if (!stillThere() || !passages.queueRead || (passages.unread && !passages.rows.length)) {
-            throw new Error('Passages unavailable')
-          }
-          // A pending capture can be linked even when its server list is unavailable.
-          const rows = workPassageItems(work.label, passages.rows).map((item) => ({
-            label: [item.label, item.kind].filter(Boolean).join(' · '),
-            detail: item.passage?.quote === item.label ? undefined : item.passage?.quote,
-            actions: [{ label: t('projects.linkPassage'), select: () => select(item) }],
-          }))
-          return { rows, notice: passages.unread ? t('passages.unread') : undefined }
-        },
-      })
+        shown: () => !!stillThere(),
+        picked: (_work, passage) => passage,
+      }))
       const shown = picked && stillThere()
       if (!picked || !shown) return null
       // The Project keeps one link per question, role and record.

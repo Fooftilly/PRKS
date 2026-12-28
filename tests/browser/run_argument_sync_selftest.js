@@ -16,7 +16,7 @@ globalThis.window = globalThis;
     const { loadFrontendFunctions } = require("./lib/top_level_function.js");
     loadFrontendFunctions("js/app.js", ["prksDurableOperationsOrNone"]);
     loadFrontendFunctions("js/api.js", ["prksArgumentSaveMessage", "prksArgumentBaseUnavailable",
-        "createArgument", "updateArgument", "deleteArgument", "putArgumentSources", "putArgumentTargets", "fetchArgumentUsage"]);
+        "createArgument", "updateArgument", "deleteArgument", "putArgumentSources", "addArgumentSource", "putArgumentTargets", "fetchArgumentUsage"]);
 }
 
 let sequence = 0;
@@ -155,13 +155,48 @@ async function validation() {
     await assert.rejects(() => store.setArgumentTargets(id,
         [{ type: "argument", id, verdict_id: "opposes" }], targetsBase([])),
         error => error.prksLocalStoreCode === "invalid_envelope");
-    await assert.rejects(() => store.createArgument({ name: "Duplicates", sources: [
-        { work_id: "W-1", pages: "1" }, { work_id: "W-1", pages: "2" }] }),
-        error => error.prksLocalStoreCode === "invalid_envelope");
+    for (const twice of [{ work_id: "W-1", pages: "1" }, { work_id: "W-1", pages: "2", passage_id: "PS-1" }]) {
+        await assert.rejects(() => store.createArgument({ name: "Duplicates", sources: [
+            twice, Object.assign({}, twice, twice.passage_id ? { pages: "3" } : {})] }),
+            error => error.prksLocalStoreCode === "duplicate_source");
+    }
+    const pages = [{ work_id: "W-1", pages: "1" }, { work_id: "W-1", pages: "2" },
+        { work_id: "W-1", pages: "2", passage_id: "PS-1" }];
+    assert.deepEqual((await store.createArgument({ name: "Pages", sources: pages })).payload.sources, pages,
+        "one Work can be cited at several pages");
     await assert.rejects(() => store.createArgument({ name: "Duplicates", targets: [
         { type: "position", id: "P-1", verdict_id: "supports" },
         { type: "position", id: "P-1", verdict_id: "opposes" }] }),
         error => error.prksLocalStoreCode === "invalid_envelope");
+}
+
+async function aSourceIsAddedAfterTheOnesThatShow() {
+    const store = newStore();
+    globalThis.prksSync = { store };
+    const made = await createArgument({ name: "New", sources: [{ work_id: "W-1", pages: "1" }] });
+    const quoted = { work_id: "W-1", pages: "4", passage_id: "PS-1" };
+    assert.equal(await addArgumentSource(made.id, quoted), true);
+    assert.equal(await addArgumentSource(made.id, Object.assign({}, quoted, { pages: "5" })), false,
+        "a Passage is one source");
+    const other = { work_id: "W-1", pages: "9", passage_id: "PS-2" };
+    assert.equal(await addArgumentSource(made.id, other), true);
+    const rows = await rowsFor(store, "SET_ARGUMENT_SOURCES");
+    assert.deepEqual(rows.map(row => row.payload.sources), [[{ work_id: "W-1", pages: "1" }, quoted, other]]);
+    await store.deletePassage("PS-2", { work_id: "W-1", label: "x" });
+    await assert.rejects(() => addArgumentSource(made.id, other), /That passage is being deleted/);
+    await assert.rejects(() => addArgumentSource("A-" + "9".repeat(32), quoted), /PRKS cannot read the sources/,
+        "without a connection a list that was never read is not guessed");
+    const held = "A-" + "8".repeat(32);
+    const pair = value => ({ value, revision: 4 });
+    globalThis.prksOfflinePeekEntity = async (kind, id) => (kind === "argument-edit-base" ? { argument_id: id,
+        fields: { name: pair("Held"), kind: pair("argument"), main_text: pair("") },
+        lists: { sources: pair('[{"work_id":"W-7","pages":"2"}]'), targets: pair("[]") } } : null);
+    assert.equal(await addArgumentSource(held, quoted), true);
+    const [kept] = (await rowsFor(store, "SET_ARGUMENT_SOURCES")).filter(row => row.entity_id === held);
+    assert.deepEqual([kept.payload.sources, kept.base_revision], [[{ work_id: "W-7", pages: "2" }, quoted], 4],
+        "the list last read with its revision takes the Passage after its page left this device");
+    delete globalThis.prksOfflinePeekEntity;
+    delete globalThis.prksSync;
 }
 
 async function failedRootBlocksDescendants() {
@@ -1565,6 +1600,7 @@ async function main() {
     await deletionBarriersSurviveArgumentSourceRefusals();
     await argumentDeletionMustNotRequireSuccessOfDiscardedEdits();
     await validation();
+    await aSourceIsAddedAfterTheOnesThatShow();
     await failedRootBlocksDescendants();
     await commitWritesOnlyDirtyUnits();
     await aSaveRecoversABaseMissingAtEdit();

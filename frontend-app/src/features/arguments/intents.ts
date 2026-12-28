@@ -1,5 +1,7 @@
 import { effectiveWorkBrowseRows } from '../../domain/effective-work-rows'
 import { t } from '../../i18n'
+import { sourcePages } from '../passages/quote'
+import { pickRecord, workPassageChoices, type PassagePlace } from '../projects/picker'
 import type { InjectionKey } from 'vue'
 import { argumentCreateFailure, createArgumentEntry } from './create'
 import { argumentIndexHash } from './match'
@@ -33,6 +35,9 @@ export interface ArgumentPickerItem {
   pickType: 'position' | 'argument' | 'work'
   haystack: string
 }
+
+/** A Work, or one of its Passages. */
+type SourcePick = ArgumentPickerItem & { passage?: PassagePlace & { id: string } }
 
 export interface ArgumentIntents {
   create(kind: ArgumentKind): Promise<void>
@@ -338,24 +343,26 @@ export function browserArgumentIntents(
     },
 
     async pickSource(argumentId, onPick) {
-      const open = window.prksOpenResearchPicker
-      if (typeof open !== 'function') return
       if (!editorStillCurrent(owner, generation, argumentId)) return
       const works = await effectiveWorkBrowseRows(typeof window.fetchWorks === 'function' ? (await window.fetchWorks()) || [] : [])
-      if (!editorStillCurrent(owner, generation, argumentId)) return
-      const items = argumentSourcePickerItems(works || [])
-      open({
-        title: t('arguments.dialog.pickSource'),
-        items: () => items,
-        onPick: (id) => {
-          if (!editorStillCurrent(owner, generation, argumentId)) return
-          const chosen = items.find((item) => item.id === id)
-          onPick({
-            work_id: id,
-            work_title: chosen?.label || id,
-            pages: '',
-          })
-        },
+      const shown = () => editorStillCurrent(owner, generation, argumentId)
+      if (!shown()) return
+      // The control is free again while the picker is open.
+      void pickRecord<SourcePick>(t('arguments.dialog.pickSource'), argumentSourcePickerItems(works || []),
+        workPassageChoices<SourcePick>({
+          action: t('arguments.form.citePassage'),
+          shown,
+          picked: (work, { id, passage }) => ({ ...work, passage: passage && { ...passage, id } }),
+        })).then((picked) => {
+        if (!picked || !shown()) return
+        const { passage } = picked
+        onPick({
+          work_id: picked.id,
+          work_title: picked.label,
+          pages: passage ? sourcePages(passage) : '',
+          passage_id: passage?.id ?? '',
+          quote: passage ? passage.title || passage.quote : '',
+        })
       })
     },
   }

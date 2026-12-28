@@ -903,6 +903,28 @@
         session.rows[key] = row && row.op_id ? row.op_id : null;
     }
 
+    /** Adds a source after the ones that show now. False when the list already quotes that Passage. */
+    async function addArgumentSource(argumentId, source) {
+        const operations = await sync().store.listOperations();
+        const base = await acknowledgedArgumentBase(argumentId, operations) || await heldSources(argumentId);
+        if (!base || !base.sources) {
+            throw Object.assign(new Error('The sources of this Argument are not known here.'), { code: 'sources_unknown' });
+        }
+        const row = newestUnsettled(operations, 'SET_ARGUMENT_SOURCES', argumentId, () => true);
+        const shown = withoutDeletedPassages(row ? row.payload.sources : base.sources.sources, operations);
+        if (source.passage_id && shown.some(held => held.passage_id === source.passage_id)) return false;
+        await setArgumentSourcesDurably(argumentId, canonicalSourceRows(shown.concat(source)), base.sources, rowStamp(row));
+        return true;
+    }
+
+    /* The page of an Argument leaves this device when any Argument changes.
+     * The list last read with its revision still proves an addition. */
+    async function heldSources(argumentId) {
+        const pairs = await cachedEditBase(argumentId);
+        const pair = pairs && pairs.lists.sources;
+        return pair ? { sources: { sources: pair.rows, revision: pair.revision } } : null;
+    }
+
     async function commitArgumentEditorDraft(argumentId, draft, session) {
         const unavailable = function () {
             const error = new Error(
@@ -1109,6 +1131,7 @@
         prksDeleteArgumentDurably: deleteArgumentDurably,
         prksPrepareArgumentEdit: prepareArgumentEdit,
         prksCommitArgumentEditorDraft: commitArgumentEditorDraft,
+        prksAddArgumentSource: addArgumentSource,
         prksArgumentCreateSyncHandler: createHandler,
         prksArgumentFieldSyncHandler: fieldHandler,
         prksArgumentSourcesSyncHandler: sourcesHandler,

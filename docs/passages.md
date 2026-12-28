@@ -136,6 +136,21 @@ links. A read that an answered change crosses is read again.
 A capture that waits lists the links this device queued for it. The role, the question and the reading (`note`) of a link stay.
 The server moves a link only to a Passage that corrects the link's Passage.
 
+## A Passage as the source of an Argument
+
+A source of an Argument or Stance names a Work and its pages. It MAY also
+name one Passage of that Work (`passage_id`). The source is then pinned to
+the Version of the Passage's file, and a read of the Argument gives the
+quote and the place of the Passage beside it. The pages are filled in from
+the captured labels and stay editable. An Argument has a Passage at most
+once; it MAY cite one Work at different pages.
+
+A source that names a waiting capture waits for `CREATE_PASSAGE`. When the
+researcher deletes a capture that was never sent, the source keeps its Work
+and pages and waits for nothing. `DELETE_PASSAGE` waits for each queued source
+list that names the Passage or takes it out, because the delete advances
+the revision of that list on the server.
+
 ## What changes around a Passage
 
 | Event | Passage |

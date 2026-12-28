@@ -213,6 +213,55 @@ async function cancellingAnUnsentCaptureCancelsTheLinksThatWaitForIt() {
     assert.deepEqual(await store.listOperations(), [], "no link waits for a capture that will never be sent");
 }
 
+async function anArgumentKeepsItsSourceWhenAnUnsentCaptureGoes() {
+    const store = newStore();
+    const made = await store.createPassage(capture());
+    const cited = { work_id: WORK, pages: "iii", passage_id: made.entity_id };
+    const created = await store.createArgument({ name: "New", sources: [cited] });
+    assert.deepEqual(created.depends_on, [made.op_id], "the Argument waits for the capture");
+    const known = "A-" + "7".repeat(32);
+    const listed = await store.setArgumentSources(known, [{ work_id: WORK, pages: "iii" }, cited],
+        { sources: [], revision: 3 });
+    assert.deepEqual(listed.depends_on, [made.op_id]);
+    assert.equal(await store.deletePassage(made.entity_id, { work_id: WORK, label: "x" }), null);
+    const rows = await store.listOperations();
+    assert.deepEqual(rows.map(row => [row.operation, row.payload.sources, row.depends_on]), [
+        ["CREATE_ARGUMENT", [{ work_id: WORK, pages: "iii" }], []],
+        ["SET_ARGUMENT_SOURCES", [{ work_id: WORK, pages: "iii" }], []],
+    ], "each citation keeps its Work and pages, once, and waits for nothing");
+}
+
+async function aPassageGoesAfterTheListsThatCiteOrDropIt() {
+    const store = newStore();
+    const id = "PS-" + "4".repeat(32);
+    const argument = "A-" + "7".repeat(32);
+    const cited = { work_id: WORK, pages: "1", passage_id: id };
+    const dropping = await store.setArgumentSources(argument, [], { sources: [cited], revision: 2 });
+    const removal = await store.deletePassage(id, { work_id: WORK, label: "stored" });
+    const ready = async status => globalThis.prksPassageDeleteSyncHandler.readyToSend(removal,
+        new Map((await store.listOperations()).map(row =>
+            [row.op_id, row.op_id === dropping.op_id ? Object.assign({}, row, { status }) : row])));
+    assert.equal(await ready("pending"), false, "the deletion would move the revision that the list was measured on");
+    assert.equal(await ready("acknowledged"), true);
+    assert.equal(await ready("conflict"), true, "a refused list does not hold it");
+    await assert.rejects(() => store.setArgumentSources(argument, [cited], { sources: [], revision: 2 }),
+        error => error.prksLocalStoreCode === "source_deleted", "nothing cites a Passage that is being deleted");
+}
+
+async function aWorkDeletionTakesItsCaptureOutOfTheArguments() {
+    const store = newStore();
+    globalThis.prksIsValidYoutubeUrl = url => url.includes("youtube.com/watch");
+    const work = (await store.createWork({
+        title: "New", source: { kind: "video", url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" },
+    })).create;
+    const made = await store.createPassage(capture({ work_id: work.entity_id }));
+    await store.createArgument({ name: "New", sources: [
+        { work_id: work.entity_id, pages: "iii", passage_id: made.entity_id }, { work_id: "W-2", pages: "" }] });
+    await store.deleteWork(work.entity_id);
+    assert.deepEqual((await store.listOperations()).map(row => [row.operation, row.payload.sources, row.depends_on]),
+        [["CREATE_ARGUMENT", [{ work_id: "W-2", pages: "" }], []]]);
+}
+
 async function aPassageChangeStalesTheProjectsThatLinkIt() {
     const changes = globalThis.prksChangesProjectLinkTargets;
     assert.equal(changes({ operation: "DELETE_PASSAGE", payload: {} }), true, "its links go with it");
@@ -1402,6 +1451,8 @@ async function aWorkThatGoesTakesItsCachedPassages() {
         aCaptureIsOneOperationWithEveryKey, aProjectLinkToAPassageCarriesThePlaceItShows, aProjectLinkToALongPassageIsQueued,
         aProjectLinkToAWaitingCaptureIsSentAfterIt, aCaptureAndItsProjectLinkAreQueuedTogether,
         cancellingAnUnsentCaptureCancelsTheLinksThatWaitForIt,
+        anArgumentKeepsItsSourceWhenAnUnsentCaptureGoes, aPassageGoesAfterTheListsThatCiteOrDropIt,
+        aWorkDeletionTakesItsCaptureOutOfTheArguments,
         aPassageChangeStalesTheProjectsThatLinkIt, aCaptureTheServerWouldRefuseIsNotQueued, aCaptureOnAPageWithALongLabelIsQueued,
         aCaptureOfAWorkThatIsBeingDeletedIsNotQueued, aWorkDeleteCountsThePassagesItRemoves,
         aCaptureIsSentAtTheServersPrecision, aRefusedCaptureEndsWhatWaitsOnIt, aCaptureWaitsForWhatItNames,
