@@ -4814,6 +4814,16 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.undo()")
         self.assertEqual(page.evaluate(value), text)
 
+        page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.setValue('intro\\n# Old name\\ntext')")
+        page.locator(".CodeMirror").click()
+        page.keyboard.press("Control+h")
+        page.locator("[data-notes-find-query]").fill("# Old")
+        page.locator("[data-notes-replace]").fill("# New")
+        page.locator("[data-replace-all]").click()
+        page.locator("[data-replace-toggle]").click()
+        page.locator("[data-notes-find-query]").fill("")
+        self.assertIn("New name", page.locator("[data-note-outline] button").inner_text())
+
     def test_the_list_of_headings_leads_to_a_section_in_the_editor_and_the_preview(self):
         page = self._open_notes()
         section = " ".join(["word"] * 3000)

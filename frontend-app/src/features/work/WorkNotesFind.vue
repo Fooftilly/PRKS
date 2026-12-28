@@ -24,26 +24,29 @@ const index = ref(0)
 // The change listener closes this view on any edit, so both paths can
 // navigate the same immutable snapshot without rereading on keystrokes.
 const draft = shallowRef(cm.getValue())
-const headings = noteHeadings(draft.value, cm)
+const headings = computed(() => noteHeadings(draft.value, cm))
 const finder = computed(() => noteFinder(draft.value))
 const readOnly = window.prksLibraryReadOnly?.() === true
 const replacing = ref(false)
 const replacement = ref('')
 const anySpelling = ref(false)
 const replaced = ref(0)
-const caretLine = cm.getCursor().line
-const current = headings.filter(row => row.line <= caretLine).at(-1)
+const current = computed(() => {
+  const caretLine = cm.getCursor().line
+  return headings.value.filter(row => row.line <= caretLine).at(-1)
+})
 const words = computed(() => {
   const all = t('work.notes.words', { count: noteWordCount(draft.value) })
-  if (!current) return all
+  const from = current.value
+  if (!from) return all
   const lines = draft.value.split('\n')
-  const next = headings.find(row => row.line > current.line && row.level <= current.level)
-  const section = noteWordCount(lines.slice(current.line + 1, next?.line).join('\n'))
+  const next = headings.value.find(row => row.line > from.line && row.level <= from.level)
+  const section = noteWordCount(lines.slice(from.line + 1, next?.line).join('\n'))
   return `${all} · ${t('work.notes.sectionWords', { count: section })}`
 })
 const outline = ref<HTMLElement>()
 const outlineOnly = props.start === 'outline'
-const browsing = computed(() => outlineOnly || (!query.value && headings.length > 0 && !replacing.value))
+const browsing = computed(() => outlineOnly || (!query.value && headings.value.length > 0 && !replacing.value))
 const matches = computed(() => finder.value(query.value, replacing.value && !anySpelling.value))
 const count = computed(() => matches.value.length)
 const position = computed(() => replaced.value
@@ -144,17 +147,17 @@ function jump(position: ReturnType<typeof cm.posFromIndex>) {
 let place = -1
 
 /** From the preview the reader stays in the preview. */
-function goToHeading(row: typeof headings[number]) {
+function goToHeading(row: typeof headings.value[number]) {
   if (preview) {
-    place = headings.indexOf(row)
+    place = headings.value.indexOf(row)
     emit('close')
   } else jump({ line: row.line, ch: 0 })
 }
 
 function headingInPreview(): HTMLElement | undefined {
   const shown = Array.from(pane?.querySelectorAll<HTMLElement>('.editor-preview-active :is(h1, h2, h3, h4, h5, h6)') ?? [])
-  if (shown.length === headings.length) return shown[place]
-  return shown.find(el => el.textContent?.trim() === headings[place].title)
+  if (shown.length === headings.value.length) return shown[place]
+  return shown.find(el => el.textContent?.trim() === headings.value[place].title)
 }
 
 // Scroll only the outline. scrollIntoView would also move the Work or page.
