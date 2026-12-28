@@ -117,7 +117,7 @@ Manage members focuses person search. Picking a person focuses Add for explicit 
 
 In Edit profile, choose an existing group by tapping a result or using the arrow keys and Enter. Hide groups already on the draft. Removing a group makes it available again. Add can create a new top-level group immediately. Save profile commits membership changes.
 
-On small screens, Edit group closes the details drawer and focuses the name field. Clearing the parent makes the group top-level on Save. Keep the parent, name and description in the same draft.
+Edit group gives way to its form and focuses the name field; Save or Cancel brings the button and the focus back. When Edit cannot open, the reason stands under the group’s name. Clearing the parent makes the group top-level on Save. Keep the parent, name and description in the same draft.
 
 Person profile editing survives global right-panel ownership changes while its Person TabContext remains live. Its draft and selected Groups belong only to that TabContext; another Person context can never read or mutate them.
 
@@ -127,9 +127,9 @@ Work Edit metadata has one `Save` button in its sticky footer, beside Close. It 
 
 **Edit metadata conflicts** use one comparison in Identity, Progress, Video source and Bibliographic details. Keep the device value first and the server value second, each beside its own action. Stack them when the panel is too narrow for two columns. Label bounded previews and retain the original discard-only state when reapplying is unavailable. Details owns scrolling so the footer stays reachable. Its count button moves focus through unresolved fields in panel order without resolving them.
 
-On group detail, show the parent once beside All groups. Each subgroup opens directly. The member count moves focus to the membership controls in the same pane without changing modes.
+On group detail, each subgroup opens directly. The member count moves focus to the membership controls in the same pane without changing modes.
 
-Person Groups are classification entities. Group detail presents description, hierarchy, and membership as primary content. Metadata editing and membership management are separate modes; add/remove membership belongs in Members, while the normal right panel remains summary plus actions. A filtered Group tree is automatically expanded for hierarchy context and exposes no misleading collapse controls. Group-library live runtime belongs to its rendered root, never a `window` singleton.
+Person Groups are classification entities. Group detail presents description, hierarchy, and membership as primary content. Metadata editing and membership management are separate modes; add/remove membership belongs in Members, and Edit group stands in the page header. The page has no Details panel. The line under the name shows the parent group as a link, or “Top-level group”; the way to the list is the back link. A filtered Group tree is automatically expanded for hierarchy context and exposes no misleading collapse controls. Group-library live runtime belongs to its rendered root, never a `window` singleton.
 
 ---
 
@@ -1274,6 +1274,8 @@ The browser's Back (the Back button or gesture of a phone) closes the topmost la
 ## Theme model
 
 Retain `system`, `light`, and `dark`.
+
+A change of the theme, in Settings or by the system, applies in place and never reloads the page. A component that keeps colours outside CSS, such as the graph canvas, MUST draw again when `data-theme` or `prefers-color-scheme` changes.
 
 Primitives derive from semantic tokens. Encode light/dark differences on the tokens once. Do not duplicate large blocks of `:root[data-theme="dark"]` and `prefers-color-scheme: dark` for the same component when a token can carry the difference. The root `color-scheme` follows the PRKS theme, not the OS, so native controls, scrollbars and pickers match it. Native checkboxes and radios use `--accent` and the shared focus ring.
 

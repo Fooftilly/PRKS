@@ -2,7 +2,6 @@
   "folderAbove": "Folder details and tags are above.",
   "useDetails": "Use the Details tab.",
   "personUnavailable": "Person panel unavailable.",
-  "groupUnavailable": "Group panel unavailable.",
   "playlist": {
     "reloadFailed": "PRKS could not load the current version of this playlist. Try again when the server is reachable.",
     "changedElsewhere": "Changed elsewhere"

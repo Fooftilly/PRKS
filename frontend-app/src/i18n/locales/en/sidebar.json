@@ -1,5 +1,4 @@
 {
-  "separator": " · ",
   "link": {
     "library": "Folder library",
     "allTags": "All tags",
@@ -7,7 +6,6 @@
     "browseFolders": "Browse all folders",
     "peopleGroups": "People groups",
     "allPeople": "All people",
-    "allGroups": "All groups",
     "backToPeople": "Back to all people",
     "browseTags": "Browse all tags",
     "browsePublishers": "Browse publishers"
@@ -50,15 +48,6 @@
     "lede": "Hierarchical labels for people (e.g. Frankfurt School → Philosophy). Membership is many-to-many.",
     "count_one": "{{count}} group.",
     "count_other": "{{count}} groups."
-  },
-  "group": {
-    "fallback": "Group",
-    "lede": "Members are in the main column; edit the group and open subgroups from the Details panel.",
-    "members_one": "{{count}} member",
-    "members_other": "{{count}} members",
-    "subgroups_one": "{{count}} subgroup",
-    "subgroups_other": "{{count}} subgroups",
-    "counts": "{{counts}}."
   },
   "role": {
     "fallback": "this role",

@@ -5559,8 +5559,7 @@ class PersonGroupPolishTests(_BrowserE2E):
         page.set_viewport_size({"width": 320, "height": 720})
         page.evaluate("id => { void prksNavigate('#/people/groups/' + id); }", server.ids["group_alpha"])
         page.locator("#group-description-heading").wait_for()
-        page.locator("#prks-mobile-details-btn").click()
-        page.locator('[data-prks-action="person-group-edit"]').click()
+        page.locator("[data-prks-group-edit]").click()
         page.locator("#gd-name:focus").wait_for()
         self.assertEqual(page.locator("body.prks-right-panel-open").count(), 0)
         page.locator("#gd-name").click()
@@ -5680,7 +5679,7 @@ class PersonGroupPolishTests(_BrowserE2E):
         page.fill("#group-name", "E2E Group Draft")
         page.locator("#save-group-btn").click()
         page.wait_for_function("() => location.hash.indexOf('#/people/groups/') === 0")
-        page.locator("#panel-content button", has_text="Edit group").click()
+        page.locator("[data-prks-group-edit]").click()
         name = page.locator("#gd-name")
         name.fill("E2E Group Unsaved")
         members = page.locator(".group-detail__section-head button", has_text="Manage members")
@@ -5712,7 +5711,7 @@ class PersonGroupPolishTests(_BrowserE2E):
         self.assertEqual(page.locator("[data-group-add-member-search]").count(), 0)
         self.assertEqual(page.locator("[data-remove-member]").count(), 0)
 
-        page.locator("#panel-content button", has_text="Edit group").click()
+        page.locator("[data-prks-group-edit]").click()
         page.locator("#gd-name").wait_for()
         self.assertEqual(page.locator("[data-remove-member]").count(), 0)
         self.assertEqual(page.locator("[data-group-add-member-search]").count(), 0)
@@ -12624,7 +12623,7 @@ class TabContextHostRootTests(_BrowserE2E):
         try:
             _warm_person_group_sync_state(page, group_id)
             hold_active["on"] = True
-            page.locator("#panel-content button", has_text="Edit group").click()
+            page.locator("[data-prks-group-edit]").click()
             page.wait_for_selector("#gd-save-btn")
             page.locator("#gd-save-btn").click()
             deadline = time.time() + 8
@@ -12694,7 +12693,7 @@ class TabContextHostRootTests(_BrowserE2E):
             # Without the pair its create ACK seeded, this device has no base.
             page.evaluate("id => createPrksOfflineStore().deleteEntity('person-group-edit-base', id)", group_id)
             hold_active["on"] = True
-            page.locator("#panel-content button", has_text="Edit group").click()
+            page.locator("[data-prks-group-edit]").click()
             page.wait_for_selector("#gd-save-btn")
             self.assertIsNone(page.locator("#gd-save-btn").get_attribute("aria-busy"))
             save_btn = page.locator("#gd-save-btn")
@@ -12749,7 +12748,7 @@ class TabContextHostRootTests(_BrowserE2E):
 
             save_btn.click()
             page.wait_for_selector("#gd-save-btn", state="hidden")
-            page.locator("#panel-content button", has_text="Edit group").wait_for()
+            page.locator("[data-prks-group-edit]").wait_for()
         finally:
             hold_active["on"] = False
             _continue_held_routes(held)
@@ -20905,6 +20904,63 @@ def _diagnostics_requests(page):
 
 
 class SettingsCategoryWorkflowTests(_BrowserE2E):
+    _THEME = """() => {
+        const root = document.documentElement;
+        const color = selector => getComputedStyle(document.querySelector(selector)).backgroundColor;
+        return {
+            samePage: window.e2eSamePage === true,
+            chosen: root.getAttribute('data-theme'),
+            chrome: document.querySelector('meta[name="theme-color"]').content,
+            page: color('body'),
+            note: color('.CodeMirror'),
+            route: location.hash,
+            tabs: document.querySelectorAll('.prks-workspace-tab').length,
+        };
+    }"""
+
+    def test_theme_changes_in_place(self):
+        server, page, _collector = self._start_app()
+        page.emulate_media(color_scheme="light")
+        page.evaluate("id => { prksNavigate('#/works/' + id); }", server.ids["work_a"])
+        page.locator("#panel-content button", has_text="Edit metadata").click()
+        page.wait_for_function("() => { const f = document.getElementById('meta-title'); return f && !f.disabled; }")
+        page.fill("#meta-title", "Not saved yet")
+        page.locator(".CodeMirror").first.wait_for()
+        page.evaluate("() => { window.e2eSamePage = true; }")
+        light = page.evaluate(self._THEME)
+        _open_settings(page)
+
+        page.locator('[data-prks-theme="dark"]').click()
+        dark = page.evaluate(self._THEME)
+        self.assertEqual((dark["chosen"], dark["chrome"]), ("dark", "#818cf8"))
+        self.assertNotEqual(dark["page"], light["page"])
+        self.assertNotEqual(dark["note"], light["note"])
+        self.assertTrue(page.locator("#prks-settings-panel-general").is_visible())
+        self.assertEqual(
+            page.evaluate("() => document.activeElement.dataset.prksTheme"), "dark")
+
+        page.locator('[data-prks-theme="light"]').click()
+        self.assertEqual(page.evaluate(self._THEME), {**light, "chosen": "light"})
+
+        page.locator('[data-prks-theme="system"]').click()
+        self.assertEqual(page.evaluate(self._THEME), light)
+        page.emulate_media(color_scheme="dark")
+        page.wait_for_function("() => document.querySelector('meta[name=\"theme-color\"]').content === '#818cf8'")
+        self.assertEqual(page.evaluate(self._THEME), {**dark, "chosen": None})
+        self.assertEqual(page.locator("#meta-title").input_value(), "Not saved yet")
+
+    def test_system_can_be_chosen_again_when_storage_is_refused(self):
+        _server, page, _collector = self._start_app()
+        page.emulate_media(color_scheme="light")
+        page.evaluate("() => { localStorage.setItem('prks-theme', 'dark'); }")
+        page.evaluate("() => { Storage.prototype.setItem = () => { throw new DOMException('refused'); }; }")
+        _open_settings(page)
+        page.locator('[data-prks-theme="dark"]').click()
+        page.locator('[data-prks-theme="system"]').click()
+        self.assertIsNone(page.evaluate("() => document.documentElement.getAttribute('data-theme')"))
+        page.emulate_media(color_scheme="dark")
+        page.wait_for_function("() => document.querySelector('meta[name=\"theme-color\"]').content === '#818cf8'")
+
     def test_click_navigation_switches_categories_and_state_retained(self):
         _server, page, _collector = self._start_app()
         _open_settings(page)
