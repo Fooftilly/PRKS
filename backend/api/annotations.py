@@ -264,7 +264,7 @@ ROUTES = (
         "getAnnotationLocations", "The Works and pages of an annotation id", _TAG,
         {200: ok(AnnotationLocations, "Where the annotation is."),
          404: error("No Work shows an annotation with that id.")},
-        description="A ``[[pdf:...]]`` link in Research Notes names only the annotation. Two files can hold the "
+        description="A ``[[pdf:...]]`` link in Research Notes can name only the annotation. Two files can hold the "
                     "same id, such as two copies of one PDF. The annotation stored first comes first, and at most "
                     "20 are listed.")),
     route("GET", _WORK + "/annotations-state", annotations_state, contract=revalidated_read(

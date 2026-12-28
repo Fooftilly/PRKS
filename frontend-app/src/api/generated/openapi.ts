@@ -283,7 +283,7 @@ export interface paths {
         };
         /**
          * The Works and pages of an annotation id
-         * @description A ``[[pdf:...]]`` link in Research Notes names only the annotation. Two files can hold the same id, such as two copies of one PDF. The annotation stored first comes first, and at most 20 are listed.
+         * @description A ``[[pdf:...]]`` link in Research Notes can name only the annotation. Two files can hold the same id, such as two copies of one PDF. The annotation stored first comes first, and at most 20 are listed.
          */
         get: operations["getAnnotationLocations"];
         put?: never;

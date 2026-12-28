@@ -1,6 +1,6 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch, type Ref } from 'vue'
 import { isAbortError } from '../../api/http'
-import { withUnsent, type Highlight, type HighlightWork } from './model'
+import { matching, withUnsent, type Highlight, type HighlightWork } from './model'
 import { readHighlights, readMoreHighlights, readUnsent, watchHighlights, type HighlightQuery, type UnsentHighlights } from './records'
 
 /** Rows that enter the page at once. */
@@ -19,18 +19,26 @@ export function useHighlights(query: Ref<HighlightQuery | null>, active: Ref<boo
   const total = ref(0)
   const stored = ref<'' | 'whole' | 'part'>('')
   const unsent = shallowRef<UnsentHighlights>({ changes: new Map(), created: new Map() })
+  const shown = shallowRef<HighlightQuery | null>(null)
   const drawn = ref(STEP)
   const more = ref<'' | 'busy' | 'failed'>('')
 
   let reading: AbortController | null = null
-  let shown: HighlightQuery | null = null
   let stale = true
   let timer: ReturnType<typeof setTimeout> | undefined
   let textWaits = 0
 
-  const rows = computed(() => withUnsent(held.value, unsent.value.changes))
+  const searched = computed(() => !!shown.value?.words || !!shown.value?.meaning)
+  const rows = computed(() => {
+    const { changes } = unsent.value
+    const now = withUnsent(held.value, changes)
+    if (!searched.value) return now
+    const found = new Set(matching(now, shown.value!.words, shown.value!.meaning))
+    // The server searched the rows that did not change here.
+    return now.filter((row) => found.has(row) || (!stored.value && !changes.has(`${row.work_id}\n${row.id}`)))
+  })
   const visible = computed(() => rows.value.slice(0, drawn.value))
-  const count = computed(() => Math.max(rows.value.length, total.value - (held.value.length - rows.value.length)))
+  const count = computed(() => stored.value && searched.value ? rows.value.length : Math.max(rows.value.length, total.value - (held.value.length - rows.value.length)))
   const hasMore = computed(() => rows.value.length > drawn.value || (!stored.value && held.value.length < total.value))
 
   function later(delay: number): void {
@@ -49,7 +57,7 @@ export function useHighlights(query: Ref<HighlightQuery | null>, active: Ref<boo
     reading?.abort()
     const mine = (reading = new AbortController())
     more.value = ''
-    const other = shown !== wanted
+    const other = shown.value !== wanted
     if (other) {
       phase.value = 'loading'
       drawn.value = STEP
@@ -58,7 +66,7 @@ export function useHighlights(query: Ref<HighlightQuery | null>, active: Ref<boo
     try {
       const [answer, waiting] = await Promise.all([readHighlights(wanted, mine.signal), readUnsent()])
       if (reading !== mine) return
-      shown = wanted
+      shown.value = wanted
       unsent.value = waiting
       if (!answer) {
         held.value = []
@@ -76,7 +84,7 @@ export function useHighlights(query: Ref<HighlightQuery | null>, active: Ref<boo
       else if (!stored.value && textWaits < TEXT_WAITS_MS.length) later(TEXT_WAITS_MS[textWaits++]!)
     } catch (error) {
       if (reading !== mine || isAbortError(error)) return
-      shown = wanted
+      shown.value = wanted
       held.value = []
       total.value = 0
       phase.value = 'failed'
@@ -88,7 +96,7 @@ export function useHighlights(query: Ref<HighlightQuery | null>, active: Ref<boo
       drawn.value += STEP
       return
     }
-    const wanted = shown
+    const wanted = shown.value
     const mine = reading
     if (!wanted || !mine || more.value === 'busy') return
     more.value = 'busy'

@@ -208,6 +208,12 @@ async function main() {
             assert(await offline.reconcilePdfAnnotation(set(mark('A', 1, { contents: 'older' }), 2), early));
             assert.equal(await list(cache), null, 'a list read after the change is read again, not set back');
         }
+        for (const newer of [snapshot([['A', 3, 'newer']], {}, 5), snapshot([], { A: 3 }, 5)]) {
+            const { cache, offline } = await start();
+            await cache.putEntity(KIND, 'W', newer);
+            assert(await offline.reconcilePdfAnnotation(set(mark('A', 1, { contents: 'older' }), 2), createdNow()));
+            assert.equal(await list(cache), null, 'an answer older than the snapshot is not written into a list');
+        }
     }
     console.log('All ' + checks + ' PDF annotation ACK ordering checks passed');
 }

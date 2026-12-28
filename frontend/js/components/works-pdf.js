@@ -1233,17 +1233,23 @@ window.prksGetPdfAnnotationHintList = function (ctx) {
     return [];
 };
 
+/** The place that a `[[pdf:…]]` link names: the annotation, and after an @ its Work, because two files can hold one id. */
+function prksPdfLinkPlace(target) {
+    const named = /^(.+)@(W-[\w-]+)$/.exec(target);
+    return named ? { id: named[1], workId: named[2], pageIndex: Number.NaN } : { id: target, workId: '', pageIndex: Number.NaN };
+}
+
 /**
- * Follows a `[[pdf:id]]` link of the Research Notes. An annotation of the pane's
+ * Follows a `[[pdf:id]]` or `[[pdf:id@W-…]]` link of the Research Notes. An annotation of the pane's
  * own PDF shows in place; for one of another Work, that Work opens at it.
  * `target` is how the link was opened: 'current', 'background' or 'tile'.
  */
 window.prksJumpToPdfAnnotationFromNotes = async function (annId, ctx, target = 'current') {
     if (annId == null || annId === '') return;
-    const id = String(annId);
+    const place = prksPdfLinkPlace(String(annId));
     const owner = prksPdfOwnerOrFocused(ctx);
-    if (await prksShowOwnPdfAnnotation(owner, id)) return;
-    await prksFollowAnnotationLink(owner, id, target);
+    if (target !== 'background' && await prksShowOwnPdfAnnotation(owner, place)) return;
+    await prksFollowAnnotationLink(owner, place, target);
 };
 
 /* The pane in which a tab opened its last highlight of another Work. */
@@ -1255,16 +1261,15 @@ function prksPaneOnScreen(ctx) {
 
 /**
  * Shows a highlight beside the note of `ctx`: in the pane that has its Work,
- * else in the pane of the last highlight, else in a new one, or in a new tab
- * where no pane fits. The note keeps the focus of the workspace.
+ * else in the pane of the last highlight, else in a new one. The note then keeps
+ * the focus of the workspace. Where no pane fits, a new tab shows it.
  */
 window.prksShowHighlightBeside = async function (place, ctx, intent) {
-    const id = String(place.id);
-    if (await prksShowOwnPdfAnnotation(ctx, id)) return;
     if (intent === 'background') {
-        await prksFollowAnnotationLink(ctx, id, 'background', place);
+        await prksFollowAnnotationLink(ctx, place, 'background');
         return;
     }
+    if (await prksShowOwnPdfAnnotation(ctx, place)) return;
     let shown = null;
     prksForEachLiveTabContext(function (live) {
         const pdf = prksPaneOnScreen(live) && prksPdfRuntime(live);
@@ -1273,21 +1278,27 @@ window.prksShowHighlightBeside = async function (place, ctx, intent) {
     const last = prksGetTabContext(prksHighlightPanes.get(ctx.tabId));
     if (!shown && last !== ctx && prksPaneOnScreen(last)) shown = last;
     if (shown) {
-        await prksFollowAnnotationLink(shown, id, 'current', place);
+        await prksFollowAnnotationLink(shown, place, 'current');
         return;
     }
-    const tabId = await prksFollowAnnotationLink(ctx, id, 'tile', place);
-    if (!tabId || !prksPaneOnScreen(prksGetTabContext(tabId))) return;
+    const narrow = prksWorkspaceIsNarrowFallback();
+    const tabId = await prksFollowAnnotationLink(ctx, place, narrow ? 'background' : 'tile');
+    if (!tabId) return;
+    if (!prksPaneOnScreen(prksGetTabContext(tabId))) {
+        await prksWorkspaceActivateTab(tabId);
+        return;
+    }
     prksHighlightPanes.set(ctx.tabId, tabId);
     prksWorkspaceFocusTab(ctx.tabId);
 };
 
-/** `known` is a place that the annotation had before: the best answer without the server.
+/** Without the server, the Work that `place` names is the best answer.
  * Answers the tab in which another Work opened. */
-async function prksFollowAnnotationLink(owner, id, target, known = null) {
+async function prksFollowAnnotationLink(owner, place, target) {
     const generation = owner && owner.generation;
-    let found = await prksLocatePdfAnnotation(id);
-    if (known && !found.workId && !found.missing) found = known;
+    const id = String(place.id);
+    let found = await prksLocatePdfAnnotation(id, place.workId);
+    if (place.workId && !found.workId && !found.missing) found = place;
     if (!owner || (typeof owner.isCurrent === 'function' && !owner.isCurrent(generation))) return;
     if (!found.workId) {
         void prksAlertMessage(
@@ -1296,15 +1307,16 @@ async function prksFollowAnnotationLink(owner, id, target, known = null) {
         return;
     }
     const pdf = prksPdfRuntime(owner);
-    if (pdf && prksPdfViewer(owner) && String(pdf.workId) === found.workId) {
+    if (target !== 'background' && pdf && prksPdfViewer(owner) && String(pdf.workId) === found.workId) {
         await window.jumpToPdfAnnotation(id, found.pageIndex, null, owner);
         return;
     }
     return prksOpenWorkAtAnnotation(owner, found, id, target);
 }
 
-/** Where an annotation is: this device's unsent changes first, then the server. */
-async function prksLocatePdfAnnotation(id) {
+/** Where an annotation is: this device's unsent changes first, then the server.
+ * The file of `workId` wins where more than one holds the id. */
+async function prksLocatePdfAnnotation(id, workId = '') {
     const store = window.prksSync && window.prksSync.store;
     const mine = new Map();
     try {
@@ -1313,15 +1325,18 @@ async function prksLocatePdfAnnotation(id) {
                 op.payload && op.payload.annotation_id === id;
         }).sort((a, b) => (a.sequence || 0) - (b.sequence || 0)).forEach(op => mine.set(String(op.entity_id), op));
     } catch (_e) { /* The server still knows every sent annotation. */ }
-    const saved = Array.from(mine.values()).findLast(op => op.operation !== 'DELETE_PDF_ANNOTATION');
-    if (saved) return { workId: String(saved.entity_id), pageIndex: prksPageIndexFromAnnotationObject(saved.payload.annotation) };
+    const live = Array.from(mine.values()).filter(op => op.operation !== 'DELETE_PDF_ANNOTATION');
+    const saved = live.find(op => String(op.entity_id) === workId) || live.at(-1);
+    const here = saved && { workId: String(saved.entity_id), pageIndex: prksPageIndexFromAnnotationObject(saved.payload.annotation) };
+    if (here && (!workId || mine.has(workId))) return here;
     try {
         const response = await prksRequest('/api/annotations/' + encodeURIComponent(id));
-        if (response.status === 404) return { missing: true };
+        if (response.status === 404) return here || { missing: true };
         if (!response.ok) return {};
         // Another file can hold the same id: a delete here is only for its own file.
-        const place = (await response.json()).locations.find(row => !mine.has(String(row.work_id)));
-        if (!place) return { missing: true };
+        const places = (await response.json()).locations.filter(row => !mine.has(String(row.work_id)));
+        const place = places.find(row => String(row.work_id) === workId) || places[0];
+        if (!place) return here || { missing: true };
         return { workId: String(place.work_id), pageIndex: place.page_index === null ? Number.NaN : place.page_index };
     } catch (_e) {
         return {};
@@ -1377,13 +1392,15 @@ async function prksTakePendingAnnotationJump(owner, runtime) {
         return;
     }
     // Its place can have changed while the tab waited.
-    await prksFollowAnnotationLink(owner, jump.id, 'current', jump);
+    await prksFollowAnnotationLink(owner, jump, 'current');
 }
 
-/** Whether the pane's own reader holds the annotation; it then shows it. */
-async function prksShowOwnPdfAnnotation(owner, id) {
+/** Whether the pane's own reader holds the annotation of `place`; it then shows it. */
+async function prksShowOwnPdfAnnotation(owner, place) {
     if (!prksPdfViewer(owner)) return false;
+    const id = String(place.id);
     const pdf = prksPdfRuntime(owner);
+    if (place.workId && !(pdf && String(pdf.workId) === place.workId)) return false;
     const c = pdf && pdf.annotationList;
     const searchPools = [];
     if (c && Array.isArray(c.allItems)) searchPools.push(c.allItems);

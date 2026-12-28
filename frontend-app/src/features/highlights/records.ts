@@ -1,6 +1,6 @@
 /** Reads the highlights of a scope: from the server, else the first part that this device keeps. */
 import { isAbortError, noteFinalPrksTransportFailure, prksApiRequest, PrksApiError } from '../../api/http'
-import { isHighlightList, matching, scopeKey, scopeQuery, type HighlightList, type HighlightScope, type Unsent } from './model'
+import { isHighlightList, scopeKey, scopeQuery, type HighlightList, type HighlightScope, type Unsent } from './model'
 
 /** As many as the server gives at once. The unfiltered first part stays on the device. */
 export const PART = 200
@@ -11,7 +11,7 @@ export interface HighlightQuery {
   meaning: string
 }
 
-/** `partial`: the device searched only the part that it keeps. */
+/** From the device the list is not searched yet: unsent changes come first. `partial`: it is not the whole list. */
 export interface HighlightRead {
   list: HighlightList
   source: 'server' | 'device'
@@ -56,12 +56,7 @@ export async function readHighlights(query: HighlightQuery, signal: AbortSignal)
     noteFinalPrksTransportFailure(error)
     const list = await kept(scope)
     if (!list) return null
-    const highlights = matching(list.highlights, words, meaning)
-    return {
-      list: { ...list, highlights, total: highlights.length },
-      source: 'device',
-      partial: list.total > list.highlights.length,
-    }
+    return { list, source: 'device', partial: list.total > list.highlights.length }
   }
 }
 
@@ -129,7 +124,7 @@ export async function readUnsent(): Promise<UnsentHighlights> {
   return { changes, created }
 }
 
-/** Runs when a highlight changed on this device, with `true` once the server has the change. */
+/** Runs when a highlight or its page number changed on this device, with `true` once the server has the change. */
 export function watchHighlights(listener: (sent: boolean) => void): () => void {
   interface Heard { acknowledged?: unknown; op?: { operation?: unknown } }
   const stop = window.prksSync?.subscribe?.((event) => {
@@ -139,5 +134,9 @@ export function watchHighlights(listener: (sent: boolean) => void): () => void {
     if (operation === undefined) listener(false)
     else if (/_PDF_ANNOTATION$/.test(String(operation))) listener(!!answer?.acknowledged)
   })
-  return typeof stop === 'function' ? stop : () => undefined
+  const stopSources = window.prksWatchPassageSources?.(() => listener(true))
+  return () => {
+    stop?.()
+    stopSources?.()
+  }
 }

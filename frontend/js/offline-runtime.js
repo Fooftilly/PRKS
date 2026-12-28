@@ -2202,6 +2202,12 @@
                 if (!holding.length) return true;
                 const snapshot = await cache.getEntity('work-annotations-snapshot', workId).catch(function () { return null; });
                 const items = snapshot && snapshot.value && Array.isArray(snapshot.value.items) ? snapshot.value.items : [];
+                const known = snapshot && reconcileCore.heldAnnotation(snapshot.value, id);
+                if (known && reconcileCore.annotationAckSuperseded(known, result)) {
+                    /* A newer change is known, and no list says which side of it its row is. */
+                    const dropped = await Promise.all(holding.map(list => dropUnprovenEntity('highlights', String(list.id))));
+                    return dropped.every(Boolean);
+                }
                 const was = items.map(fields).find(item => item && item.id === id);
                 const now = reconcileCore.annotationAckPresent(result) ? fields(result.annotation) : null;
                 const moved = !was || !now || was.place !== now.place;
@@ -5668,6 +5674,10 @@
                 });
             }
 
+            function markHighlightsChanged() {
+                return markDomainChanged(DOMAIN_HIGHLIGHTS, { entityKinds: ['highlights'], listKeys: [] });
+            }
+
             /**
              * The one place that spells out what the People offline domain contains.
              * A cached Person embeds Work-card summaries, role assignments and Group
@@ -5924,6 +5934,7 @@
                 invalidateEntity,
                 invalidateList,
                 markArgumentsChanged,
+                markHighlightsChanged,
                 markConceptsChanged,
                 markDomainChanged,
                 markEntityChanged,
@@ -6205,6 +6216,7 @@
             invalidateEntity,
             invalidateList,
             markArgumentsChanged,
+            markHighlightsChanged,
             markConceptsChanged,
             markDomainChanged,
             markEntityChanged,
@@ -7022,6 +7034,7 @@
             markProjectReferencesChanged,
             markProjectsChanged,
             markArgumentsChanged,
+            markHighlightsChanged,
             markPeopleChanged,
             markPersonGroupsChanged,
             markFoldersChanged,
@@ -7276,6 +7289,7 @@
         prksOfflineMarkProjectReferencesChanged: production.markProjectReferencesChanged,
         prksOfflineMarkProjectsChanged: production.markProjectsChanged,
         prksOfflineMarkArgumentsChanged: production.markArgumentsChanged,
+        prksOfflineMarkHighlightsChanged: production.markHighlightsChanged,
         prksOfflineMarkPeopleChanged: production.markPeopleChanged,
         prksOfflineMarkPersonGroupsChanged: production.markPersonGroupsChanged,
         prksOfflineMarkPlaylistsChanged: production.markPlaylistsChanged,

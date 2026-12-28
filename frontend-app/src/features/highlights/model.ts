@@ -45,9 +45,19 @@ export function matching(rows: readonly Highlight[], query: string, meaning: str
     && (!query.trim() || textsMatch([row.text, row.comment], query)))
 }
 
+/** The name of a highlight in a link. Two files can hold one annotation id, so the file is in it. */
+export function linkTarget(row: Highlight): string {
+  return `${row.id}@${row.work_id}`
+}
+
 /** The annotations that a note links to. */
 export function linkedHighlights(note: string): ReadonlySet<string> {
   return new Set(Array.from(note.matchAll(/\[\[pdf:([^\]|]+)/g), (match) => match[1]!.trim()))
+}
+
+/** An older link names no file: then each file that holds the id counts. */
+export function isLinked(links: ReadonlySet<string>, row: Highlight): boolean {
+  return links.has(linkTarget(row)) || links.has(row.id)
 }
 
 export function canInsert(row: Highlight): boolean {
@@ -65,7 +75,7 @@ export function citation(row: Highlight, work: HighlightWork | undefined): strin
 
 /** The quote as a note takes it. The comment is the reader's own text, so it stands under the quote. */
 export function noteMarkup(row: Highlight, work: HighlightWork | undefined, withComment: boolean): string {
-  const quote = quoteMarkup(row.text, `pdf:${row.id}`, citation(row, work))
+  const quote = quoteMarkup(row.text, `pdf:${linkTarget(row)}`, citation(row, work))
   const comment = withComment ? plainMarkup(row.comment) : ''
   return comment ? `${quote}\n\n${comment}` : quote
 }

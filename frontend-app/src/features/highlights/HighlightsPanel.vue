@@ -11,7 +11,7 @@ import { effectiveProjectReferences, projectOperations, readProjectReferences, w
 import { highlightMeanings } from '../work/highlight-meanings'
 import type { ProjectReference } from '../../api/projects'
 import HighlightCard from './HighlightCard.vue'
-import { linkedHighlights, noteMarkup, scopeKey, type Highlight, type HighlightScope } from './model'
+import { isLinked, linkedHighlights, noteMarkup, scopeKey, type Highlight, type HighlightScope } from './model'
 import type { HighlightQuery } from './records'
 import { useHighlights } from './use-highlights'
 
@@ -196,7 +196,7 @@ defineExpose({ focusSearch: () => searchField()?.focus() })
           ref="list"
           :row="row"
           :work="works.get(row.work_id)"
-          :used="used.has(row.id)"
+          :used="isLinked(used, row)"
           :current="index === at"
           :failure="refused === keyOf(row) ? t('highlights.panel.notReady') : ''"
           @focusin="at = index"
