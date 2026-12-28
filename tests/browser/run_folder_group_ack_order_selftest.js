@@ -110,6 +110,15 @@ async function workFiling() {
     }
     {
         const { cache, offline } = setup();
+        await cache.putEntity('highlights', 'folder:F-OLD', { total: 0, works: [], highlights: [] });
+        cache.deleteEntitiesByKind = async () => false;
+        offline.markDomainChanged('highlights', { entityKinds: ['highlights'], listKeys: [] });
+        await later();
+        assert(await cache.getEntity('highlights', 'folder:F-OLD'), 'the old list could not be deleted');
+        assert.equal(await offline.peekEntity('highlights', 'folder:F-OLD', 'highlights'), null, 'and is not served');
+    }
+    {
+        const { cache, offline } = setup();
         const op = createdNow();
         await later();
         await cache.putEntity('work', 'W', { id: 'W', folder_id: 'F-NEW', folder_title: 'New' });

@@ -202,6 +202,17 @@ async function main() {
         }
         {
             const { cache, offline } = await start();
+            /* Read after the change and before its answer: it has the new place, and the list does not. */
+            const moved = mark('A', 2);
+            await cache.putEntity(KIND, 'W', Object.assign(snapshot([], {}, 2), {
+                items: [moved, mark('B', 1)],
+                annotations: [{ annotation_id: 'A', revision: 2 }, { annotation_id: 'B', revision: 1 }] }));
+            assert(await offline.reconcilePdfAnnotation(set(moved, 2), createdNow()));
+            assert.deepEqual(await list(cache), [9, [['A', 'W', '', 'unread', '', ''], ...others]],
+                'the text of the old place is not kept');
+        }
+        {
+            const { cache, offline } = await start();
             const early = createdNow();
             await later();
             await cache.putEntity('highlights', 'library', { total: 1, works: [], highlights: [row('A', { comment: 'newer' })] });

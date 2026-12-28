@@ -1164,20 +1164,23 @@
         /** Read a disposable cached entity value with no network. Null if missing.
          * @param {string} kind
          * @param {string} id
+         * @param {string} [domain] the coherence domain that the entity belongs to
          * @returns {Promise<unknown>}
          */
-        async function peekEntity(kind, id) {
+        async function peekEntity(kind, id, domain) {
             if (!store || typeof store.getEntity !== 'function') return null;
             const blocks = blocksOf(kind, id);
             /* A peek has no network to fall back on: a slow listing is not an absent entity. */
             const repairing = checkMergeRepairs(true);
             const known = repairing ? await repairing : true;
-            if (!known || isEntityIneligible(kind, id)) return null;
+            if (!known || isEntityIneligible(kind, id) || isDomainBlocked(domain)) return null;
             const generation = currentEntityGeneration(kind, id);
+            const domainThen = currentDomainGeneration(domain);
             try {
                 const snap = await store.getEntity(kind, id);
                 if (!snap || isEntityIneligible(kind, id) || attemptHides(kind, id) ||
-                    currentEntityGeneration(kind, id) !== generation || blocksOf(kind, id) !== blocks) return null;
+                    currentEntityGeneration(kind, id) !== generation || blocksOf(kind, id) !== blocks ||
+                    isDomainBlocked(domain) || currentDomainGeneration(domain) !== domainThen) return null;
                 return snap.value;
             } catch (_e) {
                 return null;
@@ -2218,7 +2221,9 @@
                 }
                 const was = items.map(fields).find(item => item && item.id === id);
                 const now = reconcileCore.annotationAckPresent(result) ? fields(result.annotation) : null;
-                const moved = !was || !now || was.place !== now.place;
+                /* A snapshot read after the change has the new place already, and tells nothing about the lists. */
+                const before = !!known && known.revision < revision;
+                const moved = !before || !was || !now || was.place !== now.place;
                 let done = true;
                 for (const list of holding) {
                     done = await patchProvenEntity('highlights', String(list.id), revision, op, function (value) {
@@ -7164,9 +7169,10 @@
     /**
      * @param {string} kind
      * @param {string} id
+     * @param {string} [domain] the coherence domain that the entity belongs to
      */
-    function prksOfflinePeekEntity(kind, id) {
-        return production.peekEntity(kind, id);
+    function prksOfflinePeekEntity(kind, id, domain) {
+        return production.peekEntity(kind, id, domain);
     }
     /**
      * @param {string} listKey
