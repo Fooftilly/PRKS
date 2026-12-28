@@ -208,6 +208,17 @@ async function main() {
             assert(await offline.reconcilePdfAnnotation(set(mark('A', 1, { contents: 'older' }), 2), early));
             assert.equal(await list(cache), null, 'a list read after the change is read again, not set back');
         }
+        {
+            const { cache, offline } = await start();
+            const lists = ['folder:F', 'work:W', 'work:OTHER'];
+            for (const id of lists) await cache.putEntity('highlights', id, { total: 0, works: [], highlights: [] });
+            const kept = async () => (await Promise.all(['library', ...lists].map(id => cache.getEntity('highlights', id)))).map(Boolean);
+            assert(await offline.reconcilePdfAnnotation(set(mark('A', 1, { contents: 'mine' }), 2), createdNow()));
+            assert.deepEqual(await kept(), [true, true, true, true], 'a change adds no highlight');
+            const create = { ...createdNow(), operation: 'CREATE_PDF_ANNOTATION' };
+            assert(await offline.reconcilePdfAnnotation(set(mark('NEW', 3), 1), create));
+            assert.deepEqual(await kept(), [false, false, false, true], 'no kept list can be without the new highlight');
+        }
         for (const newer of [snapshot([['A', 3, 'newer']], {}, 5), snapshot([], { A: 3 }, 5)]) {
             const { cache, offline } = await start();
             await cache.putEntity(KIND, 'W', newer);

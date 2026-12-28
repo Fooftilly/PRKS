@@ -161,6 +161,34 @@ describe('HighlightsPanel', () => {
     delete window.prksWatchPassageSources
   })
 
+  it.each(['SET_WORK_FOLDER', 'DELETE_PROJECT_LINK'])('reads again when %s changes the files of the scope', async (operation) => {
+    const wrapper = panel()
+    await flushPromises()
+    tell({ op: { operation } })
+    await vi.advanceTimersByTimeAsync(400)
+    expect(reads).toHaveLength(1)
+    lists['folder:F-1'] = answer([row('a')])
+    tell({ acknowledged: true, op: { operation } })
+    await vi.advanceTimersByTimeAsync(400)
+    expect(texts(wrapper)).toEqual(['Text a'])
+  })
+
+  it('shows nothing of the last file while the next one looks for its projects', async () => {
+    const wrapper = panel()
+    await flushPromises()
+    let late: (read: { value: unknown; source: string }) => void = () => undefined
+    window.prksOfflineReadEntity = () => new Promise((resolve) => { late = resolve as typeof late })
+    tell({ acknowledged: true, op: { operation: 'SET_PDF_ANNOTATION' } })
+    await vi.advanceTimersByTimeAsync(400)
+    references.mockReturnValue(new Promise(() => undefined))
+    await wrapper.setProps({ workId: 'W-3' })
+    await flushPromises()
+    expect(texts(wrapper)).toEqual([])
+    late({ value: lists['folder:F-1'], source: 'server' })
+    await flushPromises()
+    expect(texts(wrapper)).toEqual([])
+  })
+
   it('waits for the text of a new highlight', async () => {
     lists['folder:F-1'] = answer([row('a', { text: '', text_state: 'unread' })])
     const wrapper = panel()
