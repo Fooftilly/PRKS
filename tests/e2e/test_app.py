@@ -46,6 +46,7 @@ from tests.e2e.pdf_readiness import (
 from tests.narrowing import require
 from tests.ux_tour.fixtures import TAG_NAMES, seed_ux_tour_library
 
+LEVEL_KEYS = "Control+Meta+" if sys.platform == "darwin" else "Alt+Shift+"
 NOTES = """# E2E Research Note
 
 This note links [[concept:Culture Industry]] to the work.
@@ -420,13 +421,11 @@ class AppShellAndNavigationTests(_BrowserE2E):
         )
         # A Mac shows symbols; CodeMirror has names.
         listed = [keys.replace("⌘", "Cmd").replace("⌥", "Alt").replace("⌃", "Ctrl") for keys in listed]
-        listed = [keys.replace("↓", "Down").replace("↑", "Up") for keys in listed]
+        for sign, name in (("→", "Right"), ("←", "Left"), ("↓", "Down"), ("↑", "Up")):
+            listed = [keys.replace(sign, name) for keys in listed]
         # Find and Replace belong to the pane.
         listed = [keys for keys in listed if keys not in ("Ctrl-F", "Ctrl-H", "Cmd-F", "Cmd-Alt-F")]
-        # CodeMirror's own keys for the indent are not in the options of the editor.
-        indent = [keys for keys in listed if keys.endswith(("]", "["))]
-        self.assertEqual(len(indent), 2)
-        self.assertEqual(sorted(listed), sorted(bound + indent))
+        self.assertEqual(sorted(listed), sorted(bound))
 
     def test_prompts_give_focus_back_to_their_button(self):
         server, page, _collector = self._start_app()
@@ -738,7 +737,7 @@ class PersonGraphFocusTests(_BrowserE2E):
         _server, page, _collector = self._start_app()
         page.locator('#sidebar a.nav-link[href="#/people"]').click()
         page.wait_for_function("() => location.hash === '#/people'")
-        page.locator(".prks-people-library__header .prks-btn", has_text="New Person").click()
+        page.locator(".prks-people-library .prks-list-header .prks-btn", has_text="New Person").click()
         page.locator("#person-modal:not(.hidden)").wait_for()
         self.assertTrue(page.locator("#person-modal #person-lname").count() >= 1)
 
@@ -958,7 +957,7 @@ class PersonProfileDraftOwnershipTests(_BrowserE2E):
         )
         # A wide desktop can still have a narrow directory in its secondary pane.
         page.set_viewport_size({"width": 1400, "height": 900})
-        header = page.locator(".prks-tile--secondary .prks-people-library__header")
+        header = page.locator(".prks-tile--secondary .prks-list-header")
         self.assertTrue(header.evaluate("""el => {
             const title = el.querySelector('h1').getBoundingClientRect()
             const search = el.querySelector('input').getBoundingClientRect()
@@ -4879,7 +4878,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page.keyboard.press("Escape")
         page.wait_for_function("() => document.activeElement.matches('.prks-notes-outline, .prks-notes-more')")
 
-    def test_tab_leaves_the_editor_and_brackets_indent_a_list_item(self):
+    def test_tab_leaves_the_editor_and_arrows_indent_a_list_item(self):
         page = self._open_notes()
         note = "- first\n- second"
         page.evaluate("text => document.querySelector('.CodeMirror').CodeMirror.setValue(text)", note)
@@ -4905,14 +4904,14 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page.keyboard.press("Tab")
         page.wait_for_function(focused)
         page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.setCursor({ line: 1, ch: 4 })")
-        page.keyboard.press("ControlOrMeta+]")
+        page.keyboard.press(LEVEL_KEYS + "ArrowRight")
         self.assertRegex(page.evaluate(value), r"^- first\n\s+- second$")
         preview = toolbar.locator("button.preview")
         preview.click()
         page.wait_for_selector(".editor-preview-active li li")
         preview.click()
         page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.focus()")
-        page.keyboard.press("ControlOrMeta+[")
+        page.keyboard.press(LEVEL_KEYS + "ArrowLeft")
         self.assertEqual(page.evaluate(value), note)
 
     def test_headings_lists_quotes_and_tables_look_like_what_they_are(self):
@@ -5009,7 +5008,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         self.assertFalse(page.locator(".work-notes-more-tools").is_visible())
 
         more.focus()
-        page.evaluate("() => { document.querySelector('.work-notes-pane').style.minWidth = '560px'; }")
+        page.evaluate("() => { document.querySelector('.work-notes-pane').style.minWidth = '660px'; }")
         page.wait_for_selector(".editor-toolbar > .heading")
         self.assertTrue(more.is_hidden())
         # The tools stay one Tab stop, and focus does not fall to the page.
@@ -5670,8 +5669,7 @@ class PersonGroupPolishTests(_BrowserE2E):
         page.set_viewport_size({"width": 320, "height": 720})
         page.evaluate("id => { void prksNavigate('#/people/groups/' + id); }", server.ids["group_alpha"])
         page.locator("#group-description-heading").wait_for()
-        page.locator("#prks-mobile-details-btn").click()
-        page.locator('[data-prks-action="person-group-edit"]').click()
+        page.locator("[data-prks-group-edit]").click()
         page.locator("#gd-name:focus").wait_for()
         self.assertEqual(page.locator("body.prks-right-panel-open").count(), 0)
         page.locator("#gd-name").click()
@@ -5702,7 +5700,7 @@ class PersonGroupPolishTests(_BrowserE2E):
 
         page.evaluate("() => window.prksNavigate('#/people/groups')")
         page.wait_for_function("() => location.hash === '#/people/groups'")
-        page.locator(".prks-group-library__header .prks-btn", has_text="New group").click()
+        page.locator(".prks-group-library .prks-list-header .prks-btn", has_text="New group").click()
         page.locator("#group-modal:not(.hidden)").wait_for()
         page.fill("#group-name", "E2E Members Group B")
         page.locator("#save-group-btn").click()
@@ -5791,7 +5789,7 @@ class PersonGroupPolishTests(_BrowserE2E):
         page.fill("#group-name", "E2E Group Draft")
         page.locator("#save-group-btn").click()
         page.wait_for_function("() => location.hash.indexOf('#/people/groups/') === 0")
-        page.locator("#panel-content button", has_text="Edit group").click()
+        page.locator("[data-prks-group-edit]").click()
         name = page.locator("#gd-name")
         name.fill("E2E Group Unsaved")
         members = page.locator(".group-detail__section-head button", has_text="Manage members")
@@ -5823,7 +5821,7 @@ class PersonGroupPolishTests(_BrowserE2E):
         self.assertEqual(page.locator("[data-group-add-member-search]").count(), 0)
         self.assertEqual(page.locator("[data-remove-member]").count(), 0)
 
-        page.locator("#panel-content button", has_text="Edit group").click()
+        page.locator("[data-prks-group-edit]").click()
         page.locator("#gd-name").wait_for()
         self.assertEqual(page.locator("[data-remove-member]").count(), 0)
         self.assertEqual(page.locator("[data-group-add-member-search]").count(), 0)
@@ -12223,7 +12221,7 @@ class TabContextHostRootTests(_BrowserE2E):
         page.wait_for_function("() => location.hash.indexOf('#/playlists/') === 0")
         page.locator(".prks-playlist-detail").wait_for()
         root_id = self._assert_single_mounted_root(page)
-        page.locator("#prks-playlist-edit-btn").click()
+        page.locator("#prks-playlist-toggle-edit").click()
         page.wait_for_selector("#prks-playlist-edit-desc")
         page.fill("#prks-playlist-edit-desc", "Refreshed in owner root")
         page.locator("#prks-playlist-edit-save").click()
@@ -12276,7 +12274,7 @@ class TabContextHostRootTests(_BrowserE2E):
 
         page.route("**/api/playlists/**", hold_playlist_base)
         try:
-            page.locator("#prks-playlist-edit-btn").click()
+            page.locator("#prks-playlist-toggle-edit").click()
             page.wait_for_selector("#prks-playlist-edit-save")
             page.fill("#prks-playlist-edit-desc", "Delayed stale response")
             page.locator("#prks-playlist-edit-save").click()
@@ -12735,7 +12733,7 @@ class TabContextHostRootTests(_BrowserE2E):
         try:
             _warm_person_group_sync_state(page, group_id)
             hold_active["on"] = True
-            page.locator("#panel-content button", has_text="Edit group").click()
+            page.locator("[data-prks-group-edit]").click()
             page.wait_for_selector("#gd-save-btn")
             page.locator("#gd-save-btn").click()
             deadline = time.time() + 8
@@ -12805,7 +12803,7 @@ class TabContextHostRootTests(_BrowserE2E):
             # Without the pair its create ACK seeded, this device has no base.
             page.evaluate("id => createPrksOfflineStore().deleteEntity('person-group-edit-base', id)", group_id)
             hold_active["on"] = True
-            page.locator("#panel-content button", has_text="Edit group").click()
+            page.locator("[data-prks-group-edit]").click()
             page.wait_for_selector("#gd-save-btn")
             self.assertIsNone(page.locator("#gd-save-btn").get_attribute("aria-busy"))
             save_btn = page.locator("#gd-save-btn")
@@ -12860,7 +12858,7 @@ class TabContextHostRootTests(_BrowserE2E):
 
             save_btn.click()
             page.wait_for_selector("#gd-save-btn", state="hidden")
-            page.locator("#panel-content button", has_text="Edit group").wait_for()
+            page.locator("[data-prks-group-edit]").wait_for()
         finally:
             hold_active["on"] = False
             _continue_held_routes(held)
@@ -16033,6 +16031,7 @@ class WorkspaceTilingTests(_BrowserE2E):
             with self.subTest(start=start):
                 page.evaluate("hash => prksNavigate(hash)", start)
                 if start != "#/folders":
+                    page.get_by_role("button", name="Details panel").click()
                     page.wait_for_function("() => document.querySelector('.prks-workspace-canvas').clientWidth < 720")
                 page.evaluate("id => prksNavigate('#/works/' + id, { target: 'tile' })", server.ids["work_b"])
                 expect(page.locator(".prks-tile--secondary")).to_be_visible()
@@ -21016,6 +21015,63 @@ def _diagnostics_requests(page):
 
 
 class SettingsCategoryWorkflowTests(_BrowserE2E):
+    _THEME = """() => {
+        const root = document.documentElement;
+        const color = selector => getComputedStyle(document.querySelector(selector)).backgroundColor;
+        return {
+            samePage: window.e2eSamePage === true,
+            chosen: root.getAttribute('data-theme'),
+            chrome: document.querySelector('meta[name="theme-color"]').content,
+            page: color('body'),
+            note: color('.CodeMirror'),
+            route: location.hash,
+            tabs: document.querySelectorAll('.prks-workspace-tab').length,
+        };
+    }"""
+
+    def test_theme_changes_in_place(self):
+        server, page, _collector = self._start_app()
+        page.emulate_media(color_scheme="light")
+        page.evaluate("id => { prksNavigate('#/works/' + id); }", server.ids["work_a"])
+        page.locator("#panel-content button", has_text="Edit metadata").click()
+        page.wait_for_function("() => { const f = document.getElementById('meta-title'); return f && !f.disabled; }")
+        page.fill("#meta-title", "Not saved yet")
+        page.locator(".CodeMirror").first.wait_for()
+        page.evaluate("() => { window.e2eSamePage = true; }")
+        light = page.evaluate(self._THEME)
+        _open_settings(page)
+
+        page.locator('[data-prks-theme="dark"]').click()
+        dark = page.evaluate(self._THEME)
+        self.assertEqual((dark["chosen"], dark["chrome"]), ("dark", "#818cf8"))
+        self.assertNotEqual(dark["page"], light["page"])
+        self.assertNotEqual(dark["note"], light["note"])
+        self.assertTrue(page.locator("#prks-settings-panel-general").is_visible())
+        self.assertEqual(
+            page.evaluate("() => document.activeElement.dataset.prksTheme"), "dark")
+
+        page.locator('[data-prks-theme="light"]').click()
+        self.assertEqual(page.evaluate(self._THEME), {**light, "chosen": "light"})
+
+        page.locator('[data-prks-theme="system"]').click()
+        self.assertEqual(page.evaluate(self._THEME), light)
+        page.emulate_media(color_scheme="dark")
+        page.wait_for_function("() => document.querySelector('meta[name=\"theme-color\"]').content === '#818cf8'")
+        self.assertEqual(page.evaluate(self._THEME), {**dark, "chosen": None})
+        self.assertEqual(page.locator("#meta-title").input_value(), "Not saved yet")
+
+    def test_system_can_be_chosen_again_when_storage_is_refused(self):
+        _server, page, _collector = self._start_app()
+        page.emulate_media(color_scheme="light")
+        page.evaluate("() => { localStorage.setItem('prks-theme', 'dark'); }")
+        page.evaluate("() => { Storage.prototype.setItem = () => { throw new DOMException('refused'); }; }")
+        _open_settings(page)
+        page.locator('[data-prks-theme="dark"]').click()
+        page.locator('[data-prks-theme="system"]').click()
+        self.assertIsNone(page.evaluate("() => document.documentElement.getAttribute('data-theme')"))
+        page.emulate_media(color_scheme="dark")
+        page.wait_for_function("() => document.querySelector('meta[name=\"theme-color\"]').content === '#818cf8'")
+
     def test_click_navigation_switches_categories_and_state_retained(self):
         _server, page, _collector = self._start_app()
         _open_settings(page)

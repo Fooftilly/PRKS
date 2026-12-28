@@ -76,7 +76,7 @@ class ProgressRouteSurfaceTests(unittest.TestCase):
         before = self.progress_snapshot(page)
         self.assertTrue(before["mounted"])
         self.assertEqual(before["marker"], "main-progress")
-        self.assertEqual(before["title"], "Files · Not Started")
+        self.assertEqual(before["title"], "Not Started")
         self.assertEqual(before["ids"], [work_b])
         self.assertEqual(
             page.locator('.nav-link.active[data-status="Not Started"]').count(),

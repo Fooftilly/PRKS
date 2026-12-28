@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
 from tests.e2e import test_offline as o
-from tests.e2e.fixtures import PERSON_DISPLAY, PERSON_LAST, WORK_A_TITLE, seed_library
+from tests.e2e.fixtures import PERSON_DISPLAY, PERSON_LAST, WORK_A_TITLE, WORK_B_TITLE, seed_library
 from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
 from tests.e2e.library_store import library_for
 from tests.narrowing import require
@@ -168,9 +168,17 @@ class OfflineWorkNotesTests(_WorkNotesPage, unittest.TestCase):
         page.reload(wait_until='domcontentloaded')
         page.wait_for_selector('.CodeMirror')
         self.assertEqual(self.editor_text(page), 'See [[concept:Culture Industry]].')
+        status = page.locator('[data-prks-role="editor-status"]')
+        status.filter(has_text='Offline').wait_for(timeout=9000)
 
+        offline_editor = page.locator('.CodeMirror').element_handle()
         self.reconnect(page, context)
         self.pending(page, 'SET_WORK_RESEARCH_NOTE', 0)
+        # The page draws again after the sync: the new editor must say it too.
+        page.wait_for_function(
+            "(old) => !old.isConnected && !!document.querySelector('.CodeMirror')", arg=offline_editor)
+        self.assertEqual(self.editor_text(page), 'See [[concept:Culture Industry]].')
+        status.filter(has_text='All changes saved').wait_for(timeout=9000)
         self.assertEqual(require(self.db_for(server).run(work_commands.detail, work))['text_content'],
                          'See [[concept:Culture Industry]].')
         names = {row['name'] for row in self.db_for(server).query(
@@ -562,6 +570,59 @@ _RECOVERY_IDLE = """
         };
     }
 """
+
+
+class NoteMentionsTests(_WorkNotesPage, unittest.TestCase):
+    """"Mentioned in notes" on the page of a file and of a person (#2318)."""
+
+    def test_the_way_back_from_a_file_to_the_note_that_links_to_it(self):
+        server, page, context = self.start()
+        lines = '\n\n'.join(f'Line {number}' for number in range(80))
+        self.set_notes(page, f'{lines}\n\nSee [[{WORK_B_TITLE.lower()}|the reply]] by [[person:{server.ids["person"]}]].'
+                       f'\n\n{lines}\n\n[[person:{server.ids["person"]}|Again]]')
+        self.pending(page, 'SET_WORK_RESEARCH_NOTE', 0)
+
+        page.evaluate("id => { prksNavigate('#/works/' + id); }", server.ids['work_b'])
+        section = page.locator('#right-panel [data-prks-note-mentions]')
+        link = section.locator('a', has_text=WORK_A_TITLE)
+        link.wait_for()
+        self.assertEqual(section.locator('h3').inner_text(), 'Mentioned in notes')
+        self.assertEqual(section.locator('mark').inner_text(), 'the reply')
+
+        self.offline(page, context)
+        page.reload(wait_until='domcontentloaded')
+        link.wait_for()
+        link.click()
+        page.wait_for_function("id => location.hash === '#/works/' + id", arg=server.ids['work_a'])
+        hit = page.locator('.CodeMirror .notes-find-hit')
+        hit.first.wait_for()
+        self.assertEqual(''.join(hit.all_inner_texts()), f'[[{WORK_B_TITLE.lower()}|the reply]]')
+        self.assertTrue(hit.first.evaluate("""node => {
+            const box = node.getBoundingClientRect(), view = node.closest('.CodeMirror').getBoundingClientRect();
+            return box.top >= view.top && box.bottom <= view.bottom;
+        }"""))
+        self.reconnect(page, context)
+
+        page.evaluate("id => { prksNavigate('#/people/' + id); }", server.ids['person'])
+        person = page.locator('.person-profile [data-prks-note-mentions]')
+        person.locator('a', has_text=WORK_A_TITLE).wait_for()
+        self.assertEqual(person.locator('mark').all_inner_texts(), [PERSON_DISPLAY, 'Again'])
+
+        # Each tab in the background waits with its own place.
+        for mark in person.locator('mark').all():
+            mark.click(modifiers=['ControlOrMeta'])
+        tabs = page.evaluate("() => prksWorkspaceSnapshot().tabs.slice(-2).map(tab => tab.id)")
+        for tab, text in zip(tabs, (f'[[person:{server.ids["person"]}]]', f'[[person:{server.ids["person"]}|Again]]')):
+            page.evaluate("tab => { prksWorkspaceActivateTab(tab); }", tab)
+            page.wait_for_function(
+                "text => [...document.querySelectorAll('.CodeMirror')].some(cm => cm.checkVisibility()"
+                " && [...cm.querySelectorAll('.notes-find-hit')].map(hit => hit.textContent).join('') === text)", arg=text)
+
+        page.evaluate("id => { prksNavigate('#/works/' + id); }", server.ids['work_b'])
+        link.wait_for()
+        page.locator('.work-details-advanced summary').click()
+        page.locator('.delete-work-btn').click()
+        page.locator('#prks-modal-confirm:not(.hidden)', has_text='1 note links to this file.').wait_for()
 
 
 class NewestNoteTests(_WorkNotesPage, unittest.TestCase):

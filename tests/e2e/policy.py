@@ -264,7 +264,11 @@ FEATURES = {
     },
     "notes": {
         "description": "Research Notes / Reminders offline (Work note aggregates)",
-        "selectors": ("tests.e2e.test_work_notes_offline", "tests.e2e.test_folder_reminders"),
+        "selectors": (
+            "tests.e2e.test_work_notes_offline",
+            "tests.e2e.test_note_markdown",
+            "tests.e2e.test_folder_reminders",
+        ),
     },
     "pdf-annotations": {
         "description": (
@@ -309,6 +313,7 @@ FEATURES = {
             "Work detail UI: metadata, PDF/video viewer, people panel, notes chrome"
         ),
         "selectors": (
+            "tests.e2e.test_work_layout",
             "tests.e2e.test_work_video",
             "tests.e2e.test_app.WorkDetailsPolishTests",
             "tests.e2e.test_app.RightPanelNavigationOwnershipTests",
@@ -362,6 +367,7 @@ FEATURES = {
         "selectors": (
             "tests.e2e.test_browse_offline",
             "tests.e2e.test_work_browsing",
+            "tests.e2e.test_list_headers",
             "tests.e2e.test_progress_route_surface",
             "tests.e2e.test_search_saved_views_route_surface",
             "tests.e2e.test_undo_changes",

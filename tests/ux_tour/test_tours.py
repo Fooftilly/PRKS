@@ -999,7 +999,7 @@ class PeopleGroupsTourTest(_UXTour):
             tour.checkpoint(page, "group-detail")
 
             tour.step("Edit Group metadata")
-            page.locator("#panel-content button", has_text="Edit group").click()
+            page.locator("[data-prks-group-edit]").click()
             page.locator("#gd-name").wait_for()
             page.locator("#gd-name").fill(GROUP_PARENT_NAME + " (edited)")
             page.locator(".group-sidebar__sticky-actions button", has_text="Save").click()

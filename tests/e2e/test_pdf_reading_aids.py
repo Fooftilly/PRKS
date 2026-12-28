@@ -356,7 +356,7 @@ class PdfReadingAidsTests(unittest.TestCase):
         page.wait_for_function("""() => document.querySelector('.prks-pdf-viewport').getBoundingClientRect().top <= 100""")
         more = page.locator(".prks-quick-nav").get_by_role("button", name="More")
         expect(more).to_be_in_viewport(ratio=1)
-        for name in ("New File", "Open details panel", "New tab"):
+        for name in ("New File", "Details panel", "New tab"):
             expect(page.locator("#main-content").get_by_role("button", name=name).first).to_be_in_viewport(ratio=0.95)
         more.tap()
         expect(page.locator("#sidebar").get_by_role("link", name="Concepts")).to_be_visible()

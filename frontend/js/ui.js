@@ -623,8 +623,9 @@ function prksApplyHintsPreferenceToDocument() {
 const PRKS_HINT_HTML = {
     'route-new-folder':
         '<p>Use <strong>New Folder</strong> in the top ribbon to add a folder.</p>',
-    'route-new-playlist':
-        '<p>Use <strong>New Playlist</strong> in the right-hand panel on this page.</p>',
+    get playlists() {
+        return '<p>' + escapeHtml(prksI18n.t('playlists.index.aboutText')) + '</p>';
+    },
     'route-new-person':
         '<p>Use <strong>New Person</strong> in the ribbon to add someone.</p>',
     'route-new-group':
@@ -813,7 +814,6 @@ const PRKS_CLICK_ACTIONS = Object.freeze({
     'modal-close': { run: () => requestModalClose('button') },
     'open-modal': { run: (el) => openModal(el.dataset.prksActionArg) },
     'work-details-mode': { run: (el) => window.prksSetWorkDetailsMode(el.dataset.prksActionArg, el.dataset.workFocus) },
-    'person-group-edit': { run: () => window.openPersonGroupEdit() },
     'person-edit-open': { run: () => window.openPersonProfileEdit() },
     'person-delete': { run: () => window.deletePerson() },
     'person-merge': { run: (el) => window.prksOpenPersonMergeFromProfile(el) },
@@ -869,10 +869,83 @@ function prksSetOverlayBackdropVisible(visible) {
 
 function prksSyncMobileToggleButtons() {
     const sbOpen = document.body.classList.contains('prks-sidebar-open');
-    const rpOpen = document.body.classList.contains('prks-right-panel-open');
     if (typeof window.prksNoteShellChrome === 'function') {
-        window.prksNoteShellChrome({ sidebarOpen: sbOpen, detailsOpen: rpOpen });
+        window.prksNoteShellChrome({
+            sidebarOpen: sbOpen,
+            detailsOpen: prksDetailsPanelOpen(),
+            workLayout: typeof prksWorkLayout === 'function' ? prksWorkLayout() : null,
+        });
     }
+}
+
+/** Beside the page. In a small window and in split view the panel lies over it instead. */
+function prksDetailsPanelDocked() {
+    return !prksIsSmallScreen() && !prksIsTiledWorkspace();
+}
+
+function prksDetailsPanelOpen() {
+    if (!prksDetailsPanelDocked()) return document.body.classList.contains('prks-right-panel-open');
+    return !document.getElementById('app-container')?.classList.contains('app-container--details-closed');
+}
+
+/** Choices that the browser refused to store. They hold until the page is loaded again. */
+const prksUnsavedLayoutPrefs = new Map();
+
+// A browser that denies site storage throws on any localStorage access.
+function prksReadWorkLayoutPref(key) {
+    if (prksUnsavedLayoutPrefs.has(key)) return prksUnsavedLayoutPrefs.get(key);
+    try {
+        return localStorage.getItem(key);
+    } catch (_e) {
+        return null;
+    }
+}
+
+function prksWriteWorkLayoutPref(key, value) {
+    try {
+        if (value == null) localStorage.removeItem(key);
+        else localStorage.setItem(key, value);
+        prksUnsavedLayoutPrefs.delete(key);
+    } catch (_e) {
+        prksUnsavedLayoutPrefs.set(key, value);
+    }
+}
+
+const PRKS_DETAILS_PREF_KEY = 'prks.ui.detailsPanel';
+/** The part of the file layout that is about the panel. It wins on file pages only. */
+const PRKS_FILE_DETAILS_PREF_KEY = 'prks.ui.fileDetailsPanel';
+
+function prksFileHasFocus() {
+    const ctx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
+    return !!(ctx && ctx.route && ctx.route.name === 'work');
+}
+
+/** The user's choice wins. Without one, the panel leaves its place to a note that then fits beside its file. */
+function prksSyncDockedDetails() {
+    const app = document.getElementById('app-container');
+    if (!app) return;
+    let closed = false;
+    if (prksDetailsPanelDocked()) {
+        const chosen =
+            (prksFileHasFocus() && prksReadWorkLayoutPref(PRKS_FILE_DETAILS_PREF_KEY)) ||
+            prksReadWorkLayoutPref(PRKS_DETAILS_PREF_KEY);
+        closed = chosen ? chosen === 'closed' : typeof prksWorkNotesNeedDetailsWidth === 'function' && prksWorkNotesNeedDetailsWidth();
+    }
+    if (closed && document.getElementById('right-panel')?.contains(document.activeElement)) {
+        document.getElementById('prks-mobile-details-btn')?.focus();
+    }
+    app.classList.toggle('app-container--details-closed', closed);
+    prksSyncMobileToggleButtons();
+}
+
+/** "Open" where the panel opens by itself is not stored, so it can still make room for a note later. */
+function prksChooseDockedDetails(open) {
+    prksWriteWorkLayoutPref(PRKS_FILE_DETAILS_PREF_KEY, null);
+    prksWriteWorkLayoutPref(PRKS_DETAILS_PREF_KEY, null);
+    prksSyncDockedDetails();
+    if (open && prksDetailsPanelOpen()) return;
+    prksWriteWorkLayoutPref(PRKS_DETAILS_PREF_KEY, open ? 'open' : 'closed');
+    prksSyncDockedDetails();
 }
 
 function prksIsTiledWorkspace() {
@@ -887,7 +960,7 @@ function prksSyncDenseWorkspaceShell(tiled) {
     const dense = !!tiled && !prksIsSmallScreen();
     app.classList.toggle('app-container--tiled', dense);
     if (wasTiled && !dense) prksCloseOverlays();
-    prksSyncMobileToggleButtons();
+    prksSyncDockedDetails();
 }
 
 function prksCloseOverlays() {
@@ -936,10 +1009,9 @@ function prksToggleSidebarDrawer(forceOpen) {
 }
 
 function prksToggleRightPanelOverlay(forceOpen) {
-    if (!prksIsSmallScreen() && !prksIsTiledWorkspace()) return;
-    const open = document.body.classList.contains('prks-right-panel-open');
-    const want = forceOpen === undefined ? !open : !!forceOpen;
-    if (want) prksOpenRightPanelOverlay();
+    const want = forceOpen === undefined ? !prksDetailsPanelOpen() : !!forceOpen;
+    if (prksDetailsPanelDocked()) prksChooseDockedDetails(want);
+    else if (want) prksOpenRightPanelOverlay();
     else prksCloseOverlays();
 }
 
@@ -995,7 +1067,7 @@ function initMobileShell() {
         });
     }
 
-    prksSyncMobileToggleButtons();
+    prksSyncDockedDetails();
 }
 
 function isNameInitialToken(token) {
@@ -1622,8 +1694,7 @@ function setRightPanelRouteContext(hash) {
         'right-panel--single-pane',
         'right-panel--mode-work',
         'right-panel--mode-folder',
-        'right-panel--mode-person',
-        'right-panel--mode-person-group'
+        'right-panel--mode-person'
     );
     rp.removeAttribute('data-right-panel-mode');
 
@@ -1662,26 +1733,6 @@ function setRightPanelRouteContext(hash) {
         tabs.hidden = false;
         tabs.removeAttribute('aria-hidden');
         hideTabStripIfAtMostOneVisible();
-        prksApplyRightPanelVisibility(h);
-        return;
-    }
-
-    if (_fe('personGroup') && isPersonGroupDetailHash(h)) {
-        rp.classList.add('right-panel--mode-person-group');
-        rp.setAttribute('data-right-panel-mode', 'person-group');
-        tabs.hidden = false;
-        tabs.removeAttribute('aria-hidden');
-        hideTabStripIfAtMostOneVisible();
-        prksApplyRightPanelVisibility(h);
-        return;
-    }
-
-    if (_fe('playlist') && (h.startsWith('#/playlists/') || h === '#/playlists')) {
-        rp.classList.add('right-panel--single-pane');
-        rp.setAttribute('data-right-panel-mode', h.startsWith('#/playlists/') ? 'playlist' : 'playlists');
-        tabs.hidden = true;
-        tabs.setAttribute('aria-hidden', 'true');
-        activateRightPanelDetailsTab();
         prksApplyRightPanelVisibility(h);
         return;
     }
@@ -1777,9 +1828,6 @@ const PRKS_DETAILS_ROUTES = new Set([
     'work',
     'folder-detail',
     'person',
-    'person-group-detail',
-    'playlist-detail',
-    'playlists'
 ]);
 
 /** Modes with static copy only when no record is loaded (hide right column). */
@@ -1796,6 +1844,7 @@ const PRKS_RIGHT_PANEL_HIDE_LIST_MODES = new Set([
     'people-groups',
     'person',
     'people-group',
+    'playlists',
     'playlist',
     'default'
 ]);
@@ -1811,8 +1860,6 @@ function prksRightPanelHasActionableContent(hash) {
     if (_fe('work')) return true;
     if (_fe('folder')) return true;
     if (_fe('person') && isPersonDetailHash(h)) return true;
-    if (_fe('personGroup') && isPersonGroupDetailHash(h)) return true;
-    if (_fe('playlist') && (h.startsWith('#/playlists/') || h === '#/playlists')) return true;
     if (isResearchGraphHash(h)) {
         return !!(
             typeof window.prksResearchGraphHasInspectorSelection === 'function' &&
@@ -1842,6 +1889,7 @@ function prksApplyRightPanelVisibility(hash) {
     if (hide && document.body.classList.contains('prks-right-panel-open')) {
         prksCloseOverlays();
     }
+    prksSyncDockedDetails();
 }
 
 /** Leave nothing of the previous page in the Details panel while the next one loads. */
@@ -1912,27 +1960,6 @@ function renderRouteContextSidebar(mode) {
                 ${link('#/folders', t('sidebar.link.library'))}
             </div>`;
     }
-    if (mode === 'playlists') {
-        const plus = typeof prksIcon === 'function' ? prksIcon('plus', { size: 'sm' }) : '';
-        return `
-            <div class="route-sidebar">
-                ${prksRouteSidebarTitleRow(esc(t('sidebar.playlists.title')), 'route-new-playlist', t('sidebar.playlists.hint'))}
-                ${lede(esc(t('sidebar.playlists.lede')))}
-                <p class="route-sidebar__action route-sidebar__action--block">
-                    <button type="button" class="prks-btn prks-btn--primary route-sidebar__new-playlist-btn" id="prks-create-playlist-btn">${plus} ${esc(t('sidebar.playlists.new'))}</button>
-                </p>
-            </div>`;
-    }
-    if (mode === 'playlist') {
-        const n = count(ctx.itemCount);
-        return `
-            <div class="route-sidebar">
-                <h2 class="route-sidebar__title">${esc(ctx.playlistTitle || t('sidebar.playlist.fallback'))}</h2>
-                ${lede(esc(t('sidebar.playlist.lede')))}
-                ${n != null ? meta(esc(t('sidebar.playlist.count', { count: n }))) : ''}
-                ${link('#/playlists', t('sidebar.link.allPlaylists'))}
-            </div>`;
-    }
     if (mode === 'recent') {
         const n = count(ctx.workCount);
         return `
@@ -1962,21 +1989,6 @@ function renderRouteContextSidebar(mode) {
                 ${prksRouteSidebarTitleRow(esc(t('sidebar.link.peopleGroups')), 'route-new-group', t('sidebar.groups.hint'))}
                 ${lede(esc(t('sidebar.groups.lede')))}
                 ${n != null ? meta(esc(t('sidebar.groups.count', { count: n }))) : ''}
-                ${link('#/people', t('sidebar.link.allPeople'))}
-            </div>`;
-    }
-    if (mode === 'people-group') {
-        const mn = count(ctx.memberCount);
-        const sn = count(ctx.subgroupCount);
-        const bits = [];
-        if (mn != null) bits.push(t('sidebar.group.members', { count: mn }));
-        if (sn != null) bits.push(t('sidebar.group.subgroups', { count: sn }));
-        return `
-            <div class="route-sidebar">
-                <h2 class="route-sidebar__title">${esc(ctx.groupName || t('sidebar.group.fallback'))}</h2>
-                ${lede(esc(t('sidebar.group.lede')))}
-                ${bits.length ? meta(esc(t('sidebar.group.counts', { counts: bits.join(t('sidebar.separator')) }))) : ''}
-                ${link('#/people/groups', t('sidebar.link.allGroups'))}
                 ${link('#/people', t('sidebar.link.allPeople'))}
             </div>`;
     }
@@ -4221,8 +4233,6 @@ function prksPublishWorkPanelRead(ctx, work) {
         docType: docType ? {
             value: docType.value,
             label: docType.label,
-            color: docType.color,
-            border: docType.border,
         } : null,
         statusIcon: statusIcon,
     };
@@ -4511,8 +4521,6 @@ function updatePanelContent(tabId) {
     const _cw = _fe('work');
     const _cf = _fe('folder');
     const _cp = _fe('person');
-    const _cpg = _fe('personGroup');
-    const _cpl = _fe('playlist');
 
     if (_cw) {
         if (tabId === 'details') {
@@ -4537,16 +4545,6 @@ function updatePanelContent(tabId) {
             }
             if (mode === 'metadata') prksMountWorkMetaEditor(focusedCtx, _cw);
             prksPublishWorkPanelRead(focusedCtx, _cw);
-        }
-    } else if (_cpl && routeName === 'playlist-detail') {
-        const editing = !!(focusedCtx && focusedCtx.ui && focusedCtx.ui.playlistEditing);
-        panel.innerHTML = renderPlaylistSummarySidebarHtml(_cpl, editing);
-        prksBindPlaylistSummaryEditBtn();
-        // The panel was just repainted, so re-settle its controls: a Playlist
-        // page mounted while online must not expose live mutation controls
-        // after the runtime has already left 'online'.
-        if (typeof prksApplyPlaylistPanelOfflineState === 'function') {
-            prksApplyPlaylistPanelOfflineState(focusedCtx);
         }
     } else if (_cf) {
         if (tabId === 'details') {
@@ -4574,50 +4572,11 @@ function updatePanelContent(tabId) {
         } else {
             panel.innerHTML = `<p class="panel-empty-message">${escapeHtml(prksI18n.t('panel.useDetails'))}</p>`;
         }
-    } else if (
-        _cpg &&
-        (routeName === 'person-group-detail' || isPersonGroupDetailHash(focusedHash))
-    ) {
-        if (tabId === 'details') {
-            const g = _cpg;
-            let topHtml;
-            if (typeof renderPersonGroupSummarySidebarHtml === 'function') {
-                topHtml = renderPersonGroupSummarySidebarHtml(g,
-                    focusedCtx && focusedCtx.ui ? focusedCtx.ui.personGroupEditNotice : null);
-            } else {
-                topHtml = `<p class="meta-row">${escapeHtml(prksI18n.t('panel.groupUnavailable'))}</p>`;
-            }
-            panel.innerHTML = '<div class="right-panel-stack">' + topHtml + '</div>';
-        } else {
-            panel.innerHTML = `<p class="panel-empty-message">${escapeHtml(prksI18n.t('panel.useDetails'))}</p>`;
-        }
     } else {
-        if (_cpl && routeName === 'playlist-detail') {
-            const pl = _cpl;
-            const editing = !!(focusedCtx && focusedCtx.ui && focusedCtx.ui.playlistEditing);
-            const panel = document.getElementById('panel-content');
-            if (!panel) return;
-            panel.innerHTML = renderPlaylistSummarySidebarHtml(pl, editing);
-            prksBindAutosizeTextareas(panel);
-            prksBindPlaylistSummaryEditBtn();
-            if (typeof prksApplyPlaylistPanelOfflineState === 'function') {
-                prksApplyPlaylistPanelOfflineState(focusedCtx);
-            }
-            if (typeof prksRefreshMountedPersonSurfaces === 'function') {
-                prksRefreshMountedPersonSurfaces();
-            }
-            return;
-        }
         const mode = inferRightPanelListMode(focusedHash);
         panel.innerHTML = renderRouteContextSidebar(mode);
         if (mode === 'graph' && typeof window.renderGraphInspector === 'function') {
             window.renderGraphInspector();
-        }
-        if (mode === 'playlists' && typeof window.prksBindPlaylistsIndexCreateBtn === 'function') {
-            window.prksBindPlaylistsIndexCreateBtn();
-            if (typeof prksApplyPlaylistPanelOfflineState === 'function') {
-                prksApplyPlaylistPanelOfflineState(focusedCtx);
-            }
         }
     }
 
@@ -4635,14 +4594,13 @@ async function prksReopenStalePlaylistEdit(ctx, playlistId) {
         fresh = typeof prksReloadPlaylistDetail === 'function'
             ? await prksReloadPlaylistDetail(ctx, playlistId) : null;
     } catch (_e) { fresh = null; }
-    if (!ctx.ui || ctx.ui.playlistStale !== playlistId) return;
+    if (!ctx.ui || ctx.ui.playlistStale !== playlistId || !ctx.getEntity('playlist')) return;
     if (!fresh) {
         await prksAlertMessage(prksI18n.t('panel.playlist.reloadFailed'), prksI18n.t('panel.playlist.changedElsewhere'));
         return;
     }
     ctx.ui.playlistStale = null;
     ctx.ui.playlistEditing = true;
-    updatePanelContent('details');
     if (typeof prksRefreshPlaylistDetailMain === 'function') prksRefreshPlaylistDetailMain(ctx);
 }
 
@@ -4651,7 +4609,6 @@ function prksClosePlaylistEdit(ctx) {
     if (typeof prksSavePlaylistEditForm === 'function' && prksSavePlaylistEditForm(ctx)) return;
     ctx.ui.playlistEditing = false;
     if (typeof prksClearPlaylistRenameState === 'function') prksClearPlaylistRenameState(ctx);
-    updatePanelContent('details');
     if (typeof prksRefreshPlaylistDetailMain === 'function') prksRefreshPlaylistDetailMain(ctx);
 }
 
@@ -4669,44 +4626,7 @@ function prksTogglePlaylistEdit(ctx) {
         return;
     }
     ctx.ui.playlistEditing = true;
-    updatePanelContent('details');
     if (typeof prksRefreshPlaylistDetailMain === 'function') prksRefreshPlaylistDetailMain(ctx);
-}
-
-function prksBindPlaylistSummaryEditBtn() {
-    const btn = document.getElementById('prks-playlist-edit-btn');
-    if (!btn || btn.dataset.bound === '1') return;
-    btn.dataset.bound = '1';
-    btn.onclick = () => {
-        const ctx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
-        prksTogglePlaylistEdit(ctx);
-    };
-}
-
-function renderPlaylistSummarySidebarHtml(pl, editing) {
-    if (!pl) return `<p class="meta-row">${escapeHtml(prksI18n.t('panel.playlist.notFound'))}</p>`;
-    const title = escapeHtml(pl.title || prksI18n.t('panel.playlist.fallback'));
-    const desc = escapeHtml(pl.description || '').trim();
-    const originalUrl = String(pl.original_url || '').trim();
-    const originalUrlHtml = originalUrl
-        ? prksExternalUrlRowHtml(prksI18n.t('panel.playlist.originalUrl'), originalUrl, true)
-        : `<p class="meta-row meta-row--compact meta-row--muted-italic">${escapeHtml(prksI18n.t('panel.playlist.noOriginalUrl'))}</p>`;
-    const count = Array.isArray(pl.items) ? pl.items.length : 0;
-    const editLabel = escapeHtml(editing ? prksI18n.t('panel.playlist.done') : prksI18n.t('common.action.edit'));
-    return `
-        <div class="right-panel-stack">
-            <div class="doc-meta-card">
-                <div class="card-heading-row">
-                    <h3>${escapeHtml(prksI18n.t('panel.playlist.fallback'))}</h3>
-                    <button type="button" class="prks-btn prks-btn--secondary" id="prks-playlist-edit-btn">${editLabel}</button>
-                </div>
-                <p class="card-title">${title}</p>
-                ${desc ? `<p class="meta-row meta-row--compact">${desc}</p>` : `<p class="meta-row meta-row--compact meta-row--muted-italic">${escapeHtml(prksI18n.t('panel.playlist.noDescription'))}</p>`}
-                ${originalUrlHtml}
-                <p class="meta-row meta-row--spaced">${escapeHtml(prksI18n.t('panel.playlist.items', { count }))}</p>
-            </div>
-        </div>
-    `;
 }
 
 function prksWorkMetaDraftFromWork(rawWork) {
@@ -5326,6 +5246,15 @@ function prksWorkSectionAction(mode, icon, label, focusTarget, compact) {
         ${glyph}<span class="prks-btn__label">${name}</span></button>`;
 }
 
+/** The same markup as `PrksStatusBadge.vue`. */
+function prksStatusBadgeHtml(status) {
+    const icon = typeof prksProgressStatusIconHtml === 'function'
+        ? prksProgressStatusIconHtml(status, { className: 'status-badge__icon', size: 'sm' })
+        : '';
+    const label = typeof prksWorkStatusLabel === 'function' ? prksWorkStatusLabel(status) : status;
+    return `<span class="status-badge" data-status="${escapeHtml(status)}">${icon}${escapeHtml(label)}</span>`;
+}
+
 function prksWorkPanelViewShellHtml(work, parts) {
     const yearRow = parts && work.year
         ? `<p class="meta-row"><strong>${escapeHtml(prksI18n.t('work.panel.year'))}</strong> ${escapeHtml(work.year)}</p>`
@@ -5353,11 +5282,11 @@ function prksWorkPanelViewShellHtml(work, parts) {
                 <p class="card-title">${escapeHtml(work.title)}</p>
                 <div class="card-heading-row card-heading-row--wrap">
                     <span class="meta-row">${escapeHtml(prksI18n.t('work.panel.status'))}</span>
-                    <span class="status-badge ${parts.statusClass}">${parts.statusIconHtml}${escapeHtml(parts.statusText)}</span>
+                    ${prksStatusBadgeHtml(parts.statusText)}
                 </div>
                 <div class="card-heading-row card-heading-row--wrap">
                     <span class="meta-row">${escapeHtml(prksI18n.t('work.panel.docType'))}</span>
-                    ${typeof prksDocTypeBadgeHtml === 'function' ? prksDocTypeBadgeHtml(work.doc_type) : ''}
+                    ${typeof prksDocTypeHtml === 'function' ? prksDocTypeHtml(work.doc_type) : ''}
                 </div>
             </div>
         </div>
@@ -5379,6 +5308,7 @@ function prksWorkPanelViewShellHtml(work, parts) {
             <div class="work-linked-persons-by-role" data-prks-role="work-people-read">${buildWorkLinkedPersonsHtml(typeof prksEffectiveWorkDetailRoles === 'function' ? prksEffectiveWorkDetailRoles(work) : work, { editable: false })}</div>
             <div class="meta-row" data-prks-role="work-people-sync" aria-live="polite"></div>
         </div>
+        <div data-prks-role="work-panel-mentions"></div>
         <div data-prks-role="work-panel-arguments"></div>
         <div data-prks-role="work-panel-passages"></div>
         <div data-prks-role="work-panel-projects"></div>
@@ -5389,7 +5319,7 @@ function prksWorkPanelViewShellHtml(work, parts) {
         <details class="doc-meta-card work-details-advanced">
             <summary>${escapeHtml(prksI18n.t('work.panel.more'))}</summary>
             <button type="button" class="prks-btn prks-btn--secondary merge-work-btn" title="${escapeHtml(prksI18n.t('work.panel.mergeTitle'))}">${escapeHtml(prksI18n.t('work.panel.merge'))}</button>
-            <button type="button" class="prks-btn prks-btn--danger delete-work-btn" title="${escapeHtml(prksI18n.t('work.panel.deleteTitle'))}">${typeof prksIcon === 'function' ? prksIcon('trash', { size: 'sm' }) : ''} ${escapeHtml(prksI18n.t('work.panel.delete'))}</button>
+            <button type="button" class="prks-btn prks-btn--quiet-danger delete-work-btn" title="${escapeHtml(prksI18n.t('work.panel.deleteTitle'))}">${typeof prksIcon === 'function' ? prksIcon('trash', { size: 'sm' }) : ''} ${escapeHtml(prksI18n.t('work.panel.delete'))}</button>
         </details>
     `;
 }
@@ -5443,11 +5373,6 @@ function renderWorkMetaTab(work, mode = 'view') {
     const originalUrlPdf = inferredKindView === 'pdf' ? String(work.source_url || '').trim() : '';
     const statusRaw = String(work.status || '').trim();
     const statusText = statusRaw || 'Not Started';
-    const statusClass = statusText.replace(/[^A-Za-z0-9 ]+/g, ' ').trim().replace(/\s+/g, ' ');
-    const statusIconHtml =
-        typeof prksProgressStatusIconHtml === 'function'
-            ? prksProgressStatusIconHtml(statusText, { className: 'status-badge__icon', size: 'sm' })
-            : '';
     const hasMetadata =
         work.year ||
         (showPublishedDate && work.published_date) ||
@@ -5467,8 +5392,6 @@ function renderWorkMetaTab(work, mode = 'view') {
         return prksWorkPanelViewShellHtml(work, {
             stateSummaryHtml: prksWorkStateSummaryHtml(work),
             statusText,
-            statusClass,
-            statusIconHtml,
             showPublishedDate,
             originalUrlPdf,
             hasMetadata,
@@ -5487,12 +5410,12 @@ function renderWorkMetaTab(work, mode = 'view') {
                 <span class="meta-row">${escapeHtml(prksI18n.t('work.panel.status'))}</span>
                 <button type="button" class="prks-btn prks-btn--ghost prks-btn--sm work-status-shortcut" data-prks-action="work-details-mode" data-prks-action-arg="metadata" data-work-focus="status" title="${escapeHtml(prksI18n.t('work.panel.editStatus'))}">
                     <span class="prks-sr-only">${escapeHtml(prksI18n.t('work.panel.editStatus'))}</span>
-                    <span class="status-badge ${statusClass}">${statusIconHtml}${escapeHtml(statusText)}</span>
+                    ${prksStatusBadgeHtml(statusText)}
                 </button>
             </div>
             <div class="card-heading-row card-heading-row--wrap">
                 <span class="meta-row">${escapeHtml(prksI18n.t('work.panel.docType'))}</span>
-                ${typeof prksDocTypeBadgeHtml === 'function' ? prksDocTypeBadgeHtml(work.doc_type) : ''}
+                ${typeof prksDocTypeHtml === 'function' ? prksDocTypeHtml(work.doc_type) : ''}
             </div>
         </div>
         <details class="doc-meta-card work-details-metadata">
@@ -5536,7 +5459,7 @@ function renderWorkMetaTab(work, mode = 'view') {
         <details class="doc-meta-card work-details-advanced">
             <summary>${escapeHtml(prksI18n.t('work.panel.more'))}</summary>
             <button type="button" class="prks-btn prks-btn--secondary merge-work-btn" title="${escapeHtml(prksI18n.t('work.panel.mergeTitle'))}">${escapeHtml(prksI18n.t('work.panel.merge'))}</button>
-            <button type="button" class="prks-btn prks-btn--danger delete-work-btn" title="${escapeHtml(prksI18n.t('work.panel.deleteTitle'))}">${typeof prksIcon === 'function' ? prksIcon('trash', { size: 'sm' }) : ''} ${escapeHtml(prksI18n.t('work.panel.delete'))}</button>
+            <button type="button" class="prks-btn prks-btn--quiet-danger delete-work-btn" title="${escapeHtml(prksI18n.t('work.panel.deleteTitle'))}">${typeof prksIcon === 'function' ? prksIcon('trash', { size: 'sm' }) : ''} ${escapeHtml(prksI18n.t('work.panel.delete'))}</button>
         </details>
     `;
 }
@@ -5696,14 +5619,14 @@ function prksSafeHttpUrl(value) {
     }
 }
 
-function prksExternalUrlRowHtml(label, value, compact = false) {
+function prksExternalUrlRowHtml(label, value) {
     const raw = String(value == null ? '' : value).trim();
     if (!raw) return '';
     const href = prksSafeHttpUrl(raw);
     const html = href
         ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(raw)}</a>`
         : escapeHtml(raw);
-    return `<p class="meta-row${compact ? ' meta-row--compact' : ''}"><strong>${escapeHtml(label)}:</strong> ${html}</p>`;
+    return `<p class="meta-row"><strong>${escapeHtml(label)}:</strong> ${html}</p>`;
 }
 
 function prksEscapeAttr(s) {
@@ -6566,10 +6489,10 @@ async function mountFolderLibraryAttachControls(folder) {
         row.className = 'result-item folder-choice';
         const title = work.title || work.id;
         const credit = work.primary_author || work.author_text || work.primary_editor;
-        const detail = [credit, work.year].filter(Boolean).join(' · ');
+        const detail = prksI18n.joinFacts([credit, work.year]);
         const here = work.folder_id === fid;
         const state = here ? prksI18n.t('folders.panel.inFolder') : '';
-        row.appendChild(prksFolderChoiceLabel(title, [detail, state].filter(Boolean).join(' · ')));
+        row.appendChild(prksFolderChoiceLabel(title, prksI18n.joinFacts([detail, state])));
         if (here) {
             row.insertAdjacentHTML('beforeend', prksIcon('check'));
         } else {
@@ -6579,7 +6502,7 @@ async function mountFolderLibraryAttachControls(folder) {
             button.type = 'button';
             button.className = 'prks-btn prks-btn--secondary prks-btn--sm';
             button.disabled = filing;
-            button.setAttribute('aria-label', [action, title, detail].filter(Boolean).join(' · '));
+            button.setAttribute('aria-label', prksI18n.joinFacts([action, title, detail]));
             if (moving) button.textContent = action;
             else {
                 button.title = action;

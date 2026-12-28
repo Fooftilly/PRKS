@@ -1,0 +1,173 @@
+/** In columns, as Markdown counts: a tab goes to the next multiple of four. */
+export function columns(space: string, from = 0): number {
+  let at = from
+  for (const letter of space) at += letter === '\t' ? 4 - at % 4 : 1
+  return at - from
+}
+
+const MARK = /^(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$)/
+const FENCE = /^(`{3,}(?!`))[^`]*$|^(~{3,})/
+/** Makes a heading of the paragraph above it. */
+const UNDERLINE = /^(?:=+|-+)[ \t]*$/
+const HEADING = /^#{1,6}(?:\s|$)/
+/** HTML whose text is no Markdown until the end that belongs to it, also over empty lines. */
+const RAW = /^<(?:(pre|script|style|textarea)(?=[\s>]|$)|!--)/i
+/** A line of its own across the text, which looks like items in items. */
+const RULE = /^([-*_])(?:[ \t]*\1){2,}$/
+
+export const isRule = (text: string) => RULE.test(text.trim())
+
+/** Whether a line of a note stands in a code sample. */
+export function inCodeBlock(lineAt: (line: number) => string | undefined, line: number): boolean {
+  return codeLines(lineAt, line)[line] ?? false
+}
+
+/** The rest of a line, with the space before its text in single spaces. */
+class Rest {
+  space = 0
+  text = ''
+  private column = 0
+
+  constructor(line: string) { this.set(line) }
+
+  private set(rest: string): void {
+    this.text = rest.trimStart()
+    this.space = columns(rest.slice(0, rest.length - this.text.length), this.column)
+  }
+
+  skipSpace(count: number): void {
+    this.space -= count
+    this.column += count
+  }
+
+  /** Goes past the sign at the start of the text. */
+  skipSign(sign: string): void {
+    this.column += this.space + sign.length
+    this.set(this.text.slice(sign.length))
+  }
+
+  skipQuote(): boolean {
+    if (this.space > 3 || !this.text.startsWith('>')) return false
+    this.skipSign('>')
+    if (this.space) this.skipSpace(1)
+    return true
+  }
+}
+
+export interface NoteLines {
+  /** Whether a line stands in a code sample, fenced or four columns in, inside the quotes and lists around it. */
+  code: boolean[]
+  /** Whether a line only goes on with the paragraph above it, wherever it starts. */
+  continued: boolean[]
+}
+
+export function codeLines(lineAt: (line: number) => string | undefined, last: number): boolean[] {
+  return noteLines(lineAt, last).code
+}
+
+/** Reads the note from its start up to `last`. */
+export function noteLines(lineAt: (line: number) => string | undefined, last: number): NoteLines {
+  const code: boolean[] = new Array(last + 1).fill(false)
+  const continued: boolean[] = new Array(last + 1).fill(false)
+  /** What is open around the line, from the outside in: a quote, or a list item with the width before its text. */
+  const open: ('quote' | number)[] = []
+  let fence = ''
+  let raw = ''
+  let paragraph = false
+  /** Whether the last line is an item without text, which an empty line ends. */
+  let bare = false
+
+  /** How many of the open quotes and items the line stands in. */
+  const enter = (rest: Rest): number => {
+    let depth = 0
+    for (const box of open) {
+      if (box === 'quote') {
+        if (!rest.skipQuote()) break
+      } else if (rest.text) {
+        if (rest.space < box) break
+        rest.skipSpace(box)
+      }
+      depth += 1
+    }
+    return depth
+  }
+
+  /** Opens the quotes and items that start on the line. Returns whether text can follow in the last of them. */
+  const start = (rest: Rest): boolean => {
+    while (rest.space < 4 && !isRule(rest.text)) {
+      if (rest.skipQuote()) {
+        open.push('quote')
+        continue
+      }
+      const mark = MARK.exec(rest.text)?.[0]
+      if (!mark) break
+      const before = rest.space
+      rest.skipSign(mark)
+      const far = !rest.text || rest.space > 4
+      const gap = far ? 1 : rest.space
+      open.push(before + mark.length + gap)
+      if (far) return false
+      rest.skipSpace(gap)
+    }
+    return true
+  }
+
+  for (let at = 0; at <= last; at += 1) {
+    const rest = new Rest(lineAt(at) ?? '')
+    const depth = enter(rest)
+    if (fence && depth === open.length) {
+      code[at] = true
+      const end = rest.text.trimEnd()
+      if (rest.space < 4 && end.startsWith(fence) && !end.replaceAll(fence[0]!, '')) fence = ''
+      continue
+    }
+    fence = ''
+    if (raw && depth === open.length) {
+      code[at] = true
+      if (rest.text.toLowerCase().includes(raw)) raw = ''
+      continue
+    }
+    raw = ''
+    if (!rest.text) {
+      open.length = bare && depth === open.length ? depth - 1 : depth
+      paragraph = false
+      bare = false
+      continue
+    }
+    bare = false
+    const inParagraph = paragraph && depth === open.length
+    if (inParagraph && rest.space < 4 && UNDERLINE.test(rest.text)) {
+      continued[at] = true
+      paragraph = false
+      continue
+    }
+    // A mark alone starts no item in a paragraph.
+    if ((inParagraph && !rest.text.replace(MARK, '').trim()) || (paragraph && (rest.space > 3 || (depth < open.length && goesOn(rest.text))))) {
+      continued[at] = true
+      continue
+    }
+    open.length = depth
+    const text = start(rest)
+    bare = !text && !rest.text
+    if (text && rest.space > 3) {
+      code[at] = true
+      paragraph = false
+      continue
+    }
+    const opened = text ? FENCE.exec(rest.text) : null
+    if (opened) fence = opened[1] ?? opened[2]!
+    const html = text ? RAW.exec(rest.text) : null
+    if (html) {
+      raw = html[1] ? `</${html[1].toLowerCase()}>` : '-->'
+      if (rest.text.toLowerCase().includes(raw)) raw = ''
+    }
+    paragraph = text && !!rest.text && !opened && !HEADING.test(rest.text) && !isRule(rest.text) && !html
+    continued[at] = inParagraph && paragraph && open.length === depth
+  }
+  return { code, continued }
+}
+
+/** Whether the text can only go on with a paragraph above it, wherever it starts. */
+function goesOn(text: string): boolean {
+  return !!text && !/^(?:>|<[a-z!/?])/i.test(text) && !HEADING.test(text) && !FENCE.test(text) && !isRule(text) && !MARK.test(text)
+}

@@ -1118,7 +1118,7 @@ describe('Research Projects session', () => {
     const detail = host()
     presentProjectDetail({ owner: owner('project-detail'), host: detail, projectId: 'p-1', generation: 1 })
     await flush();
-    expect(list.querySelector('[data-prks-page-state="offline"]')?.textContent).toContain('Research Projects not available offline')
+    expect(list.querySelector('[data-prks-page-state="offline"]')?.textContent).toContain('Projects not available offline')
     // Its own read starts again on the reconnect, so the pane is not rendered again.
     expect(list.querySelector('[data-prks-role="offline-unavailable"]')).toBeNull()
     expect(list.textContent).not.toContain('Could not load')

@@ -7,6 +7,8 @@ let filterSequence = 0
 import { computed, onMounted, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
+import PrksListHeader from '../../components/PrksListHeader.vue'
+import { SAVED_VIEWS_LINK } from '../../app-shell/catalog'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksPageState from '../../components/PrksPageState.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
@@ -27,7 +29,6 @@ const { rows, loaded, loading, loadError, refreshError, retry } = useSavedViewsL
 const { actionBusy, actionBlocked, withBusy } = usePendingAction()
 const rootEl = ref<HTMLElement | null>(null)
 const rowErrors = ref<Record<string, LiveText>>({})
-const headerIcon = computed(() => window.prksPageHeaderIconHtml?.('bookmark') ?? '')
 const openIcon = computed(() => window.prksIcon?.('chevronRight', { size: 'nav' }) ?? '')
 
 const filterId = `saved-views-filter-${++filterSequence}`
@@ -100,31 +101,27 @@ function refreshIcons(): void {
   window.prksRefreshIcons?.(rootEl.value)
 }
 
-// The header icon paints on mount, whatever the first read does; row icons
-// follow the rows after each read and write.
+// Row icons follow the rows after each read and write.
 onMounted(refreshIcons)
 watch(matches, refreshIcons, { flush: 'post' })
 </script>
 
 <template>
   <div ref="rootEl" class="saved-views-page">
-    <div class="prks-page-header page-header saved-views-page__header">
-      <div class="page-header__title-row">
-        <h1 class="prks-page-title">
-          <span class="work-html-slot" v-html="headerIcon"></span>
-          {{ t('savedViews.title') }}
-        </h1>
-        <PrksScopeLine v-if="rows.length" :total="rows.length" :shown="matches.length" :filter="filter" />
-      </div>
-      <PrksNameFilter
-        v-if="rows.length > 1 || filter"
-        v-model="filter"
-        :input-id="filterId"
-        :label="t('savedViews.filter')"
-        :placeholder="t('savedViews.filter')"
-        @submit="openMatch"
-      />
-    </div>
+    <PrksListHeader :link="SAVED_VIEWS_LINK">
+      <template v-if="rows.length" #count>
+        <PrksScopeLine :total="rows.length" :shown="matches.length" :filter="filter" />
+      </template>
+      <template v-if="rows.length > 1 || filter" #search>
+        <PrksNameFilter
+          v-model="filter"
+          :input-id="filterId"
+          :label="t('savedViews.filter')"
+          :placeholder="t('savedViews.filter')"
+          @submit="openMatch"
+        />
+      </template>
+    </PrksListHeader>
     <PrksInlineMessage v-if="refreshError" tone="error" status data-saved-views-refresh-error>
       {{ refreshError }}
     </PrksInlineMessage>

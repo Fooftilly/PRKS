@@ -42,6 +42,7 @@ from backend.api_contract.citations import CitationsRequest, CitationsResult
 from backend.api_contract.errors import NotPortedEnvelope
 from backend.api_contract.operation import Operation, Param, Reply, body, error, ok, plain
 from backend.api_contract.operation import revalidated as revalidated_read
+from backend.api_contract.research import NoteMentions
 from backend.api_contract.works_import import (
     ImportConflictRefusal,
     ImportPreview,
@@ -146,6 +147,12 @@ def notes_state(req: Request) -> Response:
     from backend.domain.works import work_commands
 
     return revalidated(req, "work-notes-state", work_commands.notes_state(*req.actor, req.params["work_id"]))
+
+
+def note_mentions(req: Request) -> Response:
+    from backend.domain.research import note_links
+
+    return revalidated(req, "note-mentions", note_links.note_mentions(*req.actor, "work", req.params["work_id"]))
 
 
 def detail(req: Request) -> Response:
@@ -730,6 +737,9 @@ ROUTES = (
     route("GET", COLLECTION + "/{work_id}/notes-state", notes_state, contract=_revalidated(
         "getWorkNotesState", "A Work's note revisions", WorkNotesState, "The two revisions.",
         {404: _MISSING})),
+    route("GET", COLLECTION + "/{work_id}/note-mentions", note_mentions, contract=_revalidated(
+        "getWorkNoteMentions", "The Research Notes that link to a Work", NoteMentions,
+        "The notes with each link. Empty when no note links to the Work, also when there is no such Work.")),
     route("POST", COLLECTION + "/{work_id}/opened", opened, outcome=Outcome.UNPROTECTED, contract=Operation(
         "markWorkOpened", "Record an open of a Work now", _TAG,
         {200: ok(WorkStatus, "Recorded."), 400: error("The id cannot name a Work."), 404: _MISSING_TEXT},

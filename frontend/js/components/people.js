@@ -662,9 +662,16 @@ async function deletePerson(explicitCtx, explicitGeneration) {
         await prksAlertMessage(prksI18n.t('people.delete.hasLinks'), prksI18n.t('people.delete.notAllowed'));
         return;
     }
+    const mentions = window.prksCountNoteMentions ? await window.prksCountNoteMentions('person', personId) : null;
+    if (
+        typeof prksTabContextOwnsEntityRoute === 'function' &&
+        !prksTabContextOwnsEntityRoute(ctx, generation, 'person', personId, 'person')
+    ) return;
     const confirmed = await prksConfirmDestructive({
         title: prksI18n.t('people.delete.title'),
-        message: prksI18n.t('people.delete.message'),
+        message: [mentions === null ? prksI18n.t('people.delete.mentionsUnknown')
+            : mentions ? prksI18n.t('people.delete.mentions', { count: mentions }) : '', prksI18n.t('people.delete.message')]
+            .filter(Boolean).join(' '),
         confirmLabel: prksI18n.t('people.delete.confirm'),
     });
     if (!confirmed) return;
@@ -1143,7 +1150,7 @@ function prksPersonViewRecord(ctx, person) {
                 .map((x) => (x.credit_name != null ? String(x.credit_name).trim() : ''))
                 .find(Boolean) || '';
             const roleContext = (roles.length ? roles : [role]).join(' · ');
-            subtitle = credit ? (roleContext ? roleContext + ' · ' + credit : credit) : roleContext;
+            subtitle = prksI18n.joinFacts([roleContext, credit]);
         }
         return Object.assign(prksPersonWorkCardFields(w), {
             id: workId,

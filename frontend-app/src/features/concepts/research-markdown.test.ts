@@ -1,20 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import easymdeSource from '../../../../frontend/vendor/easymde/easymde.min.js?raw'
 import conceptsSource from '../../../../frontend/js/components/concepts.js?raw'
 import { researchMarkdownHtml as argumentMarkdownHtml } from '../arguments/markdown'
+import { renderNoteMarkdown } from '../../note-markdown/render'
 import { researchMarkdownHtml } from './markdown'
 
 type ResearchWindow = Window & {
-  EasyMDE?: unknown
   prksSanitizeMarkdownPreviewHtml?: (html: string) => string
   prksResearchMarkdownHtml?: (text: string) => string
 }
 
 describe('research markdown', () => {
-  it('renders without leaving an editor in the page', () => {
+  it('renders with the renderer of notes, without an editor in the page', () => {
     const win = window as ResearchWindow
-    new Function(easymdeSource).call(window)
-    expect(typeof win.EasyMDE).toBe('function')
+    win.prksRenderNoteMarkdown = renderNoteMarkdown
     win.prksSanitizeMarkdownPreviewHtml = (html) => html
     new Function(conceptsSource).call(window)
     const before = document.body.children.length

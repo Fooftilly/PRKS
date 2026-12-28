@@ -96,7 +96,6 @@
     "sourceUrl": "Original URL",
     "status": "Status",
     "docType": "Document type",
-    "bibtexType": "BibTeX type: @{{type}}",
     "year": "Year:",
     "published": "Published:",
     "fieldLabel": "{{label}}:",
@@ -272,7 +271,7 @@
     "help": {
       "keyboard": "Keyboard",
       "leave": "{{keys}} leaves the editor.",
-      "indent": "{{keys}} indents the line or the list item.",
+      "indent": "{{keys}} moves a list item or a quote one level deeper.",
       "outdent": "{{keys}} moves it back.",
       "headingLevel": "{{keys}} changes the level of a heading.",
       "replace": "{{keys}} finds and replaces.",
@@ -292,6 +291,11 @@
       "pdf": "PDF annotation links",
       "annotation": "{{markup}} goes to the annotation in the PDF viewer",
       "annotationLabel": "{{markup}} does the same and shows the label",
+      "formatting": "Tasks, footnotes and formulas",
+      "tasks": "{{markup}} makes a task. Click its box in the preview to change it.",
+      "footnotes": "{{markup}} in the text and {{note}} on its own line make a footnote",
+      "marked": "{{markup}} marks words",
+      "formula": "{{markup}} shows a formula in the line. {{block}} shows it on its own line.",
       "autocomplete": "Autocomplete",
       "typeName": "Type {{markup}} for files and people",
       "typeConcept": "Type {{markup}} for Concepts",
@@ -300,6 +304,13 @@
       "clickRecord": "Click a file, person, Concept or Argument link to open that record",
       "clickAnnotation": "Click a PDF link to go to the annotation"
     },
+    "task": "Task",
+    "taskList": "Task list",
+    "indent": "One level deeper ({{keys}})",
+    "outdent": "One level back ({{keys}})",
+    "footnote": "Footnote {{number}}",
+    "footnoteBack": "Back to footnote {{number}} in the text",
+    "formulaError": "PRKS cannot read this formula.",
     "helpTooltip": "PRKS Notes Help",
     "moreTools": "More tools",
     "look": {
@@ -334,6 +345,10 @@
     "restored": "Restored unsaved changes",
     "unconfirmed": "Not saved: this note changed elsewhere. Edit to save it again."
   },
+  "noteMentions": {
+    "title": "Mentioned in notes",
+    "showAll": "Show all {{count}}"
+  },
   "delete": {
     "title": "Delete file?",
     "pdf": "This deletes the PDF, its notes and its highlights.",
@@ -341,6 +356,9 @@
     "pdfPassages_other": "This deletes the PDF, its notes, its highlights and {{count}} Passages.",
     "pdfPassagesUnknown": "This deletes the PDF, its notes, its highlights and any Passages.",
     "other": "This deletes the file and its notes.",
+    "mentionsUnknown": "PRKS could not check which notes link to this file. Such links will stop working.",
+    "mentions_one": "{{count}} note links to this file. Its links to the file will stop working.",
+    "mentions_other": "{{count}} notes link to this file. The links will stop working.",
     "final": "You cannot undo it.",
     "drafts": "Text of its notes that is not saved yet can be lost too.",
     "confirm": "Delete file",

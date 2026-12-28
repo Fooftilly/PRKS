@@ -17,7 +17,7 @@ export interface WorkMainSurfaceModel {
   hasFile: boolean
   showHeader: boolean
   title: string
-  docTypeHtml: string
+  docType: string
   relSummaryParts: RelSummaryPart[]
   video: WorkVideoSource | null
 }
