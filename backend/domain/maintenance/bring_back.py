@@ -388,6 +388,8 @@ class _Rows:
     def execute(self, query: sql.Composable, params: Optional[Mapping[str, Any]] = None) -> psycopg.Cursor[Any]:
         # The schema's name is the only part that is not written here.
         text = cast(LiteralString, query.as_string())
+        if "%(library_id)s" in text:
+            return self._scope.execute(text, params)
         return self._scope.execute_unscoped(text, {**(params or {}), "library_id": self._scope.library_id})
 
     def copy(self, rows: _Copy, added: Sequence[str]) -> None:

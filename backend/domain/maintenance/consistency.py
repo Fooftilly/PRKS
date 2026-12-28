@@ -122,12 +122,16 @@ FROM (SELECT library_id, work_id FROM derived.concept_mentions WHERE library_id 
       UNION
       SELECT library_id, work_id FROM derived.argument_mentions WHERE library_id = %(library_id)s
       UNION
+      SELECT library_id, work_id FROM derived.note_links WHERE library_id = %(library_id)s
+      UNION
       SELECT library_id, work_id FROM derived.work_note_state WHERE library_id = %(library_id)s) d
 WHERE NOT EXISTS (SELECT 1 FROM prks.works w WHERE w.library_id = d.library_id AND w.id = d.work_id)
 """
 _MENTIONED: LiteralString = """(EXISTS (SELECT 1 FROM derived.concept_mentions m
                  WHERE m.library_id = w.library_id AND m.work_id = w.id)
          OR EXISTS (SELECT 1 FROM derived.argument_mentions m
+                    WHERE m.library_id = w.library_id AND m.work_id = w.id)
+         OR EXISTS (SELECT 1 FROM derived.note_links m
                     WHERE m.library_id = w.library_id AND m.work_id = w.id))"""
 _RESEARCH_STALE: LiteralString = """
 SELECT d.work_id AS entity_id, (""" + _rebuild_reaches("research", "d.work_id") + " OR " + _REINDEX_OF_WORK + """) AS pending

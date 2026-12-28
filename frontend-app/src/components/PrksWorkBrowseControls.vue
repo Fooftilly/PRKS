@@ -20,17 +20,7 @@ watch(() => props.generation, paintMode, { flush: 'post' })
 </script>
 
 <template>
-  <div class="prks-page-header page-header prks-work-browse-header">
-    <slot name="context" />
-    <div class="page-header__title-row">
-      <div class="prks-work-browse-header__heading">
-        <slot />
-      </div>
-      <div class="page-header__actions">
-        <PrksWorkSort :list="sortList" :count="count" />
-        <div ref="modeHost" class="work-html-slot"></div>
-        <div data-prks-work-selection-host></div>
-      </div>
-    </div>
-  </div>
+  <PrksWorkSort :list="sortList" :count="count" />
+  <div ref="modeHost" class="work-html-slot"></div>
+  <div data-prks-work-selection-host></div>
 </template>

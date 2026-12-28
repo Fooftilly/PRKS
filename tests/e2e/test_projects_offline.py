@@ -123,7 +123,7 @@ class ProjectsOfflineTests(unittest.TestCase):
         main = page.locator(MAIN)
         for route, title in (
             ("tags", "Tags not available offline"),
-            ("projects", "Research Projects not available offline"),
+            ("projects", "Projects not available offline"),
             ("projects/unknown", "Research Project not available offline"),
         ):
             page.evaluate("hash => prksNavigate(hash)", f"#/{route}")

@@ -377,7 +377,7 @@ class ArgumentSourceTests(ResearchSchemaTestCase):
 
 
 class DerivedMentionTests(ResearchSchemaTestCase):
-    TABLES = ("work_note_state", "concept_mentions", "argument_mentions")
+    TABLES = ("work_note_state", "concept_mentions", "argument_mentions", "note_links")
 
     def test_mentions_live_in_derived_with_no_key_to_canonical_rows(self) -> None:
         for table in self.TABLES:

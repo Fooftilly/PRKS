@@ -63,10 +63,6 @@ export function workCardStatus(work: PrksWorkCardWork | null | undefined): strin
   return work && work.status ? String(work.status) : ''
 }
 
-export function workCardStatusClass(status: string): string {
-  return status ? status.replace(/ /g, '.') : ''
-}
-
 /** Linked Author(s), else author_text, else linked Editor. Never HTML. */
 export function workCardCreditText(work: PrksWorkCardWork | null | undefined): string {
   if (!work) return ''

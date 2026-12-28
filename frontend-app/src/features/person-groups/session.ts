@@ -15,6 +15,7 @@ import {
   buildPersonGroupDetailProjection,
   buildPersonGroupsIndexProjection,
   type PersonGroupDetailProjection,
+  type PersonGroupEditNotice,
   type PersonGroupsIndexProjection,
 } from './projection'
 import type { PersonGroupDetailRouteInstance, PersonGroupsIndexRouteInstance } from './route'
@@ -69,6 +70,7 @@ export interface PersonGroupDetailPresentInput {
   groupId?: string
   editing?: boolean
   membersEditing?: boolean
+  editNotice?: PersonGroupEditNotice | null
   editorActive?: boolean
   generation?: number
   shell?: boolean
@@ -145,6 +147,7 @@ export function presentPersonGroupDetail(input: PersonGroupDetailPresentInput): 
         groupId,
         editing,
         membersEditing,
+        editNotice: input.editNotice,
         editorActive: editing ? editorActive : false,
         generation,
       })
@@ -194,7 +197,7 @@ export function registerPersonGroupsBridge(target: Window = window): void {
     GROUP_DETAIL_FEATURE,
     (request, host) => {
       if (!isDetailEarlyRequest(request)) return false
-      const { owner, availability, group, groupId, editing, membersEditing, editorActive, generation, shell } =
+      const { owner, availability, group, groupId, editing, membersEditing, editNotice, editorActive, generation, shell } =
         request
       presentPersonGroupDetail({
         owner,
@@ -204,6 +207,7 @@ export function registerPersonGroupsBridge(target: Window = window): void {
         groupId,
         editing,
         membersEditing,
+        editNotice,
         editorActive,
         generation,
         shell,

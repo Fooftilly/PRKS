@@ -102,6 +102,8 @@ ROWS: tuple[Row, ...] = (
     # A row of the caller alone: every member may write it.
     Row("reading_places", READ, "PUT", "/api/assets/{asset}/reading-place", {"user_id": "{caller}", "page": 3, "age_ms": 0},
         verify="place_kept"),
+    Row("works", READ, "GET", "/api/works/{work}/note-mentions"),
+    Row("persons", READ, "GET", "/api/persons/{person}/note-mentions"),
     Row("passages", EDIT, "POST", "/api/passages",
         {"asset_id": "{asset}", "base_document_version": "{document}", "page_index_start": 0, "page_index_end": 0, "quote": "Matrix quote {unique}",
          "geometry": [{"page_index": 0, "rects": [[10, 10, 90, 20]]}], "capture_method": "pdf_text"}),

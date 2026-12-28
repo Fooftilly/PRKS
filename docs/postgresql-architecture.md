@@ -672,7 +672,7 @@ is not in the 0.8 schema, and Slice K adds it with its own migration.
 | Settings | `library_settings` L, `instance_settings` | Split by scope (#612): which keys are Library-, instance- or account-scoped is decided with #612's configuration inventory |
 | Sync | `entity_revisions` L, `sync_operations` L, `request_outcomes` L | §6.6; a keyed request is `committed` or `closed`, whichever is written first (`docs/mutation-coordinator-stall-design.md`) |
 | Operations | `object_cleanup_claims`, `jobs`, `backup_runs`, `restore_runs`, `restore_run_objects`, `schema_migrations` | §11.3, §11.4, §12.1 |
-| Derived (schema `derived`) | `work_search`, `asset_text`, `concept_mentions`, `argument_mentions`, `work_note_state` | §8; excluded from backup |
+| Derived (schema `derived`) | `work_search`, `asset_text`, `concept_mentions`, `argument_mentions`, `note_links`, `work_note_state` | §8; excluded from backup |
 
 ### 6.6 Revisions and the ledger
 
@@ -1151,6 +1151,14 @@ CREATE INDEX work_search_text_trgm ON derived.work_search USING gin (text_norm e
 
 ### 8.4 Research index and graph
 
+`derived.note_links` holds the links of each Research Note to Works and
+Persons as written: an id, or a lower-case name. The same reindex writes it.
+`backend/domain/research/note_links.py` decides at read time what a name
+opens, because a new title or Person name in the Library can change that.
+`GET /api/works/{id}/note-mentions` and `GET /api/persons/{id}/note-mentions`
+answer the notes that link to a record, with `pending` while a reindex of the
+Library waits.
+
 `derived.concept_mentions`, `derived.argument_mentions` and
 `derived.work_note_state(work_id, content_hash)` move into PostgreSQL
 unchanged in meaning. A Research Note command enqueues `research.reindex_work`
@@ -1228,8 +1236,8 @@ write:
   So mentions are written only by that one transaction, and the rebuild
   completes only after every Work has been reindexed; a Work whose reindex
   fails fails the rebuild, which resumes from the stored `work_id`.
-  A final transaction deletes `concept_mentions`, `argument_mentions` and
-  `work_note_state` rows whose Work no longer exists, as search does. A
+  A final transaction deletes `concept_mentions`, `argument_mentions`,
+  `note_links` and `work_note_state` rows whose Work no longer exists, as search does. A
   reindex that runs after that delete (a note command's job) cannot
   recreate them, because a reindex whose Work is gone writes nothing
   (§8.4).

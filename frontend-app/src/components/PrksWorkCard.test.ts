@@ -103,7 +103,7 @@ describe('PrksWorkCard', () => {
     expect(wrapper.get('.work-card__context').text()).toBe('Added Sep 5, 2026')
     expect(wrapper.get('.work-card__meta').text()).not.toContain('Added Sep 5')
     expect(wrapper.get('.status-badge').text()).toBe('In Progress')
-    expect(wrapper.get('.status-badge').classes()).toContain('In.Progress')
+    expect(wrapper.get('.status-badge').attributes('data-status')).toBe('In Progress')
     expect(wrapper.get('.work-card__file-size').text()).toBe('1.00 MB')
     expect(wrapper.get('.work-card__thumb').classes()).toContain('work-card__thumb--pdf')
     expect(wrapper.get('.work-card__thumb').classes()).toContain('work-card__thumb--loading')
@@ -295,7 +295,7 @@ describe('PrksWorkCard preview', () => {
   })
 
   it('names the link by its title and describes it with the facts on the card, each once', async () => {
-    vi.stubGlobal('prksDocTypeBadgeHtml', (type: string) => `<span>${type}</span>`)
+    vi.stubGlobal('prksDocTypeMeta', (type: string) => ({ value: type, label: type }))
     const wrapper = mount(PrksWorkCard, {
       attachTo: document.body,
       props: {

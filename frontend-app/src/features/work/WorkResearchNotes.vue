@@ -374,7 +374,7 @@ onBeforeUnmount(() => {
 .work-notes-pane-header button:focus-visible { outline-offset: -2px; }
 .document-view--work .work-notes-pane:has([data-note-outline]) .work-notes-editor-wrap { display: none; }
 .document-view--work .work-notes-pane:has([data-notes-find]) :deep(.editor-toolbar) { display: none; }
-.document-view--work .work-notes-pane :deep(.CodeMirror .notes-find-hit) {
+.document-view--work .work-notes-pane :deep(:is(.CodeMirror, .editor-preview) .notes-find-hit) {
   color: var(--text-primary);
   background: var(--surface-selected);
   font-weight: var(--weight-semibold);

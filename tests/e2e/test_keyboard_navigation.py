@@ -153,7 +153,7 @@ class KeyboardNavigationTests(unittest.TestCase):
     def test_every_page_has_one_title_no_skipped_heading_level_and_no_unstyled_link(self):
         ids, page = self.start()
         pages = {
-            "#/folders": "Folder Library",
+            "#/folders": "Folders",
             "#/folders/" + ids["folder_parent"]: FOLDER_PARENT_TITLE,
             "#/works/" + ids["work_a"]: WORK_A_TITLE,
             "#/people": "People",
@@ -163,7 +163,7 @@ class KeyboardNavigationTests(unittest.TestCase):
             "#/types/book": "Files",
             "#/progress?status=In%20Progress": "In Progress",
             "#/playlists": "Playlists",
-            "#/projects": "Research Projects",
+            "#/projects": "Projects",
             "#/concepts": "Concepts",
             "#/positions": "Positions",
             "#/arguments": "Arguments",
@@ -187,7 +187,7 @@ class KeyboardNavigationTests(unittest.TestCase):
     def test_every_control_shows_its_whole_focus_outline(self):
         ids, page = self.start()
         pages = [
-            ("#/folders", "Folder Library"),
+            ("#/folders", "Folders"),
             ("#/folders/" + ids["folder_parent"], FOLDER_PARENT_TITLE),
             ("#/people", "People"),
             ("#/works/" + ids["work_a"], WORK_A_TITLE),
@@ -215,7 +215,7 @@ class KeyboardNavigationTests(unittest.TestCase):
         from playwright.sync_api import expect
 
         ids, page = self.start()
-        for hash_, heading in (("#/folders", "Folder Library"), ("#/folders/" + ids["folder_unvisited"], FOLDER_UNVISITED_TITLE)):
+        for hash_, heading in (("#/folders", "Folders"), ("#/folders/" + ids["folder_unvisited"], FOLDER_UNVISITED_TITLE)):
             with self.subTest(hash_):
                 self.open(page, hash_, heading)
                 tree = page.locator("#main-content").get_by_role("tree")

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
+import PrksListHeader from '../../components/PrksListHeader.vue'
+import { TAGS_LINK } from '../../app-shell/catalog'
 import PrksIconButton from '../../components/PrksIconButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import I18nText from '../../i18n/I18nText'
@@ -360,9 +362,8 @@ onUnmounted(() => {
 
 <template>
   <div ref="rootEl" class="tags-page" data-prks-tags-page>
-    <div class="prks-page-header page-header tags-page__header">
-      <div class="page-header__title-row">
-        <h1 class="prks-page-title"><PrksIcon name="tags" size="nav" />{{ t('tags.title') }}</h1>
+    <PrksListHeader :link="TAGS_LINK">
+      <template #count>
         <DirectoryAliasScope
           v-model="aliasesOnly"
           :available="!!aliased.length"
@@ -370,14 +371,11 @@ onUnmounted(() => {
           :shown="results.matches.length"
           :filter="results.needle"
         />
-      </div>
-      <PrksNameFilter
-        v-if="rows.length || filter"
-        v-model="filter"
-        input-id="tags-page-filter"
-        @submit="openMatch"
-      />
-    </div>
+      </template>
+      <template v-if="rows.length || filter" #search>
+        <PrksNameFilter v-model="filter" input-id="tags-page-filter" @submit="openMatch" />
+      </template>
+    </PrksListHeader>
     <PrksInlineMessage v-if="refreshError" tone="error" status data-tags-refresh-error>
       {{ refreshError }}
     </PrksInlineMessage>

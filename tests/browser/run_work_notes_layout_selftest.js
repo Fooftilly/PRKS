@@ -198,6 +198,9 @@ const sandbox = {
         },
     },
     localStorage: { getItem: function () { return null; }, setItem: function () {} },
+    prksReadWorkLayoutPref: function (key) { return sandbox.localStorage.getItem(key); },
+    prksWriteWorkLayoutPref: function (key, value) { sandbox.localStorage.setItem(key, value); },
+    prksSyncMobileToggleButtons: function () {},
     requestAnimationFrame: function (fn) {
         fn();
     },

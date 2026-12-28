@@ -317,12 +317,24 @@ class PdfReadingAidsTests(unittest.TestCase):
         _wait_pdf_viewer(first)
         self.expect_page_in(first, 5)
 
+    def test_a_page_that_is_read_again_counts_as_read_now(self):
+        self.start(_book)
+        first = self.other_browser()
+        self.read_page(first, 3)
+        page_is = "(page) => prksGetFocusedTabContext().getResource('pdf').pageSession.pageNumber === page"
+        with first.expect_request(lambda request: request.url.endswith("/reading-place")
+                                  and (request.post_data_json or {}).get("page") == 3):
+            self.go_to(first, 4)
+            first.wait_for_function(page_is, arg=4)
+            self.go_to(first, 3)
+            first.wait_for_function(page_is, arg=3)
+
     def test_a_page_turned_just_before_the_tab_closes_reaches_the_server(self):
         self.start(_book)
         first = self.other_browser()
         self.read_page(first, 3)
         # The save of a page before is still on its way.
-        first.route("**/reading-place", lambda route: None if route.request.post_data_json["page"] == 5 else route.continue_())
+        first.route("**/reading-place", lambda route: None if (route.request.post_data_json or {}).get("page") == 5 else route.continue_())
         with first.expect_request("**/reading-place"):
             self.go_to(first, 5)
         self.go_to(first, 9)
@@ -450,7 +462,7 @@ class PdfReadingAidsTests(unittest.TestCase):
         page.wait_for_function("""() => document.querySelector('.prks-pdf-viewport').getBoundingClientRect().top <= 100""")
         more = page.locator(".prks-quick-nav").get_by_role("button", name="More")
         expect(more).to_be_in_viewport(ratio=1)
-        for name in ("New File", "Open details panel", "New tab"):
+        for name in ("New File", "Details panel", "New tab"):
             expect(page.locator("#main-content").get_by_role("button", name=name).first).to_be_in_viewport(ratio=0.95)
         more.tap()
         expect(page.locator("#sidebar").get_by_role("link", name="Concepts")).to_be_visible()
