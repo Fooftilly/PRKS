@@ -970,6 +970,31 @@ async function ownProvenanceSurvivesANewerSaveDuringSettlement() {
     h.done();
 }
 
+async function aNewEditorSaysOnlyWhatIsProvenOfItsText() {
+    const h = await busyNoteHarness('new-editor');
+    const paint = async function (text) {
+        h.statusEl.innerText = '';
+        Object.defineProperty(h.statusEl, 'textContent', { configurable: true, get() { return this.innerText; } });
+        h.notes.editor.value = () => text;
+        await globalThis.prksPaintResearchNotesQueueForTest(h.ctx, h.notes, 1);
+        return h.statusEl.innerText;
+    };
+    h.resources.workNotesCanonical = { id: 'W-1', text_content: '' };
+    assert.equal(await paint('A'), globalThis.prksUnsentStatus(await h.rows()), 'the shown body waits');
+    assert.equal(await paint('A B'), '', 'the queue holds another body than the shown one');
+
+    /* The change is taken back: the queue is empty, and the server still holds the old body. */
+    await h.store.updateOperationSyncState(h.a.op_id, { status: 'acknowledged', last_error: null });
+    await h.store.deleteAcknowledgedOperation(h.a.op_id);
+    assert.equal(await paint('A'), '', 'an empty queue does not prove a save');
+    h.resources.workNotesCanonical.text_content = 'A';
+    assert.equal(await paint('A'), 'All changes saved');
+
+    h.ctx.ui.workResearchNoteSession.state = 'error';
+    assert.equal(await paint('A'), 'Error saving changes');
+    h.done();
+}
+
 async function blockedRevertToTheStaleBaseIsNeverReadAsSaved() {
     /* B reverts to the base text while another pane's or tab's A blocks it.
      * Re-sent against that unchanged base, the store would drop B as a
@@ -1799,6 +1824,7 @@ async function main() {
     await refreshedBaseCountsOnlyForThisSessionsOwnBlockingSave();
     await ownPredecessorIsRecognizedWithoutRacesOrStaleHistory();
     await ownProvenanceSurvivesANewerSaveDuringSettlement();
+    await aNewEditorSaysOnlyWhatIsProvenOfItsText();
     await blockedRevertToTheStaleBaseIsNeverReadAsSaved();
     await aStaleWorksBlockedSettlementLeavesTheLiveRetry();
     await reconciliation();
