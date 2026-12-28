@@ -81,6 +81,18 @@ describe('tasks of a note', () => {
 })
 
 describe('footnotes of a note', () => {
+  it('reads a text of more paragraphs, up to the next line that is not indented', () => {
+    const root = show('One[^a].\n\n[^a]: First\n\n  Second\n   \n    Third\nEnd')
+    expect([...root.querySelectorAll('.note-footnotes li p')].map((el) => el.childNodes[0]?.textContent?.trim())).toEqual(['First', 'Second', 'Third'])
+    expect(root.querySelector('p:not(li p):last-of-type')?.textContent).toBe('End')
+  })
+
+  it('reads a very long run of empty lines at once', () => {
+    const started = performance.now()
+    expect(show(`One[^a].\n\n[^a]: First${'\n   '.repeat(20_000)}\nEnd`).textContent).toContain('End')
+    expect(performance.now() - started).toBeLessThan(2000)
+  })
+
   it('are numbered in the order of the text and stand at the end', () => {
     const root = show('One[^b] two[^a] one again[^b].\n\n[^a]: Second\n[^b]: First, see[^c]\n  and more\n[^c]: Third\n[^d]: unused\n\nEnd')
     expect([...root.querySelectorAll('p [data-prks-footnote]')].slice(0, 3).map((el) => el.textContent)).toEqual(['1', '2', '1'])

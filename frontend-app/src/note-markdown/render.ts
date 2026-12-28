@@ -17,7 +17,9 @@ interface Footnote {
 }
 
 const REFERENCE = /^\[\^([^\]\s]+)\]/
-const DEFINITION = /^\[\^([^\]\s]+)\]:[ \t]*([^\n]*(?:\n(?:[ \t]{2,}[^\n]*|[ \t]*(?=\n+[ \t]{2,}\S)))*)(?:\n|$)/
+const DEFINITION = /^\[\^([^\]\s]+)\]:[ \t]*([^\n]*)/
+/** The next indented line of a definition, with the empty lines before it. */
+const DEFINITION_LINE = /(?:\n[ \t]*)*\n[ \t]{2,}\S[^\n]*/y
 const MARKED = /^==(?=[^\s=])([^\n]*?[^\s=])==(?!=)/
 const INLINE_MATH = /^\$(?![\s$])((?:\\.|[^\\$\n])*?(?:\\.|[^\\$\s]))\$(?!\d)/
 const INLINE_BLOCK_MATH = /^\$\$([^$]+)\$\$/
@@ -92,7 +94,12 @@ export function renderNoteMarkdown(markdown: string, tasks?: NoteTaskOptions): s
       tokenizer(src) {
         const match = DEFINITION.exec(src)
         if (!match) return undefined
-        const [raw, label, body] = match as unknown as [string, string, string]
+        const [head, label, first] = match as unknown as [string, string, string]
+        DEFINITION_LINE.lastIndex = head.length
+        let end = head.length
+        while (DEFINITION_LINE.test(src)) end = DEFINITION_LINE.lastIndex
+        const body = first + src.slice(head.length, end)
+        const raw = src.slice(0, src[end] === '\n' ? end + 1 : end)
         const tokens = this.lexer.blockTokens(body.replace(/\n[ \t]{2,4}/g, '\n'))
         if (!notes.has(label)) notes.set(label, { label, tokens })
         return { type: 'noteDefinition', raw, tokens }

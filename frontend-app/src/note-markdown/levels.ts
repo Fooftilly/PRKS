@@ -68,11 +68,22 @@ function change(editor: NoteSelection, step: 1 | -1): (() => void) | null {
     const by = target - line.indent
     if (step > 0 ? by <= 0 : by >= 0) return null
     let last = to
-    // The items under the last one move with it.
-    const end = read(editor, to).indent
+    // Everything under the selected items moves with them.
+    let holder = line
+    for (let at = from + 1; at <= to; at += 1) {
+      const next = read(editor, at)
+      if (next.inner != null && next.indent <= holder.indent) holder = next
+    }
+    let gap = false
     for (let at = to + 1; at < editor.lineCount(); at += 1) {
       const next = read(editor, at)
-      if (next.empty || depth(next.quote) !== depth(line.quote) || next.indent <= end) break
+      if (depth(next.quote) !== depth(line.quote)) break
+      if (next.empty) {
+        gap = true
+        continue
+      }
+      // After an empty line only text that starts at the text of the item still belongs to it.
+      if (gap ? next.indent < holder.inner! : next.indent <= holder.indent) break
       last = at
     }
     return () => {
