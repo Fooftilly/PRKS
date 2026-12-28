@@ -88,7 +88,7 @@ function headerOf(work: Record<string, unknown>, inferredKind: string) {
     described,
     fields: {
       title: described.title,
-      docTypeHtml: String(classic('prksDocTypeBadgeHtml')?.(work.doc_type) || ''),
+      docType: String(work.doc_type ?? ''),
       relSummaryParts: relSummaryParts(work, described),
     },
   }

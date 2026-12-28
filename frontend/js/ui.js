@@ -4265,8 +4265,6 @@ function prksPublishWorkPanelRead(ctx, work) {
         docType: docType ? {
             value: docType.value,
             label: docType.label,
-            color: docType.color,
-            border: docType.border,
         } : null,
         statusIcon: statusIcon,
     };
@@ -5352,6 +5350,15 @@ function prksWorkSectionAction(mode, icon, label, focusTarget, compact) {
         ${glyph}<span class="prks-btn__label">${name}</span></button>`;
 }
 
+/** The same markup as `PrksStatusBadge.vue`. */
+function prksStatusBadgeHtml(status) {
+    const icon = typeof prksProgressStatusIconHtml === 'function'
+        ? prksProgressStatusIconHtml(status, { className: 'status-badge__icon', size: 'sm' })
+        : '';
+    const label = typeof prksWorkStatusLabel === 'function' ? prksWorkStatusLabel(status) : status;
+    return `<span class="status-badge" data-status="${escapeHtml(status)}">${icon}${escapeHtml(label)}</span>`;
+}
+
 function prksWorkPanelViewShellHtml(work, parts) {
     const yearRow = parts && work.year
         ? `<p class="meta-row"><strong>${escapeHtml(prksI18n.t('work.panel.year'))}</strong> ${escapeHtml(work.year)}</p>`
@@ -5379,11 +5386,11 @@ function prksWorkPanelViewShellHtml(work, parts) {
                 <p class="card-title">${escapeHtml(work.title)}</p>
                 <div class="card-heading-row card-heading-row--wrap">
                     <span class="meta-row">${escapeHtml(prksI18n.t('work.panel.status'))}</span>
-                    <span class="status-badge ${parts.statusClass}">${parts.statusIconHtml}${escapeHtml(parts.statusText)}</span>
+                    ${prksStatusBadgeHtml(parts.statusText)}
                 </div>
                 <div class="card-heading-row card-heading-row--wrap">
                     <span class="meta-row">${escapeHtml(prksI18n.t('work.panel.docType'))}</span>
-                    ${typeof prksDocTypeBadgeHtml === 'function' ? prksDocTypeBadgeHtml(work.doc_type) : ''}
+                    ${typeof prksDocTypeHtml === 'function' ? prksDocTypeHtml(work.doc_type) : ''}
                 </div>
             </div>
         </div>
@@ -5469,11 +5476,6 @@ function renderWorkMetaTab(work, mode = 'view') {
     const originalUrlPdf = inferredKindView === 'pdf' ? String(work.source_url || '').trim() : '';
     const statusRaw = String(work.status || '').trim();
     const statusText = statusRaw || 'Not Started';
-    const statusClass = statusText.replace(/[^A-Za-z0-9 ]+/g, ' ').trim().replace(/\s+/g, ' ');
-    const statusIconHtml =
-        typeof prksProgressStatusIconHtml === 'function'
-            ? prksProgressStatusIconHtml(statusText, { className: 'status-badge__icon', size: 'sm' })
-            : '';
     const hasMetadata =
         work.year ||
         (showPublishedDate && work.published_date) ||
@@ -5493,8 +5495,6 @@ function renderWorkMetaTab(work, mode = 'view') {
         return prksWorkPanelViewShellHtml(work, {
             stateSummaryHtml: prksWorkStateSummaryHtml(work),
             statusText,
-            statusClass,
-            statusIconHtml,
             showPublishedDate,
             originalUrlPdf,
             hasMetadata,
@@ -5513,12 +5513,12 @@ function renderWorkMetaTab(work, mode = 'view') {
                 <span class="meta-row">${escapeHtml(prksI18n.t('work.panel.status'))}</span>
                 <button type="button" class="prks-btn prks-btn--ghost prks-btn--sm work-status-shortcut" data-prks-action="work-details-mode" data-prks-action-arg="metadata" data-work-focus="status" title="${escapeHtml(prksI18n.t('work.panel.editStatus'))}">
                     <span class="prks-sr-only">${escapeHtml(prksI18n.t('work.panel.editStatus'))}</span>
-                    <span class="status-badge ${statusClass}">${statusIconHtml}${escapeHtml(statusText)}</span>
+                    ${prksStatusBadgeHtml(statusText)}
                 </button>
             </div>
             <div class="card-heading-row card-heading-row--wrap">
                 <span class="meta-row">${escapeHtml(prksI18n.t('work.panel.docType'))}</span>
-                ${typeof prksDocTypeBadgeHtml === 'function' ? prksDocTypeBadgeHtml(work.doc_type) : ''}
+                ${typeof prksDocTypeHtml === 'function' ? prksDocTypeHtml(work.doc_type) : ''}
             </div>
         </div>
         <details class="doc-meta-card work-details-metadata">

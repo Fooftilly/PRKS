@@ -200,10 +200,6 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
     "frontend-app/src/components/PrksResearchRow.vue": (
         ('v-html="iconHtml"', ICON),
     ),
-    "frontend-app/src/components/PrksWorkCard.vue": (
-        ('v-html="statusIconHtml"', ICON),
-        ('v-html="typeBadgeHtml"', ICON),
-    ),
     "frontend-app/src/features/arguments/ArgumentDetailRoute.vue": (
         ('v-html="mainTextHtml"', SANITIZED),
     ),
@@ -251,15 +247,8 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
         ('v-html="headerIcon"', ICON),
         ('v-html="openIcon"', ICON),
     ),
-    "frontend-app/src/features/types/TypeDetailRoute.vue": (
-        ('v-html="badgeHtml"', ICON),
-    ),
     "frontend-app/src/features/types/TypesIndexRoute.vue": (
-        ("el.innerHTML = row ? badgeMarkup(row) : ''", ICON),
         ('v-html="chevron"', ICON),
-    ),
-    "frontend-app/src/features/work/WorkMainSurface.vue": (
-        ('v-html="docTypeHtml"', ICON),
     ),
     "frontend-app/src/features/work/WorkMetadataEditor.vue": (
         ('v-html="statusIcon(label)"', ICON),
