@@ -1,0 +1,8 @@
+0.19.4
+source: https://github.com/KaTeX/KaTeX
+npm: katex@0.19.4
+asset: node_modules/katex/dist/katex.min.js
+css: node_modules/katex/dist/katex.min.css (WOFF2 fonts only)
+sha256-js: 62413c6678a2796f27d776f60e3d596d2421b6b511b26ae533415a1f39ef8a35
+sha256-css: 326efc183b9ef9f2d1925176f7e22f24cebefe16900677a6e59a4096bb5b992f
+license: MIT
