@@ -3,7 +3,7 @@ import { excerpt, passageName } from '../passages/model'
 import { canOpenPassagePage, openPassagePage } from '../passages/records'
 import PassageQuote from '../passages/PassageQuote.vue'
 import { t } from '../../i18n'
-import { computed, inject, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, inject, nextTick, onMounted, provide, ref, watch } from 'vue'
 import ProjectReferencesSection from '../projects/ProjectReferencesSection.vue'
 import PrksPageState from '../../components/PrksPageState.vue'
 import PrksButton from '../../components/PrksButton.vue'
@@ -11,6 +11,8 @@ import PrksChoiceGroup from '../../components/PrksChoiceGroup.vue'
 import PrksField from '../../components/PrksField.vue'
 import PrksResearchRow from '../../components/PrksResearchRow.vue'
 import PrksResearchSectionHead from '../../components/PrksResearchSectionHead.vue'
+import HighlightInsert from '../highlights/HighlightInsert.vue'
+import { highlightsRecordKey } from '../highlights/session'
 import ArgumentSectionJumps from './ArgumentSectionJumps.vue'
 import { jumpToSection } from '../../components/sectionJump'
 import { argumentDomScopeKey } from './dom-scope'
@@ -69,6 +71,7 @@ const { actionBusy, actionBlocked, withBusy } = useArgumentPendingAction()
 const availability = computed(() => props.projection.availability)
 const argument = computed(() => props.projection.argument)
 const ready = computed(() => availability.value === 'ready' && !!argument.value)
+provide(highlightsRecordKey, computed(() => (argument.value ? { type: 'argument' as const, id: argument.value.id } : null)))
 const kindLabel = computed(() => kindName(draft.value?.kind ?? argument.value?.kind ?? 'argument'))
 const mainTextHtml = computed(() => {
   const text = String(argument.value?.main_text || '')
@@ -470,6 +473,7 @@ watch(
         />
         <PrksField v-slot="{ labelledBy, describedBy }" :label="t('arguments.detail.mainText')" for-id="prks-arg-text">
           <textarea id="prks-arg-text" ref="mainText" v-model="draft.main_text" :disabled="actionBusy('save')" class="textarea-md" rows="6" :aria-labelledby="labelledBy" :aria-describedby="describedBy"></textarea>
+          <HighlightInsert :text="draft.main_text" :name="t('arguments.detail.mainText')" :disabled="actionBusy('save')" />
         </PrksField>
         <div class="argument-relations" ref="targetSection">
           <div class="argument-relations__head">

@@ -1,6 +1,7 @@
 import type { Highlight, HighlightList, HighlightWork } from '../../api/generated/openapi'
+import { t } from '../../i18n'
 import { textsMatch } from '../name-filter'
-import { citeLabel, plainMarkup, quoteMarkup } from '../passages/quote'
+import { citeLabel, linkMarkup, plainMarkup, quoteMarkup } from '../passages/quote'
 
 export type { Highlight, HighlightList, HighlightWork }
 
@@ -45,7 +46,14 @@ export function matching(rows: readonly Highlight[], query: string, meaning: str
     && (!query.trim() || textsMatch([row.text, row.comment], query)))
 }
 
-/** The annotations that a note links to. */
+/** The record whose text takes the highlights. */
+export interface HighlightsRecord {
+  type: 'work' | 'concept' | 'position' | 'argument' | 'project'
+  id: string
+  name?: string
+}
+
+/** The annotations that a text links to. */
 export function linkedHighlights(note: string): ReadonlySet<string> {
   return new Set(Array.from(note.matchAll(/\[\[pdf:([^\]|]+)/g), (match) => match[1]!.trim()))
 }
@@ -68,4 +76,18 @@ export function noteMarkup(row: Highlight, work: HighlightWork | undefined, with
   const quote = quoteMarkup(row.text, `pdf:${row.id}`, citation(row, work))
   const comment = withComment ? plainMarkup(row.comment) : ''
   return comment ? `${quote}\n\n${comment}` : quote
+}
+
+/** The same for a text without Markdown: the sentence in quotation marks, then its source. */
+export function plainTextMarkup(row: Highlight, work: HighlightWork | undefined, withComment: boolean): string {
+  const quote = t('highlights.panel.plainQuote', { text: row.text.trim() })
+  const comment = withComment ? row.comment.trim() : ''
+  return `${quote} (${linkMarkup(`pdf:${row.id}`, citation(row, work))})${comment ? `\n\n${comment}` : ''}`
+}
+
+/** Text around a new paragraph, so that it stands apart from its neighbours. */
+export function asParagraph(before: string, paragraph: string, after: string, openEnd: boolean): string {
+  const lead = before.trim() ? '\n'.repeat(Math.max(0, 2 - /\n*$/.exec(before)![0].length)) : ''
+  const tail = after.trim() || openEnd ? '\n'.repeat(Math.max(0, 2 - /^\n*/.exec(after)![0].length)) : ''
+  return lead + paragraph + tail
 }

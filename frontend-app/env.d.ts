@@ -570,6 +570,10 @@ interface PrksClassicGlobals {
     intent: 'current' | 'background' | 'tile',
   ) => Promise<void>
   prksWorkspaceNavigationIntent?: (event: MouseEvent) => 'current' | 'background' | 'tile' | 'ignore'
+  /** Opens the highlights for a text field of the page of this tab; `null` ends them. */
+  prksShowHighlightsForField?: (tabId: string | null) => void
+  prksJumpToPdfAnnotationFromNotes?: (id: string, pane: unknown, intent: 'current' | 'background' | 'tile') => Promise<void>
+  prksOpenPassageFromNotes?: (id: string, pane: unknown, intent: 'current' | 'background' | 'tile') => Promise<void>
   prksInsertNoteParagraphs?: (pane: unknown, text: string) => 'caret' | 'end' | ''
   prksOpenPassagePage?: (workId: string, assetId: string, pageIndex: number, source: PassageJumpSource) => void
   prksSetPdfPassageCorrection?: (tabId: string, generation: number, workId: string, assetId: string, passageId: string) => boolean
@@ -1135,6 +1139,8 @@ interface PrksVueGlobals {
   prksVuePresentWorkPrivateNotes?: (ctx: import('./src/features/work/private-note-session').WorkPrivateNoteOwner, workId: string) => boolean
   prksVueRefreshWorkPanelRead?: (patch: import('./src/features/work/panel-session').WorkPanelReadRefresh) => boolean
   prksVueSetWorkMetadataFieldError?: (field: string, message: string) => void
+  /** The drawer with the highlights for a text field closed. */
+  prksVueEndHighlightsField?: () => void
   prksVueSyncHighlightsPanel?: (owner: import('./src/features/highlights/session').HighlightsPane | null, visible: boolean, focusSearch?: boolean) => void
   prksVueSyncWorkPdfAnnotationDrawer?: (ctx: import('./src/features/work/pdf-annotation-drawer').AnnotationDrawerOwner) => boolean
   prksVueSyncWorkPdfAnnotationPopup?: (ctx: import('./src/features/work/pdf-annotation-popup').AnnotationPopupOwner) => boolean

@@ -16,6 +16,8 @@ import type { ProjectDestination } from '../../routing/route-model'
 import type { ProjectDetail, QuestionKind } from '../../api/projects'
 import ProjectMatchBar from './ProjectMatchBar.vue'
 import { projectEditing, projectEditingKey } from './editing'
+import { highlightsRecordKey } from '../highlights/session'
+import { LinkedText } from '../passages/linked-text'
 import type { ProjectIntents } from './intents'
 import { findInProject, projectFindKey } from './find'
 import ProjectFinder from './ProjectFinder.vue'
@@ -105,6 +107,9 @@ const addStatus = ref<EditStatus | null>(null)
 
 const editing = projectEditing(props.projectId, () => project.value as ProjectDetail, props.intents)
 provide(projectEditingKey, editing)
+provide(highlightsRecordKey, computed(() => (
+  project.value ? { type: 'project' as const, id: project.value.id, name: project.value.title } : null
+)))
 onBeforeUnmount(() => editing.close())
 // A save can finish while the editor is unmounted, so its `done` event never arrives.
 // Recovered text opens the editor from the drafts list.
@@ -376,15 +381,15 @@ watch(project, refreshIcons, { flush: 'post' })
           <dl v-else class="prks-project-overview">
             <dt>{{ t('projects.detail.purpose') }}</dt>
             <dd class="prks-project-text" data-prks-role="project-purpose">
-              {{ project.purpose || t('projects.detail.noPurpose') }}
+              <LinkedText :text="project.purpose || t('projects.detail.noPurpose')" />
             </dd>
             <template v-if="project.scope">
               <dt>{{ t('projects.detail.scope') }}</dt>
-              <dd class="prks-project-text" data-prks-role="project-scope">{{ project.scope }}</dd>
+              <dd class="prks-project-text" data-prks-role="project-scope"><LinkedText :text="project.scope" /></dd>
             </template>
             <template v-if="project.description">
               <dt>{{ t('projects.detail.description') }}</dt>
-              <dd class="prks-project-text" data-prks-role="project-description">{{ project.description }}</dd>
+              <dd class="prks-project-text" data-prks-role="project-description"><LinkedText :text="project.description" /></dd>
             </template>
           </dl>
         </section>

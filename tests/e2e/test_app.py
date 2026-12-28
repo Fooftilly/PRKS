@@ -11573,10 +11573,10 @@ class WorkspaceTabsTests(_BrowserE2E):
         page.evaluate("id => window.prksNavigate('#/concepts/' + id, { target: 'tile' })", arg=concept_id)
         page.wait_for_function("() => window.prksWorkspaceSnapshot().mode === 'tiled'")
         page.locator(".prks-tile--secondary #prks-concept-edit-def").click()
-        page.locator("#prks-modal-confirm .prks-modal-prompt__input").fill("OWNER-SAFE-DEFINITION")
+        page.locator(".prks-tile--secondary [data-prks-role='research-text-form'] textarea").fill("OWNER-SAFE-DEFINITION")
         page.route("**/api/concepts/**", hold_concept_base)
         try:
-            page.locator("#prks-modal-confirm-ok").click()
+            page.locator("[data-prks-role='research-text-save']").click()
             deadline = time.time() + 8
             while time.time() < deadline and not held:
                 page.wait_for_timeout(50)

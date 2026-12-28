@@ -25,7 +25,8 @@
         if (typeof EasyMDE === 'function' && typeof root.prksSanitizeMarkdownPreviewHtml === 'function') {
             try {
                 // An EasyMDE instance would mount a visible editor beside <body>.
-                const html = EasyMDE.prototype.markdown.call({ options: {} }, raw);
+                const text = typeof root.prksLinkPdfPlaces === 'function' ? root.prksLinkPdfPlaces(raw) : raw;
+                const html = EasyMDE.prototype.markdown.call({ options: {} }, text);
                 if (typeof html === 'string') return root.prksSanitizeMarkdownPreviewHtml(html);
             } catch (_e) {}
         }

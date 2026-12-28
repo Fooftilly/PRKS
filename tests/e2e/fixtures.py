@@ -230,6 +230,9 @@ def seed_marked_library(storage_root: str) -> dict:
 
     from backend.domain.annotations import annotation_commands
     from backend.domain.organization import folder_commands
+    from backend.domain.projects import commands as project_commands
+    from backend.domain.research import argument_commands, concept_commands
+    from tests.request_keys import test_key
 
     ids = seed_library(storage_root)
     db = open_library(StorageConfig.for_testing(storage_root))
@@ -248,6 +251,11 @@ def seed_marked_library(storage_root: str) -> dict:
     ids["folder"] = folder_commands.create(db.database, current_context(), "Marked files", "", None)
     for work in (ids["work_a"], ids["work_b"]):
         folder_commands.file_work(db.database, current_context(), ids["folder"], work)
+    ids["argument"] = argument_commands.create(
+        db.database, current_context(), name="Pages speak", kind="argument", main_text="A first thought.")["id"]
+    ids["concept"] = concept_commands.create(db.database, current_context(), "Page", "Synthetic definition.")["id"]
+    ids["project"] = project_commands.create(
+        db.database, current_context(), {"title": "Synthetic project", "purpose": "Read pages"}, test_key("POST /api/projects"))["id"]
     return ids
 
 

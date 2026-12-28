@@ -8,6 +8,7 @@
     "noMatch": "No Positions match “{{query}}”."
   },
   "detail": {
+    "discardDescription": "Your changes to the description of “{{name}}” will be discarded.",
     "unavailable": "Position not available offline",
     "notFound": "Position not found.",
     "description": "Description",

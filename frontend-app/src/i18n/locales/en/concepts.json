@@ -19,6 +19,7 @@
     "mentions_other": "{{count}} note mentions"
   },
   "detail": {
+    "discardDefinition": "Your changes to the definition of “{{name}}” will be discarded.",
     "unavailable": "Concept not available offline",
     "notFound": "Concept not found.",
     "definition": "Definition",
@@ -61,7 +62,7 @@
     "couldNotDelete": "Could not delete Concept.",
     "cannotDelete": "Cannot delete Concept",
     "couldNotEditDefinition": "Could not edit the definition",
-    "markdown": "Markdown",
+    "markdown": "Markdown is supported.",
     "couldNotSaveDefinition": "Could not save the definition",
     "couldNotEditAliases": "Could not edit these aliases",
     "aliasHint": "One alias per line",

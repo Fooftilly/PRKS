@@ -11,19 +11,25 @@ import { effectiveProjectReferences, projectOperations, readProjectReferences, w
 import { highlightMeanings } from '../work/highlight-meanings'
 import type { ProjectReference } from '../../api/projects'
 import HighlightCard from './HighlightCard.vue'
-import { linkedHighlights, noteMarkup, scopeKey, type Highlight, type HighlightScope } from './model'
+import {
+  linkedHighlights, noteMarkup, plainTextMarkup, scopeKey, type Highlight, type HighlightScope, type HighlightsRecord,
+} from './model'
 import type { HighlightQuery } from './records'
 import { useHighlights } from './use-highlights'
 
-/** The file whose note takes the highlights. One panel serves the page for as long as it shows that file. */
+/** One panel serves the page: for the note of a file, or for one text field of another record. */
 const props = defineProps<{
-  workId: string
+  record: HighlightsRecord
   folderId: string
   visible: boolean
   note: string
-  /** Puts Markdown into the note. False when the note cannot change now. */
-  insert: (markup: string) => boolean
+  /** The name of the text field; empty for a note. */
+  field: string
+  plain: boolean
+  /** Puts the text at the cursor. Answers why it could not, else nothing. */
+  insert: (markup: string) => string
   open: (row: Highlight, event: MouseEvent) => void
+  close: () => void
 }>()
 
 const domId = newDomId()
@@ -31,20 +37,24 @@ const active = computed(() => props.visible)
 const words = ref('')
 const meaning = ref('')
 
-/* Each file starts at its project, else at its folder. A choice stays while the page is open. */
+/* Each record starts at its project, else at its folder. A choice stays while the page is open. */
+const workId = computed(() => (props.record.type === 'work' ? props.record.id : ''))
+const recordKey = computed(() => `${props.record.type}:${props.record.id}`)
 const references = shallowRef<readonly ProjectReference[] | null>(null)
 const chosen = reactive(new Map<string, string>())
 watchProjects()
 const waiting = projectOperations()
 const projects = computed(() => {
   const named = new Map<string, string>()
-  for (const row of effectiveProjectReferences(references.value ?? [], 'work', props.workId, waiting.value)) {
+  const { type, id, name = '' } = props.record
+  if (type === 'project') return named.set(id, name)
+  for (const row of effectiveProjectReferences(references.value ?? [], type, id, waiting.value)) {
     named.set(row.project_id, row.project_title)
   }
   return named
 })
 const scopes = computed<{ scope: HighlightScope; name: string }[]>(() => [
-  { scope: { kind: 'work', id: props.workId }, name: t('highlights.panel.scopeFile') },
+  ...(workId.value ? [{ scope: { kind: 'work' as const, id: workId.value }, name: t('highlights.panel.scopeFile') }] : []),
   ...Array.from(projects.value, ([id, name]) => ({
     scope: { kind: 'project' as const, id },
     name: t('highlights.panel.scopeProject', { name }),
@@ -53,23 +63,24 @@ const scopes = computed<{ scope: HighlightScope; name: string }[]>(() => [
   { scope: { kind: 'library' }, name: t('highlights.panel.scopeLibrary') },
 ])
 const scope = computed(() => {
-  const picked = scopes.value.find(({ scope }) => scopeKey(scope) === chosen.get(props.workId))
+  const picked = scopes.value.find(({ scope }) => scopeKey(scope) === chosen.get(recordKey.value))
   const start = scopes.value.find(({ scope }) => scope.kind === 'project')
     ?? scopes.value.find(({ scope }) => scope.kind === 'folder') ?? scopes.value[0]!
   return (picked ?? start).scope
 })
 const scopeChoice = computed({
   get: () => scopeKey(scope.value),
-  set: (key: string) => { chosen.set(props.workId, key) },
+  set: (key: string) => { chosen.set(recordKey.value, key) },
 })
 
 async function readReferences(): Promise<void> {
-  const workId = props.workId
-  const rows = await readProjectReferences('work', workId).catch(() => [])
-  if (workId === props.workId) references.value = rows
+  const key = recordKey.value
+  const { type, id } = props.record
+  const rows = type === 'project' ? [] : await readProjectReferences(type, id).catch(() => [])
+  if (key === recordKey.value) references.value = rows
 }
-watch(() => [props.workId, props.visible] as const, ([workId, visible], before) => {
-  if (workId !== before?.[0]) references.value = null
+watch(() => [recordKey.value, props.visible] as const, ([key, visible], before) => {
+  if (key !== before?.[0]) references.value = null
   if (visible) void readReferences()
 }, { immediate: true })
 
@@ -93,7 +104,7 @@ useConnected(() => {
 
 const used = computed(() => linkedHighlights(props.note))
 const searched = computed(() => !!words.value.trim() || !!meaning.value)
-const onItsWay = computed(() => (searched.value ? 0 : (unsent.value.created.get(props.workId) ?? 0)))
+const onItsWay = computed(() => (searched.value ? 0 : (unsent.value.created.get(workId.value) ?? 0)))
 const summary = computed(() => {
   if (phase.value !== 'ready') return ''
   return count.value ? t('highlights.panel.count', { count: count.value }) : ''
@@ -142,10 +153,12 @@ async function onMore(): Promise<void> {
   if (rows.value.length > next) goTo(next)
 }
 
-const refused = ref('')
+const refused = ref({ key: '', reason: '' })
 function onInsert(row: Highlight, withComment: boolean): void {
-  refused.value = props.insert(noteMarkup(row, works.value.get(row.work_id), withComment)) ? '' : keyOf(row)
+  const markup = props.plain ? plainTextMarkup : noteMarkup
+  refused.value = { key: keyOf(row), reason: props.insert(markup(row, works.value.get(row.work_id), withComment)) }
 }
+watch(() => [recordKey.value, props.field], () => { refused.value = { key: '', reason: '' } })
 function keyOf(row: Highlight): string {
   return `${row.work_id}\n${row.id}`
 }
@@ -155,6 +168,10 @@ defineExpose({ focusSearch: () => searchField()?.focus() })
 
 <template>
   <section ref="root" class="highlights-panel" :aria-label="t('highlights.panel.title')">
+    <div v-if="field" class="highlights-panel__head">
+      <h2>{{ t('highlights.panel.forField', { field }) }}</h2>
+      <PrksButton icon="x" variant="ghost" :compact-label="t('highlights.panel.close')" data-prks-role="highlights-close" @click="close" />
+    </div>
     <div class="highlights-panel__find">
       <PrksNameFilter
         v-model="words"
@@ -198,7 +215,8 @@ defineExpose({ focusSearch: () => searchField()?.focus() })
           :work="works.get(row.work_id)"
           :used="used.has(row.id)"
           :current="index === at"
-          :failure="refused === keyOf(row) ? t('highlights.panel.notReady') : ''"
+          :used-label="t(field ? 'highlights.panel.usedInText' : 'highlights.panel.used')"
+          :failure="refused.key === keyOf(row) ? refused.reason : ''"
           @focusin="at = index"
           @open="open(row, $event)"
           @insert="onInsert(row, $event)"
@@ -220,6 +238,18 @@ defineExpose({ focusSearch: () => searchField()?.focus() })
   flex-direction: column;
   gap: var(--space-sm);
 }
+.highlights-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  min-height: var(--control-height-lg);
+  padding: var(--space-xs) var(--space-xs) 0 var(--space-md);
+}
+.highlights-panel__head h2 { margin: 0; font-size: var(--text-md); overflow-wrap: anywhere; }
+/* A drawer has its own close button in this corner. */
+:global(.prks-right-panel-open .highlights-panel__head .prks-btn) { visibility: hidden; }
+.highlights-panel__head + .highlights-panel__find { padding-top: var(--space-xs); }
 .highlights-panel__find {
   position: sticky;
   z-index: 1;
