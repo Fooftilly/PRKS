@@ -133,6 +133,10 @@ describe('the level of a list item or a quote', () => {
     expect(moved('  - a\n  - b\n  - c', -1, 1)).toBeNull()
   })
 
+  it('finds a code sample after a mark and a tab', () => {
+    expect(moved('- a\n-\t~~~\n    - literal\n    ~~~', -1, 2)).toBeNull()
+  })
+
   it('takes a line across the text for no item', () => {
     expect(moved('- a\n- - -', 1, 1)).toBeNull()
   })

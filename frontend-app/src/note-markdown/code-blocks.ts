@@ -5,7 +5,7 @@ export function columns(space: string, from = 0): number {
   return at - from
 }
 
-const MARK = /^(?:[-*+]|\d{1,9}[.)])(?= |$)/
+const MARK = /^(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$)/
 const FENCE = /^(`{3,}(?!`))[^`]*$|^(~{3,})/
 const HEADING = /^#{1,6}(?:\s|$)/
 /** A line of its own across the text, which looks like items in items. */
@@ -135,13 +135,13 @@ export function codeLines(lineAt: (line: number) => string | undefined, last: nu
 
 /** Whether the text can only go on with a paragraph above it, wherever it starts. */
 export function goesOn(text: string): boolean {
-  return !!text && !/^(?:>|<[a-z!/?])/i.test(text) && !HEADING.test(text) && !FENCE.test(text) && !isRule(text) && !MARK.test(text.replaceAll('\t', ' '))
+  return !!text && !/^(?:>|<[a-z!/?])/i.test(text) && !HEADING.test(text) && !FENCE.test(text) && !isRule(text) && !MARK.test(text)
 }
 
 /** Whether the text of an item starts a paragraph, also in an item in the item. */
 export function startsParagraph(text: string): boolean {
   let rest = text
-  for (let mark; !isRule(rest) && (mark = MARK.exec(rest.replaceAll('\t', ' '))); ) {
+  for (let mark; !isRule(rest) && (mark = MARK.exec(rest)); ) {
     const after = rest.slice(mark[0].length)
     if (columns(/^[ \t]*/.exec(after)![0]) > 4) return false
     rest = after.trimStart()
