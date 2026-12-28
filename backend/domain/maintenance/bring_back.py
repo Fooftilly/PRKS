@@ -104,7 +104,7 @@ _KNOWN_MANIFESTATION: LiteralString = """
 """
 _KNOWN_PASSAGE: LiteralString = """
 (SELECT q.id FROM prks.passages q
- WHERE q.library_id = t.library_id AND q.id = t.passage_id AND q.work_id = w.other)
+ WHERE q.library_id = %(library_id)s AND q.library_id = t.library_id AND q.id = t.passage_id AND q.work_id = w.other)
 """
 
 

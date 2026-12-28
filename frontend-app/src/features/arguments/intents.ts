@@ -361,7 +361,7 @@ export function browserArgumentIntents(
           work_title: picked.label,
           pages: passage ? sourcePages(passage) : '',
           passage_id: passage?.id ?? '',
-          quote: passage ? passage.title || passage.quote : '',
+          quote: passage ? passage.quote || passage.title : '',
         })
       })
     },

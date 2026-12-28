@@ -621,8 +621,11 @@ def _clean_versioned(raw_sources: list[Any], held: Held) -> list[Citation]:
                 raise _refuse(_VERSION_MISMATCH)
         pages = research_rules.canonical_pages(raw.get("pages"))
         passage_id = _clean_passage(raw, work_id, held, quoted)
-        if passage_id is not None and pin is not None and pin != held.passages[passage_id][1]:
-            raise _refuse(_VERSION_MISMATCH)
+        if passage_id is not None:
+            quoted_version = held.passages[passage_id][1]
+            if pin is not None and pin != quoted_version:
+                raise _refuse(_VERSION_MISMATCH)
+            pin = quoted_version
         citation = Citation(work_id, pin, pages, passage_id)
         if citation in seen:
             raise ResearchError("invalid_sources", "Duplicate citation.")
