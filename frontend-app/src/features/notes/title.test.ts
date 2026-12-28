@@ -104,3 +104,18 @@ it('keeps the typed title and says why when this device cannot hold it', async (
   await vi.advanceTimersByTimeAsync(600)
   expect(title.error.value).toBe('')
 })
+
+it('starts from the title in the field, not from a rename that it does not show', async () => {
+  const title = field()
+  title.type('Winds')
+  await vi.advanceTimersByTimeAsync(600)
+  title.note.value = { ...title.note.value, title: 'Renamed elsewhere', title_revision: 9 }
+  expect(title.shown.value).toBe('Winds')
+  title.type('Winds!')
+  await vi.advanceTimersByTimeAsync(600)
+  expect(save.mock.lastCall).toEqual([title.id, 'Winds!', { value: 'Tides', revision: 4 }])
+  title.finish()
+  title.type('Rain')
+  title.finish()
+  expect(save.mock.lastCall).toEqual([title.id, 'Rain', { value: 'Renamed elsewhere', revision: 9 }])
+})
