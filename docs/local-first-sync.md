@@ -2687,7 +2687,7 @@ only FIELD.
 
 ### Each editor pins the base it opens on
 
-The Definition editor, the alias editor and the Rename prompt each open a
+The Definition editor on the page, the alias prompt and the Rename prompt each open a
 session that pins its base: `prksBeginConceptDefinitionEdit` for the
 definition, and `prksBeginConceptAliasesEdit` for the identity, which both the
 alias editor and Rename use. The session holds what the editor shows (the

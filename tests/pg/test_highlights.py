@@ -170,6 +170,37 @@ class MarkedTextTests(HighlightTestCase):
         self.run_marks(lambda registry: rebuild.attach(registry, self.objects))
         self.assertEqual(self.texts(work_id)[item["id"]], ("page 3", "read"))
 
+    def test_of_two_readers_the_one_that_found_the_text_wins(self) -> None:
+        work_id, asset_id = self.book()
+
+        def failing(path: str, marks: Sequence[Mark]) -> list[Optional[str]]:
+            raise PDFTextExtractionError("extraction_timeout")
+
+        def other_reader(reader: marked_text.Reader) -> Callable[[], None]:
+            registry = HandlerRegistry()
+            marked_text.attach(registry, self.objects).reader = reader
+
+            def run() -> None:
+                self.command(lambda scope: queue.enqueue_library_job(scope, marked_text.KIND, {"asset_id": asset_id}))
+                job = queue.claim(self.db, "other-worker", lease=LEASE)
+                assert job is not None
+                self.assertEqual(run_job(self.db, job, registry=registry, lease=LEASE), Outcome.SUCCEEDED)
+            return run
+
+        def slow_failure(path: str, marks: Sequence[Mark]) -> list[Optional[str]]:
+            other_reader(marked_text.read_marks)()
+            return failing(path, marks)
+
+        for first, second in ((slow_failure, None), (None, failing)):
+            with self.subTest(late="failure" if first else "text"):
+                item = mark()
+                self.save(work_id, item)
+                self.sql("DELETE FROM prks.jobs")
+                if second is not None:
+                    self.before_answer = other_reader(second)
+                other_reader(first or self.reader)()
+                self.assertEqual(self.texts(work_id), {item["id"]: ("page 3", "read")})
+
     def test_a_page_that_cannot_be_read_does_not_cost_the_others(self) -> None:
         work_id, _asset = self.book()
         bad, good = mark(3), mark(4)

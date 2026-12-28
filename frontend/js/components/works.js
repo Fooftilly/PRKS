@@ -984,7 +984,7 @@ function prksEscapeAttr(s) {
 /** Default preview label when [[pdf:id]] has no |label — uses annotation cache if available. */
 function prksDefaultLabelForPdfAnnId(annId) {
     const rows = typeof window.prksGetPdfAnnotationHintList === 'function' ? window.prksGetPdfAnnotationHintList() : [];
-    const sid = String(annId);
+    const sid = String(annId).replace(/@W-[\w-]+$/, '');
     for (const r of rows) {
         if (r.id === sid) return r.displayText;
     }

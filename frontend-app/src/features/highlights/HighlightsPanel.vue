@@ -12,7 +12,7 @@ import { highlightMeanings } from '../work/highlight-meanings'
 import type { ProjectReference } from '../../api/projects'
 import HighlightCard from './HighlightCard.vue'
 import {
-  linkedHighlights, noteMarkup, plainTextMarkup, scopeKey, type Highlight, type HighlightScope, type HighlightsRecord,
+  isLinked, linkedHighlights, noteMarkup, plainTextMarkup, scopeKey, type Highlight, type HighlightScope, type HighlightsRecord,
 } from './model'
 import type { HighlightQuery } from './records'
 import { useHighlights } from './use-highlights'
@@ -213,7 +213,7 @@ defineExpose({ focusSearch: () => searchField()?.focus() })
           ref="list"
           :row="row"
           :work="works.get(row.work_id)"
-          :used="used.has(row.id)"
+          :used="isLinked(used, row)"
           :current="index === at"
           :used-label="t(field ? 'highlights.panel.usedInText' : 'highlights.panel.used')"
           :failure="refused.key === keyOf(row) ? refused.reason : ''"

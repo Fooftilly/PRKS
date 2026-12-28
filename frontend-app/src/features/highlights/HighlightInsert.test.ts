@@ -61,7 +61,7 @@ it('puts the quote at the end of an untouched text and says so until the text ch
   await show()
   press('highlight-insert')
   await flushPromises()
-  expect(text.value).toBe('Before\n\n> Marked \\[here\\]\n>\n> ([[pdf:a|p. ix]])\n\n')
+  expect(text.value).toBe('Before\n\n> Marked \\[here\\]\n>\n> ([[pdf:a@W-2|p. ix]])\n\n')
   expect(page.find('[data-prks-role="highlight-at-end"]').exists()).toBe(true)
   expect(document.querySelector('#panel-highlights [data-used]')).not.toBeNull()
   text.value = 'Before'
@@ -78,7 +78,7 @@ it('writes a plain text at the cursor without Markdown', async () => {
   await show()
   press('highlight-insert-comment')
   await flushPromises()
-  expect(text.value).toBe('One\n\n“Marked [here]” ([[pdf:a|p. ix]])\n\nMine\n\n two')
+  expect(text.value).toBe('One\n\n“Marked [here]” ([[pdf:a@W-2|p. ix]])\n\nMine\n\n two')
   expect(page.find('[data-prks-role="highlight-at-end"]').exists()).toBe(false)
 })
 

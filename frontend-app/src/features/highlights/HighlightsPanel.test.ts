@@ -115,6 +115,39 @@ describe('HighlightsPanel', () => {
     expect(wrapper.text()).toContain('searched only the highlights stored on this device')
   })
 
+  it('searches what this device still sends', async () => {
+    lists['folder:F-1'] = answer([row('a', { meaning: 'claim' }), row('b', { meaning: 'claim' })])
+    request.mockRejectedValue(new TypeError('Failed to fetch'))
+    window.prksHighlightFields = () => ({ id: 'a', comment: 'fresh', color: '', meaning: 'evidence', place: '' })
+    queue = [{ operation: 'SET_PDF_ANNOTATION', entity_id: 'W-2', status: 'pending', payload: { annotation_id: 'a' } }]
+    const wrapper = panel()
+    await flushPromises()
+    const meaning = wrapper.find('[data-prks-role="highlights-meaning"]')
+    const found = async (id: string) => {
+      await meaning.setValue(id)
+      await flushPromises()
+      return [wrapper.findAll('.highlight-card').map((each) => each.attributes('data-highlight-id')), wrapper.find('[role="status"]').text()]
+    }
+    expect(await found('claim')).toEqual([['b'], '1 highlight'])
+    expect(await found('evidence')).toEqual([['a'], '1 highlight'])
+    await meaning.setValue('')
+    await wrapper.find('input').setValue('fresh')
+    await vi.advanceTimersByTimeAsync(300)
+    expect(wrapper.findAll('.highlight-card')).toHaveLength(1)
+  })
+
+  it('reads again when page labels change', async () => {
+    let changed: (workId: string) => void = () => undefined
+    window.prksWatchPassageSources = (listener) => { changed = listener; return () => undefined }
+    const wrapper = panel()
+    await flushPromises()
+    lists['folder:F-1'] = answer([row('a', { page_label: 'xii' })])
+    changed('W-2')
+    await vi.advanceTimersByTimeAsync(300)
+    expect(wrapper.text()).toContain('xii')
+    delete window.prksWatchPassageSources
+  })
+
   it('waits for the text of a new highlight', async () => {
     lists['folder:F-1'] = answer([row('a', { text: '', text_state: 'unread' })])
     const wrapper = panel()

@@ -53,9 +53,19 @@ export interface HighlightsRecord {
   name?: string
 }
 
+/** The name of a highlight in a link. Two files can hold one annotation id, so the file is in it. */
+export function linkTarget(row: Highlight): string {
+  return `${row.id}@${row.work_id}`
+}
+
 /** The annotations that a text links to. */
 export function linkedHighlights(note: string): ReadonlySet<string> {
   return new Set(Array.from(note.matchAll(/\[\[pdf:([^\]|]+)/g), (match) => match[1]!.trim()))
+}
+
+/** An older link names no file: then each file that holds the id counts. */
+export function isLinked(links: ReadonlySet<string>, row: Highlight): boolean {
+  return links.has(linkTarget(row)) || links.has(row.id)
 }
 
 export function canInsert(row: Highlight): boolean {
@@ -73,7 +83,7 @@ export function citation(row: Highlight, work: HighlightWork | undefined): strin
 
 /** The quote as a note takes it. The comment is the reader's own text, so it stands under the quote. */
 export function noteMarkup(row: Highlight, work: HighlightWork | undefined, withComment: boolean): string {
-  const quote = quoteMarkup(row.text, `pdf:${row.id}`, citation(row, work))
+  const quote = quoteMarkup(row.text, `pdf:${linkTarget(row)}`, citation(row, work))
   const comment = withComment ? plainMarkup(row.comment) : ''
   return comment ? `${quote}\n\n${comment}` : quote
 }
@@ -82,7 +92,7 @@ export function noteMarkup(row: Highlight, work: HighlightWork | undefined, with
 export function plainTextMarkup(row: Highlight, work: HighlightWork | undefined, withComment: boolean): string {
   const quote = t('highlights.panel.plainQuote', { text: row.text.trim() })
   const comment = withComment ? row.comment.trim() : ''
-  return `${quote} (${linkMarkup(`pdf:${row.id}`, citation(row, work))})${comment ? `\n\n${comment}` : ''}`
+  return `${quote} (${linkMarkup(`pdf:${linkTarget(row)}`, citation(row, work))})${comment ? `\n\n${comment}` : ''}`
 }
 
 /** Text around a new paragraph, so that it stands apart from its neighbours. */

@@ -43,7 +43,7 @@ it('puts the quote into the note of the pane and tells when it went to the end',
   syncHighlightsPanel(pane, true)
   await flushPromises()
   insert().click()
-  expect(window.prksInsertNoteParagraphs).toHaveBeenCalledWith(pane, '> Marked\n>\n> ([[pdf:a|p. 5]])')
+  expect(window.prksInsertNoteParagraphs).toHaveBeenCalledWith(pane, '> Marked\n>\n> ([[pdf:a@W-2|p. 5]])')
   expect(window.prksToggleRightPanelOverlay).toHaveBeenCalledWith(false)
   expect(atEnd).not.toHaveBeenCalled()
   window.prksInsertNoteParagraphs = () => 'end'

@@ -176,6 +176,7 @@
             mark('work-passages', String(workId));
             if (assetId) mark('asset-pages', String(assetId));
         }
+        if (typeof root.prksOfflineMarkHighlightsChanged === 'function') root.prksOfflineMarkHighlightsChanged();
         Array.from(sourceWatchers).forEach(listener => {
             try { listener(String(workId)); } catch (_e) {}
         });
