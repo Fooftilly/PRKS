@@ -3735,6 +3735,13 @@ export interface MessageParams {
   'work.browse.cards': never
   'work.browse.layout': never
   'work.browse.list': never
+  'work.comments.list': never
+  'work.comments.marked': { text: string | number }
+  'work.comments.none': never
+  'work.comments.onPage': { count: number }
+  'work.comments.title': never
+  'work.comments.toNotes': never
+  'work.comments.write': never
   'work.delete.confirm': never
   'work.delete.drafts': never
   'work.delete.failed': never

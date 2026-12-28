@@ -32,6 +32,8 @@ const props = defineProps<{
   tabId: string
   anchor: () => HTMLElement | null
   boundary: () => HTMLElement | null
+  /** The place of the box among the comments beside the pages; null keeps it over the page. */
+  dock?: () => HTMLElement | null
   onDraft?: (text: string) => void
   onSave: (text: string, ticket: { generation: number; annId: string; epoch: number }) => void
   onClose: (ticket: { generation: number; annId: string; epoch: number }) => void
@@ -54,6 +56,7 @@ watch([() => props.state.highlight, meaning], () => {
 const draft = ref('')
 const previous = ref<PopupDraftIdentity | null>(null)
 const floatingRef = ref<HTMLElement | null>(null)
+const docked = computed(() => props.state.open ? props.dock?.() ?? null : null)
 const textRef = ref<HTMLTextAreaElement | null>(null)
 let stopPosition = (): void => {}
 let anchorObserver: MutationObserver | null = null
@@ -94,8 +97,8 @@ function quote() {
 }
 
 function viewerHost(): HTMLElement | null {
-  const pane = floatingRef.value?.closest('.work-pdf-pane')
-  const viewer = pane?.querySelector('[data-prks-role="pdf-viewer"]')
+  const work = floatingRef.value?.closest('.work-workspace, .work-pdf-pane')
+  const viewer = work?.querySelector('[data-prks-role="pdf-viewer"]')
   return viewer instanceof HTMLElement ? viewer : null
 }
 
@@ -142,7 +145,7 @@ watch(
     if (wasOpen && !next.open) restoreOpener()
     if (identityChanged && next.open) {
       void nextTick(() => {
-        textRef.value?.focus()
+        textRef.value?.focus({ preventScroll: !!docked.value })
       })
     }
   },
@@ -183,9 +186,10 @@ function bindAnchor(reference: Element) {
  * replaces it. The watch ends when the popup closes or this surface unmounts.
  */
 function syncAnchor() {
-  if (!props.state.open || !floatingRef.value) {
+  if (!props.state.open || !floatingRef.value || docked.value) {
     releasePosition()
     disconnectAnchorWatch()
+    if (docked.value) floatingRef.value?.removeAttribute('style')
     return
   }
   const reference = props.anchor()
@@ -208,13 +212,22 @@ function syncAnchor() {
 }
 
 watch(
-  () => [props.state.open, props.state.annId, props.state.epoch, floatingRef.value] as const,
+  () => [props.state.open, props.state.annId, props.state.epoch, floatingRef.value, docked.value] as const,
   () => {
     boundAnchor = null
     syncAnchor()
   },
   { flush: 'post' },
 )
+
+// A move in the document takes the focus from the text.
+let writing = false
+watch(docked, () => {
+  writing = !!floatingRef.value?.contains(document.activeElement)
+}, { flush: 'pre' })
+watch(docked, () => {
+  if (writing && !floatingRef.value?.contains(document.activeElement)) textRef.value?.focus({ preventScroll: true })
+}, { flush: 'post' })
 
 watch(
   () => props.state.open,
@@ -234,10 +247,12 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <Teleport :to="docked" :disabled="!docked">
   <div
     v-if="state.open"
     ref="floatingRef"
     class="pdf-annotation-popup"
+    :class="{ 'pdf-annotation-popup--docked': docked }"
     role="dialog"
     :aria-label="t('work.annotations.popup')"
     data-prks-role="pdf-annotation-popup"
@@ -301,9 +316,16 @@ onBeforeUnmount(() => {
       >{{ t('work.annotations.saveComment') }}</PrksButton>
     </div>
   </div>
+  </Teleport>
 </template>
 
 <style scoped>
+.pdf-annotation-popup.pdf-annotation-popup--docked {
+  position: static;
+  width: auto;
+  max-height: var(--comment-margin-height, none);
+}
+.pdf-annotation-popup--docked .pdf-annotation-popup__header { flex-wrap: nowrap; }
 .pdf-annotation-popup__meanings {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));

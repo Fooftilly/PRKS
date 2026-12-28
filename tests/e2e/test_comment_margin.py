@@ -1,0 +1,247 @@
+"""The comments of a PDF beside its pages (#2324)."""
+from __future__ import annotations
+
+import os
+import unittest
+
+from tests.e2e import test_app as app
+from tests.e2e import test_offline as offline
+from tests.e2e.fixtures import WORK_A_TITLE, seed_library
+from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
+from tests.e2e.pdf_readiness import _wait_pdf_viewer
+
+
+def load_tests(loader, standard_tests, pattern):
+    if os.environ.get("PRKS_E2E") != "1":
+        return unittest.TestSuite()
+    return standard_tests
+
+
+_PW = None
+_BROWSER = None
+
+
+def setUpModule():
+    global _PW, _BROWSER
+    _PW, _BROWSER = require_chromium()
+
+
+def tearDownModule():
+    global _PW, _BROWSER
+    try:
+        if _BROWSER is not None:
+            _BROWSER.close()
+    finally:
+        if _PW is not None:
+            _PW.stop()
+        _PW = None
+        _BROWSER = None
+
+
+# Where each comment stands, and where its highlight stands, from the top of the window.
+_PLACES = """() => {
+    const area = document.querySelector('.prks-pdf-viewport').getBoundingClientRect();
+    const viewer = prksGetFocusedTabContext().getResource('pdf').viewer;
+    const lines = {};
+    const stop = viewer.onCommentPlaces(({ places }) => {
+        for (const place of places) lines[place.annotation.comment] = area.top + place.top;
+    });
+    stop();
+    return [...document.querySelectorAll('.work-comments__list > li')].map((card) => {
+        const text = (card.querySelector('.work-comment__text') || {}).textContent || '';
+        const box = card.getBoundingClientRect();
+        return { text, top: box.top, bottom: box.bottom, line: lines[text] };
+    });
+}"""
+
+# The largest distance between a comment and its page while the pages move for 30 frames.
+_DRIFT = """(step) => new Promise((resolve) => {
+    const viewer = prksGetFocusedTabContext().getResource('pdf').viewer;
+    const apart = () => document.querySelector('.work-comments__list > li').getBoundingClientRect().top
+        - document.querySelector('.prks-pdf-page').getBoundingClientRect().top;
+    const start = apart();
+    let most = 0;
+    let frames = 0;
+    const next = () => {
+        most = Math.max(most, Math.abs(apart() - start));
+        if (++frames > 30) return resolve(most);
+        viewer.scrollBy(0, step);
+        // After the frame is painted: a save line above the comments moves them, and they follow before the paint.
+        requestAnimationFrame(() => setTimeout(next));
+    };
+    next();
+})"""
+
+
+class CommentMarginTests(unittest.TestCase):
+    def setUp(self):
+        self.server = AppServer(seed_fn=seed_library)
+        self.addCleanup(self.server.stop_later)
+        self.server.start()
+        self.work_id = self.server.ids["work_a"]
+        self.page, self.context, self.collector = open_app_page(
+            _BROWSER, self.server.origin, service_workers="allow")
+        self.addCleanup(self.context.close)
+        offline._wait_sw_active(self.page)
+        self.page.set_viewport_size({"width": 1440, "height": 900})
+        app._open_work_from_home(self.page, WORK_A_TITLE)
+        self._ready()
+
+    def _ready(self):
+        _wait_pdf_viewer(self.page)
+        app._wait_pdf_annotation_durable(self.page)
+
+    def _select(self, word):
+        page = self.page
+        band = app._pdf_text_band_fractions(word, word)
+        geo = app._pdf_selection_geometry(page, {**band, "fx0": band["fx0"] + 0.002, "fx1": band["fx1"] - 0.045})
+        page.mouse.move(geo["ex"], geo["ey"])
+        page.mouse.down()
+        page.mouse.move(geo["sx"], geo["sy"], steps=12)
+        page.mouse.up()
+        page.locator(".prks-pdf-selection-popup").wait_for(state="visible")
+
+    def _mark(self, word, digit):
+        self._select(word)
+        self.page.keyboard.press(digit)
+
+    def _box(self):
+        return self.page.locator('.work-comments [data-prks-role="pdf-annotation-popup"]')
+
+    def _write(self, text):
+        """Writes into the comment box that has the focus, then closes it."""
+        page = self.page
+        page.wait_for_function(
+            "() => document.activeElement?.matches('.work-comments [data-prks-role=\"pdf-annotation-popup-text\"]')")
+        page.keyboard.press("Control+a")
+        page.keyboard.type(text)
+        page.keyboard.press("Control+Enter")
+        page.wait_for_function(
+            "(text) => prksGetFocusedTabContext().getResource('pdf').viewer.getAnnotations().some((a) => a.comment === text)",
+            arg=text)
+        app._wait_pdf_annotation_durable(page)
+        page.keyboard.press("Escape")
+        self._box().wait_for(state="detached")
+
+    def _comments(self):
+        self.page.get_by_role("button", name="Comments", exact=True).click()
+
+    def _cards(self, *texts):
+        self.page.wait_for_function(
+            "(texts) => JSON.stringify([...document.querySelectorAll('.work-comment__text')].map((el) => el.textContent)) === JSON.stringify(texts)",
+            arg=list(texts))
+        return self.page.evaluate(_PLACES)
+
+    def test_comments_stand_beside_their_text_and_move_with_the_pages(self):
+        page = self.page
+        self._comments()
+        page.get_by_text("No comments on these pages.").wait_for()
+        self._mark(0, "1")
+        self._write("First thought")
+        self._mark(1, "4")
+        self._write("Second thought")
+
+        first, second = self._cards("First thought", "Second thought")
+        self.assertAlmostEqual(first["top"], first["line"], delta=1.5)
+        self.assertGreaterEqual(second["top"], first["bottom"], "comments of one line must not cover each other")
+        card = page.locator(".work-comment").first
+        self.assertEqual(card.locator(".work-comment__name").inner_text(), "Claim")
+        page.wait_for_function("() => document.querySelector('.work-comment').innerText.includes('Hello')")
+        self.assertRegex(card.inner_text(), r"(?s)^Marked text: Hello.*Claim.*First thought$")
+
+        self.assertLess(page.evaluate(_DRIFT, 4), 1)
+        self.assertLess(page.evaluate(_DRIFT, -4), 1)
+        before = page.locator(".prks-pdf-page").first.bounding_box()["y"]
+        page.locator(".work-comments").hover(position={"x": 40, "y": 20})
+        page.mouse.wheel(0, 60)
+        page.wait_for_function(
+            "(y) => document.querySelector('.prks-pdf-page').getBoundingClientRect().top < y - 30", arg=before)
+        page.evaluate("() => prksGetFocusedTabContext().getResource('pdf').viewer.zoomIn()")
+        page.wait_for_function(
+            "() => { const [card] = (%s)(); return Math.abs(card.top - card.line) < 1.5; }" % _PLACES)
+        self.collector.assert_clean()
+
+    def test_a_comment_and_its_text_open_each_other_and_the_keyboard_edits(self):
+        page = self.page
+        self._comments()
+        self._mark(0, "1")
+        self._write("First thought")
+        self._mark(1, "4")
+        self._write("Second thought")
+        self._cards("First thought", "Second thought")
+
+        page.get_by_role("button", name="Second thought").focus()
+        page.keyboard.press("Enter")
+        self._box().wait_for()
+        first, box = page.evaluate(_PLACES)
+        line = page.locator('[data-prks-role="pdf-annotation-anchor"]').bounding_box()
+        self.assertAlmostEqual(box["top"], line["y"], delta=2, msg="the comment in focus stands beside its text")
+        self.assertLessEqual(first["bottom"], box["top"])
+        self._write("Second thought, longer")
+        self._cards("First thought", "Second thought, longer")
+        page.wait_for_function("() => document.activeElement?.textContent.includes('Second thought, longer')")
+
+        # From one comment to the other, the box goes along.
+        page.locator(".work-comment").nth(1).click()
+        self._box().wait_for()
+        page.locator(".work-comment").first.click()
+        page.wait_for_function(
+            "() => document.querySelector('.work-comments textarea')?.value === 'First thought'")
+        page.keyboard.press("Escape")
+
+        # A press on the text opens its comment.
+        mark = page.locator(".prks-pdf-page").first.bounding_box()
+        band = app._pdf_text_band_fractions(0, 0)
+        page.mouse.click(mark["x"] + mark["width"] * (band["fx0"] + 0.02), mark["y"] + mark["height"] * band["fy"])
+        page.wait_for_function(
+            "() => document.querySelector('.work-comments textarea')?.value === 'First thought'")
+
+    def test_notes_and_a_comment_being_written_survive_the_switch(self):
+        page = self.page
+        page.locator(".work-notes-pane .CodeMirror").click()
+        page.keyboard.press("Control+End")
+        page.keyboard.type(" Not lost.")
+        self._comments()
+        self.assertEqual(page.locator(".work-notes-pane .CodeMirror").count(), 1)
+        self.assertFalse(page.locator(".work-notes-pane .CodeMirror").is_visible())
+        # A comment needs no connection.
+        self._select(0)
+        wait_for_async(
+            page, "async (path) => !!(await (await caches.open(await prksBrowserScope.dbName('pdf'))).match(path))",
+            arg=self.server.ids["pdf_path"], message="the PDF was never cached")
+        self.context.set_offline(True)
+        page.keyboard.press("1")
+        self._box().get_by_role("textbox").fill("Half a comment")
+
+        page.get_by_role("button", name="Notes", exact=True).click()
+        self.assertIn("Not lost.", page.locator(".work-notes-pane .CodeMirror-code").inner_text())
+        over = page.locator('.work-pdf-pane [data-prks-role="pdf-annotation-popup-text"]')
+        over.wait_for()
+        self.assertEqual(over.input_value(), "Half a comment")
+        self._comments()
+        self.assertEqual(self._box().get_by_role("textbox").input_value(), "Half a comment")
+
+        self._box().get_by_role("textbox").focus()
+        self._write("A whole comment")
+        self.context.set_offline(False)
+        # The choice stays on the device.
+        app._wait_pdf_annotation_ops_drained(page, self.work_id)
+        page.reload(wait_until="domcontentloaded")
+        self._ready()
+        self._cards("A whole comment")
+
+    def test_a_narrow_window_keeps_the_present_way(self):
+        page = self.page
+        self._comments()
+        self._mark(0, "1")
+        self._write("First thought")
+        self._cards("First thought")
+        for width, height in ((820, 1180), (390, 844)):
+            with self.subTest(width=width):
+                page.set_viewport_size({"width": width, "height": height})
+                page.wait_for_function("() => !document.querySelector('.work-workspace--side')")
+                page.locator(".work-comments").wait_for(state="detached")
+                self.assertEqual(page.get_by_role("button", name="Comments", exact=True).count(), 0)
+                self.assertEqual(page.evaluate("() => document.querySelector('.prks-pdf-comment-lines').childElementCount"), 0)
+        page.set_viewport_size({"width": 1440, "height": 900})
+        self._cards("First thought")

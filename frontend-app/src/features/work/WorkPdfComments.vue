@@ -1,0 +1,298 @@
+<script setup lang="ts">
+import { useResizeObserver } from '@vueuse/core'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, watch, type ComponentPublicInstance } from 'vue'
+import { formatters, t } from '../../i18n'
+import type { PlainMessageKey } from '../../i18n'
+import { parseServerInstant } from '../../domain/server-time'
+import { readOnly } from '../library-role/role'
+import { layoutCards } from './comment-layout'
+import { dockCommentBox, showCommentMargin, type CommentMargin, type MarginComment } from './comment-margin'
+import HighlightChip from './HighlightChip.vue'
+import { meaningById } from './highlight-meanings'
+
+const props = defineProps<{ margin: CommentMargin }>()
+
+/** The line from the page meets a card at the middle of its first row. */
+const ROW_MIDDLE = 22
+const CARD_LEFT = 16
+
+const TYPES: Readonly<Record<number, PlainMessageKey>> = {
+  9: 'work.annotations.type.highlight',
+  10: 'work.annotations.type.underline',
+  11: 'work.annotations.type.squiggly',
+  12: 'work.annotations.type.strike',
+  15: 'work.annotations.type.ink',
+}
+
+const area = ref<HTMLElement | null>(null)
+const lines = ref<SVGSVGElement | null>(null)
+const cards = shallowReactive(new Map<string, HTMLElement>())
+const shown = computed(() => props.margin.comments.filter(({ id, comment }) => comment || id === props.margin.editing))
+
+function keepCard(id: string, element: Element | ComponentPublicInstance | null): void {
+  if (element instanceof HTMLElement) cards.set(id, element)
+  else cards.delete(id)
+}
+
+function nameOf(comment: MarginComment): string {
+  return meaningById(comment.highlight.meaning)?.name ?? t(TYPES[comment.type] ?? 'work.annotations.type.comment')
+}
+
+function dateOf(comment: MarginComment): string {
+  const { changed } = comment
+  const at = changed instanceof Date ? changed : parseServerInstant(changed)
+  return at ? formatters().date(at) : ''
+}
+
+let viewport: HTMLElement | null = null
+let height = 0
+/** From the page area to this margin. */
+let offset = { x: 0, y: 0 }
+const heights = new Map<string, number>()
+
+function measure(): void {
+  if (!area.value) return
+  const box = area.value.getBoundingClientRect()
+  height = box.height
+  area.value.style.setProperty('--comment-margin-height', `${height}px`)
+  const pages = viewport?.getBoundingClientRect()
+  if (pages) offset = { x: pages.right - box.left, y: pages.top - box.top }
+  heights.clear()
+  for (const [id, card] of cards) heights.set(id, card.offsetHeight)
+  place()
+}
+
+/** Runs in the frame in which the pages move, so it reads nothing from the layout. */
+function place(): void {
+  const focused = props.margin.editing || props.margin.selectedId
+  const places = props.margin.places.filter(({ annotation }) => heights.has(annotation.id))
+  const tops = layoutCards(places.map(({ annotation: { id }, top, bottom }) => {
+    const card = heights.get(id)!
+    const at = top + offset.y
+    // The open comment box stays whole in view for as long as its text is.
+    const inView = id === props.margin.editing && bottom + offset.y > 0 && at < height
+    return { id, height: card, top: inView ? Math.max(0, Math.min(at, height - card)) : at }
+  }), focused)
+  places.forEach(({ annotation: { id }, bottom }, index) => {
+    const top = tops[index]!
+    const card = cards.get(id)
+    if (card) card.style.transform = `translateY(${top}px)`
+    const line = lines.value?.querySelector(`[data-line="${CSS.escape(id)}"]`)
+    line?.setAttribute('d', `M${offset.x} ${bottom + offset.y}H-2L${CARD_LEFT} ${top + ROW_MIDDLE}`)
+  })
+}
+
+const hide = showCommentMargin(props.margin, () => place())
+
+useResizeObserver(computed(() => [area.value, ...cards.values()]), measure)
+
+watch(() => props.margin.viewer, () => {
+  viewport = area.value?.closest('.work-workspace')?.querySelector<HTMLElement>('.prks-pdf-viewport') ?? null
+  measure()
+}, { flush: 'post' })
+watch([shown, () => props.margin.editing], measure, { flush: 'post' })
+
+onMounted(() => {
+  viewport = area.value?.closest('.work-workspace')?.querySelector<HTMLElement>('.prks-pdf-viewport') ?? null
+  measure()
+})
+onBeforeUnmount(hide)
+
+/** The marked text, for a reader that cannot see which line leads to the card. */
+const marked = shallowReactive(new Map<string, string>())
+const markedKey = (comment: MarginComment) => `${comment.id}:${comment.page}:${comment.rects.join()}`
+watch(shown, (comments) => {
+  const { viewer } = props.margin
+  for (const comment of comments) {
+    const key = markedKey(comment)
+    if (!viewer || marked.has(key) || !comment.rects.length) continue
+    marked.set(key, '')
+    viewer.readTextUnder(comment.page - 1, comment.rects).then(
+      (text) => marked.set(key, text.trim()),
+      () => marked.delete(key),
+    )
+  }
+}, { immediate: true })
+
+let opened = ''
+function open(comment: MarginComment): void {
+  opened = comment.id
+  props.margin.viewer?.selectAnnotation(comment.id)
+}
+
+// The comment box took the place of the card that opened it, so that card is new.
+watch(() => props.margin.editing, async (now, before) => {
+  if (now || !before || before !== opened) return
+  opened = ''
+  await nextTick()
+  cards.get(before)?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true })
+}, { flush: 'post' })
+
+function reveal(event: FocusEvent, id: string): void {
+  const target = event.target
+  if (!(target instanceof HTMLElement) || !target.matches('button.work-comment:focus-visible')) return
+  const box = cards.get(id)?.getBoundingClientRect()
+  const top = area.value?.getBoundingClientRect().top
+  if (!box || top === undefined) return
+  const above = box.top - top
+  const below = above + box.height - height
+  if (above < 0 || below > 0) props.margin.viewer?.scrollBy(0, above < 0 || box.height > height ? above : below)
+}
+
+function wheel(event: WheelEvent): void {
+  if (event.ctrlKey) return
+  // A long comment in its box scrolls first.
+  const inner = event.target instanceof Element ? event.target.closest<HTMLElement>('textarea, .pdf-annotation-popup') : null
+  for (let box = inner; box && box !== area.value; box = box.parentElement) {
+    if (box.scrollHeight > box.clientHeight && getComputedStyle(box).overflowY !== 'visible') return
+  }
+  event.preventDefault()
+  const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? height : 1
+  props.margin.viewer?.scrollBy(event.deltaX * unit, event.deltaY * unit)
+}
+
+let dockedAt = ''
+function dockAt(id: string, element: Element | ComponentPublicInstance | null): void {
+  if (element instanceof HTMLElement) {
+    dockedAt = id
+    dockCommentBox(props.margin, element)
+  } else if (dockedAt === id) {
+    // Vue takes the old place down after it made the new one.
+    dockedAt = ''
+    dockCommentBox(props.margin, null)
+  }
+}
+</script>
+
+<template>
+  <div ref="area" class="work-comments" data-prks-role="work-comments" @wheel="wheel">
+    <svg ref="lines" class="work-comments__lines" aria-hidden="true">
+      <path
+        v-for="comment in shown"
+        :key="comment.id"
+        :data-line="comment.id"
+        :data-selected="comment.id === margin.selectedId || undefined"
+        :style="{ color: comment.highlight.color }"
+      />
+    </svg>
+    <ul v-if="shown.length" class="work-comments__list" role="list" :aria-label="t('work.comments.list')">
+      <li
+        v-for="comment in shown"
+        :key="comment.id"
+        :ref="(element) => keepCard(comment.id, element)"
+        @focusin="reveal($event, comment.id)"
+      >
+        <div v-if="comment.id === margin.editing" :ref="(element) => dockAt(comment.id, element)" />
+        <button
+          v-else
+          type="button"
+          class="work-comment"
+          :style="{ '--comment-color': comment.highlight.color }"
+          :aria-current="comment.id === margin.selectedId ? 'true' : undefined"
+          @click="open(comment)"
+        >
+          <span v-if="marked.get(markedKey(comment))" class="prks-sr-only">{{ t('work.comments.marked', { text: marked.get(markedKey(comment)) ?? '' }) }}</span>
+          <span class="work-comment__head">
+            <HighlightChip :color="comment.highlight.color" :icon="meaningById(comment.highlight.meaning)?.icon" />
+            <span class="work-comment__name">{{ nameOf(comment) }}</span>
+            <span class="work-comment__date">{{ dateOf(comment) }}</span>
+          </span>
+          <span class="work-comment__text">{{ comment.comment }}</span>
+        </button>
+      </li>
+    </ul>
+    <p v-else class="work-comments__empty">
+      {{ t('work.comments.none') }}
+      <template v-if="!readOnly">{{ t('work.comments.write') }}</template>
+    </p>
+  </div>
+</template>
+
+<style scoped>
+/* The lines come from the pages across the split handle, so only the height cuts. */
+.work-comments {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: visible;
+  overflow-y: clip;
+  background: var(--surface-muted);
+}
+.work-comments__lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.work-comments__lines path {
+  fill: none;
+  stroke: color-mix(in srgb, currentColor 55%, #0f172a);
+}
+.work-comments__lines path[data-selected] { stroke-width: 2; }
+.work-comments__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.work-comments__list > li {
+  position: absolute;
+  top: 0;
+  right: var(--space-sm);
+  left: 16px;
+}
+.work-comments__empty {
+  margin: 0;
+  padding: var(--space-md);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+.work-comment {
+  display: block;
+  width: 100%;
+  padding: var(--space-sm);
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 4px solid color-mix(in srgb, var(--comment-color) 55%, #0f172a);
+  cursor: pointer;
+}
+.work-comment:hover { background: linear-gradient(var(--hover-overlay), var(--hover-overlay)) var(--surface); }
+.work-comment[aria-current] { box-shadow: var(--shadow-md); }
+.work-comment:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+.work-comment__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-xs);
+  font-size: var(--text-sm);
+}
+.work-comment__name {
+  min-width: 0;
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+.work-comment__date {
+  margin-left: auto;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+.work-comment__text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 10;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.work-comment[aria-current] .work-comment__text { -webkit-line-clamp: none; }
+</style>

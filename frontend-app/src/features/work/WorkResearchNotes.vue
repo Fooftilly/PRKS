@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import PrksIconButton from '../../components/PrksIconButton.vue'
-import { useResizeObserver } from '@vueuse/core'
+import { useMutationObserver, useResizeObserver } from '@vueuse/core'
+import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import NotesLookMenu from './NotesLookMenu.vue'
 import NotesOpening from './NotesOpening.vue'
+import WorkPdfComments from './WorkPdfComments.vue'
+import { commentMargin, setWorkNotesView, workNotesView } from './comment-margin'
 import WorkNotesFind from './WorkNotesFind.vue'
 import type { NoteEditor } from './note-find'
 import type { NotesOpeningState } from './research-note-session'
@@ -18,6 +21,7 @@ const props = defineProps<{
   currentEditor: () => NoteEditor | null
   opening: NotesOpeningState
   editorRegionId: string
+  tabId?: string
   /** Unsaved drafts left for review and the unprotected warning (#466). */
   recovery?: ShallowRef<RecoveryNoticeView | null> | null
 }>()
@@ -246,16 +250,38 @@ function revealPdf(event: Event): void {
   writing.value = false
   ;(event as CustomEvent<{ shown: Promise<void> | null }>).detail.shown = nextTick()
 }
-let workspace: HTMLElement | null = null
+const workspace = shallowRef<HTMLElement | null>(null)
+
+// The comments need the pages at their side: a drawer over them has no lines to draw.
+const beside = ref(false)
+function readSide(): void {
+  const classes = workspace.value?.classList
+  beside.value = !!classes?.contains('work-workspace--side') && !classes.contains('work-workspace--notes-collapsed')
+}
+useMutationObserver(workspace, readSide, { attributes: true, attributeFilter: ['class'] })
+const margin = commentMargin(props.tabId ?? '')
+const mayShowComments = computed(() => hasPdf.value && beside.value && !writing.value && !!margin.viewer)
+const comments = computed(() => mayShowComments.value && workNotesView.value === 'comments')
+const onThisPage = computed(() => margin.comments.filter(({ comment, page }) => comment && page === margin.currentPage).length)
+function switchView(): void {
+  finding.value = null
+  setWorkNotesView(comments.value ? 'notes' : 'comments')
+}
+// The editor could not measure its lines while it was hidden.
+watch(comments, (shown) => {
+  if (shown) finding.value = null
+  else fitEditor()
+}, { flush: 'post' })
 
 onMounted(() => {
-  workspace = field.value?.closest<HTMLElement>('.work-workspace') ?? null
-  hasPdf.value = !!workspace?.querySelector('[data-prks-role="pdf-viewer"]')
-  workspace?.addEventListener('prks:work-pdf-reveal', revealPdf)
+  workspace.value = field.value?.closest<HTMLElement>('.work-workspace') ?? null
+  hasPdf.value = !!workspace.value?.querySelector('[data-prks-role="pdf-viewer"]')
+  readSide()
+  workspace.value?.addEventListener('prks:work-pdf-reveal', revealPdf)
 })
 
 onBeforeUnmount(() => {
-  workspace?.removeEventListener('prks:work-pdf-reveal', revealPdf)
+  workspace.value?.removeEventListener('prks:work-pdf-reveal', revealPdf)
 })
 </script>
 
@@ -264,6 +290,7 @@ onBeforeUnmount(() => {
     ref="pane"
     class="work-notes-pane"
     :data-notes-keyboard="frame ? '' : undefined"
+    :data-comments="comments || undefined"
     :data-notes-font="notesLook.font"
     :data-notes-size="notesLook.size"
     :data-notes-width="notesLook.width"
@@ -273,10 +300,22 @@ onBeforeUnmount(() => {
   >
     <div class="work-notes-pane-header">
       <h2 class="work-notes-title">
-        <label :for="notesEditorId">{{ t('work.surface.researchNotes') }}</label>
+        <label v-show="!comments" :for="notesEditorId">{{ t('work.surface.researchNotes') }}</label>
+        <template v-if="comments">
+          {{ t('work.comments.title') }}
+          <span v-if="onThisPage" class="work-notes-title__count">{{ t('work.comments.onPage', { count: onThisPage }) }}</span>
+        </template>
       </h2>
       <div class="work-notes-pane-header-actions">
+        <PrksButton
+          v-if="mayShowComments"
+          variant="ghost"
+          size="sm"
+          data-prks-role="work-notes-view"
+          @click="switchView"
+        >{{ comments ? t('work.comments.toNotes') : t('work.comments.title') }}</PrksButton>
         <PrksIconButton
+          v-show="!comments"
           variant="ghost"
           data-notes-find-open
           :disabled="opening.phase !== 'ready'"
@@ -301,7 +340,7 @@ onBeforeUnmount(() => {
           <span class="work-notes-toggle-btn__label">{{ t('work.surface.hideKeyboard') }}</span>
         </button>
         <button
-          v-show="!frame"
+          v-show="!frame && !comments"
           v-if="hasPdf"
           type="button"
           class="work-notes-toggle-btn work-notes-focus"
@@ -341,7 +380,8 @@ onBeforeUnmount(() => {
       @review="(opener) => emit('reviewRecovery', opener)"
     />
     <WorkNotesFind v-if="finding" ref="findView" :editor="finding" :browse-first="browseFirst" @close="finding = null" />
-    <div ref="editorWrap" class="work-notes-editor-wrap" data-prks-role="work-notes-editor-region" :id="editorRegionId">
+    <WorkPdfComments v-if="comments" :margin="margin" />
+    <div v-show="!comments" ref="editorWrap" class="work-notes-editor-wrap" data-prks-role="work-notes-editor-region" :id="editorRegionId">
       <NotesOpening v-if="opening.phase !== 'ready'" :state="opening" />
       <textarea
         v-show="opening.phase !== 'failed'"
@@ -353,11 +393,21 @@ onBeforeUnmount(() => {
         data-prks-role="research-notes-editor"
       ></textarea>
     </div>
-    <NotesLookMenu />
+    <NotesLookMenu v-show="!comments" />
   </div>
 </template>
 
 <style scoped>
+/* The lines of the comments cross the split handle, which stands above this pane. */
+.document-view--work .work-workspace .work-notes-pane[data-comments] {
+  z-index: 5;
+  overflow: visible;
+}
+.work-notes-title__count {
+  margin-left: var(--space-xs);
+  color: var(--text-secondary);
+  font-weight: var(--weight-normal);
+}
 /* A click or Tab waits in the empty read-only field: keys typed there are neither text nor shortcuts. */
 .work-notes-editor-wrap:has(> .work-notes-waiting-field) { position: relative; }
 .work-notes-waiting-field {

@@ -47,7 +47,9 @@ from tests.e2e.postgres_identity import (
     sign_in,
     virtual_credentials,
 )
+from tests.e2e.pdf_readiness import _wait_pdf_viewer
 from tests.e2e.recovery_codes import assert_recovery_codes_can_be_saved
+from tests.e2e.test_app import _wait_pdf_annotation_durable
 
 READER = "reader"
 
@@ -1855,6 +1857,30 @@ class ReaderRoleTests(_AccountPages):
         page.locator("#prks-command-palette [role='option']", has_text="People").first.wait_for()
         names = page.locator("#prks-command-palette [role='option']").all_inner_texts()
         self.assertEqual([name for name in names if re.match(r"(New|Add|Link|Import|Save)\b", name.strip())], [])
+
+    def test_a_reader_reads_the_comments_beside_the_pages(self):
+        route = "#/works/%s" % self.work_id
+        page = self.open_as("editor", route=route)
+        _wait_pdf_viewer(page)
+        _wait_pdf_annotation_durable(page)
+        page.evaluate("""() => prksGetFocusedTabContext().getResource('pdf').viewer.createAnnotation(0, {
+            id: crypto.randomUUID(), type: 9, pageIndex: 0, contents: 'A thought to read', color: '#ffcd45', strokeColor: '#ffcd45', opacity: 1, blendMode: 1,
+            rect: { origin: { x: 72, y: 60 }, size: { width: 60, height: 14 } },
+            segmentRects: [{ origin: { x: 72, y: 60 }, size: { width: 60, height: 14 } }],
+        })""")
+        wait_for_async(
+            page, "async (id) => (await (await fetch('/api/works/' + id + '/annotations-snapshot', { cache: 'no-store' })).json()).items.length === 1",
+            arg=self.work_id, message="the server never held the comment")
+        page.close()
+        page = self.open_as("reader", route=route)
+        page.get_by_role("button", name="Comments", exact=True).click()
+        card = page.locator(".work-comment")
+        card.wait_for()
+        self.assertIn("A thought to read", card.inner_text())
+        card.click()
+        page.locator(".work-comment[aria-current=true]").wait_for()
+        self.assertEqual(page.locator("[data-prks-role='pdf-annotation-popup']").count(), 0)
+        self.assertEqual(page.evaluate(_EDITING), [])
 
     def test_an_open_menu_or_palette_closes_for_a_new_reader(self):
         page = self.open_as("editor")

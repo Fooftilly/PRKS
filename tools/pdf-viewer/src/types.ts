@@ -100,6 +100,21 @@ export interface PrksAnnotationEvent {
     committed: boolean;
 }
 
+/** The comments beside the pages, in pixels from the upper left corner of the page area. */
+export interface PrksCommentPlaces {
+    places: readonly {
+        annotation: PrksAnnotation;
+        /** The first line that the annotation marks. */
+        top: number;
+        bottom: number;
+        right: number;
+    }[];
+    /** The selected annotation, or ''. */
+    selectedId: string;
+    /** 1-based. */
+    currentPage: number;
+}
+
 export interface PrksPdfViewerHandle {
     destroy(): void;
     /**
@@ -156,6 +171,14 @@ export interface PrksPdfViewerHandle {
     deleteAnnotation(annotationId: string): Promise<void>;
     selectAnnotation(annotationId: string): void;
     deselectAnnotation(): void;
+    /**
+     * Tells where the comments of the pages in view stand, now and in the same
+     * frame as each move of the pages. While somebody listens, thin lines lead
+     * from the marked text to the right edge.
+     */
+    onCommentPlaces(callback: (places: PrksCommentPlaces) => void): () => void;
+    /** Moves the pages as a wheel does. */
+    scrollBy(dx: number, dy: number): void;
     onAnnotationEvent(callback: (event: PrksAnnotationEvent) => void): () => void;
     saveCopy(): Promise<ArrayBuffer>;
     /**

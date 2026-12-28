@@ -51,6 +51,7 @@ import {
     type EngineRecord,
     type Written,
 } from './annotation-model';
+import { drawCommentLines, firstLine, placesOf, type Commented } from './comment-places';
 import { HighlightMeanings } from './markup';
 import { PrksTextToken } from './text-plugin';
 import { SelectionClipboard } from './selection-clipboard';
@@ -174,6 +175,7 @@ function ApiBinder({
     };
     const find = (id: string) => records().find((record) => remember(record) === id) || null;
     const pageIndexOf = (record: Record_) => documents.getPageIndex(record.page);
+    const annotationOf = (record: Record_) => normalizeAnnotation(toPrks(record, pageIndexOf(record), written.get(remember(record)), idOf));
     meanings.meaningOf = (record) => meaningOf(toPrks(record, 0, written.get(remember(record as Record_)), idOf));
     const expectEcho = (id: string) => echoes.set(id, (echoes.get(id) || 0) + 1);
     const takeEcho = (id: string) => {
@@ -360,6 +362,58 @@ function ApiBinder({
         };
     }, [controller, stage, annotation, documents, sync, fit]);
 
+    useEffect(() => controller.bindCommentPlaces((tell) => {
+        let listed: Commented<Record_['page']>[] = [];
+        let queued = false;
+        let ended = false;
+        const show = () => {
+            const selected = selectedRecord();
+            const next = {
+                places: placesOf(listed, selected ? remember(selected) : '', {
+                    isVisible: (page) => stage.isPageVisible(page),
+                    toViewport: (page, rect) => stage.pageRectToViewport(page, rect),
+                }),
+                selectedId: selected ? remember(selected) : '',
+                currentPage: stage.getCurrentPageIndex() + 1,
+            };
+            const lines = controller.host?.querySelector<SVGSVGElement>('.prks-pdf-comment-lines');
+            if (lines) drawCommentLines(lines, next);
+            tell(next);
+        };
+        const list = () => {
+            listed = records()
+                .filter((record) => annotationActionsOf(record).commentable)
+                .map((record) => ({ page: record.page, line: firstLine(record), annotation: annotationOf(record) }));
+            show();
+        };
+        // Loading a file changes many annotations in one turn.
+        const listSoon = () => {
+            if (queued) return;
+            queued = true;
+            queueMicrotask(() => {
+                queued = false;
+                if (!ended) list();
+            });
+        };
+        const stops = [
+            stage.onCameraChanged(show),
+            stage.onViewportChanged(show),
+            stage.onSettingsChanged(show),
+            annotation.onCreated(listSoon),
+            annotation.onUpdated(listSoon),
+            annotation.onDeleted(listSoon),
+            annotation.onResynced(listSoon),
+            annotation.onSelectionChanged(show),
+            controller.onAnnotation(listSoon),
+        ];
+        list();
+        return () => {
+            ended = true;
+            stops.forEach((stop) => stop());
+            controller.host?.querySelector('.prks-pdf-comment-lines')?.replaceChildren();
+        };
+    }), [controller, stage, annotation, documents, annotationStatus]);
+
     useEffect(() => fit.attach(stage, initialZoom, initialSpread), [fit, stage]);
 
     useEffect(() => {
@@ -521,14 +575,10 @@ function ApiBinder({
                 redo: () => {
                     if (controller.allowsUserAnnotationMutation()) void history.redo();
                 },
-                getAnnotations: () =>
-                    records().map((record) => {
-                        const id = remember(record);
-                        return normalizeAnnotation(toPrks(record, pageIndexOf(record), written.get(id), idOf));
-                    }),
+                getAnnotations: () => records().map(annotationOf),
                 getAnnotation: (id) => {
                     const record = find(id);
-                    return record ? normalizeAnnotation(toPrks(record, pageIndexOf(record), written.get(id), idOf)) : null;
+                    return record ? annotationOf(record) : null;
                 },
                 canLoadAnnotation: (object) => toDraft(object) !== null,
                 jumpToAnnotation: (id, pageIndex) => {
@@ -577,6 +627,7 @@ function ApiBinder({
                     annotation.selection.clear();
                     settleSelection(null);
                 },
+                scrollBy: (dx, dy) => stage.panBy(-dx, -dy),
                 saveCopy: async () => {
                     const bytes = await savedBytes();
                     return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
@@ -646,6 +697,7 @@ function Overlay({
 }) {
     return (
         <>
+            <svg className="prks-pdf-comment-lines" aria-hidden="true" />
             {mode === 'work' ? (
                 <>
                     <SelectionMenu>
