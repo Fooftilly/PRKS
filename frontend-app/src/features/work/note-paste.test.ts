@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { pasteIntoNote, type PasteEditor } from './note-paste'
 
 /** `«` and `»` in a note stand for the selection, `|` for the caret. */
-function paste(note: string, data: Record<string, string>): string | null {
+function paste(note: string, data: Record<string, string>, reading = false): string | null {
   const from = note.search(/[«|]/)
   const bare = note.replace(/[«»|]/g, '')
   const to = note.includes('»') ? note.indexOf('»') - 1 : from
@@ -26,6 +26,7 @@ function paste(note: string, data: Record<string, string>): string | null {
       }
       return { type: null }
     },
+    isReadOnly: () => reading,
     getSelection: () => bare.slice(from, to),
     listSelections: () => [{}],
     replaceSelection: (text) => { result = bare.slice(0, from) + text + bare.slice(to) },
@@ -60,6 +61,10 @@ describe('pasting into a note', () => {
     expect(paste('A |c', { 'text/plain': 'T', 'text/html': '<h2>T</h2>' })).toBe('A \n\n## T\n\nc')
     expect(paste('A | c', { 'text/plain': '', 'text/html': '<hr>' })).toBe('A \n\n---\n\n c')
     expect(paste('A\n\n|', { 'text/plain': 'T', 'text/html': '<h2>T</h2>' })).toBe('A\n\n## T')
+  })
+
+  it('changes nothing in a note that is only read', () => {
+    expect(paste('A |', { 'text/plain': 'b', 'text/html': '<b>b</b>' }, true)).toBeNull()
   })
 
   it('pastes plain text into code', () => {

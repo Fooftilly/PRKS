@@ -7,6 +7,7 @@ export interface PasteEditor {
   getCursor(which?: 'from' | 'to'): Position
   getLine(line: number): string
   getSelection(): string
+  isReadOnly(): boolean
   getTokenAt(at: Position, precise: boolean): { type: string | null }
   listSelections(): unknown[]
   replaceSelection(text: string, select: 'end', origin: string): void
@@ -58,7 +59,7 @@ function apart(cm: PasteEditor, text: string, plain: string): string {
 
 /** Pastes formatted text as Markdown, or an address as a link. False leaves the paste to the editor. */
 export function pasteIntoNote(cm: PasteEditor, clipboard: DataTransfer | null): boolean {
-  if (!clipboard || cm.listSelections().length !== 1 || inCode(cm, cm.getCursor('from'))) return false
+  if (!clipboard || cm.isReadOnly() || cm.listSelections().length !== 1 || inCode(cm, cm.getCursor('from'))) return false
   const plain = clipboard.getData('text/plain')
   const link = address(plain)
   const markdown = link ? null : clipboardMarkdown(clipboard.getData('text/html'))
