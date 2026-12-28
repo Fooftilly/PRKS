@@ -507,6 +507,31 @@ class DurablePlaylistTests(unittest.TestCase):
         page.locator('[data-prks-playlist-detail-view]').get_by_text('Playlist not found').wait_for()
         self.assertEqual(page.locator('.prks-playlist-detail').count(), 0)
 
+    def test_a_reload_during_save_keeps_the_text_of_a_deleted_playlist(self):
+        from backend.domain.organization import playlists
+        server, page, _context = self.start()
+        playlist = server.ids['playlist']
+        self.prepare_playlist(page, playlist)
+        page.locator('#prks-playlist-toggle-edit').click()
+        page.locator('#prks-playlist-edit-desc').fill('Typed after the delete')
+        library_for(server).command(lambda scope: playlists.delete(scope, playlist))
+        held = []
+
+        def hold_first(route):
+            if held:
+                route.continue_()
+            else:
+                held.append(route)
+
+        page.route(f'**/api/playlists/{playlist}', hold_first)
+        with page.expect_request(f'**/api/playlists/{playlist}'):
+            page.locator('#prks-playlist-edit-save').click()
+        page.evaluate('id => prksReloadPlaylistDetail(prksGetFocusedTabContext(), id)', playlist)
+        self.assertEqual(page.locator('#prks-playlist-edit-desc').input_value(), 'Typed after the delete')
+        held[0].continue_()
+        page.locator('#prks-playlist-edit-status', has_text='was deleted in another tab').wait_for()
+        self.assertEqual(page.locator('#prks-playlist-edit-desc').input_value(), 'Typed after the delete')
+
     def test_deleting_a_playlist_holding_videos_keeps_the_videos(self):
         """Unlike a Folder, a Playlist holding files is NOT protected: its items
         are memberships, not the videos themselves."""

@@ -664,7 +664,10 @@ async function prksReloadPlaylistDetail(ctx, playlistId) {
         /* A read joined to one from before the change would show the older playlist. */
         requestPolicy: { dedupe: false },
     });
-    if (ctx.playlistReload === read && owns() && outcome.gone && !window.prksTabHasUnsavedEdit?.(String(ctx.tabId))) {
+    // A form whose Save still runs holds text that the Save can refuse.
+    const formHeld = window.prksTabHasUnsavedEdit?.(String(ctx.tabId))
+        || (ctx.ui.playlistEditing && (ctx.ui.playlistSaves || []).length > 0);
+    if (ctx.playlistReload === read && owns() && outcome.gone && !formHeld) {
         ctx.ui.playlistEditing = false;
         ctx.setEntity('playlist', null);
         const route = ctx.lastResolvedRoute || ctx.route;
