@@ -16,6 +16,9 @@ export interface NoteEditor {
     scrollIntoView(position: Position, margin: number): void
     setCursor(position: Position): void
     focus(): void
+    replaceRange(text: string, from: Position, to: Position): void
+    indexFromPos(position: Position): number
+    addLineWidget(line: number, node: HTMLElement, options?: object): { clear(): void; changed(): void }
     refresh(): void
     on(event: 'change', callback: () => void): void
     off(event: 'change', callback: () => void): void
@@ -41,7 +44,7 @@ export function noteHeadings(text: string, cm: NoteEditor['codemirror']) {
     if (!match) continue
     const token = cm.getTokenAt({ line, ch: match[1].length + 1 }, true)
     if (!token.type?.split(' ').includes('header')) continue
-    const raw = match[3].trimEnd()
+    const raw = match[3].replace(/[ \t]*\[\[pdf:page=\d+(?:\|[^\]]*)?\]\]/g, '').trimEnd()
     const title = raw.replace(/(?:^|[ \t])#+$/, '').trim()
     if (title) rows.push({ line, level: match[2].length, title })
   }

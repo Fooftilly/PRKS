@@ -5,7 +5,16 @@
 import { h, nextTick, render, shallowReactive } from 'vue'
 import type { NoteEditor } from './note-find'
 import WorkResearchNotes from './WorkResearchNotes.vue'
+import type { PdfChapter } from '../note-templates/templates'
 import { forgetResearchNotesRecovery, openResearchNotesRecoveryReview, researchNotesRecoveryView } from './research-notes-recovery'
+
+/** What the templates of one pane need from its record and its PDF. */
+export interface NoteTemplateSource {
+  readonly id: string
+  record(): Record<string, unknown>
+  chapters(): Promise<PdfChapter[]>
+  mayWrite(editor: NoteEditor): boolean
+}
 
 export interface WorkResearchNoteOwner {
   tabId?: unknown
@@ -23,6 +32,7 @@ export interface NotesOpeningState {
   phase: 'opening' | 'ready' | 'failed'
   text: string
   retry: (() => void) | null
+  editor?: NoteEditor | null
 }
 
 interface MountedNotes {
@@ -33,6 +43,11 @@ interface MountedNotes {
 }
 
 const mountedByTab = new Map<string, MountedNotes>()
+
+function classic(name: string): ((...args: unknown[]) => unknown) | null {
+  const fn = (globalThis as Record<string, unknown>)[name]
+  return typeof fn === 'function' ? fn as (...args: unknown[]) => unknown : null
+}
 
 function unmountRecord(record: MountedNotes | undefined): void {
   if (!record) return
@@ -83,9 +98,16 @@ export function presentWorkResearchNotes(
     ? ctx.domId('work-notes-editor-region')
     : 'work-notes-editor-region'
   const opening = shallowReactive<NotesOpeningState>({ phase: 'opening', text: '', retry: null })
+  const templates: NoteTemplateSource = {
+    id: workId,
+    record: () => (ctx.getEntity?.('work') || ctx.getEntity?.('note') || {}) as Record<string, unknown>,
+    chapters: async () => (await classic('prksWorkPdfChapters')?.(ctx) as PdfChapter[] | undefined) ?? [],
+    mayWrite: (editor) => !ctx.destroyed && classic('prksWorkNotesMutationAllowed')?.(ctx, editor.codemirror) === true,
+  }
   render(
     h(WorkResearchNotes, {
       opening,
+      templates,
       editorRegionId,
       freeNote: !ctx.getEntity?.('work'),
       currentEditor: () => {
@@ -134,10 +156,9 @@ export async function readyWorkResearchNotes(
   if (mountedByTab.get(tabId) !== mounted) return false
   if (field) field.value = text
   start()
-  if (waiting) {
-    const session = ctx.getResource?.('workNotes') as { editor: NoteEditor } | undefined
-    session?.editor.codemirror.focus()
-  }
+  const session = ctx.getResource?.('workNotes') as { editor: NoteEditor } | undefined
+  mounted.opening.editor = session?.editor ?? null
+  if (waiting) session?.editor.codemirror.focus()
   return true
 }
 
@@ -151,7 +172,7 @@ export function failWorkResearchNotes(ctx: WorkResearchNoteOwner, text: string, 
       retry()
     })
   }
-  Object.assign(mounted.opening, { phase: 'failed', text, retry: again })
+  Object.assign(mounted.opening, { phase: 'failed', text, retry: again, editor: null })
 }
 
 /**

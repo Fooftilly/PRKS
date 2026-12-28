@@ -834,6 +834,12 @@ Paper gets the content of the focused page and nothing of the app: no navigation
 
 A new control that is not a `button`, a form field, a `nav` or a `toolbar` MUST be added to the print rules in `style.css`.
 
+### Note templates
+
+An empty note, of a file or a free one, shows “Write here, or start with a template:” and one flat list under its first line. The list stands in the editor, so a click beside it types as before, and the first letter removes it. When the note is empty again, it comes back. Tab goes from the text to the list. The template that suits the document type is first; no other mark sets it apart. Chapter by chapter is offered only when the PDF has an outline; its headings link to their pages. The templates of the user follow. **My templates** opens their list in Settings.
+
+The template tool of the toolbar, which is the first one to move into More tools, opens the same list for a note with text, with **Save this note as a template**. A template goes in as a block of its own at the cursor: after the line with the cursor, or in its place when that line is empty. It is one Undo step, and the cursor goes to the first place to write. A Reader sees neither the list nor the tool.
+
 ### Find in file notes
 
 Tab and Shift+Tab leave the editor and never change the note. Ctrl/Cmd+] and Ctrl/Cmd+[ indent a line or a list item. The Notes help and the list of keyboard shortcuts name these keys.
@@ -1219,7 +1225,7 @@ In Signed-in sessions, Passkeys, Recovery codes and Members, Escape closes an op
 
 **Settings switches** in General, Reading & layout and Export use one native button with `role="switch"` per setting. The entire row is clickable and at least 44 px high. Use the visible label as the accessible name, keep any explanation as a separate description, and align the switch track at the end. Keyboard search focuses the switch without toggling it. Help and reading options have a leading icon and a visible label.
 
-**Reading & layout** groups the three device-local layout toggles (Force mobile layout, File notes beside PDF when narrow, Remember PDF page and zoom per file) with a panel-level "Stored on this device" note. The narrow-notes toggle applies only to narrow **stacked** containers (and Force mobile layout); tiled panes always keep Notes as a drawer. The control itself is never disabled.
+**Reading & layout** groups the three device-local layout toggles (Force mobile layout, File notes beside PDF when narrow, Remember PDF page and zoom per file) with a panel-level "Stored on this device" note. The narrow-notes toggle applies only to narrow **stacked** containers (and Force mobile layout); tiled panes always keep Notes as a drawer. The control itself is never disabled. **Note templates** follows: one switch for the templates of PRKS, stored on this device, and the user's own templates with Edit, Delete and New template. These belong to the account.
 
 **Export** keeps .csl import beside expandable CSL help. Reload styles retries only a failed list read, independently of any unconfirmed import. Reset sits beside the BibTeX/BibLaTeX field count. Two fields fit per row on phones and three from 800 px. Below 300 px the fields stack. Labels wrap inside their own buttons. A failed read offers Retry in place and hides the unconfirmed switches. Save feedback sits above the fields. A compact "N of M fields included" summary sits above the toggle grid and is derived from the existing toggle `aria-checked` state — it is not a second source of truth. A **Metadata lookup** section below it names the service each Look up button asks (Crossref for a DOI, Open Library for an ISBN) and says the request goes from the server, once per click.
 

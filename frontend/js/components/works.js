@@ -1027,6 +1027,8 @@ function prksEscapeAttr(s) {
 function prksDefaultLabelForPdfAnnId(annId) {
     const rows = typeof window.prksGetPdfAnnotationHintList === 'function' ? window.prksGetPdfAnnotationHintList() : [];
     const sid = String(annId);
+    const page = /^page=(\d+)$/.exec(sid);
+    if (page) return prksI18n.t('pageLabels.refPage', { page: page[1] });
     for (const r of rows) {
         if (r.id === sid) return r.displayText;
     }
@@ -1692,13 +1694,14 @@ const PRKS_EASYMDE_TOOLBAR_ICONS = {
     'side-by-side': 'columns-2',
     fullscreen: 'maximize-2',
     'prks-notes-look': 'a-large-small',
+    'prks-notes-template': 'layout-template',
     'prks-notes-help': 'circle-help',
     'prks-notes-more': 'ellipsis',
 };
 
 /** The tools that leave a narrow toolbar for its More tools menu, the first one first. */
 const PRKS_NOTES_TOOLS_OVERFLOW = [
-    'side-by-side', 'prks-notes-help', 'image', 'prks-notes-look', 'ordered-list', 'quote', 'unordered-list',
+    'prks-notes-template', 'side-by-side', 'prks-notes-help', 'image', 'prks-notes-look', 'ordered-list', 'quote', 'unordered-list',
     'heading', 'fullscreen', 'link', 'italic', 'bold', 'prks-insert-argument', 'prks-insert-concept',
 ];
 
@@ -1729,8 +1732,10 @@ function prksBindNotesToolbar(toolbar, labelKey) {
     toolbar.setAttribute('role', 'toolbar');
     toolbar.setAttribute('aria-label', prksI18n.t(labelKey));
     toolbar.setAttribute('data-i18n-attr', 'aria-label:' + labelKey);
-    const look = toolbar.querySelector('.prks-notes-look');
-    if (look) look.popoverTargetElement = toolbar.closest('.work-notes-pane')?.querySelector('[data-notes-look]') || null;
+    for (const [tool, menu] of [['.prks-notes-look', '[data-notes-look]'], ['.prks-notes-template', '[data-notes-templates]']]) {
+        const button = toolbar.querySelector(tool);
+        if (button) button.popoverTargetElement = toolbar.closest('.work-notes-pane')?.querySelector(menu) || null;
+    }
     prksNotesToolbarTabStop(toolbar);
     toolbar.addEventListener('focusin', (event) => prksNotesToolbarTabStop(toolbar, event.target));
     toolbar.addEventListener('keydown', (event) => {
@@ -1907,6 +1912,7 @@ function prksNotesHelpHtml() {
         [prksTHtml('work.notes.help.pdf'), [
             prksTHtml('work.notes.help.annotation', sample('[[pdf:<annotationId>]]')),
             prksTHtml('work.notes.help.annotationLabel', sample('[[pdf:<annotationId>|Label]]')),
+            prksTHtml('work.notes.help.page', sample('[[pdf:page=12]]')),
         ]],
         [prksTHtml('work.notes.help.autocomplete'), [
             prksTHtml('work.notes.help.typeName', sample('[[')),
@@ -1980,6 +1986,12 @@ function initEasyMDE(ctx, work, ticket) {
                     const cm = editor && editor.codemirror;
                     if (cm) prksOpenArgumentPicker(cm, work);
                 },
+            },
+            {
+                // The menu is `NoteTemplateMenu.vue`.
+                name: "prks-notes-template",
+                className: "fa fa-file-text-o prks-notes-template",
+                title: prksI18n.t('work.notes.templates.tool'),
             },
             "|",
             "preview",

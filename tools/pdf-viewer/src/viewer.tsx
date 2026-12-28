@@ -27,7 +27,9 @@ import {
 } from './search-commit';
 import { PdfSearchBar } from './search-bar';
 import { Toolbar } from './toolbar';
+import { useOutline } from '@embedpdf/react/outline';
 import { NARROW_VIEWER_PX, OutlinePanel } from './outline-panel';
+import { outlineChapters, readOutline } from './outline';
 import { PageLabelsContext, useControllerPageLabels } from './page-labels-context';
 import { PassageMarkersContext, useControllerPassageMarkers } from './passage-markers-context';
 import { PassageRegionContext, PassageRegionCover, usePassageRegionTool } from './passage-region';
@@ -134,6 +136,7 @@ function ApiBinder({
     const history = useHistory();
     const interaction = useInteraction();
     const documents = useDocuments();
+    const outline = useOutline();
     const kernel = useKernel();
     const text = useCapability(PrksTextToken);
     const sync = useCapability(PrksSyncToken);
@@ -498,6 +501,7 @@ function ApiBinder({
                         const id = remember(record);
                         return normalizeAnnotation(toPrks(record, pageIndexOf(record), written.get(id), idOf));
                     }),
+                getChapters: async () => outlineChapters(await readOutline(outline, documents)),
                 getAnnotation: (id) => {
                     const record = find(id);
                     return record ? normalizeAnnotation(toPrks(record, pageIndexOf(record), written.get(id), idOf)) : null;
@@ -589,7 +593,7 @@ function ApiBinder({
             },
             () => {},
         );
-    }, [controller, stage, annotation, selection, search, history, interaction, documents, text, sync, places, fit]);
+    }, [controller, stage, annotation, selection, search, history, interaction, documents, outline, text, sync, places, fit]);
 
     useEffect(
         () =>

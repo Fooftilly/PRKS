@@ -17,7 +17,7 @@ function note(text = 'Tide at noon, low tide at dusk.', preview = false) {
     markText: vi.fn(() => ({ clear })),
     scrollTo: vi.fn(), scrollIntoView: vi.fn(), setCursor: vi.fn(), focus: vi.fn(), refresh: vi.fn(),
     on: (_: string, handler: () => void) => { change = handler },
-    off: vi.fn(),
+    off: vi.fn(), replaceRange: vi.fn(), indexFromPos: vi.fn(() => 0), addLineWidget: vi.fn(),
   }
   const editor: NoteEditor = { codemirror: cm, isPreviewActive: () => preview, togglePreview: vi.fn() }
   const pane = mount(WorkResearchNotes, {

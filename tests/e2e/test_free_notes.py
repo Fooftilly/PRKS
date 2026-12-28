@@ -8,6 +8,7 @@ the phone layout, and a Library member who only reads.
 import os
 import re
 import unittest
+import uuid
 
 from tests.e2e import test_offline as o
 from tests.e2e.fixtures import WORK_A_TITLE, seed_library
@@ -120,6 +121,30 @@ class FreeNotesTests(unittest.TestCase):
         context.set_offline(False)
         page.evaluate("() => window.dispatchEvent(new Event('online'))")
         page.wait_for_function("() => prksOfflineRuntimeState() === 'online'")
+
+    def test_an_empty_note_starts_with_a_template_that_knows_its_title(self):
+        from backend.domain.notes import templates
+        from backend.domain.request_outcomes import RequestKey
+
+        _server, page, _context, _ids = self.start()
+        self.library.run(templates.create, 'Card', '# {{title}}\n\n',
+                         RequestKey(str(uuid.uuid4()), 'POST /api/note-templates', '0' * 64))
+        self.create(page, 'Tides')
+        start = page.locator('[data-prks-note-page] [data-notes-start]')
+        choices = start.locator('li')
+        page.wait_for_function("() => document.querySelectorAll('[data-notes-start] li').length === 4")
+        self.assertEqual(choices.locator('.note-template-choice__name').all_inner_texts(),
+                         ['Close reading', 'Short summary', 'Archive document', 'Card'])
+        choices.last.locator('button').click()
+        self.assertEqual(self.text(page), '# Tides\n\n')
+        start.wait_for(state='detached')
+
+    def test_a_reader_gets_no_templates(self):
+        _server, page, _context, (note_id,) = self.start(seeded=[('Empty', '')], reader=True)
+        self.open(page, note_id)
+        page.locator('[data-notes-start]').wait_for(state='hidden')
+        self.assertFalse(page.locator('.prks-notes-template').is_visible())
+        self.assertFalse(page.locator('.prks-notes-more').is_visible())
 
     def test_a_note_is_made_named_linked_found_and_deleted(self):
         server, page, _context, (other, long) = self.start(seeded=[

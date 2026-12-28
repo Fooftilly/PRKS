@@ -1205,8 +1205,39 @@ window.prksJumpToPdfAnnotationFromNotes = async function (annId, ctx, target = '
     if (annId == null || annId === '') return;
     const id = String(annId);
     const owner = prksPdfOwnerOrFocused(ctx);
+    const page = /^page=(\d+)$/.exec(id);
+    if (page) {
+        prksShowNotePdfPage(owner, Number(page[1]));
+        return;
+    }
     if (await prksShowOwnPdfAnnotation(owner, id)) return;
     await prksFollowAnnotationLink(owner, id, target);
+};
+
+/** Follows a `[[pdf:page=N]]` link: page N of the file that the pane shows. */
+function prksShowNotePdfPage(owner, pageNumber) {
+    const viewer = prksPdfViewer(owner);
+    if (!viewer || pageNumber < 1 || pageNumber > viewer.getPageCount()) {
+        void prksAlertMessage(prksI18n.t('work.notes.pageMissing', { page: pageNumber }),
+            prksI18n.t('work.notes.pageMissingTitle'));
+        return;
+    }
+    void prksRevealWorkPdf(owner);
+    viewer.goToPage(pageNumber, { jump: true });
+}
+
+/** The chapters of the pane's PDF, with the name of each page. Empty while it shows none or has no outline. */
+window.prksWorkPdfChapters = async function (ctx) {
+    const viewer = prksPdfViewer(ctx);
+    if (!viewer || typeof viewer.getChapters !== 'function') return [];
+    const chapters = await viewer.getChapters();
+    const runtime = prksPdfRuntime(ctx);
+    if (!runtime || runtime.viewer !== viewer) return [];
+    return chapters.map(({ title, pageIndex }) => ({
+        title,
+        page: pageIndex === null ? null : pageIndex + 1,
+        pageName: pageIndex === null ? '' : prksPdfPageReference(runtime.pageLabels, pageIndex + 1),
+    }));
 };
 
 /** `known` is a place that the annotation had before: the best answer without the server. */
@@ -2990,6 +3021,7 @@ async function prksMountPdfViewer(ctx, work, runtime, targetNode, initialPage, m
     runtime.viewerStoredExport = null;
     prksShowPdfPageLabels(runtime);
     prksWatchPdfPageLabels(ctx, work, runtime);
+    ctx.query('.work-workspace')?.dispatchEvent(new CustomEvent('prks:work-pdf-shown'));
     prksReadPdfPassageSource(work.file_path, runtime);
     prksWatchPdfPassageMarkers(runtime, work.file_path);
     runtime.viewerSetupToken = (runtime.viewerSetupToken || 0) + 1;

@@ -16,7 +16,8 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
 from tests.e2e import test_offline as o
-from tests.e2e.fixtures import PERSON_DISPLAY, PERSON_LAST, WORK_A_TITLE, WORK_B_TITLE, seed_library
+from tests.e2e.fixtures import PERSON_DISPLAY, PERSON_LAST, WORK_A_TITLE, WORK_B_TITLE, seed_library, seed_page_labels_library
+from tests.e2e.pdf_readiness import _wait_pdf_viewer
 from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
 from tests.e2e.library_store import library_for
 from tests.narrowing import require
@@ -43,8 +44,8 @@ else:
 
 
 class _WorkNotesPage(_PageBase):
-    def start(self, without_locks=False):
-        server = AppServer(seed_fn=seed_library)
+    def start(self, without_locks=False, seed_fn=seed_library):
+        server = AppServer(seed_fn=seed_fn)
         self.addCleanup(server.stop_later); server.start()
         page, context, collector = open_app_page(_BROWSER, server.origin, service_workers='allow')
         self.addCleanup(context.close)
@@ -615,6 +616,102 @@ class NoteMentionsTests(_WorkNotesPage, unittest.TestCase):
         page.locator('.work-details-advanced summary').click()
         page.locator('.delete-work-btn').click()
         page.locator('#prks-modal-confirm:not(.hidden)', has_text='1 note links to this file.').wait_for()
+
+
+class NoteTemplateTests(_WorkNotesPage, unittest.TestCase):
+    """The templates that an empty note offers, and those of the user (#2386)."""
+
+    START = '[data-notes-start]'
+    MENU = '[data-notes-templates]'
+
+    def open_menu(self, page):
+        if not page.locator('.prks-notes-template').is_visible():
+            page.locator('.prks-notes-more').click()
+        page.locator('.prks-notes-template').click()
+        page.locator(self.MENU).wait_for()
+
+    def test_an_empty_note_starts_with_the_chapters_of_its_pdf(self):
+        server, page, _context = self.start(seed_fn=seed_page_labels_library)
+        page.evaluate("id => { prksNavigate('#/works/' + id); }", server.ids['work_b'])
+        _wait_pdf_viewer(page)
+        page.locator('.CodeMirror').wait_for()
+        self.set_notes(page, '')
+        start = page.locator(self.START)
+        chapters = start.locator('button', has_text='Chapter by chapter')
+        chapters.wait_for()
+
+        # The keyboard: from the text to the first template, then Enter.
+        page.locator('.CodeMirror').click(position={'x': 20, 'y': 10})
+        page.keyboard.type('x')
+        start.wait_for(state='detached')
+        page.keyboard.press('Backspace')
+        chapters.wait_for()
+        page.keyboard.press('Tab')
+        self.assertTrue(start.evaluate('node => node.contains(document.activeElement)'))
+        self.assertEqual(self.editor_text(page), '')
+        chapters.focus()
+        page.keyboard.press('Enter')
+        start.wait_for(state='detached')
+        text = self.editor_text(page)
+        self.assertRegex(text, r'^## .+ \[\[pdf:page=1\|[^\]]+\]\]\n\n\n\n## .+ \[\[pdf:page=5\|[^\]]+\]\]\n\n$')
+        page.keyboard.type('My words')
+        self.assertIn(']]\n\nMy words\n', self.editor_text(page))
+
+        page.locator('.editor-toolbar .preview').click()
+        page.locator('.editor-preview-active h2 a').nth(1).click()
+        page.wait_for_function(
+            "() => prksGetFocusedTabContext().getResource('pdf').viewer.getCurrentPage() === 5")
+
+        page.locator('.editor-toolbar .preview').click()
+        page.locator('.CodeMirror textarea').focus()
+        page.evaluate("""text => {
+            const cm = prksGetFocusedTabContext().getResource('workNotes').editor.codemirror;
+            while (cm.getValue() && cm.getValue() !== text) cm.undo();
+            cm.undo();
+        }""", text)
+        self.assertEqual(self.editor_text(page), '')
+        start.wait_for()
+
+    def test_an_own_template_is_made_changed_used_offline_and_deleted(self):
+        server, page, context = self.start()
+        body = '# {{title}}\n\nRead on {{date}}.\n'
+        self.set_notes(page, body)
+        self.pending(page, 'SET_WORK_RESEARCH_NOTE', 0)
+        self.open_menu(page)
+        menu = page.locator(self.MENU)
+        self.assertEqual(menu.locator('button', has_text='Chapter by chapter').count(), 0)
+        menu.get_by_role('button', name='Save this note as a template').click()
+        page.keyboard.type('Letters')
+        page.keyboard.press('Enter')
+        menu.locator('li', has_text='Letters').wait_for()
+
+        menu.get_by_role('button', name='My templates').click()
+        page.wait_for_function("() => document.activeElement?.id === 'prks-settings-note-templates'")
+        settings = page.locator('.note-template-settings')
+        settings.get_by_role('button', name='Edit Letters').click()
+        self.assertEqual(page.locator('#prks-note-template-text').input_value(), body)
+        page.locator('#prks-note-template-name').fill('Old letters')
+        settings.get_by_role('button', name='Save', exact=True).click()
+        settings.locator('li', has_text='Old letters').wait_for()
+        settings.get_by_role('switch').click()
+        page.keyboard.press('Escape')
+        page.locator('#settings-modal').wait_for(state='hidden')
+
+        self.offline(page, context)
+        page.reload(wait_until='domcontentloaded')
+        page.wait_for_selector('.CodeMirror')
+        self.open_menu(page)
+        self.assertEqual(menu.locator('li').all_inner_texts(), ['Old letters'])
+        menu.locator('li button').click()
+        self.assertEqual(self.editor_text(page).count(WORK_A_TITLE), 1)
+        self.reconnect(page, context)
+
+        self.open_menu(page)
+        menu.get_by_role('button', name='My templates').click()
+        settings.get_by_role('button', name='Delete Old letters').click()
+        page.locator('#prks-modal-confirm').get_by_role('button', name='Delete template').click()
+        settings.locator('li').wait_for(state='detached')
+        self.assertEqual(page.evaluate("() => fetch('/api/note-templates').then(r => r.json())"), [])
 
 
 class NewestNoteTests(_WorkNotesPage, unittest.TestCase):

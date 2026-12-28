@@ -2,11 +2,12 @@
 import PrksIconButton from '../../components/PrksIconButton.vue'
 import { useResizeObserver } from '@vueuse/core'
 import PrksIcon from '../../components/PrksIcon.vue'
+import NoteTemplates from '../note-templates/NoteTemplates.vue'
 import NotesLookMenu from './NotesLookMenu.vue'
 import NotesOpening from './NotesOpening.vue'
 import WorkNotesFind from './WorkNotesFind.vue'
 import type { NoteEditor } from './note-find'
-import type { NotesOpeningState } from './research-note-session'
+import type { NotesOpeningState, NoteTemplateSource } from './research-note-session'
 import { t } from '../../i18n'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, type ShallowRef } from 'vue'
 import EditorRecoveryNotice from '../editor-recovery/EditorRecoveryNotice.vue'
@@ -17,6 +18,7 @@ import { useNotesViewport } from './notes-viewport'
 const props = defineProps<{
   currentEditor: () => NoteEditor | null
   opening: NotesOpeningState
+  templates?: NoteTemplateSource
   editorRegionId: string
   /** Unsaved drafts left for review and the unprotected warning (#466). */
   /** A free Note: the pane is the page, so it does not close. */
@@ -357,6 +359,7 @@ onBeforeUnmount(() => {
       ></textarea>
     </div>
     <NotesLookMenu />
+    <NoteTemplates v-if="templates" :source="templates" :editor="opening.editor ?? null" :free-note="freeNote" />
   </div>
 </template>
 

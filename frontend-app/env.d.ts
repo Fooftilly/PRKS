@@ -944,6 +944,8 @@ interface PrksClassicGlobals {
     stillOwns?: () => boolean,
   ) => Promise<string | undefined>
   prksDestroyWorkNotesEditor?: unknown
+  prksWorkNotesMutationAllowed?: unknown
+  prksWorkPdfChapters?: unknown
   prksRepaintPdfAnnotationSyncStatus?: unknown
   prksRepaintNoteNames?: unknown
   prksResolveRoleCreditNameForLink?: (prefix: string, personId: string, searchInputId: string) => string

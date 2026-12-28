@@ -2,6 +2,7 @@
 import { t } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
 import { ref } from 'vue'
+import NoteTemplateSettings from '../note-templates/NoteTemplateSettings.vue'
 import SettingsSwitch from './SettingsSwitch.vue'
 
 const forceMobile = ref(window.prksGetForceMobileEnabled?.() ?? false)
@@ -59,4 +60,5 @@ function toggleRememberPage(): void {
     described-by="prks-hint-pdf-remember-page"
     @click="toggleRememberPage"
   >{{ t('settings.reading.rememberPageHint') }}</SettingsSwitch>
+  <NoteTemplateSettings />
 </template>
