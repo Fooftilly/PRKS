@@ -4474,6 +4474,11 @@
           "name": "saved_at",
           "not_null": true,
           "type": "timestamp with time zone"
+        },
+        {
+          "name": "unnamed_since",
+          "not_null": false,
+          "type": "timestamp with time zone"
         }
       ],
       "constraints": {

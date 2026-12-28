@@ -125,6 +125,7 @@ _RESOURCE_SLOT = {
     "tags": ":id",
     "publishers": ":id",
     "processing-items": ":id",
+    "note-images": ":id",
     "saved-views": ":id",
     "citation-styles": ":id",
     "concepts": ":id",

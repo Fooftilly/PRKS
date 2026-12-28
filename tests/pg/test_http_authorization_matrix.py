@@ -113,6 +113,8 @@ ROWS: tuple[Row, ...] = (
     # A URL the Library names nowhere: the owner's answer is 404, and nothing is fetched.
     Row("remote_images", READ, "GET", "/api/remote-images?url=https%3A%2F%2Fexample.invalid%2Fx.png",
         allowed=(404,)),
+    # A JSON body, which the route refuses after admission.
+    Row("remote_images", EDIT, "PUT", "/api/note-images/0123456789abcdef0123456789abcdef", {}, allowed=(415,)),
     Row("person_groups", EDIT, "POST", "/api/person-groups", {"name": "Matrix group {unique}"}),
     Row("concepts", EDIT, "POST", "/api/concepts", {"name": "Matrix concept {unique}"}),
     Row("positions", EDIT, "POST", "/api/positions", {"name": "Matrix position {unique}"}),
@@ -156,9 +158,8 @@ ROWS: tuple[Row, ...] = (
 # admission answers, ``common`` holds shared helpers, and
 # ``health`` serves the unauthenticated probes (tests/test_health_probes.py).
 _NOT_FAMILIES = frozenset({"__init__", "setup", "session", "common", "health", "identity", "csp_reports"})
-# Families with no mutating route. A saved remote image is written only by a
-# read (``GET /api/remote-images`` fills it, as the portrait route does).
-_READ_ONLY = frozenset({"search", "remote_images", "deployment", "pdfs", "thumbnails", "research_graph"})
+# Families with no mutating route.
+_READ_ONLY = frozenset({"search", "deployment", "pdfs", "thumbnails", "research_graph"})
 
 
 class AuthorizationMatrixTests(HttpAuthTestCase):

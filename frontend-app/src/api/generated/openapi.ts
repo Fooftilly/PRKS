@@ -1243,6 +1243,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/note-images/{picture_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                picture_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save a picture pasted into a note
+         * @description The body is the picture. It is written again as WebP or JPEG without its metadata. While no content of the Library names the URL, the picture is kept for 30 days.
+         */
+        put: operations["saveNoteImage"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/openapi.json": {
         parameters: {
             query?: never;
@@ -5609,6 +5631,11 @@ export interface components {
              * @description The recovery_codes_set this replaces, as GET /api/account/passkeys read it; null when no code is left.
              */
             replaces: string | null;
+        };
+        /** @description PUT /api/note-images/{picture_id}: the URL that names the picture in a note's Markdown. */
+        NoteImage: {
+            /** Url */
+            url: string;
         };
         NoticesDismissed: {
             /** Dismissed */
@@ -10004,6 +10031,7 @@ export type NeededEntry = components['schemas']['NeededEntry'];
 export type NewPasskeyOptions = components['schemas']['NewPasskeyOptions'];
 export type NewPasskeyOptionsRequest = components['schemas']['NewPasskeyOptionsRequest'];
 export type NewRecoveryCodesRequest = components['schemas']['NewRecoveryCodesRequest'];
+export type NoteImage = components['schemas']['NoteImage'];
 export type NoticesDismissed = components['schemas']['NoticesDismissed'];
 export type NotPortedEnvelope = components['schemas']['NotPortedEnvelope'];
 export type PageLabelRange = components['schemas']['PageLabelRange'];
@@ -14445,6 +14473,96 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MemberRefusal"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    saveNoteImage: {
+        parameters: {
+            query?: never;
+            header: {
+                "Content-Length": number;
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                picture_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "image/jpeg": string;
+                "image/png": string;
+                "image/webp": string;
+            };
+        };
+        responses: {
+            /** @description Saved, now or by an earlier request with this id. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteImage"];
+                };
+            };
+            /** @description A bad id or Content-Length (invalid_request), or a body shorter than it (NOTE_IMAGE_INCOMPLETE). Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The body stalled for 30 seconds, or did not arrive within 60 seconds plus its length at 256 KiB/s (NOTE_IMAGE_TIMEOUT). */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            409: components["responses"]["EpochChanged"];
+            /** @description No Content-Length (NOTE_IMAGE_LENGTH_REQUIRED). */
+            411: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description Larger than 8388608 bytes (NOTE_IMAGE_TOO_LARGE). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description Not sent as WebP, JPEG or PNG (unsupported_media_type). */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description Not a still picture of at most 25000000 pixels and 12000 on a side (NOTE_IMAGE_UNREADABLE). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
             503: components["responses"]["UnavailableOrMaintenance"];

@@ -439,6 +439,47 @@ class LifecycleTests(RemoteImageTestCase):
         self.assertEqual(set(self.rows()), {url})
         self.assertEqual(self.claims(), set())
 
+    def paste(self, picture_id: str = "0" * 32, picture: Optional[PortraitImage] = None) -> str:
+        return remote_images.save_pasted(self.db, self.actor.context, self.objects, picture_id, picture or image())
+
+    def test_a_pasted_picture_is_saved_once_and_never_fetched(self) -> None:
+        url = self.paste()
+        first = self.saved(url)
+        self.assertEqual(self.paste(picture=image((1, 2, 3))), url)
+        self.assertEqual(self.saved(url), first)
+        self.assertEqual(len(self.claims()), 1)
+        self.assertFalse(remote_images.fetchable(url))
+        self.assertEqual(remote_images.normalize_url(url), url)
+        self.assertEqual(self.prunes(), [{"state": "queued", "later": True}])
+        with self.assertRaises(ValueError):
+            self.paste("../0")
+
+    def test_the_prune_drops_a_pasted_picture_only_a_month_after_its_last_name(self) -> None:
+        url = self.paste()
+        work_id = self.noted("")
+
+        def unnamed(days: int) -> None:
+            self.sql("UPDATE prks.remote_images SET unnamed_since = now() - make_interval(days => %s)", (days,))
+
+        def since() -> Any:
+            return self.sql("SELECT unnamed_since FROM prks.remote_images")[0]["unnamed_since"]
+
+        self.assertEqual(self.run_prune(), Outcome.SUCCEEDED)
+        self.assertIsNotNone(since())
+        unnamed(29)
+        self.assertEqual(self.run_prune(), Outcome.SUCCEEDED)
+        self.assertEqual(set(self.rows()), {url})
+        # Named again: the month starts anew.
+        self.sql("UPDATE prks.work_notes SET body = %s WHERE work_id = %s", (f"![]({url})", work_id))
+        unnamed(31)
+        self.assertEqual(self.run_prune(), Outcome.SUCCEEDED)
+        self.assertIsNone(since())
+        self.sql("UPDATE prks.work_notes SET body = '' WHERE work_id = %s", (work_id,))
+        unnamed(31)
+        self.assertEqual(self.run_prune(), Outcome.SUCCEEDED)
+        self.assertEqual(self.rows(), {})
+        self.assertEqual(len(self.claims()), 1)
+
     def test_a_backup_carries_the_saved_copy(self) -> None:
         self.video()
         self.save(THUMB)

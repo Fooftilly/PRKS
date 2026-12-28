@@ -131,6 +131,7 @@ class RouteCostTests(unittest.TestCase):
             ("GET", "/api/works/{work_id}/page-labels"): Cost.RENDER,
             ("PUT", "/api/works/{work_id}/page-labels"): Cost.RENDER,
             ("POST", "/api/works/{work_id}/pdf"): Cost.RENDER,
+            ("PUT", "/api/note-images/{picture_id}"): Cost.RENDER,
             ("GET", "/api/remote-images"): Cost.FETCH,
             ("GET", "/api/persons/{person_id}/profile-image"): Cost.FETCH,
             ("POST", "/api/works/lookup"): Cost.LOOKUP,
@@ -140,7 +141,7 @@ class RouteCostTests(unittest.TestCase):
 # Calls that can start a restricted child, by file and calling function.
 # A request that starts one holds its thread while it waits for a child slot.
 _CHILD_CALLS = frozenset({
-    "render_bounded", "fetch_and_prepare", "annotation_names_bounded", "store_pdf", "linearize_pdf_to",
+    "render_bounded", "transcode_bounded", "fetch_and_prepare", "annotation_names_bounded", "store_pdf", "linearize_pdf_to",
     "is_pdf_linearized", "read_native", "read_upload", "of_asset", "extract_pdf", "extract_pdf_bounded",
 })
 _CHILD_MODULES = frozenset({"pdf_page_labels", "pdf_thumbnail", "person_image", "pdf_text", "pdf_linearize"})
@@ -149,6 +150,7 @@ REVIEWED_CHILD_CALLS = {
     ("backend/api/persons.py", "_uncached"): "request",
     ("backend/api/persons.py", "profile_image"): "request",
     ("backend/api/remote_images.py", "_prepare"): "request",
+    ("backend/api/remote_images.py", "paste_image"): "request",
     ("backend/api/thumbnails.py", "thumbnail"): "request",
     ("backend/domain/annotations/annotation_commands.py", "_annotation_names"): "request",
     ("backend/domain/annotations/annotation_commands.py", "_page_labels"): "request",
@@ -170,6 +172,7 @@ REVIEWED_CHILD_CALLS = {
 }
 ROUTES_THAT_START_A_CHILD = (
     ("GET", "/api/works/{work_id}/thumbnail"),
+    ("PUT", "/api/note-images/{picture_id}"),
     ("GET", "/api/remote-images"),
     ("GET", "/api/persons/{person_id}/profile-image"),
     ("GET", "/api/works/{work_id}/page-labels"),

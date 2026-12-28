@@ -25,12 +25,18 @@ Library and source URL:
    row whose bytes are missing or damaged is repointed at the new key, and
    the damaged key is claimed, so a backup never needs bytes that are gone.
 
+A picture pasted into a note is a copy too, with a source URL that PRKS makes
+(:data:`PASTED_HOST`, a name that no site can have) and never fetches.
+:func:`save_pasted` saves it before any note names it. No site has it a second
+time, so the prune drops it only :data:`PASTED_KEEP` after the Library stopped
+naming it: an undo, a draft or a note sent later can still bring it back.
+
 A reader never writes (§9.4): the route serves it a fetched copy uncached,
 as it does when a restore fenced the fill. A copy the Library stops naming
 is dropped by the ``remote_images.prune`` Library job (:func:`prune`), which
 a save schedules :data:`PRUNE_EVERY` later, a restore runs at once, and which
 schedules itself again while copies remain; it deletes the rows no content names any more (saved
-at least :data:`PRUNE_GRACE` ago) and claims their keys. The schema owns the reference check
+at least :data:`PRUNE_GRACE` ago; a pasted picture waits longer) and claims their keys. The schema owns the reference check
 (``lifecycle.references``), backups (``domain/maintenance/tables.py``) and
 restore's key list.
 """
@@ -82,6 +88,10 @@ PRUNE_EVERY = timedelta(days=7)
 PRUNE_GRACE = timedelta(days=1)
 # Copies one prune transaction examines.
 PRUNE_BATCH = 200
+PASTED_HOST = "pasted.prks.invalid"
+_PASTED = f"https://{PASTED_HOST}/"
+PASTED_ID = re.compile(r"[0-9a-f]{32}")
+PASTED_KEEP = timedelta(days=30)
 SUFFIXES = {"webp": ".webp", "jpeg": ".jpg"}
 
 # The Library names a URL when an Asset's thumbnail is that URL (with or
@@ -138,6 +148,16 @@ SET locator = %(locator)s, sha256 = %(sha256)s, byte_size = %(size)s, saved_at =
 WHERE library_id = %(library_id)s AND source_url = %(url)s AND locator = %(replaces)s
 RETURNING locator
 """
+# A pasted picture that no content names: since when, and whether that is long enough ago to drop it.
+_PRUNE_UNNAMED: LiteralString = """
+UPDATE prks.remote_images SET unnamed_since = coalesce(unnamed_since, now())
+WHERE library_id = %(library_id)s AND source_url = %(url)s
+RETURNING unnamed_since < now() - make_interval(secs => %(keep)s) AS expired
+"""
+_PRUNE_NAMED: LiteralString = """
+UPDATE prks.remote_images SET unnamed_since = NULL
+WHERE library_id = %(library_id)s AND source_url = %(url)s AND unnamed_since IS NOT NULL
+"""
 # The next copies a prune examines, in URL order after ``after``.
 _PRUNE_PAGE: LiteralString = """
 SELECT source_url, locator FROM prks.remote_images
@@ -192,7 +212,12 @@ def normalize_url(value: Any) -> Optional[str]:
 
 def fetchable(url: str) -> bool:
     """Whether PRKS may fetch ``url``, a :func:`normalize_url` result."""
-    return url[:8].lower() == "https://"
+    return url[:8].lower() == "https://" and not pasted(url)
+
+
+def pasted(url: str) -> bool:
+    """Whether ``url`` is the name PRKS gave a pasted picture."""
+    return url.startswith(_PASTED)
 
 
 def new_key(subtype: str) -> StorageKey:
@@ -274,6 +299,28 @@ def commit(scope: LibraryScope, storage: StorageBackend, url: str,
     return RemoteImage(url, obj.key.name, obj.sha256, obj.size)
 
 
+def save_pasted(db: Database, ctx: RequestContext, objects: StorageBackend, picture_id: str,
+                image: PortraitImage) -> str:
+    """Save a picture pasted into a note; the URL that names it in Markdown (``EDIT_LIBRARY``).
+
+    A ``picture_id`` that the Library has keeps its first picture.
+    """
+    if not PASTED_ID.fullmatch(picture_id):
+        raise ValueError("a pasted picture is named by 32 hexadecimal digits")
+    url = _PASTED + picture_id
+    stored = store(objects, image)
+
+    def insert(scope: LibraryScope) -> None:
+        lifecycle.adopt(scope, objects, stored)
+        params = {"url": url, "locator": stored.key.name, "sha256": stored.sha256, "size": stored.size}
+        if scope.execute(_INSERT, params).fetchone() is None:
+            lifecycle.release(scope, stored.key)
+        schedule_prune(scope)
+
+    library_command(db, ctx, Capability.EDIT_LIBRARY, insert)
+    return url
+
+
 # -- pruning -------------------------------------------------------------------
 
 
@@ -298,7 +345,12 @@ def prune_page(scope: LibraryScope, after: str, *, limit: Optional[int] = None,
     for row in rows:
         url, locator = str(row["source_url"]), str(row["locator"])
         if named(scope, url):
+            scope.execute(_PRUNE_NAMED, {"url": url})
             continue
+        if pasted(url):
+            state = scope.execute(_PRUNE_UNNAMED, {"url": url, "keep": PASTED_KEEP.total_seconds()}).fetchone()
+            if state is None or not state["expired"]:
+                continue
         if scope.execute(_PRUNE_DELETE, {"url": url, "locator": locator}).fetchone() is not None:
             dropped.append(locator)
     for locator in sorted(dropped):  # release() takes the per-object locks in a fixed order
