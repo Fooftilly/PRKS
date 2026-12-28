@@ -161,7 +161,7 @@ function inline(node: Node): string {
   const el = node as Element
   if (el.matches('br')) return '\n'
   if (el.matches('code')) return codeSpan(el)
-  let text = [...el.childNodes].map(inline).reduce((before, after) => join(before, after), '')
+  let text = joined([...el.childNodes].map(inline))
   // Markdown allows no space inside the signs.
   const around = (before: string, after: string) => {
     const inner = text.trim()
@@ -180,8 +180,15 @@ function inline(node: Node): string {
 }
 
 /** A `[` before a link would make a link of PRKS with the `[` of the link. */
-function join(before: string, after: string): string {
-  return after.startsWith('[') && /(?<!\\)(?:\\\\)*\[$/.test(before) ? `${before.slice(0, -1)}\\[${after}` : before + after
+function joined(parts: string[]): string {
+  const written = parts.filter(Boolean)
+  for (let at = 1; at < written.length; at += 1) {
+    const before = written[at - 1]!
+    if (written[at]!.startsWith('[') && /(?<!\\)(?:\\\\)*\[$/.test(before)) {
+      written[at - 1] = `${before.slice(0, -1)}\\[`
+    }
+  }
+  return written.join('')
 }
 
 function fence(text: string, least: number): string {
@@ -288,18 +295,18 @@ function block(el: Element): string[] {
 /** The blocks inside an element. Text between them is a paragraph of its own. */
 function blocks(root: Element): string[] {
   const found: string[] = []
-  let text = ''
+  let line: string[] = []
   const close = () => {
-    const written = paragraph(text)
+    const written = paragraph(joined(line))
     if (written) found.push(written)
-    text = ''
+    line = []
   }
   for (const node of root.childNodes) {
     const el = node.nodeType === Node.ELEMENT_NODE ? node as Element : null
     if (el && (el.matches(BLOCK) || el.querySelector(BLOCK))) {
       close()
       found.push(...block(el))
-    } else text = join(text, inline(node))
+    } else line.push(inline(node))
   }
   close()
   return found

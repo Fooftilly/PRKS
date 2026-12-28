@@ -56,6 +56,8 @@ describe('Markdown of a clipboard', () => {
       expect(clipboardMarkdown(`<p>${text} <b>example</b></p>`)).toBe('\\[[concept:Tides]] **example**')
     }
     expect(clipboardMarkdown('<p>[<a href="https://a.example/">1</a>]</p>')).toBe('\\[[1](https://a.example/)]')
+    expect(clipboardMarkdown('<p>\\[<a href="https://a.example/">1</a> [<i></i><a href="https://a.example/">2</a></p>'))
+      .toBe('\\\\\\[[1](https://a.example/) \\[[2](https://a.example/)')
     expect(clipboardMarkdown('<p><b>&lt;img src=x onerror=y&gt; &amp;lt; [a](javascript:b) [[concept:C]]</b></p>'))
       .toBe('**\\<img src=x onerror=y> \\&lt; [a\\](javascript:b) \\[[concept:C]]**')
   })
