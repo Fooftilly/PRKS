@@ -108,6 +108,8 @@ function isNarrowViewer(inside: Element | null) {
  * fields the engine record has no place for (`custom`) and values it spells
  * otherwise read back as written.
  */
+const NO_ROWS: readonly TextRow[] = [];
+
 function ApiBinder({
     controller,
     ids,
@@ -364,13 +366,19 @@ function ApiBinder({
         };
     }, [controller, stage, annotation, documents, sync, fit]);
 
+    // A stored annotation changes no text, so a page is read once. The lines start again with each comment box.
+    const pageRows = useRef({ id: null as string | null, rows: new Map<number, readonly TextRow[]>() });
+    const showRows = useRef(() => {});
     useEffect(() => controller.bindCommentPlaces((tell) => {
         let listed: Commented<Record_['page']>[] = [];
         let queued = false;
         let ended = false;
-        // A stored annotation changes no text, so a page is read once.
-        const rows = new Map<number, readonly TextRow[]>();
-        const NO_ROWS: readonly TextRow[] = [];
+        const { id, rows } = pageRows.current;
+        const file = documents.getActiveId();
+        if (id !== file) {
+            pageRows.current.id = file;
+            rows.clear();
+        }
         const readRows = (page: Record_['page']) => {
             const index = documents.getPageIndex(page);
             const known = rows.get(index);
@@ -378,8 +386,8 @@ function ApiBinder({
             rows.set(index, NO_ROWS);
             text.readRows(index).then((read) => {
                 rows.set(index, read);
-                if (!ended && read.length) show();
-            }, () => {});
+                if (read.length) showRows.current();
+            }, () => rows.delete(index));
             return NO_ROWS;
         };
         const toViewport = (page: Record_['page'], rect: { x: number; y: number; width: number; height: number }) =>
@@ -445,6 +453,9 @@ function ApiBinder({
             annotation.onSelectionChanged(show),
             controller.onAnnotation(listSoon),
         ];
+        showRows.current = () => {
+            if (!ended) show();
+        };
         list();
         return () => {
             ended = true;

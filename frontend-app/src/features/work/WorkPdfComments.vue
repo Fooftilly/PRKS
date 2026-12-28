@@ -48,6 +48,8 @@ function dateOf(comment: MarginComment): string {
 }
 
 let viewport: HTMLElement | null = null
+/** The comment whose card was pressed last. */
+let opened = ''
 let height = 0
 /** From the page area to this margin. */
 let offset = { x: 0, y: 0 }
@@ -67,14 +69,17 @@ function measure(): void {
 
 /** Runs in the frame in which the pages move, so it reads nothing from the layout. */
 function place(): void {
-  const focused = props.margin.editing || props.margin.selectedId
+  const { editing, selectedId } = props.margin
+  const focused = editing || selectedId
+  // A comment that nobody can edit here has no box: its card is the only place to read it.
+  const whole = editing || (readOnly.value || opened === selectedId ? selectedId : '')
   const places = props.margin.places.filter(({ annotation }) => heights.has(annotation.id))
   const tops = layoutCards(places.map(({ annotation: { id }, top, bottom }) => {
     const card = heights.get(id)!
     // At the start of a file nothing can scroll a card back into view.
     const at = top + offset.y - Math.min(LIFT, Math.max(0, top + offset.y - 4))
-    // The comment in focus stays whole in view for as long as its text is.
-    const inView = id === focused && bottom + offset.y > 0 && at < height
+    // The open comment stays whole in view for as long as its text is.
+    const inView = id === whole && bottom + offset.y > 0 && at < height
     return { id, height: card, top: inView ? Math.max(0, Math.min(at, height - card)) : at }
   }), focused)
   const ways = routeLines(places.map(({ lane }, index) => ({ from: lane + offset.y, to: tops[index]! + ROW_MIDDLE })), offset.x, CARD_LEFT)
@@ -124,7 +129,6 @@ watch(shown, (comments) => {
   }
 }, { immediate: true })
 
-let opened = ''
 async function open(comment: MarginComment): Promise<void> {
   if (await assessAnnotationCommentLeave({ tabId: props.tabId })) return
   opened = comment.id

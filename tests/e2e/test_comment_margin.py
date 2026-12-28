@@ -200,6 +200,10 @@ class CommentMarginTests(unittest.TestCase):
         page.wait_for_function("() => document.querySelector('.work-comment').innerText.includes('Hello')")
         self.assertRegex(card.inner_text(), r"(?s)^Marked text: Hello.*Claim.*First thought$")
 
+        # The save line goes when the file is stored, and a stored file can bring a new viewer.
+        app._wait_pdf_materialized(page, self.work_id)
+        page.get_by_text("Materialization pending").first.wait_for(state="hidden")
+        app._wait_pdf_annotation_durable(page)
         self.assertLess(page.evaluate(_DRIFT, 4), 1)
         self.assertLess(page.evaluate(_DRIFT, -4), 1)
         before = page.locator(".prks-pdf-page").first.bounding_box()["y"]
