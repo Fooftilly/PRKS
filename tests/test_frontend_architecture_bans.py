@@ -51,8 +51,9 @@ class FrontendArchitectureBanTests(unittest.TestCase):
         self.assertEqual(files_matching(BANNED_IMPORT, vue_sources()), [])
 
     def test_one_query_client(self):
-        self.assertEqual(files_matching(QUERY_CLIENT_CREATED, vue_sources()),
-                         [QUERY_CLIENT.relative_to(ROOT).as_posix()])
+        created = [path for path in vue_sources()
+                   for _ in QUERY_CLIENT_CREATED.finditer(path.read_text(encoding="utf-8"))]
+        self.assertEqual(created, [QUERY_CLIENT])
 
     def test_query_keys_come_from_the_key_module(self):
         self.assertEqual(files_matching(LITERAL_QUERY_KEY, vue_sources()), [])
