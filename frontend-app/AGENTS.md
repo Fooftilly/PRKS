@@ -14,7 +14,7 @@ These rules apply to `frontend-app/` on top of the root `AGENTS.md`.
   generations and component unmount. A late completion must not mutate
   a replaced owner or lose an edit. Load the shared runtime contracts
   when the change crosses the classic/Vue boundary.
-- Verify changed user-visible workflows against `DESIGN.md` and the
+- Verify changed user-visible workflows against `DESIGN.md`, `docs/ui/` and the
   authoritative feature contracts, including refusal and recovery states.
   Check regression tests at the boundary that owns the behavior; do not
   require duplicate coverage of generated code or mechanical checks.
@@ -29,7 +29,7 @@ These rules apply to `frontend-app/` on top of the root `AGENTS.md`.
 
 ## Design and components
 
-`DESIGN.md` is authoritative for user-visible behavior; read the sections for the component you change. Storybook is a maintainer catalog, never a separate source of product behavior.
+`DESIGN.md` and `docs/ui/` are authoritative for user-visible behavior; read the sections for the component you change. Storybook is a maintainer catalog, never a separate source of product behavior.
 
 - Reuse `src/components/` before adding another button, icon button, message, state, status, card, header, tab or modal family: `PrksButton` (`primary`, `secondary`, `ghost`, `danger`, `quiet-danger`), `PrksLinkButton` (a real `<a class="prks-btn">`), `PrksIconButton` (the `.prks-icon-btn` family only), `PrksField`, `PrksInlineMessage`, `PrksState`, `PrksStatusText`, `PrksSectionHeader`, `PrksScopeLine`, `PrksRelSummary`, `PrksResearchRow`, `PrksResearchSectionHead`, `PrksDisclosureButton`, `PrksWorkCard`.
 - Deliberate exceptions: New Folder Save (`#save-folder-btn`) and New File Create File (`#save-work-btn`) stay native buttons (their opening guard needs a same-turn reopen-and-save that `PrksButton`'s busy state would swallow). Icon-only controls in the `.prks-btn` family (folder-tree New folder, expand/collapse, playlist rename/cancel) stay raw. For Argument target verdicts, use `PrksChoiceGroup` for two to four current choices. Keep the fallback label and select directly inside `.prks-arg-row` for other catalogs and retired values. Both controls carry `data-field="verdict"`. Comboboxes, segmented status, EasyMDE and advanced-search rows stay specialized.
@@ -83,4 +83,4 @@ The bundle in `frontend/vue/` and the bridge scripts in `frontend/js/` are built
 
 ## Cross-boundary changes
 
-Preserve the owning contract instead of reimplementing it in Vue: UI in `DESIGN.md`; runtime, offline and workspace bridge in `frontend/AGENTS.md`; offline/sync in `docs/agent-rules/offline-pwa.md`; API architecture in #45, #179, #310; the Work/Manifestation/Asset model in #60 and `docs/work-identity-model.md`. Prefer a small typed adapter at a boundary over duplicating domain, routing, storage or sync logic.
+Preserve the owning contract instead of reimplementing it in Vue: UI in `DESIGN.md` and `docs/ui/`; runtime, offline and workspace bridge in `frontend/AGENTS.md`; offline/sync in `docs/agent-rules/offline-pwa.md`; API architecture in #45, #179, #310; the Work/Manifestation/Asset model in #60 and `docs/work-identity-model.md`. Prefer a small typed adapter at a boundary over duplicating domain, routing, storage or sync logic.
