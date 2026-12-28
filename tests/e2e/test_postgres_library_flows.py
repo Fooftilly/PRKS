@@ -366,7 +366,7 @@ class ProcessingQueueTests(unittest.TestCase):
         page.route("**/api/processing-items*", lambda route: held.append(route))
         try:
             header.locator("[data-processing-refresh]").click()
-            header.locator("[data-processing-picker]").set_input_files(
+            page.locator("[data-processing-picker]").set_input_files(
                 {"name": "archive.pdf", "mimeType": "application/pdf", "buffer": MINIMAL_PDF.read_bytes()})
             header.locator('[data-processing-refresh][aria-busy="true"]').wait_for()
             header.locator('[data-processing-upload][aria-busy="true"]').wait_for()

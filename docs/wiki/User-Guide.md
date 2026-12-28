@@ -43,13 +43,15 @@ Inside a folder or on **Recently added**, search by title, author, editor, year,
 
 On a phone, use the bottom buttons for Library, Search, New, Projects and More. On a tablet, the same destinations sit on the left. More opens the full navigation drawer. Search in Settings jumps to a category or control without changing its value.
 
-Folders provide the main hierarchical organization for the library. Browse surfaces also include Progress, File types, Recently opened, Recently added, search results, and Saved Views.
+Folders provide the main hierarchical organization for the library. Browse surfaces also include Progress, File Types, Recent, Recently added, search results, and Saved Views.
 
-In **Recently Opened**, a clock marks the local date and time you last opened each file. In **Recently added**, a calendar with a plus sign marks the date the file joined the library.
+Every list page has the name of its link in the sidebar. The count, the search and the button that creates a new entry stand in the same places on each of them.
 
-In **My Progress**, select a status above the files to switch lists. Each shortcut shows the number of files in that status. On phones, the shortcuts use the same icons and order as the sidebar. The heading names the selected status.
+In **Recent**, a clock marks the local date and time you last opened each file. In **Recently added**, a calendar with a plus sign marks the date the file joined the library.
 
-**File types** shows the total number of files and a count beside each type. Select a row or focus it and press Enter to see those files. In those results, Recently Opened and My Progress, use **Cards** or **List** to change the layout and **Select** beside them to start a bulk action.
+In **Progress**, select a status above the files to switch lists. Each shortcut shows the number of files in that status. On phones, the shortcuts use the same icons and order as the sidebar. The heading names the selected status.
+
+**File Types** shows the total number of files and a count beside each type. Select a row or focus it and press Enter to see those files. In those results, Recent and Progress, use **Cards** or **List** to change the layout and **Select** beside them to start a bulk action.
 
 On a Folder detail page at a normal desktop width, a persistent **hierarchy tree** sits beside the current Folder’s contents so you can jump elsewhere in the library without leaving the page. On a narrow pane, tile, or small viewport, that tree yields to a compact **folder navigation** band (Library path crumbs, nearby Folders, and **Browse hierarchy**). Choosing a Folder uses the same Folder routes as the Folder library (including the current workspace tab or split pane).
 
@@ -59,7 +61,7 @@ Supported work-list pages provide bulk selection for operations such as progress
 
 Tags are reusable vocabulary. They can be attached to Works and Folders. Tag creation/deletion/merge and several tag-assignment paths are part of the local-first system; use the rollout-status document for the exact current coverage.
 
-In **All tags**, filter by name or alias. File and folder icons show how often each tag is used. Select the name to open matching files, or press **Enter** when the filter finds one tag. **Escape** clears the directory filter.
+In **Tags**, filter by name or alias. File and folder icons show how often each tag is used. Select the name to open matching files, or press **Enter** when the filter finds one tag. **Escape** clears the directory filter.
 
 Use the pencil to edit alternate names. To combine tags, choose the merge icon on the tag you want to retire, then find the tag to keep by name or alias. When one target matches, **Enter** opens the review step. Check both names before choosing **Merge**. **Back** keeps your search. The retired name becomes an alias of the tag you kept.
 
@@ -67,13 +69,13 @@ Use the pencil to edit alternate names. To combine tags, choose the merge icon o
 
 Open **Publishers** and type part of a name or an alias in the filter. If an alias matches, you can see it under the publisher’s name. Select the name to see its files, or press **Enter** in the filter when only one publisher matches. **Escape** clears the filter.
 
-To create a group, enter its name in **New publisher name** and choose **Add**. Use the pencil beside a publisher to add or remove alternate spellings. Grouping spellings leaves the metadata on your files unchanged. The trash button at the top of the same window deletes the publisher. It works only when no file uses the publisher or one of its aliases; the window says how many files do.
+To create a group, choose **New publisher**, enter the name and choose **Add**. Use the pencil beside a publisher to add or remove alternate spellings. Grouping spellings leaves the metadata on your files unchanged. The trash button at the top of the same window deletes the publisher. It works only when no file uses the publisher or one of its aliases; the window says how many files do.
 
 ## People, roles, and groups
 
 In **People**, search by name, alias, biography, role or group. If an alias matches, it appears below the name. Select a group under a person to open that group directly.
 
-In **People groups**, the people icon counts members and the folders icon counts subgroups. Use the arrow beside a group to expand it, or the arrow beside search to expand or collapse the whole tree. Searching opens matching branches and shows their parents and children for context. Only names that match count toward the result total.
+In **Groups**, the people icon counts members and the folders icon counts subgroups. Use the arrow beside a group to expand it, or the arrow beside search to expand or collapse the whole tree. Searching opens matching branches and shows their parents and children for context. Only names that match count toward the result total.
 
 In either list, press **Enter** to open a single match or **Escape** to clear the search. Clearing a group search restores the branches you had open.
 

@@ -4,6 +4,9 @@ import { readOnly } from '../library-role/role'
 import ProcessingActivity from './ProcessingActivity.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
+import PrksListHeader from '../../components/PrksListHeader.vue'
+import PrksScopeLine from '../../components/PrksScopeLine.vue'
+import { PROCESSING_LINK } from '../../app-shell/catalog'
 import PrksState from '../../components/PrksState.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksPictureState from '../../components/PrksPictureState.vue'
@@ -41,7 +44,7 @@ const nextButton = ref<InstanceType<typeof PrksButton> | null>(null)
 
 const batchBar = ref<HTMLElement | null>(null)
 const uploadButton = ref<InstanceType<typeof PrksButton> | null>(null)
-const heading = ref<HTMLElement | null>(null)
+const heading = ref<InstanceType<typeof PrksListHeader> | null>(null)
 const canStep = computed(() => ({ previous: activeIndex.value > 0, next: activeIndex.value < state.items.length - 1 }))
 
 function step(direction: -1 | 1): void {
@@ -66,7 +69,7 @@ watch(canStep, (now) => {
     else if (batchBar.value) batchBar.value.focus()
     // A pending upload disables Upload, and a disabled button drops focus.
     else if (!state.uploading && uploadButton.value) uploadButton.value.focus()
-    else heading.value?.focus()
+    else heading.value?.focusTitle()
   })
 }, { flush: 'pre' })
 
@@ -119,7 +122,7 @@ async function showFile(id?: string): Promise<void> {
   if (card) card.focusFile()
   else if (returnTo?.isConnected) returnTo.focus()
   else if (batchBar.value) batchBar.value.focus()
-  else heading.value?.focus()
+  else heading.value?.focusTitle()
   returnTo = null
 }
 
@@ -227,7 +230,7 @@ onMounted(() => {
 
 <template>
   <div v-if="readOnly && !keptEdits" class="prks-processing-page" data-prks-processing-queue>
-    <h2 class="prks-page-title" tabindex="-1" data-processing-heading>{{ t('processing.queue.title') }}</h2>
+    <PrksListHeader :link="PROCESSING_LINK" />
     <PrksState kind="empty" data-prks-role="processing-read-only" :heading="t('libraryRole.reader')" :message="t('libraryRole.noImport')" />
   </div>
   <div v-else class="prks-processing-page" data-prks-processing-queue>
@@ -240,23 +243,23 @@ onMounted(() => {
       @dragleave="dragLeave"
       @drop="dropped"
     >
-      <div class="prks-page-header page-header prks-processing-head">
-        <h1 ref="heading" class="prks-page-title" tabindex="-1" data-processing-heading>{{ t('processing.queue.title') }}</h1>
-        <div class="page-header__actions">
+      <PrksListHeader ref="heading" class="prks-processing-head" :link="PROCESSING_LINK">
+        <template v-if="state.items.length" #count><PrksScopeLine :total="state.items.length" /></template>
+        <template #actions>
           <PrksButton icon="refresh-cw" :compact-label="t('common.action.refresh')" :busy="state.loading" :busy-label="t('common.status.loading')" data-processing-refresh @click="queue.load()" />
           <PrksButton ref="uploadButton" data-prks-edit icon="upload" variant="primary" :compact-label="t('processing.queue.upload')" :busy="state.uploading > 0" :busy-label="t('common.status.uploading')" data-processing-upload @click="pick" />
-        </div>
-        <input
-          ref="picker"
-          class="hidden"
-          type="file"
-          accept="application/pdf,.pdf"
-          multiple
-          data-processing-picker
-          :aria-label="t('processing.queue.pickerLabel')"
-          @change="picked"
-        >
-      </div>
+        </template>
+      </PrksListHeader>
+      <input
+        ref="picker"
+        class="hidden"
+        type="file"
+        accept="application/pdf,.pdf"
+        multiple
+        data-processing-picker
+        :aria-label="t('processing.queue.pickerLabel')"
+        @change="picked"
+      >
       <p v-if="!state.items.length || dragging" class="meta-row" data-prks-edit>
         {{ t('processing.queue.drop') }}
       </p>
@@ -362,16 +365,10 @@ onMounted(() => {
 
 <style scoped>
 .prks-processing-page { container: processing / inline-size; }
-.prks-processing-head {
+.prks-processing-head :deep(.prks-directory-header) {
   margin: 0;
   padding: 0;
   border: 0;
-}
-.prks-processing-head .prks-page-title {
-  flex: 1 1 11rem;
-}
-.prks-processing-head .page-header__actions {
-  max-width: 100%;
 }
 .prks-processing-head :deep(.prks-btn__icon:not(:has(svg))) {
   display: none;
