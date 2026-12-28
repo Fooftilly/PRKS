@@ -3014,7 +3014,8 @@ async function prksLocatePassage(id, workId) {
         const row = window.prksEffectiveWorkPassages(rows, waiting, work).find(item => item.id === id);
         if (row) return { row: row };
     }
-    if (waiting.some(entry => entry.operation === 'DELETE_PASSAGE' && entry.entity_id === id)) return { missing: true };
+    if (waiting.some(entry => entry.operation === 'DELETE_PASSAGE' && entry.entity_id === id &&
+        window.prksDurableDeletionAwaitsServer(entry))) return { missing: true };
     try {
         const response = await prksRequest('/api/passages/' + encodeURIComponent(id));
         if (response.status === 404) return { missing: true };
