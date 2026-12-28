@@ -147,7 +147,7 @@ export function noteLines(lineAt: (line: number) => string | undefined, last: nu
       continue
     }
     bare = false
-    const inParagraph = paragraph && depth === open.length
+    const inParagraph: boolean = paragraph && depth === open.length
     if (inParagraph && rest.space < 4 && UNDERLINE.test(rest.text)) {
       continued[at] = true
       paragraph = false
