@@ -693,6 +693,25 @@ async function relayedAckDuringSettlementIsKept() {
     }
 }
 
+/* sync-runtime writes an acknowledgement, then tells the page, then removes the row. */
+async function aSaveBeforeThePageHearsTheAckWaitsForIt() {
+    const h = await busyNoteHarness('ack-not-heard');
+    try {
+        await h.store.updateOperationSyncState(h.a.op_id, { status: 'acknowledged', last_error: null, server_revision: 1 });
+        h.type('A B');
+        h.ctx.clearTimer('saveNotesTimeout');
+        assert.equal((await globalThis.prksEnqueueWorkResearchNotesSave(h.ctx, 'W-1')).code, 'scope_busy');
+        await settle();
+        const event = await h.ack(h.a, 1);
+        h.emit(event);
+        await until(() => h.session().state === 'committed', 'the newer text to be queued');
+        assert.deepEqual((await h.rows()).map(r => [r.payload.text, r.base_revision]), [['A B', 1]],
+            'the newer text is measured against the save before it');
+    } finally {
+        h.done();
+    }
+}
+
 async function correctiveAckReplacesTheMountedNote() {
     const h = await busyNoteHarness('corrective-remount');
     let shown = 'A';
@@ -1270,6 +1289,7 @@ async function guardedCarriedReminderCancellation() {
     assert.equal((await rows()).length, 0);
 
     /* While X is never-sent, reverting to V cancels X atomically. */
+    await store.deleteAcknowledgedOperation(acknowledged.op_id);
     await store.saveWorkNote('W-1', PRIVATE, 'X', base);
     await assert.rejects(cancel('foreign'), e => e.prksLocalStoreCode === 'stale_handoff');
     assert.equal((await rows())[0].payload.text, 'X', 'a foreign row is never removed');
@@ -1809,6 +1829,7 @@ async function main() {
     await coalescingFor(PRIVATE, 'Private');
     await guardedCarriedReminderCancellation();
     await scopesDoNotBlockEachOther();
+    await aSaveBeforeThePageHearsTheAckWaitsForIt();
     await byteLimits();
     await mutationTestAtoBtoA();
     await durableSaveThroughObservedBaseCancels();

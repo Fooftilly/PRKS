@@ -15921,6 +15921,7 @@ class WorkspaceTilingTests(_BrowserE2E):
             with self.subTest(start=start):
                 page.evaluate("hash => prksNavigate(hash)", start)
                 if start != "#/folders":
+                    page.get_by_role("button", name="Details panel").click()
                     page.wait_for_function("() => document.querySelector('.prks-workspace-canvas').clientWidth < 720")
                 page.evaluate("id => prksNavigate('#/works/' + id, { target: 'tile' })", server.ids["work_b"])
                 expect(page.locator(".prks-tile--secondary")).to_be_visible()
