@@ -281,7 +281,7 @@ and classic scripts use the same classes.
 | `.prks-state` | `PrksState` | 09 |
 | `.prks-inline-message` | `PrksInlineMessage` | The base rule, `--empty` and a second `--error` rule are in 12. The colour rules for `--error` and `--warning` are in 09. |
 | `.prks-dialog` | None. The research picker in `works.js` uses the class. | 10. The contract for header, body and actions. |
-| `.prks-segmented` | None. Vue and classic scripts use the class. | 12. Shared, with a normal, a status and an icon form. |
+| `.prks-segmented` | `PrksChoiceGroup`, for radio choices with a label. Other Vue and classic controls use the class. | 12. Shared, with a normal, a status and an icon form. |
 | `.nav-disclosure` | Sidebar in `src/app-shell/` | 11. Only for the sidebar. |
 
 `PrksDisclosureButton` uses the button classes and is not `.nav-disclosure`. In
