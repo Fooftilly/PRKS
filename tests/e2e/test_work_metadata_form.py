@@ -37,7 +37,8 @@ class WorkMetadataFormTests(unittest.TestCase):
         page.set_viewport_size({"width": width, "height": height})
         page.evaluate("id => { prksNavigate('#/works/' + id); }", server.ids["work_b"])
         _wait_pdf_viewer(page)
-        if width <= 900:
+        # Below this width the note takes the place of Details.
+        if width <= 1300:
             page.locator("#prks-mobile-details-btn").click()
         page.locator("#panel-content button", has_text="Edit metadata").click()
         page.wait_for_function(
