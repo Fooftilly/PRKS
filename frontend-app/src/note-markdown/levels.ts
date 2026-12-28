@@ -132,13 +132,18 @@ function moveItem(editor: NoteSelection, from: number, last: number, line: Line,
   const within = depth(line.quote)
   let move = by
   let fence = ''
+  /** Where the text of each open item starts, the innermost last. */
+  const open = [line.inner!]
   for (let at = from; at <= last; at += 1) {
-    const { quote, indent, lead, empty, mark, marked } = read(editor, at, within)
+    const { quote, indent, lead, inner, empty, mark, marked } = read(editor, at, within)
     if (empty) continue
     const start = { line: at, ch: quote.length }
     const fenceMark = FENCE.exec(editor.getLine(at)!.slice(quote.length + lead))?.[1]
-    // Inside a code sample, what looks like the mark of an item is text.
-    const own = fence ? { mark: '', marked: 0 } : { mark, marked }
+    while (open.length > 1 && indent < open.at(-1)!) open.pop()
+    // In a code sample, fenced or four columns in, what looks like the mark of an item is text.
+    const code = fence !== '' || indent >= open.at(-1)! + 4
+    if (!code && at > from && inner != null) open.push(inner)
+    const own = code ? { mark: '', marked: 0 } : { mark, marked }
     if (!fence) fence = fenceMark ?? ''
     else if (fenceMark?.startsWith(fence)) fence = ''
     editor.replaceRange(' '.repeat(Math.max(0, indent + move)) + own.mark, start, { line: at, ch: quote.length + lead + own.marked })

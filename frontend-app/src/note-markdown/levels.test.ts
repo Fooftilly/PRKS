@@ -73,6 +73,8 @@ describe('the level of a list item or a quote', () => {
 
   it('does not change the text of a code sample', () => {
     expect(moved('- a\n- b\n  ```\n  -\tcode\n  ```\n  -\tc', 1, 1)).toBe('- a\n  - b\n    ```\n    -\tcode\n    ```\n    - c')
+    expect(moved('- a\n- b\n\n      -\tcode\n\n  -\tc', 1, 1)).toBe('- a\n  - b\n\n        -\tcode\n\n    - c')
+    expect(moved('- a\n- b\n  - c\n\n        -\tcode', 1, 1)).toBe('- a\n  - b\n    - c\n\n          -\tcode')
   })
 
   it('writes a tab after the mark as spaces', () => {
