@@ -35,6 +35,9 @@ export function useHighlights(query: Ref<HighlightQuery | null>, active: Ref<boo
   let stale = true
   let timer: ReturnType<typeof setTimeout> | undefined
   let textWaits = 0
+  /** Reads of the queue begin and end in any order: only a later one replaces what is shown. */
+  let queueReads = 0
+  let queueShown = 0
 
   const searched = computed(() => !!shown.value?.words || !!shown.value?.meaning)
   const rows = computed(() => {
@@ -54,6 +57,16 @@ export function useHighlights(query: Ref<HighlightQuery | null>, active: Ref<boo
   function later(delay: number): void {
     clearTimeout(timer)
     timer = setTimeout(() => void read(), delay)
+  }
+
+  async function readQueue(): Promise<() => void> {
+    const mine = ++queueReads
+    const waiting = await readUnsent()
+    return () => {
+      if (mine < queueShown) return
+      queueShown = mine
+      unsent.value = waiting
+    }
   }
 
   async function read(): Promise<void> {
@@ -83,10 +96,10 @@ export function useHighlights(query: Ref<HighlightQuery | null>, active: Ref<boo
       textWaits = 0
     }
     try {
-      const [answer, waiting] = await Promise.all([readHighlights(wanted, mine.signal), readUnsent()])
+      const [answer, showQueue] = await Promise.all([readHighlights(wanted, mine.signal), readQueue()])
       if (reading !== mine) return
       shown.value = wanted
-      unsent.value = waiting
+      showQueue()
       if (!answer) {
         held.value = []
         total.value = 0
@@ -149,7 +162,7 @@ export function useHighlights(query: Ref<HighlightQuery | null>, active: Ref<boo
       textWaits = 0
       if (!active.value) stale = true
       else if (sent) later(300)
-      else void readUnsent().then((waiting) => { unsent.value = waiting })
+      else void readQueue().then((showQueue) => showQueue())
     })
     void read()
   })

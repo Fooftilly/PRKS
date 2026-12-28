@@ -2189,35 +2189,45 @@
              * @param {PrksSyncOperation} op
              */
             async function reconcileHighlightLists(result, op) {
+                const kept = await patchHighlightLists(result, op);
+                if (!kept) return false;
+                /* A list that this device does not keep yet can be on its way from before the change. */
+                markHighlightsChanged(kept);
+                return true;
+            }
+
+            /** The lists that are right now; null when a change was not written.
+             * @param {PrksRevisioned<PrksPdfAnnotationAck>} result
+             * @param {PrksSyncOperation} op
+             * @returns {Promise<string[] | null>}
+             */
+            async function patchHighlightLists(result, op) {
                 const fields = root.prksHighlightFields;
                 const cache = requireStore();
                 const revision = result.server_revision;
                 if (typeof fields !== 'function' || typeof cache.getEntitiesByKind !== 'function' ||
-                    !Number.isSafeInteger(revision)) return true;
+                    !Number.isSafeInteger(revision)) return [];
                 const id = String(result.annotation_id);
                 const workId = String(result.work_id);
                 /** @param {readonly PrksRow[]} rows */
                 const held = rows => rows.find(row => row && row.id === id && row.work_id === workId);
                 const lists = await cache.getEntitiesByKind('highlights').catch(function () { return null; });
-                if (!Array.isArray(lists)) return false;
-                if (op.operation === 'CREATE_PDF_ANNOTATION' && fields(result.annotation)) {
-                    /* A stored list names no files, so only the list of another file is known to be right still. */
-                    const without = lists.filter(list => list.value && Array.isArray(list.value.highlights) &&
-                        !held(list.value.highlights) &&
-                        (!String(list.id).startsWith('work:') || String(list.id) === 'work:' + workId));
-                    const dropped = await Promise.all(without.map(list => dropUnprovenEntity('highlights', String(list.id))));
-                    if (!dropped.every(Boolean)) return false;
-                }
+                if (!Array.isArray(lists)) return null;
+                const created = op.operation === 'CREATE_PDF_ANNOTATION' && !!fields(result.annotation);
+                /* A stored list names no files, so only the list of another file is known to be right without a new highlight. */
+                const right = lists.filter(list => !created || !list.value || !Array.isArray(list.value.highlights) ||
+                    held(list.value.highlights) ||
+                    (String(list.id).startsWith('work:') && String(list.id) !== 'work:' + workId));
+                const kept = right.map(list => String(list.id));
                 const holding = lists.filter(list => list.value && Array.isArray(list.value.highlights) &&
                     held(list.value.highlights));
-                if (!holding.length) return true;
+                if (!holding.length) return kept;
                 const snapshot = await cache.getEntity('work-annotations-snapshot', workId).catch(function () { return null; });
                 const items = snapshot && snapshot.value && Array.isArray(snapshot.value.items) ? snapshot.value.items : [];
                 const known = snapshot && reconcileCore.heldAnnotation(snapshot.value, id);
                 if (known && reconcileCore.annotationAckSuperseded(known, result)) {
                     /* A newer change is known, and no list says which side of it its row is. */
-                    const dropped = await Promise.all(holding.map(list => dropUnprovenEntity('highlights', String(list.id))));
-                    return dropped.every(Boolean);
+                    return kept.filter(list => !holding.some(row => String(row.id) === list));
                 }
                 const was = items.map(fields).find(item => item && item.id === id);
                 const now = reconcileCore.annotationAckPresent(result) ? fields(result.annotation) : null;
@@ -2241,7 +2251,7 @@
                             row === held(value.highlights) ? Object.assign({}, row, change) : row)) });
                     }) && done;
                 }
-                return done;
+                return done ? kept : null;
             }
 
             /**
@@ -5692,8 +5702,9 @@
                 });
             }
 
-            function markHighlightsChanged() {
-                return markDomainChanged(DOMAIN_HIGHLIGHTS, { entityKinds: ['highlights'], listKeys: [] });
+            /** @param {string[]} [keepEntities] the lists that the caller patches or knows to be right */
+            function markHighlightsChanged(keepEntities) {
+                return markDomainChanged(DOMAIN_HIGHLIGHTS, { entityKinds: ['highlights'], listKeys: [], keepEntities });
             }
 
             /**
