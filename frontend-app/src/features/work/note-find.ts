@@ -4,6 +4,7 @@ interface Position { line: number; ch: number }
 export interface NoteEditor {
   isPreviewActive(): boolean
   togglePreview(): void
+  options?: { previewRender?(text: string): string }
   codemirror: {
     getValue(): string
     getCursor(): Position
@@ -27,6 +28,12 @@ export interface NoteEditor {
 
 export interface NoteMatch { from: number; to: number }
 
+/** By way of the capital, `ς` and `σ` are one letter. */
+function lower(letter: string): string {
+  const capital = letter.toUpperCase()
+  return (capital.length === letter.length ? capital : letter).toLowerCase()
+}
+
 /** Case and accents do not count. `starts` and `ends` give the place of each folded letter in the text. */
 function fold(text: string) {
   const starts: number[] = []
@@ -35,7 +42,7 @@ function fold(text: string) {
   let at = 0
   for (const letter of text) {
     const end = at + letter.length
-    const plain = letter.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replaceAll('đ', 'd')
+    const plain = lower(letter.normalize('NFD').replace(/[\u0300-\u036f]/g, '')).replaceAll('đ', 'd')
     for (let part = 0; part < plain.length; part += 1) {
       starts.push(at)
       ends.push(end)

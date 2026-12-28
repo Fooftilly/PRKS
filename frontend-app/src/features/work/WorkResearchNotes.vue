@@ -63,7 +63,8 @@ const onMac = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAg
 async function findKeys(event: KeyboardEvent) {
   if (event.defaultPrevented || event.repeat || event.shiftKey || !(onMac ? event.metaKey : event.ctrlKey)) return
   if (collapsed() || props.opening.phase !== 'ready') return
-  const letter = window.prksShortcutLetter?.(event)
+  // With ⌥ a Mac types another letter, such as ƒ.
+  const letter = onMac && event.altKey && event.code === 'KeyF' ? 'f' : window.prksShortcutLetter?.(event)
   const inFind = event.target instanceof Element && !!event.target.closest('[data-notes-find]')
   if (letter === 'f' && !event.altKey) {
     if (inFind && findStart.value !== 'outline') return

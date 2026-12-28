@@ -26,7 +26,8 @@ const index = ref(0)
 const draft = shallowRef(cm.getValue())
 const headings = computed(() => noteHeadings(draft.value, cm))
 const finder = computed(() => noteFinder(draft.value))
-const readOnly = window.prksLibraryReadOnly?.() === true
+// The role can change while Find is open. CSS hides `data-prks-edit` from a Reader.
+const readOnly = () => window.prksLibraryReadOnly?.() === true
 const replacing = ref(false)
 const replacement = ref('')
 const anySpelling = ref(false)
@@ -89,7 +90,7 @@ watch([query, replacing, anySpelling], () => {
 const replaceField = ref<HTMLInputElement>()
 
 async function toggleReplace() {
-  if (readOnly || outlineOnly) return
+  if (readOnly() || outlineOnly) return
   replacing.value = !replacing.value
   await nextTick()
   const next = replacing.value && query.value ? replaceField.value : field.value
@@ -97,19 +98,20 @@ async function toggleReplace() {
 }
 
 function change(places: typeof matches.value) {
-  if (changed || !places.length) return
+  if (changed || !places.length || readOnly()) return false
   own = true
   cm.operation(() => {
     for (const { from, to } of [...places].reverse()) cm.replaceRange(replacement.value, cm.posFromIndex(from), cm.posFromIndex(to))
   })
   own = false
   draft.value = cm.getValue()
+  return true
 }
 
 function replaceOne() {
   if (!count.value) return
   const place = matches.value[index.value]
-  change([place])
+  if (!change([place])) return
   const next = matches.value.findIndex(match => match.from >= place.from + replacement.value.length)
   index.value = Math.max(0, next)
   replaced.value = 0
@@ -118,7 +120,7 @@ function replaceOne() {
 
 function replaceAll() {
   const places = matches.value
-  change(places)
+  if (!change(places)) return
   index.value = 0
   showMatch()
   replaced.value = places.length
@@ -157,7 +159,10 @@ function goToHeading(row: typeof headings.value[number]) {
 function headingInPreview(): HTMLElement | undefined {
   const shown = Array.from(pane?.querySelectorAll<HTMLElement>('.editor-preview-active :is(h1, h2, h3, h4, h5, h6)') ?? [])
   if (shown.length === headings.value.length) return shown[place]
-  return shown.find(el => el.textContent?.trim() === headings.value[place].title)
+  // The preview also shows underlined headings, which the list leaves out. Count what the note shows up to this one.
+  const above = draft.value.split('\n').slice(0, headings.value[place].line + 1).join('\n')
+  const count = props.editor.options?.previewRender?.(above).match(/<h[1-6][\s>]/g)?.length ?? 0
+  return shown[count - 1]
 }
 
 // Scroll only the outline. scrollIntoView would also move the Work or page.
@@ -212,7 +217,7 @@ onMounted(() => {
   const initial = (props.browseFirst || outlineOnly) && browsing.value
     ? (outlineOnly && outline.value?.querySelector<HTMLElement>('[aria-current], button')) || outline.value
     : field.value
-  initial?.focus({ preventScroll: true })
+  ;(initial ?? root.value)?.focus({ preventScroll: true })
   if (query.value) {
     field.value?.select()
     showMatch()
@@ -250,13 +255,14 @@ onBeforeUnmount(() => {
     if (props.start === 'text' && !preview && restoreFocus) cm.focus()
     cm.scrollTo(original.left, original.top)
     if (props.start === 'text' && !preview) return
-    if (restoreFocus) pane.querySelector<HTMLElement>(outlineOnly ? '.prks-notes-outline' : '[data-notes-find-open]')?.focus({ preventScroll: true })
+    if (restoreFocus) pane.querySelector<HTMLElement>(outlineOnly
+      ? '.prks-notes-outline:not([data-closed] *), .prks-notes-more' : '[data-notes-find-open]')?.focus({ preventScroll: true })
   })
 })
 </script>
 
 <template>
-  <div ref="root" data-notes-find :class="{ browsing }" role="search"
+  <div ref="root" data-notes-find tabindex="-1" :class="{ browsing }" role="search"
     :aria-label="outlineOnly ? t('work.notes.headings') : t('work.notes.find')" @keydown="keydown">
     <div v-if="!outlineOnly" class="notes-find__row">
       <input ref="field" v-model="query" type="search" maxlength="512" class="prks-input" autocomplete="off" data-notes-find-query
@@ -264,7 +270,7 @@ onBeforeUnmount(() => {
       <div class="notes-find__tools">
         <span role="status" aria-atomic="true" :class="{ 'prks-sr-only': browsing }">{{ position }}</span>
         <template v-if="!browsing">
-          <PrksIconButton v-if="!readOnly" variant="ghost" :label="t('work.notes.replaceToggle')" :title="t('work.notes.replaceToggle')"
+          <PrksIconButton v-if="!readOnly()" data-prks-edit variant="ghost" :label="t('work.notes.replaceToggle')" :title="t('work.notes.replaceToggle')"
             :aria-expanded="replacing" data-replace-toggle @click="toggleReplace">
             <PrksIcon name="replace" size="nav" />
           </PrksIconButton>
@@ -284,7 +290,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
     <template v-if="replacing">
-      <div class="notes-find__row">
+      <div class="notes-find__row" data-prks-edit>
         <input ref="replaceField" v-model="replacement" type="text" class="prks-input" autocomplete="off" data-notes-replace
           :aria-label="t('work.notes.replaceWith')" :placeholder="t('work.notes.replaceWith')" enterkeyhint="go">
         <div class="notes-find__tools">
@@ -292,7 +298,7 @@ onBeforeUnmount(() => {
           <PrksButton size="sm" :disabled="!count" data-replace-all @mousedown.prevent @click="replaceAll">{{ t('work.notes.replaceAll') }}</PrksButton>
         </div>
       </div>
-      <label class="notes-find__spelling"><input v-model="anySpelling" type="checkbox"> {{ t('work.notes.anySpelling') }}</label>
+      <label class="notes-find__spelling" data-prks-edit><input v-model="anySpelling" type="checkbox"> {{ t('work.notes.anySpelling') }}</label>
     </template>
     <template v-if="browsing">
       <p v-if="!headings.length" class="meta-row notes-find__words">{{ t('work.notes.noHeadings') }}</p>

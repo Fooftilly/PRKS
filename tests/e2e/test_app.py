@@ -4857,6 +4857,21 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page.wait_for_function("() => document.activeElement.textContent === 'Part 9'")
         self.assertLess(abs(heading.bounding_box()["y"] - page.locator(".editor-preview-active").bounding_box()["y"]), 40)
 
+        # An underlined heading and equal titles do not move the target.
+        page.evaluate("""() => document.querySelector('.CodeMirror').CodeMirror.setValue(
+            'Extra\\n=====\\n\\n## **Same**\\n\\nfirst\\n\\n## **Same**\\n\\nsecond')""")
+        opener.evaluate("el => el.click()")
+        rows.nth(1).click()
+        page.wait_for_function("() => document.activeElement.matches('.editor-preview-active h2')")
+        self.assertEqual(page.evaluate("() => document.activeElement.nextElementSibling.textContent"), "second")
+
+        # A note without headings: Escape still closes, and the focus goes to a tool that is visible.
+        page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.setValue('text')")
+        opener.evaluate("el => el.click()")
+        page.locator("[data-notes-find]:focus").wait_for()
+        page.keyboard.press("Escape")
+        page.wait_for_function("() => document.activeElement.matches('.prks-notes-outline, .prks-notes-more')")
+
     def test_tab_leaves_the_editor_and_brackets_indent_a_list_item(self):
         page = self._open_notes()
         note = "- first\n- second"

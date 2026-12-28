@@ -41,6 +41,7 @@ describe('Find in Research Notes', () => {
     expect(find('aaa', 'aa')).toEqual([[0, 'aa']])
     expect(find('text', '')).toEqual([])
     expect(find('Škola, škola, skola\u030c!', 'skola')).toEqual([[0, 'Škola'], [7, 'škola'], [14, 'skola\u030c']])
+    expect(find('ΛΟΓΟΣ λόγος', 'λογοσ').map(([at]) => at)).toEqual([0, 6])
     expect(find('Škola, škola, skola', 'škola', true)).toEqual([[7, 'škola']])
   })
 
@@ -147,6 +148,19 @@ describe('Find in Research Notes', () => {
     ])
     expect(pane.get('[data-notes-find] [role="status"]').text()).toBe('2 places changed')
     pane.unmount()
+  })
+
+  it('stops replacing when the role changes to Reader', async () => {
+    const { pane, cm } = note('tide')
+    await pane.get('[data-notes-find-open]').trigger('click')
+    await pane.get('input').setValue('tide')
+    await pane.get('[data-replace-toggle]').trigger('click')
+    vi.stubGlobal('prksLibraryReadOnly', () => true)
+    await pane.get('[data-replace-all]').trigger('click')
+    expect(cm.replaceRange).not.toHaveBeenCalled()
+    expect(pane.get('[data-notes-find] [role="status"]').text()).toBe('1 of 1')
+    pane.unmount()
+    vi.unstubAllGlobals()
   })
 
   it('offers no Replace to a Reader', async () => {
