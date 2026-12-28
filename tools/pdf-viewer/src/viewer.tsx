@@ -52,6 +52,7 @@ import {
     type EngineRecord,
     type Written,
 } from './annotation-model';
+import { layLines, type TextRow } from './comment-lines';
 import { drawCommentLines, firstLine, placesOf, takesComment, type Commented } from './comment-places';
 import { HighlightMeanings } from './markup';
 import { PrksTextToken } from './text-plugin';
@@ -367,13 +368,50 @@ function ApiBinder({
         let listed: Commented<Record_['page']>[] = [];
         let queued = false;
         let ended = false;
+        // A stored annotation changes no text, so a page is read once.
+        const rows = new Map<number, readonly TextRow[]>();
+        const NO_ROWS: readonly TextRow[] = [];
+        const readRows = (page: Record_['page']) => {
+            const index = documents.getPageIndex(page);
+            const known = rows.get(index);
+            if (known) return known;
+            rows.set(index, NO_ROWS);
+            text.readRows(index).then((read) => {
+                rows.set(index, read);
+                if (!ended && read.length) show();
+            }, () => {});
+            return NO_ROWS;
+        };
+        const toViewport = (page: Record_['page'], rect: { x: number; y: number; width: number; height: number }) =>
+            stage.pageRectToViewport(page, rect);
+        /** On a page that is turned the rows stand upright, and no line can follow them. */
+        const isUpright = (page: Record_['page']) => {
+            const wide = toViewport(page, { x: 0, y: 0, width: 2, height: 1 });
+            return !!wide && wide.width > wide.height;
+        };
+        const rowsInView = () => {
+            const placed = new Map<number, readonly TextRow[]>();
+            return (page: Record_['page']) => {
+                const index = documents.getPageIndex(page);
+                let known = placed.get(index);
+                if (!known) {
+                    known = !isUpright(page) ? NO_ROWS : readRows(page).flatMap(({ left, top, right, bottom }) => {
+                        const at = toViewport(page, { x: left, y: top, width: right - left, height: bottom - top });
+                        return at ? [{ left: at.x, top: at.y, right: at.x + at.width, bottom: at.y + at.height }] : [];
+                    });
+                    placed.set(index, known);
+                }
+                return known;
+            };
+        };
         const show = () => {
             const selected = selectedRecord();
             const next = {
-                places: placesOf(listed, controller.writtenComment, {
+                places: layLines(placesOf(listed, controller.writtenComment, {
                     isVisible: (page) => stage.isPageVisible(page),
-                    toViewport: (page, rect) => stage.pageRectToViewport(page, rect),
-                }),
+                    toViewport,
+                    rowsOf: rowsInView(),
+                })),
                 selectedId: selected ? remember(selected) : '',
                 currentPage: stage.getCurrentPageIndex() + 1,
             };
@@ -413,7 +451,7 @@ function ApiBinder({
             stops.forEach((stop) => stop());
             controller.host?.querySelector('.prks-pdf-comment-lines')?.replaceChildren();
         };
-    }), [controller, stage, annotation, documents, annotationStatus]);
+    }), [controller, stage, annotation, documents, text, annotationStatus]);
 
     useEffect(() => fit.attach(stage, initialZoom, initialSpread), [fit, stage]);
 

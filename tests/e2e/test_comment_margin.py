@@ -76,6 +76,28 @@ _LINES = """() => {
     });
 }"""
 
+# How many dark points of letters stand on the lines over the first page, from the pixels that the page shows.
+_STRUCK = """() => {
+    const canvas = document.querySelector('.prks-pdf-page canvas, .prks-pdf-page img');
+    const box = canvas.getBoundingClientRect();
+    const copy = new OffscreenCanvas(box.width * 2, box.height * 2);
+    const ink = copy.getContext('2d');
+    ink.drawImage(canvas, 0, 0, copy.width, copy.height);
+    let struck = 0;
+    for (const path of document.querySelectorAll('.prks-pdf-comment-lines path')) {
+        const toWindow = path.getScreenCTM();
+        for (let at = 2; at < 600; at += 0.5) {
+            const point = path.getPointAtLength(at).matrixTransform(toWindow);
+            const x = (point.x - box.left) * 2;
+            const y = (point.y - box.top) * 2;
+            if (x >= copy.width - 4) break;
+            const [red, green, blue, alpha] = ink.getImageData(x, y, 1, 1).data;
+            if (alpha > 128 && red + green + blue < 200) struck += 1;
+        }
+    }
+    return struck;
+}"""
+
 # The largest distance between a comment and its page while the pages move for 30 frames.
 _DRIFT = """(step) => new Promise((resolve) => {
     const viewer = prksGetFocusedTabContext().getResource('pdf').viewer;
@@ -188,6 +210,17 @@ class CommentMarginTests(unittest.TestCase):
         page.evaluate("() => prksGetFocusedTabContext().getResource('pdf').viewer.zoomIn()")
         page.wait_for_function(
             "() => { const [card] = (%s)(); return Math.abs(card.top - card.line + %d) < 1.5; }" % (_PLACES, _LIFT))
+
+        # This mark ends in the middle of the letters. Its line still runs below them.
+        page.evaluate("""() => {
+            const viewer = prksGetFocusedTabContext().getResource('pdf').viewer;
+            const { raw } = viewer.getAnnotations().find((a) => a.comment === 'Second thought');
+            const { origin, size } = raw.segmentRects[0];
+            const half = { origin: { x: origin.x + 1, y: origin.y }, size: { width: size.width, height: size.height / 2 } };
+            return viewer.createAnnotation(0, { id: crypto.randomUUID(), type: 9, rect: half, segmentRects: [half], color: '#ffcd45', contents: 'Half a row' });
+        }""")
+        self._cards("First thought", "Second thought", "Half a row")
+        self.assertEqual(page.evaluate(_STRUCK), 0)
         self.collector.assert_clean()
 
     def test_a_comment_and_its_text_open_each_other_and_the_keyboard_edits(self):

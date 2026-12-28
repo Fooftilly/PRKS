@@ -108,8 +108,10 @@ export interface PrksCommentPlaces {
         top: number;
         bottom: number;
         right: number;
-        /** Where the line to the margin runs. No two lines run on top of each other. */
+        /** Where the line gets to the margin. No two lines lie on each other. */
         lane: number;
+        /** The way of the line over the pages. */
+        path: string;
         /** The dark form of the annotation's color. */
         ink: string;
     }[];
