@@ -1194,9 +1194,15 @@ async function prksLoadConceptsNamedByNote(ctx, notes, work, generation) {
         const listed = keysOf(concepts);
         named.filter(key => listed.has(key)).forEach(key => read.add(key));
     }
+    prksRepaintNoteNames(ctx, notes);
+}
+
+/** The records that the pane's note names have other names now, or new ones. */
+function prksRepaintNoteNames(ctx, notes = ctx.getResource('workNotes')) {
     const wrap = ctx.query('.work-notes-editor-wrap');
+    if (!notes || !notes.editor || !wrap) return;
     prksRefreshResearchNotesPreview(wrap, notes);
-    if (wrap) wrap.dispatchEvent(new CustomEvent('prks-note-concepts', { bubbles: true }));
+    wrap.dispatchEvent(new CustomEvent('prks-note-names', { bubbles: true }));
 }
 
 function prksRenderResearchNotes(ctx, work, markdown) {

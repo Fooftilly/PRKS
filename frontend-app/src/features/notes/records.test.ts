@@ -3,7 +3,7 @@ import { QueryClient } from '@tanstack/vue-query'
 import { effectScope, nextTick, ref } from 'vue'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import {
-  noteRecords, readNoteForPage, refreshNoteOperations, useNoteDetail, useNoteSearch, useNotesList, watchNotes,
+  noteRecords, readNoteForPage, refreshNoteOperations, useNoteDetail, useNoteSearch, useNotesList, watchNotes, takeServerNote,
   type NoteOperation, type NoteRecord,
 } from './records'
 
@@ -120,6 +120,26 @@ it('reads again when the server refuses a change', async () => {
   hear({ refused: queue[0] })
   await settle()
   expect(entity).toHaveBeenCalledOnce()
+})
+
+it('tells its listeners only about a changed queue', async () => {
+  const heard = vi.fn()
+  const stop = noteRecords(client).onChange(heard)
+  await noteRecords(client).list()
+  expect(heard).not.toHaveBeenCalled()
+  queue = [op('CREATE_NOTE', NEW, { title: 'Here', text: '' })]
+  await noteRecords(client).list()
+  await noteRecords(client).list()
+  expect(heard).toHaveBeenCalledOnce()
+  stop()
+})
+
+it('keeps the newer value of each field when a read is older in one of them', async () => {
+  await readNoteForPage(ID, undefined, client)
+  takeServerNote(ID, stored({ text: 'Accepted', text_revision: 2 }), client)
+  takeServerNote(ID, stored({ title: 'Winds', title_revision: 2 }), client)
+  const { note } = scope.run(() => useNoteDetail(ID, client))!
+  expect(note.value).toMatchObject({ title: 'Winds', title_revision: 2, text: 'Accepted', text_revision: 2 })
 })
 
 it('names a Note without a title by its text, for the pickers', async () => {
