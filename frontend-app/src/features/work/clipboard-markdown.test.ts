@@ -13,6 +13,8 @@ describe('Markdown of a clipboard', () => {
   it('makes a table of a grid, and text of a table that is only layout', () => {
     expect(clipboardMarkdown('<table><tr><th>Name</th><th>Page | line</th></tr><tr><td><b>A</b></td><td>1<br>2</td></tr><tr><td colspan="2">all</td></tr></table>'))
       .toBe('| Name | Page \\| line |\n| --- | --- |\n| **A** | 1 2 |\n| all |  |')
+    expect(clipboardMarkdown('<table><caption>Tides</caption><tr><td>a</td><td>b</td></tr><tr><td>c</td><td>d</td></tr></table>'))
+      .toBe('Tides\n\n| a | b |\n| --- | --- |\n| c | d |')
     expect(clipboardMarkdown('<table><tr><th>Group</th><th>Result</th></tr><tr><td rowspan="2">A</td><td>10</td></tr><tr><td>20</td></tr><tr><td>B</td><td>30</td></tr></table>'))
       .toBe('| Group | Result |\n| --- | --- |\n| A | 10 |\n|  | 20 |\n| B | 30 |')
     expect(clipboardMarkdown('<table><tr><td><table><tr><td><h1>Mail</h1></td><td><p>Hello</p></td></tr></table></td></tr></table>'))
@@ -38,6 +40,11 @@ describe('Markdown of a clipboard', () => {
       .toBe('**\\<img src=x onerror=y> \\&lt; [a\\](javascript:b) \\[[concept:C]]**')
   })
 
+  it('keeps brackets and backslashes as text around its own signs', () => {
+    expect(clipboardMarkdown('<a href="https://example.org/">section ] end <code>a[0]</code></a>')).toBe('[section \\] end `a[0]`](https://example.org/)')
+    expect(clipboardMarkdown('C:\\<b>x</b>')).toBe('C:\\\\**x**')
+  })
+
   it('puts a link around a block on its first line', () => {
     expect(clipboardMarkdown('<a href="https://example.org/"><h3>News</h3><p>Text</p></a>')).toBe('### [News](https://example.org/)\n\nText')
   })
@@ -57,7 +64,7 @@ describe('Markdown of a clipboard', () => {
   it('puts a backslash only before signs that would become Markdown', () => {
     expect(escapeNoteText('snake_case [1] 2 * 3 a-b $5')).toBe('snake_case [1] 2 * 3 a-b $5')
     expect(escapeNoteText('$x$')).toBe('\\$x$')
-    expect(escapeNoteText('*a* _b_ ==c== C:\\dir \\*')).toBe('\\*a\\* \\_b\\_ \\==c== C:\\dir \\\\\\*')
+    expect(escapeNoteText('*a* _b_ ==c== C:\\dir \\*')).toBe('\\*a\\* \\_b\\_ \\==c== C:\\\\dir \\\\\\*')
     expect(clipboardMarkdown('<p># a<br>- a<br>&gt; a<br>12. a<br>1) a<br>#tag <b>b</b> - c</p>')).toBe('\\# a\n\\- a\n\\> a\n12\\. a\n1\\) a\n#tag **b** - c')
   })
 })

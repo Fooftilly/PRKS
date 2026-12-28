@@ -15,7 +15,7 @@ const escapeStart = (text: string) => text
 /** Only signs that would become Markdown get a backslash: `snake_case` and `[1]` stay readable. */
 export function escapeNoteText(text: string): string {
   return text
-    .replace(/\\(?=[!-/:-@[-`{-~])/g, '\\\\')
+    .replace(/\\/g, '\\\\')
     .replace(/`/g, '\\`')
     .replace(/\*(?=\S)|(?<=\S)\*/g, '\\*')
     .replace(/(?<![\p{L}\p{N}])_(?=\S)|(?<=\S)_(?![\p{L}\p{N}])/gu, '\\_')
@@ -149,7 +149,7 @@ function inline(node: Node): string {
   const el = node as Element
   if (el.matches('br')) return '\n'
   if (el.matches('code')) return codeSpan(el.textContent ?? '')
-  const text = [...el.childNodes].map(inline).join('')
+  let text = [...el.childNodes].map(inline).join('')
   // Markdown allows no space inside the signs.
   const around = (before: string, after: string) => {
     const inner = text.trim()
@@ -160,7 +160,10 @@ function inline(node: Node): string {
   if (el.matches('strong')) return around('**', '**')
   if (el.matches('em')) return around('*', '*')
   if (el.matches('del, s, strike')) return around('~~', '~~')
-  if (el.matches('a')) return around('[', `](${el.getAttribute('href')})`)
+  if (el.matches('a')) {
+    text = text.replace(/`+[^`]*`+|\\.|[[\]]/gs, (part) => (part === '[' || part === ']' ? `\\${part}` : part))
+    return around('[', `](${el.getAttribute('href')})`)
+  }
   return text
 }
 
@@ -235,7 +238,10 @@ function block(el: Element): string[] {
   }
   if (el.matches('hr')) return ['---']
   if (el.matches('pre')) return [preText(el)]
-  if (el.matches('table')) return [tableText(el)]
+  if (el.matches('table')) {
+    const caption = el.querySelector('caption')
+    return [...(caption ? blocks(caption) : []), tableText(el)]
+  }
   if (el.matches('ul, ol')) return el.children.length ? [listText(el)] : []
   if (el.matches('blockquote')) return [blocks(el).join('\n\n').replace(/^(?=.)/gm, '> ').replace(/^$/gm, '>')]
   return blocks(el)

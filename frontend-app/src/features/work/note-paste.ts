@@ -22,7 +22,7 @@ function address(text: string): string | null {
 function inCode(cm: PasteEditor, { line, ch }: Position): boolean {
   let fence = ''
   for (let at = 0; at < line; at += 1) {
-    const mark = /^ {0,3}(`{3,}|~{3,})/.exec(cm.getLine(at))?.[1]
+    const mark = /^(?:[ \t>]|[-*+][ \t]|\d{1,9}[.)][ \t])*(`{3,}|~{3,})/.exec(cm.getLine(at))?.[1]
     if (!mark) continue
     if (!fence) fence = mark
     else if (mark[0] === fence[0] && mark.length >= fence.length) fence = ''
@@ -38,7 +38,7 @@ function inCode(cm: PasteEditor, { line, ch }: Position): boolean {
 
 function linked(cm: PasteEditor, link: string): string | null {
   const word = cm.getSelection()
-  if (!word.trim() || /[\n[\]]/.test(word) || address(word)) return null
+  if (!word.trim() || /[\n[\]\\]/.test(word) || address(word)) return null
   const from = cm.getCursor('from')
   // The selection already is the address of a link.
   if (/(?:\]\(|<)$/.test(cm.getLine(from.line).slice(0, from.ch))) return null
@@ -48,7 +48,7 @@ function linked(cm: PasteEditor, link: string): string | null {
 
 /** Text of several blocks, or of one block that must start a line, stands apart from the text around it. */
 function apart(cm: PasteEditor, text: string): string {
-  if (!/\n|^(?:#{1,6} |- |\d+\. |> |```|\|)/.test(text)) return text
+  if (!/\n|^(?:#{1,6} |- |\d+\. |> |```|---$|\|)/.test(text)) return text
   const from = cm.getCursor('from')
   const to = cm.getCursor('to')
   const before = cm.getLine(from.line).slice(0, from.ch).trim() ? '\n\n' : ''

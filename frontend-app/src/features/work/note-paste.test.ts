@@ -53,12 +53,15 @@ describe('pasting into a note', () => {
   it('keeps the format, and sets blocks apart from the text around them', () => {
     expect(paste('A | c', { 'text/plain': 'b', 'text/html': '<b>b</b>' })).toBe('A **b** c')
     expect(paste('A |c', { 'text/plain': 'T', 'text/html': '<h2>T</h2>' })).toBe('A \n\n## T\n\nc')
+    expect(paste('A | c', { 'text/plain': '', 'text/html': '<hr>' })).toBe('A \n\n---\n\n c')
     expect(paste('A\n\n|', { 'text/plain': 'T', 'text/html': '<h2>T</h2>' })).toBe('A\n\n## T')
   })
 
   it('pastes plain text into code', () => {
     const html = { 'text/plain': 'b', 'text/html': '<b>b</b>' }
     expect(paste('```\n|\n```', html)).toBeNull()
+    expect(paste('> ```\n> |\n> ```', html)).toBeNull()
+    expect(paste('- ```\n  |', html)).toBeNull()
     expect(paste('a `x|`', html)).toBeNull()
     expect(paste('a ``|x``', html)).toBeNull()
     expect(paste('    code|', html)).toBeNull()
