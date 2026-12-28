@@ -556,6 +556,20 @@ interface PrksClassicGlobals {
     source: PassageJumpSource,
   ) => boolean
   prksPassageJumpSource?: (row: object) => PassageJumpSource
+  /** `pdf-annotation-state.js`: what a list of highlights tells of an annotation; null for one that marks no text. */
+  prksHighlightFields?: (
+    annotation: unknown,
+  ) => { id: string; comment: string; color: string; meaning: string; place: string } | null
+  /** Reads the queue again: its operations, or null when it could not be read. */
+  prksRefreshPendingPdfAnnotations?: () => Promise<readonly unknown[] | null>
+  prksOfflinePeekEntity?: (kind: string, id: string) => Promise<unknown>
+  /** Shows a highlight in the PDF of the pane, else beside its note. */
+  prksShowHighlightBeside?: (
+    place: { id: string; workId: string; pageIndex: number },
+    pane: unknown,
+    intent: 'current' | 'background' | 'tile',
+  ) => Promise<void>
+  prksWorkspaceNavigationIntent?: (event: MouseEvent) => 'current' | 'background' | 'tile' | 'ignore'
   prksInsertNoteParagraphs?: (pane: unknown, text: string) => 'caret' | 'end' | ''
   prksOpenPassagePage?: (workId: string, assetId: string, pageIndex: number, source: PassageJumpSource) => void
   prksSetPdfPassageCorrection?: (tabId: string, generation: number, workId: string, assetId: string, passageId: string) => boolean
@@ -946,7 +960,6 @@ interface PrksClassicGlobals {
   prksSetRoleCreditPickerValue?: (prefix: string, credit: string) => void
   prksShowDuplicateRoleLinkAlert?: (roleType: string) => Promise<void> | void
   prksSyncDenseWorkspaceShell?: (visualTiled: boolean) => void
-  prksSyncRightPanelTabStrip?: unknown
   prksTabLeave?: { registerProbe?: (probe: import('./src/lifecycle/tab-leave').LeaveProbe) => void }
   prksTakePersonGroupCreateNavigation?: unknown
   prksTakePersonIndexCreateTabId?: () => string
@@ -1122,6 +1135,7 @@ interface PrksVueGlobals {
   prksVuePresentWorkPrivateNotes?: (ctx: import('./src/features/work/private-note-session').WorkPrivateNoteOwner, workId: string) => boolean
   prksVueRefreshWorkPanelRead?: (patch: import('./src/features/work/panel-session').WorkPanelReadRefresh) => boolean
   prksVueSetWorkMetadataFieldError?: (field: string, message: string) => void
+  prksVueSyncHighlightsPanel?: (owner: import('./src/features/highlights/session').HighlightsPane | null, visible: boolean, focusSearch?: boolean) => void
   prksVueSyncWorkPdfAnnotationDrawer?: (ctx: import('./src/features/work/pdf-annotation-drawer').AnnotationDrawerOwner) => boolean
   prksVueSyncWorkPdfAnnotationPopup?: (ctx: import('./src/features/work/pdf-annotation-popup').AnnotationPopupOwner) => boolean
   prksVueUpdateFolderPrivateNotesRecovery?: (ctx: import('./src/features/editor-recovery/recovery-presenter').RecoveryOwner) => void

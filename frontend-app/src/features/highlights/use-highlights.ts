@@ -1,0 +1,136 @@
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch, type Ref } from 'vue'
+import { isAbortError } from '../../api/http'
+import { withUnsent, type Highlight, type HighlightWork } from './model'
+import { readHighlights, readMoreHighlights, readUnsent, watchHighlights, type HighlightQuery, type UnsentHighlights } from './records'
+
+/** Rows that enter the page at once. */
+const STEP = 50
+const TYPING_MS = 250
+/** A new highlight gets its text from a job that the server runs after the change. */
+const TEXT_WAITS_MS = [1_500, 3_000, 6_000, 12_000, 24_000]
+
+export type HighlightsPhase = 'loading' | 'ready' | 'unavailable' | 'failed'
+
+/** The list of one search, read again when a highlight changes. `active` is false while nobody sees it. */
+export function useHighlights(query: Ref<HighlightQuery | null>, active: Ref<boolean>) {
+  const phase = ref<HighlightsPhase>('loading')
+  const held = shallowRef<readonly Highlight[]>([])
+  const works = shallowRef<ReadonlyMap<string, HighlightWork>>(new Map())
+  const total = ref(0)
+  const stored = ref<'' | 'whole' | 'part'>('')
+  const unsent = shallowRef<UnsentHighlights>({ changes: new Map(), created: new Map() })
+  const drawn = ref(STEP)
+  const more = ref<'' | 'busy' | 'failed'>('')
+
+  let reading: AbortController | null = null
+  let shown: HighlightQuery | null = null
+  let stale = true
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let textWaits = 0
+
+  const rows = computed(() => withUnsent(held.value, unsent.value.changes))
+  const visible = computed(() => rows.value.slice(0, drawn.value))
+  const count = computed(() => Math.max(rows.value.length, total.value - (held.value.length - rows.value.length)))
+  const hasMore = computed(() => rows.value.length > drawn.value || (!stored.value && held.value.length < total.value))
+
+  function later(delay: number): void {
+    clearTimeout(timer)
+    timer = setTimeout(() => void read(), delay)
+  }
+
+  async function read(): Promise<void> {
+    clearTimeout(timer)
+    const wanted = query.value
+    if (!wanted || !active.value) {
+      stale = true
+      return
+    }
+    stale = false
+    reading?.abort()
+    const mine = (reading = new AbortController())
+    more.value = ''
+    const other = shown !== wanted
+    if (other) {
+      phase.value = 'loading'
+      drawn.value = STEP
+      textWaits = 0
+    }
+    try {
+      const [answer, waiting] = await Promise.all([readHighlights(wanted, mine.signal), readUnsent()])
+      if (reading !== mine) return
+      shown = wanted
+      unsent.value = waiting
+      if (!answer) {
+        held.value = []
+        total.value = 0
+        phase.value = 'unavailable'
+        return
+      }
+      held.value = answer.list.highlights
+      works.value = new Map(answer.list.works.map((work) => [work.id, work]))
+      total.value = answer.list.total
+      stored.value = answer.source === 'server' ? '' : answer.partial ? 'part' : 'whole'
+      phase.value = 'ready'
+      const unread = held.value.some((row) => row.text_state === 'unread')
+      if (!unread) textWaits = 0
+      else if (!stored.value && textWaits < TEXT_WAITS_MS.length) later(TEXT_WAITS_MS[textWaits++]!)
+    } catch (error) {
+      if (reading !== mine || isAbortError(error)) return
+      shown = wanted
+      held.value = []
+      total.value = 0
+      phase.value = 'failed'
+    }
+  }
+
+  async function showMore(): Promise<void> {
+    if (rows.value.length > drawn.value) {
+      drawn.value += STEP
+      return
+    }
+    const wanted = shown
+    const mine = reading
+    if (!wanted || !mine || more.value === 'busy') return
+    more.value = 'busy'
+    try {
+      const part = await readMoreHighlights(wanted, held.value.length, mine.signal)
+      if (reading !== mine) return
+      const known = new Set(held.value.map((row) => `${row.work_id}\n${row.id}`))
+      held.value = [...held.value, ...part.highlights.filter((row) => !known.has(`${row.work_id}\n${row.id}`))]
+      works.value = new Map([...works.value, ...part.works.map((work) => [work.id, work] as const)])
+      total.value = part.highlights.length ? part.total : held.value.length
+      drawn.value += STEP
+      more.value = ''
+    } catch (error) {
+      if (reading === mine && !isAbortError(error)) more.value = 'failed'
+    }
+  }
+
+  watch(query, (now, before) => {
+    const typed = !!now && !!before && now.words !== before.words
+    if (typed) later(TYPING_MS)
+    else void read()
+  })
+  watch(active, (seen) => {
+    if (seen && stale) void read()
+  })
+
+  let stop: (() => void) | undefined
+  onMounted(() => {
+    stop = watchHighlights((sent) => {
+      textWaits = 0
+      if (!active.value) stale = true
+      else if (sent) later(300)
+      else void readUnsent().then((waiting) => { unsent.value = waiting })
+    })
+    void read()
+  })
+  onBeforeUnmount(() => {
+    stop?.()
+    clearTimeout(timer)
+    reading?.abort()
+    reading = null
+  })
+
+  return { phase, visible, works, count, stored, unsent, hasMore, more, showMore, read }
+}

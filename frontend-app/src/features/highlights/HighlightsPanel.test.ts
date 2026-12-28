@@ -1,0 +1,150 @@
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ProjectReference } from '../../api/projects'
+import type { Highlight, HighlightList } from './model'
+
+const request = vi.hoisted(() => vi.fn())
+const references = vi.hoisted(() => vi.fn())
+vi.mock('../../api/http', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../api/http')>()), prksApiRequest: request }))
+vi.mock('../projects/records', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../projects/records')>()),
+  readProjectReferences: references,
+  effectiveProjectReferences: (rows: ProjectReference[]) => rows,
+}))
+import HighlightsPanel from './HighlightsPanel.vue'
+
+const row = (id: string, more: Partial<Highlight> = {}): Highlight => ({
+  id, work_id: 'W-2', type: '9', page_index: 0, page_label: '', color: '#ffcd45', meaning: '', comment: '',
+  text: `Text ${id}`, text_state: 'read', ...more,
+})
+const answer = (highlights: Highlight[], total = highlights.length): HighlightList => ({ total, highlights, works: [] })
+
+let lists: Record<string, HighlightList | null>
+let reads: string[]
+let queue: unknown[]
+let tell: (event?: unknown) => void
+let mounted: VueWrapper | null = null
+
+function panel(more: object = {}) {
+  const wrapper = mount(HighlightsPanel, {
+    attachTo: document.body,
+    props: { workId: 'W-1', folderId: 'F-1', visible: true, note: '', insert: () => true, open: () => undefined, ...more },
+  })
+  mounted = wrapper
+  return wrapper
+}
+const texts = (wrapper: ReturnType<typeof panel>) => wrapper.findAll('.highlight-card__text').map((each) => each.text())
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  lists = { 'folder:F-1': answer([row('a'), row('b')]), 'work:W-1': answer([]), 'project:PR-1': answer([row('p')]) }
+  reads = []
+  queue = []
+  references.mockResolvedValue([])
+  window.prksTextsMatch = (all, query) => all.join('\n').toLowerCase().includes(query.toLowerCase())
+  window.prksOfflinePeekEntity = async (_kind, id) => lists[id] ?? null
+  window.prksOfflineReadEntity = async (_kind, id) => {
+    reads.push(id)
+    return { value: lists[id] ?? null, source: lists[id] ? 'server' : 'unavailable' }
+  }
+  window.prksRefreshPendingPdfAnnotations = async () => queue
+  window.prksSync = {
+    subscribe: (listener) => { tell = listener; return () => undefined },
+  }
+})
+afterEach(() => {
+  mounted?.unmount()
+  mounted = null
+  vi.useRealTimers()
+  request.mockReset()
+})
+
+describe('HighlightsPanel', () => {
+  it('starts at the project of the file, else at its folder, else at the file', async () => {
+    references.mockResolvedValue([{ project_id: 'PR-1', project_title: 'Mind' }])
+    const wrapper = panel()
+    await flushPromises()
+    expect(texts(wrapper)).toEqual(['Text p'])
+    expect(wrapper.findAll('[data-prks-role="highlights-scope"] option').map((each) => each.text()))
+      .toEqual(['This file', 'Project: Mind', 'This folder', 'Whole library'])
+    references.mockResolvedValue([])
+    await wrapper.setProps({ workId: 'W-3' })
+    await flushPromises()
+    expect(texts(wrapper)).toEqual(['Text a', 'Text b'])
+    await wrapper.setProps({ workId: 'W-1', folderId: '' })
+    await flushPromises()
+    expect(wrapper.text()).toContain('This file has no highlights yet')
+    expect(reads).toEqual(['project:PR-1', 'folder:F-1', 'work:W-1'])
+  })
+
+  it('reads nothing while nobody sees it, and catches up', async () => {
+    const wrapper = panel({ visible: false })
+    await flushPromises()
+    tell({ acknowledged: true, op: { operation: 'CREATE_PDF_ANNOTATION' } })
+    await vi.runAllTimersAsync()
+    expect(reads).toEqual([])
+    await wrapper.setProps({ visible: true })
+    await flushPromises()
+    expect(reads).toEqual(['folder:F-1'])
+  })
+
+  it('searches the stored part without a connection and says so', async () => {
+    lists['folder:F-1'] = answer([row('a'), row('b')], 300)
+    request.mockRejectedValue(new TypeError('Failed to fetch'))
+    const wrapper = panel()
+    await flushPromises()
+    await wrapper.find('input').setValue('text b')
+    await vi.advanceTimersByTimeAsync(300)
+    expect(texts(wrapper)).toEqual(['Text b'])
+    expect(wrapper.text()).toContain('searched only the highlights stored on this device')
+  })
+
+  it('waits for the text of a new highlight', async () => {
+    lists['folder:F-1'] = answer([row('a', { text: '', text_state: 'unread' })])
+    const wrapper = panel()
+    await flushPromises()
+    expect(wrapper.text()).toContain('PRKS is reading the marked text')
+    expect(wrapper.find('[data-prks-role="highlight-insert"]').exists()).toBe(false)
+    lists['folder:F-1'] = answer([row('a')])
+    await vi.advanceTimersByTimeAsync(1_500)
+    expect(texts(wrapper)).toEqual(['Text a'])
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(reads).toHaveLength(2)
+  })
+
+  it('counts new highlights of the file that wait to be sent', async () => {
+    window.prksHighlightFields = () => ({ id: 'n', comment: '', color: '', meaning: '', place: '' })
+    const wrapper = panel()
+    await flushPromises()
+    queue = [{ operation: 'CREATE_PDF_ANNOTATION', entity_id: 'W-1', status: 'pending', payload: { annotation_id: 'n' } }]
+    tell()
+    await flushPromises()
+    expect(wrapper.find('[data-prks-role="highlights-waiting"]').text()).toBe('1 new highlight appears here after it is sent.')
+  })
+
+  it('draws a long list in parts and reads the rest from the server', async () => {
+    const many = Array.from({ length: 200 }, (_, index) => row(String(index)))
+    lists['folder:F-1'] = answer(many, 201)
+    request.mockResolvedValue(answer([row('last')], 201))
+    const wrapper = panel()
+    await flushPromises()
+    expect(texts(wrapper)).toHaveLength(50)
+    for (let press = 0; press < 4; press += 1) {
+      await wrapper.find('[data-prks-role="highlights-more"]').trigger('click')
+      await flushPromises()
+    }
+    expect(texts(wrapper)).toHaveLength(201)
+    expect(request).toHaveBeenCalledOnce()
+    expect(request.mock.calls[0]![1].query).toMatchObject({ folder_id: 'F-1', offset: '200' })
+    expect(wrapper.find('[data-prks-role="highlights-more"]').exists()).toBe(false)
+    expect(document.activeElement?.closest('.highlight-card')?.getAttribute('data-highlight-id')).toBe('last')
+  })
+
+  it('marks what the note has, and says when the note takes nothing', async () => {
+    const wrapper = panel({ note: 'x [[pdf:b|B]]', insert: () => false })
+    await flushPromises()
+    expect(wrapper.findAll('[data-used]').map((each) => each.attributes('data-highlight-id'))).toEqual(['b'])
+    await wrapper.find('[data-prks-role="highlight-insert"]').trigger('click')
+    expect(wrapper.find('.highlight-card').text()).toContain('This note cannot be changed now.')
+  })
+})

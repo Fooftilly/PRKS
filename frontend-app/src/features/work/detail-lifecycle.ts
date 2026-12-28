@@ -228,8 +228,6 @@ export async function mountWorkDetail(
       const panelTab = (ctx.ui && ctx.ui.rightPanelTab) || 'details'
       const updatePanel = classic('updatePanelContent')
       if (updatePanel) updatePanel(panelTab as never)
-      const syncTabs = classic('prksSyncRightPanelTabStrip')
-      if (syncTabs) syncTabs(panelTab as never)
       const editBtn = document.getElementById('edit-metadata-btn')
       const toggle = classic('toggleWorkMetaEdit')
       if (editBtn && toggle) editBtn.onclick = () => { toggle(true as never) }

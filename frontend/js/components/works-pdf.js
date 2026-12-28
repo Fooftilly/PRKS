@@ -1246,7 +1246,44 @@ window.prksJumpToPdfAnnotationFromNotes = async function (annId, ctx, target = '
     await prksFollowAnnotationLink(owner, id, target);
 };
 
-/** `known` is a place that the annotation had before: the best answer without the server. */
+/* The pane in which a tab opened its last highlight of another Work. */
+const prksHighlightPanes = new Map();
+
+function prksPaneOnScreen(ctx) {
+    return !!ctx && !ctx.destroyed && ctx.mounted && !ctx.suspended && !!ctx.root && ctx.root.getClientRects().length > 0;
+}
+
+/**
+ * Shows a highlight beside the note of `ctx`: in the pane that has its Work,
+ * else in the pane of the last highlight, else in a new one, or in a new tab
+ * where no pane fits. The note keeps the focus of the workspace.
+ */
+window.prksShowHighlightBeside = async function (place, ctx, intent) {
+    const id = String(place.id);
+    if (await prksShowOwnPdfAnnotation(ctx, id)) return;
+    if (intent === 'background') {
+        await prksFollowAnnotationLink(ctx, id, 'background', place);
+        return;
+    }
+    let shown = null;
+    prksForEachLiveTabContext(function (live) {
+        const pdf = prksPaneOnScreen(live) && prksPdfRuntime(live);
+        if (pdf && prksPdfViewer(live) && String(pdf.workId) === place.workId) shown = live;
+    });
+    const last = prksGetTabContext(prksHighlightPanes.get(ctx.tabId));
+    if (!shown && last !== ctx && prksPaneOnScreen(last)) shown = last;
+    if (shown) {
+        await prksFollowAnnotationLink(shown, id, 'current', place);
+        return;
+    }
+    const tabId = await prksFollowAnnotationLink(ctx, id, 'tile', place);
+    if (!tabId || !prksPaneOnScreen(prksGetTabContext(tabId))) return;
+    prksHighlightPanes.set(ctx.tabId, tabId);
+    prksWorkspaceFocusTab(ctx.tabId);
+};
+
+/** `known` is a place that the annotation had before: the best answer without the server.
+ * Answers the tab in which another Work opened. */
 async function prksFollowAnnotationLink(owner, id, target, known = null) {
     const generation = owner && owner.generation;
     let found = await prksLocatePdfAnnotation(id);
@@ -1263,7 +1300,7 @@ async function prksFollowAnnotationLink(owner, id, target, known = null) {
         await window.jumpToPdfAnnotation(id, found.pageIndex, null, owner);
         return;
     }
-    await prksOpenWorkAtAnnotation(owner, found, id, target);
+    return prksOpenWorkAtAnnotation(owner, found, id, target);
 }
 
 /** Where an annotation is: this device's unsent changes first, then the server. */
@@ -1299,7 +1336,7 @@ function prksOpenWorkAtAnnotation(owner, found, id, target) {
     return prksOpenWorkAtPlace(owner, { workId: found.workId, pageIndex: found.pageIndex, id: id }, target);
 }
 
-/** `target` is 'current', 'background' or 'tile'. */
+/** `target` is 'current', 'background' or 'tile'. Answers the tab that opened. */
 async function prksOpenWorkAtPlace(owner, jump, target) {
     jump.generation = 1;
     const hash = '#/works/' + encodeURIComponent(jump.workId);
@@ -1311,7 +1348,7 @@ async function prksOpenWorkAtPlace(owner, jump, target) {
     if (target === 'background') {
         const tab = await prksWorkspaceOpenTab(hash, { activate: false });
         if (tab) wait(tab.id);
-        return;
+        return tabId;
     }
     let went = false;
     try {
@@ -1324,6 +1361,7 @@ async function prksOpenWorkAtPlace(owner, jump, target) {
         }
     } catch (_e) { /* The page tells why it did not open. */ }
     if (went === false && prksPendingPdfJumps.get(tabId) === jump) prksPendingPdfJumps.delete(tabId);
+    return went === false ? null : tabId;
 }
 
 /** Runs once the reader shows the annotations of its Work, unsent changes included. */

@@ -5382,7 +5382,6 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
     const onWorkDetailPage = route.name === 'work' && ctx.getEntity('work');
     if (isFocused) {
         const tab = (ctx.ui && ctx.ui.rightPanelTab) || 'details';
-        if (typeof prksSyncRightPanelTabStrip === 'function') prksSyncRightPanelTabStrip(tab);
         if (!onWorkDetailPage) {
             updatePanelContent(tab);
         }

@@ -165,6 +165,50 @@ async function main() {
             'an ACK at revision ' + (revision === undefined ? 'undefined' : JSON.stringify(revision)) + ' is not reconciled');
         assert.deepEqual(await held(cache, 'A'), { revision: 1, text: 'held', absent: null }, 'the snapshot is untouched');
     }
+    /* The kept lists of highlights (#2333) follow the changes that this device sent. */
+    {
+        require('../../frontend/js/pdf-annotation-state.js');
+        assert.equal(typeof globalThis.prksHighlightFields, 'function');
+        const mark = (id, x, more) => ({ id, type: 9, pageIndex: 0, color: '#1', contents: '',
+            segmentRects: [{ origin: { x, y: 1 }, size: { width: 5, height: 5 } }], ...more });
+        const row = (id, more) => ({ id, work_id: 'W', text: 'text of ' + id, text_state: 'read', comment: '',
+            meaning: '', color: '#1', page_index: 0, ...more });
+        const list = async cache => {
+            const kept = await cache.getEntity('highlights', 'library');
+            return kept && [kept.value.total, kept.value.highlights.map(each =>
+                [each.id, each.work_id, each.text, each.text_state, each.comment, each.meaning])];
+        };
+        const start = async () => {
+            const world = setup();
+            await world.cache.putEntity(KIND, 'W', Object.assign(snapshot([], {}, 1), {
+                items: [mark('A', 1), mark('B', 1)],
+                annotations: [{ annotation_id: 'A', revision: 1 }, { annotation_id: 'B', revision: 1 }] }));
+            await world.cache.putEntity('highlights', 'library', { total: 9, works: [],
+                highlights: [row('A'), row('B'), row('A', { work_id: 'OTHER' })] });
+            return world;
+        };
+        const set = (annotation, revision) => ({ ...ack(annotation.id, revision, ''), annotation });
+        const others = [['B', 'W', 'text of B', 'read', '', ''], ['A', 'OTHER', 'text of A', 'read', '', '']];
+        {
+            const { cache, offline } = await start();
+            const change = mark('A', 1, { contents: 'mine', custom: { prksMeaning: 'claim' } });
+            assert(await offline.reconcilePdfAnnotation(set(change, 2), createdNow()));
+            assert.deepEqual(await list(cache), [9, [['A', 'W', 'text of A', 'read', 'mine', 'claim'], ...others]]);
+            assert(await offline.reconcilePdfAnnotation(set({ ...change, segmentRects: mark('A', 2).segmentRects }, 3), createdNow()));
+            assert.deepEqual(await list(cache), [9, [['A', 'W', '', 'unread', 'mine', 'claim'], ...others]],
+                'a moved highlight has another text');
+            assert(await offline.reconcilePdfAnnotation(ack('A', 4, null), createdNow()));
+            assert.deepEqual(await list(cache), [8, others]);
+        }
+        {
+            const { cache, offline } = await start();
+            const early = createdNow();
+            await later();
+            await cache.putEntity('highlights', 'library', { total: 1, works: [], highlights: [row('A', { comment: 'newer' })] });
+            assert(await offline.reconcilePdfAnnotation(set(mark('A', 1, { contents: 'older' }), 2), early));
+            assert.equal(await list(cache), null, 'a list read after the change is read again, not set back');
+        }
+    }
     console.log('All ' + checks + ' PDF annotation ACK ordering checks passed');
 }
 

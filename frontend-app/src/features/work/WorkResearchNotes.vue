@@ -3,6 +3,7 @@ import PrksIconButton from '../../components/PrksIconButton.vue'
 import { useMutationObserver, useResizeObserver } from '@vueuse/core'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
+import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import NotesLookMenu from './NotesLookMenu.vue'
 import NotesOpening from './NotesOpening.vue'
 import WorkPdfComments from './WorkPdfComments.vue'
@@ -63,6 +64,8 @@ interface NotesCodeMirror {
   changeGeneration(): number
   getCursor(): { line: number; ch: number }
   hasFocus(): boolean
+  on(event: 'change', listener: () => void): void
+  off(event: 'change', listener: () => void): void
 }
 
 function caretInView(cm: NotesCodeMirror): boolean {
@@ -256,6 +259,19 @@ function revealNotes(): void {
 }
 const workspace = shallowRef<HTMLElement | null>(null)
 
+/* A quote that found no cursor stands at the end of the note until the next change of the text. */
+const atEnd = ref(false)
+function tellAtEnd(): void {
+  const cm = notesCodeMirror()
+  if (!cm) return
+  const settle = () => {
+    atEnd.value = false
+    cm.off('change', settle)
+  }
+  atEnd.value = true
+  cm.on('change', settle)
+}
+
 // The comments need the pages at their side: a drawer over them has no lines to draw.
 const beside = ref(false)
 function readSide(): void {
@@ -283,11 +299,13 @@ onMounted(() => {
   readSide()
   workspace.value?.addEventListener('prks:work-pdf-reveal', revealPdf)
   workspace.value?.addEventListener('prks:work-notes-reveal', revealNotes)
+  workspace.value?.addEventListener('prks:work-notes-at-end', tellAtEnd)
 })
 
 onBeforeUnmount(() => {
   workspace.value?.removeEventListener('prks:work-pdf-reveal', revealPdf)
   workspace.value?.removeEventListener('prks:work-notes-reveal', revealNotes)
+  workspace.value?.removeEventListener('prks:work-notes-at-end', tellAtEnd)
 })
 </script>
 
@@ -385,6 +403,9 @@ onBeforeUnmount(() => {
       subject="researchNotes"
       @review="(opener) => emit('reviewRecovery', opener)"
     />
+    <PrksInlineMessage v-if="atEnd && !comments" status class="work-notes-at-end" data-prks-role="notes-at-end">
+      {{ t('highlights.panel.atEnd') }}
+    </PrksInlineMessage>
     <WorkNotesFind v-if="finding" ref="findView" :editor="finding" :browse-first="browseFirst" @close="finding = null" />
     <WorkPdfComments v-if="comments" :margin="margin" />
     <div v-show="!comments" ref="editorWrap" class="work-notes-editor-wrap" data-prks-role="work-notes-editor-region" :id="editorRegionId">
@@ -424,6 +445,7 @@ onBeforeUnmount(() => {
   background: transparent;
   caret-color: transparent;
 }
+.work-notes-at-end { margin: var(--space-xs) var(--space-sm); }
 .work-notes-waiting-field:focus-visible { outline-offset: -2px; }
 .work-workspace--notes-collapsed [data-notes-find-open],
 .work-workspace--notes-collapsed [data-notes-find] { display: none; }

@@ -68,6 +68,7 @@
     const DOMAIN_POSITIONS = 'positions';
     const DOMAIN_PROJECT_REFERENCES = 'project-references';
     const DOMAIN_PROJECTS = 'projects';
+    const DOMAIN_HIGHLIGHTS = 'highlights';
     const DOMAIN_RESEARCH_GRAPH_PROJECTS = 'research-graph-projects';
     const POSITIONS_LIST_KEY = 'positions:index';
     const DOMAIN_ARGUMENTS = 'arguments';
@@ -1382,6 +1383,7 @@
             [DOMAIN_RECENT, [], [RECENT_LIST_KEY]],
             [DOMAIN_RECENTLY_ADDED, [], [RECENTLY_ADDED_LIST_KEY]],
             [DOMAIN_PLAYLISTS, ['playlist'], [PLAYLISTS_LIST_KEY]],
+            [DOMAIN_HIGHLIGHTS, ['highlights'], []],
         ];
 
         // What a merge changes beyond its pair: everything sweepWorkDomains drops.
@@ -2174,6 +2176,61 @@
              */
             async function reconcilePdfAnnotation(result, op) {
                 if (!store || !await store.isAvailable()) return false;
+                /* The lists compare with the snapshot, so they come first. */
+                return await reconcileHighlightLists(result, op) && reconcileAnnotationSnapshot(result, op);
+            }
+
+            /** The kept lists of highlights that hold this one. The text of a moved
+             * highlight is another one, which only the server can read.
+             * @param {PrksRevisioned<PrksPdfAnnotationAck>} result
+             * @param {PrksSyncOperation} op
+             */
+            async function reconcileHighlightLists(result, op) {
+                const fields = root.prksHighlightFields;
+                const cache = requireStore();
+                const revision = result.server_revision;
+                if (typeof fields !== 'function' || typeof cache.getEntitiesByKind !== 'function' ||
+                    !Number.isSafeInteger(revision)) return true;
+                const id = String(result.annotation_id);
+                const workId = String(result.work_id);
+                /** @param {readonly PrksRow[]} rows */
+                const held = rows => rows.find(row => row && row.id === id && row.work_id === workId);
+                const lists = await cache.getEntitiesByKind('highlights').catch(function () { return null; });
+                if (!Array.isArray(lists)) return false;
+                const holding = lists.filter(list => list.value && Array.isArray(list.value.highlights) &&
+                    held(list.value.highlights));
+                if (!holding.length) return true;
+                const snapshot = await cache.getEntity('work-annotations-snapshot', workId).catch(function () { return null; });
+                const items = snapshot && snapshot.value && Array.isArray(snapshot.value.items) ? snapshot.value.items : [];
+                const was = items.map(fields).find(item => item && item.id === id);
+                const now = reconcileCore.annotationAckPresent(result) ? fields(result.annotation) : null;
+                const moved = !was || !now || was.place !== now.place;
+                let done = true;
+                for (const list of holding) {
+                    done = await patchProvenEntity('highlights', String(list.id), revision, op, function (value) {
+                        const row = held(value.highlights);
+                        return !!row && !!now && !moved && row.comment === now.comment && row.color === now.color &&
+                            row.meaning === now.meaning;
+                    }, function (value) {
+                        if (!now) {
+                            const rest = value.highlights.filter(row => row !== held(value.highlights));
+                            return Object.assign({}, value, { highlights: rest, total: Math.max(rest.length, value.total - 1) });
+                        }
+                        const change = { comment: now.comment, color: now.color, meaning: now.meaning };
+                        if (moved) Object.assign(change, { text: '', text_state: 'unread' });
+                        return Object.assign({}, value, { highlights: value.highlights.map(row => (
+                            row === held(value.highlights) ? Object.assign({}, row, change) : row)) });
+                    }) && done;
+                }
+                return done;
+            }
+
+            /**
+             * @param {PrksRevisioned<PrksPdfAnnotationAck>} result
+             * @param {PrksSyncOperation} op
+             */
+            async function reconcileAnnotationSnapshot(result, op) {
+                if (!store) return false;
                 const id = result.work_id;
                 const annotationId = result.annotation_id;
                 if (!id || !annotationId || !Number.isSafeInteger(result.server_revision)) {

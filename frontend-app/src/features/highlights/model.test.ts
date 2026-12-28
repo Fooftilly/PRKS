@@ -1,0 +1,44 @@
+import { describe, expect, it } from 'vitest'
+import { canInsert, linkedHighlights, noteMarkup, withUnsent, type Highlight, type HighlightWork, type Unsent } from './model'
+
+const row = (more: Partial<Highlight> = {}): Highlight => ({
+  id: 'a1', work_id: 'W-1', type: '9', page_index: 3, page_label: 'iv', color: '#ffcd45', meaning: 'claim',
+  comment: '', text: 'The *hard* problem', text_state: 'read', ...more,
+})
+const work: HighlightWork = {
+  id: 'W-1', title: 'Facing up', author_text: null, year: '1995', published_date: null,
+  linked_people: [{ person_id: 'P-1', role_type: 'Author', credit_name: '', first_name: 'David', last_name: 'Chalmers' }],
+}
+
+describe('highlight in a note', () => {
+  it('is a quote with author, year, printed page and link', () => {
+    expect(noteMarkup(row(), work, false)).toBe('> The \\*hard\\* problem\n>\n> ([[pdf:a1|Chalmers 1995, p. iv]])')
+  })
+
+  it('has the comment under the quote only when asked', () => {
+    const commented = row({ comment: 'Is it?\n# No heading' })
+    expect(noteMarkup(commented, work, false)).not.toContain('Is it')
+    expect(noteMarkup(commented, work, true)).toMatch(/\]\]\)\n\nIs it\? {2}\n\\# No heading$/)
+  })
+
+  it('is known by its link', () => {
+    const note = `${noteMarkup(row(), work, false)}\n[[pdf:b2]] [[passage:PS-1|x]]`
+    expect([...linkedHighlights(note)]).toEqual(['a1', 'b2'])
+  })
+
+  it('needs a text that PRKS has read', () => {
+    expect([row(), row({ text_state: 'earlier' }), row({ text: '' }), row({ text: '', text_state: 'unread' }), row({ text: '', text_state: 'failed' })]
+      .map(canInsert)).toEqual([true, true, false, false, false])
+  })
+})
+
+it('shows what this device still sends', () => {
+  const rows = [row(), row({ id: 'gone' }), row({ id: 'moved' }), row({ work_id: 'W-2' })]
+  const change = { gone: false as const, comment: 'new', color: '#1', meaning: 'question', moved: false }
+  const shown = withUnsent(rows, new Map<string, Unsent>([
+    ['W-1\na1', change], ['W-1\ngone', { gone: true as const }], ['W-1\nmoved', { ...change, moved: true }],
+  ]))
+  expect(shown.map(({ id, work_id, comment, text }) => [id, work_id, comment, text])).toEqual([
+    ['a1', 'W-1', 'new', 'The *hard* problem'], ['moved', 'W-1', 'new', ''], ['a1', 'W-2', '', 'The *hard* problem'],
+  ])
+})

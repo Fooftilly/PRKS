@@ -104,7 +104,8 @@
   },
   "panel": {
     "closeDetails": "Close details",
-    "details": "Details"
+    "details": "Details",
+    "tabs": "Side panel"
   },
   "settingsTitle": "Settings",
   "close": "Close",

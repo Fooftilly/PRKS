@@ -1,0 +1,154 @@
+"""The tab Highlights beside Details: marked text of other files goes into the open note (#2333)."""
+from __future__ import annotations
+
+import os
+import unittest
+
+from tests.e2e import test_app as app
+from tests.e2e.fixtures import WORK_A_TITLE, WORK_B_TITLE, seed_marked_library
+from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
+from tests.e2e.pdf_readiness import _wait_pdf_viewer
+
+
+def load_tests(loader, standard_tests, pattern):
+    if os.environ.get("PRKS_E2E") != "1":
+        return unittest.TestSuite()
+    return standard_tests
+
+
+_PW = None
+_BROWSER = None
+
+
+def setUpModule():
+    global _PW, _BROWSER
+    _PW, _BROWSER = require_chromium()
+
+
+def tearDownModule():
+    global _PW, _BROWSER
+    try:
+        if _BROWSER is not None:
+            _BROWSER.close()
+    finally:
+        if _PW is not None:
+            _PW.stop()
+        _PW = None
+        _BROWSER = None
+
+
+_NOTE = "() => prksGetFocusedTabContext().getResource('workNotes').editor.value()"
+_QUOTE = "> Hello page one\n>\n> ([[pdf:mark-one|Author, p. 1]])"
+
+
+class HighlightsPanelTests(unittest.TestCase):
+    def start(self, title=WORK_B_TITLE, size=(1440, 900), **page_options):
+        self.server = AppServer(seed_fn=seed_marked_library)
+        self.addCleanup(self.server.stop_later)
+        self.server.start()
+        page, self.context, self.collector = open_app_page(_BROWSER, self.server.origin, **page_options)
+        self.addCleanup(self.context.close)
+        wait_for_async(
+            page,
+            """async () => (await (await fetch('/api/highlights', { cache: 'no-store' })).json())
+                .highlights.every((row) => row.text_state === 'read')""",
+            message="the server never read the marked text",
+        )
+        app._open_work_from_home(page, title)
+        self.notes_ready(page)
+        page.set_viewport_size({"width": size[0], "height": size[1]})
+        return page
+
+    def notes_ready(self, page):
+        page.wait_for_function("() => prksGetFocusedTabContext()?.getResource('workNotes')?.editor?.codemirror")
+
+    def cards(self, page):
+        return page.locator("#panel-highlights .highlight-card")
+
+    def note_is(self, page, text):
+        page.wait_for_function("([read, text]) => (%s)() === text" % _NOTE, arg=["", text])
+
+    def test_the_keyboard_finds_and_inserts_a_highlight_and_undo_takes_the_mark_away(self):
+        page = self.start()
+        page.locator(".work-notes-editor-wrap .CodeMirror").click()
+        page.keyboard.press("Control+Home")
+        page.keyboard.insert_text("Unsaved start. ")
+        page.locator(".editor-toolbar button.prks-insert-highlight").press("Enter")
+        page.wait_for_function("() => document.activeElement?.type === 'search' && !!document.activeElement.closest('#panel-highlights')")
+        self.cards(page).nth(2).wait_for()
+        self.assertEqual(page.locator("[data-prks-role='highlights-scope'] option:checked").inner_text(), "This folder")
+        page.keyboard.insert_text("HELLO one")
+        page.wait_for_function("() => document.querySelectorAll('#panel-highlights .highlight-card').length === 1")
+        page.keyboard.press("ArrowDown")
+        page.wait_for_function("() => document.activeElement?.dataset.prksRole === 'highlight-insert'")
+        page.keyboard.press("Enter")
+        page.wait_for_function("() => !!document.activeElement.closest('.work-notes-editor-wrap .CodeMirror')")
+        self.note_is(page, "Unsaved start. \n\n%s\n\nRelated notes." % _QUOTE)
+        card = self.cards(page).first
+        card.get_by_text("used in this note").wait_for()
+        page.keyboard.press("Control+z")
+        self.note_is(page, "Unsaved start. Related notes.")
+        card.get_by_text("used in this note").wait_for(state="detached")
+        self.collector.assert_clean()
+
+    def test_the_end_of_an_untouched_note_and_the_comment_as_the_readers_own_text(self):
+        page = self.start()
+        page.get_by_role("tab", name="Highlights").click()
+        card = self.cards(page).nth(1)
+        card.get_by_role("button", name="Insert with comment").click()
+        self.note_is(page, "Related notes.\n\n> page two\n>\n> ([[pdf:mark-two|Author, p. 2]])\n\nMy \\*own\\* thought\n\n")
+        page.locator("[data-prks-role='notes-at-end']").wait_for()
+        # A page without text has nothing to insert.
+        self.assertEqual(self.cards(page).nth(2).get_by_role("button", name="Insert").count(), 0)
+        page.locator("[data-prks-role='highlights-meaning']").select_option(label="Evidence")
+        page.wait_for_function("() => document.querySelectorAll('#panel-highlights .highlight-card').length === 1")
+        page.reload()
+        self.notes_ready(page)
+        self.cards(page).nth(2).wait_for()
+        self.assertEqual(page.get_by_role("tab", name="Highlights").get_attribute("aria-selected"), "true")
+        page.get_by_role("tab", name="Highlights").press("ArrowLeft")
+        page.locator("#panel-content").get_by_text("Reminders", exact=True).wait_for()
+
+    def test_a_sentence_opens_its_pdf_beside_the_note(self):
+        page = self.start()
+        page.get_by_role("tab", name="Highlights").click()
+        self.cards(page).first.locator("[data-prks-role='highlight-open']").click()
+        page.locator(".prks-tile").nth(1).wait_for()
+        page.wait_for_function(
+            """(id) => { let there = false; prksForEachLiveTabContext((ctx) => {
+                there ||= !ctx.suspended && String(ctx.getResource('pdf')?.workId) === id && !!ctx.getResource('pdf').viewer;
+            }); return there; }""", arg=self.server.ids["work_a"])
+        page.locator("[data-prks-role='pdf-annotation-popup']").wait_for()
+        self.assertEqual(page.evaluate("() => prksGetFocusedTabContext().getEntity('work').id"), self.server.ids["work_b"])
+        page.locator("#prks-mobile-details-btn").click()
+        self.cards(page).nth(1).locator("[data-prks-role='highlight-open']").click()
+        page.wait_for_function(
+            "() => /page two|My/.test(document.querySelector('[data-prks-role=\"pdf-annotation-popup\"] textarea')?.value || '')")
+        self.assertEqual(page.locator(".prks-tile").count(), 2)
+
+    def test_a_new_highlight_comes_into_the_list_of_its_file(self):
+        page = self.start(WORK_A_TITLE)
+        _wait_pdf_viewer(page)
+        app._wait_pdf_annotation_durable(page)
+        page.get_by_role("tab", name="Highlights").click()
+        page.locator("[data-prks-role='highlights-scope']").select_option(label="This file")
+        self.cards(page).nth(2).wait_for()
+        page.evaluate("() => %s.deleteAnnotation('mark-one')" % app._FOCUSED_VIEWER)
+        page.wait_for_function("() => document.querySelectorAll('#panel-highlights .highlight-card').length === 2")
+
+    def test_a_phone_closes_the_drawer_and_offline_the_stored_highlights_stay(self):
+        page = self.start(size=(390, 844), service_workers="allow")
+        page.evaluate("() => prksShowHighlightsTab(prksGetFocusedTabContext())")
+        self.cards(page).nth(2).wait_for()
+        self.context.set_offline(True)
+        page.get_by_role("searchbox", name="Search highlights").fill("two")
+        page.wait_for_function("() => document.querySelectorAll('#panel-highlights .highlight-card').length === 1")
+        page.locator("#panel-highlights").get_by_text("stored on this device").wait_for()
+        self.cards(page).first.locator("[data-prks-role='highlight-insert']").click()
+        page.wait_for_function("() => !document.body.classList.contains('prks-right-panel-open')")
+        page.wait_for_function("() => (%s)().includes('[[pdf:mark-two|')" % _NOTE)
+        page.locator("[data-prks-role='notes-at-end']").wait_for()
+
+
+if __name__ == "__main__":
+    unittest.main()

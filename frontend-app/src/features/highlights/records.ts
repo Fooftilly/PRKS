@@ -1,0 +1,143 @@
+/** Reads the highlights of a scope: from the server, else the first part that this device keeps. */
+import { isAbortError, noteFinalPrksTransportFailure, prksApiRequest, PrksApiError } from '../../api/http'
+import { isHighlightList, matching, scopeKey, scopeQuery, type HighlightList, type HighlightScope, type Unsent } from './model'
+
+/** As many as the server gives at once. The unfiltered first part stays on the device. */
+export const PART = 200
+
+export interface HighlightQuery {
+  scope: HighlightScope
+  words: string
+  meaning: string
+}
+
+/** `partial`: the device searched only the part that it keeps. */
+export interface HighlightRead {
+  list: HighlightList
+  source: 'server' | 'device'
+  partial: boolean
+}
+
+function invalid(): PrksApiError {
+  return new PrksApiError('The highlights could not be read.', 200, 'invalid_response')
+}
+
+async function fromServer({ scope, words, meaning }: HighlightQuery, offset: number, signal: AbortSignal): Promise<HighlightList> {
+  const query: Record<string, string> = { ...scopeQuery(scope), limit: String(PART), offset: String(offset) }
+  if (words) query.q = words
+  if (meaning) query.meaning = meaning
+  const value = await prksApiRequest('/api/highlights', { query, signal })
+  if (!isHighlightList(value)) throw invalid()
+  return value
+}
+
+async function kept(scope: HighlightScope): Promise<HighlightList | null> {
+  const held = await window.prksOfflinePeekEntity?.('highlights', scopeKey(scope))
+  return isHighlightList(held) ? held : null
+}
+
+/** The first part. Null when neither the server nor this device has the list. */
+export async function readHighlights(query: HighlightQuery, signal: AbortSignal): Promise<HighlightRead | null> {
+  const { scope, words, meaning } = query
+  if (!words && !meaning) {
+    const read = await window.prksOfflineReadEntity?.(
+      'highlights',
+      scopeKey(scope),
+      `/api/highlights?${new URLSearchParams({ ...scopeQuery(scope), limit: String(PART) })}`,
+      { signal, validate: isHighlightList, domain: 'highlights', requestPolicy: { dedupe: false } },
+    )
+    if (!isHighlightList(read?.value)) return null
+    return { list: read.value, source: read.source === 'server' ? 'server' : 'device', partial: false }
+  }
+  try {
+    return { list: await fromServer(query, 0, signal), source: 'server', partial: false }
+  } catch (error) {
+    if (isAbortError(error) || error instanceof PrksApiError) throw error
+    noteFinalPrksTransportFailure(error)
+    const list = await kept(scope)
+    if (!list) return null
+    const highlights = matching(list.highlights, words, meaning)
+    return {
+      list: { ...list, highlights, total: highlights.length },
+      source: 'device',
+      partial: list.total > list.highlights.length,
+    }
+  }
+}
+
+/** A later part of the same list. */
+export function readMoreHighlights(query: HighlightQuery, offset: number, signal: AbortSignal): Promise<HighlightList> {
+  return fromServer(query, offset, signal)
+}
+
+interface AnnotationOperation {
+  operation?: unknown
+  entity_id?: unknown
+  status?: unknown
+  sequence?: number
+  payload?: { annotation_id?: unknown; annotation?: unknown } | null
+}
+
+interface HeldAnnotations {
+  items?: readonly unknown[]
+}
+
+export interface UnsentHighlights {
+  /** By Work and annotation id. */
+  changes: ReadonlyMap<string, Unsent>
+  /** New highlights by Work: their text is read only after they are sent. */
+  created: ReadonlyMap<string, number>
+}
+
+const NOTHING_UNSENT: UnsentHighlights = { changes: new Map(), created: new Map() }
+
+/** What this device still sends about highlights. */
+export async function readUnsent(): Promise<UnsentHighlights> {
+  const fields = window.prksHighlightFields
+  const queue = await window.prksRefreshPendingPdfAnnotations?.()
+  if (!fields || !Array.isArray(queue)) return NOTHING_UNSENT
+  const latest = new Map<string, AnnotationOperation & { created: boolean }>()
+  const sent = (queue as AnnotationOperation[])
+    .filter((op) => /_PDF_ANNOTATION$/.test(String(op.operation)) && op.status !== 'acknowledged' && op.payload?.annotation_id)
+    .sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0))
+  for (const op of sent) {
+    const key = `${String(op.entity_id)}\n${String(op.payload?.annotation_id)}`
+    latest.set(key, { ...op, created: op.operation === 'CREATE_PDF_ANNOTATION' || !!latest.get(key)?.created })
+  }
+  const changes = new Map<string, Unsent>()
+  const created = new Map<string, number>()
+  const before = new Map<string, readonly unknown[]>()
+  for (const [key, op] of latest) {
+    const workId = String(op.entity_id)
+    if (op.operation === 'DELETE_PDF_ANNOTATION') {
+      changes.set(key, { gone: true })
+      continue
+    }
+    const now = fields(op.payload?.annotation)
+    if (!now) continue
+    if (op.created) {
+      created.set(workId, (created.get(workId) ?? 0) + 1)
+      continue
+    }
+    if (!before.has(workId)) {
+      const held = await window.prksOfflinePeekEntity?.('work-annotations-snapshot', workId)
+      before.set(workId, (held as HeldAnnotations | null | undefined)?.items ?? [])
+    }
+    const was = before.get(workId)!.map(fields).find((item) => item?.id === op.payload?.annotation_id)
+    changes.set(key, { gone: false, comment: now.comment, color: now.color, meaning: now.meaning, moved: !was || was.place !== now.place })
+  }
+  return { changes, created }
+}
+
+/** Runs when a highlight changed on this device, with `true` once the server has the change. */
+export function watchHighlights(listener: (sent: boolean) => void): () => void {
+  interface Heard { acknowledged?: unknown; op?: { operation?: unknown } }
+  const stop = window.prksSync?.subscribe?.((event) => {
+    const heard = event as (Heard & { relayed?: Heard }) | undefined
+    const answer = heard?.relayed ?? heard
+    const operation = answer?.op?.operation
+    if (operation === undefined) listener(false)
+    else if (/_PDF_ANNOTATION$/.test(String(operation))) listener(!!answer?.acknowledged)
+  })
+  return typeof stop === 'function' ? stop : () => undefined
+}

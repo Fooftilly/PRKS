@@ -118,12 +118,14 @@
                 data-i18n-attr="aria-label:shell.panel.closeDetails;title:shell.panel.closeDetails"
             ><i data-lucide="x" class="prks-icon prks-icon--ribbon" aria-hidden="true"></i></button>
             <h2 class="prks-work-drawer-title" data-i18n="shell.panel.details">Details</h2>
-            <div class="prks-tabs tabs">
-                <button class="prks-tab tab-btn active is-active" data-target="details" data-i18n="shell.panel.details">Details</button>
+            <div class="prks-tabs tabs" role="tablist" aria-label="Side panel" data-i18n-attr="aria-label:shell.panel.tabs">
+                <button type="button" class="prks-tab tab-btn active is-active" role="tab" id="panel-tab-details" aria-controls="panel-content" aria-selected="true" data-target="details" data-i18n="shell.panel.details">Details</button>
+                <button type="button" class="prks-tab tab-btn" role="tab" id="panel-tab-highlights" aria-controls="panel-highlights" aria-selected="false" tabindex="-1" data-target="highlights" data-i18n="highlights.panel.title" hidden>Highlights</button>
             </div>
             <div class="tab-content" id="panel-content">
                 <!-- Panel content dynamically fetched by app.js -->
             </div>
+            <div class="tab-content" id="panel-highlights" role="tabpanel" aria-labelledby="panel-tab-highlights" hidden></div>
         </aside>
     </div>
 

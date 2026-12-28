@@ -1674,6 +1674,7 @@ const PRKS_EASYMDE_TOOLBAR_ICONS = {
     image: 'image',
     'prks-insert-concept': 'lightbulb',
     'prks-insert-argument': 'message-square',
+    'prks-insert-highlight': 'highlighter',
     preview: 'eye',
     'side-by-side': 'columns-2',
     fullscreen: 'maximize-2',
@@ -1686,6 +1687,7 @@ const PRKS_EASYMDE_TOOLBAR_ICONS = {
 const PRKS_NOTES_TOOLS_OVERFLOW = [
     'side-by-side', 'prks-notes-help', 'image', 'prks-notes-look', 'ordered-list', 'quote', 'unordered-list',
     'heading', 'fullscreen', 'link', 'italic', 'bold', 'prks-insert-argument', 'prks-insert-concept',
+    'prks-insert-highlight',
 ];
 
 // EasyMDE gives every tool tabindex=-1. Keep one entry point per pane and
@@ -1962,6 +1964,15 @@ function initEasyMDE(ctx, work, ticket) {
                     if (cm) prksOpenArgumentPicker(cm, work);
                 },
             },
+            {
+                name: "prks-insert-highlight",
+                className: "fa fa-paint-brush prks-notes-highlight",
+                title: prksI18n.t('highlights.panel.insertTool'),
+                action: (mde) => {
+                    if (mde.isFullscreenActive()) mde.toggleFullScreen();
+                    window.prksShowHighlightsTab(ctx);
+                },
+            },
             "|",
             "preview",
             "side-by-side",
@@ -2113,6 +2124,12 @@ function initEasyMDE(ctx, work, ticket) {
         wrap.addEventListener('click', openAnnotationLink, true);
         wrap.addEventListener('auxclick', openAnnotationLink, true);
     }
+
+    const tellNoteText = () => document.dispatchEvent(new CustomEvent('prks:work-notes-text', {
+        detail: { tabId: String((ctx && ctx.tabId) || '') },
+    }));
+    easyMDE.codemirror.on('change', tellNoteText);
+    tellNoteText();
 
     const notesChangeHandler = () => {
         /* Review put recovered text in; it decides what that means. */

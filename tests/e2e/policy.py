@@ -292,6 +292,7 @@ FEATURES = {
             "tests.e2e.test_pdf_reading_aids",
             "tests.e2e.test_comment_margin",
             "tests.e2e.test_highlight_meanings",
+            "tests.e2e.test_highlights_panel",
             "tests.e2e.test_pdf_page_labels",
             "tests.e2e.test_app.PdfTouchSelectionTests",
             "tests.e2e.test_app.PdfAnnotationUndoTests",
