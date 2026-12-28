@@ -1,0 +1,29 @@
+/* One-shot movements. .go = add this class to the parent once, remove it on animationend.
+   svg: class "ic mv-<movement> k-<name>", then g.ic-all > g.m + g.x */
+.ic .x{transform-box:view-box;transform-origin:12px 12px}
+.go .mv-turn .x{animation:i-turn .7s cubic-bezier(.4,0,.2,1)}@keyframes i-turn{to{transform:rotate(360deg)}}
+.go .mv-draw .x path,.go .mv-draw-main .m path{stroke-dasharray:80;animation:i-draw .6s cubic-bezier(.4,0,.6,1)}@keyframes i-draw{from{stroke-dashoffset:80}to{stroke-dashoffset:0}}
+.go .mv-drop .x{animation:i-drop .45s cubic-bezier(.33,1,.68,1)}@keyframes i-drop{from{transform:translateY(-6px);opacity:0}}
+.go .mv-slide .x{animation:i-slide .45s cubic-bezier(.33,1,.68,1)}@keyframes i-slide{from{transform:translateX(-7px);opacity:0}}
+.go .mv-wave .x{transform-origin:5px 8px;animation:i-wave .8s ease-in-out}@keyframes i-wave{25%{transform:skewY(-9deg) scaleX(.9)}60%{transform:skewY(8deg)}}
+.go .mv-weigh .x path:first-child{animation:i-wl .9s ease-in-out}.go .mv-weigh .x path:last-child{animation:i-wr .9s ease-in-out}@keyframes i-wl{30%{transform:translateY(3px)}65%{transform:translateY(-1.500px)}}@keyframes i-wr{30%{transform:translateY(-3px)}65%{transform:translateY(1.500px)}}
+.go .mv-rise .x{animation:i-rise .5s cubic-bezier(.33,1,.68,1)}@keyframes i-rise{from{transform:translateY(9px);opacity:0}}
+.go .mv-pop .x{transform-box:fill-box;transform-origin:center;animation:i-pop .3s cubic-bezier(.33,1,.68,1)}@keyframes i-pop{from{transform:scale(.2);opacity:0}}
+.go .mv-spin .x{animation:i-spin .7s cubic-bezier(.4,0,.2,1)}@keyframes i-spin{from{transform:rotate(-60deg)}}
+.go .mv-swing .ic-all{transform-box:view-box;transform-origin:8px 8px;animation:i-swing .8s ease-in-out}@keyframes i-swing{25%{transform:rotate(12deg)}60%{transform:rotate(-8deg)}}
+.go .mv-stamp .m{animation:i-stamp .6s ease-in-out}.go .mv-stamp .x{animation:i-mark .6s}@keyframes i-stamp{0%{transform:none}45%,55%{transform:translateY(4px)}}@keyframes i-mark{0%,45%{opacity:0}55%{opacity:1}}
+.go .mv-lean .x{transform-origin:22px 20px;animation:i-lean .55s cubic-bezier(.33,1,.68,1)}@keyframes i-lean{from{transform:rotate(16deg)}}
+.go .mv-look .ic-all{animation:i-look .8s ease-in-out}@keyframes i-look{30%{transform:translate(-2px,1px)}65%{transform:translate(2px,-1px)}}
+.go .mv-gear .m{transform-box:view-box;transform-origin:12px 12px;animation:i-gear .6s cubic-bezier(.4,0,.2,1)}@keyframes i-gear{to{transform:rotate(60deg)}}
+.go .mv-go .x{animation:i-go .45s ease-in-out}@keyframes i-go{45%{transform:translateX(3px)}}
+.go .mv-right .x{animation:i-go .45s ease-in-out}.go .mv-left .x{animation:i-left .45s ease-in-out}@keyframes i-left{45%{transform:translateX(-3px)}}
+.go .mv-down .x{animation:i-down .45s ease-in-out}@keyframes i-down{45%{transform:translateY(3px)}}.go .mv-up .x{animation:i-up .45s ease-in-out}@keyframes i-up{45%{transform:translateY(-3px)}}
+.go .mv-write .ic-all{animation:i-write .7s ease-in-out}.go .mv-write.k-editor .ic-all{animation:none}.go .mv-write.k-editor .x{animation:i-write .7s ease-in-out}@keyframes i-write{20%{transform:translate(2px,-1px)}45%{transform:translate(-1px,1px)}70%{transform:translate(2px,-1px)}}
+.go .mv-lid .x{transform-origin:21px 7px;animation:i-lid .6s ease-in-out}@keyframes i-lid{40%,60%{transform:rotate(16deg) translateY(-1px)}}
+.go .mv-join .m path:first-child,.go .mv-join .m{animation:none}.go .mv-join .x{transform-box:fill-box;transform-origin:center;animation:i-join .4s cubic-bezier(.33,1,.68,1)}@keyframes i-join{from{transform:scaleX(0)}}
+.go .mv-half .ic-all{transform-box:view-box;transform-origin:12px 12px;animation:i-half .6s cubic-bezier(.4,0,.2,1)}@keyframes i-half{to{transform:rotate(180deg)}}
+.go .mv-back .ic-all{transform-box:view-box;transform-origin:12px 12px;animation:i-back .6s cubic-bezier(.4,0,.2,1)}@keyframes i-back{to{transform:rotate(-360deg)}}
+.go .mv-scan .x{animation:i-scan .9s ease-in-out}@keyframes i-scan{25%{transform:translateY(-6px)}75%{transform:translateY(6px)}}
+.go .mv-equal .x{transform-box:fill-box;transform-origin:center;animation:i-eq .7s ease-in-out}@keyframes i-eq{30%{transform:scaleY(.4)}65%{transform:scaleY(1.05)}}
+.go .mv-unplug .x{animation:i-go .45s ease-in-out}
+@media (prefers-reduced-motion: reduce) { .ic * { animation: none !important } }

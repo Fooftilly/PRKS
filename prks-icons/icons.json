@@ -1,0 +1,1351 @@
+[
+ {
+  "name": "recent",
+  "label": "Recent",
+  "group": "Pages",
+  "movement": "turn",
+  "replaces": [
+   "clock"
+  ]
+ },
+ {
+  "name": "progress",
+  "label": "Progress",
+  "group": "Pages",
+  "movement": "draw",
+  "replaces": [
+   "list-checks"
+  ]
+ },
+ {
+  "name": "processing",
+  "label": "Files for Processing",
+  "group": "Pages",
+  "movement": "drop",
+  "replaces": [
+   "inbox"
+  ]
+ },
+ {
+  "name": "project",
+  "label": "Projects",
+  "group": "Pages",
+  "movement": "draw",
+  "replaces": [
+   "telescope"
+  ]
+ },
+ {
+  "name": "concept",
+  "label": "Concepts",
+  "group": "Pages",
+  "movement": "slide",
+  "replaces": [
+   "network"
+  ]
+ },
+ {
+  "name": "position",
+  "label": "Positions",
+  "group": "Pages",
+  "movement": "wave",
+  "replaces": [
+   "flag"
+  ]
+ },
+ {
+  "name": "argument",
+  "label": "Arguments",
+  "group": "Pages",
+  "movement": "weigh",
+  "replaces": [
+   "messages-square"
+  ]
+ },
+ {
+  "name": "stance",
+  "label": "Stances",
+  "group": "Pages",
+  "movement": "rise",
+  "replaces": []
+ },
+ {
+  "name": "graph",
+  "label": "Graph",
+  "group": "Pages",
+  "movement": "pop",
+  "replaces": [
+   "share-2"
+  ]
+ },
+ {
+  "name": "note",
+  "label": "Notes",
+  "group": "Pages",
+  "movement": "draw",
+  "replaces": []
+ },
+ {
+  "name": "folder",
+  "label": "Folders",
+  "group": "Pages",
+  "movement": null,
+  "replaces": [
+   "folder"
+  ]
+ },
+ {
+  "name": "people",
+  "label": "People",
+  "group": "Pages",
+  "movement": "slide",
+  "replaces": [
+   "users"
+  ]
+ },
+ {
+  "name": "group",
+  "label": "People groups",
+  "group": "Pages",
+  "movement": "spin",
+  "replaces": [
+   "folders"
+  ]
+ },
+ {
+  "name": "playlist",
+  "label": "Playlists",
+  "group": "Pages",
+  "movement": "slide",
+  "replaces": [
+   "clapperboard",
+   "list-video"
+  ]
+ },
+ {
+  "name": "tag",
+  "label": "Tags",
+  "group": "Pages",
+  "movement": "swing",
+  "replaces": [
+   "tags",
+   "tag"
+  ]
+ },
+ {
+  "name": "publisher",
+  "label": "Publishers",
+  "group": "Pages",
+  "movement": "stamp",
+  "replaces": [
+   "building-2"
+  ]
+ },
+ {
+  "name": "types",
+  "label": "File Types",
+  "group": "Pages",
+  "movement": "lean",
+  "replaces": [
+   "library"
+  ]
+ },
+ {
+  "name": "view",
+  "label": "Saved Views",
+  "group": "Pages",
+  "movement": null,
+  "replaces": [
+   "bookmark"
+  ]
+ },
+ {
+  "name": "search",
+  "label": "Search",
+  "group": "Pages",
+  "movement": "look",
+  "replaces": [
+   "search"
+  ]
+ },
+ {
+  "name": "settings",
+  "label": "Settings",
+  "group": "Pages",
+  "movement": "gear",
+  "replaces": [
+   "settings"
+  ]
+ },
+ {
+  "name": "home",
+  "label": "Home",
+  "group": "Pages",
+  "movement": null,
+  "replaces": []
+ },
+ {
+  "name": "file",
+  "label": "File",
+  "group": "Files and sources",
+  "movement": null,
+  "replaces": [
+   "file"
+  ]
+ },
+ {
+  "name": "file-text",
+  "label": "File with text",
+  "group": "Files and sources",
+  "movement": "draw",
+  "replaces": [
+   "file-text"
+  ]
+ },
+ {
+  "name": "file-new",
+  "label": "New File",
+  "group": "Files and sources",
+  "movement": "pop",
+  "replaces": [
+   "file-plus"
+  ]
+ },
+ {
+  "name": "files",
+  "label": "Several files",
+  "group": "Files and sources",
+  "movement": null,
+  "replaces": [
+   "files"
+  ]
+ },
+ {
+  "name": "file-import",
+  "label": "Import",
+  "group": "Files and sources",
+  "movement": "go",
+  "replaces": [
+   "file-input"
+  ]
+ },
+ {
+  "name": "folder-open",
+  "label": "Open folder",
+  "group": "Files and sources",
+  "movement": null,
+  "replaces": [
+   "folder-open"
+  ]
+ },
+ {
+  "name": "folder-new",
+  "label": "New Folder",
+  "group": "Files and sources",
+  "movement": "pop",
+  "replaces": [
+   "folder-plus"
+  ]
+ },
+ {
+  "name": "book",
+  "label": "Book",
+  "group": "Files and sources",
+  "movement": null,
+  "replaces": [
+   "book"
+  ]
+ },
+ {
+  "name": "book-open",
+  "label": "Open book",
+  "group": "Files and sources",
+  "movement": null,
+  "replaces": [
+   "book-open"
+  ]
+ },
+ {
+  "name": "book-marked",
+  "label": "Marked book",
+  "group": "Files and sources",
+  "movement": "drop",
+  "replaces": [
+   "book-marked"
+  ]
+ },
+ {
+  "name": "video",
+  "label": "Video",
+  "group": "Files and sources",
+  "movement": "pop",
+  "replaces": []
+ },
+ {
+  "name": "picture",
+  "label": "Picture",
+  "group": "Files and sources",
+  "movement": null,
+  "replaces": [
+   "image"
+  ]
+ },
+ {
+  "name": "sound",
+  "label": "Sound",
+  "group": "Files and sources",
+  "movement": "equal",
+  "replaces": []
+ },
+ {
+  "name": "calendar",
+  "label": "Added on",
+  "group": "Files and sources",
+  "movement": null,
+  "replaces": [
+   "calendar-plus"
+  ]
+ },
+ {
+  "name": "person",
+  "label": "Person",
+  "group": "People and roles",
+  "movement": null,
+  "replaces": [
+   "user"
+  ]
+ },
+ {
+  "name": "person-new",
+  "label": "Add a person",
+  "group": "People and roles",
+  "movement": "pop",
+  "replaces": [
+   "user-plus"
+  ]
+ },
+ {
+  "name": "person-ok",
+  "label": "Active member",
+  "group": "People and roles",
+  "movement": "draw",
+  "replaces": [
+   "user-check"
+  ]
+ },
+ {
+  "name": "author",
+  "label": "Author",
+  "group": "People and roles",
+  "movement": "draw",
+  "replaces": [
+   "pen-line"
+  ]
+ },
+ {
+  "name": "editor",
+  "label": "Editor",
+  "group": "People and roles",
+  "movement": "write",
+  "replaces": [
+   "file-pen"
+  ]
+ },
+ {
+  "name": "reviewer",
+  "label": "Reviewer",
+  "group": "People and roles",
+  "movement": "draw",
+  "replaces": []
+ },
+ {
+  "name": "translator",
+  "label": "Translator",
+  "group": "People and roles",
+  "movement": null,
+  "replaces": [
+   "languages"
+  ]
+ },
+ {
+  "name": "intro",
+  "label": "Introduction",
+  "group": "People and roles",
+  "movement": null,
+  "replaces": []
+ },
+ {
+  "name": "afterword",
+  "label": "Afterword",
+  "group": "People and roles",
+  "movement": null,
+  "replaces": []
+ },
+ {
+  "name": "not-started",
+  "label": "Not started",
+  "group": "Reading status",
+  "movement": null,
+  "replaces": [
+   "circle"
+  ]
+ },
+ {
+  "name": "planned",
+  "label": "Planned",
+  "group": "Reading status",
+  "movement": "draw",
+  "replaces": [
+   "clipboard-list"
+  ]
+ },
+ {
+  "name": "reading",
+  "label": "In progress",
+  "group": "Reading status",
+  "movement": "go",
+  "replaces": [
+   "play"
+  ]
+ },
+ {
+  "name": "paused",
+  "label": "Paused",
+  "group": "Reading status",
+  "movement": null,
+  "replaces": [
+   "pause"
+  ]
+ },
+ {
+  "name": "done-round",
+  "label": "Status",
+  "group": "Reading status",
+  "movement": "draw",
+  "replaces": [
+   "circle-check"
+  ]
+ },
+ {
+  "name": "done",
+  "label": "Completed",
+  "group": "Reading status",
+  "movement": "draw",
+  "replaces": [
+   "check"
+  ]
+ },
+ {
+  "name": "plus",
+  "label": "New",
+  "group": "Actions",
+  "movement": "pop",
+  "replaces": [
+   "plus"
+  ]
+ },
+ {
+  "name": "minus",
+  "label": "Remove from a list",
+  "group": "Actions",
+  "movement": null,
+  "replaces": [
+   "minus"
+  ]
+ },
+ {
+  "name": "close",
+  "label": "Close",
+  "group": "Actions",
+  "movement": null,
+  "replaces": [
+   "x"
+  ]
+ },
+ {
+  "name": "edit",
+  "label": "Edit",
+  "group": "Actions",
+  "movement": "write",
+  "replaces": [
+   "pencil"
+  ]
+ },
+ {
+  "name": "delete",
+  "label": "Delete",
+  "group": "Actions",
+  "movement": "lid",
+  "replaces": [
+   "trash",
+   "trash-2"
+  ]
+ },
+ {
+  "name": "copy",
+  "label": "Copy",
+  "group": "Actions",
+  "movement": null,
+  "replaces": [
+   "copy"
+  ]
+ },
+ {
+  "name": "link",
+  "label": "Link",
+  "group": "Actions",
+  "movement": "join",
+  "replaces": [
+   "link"
+  ]
+ },
+ {
+  "name": "download",
+  "label": "Download",
+  "group": "Actions",
+  "movement": "down",
+  "replaces": [
+   "download"
+  ]
+ },
+ {
+  "name": "upload",
+  "label": "Upload",
+  "group": "Actions",
+  "movement": "up",
+  "replaces": [
+   "upload"
+  ]
+ },
+ {
+  "name": "save",
+  "label": "Save",
+  "group": "Actions",
+  "movement": null,
+  "replaces": [
+   "save"
+  ]
+ },
+ {
+  "name": "refresh",
+  "label": "Refresh",
+  "group": "Actions",
+  "movement": "half",
+  "replaces": [
+   "refresh-cw"
+  ]
+ },
+ {
+  "name": "reset",
+  "label": "Reset",
+  "group": "Actions",
+  "movement": "back",
+  "replaces": [
+   "rotate-ccw"
+  ]
+ },
+ {
+  "name": "undo",
+  "label": "Undo",
+  "group": "Actions",
+  "movement": "left",
+  "replaces": []
+ },
+ {
+  "name": "redo",
+  "label": "Redo",
+  "group": "Actions",
+  "movement": "right",
+  "replaces": []
+ },
+ {
+  "name": "reply",
+  "label": "Reply",
+  "group": "Actions",
+  "movement": "left",
+  "replaces": [
+   "reply"
+  ]
+ },
+ {
+  "name": "merge",
+  "label": "Merge",
+  "group": "Actions",
+  "movement": "down",
+  "replaces": [
+   "merge",
+   "git-merge"
+  ]
+ },
+ {
+  "name": "compare",
+  "label": "Compare",
+  "group": "Actions",
+  "movement": null,
+  "replaces": [
+   "git-compare"
+  ]
+ },
+ {
+  "name": "clear",
+  "label": "Clear",
+  "group": "Actions",
+  "movement": null,
+  "replaces": [
+   "eraser"
+  ]
+ },
+ {
+  "name": "show",
+  "label": "Preview",
+  "group": "Actions",
+  "movement": "look",
+  "replaces": [
+   "eye"
+  ]
+ },
+ {
+  "name": "hide",
+  "label": "Hide",
+  "group": "Actions",
+  "movement": null,
+  "replaces": [
+   "eye-off"
+  ]
+ },
+ {
+  "name": "pin",
+  "label": "Pin",
+  "group": "Actions",
+  "movement": "stamp",
+  "replaces": [
+   "pin"
+  ]
+ },
+ {
+  "name": "unpin",
+  "label": "Unpin",
+  "group": "Actions",
+  "movement": null,
+  "replaces": [
+   "pin-off"
+  ]
+ },
+ {
+  "name": "sign-out",
+  "label": "Sign out",
+  "group": "Actions",
+  "movement": "go",
+  "replaces": [
+   "log-out"
+  ]
+ },
+ {
+  "name": "archive",
+  "label": "Archive",
+  "group": "Actions",
+  "movement": null,
+  "replaces": [
+   "archive"
+  ]
+ },
+ {
+  "name": "unarchive",
+  "label": "Bring back",
+  "group": "Actions",
+  "movement": "up",
+  "replaces": [
+   "archive-restore"
+  ]
+ },
+ {
+  "name": "history",
+  "label": "History",
+  "group": "Actions",
+  "movement": "turn",
+  "replaces": [
+   "history"
+  ]
+ },
+ {
+  "name": "print",
+  "label": "Print",
+  "group": "Actions",
+  "movement": "down",
+  "replaces": []
+ },
+ {
+  "name": "enter",
+  "label": "Enter",
+  "group": "Actions",
+  "movement": "left",
+  "replaces": [
+   "corner-down-left"
+  ]
+ },
+ {
+  "name": "lock",
+  "label": "Locked",
+  "group": "Actions",
+  "movement": "drop",
+  "replaces": []
+ },
+ {
+  "name": "grip",
+  "label": "Move",
+  "group": "Actions",
+  "movement": null,
+  "replaces": [
+   "grip-vertical"
+  ]
+ },
+ {
+  "name": "more",
+  "label": "More",
+  "group": "Actions",
+  "movement": null,
+  "replaces": [
+   "more-horizontal",
+   "ellipsis"
+  ]
+ },
+ {
+  "name": "cards",
+  "label": "Cards",
+  "group": "Lists and layout",
+  "movement": "pop",
+  "replaces": [
+   "layout-grid"
+  ]
+ },
+ {
+  "name": "list",
+  "label": "List",
+  "group": "Lists and layout",
+  "movement": null,
+  "replaces": [
+   "list"
+  ]
+ },
+ {
+  "name": "filter",
+  "label": "Filter",
+  "group": "Lists and layout",
+  "movement": "pop",
+  "replaces": [
+   "sliders-horizontal"
+  ]
+ },
+ {
+  "name": "sort",
+  "label": "Sort and scope",
+  "group": "Lists and layout",
+  "movement": null,
+  "replaces": [
+   "list-filter"
+  ]
+ },
+ {
+  "name": "numbers",
+  "label": "Numbered list",
+  "group": "Lists and layout",
+  "movement": null,
+  "replaces": [
+   "list-ordered"
+  ]
+ },
+ {
+  "name": "list-add",
+  "label": "Add to a list",
+  "group": "Lists and layout",
+  "movement": "pop",
+  "replaces": [
+   "list-plus"
+  ]
+ },
+ {
+  "name": "list-remove",
+  "label": "Remove from a list",
+  "group": "Lists and layout",
+  "movement": null,
+  "replaces": [
+   "list-minus"
+  ]
+ },
+ {
+  "name": "split",
+  "label": "Split",
+  "group": "Lists and layout",
+  "movement": null,
+  "replaces": [
+   "columns-2"
+  ]
+ },
+ {
+  "name": "rows",
+  "label": "Split below",
+  "group": "Lists and layout",
+  "movement": null,
+  "replaces": [
+   "rows-2"
+  ]
+ },
+ {
+  "name": "overview",
+  "label": "Overview",
+  "group": "Lists and layout",
+  "movement": null,
+  "replaces": [
+   "layout-dashboard"
+  ]
+ },
+ {
+  "name": "workspace",
+  "label": "Workspaces",
+  "group": "Lists and layout",
+  "movement": null,
+  "replaces": [
+   "layout-template"
+  ]
+ },
+ {
+  "name": "sidebar-close",
+  "label": "Hide the sidebar",
+  "group": "Lists and layout",
+  "movement": "left",
+  "replaces": [
+   "panel-left-close"
+  ]
+ },
+ {
+  "name": "sidebar-open",
+  "label": "Show the sidebar",
+  "group": "Lists and layout",
+  "movement": "right",
+  "replaces": [
+   "panel-left-open"
+  ]
+ },
+ {
+  "name": "menu",
+  "label": "Menu",
+  "group": "Lists and layout",
+  "movement": null,
+  "replaces": [
+   "menu"
+  ]
+ },
+ {
+  "name": "fit",
+  "label": "Fit",
+  "group": "Lists and layout",
+  "movement": "pop",
+  "replaces": [
+   "maximize"
+  ]
+ },
+ {
+  "name": "large",
+  "label": "Large",
+  "group": "Lists and layout",
+  "movement": null,
+  "replaces": [
+   "maximize-2"
+  ]
+ },
+ {
+  "name": "small",
+  "label": "Small",
+  "group": "Lists and layout",
+  "movement": null,
+  "replaces": [
+   "minimize-2"
+  ]
+ },
+ {
+  "name": "select",
+  "label": "Select",
+  "group": "Lists and layout",
+  "movement": null,
+  "replaces": [
+   "square-dashed"
+  ]
+ },
+ {
+  "name": "box",
+  "label": "Not selected",
+  "group": "Lists and layout",
+  "movement": null,
+  "replaces": [
+   "square"
+  ]
+ },
+ {
+  "name": "box-on",
+  "label": "Selected",
+  "group": "Lists and layout",
+  "movement": "draw",
+  "replaces": [
+   "square-check"
+  ]
+ },
+ {
+  "name": "tab-new",
+  "label": "New tab",
+  "group": "Lists and layout",
+  "movement": null,
+  "replaces": [
+   "square-plus"
+  ]
+ },
+ {
+  "name": "levels",
+  "label": "Everywhere",
+  "group": "Lists and layout",
+  "movement": null,
+  "replaces": [
+   "layers"
+  ]
+ },
+ {
+  "name": "pointer",
+  "label": "Select text",
+  "group": "PDF and notes",
+  "movement": null,
+  "replaces": []
+ },
+ {
+  "name": "hand",
+  "label": "Move the page",
+  "group": "PDF and notes",
+  "movement": null,
+  "replaces": []
+ },
+ {
+  "name": "marker",
+  "label": "Highlight",
+  "group": "PDF and notes",
+  "movement": "draw",
+  "replaces": []
+ },
+ {
+  "name": "underline",
+  "label": "Underline",
+  "group": "PDF and notes",
+  "movement": "draw",
+  "replaces": []
+ },
+ {
+  "name": "passage",
+  "label": "Passage",
+  "group": "PDF and notes",
+  "movement": null,
+  "replaces": []
+ },
+ {
+  "name": "outline",
+  "label": "Contents",
+  "group": "PDF and notes",
+  "movement": null,
+  "replaces": []
+ },
+ {
+  "name": "zoom-in",
+  "label": "Larger",
+  "group": "PDF and notes",
+  "movement": null,
+  "replaces": [
+   "zoom-in"
+  ]
+ },
+ {
+  "name": "zoom-out",
+  "label": "Smaller",
+  "group": "PDF and notes",
+  "movement": null,
+  "replaces": []
+ },
+ {
+  "name": "scan",
+  "label": "Read text from a picture",
+  "group": "PDF and notes",
+  "movement": "scan",
+  "replaces": [
+   "scan-text"
+  ]
+ },
+ {
+  "name": "comment",
+  "label": "Comment",
+  "group": "PDF and notes",
+  "movement": "draw",
+  "replaces": [
+   "message-square"
+  ]
+ },
+ {
+  "name": "idea",
+  "label": "Concept in a note",
+  "group": "PDF and notes",
+  "movement": null,
+  "replaces": [
+   "lightbulb"
+  ]
+ },
+ {
+  "name": "quote",
+  "label": "Quote",
+  "group": "PDF and notes",
+  "movement": null,
+  "replaces": [
+   "quote"
+  ]
+ },
+ {
+  "name": "bold",
+  "label": "Bold",
+  "group": "PDF and notes",
+  "movement": null,
+  "replaces": [
+   "bold"
+  ]
+ },
+ {
+  "name": "italic",
+  "label": "Italic",
+  "group": "PDF and notes",
+  "movement": null,
+  "replaces": [
+   "italic"
+  ]
+ },
+ {
+  "name": "heading",
+  "label": "Heading",
+  "group": "PDF and notes",
+  "movement": null,
+  "replaces": [
+   "heading"
+  ]
+ },
+ {
+  "name": "table",
+  "label": "Table",
+  "group": "PDF and notes",
+  "movement": null,
+  "replaces": []
+ },
+ {
+  "name": "formula",
+  "label": "Formula",
+  "group": "PDF and notes",
+  "movement": null,
+  "replaces": []
+ },
+ {
+  "name": "text-size",
+  "label": "Text size",
+  "group": "PDF and notes",
+  "movement": null,
+  "replaces": [
+   "a-large-small"
+  ]
+ },
+ {
+  "name": "supports",
+  "label": "Supports",
+  "group": "PDF and notes",
+  "movement": "up",
+  "replaces": [
+   "thumbs-up"
+  ]
+ },
+ {
+  "name": "opposes",
+  "label": "Opposes",
+  "group": "PDF and notes",
+  "movement": "down",
+  "replaces": [
+   "thumbs-down"
+  ]
+ },
+ {
+  "name": "arrow-up",
+  "label": "Up",
+  "group": "Arrows",
+  "movement": null,
+  "replaces": [
+   "arrow-up"
+  ]
+ },
+ {
+  "name": "arrow-down",
+  "label": "Down",
+  "group": "Arrows",
+  "movement": null,
+  "replaces": [
+   "arrow-down"
+  ]
+ },
+ {
+  "name": "arrow-left",
+  "label": "Left",
+  "group": "Arrows",
+  "movement": null,
+  "replaces": [
+   "arrow-left",
+   "move-left"
+  ]
+ },
+ {
+  "name": "arrow-right",
+  "label": "Right",
+  "group": "Arrows",
+  "movement": null,
+  "replaces": [
+   "arrow-right",
+   "move-right"
+  ]
+ },
+ {
+  "name": "chevron-up",
+  "label": "Close",
+  "group": "Arrows",
+  "movement": null,
+  "replaces": [
+   "chevron-up"
+  ]
+ },
+ {
+  "name": "chevron-down",
+  "label": "Open",
+  "group": "Arrows",
+  "movement": null,
+  "replaces": [
+   "chevron-down"
+  ]
+ },
+ {
+  "name": "chevron-left",
+  "label": "Before",
+  "group": "Arrows",
+  "movement": null,
+  "replaces": [
+   "chevron-left"
+  ]
+ },
+ {
+  "name": "chevron-right",
+  "label": "After",
+  "group": "Arrows",
+  "movement": null,
+  "replaces": [
+   "chevron-right"
+  ]
+ },
+ {
+  "name": "cloud",
+  "label": "On the server",
+  "group": "System",
+  "movement": null,
+  "replaces": [
+   "cloud"
+  ]
+ },
+ {
+  "name": "saved",
+  "label": "Saved",
+  "group": "System",
+  "movement": "draw",
+  "replaces": []
+ },
+ {
+  "name": "sending",
+  "label": "Waiting to send",
+  "group": "System",
+  "movement": "up",
+  "replaces": [
+   "cloud-upload"
+  ]
+ },
+ {
+  "name": "cloud-off",
+  "label": "Not on the server",
+  "group": "System",
+  "movement": null,
+  "replaces": [
+   "cloud-off"
+  ]
+ },
+ {
+  "name": "offline",
+  "label": "No connection",
+  "group": "System",
+  "movement": "unplug",
+  "replaces": [
+   "wifi-off"
+  ]
+ },
+ {
+  "name": "warning",
+  "label": "Warning",
+  "group": "System",
+  "movement": null,
+  "replaces": [
+   "triangle-alert"
+  ]
+ },
+ {
+  "name": "help",
+  "label": "Help",
+  "group": "System",
+  "movement": null,
+  "replaces": [
+   "circle-help"
+  ]
+ },
+ {
+  "name": "info",
+  "label": "Information",
+  "group": "System",
+  "movement": null,
+  "replaces": [
+   "info"
+  ]
+ },
+ {
+  "name": "storage",
+  "label": "Storage",
+  "group": "System",
+  "movement": null,
+  "replaces": [
+   "hard-drive"
+  ]
+ },
+ {
+  "name": "server",
+  "label": "Server",
+  "group": "System",
+  "movement": null,
+  "replaces": [
+   "server"
+  ]
+ },
+ {
+  "name": "screen",
+  "label": "System",
+  "group": "System",
+  "movement": null,
+  "replaces": [
+   "monitor"
+  ]
+ },
+ {
+  "name": "phone",
+  "label": "Phone",
+  "group": "System",
+  "movement": null,
+  "replaces": [
+   "smartphone"
+  ]
+ },
+ {
+  "name": "sun",
+  "label": "Light",
+  "group": "System",
+  "movement": "spin",
+  "replaces": [
+   "sun"
+  ]
+ },
+ {
+  "name": "moon",
+  "label": "Dark",
+  "group": "System",
+  "movement": null,
+  "replaces": [
+   "moon"
+  ]
+ },
+ {
+  "name": "keyboard",
+  "label": "Keyboard",
+  "group": "System",
+  "movement": null,
+  "replaces": [
+   "keyboard"
+  ]
+ },
+ {
+  "name": "keyboard-off",
+  "label": "Keyboard off",
+  "group": "System",
+  "movement": null,
+  "replaces": [
+   "keyboard-off"
+  ]
+ },
+ {
+  "name": "key",
+  "label": "Password and codes",
+  "group": "System",
+  "movement": null,
+  "replaces": [
+   "key-round"
+  ]
+ },
+ {
+  "name": "safe",
+  "label": "Checked",
+  "group": "System",
+  "movement": "draw",
+  "replaces": [
+   "shield-check"
+  ]
+ },
+ {
+  "name": "tools",
+  "label": "Maintenance",
+  "group": "System",
+  "movement": null,
+  "replaces": [
+   "wrench"
+  ]
+ },
+ {
+  "name": "pulse",
+  "label": "Diagnostics",
+  "group": "System",
+  "movement": "draw-main",
+  "replaces": [
+   "activity"
+  ]
+ },
+ {
+  "name": "blocked",
+  "label": "Not allowed",
+  "group": "System",
+  "movement": null,
+  "replaces": [
+   "ban"
+  ]
+ },
+ {
+  "name": "search-text",
+  "label": "Search in the text",
+  "group": "Lists and layout",
+  "movement": "look",
+  "replaces": [
+   "text-search"
+  ]
+ },
+ {
+  "name": "target",
+  "label": "Aimed at",
+  "group": "System",
+  "movement": "pop",
+  "replaces": [
+   "target"
+  ]
+ }
+]
