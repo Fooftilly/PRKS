@@ -491,6 +491,22 @@ class DurablePlaylistTests(unittest.TestCase):
         self.settled(page)
         self.assertNotIn('Empty Playlist', self.playlists_in_db(server))
 
+    def test_a_playlist_deleted_elsewhere_says_so_in_the_open_editor(self):
+        from backend.domain.organization import playlists
+        server, page, _context = self.start()
+        playlist = server.ids['playlist']
+        self.prepare_playlist(page, playlist)
+        page.locator('#prks-playlist-toggle-edit').click()
+        page.locator('#prks-playlist-edit-desc').fill('Typed after the delete')
+        library_for(server).command(lambda scope: playlists.delete(scope, playlist))
+        page.locator('#prks-playlist-edit-save').click()
+        page.locator('#prks-playlist-edit-status', has_text='was deleted in another tab').wait_for()
+        self.assertEqual(page.locator('#prks-playlist-edit-desc').input_value(), 'Typed after the delete')
+        self.assertEqual(page.evaluate('() => prksSync.store.listOperations().then(rows => rows.length)'), 0)
+        page.locator('.prks-playlist-detail').get_by_role('button', name='Cancel').click()
+        page.locator('[data-prks-playlist-detail-view]').get_by_text('Playlist not found').wait_for()
+        self.assertEqual(page.locator('.prks-playlist-detail').count(), 0)
+
     def test_deleting_a_playlist_holding_videos_keeps_the_videos(self):
         """Unlike a Folder, a Playlist holding files is NOT protected: its items
         are memberships, not the videos themselves."""

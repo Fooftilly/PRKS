@@ -1224,6 +1224,7 @@ export interface MessageParams {
   'localSave.playlist.failed.membership': never
   'localSave.playlist.failed.reorder': never
   'localSave.playlist.failed.save': never
+  'localSave.playlist.gone': never
   'localSave.playlist.invalid': never
   'localSave.playlist.notPrepared': never
   'localSave.playlist.scopeBusy': never

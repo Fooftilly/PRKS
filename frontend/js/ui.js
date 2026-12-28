@@ -4635,7 +4635,7 @@ async function prksReopenStalePlaylistEdit(ctx, playlistId) {
         fresh = typeof prksReloadPlaylistDetail === 'function'
             ? await prksReloadPlaylistDetail(ctx, playlistId) : null;
     } catch (_e) { fresh = null; }
-    if (!ctx.ui || ctx.ui.playlistStale !== playlistId) return;
+    if (!ctx.ui || ctx.ui.playlistStale !== playlistId || !ctx.getEntity('playlist')) return;
     if (!fresh) {
         await prksAlertMessage(prksI18n.t('panel.playlist.reloadFailed'), prksI18n.t('panel.playlist.changedElsewhere'));
         return;

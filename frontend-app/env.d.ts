@@ -685,6 +685,7 @@ interface PrksClassicGlobals {
   prksApplyPlaylistOfflineState?: (container: ParentNode | null) => void
   prksOpenNewPlaylistModalFromPlaylistsPage?: (owner?: object) => void
   prksTogglePlaylistEdit?: (ctx: unknown) => void
+  prksPlaylistGone?: (playlistId: string) => Promise<boolean>
   prksReloadPlaylistDetail?: (ctx: unknown, playlistId: string) => Promise<unknown>
   updatePlaylist?: (
     playlistId: string,

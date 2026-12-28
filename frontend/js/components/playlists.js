@@ -58,6 +58,7 @@ async function fetchPlaylistDetails(id, options) {
                 '/api/playlists/' + encodeURIComponent(id),
                 { signal: signal, validate: v => prksIsPlaylistShape(v, id), requestPolicy: options && options.requestPolicy });
             value = cached && cached.value;
+            if (!value && cached && cached.source === 'server' && options && options.outcome) options.outcome.gone = true;
         } catch (e) {
             if (typeof prksIsAbortError === 'function' && prksIsAbortError(e)) return null;
             value = null;
@@ -631,6 +632,14 @@ function renderPlaylistsIndex(playlists, container, ctx) {
     if (typeof prksRefreshIcons === 'function') prksRefreshIcons(container);
 }
 
+/** Whether PRKS answers that it has no such Playlist. False offline, and for one that this device did not send yet. */
+async function prksPlaylistGone(playlistId) {
+    const outcome = { gone: false };
+    await fetchPlaylistDetails(playlistId, { outcome: outcome, requestPolicy: { dedupe: false } });
+    return outcome.gone;
+}
+window.prksPlaylistGone = prksPlaylistGone;
+
 /**
  * Re-read one Playlist through the public detail wrapper and repaint this
  * owner only when it still owns the route. Vue calls this after a write so
@@ -648,11 +657,20 @@ async function prksReloadPlaylistDetail(ctx, playlistId) {
     if (!owns()) return null;
     const read = {};
     ctx.playlistReload = read;
+    const outcome = { gone: false };
     const fresh = await fetchPlaylistDetails(id, {
+        outcome: outcome,
         signal: ctx.abortController && ctx.abortController.signal,
         /* A read joined to one from before the change would show the older playlist. */
         requestPolicy: { dedupe: false },
     });
+    if (ctx.playlistReload === read && owns() && outcome.gone && !window.prksTabHasUnsavedEdit?.(String(ctx.tabId))) {
+        ctx.ui.playlistEditing = false;
+        ctx.setEntity('playlist', null);
+        const route = ctx.lastResolvedRoute || ctx.route;
+        await prksRenderTabRoute(ctx, route.canonicalHash, { leaveApproved: true, internalRefresh: true });
+        return null;
+    }
     if (ctx.playlistReload !== read || !owns() || !fresh || String(fresh.id) !== id) return null;
     if (typeof ctx.setEntity === 'function') ctx.setEntity('playlist', fresh);
     ctx.routeSidebar = {
