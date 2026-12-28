@@ -1,6 +1,7 @@
 """Tasks, footnotes, formulas and marked words in the preview of Research Notes (#2380, #2381)."""
 import os
 import unittest
+from pathlib import Path
 
 import psycopg
 
@@ -10,6 +11,7 @@ from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_f
 from tests.e2e.library_store import library_for
 from tests.narrowing import require
 
+REPO = Path(__file__).resolve().parents[2]
 TASKS = "- [x] Read chapter 2\n- [ ] Check page 214\n    - [ ] Ask the library\n\nEnd"
 FORMS = (
     "A claim[^1] costs $5 and $10, but $\\Box(P \\to Q)$ is a ==key word==.\n\n"
@@ -34,13 +36,15 @@ def tearDownModule():
 
 
 class NoteMarkdownTests(unittest.TestCase):
-    def start(self, note):
+    def start(self, note, service_workers="block"):
         server = AppServer(seed_fn=seed_library)
         self.addCleanup(server.stop_later)
         server.start()
         self.write_server_note(server, note)
-        page, context, collector = open_app_page(_BROWSER, server.origin)
+        page, context, collector = open_app_page(_BROWSER, server.origin, service_workers=service_workers)
         self.addCleanup(context.close)
+        if service_workers == "allow":
+            page.wait_for_function("() => !!navigator.serviceWorker.controller")
         self.addCleanup(lambda: self.assertEqual(collector.pageerrors, []))
         self.requests = []
         page.on("request", lambda request: self.requests.append(request.url))
@@ -214,6 +218,17 @@ class NoteMarkdownTests(unittest.TestCase):
         self.preview(page).locator(".note-task").first.wait_for()
         self.assertEqual([url for url in self.requests if "/katex/" in url], [])
 
+    def test_all_fonts_for_formulas_are_kept_for_offline_use(self):
+        _server, page = self.start("$x$", service_workers="allow")
+        self.preview(page).locator(".katex").wait_for()
+        fonts = sorted(path.name for path in (REPO / "frontend/vendor/katex/fonts").glob("*.woff2"))
+        self.assertGreater(len(fonts), 10)
+        wait_for_async(
+            page, """async (names) => {
+                const files = ['katex.min.js', 'katex.min.css', ...names.map((name) => 'fonts/' + name)];
+                return (await Promise.all(files.map((file) => caches.match('/vendor/katex/' + file)))).every(Boolean);
+            }""", arg=fonts, timeout=20000, message="a file for formulas is not in the cache")
+
     def test_the_same_note_in_two_panes_keeps_its_own_footnotes(self):
         server, page = self.start(FORMS)
         page.evaluate("h => { prksNavigate(h, { target: 'tile' }); }", "#/works/" + server.ids["work_a"])
@@ -231,7 +246,8 @@ class NoteMarkdownTests(unittest.TestCase):
             self.assertTrue(pane.locator(".note-footnote-ref").first.evaluate("el => el === document.activeElement"))
 
     def test_paper_shows_boxes_and_formulas(self):
-        _server, page = self.start(FORMS + "\n" + TASKS)
+        _server, page = self.start("Nothing yet")
+        page.evaluate("text => document.querySelector('.CodeMirror').CodeMirror.setValue(text)", FORMS + "\n" + TASKS)
         page.wait_for_function("() => !!window.katex")
         page.evaluate("() => window.dispatchEvent(new Event('beforeprint'))")
         paper = page.locator(".work-print")

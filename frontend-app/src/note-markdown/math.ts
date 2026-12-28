@@ -68,5 +68,9 @@ export function watchNoteMath(): void {
     const waiting = document.getElementsByClassName(PENDING)
     new MutationObserver(() => { if (waiting.length) show() }).observe(document.body, { childList: true, subtree: true })
   }
-  loadKatex().then(show, () => undefined)
+  loadKatex().then(() => {
+    show()
+    // The service worker keeps what the page asked for. Another formula can need another font while offline.
+    for (const font of document.fonts ?? []) if (font.family.includes('KaTeX')) font.load().catch(() => undefined)
+  }, () => undefined)
 }
