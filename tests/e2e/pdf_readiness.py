@@ -6,14 +6,15 @@ Both browser suites use the exact same observable readiness contract.
 """
 
 def _wait_pdf_page_image(page, scope):
-    """Wait until the first PDF page inside ``scope`` shows a decoded image."""
-    page.wait_for_selector(f"{scope} .prks-pdf-page", timeout=30000)
+    """Wait until the first PDF page inside ``scope`` shows a decoded, visible image."""
+    selector = f"{scope} .prks-pdf-page > img"
+    page.wait_for_selector(selector, timeout=30000)
     page.wait_for_function(
         """(selector) => {
             const img = document.querySelector(selector);
             return !!(img && img.complete && img.naturalWidth > 0);
         }""",
-        arg=f"{scope} .prks-pdf-page > img",
+        arg=selector,
         timeout=30000,
     )
 
