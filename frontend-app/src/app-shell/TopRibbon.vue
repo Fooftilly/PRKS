@@ -122,6 +122,7 @@ function onCloseAutoFocus(event: Event): void {
   ;(trigger ?? chevron.value)?.focus({ preventScroll: true })
   if (action?.modalId) window.openModal?.(action.modalId)
   else if (action?.id === 'new-project') createProject()
+  else if (action?.id === 'new-note') void window.prksCreateNoteFlow?.()
   else if (action?.record) void createNamedRecord(action.record)
   else if (action?.id === 'import') window.prksNavigate?.(PROCESSING_LINK.href)
 }

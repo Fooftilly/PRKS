@@ -48,6 +48,13 @@ const FAMILIES: readonly Family[] = [
   },
   { create: 'CREATE_POSITION', remove: 'DELETE_POSITION', index: ['positions'], detail: ['position-detail', 'positionId'] },
   { create: 'CREATE_ARGUMENT', remove: 'DELETE_ARGUMENT', index: ['arguments'], detail: ['argument-detail', 'argumentId'] },
+  {
+    create: 'CREATE_NOTE',
+    remove: 'DELETE_NOTE',
+    index: ['notes'],
+    detail: ['note-detail', 'noteId'],
+    edits: ['SET_NOTE_FIELD'],
+  },
   // A Project page lists every refused change of its Project itself.
   { create: 'CREATE_PROJECT', remove: 'DELETE_PROJECT', index: ['projects'] },
 ]

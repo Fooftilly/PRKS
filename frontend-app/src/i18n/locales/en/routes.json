@@ -76,6 +76,12 @@
   "projectDetail": {
     "title": "Research Project"
   },
+  "notes": {
+    "title": "Notes"
+  },
+  "noteDetail": {
+    "title": "Note"
+  },
   "researchGraph": {
     "title": "Research Graph"
   },
@@ -121,6 +127,7 @@
       "position": "This Position is gone, or the link has a mistake in it.",
       "argument": "This Argument or Stance is gone, or the link has a mistake in it.",
       "project": "This Project is gone, or the link has a mistake in it.",
+      "note": "This Note is gone, or the link has a mistake in it.",
       "savedView": "This Saved View is gone, or the link has a mistake in it.",
       "record": "This page is gone, or the link has a mistake in it."
     },

@@ -2,7 +2,8 @@ import type { NoteEditor } from '../work/note-find'
 
 /** A link in a note that the note shows when its file opens. */
 export interface NotePlace {
-  workId: string
+  /** The file, or the free Note, that holds the link. */
+  ownerId: string
   /** The link as written, and where it stood when the server read the note, in code points. */
   marker: string
   start: number
@@ -17,13 +18,15 @@ const HIT = 'notes-find-hit'
 
 /** By tab, for a tab that waits in the background until the user goes to it. */
 const inTabs = new Map<string, NotePlace>()
-/** By file, for a pane that opens now. */
+/** By file or free Note, for a pane that opens now. */
 const expected = new Map<string, NotePlace & { until: number }>()
+
+const PAGES = { work: 'works', person: 'people', note: 'notes' } as const
 
 /** The address that the preview gives a link. It keeps the id as written, also one of a merged record. */
 export function writtenHref(marker: string, href: string): string {
-  const record = /^\[\[\s*(work|person):([WP]-[0-9A-Za-z-]{1,64})\s*[|\]]/.exec(marker)
-  return record ? `#/${record[1] === 'work' ? 'works' : 'people'}/${encodeURIComponent(record[2]!)}` : href
+  const record = /^\[\[\s*(work|person|note):([WPN]-[0-9A-Za-z-]{1,64})\s*[|\]]/.exec(marker)
+  return record ? `#/${PAGES[record[1] as keyof typeof PAGES]}/${encodeURIComponent(record[2]!)}` : href
 }
 
 /** The workspace follows a link that can have a place in a note, in a new tab in the background if it names one. */
@@ -31,15 +34,15 @@ export function expectNotePlaceOfLink(link: HTMLElement, tabId?: string): void {
   if (!link.dataset.prksNotePlace) return
   const place = JSON.parse(link.dataset.prksNotePlace) as NotePlace
   if (tabId) inTabs.set(tabId, place)
-  else expected.set(place.workId, { ...place, until: Date.now() + WAIT_MS })
+  else expected.set(place.ownerId, { ...place, until: Date.now() + WAIT_MS })
 }
 
-function takePlace(workId: string, tabId: string): NotePlace | null {
+function takePlace(ownerId: string, tabId: string): NotePlace | null {
   const ofTab = inTabs.get(tabId)
   inTabs.delete(tabId)
-  if (ofTab?.workId === workId) return ofTab
-  const place = expected.get(workId)
-  expected.delete(workId)
+  if (ofTab?.ownerId === ownerId) return ofTab
+  const place = expected.get(ownerId)
+  expected.delete(ownerId)
   return place && Date.now() <= place.until ? place : null
 }
 
@@ -78,9 +81,9 @@ function showInPreview(workspace: Element, place: NotePlace): void {
   link.scrollIntoView({ block: 'center' })
 }
 
-/** Shows the place that the note of this file was opened for. */
-export function showExpectedNotePlace(workId: string, tabId: string, editor: NoteEditor, workspace: Element): void {
-  const place = takePlace(workId, tabId)
+/** Shows the place that this note was opened for. */
+export function showExpectedNotePlace(ownerId: string, tabId: string, editor: NoteEditor, workspace: Element): void {
+  const place = takePlace(ownerId, tabId)
   if (!place) return
   if (workspace.classList.contains('work-workspace--notes-collapsed')) {
     workspace.querySelector<HTMLElement>('[data-prks-role="work-notes-collapse-btn"]')?.click()

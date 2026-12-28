@@ -955,6 +955,7 @@
         'argument-detail': true,
         'playlist-detail': true,
         'folder-detail': true,
+        'note-detail': true,
     };
 
     function prksRouteSupportsTile(hashOrRoute) {

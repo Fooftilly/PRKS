@@ -225,7 +225,7 @@ describe('app chrome presentation', () => {
     expect(groups).toEqual({
       Now: ['Recent', 'Progress', 'Files for Processing'],
       Research: ['Projects', 'Concepts', 'Positions', 'Arguments & Stances', 'Graph'],
-      Library: ['Folders', 'People', 'Playlists', 'Tags', 'Publishers', 'File Types', 'Saved Views'],
+      Library: ['Folders', 'Notes', 'People', 'Playlists', 'Tags', 'Publishers', 'File Types', 'Saved Views'],
     })
     const order = Object.values(groups).flat()
     const rail = Array.from(document.querySelectorAll('.prks-quick-nav > a'), (link) => link.textContent?.trim() ?? '')
@@ -412,7 +412,7 @@ describe('app chrome presentation', () => {
     await pressOn(chevron, 'ArrowDown')
     const menu = createMenu()
     expect(menu?.getAttribute('role')).toBe('menu')
-    expect(menu?.querySelectorAll('[role="menuitem"]')).toHaveLength(10)
+    expect(menu?.querySelectorAll('[role="menuitem"]')).toHaveLength(11)
     expect(chevron.getAttribute('aria-expanded')).toBe('true')
     expect(chevron.getAttribute('aria-controls')).toBe('prks-create-menu')
     expect(menu?.getAttribute('aria-labelledby')).toBe('prks-ribbon-new-more')
@@ -423,6 +423,8 @@ describe('app chrome presentation', () => {
     expect(document.activeElement?.getAttribute('data-create-id')).toBe('import')
     await pressOn(document.activeElement, 'ArrowDown')
     expect(document.activeElement?.getAttribute('data-create-id')).toBe('new-file')
+    await pressOn(document.activeElement, 'ArrowDown')
+    expect(document.activeElement?.getAttribute('data-create-id')).toBe('new-note')
     await pressOn(document.activeElement, 'ArrowDown')
     expect(document.activeElement?.getAttribute('data-create-id')).toBe('new-folder')
     await pressOn(document.activeElement, 'Enter')

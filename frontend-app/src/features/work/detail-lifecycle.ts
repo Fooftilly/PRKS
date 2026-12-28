@@ -10,9 +10,16 @@ import { workCardCreditText } from '../../components/work-card'
 import { t } from '../../i18n'
 import { describeWorkDetail } from './detail-model'
 import type { WorkMainSurfaceModel } from './main-surface'
-import { classic, startNotesEditor, type NotesEditorOwner } from './notes-editor'
+import { startNotesEditor, type NotesEditorOwner } from './notes-editor'
 import { presentWorkResearchNotes } from './research-note-session'
 import { workVideoSourceFromWork } from './video-embed'
+
+type Classic = (...args: unknown[]) => unknown
+
+function classic(name: string): Classic | null {
+  const fn = (globalThis as Record<string, unknown>)[name]
+  return typeof fn === 'function' ? (fn as Classic) : null
+}
 
 export interface WorkDetailMountRequest {
   generation?: number

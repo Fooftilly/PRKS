@@ -1,3 +1,4 @@
+import { t } from '../../i18n'
 import { verdictLabelFor } from './verdicts'
 import type {
   ArgumentDetail,
@@ -179,15 +180,17 @@ function asResponses(value: unknown): ArgumentResponseRef[] {
     .filter((entry): entry is ArgumentResponseRef => entry != null)
 }
 
-function asMentions(value: unknown): ArgumentMentionRef[] {
+/** Files by `work_id`, or free Notes by `note_id`. */
+function asMentions(value: unknown, page: 'works' | 'notes'): ArgumentMentionRef[] {
   if (!Array.isArray(value)) return []
   return value
     .map((entry) => {
       if (!entry || typeof entry !== 'object') return null
-      const row = entry as { work_id?: unknown; title?: unknown }
-      const workId = asString(row.work_id).trim()
-      if (!workId) return null
-      return { work_id: workId, title: asString(row.title).trim() || workId }
+      const row = entry as { work_id?: unknown; note_id?: unknown; title?: unknown }
+      const id = asString(page === 'notes' ? row.note_id : row.work_id).trim()
+      if (!id) return null
+      const title = asString(row.title).trim() || (page === 'notes' ? t('notes.untitled') : id)
+      return { id, href: `#/${page}/${encodeURIComponent(id)}`, title }
     })
     .filter((entry): entry is ArgumentMentionRef => entry != null)
 }
@@ -223,7 +226,7 @@ export function acceptArgumentDetail(value: unknown): ArgumentDetail | null {
     targets: asTargets(row.targets),
     sources: asSources(row.sources),
     responses: asResponses(row.responses),
-    mentions: asMentions(row.mentions),
+    mentions: [...asMentions(row.mentions, 'works'), ...asMentions(row.notes, 'notes')],
     verdicts: asVerdicts(row.verdicts),
   }
 }

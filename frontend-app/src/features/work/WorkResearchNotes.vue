@@ -19,6 +19,8 @@ const props = defineProps<{
   opening: NotesOpeningState
   editorRegionId: string
   /** Unsaved drafts left for review and the unprotected warning (#466). */
+  /** A free Note: the pane is the page, so it does not close. */
+  freeNote?: boolean
   recovery?: ShallowRef<RecoveryNoticeView | null> | null
 }>()
 
@@ -273,7 +275,7 @@ onBeforeUnmount(() => {
   >
     <div class="work-notes-pane-header">
       <h2 class="work-notes-title">
-        <label :for="notesEditorId">{{ t('work.surface.researchNotes') }}</label>
+        <label :for="notesEditorId">{{ freeNote ? t('notes.detail.text') : t('work.surface.researchNotes') }}</label>
       </h2>
       <div class="work-notes-pane-header-actions">
         <PrksIconButton
@@ -315,6 +317,7 @@ onBeforeUnmount(() => {
           <span class="work-notes-toggle-btn__label">{{ writingLabel }}</span>
         </button>
         <button
+          v-if="!freeNote"
           type="button"
           class="work-notes-toggle-btn"
           data-prks-role="work-notes-collapse-btn"
@@ -337,12 +340,12 @@ onBeforeUnmount(() => {
     </div>
     <EditorRecoveryNotice
       :view="recoveryView"
-      subject="researchNotes"
+      :subject="freeNote ? 'note' : 'researchNotes'"
       @review="(opener) => emit('reviewRecovery', opener)"
     />
     <WorkNotesFind v-if="finding" ref="findView" :editor="finding" :browse-first="browseFirst" @close="finding = null" />
     <div ref="editorWrap" class="work-notes-editor-wrap" data-prks-role="work-notes-editor-region" :id="editorRegionId">
-      <NotesOpening v-if="opening.phase !== 'ready'" :state="opening" />
+      <NotesOpening v-if="opening.phase !== 'ready'" :state="opening" :label="freeNote ? t('notes.detail.text') : t('work.surface.researchNotes')" />
       <textarea
         v-show="opening.phase !== 'failed'"
         ref="field"

@@ -59,6 +59,11 @@ function prksBuildWikiAutocompletePersonList(persons) {
         .map((row) => Object.assign(row, { person: true }));
 }
 
+/** Sorted list of { id, title, note } rows for [[…]] autocomplete. */
+function prksBuildWikiAutocompleteNoteList(notes) {
+    return prksBuildWikiAutocompleteWorkList(notes).map((row) => Object.assign(row, { note: true }));
+}
+
 const PRKS_WIKI_HINT_MAX = 50;
 const PRKS_RESEARCH_DRAFT_MAX_COMMITTED = 64;
 const prksWorkResearchDrafts = new Map();
@@ -498,6 +503,12 @@ function prksResearchNotesRecoveryPublishFor(entry) {
 
 /* Puts text in the editor without it reading as a keystroke; callers decide what follows. */
 function prksResearchNotesApplyText(notes, text) {
+    /* A new value moves the caret to the start: text that is there already only needs its links painted. */
+    if (window.prksNoteSave.noteText(notes.editor.value()) === window.prksNoteSave.noteText(text)) {
+        const cm = notes.editor.codemirror;
+        if (cm && cm.getWrapperElement) prksRefreshResearchNotesPreview(cm.getWrapperElement(), notes);
+        return;
+    }
     notes.applyingRecovery = true;
     try {
         notes.editor.value(text);
@@ -745,7 +756,7 @@ function prksGetWikiLinkAutocompleteContext(cm) {
     const startCh = openAt + 2;
     const query = before.slice(startCh);
     if (/[\]|]/.test(query)) return null;
-    if (/^(pdf:|concept:|concept-encoded:|argument:|work:W-|person:P-)/i.test(query)) return null;
+    if (/^(pdf:|concept:|concept-encoded:|argument:|work:W-|person:P-|note:N-)/i.test(query)) return null;
     const CM = cm.constructor;
     const from = CM.Pos(cur.line, startCh);
     const to = cur;
@@ -763,12 +774,12 @@ function prksFilterWorksForWikiHint(rows, query) {
 }
 
 /**
- * `work:W-…|Title` or `person:P-…|Name`: the id is the target, so a new title
+ * `work:W-…|Title`, `person:P-…|Name` or `note:N-…|Title`: the id is the target, so a new title
  * does not break the link. The name keeps the note readable as plain Markdown.
  */
 function prksWikiRecordMarkup(row) {
     const name = row.title.replace(/\[/g, '(').replace(/\]/g, ')').replace(/\s+/g, ' ');
-    return (row.person ? 'person:' : 'work:') + row.id + '|' + name;
+    return (row.person ? 'person:' : row.note ? 'note:' : 'work:') + row.id + '|' + name;
 }
 
 /** CodeMirror hint pick: replace the query with the record and close the link. */
@@ -845,16 +856,18 @@ function prksWikiLinkHint(cm) {
     const notes = prksHintResource(cm, 'workNotes');
     const own = notes && notes.workId;
     const rows = (prksHintResource(cm, 'wikiWorkList') || []).filter((row) => row.id !== own)
-        .concat(prksHintResource(cm, 'wikiPersonList') || []);
+        .concat(prksHintResource(cm, 'wikiPersonList') || [],
+            (prksHintResource(cm, 'wikiNoteList') || []).filter((row) => row.id !== own));
     const matches = prksFilterWorksForWikiHint(ctx.query.trim() ? rows : prksWikiRowsByLastOpened(rows), ctx.query);
     if (!matches.length) return null;
     const folders = prksWikiFolderNames(cm);
     return prksNoteHints(cm, ctx, matches.map((row) => ({
         text: prksWikiRecordMarkup(row),
         name: row.title,
-        icon: row.person ? 'user' : 'file-text',
+        icon: row.person ? 'user' : row.note ? 'notebook-pen' : 'file-text',
         detail: () => row.person
             ? prksI18n.t('work.notes.hintPerson')
+            : row.note ? prksI18n.t('work.notes.hintNote')
             : [row.author, row.year, folders.get(row.folderId)].filter(Boolean).join(' · '),
         hint: prksWikiLinkCompletionPick,
     })));
@@ -909,7 +922,7 @@ function prksAttachWikiLinkAutocomplete(cm, ownerCtx) {
 }
 
 /**
- * What `[[target]]` names. `work:W-…` and `person:P-…` name one record, and
+ * What `[[target]]` names. `work:W-…`, `person:P-…` and `note:N-…` name one record, and
  * `name` is what it is called now. The link stays for an id that no list
  * holds: the page of a merged file opens the one it became, and the page of a
  * deleted one says so. Any other target is compared without case: the
@@ -917,13 +930,12 @@ function prksAttachWikiLinkAutocomplete(cm, ownerCtx) {
  * no display name fits, that last name. For a title of several Works the link
  * searches for it. `hint` without `href` says why the target names nothing.
  */
-function prksWikiLinkTarget(target, works, persons) {
-    const record = /^(work|person):([WP]-[0-9A-Za-z-]{1,64})$/.exec(target);
+function prksWikiLinkTarget(target, works, persons, notes) {
+    const record = /^(work|person|note):([WPN]-[0-9A-Za-z-]{1,64})$/.exec(target);
     if (record) {
-        const person = record[1] === 'person';
-        const names = person ? persons && persons.names : works && works.names;
+        const names = record[1] === 'note' ? notes : record[1] === 'person' ? persons && persons.names : works && works.names;
         return {
-            href: (person ? '#/people/' : '#/works/') + encodeURIComponent(record[2]),
+            href: ({ work: '#/works/', person: '#/people/', note: '#/notes/' })[record[1]] + encodeURIComponent(record[2]),
             name: (names && names.get(record[2])) || '',
         };
     }
@@ -945,7 +957,7 @@ function prksWikiLinkTarget(target, works, persons) {
 }
 
 /** [[target|label]] / [[target]] → internal links. */
-function prksReplaceWikiMarkersWithLinks(plainText, works, persons) {
+function prksReplaceWikiMarkersWithLinks(plainText, works, persons, notes) {
     return plainText.replace(/\[\[([^\]]+)\]\]/g, (full, inner) => {
         const trimmed = String(inner).trim();
         if (/^(concept:|concept-encoded:|argument:|pdf:)/i.test(trimmed)) return full;
@@ -958,7 +970,7 @@ function prksReplaceWikiMarkersWithLinks(plainText, works, persons) {
         } else {
             target = label = trimmed;
         }
-        const named = prksWikiLinkTarget(target, works, persons);
+        const named = prksWikiLinkTarget(target, works, persons, notes);
         if (!named.href) {
             return (
                 '<span class="wiki-link-unresolved" title="' + prksEscapeAttr(named.hint) + '">' +
@@ -974,6 +986,34 @@ function prksReplaceWikiMarkersWithLinks(plainText, works, persons) {
         );
     });
 }
+
+/** The records that the text of the pane's note links to, each one once, in the order of the text. */
+function prksLinksOfNoteText(ctx, text) {
+    const held = (name) => (ctx && ctx.getResource && ctx.getResource(name)) || [];
+    const links = new Map();
+    const add = (type, href, name) => { if (!links.has(href)) links.set(href, { type, href, name }); };
+    for (const [, inner] of text.matchAll(/\[\[([^\]]+)\]\]/g)) {
+        const pipe = inner.indexOf('|');
+        const target = (pipe < 0 ? inner : inner.slice(0, pipe)).trim();
+        if (/^(concept:|concept-encoded:|argument:|pdf:)/i.test(target)) continue;
+        const named = prksWikiLinkTarget(target, ctx.getResource('wikiWorkMap'), ctx.getResource('wikiPersonMap'), ctx.getResource('wikiNoteNames'));
+        if (!named.href || named.choice) continue;
+        add(named.href.split('/')[1], named.href, named.name || (pipe < 0 ? '' : inner.slice(pipe + 1).trim()) || target);
+    }
+    const refs = prksParseResearchMarkup(text);
+    for (const ref of refs.conceptRefs) {
+        const key = prksNormalizeConceptKey(ref.name);
+        const concept = held('conceptHintList').find((row) =>
+            [row.name].concat(row.aliases || []).some((name) => prksNormalizeConceptKey(name || '') === key));
+        if (concept) add('concepts', '#/concepts/' + encodeURIComponent(concept.id), concept.name);
+    }
+    for (const ref of refs.argumentRefs) {
+        const argument = held('argumentHintList').find((row) => row.id === ref.argumentId);
+        if (argument) add('arguments', '#/arguments/' + encodeURIComponent(argument.id), argument.name);
+    }
+    return Array.from(links.values());
+}
+window.prksLinksOfNoteText = prksLinksOfNoteText;
 
 function prksEscapeAttr(s) {
     return String(s == null ? '' : s)
@@ -1109,9 +1149,9 @@ function prksFilterConceptsForHint(query, cm) {
  * Concept/Argument label. An encoded Concept name may itself contain [[Work]]
  * or [[pdf:id]], which otherwise becomes a nested, incorrect link.
  */
-function prksRenderResearchNotesLinks(plainText, refs, works, persons) {
+function prksRenderResearchNotesLinks(plainText, refs, works, persons, notes) {
     const replacePlain = (raw) => prksReplaceWikiMarkersWithLinks(
-        prksReplacePdfAnnotationWikiMarkers(raw), works, persons
+        prksReplacePdfAnnotationWikiMarkers(raw), works, persons, notes
     );
     return typeof window.prksReplaceResearchRefs === 'function'
         ? window.prksReplaceResearchRefs(plainText, refs, replacePlain)
@@ -1154,12 +1194,14 @@ async function prksLoadConceptsNamedByNote(ctx, notes, work, generation) {
         const listed = keysOf(concepts);
         named.filter(key => listed.has(key)).forEach(key => read.add(key));
     }
-    prksRefreshResearchNotesPreview(ctx.query('.work-notes-editor-wrap'), notes);
+    const wrap = ctx.query('.work-notes-editor-wrap');
+    prksRefreshResearchNotesPreview(wrap, notes);
+    if (wrap) wrap.dispatchEvent(new CustomEvent('prks-note-concepts', { bubbles: true }));
 }
 
 function prksRenderResearchNotes(ctx, work, markdown) {
     const linked = prksRenderResearchNotesLinks(markdown, prksPreviewResearchRefs(ctx, work),
-        ctx.getResource('wikiWorkMap'), ctx.getResource('wikiPersonMap'));
+        ctx.getResource('wikiWorkMap'), ctx.getResource('wikiPersonMap'), ctx.getResource('wikiNoteNames'));
     return prksSanitizeMarkdownPreviewHtml(EasyMDE.prototype.markdown.call({ options: {} }, linked));
 }
 
@@ -1671,11 +1713,16 @@ function prksNotesToolbarTabStop(toolbar, preferred) {
     if (focused && current && !available.includes(focused)) current.focus();
 }
 
-function prksBindNotesToolbar(toolbar) {
+/** What assistive technology calls the editor of a file's notes, or of a free Note. */
+function prksNotesLabelKey(id) {
+    return prksIsNoteId(id) ? 'notes.detail.text' : 'work.surface.researchNotes';
+}
+
+function prksBindNotesToolbar(toolbar, labelKey) {
     if (!toolbar) return;
     toolbar.setAttribute('role', 'toolbar');
-    toolbar.setAttribute('aria-label', prksI18n.t('work.surface.researchNotes'));
-    toolbar.setAttribute('data-i18n-attr', 'aria-label:work.surface.researchNotes');
+    toolbar.setAttribute('aria-label', prksI18n.t(labelKey));
+    toolbar.setAttribute('data-i18n-attr', 'aria-label:' + labelKey);
     const look = toolbar.querySelector('.prks-notes-look');
     if (look) look.popoverTargetElement = toolbar.closest('.work-notes-pane')?.querySelector('[data-notes-look]') || null;
     prksNotesToolbarTabStop(toolbar);
@@ -1837,6 +1884,7 @@ function prksNotesHelpHtml() {
             prksTHtml('work.notes.help.openWork', sample('[[Work Title]]')),
             prksTHtml('work.notes.help.openWorkLabel', sample('[[Work Title|Label]]')),
             prksTHtml('work.notes.help.recordLink', sample('[[work:W-123|Work Title]]')),
+            prksTHtml('work.notes.help.noteLink', sample('[[note:N-123|Note Title]]')),
         ]],
         [prksTHtml('work.notes.help.peopleLinks'), [
             prksTHtml('work.notes.help.openPerson', sample('[[First Last]]')),
@@ -1971,7 +2019,7 @@ function initEasyMDE(ctx, work, ticket) {
         ? easyMDE.codemirror.getInputField()
         : null;
     if (cmInput && typeof cmInput.setAttribute === 'function') {
-        cmInput.setAttribute('aria-label', prksI18n.t('work.surface.researchNotes'));
+        cmInput.setAttribute('aria-label', prksI18n.t(prksNotesLabelKey(work.id)));
     }
 
     const transient = prksWorkResearchDrafts.get(prksResearchDraftKey(ctx, work.id));
@@ -2056,7 +2104,7 @@ function initEasyMDE(ctx, work, ticket) {
     }
     prksAttachWikiLinkAutocomplete(easyMDE.codemirror, ctx);
     const toolbarHost = ctx && ctx.query ? ctx.query('.work-notes-editor-wrap .editor-toolbar') : null;
-    workNotes.toolbarObserver = prksBindNotesToolbar(toolbarHost);
+    workNotes.toolbarObserver = prksBindNotesToolbar(toolbarHost, prksNotesLabelKey(work.id));
     prksPaintEasyMDEToolbarIcons(toolbarHost);
 
     const wrap = ctx && ctx.query ? ctx.query('.work-notes-editor-wrap') : null;
@@ -2513,6 +2561,8 @@ function prksDestroyWorkNotesEditor(ctx) {
     owner.clearResource('wikiWorkList');
     owner.clearResource('wikiPersonMap');
     owner.clearResource('wikiPersonList');
+    owner.clearResource('wikiNoteNames');
+    owner.clearResource('wikiNoteList');
     owner.clearResource('conceptHintList');
     owner.clearResource('argumentHintList');
     if (owner.ui) owner.ui.researchNotesHints = null;

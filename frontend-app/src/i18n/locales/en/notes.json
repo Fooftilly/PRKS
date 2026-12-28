@@ -14,5 +14,45 @@
     "refused": "Not saved: the server refused this reminder. Resolve it in Diagnostics.",
     "drafting": "Drafting…",
     "restored": "Restored unsaved changes"
+  },
+  "untitled": "Untitled note",
+  "index": {
+    "title": "Notes",
+    "new": "New note",
+    "search": "Search notes…",
+    "loading": "Loading Notes…",
+    "empty": "No Notes yet.",
+    "emptyHint": "A Note is a text of its own, for thoughts that belong to no single file. It can link to files, people and other records.",
+    "noMatch": "No Notes match “{{query}}”.",
+    "searchPart": "Without an answer from the server, PRKS searches only titles and the start of each text.",
+    "refreshFailed": "The Notes could not be read again. This list can be out of date.",
+    "loadFailed": "The Notes could not be loaded.",
+    "unavailable": "Notes are not available offline on this device yet.",
+    "createFailed": "The Note was not created.",
+    "changed": "Changed {{when}}"
+  },
+  "detail": {
+    "title": "Title",
+    "text": "Text of the Note",
+    "list": "Notes",
+    "delete": "Delete note",
+    "deleteFailed": "The Note was not deleted.",
+    "notFound": "Note not found",
+    "loadFailed": "The Note could not be loaded.",
+    "unavailable": "This Note is not available offline",
+    "gone": "This Note was deleted elsewhere. Copy the text if you need it.",
+    "titleFailed": "The title is not saved: {{reason}}",
+    "links": "Mentioned here",
+    "files": "Files",
+    "people": "People",
+    "concepts": "Concepts",
+    "arguments": "Arguments",
+    "notes": "Notes"
+  },
+  "deleteConfirm": {
+    "title": "Delete this Note?",
+    "message": "The Note and its text are deleted. You cannot undo this.",
+    "mentions_one": "A note links to it. That link will open nothing.",
+    "mentions_other": "{{count}} notes link to it. Those links will open nothing."
   }
 }

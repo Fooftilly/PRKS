@@ -459,7 +459,11 @@
         SET_CONCEPT_IDENTITY: ['CONCEPT_EXISTS', 'AMBIGUOUS_CONCEPT', 'ALIAS_CONFLICT'],
         SET_CONCEPT_PARENTS: ['PARENT_NOT_FOUND', 'CONCEPT_CYCLE'],
         SET_PERSON_GROUP_FIELD: ['NAME_TAKEN'],
+        SET_NOTE_FIELD: ['REVISION_CONFLICT', 'FUTURE_REVISION'],
     });
+    /* The other fields of these keep their refused change for review. */
+    /** @type {Readonly<Record<string, string>>} */
+    const EDIT_REFUSAL_FIELD = Object.freeze({ SET_PERSON_GROUP_FIELD: 'name', SET_NOTE_FIELD: 'title' });
 
     /**
      * @param {PrksSyncOperation | null | undefined} op
@@ -469,9 +473,8 @@
         if (!op || op.status !== STATUS_CONFLICT) return false;
         const codes = EDIT_REFUSALS[op.operation];
         if (!codes) return false;
-        if (op.operation === 'SET_PERSON_GROUP_FIELD' && !(op.payload && op.payload.field === 'name')) {
-            return false;
-        }
+        const field = EDIT_REFUSAL_FIELD[op.operation];
+        if (field && !(op.payload && op.payload.field === field)) return false;
         const code = op.server_result && op.server_result.code;
         return typeof code === 'string' && codes.indexOf(code) !== -1;
     }
@@ -4905,7 +4908,9 @@
                 }
                 const createOp = creationDependency(mine, 'CREATE_NOTE', 'note', noteId,
                     'This note could not be created on the server, so it cannot be edited.');
-                const active = mine.filter(row => row.operation === 'SET_NOTE_FIELD' && row.payload.field === field);
+                const changes = mine.filter(row => row.operation === 'SET_NOTE_FIELD' && row.payload.field === field);
+                await replaceRefusedEdits(request, mine, changes.filter(refusedEdit));
+                const active = changes.filter(row => !refusedEdit(row));
                 const existing = active[0];
                 if (active.length > 1 || (existing && (existing.status !== STATUS_PENDING || existing.attempt_count > 0))) {
                     throw localStoreError('scope_busy', 'Note is syncing or needs resolution.');

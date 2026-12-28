@@ -4167,6 +4167,32 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 }
                 break;
             }
+            case 'notes': {
+                prksPresentVueRoute(ctx, contentDiv, 'notes', { generation: generation });
+                break;
+            }
+            case 'note-detail': {
+                const noteId = route.params.noteId;
+                let noteRead = null;
+                let noteReadFailed = false;
+                try {
+                    noteRead = await window.prksReadNoteForPage(noteId, routeSignal);
+                } catch (err) {
+                    if (stale() || (typeof prksIsAbortError === 'function' && prksIsAbortError(err))) return;
+                    noteReadFailed = true;
+                }
+                if (stale()) return;
+                prksPresentVueRoute(ctx, contentDiv, 'note-detail', {
+                    noteId: noteId, read: noteRead, readFailed: noteReadFailed, signal: routeSignal, generation: generation,
+                });
+                const noteOffline = typeof prksOfflineRuntimeState === 'function' && prksOfflineRuntimeState() !== 'online';
+                titleOpts = noteRead ? { entityTitle: noteRead.name } : {
+                    notFound: true,
+                    notFoundTitle: prksI18n.t(!noteReadFailed ? 'notes.detail.notFound'
+                        : noteOffline ? 'notes.detail.unavailable' : 'notes.detail.loadFailed'),
+                };
+                break;
+            }
             case 'progress': {
                 const status = route.params.status;
                 const offlineBrowse = await prksOfflineWorksBrowseFetch(routeSignal, { routeDisplay: true });

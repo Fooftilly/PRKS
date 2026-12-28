@@ -10,6 +10,7 @@ describe('projectPickerItems', () => {
         concepts: [{ id: 'C-1', name: 'Late style', aliases: ['Spätstil'] }],
         positions: [{ id: 'PO-1', name: 'Formalism' }],
         arguments: [{ id: 'A-1', name: 'From the sketches' }],
+        notes: [{ id: 'N-1', title: 'Chapter plan' }],
       },
       {
         questions: [
@@ -25,6 +26,7 @@ describe('projectPickerItems', () => {
       ['concept', 'C-1', 'Late style'],
       ['position', 'PO-1', 'Formalism'],
       ['argument', 'A-1', 'From the sketches'],
+      ['note', 'N-1', 'Chapter plan'],
       ['question', 'RQ-2', 'Other'],
     ])
     expect(items[1].haystack).toContain('Wiesengrund')
@@ -32,7 +34,7 @@ describe('projectPickerItems', () => {
   })
 
   it('treats a missing catalog as empty', () => {
-    expect(projectPickerItems({ works: null, persons: undefined, concepts: {}, positions: [], arguments: [] }, { questions: [] }, null)).toEqual([])
+    expect(projectPickerItems({ works: null, persons: undefined, concepts: {}, positions: [], arguments: [], notes: null }, { questions: [] }, null)).toEqual([])
   })
 })
 

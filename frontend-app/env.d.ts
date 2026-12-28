@@ -599,6 +599,8 @@ interface PrksClassicGlobals {
     options?: { signal?: AbortSignal; preferCacheWhenOffline?: boolean; validate?: (value: unknown) => boolean; domain?: string },
   ) => Promise<{ value: unknown; source: 'server' | 'cache' | 'unavailable' }>
   /** Published by `note-state.js`: free Notes, with the changes this device has not sent. */
+  prksIsNoteId?: (id: unknown) => boolean
+  prksBuildWikiAutocompleteNoteList?: (notes: readonly { id: string; title: string }[]) => unknown
   prksIsNoteList?: (value: unknown) => boolean
   prksIsNoteShape?: (value: unknown, noteId: string) => boolean
   prksEffectiveNotes?: (
@@ -617,10 +619,10 @@ interface PrksClassicGlobals {
     noteId: string, title: string, observed: { value: string; revision: number },
   ) => Promise<unknown>
   prksDeleteNoteDurably?: (noteId: string, label: string) => Promise<unknown>
-  prksReadNoteForPage?: (
-    noteId: string, signal?: AbortSignal,
-  ) => Promise<import('./src/features/notes/records').NotePageRead | null>
-  prksNoteOwner?: (ctx: unknown) => { id: string } | null
+  PRKS_OFFLINE_DOMAIN_NOTES?: string
+  PRKS_OFFLINE_NOTES_LIST_KEY?: string
+  prksRetitleRecordRoute?: (hash: string, title: string, gone?: boolean) => void
+  prksLinksOfNoteText?: (ctx: object, text: string) => import('./src/features/notes/links').NoteLink[]
   prksRefusedChange?: (op: unknown) => { what: string; why: string }
   /** The text a kept change carries, for copying out. */
   prksChangeText?: (op: unknown) => string
@@ -1020,8 +1022,14 @@ interface PrksClassicGlobals {
  * in another Vue file. A Vue write of an undeclared window name fails.
  */
 interface PrksVueGlobals {
+  prksReadNoteForPage?: (
+    noteId: string, signal?: AbortSignal,
+  ) => Promise<import('./src/features/notes/records').NotePageRead | null>
+  prksNoteRecords?: import('./src/features/notes/records').NoteRecords
+  /** Makes an empty Note from the application frame and opens it. */
+  prksCreateNoteFlow?: () => Promise<void>
   /** How many notes link to a record; null when this device does not know (`features/note-mentions`). */
-  prksCountNoteMentions?: (type: 'work' | 'person', id: string) => Promise<number | null>
+  prksCountNoteMentions?: (type: 'work' | 'person' | 'note', id: string) => Promise<number | null>
   /** The links of the notes, or what they open, changed: what was read before is out of date. */
   prksNoteMentionsChanged?: () => void
   prksExpectNotePlaceOfLink?: (link: HTMLElement, tabId?: string) => void

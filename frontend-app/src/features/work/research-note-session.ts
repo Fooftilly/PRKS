@@ -87,6 +87,7 @@ export function presentWorkResearchNotes(
     h(WorkResearchNotes, {
       opening,
       editorRegionId,
+      freeNote: !ctx.getEntity?.('work'),
       currentEditor: () => {
         const session = ctx.getResource?.('workNotes') as { workId: string; editor: NoteEditor } | undefined
         return !ctx.destroyed && session?.workId === workId ? session.editor : null

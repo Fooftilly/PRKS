@@ -13,6 +13,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import ownerResourceSource from '../../../../frontend/js/owner-resource.js?raw'
 import tabContextSource from '../../../../frontend/js/tab-context.js?raw'
 import worksSource from '../../../../frontend/js/components/works.js?raw'
+import noteStateSource from '../../../../frontend/js/note-state.js?raw'
 import noteSaveSource from '../../../../frontend/js/note-save.js?raw'
 import workNotesStateClassic from '../../../../frontend/js/work-notes-state.js?raw'
 import syncDiagnosticsSource from '../../../../frontend/js/sync-diagnostics.js?raw'
@@ -541,6 +542,7 @@ beforeAll(() => {
   }
   win.eval(ownerResourceSource)
   win.eval(tabContextSource)
+  win.eval(noteStateSource)
   win.eval(workNotesStateSource)
   win.eval(workNoteRecoverySource)
   win.eval(noteSaveSource)

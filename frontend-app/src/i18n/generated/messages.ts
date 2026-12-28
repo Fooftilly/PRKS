@@ -1244,6 +1244,38 @@ export interface MessageParams {
   'localSave.position.failed.save': never
   'localSave.position.invalid': never
   'localSave.position.scopeBusy': never
+  'notes.deleteConfirm.mentions': { count: number }
+  'notes.deleteConfirm.message': never
+  'notes.deleteConfirm.title': never
+  'notes.detail.arguments': never
+  'notes.detail.concepts': never
+  'notes.detail.delete': never
+  'notes.detail.deleteFailed': never
+  'notes.detail.files': never
+  'notes.detail.gone': never
+  'notes.detail.links': never
+  'notes.detail.list': never
+  'notes.detail.loadFailed': never
+  'notes.detail.notFound': never
+  'notes.detail.notes': never
+  'notes.detail.people': never
+  'notes.detail.text': never
+  'notes.detail.title': never
+  'notes.detail.titleFailed': { reason: string | number }
+  'notes.detail.unavailable': never
+  'notes.index.changed': { when: string | number }
+  'notes.index.createFailed': never
+  'notes.index.empty': never
+  'notes.index.emptyHint': never
+  'notes.index.loadFailed': never
+  'notes.index.loading': never
+  'notes.index.new': never
+  'notes.index.noMatch': { query: string | number }
+  'notes.index.refreshFailed': never
+  'notes.index.search': never
+  'notes.index.searchPart': never
+  'notes.index.title': never
+  'notes.index.unavailable': never
   'notes.reminders.busy': never
   'notes.reminders.changedElsewhere': never
   'notes.reminders.conflict': never
@@ -1258,6 +1290,7 @@ export interface MessageParams {
   'notes.reminders.unknownBaseFolder': never
   'notes.reminders.unknownBaseWork': never
   'notes.reminders.updated': never
+  'notes.untitled': never
   'pageLabels.addRange': never
   'pageLabels.duplicate': { label: string | number; pages: string | number }
   'pageLabels.duplicateMore': { label: string | number; pages: string | number }
@@ -1317,7 +1350,9 @@ export interface MessageParams {
   'palette.command.newFile': never
   'palette.command.newFolder': never
   'palette.command.newGroup': never
+  'palette.command.newNote': never
   'palette.command.newPerson': never
+  'palette.command.notes': never
   'palette.command.people': never
   'palette.command.peopleAfterword': never
   'palette.command.peopleAuthors': never
@@ -2212,6 +2247,8 @@ export interface MessageParams {
   'routes.folderDetail.title': never
   'routes.folders.title': never
   'routes.loadingView': never
+  'routes.noteDetail.title': never
+  'routes.notes.title': never
   'routes.people.title': never
   'routes.peopleGroups.loading': never
   'routes.peopleGroups.title': never
@@ -2242,6 +2279,7 @@ export interface MessageParams {
   'routes.state.gone.file': never
   'routes.state.gone.folder': never
   'routes.state.gone.group': never
+  'routes.state.gone.note': never
   'routes.state.gone.person': never
   'routes.state.gone.playlist': never
   'routes.state.gone.position': never
@@ -3009,6 +3047,7 @@ export interface MessageParams {
   'shell.nav.groups': never
   'shell.nav.hidePeople': never
   'shell.nav.library': never
+  'shell.nav.notes': never
   'shell.nav.now': never
   'shell.nav.people': never
   'shell.nav.playlists': never
@@ -3830,6 +3869,7 @@ export interface MessageParams {
   'work.notes.help.indent': { keys: string | number }
   'work.notes.help.keyboard': never
   'work.notes.help.leave': { keys: string | number }
+  'work.notes.help.noteLink': { markup: string | number }
   'work.notes.help.openLastName': { markup: string | number }
   'work.notes.help.openPerson': { markup: string | number }
   'work.notes.help.openWork': { markup: string | number }
@@ -3847,6 +3887,7 @@ export interface MessageParams {
   'work.notes.helpTitle': never
   'work.notes.helpTooltip': never
   'work.notes.hintAlias': { name: string | number }
+  'work.notes.hintNote': never
   'work.notes.hintPerson': never
   'work.notes.insertArgument': never
   'work.notes.insertConcept': never

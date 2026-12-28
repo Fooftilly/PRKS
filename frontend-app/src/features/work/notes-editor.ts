@@ -12,7 +12,7 @@ import {
 
 type Classic = (...args: unknown[]) => unknown
 
-export function classic(name: string): Classic | null {
+function classic(name: string): Classic | null {
   const fn = (globalThis as Record<string, unknown>)[name]
   return typeof fn === 'function' ? (fn as Classic) : null
 }
@@ -38,6 +38,8 @@ export interface NotesEditorStart {
   restoreMore?: () => unknown
   /** The pane was painted again after a failed start. */
   onRepaint?: () => void
+  /** The editor stands in the pane and takes text. */
+  onReady?: () => void
 }
 
 export function startNotesEditor(start: NotesEditorStart): void {
@@ -84,6 +86,14 @@ export function startNotesEditor(start: NotesEditorStart): void {
       },
     ) &&
     await readList(
+      () => window.prksNoteRecords?.list() ?? [],
+      (rows) => {
+        const notes = rows as { id: string; title: string }[]
+        set('wikiNoteNames', new Map(notes.map((note) => [note.id, note.title])))
+        set('wikiNoteList', classic('prksBuildWikiAutocompleteNoteList')?.(notes) ?? [])
+      },
+    ) &&
+    await readList(
       () => classic('fetchConcepts')?.({ signal }) ?? [],
       (concepts) => set('conceptHintList', concepts),
       () => set('conceptHintList', []),
@@ -109,6 +119,7 @@ export function startNotesEditor(start: NotesEditorStart): void {
     if (!(await readyWorkResearchNotes(ctx, text(), () => {
       classic('initEasyMDE')?.(ctx, record, start.ticket)
     }))) return
+    start.onReady?.()
     classic('prksRepaintPdfAnnotationSyncStatus')?.(ctx)
   }
 

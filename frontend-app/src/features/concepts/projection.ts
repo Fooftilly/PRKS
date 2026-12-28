@@ -1,3 +1,4 @@
+import { t } from '../../i18n'
 import type {
   ConceptChildRef,
   ConceptDetail,
@@ -54,18 +55,20 @@ function asAliases(value: unknown): string[] {
   return value.map((alias) => asString(alias).trim()).filter(Boolean)
 }
 
-function asMentions(value: unknown): ConceptMention[] {
+/** Files by `work_id`, or free Notes by `note_id`. */
+function asMentions(value: unknown, page: 'works' | 'notes'): ConceptMention[] {
   if (!Array.isArray(value)) return []
   return value
     .map((entry) => {
       if (!entry || typeof entry !== 'object') return null
       const row = entry as {
         work_id?: unknown
+        note_id?: unknown
         title?: unknown
         occurrences?: unknown
       }
-      const workId = asString(row.work_id).trim()
-      if (!workId) return null
+      const id = asString(page === 'notes' ? row.note_id : row.work_id).trim()
+      if (!id) return null
       const occurrences = Array.isArray(row.occurrences)
         ? row.occurrences.map((occ) => {
             if (!occ || typeof occ !== 'object') return { snippet: '' }
@@ -79,8 +82,9 @@ function asMentions(value: unknown): ConceptMention[] {
           })
         : []
       const mention: ConceptMention = {
-        work_id: workId,
-        title: asString(row.title),
+        id,
+        href: `#/${page}/${encodeURIComponent(id)}`,
+        title: asString(row.title) || (page === 'notes' ? t('notes.untitled') : id),
         occurrences,
       }
       return mention
@@ -126,7 +130,7 @@ export function acceptConceptDetail(value: unknown): ConceptDetail | null {
     aliases: asAliases(row.aliases),
     parents,
     children,
-    mentions: asMentions(row.mentions),
+    mentions: [...asMentions(row.mentions, 'works'), ...asMentions(row.notes, 'notes')],
     mention_count: Number(row.mention_count) || 0,
     subconcept_count: Number(row.subconcept_count) || children.length,
   }

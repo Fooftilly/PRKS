@@ -59,6 +59,7 @@ export interface CreateAction {
 
 export const CREATE_ACTIONS: readonly CreateAction[] = [
   { id: 'new-file', labelKey: 'shell.create.newFile', icon: 'file-plus', modalId: 'work-modal' },
+  { id: 'new-note', labelKey: 'notes.index.new', icon: 'notebook-pen' },
   { id: 'new-folder', labelKey: 'shell.create.newFolder', icon: 'folder', modalId: 'folder-modal' },
   { id: 'new-playlist', labelKey: 'createForms.title.newPlaylist', icon: 'clapperboard', modalId: 'playlist-modal' },
   { id: 'new-person', labelKey: 'shell.create.newPerson', icon: 'user', modalId: 'person-modal' },
