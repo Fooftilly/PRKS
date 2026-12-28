@@ -5,7 +5,7 @@ import { prksQueryClient } from '../../query/client'
 import type { NoteEditor } from '../work/note-find'
 import { placeOf } from './jump'
 import NoteMentionsSection from './NoteMentionsSection.vue'
-import { countNoteMentions } from './records'
+import { countNoteMentions, noteMentionsChanged } from './records'
 import { registerNoteMentions } from './register'
 import { snippetParts } from './snippet'
 
@@ -180,10 +180,11 @@ describe('Mentioned in notes', () => {
     expect((await section()).find('section').exists()).toBe(false)
   })
 
-  it('reads again while a saved note waits for its index, and after another note is saved', async () => {
+  it('reads again while a saved note waits for its index, and after a change of links or names', async () => {
     vi.useFakeTimers()
-    let saved: ((event: unknown) => void) | undefined
-    window.prksSync = { subscribe: (listener) => { saved = listener; return () => undefined } }
+    let heard: ((event: unknown) => void) | undefined
+    window.prksSync = { subscribe: (listener) => { heard = listener; return () => undefined } }
+    registerNoteMentions(window)
     const read = answers({ pending: true, mentions: [] })
     const wrapper = mount(NoteMentionsSection, { props: { type: 'work' as const, id: 'W-1', name: 'X' } })
     await vi.advanceTimersByTimeAsync(1_000)
@@ -194,13 +195,35 @@ describe('Mentioned in notes', () => {
     await vi.advanceTimersByTimeAsync(2_000)
     expect(wrapper.findAll('li')).toHaveLength(1)
     const later = answers({ pending: false, mentions: [] })
-    saved?.({ acknowledged: true, operation: 'SET_WORK_TITLE' })
+    heard?.({ relayed: { acknowledged: {}, operation: 'SET_WORK_TAG' } })
     await vi.advanceTimersByTimeAsync(5_000)
     expect(later).not.toHaveBeenCalled()
-    saved?.({ relayed: { acknowledged: true, operation: 'SET_WORK_RESEARCH_NOTE' } })
+    heard?.({ relayed: { acknowledged: {}, operation: 'DELETE_WORK' } })
     await vi.advanceTimersByTimeAsync(1)
     expect(wrapper.findAll('li')).toHaveLength(0)
+    answers({ pending: false, mentions: [note('W-2', occurrence('[[X]]', '[[X]]'))] })
+    window.prksNoteMentionsChanged!()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(wrapper.findAll('li')).toHaveLength(1)
     vi.useRealTimers()
+  })
+
+  it('shows no answer from before a change when this device can read no new one', async () => {
+    answers({ pending: false, mentions: [note('W-2', occurrence('[[X]]', '[[X]]'))] })
+    const wrapper = await section()
+    expect(wrapper.findAll('li')).toHaveLength(1)
+    answers(null, 'unavailable')
+    noteMentionsChanged()
+    await flushPromises()
+    expect(wrapper.findAll('li')).toHaveLength(0)
+
+    answers({ pending: false, mentions: [note('W-2', occurrence('[[X]]', '[[X]]'))] })
+    noteMentionsChanged()
+    await flushPromises()
+    wrapper.unmount()
+    answers(null, 'unavailable')
+    noteMentionsChanged()
+    expect((await section()).findAll('li')).toHaveLength(0)
   })
 
   it('counts the notes for the question before deleting', async () => {
@@ -208,5 +231,18 @@ describe('Mentioned in notes', () => {
     expect(await countNoteMentions('person', 'P-1')).toBe(1)
     answers(null, 'unavailable')
     expect(await countNoteMentions('person', 'P-1')).toBeNull()
+
+    vi.useFakeTimers()
+    answers({ pending: true, mentions: [] })
+    const settled = countNoteMentions('person', 'P-1')
+    await vi.advanceTimersByTimeAsync(600)
+    answers({ pending: false, mentions: [note('W-2', occurrence('[[X]]', '[[X]]'))] })
+    await vi.advanceTimersByTimeAsync(600)
+    expect(await settled).toBe(1)
+    answers({ pending: true, mentions: [note('W-2', occurrence('[[X]]', '[[X]]'))] })
+    const unknown = countNoteMentions('person', 'P-1')
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(await unknown).toBeNull()
+    vi.useRealTimers()
   })
 })

@@ -1579,7 +1579,7 @@ function prksWorkDeleteMessage(work, passages, noteDrafts, mentions) {
     let what = t('work.delete.other');
     if (passages > 0) what = t('work.delete.pdfPassages', { count: passages });
     else if (prksInferWorkSourceKind(work) === 'pdf') what = t(passages == null ? 'work.delete.pdfPassagesUnknown' : 'work.delete.pdf');
-    return [what, mentions ? t('work.delete.mentions', { count: mentions }) : '', t('work.delete.final'), noteDrafts ? t('work.delete.drafts') : ''].filter(Boolean).join(' ');
+    return [what, mentions === null ? t('work.delete.mentionsUnknown') : mentions ? t('work.delete.mentions', { count: mentions }) : '', t('work.delete.final'), noteDrafts ? t('work.delete.drafts') : ''].filter(Boolean).join(' ');
 }
 
 async function deleteWork(w_id, ownerCtx) {

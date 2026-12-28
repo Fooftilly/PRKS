@@ -669,7 +669,8 @@ async function deletePerson(explicitCtx, explicitGeneration) {
     ) return;
     const confirmed = await prksConfirmDestructive({
         title: prksI18n.t('people.delete.title'),
-        message: [mentions ? prksI18n.t('people.delete.mentions', { count: mentions }) : '', prksI18n.t('people.delete.message')]
+        message: [mentions === null ? prksI18n.t('people.delete.mentionsUnknown')
+            : mentions ? prksI18n.t('people.delete.mentions', { count: mentions }) : '', prksI18n.t('people.delete.message')]
             .filter(Boolean).join(' '),
         confirmLabel: prksI18n.t('people.delete.confirm'),
     });

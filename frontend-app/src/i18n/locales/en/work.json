@@ -330,6 +330,7 @@
     "pdfPassages_other": "This deletes the PDF, its notes, its highlights and {{count}} Passages.",
     "pdfPassagesUnknown": "This deletes the PDF, its notes, its highlights and any Passages.",
     "other": "This deletes the file and its notes.",
+    "mentionsUnknown": "PRKS could not check which notes link to this file. Such links will stop working.",
     "mentions_one": "{{count}} note links to this file. Its links to the file will stop working.",
     "mentions_other": "{{count}} notes link to this file. The links will stop working.",
     "final": "You cannot undo it.",

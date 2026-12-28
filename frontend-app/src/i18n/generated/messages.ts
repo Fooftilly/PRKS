@@ -1531,6 +1531,7 @@ export interface MessageParams {
   'people.delete.failedTitle': never
   'people.delete.hasLinks': never
   'people.delete.mentions': { count: number }
+  'people.delete.mentionsUnknown': never
   'people.delete.message': never
   'people.delete.notAllowed': never
   'people.delete.title': never
@@ -3693,6 +3694,7 @@ export interface MessageParams {
   'work.delete.failed': never
   'work.delete.final': never
   'work.delete.mentions': { count: number }
+  'work.delete.mentionsUnknown': never
   'work.delete.other': never
   'work.delete.pdf': never
   'work.delete.pdfPassages': { count: number }

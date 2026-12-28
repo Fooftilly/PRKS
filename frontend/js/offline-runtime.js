@@ -2646,6 +2646,8 @@
                 if (!store || !await store.isAvailable()) return false;
                 const person = result && result.person;
                 if (!isRecordOf(person, result.person_id)) return false;
+                // A name that two People have opens neither of them.
+                markNoteMentionsChanged();
                 const cached = await store.getList(PEOPLE_LIST_KEY).catch(function () { return null; });
                 const rows = cached && isRows(cached.value)
                     ? observeList(cached.value, cached) : null;
@@ -4511,6 +4513,8 @@
                 markWorksBrowseChanged();
                 markRecentlyAddedChanged();
                 markFoldersChanged();
+                // A title that two Works have opens neither of them.
+                markNoteMentionsChanged();
                 if (result.playlist_id) markPlaylistsChanged();
                 if (typeof result.role_count === 'number' && result.role_count > 0) {
                     markPeopleChanged();
@@ -5464,6 +5468,9 @@
                 const key = String(domain);
                 const given = spec && typeof spec === 'object' ? spec : {};
                 blockedDomains.add(key);
+                if (key === DOMAIN_NOTE_MENTIONS && typeof root.prksNoteMentionsChanged === 'function') {
+                    root.prksNoteMentionsChanged();
+                }
                 const before = domainInvalidation.get(key);
                 /* This sweep settles the domain, so it also owes what an earlier
                  * sweep failed to delete or may still fail to. */

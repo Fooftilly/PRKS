@@ -9,7 +9,7 @@ import { t } from '../../i18n'
 import { prksQueryClient } from '../../query/client'
 import { prksQueryKeys } from '../../query/keys'
 import { writtenHref, type NotePlace } from './jump'
-import { readNoteMentions, type MentionedType } from './records'
+import { onNoteMentionsChanged, readNoteMentions, type MentionedType } from './records'
 import { snippetParts } from './snippet'
 
 /**
@@ -54,13 +54,7 @@ function readAgain(): void {
 useConnected(readAgain)
 
 let stop: (() => void) | undefined
-onMounted(() => {
-  stop = window.prksSync?.subscribe?.((event) => {
-    const own = event as { acknowledged?: unknown; operation?: unknown; relayed?: typeof own } | undefined
-    const ack = own?.relayed ?? own
-    if (ack?.acknowledged && ack.operation === 'SET_WORK_RESEARCH_NOTE') readAgain()
-  })
-})
+onMounted(() => { stop = onNoteMentionsChanged(readAgain) })
 onBeforeUnmount(() => stop?.())
 
 const all = ref(false)
@@ -73,7 +67,8 @@ async function showAll() {
 watch(() => props.id, () => { all.value = false })
 
 const href = computed(() => `#/${props.type === 'work' ? 'works' : 'people'}/${encodeURIComponent(props.id)}`)
-const mentions = computed(() => query.data.value?.mentions ?? [])
+// The query keeps its last rows after a failed read, and they can be out of date.
+const mentions = computed(() => (query.isError.value ? [] : query.data.value?.mentions ?? []))
 const notes = computed(() => (all.value ? mentions.value : mentions.value.slice(0, FIRST)).map((note) => {
   const seen = new Map<string, number>()
   return {

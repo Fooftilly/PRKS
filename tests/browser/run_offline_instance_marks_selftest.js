@@ -94,6 +94,16 @@ const CASES = [
         run: personField('about', 'after'),
     },
     {
+        name: 'Person create',
+        expect: ['note-mentions'],
+        contains: true,
+        run: async ({ cache, offline }) => {
+            await cache.putList('people:index', []);
+            await offline.reconcileCreatedPerson({ person_id: 'X', person: { id: 'X' }, changed: true }, readOrder.operation());
+            return true;
+        },
+    },
+    {
         name: 'Person delete',
         expect: ['people', 'person-groups', 'research-graph-people', 'note-mentions'],
         run: ({ offline }) => offline.reconcileDeletedPerson({ person_id: 'P' }),
@@ -168,7 +178,7 @@ const CASES = [
     },
     {
         name: 'Work create',
-        expect: ['works-browse', 'recently-added', 'folders', 'playlists', 'people', 'person-groups'],
+        expect: ['works-browse', 'recently-added', 'folders', 'playlists', 'people', 'person-groups', 'note-mentions'],
         sweeps: true,
         run: ({ offline }) => offline.reconcileCreatedWork({ work_id: 'W', playlist_id: 'L', role_count: 1 }),
     },

@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from typing import Any
 
+from backend.domain.identity.authorization import Capability
+from backend.domain.identity.library_scope import library_command
 from backend.domain.research import note_links
-from backend.domain.works import work_commands
-from tests import people_fixtures, works_fixtures
+from backend.domain.works import notes, work_commands
+from tests import acting_context, people_fixtures, works_fixtures
 from tests.pg.test_research_index import ResearchIndexTestCase
 
 
@@ -39,6 +41,30 @@ class NoteLinkTests(ResearchIndexTestCase):
                          [(by_title, "Reading two", 2), (by_id, "Reading one", 1)])
         first = answer["mentions"][0]["occurrences"][0]
         self.assertEqual((first["start"], first["snippet"][first["snippet_start"]:][:24]), (7, "[[das kapital|The book]]"))
+
+    def test_each_library_answers_from_its_own_notes(self) -> None:
+        capital, marx = self.work("Das Kapital"), self.person("Karl", "Marx")
+        text = f"[[work:{capital}]] [[Das Kapital]] [[person:{marx}]] [[Karl Marx]]"
+        reading = self.file_with_note("Reading", text)
+        records: list[tuple[note_links.RecordKind, str]] = [("work", capital), ("person", marx)]
+
+        def rows() -> list[dict[str, Any]]:
+            return self.sql("SELECT ctid::text, target FROM derived.note_links WHERE work_id = %s", (reading,))
+
+        before = rows()
+        self.assertEqual(len(before), 4)
+        other = self.other_actor()
+        with acting_context.acting_as(other.context):
+            theirs = works_fixtures.add_work(self.db, self.ctx, self.storage, "Theirs")
+            # The ids of the first Library, and a text that names its records.
+            library_command(self.db, other.context, Capability.EDIT_LIBRARY,
+                            lambda scope: notes.set_note(scope, theirs, notes.RESEARCH, text))
+        self.run_jobs()
+        for kind, record in records:
+            self.assertEqual([(row["work_id"], len(row["occurrences"])) for row in self.answer(kind, record)["mentions"]],
+                             [(reading, 2)])
+            self.assertEqual(note_links.note_mentions(self.db, other.context, kind, record)["mentions"], [])
+        self.assertEqual(rows(), before)
 
     def test_an_edited_note_and_a_new_title_change_the_answer(self) -> None:
         capital = self.work("Das Kapital")

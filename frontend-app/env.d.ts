@@ -994,6 +994,8 @@ interface PrksClassicGlobals {
 interface PrksVueGlobals {
   /** How many notes link to a record; null when this device does not know (`features/note-mentions`). */
   prksCountNoteMentions?: (type: 'work' | 'person', id: string) => Promise<number | null>
+  /** The links of the notes, or what they open, changed: what was read before is out of date. */
+  prksNoteMentionsChanged?: () => void
   prksExpectNotePlaceOfLink?: (link: HTMLElement, tabId?: string) => void
   prksShowExpectedNotePlace?: (workId: string, tabId: string, editor: import('./src/features/work/note-find').NoteEditor, workspace: Element) => void
   /** Says what the user just changed and offers Undo. */

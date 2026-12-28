@@ -1,5 +1,7 @@
 import { prksApiRequest, PrksApiError } from '../../api/http'
 import type { NoteMentions } from '../../api/generated/openapi'
+import { prksQueryClient } from '../../query/client'
+import { prksQueryKeys } from '../../query/keys'
 
 export type MentionedType = 'work' | 'person'
 
@@ -29,10 +31,32 @@ export async function readNoteMentions(type: MentionedType, id: string, signal?:
   return value
 }
 
-/** How many notes link to the record. Null when this device does not know. */
+const readers = new Set<() => void>()
+
+/** Calls `read` each time the links to a record can have changed. */
+export function onNoteMentionsChanged(read: () => void): () => void {
+  readers.add(read)
+  return () => readers.delete(read)
+}
+
+/** What was read before is out of date: a section on the screen reads again, the others are dropped. */
+export function noteMentionsChanged(): void {
+  prksQueryClient().removeQueries({ queryKey: prksQueryKeys.noteMentions.all(), type: 'inactive' })
+  for (const read of readers) read()
+}
+
+const COUNT_TRIES = 4
+const COUNT_AGAIN_MS = 500
+
+/** How many notes link to the record. Null when this device does not know, or while a saved note waits for its index. */
 export async function countNoteMentions(type: MentionedType, id: string): Promise<number | null> {
   try {
-    return (await readNoteMentions(type, id)).mentions.length
+    for (let tries = 1; ; tries += 1) {
+      const answer = await readNoteMentions(type, id)
+      if (!answer.pending) return answer.mentions.length
+      if (tries === COUNT_TRIES) return null
+      await new Promise((done) => setTimeout(done, COUNT_AGAIN_MS))
+    }
   } catch {
     return null
   }
