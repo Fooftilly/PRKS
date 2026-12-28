@@ -288,6 +288,36 @@ async function prksCheckResearchNotesRefused(ctx, notes, generation) {
     }
 }
 
+/**
+ * A new editor starts with an empty status line. It says that a queued body
+ * still waits, or that the body this tab last queued is saved (#1388): the page
+ * is drawn again on a reconnect, just after the acknowledgement.
+ */
+async function prksPaintResearchNotesQueue(ctx, notes, generation) {
+    if (typeof prksReadPendingWorkNotesSnapshot !== 'function' || typeof prksWorkNoteOperations !== 'function') return;
+    const statusEl = ctx.query ? ctx.query('[data-prks-role="editor-status"]') : null;
+    if (!statusEl || statusEl.textContent) return;
+    const all = await prksReadPendingWorkNotesSnapshot();
+    if (!all || statusEl.textContent || !prksWorkNotesSessionLive(ctx, notes, generation)) return;
+    if (notes.drafting || notes.pendingSave) return;
+    const rows = prksWorkNoteOperations(all, notes.workId, 'work-research-note');
+    if (rows.some(row => row.status === 'conflict')) return;
+    if (rows.length) {
+        prksRememberQueuedResearchNote(ctx, notes.workId, rows[rows.length - 1].payload.text);
+        prksSetResearchNotesStatus(statusEl, prksUnsentStatus(rows));
+        return;
+    }
+    const queued = ctx.ui && ctx.ui.researchNoteQueued;
+    if (queued && queued.workId === notes.workId &&
+        queued.text === window.prksNoteSave.noteText(notes.editor.value())) {
+        prksSetResearchNotesStatus(statusEl, prksI18n.t('work.notes.saved'));
+    }
+}
+
+function prksRememberQueuedResearchNote(ctx, workId, text) {
+    if (ctx && ctx.ui) ctx.ui.researchNoteQueued = { workId: String(workId), text: window.prksNoteSave.noteText(text) };
+}
+
 function prksResearchNotesShowsRefusal(ctx) {
     const statusEl = ctx.query ? ctx.query('[data-prks-role="editor-status"]') : null;
     const key = statusEl && statusEl.dataset ? statusEl.dataset.i18n : '';
@@ -2052,6 +2082,7 @@ function initEasyMDE(ctx, work, ticket) {
         if (draftingStatus) prksSetResearchNotesStatus(draftingStatus, prksI18n.t('work.notes.drafting'));
         prksScheduleWorkResearchNotesSave(ctx, work.id);
     }
+    void prksPaintResearchNotesQueue(ctx, workNotes, notesGeneration).catch(function () {});
     prksAttachWikiLinkAutocomplete(easyMDE.codemirror, ctx);
     const toolbarHost = ctx && ctx.query ? ctx.query('.work-notes-editor-wrap .editor-toolbar') : null;
     workNotes.toolbarObserver = prksBindNotesToolbar(toolbarHost);
@@ -2410,6 +2441,7 @@ function prksEnqueueWorkResearchNotesSave(ctx, workId, options) {
         usedBase = prksResearchNotesBaseCopy(observed);
         const saved = await prksSaveWorkNoteDurably(id, 'work-research-note', content, observed);
         if (saved && saved.code === 'saved' && saved.opId) prksResearchNotesRememberOwnOp(owner, id, saved.opId);
+        if (saved && saved.code === 'saved') prksRememberQueuedResearchNote(owner, id, content);
         /* Provenance for a later blocked body: every save this session queued,
          * newest token wins, recorded before the pending scan and whether or
          * not a newer save has since taken over the session's status. */
