@@ -1,7 +1,7 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ProjectReference } from '../../api/projects'
-import type { Highlight, HighlightList } from './model'
+import type { Highlight, HighlightList, HighlightWork } from './model'
 
 const request = vi.hoisted(() => vi.fn())
 const references = vi.hoisted(() => vi.fn())
@@ -246,6 +246,39 @@ describe('HighlightsPanel', () => {
     expect(reads).toHaveLength(1)
     delete window.prksEffectiveWorkReferences
     delete window.prksRefreshPendingWorkMetadata
+  })
+
+  it('cites the people of a source as this device changed them', async () => {
+    const person = (id: string, last: string) => ({ person_id: id, role_type: 'Author', credit_name: '', first_name: '', last_name: last })
+    lists['folder:F-1'] = { ...answer([row('a')]), works: [{ id: 'W-2', title: 'Old', author_text: '', year: '1990', published_date: '', linked_people: [person('P-1', 'Moss'), person('P-2', 'Reed')] }] }
+    let removed = ''
+    let renamed = ''
+    const known = { removed, renamed }
+    window.prksRefreshPendingWorkRoles = async () => { known.removed = removed }
+    window.prksRefreshPendingPersonNames = async () => { known.renamed = renamed }
+    window.prksEffectiveWorkRolesRows = (rows) => rows.map((work) => ({
+      ...work, linked_people: (work as unknown as HighlightWork).linked_people.filter((link) => link.person_id !== known.removed),
+    }))
+    window.prksApplyPendingPersonNames = (rows) => rows.map((link) => known.renamed ? { ...link, last_name: known.renamed } : link)
+    const insert = vi.fn(() => true)
+    const wrapper = panel({ insert })
+    const cited = async () => {
+      await flushPromises()
+      insert.mockClear()
+      await wrapper.find('[data-prks-role="highlight-insert"]').trigger('click')
+      return (insert.mock.calls as unknown as string[][])[0]?.[0]
+    }
+    expect(await cited()).toMatch(/Moss.*Reed 1990/)
+    removed = 'P-2'
+    tell(undefined)
+    expect(await cited()).toContain('|Moss 1990')
+    renamed = 'Mossner'
+    tell(undefined)
+    expect(await cited()).toContain('|Mossner 1990')
+    delete window.prksRefreshPendingWorkRoles
+    delete window.prksRefreshPendingPersonNames
+    delete window.prksEffectiveWorkRolesRows
+    delete window.prksApplyPendingPersonNames
   })
 
   it('shows nothing of the last file while the next one looks for its projects', async () => {

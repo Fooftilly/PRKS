@@ -45,7 +45,12 @@ function fromDevice(list: HighlightList): HighlightRead {
 /** The sources with the changes that this device still sends, as `readUnsent` last found them. */
 export function withSourceChanges(works: readonly HighlightWork[]): readonly HighlightWork[] {
   const changed = window.prksEffectiveWorkReferences?.('highlights', { works })?.works
-  return Array.isArray(changed) ? changed as HighlightWork[] : works
+  const named = (Array.isArray(changed) ? changed : works) as readonly HighlightWork[]
+  const linked = window.prksEffectiveWorkRolesRows?.(named) ?? named
+  return linked.map((work) => {
+    const people = window.prksApplyPendingPersonNames?.(work.linked_people) ?? work.linked_people
+    return people === work.linked_people ? work : { ...work, linked_people: people }
+  })
 }
 
 /** The first part. Null when neither the server nor this device has the list. */
@@ -103,7 +108,12 @@ const NOTHING_UNSENT: UnsentHighlights = { changes: new Map(), created: new Map(
 /** What this device still sends about highlights and their sources. */
 export async function readUnsent(): Promise<UnsentHighlights> {
   const fields = window.prksHighlightFields
-  const [queue] = await Promise.all([window.prksRefreshPendingPdfAnnotations?.(), window.prksRefreshPendingWorkMetadata?.()])
+  const [queue] = await Promise.all([
+    window.prksRefreshPendingPdfAnnotations?.(),
+    window.prksRefreshPendingWorkMetadata?.(),
+    window.prksRefreshPendingWorkRoles?.(),
+    window.prksRefreshPendingPersonNames?.(),
+  ])
   if (!fields || !Array.isArray(queue)) return NOTHING_UNSENT
   const latest = new Map<string, AnnotationOperation & { created: boolean }>()
   const sent = (queue as AnnotationOperation[])
