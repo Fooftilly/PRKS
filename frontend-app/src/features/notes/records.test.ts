@@ -142,6 +142,36 @@ it('keeps the newer value of each field when a read is older in one of them', as
   expect(note.value).toMatchObject({ title: 'Winds', title_revision: 2, text: 'Accepted', text_revision: 2 })
 })
 
+it('opens a Note on the save that was accepted while its read was on the way', async () => {
+  client.setQueryData(['notes', 'detail', ID], stored())
+  let answer: (value: unknown) => void = () => {}
+  entity.mockReturnValue(new Promise((done) => { answer = done }))
+  const opening = readNoteForPage(ID, undefined, client)
+  await settle()
+  hear({
+    acknowledged: { server_revision: 2 },
+    op: op('SET_NOTE_FIELD', ID, { field: 'text', value: 'The moon and the sun' }),
+  })
+  answer({ source: 'server', value: stored() })
+  expect((await opening)?.note).toMatchObject({ text: 'The moon and the sun', text_revision: 2, title_revision: 1 })
+})
+
+it('tells its listeners once about a name that another device changed', async () => {
+  const records = noteRecords(client)
+  await records.list()
+  client.setQueryData(['notes', 'detail', ID], stored())
+  const heard = vi.fn(() => void records.list())
+  const stop = records.onChange(heard)
+  const renamed = stored({ title: 'Ebb', title_revision: 2 })
+  list.mockImplementation(async () => ({ source: 'server', value: [row(renamed)] }))
+  takeServerNote(ID, renamed, client)
+  await settle()
+  await settle()
+  expect(heard).toHaveBeenCalledTimes(1)
+  expect(await records.list()).toEqual([{ id: ID, title: 'Ebb' }])
+  stop()
+})
+
 it('names a Note without a title by its text, for the pickers', async () => {
   list.mockResolvedValue({ source: 'server', value: [row(stored({ title: '', text: '# Moon\nmore' }))] })
   expect(await noteRecords(client).list()).toEqual([{ id: ID, title: 'Moon' }])
