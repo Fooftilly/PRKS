@@ -326,6 +326,16 @@ class HighlightListTests(HighlightTestCase):
             scope, asset_id, sha256, [{**row, "marked_text": "stolen"}]))
         self.assertEqual(written, 0)
 
+    def test_another_library_does_not_reset_a_failed_read(self) -> None:
+        item = mark()
+        work_id = self.work("Mine", item)
+        self.fails = PDFTextExtractionError("extraction_timeout")
+        self.run_marks()
+        asset_id = self.asset(work_id)["id"]
+        reset = library_command(self.db, self.other_actor().context, Capability.EDIT_LIBRARY, lambda scope: scope.execute(
+            marked_text._FAILED_AGAIN, {"asset_id": asset_id}).rowcount)
+        self.assertEqual((reset, self.texts(work_id)), (0, {item["id"]: ("", "failed")}))
+
     def test_another_library_never_opens_the_file(self) -> None:
         item = mark()
         work_id = self.work("Mine", item)
