@@ -2811,6 +2811,7 @@
                     markRecentChanged();
                     markRecentlyAddedChanged();
                     markFoldersChanged();
+                    markHighlightsChanged();
                 }
                 return true;
             }
@@ -5800,6 +5801,7 @@
                     markWorksBrowseChanged();
                     markRecentChanged();
                     markRecentlyAddedChanged();
+                    markHighlightsChanged();
                 }
             }
 

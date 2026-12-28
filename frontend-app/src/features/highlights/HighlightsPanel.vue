@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useQuery } from '@tanstack/vue-query'
 import { computed, nextTick, reactive, ref, shallowRef, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
@@ -7,9 +8,10 @@ import PrksState from '../../components/PrksState.vue'
 import { newDomId } from '../../components/dom-id'
 import { useConnected } from '../../components/use-connected'
 import { t } from '../../i18n'
-import { effectiveProjectReferences, projectOperations, readProjectReferences, watchProjects } from '../projects/records'
+import { effectiveProjectReferences, projectOperations, PROJECTS_READ_META, readProjectReferences, watchProjects } from '../projects/records'
+import { prksQueryClient } from '../../query/client'
+import { prksQueryKeys } from '../../query/keys'
 import { highlightMeanings } from '../work/highlight-meanings'
-import type { ProjectReference } from '../../api/projects'
 import HighlightCard from './HighlightCard.vue'
 import { isLinked, linkedHighlights, noteMarkup, scopeKey, type Highlight, type HighlightScope } from './model'
 import type { HighlightQuery } from './records'
@@ -32,13 +34,23 @@ const words = ref('')
 const meaning = ref('')
 
 /* Each file starts at its project, else at its folder. A choice stays while the page is open. */
-const references = shallowRef<readonly ProjectReference[] | null>(null)
 const chosen = reactive(new Map<string, string>())
 watchProjects()
 const waiting = projectOperations()
+const referencesKey = computed(() => prksQueryKeys.projects.references(`work:${props.workId}`))
+const references = useQuery({
+  queryKey: referencesKey,
+  queryFn: ({ signal }) => readProjectReferences('work', props.workId, signal),
+  enabled: active,
+  retry: false,
+  staleTime: 0,
+  // An old answer would first show the highlights of another scope.
+  gcTime: 0,
+  meta: PROJECTS_READ_META,
+}, prksQueryClient())
 const projects = computed(() => {
   const named = new Map<string, string>()
-  for (const row of effectiveProjectReferences(references.value ?? [], 'work', props.workId, waiting.value)) {
+  for (const row of effectiveProjectReferences(references.data.value ?? [], 'work', props.workId, waiting.value)) {
     named.set(row.project_id, row.project_title)
   }
   return named
@@ -63,18 +75,8 @@ const scopeChoice = computed({
   set: (key: string) => { chosen.set(props.workId, key) },
 })
 
-async function readReferences(): Promise<void> {
-  const workId = props.workId
-  const rows = await readProjectReferences('work', workId).catch(() => [])
-  if (workId === props.workId) references.value = rows
-}
-watch(() => [props.workId, props.visible] as const, ([workId, visible], before) => {
-  if (workId !== before?.[0]) references.value = null
-  if (visible) void readReferences()
-}, { immediate: true })
-
 const query = shallowRef<HighlightQuery | null>(null)
-watch(() => [references.value === null, scopeKey(scope.value), words.value.trim(), meaning.value] as const, ([unknown, , typed, id]) => {
+watch(() => [references.isPending.value, scopeKey(scope.value), words.value.trim(), meaning.value] as const, ([unknown, , typed, id]) => {
   if (unknown) {
     query.value = null
     return
@@ -87,7 +89,7 @@ watch(() => [references.value === null, scopeKey(scope.value), words.value.trim(
 
 const { phase, visible: rows, works, count, stored, unsent, hasMore, more, showMore, read } = useHighlights(query, active)
 useConnected(() => {
-  void readReferences()
+  if (active.value) void references.refetch()
   void read()
 })
 

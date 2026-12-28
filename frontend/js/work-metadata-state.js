@@ -797,6 +797,9 @@
             { path: 'sources', key: 'work_id', columns: Object.freeze({ title: 'work_title' }) },
             { path: 'mentions', key: 'work_id', columns: Object.freeze({ title: 'title' }) },
         ],
+        // What the citation of a highlight says.
+        highlights: [{ path: 'works', key: 'id', columns: Object.freeze({
+            title: 'title', author_text: 'author_text', year: 'year', published_date: 'published_date' }) }],
     });
 
     /**

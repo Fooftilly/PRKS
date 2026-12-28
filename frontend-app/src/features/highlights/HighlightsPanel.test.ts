@@ -11,6 +11,8 @@ vi.mock('../projects/records', async (importOriginal) => ({
   readProjectReferences: references,
   effectiveProjectReferences: (rows: ProjectReference[]) => rows,
 }))
+import { prksQueryClient } from '../../query/client'
+import { prksQueryKeys } from '../../query/keys'
 import HighlightsPanel from './HighlightsPanel.vue'
 
 const row = (id: string, more: Partial<Highlight> = {}): Highlight => ({
@@ -55,6 +57,7 @@ beforeEach(() => {
 afterEach(() => {
   mounted?.unmount()
   mounted = null
+  prksQueryClient().clear()
   vi.useRealTimers()
   request.mockReset()
 })
@@ -69,7 +72,7 @@ describe('HighlightsPanel', () => {
       .toEqual(['This file', 'Project: Mind', 'This folder', 'Whole library'])
     references.mockResolvedValue([])
     await wrapper.setProps({ workId: 'W-3' })
-    await flushPromises()
+    await vi.runOnlyPendingTimersAsync()
     expect(texts(wrapper)).toEqual(['Text a', 'Text b'])
     await wrapper.setProps({ workId: 'W-1', folderId: '' })
     await flushPromises()
@@ -155,6 +158,41 @@ describe('HighlightsPanel', () => {
     tell({ acknowledged: true, op: { operation } })
     await vi.advanceTimersByTimeAsync(400)
     expect(texts(wrapper)).toEqual(['Text a'])
+  })
+
+  it('follows the projects of the file when a sent change makes their reads old', async () => {
+    const wrapper = panel()
+    await flushPromises()
+    references.mockResolvedValue([{ project_id: 'PR-1', project_title: 'Mind' }])
+    await prksQueryClient().invalidateQueries({ queryKey: prksQueryKeys.projects.all() })
+    await flushPromises()
+    expect(texts(wrapper)).toEqual(['Text p'])
+  })
+
+  it.each([
+    [{ operation: 'SET_WORK_METADATA_FIELD', payload: { field: 'year' } }, 2],
+    [{ operation: 'SET_WORK_METADATA_FIELD', payload: { field: 'status' } }, 1],
+    [{ operation: 'ADD_WORK_PERSON_ROLE' }, 2],
+    [{ operation: 'SET_PERSON_METADATA_FIELD', payload: { field: 'last_name' } }, 2],
+  ])('reads the source of the quotes again after %j', async (op, times) => {
+    panel()
+    await flushPromises()
+    tell({ acknowledged: true, op })
+    await vi.advanceTimersByTimeAsync(400)
+    expect(reads).toHaveLength(times)
+  })
+
+  it('cites a source as this device changed it', async () => {
+    lists['folder:F-1'] = { ...answer([row('a')]), works: [{ id: 'W-2', title: 'Old', author_text: 'Moss', year: '1990', published_date: '', linked_people: [] }] }
+    window.prksEffectiveWorkReferences = (_kind, value) => ({
+      ...value, works: (value.works as object[]).map((work) => ({ ...work, year: '2001' })),
+    })
+    const insert = vi.fn(() => true)
+    const wrapper = panel({ insert })
+    await flushPromises()
+    await wrapper.find('[data-prks-role="highlight-insert"]').trigger('click')
+    expect(insert).toHaveBeenCalledWith(expect.stringContaining('Moss 2001'))
+    delete window.prksEffectiveWorkReferences
   })
 
   it('shows nothing of the last file while the next one looks for its projects', async () => {

@@ -30,16 +30,22 @@ async function fromServer({ scope, words, meaning }: HighlightQuery, offset: num
   if (meaning) query.meaning = meaning
   const value = await prksApiRequest('/api/highlights', { query, signal })
   if (!isHighlightList(value)) throw invalid()
-  return value
+  return withSourceChanges(value)
 }
 
 async function kept(scope: HighlightScope): Promise<HighlightList | null> {
   const held = await window.prksOfflinePeekEntity?.('highlights', scopeKey(scope))
-  return isHighlightList(held) ? held : null
+  return isHighlightList(held) ? withSourceChanges(held) : null
 }
 
 function fromDevice(list: HighlightList): HighlightRead {
   return { list, source: 'device', partial: list.total > list.highlights.length }
+}
+
+/** The sources with the changes that this device still sends. */
+function withSourceChanges(list: HighlightList): HighlightList {
+  const changed: unknown = window.prksEffectiveWorkReferences?.('highlights', { ...list })
+  return isHighlightList(changed) ? changed : list
 }
 
 /** The first part. Null when neither the server nor this device has the list. */
@@ -53,7 +59,8 @@ export async function readHighlights(query: HighlightQuery, signal: AbortSignal)
       { signal, validate: isHighlightList, domain: 'highlights', requestPolicy: { dedupe: false } },
     )
     if (!isHighlightList(read?.value)) return null
-    return read.source === 'server' ? { list: read.value, source: 'server', partial: false } : fromDevice(read.value)
+    const list = withSourceChanges(read.value)
+    return read.source === 'server' ? { list, source: 'server', partial: false } : fromDevice(list)
   }
   try {
     const [list, held] = await Promise.all([fromServer(query, 0, signal), kept(scope)])
@@ -133,18 +140,29 @@ export async function readUnsent(): Promise<UnsentHighlights> {
 
 /** Changes of the files that a folder or a project has. */
 const MOVES_FILES = /^(SET_WORK_FOLDER|(CREATE|MOVE|DELETE)_PROJECT_LINK|DELETE_PROJECT_QUESTION)$/
+/** Changes of what a citation says. */
+const NAMES_SOURCE = /^((ADD|REMOVE)_WORK_PERSON_ROLE|SET_WORK_PERSON_ROLE_CREDIT|SET_PERSON_METADATA_FIELD)$/
+const CITED_FIELDS = ['title', 'author_text', 'year', 'published_date']
 
-/** Runs when a highlight, its page number or the files of a scope changed on this device, with `true` once the
- * server has the change. */
+interface SentOperation { operation?: unknown; payload?: { field?: unknown } | null }
+
+function changesList(op: SentOperation): boolean {
+  const operation = String(op.operation)
+  return MOVES_FILES.test(operation) || NAMES_SOURCE.test(operation)
+    || (operation === 'SET_WORK_METADATA_FIELD' && CITED_FIELDS.includes(String(op.payload?.field)))
+}
+
+/** Runs when a highlight, its page number, its source or the files of a scope changed on this device, with `true`
+ * once the server has the change. */
 export function watchHighlights(listener: (sent: boolean) => void): () => void {
-  interface Heard { acknowledged?: unknown; op?: { operation?: unknown } }
+  interface Heard { acknowledged?: unknown; op?: SentOperation }
   const stop = window.prksSync?.subscribe?.((event) => {
     const heard = event as (Heard & { relayed?: Heard }) | undefined
     const answer = heard?.relayed ?? heard
     const operation = answer?.op?.operation
     if (operation === undefined) listener(false)
     else if (/_PDF_ANNOTATION$/.test(String(operation))) listener(!!answer?.acknowledged)
-    else if (answer?.acknowledged && MOVES_FILES.test(String(operation))) listener(true)
+    else if (answer?.acknowledged && answer.op && changesList(answer.op)) listener(true)
   })
   const stopSources = window.prksWatchPassageSources?.(() => listener(true))
   return () => {
