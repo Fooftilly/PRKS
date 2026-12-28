@@ -128,7 +128,7 @@ export function registerReadingPlaces(target: Window): () => void {
     }
     if (account() !== key) return
     const now = read(assetId)
-    if (!now || now.at !== held.at) return
+    if (!now || now.at !== held.at || now.page !== held.page) return
     // The answer can be a newer page of another device: the next opening starts there, also offline.
     write(assetId, { ...now, ...(answer ? { page: answer.page, seen: answer.read_at } : {}), unsent: false })
   }

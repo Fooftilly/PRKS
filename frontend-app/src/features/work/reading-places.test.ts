@@ -208,12 +208,12 @@ describe('without a connection', () => {
     expect(stored()).toMatchObject({ page: 9, unsent: false })
   })
 
-  it('keeps a page that was read while the last one was on its way', async () => {
+  it.each([0, 1000])('keeps a page that was read %i ms later, while the last one was on its way', async (later) => {
     let reply = (_response: Response): void => {}
     answer = () => new Promise((resolve) => { reply = resolve })
     save(7)
     await settled()
-    vi.setSystemTime(NOW + 1000)
+    vi.setSystemTime(NOW + later)
     const first = reply
     offline()
     save(8)
