@@ -2118,11 +2118,10 @@ function createPdfLastPageController(work, runtime) {
         const session = runtime && runtime.pageSession;
         if (!changed || !remembers() || !session || session.workId !== workId) return;
         changed = false;
-        window.prksReadingPlaces.save(assetId, {
-            page: Math.floor(session.pageNumber),
-            zoom: session.zoom,
-            spread: session.spread,
-        });
+        const page = Math.floor(session.pageNumber);
+        const turned = page !== savedPage;
+        savedPage = page;
+        window.prksReadingPlaces.save(assetId, { page, zoom: session.zoom, spread: session.spread }, turned);
     }
 
     function persistDebounced() {
@@ -2140,6 +2139,7 @@ function createPdfLastPageController(work, runtime) {
 
     const place = remembers() ? window.prksReadingPlaces.open(assetId, work.reading_place) : null;
     const initialPage = place ? place.page : 1;
+    let savedPage = initialPage;
     if (initialPage <= 1) persistOk = true;
     if (runtime) {
         runtime.pageSession = {

@@ -6,6 +6,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from backend.domain.works import reading_places
+from backend.domain.identity.library_scope import library_query
+from tests.pg.facade_context import provision_actor
 from tests.pg.server_api_fixtures import ServerApiTestCase
 
 _DAY_MS = 24 * 60 * 60 * 1000
@@ -51,6 +53,14 @@ class ReadingPlaceTests(ServerApiTestCase):
         self.refused(self.send("PATCH", f"/api/works/{self.work}", {"title": "Changed"}), 403)
         self.cookies = owner
         self.assertEqual(self.place(), mine)
+
+    def test_another_library_neither_reads_nor_moves_a_place(self) -> None:
+        kept = self.ok(self.put(12))
+        foreign = provision_actor(self.db).context
+        self.assertIsNone(library_query(self.db, foreign, lambda scope: reading_places.place_of(scope, self.asset)))
+        with self.assertRaises(reading_places.NoSuchPdf):
+            reading_places.save(self.db, foreign, self.asset, 3, 0)
+        self.assertEqual(self.place(), kept)
 
     def test_what_is_no_page_of_a_pdf_is_refused(self) -> None:
         for page, age_ms in ((0, 0), (-1, 0), (1.5, 0), ("3", 0), (True, 0), (None, 0), (reading_places.PAGE_MAX + 1, 0),

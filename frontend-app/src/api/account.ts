@@ -226,6 +226,8 @@ export interface BrowserScopeSignOut {
   signOut?: (options?: { removeData?: boolean }) => Promise<unknown>
   authMode?: () => string | null
   trustedDevice?: () => Promise<boolean | null>
+  /** The Library epoch that this page bound with. */
+  pageEpoch?: () => string | null
   resolve?: () => Promise<unknown>
   /** The account whose data this page shows; null without one. */
   current?: () => unknown

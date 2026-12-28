@@ -435,6 +435,27 @@ async function aPdfOpensOnTheLastPage() {
     assert.equal(world.viewer.options.initialPage, 7);
 }
 
+async function onlyATurnedPageIsAReading() {
+    const saves = [];
+    global.prksReadingPlaces = {
+        open: () => ({ page: 7 }),
+        save: (_asset, view, turned) => saves.push([view.page, view.zoom, turned]),
+    };
+    global.prksGetPdfRememberLastPageEnabled = () => true;
+    const world = await open();
+    const { onPageChange, onZoomChange } = world.viewer.options;
+    onPageChange({ pageNumber: 7, pageCount: 20 });
+    onZoomChange(2);
+    await wait(950);
+    onPageChange({ pageNumber: 9, pageCount: 20 });
+    await wait(950);
+    onZoomChange(3);
+    await wait(950);
+    delete global.prksReadingPlaces;
+    delete global.prksGetPdfRememberLastPageEnabled;
+    assert.deepEqual(saves, [[7, 2, false], [9, 2, true], [9, 3, false]]);
+}
+
 async function anUnreadableReplacementIsReadOnlyToo() {
     const post = held(() => ok({ file_path: NEW_FILE }));
     const world = await open({ server: { revision: 2 }, on: { pdf: post.wait } });
@@ -523,6 +544,7 @@ void run('Work PDF panels', [
     anUnreadableFileIsReadOnlyAndSaysSo,
     aFileThatTurnsOutUnreadableLocksThePage,
     aPdfOpensOnTheLastPage,
+    onlyATurnedPageIsAReading,
     anUnreadableReplacementIsReadOnlyToo,
     keepingTheServersCopyShowsItAndKeepsOtherChanges,
     applyingTheReadersCopySendsItAgain,

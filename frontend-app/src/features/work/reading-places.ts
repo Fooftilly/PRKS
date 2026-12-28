@@ -3,7 +3,8 @@
  * another browser opens the file there. This browser keeps a copy with the
  * zoom and the layout, which belong to its screen, and the pages that the
  * server did not get yet: they go out when the connection returns or when PRKS
- * opens again. The newest page wins.
+ * opens again. The newest page wins, and the server decides which one that is:
+ * its clock and the clock of this device can differ.
  */
 import { PrksApiError } from '../../api/http'
 import { saveReadingPlace } from '../../api/reading-place'
@@ -23,12 +24,15 @@ interface Held extends ReadingView {
   unsent: boolean
   /** The `read_at` of the newest place of the server that this copy knows. */
   seen: string
+  /** The Library epoch of the page: a restored Library takes no place from before. */
+  epoch: string
 }
 
 export interface ReadingPlaces {
   /** Where to open the file: the newer of this browser's copy and `server`, which came with the file's record. */
   open(assetId: string, server: ReadingPlace | null | undefined): ReadingView | null
-  save(assetId: string, view: ReadingView): void
+  /** `turned` is false when only the zoom or the layout changed: another tab can hold a newer page. */
+  save(assetId: string, view: ReadingView, turned: boolean): void
 }
 
 const isZoom = (value: unknown): value is ReadingView['zoom'] =>
@@ -51,6 +55,7 @@ function readHeld(raw: string | null): Held | null {
     at: Number(value.at) || 0,
     unsent: value.unsent === true,
     seen: typeof value.seen === 'string' ? value.seen : '',
+    epoch: typeof value.epoch === 'string' ? value.epoch : '',
   }
 }
 
@@ -67,12 +72,14 @@ export function registerReadingPlaces(target: Window): () => void {
 
   /** Another tab can remove the account's data before this page hears that the session ended. */
   const removed = (key: string) => target.prksScopeRemovalGeneration?.(key) !== started.get(key)
+  const epoch = () => target.prksBrowserScope?.pageEpoch?.() ?? ''
   const nameOf = (key: string, assetId: string) => `${STORE_PREFIX}${key}:${assetId}`
 
   function read(assetId: string): Held | null {
     const key = account()
     try {
-      return key ? readHeld(target.localStorage.getItem(nameOf(key, assetId))) : null
+      const held = key ? readHeld(target.localStorage.getItem(nameOf(key, assetId))) : null
+      return held?.epoch === epoch() ? held : null
     } catch {
       return null
     }
@@ -123,21 +130,20 @@ export function registerReadingPlaces(target: Window): () => void {
   target.prksReadingPlaces = {
     open(assetId, server) {
       const held = read(assetId)
-      const newer = server && (!held || (held.unsent ? Date.parse(server.read_at) > held.at : server.read_at > held.seen))
+      const newer = server && (!held || (!held.unsent && server.read_at > held.seen))
       if (!newer) return held
-      const taken = { ...held, page: server.page, at: Date.parse(server.read_at), unsent: false, seen: server.read_at }
+      const taken = { ...held, page: server.page, at: Date.parse(server.read_at), unsent: false, seen: server.read_at, epoch: epoch() }
       write(assetId, taken)
       return taken
     },
-    save(assetId, view) {
+    save(assetId, view, turned) {
       if (!isPage(view.page)) return
       const before = read(assetId)
-      // Opening a file reports its page and zoom too: that is no reading, and must not beat another device.
-      if (view.page === (before?.page ?? 1)) {
-        write(assetId, { at: 0, unsent: false, seen: '', ...before, ...view })
+      if (!turned) {
+        write(assetId, { at: 0, unsent: false, seen: '', epoch: epoch(), ...before, ...view, page: before?.page ?? view.page })
         return
       }
-      const held: Held = { ...view, at: Date.now(), unsent: true, seen: before?.seen ?? '' }
+      const held: Held = { ...view, at: Date.now(), unsent: true, seen: before?.seen ?? '', epoch: epoch() }
       write(assetId, held)
       void send(assetId, held)
     },

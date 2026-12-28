@@ -97,7 +97,7 @@ class PdfViewerNavigationTests(unittest.TestCase):
     def _stopped_at(self, page, work_id, number):
         page.evaluate("""async ([id, page]) => {
             const work = await (await fetch('/api/works/' + id)).json();
-            prksReadingPlaces.save(work.primary_asset_id, { page });
+            prksReadingPlaces.save(work.primary_asset_id, { page }, true);
         }""", [work_id, number])
 
     def _current_page(self, viewer):

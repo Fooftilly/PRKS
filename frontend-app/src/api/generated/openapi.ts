@@ -477,7 +477,7 @@ export interface paths {
         get?: never;
         /**
          * Keep the page where the signed-in user stopped in a PDF
-         * @description Every member of the Library may keep a place, also a reader. Nobody else reads it.
+         * @description Every member of the Library may keep a place, also a reader. No route shows it to another member; a backup of the Library holds it. ``age_ms`` counts from the moment of the request, so a client that sends a place again names the age it has then.
          */
         put: operations["saveReadingPlace"];
         post?: never;

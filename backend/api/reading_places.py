@@ -32,5 +32,7 @@ ROUTES = (
          400: error("A page or an age that is no whole number, or out of range."),
          404: error("The Library has no such PDF.")},
         request=body(ReadingPlaceSaveRequest),
-        description="Every member of the Library may keep a place, also a reader. Nobody else reads it.")),
+        description="Every member of the Library may keep a place, also a reader. No route shows it to "
+                    "another member; a backup of the Library holds it. ``age_ms`` counts from the moment of "
+                    "the request, so a client that sends a place again names the age it has then.")),
 )
