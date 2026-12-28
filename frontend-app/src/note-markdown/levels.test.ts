@@ -123,6 +123,23 @@ describe('the level of a list item or a quote', () => {
     expect(moved('- a\n  > b\ngoes on', 1, 1, 2)).toBe('- a\n  > > b\n  > goes on')
   })
 
+  it('finds a quote in items in items, also when they stand in a quote', () => {
+    expect(moved('- a\n  - b\n    > c\n    > d', 1, 2, 3)).toBe('- a\n  - b\n    > > c\n    > > d')
+    expect(moved('- a\n  - b\n    > c', -1, 2)).toBe('- a\n  - b\n    c')
+    expect(moved('- a\n\t- b\n\t  > c', 1, 2)).toBe('- a\n\t- b\n\t  > > c')
+    expect(moved('> - a\n>   - b\n>     > c', 1, 2)).toBe('> - a\n>   - b\n>     > > c')
+    expect(moved('> - a\n>   > b', -1, 1)).toBe('> - a\n>   b')
+    expect(moved('- a\n\n      > code', 1, 2)).toBeNull()
+    expect(moved('    > code', 1, 0)).toBeNull()
+  })
+
+  it('counts a tab after the mark of a quote from the place where it stands', () => {
+    expect(moved('>\t-\ta\n>\t- b', 1, 1)).toBe('>\t-\ta\n>       - b')
+    expect(moved('>\t- a\n>\t- b', 1, 1)).toBe('>\t- a\n>     - b')
+    expect(moved('>\t- a\n>     - b', -1, 1)).toBe('>\t- a\n>   - b')
+    expect(moved('>- a\n>- b', 1, 1)).toBe('>- a\n>   - b')
+  })
+
   it('finds a code sample in a quote in an item, and in an item in a quote', () => {
     const note = '- > ~~~\n  > - first\n  > - second\n  > ~~~\n- a\n- b'
     expect(moved(note, 1, 2)).toBeNull()
