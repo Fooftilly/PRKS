@@ -427,11 +427,10 @@ async function aFileThatTurnsOutUnreadableLocksThePage() {
 }
 
 async function aPdfOpensOnTheLastPage() {
-    const { getItem } = global.localStorage;
-    global.localStorage.getItem = () => JSON.stringify({ p: 7 });
+    global.prksReadingPlaces = { open: () => ({ page: 7 }), save() {} };
     global.prksGetPdfRememberLastPageEnabled = () => true;
     const world = await open();
-    global.localStorage.getItem = getItem;
+    delete global.prksReadingPlaces;
     delete global.prksGetPdfRememberLastPageEnabled;
     assert.equal(world.viewer.options.initialPage, 7);
 }
