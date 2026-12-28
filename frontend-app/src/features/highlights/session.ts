@@ -54,15 +54,20 @@ function noteOf(owner: HighlightsPane): string {
   return typeof work?.text_content === 'string' ? work.text_content : ''
 }
 
+/** The open field, when the panel shows the list for it and not for the note of another pane. */
+function shownField(): HighlightsField | null {
+  return field.value && String(pane?.tabId) === field.value.tabId ? field.value : null
+}
+
 /* A drawer closes over the text that it covers. Beside the page the list stays. */
 function closeDrawer(): void {
   const covers = document.body.classList.contains('prks-right-panel-open')
   window.prksToggleRightPanelOverlay?.(false)
-  if (covers) hideHighlightsFor(field.value)
+  if (covers) hideHighlightsFor(shownField())
 }
 
 function insert(markup: string): string {
-  const into = field.value
+  const into = shownField()
   if (into) {
     const at = insertIntoField(into.element, markup, into.placed(), !into.plain)
     if (at === 'full') return t('highlights.panel.tooLong')
@@ -88,9 +93,10 @@ function open(row: Highlight, event: MouseEvent): void {
 }
 
 function close(): void {
-  const opener = field.value?.opener()
+  const ended = shownField()
+  const opener = ended?.opener()
   const at = document.activeElement
-  hideHighlightsFor(field.value)
+  hideHighlightsFor(ended)
   // A quote that was just inserted has put the cursor into the field.
   if (!at || at === document.body || at.closest('#right-panel')) opener?.focus({ preventScroll: true })
 }
@@ -119,8 +125,9 @@ export function syncHighlightsPanel(owner: HighlightsPane | null, visible: boole
   const host = document.getElementById(HOST_ID)
   if (!host) return
   const work = owner?.getEntity?.('work') as { id?: unknown; folder_id?: unknown } | null | undefined
-  const mine = field.value && String(owner?.tabId) === field.value.tabId ? field.value : null
-  pane = mine || work?.id ? owner : null
+  pane = owner
+  const mine = shownField()
+  if (!mine && !work?.id) pane = null
   view.visible = visible && !!pane
   if (!pane) return
   if (mine) {

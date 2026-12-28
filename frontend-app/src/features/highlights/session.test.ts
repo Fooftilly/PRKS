@@ -1,12 +1,13 @@
 import { flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { ref } from 'vue'
 
 vi.mock('../projects/records', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../projects/records')>()),
   readProjectReferences: async () => [],
   effectiveProjectReferences: () => [],
 }))
-import { resetHighlightsPanelForTests, syncHighlightsPanel } from './session'
+import { resetHighlightsPanelForTests, showHighlightsFor, syncHighlightsPanel } from './session'
 
 const list = {
   total: 1,
@@ -49,6 +50,24 @@ it('puts the quote into the note of the pane and tells when it went to the end',
   window.prksInsertNoteParagraphs = () => 'end'
   insert().click()
   expect(atEnd).toHaveBeenCalledOnce()
+})
+
+it('writes into the note of the focused pane while a field of another pane is open', async () => {
+  const element = document.body.appendChild(document.createElement('textarea'))
+  showHighlightsFor({
+    tabId: 'side', element, opener: () => null, record: { type: 'argument', id: 'A-1' }, name: 'Main text', plain: false,
+    text: ref(''), placed: () => false, inserted: vi.fn(),
+  })
+  window.prksInsertNoteParagraphs = vi.fn(() => 'caret' as const)
+  syncHighlightsPanel(pane, true)
+  await flushPromises()
+  insert().click()
+  expect(window.prksInsertNoteParagraphs).toHaveBeenCalledOnce()
+  expect(element.value).toBe('')
+  syncHighlightsPanel({ tabId: 'side' }, true)
+  await flushPromises()
+  insert().click()
+  expect(element.value).toContain('> Marked')
 })
 
 it('follows the text of the note of its own pane', async () => {
