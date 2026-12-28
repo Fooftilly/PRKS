@@ -149,6 +149,16 @@ class HighlightMeaningTests(unittest.TestCase):
         self._wait_marks(page, [[EVIDENCE, None]])
         self._wait_server(page, [[EVIDENCE, None]])
         self._saved(page)
+        # A choice after an undo starts from what the highlight shows.
+        page.evaluate("() => %s.undo()" % app._FOCUSED_VIEWER)
+        self._wait_marks(page, [[EVIDENCE, "evidence"]])
+        self._wait_server(page, [[EVIDENCE, "evidence"]])
+        self._saved(page)
+        popup.get_by_text("No meaning", exact=True).click()
+        self._wait_marks(page, [[EVIDENCE, None]])
+        self._wait_server(page, [[EVIDENCE, None]])
+        self._saved(page)
+        self.assertEqual([a["subject"] for a in app._managed_pdf_annotations(page, self.work_id)], [""])
         app._close_annotation_popup(page)
 
         # Highlight without a choice takes the color used last.
