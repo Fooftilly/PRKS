@@ -55,7 +55,7 @@ describe('registerPagePrint', () => {
     expect(printing()).toBe('page')
     const printed = root.querySelector('.work-print')
     expect(printed?.querySelector('h1')?.textContent).toBe(WORK.title)
-    expect(printed?.querySelector('p')?.textContent).toMatch(/200–219 · Research Notes$/)
+    expect(printed?.querySelector('p')?.textContent).toMatch(/200–219 · File notes$/)
     expect(printed?.querySelector('.research-md')?.innerHTML).toBe('<p>All of it</p>')
     window.dispatchEvent(new Event('afterprint'))
     expect(root.querySelector('.work-print')).toBeNull()
@@ -87,7 +87,7 @@ describe('registerPagePrint', () => {
     root.innerHTML = '<div class="work-detail"></div>'
     notes = ''
     window.dispatchEvent(new Event('beforeprint'))
-    expect(root.querySelector('.work-print')?.textContent).not.toContain('Research Notes')
+    expect(root.querySelector('.work-print')?.textContent).not.toContain('File notes')
   })
 
   it.each(['dark', undefined])('prints every other page as its own content, light in the theme %s', (theme) => {

@@ -28,7 +28,7 @@ describe('Work merge model', () => {
     const decisions = mergeDecisions(preview)
     expect(decisions.map((d) => d.name)).toEqual(['folder', 'note:research'])
     expect(decisions[0]?.options.map((o) => [o.value, o.detail])).toEqual([['target', 'Thesis'], ['source', 'Inbox']])
-    expect(decisions[1]?.label).toBe('Research Notes')
+    expect(decisions[1]?.label).toBe('File notes')
     expect(decisions[1]?.options.map((o) => o.value)).toEqual(['target', 'source', 'both'])
   })
 

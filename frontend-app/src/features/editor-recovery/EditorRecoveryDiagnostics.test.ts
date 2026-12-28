@@ -108,7 +108,7 @@ describe('EditorRecoveryDiagnostics', () => {
     expect(api.inventory).toHaveBeenCalledTimes(1)
     const rows = wrapper.findAll('[data-prks-role="editor-recovery-diag-row"]')
     expect(rows.map((r) => r.attributes('data-source'))).toEqual(['record', 'record', 'emergency', 'unreadable-record', 'unreadable-emergency', 'unreadable-emergency'])
-    expect(rows[0]!.text()).toContain('Research Notes')
+    expect(rows[0]!.text()).toContain('File notes')
     expect(rows[0]!.find('a').attributes('href')).toBe('#/works/w1')
     expect(rows[0]!.text()).toContain('A browser tab that was closed')
     expect(rows[1]!.find('a').attributes('href')).toBe('#/folders/f1')

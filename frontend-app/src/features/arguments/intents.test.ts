@@ -234,7 +234,7 @@ describe('Argument intents', () => {
     expect(window.prksAlertDialog).toHaveBeenLastCalledWith({
       title: 'Cannot delete',
       message: '2 Arguments or Stances respond to “Base”. Remove it from “Responds to” in each one first. ' +
-        '1 research note mentions “Base”. Remove that mention first. This page lists them.',
+        '1 note mentions “Base”. Remove that mention first. This page lists them.',
     })
     expect(window.prksNavigate).toHaveBeenLastCalledWith('#/arguments/A1', { replace: true, tabId: 'tab-main' })
     vi.mocked(window.prksNavigate).mockClear()

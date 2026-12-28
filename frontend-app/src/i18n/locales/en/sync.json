@@ -10,7 +10,7 @@
   },
   "field": {
     "videoSource": "Video source",
-    "researchNotes": "Research notes",
+    "researchNotes": "File notes",
     "noteTitle": "Title of a note",
     "noteText": "Text of a note",
     "reminders": "Reminders"
@@ -130,7 +130,7 @@
     "targetNotFound": "A target Argument no longer exists on the server.",
     "invalidVerdict": "A selected verdict is not available on the server.",
     "argumentCycle": "Those targets would create a response cycle.",
-    "argumentInUse": "It is still referenced in research notes, so it cannot be deleted.",
+    "argumentInUse": "It is still referenced in notes, so it cannot be deleted.",
     "argumentTargeted": "Another Argument still targets it, so it cannot be deleted.",
     "argumentSourceVersionRequired": "A source Work has several versions, so the source must name one.",
     "argumentSourceVersionNotFound": "The version that a source names no longer exists on the server.",
@@ -139,7 +139,7 @@
     "ambiguousConcept": "More than one concept matches that name.",
     "aliasConflict": "That search key already belongs to another concept.",
     "conceptCycle": "That would put the concept inside one of its own subconcepts.",
-    "conceptInUse": "It is still referenced in research notes, so it cannot be deleted.",
+    "conceptInUse": "It is still referenced in notes, so it cannot be deleted.",
     "entityNotFound": "It no longer exists on the server.",
     "invalidEnvelope": "The server does not accept one of its values. A name or text may be too long.",
     "roleNotPresent": "That person no longer has this role on the file.",
@@ -172,7 +172,7 @@
     "workPlaylistChanged": "The playlist of this file was changed somewhere else.",
     "sourcesChanged": "Its ordered source list changed somewhere else; server revision is {{revision}}.",
     "targetsChanged": "Its ordered Position-and-Argument target list changed somewhere else; server revision is {{revision}}.",
-    "researchNotesChanged": "Research notes changed somewhere else; server revision is {{revision}} ({{bytes}} bytes).",
+    "researchNotesChanged": "File notes changed somewhere else; server revision is {{revision}} ({{bytes}} bytes).",
     "noteTextChanged": "The note changed somewhere else; server revision is {{revision}} ({{bytes}} bytes).",
     "remindersChanged": "Reminders changed somewhere else; server revision is {{revision}} ({{bytes}} bytes).",
     "relationshipPresent": "The server already has this relationship.",
@@ -294,7 +294,7 @@
     "busy": "This field is syncing or needs resolution.",
     "protocol": "{{field}} could not synchronize ({{code}}).",
     "tooLong": "{{field}} is too long to save ({{size}} KB of {{limit}} KB allowed).",
-    "tooLongAbstract": "Shorten it, or keep long material in Research Notes."
+    "tooLongAbstract": "Shorten it, or keep long material in the file notes."
   },
   "sourceEditor": {
     "unavailable": "Video source not available offline for this file yet. Connect once and open Edit metadata to prepare it.",

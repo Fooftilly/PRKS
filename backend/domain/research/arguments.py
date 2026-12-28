@@ -89,7 +89,7 @@ _VERSION_REQUIRED = ("argument_source_version_required",
                      "Choose which Version of the Work this citation cites.", 409)
 _VERSION_NOT_FOUND = ("argument_source_version_not_found", "Source Version not found.", 404)
 _VERSION_MISMATCH = ("argument_source_version_mismatch", "That Version belongs to another Work.", 409)
-_IN_USE = ("argument_in_use", "This Argument is still referenced in research notes.", 409)
+_IN_USE = ("argument_in_use", "This Argument is still referenced in notes.", 409)
 _TARGETED = ("argument_targeted", "Another Argument or Stance still responds to this record.", 409)
 _CYCLE = ("argument_cycle", "That target would create an Argument response cycle.", 409)
 

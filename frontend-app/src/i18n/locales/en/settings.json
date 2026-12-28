@@ -207,7 +207,7 @@
     "storedHere": "Stored on this device.",
     "forceMobile": "Force mobile layout",
     "forceMobileHint": "Use drawers for navigation and details, even on wide screens.",
-    "notesBeside": "Research notes beside PDF when narrow",
+    "notesBeside": "File notes beside PDF when narrow",
     "notesBesideHint": "In narrow stacked views, switch from the default drawer to side-by-side notes (also applies with {{setting}}). Split-view tiles, and views too narrow for both, always use a drawer.",
     "rememberPage": "Remember PDF page and zoom per file",
     "rememberPageHint": "Reopen each PDF where you left off."
@@ -384,7 +384,7 @@
     },
     "recovery": {
       "heading": "Editor recovery drafts",
-      "hint": "Unsaved Research Notes and Reminders text this browser kept in case a tab closed or crashed. These are recovery copies, not changes waiting to sync, and nothing here changes the server. Clearing the offline cache keeps them; clearing this browser's site data removes them."
+      "hint": "Unsaved text of file notes, Notes and Reminders that this browser kept in case a tab closed or crashed. These are recovery copies, not changes waiting to sync, and nothing here changes the server. Clearing the offline cache keeps them; clearing this browser's site data removes them."
     },
     "about": {
       "heading": "About PRKS",

@@ -796,7 +796,7 @@ class AnswerTests(AnswerAssertions, ResearchTestCase):
         work = works_fixtures.add_work(self.db, self.ctx, self.storage, "W")
         self.research_note(work, f"[[argument:{a}]]")
         self.assertEqual(self.refusal(partial(argument_commands.delete, self.db, self.ctx), a), (
-            "argument_in_use", "This Argument is still referenced in research notes.", 409))
+            "argument_in_use", "This Argument is still referenced in notes.", 409))
         self.research_note(work, f"`[[argument:{a}]]`")  # code, not a reference
         self.assertIsNone(argument_commands.delete(self.db, self.ctx, a))
         for argument_id in (a, " "):

@@ -54,7 +54,7 @@
     "responses": "Responses",
     "noResponses": "No responses.",
     "mentions": "Mentioned in notes",
-    "noMentions": "Not mentioned in research notes.",
+    "noMentions": "Not mentioned in notes.",
     "pagesShort": "pp. {{pages}}"
   },
   "work": {
@@ -82,11 +82,11 @@
       "argument": "Delete Argument",
       "stance": "Delete Stance"
     },
-    "deleteMessage": "No other Argument or Stance responds to it, and no research note mentions it.",
+    "deleteMessage": "No other Argument or Stance responds to it, and no note mentions it.",
     "hasResponses_one": "{{count}} Argument or Stance responds to “{{name}}”. Remove it from “Responds to” there first.",
     "hasResponses_other": "{{count}} Arguments or Stances respond to “{{name}}”. Remove it from “Responds to” in each one first.",
-    "hasMentions_one": "{{count}} research note mentions “{{name}}”. Remove that mention first.",
-    "hasMentions_other": "{{count}} research notes mention “{{name}}”. Remove those mentions first.",
+    "hasMentions_one": "{{count}} note mentions “{{name}}”. Remove that mention first.",
+    "hasMentions_other": "{{count}} notes mention “{{name}}”. Remove those mentions first.",
     "blockersListed": "This page lists them.",
     "couldNotCreate": {
       "argument": "Could not create Argument",

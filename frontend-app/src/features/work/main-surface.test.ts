@@ -298,7 +298,7 @@ describe('work main surface', () => {
     const editorStatus = () => ctx.root.querySelector('[data-prks-role="editor-status"]')
     expect(presentWorkResearchNotes(ctx, { id: 'work-a' })).toBe(true)
     expect(await readyWorkResearchNotes(ctx, 'Kept buffer', () => {})).toBe(true)
-    expect(ctx.root.querySelector(`label[for="${notesEditorId}"]`)?.textContent).toBe('Research Notes')
+    expect(ctx.root.querySelector(`label[for="${notesEditorId}"]`)?.textContent).toBe('File notes')
     const field = ctx.root.querySelector('[data-prks-role="research-notes-editor"]') as HTMLTextAreaElement
     expect(editorStatus()?.getAttribute('role')).toBe('status')
     expect(field.value).toBe('Kept buffer')

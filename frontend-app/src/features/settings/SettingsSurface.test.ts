@@ -379,7 +379,7 @@ describe('Settings surface', () => {
     const toggle = document.getElementById('prks-setting-pdf-remember-page')!
     const before = toggle.getAttribute('aria-checked')
     const input = wrapper.get('.prks-settings-search input')
-    await input.setValue('  FILE    reading  ')
+    await input.setValue('  ZOOM    reading  ')
     const results = wrapper.findAll('.prks-settings-results button')
     expect(results).toHaveLength(1)
     expect(results[0].get('.prks-settings-result__section').text()).toBe('Reading & layout')
@@ -697,7 +697,7 @@ describe('Settings surface', () => {
     expect(control.attributes('aria-checked')).toBe('false')
     const label = control.get('#' + control.attributes('aria-labelledby'))
     const hint = control.get('#' + control.attributes('aria-describedby'))
-    expect(label.text()).toContain('Research notes')
+    expect(label.text()).toContain('File notes')
     expect(hint.text()).toContain('Split-view tiles')
     await label.trigger('click')
     expect(control.attributes('aria-checked')).toBe('true')

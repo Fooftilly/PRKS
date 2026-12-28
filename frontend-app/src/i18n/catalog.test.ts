@@ -24,6 +24,10 @@ describe('message catalogs', () => {
     expect(catalog.checkRepository()).toEqual([])
   })
 
+  it('call the notes of a file File notes', () => {
+    expect(JSON.stringify(bundledCatalogs()[SOURCE_LOCALE])).not.toMatch(/research notes?/i)
+  })
+
   it('ship a directory for every offered locale', () => {
     const shipped = Object.keys(bundledCatalogs()).sort()
     expect(shipped).toContain(SOURCE_LOCALE)

@@ -29,7 +29,7 @@ Right-click a tab, or press Shift+F10 while it is focused, for tab actions. From
 
 If the strip is too narrow for every tab, an overflow button at the end lists the open tabs. Choose a tab to switch to it. Parked rows also offer split view and close.
 
-A small marker on a tab means research notes or PDF annotations are drafting, saving, or that a save failed. Failures stay visible even if you keep editing.
+A small marker on a tab means file notes or PDF annotations are drafting, saving, or that a save failed. Failures stay visible even if you keep editing.
 
 ## Split view
 
