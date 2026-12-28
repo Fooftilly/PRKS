@@ -59,6 +59,22 @@ describe('the level of a list item or a quote', () => {
     expect(moved('- a\n  - b\n- c\n  - d', 1, 1, 2)).toBe('- a\n  - b\n  - c\n    - d')
   })
 
+  it('takes along a paragraph that goes on without an indent, and what follows it', () => {
+    expect(moved('- a\n- b\ncontinued\n  - c', 1, 1)).toBe('- a\n  - b\n  continued\n    - c')
+    expect(moved('- a\ncontinued\n- b', 1, 2)).toBe('- a\ncontinued\n  - b')
+    expect(moved('- a\n- b\n# Heading', 1, 1)).toBe('- a\n  - b\n# Heading')
+  })
+
+  it('leaves the line where a selection only ends', () => {
+    const note = noteText('- a\n- b\n- c', 1, 2, 0)
+    moveNoteLevel(note, 1)
+    expect(note.text()).toBe('- a\n  - b\n- c')
+  })
+
+  it('writes a tab after the mark as spaces', () => {
+    expect(moved('- a\n  -\tb\n    - c', -1, 1)).toBe('- a\n- b\n  - c')
+  })
+
   it('counts a tab as the columns that it fills', () => {
     expect(moved('- a\n\t- b\n        - c', -1, 1)).toBe('- a\n- b\n    - c')
     expect(moved('- a\n- b\n\t- c', 1, 1)).toBe('- a\n  - b\n      - c')

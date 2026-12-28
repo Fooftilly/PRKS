@@ -12,6 +12,7 @@ describe('text from right to left', () => {
     expect(mainDirection('')).toBe('ltr')
     expect(mainDirection('1377 – 1406')).toBe('ltr')
     expect(mainDirection('مقدمة ابن خلدون (ed.)')).toBe('rtl')
+    expect(mainDirection('Page ٢٠٢٥')).toBe('ltr')
     expect(mainDirection('A long English note that names مقدمة once')).toBe('ltr')
   })
 })

@@ -1,5 +1,6 @@
 """Tasks, footnotes, formulas and marked words in the preview of Research Notes (#2380, #2381)."""
 import os
+import sys
 import unittest
 from pathlib import Path
 
@@ -11,6 +12,8 @@ from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_f
 from tests.e2e.library_store import library_for
 from tests.narrowing import require
 
+MAC = sys.platform == "darwin"
+LEVEL_KEYS = "Control+Meta+" if MAC else "Alt+Shift+"
 REPO = Path(__file__).resolve().parents[2]
 TASKS = "- [x] Read chapter 2\n- [ ] Check page 214\n    - [ ] Ask the library\n\nEnd"
 FORMS = (
@@ -136,16 +139,16 @@ class NoteMarkdownTests(unittest.TestCase):
         self.assertTrue(deeper.is_disabled() and back.is_disabled())
         page.evaluate(put, [1, 9])
         self.assertTrue(deeper.is_enabled() and back.is_disabled())
-        self.assertIn("Alt+Shift+→", deeper.get_attribute("title"))
+        self.assertIn("⌃⌘→" if MAC else "Alt+Shift+→", deeper.get_attribute("title"))
 
         deeper.evaluate("el => el.click()")
         nested = "1. First\n   1. Second\n\nText"
         self.assertEqual(page.evaluate(VALUE), nested)
         self.assertTrue(page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.hasFocus()"))
-        page.keyboard.press("Alt+Shift+ArrowLeft")
+        page.keyboard.press(LEVEL_KEYS + "ArrowLeft")
         self.assertEqual(page.evaluate(VALUE), "1. First\n2. Second\n\nText")
-        page.keyboard.press("Alt+Shift+ArrowRight")
-        page.keyboard.press("Alt+Shift+ArrowRight")
+        page.keyboard.press(LEVEL_KEYS + "ArrowRight")
+        page.keyboard.press(LEVEL_KEYS + "ArrowRight")
         self.assertEqual(page.evaluate(VALUE), nested)
         self.assertEqual(self.preview(page).locator("ol ol li").inner_text(), "Second")
 

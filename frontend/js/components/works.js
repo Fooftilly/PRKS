@@ -532,6 +532,7 @@ function prksResearchNotesApplyInPlace(notes, text) {
     }
     const now = handle ? cm.getLineNumber(handle) : null;
     cm.scrollTo(null, now === null ? top : cm.heightAtLine(now, 'local') + below);
+    prksNotesFollowDirection(cm, next);
     prksRefreshResearchNotesPreview(cm.getWrapperElement(), notes);
 }
 
@@ -1165,10 +1166,14 @@ function prksRenderResearchNotes(ctx, work, markdown) {
 }
 
 /** What follows from the text of a note: the direction of the editor, and the formula program. */
+function prksNotesFollowDirection(cm, text) {
+    const direction = prksI18n.mainDirection(text);
+    if (cm.getOption('direction') !== direction) cm.setOption('direction', direction);
+}
+
 function prksNotesFollowText(ctx, work, editor) {
     const text = editor.value();
-    const direction = prksI18n.mainDirection(text);
-    if (editor.codemirror.getOption('direction') !== direction) editor.codemirror.setOption('direction', direction);
+    prksNotesFollowDirection(editor.codemirror, text);
     /* Paper cannot wait for the formula program, so a note with a formula asks for it before. */
     if (!window.katex && text.includes('$')) prksRenderResearchNotes(ctx, work, text);
 }

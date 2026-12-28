@@ -5,6 +5,7 @@ import base64
 import os
 import json
 import re
+import sys
 import time
 import unittest
 from contextlib import contextmanager, nullcontext
@@ -45,6 +46,7 @@ from tests.e2e.pdf_readiness import (
 from tests.narrowing import require
 from tests.ux_tour.fixtures import TAG_NAMES, seed_ux_tour_library
 
+LEVEL_KEYS = "Control+Meta+" if sys.platform == "darwin" else "Alt+Shift+"
 NOTES = """# E2E Research Note
 
 This note links [[concept:Culture Industry]] to the work.
@@ -418,7 +420,7 @@ class AppShellAndNavigationTests(_BrowserE2E):
             "combos => combos.map((combo) => [...combo.children].map((key) => key.textContent).join('-'))"
         )
         # A Mac shows symbols; CodeMirror has names.
-        listed = [keys.replace("⌘", "Cmd").replace("⌥", "Alt") for keys in listed]
+        listed = [keys.replace("⌘", "Cmd").replace("⌥", "Alt").replace("⌃", "Ctrl") for keys in listed]
         listed = [keys.replace("→", "Right").replace("←", "Left") for keys in listed]
         self.assertEqual(sorted(listed), sorted(bound))
 
@@ -4792,14 +4794,14 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page.keyboard.press("Tab")
         page.wait_for_function(focused)
         page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.setCursor({ line: 1, ch: 4 })")
-        page.keyboard.press("Alt+Shift+ArrowRight")
+        page.keyboard.press(LEVEL_KEYS + "ArrowRight")
         self.assertRegex(page.evaluate(value), r"^- first\n\s+- second$")
         preview = toolbar.locator("button.preview")
         preview.click()
         page.wait_for_selector(".editor-preview-active li li")
         preview.click()
         page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.focus()")
-        page.keyboard.press("Alt+Shift+ArrowLeft")
+        page.keyboard.press(LEVEL_KEYS + "ArrowLeft")
         self.assertEqual(page.evaluate(value), note)
 
     def test_headings_lists_quotes_and_tables_look_like_what_they_are(self):

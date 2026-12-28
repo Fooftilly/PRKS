@@ -38,10 +38,16 @@ export interface NoteSelection extends NoteLines {
   getCursor(end: 'from' | 'to'): { line: number; ch: number }
 }
 
+/** A selection that ends before the first letter of a line does not take that line. */
+export function selectedLines(editor: NoteSelection): { from: number; to: number } {
+  const from = editor.getCursor('from').line
+  const end = editor.getCursor('to')
+  return { from, to: end.ch === 0 && end.line > from ? end.line - 1 : end.line }
+}
+
 /** Makes the selected lines tasks, or plain list items again when all of them are tasks. */
 export function toggleTaskList(editor: NoteSelection): void {
-  const from = editor.getCursor('from').line
-  const to = editor.getCursor('to').line
+  const { from, to } = selectedLines(editor)
   const all = Array.from({ length: to - from + 1 }, (_, at) => from + at)
   const written = all.filter((line) => editor.getLine(line)?.trim())
   const lines = written.length ? written : [from]
