@@ -52,9 +52,6 @@ HTML_OPTION_USES: dict[str, tuple[str, ...]] = {
         "? '<div class=\"prks-research-picker__actions-start\">' + opts.extraHtml + '</div>'",
         "messageHtml: prksNotesHelpHtml(),",
     ),
-    "frontend-app/src/features/work/clipboard-markdown.ts": (
-        ("const { body } = new DOMParser().parseFromString(html, 'text/html')", INERT),
-    ),
     "frontend-app/src/modal/ModalHost.vue": (
         "messageHtml: string",
         "const messageHtml = computed(() => {",
@@ -268,6 +265,9 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
     ),
     "frontend-app/src/features/work/WorkMetadataEditor.vue": (
         ('v-html="statusIcon(label)"', ICON),
+    ),
+    "frontend-app/src/features/work/clipboard-markdown.ts": (
+        ("const { body } = new DOMParser().parseFromString(html, 'text/html')", INERT),
     ),
     "frontend-app/src/modal/ModalHost.vue": (
         ('v-html="messageHtml"', CONSTANT),
