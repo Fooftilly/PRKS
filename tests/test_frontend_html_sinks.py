@@ -254,7 +254,11 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
     ),
     # The preview is already sanitized. Find only counts its headings.
     "frontend-app/src/features/work/WorkNotesFind.vue": (
-        ("const count = props.editor.options?.previewRender?.(above).match(/<h[1-6][\\s>]/g)?.length ?? 0", SANITIZED),
+        (
+            """const count = props.editor.options?.previewRender?.(above).split('<ol class="note-footnotes"')[0]"""
+            ".match(/<h[1-6][\\s>]/g)?.length ?? 0",
+            SANITIZED,
+        ),
     ),
     "frontend-app/src/features/work/note-find.ts": (
         ("options?: { previewRender?(text: string): string }", SANITIZED),
