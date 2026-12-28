@@ -1394,6 +1394,23 @@ async function anAcknowledgedTitleIsWrittenOnlyOverTheRevisionBeforeIt() {
     }
 }
 
+async function aTitleReachesTheSourcesThatQuoteThePassage() {
+    const { cache, offline } = caches();
+    await cache.putEntity("work-passages", WORK, [stored(OLD, { title: "Before", revision: 1 })]);
+    await cache.putEntity("argument", "A-1", { id: "A-1" });
+    await later();
+    const op = readOrder.operation({ entity_id: OLD, payload: { fields: { title: "After" } }, ...context });
+    await offline.reconcilePassageFields(
+        { passage_id: OLD, code: "ACKNOWLEDGED", changed: true, server_revision: 2 }, op);
+    assert.equal(await cache.getEntity("argument", "A-1"), null, "a cached Argument holds the old title");
+
+    const waiting = [{ operation: "SET_PASSAGE_FIELDS", entity_type: "passage", entity_id: OLD, status: "pending",
+        sequence: 1, payload: { fields: { title: "Mine" } } }];
+    const sources = [{ work_id: WORK, passage_id: OLD, passage: { id: OLD, title: "Before" } }, { work_id: WORK }];
+    assert.deepEqual(globalThis.prksSourcesWithPendingPassageTitles(sources, waiting).map(row => row.passage?.title),
+        ["Mine", undefined]);
+}
+
 async function aDeletedPassageLeavesTheList() {
     const { cache, offline } = caches();
     await cache.putEntity("work-passages", WORK, [stored(OLD), stored(NEW, { corrects_passage_id: OLD }),
@@ -1469,7 +1486,8 @@ async function aWorkThatGoesTakesItsCachedPassages() {
         aWaitingDeletionAlsoHidesWhatNamedThePassage, aRefusalOfTheStoreIsNamedByACatalogKey, theMarksFollowAnAnswerOfThisTab, theMarksReadAFreshListOnlyForAnAnswerThatCanMoveThem, theMarksReadAgainWhenTheConnectionReturns, theMarksFollowTheDeletionOfAPassageThatAWorkMergeMoved, aDeletionAnsweredDuringTheFirstReadReadsAFreshList, aTitleSaveRefusedForAGonePassageReadsTheMarksAgain, aQueueChangeKeepsTheFreshReadOnItsWay, theListKeepsTheServerOrder, everyAnswerIsRecognized, aRefusedChangeSaysWhatAndWhy,
         aRecordedCaptureJoinsAListReadBeforeIt, aRecordedCorrectionIsNamedOnThePassageItCorrects,
         aListReadAfterTheCaptureIsNotGuessed,
-        anAcknowledgedTitleIsWrittenOnlyOverTheRevisionBeforeIt, aDeletedPassageLeavesTheList,
+        anAcknowledgedTitleIsWrittenOnlyOverTheRevisionBeforeIt,
+        aTitleReachesTheSourcesThatQuoteThePassage, aDeletedPassageLeavesTheList,
         anAnswerAfterAMergeReachesTheListOfTheWorkThatHoldsThePassageNow, aWorkThatGoesTakesItsCachedPassages,
     ];
     for (const run of cases) {

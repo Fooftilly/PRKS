@@ -98,13 +98,10 @@
             byId.set(corrected.id, Object.assign({}, corrected,
                 { corrected_by: corrected.corrected_by.concat([op.entity_id]) }));
         });
-        unsettled(operations, 'SET_PASSAGE_FIELDS').filter(awaitsServer)
-            .slice().sort((a, b) => (a.sequence || 0) - (b.sequence || 0))
-            .forEach(function (op) {
-                const row = byId.get(op.entity_id);
-                const title = op.payload && op.payload.fields && op.payload.fields.title;
-                if (row && typeof title === 'string') byId.set(row.id, Object.assign({}, row, { title: title }));
-            });
+        pendingTitles(operations).forEach(function (title, id) {
+            const row = byId.get(id);
+            if (row) byId.set(id, Object.assign({}, row, { title: title }));
+        });
         const gone = new Set(unsettled(operations, 'DELETE_PASSAGE').filter(awaitsServer).map(op => op.entity_id));
         if (!gone.size) return Array.from(byId.values()).filter(Boolean).sort(inServerOrder);
         /* The server clears what names a deleted Passage. */
@@ -115,6 +112,27 @@
             return Object.assign({}, row, { corrected_by: by.filter(id => !gone.has(id)) },
                 corrects ? { corrects_passage_id: null } : {});
         }).sort(inServerOrder);
+    }
+
+    /** Unsent titles by Passage id. */
+    function pendingTitles(operations) {
+        const titles = new Map();
+        unsettled(operations, 'SET_PASSAGE_FIELDS').filter(awaitsServer)
+            .slice().sort((a, b) => (a.sequence || 0) - (b.sequence || 0))
+            .forEach(function (op) {
+                const title = op.payload && op.payload.fields && op.payload.fields.title;
+                if (typeof title === 'string') titles.set(op.entity_id, title);
+            });
+        return titles;
+    }
+
+    /** Source rows whose quoted Passages have the titles that wait on this device. */
+    function sourcesWithPendingTitles(sources, operations) {
+        if (!Array.isArray(sources)) return sources;
+        const titles = pendingTitles(operations);
+        return !titles.size ? sources : sources.map(row => (row && row.passage && titles.has(row.passage_id)
+            ? Object.assign({}, row, { passage: Object.assign({}, row.passage, { title: titles.get(row.passage_id) }) })
+            : row));
     }
 
     function isPassageList(value) {
@@ -536,6 +554,7 @@
         prksPassageRowFromOp: rowFromOp,
         prksPassagesInServerOrder: inServerOrder,
         prksEffectiveWorkPassages: effectiveWorkPassages,
+        prksSourcesWithPendingPassageTitles: sourcesWithPendingTitles,
         prksIsPassageList: isPassageList,
         prksReadWorkPassages: readWorkPassages,
         prksReadAssetPages: readAssetPages,

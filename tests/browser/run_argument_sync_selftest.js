@@ -195,6 +195,15 @@ async function aSourceIsAddedAfterTheOnesThatShow() {
     const [kept] = (await rowsFor(store, "SET_ARGUMENT_SOURCES")).filter(row => row.entity_id === held);
     assert.deepEqual([kept.payload.sources, kept.base_revision], [[{ work_id: "W-7", pages: "2" }, quoted], 4],
         "the list last read with its revision takes the Passage after its page left this device");
+    const readsNow = globalThis.prksOfflinePeekEntity;
+    globalThis.prksOfflinePeekEntity = async (kind, id) => {
+        const read = await readsNow(kind, id);
+        if (read) read.lists.sources = { value: '[{"work_id":"W-9","pages":"3"}]', revision: 5 };
+        return read;
+    };
+    await assert.rejects(() => addArgumentSource(held, other), /changed elsewhere/,
+        "an unsent list is not moved over sources that another device changed");
+    assert.deepEqual((await rowsFor(store, "SET_ARGUMENT_SOURCES")).find(row => row.entity_id === held), kept);
     delete globalThis.prksOfflinePeekEntity;
     delete globalThis.prksSync;
 }

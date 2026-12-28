@@ -1738,8 +1738,9 @@ async function prksNameArgumentRows(rows, ops) {
 }
 
 /** The same for source rows: an unsent citation carries only the ids of its Work and its Passage. */
-async function prksNameArgumentSources(listed) {
-    if (!Array.isArray(listed)) return listed;
+async function prksNameArgumentSources(rows, ops) {
+    if (!Array.isArray(rows)) return rows;
+    const listed = window.prksSourcesWithPendingPassageTitles(rows, ops);
     const sources = await Promise.all(listed.map(async row => {
         if (!row || !row.passage_id || row.passage) return row;
         const found = await window.prksLocatePassage(String(row.passage_id), String(row.work_id));
@@ -1765,7 +1766,7 @@ async function prksNameArgumentLinks(rows, ops) {
     return await Promise.all(rows.map(async row => Object.assign({}, row, {
         targets: prksApplyPendingPositionNamesToTargets(prksApplyPendingArgumentNamesToTargets(
             await prksNameArgumentRows(row.targets, ops))),
-        sources: await prksNameArgumentSources(row.sources),
+        sources: await prksNameArgumentSources(row.sources, ops),
     })));
 }
 
@@ -5112,7 +5113,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                         targets: await prksNameArgumentRows(effectiveArgument.targets, argumentOps),
                         responses: await prksNameArgumentRows(prksEffectiveTargetingRows(
                             effectiveArgument.responses, argumentOps, 'argument', argumentId), argumentOps),
-                        sources: await prksNameArgumentSources(effectiveArgument.sources),
+                        sources: await prksNameArgumentSources(effectiveArgument.sources, argumentOps),
                     });
                     if (stale()) return;
                     effectiveArgument = typeof prksEffectiveWorkReferences === 'function'
