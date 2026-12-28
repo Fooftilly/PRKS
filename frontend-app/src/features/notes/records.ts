@@ -33,20 +33,21 @@ const isNoteOperation = (op: unknown): op is NoteOperation =>
   !!op && (op as Partial<NoteOperation>).entity_type === 'note'
 
 const operations = shallowRef<readonly NoteOperation[]>([])
-let reads = 0
+let newest: Promise<void> | null = null
 const listeners = new Set<() => void>()
 
 /** Reads this device's unsent Note changes. A newer read wins, and a failed one keeps the last answer. */
-export async function refreshNoteOperations(): Promise<void> {
-  const mine = (reads += 1)
-  try {
-    const rows = await window.prksSync?.store?.listOperations?.()
-    if (mine !== reads || !Array.isArray(rows)) return
+export function refreshNoteOperations(): Promise<void> {
+  const mine: Promise<void> = (async () => {
+    const rows = await (async () => window.prksSync?.store?.listOperations?.())().catch(() => null)
+    // Who waits for this read needs the answer of the newer one.
+    if (mine !== newest) return newest ?? undefined
+    if (!Array.isArray(rows)) return
     operations.value = rows.filter(isNoteOperation)
     for (const heard of listeners) heard()
-  } catch {
-    // The page keeps the changes it knows.
-  }
+  })()
+  newest = mine
+  return mine
 }
 
 interface Acknowledged {
@@ -212,7 +213,7 @@ export function useNoteSearch(text: MaybeRefOrGetter<string>, client: QueryClien
   const query = useQuery({
     queryKey: computed(() => prksQueryKeys.notes.search(asked.value)),
     queryFn: async ({ signal }) =>
-      (await prksApiRequest(`/api/notes?q=${encodeURIComponent(asked.value)}`, { signal }) as NoteRow[]).map((row) => row.id),
+      (await prksApiRequest('/api/notes', { query: { q: asked.value }, signal }) as NoteRow[]).map((row) => row.id),
     enabled: computed(() => !!asked.value),
     retry: false,
   }, client)
