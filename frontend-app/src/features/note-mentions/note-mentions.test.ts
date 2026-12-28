@@ -86,16 +86,12 @@ describe('the place of a link in a note', () => {
     answers({ pending: false, mentions: [note('W-2', occurrence('On [[A]].', '[[A]]'))] })
     const mentions = mount(NoteMentionsSection, { props: { type: 'work' as const, id: 'W-1', name: 'A' }, attachTo: document.body })
     await flushPromises()
-    // As the workspace does: it takes the click before it reaches the link.
-    const taken = (event: Event) => { event.preventDefault(); event.stopPropagation() }
-    document.addEventListener('click', taken, true)
-    mentions.get<HTMLElement>('mark').element.click()
-    document.removeEventListener('click', taken, true)
-    window.prksShowExpectedNotePlace!('W-3', opened, workspace)
+    window.prksExpectNotePlaceOfLink!(mentions.get('a').element)
+    window.prksShowExpectedNotePlace!('W-3', 'tab-1', opened, workspace)
     await frame()
     expect(cm.setCursor).not.toHaveBeenCalled()
-    window.prksShowExpectedNotePlace!('W-2', opened, workspace)
-    window.prksShowExpectedNotePlace!('W-2', opened, workspace)
+    window.prksShowExpectedNotePlace!('W-2', 'tab-1', opened, workspace)
+    window.prksShowExpectedNotePlace!('W-2', 'tab-1', opened, workspace)
     await frame()
     expect(clicked).toHaveBeenCalledOnce()
     expect(cm.setCursor).toHaveBeenCalledExactlyOnceWith({ line: 0, ch: 8 })
@@ -121,25 +117,25 @@ describe('the place of each opened note', () => {
     const wrapper = mount(NoteMentionsSection, { props: { type: 'work' as const, id: 'W-1', name: 'X' }, attachTo: document.body })
     await flushPromises()
     for (const at of [0, 1, 2]) {
-      await wrapper.findAll('a')[at]!.trigger('click')
+      window.prksExpectNotePlaceOfLink!(wrapper.findAll('a')[at]!.element)
       const { workspace, marked } = opened('#/works/W-1', '#/works/W-0', '#/works/W-1')
-      window.prksShowExpectedNotePlace!('W-2', preview, workspace)
+      window.prksShowExpectedNotePlace!('W-2', 'tab-1', preview, workspace)
       await frame()
       expect(marked()).toEqual([0, 1, 2].map((place) => place === at))
     }
   })
 
   it('waits in every tab that was opened in the background', async () => {
-    answers({ pending: false, mentions: [note('W-2', occurrence('[[X]]', '[[X]]')), note('W-3', occurrence('[[X]]', '[[X]]'))] })
+    answers({ pending: false, mentions: [note('W-2', occurrence('[[X]]', '[[X]]'), occurrence('[[X]]', '[[X]]', 50))] })
     const wrapper = mount(NoteMentionsSection, { props: { type: 'work' as const, id: 'W-1', name: 'X' }, attachTo: document.body })
     await flushPromises()
-    for (const link of wrapper.findAll('a')) await link.trigger('click', { ctrlKey: true })
+    wrapper.findAll('a').forEach((link, at) => window.prksExpectNotePlaceOfLink!(link.element, `tab-${at}`))
     vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3_600_000)
-    for (const id of ['W-2', 'W-3']) {
-      const { workspace, marked } = opened('#/works/W-1')
-      window.prksShowExpectedNotePlace!(id, preview, workspace)
+    for (const at of [1, 0]) {
+      const { workspace, marked } = opened('#/works/W-1', '#/works/W-1')
+      window.prksShowExpectedNotePlace!('W-2', `tab-${at}`, preview, workspace)
       await frame()
-      expect(marked()).toEqual([true])
+      expect(marked()).toEqual([0, 1].map((place) => place === at))
     }
     vi.restoreAllMocks()
   })

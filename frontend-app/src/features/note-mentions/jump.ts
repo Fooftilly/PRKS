@@ -15,11 +15,10 @@ export interface NotePlace {
 const WAIT_MS = 60_000
 const HIT = 'notes-find-hit'
 
+/** By tab, for a tab that waits in the background until the user goes to it. */
+const inTabs = new Map<string, NotePlace>()
+/** By file, for a pane that opens now. */
 const expected = new Map<string, NotePlace & { until: number }>()
-
-export function expectNotePlace(place: NotePlace, until = Date.now() + WAIT_MS): void {
-  expected.set(place.workId, { ...place, until })
-}
 
 /** The address that the preview gives a link. It keeps the id as written, also one of a merged record. */
 export function writtenHref(marker: string, href: string): string {
@@ -27,15 +26,21 @@ export function writtenHref(marker: string, href: string): string {
   return record ? `#/${record[1] === 'work' ? 'works' : 'people'}/${encodeURIComponent(record[2]!)}` : href
 }
 
-/** A link with a place in a note: opened in whatever pane, its file shows that place. */
-export function expectNotePlaceOfLink(event: Event): void {
-  const link = event.target instanceof Element ? event.target.closest<HTMLElement>('a[data-prks-note-place]') : null
-  const { button, ctrlKey, metaKey, shiftKey } = event as MouseEvent
-  // Shift opens a window of its own, which knows nothing of this one.
-  if (!link || shiftKey) return
-  // The note of a tab in the background opens only when the user goes to that tab.
-  const later = button === 1 || ctrlKey || metaKey
-  expectNotePlace(JSON.parse(link.dataset.prksNotePlace!) as NotePlace, later ? Infinity : undefined)
+/** The workspace follows a link that can have a place in a note, in a new tab in the background if it names one. */
+export function expectNotePlaceOfLink(link: HTMLElement, tabId?: string): void {
+  if (!link.dataset.prksNotePlace) return
+  const place = JSON.parse(link.dataset.prksNotePlace) as NotePlace
+  if (tabId) inTabs.set(tabId, place)
+  else expected.set(place.workId, { ...place, until: Date.now() + WAIT_MS })
+}
+
+function takePlace(workId: string, tabId: string): NotePlace | null {
+  const ofTab = inTabs.get(tabId)
+  inTabs.delete(tabId)
+  if (ofTab?.workId === workId) return ofTab
+  const place = expected.get(workId)
+  expected.delete(workId)
+  return place && Date.now() <= place.until ? place : null
 }
 
 /** Where the marker stands now: the one nearest to its old place, since the note can have changed. */
@@ -74,11 +79,9 @@ function showInPreview(workspace: Element, place: NotePlace): void {
 }
 
 /** Shows the place that the note of this file was opened for. */
-export function showExpectedNotePlace(workId: string, editor: NoteEditor, workspace: Element): void {
-  const place = expected.get(workId)
+export function showExpectedNotePlace(workId: string, tabId: string, editor: NoteEditor, workspace: Element): void {
+  const place = takePlace(workId, tabId)
   if (!place) return
-  expected.delete(workId)
-  if (Date.now() > place.until) return
   if (workspace.classList.contains('work-workspace--notes-collapsed')) {
     workspace.querySelector<HTMLElement>('[data-prks-role="work-notes-collapse-btn"]')?.click()
   }

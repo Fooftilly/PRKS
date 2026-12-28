@@ -570,7 +570,8 @@ class NoteMentionsTests(_WorkNotesPage, unittest.TestCase):
     def test_the_way_back_from_a_file_to_the_note_that_links_to_it(self):
         server, page, context = self.start()
         lines = '\n\n'.join(f'Line {number}' for number in range(80))
-        self.set_notes(page, f'{lines}\n\nSee [[{WORK_B_TITLE.lower()}|the reply]] by [[person:{server.ids["person"]}]].\n\n{lines}')
+        self.set_notes(page, f'{lines}\n\nSee [[{WORK_B_TITLE.lower()}|the reply]] by [[person:{server.ids["person"]}]].'
+                       f'\n\n{lines}\n\n[[person:{server.ids["person"]}|Again]]')
         self.pending(page, 'SET_WORK_RESEARCH_NOTE', 0)
 
         page.evaluate("id => { prksNavigate('#/works/' + id); }", server.ids['work_b'])
@@ -597,7 +598,17 @@ class NoteMentionsTests(_WorkNotesPage, unittest.TestCase):
         page.evaluate("id => { prksNavigate('#/people/' + id); }", server.ids['person'])
         person = page.locator('.person-profile [data-prks-note-mentions]')
         person.locator('a', has_text=WORK_A_TITLE).wait_for()
-        self.assertEqual(person.locator('mark').inner_text(), PERSON_DISPLAY)
+        self.assertEqual(person.locator('mark').all_inner_texts(), [PERSON_DISPLAY, 'Again'])
+
+        # Each tab in the background waits with its own place.
+        for mark in person.locator('mark').all():
+            mark.click(modifiers=['ControlOrMeta'])
+        tabs = page.evaluate("() => prksWorkspaceSnapshot().tabs.slice(-2).map(tab => tab.id)")
+        for tab, text in zip(tabs, (f'[[person:{server.ids["person"]}]]', f'[[person:{server.ids["person"]}|Again]]')):
+            page.evaluate("tab => { prksWorkspaceActivateTab(tab); }", tab)
+            page.wait_for_function(
+                "text => [...document.querySelectorAll('.CodeMirror')].some(cm => cm.checkVisibility()"
+                " && [...cm.querySelectorAll('.notes-find-hit')].map(hit => hit.textContent).join('') === text)", arg=text)
 
         page.evaluate("id => { prksNavigate('#/works/' + id); }", server.ids['work_b'])
         link.wait_for()

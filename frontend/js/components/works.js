@@ -2091,7 +2091,7 @@ function initEasyMDE(ctx, work, ticket) {
     easyMDE.__notesChangeHandler = notesChangeHandler;
     if (typeof window.prksApplyNotesRole === 'function') window.prksApplyNotesRole(ctx);
     const workspace = wrap && wrap.closest('.work-workspace');
-    if (workspace && window.prksShowExpectedNotePlace) window.prksShowExpectedNotePlace(String(work.id), easyMDE, workspace);
+    if (workspace && window.prksShowExpectedNotePlace) window.prksShowExpectedNotePlace(String(work.id), ctx ? ctx.tabId : '', easyMDE, workspace);
 }
 
 window.initEasyMDE = initEasyMDE;
