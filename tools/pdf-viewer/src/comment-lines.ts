@@ -80,7 +80,7 @@ type Pass = { way: Way<Mark>; at: number; gap: Gap; from: number; y: number };
 type Way<Place extends Mark> = {
     mark: Place;
     index: number;
-    /** The last mark of its row leaves below the text, the others leave above it. */
+    /** The last marks of a row leave below the text, the others leave above it. */
     below: boolean;
     passes: Pass[];
     lane: number;
@@ -89,6 +89,8 @@ type Way<Place extends Mark> = {
 /** The space between two lines in one gap, if the gap has it. */
 const STEP = 3;
 const MIN_STEP = 2;
+/** The width of a line: closer, two lines would lie on each other. */
+const TOUCH = 1.5;
 
 const middle = ({ top, bottom }: { top: number; bottom: number }) => (top + bottom) / 2;
 const heightOf = ({ top, bottom }: { top: number; bottom: number }) => bottom - top;
@@ -191,8 +193,10 @@ function layGap(gap: Gap): void {
     };
     const lines = gap.passes
         .map((line) => ({ line, before: before(line) }))
-        .sort((a, b) => side(a.line) - side(b.line) || a.before - b.before || a.line.way.index - b.line.way.index);
-    const step = Math.min(STEP, Math.max(MIN_STEP, heightOf(gap) / lines.length));
+        .sort((a, b) => side(a.line) - side(b.line) || a.before - b.before
+            // Coming down, the mark on the left takes the lowest line, so that the next ones do not cross it.
+            || (a.line.way.index - b.line.way.index) * (side(a.line) || 1));
+    const step = Math.min(STEP, Math.max(TOUCH, heightOf(gap) / lines.length));
     lines.forEach(({ line }, index) => {
         line.y = middle(gap) + (index - (lines.length - 1) / 2) * step;
     });
@@ -231,11 +235,16 @@ export function layLines<Place extends Mark>(
     rows: readonly TextRow[],
 ): (Place & { lane: number; path: string })[] {
     let index = 0;
+    const gapAt = gapsOf(rows);
+    const above = (row: readonly Place[]): number => {
+        const own = rowOf(row[0], rows);
+        const room = own ? Math.floor(heightOf(gapAt(own, false)) / MIN_STEP) : row.length;
+        return Math.min(row.length - 1, Math.max(room, Math.ceil(row.length / 2)));
+    };
     const ways: Way<Place>[] = readingRows(marks).flatMap((row) => row.map((mark, at) => {
-        const below = at === row.length - 1;
+        const below = at >= above(row);
         return { mark, index: index++, below, passes: [], lane: below ? mark.bottom : Math.min(...row.map(({ top }) => top)) };
     }));
-    const gapAt = gapsOf(rows);
     for (const way of ways) pass(way, rows, gapAt);
     let edge = 0;
     for (const { passes } of ways) {

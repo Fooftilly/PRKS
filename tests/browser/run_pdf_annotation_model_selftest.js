@@ -54,6 +54,16 @@ check('lines keep their order and their distance on the way', [99, 165, 300].map
     const order = inColumns.map(({ id }) => heights[id]).filter((y) => y !== null);
     return order.every((y, index) => !index || y - order[index - 1] >= 2);
 }), [true, true, true]);
+// Six marks on one row, with gaps of 4 above and below it.
+const three = [38, 50, 62].map((y) => textRow(0, 100, y));
+const crowded = layLines([10, 20, 30, 40, 50, 60].map((right) => placed('m' + right, right, 49)), three);
+const outside = crowded.flatMap(({ id }) => { const y = heightsAt(95, crowded)[id]; return three.some((row) => y > row.top && y < row.bottom) ? [id] : []; });
+check('many marks of one row share the gaps on both sides of it', [outside, crowded.length], [[], 6]);
+check('and no line crosses another one', [15, 25, 35, 45, 55, 95].map((x) => {
+    const heights = heightsAt(x, crowded);
+    const order = crowded.map(({ id }) => heights[id]).filter((y) => y !== null);
+    return order.every((y, index) => !index || y - order[index - 1] >= 1.3);
+}), [true, true, true, true, true, true]);
 const letters = (text, x, y, more = {}) => ({ glyphs: [...text].map((letter, index) => letter === ' ' ? { loose: { x: x + index * 5, y, width: 5, height: 10 }, space: true }
     : { loose: { x: x + index * 5, y, width: 5, height: 10 }, tight: { x: x + index * 5, y: y + 2, width: 5, height: letter === 'g' ? 8 : 6 } }), ...more });
 check('rows are as high as their letters, columns stay apart, and turned text has none',
