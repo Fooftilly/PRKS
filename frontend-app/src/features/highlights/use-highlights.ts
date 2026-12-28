@@ -1,7 +1,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch, type Ref } from 'vue'
 import { isAbortError } from '../../api/http'
 import { matching, withUnsent, type Highlight, type HighlightWork } from './model'
-import { readHighlights, readMoreHighlights, readUnsent, watchHighlights, type HighlightQuery, type UnsentHighlights } from './records'
+import { readHighlights, readMoreHighlights, readUnsent, watchHighlights, withSourceChanges, type HighlightQuery, type UnsentHighlights } from './records'
 
 /** Rows that enter the page at once. */
 const STEP = 50
@@ -18,10 +18,15 @@ export function useHighlights(query: Ref<HighlightQuery | null>, active: Ref<boo
   const phase = ref<HighlightsPhase>('loading')
   const held = shallowRef<readonly Highlight[]>([])
   const kept = shallowRef<readonly Highlight[]>([])
-  const works = shallowRef<ReadonlyMap<string, HighlightWork>>(new Map())
+  const sources = shallowRef<readonly HighlightWork[]>([])
   const total = ref(0)
   const stored = ref<'' | 'whole' | 'part'>('')
   const unsent = shallowRef<UnsentHighlights>({ changes: new Map(), created: new Map() })
+  const works = computed<ReadonlyMap<string, HighlightWork>>(() => {
+    // Each read of what is unsent can bring another title, author or year.
+    void unsent.value
+    return new Map(withSourceChanges(sources.value).map((work) => [work.id, work]))
+  })
   const shown = shallowRef<HighlightQuery | null>(null)
   const drawn = ref(STEP)
   const more = ref<'' | 'busy' | 'failed'>('')
@@ -90,7 +95,7 @@ export function useHighlights(query: Ref<HighlightQuery | null>, active: Ref<boo
       }
       held.value = answer.list.highlights
       kept.value = answer.kept?.highlights ?? []
-      works.value = new Map([...(answer.kept?.works ?? []), ...answer.list.works].map((work) => [work.id, work]))
+      sources.value = [...(answer.kept?.works ?? []), ...answer.list.works]
       total.value = answer.list.total
       stored.value = answer.source === 'server' ? '' : answer.partial ? 'part' : 'whole'
       phase.value = 'ready'
@@ -120,7 +125,7 @@ export function useHighlights(query: Ref<HighlightQuery | null>, active: Ref<boo
       if (reading !== mine) return
       const known = new Set(held.value.map(keyOf))
       held.value = [...held.value, ...part.highlights.filter((row) => !known.has(keyOf(row)))]
-      works.value = new Map([...works.value, ...part.works.map((work) => [work.id, work] as const)])
+      sources.value = [...sources.value, ...part.works]
       total.value = part.highlights.length ? part.total : held.value.length
       drawn.value += STEP
       more.value = ''

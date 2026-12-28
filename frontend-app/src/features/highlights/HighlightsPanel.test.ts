@@ -184,15 +184,31 @@ describe('HighlightsPanel', () => {
 
   it('cites a source as this device changed it', async () => {
     lists['folder:F-1'] = { ...answer([row('a')]), works: [{ id: 'W-2', title: 'Old', author_text: 'Moss', year: '1990', published_date: '', linked_people: [] }] }
+    let year: string | null = '2001'
+    let known: string | null = null
+    window.prksRefreshPendingWorkMetadata = async () => { known = year }
     window.prksEffectiveWorkReferences = (_kind, value) => ({
-      ...value, works: (value.works as object[]).map((work) => ({ ...work, year: '2001' })),
+      ...value, works: (value.works as object[]).map((work) => known ? { ...work, year: known } : work),
     })
     const insert = vi.fn(() => true)
     const wrapper = panel({ insert })
-    await flushPromises()
-    await wrapper.find('[data-prks-role="highlight-insert"]').trigger('click')
-    expect(insert).toHaveBeenCalledWith(expect.stringContaining('Moss 2001'))
+    const cited = async () => {
+      await flushPromises()
+      insert.mockClear()
+      await wrapper.find('[data-prks-role="highlight-insert"]').trigger('click')
+      return (insert.mock.calls as unknown as string[][])[0]?.[0]
+    }
+    expect(await cited()).toContain('Moss 2001')
+    // An edit in another pane, not sent yet, and then taken back.
+    year = '2002'
+    tell(undefined)
+    expect(await cited()).toContain('Moss 2002')
+    year = null
+    tell(undefined)
+    expect(await cited()).toContain('Moss 1990')
+    expect(reads).toHaveLength(1)
     delete window.prksEffectiveWorkReferences
+    delete window.prksRefreshPendingWorkMetadata
   })
 
   it('shows nothing of the last file while the next one looks for its projects', async () => {
