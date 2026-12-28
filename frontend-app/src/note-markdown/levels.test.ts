@@ -130,6 +130,12 @@ describe('the level of a list item or a quote', () => {
     expect(moved('- a\n  > b\ngoes on', 1, 1, 2)).toBe('- a\n  > > b\n  > goes on')
   })
 
+  it('goes past a line that goes on without the mark of its quote', () => {
+    expect(moved('> - a\n> - b\nlazy\n>   - c', 1, 1)).toBe('> - a\n>   - b\nlazy\n>     - c')
+    expect(moved('> - a\nlazy\n> - b', 1, 2)).toBe('> - a\nlazy\n>   - b')
+    expect(moved('> - a\n> - b\n- c', 1, 1)).toBe('> - a\n>   - b\n- c')
+  })
+
   it('takes a quote only from the lines that stand in it', () => {
     expect(moved('> > quote\n> ~~~\n> > literal\n> ~~~', -1, 0, 3)).toBe('> quote\n> ~~~\n> > literal\n> ~~~')
     expect(moved('> > quote\n>\n> > ~~~\n> > > literal\n> > ~~~\n> b', -1, 0, 5)).toBe('> quote\n>\n> ~~~\n> > literal\n> ~~~\n> b')

@@ -72,8 +72,8 @@ function itemAbove(editor: NoteSelection, from: number, line: Line, deeper: bool
   let least = deeper ? Infinity : line.indent
   for (let at = from - 1; at >= 0 && least > 0; at -= 1) {
     const above = read(editor, at, within)
-    if (depth(above.quote) !== within) return null
     if (above.empty || lines.code[at] || lines.continued[at]) continue
+    if (depth(above.quote) !== within) return null
     if (above.inner != null && above.inner <= least && (!deeper || above.indent <= line.indent)) return above
     least = Math.min(least, above.indent)
   }
@@ -103,9 +103,10 @@ function itemEnd(editor: NoteSelection, from: number, line: Line, lines: NoteLin
   let last = from
   for (let at = from + 1; at < editor.lineCount(); at += 1) {
     const next = read(editor, at, within)
-    if (depth(next.quote) !== within) break
+    const goesOn = at === last + 1 && lines.continued[at]
+    if (depth(next.quote) !== within && !goesOn) break
     if (next.empty) continue
-    if (next.indent < line.inner! && !(at === last + 1 && lines.continued[at])) break
+    if (next.indent < line.inner! && !goesOn) break
     last = at
   }
   return last
@@ -123,7 +124,8 @@ function moveItem(editor: NoteSelection, from: number, last: number, line: Line,
   let move = by
   for (let at = from; at <= last; at += 1) {
     const { quote, column, indent, lead, empty, mark, marked } = read(editor, at, within)
-    if (empty) continue
+    // A line that goes on without its quote mark has no place of its own.
+    if (empty || depth(quote) !== within) continue
     const start = { line: at, ch: quote.length }
     let end = quote.length + lead + marked
     let width = indent
