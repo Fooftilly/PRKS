@@ -58,6 +58,14 @@
       ]
     },
     {
+      "path": "docs/ui/research-graph.md",
+      "description": "Part of DESIGN.md: the map and Connections of the Research Graph, its filters, legend and inspector.",
+      "scope": [
+        "frontend/**",
+        "frontend-app/**"
+      ]
+    },
+    {
       "path": "tests/AGENTS.md",
       "description": "Test-layer routing, storage safety, and rules for loading the production-domain invariants exercised by a test.",
       "scope": [
