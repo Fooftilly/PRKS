@@ -3477,7 +3477,8 @@
                         });
                     }) && done;
                 }
-                if (result.changed) markArgumentsChanged();
+                /* Also without a change: another device deleted it first, and a cached Argument can still quote it. */
+                markArgumentsChanged();
                 return done;
             }
 
