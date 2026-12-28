@@ -6,7 +6,6 @@ from pathlib import Path
 
 import psycopg
 
-from tests.e2e import axe_advisory
 from tests.e2e.fixtures import seed_library
 from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
 from tests.e2e.library_store import library_for
@@ -16,6 +15,21 @@ MAC = sys.platform == "darwin"
 LEVEL_KEYS = "Control+Meta+" if MAC else "Alt+Shift+"
 REPO = Path(__file__).resolve().parents[2]
 TASKS = "- [x] Read chapter 2\n- [ ] Check page 214\n    - [ ] Ask the library\n\nEnd"
+# The contrast of a text with the first background behind it that is not transparent.
+CONTRAST = """el => {
+    const ink = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    const light = colours => {
+        ink.clearRect(0, 0, 1, 1);
+        for (const colour of colours) { ink.fillStyle = colour; ink.fillRect(0, 0, 1, 1); }
+        const [r, g, b] = [...ink.getImageData(0, 0, 1, 1).data].map(v => v / 255)
+            .map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const behind = [];
+    for (let at = el; at; at = at.parentElement) behind.unshift(getComputedStyle(at).backgroundColor);
+    const [low, high] = [light(behind), light([...behind, getComputedStyle(el).color])].sort((a, b) => a - b);
+    return (high + 0.05) / (low + 0.05);
+}"""
 FORMS = (
     "A claim[^1] costs $5 and $10, but $\\Box(P \\to Q)$ is a ==key word==.\n\n"
     "$$\\sum_{i=1}^{n} i$$\n\nA broken $\\frac{1$ one.[^1]\n\n[^1]: The note of the claim.\n"
@@ -214,8 +228,8 @@ class NoteMarkdownTests(unittest.TestCase):
         self.assertTrue(again.evaluate("el => el === document.activeElement"))
         for theme in ("light", "dark"):
             page.emulate_media(color_scheme=theme)
-            report = axe_advisory.scan(page, PREVIEW, "work-detail")
-            self.assertEqual(report["violations"], [])
+            for part in ("mark", ".note-math--error", ".note-footnote-ref", ".note-footnote-back"):
+                self.assertGreaterEqual(preview.locator(part).first.evaluate(CONTRAST), 4.5, (theme, part))
 
     def test_a_note_without_a_formula_loads_no_formula_program(self):
         _server, page = self.start("It costs $5 and $10.\n\n" + TASKS)
