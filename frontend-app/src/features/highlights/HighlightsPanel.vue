@@ -131,6 +131,12 @@ function goTo(index: number): void {
   at.value = index
   void nextTick(() => card(index)?.focus())
 }
+/** The list of a field is a layer of its own: Escape and Back close it before the form. */
+function onEscape(event: KeyboardEvent): void {
+  if (!props.field || event.defaultPrevented || event.isComposing) return
+  event.preventDefault()
+  props.close()
+}
 function onSearchKey(event: KeyboardEvent): void {
   if (event.key !== 'ArrowDown' || event.isComposing || !rows.value.length) return
   event.preventDefault()
@@ -167,7 +173,13 @@ defineExpose({ focusSearch: () => searchField()?.focus() })
 </script>
 
 <template>
-  <section ref="root" class="highlights-panel" :aria-label="t('highlights.panel.title')">
+  <section
+    ref="root"
+    class="highlights-panel"
+    :class="{ 'highlights-panel--field': field }"
+    :aria-label="t('highlights.panel.title')"
+    @keydown.esc="onEscape"
+  >
     <div v-if="field" class="highlights-panel__head">
       <h2>{{ t('highlights.panel.forField', { field }) }}</h2>
       <PrksButton icon="x" variant="ghost" :compact-label="t('highlights.panel.close')" data-prks-role="highlights-close" @click="close" />

@@ -34,7 +34,7 @@ const press = (role: string) => document.querySelector<HTMLElement>(`#panel-high
 beforeEach(() => {
   text.value = ''
   shown = []
-  document.body.innerHTML = '<div id="panel-highlights"></div>'
+  document.body.innerHTML = '<div id="right-panel"><div id="panel-highlights"></div></div>'
   window.prksContextFromElement = () => pane
   window.prksToggleRightPanelOverlay = vi.fn()
   window.prksShowHighlightsForField = (tabId) => {
@@ -68,6 +68,27 @@ it('puts the quote at the end of an untouched text and says so until the text ch
   await flushPromises()
   expect(page.find('[data-prks-role="highlight-at-end"]').exists()).toBe(false)
   expect(document.querySelector('#panel-highlights [data-used]')).toBeNull()
+})
+
+it('closes on Escape from the list and from the field, before the form hears it', async () => {
+  const field = open()
+  const heard = vi.fn()
+  field.addEventListener('keydown', heard)
+  const escape = (from: Element) => from.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+  await show()
+  const search = document.querySelector<HTMLInputElement>('#panel-highlights input')!
+  search.focus()
+  escape(search)
+  expect(shown).toEqual(['main', null])
+  expect(document.activeElement).toBe(page.find('[data-prks-role="insert-highlight"]').element)
+  await show()
+  field.focus()
+  escape(field)
+  expect(shown).toEqual(['main', null, 'main', null])
+  expect(document.activeElement).toBe(field)
+  expect(heard).not.toHaveBeenCalled()
+  escape(field)
+  expect(heard).toHaveBeenCalledOnce()
 })
 
 it('writes a plain text at the cursor without Markdown', async () => {

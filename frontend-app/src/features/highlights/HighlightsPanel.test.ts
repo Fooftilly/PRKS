@@ -181,7 +181,7 @@ describe('HighlightsPanel', () => {
     tell({ acknowledged: true, op: { operation: 'SET_PDF_ANNOTATION' } })
     await vi.advanceTimersByTimeAsync(400)
     references.mockReturnValue(new Promise(() => undefined))
-    await wrapper.setProps({ workId: 'W-3' })
+    await wrapper.setProps({ record: { type: 'work', id: 'W-3' } })
     await flushPromises()
     expect(texts(wrapper)).toEqual([])
     late({ value: lists['folder:F-1'], source: 'server' })

@@ -34,7 +34,7 @@ watch(() => props.state.busy, (busy) => { if (!busy) void focusField() })
 function onKey(event: KeyboardEvent): void {
   if (event.isComposing) return
   if (event.key === 'Escape') emit('cancel')
-  else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) emit('save')
+  else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) field.value?.form?.requestSubmit()
   else return
   event.preventDefault()
 }
