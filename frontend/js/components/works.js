@@ -289,9 +289,10 @@ async function prksCheckResearchNotesRefused(ctx, notes, generation) {
 }
 
 /**
- * A new editor starts with an empty status line. It says that a queued body
- * still waits, or that the body this tab last queued is saved (#1388): the page
- * is drawn again on a reconnect, just after the acknowledgement.
+ * A new editor starts with an empty status line. It says that the shown body
+ * waits in the queue, or that the server holds the body this tab last queued
+ * (#1388): the page is drawn again on a reconnect, just after the
+ * acknowledgement. An empty queue proves nothing: a change can be taken back.
  */
 async function prksPaintResearchNotesQueue(ctx, notes, generation) {
     if (typeof prksReadPendingWorkNotesSnapshot !== 'function' || typeof prksWorkNoteOperations !== 'function') return;
@@ -302,14 +303,24 @@ async function prksPaintResearchNotesQueue(ctx, notes, generation) {
     if (notes.drafting || notes.pendingSave) return;
     const rows = prksWorkNoteOperations(all, notes.workId, 'work-research-note');
     if (rows.some(row => row.status === 'conflict')) return;
+    if (notes.saveError) {
+        prksSetResearchNotesStatus(statusEl, prksI18n.t('work.notes.saveError'));
+        return;
+    }
+    const noteText = window.prksNoteSave.noteText;
+    const shown = noteText(notes.editor.value());
     if (rows.length) {
-        prksRememberQueuedResearchNote(ctx, notes.workId, rows[rows.length - 1].payload.text);
+        const waiting = rows[rows.length - 1].payload.text;
+        if (noteText(waiting) !== shown) return;
+        prksRememberQueuedResearchNote(ctx, notes.workId, waiting);
         prksSetResearchNotesStatus(statusEl, prksUnsentStatus(rows));
         return;
     }
+    const canonical = ctx.getResource('workNotesCanonical');
+    const held = canonical && canonical.id === notes.workId ? canonical.text_content : null;
     const queued = ctx.ui && ctx.ui.researchNoteQueued;
-    if (queued && queued.workId === notes.workId &&
-        queued.text === window.prksNoteSave.noteText(notes.editor.value())) {
+    if (queued && queued.workId === notes.workId && queued.text === shown &&
+        held !== null && noteText(held) === shown) {
         prksSetResearchNotesStatus(statusEl, prksI18n.t('work.notes.saved'));
     }
 }
@@ -686,6 +697,7 @@ window.prksResearchNotesMayPaint = prksResearchNotesMayPaint;
 window.prksResearchNotesSyncEventStatus = prksResearchNotesSyncEventStatus;
 window.prksPaintResearchNotesRefused = prksPaintResearchNotesRefused;
 window.prksCheckResearchNotesRefused = prksCheckResearchNotesRefused;
+window.prksPaintResearchNotesQueueForTest = prksPaintResearchNotesQueue;
 window.prksScheduleResearchNotesBusyRetryForTest = prksScheduleResearchNotesBusyRetry;
 window.prksSetResearchRecoveryRestoreMsForTest = function (ms) {
     const adapter = prksResearchNotesRecovery();
