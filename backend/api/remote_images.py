@@ -171,7 +171,7 @@ def paste_image(req: Request) -> Response:
 
 
 ROUTES = (
-    route("PUT", PASTED_PATH, paste_image, Body.STREAM, outcome=Outcome.IDEMPOTENT, cost=Cost.RENDER,
+    route("PUT", PASTED_PATH, paste_image, Body.STREAM, outcome=Outcome.IDEMPOTENT, cost=Cost.PICTURE,
           contract=Operation(
         "saveNoteImage", "Save a picture pasted into a note", "remote-images",
         {200: ok(NoteImage, "Saved, now or by an earlier request with this id."),

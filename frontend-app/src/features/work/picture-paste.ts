@@ -62,12 +62,12 @@ export async function pastePictures(cm: PictureEditor, files: File[], live: () =
     failed = true
     messages.push(failure(error))
   }
-  // The marks are gone when the whole note was replaced meanwhile.
-  const at = wait.find() ?? cm.getCursor('to')
-  const { from, to } = replaced?.find() ?? { from: at, to: at }
+  const at = wait.find()
+  const place = replaced?.find()
   replaced?.clear()
   wait.clear()
-  if (!live() || cm.isReadOnly()) return { tone: 'error', text: t('work.notes.picture.closed') }
-  if (written.length) cm.replaceRange(written.join(' '), from, to, 'paste')
+  // The mark is gone when other text took the place of the note, such as a recovered draft.
+  if (!at || !live() || cm.isReadOnly()) return { tone: 'error', text: t('work.notes.picture.closed') }
+  if (written.length) cm.replaceRange(written.join(' '), place?.from ?? at, place?.to ?? at, 'paste')
   return messages.length ? { tone: failed ? 'error' : 'neutral', text: messages.join(' ') } : null
 }

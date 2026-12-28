@@ -115,7 +115,7 @@ class SessionSharesTests(unittest.TestCase):
         for cost in (Cost.FETCH, Cost.RENDER):
             with self.subTest(cost=cost):
                 self.assertEqual([running(cost, n) for n in threads], [2, 2, 2, 4, 4, 6, 6, 6])
-        for cost in (Cost.SEARCH, Cost.LOOKUP):
+        for cost in (Cost.SEARCH, Cost.LOOKUP, Cost.PICTURE):
             with self.subTest(cost=cost):
                 self.assertEqual([running(cost, n) for n in threads], [2] * len(threads))
 
@@ -131,7 +131,7 @@ class RouteCostTests(unittest.TestCase):
             ("GET", "/api/works/{work_id}/page-labels"): Cost.RENDER,
             ("PUT", "/api/works/{work_id}/page-labels"): Cost.RENDER,
             ("POST", "/api/works/{work_id}/pdf"): Cost.RENDER,
-            ("PUT", "/api/note-images/{picture_id}"): Cost.RENDER,
+            ("PUT", "/api/note-images/{picture_id}"): Cost.PICTURE,
             ("GET", "/api/remote-images"): Cost.FETCH,
             ("GET", "/api/persons/{person_id}/profile-image"): Cost.FETCH,
             ("POST", "/api/works/lookup"): Cost.LOOKUP,

@@ -236,7 +236,7 @@
       "offline": "PRKS needs a connection to save a picture. Your note did not change.",
       "failed": "The picture was not saved. Paste it again.",
       "code": "A picture cannot stand inside a code sample.",
-      "closed": "The note was closed before the picture was saved. Paste it again."
+      "closed": "The note was closed or replaced before the picture was saved. Paste it again."
     },
     "findPosition": "{{index}} of {{count}}",
     "previousMatch": "Previous match",
