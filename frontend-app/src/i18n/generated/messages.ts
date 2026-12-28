@@ -721,6 +721,8 @@ export interface MessageParams {
   'editorRecovery.diagnostics.entity.folderUnknown': never
   'editorRecovery.diagnostics.entity.item': { id: string | number }
   'editorRecovery.diagnostics.entity.itemUnknown': never
+  'editorRecovery.diagnostics.entity.note': { id: string | number }
+  'editorRecovery.diagnostics.entity.noteUnknown': never
   'editorRecovery.diagnostics.entity.project': { id: string | number }
   'editorRecovery.diagnostics.entity.projectUnknown': never
   'editorRecovery.diagnostics.entity.work': { id: string | number }
@@ -736,6 +738,7 @@ export interface MessageParams {
   'editorRecovery.diagnostics.kind.editorDraft': never
   'editorRecovery.diagnostics.kind.folderDraft': never
   'editorRecovery.diagnostics.kind.folderReminders': never
+  'editorRecovery.diagnostics.kind.note': never
   'editorRecovery.diagnostics.kind.projectRecord': never
   'editorRecovery.diagnostics.kind.researchNotes': never
   'editorRecovery.diagnostics.kind.workReminders': never
@@ -775,6 +778,9 @@ export interface MessageParams {
   'editorRecovery.failure.stale': never
   'editorRecovery.notice.allIncomplete': never
   'editorRecovery.notice.hide': never
+  'editorRecovery.notice.note.many': { count: number }
+  'editorRecovery.notice.note.one': never
+  'editorRecovery.notice.note.oneIncomplete': never
   'editorRecovery.notice.otherQueued': never
   'editorRecovery.notice.queueUnknown': never
   'editorRecovery.notice.reminders.many': { count: number }
@@ -810,6 +816,7 @@ export interface MessageParams {
   'editorRecovery.reason.baseUnverified': never
   'editorRecovery.reason.bodyMissing': never
   'editorRecovery.reason.dirtySessionFolder': never
+  'editorRecovery.reason.dirtySessionNote': never
   'editorRecovery.reason.dirtySessionWork': never
   'editorRecovery.reason.editorDirty': never
   'editorRecovery.reason.foreignQueue': never
@@ -851,13 +858,16 @@ export interface MessageParams {
   'editorRecovery.review.replaceBody': never
   'editorRecovery.review.replaceBodyAt': { revision: string | number }
   'editorRecovery.review.replaceConfirm': never
+  'editorRecovery.review.replaceTitleNote': never
   'editorRecovery.review.replaceTitleReminders': never
   'editorRecovery.review.replaceTitleResearchNotes': never
   'editorRecovery.review.replacing': never
   'editorRecovery.review.restore': never
   'editorRecovery.review.restoring': never
   'editorRecovery.review.thisFolder': never
+  'editorRecovery.review.thisNote': never
   'editorRecovery.review.thisWork': never
+  'editorRecovery.review.titleNote': never
   'editorRecovery.review.titleReminders': never
   'editorRecovery.review.titleResearchNotes': never
   'editorRecovery.review.unavailable': never

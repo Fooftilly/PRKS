@@ -593,6 +593,34 @@ interface PrksClassicGlobals {
     path: string,
     options?: { signal?: AbortSignal; preferCacheWhenOffline?: boolean; validate?: (value: unknown) => unknown; domain?: string; requestPolicy?: { dedupe?: boolean } },
   ) => Promise<{ value: unknown; source: 'server' | 'cache' | 'unavailable' }>
+  prksOfflineReadList?: (
+    listKey: string,
+    path: string,
+    options?: { signal?: AbortSignal; preferCacheWhenOffline?: boolean; validate?: (value: unknown) => boolean; domain?: string },
+  ) => Promise<{ value: unknown; source: 'server' | 'cache' | 'unavailable' }>
+  /** Published by `note-state.js`: free Notes, with the changes this device has not sent. */
+  prksIsNoteList?: (value: unknown) => boolean
+  prksIsNoteShape?: (value: unknown, noteId: string) => boolean
+  prksEffectiveNotes?: (
+    rows: readonly import('./src/features/notes/records').NoteRow[], operations: readonly unknown[],
+  ) => import('./src/features/notes/records').NoteRow[]
+  prksAcknowledgedNote?: (
+    note: import('./src/features/notes/records').NoteRecord | null, operations: readonly unknown[], noteId: string,
+  ) => import('./src/features/notes/records').NoteRecord | null
+  prksEffectiveNoteTitle?: (note: { id: string; title: string }, operations: readonly unknown[]) => string
+  prksNoteIsGone?: (operations: readonly unknown[], noteId: string) => boolean
+  prksNoteName?: (note: { title?: string; text?: string; excerpt?: string }) => string
+  prksPlainNoteText?: (text: string) => string
+  prksNoteAsWork?: (note: import('./src/features/notes/records').NoteRecord) => Record<string, unknown>
+  prksCreateNoteDurably?: (fields: { title: string; text: string }) => Promise<{ entity_id: string }>
+  prksSaveNoteTitleDurably?: (
+    noteId: string, title: string, observed: { value: string; revision: number },
+  ) => Promise<unknown>
+  prksDeleteNoteDurably?: (noteId: string, label: string) => Promise<unknown>
+  prksReadNoteForPage?: (
+    noteId: string, signal?: AbortSignal,
+  ) => Promise<import('./src/features/notes/records').NotePageRead | null>
+  prksNoteOwner?: (ctx: unknown) => { id: string } | null
   prksRefusedChange?: (op: unknown) => { what: string; why: string }
   /** The text a kept change carries, for copying out. */
   prksChangeText?: (op: unknown) => string

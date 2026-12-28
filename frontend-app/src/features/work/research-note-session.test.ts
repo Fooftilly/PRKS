@@ -151,6 +151,8 @@ beforeAll(() => {
   notesWindow.eval(tabContextSource)
   notesWindow.eval(noteSaveSource)
   notesWindow.eval(syncDiagnosticsSource)
+  // A page without the durable queue, except for the one lookup that every pane needs.
+  notesWindow.eval("window.prksNoteOwner = (ctx) => ctx && ctx.getEntity ? ctx.getEntity('work') : null")
   notesWindow.eval(worksSource)
   registerWorkResearchNotesBridge(window)
 })

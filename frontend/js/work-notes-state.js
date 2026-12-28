@@ -676,6 +676,7 @@
         prksEffectiveNoteWork: effectiveNoteWork,
         prksWorkNoteOperations: noteOperations,
         prksNoteOwner: noteOwner,
+        prksReadNoteOwner: readNoteOwner,
         prksIsNoteBodyOperation: isBodyOperation,
         prksNoteBodyOf: noteText,
         prksRefreshPendingWorkNotes: refreshPending,

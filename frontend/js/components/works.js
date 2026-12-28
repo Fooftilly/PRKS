@@ -347,6 +347,8 @@ function prksResearchNotesRecovery() {
     prksResearchNotesRecoveryAdapter = window.prksCreateWorkNoteRecovery({
         kind: PRKS_RESEARCH_RECOVERY_KIND,
         operation: 'SET_WORK_RESEARCH_NOTE',
+        isOperation: prksIsNoteBodyOperation,
+        liveEntity: prksNoteOwner,
         bodyField: 'text_content',
         revisionField: 'research_note_revision',
         reportSlot: 'researchNotesRecovery',
@@ -1532,7 +1534,7 @@ function prksOpenArgumentPicker(cm, work) {
             const created = await window.prksCreateArgumentFromWork({
                 kind: kind,
                 name: name || '',
-                workId: work && work.id,
+                workId: work && !prksIsNoteId(work.id) ? work.id : '',
                 pages: prksCurrentPdfPagesForWork(work && work.id, prksHintOwnerCtx(cm)),
             });
             if (created && created.id) {

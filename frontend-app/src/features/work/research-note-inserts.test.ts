@@ -3,6 +3,9 @@ import noteSaveSource from '../../../../frontend/js/note-save.js?raw'
 import ownerResourceSource from '../../../../frontend/js/owner-resource.js?raw'
 import researchLinksSource from '../../../../frontend/js/research-links.js?raw'
 import tabContextSource from '../../../../frontend/js/tab-context.js?raw'
+import syncReconcileSource from '../../../../frontend/js/sync-reconcile.js?raw'
+import noteStateSource from '../../../../frontend/js/note-state.js?raw'
+import workNotesStateSource from '../../../../frontend/js/work-notes-state.js?raw'
 import worksSource from '../../../../frontend/js/components/works.js?raw'
 
 type Position = { line: number; ch: number }
@@ -58,7 +61,7 @@ const works = [
 const create = vi.fn(async ({ kind, name }: { kind: string; name: string }) => ({ id: 'NEW', kind, name }))
 
 beforeAll(() => {
-  for (const source of [researchLinksSource, ownerResourceSource, tabContextSource, noteSaveSource, worksSource]) page.eval(source)
+  for (const source of [researchLinksSource, ownerResourceSource, tabContextSource, noteSaveSource, syncReconcileSource, noteStateSource, workNotesStateSource, worksSource]) page.eval(source)
 })
 
 beforeEach(() => {

@@ -31,7 +31,13 @@
       "writeFailed": "Not protected if the browser closes: the recovery copy could not be written. Keep this tab open until the note saves."
     },
     "review": "Review",
-    "hide": "Hide"
+    "hide": "Hide",
+    "note": {
+      "one": "Unsaved text of this note from an earlier session is available.",
+      "oneIncomplete": "Incomplete unsaved text of this note from an earlier session is available.",
+      "many_one": "{{count}} unsaved draft of this note from earlier sessions is available.",
+      "many_other": "{{count}} unsaved drafts of this note from earlier sessions are available."
+    }
   },
   "origin": {
     "samePane": "This pane, before the page reloaded",
@@ -64,7 +70,8 @@
     "editorDirty": "The editor already shows other text. Compare before choosing.",
     "saved": "This text is already the saved note.",
     "queued": "This text is already waiting to sync.",
-    "restorable": "It can be restored as it is."
+    "restorable": "It can be restored as it is.",
+    "dirtySessionNote": "This note has unsaved changes in another pane. Finish there first."
   },
   "pipeline": {
     "queued": "Was waiting to sync",
@@ -132,7 +139,10 @@
     "discardUnknown": "This draft may belong to another browser tab that is still open or temporarily unresponsive. Discarding it will permanently remove its recovery copy ({{length}}). If that tab contains unsaved changes, those changes could be lost. Only discard this draft if you are certain you no longer need it.",
     "discardUnknownEdited": "This draft may belong to another browser tab that is still open or temporarily unresponsive. Discarding it will permanently remove its recovery copy ({{length}}). If that tab contains unsaved changes, those changes could be lost. Only discard this draft if you are certain you no longer need it. Your edited text to keep is discarded with it.",
     "discardKnown": "Its {{length}} are removed from this device. The current note does not change.",
-    "discardKnownEdited": "Its {{length}} are removed from this device, and so is your edited text to keep. The current note does not change."
+    "discardKnownEdited": "Its {{length}} are removed from this device, and so is your edited text to keep. The current note does not change.",
+    "thisNote": "This note",
+    "titleNote": "Unsaved text of this note",
+    "replaceTitleNote": "Replace the text of this note?"
   },
   "diagnostics": {
     "kind": {
@@ -141,7 +151,8 @@
       "folderReminders": "Folder Reminders",
       "projectRecord": "Research Project draft",
       "folderDraft": "Folder draft",
-      "editorDraft": "Editor draft"
+      "editorDraft": "Editor draft",
+      "note": "Note"
     },
     "entity": {
       "work": "Work {{id}}",
@@ -151,7 +162,9 @@
       "item": "Item {{id}}",
       "workUnknown": "Work unknown",
       "folderUnknown": "Folder unknown",
-      "itemUnknown": "Item unknown"
+      "itemUnknown": "Item unknown",
+      "note": "Note {{id}}",
+      "noteUnknown": "Note unknown"
     },
     "item": "{{kind}} · {{entity}}",
     "origin": {

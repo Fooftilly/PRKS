@@ -2993,7 +2993,8 @@ function prksPrivateRecoveryKind(family) {
     return {
         kind: PRKS_FOLDER_PRIVATE_RECOVERY_KIND,
         operation: 'SET_FOLDER_FIELD',
-        entityType: 'folder',
+        entityTypeOf: function () { return 'folder'; },
+        liveEntity: function (ctx) { return ctx && ctx.getEntity ? ctx.getEntity('folder') : null; },
         reportSlot: 'folderPrivateNotesRecovery',
         idOf: function (entry) { return entry ? entry.folderId : undefined; },
         observed: function (owner) {

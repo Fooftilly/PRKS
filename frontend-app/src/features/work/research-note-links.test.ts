@@ -1,5 +1,8 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import researchLinksSource from '../../../../frontend/js/research-links.js?raw'
+import syncReconcileSource from '../../../../frontend/js/sync-reconcile.js?raw'
+import noteStateSource from '../../../../frontend/js/note-state.js?raw'
+import workNotesStateSource from '../../../../frontend/js/work-notes-state.js?raw'
 import worksSource from '../../../../frontend/js/components/works.js?raw'
 
 type Row = { id: string; title: string; person?: boolean }
@@ -24,7 +27,7 @@ const people = [
 
 beforeAll(() => {
   vi.stubGlobal('personDisplayName', (p: { first_name: string; last_name: string }) => `${p.first_name} ${p.last_name}`.trim())
-  for (const source of [researchLinksSource, worksSource]) page.eval(source)
+  for (const source of [researchLinksSource, syncReconcileSource, noteStateSource, workNotesStateSource, worksSource]) page.eval(source)
 })
 
 function link(text: string, works: { id: string; title: string }[] = []) {
