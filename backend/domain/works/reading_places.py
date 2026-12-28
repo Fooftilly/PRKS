@@ -1,0 +1,78 @@
+"""Where each member stopped reading a PDF (#730): ``prks.reading_places``.
+
+A place belongs to one member and one Asset, and it is not Library content:
+a save needs ``KEEP_OWN_STATE``, which every role holds, and every statement
+filters by the acting user. The newest place wins. A device that was offline
+sends how long ago the page was read, so no answer depends on its clock.
+"""
+
+from __future__ import annotations
+
+from typing import Any, LiteralString, Optional
+
+from backend.db.database import Database
+from backend.domain.identity.authorization import AccessRefused, Capability, Refusal
+from backend.domain.identity.library_scope import LibraryScope, library_command
+from backend.domain.identity.request_context import RequestContext
+
+# The largest value of the column.
+PAGE_MAX = 2**31 - 1
+# Ten years: an older place says nothing about where somebody reads now.
+AGE_MAX_MS = 10 * 366 * 24 * 60 * 60 * 1000
+
+# Fixed width in UTC, so a client can compare two of them as text.
+_PLACE: LiteralString = """page, to_char(read_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS read_at"""
+_READ_SQL: LiteralString = (
+    "SELECT " + _PLACE + " FROM prks.reading_places"
+    " WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s AND user_id = %(user_id)s"
+)
+_HOLD_PDF_SQL: LiteralString = """
+SELECT 1 FROM prks.assets WHERE library_id = %(library_id)s AND id = %(asset_id)s AND kind = 'managed_file'
+   FOR KEY SHARE
+"""
+_SAVE_SQL: LiteralString = """
+INSERT INTO prks.reading_places AS held (library_id, asset_id, user_id, page, read_at)
+VALUES (%(library_id)s, %(asset_id)s, %(user_id)s, %(page)s, now() - %(age_ms)s * interval '1 millisecond')
+ON CONFLICT (asset_id, user_id) DO UPDATE
+   SET page = CASE WHEN EXCLUDED.read_at >= held.read_at THEN EXCLUDED.page ELSE held.page END,
+       read_at = GREATEST(EXCLUDED.read_at, held.read_at)
+ WHERE held.library_id = %(library_id)s
+RETURNING """ + _PLACE
+
+
+class PlaceRefused(ValueError):
+    """The page or its age is not a number the server can keep."""
+
+
+class NoSuchPdf(LookupError):
+    """The Library has no such managed PDF."""
+
+
+def place_of(scope: LibraryScope, asset_id: str) -> Optional[dict[str, Any]]:
+    """The acting user's place in ``asset_id``: ``{page, read_at}``, or ``None``."""
+    if scope.actor is None:
+        return None
+    row = scope.execute(_READ_SQL, {"asset_id": asset_id, "user_id": scope.actor}).fetchone()
+    return None if row is None else dict(row)
+
+
+def _whole(value: Any, name: str, least: int, most: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or not least <= value <= most:
+        raise PlaceRefused(f"{name} must be a whole number from {least} to {most}.")
+    return value
+
+
+def save(db: Database, ctx: RequestContext, asset_id: str, page: Any, age_ms: Any) -> dict[str, Any]:
+    """Keep ``page``, read ``age_ms`` ago, unless a newer place is kept; the place that is kept now."""
+    values = {"page": _whole(page, "page", 1, PAGE_MAX), "age_ms": _whole(age_ms, "age_ms", 0, AGE_MAX_MS)}
+
+    def run(scope: LibraryScope) -> dict[str, Any]:
+        if scope.actor is None:
+            raise AccessRefused(Refusal.FORBIDDEN)
+        if scope.execute(_HOLD_PDF_SQL, {"asset_id": asset_id}).fetchone() is None:
+            raise NoSuchPdf
+        row = scope.execute(_SAVE_SQL, {**values, "asset_id": asset_id, "user_id": scope.actor}).fetchone()
+        assert row is not None
+        return dict(row)
+
+    return library_command(db, ctx, Capability.KEEP_OWN_STATE, run)

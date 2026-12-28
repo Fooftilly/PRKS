@@ -455,6 +455,7 @@ class AnswerTests(WorksAnswerTestCase):
             "pages": "1-9", "playlist_id": None, "playlist_title": None, "primary_asset_id": None,
             "primary_manifestation_id": "<MF plain>", "private_notes": "remember this", "provider": None,
             "provider_id": None, "pdf_without_text": False, "published_date": "2020-01-02", "publisher": "Press",
+            "reading_place": None,
             "research_refs": {"arguments": [], "concepts": []}, "roles": [], "source_kind": None,
             "source_mime": None, "source_url": None, "status": "In Progress", "tags": [], "text_content": "",
             "thumb_page": None, "thumb_url": None, "title": "Plain", "updated_at": "<s>",

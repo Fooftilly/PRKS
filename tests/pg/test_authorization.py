@@ -52,9 +52,10 @@ class CapabilityMatrixTests(ScopeTestCase):
 
     def test_roles_grant_exactly_their_capabilities(self) -> None:
         expected = {
-            "owner": {Capability.READ_LIBRARY, Capability.EDIT_LIBRARY, Capability.ADMIN_LIBRARY},
-            "editor": {Capability.READ_LIBRARY, Capability.EDIT_LIBRARY},
-            "reader": {Capability.READ_LIBRARY},
+            "owner": {Capability.READ_LIBRARY, Capability.KEEP_OWN_STATE, Capability.EDIT_LIBRARY,
+                      Capability.ADMIN_LIBRARY},
+            "editor": {Capability.READ_LIBRARY, Capability.KEEP_OWN_STATE, Capability.EDIT_LIBRARY},
+            "reader": {Capability.READ_LIBRARY, Capability.KEEP_OWN_STATE},
         }
         self.assertEqual({role: set(caps) for role, caps in ROLE_CAPABILITIES.items()}, expected)
         for role, capabilities in expected.items():

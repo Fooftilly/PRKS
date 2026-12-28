@@ -315,6 +315,12 @@ def _load_identities(conn: psycopg.Connection[Any], archive: Archive, schema: st
         if unmapped:
             raise StagingRefused("identity", f"The backup's {fk.table}.{child['id']} names an identity the "
                                              "backup does not carry.")
+    # Archive users that map to one user here may each have a place in one file: the newest stays.
+    conn.execute(sql.SQL(
+        "DELETE FROM {t} s USING {m} m, {t} newer, {m} n "
+        "WHERE m.archive_user_id = s.user_id AND n.archive_user_id = newer.user_id AND n.user_id = m.user_id "
+        "AND newer.asset_id = s.asset_id AND (newer.read_at, newer.user_id) > (s.read_at, s.user_id)").format(
+            t=sql.Identifier(schema, "reading_places"), m=map_users))
     for fk in found["prks.users"]:
         _, name = tables.split_name(fk.table)
         (column,) = fk.columns

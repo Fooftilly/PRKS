@@ -1,0 +1,21 @@
+"""Reading place HTTP DTOs (#730). The limits of the numbers are the domain's."""
+
+from __future__ import annotations
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class ReadingPlace(BaseModel):
+    """Where the signed-in user stopped in one PDF."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    page: int = Field(..., ge=1, description="The position of the page in the file, counted from 1.")
+    read_at: str = Field(..., description="When the page was read: UTC with a fixed width, so two of them compare as text.")
+
+
+class ReadingPlaceSaveRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    page: int = Field(..., ge=1)
+    age_ms: int = Field(..., ge=0, description="How many milliseconds ago the page was read, by the clock of the device.")

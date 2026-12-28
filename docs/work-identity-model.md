@@ -522,7 +522,7 @@ describes where today's value goes; §12 covers how.
 | PDF page references in notes (`[[pdf:<annotationId>]]`) | resolve through the annotation's **A** | nothing to move | Annotation IDs are globally unique, so existing markers keep resolving. The viewer opens the owning Asset. |
 | Pinpoint pages (`argument_sources.pages`) | **J**, pinned to **M** | `manifestation_id` set to the default M when `pages` is non-empty. The table is rebuilt with a new key. | §8.5. |
 | Reading progress (`status`) | **W** | unchanged | "Have I read this work?" No per-Version status (D7). **Tradeoff:** someone who has read translation A but not the original cannot record that yet. |
-| Last-read page (`localStorage prks.pdf.lastPage.<workId>`) | **A** (per device) | client falls back from the Asset key to the legacy Work key for the default Asset | Page N means nothing in another file. #61 needs an independent location per version. |
+| Last-read page (`reading_places`) | **A** (per member) | none (it is new in PostgreSQL) | Page N means nothing in another file. #61 needs an independent location per version. |
 | Open/recent (`last_opened_at`) | **W** (max-register) | unchanged | Recent lists Works. An Asset-level "last opened" or last-used-Version value may come later with #61 (D7). |
 | Thumbnail page (`thumb_page`) | **A** | copied to the default Asset | It is a page of that file. The Work card uses the primary Asset. |
 | Remote thumbnail (`thumb_url`) | **A** | copied to the default Asset | Presentation of the video asset. |
@@ -1665,9 +1665,8 @@ file ingestion is a separate future design, not assumed here.
 **Client caches.** `work:*` and the browse projections stay keyed by Work and
 carry the additive fields. New cache entities are keyed by `MF-`/`AS-` IDs.
 The service-worker PDF cache is already keyed by basename, which is per
-Asset. The `prks.pdf.lastPage.<workId>` key becomes
-`prks.pdf.lastPage.asset.<assetId>`. The default Asset reads the legacy key
-once as a fallback.
+Asset. The browser's copy of a reading place is keyed by account and Asset
+(`frontend-app/src/features/work/reading-places.ts`).
 
 **Merges and durable operations.** A pending operation's `base_revision`
 belongs to a scope keyed by the **source** Work. It says nothing about the

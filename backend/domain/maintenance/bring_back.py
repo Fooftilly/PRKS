@@ -247,6 +247,7 @@ _ROWS: tuple[_Copy, ...] = (
     """}, link=True),
     _own("prks.annotations", "work", "work_id"),
     _Copy("prks.asset_page_labels", _WORK_ASSET, _fresh_pair("revision", "materialized_revision")),
+    _Copy("prks.reading_places", _WORK_ASSET, {}),
     _own("prks.research_projects", "project", changed=_NEXT_REVISION),
     _own("prks.research_questions", "project", "project_id", _NEXT_REVISION),
     _own("prks.passages", "work", "work_id", _NEXT_REVISION),

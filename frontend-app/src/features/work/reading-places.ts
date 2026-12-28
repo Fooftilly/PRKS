@@ -1,0 +1,151 @@
+/**
+ * Where this account stopped in each PDF (#730). The server keeps the page, so
+ * another browser opens the file there. This browser keeps a copy with the
+ * zoom and the layout, which belong to its screen, and the pages that the
+ * server did not get yet: they go out when the connection returns or when PRKS
+ * opens again. The newest page wins.
+ */
+import { PrksApiError } from '../../api/http'
+import { saveReadingPlace } from '../../api/reading-place'
+import type { ReadingPlace } from '../../api/generated/openapi'
+
+const STORE_PREFIX = 'prks.readingPlace.v1:'
+
+export interface ReadingView {
+  page: number
+  zoom?: number | 'fit-width' | 'fit-page'
+  spread?: 'one' | 'two' | 'cover'
+}
+
+interface Held extends ReadingView {
+  /** When the page was read, by the clock of this device. */
+  at: number
+  unsent: boolean
+  /** The `read_at` of the newest place of the server that this copy knows. */
+  seen: string
+}
+
+export interface ReadingPlaces {
+  /** Where to open the file: the newer of this browser's copy and `server`, which came with the file's record. */
+  open(assetId: string, server: ReadingPlace | null | undefined): ReadingView | null
+  save(assetId: string, view: ReadingView): void
+}
+
+const isZoom = (value: unknown): value is ReadingView['zoom'] =>
+  value === 'fit-width' || value === 'fit-page' || (typeof value === 'number' && Number.isFinite(value) && value > 0)
+const isSpread = (value: unknown): value is ReadingView['spread'] => value === 'one' || value === 'two' || value === 'cover'
+const isPage = (value: unknown): value is number => Number.isInteger(value) && Number(value) >= 1
+
+function readHeld(raw: string | null): Held | null {
+  let value: Partial<Record<keyof Held, unknown>> | null
+  try {
+    value = JSON.parse(raw ?? 'null') as typeof value
+  } catch {
+    return null
+  }
+  if (!value || !isPage(value.page)) return null
+  return {
+    page: value.page,
+    ...(isZoom(value.zoom) ? { zoom: value.zoom } : {}),
+    ...(isSpread(value.spread) ? { spread: value.spread } : {}),
+    at: Number(value.at) || 0,
+    unsent: value.unsent === true,
+    seen: typeof value.seen === 'string' ? value.seen : '',
+  }
+}
+
+export function registerReadingPlaces(target: Window): () => void {
+  /** Each account's removal count when this page first knew the account. */
+  const started = new Map<string, number | null | undefined>()
+
+  function account(): string | null {
+    const scope = target.prksBrowserScope?.current?.() as { key?: unknown } | null | undefined
+    const key = typeof scope?.key === 'string' ? scope.key : null
+    if (key && !started.has(key)) started.set(key, target.prksScopeRemovalGeneration?.(key))
+    return key
+  }
+
+  /** Another tab can remove the account's data before this page hears that the session ended. */
+  const removed = (key: string) => target.prksScopeRemovalGeneration?.(key) !== started.get(key)
+  const nameOf = (key: string, assetId: string) => `${STORE_PREFIX}${key}:${assetId}`
+
+  function read(assetId: string): Held | null {
+    const key = account()
+    try {
+      return key ? readHeld(target.localStorage.getItem(nameOf(key, assetId))) : null
+    } catch {
+      return null
+    }
+  }
+
+  function write(assetId: string, held: Held): void {
+    const key = account()
+    if (!key || removed(key)) return
+    try {
+      target.localStorage.setItem(nameOf(key, assetId), JSON.stringify(held))
+      if (removed(key)) target.localStorage.removeItem(nameOf(key, assetId))
+    } catch { /* Storage is full or denied: the server still gets the page. */ }
+  }
+
+  async function send(assetId: string, held: Held): Promise<void> {
+    const key = account()
+    let answer: ReadingPlace | null = null
+    try {
+      answer = await saveReadingPlace(assetId, held.page, Math.max(0, Date.now() - held.at))
+    } catch (error) {
+      // A file that is gone needs no place. Every other failure is tried again later.
+      if (!(error instanceof PrksApiError) || (error.status !== 404 && error.status !== 400)) return
+    }
+    if (account() !== key) return
+    const now = read(assetId)
+    if (!now || now.at !== held.at) return
+    // A newer page of another device is not `seen`, so the next opening takes it.
+    write(assetId, { ...now, unsent: false, seen: answer?.page === held.page ? answer.read_at : now.seen })
+  }
+
+  function sendWaiting(): void {
+    const key = account()
+    if (!key || target.prksGetPdfRememberLastPageEnabled?.() === false) return
+    const prefix = nameOf(key, '')
+    let waiting: string[]
+    try {
+      waiting = Object.keys(target.localStorage).filter((name) => name.startsWith(prefix)).map((name) => name.slice(prefix.length))
+    } catch {
+      return
+    }
+    void waiting.reduce(async (before, assetId) => {
+      await before
+      const held = read(assetId)
+      if (held?.unsent) await send(assetId, held)
+    }, Promise.resolve())
+  }
+
+  target.prksReadingPlaces = {
+    open(assetId, server) {
+      const held = read(assetId)
+      const newer = server && (!held || (held.unsent ? Date.parse(server.read_at) > held.at : server.read_at > held.seen))
+      if (!newer) return held
+      const taken = { ...held, page: server.page, at: Date.parse(server.read_at), unsent: false, seen: server.read_at }
+      write(assetId, taken)
+      return taken
+    },
+    save(assetId, view) {
+      if (!isPage(view.page)) return
+      const before = read(assetId)
+      // Opening a file reports its page and zoom too: that is no reading, and must not beat another device.
+      if (view.page === (before?.page ?? 1)) {
+        write(assetId, { at: 0, unsent: false, seen: '', ...before, ...view })
+        return
+      }
+      const held: Held = { ...view, at: Date.now(), unsent: true, seen: before?.seen ?? '' }
+      write(assetId, held)
+      void send(assetId, held)
+    },
+  }
+  target.prksReadingPlaceStoredNames = (key) => ({ prefixes: [nameOf(key, '')] })
+
+  void target.prksBrowserScope?.resolve?.().then(sendWaiting, () => {})
+  return target.prksOfflineRuntimeSubscribe?.((state) => {
+    if (state === 'online') sendWaiting()
+  }) ?? (() => {})
+}

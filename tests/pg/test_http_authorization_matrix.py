@@ -99,6 +99,9 @@ ROWS: tuple[Row, ...] = (
     Row("passages", READ, "GET", "/api/works/{work}/passages"),
     Row("passages", READ, "GET", "/api/works/{work}/passage-ids"),
     Row("passages", READ, "GET", "/api/assets/{asset}/pages"),
+    # A row of the caller alone: every member may write it.
+    Row("reading_places", READ, "PUT", "/api/assets/{asset}/reading-place", {"page": 3, "age_ms": 0},
+        verify="place_kept"),
     Row("passages", EDIT, "POST", "/api/passages",
         {"asset_id": "{asset}", "base_document_version": "{document}", "page_index_start": 0, "page_index_end": 0, "quote": "Matrix quote {unique}",
          "geometry": [{"page_index": 0, "rects": [[10, 10, 90, 20]]}], "capture_method": "pdf_text"}),
@@ -158,7 +161,8 @@ ROWS: tuple[Row, ...] = (
 _NOT_FAMILIES = frozenset({"__init__", "setup", "session", "common", "health", "identity", "csp_reports"})
 # Families with no mutating route. A saved remote image is written only by a
 # read (``GET /api/remote-images`` fills it, as the portrait route does).
-_READ_ONLY = frozenset({"search", "remote_images", "deployment", "pdfs", "thumbnails", "research_graph"})
+# A reading place is a write that every member has the right to.
+_READ_ONLY = frozenset({"reading_places", "search", "remote_images", "deployment", "pdfs", "thumbnails", "research_graph"})
 
 
 class AuthorizationMatrixTests(HttpAuthTestCase):
@@ -270,6 +274,9 @@ class AuthorizationMatrixTests(HttpAuthTestCase):
         rows = self.run_sql("SELECT body FROM prks.work_notes WHERE library_id = %s AND work_id = %s"
                             " AND kind = 'research'", (self.lib, self.ids["work"]))
         self.assertEqual([row["body"] for row in rows], [body["text_content"]], "the Research Note was not saved")
+
+    def verify_place_kept(self, body: dict[str, Any], res: Response) -> None:
+        self.assertEqual(res.body["page"], body["page"])
 
     def verify_imported(self, body: dict[str, Any], res: Response) -> None:
         (result,) = res.body["results"]

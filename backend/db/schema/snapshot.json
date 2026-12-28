@@ -115,6 +115,7 @@
     "130_research.sql",
     "140_annotations.sql",
     "145_page_labels.sql",
+    "147_reading_places.sql",
     "150_objects.sql",
     "160_processing.sql",
     "170_backup.sql",
@@ -4393,6 +4394,61 @@
       "indexes": {
         "publishers_library_id_id_key": "CREATE UNIQUE INDEX publishers_library_id_id_key ON prks.publishers USING btree (library_id, id)",
         "publishers_pkey": "CREATE UNIQUE INDEX publishers_pkey ON prks.publishers USING btree (id)"
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
+    },
+    "prks.reading_places": {
+      "columns": [
+        {
+          "name": "library_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "asset_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "user_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "page",
+          "not_null": true,
+          "type": "integer"
+        },
+        {
+          "name": "read_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        }
+      ],
+      "constraints": {
+        "reading_places_asset_fkey": "FOREIGN KEY (library_id, asset_id) REFERENCES prks.assets(library_id, id) ON DELETE CASCADE",
+        "reading_places_asset_id_not_null": "NOT NULL asset_id",
+        "reading_places_library_id_not_null": "NOT NULL library_id",
+        "reading_places_page_check": "CHECK (page > 0)",
+        "reading_places_page_not_null": "NOT NULL page",
+        "reading_places_pkey": "PRIMARY KEY (asset_id, user_id)",
+        "reading_places_read_at_not_null": "NOT NULL read_at",
+        "reading_places_user_id_fkey": "FOREIGN KEY (user_id) REFERENCES prks.users(id)",
+        "reading_places_user_id_not_null": "NOT NULL user_id"
+      },
+      "force_row_security": true,
+      "indexes": {
+        "reading_places_library": "CREATE INDEX reading_places_library ON prks.reading_places USING btree (library_id, asset_id)",
+        "reading_places_pkey": "CREATE UNIQUE INDEX reading_places_pkey ON prks.reading_places USING btree (asset_id, user_id)"
       },
       "policies": {
         "library_isolation": [

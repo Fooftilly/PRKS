@@ -94,6 +94,12 @@ class PdfViewerNavigationTests(unittest.TestCase):
         page.wait_for_function("t => document.body.innerText.indexOf(t) !== -1", arg=title)
         _wait_pdf_viewer(page)
 
+    def _stopped_at(self, page, work_id, number):
+        page.evaluate("""async ([id, page]) => {
+            const work = await (await fetch('/api/works/' + id)).json();
+            prksReadingPlaces.save(work.primary_asset_id, { page });
+        }""", [work_id, number])
+
     def _current_page(self, viewer):
         return viewer.evaluate(_pdf_js("pdf.viewer.getCurrentPage()"))
 
@@ -396,10 +402,7 @@ class PdfViewerNavigationTests(unittest.TestCase):
     def test_outline_jump_ends_the_last_page_restore(self):
         server, page = self._start(width=2000)
         work_id = server.ids["work_b"]
-        page.evaluate(
-            "(id) => localStorage.setItem('prks.pdf.lastPage.' + id, JSON.stringify({ p: 4, n: 5 }))",
-            work_id,
-        )
+        self._stopped_at(page, work_id, 4)
         self._open_work(page, work_id, WORK_B_TITLE)
         viewer = page.locator(_VIEWER)
         self._wait_page(viewer, 4)
@@ -416,10 +419,7 @@ class PdfViewerNavigationTests(unittest.TestCase):
     def test_paging_right_after_the_last_page_restore_is_kept(self):
         server, page = self._start(width=2000)
         work_id = server.ids["work_b"]
-        page.evaluate(
-            "(id) => localStorage.setItem('prks.pdf.lastPage.' + id, JSON.stringify({ p: 4, n: 5 }))",
-            work_id,
-        )
+        self._stopped_at(page, work_id, 4)
         self._open_work(page, work_id, WORK_B_TITLE)
         viewer = page.locator(_VIEWER)
         self._wait_page(viewer, 4)
