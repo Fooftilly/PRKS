@@ -10,8 +10,8 @@ _FRONTEND = os.path.join(_PROJECT_DIR, "frontend")
 _INDEX = os.path.join(_FRONTEND, "index.html")
 _COORD = os.path.join(_FRONTEND, "js", "request-coordinator.js")
 _API = os.path.join(_FRONTEND, "js", "api.js")
-_WORK_LIFECYCLE = os.path.join(
-    _PROJECT_DIR, "frontend-app", "src", "features", "work", "detail-lifecycle.ts"
+_NOTES_EDITOR = os.path.join(
+    _PROJECT_DIR, "frontend-app", "src", "features", "work", "notes-editor.ts"
 )
 _RUNNER = os.path.join(_PROJECT_DIR, "tests", "browser", "run_request_coordinator_selftest.js")
 
@@ -73,32 +73,19 @@ class FrontendRequestCoordinatorTests(unittest.TestCase):
             self.assertNotRegex(src, r"\b%s\b" % storage)
 
     def test_work_hint_publish_checks_stale_after_await(self):
-        lifecycle = _read(_WORK_LIFECYCLE)
-        concept_await = lifecycle.find(
-            "const concepts = await fetchConcepts({ signal: routeSignal } as never)"
-        )
-        self.assertNotEqual(concept_await, -1)
-        concept_stale = lifecycle.find("if (!isCurrent()) return", concept_await)
-        concept_pub = lifecycle.find(
-            "ctx.setResource('conceptHintList', concepts)", concept_await
-        )
-        self.assertNotEqual(concept_stale, -1)
-        self.assertNotEqual(concept_pub, -1)
-        self.assertLess(concept_await, concept_stale)
-        self.assertLess(concept_stale, concept_pub)
-
-        arg_await = lifecycle.find(
-            "const argumentsList = await fetchArguments(undefined as never, { signal: routeSignal } as never)"
-        )
-        self.assertNotEqual(arg_await, -1)
-        arg_stale = lifecycle.find("if (!isCurrent()) return", arg_await)
-        arg_pub = lifecycle.find(
-            "ctx.setResource('argumentHintList', argumentsList)", arg_await
-        )
-        self.assertNotEqual(arg_stale, -1)
-        self.assertNotEqual(arg_pub, -1)
-        self.assertLess(arg_await, arg_stale)
-        self.assertLess(arg_stale, arg_pub)
+        editor = _read(_NOTES_EDITOR)
+        reader = editor[editor.index("const readList ="):]
+        read = reader.find("const rows = await read()")
+        stale = reader.find("if (!isCurrent()) return false", read)
+        publish = reader.find("keep(rows)", read)
+        self.assertNotIn(-1, (read, stale, publish))
+        self.assertLess(stale, publish)
+        for fetch, resource in (("fetchConcepts", "conceptHintList"), ("fetchArguments", "argumentHintList")):
+            with self.subTest(resource=resource):
+                self.assertRegex(
+                    editor,
+                    rf"readList\(\s*\(\) => classic\('{fetch}'\)[^\n]*\n\s*\(\w+\) => set\('{resource}', ",
+                )
 
     def test_raw_fetch_bypass_contract(self):
         leftover = []
