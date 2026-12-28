@@ -162,9 +162,15 @@ function change(editor: NoteSelection, step: 1 | -1): (() => void) | null {
   return () => {
     for (let at = from; at <= to; at += 1) {
       const text = editor.getLine(at) ?? ''
-      const mark = /^ {0,3}>[ \t]?/.exec(text)?.[0]
-      if (step > 0) editor.replaceRange('> ', { line: at, ch: 0 }, { line: at, ch: 0 })
-      else if (mark) editor.replaceRange('', { line: at, ch: 0 }, { line: at, ch: mark.length })
+      // The space before the quote can hold it in a list item.
+      const lead = line.quote.indexOf('>')
+      const ch = Math.min(/^ */.exec(text)![0].length, lead)
+      const mark = QUOTE.exec(text)?.[0].trimStart()
+      if (step > 0) editor.replaceRange(' '.repeat(lead - ch) + '> ', { line: at, ch }, { line: at, ch })
+      else if (mark) {
+        const start = text.indexOf('>')
+        editor.replaceRange('', { line: at, ch: start }, { line: at, ch: start + mark.length })
+      }
     }
   }
 }

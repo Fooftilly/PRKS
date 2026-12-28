@@ -117,6 +117,12 @@ describe('the level of a list item or a quote', () => {
       .toBe('- a\n  - b\n    ~~~\n    ~~~not-a-close\n    -\tcode\n    ~~~')
   })
 
+  it('keeps a quote in its item', () => {
+    expect(moved('- a\n  > b\n  > c\n- d', 1, 1, 2)).toBe('- a\n  > > b\n  > > c\n- d')
+    expect(moved('- a\n  > > b\n- d', -1, 1)).toBe('- a\n  > b\n- d')
+    expect(moved('- a\n  > b\ngoes on', 1, 1, 2)).toBe('- a\n  > > b\n  > goes on')
+  })
+
   it('finds a code sample in a quote in an item, and in an item in a quote', () => {
     const note = '- > ~~~\n  > - first\n  > - second\n  > ~~~\n- a\n- b'
     expect(moved(note, 1, 2)).toBeNull()
