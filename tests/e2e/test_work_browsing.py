@@ -1142,6 +1142,8 @@ class RecordPageHeaderTests(unittest.TestCase):
             for route, field in routes.items():
                 with self.subTest(route=route.split("/")[1], theme=theme):
                     page.evaluate("route => prksNavigate(route)", route)
+                    if route == "#/publishers":
+                        page.locator("#publishers-page-new").click()
                     page.locator(field).first.wait_for()
                     wrong = page.evaluate("""() => {
                         const probe = document.body.appendChild(document.createElement('i'));

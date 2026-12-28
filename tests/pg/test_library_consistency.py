@@ -279,9 +279,11 @@ class ReportTests(InteractionTestCase):
     def test_another_librarys_rows_are_not_reported(self) -> None:
         other = provision_actor(self.db)
         self.sql(_EMPTY_SEARCH_ROW, (other.library_id, generate("W")))
+        self.sql("INSERT INTO derived.note_links (library_id, work_id, target_kind, target, start_offset, end_offset)"
+                 " VALUES (%s, %s, 'name', 'x', 0, 5)", (other.library_id, generate("W")))
         self.assertEqual(self.report(), consistency.Report(()))
         self.assertEqual([f.invariant for f in consistency.check(self.db, other.library_id).findings],
-                         ["search_row_orphaned"])
+                         ["research_index_orphaned", "search_row_orphaned"])
 
     def test_counts_name_invariants_only(self) -> None:
         report = consistency.Report((Finding("search_row_stale", "W-1", False),

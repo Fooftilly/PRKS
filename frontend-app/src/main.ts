@@ -41,6 +41,7 @@ import { registerWorkStatus } from './features/work/work-status'
 import { registerWorkDetailBridge } from './features/work/session'
 import { registerHighlightMeanings } from './features/work/highlight-meanings'
 import { registerWorkPdfAnnotationPopupBridge } from './features/work/pdf-annotation-popup'
+import { registerNoteMentions } from './features/note-mentions/register'
 import { registerPassageTitleLeave } from './features/passages/leave'
 import { registerWorkPdfAnnotationDrawerBridge } from './features/work/pdf-annotation-drawer'
 import { registerCitationsBridge } from './features/citations/session'
@@ -101,6 +102,7 @@ registerWorkStatus(window)
 registerHighlightMeanings(window)
 registerWorkPdfAnnotationPopupBridge(window)
 registerPassageTitleLeave(window)
+registerNoteMentions(window)
 registerWorkPdfAnnotationDrawerBridge(window)
 registerCitationsBridge(window)
 registerPageLabelsBridge(window)

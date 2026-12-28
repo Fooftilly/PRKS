@@ -4,6 +4,8 @@ import { computed, inject, ref } from 'vue'
 import PrksPageState from '../../components/PrksPageState.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
+import PrksListHeader from '../../components/PrksListHeader.vue'
+import { PLAYLISTS_LINK } from '../../app-shell/catalog'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import { matchingExcerpt } from '../../research-index/matchingExcerpt'
@@ -54,9 +56,8 @@ function activateRouteLink(event: KeyboardEvent): void {
 <template>
   <div data-prks-playlists-index-view>
     <div class="playlists-page">
-      <div class="prks-page-header page-header prks-directory-header">
-        <div class="page-header__title-row">
-          <h1 class="prks-page-title"><PrksIcon name="clapperboard" size="nav" />{{ t('playlists.index.title') }}</h1>
+      <PrksListHeader :link="PLAYLISTS_LINK">
+        <template #count>
           <button
             type="button"
             class="prks-hint-btn playlists-page__hint"
@@ -66,15 +67,8 @@ function activateRouteLink(event: KeyboardEvent): void {
             aria-controls="prks-hint-popover"
           >?</button>
           <PrksScopeLine v-if="items.length" :shown="results.matches.length" :total="items.length" :filter="results.needle" />
-        </div>
-        <PrksButton
-          icon="plus"
-          id="prks-playlists-header-new"
-          :compact-label="t('playlists.index.new')"
-          :variant="items.length || unavailable ? 'primary' : 'secondary'"
-          @click="onCreate"
-        />
-        <div v-if="items.length" class="prks-directory-header__tools">
+        </template>
+        <template v-if="items.length" #search>
           <PrksNameFilter
             v-model="query"
             input-id="prks-playlists-search"
@@ -83,8 +77,17 @@ function activateRouteLink(event: KeyboardEvent): void {
             :maxlength="300"
             @submit="openMatch"
           />
-        </div>
-      </div>
+        </template>
+        <template #actions>
+          <PrksButton
+            icon="plus"
+            id="prks-playlists-header-new"
+            :compact-label="t('playlists.index.new')"
+            :variant="items.length || unavailable ? 'primary' : 'secondary'"
+            @click="onCreate"
+          />
+        </template>
+      </PrksListHeader>
       <PrksPageState v-if="unavailable" level="h2" kind="offline" :reason="t('playlists.index.unavailable')" :page="t('routes.playlists.title')" />
       <div v-else class="list-view playlists-page__list">
         <template v-if="results.matches.length">

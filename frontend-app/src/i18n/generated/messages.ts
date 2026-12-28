@@ -124,7 +124,6 @@ export interface MessageParams {
   'arguments.index.tabArguments': never
   'arguments.index.tabStances': never
   'arguments.index.targets': { count: number }
-  'arguments.index.title': never
   'arguments.index.unavailable': never
   'arguments.kind.argument': never
   'arguments.kind.position': never
@@ -410,7 +409,6 @@ export interface MessageParams {
   'concepts.index.new': never
   'concepts.index.noMatch': { query: string | number }
   'concepts.index.search': never
-  'concepts.index.title': never
   'concepts.index.unavailable': never
   'concepts.notice.aliases': { aliases: string | number; name: string | number }
   'concepts.notice.aliasesOnly': { aliases: string | number; name: string | number }
@@ -975,7 +973,6 @@ export interface MessageParams {
   'folders.library.searchFolders': never
   'folders.library.tabFolders': never
   'folders.library.tabRecent': never
-  'folders.library.title': never
   'folders.library.unavailable': never
   'folders.library.views': never
   'folders.nav.ancestor': never
@@ -1570,6 +1567,8 @@ export interface MessageParams {
   'people.delete.failed': never
   'people.delete.failedTitle': never
   'people.delete.hasLinks': never
+  'people.delete.mentions': { count: number }
+  'people.delete.mentionsUnknown': never
   'people.delete.message': never
   'people.delete.notAllowed': never
   'people.delete.title': never
@@ -1623,16 +1622,7 @@ export interface MessageParams {
   'people.index.noMatch': never
   'people.index.person': never
   'people.index.roleEmpty': { file: string | number; person: string | number; role: string | number }
-  'people.index.rolePlural.afterword': never
-  'people.index.rolePlural.author': never
-  'people.index.rolePlural.editor': never
-  'people.index.rolePlural.foreword': never
-  'people.index.rolePlural.introduction': never
-  'people.index.rolePlural.reviewer': never
-  'people.index.rolePlural.translator': never
   'people.index.search': never
-  'people.index.title': never
-  'people.index.titleRole': { role: string | number }
   'people.index.unavailable': never
   'people.index.unknownRole': never
   'people.linkFile': never
@@ -1761,7 +1751,6 @@ export interface MessageParams {
   'personGroups.index.noMatch': never
   'personGroups.index.search': never
   'personGroups.index.subgroups': { count: number }
-  'personGroups.index.title': never
   'personGroups.index.unavailable': never
   'personGroups.removeMember.failed': never
   'personGroups.removeMember.message': { group: string | number }
@@ -1928,7 +1917,6 @@ export interface MessageParams {
   'positions.index.new': never
   'positions.index.noMatch': { query: string | number }
   'positions.index.search': never
-  'positions.index.title': never
   'positions.index.unavailable': never
   'processing.card.author': never
   'processing.card.clearFolder': never
@@ -2036,7 +2024,6 @@ export interface MessageParams {
   'processing.queue.selectAll': never
   'processing.queue.selected': never
   'processing.queue.thisWork': never
-  'processing.queue.title': never
   'processing.queue.unsaved': never
   'processing.queue.unsavedSelected': never
   'processing.queue.untitledFolder': never
@@ -2048,7 +2035,6 @@ export interface MessageParams {
   'progress.empty': never
   'progress.files': { count: number }
   'progress.filter': never
-  'progress.pageTitle': { status: string | number }
   'projects.addPassage.pick': never
   'projects.choosePassage': never
   'projects.chooseQuestion': never
@@ -2112,7 +2098,6 @@ export interface MessageParams {
   'projects.index.openQuestions': { count: number }
   'projects.index.questions': { count: number }
   'projects.index.search': never
-  'projects.index.title': never
   'projects.index.tryAgain': never
   'projects.index.unavailable': never
   'projects.leaveMessage': never
@@ -2220,18 +2205,17 @@ export interface MessageParams {
   'publishers.files': { count: number }
   'publishers.loading': never
   'publishers.name': never
+  'publishers.new': never
   'publishers.newName': never
   'publishers.noMatches': never
   'publishers.rename': never
   'publishers.renameHelp': never
   'publishers.stats': { aliases: string | number; files: string | number }
-  'publishers.title': never
   'publishers.viewFiles': { name: string | number }
   'recent.browse': never
   'recent.empty': never
   'recent.lastOpened': { when: string | number }
   'recent.lastOpenedUnknown': never
-  'recent.title': never
   'routes.argumentDetail.title': never
   'routes.arguments.title': never
   'routes.backTo': { name: string | number }
@@ -2346,7 +2330,6 @@ export interface MessageParams {
   'savedViews.openAsSearch': never
   'savedViews.opening': never
   'savedViews.searchOrJump': never
-  'savedViews.title': never
   'search.allLabel': never
   'search.allPlaceholder': never
   'search.applied': never
@@ -3600,7 +3583,6 @@ export interface MessageParams {
   'tags.remaining': never
   'tags.renameHelp': never
   'tags.searchTags': never
-  'tags.title': never
   'tags.unavailable': never
   'tags.unused': never
   'tags.usage': { files: string | number; folders: string | number }
@@ -3635,7 +3617,6 @@ export interface MessageParams {
   'types.emptyType': never
   'types.fileCount': { count: number }
   'types.files': never
-  'types.title': never
   'undo.action': never
   'undo.atEnd': never
   'undo.busy': never
@@ -3727,6 +3708,8 @@ export interface MessageParams {
   'work.delete.drafts': never
   'work.delete.failed': never
   'work.delete.final': never
+  'work.delete.mentions': { count: number }
+  'work.delete.mentionsUnknown': never
   'work.delete.other': never
   'work.delete.pdf': never
   'work.delete.pdfPassages': { count: number }
@@ -3807,6 +3790,8 @@ export interface MessageParams {
   'work.meta.year': never
   'work.meta.youtubeHelp': never
   'work.meta.youtubeUrl': never
+  'work.noteMentions.showAll': { count: string | number }
+  'work.noteMentions.title': never
   'work.notes.ambiguousLink': { count: string | number }
   'work.notes.argument': never
   'work.notes.closeFind': never

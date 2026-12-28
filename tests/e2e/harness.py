@@ -1795,7 +1795,10 @@ def _page_start_report(page, collector) -> str:
         "pageerrors": collector.pageerrors, "stack": collector.pageerror_stack, "console": collector.console_errors,
         "failed": collector.failed_requests, "http_5xx": collector.http_5xx,
     }
-    return f"page at the timeout: {state}\nproblems: { {name: found for name, found in problems.items() if found} }"
+    report = f"page at the timeout: {state}\nproblems: { {name: found for name, found in problems.items() if found} }"
+    if collector.http_5xx:
+        report += "".join("\n" + server.captured_output()[-6000:] for server in _LIVE_SERVERS if page.url.startswith(server.origin))
+    return report
 
 
 def open_app_page(browser, origin: str, service_workers: str = "block", *, install_clock: bool = False,

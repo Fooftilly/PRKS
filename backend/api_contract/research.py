@@ -41,6 +41,15 @@ class Mention(BaseModel):
     occurrences: list[MentionOccurrence]
 
 
+class NoteMentions(BaseModel):
+    """The Research Notes that link to a Work or a Person."""
+
+    model_config = _FORBID
+
+    pending: bool = Field(description="True while a saved note waits for its index: the answer can still change.")
+    mentions: list[Mention] = Field(description="The note changed last comes first. A Work's links to itself are left out.")
+
+
 # -- Concepts ------------------------------------------------------------------------
 
 class ConceptChip(BaseModel):

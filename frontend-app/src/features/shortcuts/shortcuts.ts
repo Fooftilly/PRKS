@@ -44,7 +44,7 @@ export function pageHasKeyboard(target: EventTarget | null): boolean {
 /** The first filter in use on the focused pane's page. */
 export function pageFilter(): HTMLInputElement | null {
   const owner = window.prksGetFocusedTabContext?.() as { root?: Element | null } | null | undefined
-  const fields = owner?.root?.querySelectorAll<HTMLInputElement>('input[type="search"], input[data-prks-page-filter]')
+  const fields = owner?.root?.querySelectorAll<HTMLInputElement>('input[type="search"]')
   return Array.from(fields ?? []).find(el => !el.disabled && !el.closest('[inert]') && el.checkVisibility()) ?? null
 }
 
