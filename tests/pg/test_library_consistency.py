@@ -295,9 +295,13 @@ class ReportTests(InteractionTestCase):
         self.sql(_EMPTY_SEARCH_ROW, (other.library_id, generate("W")))
         self.sql("INSERT INTO derived.note_links (library_id, work_id, target_kind, target, start_offset, end_offset)"
                  " VALUES (%s, %s, 'name', 'x', 0, 5)", (other.library_id, generate("W")))
+        self.sql("INSERT INTO derived.free_notes (library_id, note_id, title_norm, text_norm, links)"
+                 " VALUES (%s, %s, '', '', '{}')", (other.library_id, generate("N")))
+        stale = notes_fixtures.add_note(self.db, other.context, "Theirs", "Their text.")
+        self.sql("UPDATE derived.free_notes SET text_norm = 'other' WHERE note_id = %s", (stale,))
         self.assertEqual(self.report(), consistency.Report(()))
         self.assertEqual([f.invariant for f in consistency.check(self.db, other.library_id).findings],
-                         ["research_index_orphaned", "search_row_orphaned"])
+                         ["note_row_orphaned", "note_row_stale", "research_index_orphaned", "search_row_orphaned"])
 
     def test_counts_name_invariants_only(self) -> None:
         report = consistency.Report((Finding("search_row_stale", "W-1", False),

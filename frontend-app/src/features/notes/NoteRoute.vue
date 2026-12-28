@@ -40,6 +40,7 @@ watch(name, (now, before) => {
 })
 
 const field = ref<HTMLInputElement | null>(null)
+const textEl = ref<HTMLElement | null>(null)
 onMounted(() => {
   if (takeFreshNote(props.noteId)) field.value?.focus()
 })
@@ -49,7 +50,8 @@ function onEnter(event: KeyboardEvent): void {
   if (event.isComposing) return
   event.preventDefault()
   finish()
-  props.editor.value?.codemirror.focus()
+  if (props.editor.value) props.editor.value.codemirror.focus()
+  else textEl.value?.querySelector('textarea')?.focus() // It gives the focus to the editor that opens in it.
 }
 
 const KINDS = [
@@ -79,7 +81,7 @@ function remove(): void {
     record="note"
     :list="{ label: t('notes.index.title'), href: '#/notes' }"
   />
-  <div v-else class="note-page" data-prks-note-page @prks-note-concepts="readLinks">
+  <div v-else class="note-page" data-prks-note-page @prks-note-names="readLinks">
     <NotesSideList class="note-page__list" :note-id="noteId" />
     <div class="note-page__note">
       <h1 class="prks-sr-only">{{ name }}</h1>
@@ -110,7 +112,7 @@ function remove(): void {
       </div>
       <PrksInlineMessage v-if="gone" tone="error" status>{{ t('notes.detail.gone') }}</PrksInlineMessage>
       <PrksInlineMessage v-if="error" tone="error" status>{{ t('notes.detail.titleFailed', { reason: error }) }}</PrksInlineMessage>
-      <div class="document-view document-view--work note-text">
+      <div ref="textEl" class="document-view document-view--work note-text">
         <div class="work-main-column">
           <div class="work-workspace work-workspace--note">
             <div data-prks-role="work-research-notes-anchor"></div>

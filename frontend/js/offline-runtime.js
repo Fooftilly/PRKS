@@ -3357,10 +3357,12 @@
                 const fromOperation = root.prksNoteFromOperation;
                 const note = typeof fromOperation === 'function' ? fromOperation(op) : null;
                 if (!note || note.id !== result.note_id) return false;
-                const detail = await planProjectRecord('note', note.id, op, held => (held || !result.changed
-                    ? { action: 'keep', value: null } : { action: 'write', value: note }));
+                let row = root.prksNoteSummary(note);
+                const detail = await planProjectRecord('note', note.id, op, function (held) {
+                    if (held) row = root.prksNoteSummary(/** @type {PrksRow} */ (held));
+                    return held || !result.changed ? { action: 'keep', value: null } : { action: 'write', value: note };
+                });
                 if (!detail.ok) return false;
-                const row = root.prksNoteSummary(note);
                 if (!await placeCreatedRow(await cachedNoteRows(), row, result, op, NOTES_LIST_KEY, DOMAIN_NOTES,
                     current => writeNoteRows(root.prksSortNotes(current.concat([row])), current))) return false;
                 if (result.changed && note.text) markNoteTextChanged();

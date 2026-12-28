@@ -1165,6 +1165,8 @@
     const charsRule = max => Object.freeze({ max, unit: 'chars', read: 'strip', required: false, plain: false });
     /** @type {(max: number) => PrksFieldRule} */
     const rawBytesRule = max => Object.freeze({ max, unit: 'bytes', read: 'raw', required: false, plain: false });
+    /** Markdown that the server checks as research text. @type {(max: number) => PrksFieldRule} */
+    const noteTextRule = max => Object.freeze({ max, unit: 'bytes', read: 'raw', required: false, plain: true });
     /** @type {(max: number, read: PrksFieldRule['read']) => PrksFieldRule} */
     const nameRule = (max, read) => Object.freeze({ max, unit: 'chars', read, required: true, plain: true });
     /** @type {(max: number, plain: boolean) => PrksFieldRule} */
@@ -1189,7 +1191,7 @@
             statement: nameRule(2000, 'words'), notes: textRule(100000, true), resolution: textRule(100000, true),
         },
         'project-link': { locator: lineRule(100), note: textRule(20000, true) },
-        note: { title: lineRule(240), text: rawBytesRule(WORK_RESEARCH_NOTE_BYTES) },
+        note: { title: lineRule(240), text: noteTextRule(WORK_RESEARCH_NOTE_BYTES) },
         work: {
             title: bytesRule(64 * 1024), abstract: bytesRule(1024 * 1024), author_text: bytesRule(64 * 1024),
             year: charsRule(50), published_date: charsRule(40), thumb_url: rawBytesRule(2048),

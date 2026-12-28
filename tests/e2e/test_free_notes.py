@@ -203,6 +203,28 @@ class FreeNotesTests(unittest.TestCase):
         page.wait_for_function(
             "() => prksGetFocusedTabContext().getResource('workNotes').editor.value() === 'Base and more before a reload'")
 
+    def test_enter_in_the_title_goes_to_a_text_that_still_opens(self):
+        _server, page, _context, (note_id,) = self.start(seeded=[('Tides', 'Base')])
+        held = []
+        page.route('**/api/concepts', held.append)
+        page.evaluate("id => { prksNavigate('#/notes/' + id); }", note_id)
+        page.locator(TITLE).press('Enter')
+        page.wait_for_function("() => document.activeElement?.dataset.prksRole === 'research-notes-editor'")
+        page.unroute('**/api/concepts')
+        for route in held:
+            route.continue_()
+        self.wait_editor(page)
+        page.wait_for_function("() => !!document.activeElement?.closest('.CodeMirror')")
+
+    def test_a_link_takes_the_new_name_of_a_note_renamed_in_another_pane(self):
+        _server, page, _context, (moon, _plan) = self.start(seeded=[
+            ('Moon', 'Base'), ('Plan', 'See [[note:N-%032X|Moon]]' % 1)])
+        self.open(page, _plan)
+        links = page.locator('[data-prks-note-links]')
+        links.get_by_role('link', name='Moon').wait_for()
+        page.evaluate("id => prksSaveNoteTitleDurably(id, 'Sun', { value: 'Moon', revision: 0 })", moon)
+        links.get_by_role('link', name='Sun').wait_for()
+
     def test_the_list_and_the_note_are_two_pages_on_a_phone(self):
         _server, page, _context, ids = self.start(
             seeded=[('Tides', 'Base'), ('A' * 80, 'long')], viewport={'width': 390, 'height': 844})

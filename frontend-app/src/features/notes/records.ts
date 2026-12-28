@@ -4,6 +4,7 @@ import { isAbortError, prksApiRequest, PrksApiError } from '../../api/http'
 import type { NoteDetail, NoteSummary } from '../../api/generated/openapi'
 import { prksQueryClient } from '../../query/client'
 import { prksQueryKeys } from '../../query/keys'
+import { decideAck } from '../../sync/reconcile'
 
 export type NoteRow = NoteSummary
 export type NoteRecord = NoteDetail
@@ -44,7 +45,8 @@ export function refreshNoteOperations(): Promise<void> {
     const rows = await window.prksNoteOperations?.()
     // Who waits for this read needs the answer of the newer one.
     if (mine !== reads) return newest
-    if (!rows) return
+    // A listener reads the Notes again, which reads the queue again.
+    if (!rows || JSON.stringify(rows) === JSON.stringify(operations.value)) return
     operations.value = rows
     for (const heard of listeners) heard()
   })()
@@ -64,6 +66,17 @@ function acknowledgementOf(event: unknown): Acknowledged | null {
   return ack?.acknowledged ? (ack as Acknowledged) : null
 }
 
+/** `held` with each field that `read` has at the same or a newer revision. */
+function newestNote(held: NoteRecord, read: NoteRecord): NoteRecord {
+  const current = (field: 'title' | 'text') => {
+    const key = `${field}_revision` as const
+    const from = decideAck({ ackRevision: read[key], heldRevision: held[key] }) === 'superseded' ? held : read
+    return { [field]: from[field], [key]: from[key] }
+  }
+  const updated_at = read.updated_at > held.updated_at ? read.updated_at : held.updated_at
+  return { ...held, ...current('title'), ...current('text'), updated_at }
+}
+
 type AcceptedTitle = (accepted: { opId: string; noteId: string; value: string; revision: number }) => void
 const acceptedTitles = new Set<AcceptedTitle>()
 
@@ -81,7 +94,7 @@ function applyAcknowledged(client: QueryClient, ack: Acknowledged): void {
   if (op.operation !== 'SET_NOTE_FIELD' || (field !== 'title' && field !== 'text')) return
   if (typeof value !== 'string' || typeof revision !== 'number') return
   client.setQueryData<NoteRecord | null>(prksQueryKeys.notes.detail(op.entity_id), (held) =>
-    held && held[`${field}_revision`] <= revision ? { ...held, [field]: value, [`${field}_revision`]: revision } : held)
+    held && newestNote(held, { ...held, [field]: value, [`${field}_revision`]: revision }))
   if (field === 'title') {
     for (const heard of acceptedTitles) heard({ opId: op.op_id, noteId: op.entity_id, value, revision })
   }
@@ -241,8 +254,9 @@ export function useNoteSearch(text: MaybeRefOrGetter<string>, client: QueryClien
 export function takeServerNote(id: string, read: NoteRecord | null, client: QueryClient = prksQueryClient()): void {
   const key = prksQueryKeys.notes.detail(id)
   const held = client.getQueryData<NoteRecord | null>(key)
-  if (read ? held && held.title_revision >= read.title_revision && held.text_revision >= read.text_revision : held === null) return
-  client.setQueryData(key, read)
+  const next = read && held ? newestNote(held, read) : read
+  if (JSON.stringify(next) === JSON.stringify(held)) return
+  client.setQueryData(key, next)
   void client.invalidateQueries({ queryKey: prksQueryKeys.notes.list() })
 }
 

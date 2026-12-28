@@ -60,6 +60,24 @@ export function startNotesEditor(start: NotesEditorStart): void {
     return true
   }
 
+  const readNotes = () => readList(
+    () => window.prksNoteRecords?.list() ?? [],
+    (rows) => {
+      const notes = rows as { id: string; title: string }[]
+      set('wikiNoteNames', new Map(notes.map((note) => [note.id, note.title])))
+      set('wikiNoteList', classic('prksBuildWikiAutocompleteNoteList')?.(notes) ?? [])
+    },
+  )
+
+  /** A Note renamed in another pane has its new name in the links of this one. */
+  const followNotes = (): void => {
+    const stop = window.prksNoteRecords?.onChange(() => {
+      if (!isCurrent()) stop?.()
+      else void readNotes().then((read) => { if (read) classic('prksRepaintNoteNames')?.(ctx) })
+    })
+    signal?.addEventListener('abort', () => stop?.(), { once: true })
+  }
+
   const readSuggestions = async (): Promise<boolean> =>
     await readList(
       () => classic('fetchWorks')?.({ signal }) ?? [],
@@ -85,14 +103,7 @@ export function startNotesEditor(start: NotesEditorStart): void {
         set('wikiPersonList', list(people))
       },
     ) &&
-    await readList(
-      () => window.prksNoteRecords?.list() ?? [],
-      (rows) => {
-        const notes = rows as { id: string; title: string }[]
-        set('wikiNoteNames', new Map(notes.map((note) => [note.id, note.title])))
-        set('wikiNoteList', classic('prksBuildWikiAutocompleteNoteList')?.(notes) ?? [])
-      },
-    ) &&
+    await readNotes() &&
     await readList(
       () => classic('fetchConcepts')?.({ signal }) ?? [],
       (concepts) => set('conceptHintList', concepts),
@@ -120,6 +131,7 @@ export function startNotesEditor(start: NotesEditorStart): void {
       classic('initEasyMDE')?.(ctx, record, start.ticket)
     }))) return
     start.onReady?.()
+    followNotes()
     classic('prksRepaintPdfAnnotationSyncStatus')?.(ctx)
   }
 
