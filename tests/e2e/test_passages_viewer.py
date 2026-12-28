@@ -73,6 +73,15 @@ _SHOW_POINT = """([index, fx, fy]) => {
     return null;
 }"""
 
+# The engine gets no message, and so gives no answer, until `__release()`.
+_HOLD_ENGINE = """() => {
+    const post = Worker.prototype.postMessage;
+    const held = [];
+    Worker.prototype.postMessage = function (...message) { held.push(() => post.apply(this, message)); };
+    window.__held = held;
+    window.__release = () => { Worker.prototype.postMessage = post; held.splice(0).forEach((send) => send()); };
+}"""
+
 # Viewport coordinates of a point of a page, given as parts of the shown page.
 _POINT = """([index, fx, fy]) => {
     const pageEl = document.querySelector('[data-prks-role="pdf-viewer"] .prks-pdf-page[data-prks-page-index="' + index + '"]');
@@ -1000,14 +1009,7 @@ class PassageViewerTests(unittest.TestCase):
         page.locator(".prks-pdf-viewport").focus()
         page.keyboard.press("s")
         self.said(page, READING_FIRST)
-        # The engine answers late.
-        page.evaluate("""() => {
-            const post = Worker.prototype.postMessage;
-            const held = [];
-            Worker.prototype.postMessage = function (...message) { held.push(() => post.apply(this, message)); };
-            window.__held = held;
-            window.__release = () => { Worker.prototype.postMessage = post; held.splice(0).forEach((send) => send()); };
-        }""")
+        page.evaluate(_HOLD_ENGINE)
         start, end = page.evaluate(_POINT, [0, 271 / 500, 56 / 400]), page.evaluate(_POINT, [0, 400 / 500, 70 / 400])
         page.keyboard.press("1")
         page.wait_for_function("() => window.__held.length > 0")
@@ -1018,6 +1020,45 @@ class PassageViewerTests(unittest.TestCase):
         page.evaluate("() => window.__release()")
         page.wait_for_function("() => prksGetFocusedTabContext().getResource('pdf').getAnnotationHints().length === 1")
         page.locator(".prks-pdf-selection-popup").wait_for()
+
+    def test_copy_takes_the_present_sentence_while_an_earlier_one_is_marked(self):
+        server, page, context = self.start(seed_fn=seed_reading_text_library, title=WORK_B_TITLE)
+        context.grant_permissions(["clipboard-read", "clipboard-write"], origin=server.origin)
+        page.locator(".prks-pdf-viewport").focus()
+        page.keyboard.press("s")
+        self.said(page, READING_FIRST)
+        page.evaluate("() => prksGetFocusedTabContext().getResource('pdf').viewer.setMutationEnabled(false)")
+        page.keyboard.press("1")
+        page.keyboard.press("ArrowDown")
+        self.said(page, READING_SECOND[:97])
+        page.evaluate(_HOLD_ENGINE)
+        page.evaluate("() => prksGetFocusedTabContext().getResource('pdf').viewer.setMutationEnabled(true)")
+        page.wait_for_function("() => window.__held.length > 0")
+        page.keyboard.press("Control+c")
+        page.evaluate("() => window.__release()")
+        wait_for_async(page, "([text]) => navigator.clipboard.readText().then((now) => now === text)",
+                       arg=[READING_SECOND[:97]], message="another sentence was copied")
+        page.wait_for_function("() => prksGetFocusedTabContext().getResource('pdf').getAnnotationHints().length === 1")
+
+    def test_a_digit_marks_nothing_from_the_moment_editing_is_locked(self):
+        _server, page, _context = self.start(seed_fn=seed_reading_text_library, title=WORK_B_TITLE)
+        page.locator(".prks-pdf-viewport").focus()
+        start, end = page.evaluate(_POINT, [0, 271 / 500, 56 / 400]), page.evaluate(_POINT, [0, 400 / 500, 70 / 400])
+        page.mouse.move(start["x"], start["y"])
+        page.mouse.down()
+        page.mouse.move(end["x"], end["y"])
+        page.mouse.up()
+        page.locator(".prks-pdf-selection-popup").wait_for()
+        page.evaluate("""() => {
+            const { viewer } = prksGetFocusedTabContext().getResource('pdf');
+            viewer.setMutationEnabled(false);
+            document.querySelector('.prks-pdf-viewport').dispatchEvent(new KeyboardEvent('keydown', {
+                key: '1', code: 'Digit1', bubbles: true, cancelable: true }));
+        }""")
+        # The text answers after the mark would have been made: the engine takes both in order.
+        wait_for_async(page, """() => prksGetFocusedTabContext().getResource('pdf').viewer
+            .readTextUnder(0, [[0, 0, 400, 500]]).then(() => true)""")
+        self.assertEqual(page.evaluate("() => prksGetFocusedTabContext().getResource('pdf').viewer.getAnnotations().length"), 0)
 
     def test_it_starts_with_the_sentence_in_view(self):
         _server, page, _context = self.start(seed_fn=seed_reading_text_library, title=WORK_B_TITLE)

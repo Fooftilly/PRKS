@@ -82,7 +82,12 @@ export class SentenceMode {
         this.step(async () => run());
     }
 
-    /** A key before this one still waits for its page. */
+    /** Runs once no step changes the selection any more, also when the mode ended meanwhile. */
+    settled(run: () => void) {
+        void this.steps.then(run);
+    }
+
+    /** A key before this one still waits for its page, or an action has another range selected for a moment. */
     readonly busy = () => this.waiting > 0;
 
     /** The sentence that is selected now. */
@@ -97,6 +102,7 @@ export class SentenceMode {
     /** Runs an action on a range that was selected before, and selects again what is selected now. */
     onRange(range: SelectedRange, run: () => Promise<void>): Promise<void> {
         const { selection } = this.tools!;
+        this.waiting += 1;
         const done = this.steps.then(async () => {
             const { on } = this.state;
             const before = selection.getRange();
@@ -117,7 +123,9 @@ export class SentenceMode {
                 }
             }
         });
-        this.steps = done.catch(() => undefined);
+        this.steps = done.catch(() => undefined).finally(() => {
+            this.waiting -= 1;
+        });
         return done;
     }
 

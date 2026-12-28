@@ -819,7 +819,7 @@ function Reader({
             });
             return;
         }
-        if (meaning && selection.hasSelection() && mode === 'work') {
+        if (meaning && selection.hasSelection() && mode === 'work' && controller.allowsUserAnnotationMutation()) {
             event.preventDefault();
             void highlightAs(meaning.id).catch(controller.reportError);
             return;
@@ -828,7 +828,9 @@ function Reader({
             && options.shortcutLetter?.(event.nativeEvent) === 'c';
         if (copies && sentences.busy()) {
             event.preventDefault();
-            sentences.after(() => void copySelection(reading).catch(controller.reportError));
+            sentences.settled(() => {
+                if (selection.hasSelection()) void copySelection(reading).catch(controller.reportError);
+            });
             return;
         }
         if (!target.closest('.prks-pdf-floating-menu')) {
