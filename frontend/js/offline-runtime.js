@@ -3393,6 +3393,8 @@
                                 ? Object.assign({}, row, { title: title, revision: revision }) : each));
                         }) && done;
                 }
+                /* A source that quotes the Passage holds its title. */
+                if (result.changed) markArgumentsChanged();
                 return done;
             }
 

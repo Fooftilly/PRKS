@@ -906,14 +906,21 @@
     /** Adds a source after the ones that show now. False when the list already quotes that Passage. */
     async function addArgumentSource(argumentId, source) {
         const operations = await sync().store.listOperations();
-        const base = await acknowledgedArgumentBase(argumentId, operations) || await heldSources(argumentId);
+        /* Read first: the read of the current base replaces the pair that an unsent list may rest on. */
+        const held = await heldSources(argumentId);
+        const base = await acknowledgedArgumentBase(argumentId, operations) || held;
         if (!base || !base.sources) {
             throw Object.assign(new Error('The sources of this Argument are not known here.'), { code: 'sources_unknown' });
         }
         const row = newestUnsettled(operations, 'SET_ARGUMENT_SOURCES', argumentId, () => true);
-        const shown = withoutDeletedPassages(row ? row.payload.sources : base.sources.sources, operations);
+        /* An unsent list stays on the revision it was made from: on a newer one
+         * it would replace, without a conflict, sources that nobody saw here. */
+        const from = row ? [base.sources, held && held.sources]
+            .find(pair => pair && pair.revision === row.base_revision) : base.sources;
+        if (!from) throw changedElsewhere();
+        const shown = withoutDeletedPassages(row ? row.payload.sources : from.sources, operations);
         if (source.passage_id && shown.some(held => held.passage_id === source.passage_id)) return false;
-        await setArgumentSourcesDurably(argumentId, canonicalSourceRows(shown.concat(source)), base.sources, rowStamp(row));
+        await setArgumentSourcesDurably(argumentId, canonicalSourceRows(shown.concat(source)), from, rowStamp(row));
         return true;
     }
 
