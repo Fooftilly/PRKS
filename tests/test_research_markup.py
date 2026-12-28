@@ -67,6 +67,23 @@ class ResearchMarkupTests(unittest.TestCase):
             (4, 39, "[[argument: A-1 | first | second ]]", "A-1", "first | second"),
         )
 
+    def test_record_links(self):
+        def links(text):
+            return [(link.kind, link.target) for link in parse_research_markup(text).record_links]
+
+        self.assertEqual(links("[[work:W-1|A title]] and [[person:P-2]]"), [("work", "W-1"), ("person", "P-2")])
+        self.assertEqual(links("[[ Das Kapital | the book ]] by [[MARX]]"), [("name", "das kapital"), ("name", "marx")])
+        self.assertEqual(links("[[work:none]]"), [("name", "work:none")])
+        (link,) = parse_research_markup("On [[Capital]].").record_links
+        self.assertEqual((link.start, link.end), (3, 14))
+        for text in ("`[[Capital]]`", "```\n[[Capital]]\n```", "\\[[Capital]]", "[[Cap\nital]]", "[[a]b]]", "[[ ]]", "[[|x]]",
+                     "[[concept:Capital]]", "[[Concept: ]]", "[[argument:A-1]]", "[[pdf:x|y]]", "[[Capital"):
+            with self.subTest(text=text):
+                self.assertEqual(links(text), [])
+
+    def test_many_unclosed_record_links_stay_linear(self):
+        self.assertEqual(parse_research_markup("[[a] " * 40_000 + "]]").record_links, ())
+
     def test_ref_spans_cover_the_whole_marker(self):
         text = "See [[concept:A]] and [[concept-encoded:B%20C]]."
         plain, encoded = parse_research_markup(text).concept_refs

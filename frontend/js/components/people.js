@@ -662,9 +662,15 @@ async function deletePerson(explicitCtx, explicitGeneration) {
         await prksAlertMessage(prksI18n.t('people.delete.hasLinks'), prksI18n.t('people.delete.notAllowed'));
         return;
     }
+    const mentions = window.prksCountNoteMentions ? await window.prksCountNoteMentions('person', personId) : null;
+    if (
+        typeof prksTabContextOwnsEntityRoute === 'function' &&
+        !prksTabContextOwnsEntityRoute(ctx, generation, 'person', personId, 'person')
+    ) return;
     const confirmed = await prksConfirmDestructive({
         title: prksI18n.t('people.delete.title'),
-        message: prksI18n.t('people.delete.message'),
+        message: [mentions ? prksI18n.t('people.delete.mentions', { count: mentions }) : '', prksI18n.t('people.delete.message')]
+            .filter(Boolean).join(' '),
         confirmLabel: prksI18n.t('people.delete.confirm'),
     });
     if (!confirmed) return;

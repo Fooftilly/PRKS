@@ -136,6 +136,7 @@ BACKUP_DERIVED_TABLES: frozenset[str] = frozenset({
     "derived.work_note_state",
     "derived.concept_mentions",
     "derived.argument_mentions",
+    "derived.note_links",
     "derived.work_search",
     "derived.asset_text",
 })

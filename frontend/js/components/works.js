@@ -1574,20 +1574,21 @@ function prksOpenArgumentPicker(cm, work) {
     });
 }
 
-function prksWorkDeleteMessage(work, passages, noteDrafts) {
+function prksWorkDeleteMessage(work, passages, noteDrafts, mentions) {
     const t = prksI18n.t;
     let what = t('work.delete.other');
     if (passages > 0) what = t('work.delete.pdfPassages', { count: passages });
     else if (prksInferWorkSourceKind(work) === 'pdf') what = t(passages == null ? 'work.delete.pdfPassagesUnknown' : 'work.delete.pdf');
-    return [what, t('work.delete.final'), noteDrafts ? t('work.delete.drafts') : ''].filter(Boolean).join(' ');
+    return [what, mentions ? t('work.delete.mentions', { count: mentions }) : '', t('work.delete.final'), noteDrafts ? t('work.delete.drafts') : ''].filter(Boolean).join(' ');
 }
 
 async function deleteWork(w_id, ownerCtx) {
     const ctx = ownerCtx || (typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null);
     const generation = ctx && ctx.generation;
-    const [passages, noteDrafts] = await Promise.all([
+    const [passages, noteDrafts, mentions] = await Promise.all([
         typeof prksCountWorkPassages === 'function' ? prksCountWorkPassages(w_id) : null,
         typeof prksWorkHasNoteDrafts === 'function' ? prksWorkHasNoteDrafts(w_id) : false,
+        typeof window.prksCountNoteMentions === 'function' ? window.prksCountNoteMentions('work', w_id) : null,
     ]);
     if (
         typeof prksTabContextOwnsEntityRoute === 'function' &&
@@ -1596,7 +1597,7 @@ async function deleteWork(w_id, ownerCtx) {
     const work = ctx && typeof ctx.getEntity === 'function' ? ctx.getEntity('work') : null;
     const confirmed = await prksConfirmDestructive({
         title: prksI18n.t('work.delete.title'),
-        message: prksWorkDeleteMessage(work, passages, noteDrafts),
+        message: prksWorkDeleteMessage(work, passages, noteDrafts, mentions),
         confirmLabel: prksI18n.t('work.delete.confirm'),
     });
     if (!confirmed) return;
@@ -2089,6 +2090,8 @@ function initEasyMDE(ctx, work, ticket) {
     easyMDE.codemirror.on("change", notesChangeHandler);
     easyMDE.__notesChangeHandler = notesChangeHandler;
     if (typeof window.prksApplyNotesRole === 'function') window.prksApplyNotesRole(ctx);
+    const workspace = wrap && wrap.closest('.work-workspace');
+    if (workspace && window.prksShowExpectedNotePlace) window.prksShowExpectedNotePlace(String(work.id), easyMDE, workspace);
 }
 
 window.initEasyMDE = initEasyMDE;
