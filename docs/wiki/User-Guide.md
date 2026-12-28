@@ -121,6 +121,8 @@ Research Notes live with a Work and use durable local-first operations. An image
 
 Type `[[` in a note to link a file or a person. The list shows the files you opened last first; type a part of the title to search. The link keeps working when the title changes.
 
+Press Ctrl+F (Cmd+F on macOS) while you write in a note to search in it; press it again for the search of the browser. Ctrl+H (Option+Cmd+F on macOS) opens **Replace** too. It changes only what is written exactly as you typed it, unless you tick **Also with other capitals and accents**. One Undo takes back **All**. **List of headings** above a note shows its sections and how many words it has; choose one to go there, also from the preview.
+
 A note can hold more than plain Markdown. The preview shows these forms:
 
 | You type | The preview shows |

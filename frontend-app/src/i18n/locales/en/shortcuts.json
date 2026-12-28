@@ -53,6 +53,8 @@
     "pdfPlaceForward": "Go forward again",
     "bold": "Bold",
     "italic": "Italic",
+    "findNotes": "Find in the note. A second time, find in the browser",
+    "replaceNotes": "Find and replace in the note",
     "heading": "Heading, one level smaller each time",
     "headingLarger": "Heading, one level larger each time",
     "bulletList": "Bulleted list",

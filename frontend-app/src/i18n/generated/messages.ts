@@ -3061,6 +3061,7 @@ export interface MessageParams {
   'shortcuts.action.escape': never
   'shortcuts.action.filter': never
   'shortcuts.action.find': never
+  'shortcuts.action.findNotes': never
   'shortcuts.action.fullscreen': never
   'shortcuts.action.heading': never
   'shortcuts.action.headingLarger': never
@@ -3085,6 +3086,7 @@ export interface MessageParams {
   'shortcuts.action.plain': never
   'shortcuts.action.preview': never
   'shortcuts.action.quote': never
+  'shortcuts.action.replaceNotes': never
   'shortcuts.action.save': never
   'shortcuts.action.selectRange': never
   'shortcuts.action.sideBySide': never
@@ -3746,6 +3748,7 @@ export interface MessageParams {
   'work.noteMentions.showAll': { count: string | number }
   'work.noteMentions.title': never
   'work.notes.ambiguousLink': { count: string | number }
+  'work.notes.anySpelling': never
   'work.notes.argument': never
   'work.notes.closeFind': never
   'work.notes.collapse': never
@@ -3781,6 +3784,7 @@ export interface MessageParams {
   'work.notes.help.footnotes': { markup: string | number; note: string | number }
   'work.notes.help.formatting': never
   'work.notes.help.formula': { block: string | number; markup: string | number }
+  'work.notes.help.headingLevel': { keys: string | number }
   'work.notes.help.indent': { keys: string | number }
   'work.notes.help.keyboard': never
   'work.notes.help.leave': { keys: string | number }
@@ -3794,6 +3798,7 @@ export interface MessageParams {
   'work.notes.help.peopleLinks': never
   'work.notes.help.preview': never
   'work.notes.help.recordLink': { markup: string | number }
+  'work.notes.help.replace': { keys: string | number }
   'work.notes.help.tasks': { markup: string | number }
   'work.notes.help.typeAnnotation': { markup: string | number }
   'work.notes.help.typeConcept': { markup: string | number }
@@ -3823,13 +3828,20 @@ export interface MessageParams {
   'work.notes.look.width': never
   'work.notes.moreTools': never
   'work.notes.nextMatch': never
+  'work.notes.noHeadings': never
   'work.notes.openFailed': never
   'work.notes.openRetry': never
   'work.notes.opening': never
   'work.notes.outdent': { keys: string | number }
+  'work.notes.outline': never
   'work.notes.pickerSearch': never
   'work.notes.previousMatch': never
   'work.notes.refused': never
+  'work.notes.replace': never
+  'work.notes.replaceAll': never
+  'work.notes.replaceToggle': never
+  'work.notes.replaceWith': never
+  'work.notes.replaced': { count: number }
   'work.notes.resizeHeight': never
   'work.notes.resizeWidth': never
   'work.notes.restored': never
@@ -3838,6 +3850,7 @@ export interface MessageParams {
   'work.notes.saved': never
   'work.notes.saving': never
   'work.notes.scopeBusy': never
+  'work.notes.sectionWords': { count: number }
   'work.notes.stance': never
   'work.notes.task': never
   'work.notes.taskList': never
@@ -3847,6 +3860,7 @@ export interface MessageParams {
   'work.notes.unknownBase': never
   'work.notes.unresolvedLink': never
   'work.notes.updated': never
+  'work.notes.words': { count: number }
   'work.panel.abstract': never
   'work.panel.abstractLabel': never
   'work.panel.author': never

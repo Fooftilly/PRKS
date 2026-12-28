@@ -80,8 +80,10 @@ const groups = computed((): { name: PlainMessageKey; rows: Shortcut[]; hint?: st
     rows: [
       { keys: [[MOD, 'B']], action: 'shortcuts.action.bold' },
       { keys: [[MOD, 'I']], action: 'shortcuts.action.italic' },
-      { keys: [[MOD, 'H']], action: 'shortcuts.action.heading' },
-      { keys: [[SHIFT, MOD, 'H']], action: 'shortcuts.action.headingLarger' },
+      { keys: [[MOD, 'F']], action: 'shortcuts.action.findNotes' },
+      { keys: [mac ? [MOD, ALT, 'F'] : [MOD, 'H']], action: 'shortcuts.action.replaceNotes' },
+      { keys: [[...LEVEL, '↓']], action: 'shortcuts.action.heading' },
+      { keys: [[...LEVEL, '↑']], action: 'shortcuts.action.headingLarger' },
       { keys: [[MOD, 'L']], action: 'shortcuts.action.bulletList' },
       { keys: [[MOD, ALT, 'L']], action: 'shortcuts.action.numberedList' },
       { keys: [[SHIFT, MOD, 'L']], action: 'shortcuts.action.checkList' },

@@ -1704,13 +1704,14 @@ const PRKS_EASYMDE_TOOLBAR_ICONS = {
     'side-by-side': 'columns-2',
     fullscreen: 'maximize-2',
     'prks-notes-look': 'a-large-small',
+    'prks-notes-outline': 'list-tree',
     'prks-notes-help': 'circle-help',
     'prks-notes-more': 'ellipsis',
 };
 
 /** The tools that leave a narrow toolbar for its More tools menu, the first one first. */
 const PRKS_NOTES_TOOLS_OVERFLOW = [
-    'side-by-side', 'prks-notes-help', 'image', 'prks-notes-look', 'prks-outdent', 'prks-indent', 'prks-task-list', 'ordered-list', 'quote', 'unordered-list',
+    'side-by-side', 'prks-notes-help', 'image', 'prks-notes-look', 'prks-notes-outline', 'prks-outdent', 'prks-indent', 'prks-task-list', 'ordered-list', 'quote', 'unordered-list',
     'heading', 'fullscreen', 'link', 'italic', 'bold', 'prks-insert-argument', 'prks-insert-concept',
 ];
 
@@ -1922,6 +1923,8 @@ function prksNotesHelpHtml() {
             prksTHtml('work.notes.help.leave', { keys: '<kbd>Tab</kbd>' }),
             prksTHtml('work.notes.help.indent', keys('→')),
             prksTHtml('work.notes.help.outdent', keys('←')),
+            prksTHtml('work.notes.help.headingLevel', { keys: '<kbd>' + prksNoteLevelKey('↓') + '</kbd> / <kbd>↑</kbd>' }),
+            prksTHtml('work.notes.help.replace', { keys: '<kbd>' + (prksNotesOnMac() ? '⌘⌥F' : 'Ctrl+H') + '</kbd>' }),
         ]],
         [prksTHtml('work.notes.help.workLinks'), [
             prksTHtml('work.notes.help.openWork', sample('[[Work Title]]')),
@@ -1987,8 +1990,8 @@ function initEasyMDE(ctx, work, ticket) {
         autoDownloadFontAwesome: false,
         /* Durable store is the source of truth; EasyMDE localStorage autosave would restore stale drafts after reload. */
         autosave: { enabled: false },
-        /* Ctrl/Cmd+K opens the command palette. */
-        shortcuts: { drawLink: null },
+        /* Ctrl/Cmd+K opens the command palette, and Ctrl+H replaces. */
+        shortcuts: { drawLink: null, toggleHeadingSmaller: null, toggleHeadingBigger: null },
         toolbar: [
             "bold",
             "italic",
@@ -2051,6 +2054,13 @@ function initEasyMDE(ctx, work, ticket) {
             "fullscreen",
             "|",
             {
+                // The list is `WorkNotesFind.vue`.
+                name: "prks-notes-outline",
+                className: "fa fa-list prks-notes-outline no-disable",
+                title: prksI18n.t('work.notes.outline'),
+                action: () => {},
+            },
+            {
                 // The menu is `NotesLookMenu.vue`. Preview locks the writing tools only.
                 name: "prks-notes-look",
                 className: "fa fa-font prks-notes-look no-disable",
@@ -2086,6 +2096,8 @@ function initEasyMDE(ctx, work, ticket) {
         ...easyMDE.codemirror.getOption('extraKeys'), Tab: false, 'Shift-Tab': false,
         [levelKey + 'Right']: (cm) => prksMoveNotesLevel(ctx, cm, 1),
         [levelKey + 'Left']: (cm) => prksMoveNotesLevel(ctx, cm, -1),
+        [levelKey + 'Down']: () => EasyMDE.toggleHeadingSmaller(easyMDE),
+        [levelKey + 'Up']: () => EasyMDE.toggleHeadingBigger(easyMDE),
     });
 
     const cmInput = easyMDE.codemirror && typeof easyMDE.codemirror.getInputField === 'function'
