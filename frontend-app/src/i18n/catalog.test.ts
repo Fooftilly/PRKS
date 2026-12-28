@@ -25,7 +25,7 @@ describe('message catalogs', () => {
   })
 
   it('call the notes of a file File notes', () => {
-    expect(JSON.stringify(bundledCatalogs()[SOURCE_LOCALE])).not.toMatch(/research notes?/i)
+    expect(JSON.stringify(bundledCatalogs()[SOURCE_LOCALE])).not.toMatch(/research[ -]notes?/i)
   })
 
   it('ship a directory for every offered locale', () => {

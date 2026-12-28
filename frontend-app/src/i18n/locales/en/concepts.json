@@ -36,7 +36,7 @@
     "subconcepts": "Subconcepts",
     "noSubconcepts": "No subconcepts.",
     "mentions": "Mentioned in notes",
-    "noMentions": "No research-note references."
+    "noMentions": "No notes mention this Concept."
   },
   "notice": {
     "definition": "Not saved: this definition changed in another tab or on another device after you started editing. It now reads: {{current}}. Your text is below. Save replaces the current definition with it; Cancel keeps the current definition.",

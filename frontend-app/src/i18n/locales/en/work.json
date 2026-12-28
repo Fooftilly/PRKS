@@ -223,7 +223,7 @@
     }
   },
   "notes": {
-    "find": "Find in file notes",
+    "find": "Find in notes",
     "findPlaceholder": "Find in notes…",
     "headings": "Jump to heading",
     "line": "Line {{number}}",
