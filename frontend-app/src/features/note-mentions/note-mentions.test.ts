@@ -103,6 +103,48 @@ describe('the place of a link in a note', () => {
   })
 })
 
+describe('the place of each opened note', () => {
+  const frame = () => new Promise((done) => requestAnimationFrame(done))
+  const preview = { codemirror: { refresh: vi.fn() }, isPreviewActive: () => true } as unknown as NoteEditor
+
+  function opened(...hrefs: string[]) {
+    const workspace = document.body.appendChild(document.createElement('div'))
+    workspace.innerHTML = `<div class="editor-preview-active">${hrefs.map((href) => `<a href="${href}">x</a>`).join('')}</div>`
+    const links = [...workspace.querySelectorAll('a')]
+    for (const link of links) link.scrollIntoView = vi.fn()
+    return { workspace, marked: () => links.map((link) => link.classList.contains('notes-find-hit')) }
+  }
+
+  it('is found in the preview of a link that has the id of a merged file', async () => {
+    answers({ pending: false, mentions: [note('W-2', occurrence('[[work:W-1|new]]', '[[work:W-1|new]]'),
+      occurrence('[[work:W-0|old]]', '[[work:W-0|old]]', 50), occurrence('[[X]]', '[[X]]', 90))] })
+    const wrapper = mount(NoteMentionsSection, { props: { type: 'work' as const, id: 'W-1', name: 'X' }, attachTo: document.body })
+    await flushPromises()
+    for (const at of [0, 1, 2]) {
+      await wrapper.findAll('a')[at]!.trigger('click')
+      const { workspace, marked } = opened('#/works/W-1', '#/works/W-0', '#/works/W-1')
+      window.prksShowExpectedNotePlace!('W-2', preview, workspace)
+      await frame()
+      expect(marked()).toEqual([0, 1, 2].map((place) => place === at))
+    }
+  })
+
+  it('waits in every tab that was opened in the background', async () => {
+    answers({ pending: false, mentions: [note('W-2', occurrence('[[X]]', '[[X]]')), note('W-3', occurrence('[[X]]', '[[X]]'))] })
+    const wrapper = mount(NoteMentionsSection, { props: { type: 'work' as const, id: 'W-1', name: 'X' }, attachTo: document.body })
+    await flushPromises()
+    for (const link of wrapper.findAll('a')) await link.trigger('click', { ctrlKey: true })
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3_600_000)
+    for (const id of ['W-2', 'W-3']) {
+      const { workspace, marked } = opened('#/works/W-1')
+      window.prksShowExpectedNotePlace!(id, preview, workspace)
+      await frame()
+      expect(marked()).toEqual([true])
+    }
+    vi.restoreAllMocks()
+  })
+})
+
 describe('Mentioned in notes', () => {
   async function section() {
     const wrapper = mount(NoteMentionsSection, { props: { type: 'work' as const, id: 'W-1', name: 'Das Kapital' } })

@@ -6,7 +6,7 @@ export interface NotePlace {
   /** The link as written, and where it stood when the server read the note, in code points. */
   marker: string
   start: number
-  /** The page that the link opens, and which link to that page it is in the note, from 0. */
+  /** The address that the preview gives the link, and which link with it this is in the note, from 0. */
   href: string
   nth: number
 }
@@ -15,16 +15,26 @@ export interface NotePlace {
 const WAIT_MS = 60_000
 const HIT = 'notes-find-hit'
 
-let expected: (NotePlace & { until: number }) | null = null
+const expected = new Map<string, NotePlace & { until: number }>()
 
-export function expectNotePlace(place: NotePlace): void {
-  expected = { ...place, until: Date.now() + WAIT_MS }
+export function expectNotePlace(place: NotePlace, until = Date.now() + WAIT_MS): void {
+  expected.set(place.workId, { ...place, until })
+}
+
+/** The address that the preview gives a link. It keeps the id as written, also one of a merged record. */
+export function writtenHref(marker: string, href: string): string {
+  const record = /^\[\[\s*(work|person):([WP]-[0-9A-Za-z-]{1,64})\s*[|\]]/.exec(marker)
+  return record ? `#/${record[1] === 'work' ? 'works' : 'people'}/${encodeURIComponent(record[2]!)}` : href
 }
 
 /** A link with a place in a note: opened in whatever pane, its file shows that place. */
 export function expectNotePlaceOfLink(event: Event): void {
   const link = event.target instanceof Element ? event.target.closest<HTMLElement>('a[data-prks-note-place]') : null
-  if (link) expectNotePlace(JSON.parse(link.dataset.prksNotePlace!) as NotePlace)
+  if (!link) return
+  const { button, ctrlKey, metaKey, shiftKey } = event as MouseEvent
+  // The note of a tab in the background opens only when the user goes to that tab.
+  const later = button === 1 || ctrlKey || metaKey || shiftKey
+  expectNotePlace(JSON.parse(link.dataset.prksNotePlace!) as NotePlace, later ? Infinity : undefined)
 }
 
 /** Where the marker stands now: the one nearest to its old place, since the note can have changed. */
@@ -64,9 +74,9 @@ function showInPreview(workspace: Element, place: NotePlace): void {
 
 /** Shows the place that the note of this file was opened for. */
 export function showExpectedNotePlace(workId: string, editor: NoteEditor, workspace: Element): void {
-  const place = expected
-  if (!place || place.workId !== workId) return
-  expected = null
+  const place = expected.get(workId)
+  if (!place) return
+  expected.delete(workId)
   if (Date.now() > place.until) return
   if (workspace.classList.contains('work-workspace--notes-collapsed')) {
     workspace.querySelector<HTMLElement>('[data-prks-role="work-notes-collapse-btn"]')?.click()

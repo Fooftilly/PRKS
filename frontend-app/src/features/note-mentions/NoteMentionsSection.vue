@@ -8,7 +8,7 @@ import { newDomId } from '../../components/dom-id'
 import { t } from '../../i18n'
 import { prksQueryClient } from '../../query/client'
 import { prksQueryKeys } from '../../query/keys'
-import type { NotePlace } from './jump'
+import { writtenHref, type NotePlace } from './jump'
 import { readNoteMentions, type MentionedType } from './records'
 import { snippetParts } from './snippet'
 
@@ -74,16 +74,22 @@ watch(() => props.id, () => { all.value = false })
 
 const href = computed(() => `#/${props.type === 'work' ? 'works' : 'people'}/${encodeURIComponent(props.id)}`)
 const mentions = computed(() => query.data.value?.mentions ?? [])
-const notes = computed(() => (all.value ? mentions.value : mentions.value.slice(0, FIRST)).map((note) => ({
-  id: note.work_id,
-  title: note.title || note.work_id,
-  href: `#/works/${encodeURIComponent(note.work_id)}`,
-  places: note.occurrences.map((row, nth) => {
-    const parts = snippetParts(row, props.name)
-    const place: NotePlace | null = parts && { workId: note.work_id, marker: parts.marker, start: row.start, href: href.value, nth }
-    return { start: row.start, parts, place: place ? JSON.stringify(place) : undefined }
-  }),
-})))
+const notes = computed(() => (all.value ? mentions.value : mentions.value.slice(0, FIRST)).map((note) => {
+  const seen = new Map<string, number>()
+  return {
+    id: note.work_id,
+    title: note.title || note.work_id,
+    href: `#/works/${encodeURIComponent(note.work_id)}`,
+    places: note.occurrences.map((row) => {
+      const parts = snippetParts(row, props.name)
+      const link = writtenHref(parts?.marker ?? '', href.value)
+      const nth = seen.get(link) ?? 0
+      seen.set(link, nth + 1)
+      const place: NotePlace | null = parts && { workId: note.work_id, marker: parts.marker, start: row.start, href: link, nth }
+      return { start: row.start, parts, place: place ? JSON.stringify(place) : undefined }
+    }),
+  }
+}))
 const headingId = newDomId()
 </script>
 
