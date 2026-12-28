@@ -1,3 +1,4 @@
+import { inCodeBlock } from '../../note-markdown/code-blocks'
 import { clipboardMarkdown } from './clipboard-markdown'
 
 interface Position { line: number; ch: number }
@@ -20,14 +21,7 @@ function address(text: string): string | null {
 
 /** Code keeps what is pasted as it is. */
 function inCode(cm: PasteEditor, { line, ch }: Position): boolean {
-  let fence = ''
-  for (let at = 0; at < line; at += 1) {
-    const mark = /^(?:[ \t>]|[-*+][ \t]|\d{1,9}[.)][ \t])*(`{3,}|~{3,})/.exec(cm.getLine(at))?.[1]
-    if (!mark) continue
-    if (!fence) fence = mark
-    else if (mark[0] === fence[0] && mark.length >= fence.length) fence = ''
-  }
-  if (fence) return true
+  if (inCodeBlock((at) => cm.getLine(at), line)) return true
   const type = (at: number) => cm.getTokenAt({ line, ch: at }, true).type?.split(' ') ?? []
   const before = type(ch)
   const after = ch < cm.getLine(line).length ? type(ch + 1) : []

@@ -70,6 +70,8 @@ describe('pasting into a note', () => {
     expect(paste('a `x|`', html)).toBeNull()
     expect(paste('a ``|x``', html)).toBeNull()
     expect(paste('    code|', html)).toBeNull()
+    expect(paste('    ```\n    code\n\na |', html)).toBe('    ```\n    code\n\na **b**')
+    expect(paste('> ```\n> code\n\na |', html)).toBe('> ```\n> code\n\na **b**')
     expect(paste('|    code', html)).toBeNull()
     expect(paste('`x`| y', html)).toBe('`x`**b** y')
     expect(paste('|`x`', html)).toBe('**b**`x`')
