@@ -15,15 +15,15 @@ interface Typed {
 
 /** Titles that the queue of this device does not hold yet, by Note. They outlive the page that took them. */
 const typed = new Map<string, Typed>()
-/** The newest save of this page that the queue took, by Note. */
-const queued = new Map<string, string>()
+/** The newest save of this page that the queue took, by Note, with the typing that it saved. */
+const queued = new Map<string, { readonly opId: string; readonly entry: Typed }>()
 
 /** What was typed after a save of this page starts from that save, never from a change of another device. */
 onAcceptedTitle(({ opId, noteId, value, revision }) => {
-  if (queued.get(noteId) !== opId) return
+  const own = queued.get(noteId)
+  if (own?.opId !== opId) return
   queued.delete(noteId)
-  const entry = typed.get(noteId)
-  if (entry) entry.base = { value, revision }
+  for (const entry of [own.entry, typed.get(noteId)]) if (entry) entry.base = { value, revision }
 })
 
 const failed = ref<ReadonlyMap<string, string>>(new Map())
@@ -46,7 +46,7 @@ async function save(id: string): Promise<void> {
   try {
     if (!window.prksSaveNoteTitleDurably) throw new Error('Note editing is not available.')
     const op = await window.prksSaveNoteTitleDurably(id, value, entry.base)
-    if (op) queued.set(id, op.op_id)
+    if (op) queued.set(id, { opId: op.op_id, entry })
     else queued.delete(id)
     setFailed(id, '')
     if (entry.value === value) {
@@ -69,14 +69,17 @@ async function save(id: string): Promise<void> {
 /** The title field of an open Note. It saves after a pause, on Enter, and when the page goes. */
 export function useNoteTitle(note: Ref<NoteRecord | null | undefined>, title: Ref<string>) {
   const draft = ref<string | null>(null)
+  /** The typing that the field shows. It keeps its base after its save, until the field shows the Note again. */
+  let inField: Typed | null = null
   const id = () => note.value?.id ?? ''
 
   function type(value: string): void {
     const held = note.value
     if (!held) return
     draft.value = value
-    const entry = typed.get(held.id) ??
+    const entry = typed.get(held.id) ?? inField ??
       { value, base: { value: held.title, revision: held.title_revision }, saving: false }
+    inField = entry
     entry.value = value
     clearTimeout(entry.timer)
     if (!entry.saving) entry.timer = setTimeout(() => void save(held.id), PAUSE_MS)
@@ -87,6 +90,7 @@ export function useNoteTitle(note: Ref<NoteRecord | null | undefined>, title: Re
   function finish(): void {
     void save(id())
     draft.value = null
+    inField = null
   }
 
   const onPageHide = () => void save(id())
