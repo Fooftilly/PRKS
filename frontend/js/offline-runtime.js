@@ -3057,6 +3057,7 @@
                     if (!result.changed) return true;
                     markFoldersChanged();
                     markRecentlyAddedChanged();
+                    markHighlightsChanged();
                     return true;
                 }
                 if (!await patchEntity('work-folder-state', workId, function (state) {
@@ -3091,6 +3092,7 @@
                  * value neither of them shows. */
                 markFoldersChanged();
                 markRecentlyAddedChanged();
+                markHighlightsChanged();
                 return true;
             }
 
@@ -3251,6 +3253,8 @@
                 if (!index.ok) return false;
                 if ((root.prksProjectReferenceChanges || []).indexOf(op.operation) !== -1) markProjectReferencesChanged();
                 if ((root.prksProjectGraphChanges || []).indexOf(op.operation) !== -1) markProjectGraphChanged();
+                // The links of a Project say whose highlights its list holds.
+                if (/^(CREATE|MOVE|DELETE)_PROJECT_LINK$|^DELETE_PROJECT_QUESTION$/.test(op.operation)) markHighlightsChanged();
                 fenceProjectsLinkingInto(projectId, op);
                 return true;
             }

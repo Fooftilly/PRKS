@@ -38,6 +38,10 @@ async function kept(scope: HighlightScope): Promise<HighlightList | null> {
   return isHighlightList(held) ? held : null
 }
 
+function fromDevice(list: HighlightList): HighlightRead {
+  return { list, source: 'device', partial: list.total > list.highlights.length }
+}
+
 /** The first part. Null when neither the server nor this device has the list. */
 export async function readHighlights(query: HighlightQuery, signal: AbortSignal): Promise<HighlightRead | null> {
   const { scope, words, meaning } = query
@@ -49,7 +53,7 @@ export async function readHighlights(query: HighlightQuery, signal: AbortSignal)
       { signal, validate: isHighlightList, domain: 'highlights', requestPolicy: { dedupe: false } },
     )
     if (!isHighlightList(read?.value)) return null
-    return { list: read.value, source: read.source === 'server' ? 'server' : 'device', partial: false }
+    return read.source === 'server' ? { list: read.value, source: 'server', partial: false } : fromDevice(read.value)
   }
   try {
     const [list, held] = await Promise.all([fromServer(query, 0, signal), kept(scope)])
@@ -59,7 +63,7 @@ export async function readHighlights(query: HighlightQuery, signal: AbortSignal)
     noteFinalPrksTransportFailure(error)
     const list = await kept(scope)
     if (!list) return null
-    return { list, source: 'device', partial: list.total > list.highlights.length }
+    return fromDevice(list)
   }
 }
 

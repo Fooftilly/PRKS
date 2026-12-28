@@ -1375,6 +1375,8 @@ async function prksOpenWorkAtPlace(owner, jump, target) {
             went = await prksNavigate(hash, { tabId: owner.tabId });
         }
     } catch (_e) { /* The page tells why it did not open. */ }
+    // The split refused before it made a tab: it has no room, or no pane to divide.
+    if (target === 'tile' && went === false && !tabId) return prksOpenWorkAtPlace(owner, jump, 'background');
     if (went === false && prksPendingPdfJumps.get(tabId) === jump) prksPendingPdfJumps.delete(tabId);
     return went === false ? null : tabId;
 }
