@@ -204,7 +204,7 @@ claims its key for cleanup.
 `PUT /api/note-images/{picture_id}` writes it again as WebP or JPEG and stores
 it in the same table under `https://pasted.prks.invalid/<id>`, a name PRKS
 never fetches. The prune keeps it for 30 days after the Library stopped naming
-it (`unnamed_since`), because no other copy exists.
+it (`unnamed_since`, cleared by each save that names it), because no other copy exists.
 
 **Rule: a derived cache may never become impossible to rebuild because it
 shares a parent directory with canonical data.** Every derived component is

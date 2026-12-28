@@ -50,6 +50,7 @@ from backend.domain.research import reindex
 from backend.domain.research import rules as research_rules
 from backend.domain.research.research_markup import canonical_concept_name
 from backend.domain.identity.library_scope import LibraryScope
+from backend.domain.objects import pasted_pictures
 from backend.domain import field_revisions
 from backend.domain.works import revisions
 from backend.domain.entity_ids import generate as generate_id
@@ -444,6 +445,7 @@ def _insert(scope: LibraryScope, concept_id: str, name: Any, description: Any = 
             continue
         taken = scope.execute(_INSERT_NAME_KEY_SQL, {"concept_id": concept_id}).fetchone()
         if taken is not None:
+            pasted_pictures.keep_named(scope, text)
             return str(taken["key"])
         # Another Concept holds the key (a concurrent writer may have committed
         # it while this insert waited): give the Concept up.
@@ -494,6 +496,7 @@ def set_field(scope: LibraryScope, concept_id: str, field: str, value: Any) -> t
         return False, _revision(scope, FIELD_SCOPE_TYPE, scope_id)
     revisions.lock(scope, FIELD_SCOPE_TYPE, scope_id)
     scope.execute(_SET_DESCRIPTION_SQL, {"concept_id": concept_id, "value": desired})
+    pasted_pictures.keep_named(scope, desired)
     return True, revisions.advance(scope, FIELD_SCOPE_TYPE, scope_id)
 
 

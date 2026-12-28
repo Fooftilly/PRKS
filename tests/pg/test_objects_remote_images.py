@@ -31,7 +31,8 @@ from backend.storage.objects import NAMESPACE_REMOTE_IMAGES, LocalFilesystemStor
 from tests import acting_context as facade_context
 from tests.pg.jobs_fixtures import LEASE
 from tests.pg.test_works_mutations import MutationTestCase
-from backend.domain.research import concept_commands
+from backend.domain.research import argument_commands, concept_commands, position_commands
+from backend.domain.works import notes
 from tests import works_fixtures
 
 THUMB = "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg"
@@ -479,6 +480,36 @@ class LifecycleTests(RemoteImageTestCase):
         self.assertEqual(self.run_prune(), Outcome.SUCCEEDED)
         self.assertEqual(self.rows(), {})
         self.assertEqual(len(self.claims()), 1)
+
+    def test_each_save_that_names_a_pasted_picture_starts_its_month_anew(self) -> None:
+        text = f"![]({self.paste()})"
+        work_id = self.noted("")
+        context = self.actor.context
+
+        def note(kind: str, body: str) -> None:
+            library_command(self.db, context, Capability.EDIT_LIBRARY,
+                            lambda scope: notes.set_note(scope, work_id, kind, body))
+
+        concept = concept_commands.create(self.db, context, "Kept")["id"]
+        position = position_commands.create(self.db, context, "Kept")["id"]
+        argument = argument_commands.create(self.db, context, name="Kept", kind="argument")["id"]
+        saves: dict[str, Callable[[], object]] = {
+            "research note": lambda: note("research", text),
+            "private note": lambda: note("private", text),
+            "concept": lambda: concept_commands.update(self.db, context, concept, description=text),
+            "new concept": lambda: concept_commands.create(self.db, context, "New", text),
+            "position": lambda: position_commands.update(self.db, context, position, description=text),
+            "new position": lambda: position_commands.create(self.db, context, "New", text),
+            "argument": lambda: argument_commands.update(self.db, context, argument, main_text=text),
+            "new argument": lambda: argument_commands.create(self.db, context, name="New", kind="argument",
+                                                            main_text=text),
+            "new file": lambda: works_fixtures.add_work(self.db, self.ctx, self.storage, "New", text_content=text),
+        }
+        for name, save in saves.items():
+            with self.subTest(name):
+                self.sql("UPDATE prks.remote_images SET unnamed_since = now()")
+                save()
+                self.assertIsNone(self.sql("SELECT unnamed_since FROM prks.remote_images")[0]["unnamed_since"])
 
     def test_a_backup_carries_the_saved_copy(self) -> None:
         self.video()

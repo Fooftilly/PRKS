@@ -56,7 +56,7 @@ from backend.db.database import Database
 from backend.domain.identity.authorization import Capability, record_grant
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
 from backend.domain.identity.request_context import RequestContext
-from backend.domain.objects import lifecycle
+from backend.domain.objects import lifecycle, pasted_pictures
 from backend.domain.objects.lifecycle import StoredObject
 from backend.jobs import queue
 from backend.jobs.handlers import handler
@@ -88,9 +88,6 @@ PRUNE_EVERY = timedelta(days=7)
 PRUNE_GRACE = timedelta(days=1)
 # Copies one prune transaction examines.
 PRUNE_BATCH = 200
-PASTED_HOST = "pasted.prks.invalid"
-_PASTED = f"https://{PASTED_HOST}/"
-PASTED_ID = re.compile(r"[0-9a-f]{32}")
 PASTED_KEEP = timedelta(days=30)
 SUFFIXES = {"webp": ".webp", "jpeg": ".jpg"}
 
@@ -217,7 +214,7 @@ def fetchable(url: str) -> bool:
 
 def pasted(url: str) -> bool:
     """Whether ``url`` is the name PRKS gave a pasted picture."""
-    return url.startswith(_PASTED)
+    return url.startswith(pasted_pictures.URL_PREFIX)
 
 
 def new_key(subtype: str) -> StorageKey:
@@ -305,9 +302,9 @@ def save_pasted(db: Database, ctx: RequestContext, objects: StorageBackend, pict
 
     A ``picture_id`` that the Library has keeps its first picture.
     """
-    if not PASTED_ID.fullmatch(picture_id):
+    if not pasted_pictures.ID.fullmatch(picture_id):
         raise ValueError("a pasted picture is named by 32 hexadecimal digits")
-    url = _PASTED + picture_id
+    url = pasted_pictures.URL_PREFIX + picture_id
     stored = store(objects, image)
 
     def insert(scope: LibraryScope) -> None:

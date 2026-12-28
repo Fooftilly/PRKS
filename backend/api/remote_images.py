@@ -136,10 +136,10 @@ def _whole_body(req: Request, length: int) -> Optional[bytes]:
 
 
 def paste_image(req: Request) -> Response:
-    from backend.domain.objects import remote_images
+    from backend.domain.objects import pasted_pictures, remote_images
 
     picture_id = req.params["picture_id"]
-    if not remote_images.PASTED_ID.fullmatch(picture_id):
+    if not pasted_pictures.ID.fullmatch(picture_id):
         return _refused(req, 400, "invalid_request", "The id of a picture is 32 hexadecimal digits.")
     media_type = (single_header(req, "Content-Type") or "").split(";", 1)[0].strip().lower()
     if media_type not in _PASTED_TYPES:
