@@ -115,6 +115,10 @@ describe('the level of a list item or a quote', () => {
       .toBe('- a\n  - b\n    ~~~\n    ~~~not-a-close\n    -\tcode\n    ~~~')
   })
 
+  it('takes no number from a code sample', () => {
+    expect(moved('1. a\n   ~~~\n   99. literal\n   ~~~\n2. b', 1, 4)).toBe('1. a\n   ~~~\n   99. literal\n   ~~~\n   1. b')
+  })
+
   it('reads each line a few times only, however many items are selected', () => {
     const items = 2_000
     const note = noteText(Array(items).fill('- a').join('\n'), 0, items - 1)

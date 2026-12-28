@@ -88,13 +88,13 @@ function itemAbove(editor: NoteSelection, from: number, line: Line, deeper: bool
 }
 
 /** An item takes the number after the item before it. A list that does not start with 1 would not start at all. */
-function number(editor: NoteSelection, at: number, within: number): void {
+function number(editor: NoteSelection, at: number, within: number, code: boolean[]): void {
   const line = read(editor, at, within)
   if (line.number == null) return
   let next = 1
   for (let before = at - 1; before >= 0; before -= 1) {
     const above = read(editor, before, within)
-    if (above.empty || isContinued(editor, before, within)) continue
+    if (above.empty || code[before] || isContinued(editor, before, within)) continue
     if (depth(above.quote) !== depth(line.quote) || above.indent < line.indent) break
     if (above.indent > line.indent || above.inner == null) continue
     if (above.number != null) next = above.number + 1
@@ -136,7 +136,7 @@ function moveItem(editor: NoteSelection, from: number, last: number, line: Line,
     const own = code[at] ? { mark: '', marked: 0 } : { mark, marked }
     editor.replaceRange(' '.repeat(Math.max(0, indent + move)) + own.mark, start, { line: at, ch: quote.length + lead + own.marked })
     if (at === from) {
-      number(editor, at, within)
+      number(editor, at, within, code)
       // A number with one digit more or less moves the text of the item by another distance.
       move = read(editor, at, within).inner! - line.inner!
     }
@@ -148,9 +148,12 @@ function moveItems(editor: NoteSelection, from: number, to: number, step: 1 | -1
   const code = codeLines((at) => editor.getLine(at), dry ? to : editor.lineCount() - 1)
   if (code[from]) return false
   let moved = false
-  for (let at = from; at <= to; at += 1) {
+  for (let at = from; at <= to;) {
     const line = read(editor, at)
-    if (line.inner == null || code[at]) continue
+    if (line.inner == null || code[at]) {
+      at += 1
+      continue
+    }
     const last = itemEnd(editor, at, line)
     const by = itemMove(editor, at, line, step, code)
     if (by) {
@@ -158,7 +161,7 @@ function moveItems(editor: NoteSelection, from: number, to: number, step: 1 | -1
       moveItem(editor, at, last, line, by, code)
       moved = true
     }
-    at = last
+    at = last + 1
   }
   return moved
 }

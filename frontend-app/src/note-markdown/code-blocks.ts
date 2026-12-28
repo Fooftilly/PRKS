@@ -7,7 +7,7 @@ export function columns(space: string, from = 0): number {
 
 const QUOTE = /^ {0,3}>[ \t]?/
 const MARK = /^(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$)/
-const FENCE = /^(?:(`{3,})[^`]*|(~{3,}).*)$/
+const FENCE = /^(`{3,}(?!`))[^`]*$|^(~{3,})/
 
 /** Whether a line of a note stands in a code sample. */
 export function inCodeBlock(lineAt: (line: number) => string | undefined, line: number): boolean {
