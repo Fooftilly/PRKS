@@ -55,7 +55,7 @@ function surface(ctx: WorkCtx, over: Partial<WorkMainSurfaceModel> = {}): WorkMa
     hasFile: false,
     showHeader: true,
     title: 'Lecture',
-    docTypeHtml: '<span class="doc-type-badge">Video</span>',
+    docType: 'online',
     relSummaryParts: ['Folder'],
     video: null,
     ...over,
@@ -120,7 +120,7 @@ describe('work main surface', () => {
     expect(original?.getAttribute('target')).toBe('_blank')
     expect(original?.getAttribute('rel')).toBe('noopener noreferrer')
     expect(original?.textContent).toBe('Open on YouTube (new tab)')
-    expect(ctx.root.querySelector('[data-prks-role="work-header-doc-type-slot"] .doc-type-badge')?.textContent).toBe('Video')
+    expect(ctx.root.querySelector('[data-prks-role="work-header-doc-type"].prks-doc-type')?.textContent).toBe('online')
     expect(ctx.root.querySelector('.prks-rel-summary')?.textContent).toBe('Folder')
     expect(ctx.root.querySelector('[data-prks-role="work-research-notes-anchor"]')).toBeInstanceOf(HTMLElement)
     expect(ctx.root.querySelector('.work-split-handle')).toBeInstanceOf(HTMLElement)

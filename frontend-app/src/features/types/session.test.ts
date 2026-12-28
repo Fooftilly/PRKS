@@ -15,7 +15,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
   delete window.prksVuePresentRoute
   delete window.prksVueDismissRoute
-  delete window.prksDocTypeBadgeHtml
+  delete window.prksDocTypeMeta
   delete window.prksIcon
   delete window.prksWorkBrowseModeToggleHtml
   delete window.prksWorkBrowseCollectionClass
@@ -37,7 +37,7 @@ function owner() {
 }
 
 function stubBadge(): void {
-  window.prksDocTypeBadgeHtml = (docType) => `<span class="doc-type-badge" data-type="${docType}">${docType}</span>`
+  window.prksDocTypeMeta = (docType) => ({ value: String(docType), label: String(docType), color: '#a855f7', border: '#6d28d9' })
   window.prksIcon = () => '<i data-lucide="chevron-right"></i>'
 }
 
@@ -71,10 +71,10 @@ describe('File types route bridge', () => {
       generation: 1,
       shell: false,
     })
-    expect(mainHost.querySelector('.prks-page-title')?.textContent).toBe('File types')
+    expect(mainHost.querySelector('.prks-page-title')?.textContent).toBe('File Types')
     expect(mainHost.querySelector('.prks-scope-line')?.textContent).toBe('3 files')
     expect(mainHost.querySelector('a[href="#/types/book"]')?.textContent).toContain('2 files')
-    expect(mainHost.querySelector('[data-type="book"]')).not.toBeNull()
+    expect(mainHost.querySelector('.prks-doc-type')?.textContent).toBe('book')
     expect(mainHost.querySelector('[data-prks-route="#/types/misc"]')).toBeNull()
     expect(secondaryHost.querySelector('[data-prks-route="#/types/misc"]')?.textContent).toContain('3 files')
     expect(secondaryHost.querySelector('[data-prks-route="#/types/book"]')).toBeNull()
@@ -195,17 +195,17 @@ describe('File types route bridge', () => {
     })
     expect(el.querySelector('.prks-page-title')?.textContent).toBe('Files')
     const directory = el.querySelector('.page-header a[href="#/types"]')
-    expect(directory?.textContent).toBe('File types')
+    expect(directory?.textContent).toBe('File Types')
     expect(directory?.getAttribute('data-prks-middleclick-nav')).toBe('1')
     expect(el.querySelector('.prks-scope-line')?.textContent).toBe('1 file')
-    expect(el.querySelector('[data-type="book"]')).not.toBeNull()
+    expect(el.querySelector('.page-header .prks-doc-type')?.textContent).toBe('book')
     const actions = el.querySelector('.page-header__actions')
     expect(actions?.querySelector('[data-mode="prks-work-browse-mode-types"]')).toBeTruthy()
     expect(actions?.querySelector('[data-prks-work-selection-host]')).toBeTruthy()
     expect(el.querySelector('.types-page__detail-grid')).not.toBeNull()
     const card = el.querySelector('[data-work-id="a"]')
     expect(card).not.toBeNull()
-    expect(card?.querySelector('.doc-type-badge')).toBeNull()
+    expect(card?.querySelector('.prks-doc-type')).toBeNull()
     expect(card?.querySelector('.work-card__thumb--empty')).not.toBeNull()
     expect(fetchMock).not.toHaveBeenCalled()
     expect(readRouteSurface(pane)?.canonicalHash).toBe('#/types/book')

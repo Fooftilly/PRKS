@@ -36,11 +36,13 @@ import { registerResearchNotesRecoveryBridge } from './features/work/research-no
 import { registerPrivateNotesRecoveryBridge } from './features/work/private-notes-recovery'
 import { registerFolderPrivateNotesRecoveryBridge } from './features/folder-detail/private-notes-recovery'
 import { registerPagePrint } from './features/print/page-print'
+import { registerNoteMarkdownBridge } from './note-markdown/bridge'
 import { registerUndo } from './features/undo/undo'
 import { registerWorkStatus } from './features/work/work-status'
 import { registerWorkDetailBridge } from './features/work/session'
 import { registerHighlightMeanings } from './features/work/highlight-meanings'
 import { registerWorkPdfAnnotationPopupBridge } from './features/work/pdf-annotation-popup'
+import { registerNoteMentions } from './features/note-mentions/register'
 import { registerPassageTitleLeave } from './features/passages/leave'
 import { registerWorkPdfAnnotationDrawerBridge } from './features/work/pdf-annotation-drawer'
 import { registerCitationsBridge } from './features/citations/session'
@@ -62,6 +64,7 @@ if (setupTarget) {
 }
 
 registerPerformanceDiagnosticsBridge(window)
+registerNoteMarkdownBridge(window)
 registerSettingsNavigationBridge(window)
 registerProgressBridge(window)
 registerConceptsBridge(window)
@@ -101,6 +104,7 @@ registerWorkStatus(window)
 registerHighlightMeanings(window)
 registerWorkPdfAnnotationPopupBridge(window)
 registerPassageTitleLeave(window)
+registerNoteMentions(window)
 registerWorkPdfAnnotationDrawerBridge(window)
 registerCitationsBridge(window)
 registerPageLabelsBridge(window)

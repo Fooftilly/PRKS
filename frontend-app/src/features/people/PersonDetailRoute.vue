@@ -11,6 +11,7 @@ import PrksIcon from '../../components/PrksIcon.vue'
 import { revealAboveStickyActions } from '../../components/stickyActions'
 import { roleLabel } from '../../domain/labels'
 import { computed, inject, nextTick, onUpdated, ref, useId, watch } from 'vue'
+import NoteMentionsSection from '../note-mentions/NoteMentionsSection.vue'
 import ProjectReferencesSection from '../projects/ProjectReferencesSection.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
@@ -521,6 +522,7 @@ useWorkCardCollection(worksHost, {
                   </li>
                 </ul>
               </div>
+              <NoteMentionsSection type="person" :id="person.id" :name="displayName" />
               <ProjectReferencesSection target-type="person" :target-id="person.id" />
             </div>
           </div>

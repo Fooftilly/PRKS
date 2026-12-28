@@ -6,6 +6,7 @@
  * inherited title or abstract keeps it unless the user lets it inherit the
  * target's value; that answer is sent only when it is `target`.
  */
+import { joinFacts } from '../../i18n/bidi'
 import type { MergeAnswer, WorkMergePreview } from '../../api/work-merge'
 import { isWorkStatus } from '../../domain/work-status'
 import { roleLabel, workStatusLabel } from '../../domain/labels'
@@ -130,8 +131,8 @@ export function workDetail(row: MergeWorkRow, includeId = true): string {
   const authors = workAuthor(row)
   const count = typeof row.manifestation_count === 'number' && row.manifestation_count > 1
     ? t('workMerge.versionCount', { count: row.manifestation_count }) : ''
-  return [authors, String(row.year ?? '').trim(), String(row.doc_type || '').trim(), count, includeId ? String(row.id) : '']
-    .filter(Boolean).join(' · ') || String(row.id)
+  return joinFacts([authors, String(row.year ?? '').trim(), String(row.doc_type || '').trim(), count, includeId ? row.id : ''])
+    || String(row.id)
 }
 
 /** Each moved Version whose title or abstract would freeze, with the inherit alternative per value. */

@@ -7,6 +7,7 @@
  * The tab-strip Workspaces button and the command palette open it. It also
  * owns the global next/previous workspace shortcut.
  */
+import { useBracketSigns } from '../shortcuts/key-signs'
 import { t } from '../../i18n'
 import { computed, nextTick, onBeforeUnmount, onMounted, onUpdated, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
@@ -60,7 +61,11 @@ function openMatch(): void {
 }
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
-const cycleKeys = isMac ? '⌘⌥] and ⌘⌥[' : 'Ctrl+Alt+] and Ctrl+Alt+['
+const brackets = useBracketSigns()
+const cycleKeys = computed(() => {
+  const keys = isMac ? '⌘⌥' : 'Ctrl+Alt+'
+  return t('workspaces.cycleKeys', { next: keys + brackets.value.right, previous: keys + brackets.value.left })
+})
 const name = ref('')
 const nameError = ref('')
 const saving = ref(false)

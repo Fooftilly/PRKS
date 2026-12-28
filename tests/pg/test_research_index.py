@@ -68,7 +68,7 @@ class ResearchIndexTestCase(ResearchSyncTestCase):
     def derived_rows(self, work_id: str) -> int:
         return sum(int(self.sql(f"SELECT count(*) AS n FROM derived.{table} WHERE work_id = %s",
                                 (work_id,))[0]["n"])
-                   for table in ("concept_mentions", "argument_mentions", "work_note_state"))
+                   for table in ("concept_mentions", "argument_mentions", "note_links", "work_note_state"))
 
     def refs(self, work_id: str, ctx: RequestContext | None = None) -> Any:
         return library_query(self.db, ctx or self.actor.context,

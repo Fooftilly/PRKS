@@ -118,7 +118,7 @@ describe('Tags route bridge', () => {
       generation: 1,
       shell: false,
     })
-    expect(mainHost.querySelector('.prks-page-title')?.textContent).toBe('All tags')
+    expect(mainHost.querySelector('.prks-page-title')?.textContent).toBe('Tags')
     expect(mainHost.querySelector('[data-tag-alias-edit="t1"]')).not.toBeNull()
     expect(mainHost.querySelector('[data-prks-route="#/search?tag=Alpha"]')).not.toBeNull()
     expect(mainHost.querySelector('[data-tag-alias-edit="side"]')).toBeNull()

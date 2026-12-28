@@ -1,4 +1,5 @@
 import { t } from '../../i18n'
+import type { EditStatus } from '../../components/edit-status'
 import { hierarchyAround, placeInHierarchy, type Hierarchy } from '../hierarchy'
 import { nameFilterKey, nameMatches } from '../name-filter'
 import type {
@@ -16,12 +17,18 @@ export interface PersonGroupsIndexProjection {
   readonly generation: number
 }
 
+/** Why Edit did not open on a group. */
+export interface PersonGroupEditNotice extends EditStatus {
+  groupId: string
+}
+
 export interface PersonGroupDetailProjection {
   readonly availability: PersonGroupsAvailability
   readonly group: PersonGroupDetail | null
   readonly groupId: string
   readonly editing: boolean
   readonly membersEditing: boolean
+  readonly editNotice: EditStatus | null
   readonly editorActive: boolean
   readonly generation: number
 }
@@ -158,6 +165,7 @@ export function buildPersonGroupDetailProjection(input: {
   groupId?: string
   editing?: boolean
   membersEditing?: boolean
+  editNotice?: PersonGroupEditNotice | null
   editorActive?: boolean
   generation?: number
 }): PersonGroupDetailProjection {
@@ -171,6 +179,7 @@ export function buildPersonGroupDetailProjection(input: {
     groupId: group?.id || groupId,
     editing: input.editing === true && !!group,
     membersEditing: input.membersEditing === true && !!group && input.editing !== true,
+    editNotice: group && input.editNotice?.groupId === group.id ? input.editNotice : null,
     editorActive: input.editorActive !== false,
     generation: typeof input.generation === 'number' ? input.generation : 0,
   }

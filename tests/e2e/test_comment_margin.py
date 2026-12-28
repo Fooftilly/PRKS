@@ -199,6 +199,13 @@ class CommentMarginTests(unittest.TestCase):
         self._write("Second thought")
         self._cards("First thought", "Second thought")
 
+        # The notes are hidden, so Find looks in the pages.
+        page.get_by_role("button", name="Second thought").focus()
+        page.keyboard.press("ControlOrMeta+f")
+        page.locator(".prks-pdf-search input").first.wait_for()
+        self.assertEqual(page.locator("[data-notes-find]").count(), 0)
+        page.keyboard.press("Escape")
+
         page.get_by_role("button", name="Second thought").focus()
         page.keyboard.press("Enter")
         self._box().wait_for()

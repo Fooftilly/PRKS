@@ -321,6 +321,67 @@
       },
       "row_security": true
     },
+    "derived.note_links": {
+      "columns": [
+        {
+          "name": "library_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "work_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "target_kind",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "target",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "start_offset",
+          "not_null": true,
+          "type": "integer"
+        },
+        {
+          "name": "end_offset",
+          "not_null": true,
+          "type": "integer"
+        }
+      ],
+      "constraints": {
+        "note_links_end_offset_not_null": "NOT NULL end_offset",
+        "note_links_library_id_not_null": "NOT NULL library_id",
+        "note_links_offsets_check": "CHECK (start_offset >= 0 AND end_offset > start_offset)",
+        "note_links_pkey": "PRIMARY KEY (work_id, start_offset)",
+        "note_links_start_offset_not_null": "NOT NULL start_offset",
+        "note_links_target_check": "CHECK (target <> ''::text)",
+        "note_links_target_kind_check": "CHECK (target_kind = ANY (ARRAY['work'::text, 'person'::text, 'name'::text]))",
+        "note_links_target_kind_not_null": "NOT NULL target_kind",
+        "note_links_target_not_null": "NOT NULL target",
+        "note_links_work_id_not_null": "NOT NULL work_id"
+      },
+      "force_row_security": true,
+      "indexes": {
+        "note_links_pkey": "CREATE UNIQUE INDEX note_links_pkey ON derived.note_links USING btree (work_id, start_offset)",
+        "note_links_target": "CREATE INDEX note_links_target ON derived.note_links USING btree (library_id, target_kind, md5(target))"
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
+    },
     "derived.work_note_state": {
       "columns": [
         {

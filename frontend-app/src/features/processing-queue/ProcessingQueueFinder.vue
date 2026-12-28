@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { joinFacts } from '../../i18n/bidi'
 import { computed, onMounted, ref, useId, watch } from 'vue'
 import { useEventListener } from '@vueuse/core'
 import PrksButton from '../../components/PrksButton.vue'
@@ -26,7 +27,7 @@ const files = computed(() => state.items.map((item, index) => {
   const draft = props.drafts.get(item.id)
   const filename = item.original_filename
   const title = draft?.title || filename
-  const detail = [title !== filename ? filename : '', draft?.author, draft?.year].filter(Boolean).join(' · ')
+  const detail = joinFacts([title !== filename ? filename : '', draft?.author, draft?.year])
   return { id: item.id, position: index + 1, title, detail, key: nameFilterKey([title, detail].join(' ')) }
 }))
 const results = computed(() => {

@@ -168,7 +168,7 @@ DELETE FROM derived.{table} d
 WHERE d.library_id = %(library_id)s
   AND NOT EXISTS (SELECT 1 FROM prks.works w WHERE w.library_id = d.library_id AND w.id = d.work_id)
 """
-    for table in ("concept_mentions", "argument_mentions", "work_note_state"))
+    for table in ("concept_mentions", "argument_mentions", "note_links", "work_note_state"))
 
 
 @dataclass

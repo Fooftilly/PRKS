@@ -57,6 +57,7 @@ interface CommentViewer {
   onCommentPlaces?: (listener: (places: ViewerPlaces) => void) => () => void
   selectAnnotation: (id: string) => void
   scrollBy: (dx: number, dy: number) => void
+  openSearch: () => void
   readTextUnder: (pageIndex: number, rects: readonly number[][]) => Promise<string>
 }
 

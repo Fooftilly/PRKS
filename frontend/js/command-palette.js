@@ -131,7 +131,7 @@
             id: 'navigate-projects',
             kind: 'navigate',
             get label() { return T('palette.command.projects'); },
-            get keywords() { return [T('routes.projects.title'), 'questions', 'open problems', 'inquiry']; },
+            keywords: ['research projects', 'questions', 'open problems', 'inquiry'],
             icon: 'telescope',
             hash: '#/projects',
             section: 'goto',
@@ -766,8 +766,7 @@
             const m = String(work.published_date).match(/^(\d{4})/);
             if (m) year = m[1];
         }
-        if (author && year) return author + ' · ' + year;
-        return author || year || '';
+        return root.prksI18n.joinFacts([author, year]);
     }
 
     function entityRows(list, q, kind, labelFn, hashFn, icon, limit) {

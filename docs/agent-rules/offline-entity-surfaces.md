@@ -87,7 +87,9 @@ the owning TabContext, so Main and Secondary never share a draft.
   save settles the session, so an older answer never changes it. `committed`
   means the durable save path holds exactly the text the session shows. A
   queued save is not yet acknowledged and can still be refused; the editor
-  shows "Waiting to sync" from the save result until it is. The editor
+  shows "Waiting to sync" from the save result until it is. A new editor reads
+  the queue once: a reload, or the page drawn again on a reconnect, shows that
+  the note waits or that it is saved. The editor
   status, the tab marker and every reader derive from that record
   (`noteSaveView`); the editor resource stores no copy. A Vitest check fails
   any other write to these fields in `works.js`, `ui.js`,

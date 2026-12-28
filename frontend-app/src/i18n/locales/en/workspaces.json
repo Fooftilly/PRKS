@@ -20,6 +20,7 @@
   "archiveLabel": "Archive {{name}}",
   "deleteLabel": "Delete {{name}}",
   "restoreLabel": "Restore {{name}}",
+  "cycleKeys": "{{next}} and {{previous}}",
   "cycleHint": "{{keys}} switch between saved workspaces.",
   "archived": "Archived ({{count}})",
   "archivedList": "Archived workspaces",
