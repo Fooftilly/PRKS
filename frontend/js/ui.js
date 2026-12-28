@@ -813,7 +813,6 @@ const PRKS_CLICK_ACTIONS = Object.freeze({
     'modal-close': { run: () => requestModalClose('button') },
     'open-modal': { run: (el) => openModal(el.dataset.prksActionArg) },
     'work-details-mode': { run: (el) => window.prksSetWorkDetailsMode(el.dataset.prksActionArg, el.dataset.workFocus) },
-    'person-group-edit': { run: () => window.openPersonGroupEdit() },
     'person-edit-open': { run: () => window.openPersonProfileEdit() },
     'person-delete': { run: () => window.deletePerson() },
     'person-merge': { run: (el) => window.prksOpenPersonMergeFromProfile(el) },
@@ -1622,8 +1621,7 @@ function setRightPanelRouteContext(hash) {
         'right-panel--single-pane',
         'right-panel--mode-work',
         'right-panel--mode-folder',
-        'right-panel--mode-person',
-        'right-panel--mode-person-group'
+        'right-panel--mode-person'
     );
     rp.removeAttribute('data-right-panel-mode');
 
@@ -1659,16 +1657,6 @@ function setRightPanelRouteContext(hash) {
     if (_fe('person') && isPersonDetailHash(h)) {
         rp.classList.add('right-panel--mode-person');
         rp.setAttribute('data-right-panel-mode', 'person');
-        tabs.hidden = false;
-        tabs.removeAttribute('aria-hidden');
-        hideTabStripIfAtMostOneVisible();
-        prksApplyRightPanelVisibility(h);
-        return;
-    }
-
-    if (_fe('personGroup') && isPersonGroupDetailHash(h)) {
-        rp.classList.add('right-panel--mode-person-group');
-        rp.setAttribute('data-right-panel-mode', 'person-group');
         tabs.hidden = false;
         tabs.removeAttribute('aria-hidden');
         hideTabStripIfAtMostOneVisible();
@@ -1777,7 +1765,6 @@ const PRKS_DETAILS_ROUTES = new Set([
     'work',
     'folder-detail',
     'person',
-    'person-group-detail',
     'playlist-detail',
     'playlists'
 ]);
@@ -1811,7 +1798,6 @@ function prksRightPanelHasActionableContent(hash) {
     if (_fe('work')) return true;
     if (_fe('folder')) return true;
     if (_fe('person') && isPersonDetailHash(h)) return true;
-    if (_fe('personGroup') && isPersonGroupDetailHash(h)) return true;
     if (_fe('playlist') && (h.startsWith('#/playlists/') || h === '#/playlists')) return true;
     if (isResearchGraphHash(h)) {
         return !!(
@@ -1962,21 +1948,6 @@ function renderRouteContextSidebar(mode) {
                 ${prksRouteSidebarTitleRow(esc(t('sidebar.link.peopleGroups')), 'route-new-group', t('sidebar.groups.hint'))}
                 ${lede(esc(t('sidebar.groups.lede')))}
                 ${n != null ? meta(esc(t('sidebar.groups.count', { count: n }))) : ''}
-                ${link('#/people', t('sidebar.link.allPeople'))}
-            </div>`;
-    }
-    if (mode === 'people-group') {
-        const mn = count(ctx.memberCount);
-        const sn = count(ctx.subgroupCount);
-        const bits = [];
-        if (mn != null) bits.push(t('sidebar.group.members', { count: mn }));
-        if (sn != null) bits.push(t('sidebar.group.subgroups', { count: sn }));
-        return `
-            <div class="route-sidebar">
-                <h2 class="route-sidebar__title">${esc(ctx.groupName || t('sidebar.group.fallback'))}</h2>
-                ${lede(esc(t('sidebar.group.lede')))}
-                ${bits.length ? meta(esc(t('sidebar.group.counts', { counts: bits.join(t('sidebar.separator')) }))) : ''}
-                ${link('#/people/groups', t('sidebar.link.allGroups'))}
                 ${link('#/people', t('sidebar.link.allPeople'))}
             </div>`;
     }
@@ -4511,7 +4482,6 @@ function updatePanelContent(tabId) {
     const _cw = _fe('work');
     const _cf = _fe('folder');
     const _cp = _fe('person');
-    const _cpg = _fe('personGroup');
     const _cpl = _fe('playlist');
 
     if (_cw) {
@@ -4569,23 +4539,6 @@ function updatePanelContent(tabId) {
                 topHtml = renderPersonProfileDetailsSidebarHtml(_cp);
             } else {
                 topHtml = `<p class="meta-row">${escapeHtml(prksI18n.t('panel.personUnavailable'))}</p>`;
-            }
-            panel.innerHTML = '<div class="right-panel-stack">' + topHtml + '</div>';
-        } else {
-            panel.innerHTML = `<p class="panel-empty-message">${escapeHtml(prksI18n.t('panel.useDetails'))}</p>`;
-        }
-    } else if (
-        _cpg &&
-        (routeName === 'person-group-detail' || isPersonGroupDetailHash(focusedHash))
-    ) {
-        if (tabId === 'details') {
-            const g = _cpg;
-            let topHtml;
-            if (typeof renderPersonGroupSummarySidebarHtml === 'function') {
-                topHtml = renderPersonGroupSummarySidebarHtml(g,
-                    focusedCtx && focusedCtx.ui ? focusedCtx.ui.personGroupEditNotice : null);
-            } else {
-                topHtml = `<p class="meta-row">${escapeHtml(prksI18n.t('panel.groupUnavailable'))}</p>`;
             }
             panel.innerHTML = '<div class="right-panel-stack">' + topHtml + '</div>';
         } else {

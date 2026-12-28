@@ -1377,7 +1377,6 @@ export interface MessageParams {
   'palette.tabAction': never
   'palette.untitledPage': never
   'panel.folderAbove': never
-  'panel.groupUnavailable': never
   'panel.metadata.discardWork': never
   'panel.personUnavailable': never
   'panel.playlist.changedElsewhere': never
@@ -1676,11 +1675,11 @@ export interface MessageParams {
   'personGroups.detail.addPerson': never
   'personGroups.detail.addToGroup': never
   'personGroups.detail.advanced': never
-  'personGroups.detail.all': never
   'personGroups.detail.allMembers': never
   'personGroups.detail.clearParent': never
   'personGroups.detail.couldNotDelete': never
   'personGroups.detail.couldNotSave': never
+  'personGroups.detail.currentUnavailable': never
   'personGroups.detail.delete': never
   'personGroups.detail.description': never
   'personGroups.detail.discardEdits': { name: string | number }
@@ -1688,6 +1687,7 @@ export interface MessageParams {
   'personGroups.detail.filterMembers': never
   'personGroups.detail.hierarchy': never
   'personGroups.detail.identity': never
+  'personGroups.detail.localUnavailable': never
   'personGroups.detail.manageMembers': never
   'personGroups.detail.memberSearch': never
   'personGroups.detail.memberSearchLabel': never
@@ -1695,7 +1695,6 @@ export interface MessageParams {
   'personGroups.detail.noDescription': never
   'personGroups.detail.noMembers': never
   'personGroups.detail.notFound': never
-  'personGroups.detail.parent': never
   'personGroups.detail.parentGroup': never
   'personGroups.detail.parentHelp': never
   'personGroups.detail.parentHint': never
@@ -3128,11 +3127,6 @@ export interface MessageParams {
   'shortcuts.singleKey': never
   'shortcuts.singleKeyHint': never
   'shortcuts.title': never
-  'sidebar.group.counts': { counts: string | number }
-  'sidebar.group.fallback': never
-  'sidebar.group.lede': never
-  'sidebar.group.members': { count: number }
-  'sidebar.group.subgroups': { count: number }
   'sidebar.groups.count': { count: number }
   'sidebar.groups.hint': never
   'sidebar.groups.lede': never
@@ -3141,7 +3135,6 @@ export interface MessageParams {
   'sidebar.library.hint': never
   'sidebar.library.lede': never
   'sidebar.library.title': never
-  'sidebar.link.allGroups': never
   'sidebar.link.allPeople': never
   'sidebar.link.allPlaylists': never
   'sidebar.link.allTags': never
@@ -3195,7 +3188,6 @@ export interface MessageParams {
   'sidebar.search.tagAuthor': { author: string | number }
   'sidebar.search.tagPublisher': { publisher: string | number }
   'sidebar.search.title': never
-  'sidebar.separator': never
   'sidebar.tags.lede': never
   'sidebar.tags.title': never
   'sidebar.types.detailCount': { count: number }

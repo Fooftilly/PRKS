@@ -3989,17 +3989,13 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                         ctx.ui.personGroupEditing = preserveGroupEditing;
                         ctx.ui.personGroupMembersEditing = preserveMembersEditing;
                     }
-                    publishSidebar({
-                        groupName: group.name,
-                        memberCount: Array.isArray(group.members) ? group.members.length : 0,
-                        subgroupCount: Array.isArray(group.children) ? group.children.length : 0,
-                    });
                     prksPresentVueRoute(ctx, contentDiv, 'person-group-detail', {
                         availability: 'ready',
                         group: group,
                         groupId: group.id,
                         editing: !!(ctx.ui && ctx.ui.personGroupEditing),
                         membersEditing: !!(ctx.ui && ctx.ui.personGroupMembersEditing),
+                        editNotice: ctx.ui && ctx.ui.personGroupEditNotice,
                         generation: generation,
                     });
                     prksOfflinePrependBanner(contentDiv, offlineGroup);

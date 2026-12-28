@@ -38,7 +38,7 @@ CONSTANT = "constant"
 # Parsed into an inert document and read as text.
 INERT = "inert"
 
-ESCAPED_COUNT = 54
+ESCAPED_COUNT = 52
 
 # Options rendered as HTML: `messageHtml` of the confirm and alert dialogs,
 # `extraHtml` of the research picker. Each line that names one is listed, in
@@ -153,8 +153,6 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
         ('panel.innerHTML = renderPlaylistSummarySidebarHtml(_cpl, editing);', ESCAPED),
         ('panel.innerHTML = prksFolderRightPanelStackHtml(_cf);', ESCAPED),
         ('panel.innerHTML = `<p class="panel-empty-message">${escapeHtml(prksI18n.t(\'panel.folderAbove\'))}</p>`;', ESCAPED),
-        ('panel.innerHTML = \'<div class="right-panel-stack">\' + topHtml + \'</div>\';', ESCAPED),
-        ('panel.innerHTML = `<p class="panel-empty-message">${escapeHtml(prksI18n.t(\'panel.useDetails\'))}</p>`;', ESCAPED),
         ('panel.innerHTML = \'<div class="right-panel-stack">\' + topHtml + \'</div>\';', ESCAPED),
         ('panel.innerHTML = `<p class="panel-empty-message">${escapeHtml(prksI18n.t(\'panel.useDetails\'))}</p>`;', ESCAPED),
         ('panel.innerHTML = renderPlaylistSummarySidebarHtml(pl, editing);', ESCAPED),

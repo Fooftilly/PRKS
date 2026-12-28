@@ -1806,7 +1806,7 @@ class ReaderRoleTests(_AccountPages):
             ("#/folders/%s" % ids["folder_child"], "[data-prks-role='folder-detail-edit']"),
             ("#/people", "#prks-people-header-new"),
             ("#/people/%s" % ids["person_a"], ".person-sidebar__cta"),
-            ("#/people/groups/%s" % ids["person_group"], ".group-sidebar__primary-btn"),
+            ("#/people/groups/%s" % ids["person_group"], "[data-prks-group-edit]"),
             ("#/concepts", "#prks-concept-new"),
             ("#/concepts/%s" % ids["concept_parent"], "#prks-concept-add-parent"),
             ("#/positions", "#prks-position-new"),
