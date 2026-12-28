@@ -3319,11 +3319,17 @@
 
             /* ---- Notes --------------------------------------------------------- */
 
-            /** What a Note's text says about other records: Concepts, Arguments and note mentions. */
-            function markNoteTextChanged() {
+            /** The records that a Note names list it by its title, with the text around each link. */
+            function markNoteBacklinksChanged() {
                 markConceptsChanged();
                 markArgumentsChanged();
                 markNoteMentionsChanged();
+            }
+
+            /** A saved text also makes the Concepts that it names. */
+            function markNoteTextChanged() {
+                markNoteBacklinksChanged();
+                markResearchGraphCoreChanged();
             }
 
             async function cachedNoteRows() {
@@ -3371,19 +3377,27 @@
                 const change = typeof root.prksNoteChange === 'function' ? root.prksNoteChange(op) : null;
                 if (!change || id !== op.entity_id || !reconcileCore.isRevision(result.server_revision)) return false;
                 const ackRevision = result.server_revision;
-                const { field, value, row: patch } = change;
+                const { field, value } = change;
+                let { row: patch } = change;
+                let shownRevision = ackRevision;
                 const revisionKey = field + '_revision';
+                const shown = field === 'title' ? 'title' : 'excerpt';
                 const detail = await planProjectRecord('note', id, op, function (held) {
                     if (!held) return { action: 'keep', value: null };
                     const note = /** @type {Record<string, unknown>} */ (held);
                     if (!reconcileCore.isRevision(note[revisionKey])) return { action: 'drop', value: null };
-                    if (superseded(ackRevision, note[revisionKey])) return { action: 'keep', value: null };
+                    if (superseded(ackRevision, note[revisionKey])) {
+                        /* A list from before the operation takes the newer value too. */
+                        const newer = root.prksNoteSummary(note);
+                        patch = { [shown]: newer[shown], updated_at: String(newer.updated_at) };
+                        shownRevision = Number(note[revisionKey]);
+                        return { action: 'keep', value: null };
+                    }
                     return { action: 'write', value: Object.assign({}, note,
                         { [field]: value, [revisionKey]: ackRevision, updated_at: patch.updated_at }) };
                 });
                 if (!detail.ok) return false;
-                const shown = field === 'title' ? 'title' : 'excerpt';
-                if (!await patchProvenList(NOTES_LIST_KEY, DOMAIN_NOTES, ackRevision, op,
+                if (!await patchProvenList(NOTES_LIST_KEY, DOMAIN_NOTES, shownRevision, op,
                     rows => rows.every(row => !row || row.id !== id || row[shown] === patch[shown]),
                     rows => (rows.some(row => row && row.id === id)
                         ? reconcileCore.observe(root.prksSortNotes(rows.map(row => (row && row.id === id
@@ -3392,7 +3406,7 @@
                 const advanced = isSafeInteger(op.base_revision) && ackRevision > op.base_revision;
                 if (result.changed || advanced) {
                     if (field === 'text') markNoteTextChanged();
-                    else markNoteMentionsChanged();
+                    else markNoteBacklinksChanged();
                 }
                 return true;
             }

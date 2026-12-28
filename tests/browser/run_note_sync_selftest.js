@@ -133,11 +133,26 @@ async function anAcknowledgementMovesTheCachedNote() {
     await local.saveNoteField(NOTE, 'title', 'Mine', at('Now', 4));
     await send(local, () => ({ field: 'title', server_revision: 5, value_omitted: true }));
     assert.equal((await held(cache, NOTE)).title, 'Newer');
+    assert.deepEqual((await listed(cache)).map(row => row.title), ['Newer', 'Other'], 'the list follows the newer title');
 
     await local.deleteNote(NOTE, 'Now');
     await send(local, () => ({}));
     assert.equal(await held(cache, NOTE), null);
     assert.deepEqual((await listed(cache)).map(row => row.title), ['Other']);
+}
+
+async function aSaveRetiresTheCopiesThatNameTheNote() {
+    const { local, cache } = await setup();
+    const copies = [['concept', 'C-1'], ['argument', 'A-1'], ['research-graph-core', 'snapshot']];
+    const kept = async () => (await Promise.all(copies.map(([kind, id]) => cache.getEntity(kind, id))))
+        .map(row => !!row);
+    for (const [kind, id] of copies) await cache.putEntity(kind, id, { id, nodes: [], edges: [] });
+    await local.saveNoteField(NOTE, 'title', 'Now', at('Was', 3));
+    await send(local, () => ({ field: 'title', server_revision: 4, value_omitted: true }));
+    assert.deepEqual(await kept(), [false, false, true], 'a title is in the backlinks, not in the graph');
+    await local.saveNoteField(NOTE, 'text', '[[concept:New]]', at('', 0));
+    await send(local, () => ({ field: 'text', server_revision: 1, value_omitted: true }));
+    assert.deepEqual(await kept(), [false, false, false], 'the graph has no node for the new Concept');
 }
 
 async function aRefusedEditStaysAndShowsTheServersValue() {
@@ -156,6 +171,7 @@ async function aRefusedEditStaysAndShowsTheServersValue() {
     await oneSaveReplacesAnotherAndBackIsNothing();
     await aNoteThatWasNeverSentIsDeletedWithoutAWord();
     await anAcknowledgementMovesTheCachedNote();
+    await aSaveRetiresTheCopiesThatNameTheNote();
     await aRefusedEditStaysAndShowsTheServersValue();
     console.log('note sync: ' + checks + ' checks passed');
 })().catch(error => { console.error(error); process.exit(1); });
