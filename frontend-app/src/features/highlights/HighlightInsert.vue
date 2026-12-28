@@ -20,6 +20,7 @@ const record = inject(highlightsRecordKey, null)
 const root = ref<HTMLElement | null>(null)
 const atEnd = ref(false)
 let element: HTMLTextAreaElement | null = null
+let form: HTMLFormElement | null = null
 let shown: HighlightsField | null = null
 let placed = false
 
@@ -33,15 +34,23 @@ function onKey(event: KeyboardEvent): void {
   event.stopImmediatePropagation()
   hideHighlightsFor(shown)
 }
+/* From another control of the form. A menu that is open there has the key first. */
+function onFormKey(event: KeyboardEvent): void {
+  if (event.defaultPrevented || (event.target as Element).closest('[aria-expanded="true"]')) return
+  onKey(event)
+}
 onMounted(() => {
   element = root.value?.parentElement?.querySelector('textarea') ?? null
   placed = !!element && document.activeElement === element
   element?.addEventListener('focus', onFocus)
   element?.addEventListener('keydown', onKey, true)
+  form = element?.form ?? null
+  form?.addEventListener('keydown', onFormKey)
 })
 onBeforeUnmount(() => {
   element?.removeEventListener('focus', onFocus)
   element?.removeEventListener('keydown', onKey, true)
+  form?.removeEventListener('keydown', onFormKey)
   hideHighlightsFor(shown)
 })
 

@@ -18,9 +18,11 @@ let shown: (string | null)[]
 function open(plain = false, maxlength?: number): HTMLTextAreaElement {
   page = mount(defineComponent({
     provide: { [highlightsRecordKey as symbol]: computed(() => ({ type: 'argument', id: 'A-1' })) },
-    render: () => h('div', [
+    render: () => h('form', [
       h('textarea', { value: text.value, maxlength, onInput: (event: Event) => { text.value = (event.target as HTMLTextAreaElement).value } }),
       h(HighlightInsert, { text: text.value, name: 'Main text', plain }),
+      h('input', { id: 'other' }),
+      h('button', { id: 'menu', type: 'button', 'aria-expanded': 'true' }),
     ]),
   }), { attachTo: document.body })
   return page.find('textarea').element
@@ -89,6 +91,21 @@ it('closes on Escape from the list and from the field, before the form hears it'
   expect(heard).not.toHaveBeenCalled()
   escape(field)
   expect(heard).toHaveBeenCalledOnce()
+})
+
+it('closes on Escape from another control of the form, after an open menu there', async () => {
+  open()
+  const escape = (from: string) => {
+    const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    document.querySelector(from)!.dispatchEvent(event)
+    return event.defaultPrevented
+  }
+  await show()
+  expect(escape('#menu')).toBe(false)
+  expect(shown).toEqual(['main'])
+  expect(escape('#other')).toBe(true)
+  expect(shown).toEqual(['main', null])
+  expect(escape('#other')).toBe(false)
 })
 
 it('writes a plain text at the cursor without Markdown', async () => {

@@ -1,6 +1,6 @@
 /** Reads the highlights of a scope: from the server, else the first part that this device keeps. */
 import { isAbortError, noteFinalPrksTransportFailure, prksApiRequest, PrksApiError } from '../../api/http'
-import { isHighlightList, scopeKey, scopeQuery, type HighlightList, type HighlightScope, type Unsent } from './model'
+import { isHighlightList, scopeKey, scopeQuery, type HighlightList, type HighlightScope, type HighlightWork, type Unsent } from './model'
 
 /** As many as the server gives at once. The unfiltered first part stays on the device. */
 export const PART = 200
@@ -30,22 +30,22 @@ async function fromServer({ scope, words, meaning }: HighlightQuery, offset: num
   if (meaning) query.meaning = meaning
   const value = await prksApiRequest('/api/highlights', { query, signal })
   if (!isHighlightList(value)) throw invalid()
-  return withSourceChanges(value)
+  return value
 }
 
 async function kept(scope: HighlightScope): Promise<HighlightList | null> {
   const held = await window.prksOfflinePeekEntity?.('highlights', scopeKey(scope))
-  return isHighlightList(held) ? withSourceChanges(held) : null
+  return isHighlightList(held) ? held : null
 }
 
 function fromDevice(list: HighlightList): HighlightRead {
   return { list, source: 'device', partial: list.total > list.highlights.length }
 }
 
-/** The sources with the changes that this device still sends. */
-function withSourceChanges(list: HighlightList): HighlightList {
-  const changed: unknown = window.prksEffectiveWorkReferences?.('highlights', { ...list })
-  return isHighlightList(changed) ? changed : list
+/** The sources with the changes that this device still sends, as `readUnsent` last found them. */
+export function withSourceChanges(works: readonly HighlightWork[]): readonly HighlightWork[] {
+  const changed = window.prksEffectiveWorkReferences?.('highlights', { works })?.works
+  return Array.isArray(changed) ? changed as HighlightWork[] : works
 }
 
 /** The first part. Null when neither the server nor this device has the list. */
@@ -59,7 +59,7 @@ export async function readHighlights(query: HighlightQuery, signal: AbortSignal)
       { signal, validate: isHighlightList, domain: 'highlights', requestPolicy: { dedupe: false } },
     )
     if (!isHighlightList(read?.value)) return null
-    const list = withSourceChanges(read.value)
+    const list = read.value
     return read.source === 'server' ? { list, source: 'server', partial: false } : fromDevice(list)
   }
   try {
@@ -100,10 +100,10 @@ export interface UnsentHighlights {
 
 const NOTHING_UNSENT: UnsentHighlights = { changes: new Map(), created: new Map() }
 
-/** What this device still sends about highlights. */
+/** What this device still sends about highlights and their sources. */
 export async function readUnsent(): Promise<UnsentHighlights> {
   const fields = window.prksHighlightFields
-  const queue = await window.prksRefreshPendingPdfAnnotations?.()
+  const [queue] = await Promise.all([window.prksRefreshPendingPdfAnnotations?.(), window.prksRefreshPendingWorkMetadata?.()])
   if (!fields || !Array.isArray(queue)) return NOTHING_UNSENT
   const latest = new Map<string, AnnotationOperation & { created: boolean }>()
   const sent = (queue as AnnotationOperation[])
