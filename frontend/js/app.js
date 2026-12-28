@@ -1749,7 +1749,7 @@ const PRKS_PREVIEW_READS = {
         created: prksPendingCreatedArgument,
         effective: async (argument, ops) => {
             const own = prksEffectiveArgumentDetail(argument, ops);
-            return Object.assign({}, own, { targets: await prksNameArgumentRows(own.targets, ops) });
+            return Object.assign({}, own, { targets: await prksNameArgumentTargets(own.targets, ops) });
         },
     },
 };
@@ -1814,13 +1814,18 @@ async function prksNameArgumentSources(sources) {
     });
 }
 
-/** List rows whose sources and targets all have the names that this device knows. */
-async function prksNameArgumentLinks(rows, ops) {
+/** Targets with the names that this device knows, pending renames included. */
+async function prksNameArgumentTargets(targets, ops) {
     prksSetPendingArgumentNames(ops);
     prksSetPendingPositionNames(ops);
+    return prksApplyPendingPositionNamesToTargets(prksApplyPendingArgumentNamesToTargets(
+        await prksNameArgumentRows(targets, ops)));
+}
+
+/** List rows whose sources and targets all have the names that this device knows. */
+async function prksNameArgumentLinks(rows, ops) {
     return await Promise.all(rows.map(async row => Object.assign({}, row, {
-        targets: prksApplyPendingPositionNamesToTargets(prksApplyPendingArgumentNamesToTargets(
-            await prksNameArgumentRows(row.targets, ops))),
+        targets: await prksNameArgumentTargets(row.targets, ops),
         sources: await prksNameArgumentSources(row.sources),
     })));
 }
