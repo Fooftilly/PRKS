@@ -164,8 +164,8 @@ function prksResearchNotesAdoptBody(ctx, workId, shown) {
  * with newer typing keeps its old base, so its next save conflicts.
  */
 function prksResearchNotesConflictDiscarded(op) {
-    const text = op && op.payload ? op.payload.text : null;
-    if (!op || op.operation !== 'SET_WORK_RESEARCH_NOTE' || typeof text !== 'string') return;
+    const text = prksNoteBodyOf(op);
+    if (!prksIsNoteBodyOperation(op) || text === null) return;
     const id = String(op.entity_id || '');
     prksWorkResearchDrafts.forEach(function (entry) {
         if (entry.workId !== id || entry.state !== 'committed' || entry.promise || entry.text !== text) return;
@@ -174,7 +174,7 @@ function prksResearchNotesConflictDiscarded(op) {
     });
     if (typeof prksForEachLiveTabContext !== 'function' || typeof prksAdoptServerWorkNote !== 'function') return;
     prksForEachLiveTabContext(function (ctx) {
-        const work = ctx && ctx.getEntity ? ctx.getEntity('work') : null;
+        const work = prksNoteOwner(ctx);
         if (!work || String(work.id) !== id) return;
         if (ctx.ui && ctx.ui.workResearchNoteSession && !prksWorkResearchDrafts.has(ctx.ui.workResearchNoteSession.key)) {
             ctx.ui.workResearchNoteSession = null;
@@ -186,7 +186,7 @@ function prksResearchNotesConflictDiscarded(op) {
 function prksResearchNotesMayPaint(owner, workId, generation) {
     if (!owner || owner.destroyed) return false;
     if (typeof owner.isCurrent === 'function' && !owner.isCurrent(generation)) return false;
-    const live = owner.getEntity ? owner.getEntity('work') : null;
+    const live = prksNoteOwner(owner);
     return !!(live && String(live.id) === String(workId || ''));
 }
 
@@ -245,7 +245,7 @@ function prksResearchNotesRefusedStatus(notes, rows) {
     const shown = window.prksNoteSave.noteText(editor.value());
     const refused = rows.find(function (row) {
         return row && row.status === 'conflict' && row.payload &&
-            window.prksNoteSave.noteText(row.payload.text) === shown;
+            window.prksNoteSave.noteText(prksNoteBodyOf(row)) === shown;
     });
     if (!refused) return null;
     const code = refused.server_result && refused.server_result.code;
@@ -296,19 +296,19 @@ function prksResearchNotesShowsRefusal(ctx) {
 
 /** The acknowledged body is the editor body and the session holds nothing newer. */
 function prksResearchNotesAckIsCurrent(ctx, notes, op) {
-    const payload = op && op.payload;
-    if (!payload || typeof payload.text !== 'string') return false;
+    const text = prksNoteBodyOf(op);
+    if (text === null) return false;
     const editor = notes.editor;
-    if (!editor || typeof editor.value !== 'function' || window.prksNoteSave.noteText(editor.value()) !== payload.text) return false;
+    if (!editor || typeof editor.value !== 'function' || window.prksNoteSave.noteText(editor.value()) !== text) return false;
     const entry = prksWorkResearchDrafts.get(prksResearchDraftKey(ctx, notes.workId));
-    return !entry || (entry.state === 'committed' && entry.text === payload.text);
+    return !entry || (entry.state === 'committed' && entry.text === text);
 }
 
 function prksSyncLiveResearchDraft(workId, entry, generation, result) {
     if (!entry || typeof prksForEachLiveTabContext !== 'function') return;
     prksForEachLiveTabContext(function (ctx) {
         if (entry.ownerTabId && String(ctx.tabId) !== String(entry.ownerTabId)) return;
-        const work = ctx && ctx.getEntity ? ctx.getEntity('work') : null;
+        const work = prksNoteOwner(ctx);
         if (!work || String(work.id) !== String(workId)) return;
         const notes = ctx.getResource ? ctx.getResource('workNotes') : null;
         /* Latest-token settlement still reaches a same-Work refresh. Direct
@@ -375,7 +375,7 @@ function prksResearchNotesRecovery() {
         owners: function (fn) {
             if (typeof prksForEachLiveTabContext !== 'function') return;
             prksForEachLiveTabContext(function (ctx) {
-                const live = ctx && ctx.getResource && ctx.getResource('workNotes') && ctx.getEntity ? ctx.getEntity('work') : null;
+                const live = ctx && ctx.getResource && ctx.getResource('workNotes') ? prksNoteOwner(ctx) : null;
                 if (live && live.id != null) fn(ctx, live.id);
             });
         },
@@ -684,7 +684,7 @@ function prksHearResearchNoteAcks() {
     const stop = sync && typeof sync.subscribe === 'function'
         ? sync.subscribe(function (event) {
             const ack = event && (event.acknowledged ? event : event.relayed);
-            if (ack && ack.operation === 'SET_WORK_RESEARCH_NOTE' && ack.op) heard.add(ack.op.op_id);
+            if (ack && prksIsNoteBodyOperation(ack.op)) heard.add(ack.op.op_id);
         })
         : null;
     return {
@@ -1123,7 +1123,7 @@ function prksRenderResearchNotesLinks(plainText, refs, works, persons) {
  * They come last, and win: what the editor holds can name a deleted Concept.
  */
 function prksPreviewResearchRefs(ctx, work) {
-    const live = ctx && ctx.getEntity ? ctx.getEntity('work') : null;
+    const live = prksNoteOwner(ctx);
     const refs = (live && live.id === work.id && live.research_refs) || work.research_refs || {};
     const held = (name) => (ctx && ctx.getResource && ctx.getResource(name)) || [];
     return {
@@ -1142,7 +1142,7 @@ async function prksLoadConceptsNamedByNote(ctx, notes, work, generation) {
         [concept.name].concat(concept.aliases || []).map(name => prksNormalizeConceptKey(name || ''))));
     const named = prksParseResearchMarkup(notes.editor.value()).conceptRefs.map(ref => prksNormalizeConceptKey(ref.name));
     if (!named.length) return;
-    const live = ctx.getEntity('work');
+    const live = prksNoteOwner(ctx);
     const resolved = keysOf(((live && live.id === work.id && live.research_refs) || work.research_refs || {}).concepts);
     const read = notes.conceptsRead || (notes.conceptsRead = new Set());
     if (!named.every(key => resolved.has(key) || read.has(key))) {
@@ -2025,8 +2025,7 @@ function initEasyMDE(ctx, work, ticket) {
                 void prksCheckResearchNotesRefused(ctx, workNotes, notesGeneration).catch(function () {});
                 return;
             }
-            if (ack.operation !== 'SET_WORK_RESEARCH_NOTE') return;
-            if (ack.op && ack.op.entity_id !== workNotes.workId) return;
+            if (!prksIsNoteBodyOperation(ack.op) || ack.op.entity_id !== workNotes.workId) return;
             if (!prksWorkNotesSessionLive(ctx, workNotes, notesGeneration)) return;
             void prksLoadConceptsNamedByNote(ctx, workNotes, work, notesGeneration).catch(function () {});
             if (workNotes.drafting) return;
@@ -2147,7 +2146,7 @@ function prksStopResearchNotesBusyRetry(ctx) {
 function prksResearchNotesBusyRetryTarget(ctx, workId) {
     if (!ctx || ctx.destroyed) return null;
     if (typeof ctx.isCurrent === 'function' && !ctx.isCurrent()) return null;
-    const live = ctx.getEntity ? ctx.getEntity('work') : null;
+    const live = prksNoteOwner(ctx);
     if (!live || String(live.id) !== String(workId)) return null;
     const notes = ctx.getResource ? ctx.getResource('workNotes') : null;
     if (!notes || String(notes.workId) !== String(workId) || !notes.editor) return null;
@@ -2360,7 +2359,7 @@ function prksEnqueueWorkResearchNotesSave(ctx, workId, options) {
     const sendBase = options && options.base ? options.base : null;
     const owner = ctx || (typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null);
     const saveGeneration = owner && typeof owner.generation === 'number' ? owner.generation : undefined;
-    const _cwSave = owner && owner.getEntity ? owner.getEntity('work') : null;
+    const _cwSave = prksNoteOwner(owner);
     const id = workId || (_cwSave && _cwSave.id);
     if (!id) return;
     const notes = owner && owner.getResource ? owner.getResource('workNotes') : null;
@@ -2473,7 +2472,7 @@ function prksFlushPendingWorkResearchNotes(ctx) {
     if (!owner) return;
     const _hasSaveTimer = owner.timers && owner.timers.has('saveNotesTimeout');
     if (_hasSaveTimer && typeof owner.clearTimer === 'function') owner.clearTimer('saveNotesTimeout');
-    const _cw = owner.getEntity ? owner.getEntity('work') : null;
+    const _cw = prksNoteOwner(owner);
     const id = _cw && _cw.id;
     if (!id) return;
     if (_hasSaveTimer) {

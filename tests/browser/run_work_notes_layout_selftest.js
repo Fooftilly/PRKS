@@ -217,6 +217,7 @@ const sandbox = {
     /* Shared narrow predicate (CSS max-width inclusive) — production path works.js uses. */
     PRKS_WORKSPACE_NARROW_PX: tilingApi.PRKS_WORKSPACE_NARROW_PX,
     prksWorkspaceWidthIsNarrow: tilingApi.prksWorkspaceWidthIsNarrow,
+    prksNoteOwner: ctx => ctx.getEntity('work') || ctx.getEntity('note'),
     prksNoteSave: require(path.join(rootDir, 'frontend/js/note-save.js')),
     prksNameFilterKey: require(path.join(rootDir, 'frontend/js/research-links.js')).prksNameFilterKey,
     prksSameSpelling: require(path.join(rootDir, 'frontend/js/research-links.js')).prksSameSpelling,

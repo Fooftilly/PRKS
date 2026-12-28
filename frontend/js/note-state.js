@@ -52,6 +52,12 @@
         };
     }
 
+    /** The Note as the notes editor keeps it: its text is the pane's note body. */
+    function noteAsWork(note) {
+        return Object.assign({}, note, { text_content: note.text, research_note_revision: note.text_revision,
+            private_notes: null, private_note_revision: 0 });
+    }
+
     function noteSummary(note) {
         return { id: note.id, title: note.title, excerpt: excerpt(note.text),
             created_at: note.created_at, updated_at: note.updated_at };
@@ -189,6 +195,7 @@
         prksIsNoteId: isNoteId,
         prksNoteFromOperation: noteFromOperation,
         prksNoteSummary: noteSummary,
+        prksNoteAsWork: noteAsWork,
         prksNoteChange: noteChange,
         prksSortNotes: sortNotes,
         prksEffectiveNotes: effectiveNotes,
