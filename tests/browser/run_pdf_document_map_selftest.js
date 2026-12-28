@@ -31,7 +31,8 @@ check('no outline', chaptersOf([], placeOf), []);
 const joined = joinMarks([0.5, 0.1, 0.102, 0.505, 0.11].map((at) => ({ at })), 1000);
 check('near marks are joined, in the order of the file', joined.map(({ at, items }) => [at, items.length]), [[100, 2], [110, 1], [500, 2]]);
 check('a run of near marks does not become one mark', joinMarks(Array.from({ length: 64 }, (_, at) => ({ at: at / 64 })), 128).length, 22);
-check('mark under the pointer', [94, 104, 107, 130].map((y) => markAt(joined, y)?.at ?? null), [100, 100, 110, null]);
+check('mark under the pointer', [94, 97, 106, 109, 130].map((y) => markAt(joined, y, 5)?.at ?? null), [null, 100, 100, 110, null]);
+check('the lower edge of a mark is still that mark', markAt([{ at: 100, items: [] }, { at: 106, items: [] }], 104, 5).at, 100);
 
 check('one color', markColors(['#111111', '#111111']), '#111111');
 check('colors side by side', markColors(['red', 'blue', 'red', 'red']), 'linear-gradient(to right, red 0.0% 75.0%, blue 75.0% 100.0%)');

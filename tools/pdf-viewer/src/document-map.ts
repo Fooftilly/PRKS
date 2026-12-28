@@ -4,6 +4,9 @@ import type { OutlineNode } from './outline';
 export const MAP_MIN_PAGES = 10;
 /** A mark is this high with its gap. Marks that are nearer than this are joined, so that each one can be hit. */
 export const MARK_STEP = 6;
+/** The heights that the style sheet gives a mark and a result of Find. */
+export const MARK_PX = 5;
+export const RESULT_PX = 2;
 
 export type Chapter = { title: string; from: number; to: number };
 export type Joined<Item> = { at: number; items: readonly Item[] };
@@ -38,12 +41,15 @@ export function joinMarks<Item extends { at: number }>(marks: readonly Item[], h
     return joined;
 }
 
-/** The mark under the pointer: `y` and the places are in pixels. */
-export function markAt<Item>(joined: readonly Joined<Item>[], y: number): Joined<Item> | null {
+/** The mark under the pointer, by its middle: `at` is the upper edge of a mark that is `thick` pixels high. */
+export function markAt<Item>(joined: readonly Joined<Item>[], y: number, thick: number): Joined<Item> | null {
     let nearest: Joined<Item> | null = null;
+    let least = MARK_STEP;
     for (const mark of joined) {
-        const away = Math.abs(mark.at - y);
-        if (away <= MARK_STEP && (!nearest || away < Math.abs(nearest.at - y))) nearest = mark;
+        const away = Math.abs(mark.at + thick / 2 - y);
+        if (away > least) continue;
+        least = away;
+        nearest = mark;
     }
     return nearest;
 }

@@ -5,7 +5,7 @@ import { useSearch, useSearchState } from '@embedpdf/react/search';
 import { useStage, useStageState } from '@embedpdf/react/stage';
 import { subtypeCode, type EngineRecord } from './annotation-model';
 import { firstLine, takesComment } from './comment-places';
-import { chapterAt, chaptersOf, joinMarks, MAP_MIN_PAGES, markAt, markColors, type Joined } from './document-map';
+import { chapterAt, chaptersOf, joinMarks, MAP_MIN_PAGES, MARK_PX, markAt, markColors, RESULT_PX, type Joined } from './document-map';
 import { pageText } from './page-labels';
 import { usePageLabels } from './page-labels-context';
 import { useReadingPlaces } from './reading-places';
@@ -184,9 +184,9 @@ export function DocumentMap({ labels }: { labels: ToolbarLabels['map'] }) {
     const aimAt = (event: ReactPointerEvent): Aim | null => {
         if (!strip.current || !height || !places.ready) return null;
         const y = Math.min(height, Math.max(0, event.clientY - strip.current.getBoundingClientRect().top));
-        const result = markAt(shownResults, y);
-        const mark = markAt(shownMarks, y);
-        const nearest = result && mark && Math.abs(mark.at - y) < Math.abs(result.at - y) ? null : result;
+        const result = markAt(shownResults, y, RESULT_PX);
+        const mark = markAt(shownMarks, y, MARK_PX);
+        const nearest = result && mark && Math.abs(mark.at + MARK_PX / 2 - y) < Math.abs(result.at + RESULT_PX / 2 - y) ? null : result;
         const item = nearest?.items[0] ?? mark?.items[0];
         const place = item?.at ?? y / height;
         return { y, place, pageIndex: item?.pageIndex ?? places.at(place).pageIndex, mark: nearest ? null : mark, result: nearest };
