@@ -80,11 +80,13 @@ GROUP BY a.id
 """
 # Every word in the title or the text, each in either spelling of its "đ"
 # (docs/postgresql-architecture.md §8.3). The first word is the index condition.
+# Punctuation goes from the ends of a word only: the stored text keeps "o'reilly".
 _SEARCH_SQL: LiteralString = r"""
 WITH patterns AS (
   SELECT array_agg('%%' || prks.like_escape(d) || '%%' ORDER BY i) AS p,
          array_agg('%%' || prks.like_escape(dj) || '%%' ORDER BY i) AS q
-  FROM (SELECT prks.search_token(t) AS d, prks.search_token(prks.search_dj(t)) AS dj, i
+  FROM (SELECT regexp_replace(prks.search_norm(t), '^[[:punct:]]+|[[:punct:]]+$', '', 'g') AS d,
+               regexp_replace(prks.search_norm(prks.search_dj(t)), '^[[:punct:]]+|[[:punct:]]+$', '', 'g') AS dj, i
         FROM unnest(%(tokens)s::text[]) WITH ORDINALITY AS u (t, i)) cleaned
   WHERE d <> ''
 )

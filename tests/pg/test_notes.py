@@ -108,11 +108,12 @@ class NoteReadTests(NoteTestCase):
     def test_search_finds_every_word_in_the_title_or_the_text(self) -> None:
         self.add("Reading Marx", "The theory of value.")
         self.add("Value and price", "After Đurić, 100% café.")
-        self.add("Letters", "")
+        self.add("Letters", "From O’Reilly, www.example.org.")
         for query, found in (("value", ["Value and price", "Reading Marx"]), ("marx VALUE", ["Reading Marx"]),
                              ("djuric cafe", ["Value and price"]), ("Đurić", ["Value and price"]),
                              ("eor", ["Reading Marx"]), ("marx price", []), ("100%", ["Value and price"]), ("!!", []),
-                             ("letters", ["Letters"])):
+                             ("letters", ["Letters"]), ("O'Reilly", ["Letters"]), ("“o’reilly,”", ["Letters"]),
+                             ("example.org/", ["Letters"]), ("reillly", [])):
             with self.subTest(query=query):
                 self.assertEqual(self.titles(query), found)
         self.assertEqual(self.call("GET", "/api/notes?q=" + "x" * 501)[0], 400)

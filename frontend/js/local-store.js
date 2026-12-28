@@ -5254,7 +5254,7 @@
             work: ['CREATE_WORK', 'work'], person: ['CREATE_PERSON', 'person'],
             concept: ['CREATE_CONCEPT', 'concept'], position: ['CREATE_POSITION', 'position'],
             argument: ['CREATE_ARGUMENT', 'argument'], question: ['CREATE_PROJECT_QUESTION', 'project-question'],
-            passage: ['CREATE_PASSAGE', 'passage'],
+            passage: ['CREATE_PASSAGE', 'passage'], note: ['CREATE_NOTE', 'note'],
         });
 
         /** @param {PrksStoredOperation} row */
