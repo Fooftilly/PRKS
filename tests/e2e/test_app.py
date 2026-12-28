@@ -19235,8 +19235,9 @@ class WorkCreateWorkflowTests(_BrowserE2E):
                     assert left is not None and right is not None
                     self.assertLess(left["x"] + left["width"], right["x"])
             page.set_viewport_size({"width": 960, "height": 800})
+            # Details can come back beside a file only after the resize event.
+            search_word.wait_for(state="hidden")
             self.assertTrue(file_word.is_visible())
-            self.assertFalse(search_word.is_visible())
             self.assertEqual(search.get_attribute("title"), "Search or jump")
 
     def test_unified_create_control_and_menu(self):
