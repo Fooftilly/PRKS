@@ -71,7 +71,7 @@ function showInText(cm: NoteEditor['codemirror'], place: NotePlace): void {
 }
 
 function showInPreview(workspace: Element, place: NotePlace): void {
-  const links = [...workspace.querySelectorAll('.editor-preview-active a')].filter((link) => link.getAttribute('href') === place.href)
+  const links = [...workspace.querySelectorAll('.editor-preview-active a.wiki-link-internal')].filter((link) => link.getAttribute('href') === place.href)
   const link = links[place.nth] ?? links[0]
   if (!link) return
   link.classList.add(HIT)

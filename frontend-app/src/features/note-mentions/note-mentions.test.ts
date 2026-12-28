@@ -105,8 +105,9 @@ describe('the place of each opened note', () => {
 
   function opened(...hrefs: string[]) {
     const workspace = document.body.appendChild(document.createElement('div'))
-    workspace.innerHTML = `<div class="editor-preview-active">${hrefs.map((href) => `<a href="${href}">x</a>`).join('')}</div>`
-    const links = [...workspace.querySelectorAll('a')]
+    workspace.innerHTML = `<div class="editor-preview-active"><a href="${hrefs[0]}">a link of Markdown</a>`
+      + `${hrefs.map((href) => `<a class="wiki-link-internal" href="${href}">x</a>`).join('')}</div>`
+    const links = [...workspace.querySelectorAll('.wiki-link-internal')]
     for (const link of links) link.scrollIntoView = vi.fn()
     return { workspace, marked: () => links.map((link) => link.classList.contains('notes-find-hit')) }
   }
