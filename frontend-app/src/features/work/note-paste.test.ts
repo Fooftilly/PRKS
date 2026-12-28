@@ -14,6 +14,16 @@ function paste(note: string, data: Record<string, string>): string | null {
   const cm: PasteEditor = {
     getCursor: (which) => at(which === 'to' ? to : from),
     getLine: (line) => bare.split('\n')[line]!,
+    getTokenAt: ({ line, ch }) => {
+      const row = bare.split('\n')[line]!
+      if (row.startsWith('    ')) return { type: 'comment' }
+      for (const span of row.matchAll(/(`+)(.+?)\1/g)) {
+        if (ch <= span.index || ch > span.index + span[0].length) continue
+        const mark = ch <= span.index + span[1]!.length || ch > span.index + span[0].length - span[1]!.length
+        return { type: mark ? 'formatting formatting-code comment' : 'comment' }
+      }
+      return { type: null }
+    },
     getSelection: () => bare.slice(from, to),
     listSelections: () => [{}],
     replaceSelection: (text) => { result = bare.slice(0, from) + text + bare.slice(to) },
@@ -49,7 +59,12 @@ describe('pasting into a note', () => {
   it('pastes plain text into code', () => {
     const html = { 'text/plain': 'b', 'text/html': '<b>b</b>' }
     expect(paste('```\n|\n```', html)).toBeNull()
-    expect(paste('a `|`', html)).toBeNull()
+    expect(paste('a `x|`', html)).toBeNull()
+    expect(paste('a ``|x``', html)).toBeNull()
+    expect(paste('    code|', html)).toBeNull()
+    expect(paste('|    code', html)).toBeNull()
+    expect(paste('`x`| y', html)).toBe('`x`**b** y')
+    expect(paste('|`x`', html)).toBe('**b**`x`')
     expect(paste('```\na\n```\n|', html)).toBe('```\na\n```\n**b**')
   })
 })

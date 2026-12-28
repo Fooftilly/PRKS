@@ -4806,6 +4806,22 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page.wait_for_function("() => document.querySelector('.CodeMirror').CodeMirror.getValue().includes('two')")
         self.assertTrue(page.evaluate(value).endswith("Tide\n\nA bold link\n\none\ntwo"))
 
+        page.evaluate(copy, {"text": "bold", "html": "<b>bold</b>"})
+        for note, line, ch, pasted in (
+            ("a ``code``", 0, 6, "a ``cobold" + "de``"),
+            ("a\n\n    code", 2, 8, "a\n\n    codebold"),
+            ("```\n\n```", 1, 0, "```\nbold\n```"),
+            ("a `code` b", 0, 8, "a `code`**bold** b"),
+        ):
+            page.evaluate("""([note, line, ch]) => {
+                const cm = document.querySelector('.CodeMirror').CodeMirror;
+                cm.setValue(note);
+                cm.setCursor(line, ch);
+            }""", [note, line, ch])
+            page.keyboard.press("Control+v")
+            page.wait_for_function("() => document.querySelector('.CodeMirror').CodeMirror.getValue().includes('bold')")
+            self.assertEqual(page.evaluate(value), pasted)
+
     def test_tab_leaves_the_editor_and_brackets_indent_a_list_item(self):
         page = self._open_notes()
         note = "- first\n- second"

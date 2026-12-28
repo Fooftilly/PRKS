@@ -13,6 +13,8 @@ describe('Markdown of a clipboard', () => {
   it('makes a table of a grid, and text of a table that is only layout', () => {
     expect(clipboardMarkdown('<table><tr><th>Name</th><th>Page | line</th></tr><tr><td><b>A</b></td><td>1<br>2</td></tr><tr><td colspan="2">all</td></tr></table>'))
       .toBe('| Name | Page \\| line |\n| --- | --- |\n| **A** | 1 2 |\n| all |  |')
+    expect(clipboardMarkdown('<table><tr><th>Group</th><th>Result</th></tr><tr><td rowspan="2">A</td><td>10</td></tr><tr><td>20</td></tr><tr><td>B</td><td>30</td></tr></table>'))
+      .toBe('| Group | Result |\n| --- | --- |\n| A | 10 |\n|  | 20 |\n| B | 30 |')
     expect(clipboardMarkdown('<table><tr><td><table><tr><td><h1>Mail</h1></td><td><p>Hello</p></td></tr></table></td></tr></table>'))
       .toBe('# Mail\n\nHello')
   })

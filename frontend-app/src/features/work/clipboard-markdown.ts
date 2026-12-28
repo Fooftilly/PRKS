@@ -200,11 +200,28 @@ function listText(list: Element): string {
 }
 
 function tableText(table: Element): string {
-  const rows = [...table.querySelectorAll('tr')].map((row) => cellsOf(row).flatMap((cell) => {
-    const text = oneLine(inline(cell)).replace(/\|/g, '\\|')
-    const span = Math.min(20, Math.max(1, Number(cell.getAttribute('colspan')) || 1))
-    return [text, ...Array<string>(span - 1).fill('')]
-  }))
+  const span = (cell: Element, name: string) => Math.min(100, Math.max(1, Number(cell.getAttribute(name)) || 1))
+  // How many more rows a cell above takes, by column. Its text stands in its first row only.
+  const taken: number[] = []
+  const rows = [...table.querySelectorAll('tr')].map((row) => {
+    const texts: string[] = []
+    const skip = () => {
+      while (taken[texts.length]) {
+        taken[texts.length]! -= 1
+        texts.push('')
+      }
+    }
+    for (const cell of cellsOf(row)) {
+      skip()
+      const text = oneLine(inline(cell)).replace(/\|/g, '\\|')
+      for (let part = 0; part < span(cell, 'colspan'); part += 1) {
+        taken[texts.length] = span(cell, 'rowspan') - 1
+        texts.push(part ? '' : text)
+      }
+    }
+    skip()
+    return texts
+  })
   const width = Math.max(...rows.map((row) => row.length))
   const lines = rows.map((row) => `| ${[...row, ...Array<string>(width - row.length).fill('')].join(' | ')} |`)
   lines.splice(1, 0, `|${' --- |'.repeat(width)}`)

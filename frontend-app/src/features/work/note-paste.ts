@@ -6,6 +6,7 @@ export interface PasteEditor {
   getCursor(which?: 'from' | 'to'): Position
   getLine(line: number): string
   getSelection(): string
+  getTokenAt(at: Position, precise: boolean): { type: string | null }
   listSelections(): unknown[]
   replaceSelection(text: string, select: 'end', origin: string): void
   scrollIntoView(what: null): void
@@ -27,7 +28,12 @@ function inCode(cm: PasteEditor, { line, ch }: Position): boolean {
     else if (mark[0] === fence[0] && mark.length >= fence.length) fence = ''
   }
   if (fence) return true
-  return (cm.getLine(line).slice(0, ch).match(/`/g)?.length ?? 0) % 2 === 1
+  const type = (at: number) => cm.getTokenAt({ line, ch: at }, true).type?.split(' ') ?? []
+  const before = type(ch)
+  const after = ch < cm.getLine(line).length ? type(ch + 1) : []
+  // The editor calls code a comment. Beside the marks of a code span is not inside it.
+  if (!before.includes('comment')) return ch === 0 && after.includes('comment') && !after.includes('formatting')
+  return after.includes('comment') || !before.includes('formatting')
 }
 
 function linked(cm: PasteEditor, link: string): string | null {
