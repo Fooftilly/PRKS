@@ -1,6 +1,6 @@
 import type { NoteSelection } from './tasks'
 
-const QUOTE = /^ {0,3}(?:>[ \t]?)+/
+const QUOTE = /^ {0,3}>[ \t]?/
 const ITEM = /^([ \t]*)((?:[-*+]|\d{1,9}[.)])[ \t]+)/
 
 interface Line {
@@ -14,9 +14,15 @@ interface Line {
   empty: boolean
 }
 
-function read(editor: NoteSelection, at: number): Line {
+/** Reads a line inside at most `within` quotes. A quote deeper than that is text, for example the text of an item. */
+function read(editor: NoteSelection, at: number, within = Infinity): Line {
   const text = editor.getLine(at) ?? ''
-  const quote = QUOTE.exec(text)?.[0] ?? ''
+  let quote = ''
+  for (let level = 0; level < within; level += 1) {
+    const mark = QUOTE.exec(text.slice(quote.length))
+    if (!mark) break
+    quote += mark[0]
+  }
   const rest = text.slice(quote.length)
   const item = ITEM.exec(rest)
   const indent = /^[ \t]*/.exec(rest)![0].length
@@ -29,7 +35,7 @@ const depth = (quote: string) => quote.replace(/[^>]/g, '').length
 /** The nearest item above that can hold (`deeper`) or holds the item at `from`. */
 function itemAbove(editor: NoteSelection, from: number, line: Line, deeper: boolean): Line | null {
   for (let at = from - 1; at >= 0; at -= 1) {
-    const above = read(editor, at)
+    const above = read(editor, at, depth(line.quote))
     if (depth(above.quote) !== depth(line.quote)) return null
     if (above.empty) continue
     if (above.inner == null) {
@@ -41,13 +47,14 @@ function itemAbove(editor: NoteSelection, from: number, line: Line, deeper: bool
   return null
 }
 
-/** An item takes the number after the item before it. A list that does not start with 1 would not start at all. */
-function number(editor: NoteSelection, at: number): void {
-  const line = read(editor, at)
-  if (line.number == null) return
+/** An item takes the number after the item before it. A list that does not start with 1 would not start at all.
+ * Returns by how much its text moved to the right. */
+function number(editor: NoteSelection, at: number, within: number): number {
+  const line = read(editor, at, within)
+  if (line.number == null) return 0
   let next = 1
   for (let before = at - 1; before >= 0; before -= 1) {
-    const above = read(editor, before)
+    const above = read(editor, before, within)
     if (above.empty) continue
     if (depth(above.quote) !== depth(line.quote) || above.indent < line.indent) break
     if (above.indent > line.indent || above.inner == null) continue
@@ -56,6 +63,7 @@ function number(editor: NoteSelection, at: number): void {
   }
   const start = line.quote.length + line.indent
   editor.replaceRange(String(next), { line: at, ch: start }, { line: at, ch: start + line.digits })
+  return String(next).length - line.digits
 }
 
 function change(editor: NoteSelection, step: 1 | -1): (() => void) | null {
@@ -63,6 +71,7 @@ function change(editor: NoteSelection, step: 1 | -1): (() => void) | null {
   const to = editor.getCursor('to').line
   const line = read(editor, from)
   if (line.inner != null) {
+    const within = depth(line.quote)
     const above = itemAbove(editor, from, line, step > 0)
     const target = step > 0 ? above?.inner ?? line.indent : above?.indent ?? 0
     const by = target - line.indent
@@ -71,13 +80,13 @@ function change(editor: NoteSelection, step: 1 | -1): (() => void) | null {
     // Everything under the selected items moves with them.
     let holder = line
     for (let at = from + 1; at <= to; at += 1) {
-      const next = read(editor, at)
+      const next = read(editor, at, within)
       if (next.inner != null && next.indent <= holder.indent) holder = next
     }
     let gap = false
     for (let at = to + 1; at < editor.lineCount(); at += 1) {
-      const next = read(editor, at)
-      if (depth(next.quote) !== depth(line.quote)) break
+      const next = read(editor, at, within)
+      if (depth(next.quote) !== within) break
       if (next.empty) {
         gap = true
         continue
@@ -87,13 +96,17 @@ function change(editor: NoteSelection, step: 1 | -1): (() => void) | null {
       last = at
     }
     return () => {
+      // A number with one digit more or less moves everything under it too.
+      let wider = 0
       for (let at = from; at <= last; at += 1) {
-        const { quote, indent, empty } = read(editor, at)
+        const { quote, indent, inner, empty } = read(editor, at, within)
         if (empty) continue
+        const item = inner != null && indent <= line.indent
+        const move = item ? by : by + wider
         const start = { line: at, ch: quote.length }
-        if (by > 0) editor.replaceRange(' '.repeat(by), start, start)
-        else editor.replaceRange('', start, { line: at, ch: quote.length + Math.min(-by, indent) })
-        if (indent === line.indent) number(editor, at)
+        if (move > 0) editor.replaceRange(' '.repeat(move), start, start)
+        else editor.replaceRange('', start, { line: at, ch: quote.length + Math.min(-move, indent) })
+        if (item) wider = indent === line.indent ? number(editor, at, within) : 0
       }
     }
   }
