@@ -1,14 +1,11 @@
 {
-  "separator": " · ",
   "link": {
     "library": "Folder library",
     "allTags": "All tags",
     "allTypes": "All file types",
-    "allPlaylists": "All playlists",
     "browseFolders": "Browse all folders",
     "peopleGroups": "People groups",
     "allPeople": "All people",
-    "allGroups": "All groups",
     "backToPeople": "Back to all people",
     "browseTags": "Browse all tags",
     "browsePublishers": "Browse publishers"
@@ -31,18 +28,6 @@
     "detailCount_one": "{{count}} file in this type.",
     "detailCount_other": "{{count}} files in this type."
   },
-  "playlists": {
-    "title": "Playlists",
-    "hint": "How to create a playlist",
-    "lede": "Ordered collections of videos (courses, lecture series). Open a playlist to reorder items or add new videos.",
-    "new": "New Playlist"
-  },
-  "playlist": {
-    "fallback": "Playlist",
-    "lede": "Edit the title, description, and videos in the playlist. Details stays a summary.",
-    "count_one": "{{count}} item.",
-    "count_other": "{{count}} items."
-  },
   "recent": {
     "title": "Recently opened",
     "lede": "Sorted by last opened. Status and document-type badges match the rest of the app.",
@@ -63,15 +48,6 @@
     "lede": "Hierarchical labels for people (e.g. Frankfurt School → Philosophy). Membership is many-to-many.",
     "count_one": "{{count}} group.",
     "count_other": "{{count}} groups."
-  },
-  "group": {
-    "fallback": "Group",
-    "lede": "Members are in the main column; edit the group and open subgroups from the Details panel.",
-    "members_one": "{{count}} member",
-    "members_other": "{{count}} members",
-    "subgroups_one": "{{count}} subgroup",
-    "subgroups_other": "{{count}} subgroups",
-    "counts": "{{counts}}."
   },
   "role": {
     "fallback": "this role",

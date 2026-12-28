@@ -168,6 +168,7 @@ DEFAULT_E2E_MODULES = (
     "tests.e2e.test_work_people_offline",
     "tests.e2e.test_pdf_viewer_navigation",
     "tests.e2e.test_pdf_reading_aids",
+    "tests.e2e.test_work_layout",
     "tests.e2e.test_highlight_meanings",
     "tests.e2e.test_pdf_viewer_handle",
     "tests.e2e.test_pdf_page_labels",

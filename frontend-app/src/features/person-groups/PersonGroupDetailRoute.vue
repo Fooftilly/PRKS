@@ -133,6 +133,21 @@ function report(result: PersonGroupSaveResult | undefined, groupId: string, sess
   status.value = { kind: result.kind ?? 'error', message: result.message || (() => t('personGroups.detail.couldNotSave')) }
 }
 
+const nameField = () => rootEl.value?.querySelector<HTMLInputElement>('#gd-name')
+const editButton = () => rootEl.value?.querySelector<HTMLButtonElement>('[data-prks-group-edit]')
+const hasFocus = () => document.activeElement === document.body || !!rootEl.value?.contains(document.activeElement)
+
+// Edit group and its form replace each other, so the focus goes from one to the other.
+watch(editing, async (open) => {
+  if (!hasFocus() || membersEditing.value) return
+  const groupId = group.value?.id
+  await nextTick()
+  if (editing.value !== open || group.value?.id !== groupId || !hasFocus()) return
+  const target = open ? nameField() : editButton()
+  target?.scrollIntoView?.({ block: 'nearest' })
+  target?.focus({ preventScroll: true })
+})
+
 async function onSave(): Promise<void> {
   const root = rootEl.value
   const current = group.value
@@ -283,16 +298,23 @@ onUpdated(stampEditor)
             :title="t('personGroups.detail.members')"
             @click="jumpToMembers"
           >{{ group.members.length }}</PrksButton>
+          <PrksButton
+            v-if="!editing"
+            icon="pencil"
+            data-prks-group-edit
+            data-prks-role="group-mutation-control"
+            @click="intents?.beginEdit()"
+          >{{ t('personGroups.detail.edit') }}</PrksButton>
         </div>
       </div>
-      <nav class="group-detail__path" :aria-label="t('personGroups.detail.hierarchy')">
-        <a href="#/people/groups" class="route-sidebar__link">{{ t('personGroups.detail.all') }}</a>
-        <a v-if="group.parent" :href="groupHref(group.parent.id)" class="route-sidebar__link">
-          <PrksIcon name="chevronRight" size="sm" />
-          <span><span class="sr-only">{{ t('personGroups.detail.parent') }} </span>{{ group.parent.name }}</span>
-        </a>
-        <span v-else>{{ t('personGroups.detail.topLevel') }}</span>
-      </nav>
+      <PrksEditStatus v-if="!editing" data-prks-role="group-edit-notice" :status="projection.editNotice" />
+      <p class="group-detail__path">
+        <template v-if="group.parent">
+          <span>{{ t('personGroups.detail.parentGroup') }}</span>
+          <a :href="groupHref(group.parent.id)" class="route-sidebar__link">{{ group.parent.name }}</a>
+        </template>
+        <template v-else>{{ t('personGroups.detail.topLevel') }}</template>
+      </p>
       <div
         class="document-view document-view--person document-view--group-detail"
         :class="{ 'is-group-members-editing': membersEditing }"
@@ -357,20 +379,17 @@ onUpdated(stampEditor)
               </PrksButton>
             </div>
             <PrksEditStatus id="gd-edit-status" data-prks-role="group-edit-status" :status="status" />
-            <details class="group-sidebar__advanced">
-              <summary>{{ t('personGroups.detail.advanced') }}</summary>
-              <PrksButton
-                id="gd-delete-btn"
-                icon="trash"
-                variant="danger"
-                class="group-sidebar__delete"
-                :disabled="actionBlocked('delete')"
-                :busy="actionBusy('delete')"
-                :busy-label="t('common.status.deleting')"
-              >
-                {{ t('personGroups.detail.delete') }}
-              </PrksButton>
-            </details>
+            <PrksButton
+              id="gd-delete-btn"
+              icon="trash"
+              variant="quiet-danger"
+              class="group-sidebar__delete"
+              :disabled="actionBlocked('delete')"
+              :busy="actionBusy('delete')"
+              :busy-label="t('common.status.deleting')"
+            >
+              {{ t('personGroups.detail.delete') }}
+            </PrksButton>
           </div>
           <section v-else class="group-detail__section" aria-labelledby="group-description-heading">
             <h2 id="group-description-heading">{{ t('personGroups.detail.description') }}</h2>

@@ -6,9 +6,10 @@ import ProjectReferencesSection from '../projects/ProjectReferencesSection.vue'
 import { t } from '../../i18n'
 import { readOnly } from '../library-role/role'
 import I18nText from '../../i18n/I18nText'
-import { roleLabel, workStatusLabel } from '../../domain/labels'
-import { isWorkStatus } from '../../domain/work-status'
+import { roleLabel } from '../../domain/labels'
 import { computed } from 'vue'
+import PrksDocType from '../../components/PrksDocType.vue'
+import PrksStatusBadge from '../../components/PrksStatusBadge.vue'
 import WorkStatusControl from './WorkStatusControl.vue'
 import WorkCitation from '../citations/WorkCitation.vue'
 import { workPanelBibFields, type WorkPanelPerson, type WorkPanelReadModel } from './panel-read'
@@ -66,14 +67,6 @@ const summaryParts = computed(() => {
   return parts.filter((part) => part.text.trim())
 })
 
-function statusClass(status: string): string {
-  return status.replace(/[^A-Za-z0-9 ]+/g, ' ').trim().replace(/\s+/g, ' ')
-}
-
-function statusText(status: string): string {
-  return isWorkStatus(status) ? workStatusLabel(status) : status
-}
-
 function peopleGroups(people: readonly WorkPanelPerson[]): { role: string; people: WorkPanelPerson[] }[] {
   const order: string[] = []
   const groups = new Map<string, WorkPanelPerson[]>()
@@ -120,20 +113,12 @@ function publisherHref(value: string): string {
     <p class="card-title">{{ model.display.title }}</p>
     <div class="card-heading-row card-heading-row--wrap">
       <span class="meta-row">{{ t('work.panel.status') }}</span>
-      <span v-if="readOnly" class="status-badge" :class="statusClass(model.display.status)">{{ statusText(model.display.status) }}</span>
+      <PrksStatusBadge v-if="readOnly" :status="model.display.status" />
       <WorkStatusControl v-else :key="model.workId" :work-id="model.workId" :status="model.display.status" />
     </div>
     <div class="card-heading-row card-heading-row--wrap">
       <span class="meta-row">{{ t('work.panel.docType') }}</span>
-      <span
-        class="doc-type-badge"
-        :style="{
-          '--doc-type-color': model.display.docType.color,
-          '--doc-type-border': model.display.docType.border,
-        }"
-        :title="t('work.panel.bibtexType', { type: model.display.docType.value })"
-        >{{ model.display.docType.label }}</span
-      >
+      <PrksDocType :type="model.display.docType.value" />
     </div>
     <p v-if="model.editor.pdfWithoutText" class="meta-row" data-prks-role="work-pdf-without-text">
       {{ t('work.panel.missingText') }}

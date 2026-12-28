@@ -17,7 +17,7 @@ it('names every key that moves the pages of a PDF', () => {
   const file = mount(ShortcutsList).findAll('section').find(section => section.get('h4').text() === 'In a file')!
   const listed = file.findAll('.shortcuts__combo')
     .map(combo => combo.findAll('kbd').map(key => key.text()))
-    .filter(combo => !combo.includes('F') && !combo.includes('Alt') && !combo.includes('1'))
+    .filter(combo => !combo.includes('F') && !combo.includes('F8') && !combo.includes('Alt') && !combo.includes('1'))
     .flatMap(combo => KEYS[combo[combo.length - 1]].map(key => (combo[0] === 'Shift' ? 'Shift+' : '') + key))
   const moves = [false, true].flatMap(shiftKey => ALL_KEYS
     .filter(key => readingKeyMove({ key, shiftKey, ctrlKey: false, altKey: false, metaKey: false }, 800) !== null)

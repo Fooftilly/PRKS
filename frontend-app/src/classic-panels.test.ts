@@ -221,16 +221,3 @@ describe.each([
     })
   })
 })
-
-it('the panel of a playlist links a web address only', () => {
-  ctx.beginRoute({ name: 'playlist-detail', hash: '#/playlists/L1', canonicalHash: '#/playlists/L1', params: { playlistId: 'L1' } })
-  const playlist = (address: string) => {
-    ctx.setEntity('playlist', { id: 'L1', title: 'Course', original_url: address, items: [] })
-    show()
-  }
-  playlist('https://example.test/list')
-  expect(links()).toContain('https://example.test/list')
-  playlist('javascript:alert(1)')
-  expect(links()).toEqual([])
-  expect(panel().textContent).toContain('javascript:alert(1)')
-})
