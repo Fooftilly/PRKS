@@ -55,11 +55,18 @@ function activateRouteLink(event: KeyboardEvent): void {
 
 <template>
   <div data-prks-playlists-index-view>
-    <PrksPageState v-if="unavailable" kind="offline" :reason="t('playlists.index.unavailable')" :page="t('routes.playlists.title')" />
-    <div v-else class="playlists-page">
+    <div class="playlists-page">
       <PrksListHeader :link="PLAYLISTS_LINK">
-        <template v-if="items.length" #count>
-          <PrksScopeLine :shown="results.matches.length" :total="items.length" :filter="results.needle" />
+        <template #count>
+          <button
+            type="button"
+            class="prks-hint-btn playlists-page__hint"
+            data-prks-hint-type="playlists"
+            :aria-label="t('playlists.index.about')"
+            aria-expanded="false"
+            aria-controls="prks-hint-popover"
+          >?</button>
+          <PrksScopeLine v-if="items.length" :shown="results.matches.length" :total="items.length" :filter="results.needle" />
         </template>
         <template v-if="items.length" #search>
           <PrksNameFilter
@@ -76,12 +83,13 @@ function activateRouteLink(event: KeyboardEvent): void {
             icon="plus"
             id="prks-playlists-header-new"
             :compact-label="t('playlists.index.new')"
-            :variant="items.length ? 'primary' : 'secondary'"
+            :variant="items.length || unavailable ? 'primary' : 'secondary'"
             @click="onCreate"
           />
         </template>
       </PrksListHeader>
-      <div class="list-view playlists-page__list">
+      <PrksPageState v-if="unavailable" level="h2" kind="offline" :reason="t('playlists.index.unavailable')" :page="t('routes.playlists.title')" />
+      <div v-else class="list-view playlists-page__list">
         <template v-if="results.matches.length">
           <div
             v-for="{ row: item, matchedAlias } in results.matches"
@@ -118,6 +126,17 @@ function activateRouteLink(event: KeyboardEvent): void {
 </template>
 
 <style scoped>
+.playlists-page__hint {
+  align-self: center;
+  width: 1.5rem;
+  height: 1.5rem;
+}
+@media (max-width: 900px), (any-pointer: coarse) {
+  .playlists-page__hint {
+    width: 44px;
+    height: 44px;
+  }
+}
 .playlist-summary {
   display: grid;
   min-width: 0;

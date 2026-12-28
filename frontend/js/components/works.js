@@ -288,6 +288,47 @@ async function prksCheckResearchNotesRefused(ctx, notes, generation) {
     }
 }
 
+/**
+ * A new editor starts with an empty status line. It says that the shown body
+ * waits in the queue, or that the server holds the body this tab last queued
+ * (#1388): the page is drawn again on a reconnect, just after the
+ * acknowledgement. An empty queue proves nothing: a change can be taken back.
+ */
+async function prksPaintResearchNotesQueue(ctx, notes, generation) {
+    if (typeof prksReadPendingWorkNotesSnapshot !== 'function' || typeof prksWorkNoteOperations !== 'function') return;
+    const statusEl = ctx.query ? ctx.query('[data-prks-role="editor-status"]') : null;
+    if (!statusEl || statusEl.textContent) return;
+    const all = await prksReadPendingWorkNotesSnapshot();
+    if (!all || statusEl.textContent || !prksWorkNotesSessionLive(ctx, notes, generation)) return;
+    if (notes.drafting || notes.pendingSave) return;
+    const rows = prksWorkNoteOperations(all, notes.workId, 'work-research-note');
+    if (rows.some(row => row.status === 'conflict')) return;
+    if (notes.saveError) {
+        prksSetResearchNotesStatus(statusEl, prksI18n.t('work.notes.saveError'));
+        return;
+    }
+    const noteText = window.prksNoteSave.noteText;
+    const shown = noteText(notes.editor.value());
+    if (rows.length) {
+        const waiting = rows[rows.length - 1].payload.text;
+        if (noteText(waiting) !== shown) return;
+        prksRememberQueuedResearchNote(ctx, notes.workId, waiting);
+        prksSetResearchNotesStatus(statusEl, prksUnsentStatus(rows));
+        return;
+    }
+    const canonical = ctx.getResource('workNotesCanonical');
+    const held = canonical && canonical.id === notes.workId ? canonical.text_content : null;
+    const queued = ctx.ui && ctx.ui.researchNoteQueued;
+    if (queued && queued.workId === notes.workId && queued.text === shown &&
+        held !== null && noteText(held) === shown) {
+        prksSetResearchNotesStatus(statusEl, prksI18n.t('work.notes.saved'));
+    }
+}
+
+function prksRememberQueuedResearchNote(ctx, workId, text) {
+    if (ctx && ctx.ui) ctx.ui.researchNoteQueued = { workId: String(workId), text: window.prksNoteSave.noteText(text) };
+}
+
 function prksResearchNotesShowsRefusal(ctx) {
     const statusEl = ctx.query ? ctx.query('[data-prks-role="editor-status"]') : null;
     const key = statusEl && statusEl.dataset ? statusEl.dataset.i18n : '';
@@ -656,6 +697,7 @@ window.prksResearchNotesMayPaint = prksResearchNotesMayPaint;
 window.prksResearchNotesSyncEventStatus = prksResearchNotesSyncEventStatus;
 window.prksPaintResearchNotesRefused = prksPaintResearchNotesRefused;
 window.prksCheckResearchNotesRefused = prksCheckResearchNotesRefused;
+window.prksPaintResearchNotesQueueForTest = prksPaintResearchNotesQueue;
 window.prksScheduleResearchNotesBusyRetryForTest = prksScheduleResearchNotesBusyRetry;
 window.prksSetResearchRecoveryRestoreMsForTest = function (ms) {
     const adapter = prksResearchNotesRecovery();
@@ -2052,6 +2094,7 @@ function initEasyMDE(ctx, work, ticket) {
         if (draftingStatus) prksSetResearchNotesStatus(draftingStatus, prksI18n.t('work.notes.drafting'));
         prksScheduleWorkResearchNotesSave(ctx, work.id);
     }
+    void prksPaintResearchNotesQueue(ctx, workNotes, notesGeneration).catch(function () {});
     prksAttachWikiLinkAutocomplete(easyMDE.codemirror, ctx);
     const toolbarHost = ctx && ctx.query ? ctx.query('.work-notes-editor-wrap .editor-toolbar') : null;
     workNotes.toolbarObserver = prksBindNotesToolbar(toolbarHost);
@@ -2410,6 +2453,7 @@ function prksEnqueueWorkResearchNotesSave(ctx, workId, options) {
         usedBase = prksResearchNotesBaseCopy(observed);
         const saved = await prksSaveWorkNoteDurably(id, 'work-research-note', content, observed);
         if (saved && saved.code === 'saved' && saved.opId) prksResearchNotesRememberOwnOp(owner, id, saved.opId);
+        if (saved && saved.code === 'saved') prksRememberQueuedResearchNote(owner, id, content);
         /* Provenance for a later blocked body: every save this session queued,
          * newest token wins, recorded before the pending scan and whether or
          * not a newer save has since taken over the session's status. */
@@ -2554,23 +2598,17 @@ function prksReapplyWorkNotesSplitLayout(ctx) {
     if (!workId) return;
     const handle = ws.querySelector('.work-split-handle');
     if (!handle) return;
+    // The panel first: it decides how wide this workspace is.
+    if (typeof prksSyncDockedDetails === 'function') prksSyncDockedDetails();
     const width = ws.clientWidth || 0;
-    const mobileForceSide =
-        typeof prksGetMobileWorkNotesRightEnabled === 'function' && prksGetMobileWorkNotesRightEnabled();
+    const mobileForceSide = prksWorkNotesForcedBeside();
     const inTiled = !!(ws.closest && ws.closest('.prks-workspace-canvas--tiled'));
-    const narrowPx =
-        typeof window.PRKS_WORKSPACE_NARROW_PX === 'number' && window.PRKS_WORKSPACE_NARROW_PX > 0
-            ? window.PRKS_WORKSPACE_NARROW_PX
-            : 720;
-    const isNarrowWidth =
-        typeof window.prksWorkspaceWidthIsNarrow === 'function'
-            ? !!window.prksWorkspaceWidthIsNarrow(width)
-            : width > 0 && width <= narrowPx;
+    const isNarrowWidth = prksWorkWorkspaceIsNarrow(width);
     /* Stacked wide → sidecar. Tiled expanded → always drawer (never a side strip against
      * the Main/Secondary separator — Settings cannot override that). Narrow stacked →
      * drawer unless Settings forces a sidecar and both parts keep their minimum. Narrow
      * matches CSS max-width:NARROW_PX (inclusive at the threshold). */
-    const roomForSide = width >= PRKS_NOTES_SIDE_MIN + PRKS_NOTES_SIDE_MIN_PDF + 16;
+    const roomForSide = width >= PRKS_NOTES_SIDE_ROOM;
     const wantSide =
         !inTiled && width > 0 && (!isNarrowWidth || (mobileForceSide && roomForSide));
     const collapsed = ws.classList.contains('work-workspace--notes-collapsed');
@@ -2612,20 +2650,122 @@ function prksReapplyWorkNotesSplitLayout(ctx) {
     });
 }
 
-// A browser that denies site storage throws on any localStorage access; the layout then keeps its defaults.
-function prksReadWorkLayoutPref(key) {
-    try {
-        return localStorage.getItem(key);
-    } catch (_e) {
-        return null;
+function prksWorkNotesForcedBeside() {
+    return typeof prksGetMobileWorkNotesRightEnabled === 'function' && prksGetMobileWorkNotesRightEnabled();
+}
+
+function prksWorkWorkspaceIsNarrow(width) {
+    if (typeof window.prksWorkspaceWidthIsNarrow === 'function') return !!window.prksWorkspaceWidthIsNarrow(width);
+    return width > 0 && width <= 720;
+}
+
+const PRKS_FILE_NOTES_PREF_KEY = 'prks.ui.fileNotes';
+const PRKS_WORK_NOTES_COLLAPSED_PREFIX = 'prks.workNotesCollapsed.';
+
+/** The choice for this file, else the layout of this device. In a small window open notes cover a PDF, but they stand under a video. */
+function prksWorkNotesStartCollapsed(workId, kind) {
+    const own = prksReadWorkLayoutPref(PRKS_WORK_NOTES_COLLAPSED_PREFIX + workId);
+    if (own != null) return own === '1';
+    return (prksIsSmallScreen() && kind !== 'video') || prksReadWorkLayoutPref(PRKS_FILE_NOTES_PREF_KEY) === 'closed';
+}
+window.prksWorkNotesStartCollapsed = prksWorkNotesStartCollapsed;
+
+function prksFocusedWorkWorkspace() {
+    const ctx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
+    return ctx && typeof ctx.query === 'function' ? ctx.query('.work-workspace[data-work-id]') : null;
+}
+
+/** Whether open Notes fit beside the file only without the docked Details panel. */
+function prksWorkNotesNeedDetailsWidth() {
+    const panel = document.getElementById('right-panel');
+    if (!panel || !prksFileHasFocus()) return false;
+    const ws = prksFocusedWorkWorkspace();
+    const route = prksGetFocusedTabContext().route;
+    const collapsed = ws
+        ? ws.classList.contains('work-workspace--notes-collapsed')
+        : prksWorkNotesStartCollapsed(route.params && route.params.workId);
+    // Before the file is there, the page gives its width.
+    const width = (ws || prksTabContextHost())?.clientWidth || 0;
+    if (collapsed || !width) return false;
+    const full = width + panel.offsetWidth;
+    const beside = full - (Number.parseFloat(getComputedStyle(panel).width) || 0);
+    if (prksWorkNotesForcedBeside() && beside >= PRKS_NOTES_SIDE_ROOM) return false;
+    return prksWorkWorkspaceIsNarrow(beside) && !prksWorkWorkspaceIsNarrow(full);
+}
+
+const PRKS_WORK_LAYOUTS = ['read', 'notes', 'all'];
+
+/** The layout of the focused file: `read`, `notes` or `all`, `mixed` for Details without Notes, null on other pages. */
+function prksWorkLayout() {
+    const ws = prksFocusedWorkWorkspace();
+    if (!ws) return null;
+    const notes = !ws.classList.contains('work-workspace--notes-collapsed');
+    if (prksDetailsPanelOpen()) return notes ? 'all' : 'mixed';
+    return notes ? 'notes' : 'read';
+}
+
+/** Beside the page, the layout is for every file on this device. In split view and in a small window it is for the focused file. */
+function prksSetWorkLayout(layout) {
+    const ws = prksFocusedWorkWorkspace();
+    if (!ws || PRKS_WORK_LAYOUTS.indexOf(layout) < 0) return;
+    const notes = layout !== 'read';
+    const details = layout === 'all';
+    const pane = ws.querySelector('.work-notes-pane');
+    const toggle = ws.querySelector('[data-prks-role="work-notes-collapse-btn"]');
+    const hadFocus = !!(pane && pane.contains(document.activeElement));
+    const everyFile = prksDetailsPanelDocked();
+    if (everyFile) {
+        prksWriteWorkLayoutPref(PRKS_FILE_DETAILS_PREF_KEY, details ? 'open' : 'closed');
+        prksSyncDockedDetails();
+    } else {
+        prksToggleRightPanelOverlay(details);
+    }
+    prksShowWorkNotes(ws, notes);
+    if (everyFile) {
+        // A file in another tab keeps its page, so it does not read the choice again.
+        window.prksForEachLiveTabContext?.((ctx) => prksShowWorkNotes(ctx.query('.work-workspace[data-work-id]'), notes));
+        prksForgetWorkNotesChoices();
+        prksWriteWorkLayoutPref(PRKS_FILE_NOTES_PREF_KEY, notes ? null : 'closed');
+    }
+    if (!notes && hadFocus) {
+        ws.dataset.prksNotesHadFocus = '1';
+        (ws.querySelector('.prks-pdf-viewport') || toggle)?.focus({ preventScroll: true });
+    } else if (notes && ws.dataset.prksNotesHadFocus) {
+        delete ws.dataset.prksNotesHadFocus;
+        prksWorkNotesEditor(prksGetFocusedTabContext())?.codemirror?.focus();
+    }
+}
+window.prksWorkLayout = prksWorkLayout;
+window.prksSetWorkLayout = prksSetWorkLayout;
+
+function prksShowWorkNotes(ws, notes) {
+    if (ws && ws.classList.contains('work-workspace--notes-collapsed') === notes) {
+        ws.querySelector('[data-prks-role="work-notes-collapse-btn"]')?.click();
     }
 }
 
-function prksWriteWorkLayoutPref(key, value) {
+function prksForgetWorkNotesChoices() {
+    for (const key of prksUnsavedLayoutPrefs.keys()) {
+        if (key.startsWith(PRKS_WORK_NOTES_COLLAPSED_PREFIX)) prksUnsavedLayoutPrefs.delete(key);
+    }
     try {
-        localStorage.setItem(key, value);
+        Object.keys(localStorage)
+            .filter((key) => key.startsWith(PRKS_WORK_NOTES_COLLAPSED_PREFIX))
+            .forEach((key) => localStorage.removeItem(key));
     } catch (_e) {}
 }
+
+/** The next layout of the focused file, or the one before with `step` -1. */
+function prksStepWorkLayout(step) {
+    const layout = prksWorkLayout();
+    if (!layout) return null;
+    const count = PRKS_WORK_LAYOUTS.length;
+    const at = layout === 'mixed' ? count - 1 : PRKS_WORK_LAYOUTS.indexOf(layout);
+    const next = PRKS_WORK_LAYOUTS[(at + step + count) % count];
+    prksSetWorkLayout(next);
+    return next;
+}
+window.prksStepWorkLayout = prksStepWorkLayout;
 
 window.prksReapplyWorkNotesSplitLayout = prksReapplyWorkNotesSplitLayout;
 
@@ -2641,6 +2781,8 @@ function prksClampWorkNotesHeight(ws, handle, px) {
 /** The narrowest Notes pane beside a PDF whose header and tools fit one line each. */
 const PRKS_NOTES_SIDE_MIN = 280;
 const PRKS_NOTES_SIDE_MIN_PDF = 120;
+/** Both parts and the handle between them. */
+const PRKS_NOTES_SIDE_ROOM = PRKS_NOTES_SIDE_MIN + PRKS_NOTES_SIDE_MIN_PDF + 16;
 
 // Use the workspace, not the browser width.
 function prksWorkNotesPreferredWidth(ws, saved) {
@@ -2847,7 +2989,7 @@ function setupWorkNotesSplitResize(ctx, workId) {
         if (collapsed && isOutOfViewport && isSmall) {
             ws.classList.remove('work-workspace--notes-collapsed');
             try {
-                localStorage.setItem('prks.workNotesCollapsed.' + workId, '0');
+                localStorage.setItem(PRKS_WORK_NOTES_COLLAPSED_PREFIX + workId, '0');
             } catch (_e) {}
             requestAnimationFrame(() => refreshNotesEditor());
         }
@@ -2859,7 +3001,7 @@ function setupWorkNotesCollapseToggle(ctx, workId) {
     const btn = ctx && ctx.query ? ctx.query('[data-prks-role="work-notes-collapse-btn"]') : null;
     if (!ws || !btn) return;
 
-    const storageKey = 'prks.workNotesCollapsed.' + workId;
+    const storageKey = PRKS_WORK_NOTES_COLLAPSED_PREFIX + workId;
 
     function syncToggleUi() {
         const collapsed = ws.classList.contains('work-workspace--notes-collapsed');
@@ -2887,6 +3029,7 @@ function setupWorkNotesCollapseToggle(ctx, workId) {
             prksReapplyWorkNotesSplitLayout(ctx);
         }
         syncToggleUi();
+        prksSyncMobileToggleButtons();
         requestAnimationFrame(() => {
             const _mdeC = prksWorkNotesEditor(ctx);
             if (_mdeC && _mdeC.codemirror) {

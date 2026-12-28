@@ -31,7 +31,7 @@ function keyBelongsElsewhere(target: EventTarget | null): boolean {
   return target.isContentEditable || !!target.closest(TYPING)
 }
 
-function dialogOpen(): boolean {
+export function dialogOpen(): boolean {
   if (window.prksAnyModalOpen?.()) return true
   return Array.from(document.querySelectorAll('[aria-modal="true"]')).some(el => !el.closest('.hidden, [hidden]'))
 }

@@ -21,7 +21,7 @@ defineProps<{
     v-else
     :show-header="surface.showHeader"
     :title="surface.title"
-    :doc-type-html="surface.docTypeHtml"
+    :doc-type="surface.docType"
     :rel-summary-parts="surface.relSummaryParts"
     :work-id="surface.workId"
     :kind="surface.kind"

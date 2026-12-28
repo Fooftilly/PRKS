@@ -168,9 +168,17 @@ class OfflineWorkNotesTests(_WorkNotesPage, unittest.TestCase):
         page.reload(wait_until='domcontentloaded')
         page.wait_for_selector('.CodeMirror')
         self.assertEqual(self.editor_text(page), 'See [[concept:Culture Industry]].')
+        status = page.locator('[data-prks-role="editor-status"]')
+        status.filter(has_text='Offline').wait_for(timeout=9000)
 
+        offline_editor = page.locator('.CodeMirror').element_handle()
         self.reconnect(page, context)
         self.pending(page, 'SET_WORK_RESEARCH_NOTE', 0)
+        # The page draws again after the sync: the new editor must say it too.
+        page.wait_for_function(
+            "(old) => !old.isConnected && !!document.querySelector('.CodeMirror')", arg=offline_editor)
+        self.assertEqual(self.editor_text(page), 'See [[concept:Culture Industry]].')
+        status.filter(has_text='All changes saved').wait_for(timeout=9000)
         self.assertEqual(require(self.db_for(server).run(work_commands.detail, work))['text_content'],
                          'See [[concept:Culture Industry]].')
         names = {row['name'] for row in self.db_for(server).query(

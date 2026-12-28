@@ -105,7 +105,7 @@ Desktop research applications benefit from discoverability. Keep primary and com
 
 ### Playlists
 
-In Playlists, keep item counts separate from titles and preserve the order of the videos. The header and Details share the Edit and Done actions. Save and Done both write the playlist fields; Cancel is the way to drop them. Membership, order and Work title changes have their own actions and are saved at once, so Done never asks about them. In narrow panes, put those controls below the video title so an inline rename can use the same width as the title. Keep the remove action apart from the rename and cancel controls. With three or more videos, Move to position moves a video in one step. Up to ten videos show numbered destinations; longer lists use a number field with Earlier and Later steppers and a Move button. After any move, focus stays on the moved video's control.
+Keep item counts separate from titles and preserve the order of the videos. A playlist has no Details panel: its header holds Edit and Done, and the description and the original playlist URL stand under the name. The ? button beside the title of the list says what a playlist is. Save and Done both write the playlist fields; Cancel is the way to drop them. Membership, order and Work title changes have their own actions and are saved at once, so Done never asks about them. In narrow panes, put those controls below the video title so an inline rename can use the same width as the title. Keep the remove action apart from the rename and cancel controls. With three or more videos, Move to position moves a video in one step. Up to ten videos show numbered destinations; longer lists use a number field with Earlier and Later steppers and a Move button. After any move, focus stays on the moved video's control.
 
 ### People and profiles
 
@@ -117,7 +117,7 @@ Manage members focuses person search. Picking a person focuses Add for explicit 
 
 In Edit profile, choose an existing group by tapping a result or using the arrow keys and Enter. Hide groups already on the draft. Removing a group makes it available again. Add can create a new top-level group immediately. Save profile commits membership changes.
 
-On small screens, Edit group closes the details drawer and focuses the name field. Clearing the parent makes the group top-level on Save. Keep the parent, name and description in the same draft.
+Edit group gives way to its form and focuses the name field; Save or Cancel brings the button and the focus back. When Edit cannot open, the reason stands under the group’s name. Clearing the parent makes the group top-level on Save. Keep the parent, name and description in the same draft.
 
 Person profile editing survives global right-panel ownership changes while its Person TabContext remains live. Its draft and selected Groups belong only to that TabContext; another Person context can never read or mutate them.
 
@@ -127,9 +127,9 @@ Work Edit metadata has one `Save` button in its sticky footer, beside Close. It 
 
 **Edit metadata conflicts** use one comparison in Identity, Progress, Video source and Bibliographic details. Keep the device value first and the server value second, each beside its own action. Stack them when the panel is too narrow for two columns. Label bounded previews and retain the original discard-only state when reapplying is unavailable. Details owns scrolling so the footer stays reachable. Its count button moves focus through unresolved fields in panel order without resolving them.
 
-On group detail, show the parent once beside All groups. Each subgroup opens directly. The member count moves focus to the membership controls in the same pane without changing modes.
+On group detail, each subgroup opens directly. The member count moves focus to the membership controls in the same pane without changing modes.
 
-Person Groups are classification entities. Group detail presents description, hierarchy, and membership as primary content. Metadata editing and membership management are separate modes; add/remove membership belongs in Members, while the normal right panel remains summary plus actions. A filtered Group tree is automatically expanded for hierarchy context and exposes no misleading collapse controls. Group-library live runtime belongs to its rendered root, never a `window` singleton.
+Person Groups are classification entities. Group detail presents description, hierarchy, and membership as primary content. Metadata editing and membership management are separate modes; add/remove membership belongs in Members, and Edit group stands in the page header. The page has no Details panel. The line under the name shows the parent group as a link, or “Top-level group”; the way to the list is the back link. A filtered Group tree is automatically expanded for hierarchy context and exposes no misleading collapse controls. Group-library live runtime belongs to its rendered root, never a `window` singleton.
 
 ---
 
@@ -610,7 +610,7 @@ Bibliographic identity precedes contextual metadata. The card reads, top to bott
 2. `.work-card__meta` — stable bibliographic identity only: Author/Editor fallback credit line, then year.
    On a Person page the card leaves that person out: `with` and the other authors, or only the year (`personWorkCredit`).
 3. `.work-card__context` — route-specific, lower-emphasis context (added/opened date, search abstract excerpt, Person credit/role). This is what `options.subtitle` renders into; it is never concatenated into `.work-card__meta`.
-4. `.work-card__badges` — Progress status, document type, file size. Status/type stay at the bottom; do not promote them above the title.
+4. `.work-card__badges` — Progress status, document type, file size. Status/type stay at the bottom; do not promote them above the title. The file size is seen only where it has room beside them on their line.
 
 In Recent, pair a clock with the localized date and time. In Recently added, pair a calendar-plus icon with the date. Keep these timestamps small and use secondary text for contrast. Allow the date to wrap in narrow lists. Keep the full localized subtitle as the link description, tooltip and visible fallback when the icon is unavailable.
 
@@ -746,8 +746,8 @@ Dense tiled reading is the primary stress case. Prefer **composition** over indi
 
 | Mode | Title authority | PDF toolbar identity |
 | --- | --- | --- |
-| Tiled | Tile header (and tab strip) | Do **not** repeat the Work title; doc-type badge may remain |
-| Stacked PDF (no `.page-header--work`) | PDF toolbar title (and tab strip) | Keep title + type. Wrap the badge within the toolbar when space is tight. |
+| Tiled | Tile header (and tab strip) | Do **not** repeat the Work title; document type may remain |
+| Stacked PDF (no `.page-header--work`) | PDF toolbar title (and tab strip) | Keep title + type. Wrap the type within the toolbar when space is tight. |
 | Stacked PDF, Work 520px wide or narrower | Contextual Back row, title at its end (and tab strip) | None. |
 | Stacked PDF in a low window (see Low windows) | PDF toolbar title (and tab strip) | Keep title + type after the back arrow. None in a Work 600px wide or narrower. |
 | Non-PDF Work | `.page-header--work` title | n/a |
@@ -798,7 +798,7 @@ Research Notes remain TabContext-owned (drafts, sync, EasyMDE). Presentation onl
 | --- | --- |
 | Collapsed | Tiny disclosure: one compact row at `--control-height-sm` (28px). Label + expand control + compact save/sync cue (short status text and/or quiet sync dot). Truncate long copy; do not hide all note/save/sync feedback, and do not restore a verbose status row. Discoverable, not a second title bar. |
 | Collapsed, beside the PDF | Rail at `--control-height-md` (32px): the expand control on top, then the save/sync cue and the label as vertical text, not clipped. The split handle is absent, so the kept width cannot change. |
-| Expanded, wide container (≥ ~720px), **stacked** | Sidecar beside the PDF (side split + `.work-split-handle`). |
+| Expanded, wide container (≥ ~720px), **stacked** | Sidecar beside the PDF (side split + `.work-split-handle`). A docked Details panel that takes this width closes first, unless the user opened it (see **Notes before Details**). |
 | Expanded, **tiled** pane (any width) | Drawer overlay — always. Never a side strip against the Main/Secondary separator (that stole divider pointer hits and stole PDF width). The “Research notes beside PDF when narrow” preference does **not** apply in tiled mode. |
 | Expanded, narrow stacked container (&lt; ~720px) | Drawer overlay over the PDF. The Settings toggle “Research notes beside PDF when narrow” may force a sidecar on narrow **stacked** widths only (container-aware, not phone-only; never overrides tiled). A container narrower than 416px has no room for both and keeps the drawer. |
 
@@ -815,6 +815,12 @@ An open note and the Reminders of a file follow the newest saved text while PRKS
 While a note opens, the Notes pane already has its final place and size, and the PDF beside it keeps its width. The tools are visible and inactive. After 300 ms the pane shows “Opening your note…” and a picture of a pen that writes lines; its loop has no visible restart, and with reduced motion the finished lines stand still. The pane takes no text before the editor is there. The editor takes the focus only when the user had already clicked or tabbed into the note. When the editor cannot start, the pane says so, shows the note as text for reading, and offers **Try again**.
 
 Collapsed disclosure must stay visible in every Work that has Notes. Reclaimed space goes to the PDF (or existing research context), never to empty decorative padding.
+
+**Details button:** The ribbon has the Details button at every width, on each page that has a Details panel, always as its last control. On a wide window it closes and opens the docked panel, and the page takes the room. The choice is remembered on this device and is the same on every page. A closed panel keeps its content: an edit that is not saved and a Graph selection are there when it opens again. The docked panel has no Close button of its own.
+
+**Notes before Details:** Where the notes do not fit beside the file only because the docked Details panel is open, the panel closes for that page and the notes stand beside the file, as at 1280×800, 1180×760 and 1024×768. This is automatic only while the user has not chosen: a panel that the user opened there stays, and the notes are then a drawer. A panel that the user closed stays closed on every page. To open it on a page without open notes gives the automatic behaviour back. On a page without open notes the panel is back.
+
+**File layouts:** The tab bar has one segmented group beside Split, on file pages only: **Read** (only the file), **Read + notes**, **Everything** (with Details). F8 goes to the next one and Shift+F8 to the one before, also while the notes or the PDF have the focus. A layout never discards an edit in Details, and it keeps the page of the PDF, the text of the note and the caret. When Read hides a note that had the focus, the PDF pages get it, and the note gets it back with the next layout that shows it. On a wide window the layout is for all files on this device; on other pages the Details button decides. The Notes and Details controls stay: when they give a mix without a name, no segment is selected. In split view the group acts on the focused pane. A small window starts with Read, except for a video: its notes stand under the player and start open. The labels are hidden when the main column is 1000px wide or less, and on a phone the layouts are in the menu of the tab bar.
 
 In the dense tiled desktop shell (and on mobile), the right Details panel is a dismissible, fixed-position overlay (`position: fixed`, slides via `transform`), not a layout participant — opening or closing it never changes pane widths, split ratios, or workspace canvas width. It closes via Escape, the Details ribbon toggle, or an explicit Close (`×`, labeled "Close details") in its own header, all routed through the one canonical `prksToggleRightPanelOverlay()` path. Closing the panel is purely a visibility change: it must not clear a Graph node/edge selection or any other owning route's state — reopening the panel restores whatever it was already showing.
 
@@ -874,7 +880,7 @@ A destructive confirm, and the unsaved-change prompt, ignore the second click of
 
 A confirm answers one question with Cancel and one action. A third choice (`alternativeLabel`) is allowed when the question has two useful answers, such as Open it or Create another for a name that a Position or an Argument already has. It is a secondary button between Cancel and the main action, and Escape and the scrim still mean Cancel.
 
-Deleting a Folder (only offered with no files and no subfolders) says what goes with it: `This folder has no files or subfolders.`, then the Reminders line, then the tags line, then `This cannot be undone.` The reads are not atomic with sync, so the confirm gives what it saw and never says that something is absent. Reminders: `Its Reminders (N characters) will be permanently deleted.` when a fresh server read and the queue agree on one text (typed, queued or saved; a queued edit is cancelled, so the saved copy counts too), `Its Reminders will be permanently deleted.` when there is text but no single trusted copy, else `Any Reminders it has will be permanently deleted.` Tags: `Its tag will be removed from it.` or `Its N tags will be removed from it.` when a fresh server read shows tags and no tag change of the Folder is unsettled, else `Any tags will be removed from it.` It never calls the folder empty. If the user moves to another tab, or a confirm or prompt opens, before the read finishes, no confirm appears.
+Deleting a Folder (asked only with no files and no subfolders) says what goes with it: `This folder has no files or subfolders.`, then the Reminders line, then the tags line, then `This cannot be undone.` The reads are not atomic with sync, so the confirm gives what it saw and never says that something is absent. Reminders: `Its Reminders (N characters) will be permanently deleted.` when a fresh server read and the queue agree on one text (typed, queued or saved; a queued edit is cancelled, so the saved copy counts too), `Its Reminders will be permanently deleted.` when there is text but no single trusted copy, else `Any Reminders it has will be permanently deleted.` Tags: `Its tag will be removed from it.` or `Its N tags will be removed from it.` when a fresh server read shows tags and no tag change of the Folder is unsettled, else `Any tags will be removed from it.` It never calls the folder empty. If the user moves to another tab, or a confirm or prompt opens, before the read finishes, no confirm appears.
 
 Deleting a Work (#533) uses the ordinary destructive confirm (`Delete file?`, `Delete file`, Cancel non-destructive). Its message names what goes, then says that it is final: `This deletes the PDF, its notes and its highlights. You cannot undo it.` It gives the number of Passages when there are some, and says `any Passages` when they could not be counted. A file that is not a PDF names the file and its notes. Only when this browser keeps unsaved text of the notes, or cannot read whether it does, a third sentence says `Text of its notes that is not saved yet can be lost too.` It never says that the drafts are already removed: a delete that is only queued keeps them, and they stay reviewable if the delete fails.
 
@@ -1018,7 +1024,12 @@ Three different concepts. Do not use them interchangeably because everything is 
 | `.prks-badge` | Non-interactive categorical/status metadata. |
 | `.prks-nav-attention` | Non-interactive nav attention count (inbox / sync queue). Not a tag or chip. |
 
-Document-type badges are domain badges (`--doc-type-color`), not generic accent chips.
+**Reading status and document type** have one look each, on cards, in lists, in Search, in Details and in the PDF toolbar:
+
+- **Reading status** (`PrksStatusBadge`, `.status-badge`): a square, tinted badge with the symbol of the status and its name in normal capitals. It is the stronger of the two.
+- **Document type** (`PrksDocType`, `.prks-doc-type`): plain text after a small square in the colour of the type (`--doc-type-color`). Never fill, round or capitalize it.
+
+Symbol, name and text carry the meaning, so both read without colour. Details may set the status through its control; the look stays the same.
 
 Nav attention badges stay restrained: show only when the count is a known positive finite number. Hide when unknown (do not show “0” as a stand-in for unread). Prefer Processing and durable-sync queue cues over decorative counters on every nav item.
 
@@ -1279,6 +1290,8 @@ The browser's Back (the Back button or gesture of a phone) closes the topmost la
 
 Retain `system`, `light`, and `dark`.
 
+A change of the theme, in Settings or by the system, applies in place and never reloads the page. A component that keeps colours outside CSS, such as the graph canvas, MUST draw again when `data-theme` or `prefers-color-scheme` changes.
+
 Primitives derive from semantic tokens. Encode light/dark differences on the tokens once. Do not duplicate large blocks of `:root[data-theme="dark"]` and `prefers-color-scheme: dark` for the same component when a token can carry the difference. The root `color-scheme` follows the PRKS theme, not the OS, so native controls, scrollbars and pickers match it. Native checkboxes and radios use `--accent` and the shared focus ring.
 
 Do not rewrite functional third-party overrides merely for aesthetic purity.
@@ -1531,7 +1544,13 @@ Research Projects (`#/projects`, #315) are the first sidebar item of the Researc
 
 In a header 36rem wide or narrower (`.prks-record-header`: Project, Concept, Position, Argument), the record name takes the full width and the actions move to the row below it. In a Project the question is the strongest text of its block (`--text-lg`, semibold) and the titles of its linked records are lighter (`--text-md`, medium). A question count includes subquestions at every level.
 
-Destructive page-header actions (Concept Delete, Argument Delete) are visually subordinate to frequent actions (View in graph, Edit, Rename, New response) via a quiet `.prks-btn--quiet-danger` treatment (transparent until hover/focus, then red) plus a small leading margin — never hidden behind a menu built solely for this, and never styled as prominently as the actions used every day. A delete that PRKS knows the server refuses, such as a Concept that a research note mentions, says so and does not ask for confirmation.
+**Delete on a detail page** follows one rule for every record. It is a quiet `.prks-btn--quiet-danger` button (transparent until hover or focus, then red), never as prominent as the actions used every day, and it is always the last action of its place:
+
+- In the page header, after the frequent actions and with a small leading margin (`.prks-page-action--destructive`): Folder, Playlist, Saved View, Concept, Position, Argument and Project.
+- In the disclosure in Details that also holds Merge, after Merge: File and Person. A disclosure or menu is never made for Delete alone.
+- At the end of the edit form: Person Group.
+
+It always asks for confirmation. A delete that PRKS knows the server refuses, such as a Folder that holds files or a Concept that a research note mentions, says so and does not ask.
 
 Concept parents are picked by name or alias in the shared research picker, which leaves out the Concept itself, its descendants and the parents it has. Each pick and each remove button saves at once.
 

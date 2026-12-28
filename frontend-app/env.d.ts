@@ -225,8 +225,7 @@ interface PrksClassicGlobals {
   prksResetRequestCoordinatorDiagnostics?: () => void
   PRKS_REQUEST_MAX_READS?: number
   prksAbstractExcerpt?: (value: unknown) => string
-  prksDocTypeMeta?: (docType: unknown) => { label: string }
-  prksDocTypeBadgeHtml?: (docType: string) => string
+  prksDocTypeMeta?: (docType: unknown) => { value: string; label: string; color?: string; border?: string }
   prksWorkBrowseModeToggleHtml?: (hiddenId?: string) => string
   prksWorkBrowseCollectionClass?: (extraClass?: string) => string
   prksBindWorkBrowseMode?: (root: ParentNode | null) => void
@@ -335,6 +334,9 @@ interface PrksClassicGlobals {
   prksToggleSidebarDrawer?: (forceOpen?: boolean) => void
   prksOpenSidebarDrawer?: () => void
   prksToggleRightPanelOverlay?: (forceOpen?: boolean) => void
+  prksWorkNotesStartCollapsed?: (workId: string) => boolean
+  prksSetWorkLayout?: (layout: import('./src/app-shell/chrome').WorkLayout) => void
+  prksStepWorkLayout?: (step: 1 | -1) => import('./src/app-shell/chrome').WorkLayout | null
   prksNavAttentionBadgeHtml?: (options: { count?: number | null; ariaLabel?: string }) => string
   prksRoleTypeIconHtml?: (role: string, opts?: { size?: string; className?: string }) => string
   prksEffectiveFolderDetailWorks?: (folder: unknown) => unknown[]
@@ -685,6 +687,7 @@ interface PrksClassicGlobals {
   prksApplyPlaylistOfflineState?: (container: ParentNode | null) => void
   prksOpenNewPlaylistModalFromPlaylistsPage?: (owner?: object) => void
   prksTogglePlaylistEdit?: (ctx: unknown) => void
+  prksPlaylistGone?: (playlistId: string) => Promise<boolean>
   prksReloadPlaylistDetail?: (ctx: unknown, playlistId: string) => Promise<unknown>
   updatePlaylist?: (
     playlistId: string,

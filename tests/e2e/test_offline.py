@@ -3923,7 +3923,7 @@ class OfflineConceptTests(unittest.TestCase):
         page.evaluate("id => window.prksNavigate('#/playlists/' + encodeURIComponent(id))", arg=playlist_id)
         page.wait_for_selector(".prks-playlist-detail")
         # The inline per-video rename controls only exist in the Playlist's edit mode.
-        page.locator("#prks-playlist-edit-btn").click()
+        page.locator("#prks-playlist-toggle-edit").click()
         page.wait_for_selector('[data-pl-rename="%s"]' % work_a)
         page.locator('[data-pl-rename="%s"]' % work_a).click()
         renamed = "Renamed From The Playlist"
@@ -5904,7 +5904,7 @@ class OfflineArgumentCoherenceTests(unittest.TestCase):
         )
         page.evaluate("id => window.prksNavigate('#/playlists/' + encodeURIComponent(id))", arg=playlist_id)
         page.wait_for_selector(".prks-playlist-detail")
-        page.locator("#prks-playlist-edit-btn").click()
+        page.locator("#prks-playlist-toggle-edit").click()
         page.wait_for_selector('[data-pl-rename="%s"]' % work_a)
         page.locator('[data-pl-rename="%s"]' % work_a).click()
         page.locator("#prks-pl-rename-input-" + work_a).fill("Renamed From The Playlist")
@@ -7204,7 +7204,7 @@ class OfflinePeopleCoherenceTests(unittest.TestCase):
         )
         page.evaluate("id => window.prksNavigate('#/playlists/' + encodeURIComponent(id))", arg=playlist_id)
         page.wait_for_selector(".prks-playlist-detail")
-        page.locator("#prks-playlist-edit-btn").click()
+        page.locator("#prks-playlist-toggle-edit").click()
         page.wait_for_selector('[data-pl-rename="%s"]' % work_a)
         page.locator('[data-pl-rename="%s"]' % work_a).click()
         page.locator("#prks-pl-rename-input-" + work_a).fill("Renamed From The Playlist")

@@ -667,4 +667,25 @@ describe('Person Groups session', () => {
     await flushView()
     expect(paneHost.querySelector('[data-prks-edit-status]')).toBeNull()
   })
+
+  it('says under the name why Edit did not open, for its own group only', async () => {
+    const pane = owner('group-notice')
+    const paneHost = host()
+    const detail = { id: 'G1', name: 'Branch', description: '', parent: null, children: [], members: [] }
+    const show = async (groupId?: string) => {
+      const editNotice = groupId ? { groupId, kind: 'conflict' as const, message: 'Not current' } : null
+      presentPersonGroupDetail({ owner: pane, host: paneHost, group: detail, editNotice, generation: 4 })
+      await flushView()
+    }
+    await show()
+    const notice = paneHost.querySelector('[data-prks-role="group-edit-notice"]')
+    expect(notice?.getAttribute('aria-live')).toBe('polite')
+    expect(notice?.textContent).toBe('')
+    await show('G2')
+    expect(notice?.textContent).toBe('')
+    await show('G1')
+    expect(notice?.querySelector('[data-prks-edit-status="conflict"]')?.textContent).toContain('Not current')
+    await show()
+    expect(notice?.textContent).toBe('')
+  })
 })
