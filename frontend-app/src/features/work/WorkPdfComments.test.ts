@@ -72,7 +72,7 @@ describe('comments beside the pages', () => {
     await flushPromises()
     const card = page.get('li').element as HTMLElement
     reader.tell([{ ...first, top: 77 }])
-    expect(card.style.transform).toBe('translateY(77px)')
+    expect(card.style.transform).toBe('translateY(49px)')
   })
 
   it('selects the highlight of a comment, and scrolls the pages with the wheel', async () => {

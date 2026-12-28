@@ -670,16 +670,17 @@
     height: 100%;
     overflow: hidden;
     pointer-events: none;
+    /* A line behind the letters leaves them readable. */
+    mix-blend-mode: multiply;
 }
 
 .prks-pdf-comment-lines path {
     fill: none;
-    stroke: color-mix(in srgb, currentColor 55%, #0f172a);
-    stroke-width: 1;
+    stroke-width: 1.5;
 }
 
 .prks-pdf-comment-lines path[data-selected] {
-    stroke-width: 2;
+    stroke-width: 2.5;
 }
 
 .prks-pdf-page {

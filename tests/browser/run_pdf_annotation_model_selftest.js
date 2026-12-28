@@ -11,7 +11,7 @@ const modelPath = path.join(rootDir, 'tools/pdf-viewer/src/annotation-model.ts')
 const runner = `
 import { annotationId, baseOf, holdsWritten, importRecord, rememberMeanings, subjectFor, toDraft, toPatch, toPrks, writtenNew } from ${JSON.stringify(pathToFileURL(modelPath).href)};
 import { HighlightMeanings } from ${JSON.stringify(pathToFileURL(path.join(path.dirname(modelPath), 'markup.ts')).href)};
-import { firstLine, hasComment, placesOf, takesComment } from ${JSON.stringify(pathToFileURL(path.join(path.dirname(modelPath), 'comment-places.ts')).href)};
+import { firstLine, hasComment, inkOf, placesOf, takesComment } from ${JSON.stringify(pathToFileURL(path.join(path.dirname(modelPath), 'comment-places.ts')).href)};
 import { meaningKey } from ${JSON.stringify(pathToFileURL(path.join(path.dirname(modelPath), 'reading-keys.ts')).href)};
 const rows = [];
 const check = (name, got, want) => rows.push({ name, got, want });
@@ -27,6 +27,15 @@ const view = { isVisible: (page) => page < 2, toViewport: (page, rect) => ({ ...
 check('the pages in view tell their comments from top to bottom', placesOf(near, '', view).map(({ annotation, top, bottom, right }) => [annotation.id, top, bottom, right]),
     [['a1', 6, 10, 22], ['a2', 18, 22, 22], ['b', 110, 114, 22]]);
 check('the selected one is told also without a comment and out of view', [placesOf(near, 'none', view)[0].annotation.id, placesOf(near, 'far', view)[3].annotation.id, hasComment({ comment: ' ' })], ['none', 'far', false]);
+const lanes = (...marks) => placesOf(marks.map(([id, x, y, height = 10]) => ({ page: 0, line: { x, y, width: 10, height }, annotation: { id, pageIndex: 0, comment: id } })), '',
+    { isVisible: () => true, toViewport: (page, rect) => rect }).map(({ annotation, lane }) => [annotation.id, lane]);
+check('a line leaves below its text', lanes(['a', 0, 50], ['b', 0, 90]), [['a', 60], ['b', 100]]);
+check('lines from one line of text do not lie on each other', lanes(['right', 60, 50], ['left', 0, 50.4], ['middle', 30, 49, 12]), [['left', 46], ['middle', 49], ['right', 60]]);
+check('nor do those of two lines of text that touch', lanes(['above', 0, 40], ['left', 0, 50], ['right', 30, 50]), [['above', 47], ['left', 50], ['right', 60]]);
+const light = (hex) => { const [r, g, b] = [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+check('each highlight color has a line that is clear on white', ['#FFCD45', '#86efac', '#93c5fd', '#f9a8d4', '#fdba74', '#c4b5fd', '#5eead4', '#fca5a5', '#d9f99d', '#cbd5e1']
+    .filter((color) => !inkOf(color).startsWith('#') || 1.05 / (light(inkOf(color)) + 0.05) < 4.5), []);
+check('another color is darkened', inkOf('#E44234'), 'color-mix(in srgb, #e44234 55%, #0f172a)');
 check('notes, markup, shapes and ink tell their comments, page text, links and fields do not', [1, 5, 9, 11, 12, 15, 2, 3, 16, 20].map(takesComment),
     [true, true, true, true, true, true, false, false, false, false]);
 

@@ -38,6 +38,9 @@ def tearDownModule():
         _BROWSER = None
 
 
+# A card starts this much above its text, so that its line rises to it.
+_LIFT = 28
+
 # Where each comment stands, and where its highlight stands, from the top of the window.
 _PLACES = """() => {
     const area = document.querySelector('.prks-pdf-viewport').getBoundingClientRect();
@@ -51,6 +54,25 @@ _PLACES = """() => {
         const text = (card.querySelector('.work-comment__text') || {}).textContent || '';
         const box = card.getBoundingClientRect();
         return { text, top: box.top, bottom: box.bottom, line: lines[text] };
+    });
+}"""
+
+# The points where the line of each comment ends on the pages and goes on beside them, and where it meets its card.
+_LINES = """() => {
+    const point = (path, at) => {
+        const { x, y } = path.getPointAtLength(at).matrixTransform(path.getScreenCTM());
+        return [x, y];
+    };
+    const pages = document.querySelector('.prks-pdf-viewport').getBoundingClientRect();
+    const cards = [...document.querySelectorAll('.work-comments__list > li')];
+    const onPages = [...document.querySelectorAll('.prks-pdf-comment-lines path')];
+    return [...document.querySelectorAll('.work-comments__lines path')].map((path, index) => {
+        const card = cards[index].getBoundingClientRect();
+        const end = point(path, path.getTotalLength());
+        return {
+            leaves: point(onPages[index], 1e6)[1], goesOn: point(path, 0)[1], starts: point(path, 0)[0] - pages.right,
+            meets: end[0] - card.left, inCard: end[1] > card.top && end[1] < card.bottom,
+        };
     });
 }"""
 
@@ -142,8 +164,15 @@ class CommentMarginTests(unittest.TestCase):
         self._write("Second thought")
 
         first, second = self._cards("First thought", "Second thought")
-        self.assertAlmostEqual(first["top"], first["line"], delta=1.5)
+        self.assertAlmostEqual(first["top"], first["line"] - _LIFT, delta=1.5)
         self.assertGreaterEqual(second["top"], first["bottom"], "comments of one line must not cover each other")
+        lines = page.evaluate(_LINES)
+        for line in lines:
+            self.assertAlmostEqual(line["leaves"], line["goesOn"], delta=1)
+            self.assertAlmostEqual(line["starts"], 0, delta=1)
+            self.assertAlmostEqual(line["meets"], 0, delta=1)
+            self.assertTrue(line["inCard"])
+        self.assertGreater(lines[1]["leaves"] - lines[0]["leaves"], 5, "lines of one text line must not lie on each other")
         card = page.locator(".work-comment").first
         self.assertEqual(card.locator(".work-comment__name").inner_text(), "Claim")
         page.wait_for_function("() => document.querySelector('.work-comment').innerText.includes('Hello')")
@@ -158,7 +187,7 @@ class CommentMarginTests(unittest.TestCase):
             "(y) => document.querySelector('.prks-pdf-page').getBoundingClientRect().top < y - 30", arg=before)
         page.evaluate("() => prksGetFocusedTabContext().getResource('pdf').viewer.zoomIn()")
         page.wait_for_function(
-            "() => { const [card] = (%s)(); return Math.abs(card.top - card.line) < 1.5; }" % _PLACES)
+            "() => { const [card] = (%s)(); return Math.abs(card.top - card.line + %d) < 1.5; }" % (_PLACES, _LIFT))
         self.collector.assert_clean()
 
     def test_a_comment_and_its_text_open_each_other_and_the_keyboard_edits(self):
@@ -175,7 +204,7 @@ class CommentMarginTests(unittest.TestCase):
         self._box().wait_for()
         first, box = page.evaluate(_PLACES)
         line = page.locator('[data-prks-role="pdf-annotation-anchor"]').bounding_box()
-        self.assertAlmostEqual(box["top"], line["y"], delta=2, msg="the comment in focus stands beside its text")
+        self.assertAlmostEqual(box["top"], line["y"] - _LIFT, delta=2, msg="the comment in focus stands beside its text")
         self.assertLessEqual(first["bottom"], box["top"])
         self._write("Second thought, longer")
         self._cards("First thought", "Second thought, longer")

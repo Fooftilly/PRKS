@@ -5,7 +5,7 @@ import { formatters, t } from '../../i18n'
 import type { PlainMessageKey } from '../../i18n'
 import { parseServerInstant } from '../../domain/server-time'
 import { readOnly } from '../library-role/role'
-import { layoutCards } from './comment-layout'
+import { layoutCards, routeLines } from './comment-layout'
 import { dockCommentBox, showCommentMargin, type CommentMargin, type MarginComment } from './comment-margin'
 import HighlightChip from './HighlightChip.vue'
 import { meaningById } from './highlight-meanings'
@@ -14,7 +14,9 @@ const props = defineProps<{ margin: CommentMargin }>()
 
 /** The line from the page meets a card at the middle of its first row. */
 const ROW_MIDDLE = 22
-const CARD_LEFT = 16
+const CARD_LEFT = 24
+/** A card starts above its text, so that the line rises to it. */
+const LIFT = 28
 
 const TYPES: Readonly<Record<number, PlainMessageKey>> = {
   9: 'work.annotations.type.highlight',
@@ -68,17 +70,19 @@ function place(): void {
   const places = props.margin.places.filter(({ annotation }) => heights.has(annotation.id))
   const tops = layoutCards(places.map(({ annotation: { id }, top, bottom }) => {
     const card = heights.get(id)!
-    const at = top + offset.y
+    // At the start of a file nothing can scroll a card back into view.
+    const at = top + offset.y - Math.min(LIFT, Math.max(0, top + offset.y - 4))
     // The open comment box stays whole in view for as long as its text is.
     const inView = id === props.margin.editing && bottom + offset.y > 0 && at < height
     return { id, height: card, top: inView ? Math.max(0, Math.min(at, height - card)) : at }
   }), focused)
-  places.forEach(({ annotation: { id }, bottom }, index) => {
+  const ways = routeLines(places.map(({ lane }, index) => ({ from: lane + offset.y, to: tops[index]! + ROW_MIDDLE })), offset.x, CARD_LEFT)
+  places.forEach(({ annotation: { id } }, index) => {
     const top = tops[index]!
     const card = cards.get(id)
     if (card) card.style.transform = `translateY(${top}px)`
     const line = lines.value?.querySelector(`[data-line="${CSS.escape(id)}"]`)
-    line?.setAttribute('d', `M${offset.x} ${bottom + offset.y}H-2L${CARD_LEFT} ${top + ROW_MIDDLE}`)
+    line?.setAttribute('d', ways[index]!)
   })
 }
 
@@ -172,7 +176,7 @@ function dockAt(id: string, element: Element | ComponentPublicInstance | null): 
         :key="comment.id"
         :data-line="comment.id"
         :data-selected="comment.id === margin.selectedId || undefined"
-        :style="{ color: comment.highlight.color }"
+        :style="{ '--comment-ink': comment.ink, '--comment-color': comment.highlight.color }"
       />
     </svg>
     <ul v-if="shown.length" class="work-comments__list" role="list" :aria-label="t('work.comments.list')">
@@ -187,13 +191,13 @@ function dockAt(id: string, element: Element | ComponentPublicInstance | null): 
           v-else
           type="button"
           class="work-comment"
-          :style="{ '--comment-color': comment.highlight.color }"
+          :style="{ '--comment-ink': comment.ink, '--comment-color': comment.highlight.color }"
           :aria-current="comment.id === margin.selectedId ? 'true' : undefined"
           @click="open(comment)"
         >
           <span v-if="marked.get(markedKey(comment))" class="prks-sr-only">{{ t('work.comments.marked', { text: marked.get(markedKey(comment)) ?? '' }) }}</span>
           <span class="work-comment__head">
-            <HighlightChip :color="comment.highlight.color" :icon="meaningById(comment.highlight.meaning)?.icon" />
+            <HighlightChip :color="comment.highlight.color" :ink="comment.ink" :icon="meaningById(comment.highlight.meaning)?.icon" />
             <span class="work-comment__name">{{ nameOf(comment) }}</span>
             <span class="work-comment__date">{{ dateOf(comment) }}</span>
           </span>
@@ -228,9 +232,11 @@ function dockAt(id: string, element: Element | ComponentPublicInstance | null): 
 }
 .work-comments__lines path {
   fill: none;
-  stroke: color-mix(in srgb, currentColor 55%, #0f172a);
+  stroke: var(--comment-ink);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
 }
-.work-comments__lines path[data-selected] { stroke-width: 2; }
+.work-comments__lines path[data-selected] { stroke-width: 2.5; }
 .work-comments__list {
   margin: 0;
   padding: 0;
@@ -240,7 +246,7 @@ function dockAt(id: string, element: Element | ComponentPublicInstance | null): 
   position: absolute;
   top: 0;
   right: var(--space-sm);
-  left: 16px;
+  left: 24px;
 }
 .work-comments__empty {
   margin: 0;
@@ -257,8 +263,15 @@ function dockAt(id: string, element: Element | ComponentPublicInstance | null): 
   text-align: left;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-left: 4px solid color-mix(in srgb, var(--comment-color) 55%, #0f172a);
+  border-left: 4px solid var(--comment-ink);
   cursor: pointer;
+}
+/* On the dark column the color itself is the clear one. */
+:root[data-theme="dark"] .work-comments__lines path { stroke: var(--comment-color); }
+:root[data-theme="dark"] .work-comment { border-left-color: var(--comment-color); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .work-comments__lines path { stroke: var(--comment-color); }
+  :root:not([data-theme="light"]) .work-comment { border-left-color: var(--comment-color); }
 }
 .work-comment:hover { background: linear-gradient(var(--hover-overlay), var(--hover-overlay)) var(--surface); }
 .work-comment[aria-current] { box-shadow: var(--shadow-md); }
