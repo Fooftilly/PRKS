@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildPeopleIndexProjection, buildPersonDetailProjection, personDetailFromRow, personWorkCredit, roleLabel } from './projection'
+import { buildPeopleIndexProjection, buildPersonDetailProjection, personDetailFromRow, personWorkCredit } from './projection'
 
 const ada = {
   id: 'P1',
@@ -34,7 +34,7 @@ const ada = {
 }
 
 describe('People projections', () => {
-  it('keeps the full collection and labels a role view', () => {
+  it('keeps the full collection in a role view', () => {
     const projection = buildPeopleIndexProjection({
       items: [ada, { id: 'P2', first_name: 'Grace', last_name: 'Hopper', assigned_roles: ['Reviewer'] }],
       roleFilter: 'Author',
@@ -43,7 +43,6 @@ describe('People projections', () => {
     expect(projection.availability).toBe('ready')
     expect(projection.people.map((person) => person.id)).toEqual(['P1', 'P2'])
     expect(projection.roleFilter).toBe('Author')
-    expect(roleLabel('Author')).toBe('Authors')
     expect(projection.generation).toBe(3)
   })
 

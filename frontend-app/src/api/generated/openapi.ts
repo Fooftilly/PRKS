@@ -1522,6 +1522,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/persons/{person_id}/note-mentions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                person_id: string;
+            };
+            cookie?: never;
+        };
+        /** The Research Notes that link to a Person */
+        get: operations["getPersonNoteMentions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/persons/{person_id}/profile-image": {
         parameters: {
             query?: never;
@@ -2676,6 +2695,25 @@ export interface paths {
         };
         /** A Work's small synchronized fields */
         get: operations["getWorkMetadataState"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/works/{work_id}/note-mentions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        /** The Research Notes that link to a Work */
+        get: operations["getWorkNoteMentions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5636,6 +5674,19 @@ export interface components {
         NoteImage: {
             /** Url */
             url: string;
+        };
+        /** @description The Research Notes that link to a Work or a Person. */
+        NoteMentions: {
+            /**
+             * Mentions
+             * @description The note changed last comes first. A Work's links to itself are left out.
+             */
+            mentions: components["schemas"]["Mention"][];
+            /**
+             * Pending
+             * @description True while a saved note waits for its index: the answer can still change.
+             */
+            pending: boolean;
         };
         NoticesDismissed: {
             /** Dismissed */
@@ -10032,6 +10083,7 @@ export type NewPasskeyOptions = components['schemas']['NewPasskeyOptions'];
 export type NewPasskeyOptionsRequest = components['schemas']['NewPasskeyOptionsRequest'];
 export type NewRecoveryCodesRequest = components['schemas']['NewRecoveryCodesRequest'];
 export type NoteImage = components['schemas']['NoteImage'];
+export type NoteMentions = components['schemas']['NoteMentions'];
 export type NoticesDismissed = components['schemas']['NoticesDismissed'];
 export type NotPortedEnvelope = components['schemas']['NotPortedEnvelope'];
 export type PageLabelRange = components['schemas']['PageLabelRange'];
@@ -15518,6 +15570,45 @@ export interface operations {
             503: components["responses"]["UnavailableOrMaintenance"];
         };
     };
+    getPersonNoteMentions: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Conditional read: when equal to the current ETag, responds 304 Not Modified (bodyless). */
+                "If-None-Match"?: string;
+            };
+            path: {
+                person_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The notes with each link. Empty when no note links to the Person, also when there is no such Person. */
+            200: {
+                headers: {
+                    /** @description Opaque representation token for conditional GETs. */
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteMentions"];
+                };
+            };
+            /** @description Not modified: If-None-Match matched the current ETag. Bodyless. */
+            304: {
+                headers: {
+                    /** @description Opaque representation token for conditional GETs. */
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
     getPersonProfileImage: {
         parameters: {
             query?: never;
@@ -19749,6 +19840,45 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    getWorkNoteMentions: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Conditional read: when equal to the current ETag, responds 304 Not Modified (bodyless). */
+                "If-None-Match"?: string;
+            };
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The notes with each link. Empty when no note links to the Work, also when there is no such Work. */
+            200: {
+                headers: {
+                    /** @description Opaque representation token for conditional GETs. */
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteMentions"];
+                };
+            };
+            /** @description Not modified: If-None-Match matched the current ETag. Bodyless. */
+            304: {
+                headers: {
+                    /** @description Opaque representation token for conditional GETs. */
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
             503: components["responses"]["Unavailable"];
         };
     };

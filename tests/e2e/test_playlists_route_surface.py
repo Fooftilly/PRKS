@@ -181,36 +181,52 @@ class PlaylistsRouteSurfaceTests(unittest.TestCase):
             timeout=15000,
         )
 
+    def test_playlists_need_no_details_panel(self):
+        from playwright.sync_api import expect
+
+        server, page = self.start()
+        panel = page.locator("#right-panel")
+        page.evaluate("() => { prksNavigate('#/playlists'); }")
+        expect(page.locator("#prks-playlists-header-new")).to_be_visible()
+        expect(panel).to_be_hidden()
+        hint = page.locator(".playlists-page__hint")
+        hint.focus()
+        page.keyboard.press("Enter")
+        expect(page.locator("#prks-hint-popover")).to_contain_text("A playlist keeps videos in order")
+        page.keyboard.press("Escape")
+        expect(page.locator("#prks-hint-popover")).to_be_hidden()
+
+        page.evaluate("id => { prksNavigate('#/playlists/' + id); }", server.ids["playlist_a"])
+        edit = page.locator("#prks-playlist-toggle-edit")
+        edit.click()
+        page.locator("#prks-playlist-edit-original-url").fill("https://example.test/course")
+        expect(panel).to_be_hidden()
+        page.locator("#prks-playlist-edit-save").click()
+        address = page.locator('[data-prks-role="playlist-original-url"] a')
+        expect(address).to_have_attribute("href", "https://example.test/course")
+        expect(panel).to_be_hidden()
+        page.reload()
+        expect(address).to_be_visible()
+        expect(panel).to_be_hidden()
+
     def test_done_saves_the_fields_of_a_playlist(self):
         from playwright.sync_api import expect
 
         server, page = self.start()
         page.evaluate("id => { prksNavigate('#/playlists/' + id); }", server.ids["playlist_a"])
-        page.locator("#prks-playlist-edit-btn").click()
+        page.locator("#prks-playlist-toggle-edit").click()
         page.locator("#prks-playlist-edit-title").fill("Lectures in order")
-        page.locator("#prks-playlist-edit-btn").click()
+        page.locator("#prks-playlist-toggle-edit").click()
         expect(page.locator(".prks-playlist-detail .prks-page-title")).to_have_text("Lectures in order")
         expect(page.locator("#prks-playlist-edit-title")).to_have_count(0)
         page.reload()
         expect(page.locator(".prks-playlist-detail .prks-page-title")).to_have_text("Lectures in order")
 
-    def test_untrusted_legacy_url_and_tag_colors_render_without_injected_css(self):
+    def test_untrusted_tag_colors_render_without_injected_css(self):
         """Exercise the real classic renderers in Chromium, without source evaluation."""
         _server, page = self.start()
         observed = page.evaluate(
             """() => {
-                const renderUrl = (url) => {
-                    const host = document.createElement('div');
-                    host.innerHTML = renderPlaylistSummarySidebarHtml({
-                        title: 'Provenance', original_url: url, items: [],
-                    }, false);
-                    const row = [...host.querySelectorAll('p.meta-row')]
-                        .find((node) => node.textContent.includes('Original playlist URL:'));
-                    return {
-                        text: row.textContent,
-                        hrefs: [...row.querySelectorAll('a')].map((a) => a.getAttribute('href')),
-                    };
-                };
                 const tag = { id: 'T1', name: 'Example', color: 'red;position:fixed;inset:0;z-index:9999' };
                 // The accent is a class's rule (prksCssVarClass: no inline style
                 // under the CSP), so it is read from the computed style.
@@ -229,9 +245,6 @@ class PlaylistsRouteSurfaceTests(unittest.TestCase):
                     return out;
                 };
                 return {
-                    javascript: renderUrl('javascript:alert(1)'),
-                    data: renderUrl('data:text/html,hello'),
-                    https: renderUrl('https://example.test/reference'),
                     folder: renderAccent(renderFolderTagsChipsHtml({ id: 'F1', tags: [tag] })),
                     work: renderAccent(renderWorkTagsChips({ id: 'W1', tags: [tag] })),
                     valid: renderAccent(renderWorkTagsChips({
@@ -240,10 +253,6 @@ class PlaylistsRouteSurfaceTests(unittest.TestCase):
                 };
             }"""
         )
-        for scheme in ("javascript", "data"):
-            self.assertEqual(observed[scheme]["hrefs"], [])
-            self.assertIn(scheme + ":", observed[scheme]["text"])
-        self.assertEqual(observed["https"]["hrefs"], ["https://example.test/reference"])
         for kind in ("folder", "work"):
             self.assertEqual(observed[kind]["accent"], "#6d6cf7")
             self.assertIsNone(observed[kind]["styleAttribute"])

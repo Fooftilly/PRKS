@@ -9021,6 +9021,86 @@
         ]
       }
     },
+    "/api/persons/{person_id}/note-mentions": {
+      "parameters": [
+        {
+          "name": "person_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getPersonNoteMentions",
+        "summary": "The Research Notes that link to a Person",
+        "tags": [
+          "persons"
+        ],
+        "parameters": [
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Conditional read: when equal to the current ETag, responds 304 Not Modified (bodyless)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The notes with each link. Empty when no note links to the Person, also when there is no such Person.",
+            "headers": {
+              "ETag": {
+                "description": "Opaque representation token for conditional GETs.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteMentions"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified: If-None-Match matched the current ETag. Bodyless.",
+            "headers": {
+              "ETag": {
+                "description": "Opaque representation token for conditional GETs.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": true
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
     "/api/persons/{person_id}/profile-image": {
       "parameters": [
         {
@@ -17281,6 +17361,86 @@
         ]
       }
     },
+    "/api/works/{work_id}/note-mentions": {
+      "parameters": [
+        {
+          "name": "work_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getWorkNoteMentions",
+        "summary": "The Research Notes that link to a Work",
+        "tags": [
+          "works"
+        ],
+        "parameters": [
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Conditional read: when equal to the current ETag, responds 304 Not Modified (bodyless)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The notes with each link. Empty when no note links to the Work, also when there is no such Work.",
+            "headers": {
+              "ETag": {
+                "description": "Opaque representation token for conditional GETs.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteMentions"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified: If-None-Match matched the current ETag. Bodyless.",
+            "headers": {
+              "ETag": {
+                "description": "Opaque representation token for conditional GETs.",
+                "schema": {
+                  "type": "string"
+                },
+                "required": true
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
     "/api/works/{work_id}/notes-state": {
       "parameters": [
         {
@@ -25130,6 +25290,30 @@
         },
         "required": [
           "url"
+        ],
+        "type": "object"
+      },
+      "NoteMentions": {
+        "additionalProperties": false,
+        "description": "The Research Notes that link to a Work or a Person.",
+        "properties": {
+          "pending": {
+            "description": "True while a saved note waits for its index: the answer can still change.",
+            "title": "Pending",
+            "type": "boolean"
+          },
+          "mentions": {
+            "description": "The note changed last comes first. A Work's links to itself are left out.",
+            "items": {
+              "$ref": "#/components/schemas/Mention"
+            },
+            "title": "Mentions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "pending",
+          "mentions"
         ],
         "type": "object"
       },

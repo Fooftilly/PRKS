@@ -329,6 +329,7 @@ watch(project, refreshIcons, { flush: 'post' })
               :compact-label="t('projects.detail.deleteProject')"
               id="prks-project-delete"
               variant="quiet-danger"
+              class="prks-page-action--destructive"
               :busy="deleting"
               :busy-label="t('common.status.deleting')"
               @click="onDelete"

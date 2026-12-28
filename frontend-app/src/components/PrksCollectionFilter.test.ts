@@ -21,23 +21,23 @@ const card = '.project-card--work-card'
 describe('local file filters', () => {
   it('matches terms across fields in Recent, and marks the selection on cards that come back', async () => {
     const view = mount(RecentRoute, { attachTo: document.body, props: { projection } })
-    const input = view.get(selector)
+    const input = view.get('.prks-list-header input')
     // The bulk selection controller marks the drawn cards outside Vue.
     vi.stubGlobal('prksWorkSelectionDecorate', () => view.find('[data-work-id="a"]').exists() && view.get('[data-work-id="a"]').element.classList.add('is-selected'))
     await input.setValue('  2024  MARSH ')
     expect(view.findAll(card).filter(item => item.isVisible()).map(item => item.text())).toEqual([
       expect.stringContaining('Marsh habitats'),
     ])
-    const status = view.get('.prks-collection-filter .prks-scope-line[role="status"]').element
+    const status = view.get('.prks-list-header .prks-scope-line[role="status"]').element
     expect(status.textContent).toBe('1 of 3 matching')
     await input.setValue('unknown')
     expect(view.text()).toContain('No files match your search.')
     expect(status.textContent).toBe('0 of 3 matching')
     await input.setValue('marsh')
-    expect(view.get('.prks-collection-filter [role="status"]').element).toBe(status)
+    expect(view.get('.prks-list-header [role="status"]').element).toBe(status)
     expect(status.textContent).toBe('2 of 3 matching')
     await input.trigger('keydown', { key: 'Escape' })
-    expect(status.textContent).toBe('')
+    expect(status.textContent).toBe('3')
     expect(view.findAll(card)).toHaveLength(3)
     expect(view.get('[data-work-id="a"]').classes()).toContain('is-selected')
     expect(document.activeElement).toBe(input.element)

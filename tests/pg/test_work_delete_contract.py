@@ -46,7 +46,8 @@ from tests.pg.test_work_interactions import InteractionTestCase, Scene
 Rows = dict[str, Counter[str]]
 # Rows that name a deleted Work on purpose: its tombstones, the operations it was sent, the jobs that ran for it.
 _KEEP = frozenset({"entity_revisions", "sync_operations", "jobs"})
-_INDEX = frozenset({"derived.work_note_state", "derived.concept_mentions", "derived.argument_mentions"})
+_INDEX = frozenset({"derived.work_note_state", "derived.concept_mentions", "derived.argument_mentions",
+                    "derived.note_links"})
 
 
 @dataclass(frozen=True)

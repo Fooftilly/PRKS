@@ -28,6 +28,7 @@ afterEach(() => {
   delete window.prksRefreshPendingWorkMetadata
   delete window.deletePlaylistFromDetail
   delete window.prksReloadPlaylistDetail
+  delete window.prksPlaylistGone
   delete window.renderPlaylistDetail
   delete window.updatePanelContent
   delete window.prksTabContextOwnsEntityRoute
@@ -120,6 +121,29 @@ describe('Playlist intents', () => {
         original_url: { value: 'https://example.test/old', revision: 2 },
       },
     })
+  })
+
+  it('queues nothing for a Playlist that was deleted elsewhere, and says so', async () => {
+    window.prksTabContextOwnsEntityRoute = () => true
+    window.updatePlaylist = vi.fn(async () => ({}))
+    window.prksPlaylistGone = vi.fn(async () => true)
+    window.prksReloadPlaylistDetail = vi.fn(async () => null)
+    const pane = owner()
+    pane.ui!.playlistEditing = true
+    const intents = browserPlaylistIntents(pane, 2)
+    intents.pinEditBase('PL-1', shown)
+    const saved = await intents.saveFields('PL-1', { ...shown, description: 'New' }, shown)
+    expect(saved).toMatchObject({ ok: false, kind: 'conflict', message: expect.stringContaining('was deleted in another tab') })
+    expect(window.updatePlaylist).not.toHaveBeenCalled()
+    expect(pane.ui?.playlistEditing).toBe(true)
+    intents.cancelEdit('PL-1')
+    expect(window.prksReloadPlaylistDetail).toHaveBeenCalledWith(pane, 'PL-1')
+
+    // A read that fails says nothing about the playlist.
+    window.prksPlaylistGone = vi.fn(async () => { throw new TypeError('network') })
+    pane.ui!.playlistEditing = true
+    intents.pinEditBase('PL-1', shown)
+    expect(await intents.saveFields('PL-1', { ...shown, description: 'New' }, shown)).toMatchObject({ ok: true })
   })
 
   it('reloads the Playlist when Cancel follows a changed-elsewhere refusal', async () => {

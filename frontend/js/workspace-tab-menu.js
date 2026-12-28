@@ -109,7 +109,7 @@
 
     function setActiveItem(index) {
         if (menuEl && typeof menuEl.querySelectorAll === 'function') {
-            const all = Array.prototype.slice.call(menuEl.querySelectorAll('[role="menuitem"]'));
+            const all = Array.prototype.slice.call(menuEl.querySelectorAll('[role^="menuitem"]'));
             menuItems = all.filter(function (btn) {
                 const enabled = !btn.disabled && btn.getAttribute('aria-disabled') !== 'true';
                 if (!enabled) {
@@ -205,6 +205,10 @@
             void root.prksWorkspaceCloseTabsToTheRight(action.tabId);
             return;
         }
+        if (action.kind === 'layout') {
+            root.prksSetWorkLayout(action.layout);
+            return;
+        }
         if (action.kind === 'split-picker' && typeof root.prksOpenCommandPalette === 'function') {
             root.prksOpenCommandPalette({ scope: 'all', navigationTarget: 'tile' });
         }
@@ -239,6 +243,24 @@
         host.appendChild(btn);
         if (!btn.disabled) menuItems.push(btn);
         return btn;
+    }
+
+    function addLayoutItems(menu) {
+        const current = typeof root.prksWorkLayout === 'function' ? root.prksWorkLayout() : null;
+        if (!current) return;
+        [
+            { layout: 'read', label: T('shell.layout.read'), icon: 'file-text' },
+            { layout: 'notes', label: T('shell.layout.notes'), icon: 'panel-right' },
+            { layout: 'all', label: T('shell.layout.all'), icon: 'columns-3' },
+        ].forEach(function (choice) {
+            const item = addItem(menu, {
+                label: choice.label,
+                icon: choice.icon,
+                action: { kind: 'layout', layout: choice.layout },
+            });
+            item.setAttribute('role', 'menuitemradio');
+            item.setAttribute('aria-checked', current === choice.layout ? 'true' : 'false');
+        });
     }
 
     /** Keyboard/non-drag alternative to tab-strip drag reordering (spec #43): same canonical
@@ -518,6 +540,7 @@
         }
         if (!root.prksWorkspaceSplitFits()) {
             // The strip of a narrow window has no room for these buttons.
+            addLayoutItems(menu);
             addItem(menu, { label: T('shell.tabs.overview'), icon: 'layout-dashboard', action: { kind: 'overview' } });
             addItem(menu, { label: T('shell.tabs.savedWorkspaces'), icon: 'layout-template', action: { kind: 'workspaces' } });
         }

@@ -15,7 +15,8 @@ import threading
 from typing import Any
 from unittest import mock
 
-from backend.domain.identity.library_scope import LibraryScope
+from backend.domain.identity.authorization import Capability
+from backend.domain.identity.library_scope import LibraryScope, library_command
 from backend.domain.search import rebuild, refresh
 from backend.domain.search import text as search_text
 from backend.domain.works import notes
@@ -238,14 +239,21 @@ class RebuildTests(RebuildTestCase):
 
     def test_another_librarys_rows_are_never_touched(self) -> None:
         self.library_with_everything()
-        self.bind(self.other_actor().context)
+        other = self.other_actor()
+        self.bind(other.context)
         theirs = self.pdf_work("Theirs", "their words", "t.pdf")
+        library_command(self.db, other.context, Capability.EDIT_LIBRARY,
+                        lambda scope: notes.set_note(scope, theirs, notes.RESEARCH, "[[Second paper]]"))
         self.run_jobs()
         self.bind(self.actor.context)
         self.sql("UPDATE derived.work_search SET text_norm = 'theirs, untouched' WHERE work_id = %s", (theirs,))
+        links = "SELECT ctid::text, target FROM derived.note_links WHERE work_id = %s"
+        before = self.sql(links, (theirs,))
+        self.assertEqual([row["target"] for row in before], ["second paper"])
         self.rebuild()
         self.assertEqual(self.scalar("SELECT text_norm FROM derived.work_search WHERE work_id = %s", theirs),
                          "theirs, untouched")
+        self.assertEqual(self.sql(links, (theirs,)), before)
 
 
 class ConcurrencyTests(RebuildTestCase):
