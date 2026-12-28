@@ -124,6 +124,15 @@ describe('the level of a list item or a quote', () => {
     expect(moved('> - ~~~\n>   - first\n>   - second\n>   ~~~', 1, 2)).toBeNull()
   })
 
+  it('leaves a paragraph right after an indented code sample where it is', () => {
+    expect(moved('- a\n- b\n\n      code\noutside', 1, 1)).toBe('- a\n  - b\n\n        code\noutside')
+  })
+
+  it('goes only into an item that is still open there', () => {
+    expect(moved('- \n  - a\n  # Heading\n  - b', 1, 3)).toBeNull()
+    expect(moved('  - a\n  - b\n  - c', -1, 1)).toBeNull()
+  })
+
   it('takes a line across the text for no item', () => {
     expect(moved('- a\n- - -', 1, 1)).toBeNull()
   })

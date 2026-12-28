@@ -57,6 +57,8 @@ export function codeLines(lineAt: (line: number) => string | undefined, last: nu
   const open: ('quote' | number)[] = []
   let fence = ''
   let paragraph = false
+  /** Whether the last line is an item without text, which an empty line ends. */
+  let bare = false
 
   /** How many of the open quotes and items the line stands in. */
   const enter = (rest: Rest): number => {
@@ -104,13 +106,21 @@ export function codeLines(lineAt: (line: number) => string | undefined, last: nu
     }
     fence = ''
     if (!rest.text) {
-      open.length = depth
+      open.length = bare && depth === open.length ? depth - 1 : depth
       paragraph = false
+      bare = false
+      continue
+    }
+    bare = false
+    // A mark alone starts no item in a paragraph. A `-` makes a heading of it.
+    if (paragraph && depth === open.length && !rest.text.replace(MARK, '').trim()) {
+      paragraph = !rest.text.startsWith('-')
       continue
     }
     if (paragraph && (rest.space > 3 || (depth < open.length && goesOn(rest.text)))) continue
     open.length = depth
     const text = start(rest)
+    bare = !text && !rest.text
     if (text && rest.space > 3) {
       code[at] = true
       paragraph = false
