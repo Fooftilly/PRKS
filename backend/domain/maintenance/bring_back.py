@@ -391,13 +391,14 @@ class _Rows:
     def execute(self, query: sql.Composable, params: Optional[Mapping[str, Any]] = None) -> psycopg.Cursor[Any]:
         # The schema's name is the only part that is not written here.
         text = cast(LiteralString, query.as_string())
-        return self._scope.execute_unscoped(text, {**(params or {}), "library_id": self._scope.library_id})
+        return self._scope.execute(text, params)
 
     def copy(self, rows: _Copy, added: Sequence[str]) -> None:
         live_schema, name = tables.split_name(rows.table)
         values = [sql.SQL(rows.changed[column]).format(s=self._schema) if column in rows.changed
                   else sql.SQL("t.{}").format(sql.Identifier(column)) for column in self._columns[rows.table]]
-        self.execute(sql.SQL("INSERT INTO {live} ({columns}) SELECT {values} FROM {s}.{staged} t {source} {conflict}")
+        self.execute(sql.SQL("INSERT INTO {live} ({columns}) SELECT {values} "
+                             "FROM (SELECT * FROM {s}.{staged} WHERE library_id = %(library_id)s) t {source} {conflict}")
                      .format(live=sql.Identifier(live_schema, name), staged=sql.Identifier(name), s=self._schema,
                              columns=sql.SQL(", ").join(sql.Identifier(c) for c in self._columns[rows.table]),
                              values=sql.SQL(", ").join(values), source=sql.SQL(rows.source).format(s=self._schema),
