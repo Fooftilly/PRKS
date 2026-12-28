@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { t, type PlainMessageKey } from '../../i18n'
 import { useDialogLifecycle } from '../../modal/dialogs'
 import SettingsSwitch from '../settings/SettingsSwitch.vue'
+import { useBracketSigns } from './key-signs'
 import { setSingleKeyShortcuts, singleKeyShortcuts } from './shortcuts'
 
 const SWITCH_ID = 'prks-setting-single-key-shortcuts'
@@ -11,6 +13,7 @@ const mac = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgen
 const MOD = mac ? '⌘' : 'Ctrl'
 const ALT = mac ? '⌥' : 'Alt'
 const SHIFT = t('shortcuts.key.shift')
+const LEVEL = mac ? [MOD, '⌃'] : [SHIFT, ALT]
 const enter = t('shortcuts.key.enter')
 const click = t('shortcuts.key.click')
 
@@ -20,9 +23,11 @@ interface Shortcut {
   action: PlainMessageKey
 }
 
-const groups: { name: PlainMessageKey; rows: Shortcut[] }[] = [
+const brackets = useBracketSigns()
+const groups = computed((): { name: PlainMessageKey; rows: Shortcut[]; hint?: string }[] => [
   {
     name: 'shortcuts.group.page',
+    hint: brackets.value.known ? undefined : t('shortcuts.keyPlace'),
     rows: [
       { keys: [[MOD, 'K']], action: 'shortcuts.action.palette' },
       { keys: [['/']], action: 'shortcuts.action.filter' },
@@ -32,8 +37,8 @@ const groups: { name: PlainMessageKey; rows: Shortcut[] }[] = [
       { keys: [[MOD, enter]], action: 'shortcuts.action.save' },
       { keys: [['P']], action: 'shortcuts.action.preview' },
       { keys: [[SHIFT, click], [SHIFT, t('shortcuts.key.arrows')]], action: 'shortcuts.action.selectRange' },
-      { keys: [[MOD, ALT, ']']], action: 'shortcuts.action.workspaceNext' },
-      { keys: [[MOD, ALT, '[']], action: 'shortcuts.action.workspacePrevious' },
+      { keys: [[MOD, ALT, brackets.value.right]], action: 'shortcuts.action.workspaceNext' },
+      { keys: [[MOD, ALT, brackets.value.left]], action: 'shortcuts.action.workspacePrevious' },
       { keys: [[SHIFT, 'F10']], action: 'shortcuts.action.tabMenu' },
       { keys: [[t('shortcuts.key.arrows')]], action: 'shortcuts.action.divider' },
       { keys: [[t('shortcuts.key.home')], [t('shortcuts.key.end')]], action: 'shortcuts.action.dividerLimit' },
@@ -76,13 +81,15 @@ const groups: { name: PlainMessageKey; rows: Shortcut[] }[] = [
     rows: [
       { keys: [[MOD, 'B']], action: 'shortcuts.action.bold' },
       { keys: [[MOD, 'I']], action: 'shortcuts.action.italic' },
-      { keys: [[MOD, 'H']], action: 'shortcuts.action.heading' },
-      { keys: [[SHIFT, MOD, 'H']], action: 'shortcuts.action.headingLarger' },
+      { keys: [[MOD, 'F']], action: 'shortcuts.action.findNotes' },
+      { keys: [mac ? [MOD, ALT, 'F'] : [MOD, 'H']], action: 'shortcuts.action.replaceNotes' },
+      { keys: [[...LEVEL, '↓']], action: 'shortcuts.action.heading' },
+      { keys: [[...LEVEL, '↑']], action: 'shortcuts.action.headingLarger' },
       { keys: [[MOD, 'L']], action: 'shortcuts.action.bulletList' },
       { keys: [[MOD, ALT, 'L']], action: 'shortcuts.action.numberedList' },
       { keys: [[SHIFT, MOD, 'L']], action: 'shortcuts.action.checkList' },
-      { keys: [[MOD, ']']], action: 'shortcuts.action.indent' },
-      { keys: [[MOD, '[']], action: 'shortcuts.action.outdent' },
+      { keys: [[...LEVEL, '→']], action: 'shortcuts.action.indent' },
+      { keys: [[...LEVEL, '←']], action: 'shortcuts.action.outdent' },
       { keys: [[MOD, "'"]], action: 'shortcuts.action.quote' },
       { keys: [[MOD, ALT, 'C']], action: 'shortcuts.action.code' },
       { keys: [[MOD, ALT, 'I']], action: 'shortcuts.action.image' },
@@ -92,7 +99,7 @@ const groups: { name: PlainMessageKey; rows: Shortcut[] }[] = [
       { keys: [['F11']], action: 'shortcuts.action.fullscreen' },
     ],
   },
-]
+])
 </script>
 
 <template>
@@ -117,6 +124,7 @@ const groups: { name: PlainMessageKey; rows: Shortcut[] }[] = [
         </dd>
       </div>
     </dl>
+    <p v-if="group.hint" class="meta-row">{{ group.hint }}</p>
   </section>
 </template>
 

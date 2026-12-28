@@ -39,6 +39,7 @@ _DERIVED = {
     "work_note_state": "work_id, content_hash",
     "concept_mentions": "work_id, concept_id, start_offset, end_offset",
     "argument_mentions": "work_id, argument_id, start_offset, end_offset",
+    "note_links": "work_id, target_kind, target, start_offset, end_offset",
 }
 
 

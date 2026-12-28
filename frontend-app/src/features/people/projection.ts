@@ -1,5 +1,5 @@
 import { workCardCreditText } from '../../components/work-card'
-import { formatters, t, type LiveText, type PlainMessageKey } from '../../i18n'
+import { formatters, t, type LiveText } from '../../i18n'
 import type {
   PeopleIndexAvailability,
   PersonDetail,
@@ -28,16 +28,6 @@ export interface PersonDetailProjection {
   readonly worksEditing: boolean
   readonly offlineCached: boolean
   readonly generation: number
-}
-
-const ROLE_LABELS: Record<string, PlainMessageKey> = {
-  Author: 'people.index.rolePlural.author',
-  Editor: 'people.index.rolePlural.editor',
-  Reviewer: 'people.index.rolePlural.reviewer',
-  Translator: 'people.index.rolePlural.translator',
-  Introduction: 'people.index.rolePlural.introduction',
-  Foreword: 'people.index.rolePlural.foreword',
-  Afterword: 'people.index.rolePlural.afterword',
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -90,12 +80,6 @@ function httpUrl(value: string): string {
   const trimmed = value.trim()
   if (/^https?:\/\//i.test(trimmed)) return trimmed
   return ''
-}
-
-export function roleLabel(role: string): string {
-  if (!role) return ''
-  const key = Object.hasOwn(ROLE_LABELS, role) ? ROLE_LABELS[role] : undefined
-  return key ? t(key) : role
 }
 
 export function personIndexItemFromRow(row: unknown): PersonIndexItem | null {

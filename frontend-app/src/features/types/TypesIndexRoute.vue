@@ -2,9 +2,9 @@
 import { computed } from 'vue'
 import PrksDocType from '../../components/PrksDocType.vue'
 import PrksEmptyLibrary from '../../components/PrksEmptyLibrary.vue'
-import PrksIcon from '../../components/PrksIcon.vue'
+import PrksListHeader from '../../components/PrksListHeader.vue'
+import { FILE_TYPES_LINK } from '../../app-shell/catalog'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
-import { t } from '../../i18n'
 import { typeFileCountLabel, typeDetailHref, type TypesIndexProjection } from './projection'
 
 const props = defineProps<{
@@ -18,12 +18,9 @@ const chevron = computed(() => window.prksIcon?.('chevronRight', { size: 'sm' })
 
 <template>
   <div class="types-page" data-prks-types-index>
-    <div class="prks-page-header page-header">
-      <div class="page-header__title-row">
-        <h1 class="prks-page-title"><PrksIcon name="library" size="nav" />{{ t('types.title') }}</h1>
-        <PrksScopeLine v-if="rows.length" :text="typeFileCountLabel(totalFiles)" />
-      </div>
-    </div>
+    <PrksListHeader :link="FILE_TYPES_LINK">
+      <template v-if="rows.length" #count><PrksScopeLine :text="typeFileCountLabel(totalFiles)" /></template>
+    </PrksListHeader>
     <div class="types-page__list">
       <PrksEmptyLibrary v-if="!rows.length" />
       <a

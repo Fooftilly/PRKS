@@ -227,6 +227,9 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
     "frontend-app/src/features/print/page-print.ts": (
         ('if (html) notes.innerHTML = html', SANITIZED),
     ),
+    "frontend-app/src/note-markdown/render.ts": (
+        ("const { body } = new DOMParser().parseFromString(clean, 'text/html')", SANITIZED),
+    ),
     "frontend-app/src/features/projects/ProjectDetailRoute.vue": (
         ('v-html="headerIcon"', ICON),
     ),
@@ -241,7 +244,6 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
         ('v-html="legendIcon(\'telescope\')"', ICON),
     ),
     "frontend-app/src/features/saved-views/SavedViewsIndexRoute.vue": (
-        ('v-html="headerIcon"', ICON),
         ('v-html="openIcon"', ICON),
     ),
     "frontend-app/src/features/types/TypesIndexRoute.vue": (
@@ -250,15 +252,23 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
     "frontend-app/src/features/work/WorkMetadataEditor.vue": (
         ('v-html="statusIcon(label)"', ICON),
     ),
+    # The preview is already sanitized. Find only counts its headings.
+    "frontend-app/src/features/work/WorkNotesFind.vue": (
+        (
+            """const count = props.editor.options?.previewRender?.(above).split('<ol class="note-footnotes"')[0]"""
+            ".match(/<h[1-6][\\s>]/g)?.length ?? 0",
+            SANITIZED,
+        ),
+    ),
+    "frontend-app/src/features/work/note-find.ts": (
+        ("options?: { previewRender?(text: string): string }", SANITIZED),
+    ),
     "frontend-app/src/modal/ModalHost.vue": (
         ('v-html="messageHtml"', CONSTANT),
     ),
     "frontend-app/src/palette/CommandPalette.vue": (
         ('v-html="iconHtml(\'search\')"', ICON),
         ('v-html="iconHtml(row.icon)"', ICON),
-    ),
-    "frontend-app/src/research-index/useResearchIndexList.ts": (
-        ('host.innerHTML =', ICON),
     ),
     "frontend-app/src/workspace-dnd/adapter.ts": (
         ("icon.innerHTML = win.prksIcon(iconFor(snap, tabId), { size: 'sm' })", ICON),
@@ -269,7 +279,7 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
     "frontend-app/src/components/PrksIcon.vue": (
         ('node.innerHTML = html', ICON),
     ),
-    "frontend-app/src/components/PrksWorkBrowseHeader.vue": (
+    "frontend-app/src/components/PrksWorkBrowseControls.vue": (
         ("host.innerHTML = window.prksWorkBrowseModeToggleHtml?.(props.modeId) ?? ''", ICON),
     ),
     "frontend-app/src/features/folder-detail/FolderDetailNav.vue": (
@@ -277,8 +287,6 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
     ),
     "frontend-app/src/features/folder-library/FolderLibraryRoute.vue": (
         ('host.innerHTML =', ICON),
-        ('if (filesSearchIcon.value) filesSearchIcon.value.innerHTML = html', ICON),
-        ('if (folderSearchIcon.value) folderSearchIcon.value.innerHTML = html', ICON),
     ),
     "frontend-app/src/features/people/PersonDetailRoute.vue": (
         ("host.innerHTML = window.prksWorkBrowseModeToggleHtml?.('prks-person-mode-' + modeId) ?? ''", ICON),

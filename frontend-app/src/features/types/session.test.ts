@@ -71,7 +71,7 @@ describe('File types route bridge', () => {
       generation: 1,
       shell: false,
     })
-    expect(mainHost.querySelector('.prks-page-title')?.textContent).toBe('File types')
+    expect(mainHost.querySelector('.prks-page-title')?.textContent).toBe('File Types')
     expect(mainHost.querySelector('.prks-scope-line')?.textContent).toBe('3 files')
     expect(mainHost.querySelector('a[href="#/types/book"]')?.textContent).toContain('2 files')
     expect(mainHost.querySelector('.prks-doc-type')?.textContent).toBe('book')
@@ -195,7 +195,7 @@ describe('File types route bridge', () => {
     })
     expect(el.querySelector('.prks-page-title')?.textContent).toBe('Files')
     const directory = el.querySelector('.page-header a[href="#/types"]')
-    expect(directory?.textContent).toBe('File types')
+    expect(directory?.textContent).toBe('File Types')
     expect(directory?.getAttribute('data-prks-middleclick-nav')).toBe('1')
     expect(el.querySelector('.prks-scope-line')?.textContent).toBe('1 file')
     expect(el.querySelector('.page-header .prks-doc-type')?.textContent).toBe('book')

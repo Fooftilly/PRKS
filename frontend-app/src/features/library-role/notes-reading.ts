@@ -61,7 +61,10 @@ export function applyNotesRole(ctx: unknown): void {
   const reading = window.prksLibraryReadOnly?.() === true
   if (!reading && !readingSessions.has(notes)) return
   editor.codemirror.setOption('readOnly', reading)
-  if (editor.isPreviewActive() !== reading) editor.togglePreview()
+  // Twice draws an open preview again, now without boxes to tick.
+  const again = reading && editor.isPreviewActive()
+  if (again || editor.isPreviewActive() !== reading) editor.togglePreview()
+  if (again) editor.togglePreview()
   if (reading) readingSessions.add(notes)
   else readingSessions.delete(notes)
   showUnsaved(pane, reading && unsavedNotes(notes) ? editor : null)

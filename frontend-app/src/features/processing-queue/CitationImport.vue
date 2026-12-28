@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { joinFacts } from '../../i18n/bidi'
 import { t, type LiveText } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
 import { computed, ref, useId, watch } from 'vue'
@@ -249,8 +250,7 @@ function failureText(failure: ImportPreview['errors'][number]): string {
 
 function byline(entry: ImportEntry): string {
   const fields = entry.fields
-  return [fields.author_text, fields.year || fields.published_date, fields.journal || fields.publisher]
-    .filter((part) => part && part.trim()).join(' · ')
+  return joinFacts([fields.author_text, fields.year || fields.published_date, fields.journal || fields.publisher])
 }
 </script>
 
@@ -352,7 +352,7 @@ function byline(entry: ImportEntry): string {
             >
             <span>
               <span class="prks-citation-import__name">{{ entry.fields.title }}</span>
-              <span class="meta-row">{{ [entry.key, entry.entry_type, byline(entry)].filter(Boolean).join(' · ') }}</span>
+              <span class="meta-row">{{ joinFacts([entry.key, entry.entry_type, byline(entry)]) }}</span>
             </span>
           </label>
           <I18nText v-if="entry.duplicate" class="meta-row" data-citation-import-duplicate keypath="processing.citation.duplicate">

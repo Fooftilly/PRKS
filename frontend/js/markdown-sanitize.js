@@ -23,7 +23,7 @@
     var PRKS_PREVIEW_SANITIZE_CONFIG = Object.freeze({
         ALLOWED_TAGS: Object.freeze([
             'p', 'br', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'span',
-            'blockquote', 'pre', 'code', 'em', 'strong', 'del', 'ul', 'ol', 'li', 'a', 'img',
+            'blockquote', 'pre', 'code', 'em', 'strong', 'del', 'mark', 'ul', 'ol', 'li', 'a', 'img',
             'table', 'thead', 'tbody', 'tr', 'th', 'td',
         ]),
         ALLOWED_ATTR: Object.freeze([

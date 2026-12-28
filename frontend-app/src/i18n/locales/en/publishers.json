@@ -1,9 +1,9 @@
 {
-  "title": "Publishers",
+  "new": "New publisher",
   "newName": "New publisher name",
   "add": "Add",
   "loading": "Loading publishers…",
-  "empty": "No publisher groups yet. Add a name above to group alternate spellings.",
+  "empty": "No publisher groups yet. Use New publisher to group alternate spellings.",
   "viewFiles": "View files for publisher {{name}}",
   "editTitle": "Edit publisher",
   "name": "Publisher name",
