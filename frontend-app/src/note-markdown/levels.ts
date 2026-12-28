@@ -3,6 +3,7 @@ import { selectedLines, type NoteSelection } from './tasks'
 const QUOTE = /^ {0,3}>[ \t]?/
 /** A line that starts a block of its own, and so cannot go on with the paragraph above it. */
 const STARTS_BLOCK = /^(?:#{1,6}(?:[ \t]|$)|>|`{3}|~{3}|[-*_](?:[ \t]*[-*_]){2,}[ \t]*$|<[a-z!/?])/i
+const FENCE = /^(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*(`{3,}|~{3,})/
 const ITEM = /^([ \t]*)((?:[-*+]|\d{1,9}[.)])[ \t]+)/
 
 interface Line {
@@ -130,11 +131,17 @@ function itemMove(editor: NoteSelection, from: number, line: Line, step: 1 | -1)
 function moveItem(editor: NoteSelection, from: number, last: number, line: Line, by: number): void {
   const within = depth(line.quote)
   let move = by
+  let fence = ''
   for (let at = from; at <= last; at += 1) {
     const { quote, indent, lead, empty, mark, marked } = read(editor, at, within)
     if (empty) continue
     const start = { line: at, ch: quote.length }
-    editor.replaceRange(' '.repeat(Math.max(0, indent + move)) + mark, start, { line: at, ch: quote.length + lead + marked })
+    const fenceMark = FENCE.exec(editor.getLine(at)!.slice(quote.length + lead))?.[1]
+    // Inside a code sample, what looks like the mark of an item is text.
+    const own = fence ? { mark: '', marked: 0 } : { mark, marked }
+    if (!fence) fence = fenceMark ?? ''
+    else if (fenceMark?.startsWith(fence)) fence = ''
+    editor.replaceRange(' '.repeat(Math.max(0, indent + move)) + own.mark, start, { line: at, ch: quote.length + lead + own.marked })
     if (at === from) {
       number(editor, at, within)
       // A number with one digit more or less moves the text of the item by another distance.
