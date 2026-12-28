@@ -149,7 +149,7 @@ function inline(node: Node): string {
   if (node.nodeType !== Node.ELEMENT_NODE) return ''
   const el = node as Element
   if (el.matches('br')) return '\n'
-  if (el.matches('code')) return codeSpan(el.textContent ?? '')
+  if (el.matches('code')) return codeSpan(el)
   let text = [...el.childNodes].map(inline).join('')
   // Markdown allows no space inside the signs.
   const around = (before: string, after: string) => {
@@ -173,8 +173,13 @@ function fence(text: string, least: number): string {
   return '`'.repeat(longest < least ? least : longest + 1)
 }
 
-function codeSpan(source: string): string {
-  const text = source.replace(/\s+/g, ' ').trim()
+/** Stands for a space of code that must stay, until the text around it is made even. */
+const KEPT = '\uFDD0'
+
+function codeSpan(code: Element): string {
+  const source = code.textContent ?? ''
+  const exact = code.closest('[style*="white-space: pre"], [style*="white-space:pre"], [style*="white-space: break-spaces"]')
+  const text = exact ? source.trim().replace(/\s/g, KEPT) : source.replace(/\s+/g, ' ').trim()
   if (!text) return ''
   const marks = fence(text, 1)
   const gap = /^`|`$/.test(text) ? ' ' : ''
@@ -318,5 +323,5 @@ export function clipboardMarkdown(html: string): string | null {
   tables(body)
   if ([...body.querySelectorAll('table')].some((table) => !fits(table))) return null
   if (!body.querySelector(MEANING)) return null
-  return blocks(body).join('\n\n') || null
+  return blocks(body).join('\n\n').replaceAll(KEPT, ' ') || null
 }
