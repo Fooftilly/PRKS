@@ -5,13 +5,22 @@ const ITEM = /^([ \t]*)((?:[-*+]|\d{1,9}[.)])[ \t]+)/
 
 interface Line {
   quote: string
+  /** In columns, as Markdown counts: a tab goes to the next multiple of four. */
   indent: number
+  /** The same in letters. */
+  lead: number
   /** Where the text of a list item starts, which is where an item below it starts. */
   inner: number | null
   /** The number of an item in a numbered list. */
   number: number | null
   digits: number
   empty: boolean
+}
+
+function columns(space: string, from = 0): number {
+  let at = from
+  for (const letter of space) at += letter === '\t' ? 4 - at % 4 : 1
+  return at - from
 }
 
 /** Reads a line inside at most `within` quotes. A quote deeper than that is text, for example the text of an item. */
@@ -25,9 +34,18 @@ function read(editor: NoteSelection, at: number, within = Infinity): Line {
   }
   const rest = text.slice(quote.length)
   const item = ITEM.exec(rest)
-  const indent = /^[ \t]*/.exec(rest)![0].length
+  const lead = /^[ \t]*/.exec(rest)![0]
+  const indent = columns(lead, quote.length)
   const digits = item ? /^\d+/.exec(item[2]!)?.[0] : undefined
-  return { quote, indent, inner: item ? item[0].length : null, number: digits ? Number(digits) : null, digits: digits?.length ?? 0, empty: !rest.trim() }
+  return {
+    quote,
+    indent,
+    lead: lead.length,
+    inner: item ? columns(item[0], quote.length) : null,
+    number: digits ? Number(digits) : null,
+    digits: digits?.length ?? 0,
+    empty: !rest.trim(),
+  }
 }
 
 const depth = (quote: string) => quote.replace(/[^>]/g, '').length
@@ -61,7 +79,7 @@ function number(editor: NoteSelection, at: number, within: number): number {
     if (above.number != null) next = above.number + 1
     break
   }
-  const start = line.quote.length + line.indent
+  const start = line.quote.length + line.lead
   editor.replaceRange(String(next), { line: at, ch: start }, { line: at, ch: start + line.digits })
   return String(next).length - line.digits
 }
@@ -92,11 +110,10 @@ function moveItem(editor: NoteSelection, from: number, last: number, line: Line,
   // A number with one digit more or less moves everything under it too.
   let move = by
   for (let at = from; at <= last; at += 1) {
-    const { quote, indent, empty } = read(editor, at, within)
+    const { quote, indent, lead, empty } = read(editor, at, within)
     if (empty) continue
     const start = { line: at, ch: quote.length }
-    if (move > 0) editor.replaceRange(' '.repeat(move), start, start)
-    else editor.replaceRange('', start, { line: at, ch: quote.length + Math.min(-move, indent) })
+    editor.replaceRange(' '.repeat(Math.max(0, indent + move)), start, { line: at, ch: quote.length + lead })
     if (at === from) move += number(editor, at, within)
   }
 }

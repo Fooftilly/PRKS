@@ -59,6 +59,12 @@ describe('the level of a list item or a quote', () => {
     expect(moved('- a\n  - b\n- c\n  - d', 1, 1, 2)).toBe('- a\n  - b\n  - c\n    - d')
   })
 
+  it('counts a tab as the columns that it fills', () => {
+    expect(moved('- a\n\t- b\n        - c', -1, 1)).toBe('- a\n- b\n    - c')
+    expect(moved('- a\n- b\n\t- c', 1, 1)).toBe('- a\n  - b\n      - c')
+    expect(moved('1.\ta\n2. b', 1, 1)).toBe('1.\ta\n    1. b')
+  })
+
   it('numbers the items it moves', () => {
     expect(moved('1. a\n   1. b\n2. c\n3. d', 1, 2, 3)).toBe('1. a\n   1. b\n   2. c\n   3. d')
     expect(moved('4. a\n   1. b\n   2. c', -1, 2)).toBe('4. a\n   1. b\n5. c')
