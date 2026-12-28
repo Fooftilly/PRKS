@@ -78,6 +78,7 @@
     --text-tertiary: #586880;
     --text-inverse: #f8fafc;
     --text-danger: #b91c1c;
+    --note-mark: #fde68a;
     --text-success: #14532d;
     --text-warning: #713f12;
     --accent: #6d6cf7;
@@ -201,6 +202,7 @@
         --text-tertiary: #98a9bf;
         --text-inverse: #f8fafc;
         --text-danger: #fca5a5;
+        --note-mark: #6b5310;
         --text-success: #86efac;
         --text-warning: #fde68a;
         --border: #2b3748;
@@ -239,6 +241,7 @@
     --text-tertiary: #98a9bf;
     --text-inverse: #f8fafc;
     --text-danger: #fca5a5;
+    --note-mark: #6b5310;
     --text-success: #86efac;
     --text-warning: #fde68a;
     --border: #2b3748;
@@ -443,7 +446,8 @@ body {
     #prks-playlist-edit-save, #prks-arg-form button[type="submit"], .prks-project-form button[type="submit"],
     .prks-work-passages__edit button[type="submit"],
     .editor-toolbar > button:is(.bold, .italic, .heading, .quote, .unordered-list, .ordered-list, .link, .image,
-        .preview, .side-by-side, .prks-insert-concept, .prks-insert-argument, .prks-notes-more)
+        .preview, .side-by-side, .prks-insert-concept, .prks-insert-argument, .prks-notes-more,
+        .prks-task-list, .prks-outdent, .prks-indent)
 ) {
     display: none !important;
 }
@@ -5463,6 +5467,7 @@ i.prks-icon[data-lucide="x"]::before {
 
 .prks-command-palette__option-label {
     overflow: hidden;
+    text-align: left;
     text-overflow: ellipsis;
     white-space: nowrap;
     font-size: var(--text-sm);
@@ -12201,6 +12206,33 @@ textarea[data-prks-autosize="1"] {
     overflow-wrap: anywhere;
 }
 
+/* What the user writes begins on the side of its own letters. */
+input,
+textarea,
+.card-title,
+.prks-page-title,
+.page-header--work-title,
+.prks-research-row__title,
+.prks-research-row__meta-item,
+.prks-nav-back-row__title,
+.prks-pdf-toolbar__title,
+.prks-summary-link,
+.prks-command-palette__option-label,
+.palette-target > span,
+.prks-people-list__title,
+.prks-folder-tree__title,
+.prks-workspace-tab__title,
+.prks-tile-header__title,
+.prks-command-palette__title,
+.group-detail__title,
+.playlists-page__name,
+.publishers-page__name,
+.tags-page__name,
+.saved-views-page__name,
+.prks-project-link__title {
+    unicode-bidi: plaintext;
+}
+
 .doc-meta-card--editing {
     padding: 16px;
     border-color: var(--accent);
@@ -16960,7 +16992,7 @@ body > .CodeMirror-hints .CodeMirror-hint-active {
 }
 
 :is(.research-md, .work-notes-editor-wrap .editor-preview) :is(ul, ol) {
-    padding-left: var(--space-2xl);
+    padding-inline-start: var(--space-2xl);
 }
 
 :is(.research-md, .work-notes-editor-wrap .editor-preview) :is(li + li, li > :is(ul, ol), li > p + p) {
@@ -16968,8 +17000,8 @@ body > .CodeMirror-hints .CodeMirror-hint-active {
 }
 
 :is(.research-md, .work-notes-editor-wrap .editor-preview) blockquote {
-    padding-left: var(--space-md);
-    border-left: 3px solid var(--border-strong);
+    padding-inline-start: var(--space-md);
+    border-inline-start: 3px solid var(--border-strong);
     color: var(--text-secondary);
 }
 
@@ -16977,9 +17009,96 @@ body > .CodeMirror-hints .CodeMirror-hint-active {
     margin-top: var(--space-sm);
 }
 
+/* `dir` on the paragraph would leave the list or quote around it without letters to take its side from. */
+:is(.research-md, .work-notes-editor-wrap .editor-preview) [dir="auto"] p {
+    unicode-bidi: plaintext;
+}
+
 :is(.research-md, .work-notes-editor-wrap .editor-preview) :is(code, pre) {
     background: var(--surface-muted);
     font-size: 0.92em;
+}
+
+:is(.research-md, .work-notes-editor-wrap .editor-preview) ul.note-tasks {
+    padding-inline-start: 0;
+    list-style: none;
+}
+
+:is(.research-md, .work-notes-editor-wrap .editor-preview) .note-task {
+    position: relative;
+    padding-inline-start: 1.75em;
+}
+
+:is(.research-md, .work-notes-editor-wrap .editor-preview) ul.note-tasks > li:not(.note-task) {
+    margin-inline-start: 1.75em;
+    list-style: disc;
+}
+
+:is(.research-md, .work-notes-editor-wrap .editor-preview) .note-task__box {
+    position: absolute;
+    inset-inline-start: 0;
+    inset-block-start: 0.35em;
+    width: 1.05em;
+    height: 1.05em;
+    margin: 0;
+    accent-color: var(--accent);
+}
+
+:is(.research-md, .work-notes-editor-wrap .editor-preview) .note-task__box:not(:disabled) {
+    cursor: pointer;
+}
+
+@media (any-pointer: coarse) {
+    :is(.research-md, .work-notes-editor-wrap .editor-preview) .note-task {
+        min-height: 2em;
+        padding-inline-start: 2.25em;
+    }
+
+    :is(.research-md, .work-notes-editor-wrap .editor-preview) .note-task__box:not(:disabled) {
+        inset-block-start: 0;
+        width: 1.6em;
+        height: 1.6em;
+    }
+}
+
+:is(.research-md, .work-notes-editor-wrap .editor-preview) .note-task__text--done {
+    color: var(--text-secondary);
+    text-decoration: line-through;
+}
+
+:is(.research-md, .work-notes-editor-wrap .editor-preview) mark {
+    padding-inline: 0.1em;
+    background: var(--note-mark);
+    color: inherit;
+}
+
+:is(.research-md, .work-notes-editor-wrap .editor-preview) .note-footnotes {
+    padding-block-start: var(--space-sm);
+    border-block-start: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.875em;
+}
+
+:is(.research-md, .work-notes-editor-wrap .editor-preview) :is(.note-footnote-ref, .note-footnote-back) {
+    min-height: 1.5em;
+    padding: 0 0.2em;
+    border: 0;
+    background: none;
+    color: var(--accent-text);
+    font: inherit;
+    line-height: 1;
+    cursor: pointer;
+}
+
+:is(.research-md, .work-notes-editor-wrap .editor-preview) .note-math--block {
+    display: block;
+    max-width: 100%;
+    overflow: auto hidden;
+}
+
+:is(.research-md, .work-notes-editor-wrap .editor-preview) .note-math--error {
+    color: var(--text-danger);
+    font-family: var(--font-family-mono);
 }
 
 :is(.research-md, .work-notes-editor-wrap .editor-preview) code {

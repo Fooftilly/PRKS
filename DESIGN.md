@@ -848,16 +848,27 @@ A new control that is not a `button`, a form field, a `nav` or a `toolbar` MUST 
 
 ### Find in Research Notes
 
-Tab and Shift+Tab leave the editor and never change the note. Ctrl/Cmd+] and Ctrl/Cmd+[ indent a line or a list item. The Notes help and the list of keyboard shortcuts name these keys.
+Tab and Shift+Tab leave the editor and never change the note. **One level deeper** and **One level back** move the selected list items, with the items under them, or the selected quotes. They are two tools in the toolbar, disabled where they can do nothing, and the keys Alt+Shift+→ and Alt+Shift+← (⌃⌘→ and ⌃⌘← on a Mac). Alt+Shift+Down and Up (⌃⌘ on a Mac) change the level of a heading, because Ctrl+H replaces. The Notes help, the tooltips and the list of keyboard shortcuts name these keys. A shortcut MUST NOT name a sign that a common keyboard layout does not have; where the place of a key counts, show the sign that the browser reports for it.
 
 Headings in the source stay close to the text: 20px for level 1, 17px for level 2, bold text for the rest. The Notes preview and the text of a Concept, Position or Argument share one style for rendered Markdown.
+
+**Tasks, footnotes, formulas and marked words.** Rendered notes show `- [ ]` as a box, `[^1]` as a footnote, `$…$` and `$$…$$` as formulas and `==…==` as marked words. PRKS makes boxes, footnote buttons and formulas itself after the sanitizer; a note cannot bring its own form fields or ids.
+
+- A box in the preview changes one line of the note, with undo, and the note saves as usual. The focus stays on the box. A Reader and paper see the same boxes, locked. A box is at least 24px on a touch screen. The text of a finished task is struck through and uses `--text-secondary`, so it stays readable.
+- A footnote number and its way back are buttons. Each finds its pair in its own note, so the same note can be open in two panes.
+- Marked words use `--note-mark`. Selection, search results and PDF highlights MUST NOT use it.
+- Each paragraph, heading, list, quote and table cell follows the direction of its own letters, so Arabic or Hebrew begins at the right and English in the same note at the left. The editor has one direction for the whole note: the direction of most of its letters. Titles, names and text fields also follow their own letters; the layout of the app does not change. A line that joins facts, such as author and year, MUST use `joinFacts`, so that a number does not change its place.
+- A formula that cannot be read shows its own text and a short message in `--text-danger`. A wide formula scrolls inside its own box. The formula program loads with the first formula.
 
 The magnifying glass in the expanded Notes header opens Find in the current pane and temporarily leaves Markdown preview. It uses the live draft, including unsaved text. Keep the editor mounted throughout.
 
 - With an empty query, show the outline in place of the draft on all screen sizes. A desktop side pane can be as narrow as a phone. List the editor’s nonempty hash headings in document order. Indent nested headings, mark the section containing the caret and show line numbers to distinguish repeated titles. Skip code samples. When a finger or pen opens Find, let the user choose a heading without opening the keyboard. A mouse or keyboard opening focuses the search field, also on a touch laptop. Down and Up move between the field and headings.
-- Typing replaces the outline with the draft and puts the match count, previous, next and cursor controls in the formatting toolbar’s space. Notes without headings open here directly. Search is literal and case-insensitive. Enter and Shift+Enter cycle through matches. Highlight only the active match. Clearing the field brings the outline back when available.
+- Typing replaces the outline with the draft and puts the match count, previous, next and cursor controls in the formatting toolbar’s space. Notes without headings open here directly. Search is literal and ignores case and accents. Enter and Shift+Enter cycle through matches. Highlight only the active match. Clearing the field brings the outline back when available.
 - Choosing a heading or **Move cursor after match** closes Find, keeps preview off and focuses the editor at the start of the heading or just after the matched text. Neither action selects or replaces text.
-- Escape or Close restores the earlier reading position and preview mode and returns focus to the magnifying glass. An edit or a sync replacement closes Find and drops the old matches and outline. Find has no save or sync state of its own.
+- While the focus is in the Notes, Ctrl/Cmd+F opens Find with the selected text. The second press goes to the browser. In the PDF the same key opens Find in document.
+- Ctrl+H (⌥⌘F on a Mac) or the Replace button opens a second row with **Replace** and **All**. Replace takes only the places written exactly as typed. A checkbox adds other capitals and accents. The count always shows the places that would change, and one Undo takes back **All**. A Reader sees no Replace.
+- **List of headings** in the formatting toolbar opens the outline alone, with the words of the note and of the present section. It works in the preview too. There, choosing a heading scrolls the preview and keeps it open.
+- Escape or Close restores the earlier reading position and preview mode. Focus returns to the text when a key opened Find there, otherwise to the control that opened it. An edit or a sync replacement closes Find and drops the old matches and outline. Find has no save or sync state of its own.
 - On a touch screen, the Find field fits the Notes pane above the software keyboard in the same frame as the editor, with the same Hide keyboard control.
 
 ### Research Notes recovery
