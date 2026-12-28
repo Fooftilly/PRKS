@@ -94,8 +94,26 @@ export function registerReadingPlaces(target: Window): () => void {
     } catch { /* Storage is full or denied: the server still gets the page. */ }
   }
 
-  async function send(assetId: string, held: Held): Promise<void> {
-    const key = account()
+  /** The page that still waits for the running request of its file. */
+  const next = new Map<string, { key: string | null, held: Held }>()
+  const sending = new Map<string, Promise<void>>()
+
+  /** One request at a time for each file: of two that overlap, the older page can reach the server last. */
+  function send(assetId: string, held: Held): Promise<void> {
+    next.set(assetId, { key: account(), held })
+    const running = sending.get(assetId)
+    if (running) return running
+    const run = (async () => {
+      for (let page = next.get(assetId); page; page = next.get(assetId)) {
+        next.delete(assetId)
+        await sendOne(assetId, page.held, page.key)
+      }
+    })().finally(() => sending.delete(assetId))
+    sending.set(assetId, run)
+    return run
+  }
+
+  async function sendOne(assetId: string, held: Held, key: string | null): Promise<void> {
     // Another tab can have signed in as somebody else: this page is not theirs.
     const session = await target.prksBrowserScope?.verify?.()
     if (session === 'unreachable' && typeof target.prksOfflineNoteRequestFailure === 'function') target.prksOfflineNoteRequestFailure()

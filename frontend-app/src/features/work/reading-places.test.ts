@@ -192,6 +192,22 @@ describe('without a connection', () => {
     expect(open({ page: 3, read_at: at(-600) })).toMatchObject({ page: 3 })
   })
 
+  it('sends the newer page after the running request, and of several only the last', async () => {
+    let reply = (_response: Response): void => {}
+    answer = () => new Promise((resolve) => { reply = resolve })
+    save(7)
+    await settled()
+    save(8)
+    save(9)
+    await settled()
+    expect(sent.map(({ page }) => page)).toEqual([7])
+    answer = ({ page }) => kept(page, 1)
+    reply(kept(7))
+    await settled()
+    expect(sent.map(({ page }) => page)).toEqual([7, 9])
+    expect(stored()).toMatchObject({ page: 9, unsent: false })
+  })
+
   it('keeps a page that was read while the last one was on its way', async () => {
     let reply = (_response: Response): void => {}
     answer = () => new Promise((resolve) => { reply = resolve })
