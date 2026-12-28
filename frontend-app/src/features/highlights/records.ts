@@ -14,6 +14,8 @@ export interface HighlightQuery {
 /** From the device the list is not searched yet: unsent changes come first. `partial`: it is not the whole list. */
 export interface HighlightRead {
   list: HighlightList
+  /** The list that this device keeps, with a search of the server: an unsent change can match where the sent one does not. */
+  kept?: HighlightList | null
   source: 'server' | 'device'
   partial: boolean
 }
@@ -50,7 +52,8 @@ export async function readHighlights(query: HighlightQuery, signal: AbortSignal)
     return { list: read.value, source: read.source === 'server' ? 'server' : 'device', partial: false }
   }
   try {
-    return { list: await fromServer(query, 0, signal), source: 'server', partial: false }
+    const [list, held] = await Promise.all([fromServer(query, 0, signal), kept(scope)])
+    return { list, kept: held, source: 'server', partial: false }
   } catch (error) {
     if (isAbortError(error) || error instanceof PrksApiError) throw error
     noteFinalPrksTransportFailure(error)

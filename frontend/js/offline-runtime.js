@@ -3456,8 +3456,8 @@
                                 ? Object.assign({}, row, { title: title, revision: revision }) : each));
                         }) && done;
                 }
-                /* A source that quotes the Passage holds its title. */
-                if (result.changed) markArgumentsChanged();
+                /* A source that quotes the Passage holds its title, also when another device changed it first. */
+                markArgumentsChanged();
                 return done;
             }
 

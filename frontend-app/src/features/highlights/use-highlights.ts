@@ -9,12 +9,15 @@ const TYPING_MS = 250
 /** A new highlight gets its text from a job that the server runs after the change. */
 const TEXT_WAITS_MS = [1_500, 3_000, 6_000, 12_000, 24_000]
 
+const keyOf = (row: Highlight): string => `${row.work_id}\n${row.id}`
+
 export type HighlightsPhase = 'loading' | 'ready' | 'unavailable' | 'failed'
 
 /** The list of one search, read again when a highlight changes. `active` is false while nobody sees it. */
 export function useHighlights(query: Ref<HighlightQuery | null>, active: Ref<boolean>) {
   const phase = ref<HighlightsPhase>('loading')
   const held = shallowRef<readonly Highlight[]>([])
+  const kept = shallowRef<readonly Highlight[]>([])
   const works = shallowRef<ReadonlyMap<string, HighlightWork>>(new Map())
   const total = ref(0)
   const stored = ref<'' | 'whole' | 'part'>('')
@@ -31,11 +34,13 @@ export function useHighlights(query: Ref<HighlightQuery | null>, active: Ref<boo
   const searched = computed(() => !!shown.value?.words || !!shown.value?.meaning)
   const rows = computed(() => {
     const { changes } = unsent.value
-    const now = withUnsent(held.value, changes)
-    if (!searched.value) return now
+    if (!searched.value) return withUnsent(held.value, changes)
+    const has = new Set(held.value.map(keyOf))
+    const changedHere = kept.value.filter((row) => changes.has(keyOf(row)) && !has.has(keyOf(row)))
+    const now = withUnsent([...held.value, ...changedHere], changes)
     const found = new Set(matching(now, shown.value!.words, shown.value!.meaning))
     // The server searched the rows that did not change here.
-    return now.filter((row) => found.has(row) || (!stored.value && !changes.has(`${row.work_id}\n${row.id}`)))
+    return now.filter((row) => found.has(row) || (!stored.value && !changes.has(keyOf(row))))
   })
   const visible = computed(() => rows.value.slice(0, drawn.value))
   const count = computed(() => stored.value && searched.value ? rows.value.length : Math.max(rows.value.length, total.value - (held.value.length - rows.value.length)))
@@ -75,7 +80,8 @@ export function useHighlights(query: Ref<HighlightQuery | null>, active: Ref<boo
         return
       }
       held.value = answer.list.highlights
-      works.value = new Map(answer.list.works.map((work) => [work.id, work]))
+      kept.value = answer.kept?.highlights ?? []
+      works.value = new Map([...(answer.kept?.works ?? []), ...answer.list.works].map((work) => [work.id, work]))
       total.value = answer.list.total
       stored.value = answer.source === 'server' ? '' : answer.partial ? 'part' : 'whole'
       phase.value = 'ready'
@@ -103,8 +109,8 @@ export function useHighlights(query: Ref<HighlightQuery | null>, active: Ref<boo
     try {
       const part = await readMoreHighlights(wanted, held.value.length, mine.signal)
       if (reading !== mine) return
-      const known = new Set(held.value.map((row) => `${row.work_id}\n${row.id}`))
-      held.value = [...held.value, ...part.highlights.filter((row) => !known.has(`${row.work_id}\n${row.id}`))]
+      const known = new Set(held.value.map(keyOf))
+      held.value = [...held.value, ...part.highlights.filter((row) => !known.has(keyOf(row)))]
       works.value = new Map([...works.value, ...part.works.map((work) => [work.id, work] as const)])
       total.value = part.highlights.length ? part.total : held.value.length
       drawn.value += STEP
