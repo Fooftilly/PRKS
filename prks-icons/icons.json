@@ -1347,5 +1347,701 @@
   "replaces": [
    "target"
   ]
+ },
+ {
+  "name": "article",
+  "label": "Article",
+  "group": "Kinds of sources",
+  "movement": "draw",
+  "replaces": [],
+  "needed_by": "#2377"
+ },
+ {
+  "name": "chapter",
+  "label": "Chapter in a book",
+  "group": "Kinds of sources",
+  "movement": "draw",
+  "replaces": [],
+  "needed_by": "#2377"
+ },
+ {
+  "name": "thesis",
+  "label": "Thesis",
+  "group": "Kinds of sources",
+  "movement": "swing",
+  "replaces": [],
+  "needed_by": "#2377"
+ },
+ {
+  "name": "proceedings",
+  "label": "Conference",
+  "group": "Kinds of sources",
+  "movement": "rise",
+  "replaces": [],
+  "needed_by": "#2377"
+ },
+ {
+  "name": "report",
+  "label": "Report",
+  "group": "Kinds of sources",
+  "movement": "rise",
+  "replaces": [],
+  "needed_by": "#2377"
+ },
+ {
+  "name": "manual",
+  "label": "Manual",
+  "group": "Kinds of sources",
+  "movement": null,
+  "replaces": [],
+  "needed_by": "#2377"
+ },
+ {
+  "name": "website",
+  "label": "Website",
+  "group": "Kinds of sources",
+  "movement": null,
+  "replaces": [],
+  "needed_by": "#2377"
+ },
+ {
+  "name": "manuscript",
+  "label": "Manuscript, letter",
+  "group": "Kinds of sources",
+  "movement": "draw",
+  "replaces": [],
+  "needed_by": "#2371, #2373"
+ },
+ {
+  "name": "artwork",
+  "label": "Work of art",
+  "group": "Kinds of sources",
+  "movement": null,
+  "replaces": [],
+  "needed_by": "#2371"
+ },
+ {
+  "name": "map",
+  "label": "Map",
+  "group": "Kinds of sources",
+  "movement": null,
+  "replaces": [],
+  "needed_by": "#2372"
+ },
+ {
+  "name": "paper-book",
+  "label": "Book on paper",
+  "group": "Kinds of sources",
+  "movement": null,
+  "replaces": [],
+  "needed_by": "#2345"
+ },
+ {
+  "name": "barcode",
+  "label": "Scan a barcode",
+  "group": "Kinds of sources",
+  "movement": "pop",
+  "replaces": [],
+  "needed_by": "#2345"
+ },
+ {
+  "name": "epub",
+  "label": "E-book (EPUB)",
+  "group": "Kinds of sources",
+  "movement": "draw",
+  "replaces": [],
+  "needed_by": "#2374"
+ },
+ {
+  "name": "text-file",
+  "label": "Markdown or text",
+  "group": "Kinds of sources",
+  "movement": null,
+  "replaces": [],
+  "needed_by": "#2375"
+ },
+ {
+  "name": "dataset",
+  "label": "Data set",
+  "group": "Kinds of sources",
+  "movement": "rise",
+  "replaces": [],
+  "needed_by": "#1817"
+ },
+ {
+  "name": "page-map",
+  "label": "Map of the document",
+  "group": "Reading and PDF",
+  "movement": "slide",
+  "replaces": [],
+  "needed_by": "#2326"
+ },
+ {
+  "name": "two-pages",
+  "label": "Two pages",
+  "group": "Reading and PDF",
+  "movement": null,
+  "replaces": [],
+  "needed_by": "#2341"
+ },
+ {
+  "name": "page-colour",
+  "label": "Colour of the page",
+  "group": "Reading and PDF",
+  "movement": "drop",
+  "replaces": [],
+  "needed_by": "#2325"
+ },
+ {
+  "name": "dictionary",
+  "label": "Look up a word",
+  "group": "Reading and PDF",
+  "movement": "look",
+  "replaces": [],
+  "needed_by": "#2349"
+ },
+ {
+  "name": "transcript",
+  "label": "Text of a video",
+  "group": "Reading and PDF",
+  "movement": "draw",
+  "replaces": [],
+  "needed_by": "#1876"
+ },
+ {
+  "name": "place",
+  "label": "Place in a source",
+  "group": "Reading and PDF",
+  "movement": "drop",
+  "replaces": [],
+  "needed_by": "#2363"
+ },
+ {
+  "name": "bell",
+  "label": "Reminder",
+  "group": "Reading and PDF",
+  "movement": "swing",
+  "replaces": [],
+  "needed_by": "#1875, #1888"
+ },
+ {
+  "name": "plan",
+  "label": "Reading plan",
+  "group": "Reading and PDF",
+  "movement": "draw",
+  "replaces": [],
+  "needed_by": "#1877"
+ },
+ {
+  "name": "queue",
+  "label": "Reading queue",
+  "group": "Reading and PDF",
+  "movement": "drop",
+  "replaces": [],
+  "needed_by": "#61"
+ },
+ {
+  "name": "open-access",
+  "label": "Free version",
+  "group": "Reading and PDF",
+  "movement": "rise",
+  "replaces": [],
+  "needed_by": "#1889"
+ },
+ {
+  "name": "continue",
+  "label": "Continue reading",
+  "group": "Reading and PDF",
+  "movement": "go",
+  "replaces": [],
+  "needed_by": "#419"
+ },
+ {
+  "name": "template",
+  "label": "Template",
+  "group": "Notes and writing",
+  "movement": "pop",
+  "replaces": [],
+  "needed_by": "#2386, PR #2435"
+ },
+ {
+  "name": "export-text",
+  "label": "Save as a document",
+  "group": "Notes and writing",
+  "movement": "down",
+  "replaces": [
+   "file-down"
+  ],
+  "needed_by": "#2347, PR #2436"
+ },
+ {
+  "name": "bibliography",
+  "label": "Bibliography",
+  "group": "Notes and writing",
+  "movement": "pop",
+  "replaces": [],
+  "needed_by": "#2391"
+ },
+ {
+  "name": "footnote",
+  "label": "Footnote",
+  "group": "Notes and writing",
+  "movement": null,
+  "replaces": [],
+  "needed_by": "#2381, PR #2426"
+ },
+ {
+  "name": "task",
+  "label": "Task",
+  "group": "Notes and writing",
+  "movement": "draw",
+  "replaces": [],
+  "needed_by": "#142, #2380"
+ },
+ {
+  "name": "mentions",
+  "label": "Mentioned in notes",
+  "group": "Notes and writing",
+  "movement": "left",
+  "replaces": [],
+  "needed_by": "#2318, PR #2430"
+ },
+ {
+  "name": "indent",
+  "label": "Move in",
+  "group": "Notes and writing",
+  "movement": "go",
+  "replaces": [
+   "list-indent-increase"
+  ],
+  "needed_by": "#2337, PR #2426"
+ },
+ {
+  "name": "outdent",
+  "label": "Move out",
+  "group": "Notes and writing",
+  "movement": "left",
+  "replaces": [
+   "list-indent-decrease"
+  ],
+  "needed_by": "#2337, PR #2426"
+ },
+ {
+  "name": "replace",
+  "label": "Find and replace",
+  "group": "Notes and writing",
+  "movement": "down",
+  "replaces": [
+   "replace"
+  ],
+  "needed_by": "#2340, PR #2428"
+ },
+ {
+  "name": "paste",
+  "label": "Paste",
+  "group": "Notes and writing",
+  "movement": "drop",
+  "replaces": [],
+  "needed_by": "#2339, PR #2429"
+ },
+ {
+  "name": "right-to-left",
+  "label": "Right to left",
+  "group": "Notes and writing",
+  "movement": "left",
+  "replaces": [],
+  "needed_by": "#2385"
+ },
+ {
+  "name": "writing",
+  "label": "Paper in LaTeX",
+  "group": "Notes and writing",
+  "movement": "draw",
+  "replaces": [],
+  "needed_by": "#51"
+ },
+ {
+  "name": "capture",
+  "label": "Quick note",
+  "group": "Notes and writing",
+  "movement": "write",
+  "replaces": [],
+  "needed_by": "#59"
+ },
+ {
+  "name": "question",
+  "label": "Question",
+  "group": "Research",
+  "movement": "pop",
+  "replaces": [],
+  "needed_by": "#315"
+ },
+ {
+  "name": "open-problem",
+  "label": "Open problem",
+  "group": "Research",
+  "movement": "pop",
+  "replaces": [],
+  "needed_by": "#315"
+ },
+ {
+  "name": "definition",
+  "label": "Definition",
+  "group": "Research",
+  "movement": "draw",
+  "replaces": [
+   "align-left"
+  ],
+  "needed_by": "#2259, PR #2440"
+ },
+ {
+  "name": "evidence",
+  "label": "Evidence",
+  "group": "Research",
+  "movement": "draw",
+  "replaces": [],
+  "needed_by": "PR #2440"
+ },
+ {
+  "name": "star",
+  "label": "Important",
+  "group": "Research",
+  "movement": "pop",
+  "replaces": [
+   "star"
+  ],
+  "needed_by": "PR #2440"
+ },
+ {
+  "name": "qualifies",
+  "label": "Qualifies",
+  "group": "Research",
+  "movement": null,
+  "replaces": [],
+  "needed_by": "#435"
+ },
+ {
+  "name": "holds",
+  "label": "Holds",
+  "group": "Research",
+  "movement": "rise",
+  "replaces": [],
+  "needed_by": "#435"
+ },
+ {
+  "name": "compare-table",
+  "label": "Comparison",
+  "group": "Research",
+  "movement": "draw",
+  "replaces": [],
+  "needed_by": "#316"
+ },
+ {
+  "name": "timeline",
+  "label": "Timeline",
+  "group": "Research",
+  "movement": "draw",
+  "replaces": [],
+  "needed_by": "#2328"
+ },
+ {
+  "name": "era",
+  "label": "Time and place",
+  "group": "Research",
+  "movement": "drop",
+  "replaces": [],
+  "needed_by": "#317"
+ },
+ {
+  "name": "retracted",
+  "label": "Retracted",
+  "group": "Research",
+  "movement": "draw",
+  "replaces": [],
+  "needed_by": "#318"
+ },
+ {
+  "name": "corrected",
+  "label": "Corrected",
+  "group": "Research",
+  "movement": "draw",
+  "replaces": [],
+  "needed_by": "#318"
+ },
+ {
+  "name": "editions",
+  "label": "Editions",
+  "group": "Research",
+  "movement": "slide",
+  "replaces": [],
+  "needed_by": "#60"
+ },
+ {
+  "name": "duplicate",
+  "label": "Possible duplicate",
+  "group": "Research",
+  "movement": "slide",
+  "replaces": [],
+  "needed_by": "#2245, #60"
+ },
+ {
+  "name": "cited-by",
+  "label": "Cited by",
+  "group": "Research",
+  "movement": "go",
+  "replaces": [],
+  "needed_by": "#1816"
+ },
+ {
+  "name": "chart",
+  "label": "Statistics",
+  "group": "Research",
+  "movement": "rise",
+  "replaces": [],
+  "needed_by": "#1811, #1817"
+ },
+ {
+  "name": "topics",
+  "label": "Topics over time",
+  "group": "Research",
+  "movement": "draw",
+  "replaces": [],
+  "needed_by": "#1812"
+ },
+ {
+  "name": "gap",
+  "label": "Gap in the literature",
+  "group": "Research",
+  "movement": null,
+  "replaces": [],
+  "needed_by": "#1812"
+ },
+ {
+  "name": "colour",
+  "label": "Colour and symbol",
+  "group": "Organising",
+  "movement": "pop",
+  "replaces": [],
+  "needed_by": "#2331"
+ },
+ {
+  "name": "board",
+  "label": "Board",
+  "group": "Organising",
+  "movement": "rise",
+  "replaces": [],
+  "needed_by": "#437"
+ },
+ {
+  "name": "on-device",
+  "label": "Saved on this device",
+  "group": "Reading and PDF",
+  "movement": "draw",
+  "replaces": [],
+  "needed_by": "#2464"
+ },
+ {
+  "name": "density",
+  "label": "Compact list",
+  "group": "Organising",
+  "movement": null,
+  "replaces": [],
+  "needed_by": "#438"
+ },
+ {
+  "name": "days",
+  "label": "Grouped by day",
+  "group": "Organising",
+  "movement": null,
+  "replaces": [],
+  "needed_by": "#438"
+ },
+ {
+  "name": "to-folder",
+  "label": "Move to a folder",
+  "group": "Organising",
+  "movement": "go",
+  "replaces": [],
+  "needed_by": "#2277"
+ },
+ {
+  "name": "rule",
+  "label": "Automatic rule",
+  "group": "Organising",
+  "movement": "pop",
+  "replaces": [],
+  "needed_by": "#62"
+ },
+ {
+  "name": "layout-all",
+  "label": "Everything",
+  "group": "Organising",
+  "movement": null,
+  "replaces": [
+   "columns-3"
+  ],
+  "needed_by": "#2193, PR #2419"
+ },
+ {
+  "name": "layout-notes",
+  "label": "Read and notes",
+  "group": "Organising",
+  "movement": null,
+  "replaces": [
+   "panel-right"
+  ],
+  "needed_by": "#2193, PR #2419"
+ },
+ {
+  "name": "layout-read",
+  "label": "Only read",
+  "group": "Organising",
+  "movement": null,
+  "replaces": [],
+  "needed_by": "#2193, PR #2419"
+ },
+ {
+  "name": "share",
+  "label": "Share",
+  "group": "Sharing and account",
+  "movement": "up",
+  "replaces": [],
+  "needed_by": "#1878"
+ },
+ {
+  "name": "share-link",
+  "label": "Link for others",
+  "group": "Sharing and account",
+  "movement": "join",
+  "replaces": [],
+  "needed_by": "#1878"
+ },
+ {
+  "name": "write-together",
+  "label": "Write together",
+  "group": "Sharing and account",
+  "movement": "slide",
+  "replaces": [],
+  "needed_by": "#1871"
+ },
+ {
+  "name": "only-me",
+  "label": "Only for me",
+  "group": "Sharing and account",
+  "movement": "drop",
+  "replaces": [],
+  "needed_by": "#1869"
+ },
+ {
+  "name": "passkey",
+  "label": "Passkey",
+  "group": "Sharing and account",
+  "movement": "draw",
+  "replaces": [],
+  "needed_by": "Settings, Account"
+ },
+ {
+  "name": "trusted",
+  "label": "Trusted device",
+  "group": "Sharing and account",
+  "movement": "draw",
+  "replaces": [],
+  "needed_by": "#1784"
+ },
+ {
+  "name": "take-out",
+  "label": "Take my data with me",
+  "group": "Sharing and account",
+  "movement": "up",
+  "replaces": [],
+  "needed_by": "#1887"
+ },
+ {
+  "name": "institution",
+  "label": "Institution",
+  "group": "Sharing and account",
+  "movement": "rise",
+  "replaces": [],
+  "needed_by": "#472"
+ },
+ {
+  "name": "backup-plan",
+  "label": "Planned backup",
+  "group": "App and server",
+  "movement": "turn",
+  "replaces": [],
+  "needed_by": "#1870"
+ },
+ {
+  "name": "update",
+  "label": "New version",
+  "group": "App and server",
+  "movement": "up",
+  "replaces": [],
+  "needed_by": "#1884"
+ },
+ {
+  "name": "extension",
+  "label": "Extension",
+  "group": "App and server",
+  "movement": null,
+  "replaces": [],
+  "needed_by": "#314"
+ },
+ {
+  "name": "language",
+  "label": "Language",
+  "group": "App and server",
+  "movement": null,
+  "replaces": [],
+  "needed_by": "#1874"
+ },
+ {
+  "name": "accessibility",
+  "label": "Easier to use",
+  "group": "App and server",
+  "movement": null,
+  "replaces": [],
+  "needed_by": "#1880"
+ },
+ {
+  "name": "tour",
+  "label": "First steps",
+  "group": "App and server",
+  "movement": "slide",
+  "replaces": [],
+  "needed_by": "#1879"
+ },
+ {
+  "name": "theme",
+  "label": "Theme",
+  "group": "App and server",
+  "movement": null,
+  "replaces": [],
+  "needed_by": "#423"
+ },
+ {
+  "name": "code",
+  "label": "For developers",
+  "group": "App and server",
+  "movement": null,
+  "replaces": [],
+  "needed_by": "#45, #314"
+ },
+ {
+  "name": "assistant",
+  "label": "Assistant",
+  "group": "App and server",
+  "movement": "pop",
+  "replaces": [],
+  "needed_by": "#53, #47"
+ },
+ {
+  "name": "news",
+  "label": "What is new",
+  "group": "App and server",
+  "movement": null,
+  "replaces": [],
+  "needed_by": "#1884"
  }
 ]

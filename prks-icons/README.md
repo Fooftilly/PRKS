@@ -1,6 +1,6 @@
 # PRKS icons
 
-154 icons drawn for PRKS, approved by the maintainer on 2026-12-28.
+239 icons drawn for PRKS, approved by the maintainer on 2026-12-28: 154 for the app as it is, 85 for planned features (`needed_by` in `icons.json`).
 
 - `svg/<name>.svg`: one file for each icon. The first group `m` is the line, the second group `x` is the accent part.
 - `icons.json`: name, label, group, movement, and the Lucide names that each icon replaces.
