@@ -45,6 +45,9 @@ const page = window as unknown as {
   prksCloseResearchPicker: () => void
   prksBuildWikiAutocompleteWorkList: (works: object[]) => unknown
   prksBuildWikiAutocompletePersonList: (persons: object[]) => unknown
+  prksBuildWikiAutocompleteNoteList: (notes: object[]) => unknown
+  prksReplaceWikiMarkersWithLinks: (text: string, works: unknown, persons: unknown, notes: unknown) => string
+  prksLinksOfNoteText: (ctx: Ctx, text: string) => { type: string; href: string; name: string }[]
   prksWikiLinkHint: (cm: Editor) => Completions
   prksPdfAnnLinkHint: (cm: Editor) => Completions
   prksConceptLinkHint: (cm: Editor) => Completions
@@ -197,6 +200,39 @@ describe('the suggestions after "[["', () => {
     expect(names().slice(0, 2)).toEqual(['okafor2019', 'Being and Time'])
     showEditor(ctx, cm, 'W-2')
     expect(names()[0]).toBe('Being and Time')
+  })
+
+  it('offers the Notes by name, without the open one, and links to the chosen one by its id', () => {
+    const { ctx, cm } = openNotes('[[plan')
+    const [open, other] = ['1', '2'].map((digit) => 'N-' + digit.repeat(32))
+    ctx.setResource('wikiNoteList', page.prksBuildWikiAutocompleteNoteList([
+      { id: open, title: 'Plan of the talk' }, { id: other, title: 'Plan of the book' },
+    ]))
+    showEditor(ctx, cm, open)
+    const completions = page.prksWikiLinkHint(cm)
+    expect(rows(completions)).toEqual([['notebook-pen', 'Plan of the book, Note']])
+    firstCompletion(completions)(cm)
+    expect(cm.text).toBe(`[[note:${other}|Plan of the book]]`)
+  })
+
+  it('shows a link to a Note with the name that the Note has now', () => {
+    const id = 'N-' + '2'.repeat(32)
+    const link = page.prksReplaceWikiMarkersWithLinks(`[[note:${id}|Old name]]`, null, null, new Map([[id, 'New <name>']]))
+    expect(link).toBe(`<a href="#/notes/${id}" class="wiki-link-internal">New &lt;name&gt;</a>`)
+    expect(page.prksReplaceWikiMarkersWithLinks(`[[note:${id}|Old name]]`, null, null, null)).toContain('>Old name</a>')
+  })
+
+  it('names each record that a text links to once, in the order of the text', () => {
+    const { ctx } = openNotes('')
+    ctx.setResource('wikiNoteNames', new Map([['N-2', 'Plan of the book']]))
+    ctx.setResource('argumentHintList', [{ id: 'A-1', name: 'No self', kind: 'argument' }])
+    const text = '[[work:W-1|here]] [[note:N-2|Plan]] [[work:W-1]] [[nobody]] [[concept:care]] [[concept:unknown]] [[argument:A-1|x]]'
+    expect(page.prksLinksOfNoteText(ctx, text).map((link) => [link.type, link.href, link.name])).toEqual([
+      ['works', '#/works/W-1', 'here'],
+      ['notes', '#/notes/N-2', 'Plan of the book'],
+      ['concepts', '#/concepts/C1', 'Care'],
+      ['arguments', '#/arguments/A-1', 'No self'],
+    ])
   })
 
   it('names the alias that a Concept was found by', () => {

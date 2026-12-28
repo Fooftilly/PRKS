@@ -160,6 +160,13 @@ describe('Mentioned in notes', () => {
     expect(links.map((link) => link.text())).toEqual(['Note W-2On Das Kapital first', 'and again'])
   })
 
+  it('lists the Notes that belong to no file beside the notes of files', async () => {
+    answers({ pending: false, mentions: [note('W-2', occurrence('[[X]]', '[[X]]'))],
+      notes: [{ note_id: 'N-1', title: '', occurrences: [occurrence('See [[X]]', '[[X]]')] }] })
+    const links = (await section()).findAll('a')
+    expect(links.map((link) => link.attributes('href')).sort()).toEqual(['#/notes/N-1', '#/works/W-2'])
+  })
+
   it('shows five notes, then all', async () => {
     answers({ pending: false, notes: [], mentions: Array.from({ length: 12 }, (_, at) => note(`W-${at + 2}`, occurrence('[[X]]', '[[X]]'))) })
     const wrapper = mount(NoteMentionsSection, { props: { type: 'work' as const, id: 'W-1', name: 'X' }, attachTo: document.body })

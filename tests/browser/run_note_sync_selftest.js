@@ -149,6 +149,11 @@ async function aRefusedEditStaysAndShowsTheServersValue() {
     const [op] = await queued(local);
     assert.equal(op.status, 'conflict');
     assert.equal(root.prksEffectiveNoteTitle(await held(cache, NOTE), [op]), 'Was');
+
+    /* The user reads the server's title and types again: the new title takes the place of the refused one. */
+    await local.saveNoteField(NOTE, 'title', 'Again', at('Theirs', 4));
+    const after = await queued(local);
+    assert.deepEqual(after.map(row => [row.status, row.payload.value, row.base_revision]), [['pending', 'Again', 4]]);
 }
 
 (async () => {
