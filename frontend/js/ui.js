@@ -623,8 +623,9 @@ function prksApplyHintsPreferenceToDocument() {
 const PRKS_HINT_HTML = {
     'route-new-folder':
         '<p>Use <strong>New Folder</strong> in the top ribbon to add a folder.</p>',
-    'route-new-playlist':
-        '<p>Use <strong>New Playlist</strong> in the right-hand panel on this page.</p>',
+    get playlists() {
+        return '<p>' + escapeHtml(prksI18n.t('playlists.index.aboutText')) + '</p>';
+    },
     'route-new-person':
         '<p>Use <strong>New Person</strong> in the ribbon to add someone.</p>',
     'route-new-group':
@@ -1736,16 +1737,6 @@ function setRightPanelRouteContext(hash) {
         return;
     }
 
-    if (_fe('playlist') && (h.startsWith('#/playlists/') || h === '#/playlists')) {
-        rp.classList.add('right-panel--single-pane');
-        rp.setAttribute('data-right-panel-mode', h.startsWith('#/playlists/') ? 'playlist' : 'playlists');
-        tabs.hidden = true;
-        tabs.setAttribute('aria-hidden', 'true');
-        activateRightPanelDetailsTab();
-        prksApplyRightPanelVisibility(h);
-        return;
-    }
-
     const mode = inferRightPanelListMode(h);
     rp.classList.add('right-panel--single-pane');
     rp.setAttribute('data-right-panel-mode', mode);
@@ -1837,8 +1828,6 @@ const PRKS_DETAILS_ROUTES = new Set([
     'work',
     'folder-detail',
     'person',
-    'playlist-detail',
-    'playlists'
 ]);
 
 /** Modes with static copy only when no record is loaded (hide right column). */
@@ -1855,6 +1844,7 @@ const PRKS_RIGHT_PANEL_HIDE_LIST_MODES = new Set([
     'people-groups',
     'person',
     'people-group',
+    'playlists',
     'playlist',
     'default'
 ]);
@@ -1870,7 +1860,6 @@ function prksRightPanelHasActionableContent(hash) {
     if (_fe('work')) return true;
     if (_fe('folder')) return true;
     if (_fe('person') && isPersonDetailHash(h)) return true;
-    if (_fe('playlist') && (h.startsWith('#/playlists/') || h === '#/playlists')) return true;
     if (isResearchGraphHash(h)) {
         return !!(
             typeof window.prksResearchGraphHasInspectorSelection === 'function' &&
@@ -1969,27 +1958,6 @@ function renderRouteContextSidebar(mode) {
                 ${n != null ? meta(esc(t('sidebar.types.detailCount', { count: n }))) : ''}
                 ${link('#/types', t('sidebar.link.allTypes'))}
                 ${link('#/folders', t('sidebar.link.library'))}
-            </div>`;
-    }
-    if (mode === 'playlists') {
-        const plus = typeof prksIcon === 'function' ? prksIcon('plus', { size: 'sm' }) : '';
-        return `
-            <div class="route-sidebar">
-                ${prksRouteSidebarTitleRow(esc(t('sidebar.playlists.title')), 'route-new-playlist', t('sidebar.playlists.hint'))}
-                ${lede(esc(t('sidebar.playlists.lede')))}
-                <p class="route-sidebar__action route-sidebar__action--block">
-                    <button type="button" class="prks-btn prks-btn--primary route-sidebar__new-playlist-btn" id="prks-create-playlist-btn">${plus} ${esc(t('sidebar.playlists.new'))}</button>
-                </p>
-            </div>`;
-    }
-    if (mode === 'playlist') {
-        const n = count(ctx.itemCount);
-        return `
-            <div class="route-sidebar">
-                <h2 class="route-sidebar__title">${esc(ctx.playlistTitle || t('sidebar.playlist.fallback'))}</h2>
-                ${lede(esc(t('sidebar.playlist.lede')))}
-                ${n != null ? meta(esc(t('sidebar.playlist.count', { count: n }))) : ''}
-                ${link('#/playlists', t('sidebar.link.allPlaylists'))}
             </div>`;
     }
     if (mode === 'recent') {
@@ -4553,7 +4521,6 @@ function updatePanelContent(tabId) {
     const _cw = _fe('work');
     const _cf = _fe('folder');
     const _cp = _fe('person');
-    const _cpl = _fe('playlist');
 
     if (_cw) {
         if (tabId === 'details') {
@@ -4578,16 +4545,6 @@ function updatePanelContent(tabId) {
             }
             if (mode === 'metadata') prksMountWorkMetaEditor(focusedCtx, _cw);
             prksPublishWorkPanelRead(focusedCtx, _cw);
-        }
-    } else if (_cpl && routeName === 'playlist-detail') {
-        const editing = !!(focusedCtx && focusedCtx.ui && focusedCtx.ui.playlistEditing);
-        panel.innerHTML = renderPlaylistSummarySidebarHtml(_cpl, editing);
-        prksBindPlaylistSummaryEditBtn();
-        // The panel was just repainted, so re-settle its controls: a Playlist
-        // page mounted while online must not expose live mutation controls
-        // after the runtime has already left 'online'.
-        if (typeof prksApplyPlaylistPanelOfflineState === 'function') {
-            prksApplyPlaylistPanelOfflineState(focusedCtx);
         }
     } else if (_cf) {
         if (tabId === 'details') {
@@ -4616,32 +4573,10 @@ function updatePanelContent(tabId) {
             panel.innerHTML = `<p class="panel-empty-message">${escapeHtml(prksI18n.t('panel.useDetails'))}</p>`;
         }
     } else {
-        if (_cpl && routeName === 'playlist-detail') {
-            const pl = _cpl;
-            const editing = !!(focusedCtx && focusedCtx.ui && focusedCtx.ui.playlistEditing);
-            const panel = document.getElementById('panel-content');
-            if (!panel) return;
-            panel.innerHTML = renderPlaylistSummarySidebarHtml(pl, editing);
-            prksBindAutosizeTextareas(panel);
-            prksBindPlaylistSummaryEditBtn();
-            if (typeof prksApplyPlaylistPanelOfflineState === 'function') {
-                prksApplyPlaylistPanelOfflineState(focusedCtx);
-            }
-            if (typeof prksRefreshMountedPersonSurfaces === 'function') {
-                prksRefreshMountedPersonSurfaces();
-            }
-            return;
-        }
         const mode = inferRightPanelListMode(focusedHash);
         panel.innerHTML = renderRouteContextSidebar(mode);
         if (mode === 'graph' && typeof window.renderGraphInspector === 'function') {
             window.renderGraphInspector();
-        }
-        if (mode === 'playlists' && typeof window.prksBindPlaylistsIndexCreateBtn === 'function') {
-            window.prksBindPlaylistsIndexCreateBtn();
-            if (typeof prksApplyPlaylistPanelOfflineState === 'function') {
-                prksApplyPlaylistPanelOfflineState(focusedCtx);
-            }
         }
     }
 
@@ -4666,7 +4601,6 @@ async function prksReopenStalePlaylistEdit(ctx, playlistId) {
     }
     ctx.ui.playlistStale = null;
     ctx.ui.playlistEditing = true;
-    updatePanelContent('details');
     if (typeof prksRefreshPlaylistDetailMain === 'function') prksRefreshPlaylistDetailMain(ctx);
 }
 
@@ -4675,7 +4609,6 @@ function prksClosePlaylistEdit(ctx) {
     if (typeof prksSavePlaylistEditForm === 'function' && prksSavePlaylistEditForm(ctx)) return;
     ctx.ui.playlistEditing = false;
     if (typeof prksClearPlaylistRenameState === 'function') prksClearPlaylistRenameState(ctx);
-    updatePanelContent('details');
     if (typeof prksRefreshPlaylistDetailMain === 'function') prksRefreshPlaylistDetailMain(ctx);
 }
 
@@ -4693,44 +4626,7 @@ function prksTogglePlaylistEdit(ctx) {
         return;
     }
     ctx.ui.playlistEditing = true;
-    updatePanelContent('details');
     if (typeof prksRefreshPlaylistDetailMain === 'function') prksRefreshPlaylistDetailMain(ctx);
-}
-
-function prksBindPlaylistSummaryEditBtn() {
-    const btn = document.getElementById('prks-playlist-edit-btn');
-    if (!btn || btn.dataset.bound === '1') return;
-    btn.dataset.bound = '1';
-    btn.onclick = () => {
-        const ctx = typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null;
-        prksTogglePlaylistEdit(ctx);
-    };
-}
-
-function renderPlaylistSummarySidebarHtml(pl, editing) {
-    if (!pl) return `<p class="meta-row">${escapeHtml(prksI18n.t('panel.playlist.notFound'))}</p>`;
-    const title = escapeHtml(pl.title || prksI18n.t('panel.playlist.fallback'));
-    const desc = escapeHtml(pl.description || '').trim();
-    const originalUrl = String(pl.original_url || '').trim();
-    const originalUrlHtml = originalUrl
-        ? prksExternalUrlRowHtml(prksI18n.t('panel.playlist.originalUrl'), originalUrl, true)
-        : `<p class="meta-row meta-row--compact meta-row--muted-italic">${escapeHtml(prksI18n.t('panel.playlist.noOriginalUrl'))}</p>`;
-    const count = Array.isArray(pl.items) ? pl.items.length : 0;
-    const editLabel = escapeHtml(editing ? prksI18n.t('panel.playlist.done') : prksI18n.t('common.action.edit'));
-    return `
-        <div class="right-panel-stack">
-            <div class="doc-meta-card">
-                <div class="card-heading-row">
-                    <h3>${escapeHtml(prksI18n.t('panel.playlist.fallback'))}</h3>
-                    <button type="button" class="prks-btn prks-btn--secondary" id="prks-playlist-edit-btn">${editLabel}</button>
-                </div>
-                <p class="card-title">${title}</p>
-                ${desc ? `<p class="meta-row meta-row--compact">${desc}</p>` : `<p class="meta-row meta-row--compact meta-row--muted-italic">${escapeHtml(prksI18n.t('panel.playlist.noDescription'))}</p>`}
-                ${originalUrlHtml}
-                <p class="meta-row meta-row--spaced">${escapeHtml(prksI18n.t('panel.playlist.items', { count }))}</p>
-            </div>
-        </div>
-    `;
 }
 
 function prksWorkMetaDraftFromWork(rawWork) {
@@ -5422,7 +5318,7 @@ function prksWorkPanelViewShellHtml(work, parts) {
         <details class="doc-meta-card work-details-advanced">
             <summary>${escapeHtml(prksI18n.t('work.panel.more'))}</summary>
             <button type="button" class="prks-btn prks-btn--secondary merge-work-btn" title="${escapeHtml(prksI18n.t('work.panel.mergeTitle'))}">${escapeHtml(prksI18n.t('work.panel.merge'))}</button>
-            <button type="button" class="prks-btn prks-btn--danger delete-work-btn" title="${escapeHtml(prksI18n.t('work.panel.deleteTitle'))}">${typeof prksIcon === 'function' ? prksIcon('trash', { size: 'sm' }) : ''} ${escapeHtml(prksI18n.t('work.panel.delete'))}</button>
+            <button type="button" class="prks-btn prks-btn--quiet-danger delete-work-btn" title="${escapeHtml(prksI18n.t('work.panel.deleteTitle'))}">${typeof prksIcon === 'function' ? prksIcon('trash', { size: 'sm' }) : ''} ${escapeHtml(prksI18n.t('work.panel.delete'))}</button>
         </details>
     `;
 }
@@ -5562,7 +5458,7 @@ function renderWorkMetaTab(work, mode = 'view') {
         <details class="doc-meta-card work-details-advanced">
             <summary>${escapeHtml(prksI18n.t('work.panel.more'))}</summary>
             <button type="button" class="prks-btn prks-btn--secondary merge-work-btn" title="${escapeHtml(prksI18n.t('work.panel.mergeTitle'))}">${escapeHtml(prksI18n.t('work.panel.merge'))}</button>
-            <button type="button" class="prks-btn prks-btn--danger delete-work-btn" title="${escapeHtml(prksI18n.t('work.panel.deleteTitle'))}">${typeof prksIcon === 'function' ? prksIcon('trash', { size: 'sm' }) : ''} ${escapeHtml(prksI18n.t('work.panel.delete'))}</button>
+            <button type="button" class="prks-btn prks-btn--quiet-danger delete-work-btn" title="${escapeHtml(prksI18n.t('work.panel.deleteTitle'))}">${typeof prksIcon === 'function' ? prksIcon('trash', { size: 'sm' }) : ''} ${escapeHtml(prksI18n.t('work.panel.delete'))}</button>
         </details>
     `;
 }
@@ -5722,14 +5618,14 @@ function prksSafeHttpUrl(value) {
     }
 }
 
-function prksExternalUrlRowHtml(label, value, compact = false) {
+function prksExternalUrlRowHtml(label, value) {
     const raw = String(value == null ? '' : value).trim();
     if (!raw) return '';
     const href = prksSafeHttpUrl(raw);
     const html = href
         ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(raw)}</a>`
         : escapeHtml(raw);
-    return `<p class="meta-row${compact ? ' meta-row--compact' : ''}"><strong>${escapeHtml(label)}:</strong> ${html}</p>`;
+    return `<p class="meta-row"><strong>${escapeHtml(label)}:</strong> ${html}</p>`;
 }
 
 function prksEscapeAttr(s) {

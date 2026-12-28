@@ -1381,13 +1381,6 @@ export interface MessageParams {
   'panel.metadata.discardWork': never
   'panel.personUnavailable': never
   'panel.playlist.changedElsewhere': never
-  'panel.playlist.done': never
-  'panel.playlist.fallback': never
-  'panel.playlist.items': { count: number }
-  'panel.playlist.noDescription': never
-  'panel.playlist.noOriginalUrl': never
-  'panel.playlist.notFound': never
-  'panel.playlist.originalUrl': never
   'panel.playlist.reloadFailed': never
   'panel.roles.missing': never
   'panel.roles.none': never
@@ -1675,7 +1668,6 @@ export interface MessageParams {
   'personGroups.detail.add': never
   'personGroups.detail.addPerson': never
   'personGroups.detail.addToGroup': never
-  'personGroups.detail.advanced': never
   'personGroups.detail.allMembers': never
   'personGroups.detail.clearParent': never
   'personGroups.detail.couldNotDelete': never
@@ -1849,6 +1841,8 @@ export interface MessageParams {
   'playlists.error.reorder': never
   'playlists.error.save': never
   'playlists.error.titleTooLong': never
+  'playlists.index.about': never
+  'playlists.index.aboutText': never
   'playlists.index.empty': never
   'playlists.index.fallbackTitle': never
   'playlists.index.itemCount': { count: number }
@@ -3146,7 +3140,6 @@ export interface MessageParams {
   'sidebar.library.lede': never
   'sidebar.library.title': never
   'sidebar.link.allPeople': never
-  'sidebar.link.allPlaylists': never
   'sidebar.link.allTags': never
   'sidebar.link.allTypes': never
   'sidebar.link.backToPeople': never
@@ -3165,13 +3158,6 @@ export interface MessageParams {
   'sidebar.person.count': { count: number }
   'sidebar.person.fallback': never
   'sidebar.person.lede': never
-  'sidebar.playlist.count': { count: number }
-  'sidebar.playlist.fallback': never
-  'sidebar.playlist.lede': never
-  'sidebar.playlists.hint': never
-  'sidebar.playlists.lede': never
-  'sidebar.playlists.new': never
-  'sidebar.playlists.title': never
   'sidebar.processing.count': { count: number }
   'sidebar.processing.lede': { path: string | number }
   'sidebar.processing.title': never

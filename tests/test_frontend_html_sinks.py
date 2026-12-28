@@ -38,7 +38,7 @@ CONSTANT = "constant"
 # Parsed into an inert document and read as text.
 INERT = "inert"
 
-ESCAPED_COUNT = 52
+ESCAPED_COUNT = 50
 
 # Options rendered as HTML: `messageHtml` of the confirm and alert dialogs,
 # `extraHtml` of the research picker. Each line that names one is listed, in
@@ -150,12 +150,10 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
         ('aliasesWrap.innerHTML = `<span class="prks-role-credit-picker__aliases-label">${escapeHtml(prksI18n.t(\'createForms.roleLink.aliasesLabel\'))}</span><div class="prks-role-credit-picker__alias-chips">${aliases', ESCAPED),
         ('panel.innerHTML = prksWorkRightPanelStackHtml(work, mode, ctx);', ESCAPED),
         ('panel.innerHTML = prksWorkRightPanelStackHtml(_cw, mode, focusedCtx);', ESCAPED),
-        ('panel.innerHTML = renderPlaylistSummarySidebarHtml(_cpl, editing);', ESCAPED),
         ('panel.innerHTML = prksFolderRightPanelStackHtml(_cf);', ESCAPED),
         ('panel.innerHTML = `<p class="panel-empty-message">${escapeHtml(prksI18n.t(\'panel.folderAbove\'))}</p>`;', ESCAPED),
         ('panel.innerHTML = \'<div class="right-panel-stack">\' + topHtml + \'</div>\';', ESCAPED),
         ('panel.innerHTML = `<p class="panel-empty-message">${escapeHtml(prksI18n.t(\'panel.useDetails\'))}</p>`;', ESCAPED),
-        ('panel.innerHTML = renderPlaylistSummarySidebarHtml(pl, editing);', ESCAPED),
         ('panel.innerHTML = renderRouteContextSidebar(mode);', ESCAPED),
         ('panel.innerHTML = prksWorkRightPanelStackHtml(_cw, ownerCtx.ui.workDetailsMode, ownerCtx);', ESCAPED),
         ('panel.innerHTML = prksFolderRightPanelStackHtml(folder);', ESCAPED),
@@ -219,7 +217,6 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
         ("host.innerHTML = window.prksWorkBrowseModeToggleHtml?.('prks-work-browse-mode-folder-files') ?? ''", ICON),
         ('v-html="headerIcon"', ICON),
         ('v-html="searchIcon"', ICON),
-        ('v-html="trashIcon"', ICON),
     ),
     "frontend-app/src/features/person-groups/PersonGroupDetailRoute.vue": (
         ('v-html="parentHint"', ICON),

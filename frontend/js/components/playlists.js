@@ -192,16 +192,6 @@ function prksApplyPlaylistOfflineState(container) {
     }
 }
 
-/** The Playlist editor lives in the shared right panel, so it is only settled
- *  when this context actually owns that panel -- a background Playlist tab must
- *  never disable or rewrite the panel another tab owns. */
-function prksApplyPlaylistPanelOfflineState(ctx) {
-    const panel = document.getElementById('panel-content');
-    if (!panel) return;
-    if (typeof prksRightPanelOwnedBy === 'function' && !prksRightPanelOwnedBy(ctx, panel)) return;
-    prksApplyPlaylistOfflineState(panel);
-}
-
 /** Keeps a mounted Playlist route in step with connectivity. The subscription
  *  belongs to the route's TabContext and each bind replaces the previous one on
  *  the same container -- there is no global Playlist runtime singleton. */
@@ -216,7 +206,6 @@ function prksBindPlaylistOfflineState(ctx, container) {
     }
     const apply = function () {
         prksApplyPlaylistOfflineState(container);
-        prksApplyPlaylistPanelOfflineState(ctx);
     };
     // Read current state immediately: a page rendered after the runtime already
     // left 'online' is never briefly mutable.
@@ -610,15 +599,6 @@ function prksOpenNewPlaylistModalFromPlaylistsPage(owner) {
     window.__prksPendingPlaylistAttach = null;
     prksRememberPlaylistIndexCreate(owner);
     if (typeof openModal === 'function') openModal('playlist-modal');
-}
-
-/** Binds #prks-create-playlist-btn in the right panel (playlists index route). */
-function prksBindPlaylistsIndexCreateBtn() {
-    const btn = document.getElementById('prks-create-playlist-btn');
-    if (btn && btn.dataset.bound !== '1') {
-        btn.dataset.bound = '1';
-        btn.onclick = () => prksOpenNewPlaylistModalFromPlaylistsPage();
-    }
 }
 
 function renderPlaylistsIndex(playlists, container, ctx) {
@@ -1057,14 +1037,12 @@ async function mountPlaylistAttachControls(work, ownerCtx) {
 
 window.fetchPlaylists = fetchPlaylists;
 window.fetchPlaylistDetails = fetchPlaylistDetails;
-window.prksBindPlaylistsIndexCreateBtn = prksBindPlaylistsIndexCreateBtn;
 window.prksOpenNewPlaylistModalFromPlaylistsPage = prksOpenNewPlaylistModalFromPlaylistsPage;
 window.prksTakePlaylistIndexCreateTabId = prksTakePlaylistIndexCreateTabId;
 window.prksReloadPlaylistDetail = prksReloadPlaylistDetail;
 window.prksPinPlaylistEdit = prksPinPlaylistEdit;
 window.deletePlaylistFromDetail = deletePlaylistFromDetail;
 window.renderPlaylistsIndex = renderPlaylistsIndex;
-window.prksApplyPlaylistPanelOfflineState = prksApplyPlaylistPanelOfflineState;
 window.updatePlaylist = updatePlaylist;
 window.createPlaylist = createPlaylist;
 window.addWorkToPlaylist = addWorkToPlaylist;
