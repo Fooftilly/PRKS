@@ -99,9 +99,13 @@ describe('HighlightsPanel', () => {
     expect(wrapper.text()).toContain('searched only the highlights stored on this device')
   })
 
-  it('searches what this device still sends', async () => {
-    lists['folder:F-1'] = answer([row('a', { meaning: 'claim' }), row('b', { meaning: 'claim' })])
-    request.mockRejectedValue(new TypeError('Failed to fetch'))
+  it.each(['offline', 'online'])('searches what this device still sends, %s', async (connection) => {
+    const sent = [row('a', { meaning: 'claim' }), row('b', { meaning: 'claim' })]
+    lists['folder:F-1'] = answer(sent)
+    request.mockImplementation(async (_path, { query }) => {
+      if (connection === 'offline') throw new TypeError('Failed to fetch')
+      return answer(sent.filter((each) => !query.q && each.meaning === query.meaning))
+    })
     window.prksHighlightFields = () => ({ id: 'a', comment: 'fresh', color: '', meaning: 'evidence', place: '' })
     queue = [{ operation: 'SET_PDF_ANNOTATION', entity_id: 'W-2', status: 'pending', payload: { annotation_id: 'a' } }]
     const wrapper = panel()
