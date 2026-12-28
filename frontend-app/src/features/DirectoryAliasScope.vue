@@ -20,6 +20,7 @@ function toggle(event: MouseEvent) {
 <template>
   <div class="alias-scope">
     <PrksScopeLine
+      v-if="total || active || filter"
       :total="total"
       :shown="shown"
       :filter="active || filter"
@@ -43,6 +44,5 @@ function toggle(event: MouseEvent) {
   gap: var(--space-sm);
   flex-wrap: wrap;
   min-width: 0;
-  margin-inline-start: auto;
 }
 </style>

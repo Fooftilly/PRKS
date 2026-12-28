@@ -63,6 +63,8 @@ const groups = computed((): { name: PlainMessageKey; rows: Shortcut[]; hint?: st
   {
     name: 'shortcuts.group.file',
     rows: [
+      { keys: [['F8']], action: 'shortcuts.action.layoutNext' },
+      { keys: [[SHIFT, 'F8']], action: 'shortcuts.action.layoutPrevious' },
       { keys: [[MOD, 'F']], action: 'shortcuts.action.find' },
       { keys: [[t('shortcuts.key.arrows')]], action: 'shortcuts.action.pdfStep' },
       { keys: [[t('shortcuts.key.pageDown')], [t('shortcuts.key.space')]], action: 'shortcuts.action.pdfForward' },

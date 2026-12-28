@@ -96,7 +96,6 @@
     "sourceUrl": "Original URL",
     "status": "Status",
     "docType": "Document type",
-    "bibtexType": "BibTeX type: @{{type}}",
     "year": "Year:",
     "published": "Published:",
     "fieldLabel": "{{label}}:",
@@ -331,6 +330,10 @@
     "restored": "Restored unsaved changes",
     "unconfirmed": "Not saved: this note changed elsewhere. Edit to save it again."
   },
+  "noteMentions": {
+    "title": "Mentioned in notes",
+    "showAll": "Show all {{count}}"
+  },
   "delete": {
     "title": "Delete file?",
     "pdf": "This deletes the PDF, its notes and its highlights.",
@@ -338,6 +341,9 @@
     "pdfPassages_other": "This deletes the PDF, its notes, its highlights and {{count}} Passages.",
     "pdfPassagesUnknown": "This deletes the PDF, its notes, its highlights and any Passages.",
     "other": "This deletes the file and its notes.",
+    "mentionsUnknown": "PRKS could not check which notes link to this file. Such links will stop working.",
+    "mentions_one": "{{count}} note links to this file. Its links to the file will stop working.",
+    "mentions_other": "{{count}} notes link to this file. The links will stop working.",
     "final": "You cannot undo it.",
     "drafts": "Text of its notes that is not saved yet can be lost too.",
     "confirm": "Delete file",
