@@ -161,7 +161,7 @@ function inline(node: Node): string {
   const el = node as Element
   if (el.matches('br')) return '\n'
   if (el.matches('code')) return codeSpan(el)
-  let text = [...el.childNodes].map(inline).reduce(join, '')
+  let text = [...el.childNodes].map(inline).reduce((before, after) => join(before, after), '')
   // Markdown allows no space inside the signs.
   const around = (before: string, after: string) => {
     const inner = text.trim()
