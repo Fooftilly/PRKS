@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import time
 import unittest
 
 from tests.e2e.fixtures import WORK_A_TITLE, WORK_B_TITLE, seed_library
@@ -315,6 +316,23 @@ class PdfReadingAidsTests(unittest.TestCase):
         first.reload(wait_until="domcontentloaded")
         _wait_pdf_viewer(first)
         self.expect_page_in(first, 5)
+
+    def test_a_page_turned_just_before_the_tab_closes_reaches_the_server(self):
+        self.start(_book)
+        first = self.other_browser()
+        self.read_page(first, 3)
+        self.go_to(first, 9)
+        first.wait_for_function("() => prksGetFocusedTabContext().getResource('pdf').pageSession.pageNumber === 9")
+        # The reader still waits for more turns when the tab closes.
+        self.assertIn('"page":3,', first.evaluate(
+            "() => Object.entries(localStorage).find(([key]) => key.startsWith('prks.readingPlace.'))[1]"))
+        work, context = self.server.ids["work_b"], first.context
+        first.close()
+        deadline = time.monotonic() + 10
+        kept = None
+        while kept != 9 and time.monotonic() < deadline:
+            kept = context.request.get(f"{self.server.origin}/api/works/{work}").json()["reading_place"]["page"]
+        self.assertEqual(kept, 9)
 
     def test_a_page_read_offline_reaches_the_server_later(self):
         self.start(_book)

@@ -63,9 +63,11 @@ export function registerReadingPlaces(target: Window): () => void {
   /** Each account's removal count when this page first knew the account. */
   const started = new Map<string, number | null | undefined>()
 
+  const scope = () => target.prksBrowserScope?.current?.() as { key?: unknown, userId?: unknown } | null | undefined
+
   function account(): string | null {
-    const scope = target.prksBrowserScope?.current?.() as { key?: unknown } | null | undefined
-    const key = typeof scope?.key === 'string' ? scope.key : null
+    const named = scope()?.key
+    const key = typeof named === 'string' ? named : null
     if (key && !started.has(key)) started.set(key, target.prksScopeRemovalGeneration?.(key))
     return key
   }
@@ -114,17 +116,19 @@ export function registerReadingPlaces(target: Window): () => void {
   }
 
   async function sendOne(assetId: string, held: Held, key: string | null): Promise<void> {
-    // Another tab can have signed in as somebody else: this page is not theirs.
-    const session = await target.prksBrowserScope?.verify?.()
-    if (session === 'unreachable' && typeof target.prksOfflineNoteRequestFailure === 'function') target.prksOfflineNoteRequestFailure()
-    if (session !== 'same' || account() !== key) return
+    const userId = scope()?.userId
+    if (typeof userId !== 'string' || account() !== key) return
     let answer: ReadingPlace | null = null
     try {
-      answer = await saveReadingPlace(assetId, held.page, Math.max(0, Date.now() - held.at))
+      // No session read comes first: a tab that closes has no time for it. The server refuses the page
+      // of another account, so it gets nothing when another tab signed in as somebody else.
+      answer = await saveReadingPlace(assetId, userId, held.page, Math.max(0, Date.now() - held.at))
     } catch (error) {
       noteFinalPrksTransportFailure(error)
       // A file that is gone needs no place. Every other failure is tried again later.
       if (!(error instanceof PrksApiError) || (error.status !== 404 && error.status !== 400)) return
+      // Another Library does not know the file either.
+      if (await target.prksBrowserScope?.verify?.() !== 'same') return
     }
     if (account() !== key) return
     const now = read(assetId)

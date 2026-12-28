@@ -2902,7 +2902,7 @@
         "tags": [
           "works"
         ],
-        "description": "Every member of the Library may keep a place, also a reader. No route shows it to another member; a backup of the Library holds it. ``age_ms`` counts from the moment of the request, so a client that sends a place again names the age it has then.",
+        "description": "Every member of the Library may keep a place, also a reader. No route shows it to another member; a backup of the Library holds it. A page can go out while its tab closes, with no time to read the session, so it names its account. ``age_ms`` counts from the moment of the request, so a client that sends a place again names the age it has then.",
         "x-prks-outcome": "idempotent",
         "parameters": [
           {
@@ -2965,7 +2965,14 @@
             }
           },
           "409": {
-            "$ref": "#/components/responses/EpochChanged"
+            "description": "Another account than the signed-in one read the page. Nothing is kept. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
           },
           "411": {
             "$ref": "#/components/responses/LengthRequired"
@@ -31595,6 +31602,11 @@
       },
       "ReadingPlaceSaveRequest": {
         "properties": {
+          "user_id": {
+            "description": "The account that read the page. The server refuses it for another one.",
+            "title": "User Id",
+            "type": "string"
+          },
           "page": {
             "minimum": 1,
             "title": "Page",
@@ -31608,6 +31620,7 @@
           }
         },
         "required": [
+          "user_id",
           "page",
           "age_ms"
         ],

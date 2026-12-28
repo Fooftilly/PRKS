@@ -100,7 +100,7 @@ ROWS: tuple[Row, ...] = (
     Row("passages", READ, "GET", "/api/works/{work}/passage-ids"),
     Row("passages", READ, "GET", "/api/assets/{asset}/pages"),
     # A row of the caller alone: every member may write it.
-    Row("reading_places", READ, "PUT", "/api/assets/{asset}/reading-place", {"page": 3, "age_ms": 0},
+    Row("reading_places", READ, "PUT", "/api/assets/{asset}/reading-place", {"user_id": "{caller}", "page": 3, "age_ms": 0},
         verify="place_kept"),
     Row("passages", EDIT, "POST", "/api/passages",
         {"asset_id": "{asset}", "base_document_version": "{document}", "page_index_start": 0, "page_index_end": 0, "quote": "Matrix quote {unique}",
@@ -289,9 +289,12 @@ class AuthorizationMatrixTests(HttpAuthTestCase):
     def send(self, row: Row, cookie: Optional[dict[str, str]]) -> tuple[Response, Any]:
         role = next(self.roles)  # one role per request, so each caller asks for a different one
 
+        session = self.call("GET", "/api/session", cookies=cookie)
+        caller = session.body["user"]["id"] if session.status == 200 else "U-nobody"
+
         def fill(value: Any) -> Any:
             if isinstance(value, str):
-                return value.format(**self.ids, unique=uuid.uuid4().hex[:8], role=role)
+                return value.format(**self.ids, unique=uuid.uuid4().hex[:8], role=role, caller=caller)
             if isinstance(value, dict):
                 return {key: fill(item) for key, item in value.items()}
             if isinstance(value, list):

@@ -477,7 +477,7 @@ export interface paths {
         get?: never;
         /**
          * Keep the page where the signed-in user stopped in a PDF
-         * @description Every member of the Library may keep a place, also a reader. No route shows it to another member; a backup of the Library holds it. ``age_ms`` counts from the moment of the request, so a client that sends a place again names the age it has then.
+         * @description Every member of the Library may keep a place, also a reader. No route shows it to another member; a backup of the Library holds it. A page can go out while its tab closes, with no time to read the session, so it names its account. ``age_ms`` counts from the moment of the request, so a client that sends a place again names the age it has then.
          */
         put: operations["saveReadingPlace"];
         post?: never;
@@ -7958,6 +7958,11 @@ export interface components {
             age_ms: number;
             /** Page */
             page: number;
+            /**
+             * User Id
+             * @description The account that read the page. The server refuses it for another one.
+             */
+            user_id: string;
         };
         /** @description ``GET /api/recently-added``: a card row with its publisher and Folder. */
         RecentlyAddedWork: {
@@ -12165,7 +12170,15 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
-            409: components["responses"]["EpochChanged"];
+            /** @description Another account than the signed-in one read the page. Nothing is kept. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
             411: components["responses"]["LengthRequired"];
             413: components["responses"]["RequestTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];

@@ -19,8 +19,12 @@ class ReadingPlaceTests(ServerApiTestCase):
         self.work = self.create_pdf_work("Book", "", "book.pdf", data=b"%PDF-1.4\nbook", status="Planned")["id"]
         self.asset = self.ok(self.get(f"/api/works/{self.work}"))["primary_asset_id"]
 
-    def put(self, page: Any, age_ms: Any = 0, asset: Optional[str] = None):
-        return self.send("PUT", f"/api/assets/{asset or self.asset}/reading-place", {"page": page, "age_ms": age_ms})
+    def me(self) -> str:
+        return self.ok(self.get("/api/session"))["user"]["id"]
+
+    def put(self, page: Any, age_ms: Any = 0, asset: Optional[str] = None, reader: Any = None):
+        return self.send("PUT", f"/api/assets/{asset or self.asset}/reading-place",
+                         {"user_id": reader or self.me(), "page": page, "age_ms": age_ms})
 
     def place(self) -> Optional[dict[str, Any]]:
         return self.ok(self.get(f"/api/works/{self.work}"))["reading_place"]
@@ -54,12 +58,24 @@ class ReadingPlaceTests(ServerApiTestCase):
         self.cookies = owner
         self.assertEqual(self.place(), mine)
 
+    def test_a_page_of_another_account_is_refused(self) -> None:
+        owner, kept = self.me(), self.ok(self.put(12))
+        self.user("Reader", library=self.lib, role="reader")
+        cookies, self.cookies = self.cookies, self.session_cookie("Reader")
+        # The tab of the owner still sends after somebody else signed in.
+        self.refused(self.put(30, reader=owner), 409)
+        self.assertIsNone(self.place())
+        self.cookies = cookies
+        self.assertEqual(self.place(), kept)
+        for reader in (1, ["x"], "nobody"):
+            self.refused(self.put(30, reader=reader), 409)
+
     def test_another_library_neither_reads_nor_moves_a_place(self) -> None:
         kept = self.ok(self.put(12))
         foreign = provision_actor(self.db).context
         self.assertIsNone(library_query(self.db, foreign, lambda scope: reading_places.place_of(scope, self.asset)))
         with self.assertRaises(reading_places.NoSuchPdf):
-            reading_places.save(self.db, foreign, self.asset, 3, 0)
+            reading_places.save(self.db, foreign, self.asset, foreign.user_id, 3, 0)
         self.assertEqual(self.place(), kept)
 
     def test_what_is_no_page_of_a_pdf_is_refused(self) -> None:

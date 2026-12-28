@@ -6,12 +6,12 @@ const at = (minutes: number) => `${new Date(NOW + minutes * 60_000).toISOString(
 const FILE = 'AS-1'
 const key = (account: string, file = FILE) => `prks.readingPlace.v1:${account}:${file}`
 
-let account: { key: string } | null
+let account: { key: string, userId: string } | null
 let removals: number
 let epoch: string
 let session: string
 let answer: (body: { page: number, age_ms: number }, url: string) => Response | Promise<Response>
-let sent: { url: string, page: number, age_ms: number, keepalive: boolean | undefined }[]
+let sent: { url: string, page: number, age_ms: number, user_id: string, keepalive: boolean | undefined }[]
 let goOnline: (state: string) => void
 let stop: () => void
 
@@ -28,14 +28,14 @@ async function start(): Promise<void> {
 beforeEach(async () => {
   vi.useFakeTimers({ now: NOW })
   localStorage.clear()
-  account = { key: 'a' }
+  account = { key: 'a', userId: 'U-a' }
   removals = 0
   epoch = '1'
   session = 'same'
   sent = []
   answer = ({ page }) => kept(page)
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
-    const body = JSON.parse(String(init.body)) as { page: number, age_ms: number }
+    const body = JSON.parse(String(init.body)) as { page: number, age_ms: number, user_id: string }
     sent.push({ url, ...body, keepalive: init.keepalive })
     return answer(body, url)
   }))
@@ -63,10 +63,11 @@ describe('the page where a PDF opens', () => {
     expect(open({ page: 12, read_at: at(-5) })).toMatchObject({ page: 12 })
   })
 
-  it('is sent with every save, also while the tab closes', async () => {
+  it('is sent with every save, also while the tab closes and no session read can answer any more', async () => {
+    window.prksBrowserScope!.verify = () => new Promise(() => {})
     save(7)
     await settled()
-    expect(sent).toEqual([{ url: '/api/assets/AS-1/reading-place', page: 7, age_ms: 0, keepalive: true }])
+    expect(sent).toEqual([{ url: '/api/assets/AS-1/reading-place', user_id: 'U-a', page: 7, age_ms: 0, keepalive: true }])
     expect(open({ page: 7, read_at: at(0) })).toMatchObject({ page: 7, zoom: 1.5, spread: 'two' })
   })
 
@@ -143,12 +144,11 @@ describe('without a connection', () => {
     offline()
     save(7)
     await settled()
-    session = 'unreachable'
     save(8)
     await settled()
     delete window.prksOfflineNoteRequestFailure
     expect(failed).toHaveBeenCalledTimes(2)
-    expect(sent.map(({ page }) => page)).toEqual([7])
+    expect(sent.map(({ page }) => page)).toEqual([7, 8])
   })
 
   it('goes out when PRKS opens again, file by file, and a file that is gone is not asked twice', async () => {
@@ -228,7 +228,7 @@ describe('the copy in this browser', () => {
     offline()
     save(7)
     await settled()
-    account = { key: 'b' }
+    account = { key: 'b', userId: 'U-b' }
     expect(open(null)).toBeNull()
     sent = []
     goOnline('online')
@@ -238,10 +238,18 @@ describe('the copy in this browser', () => {
   })
 
   it('does not reach the account that signed in through another tab', async () => {
-    session = 'changed'
+    answer = () => Response.json({ error: 'Another account read this page.' }, { status: 409 })
     save(7)
     await settled()
-    expect(sent).toEqual([])
+    expect(sent.map(({ user_id }) => user_id)).toEqual(['U-a'])
+    expect(stored()).toMatchObject({ page: 7, unsent: true })
+  })
+
+  it('stays unsent when the file is unknown because the session has another Library now', async () => {
+    session = 'changed'
+    answer = () => Response.json({ error: 'PDF not found' }, { status: 404 })
+    save(7)
+    await settled()
     expect(stored()).toMatchObject({ page: 7, unsent: true })
   })
 

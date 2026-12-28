@@ -44,6 +44,10 @@ class PlaceRefused(ValueError):
     """The page or its age is not a number the server can keep."""
 
 
+class OtherReader(Exception):
+    """The page was read by another account than the acting one."""
+
+
 class NoSuchPdf(LookupError):
     """The Library has no such managed PDF."""
 
@@ -62,13 +66,15 @@ def _whole(value: Any, name: str, least: int, most: int) -> int:
     return value
 
 
-def save(db: Database, ctx: RequestContext, asset_id: str, page: Any, age_ms: Any) -> dict[str, Any]:
-    """Keep ``page``, read ``age_ms`` ago, unless a newer place is kept; the place that is kept now."""
+def save(db: Database, ctx: RequestContext, asset_id: str, reader: Any, page: Any, age_ms: Any) -> dict[str, Any]:
+    """Keep ``page``, which ``reader`` read ``age_ms`` ago, unless a newer place is kept; the place that is kept now."""
     values = {"page": _whole(page, "page", 1, PAGE_MAX), "age_ms": _whole(age_ms, "age_ms", 0, AGE_MAX_MS)}
 
     def run(scope: LibraryScope) -> dict[str, Any]:
         if scope.actor is None:
             raise AccessRefused(Refusal.FORBIDDEN)
+        if reader != scope.actor:
+            raise OtherReader
         if scope.execute(_HOLD_PDF_SQL, {"asset_id": asset_id}).fetchone() is None:
             raise NoSuchPdf
         row = scope.execute(_SAVE_SQL, {**values, "asset_id": asset_id, "user_id": scope.actor}).fetchone()
