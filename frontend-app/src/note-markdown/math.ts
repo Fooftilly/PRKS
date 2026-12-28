@@ -5,6 +5,7 @@ type Katex = NonNullable<Window['katex']>
 const ROOT = '/vendor/katex/'
 const PENDING = 'note-math--pending'
 let loading: Promise<Katex> | null = null
+let ready: Katex | null = null
 let watching = false
 
 function loadKatex(): Promise<Katex> {
@@ -19,7 +20,7 @@ function loadKatex(): Promise<Katex> {
       left -= 1
       const katex = window.katex
       if (left) return
-      if (katex) resolve(katex)
+      if (katex) resolve(ready = katex)
       else reject(new Error('katex'))
     }
     const failed = () => {
@@ -62,7 +63,7 @@ function draw(el: HTMLElement, katex: Katex): void {
 
 /** Draws the waiting formulas under `root` when KaTeX is there already. */
 export function drawNoteMath(root: ParentNode): void {
-  const katex = window.katex
+  const katex = ready
   if (!katex) return
   for (const el of root.querySelectorAll<HTMLElement>(`.${PENDING}`)) draw(el, katex)
 }

@@ -63,6 +63,8 @@ describe('the level of a list item or a quote', () => {
     expect(moved('- a\n- b\ncontinued\n  - c', 1, 1)).toBe('- a\n  - b\n  continued\n    - c')
     expect(moved('- a\ncontinued\n- b', 1, 2)).toBe('- a\ncontinued\n  - b')
     expect(moved('- a\n- b\n# Heading', 1, 1)).toBe('- a\n  - b\n# Heading')
+    expect(moved('- a\n- # Heading\nOutside', 1, 1)).toBe('- a\n  - # Heading\nOutside')
+    expect(moved('- a\n- - # Heading\nOutside', 1, 1)).toBe('- a\n  - - # Heading\nOutside')
   })
 
   it('leaves the line where a selection only ends', () => {
@@ -113,6 +115,17 @@ describe('the level of a list item or a quote', () => {
   it('closes a code sample only at a line that has nothing after the fence', () => {
     expect(moved('- a\n- b\n  ~~~\n  ~~~not-a-close\n  -\tcode\n  ~~~', 1, 1))
       .toBe('- a\n  - b\n    ~~~\n    ~~~not-a-close\n    -\tcode\n    ~~~')
+  })
+
+  it('finds a code sample in a quote in an item, and in an item in a quote', () => {
+    const note = '- > ~~~\n  > - first\n  > - second\n  > ~~~\n- a\n- b'
+    expect(moved(note, 1, 2)).toBeNull()
+    expect(moved(note, 1, 5)).toBe(note.replace('- b', '  - b'))
+    expect(moved('> - ~~~\n>   - first\n>   - second\n>   ~~~', 1, 2)).toBeNull()
+  })
+
+  it('takes a line across the text for no item', () => {
+    expect(moved('- a\n- - -', 1, 1)).toBeNull()
   })
 
   it('takes no number from a code sample', () => {

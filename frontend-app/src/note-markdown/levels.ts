@@ -1,9 +1,7 @@
-import { codeLines, columns } from './code-blocks'
+import { codeLines, columns, goesOn, isRule, startsParagraph } from './code-blocks'
 import { selectedLines, type NoteSelection } from './tasks'
 
 const QUOTE = /^ {0,3}>[ \t]?/
-/** A line that starts a block of its own, and so cannot go on with the paragraph above it. */
-const STARTS_BLOCK = /^(?:#{1,6}(?:[ \t]|$)|>|`{3}|~{3}|[-*_](?:[ \t]*[-*_]){2,}[ \t]*$|<[a-z!/?])/i
 const ITEM = /^([ \t]*)((?:[-*+]|\d{1,9}[.)])[ \t]+)/
 
 interface Line {
@@ -24,6 +22,8 @@ interface Line {
   marked: number
   /** Whether it can go on with a paragraph above it, wherever it starts. */
   goesOn: boolean
+  /** Whether a paragraph is open after it. */
+  paragraph: boolean
 }
 
 /** Without text, or with text that is far away and so is code, an item starts one column after its mark. */
@@ -43,7 +43,7 @@ function read(editor: NoteSelection, at: number, within = Infinity): Line {
     quote += mark[0]
   }
   const rest = text.slice(quote.length)
-  const item = ITEM.exec(rest)
+  const item = isRule(rest) ? null : ITEM.exec(rest)
   const lead = /^[ \t]*/.exec(rest)![0]
   const indent = columns(lead, quote.length)
   const digits = item ? /^\d+/.exec(item[2]!)?.[0] : undefined
@@ -57,7 +57,8 @@ function read(editor: NoteSelection, at: number, within = Infinity): Line {
     empty: !rest.trim(),
     mark: item ? item[2]!.trimEnd() + ' '.repeat(columns(item[0], quote.length) - columns(item[0].trimEnd(), quote.length)) : '',
     marked: item ? item[2]!.length : 0,
-    goesOn: !item && !STARTS_BLOCK.test(rest.trimStart()),
+    goesOn: goesOn(rest.trimStart()),
+    paragraph: startsParagraph(rest.trimStart()),
   }
 }
 
@@ -67,7 +68,7 @@ const depth = (quote: string) => quote.replace(/[^>]/g, '').length
 function isContinued(editor: NoteSelection, at: number, within: number): boolean {
   if (at < 1 || !read(editor, at, within).goesOn) return false
   const above = read(editor, at - 1, within)
-  return !above.empty && depth(above.quote) === within && (above.goesOn || above.inner != null)
+  return !above.empty && depth(above.quote) === within && above.paragraph
 }
 
 /** The nearest item above that can hold (`deeper`) or holds the item at `from`. */
