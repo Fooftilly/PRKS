@@ -20,6 +20,7 @@ const emit = defineEmits<{ save: []; cancel: [] }>()
 
 const id = newDomId()
 const field = ref<HTMLTextAreaElement | null>(null)
+const form = ref<HTMLFormElement | null>(null)
 
 async function focusField(): Promise<void> {
   await nextTick()
@@ -28,20 +29,25 @@ async function focusField(): Promise<void> {
 onMounted(() => {
   field.value?.setSelectionRange(draft.value.length, draft.value.length)
   void focusField()
+  // Added after the listener of the highlights list, which takes the first Escape.
+  form.value?.addEventListener('keydown', onEscape)
 })
 watch(() => props.state.busy, (busy) => { if (!busy) void focusField() })
 
-function onKey(event: KeyboardEvent): void {
-  if (event.isComposing) return
-  if (event.key === 'Escape') emit('cancel')
-  else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) field.value?.form?.requestSubmit()
-  else return
+function onEscape(event: KeyboardEvent): void {
+  if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return
   event.preventDefault()
+  emit('cancel')
+}
+function onSaveKey(event: KeyboardEvent): void {
+  if (event.isComposing || event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return
+  event.preventDefault()
+  form.value?.requestSubmit()
 }
 </script>
 
 <template>
-  <form class="prks-arg-form form-pane" data-prks-role="research-text-form" @submit.prevent="emit('save')">
+  <form ref="form" class="prks-arg-form form-pane" data-prks-role="research-text-form" @submit.prevent="emit('save')">
     <PrksInlineMessage v-if="state.again" tone="error" status data-prks-role="research-text-message">{{ state.message }}</PrksInlineMessage>
     <div class="prks-field">
       <textarea
@@ -52,7 +58,7 @@ function onKey(event: KeyboardEvent): void {
         :readonly="state.busy"
         :aria-labelledby="headingId"
         :aria-describedby="`${id}-help`"
-        @keydown="onKey"
+        @keydown="onSaveKey"
       ></textarea>
       <p :id="`${id}-help`" class="prks-field__help">{{ help }}</p>
       <HighlightInsert :text="draft" :name="label" :disabled="state.busy" />

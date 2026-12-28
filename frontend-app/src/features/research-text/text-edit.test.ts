@@ -2,6 +2,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { defineComponent, h, ref } from 'vue'
 import { assessDetailEditLeave, detailEditOwnerKey } from '../detail-edit-leave'
+import { highlightsRecordKey } from '../highlights/session'
 import ResearchTextEditor from './ResearchTextEditor.vue'
 import { useTextEdit, type AskText } from './text-edit'
 
@@ -23,7 +24,7 @@ beforeEach(() => {
         'onUpdate:modelValue': (text: string) => { state.draft = text }, onSave: save, onCancel: cancel,
       }) : h('p', 'Text')
     },
-  }), { attachTo: document.body, global: { provide: { [detailEditOwnerKey as symbol]: owner } } })
+  }), { attachTo: document.body, global: { provide: { [detailEditOwnerKey as symbol]: owner, [highlightsRecordKey as symbol]: ref({ type: 'concept', id: 'C-1' }) } } })
 })
 afterEach(() => page.unmount())
 
@@ -100,6 +101,22 @@ it('asks before it drops changed text, on Escape and when the page is left', asy
   await flushPromises()
   expect(answers).toEqual([null])
   expect(page.text()).toBe('Text')
+})
+
+it('cancels with Escape from its buttons, after an open list of highlights took one', async () => {
+  window.prksContextFromElement = (() => ({ tabId: 'main' })) as typeof window.prksContextFromElement
+  const answers: (string | null)[] = []
+  void edit(async (ask) => { answers.push(await ask({ defaultValue: 'Old' })) })
+  await flushPromises()
+  await page.find('[data-prks-role="insert-highlight"]').trigger('click')
+  const save = page.find('[data-prks-role="research-text-save"]')
+  await save.trigger('keydown', { key: 'Escape' })
+  await flushPromises()
+  expect(answers).toEqual([])
+  await save.trigger('keydown', { key: 'Escape' })
+  await flushPromises()
+  expect(answers).toEqual([null])
+  delete window.prksContextFromElement
 })
 
 it('ends with the page of its record, and a late question of that edit shows nothing', async () => {
