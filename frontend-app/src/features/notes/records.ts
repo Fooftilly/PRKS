@@ -33,21 +33,22 @@ const isNoteOperation = (op: unknown): op is NoteOperation =>
   !!op && (op as Partial<NoteOperation>).entity_type === 'note'
 
 const operations = shallowRef<readonly NoteOperation[]>([])
-let newest: Promise<void> | null = null
+let reads = 0
+let newest: Promise<void> = Promise.resolve()
 const listeners = new Set<() => void>()
 
 /** Reads this device's unsent Note changes. A newer read wins, and a failed one keeps the last answer. */
 export function refreshNoteOperations(): Promise<void> {
-  const mine: Promise<void> = (async () => {
-    const rows = await (async () => window.prksSync?.store?.listOperations?.())().catch(() => null)
+  const mine = (reads += 1)
+  newest = (async () => {
+    const rows = await window.prksNoteOperations?.()
     // Who waits for this read needs the answer of the newer one.
-    if (mine !== newest) return newest ?? undefined
-    if (!Array.isArray(rows)) return
-    operations.value = rows.filter(isNoteOperation)
+    if (mine !== reads) return newest
+    if (!rows) return
+    operations.value = rows
     for (const heard of listeners) heard()
   })()
-  newest = mine
-  return mine
+  return newest
 }
 
 interface Acknowledged {

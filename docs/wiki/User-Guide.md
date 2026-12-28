@@ -103,7 +103,7 @@ Type a query and choose **All fields**, **Keywords**, **People** or **Publishers
 
 It can navigate to major entities and sections, search the library, create common records, and open Settings/actions. Type part of a Research Project title to open that Project. This also works offline for Projects that this device listed in Projects or made. Alt+Enter can route supported destinations into split view. The highlighted result also offers **Split** on wide screens or **New tab** on narrow ones when eligible.
 
-**Open in split view** (from the workspace Split control or pane menu) opens the same palette in a restricted mode: only tile-capable detail pages appear (Works, People, Playlists, Concepts, Positions, Arguments, Folders). Library index destinations such as the Folder library, Recent, Saved Views, and Progress stay main-only; the empty state explains that when a query matches one of them.
+**Open in split view** (from the workspace Split control or pane menu) opens the same palette in a restricted mode: only tile-capable detail pages appear (Works, People, Playlists, Concepts, Positions, Arguments, Folders, Notes). Library index destinations such as the Folder library, Recent, Saved Views, and Progress stay main-only; the empty state explains that when a query matches one of them.
 
 ## Searching research lists
 
@@ -113,15 +113,17 @@ When a result matches a concept alias, a project purpose, or an argument’s sou
 
 ## Notes and research context
 
+**Notes** in the sidebar are texts of their own, for thoughts that belong to no single file. Choose **+** there, or **New note** in the Create menu, and type a title and the text. A Note without a title is called by its first line. A Note has the same editor, the same links and the same offline use as the notes of a file. **Mentioned here** under the text lists the records that it links to. The search in the list finds words in the whole text when PRKS has a connection, and in the titles and the start of each text when it has none. A Project can hold Notes too.
+
 Research Notes live with a Work and use durable local-first operations. An image in Markdown (`![caption](https://…)`) and a video's thumbnail are shown from a copy PRKS saves the first time an editor views them, so the other site never sees who reads the note and the image survives if the site goes away. Only static JPEG, PNG, WebP or GIF images are saved (an animated GIF or an SVG is not), up to 1600 pixels on the longer edge. PRKS also supports structured research entities—Concepts, Positions, Arguments and Stances—described in [Research Network](Research-Network.md).
 
-Type `[[` in a note to link a file or a person. The list shows the files you opened last first; type a part of the title to search. The link keeps working when the title changes.
+Type `[[` in a note to link a file, a person or a Note. The list shows the files you opened last first; type a part of the title to search. The link keeps working when the title changes.
 
-The other way round, **Mentioned in notes** on the page of a file or a person lists the notes that link to it, with the text around each link. Click one to open the note at that place. When you delete a file or a person, PRKS says how many notes link to it.
+The other way round, **Mentioned in notes** on the page of a file, a person or a Note lists the notes that link to it, with the text around each link. Click one to open the note at that place. When you delete a file, a person or a Note, PRKS says how many notes link to it.
 
 The **Aa** button above a note sets the font, the size and the line width of the preview, for all notes on this device.
 
-Print a page with your browser's Print. Paper gets only the content: a file prints its title, its source and its whole notes, without the PDF. To print the PDF, download it first.
+Print a page with your browser's Print. Paper gets only the content: a file prints its title, its source and its whole notes, without the PDF. A Note prints its title and its whole text. To print the PDF, download it first.
 
 ## Processing queue
 

@@ -612,6 +612,8 @@ interface PrksClassicGlobals {
   prksEffectiveNoteTitle?: (note: { id: string; title: string }, operations: readonly unknown[]) => string
   prksNoteIsGone?: (operations: readonly unknown[], noteId: string) => boolean
   prksNoteName?: (note: { title?: string; text?: string; excerpt?: string }) => string
+  /** Null when the queue cannot be read. */
+  prksNoteOperations?: () => Promise<import('./src/features/notes/records').NoteOperation[] | null>
   prksPlainNoteText?: (text: string) => string
   prksNoteAsWork?: (note: import('./src/features/notes/records').NoteRecord) => Record<string, unknown>
   prksCreateNoteDurably?: (fields: { title: string; text: string }) => Promise<{ entity_id: string }>

@@ -263,8 +263,12 @@ FEATURES = {
         ),
     },
     "notes": {
-        "description": "Research Notes / Reminders offline (Work note aggregates)",
-        "selectors": ("tests.e2e.test_work_notes_offline", "tests.e2e.test_folder_reminders"),
+        "description": "Research Notes / Reminders offline (Work note aggregates), and Notes that belong to no file",
+        "selectors": (
+            "tests.e2e.test_work_notes_offline",
+            "tests.e2e.test_folder_reminders",
+            "tests.e2e.test_free_notes",
+        ),
     },
     "pdf-annotations": {
         "description": (
@@ -628,6 +632,11 @@ AFFECTED_RULES = (
             "frontend-app/src/lifecycle/note-save*.ts",
             "frontend-app/scripts/build-note-save.mjs",
             "backend/domain/works/note_rules.py",
+            "frontend/js/note-state.js",
+            "frontend-app/src/features/notes/**",
+            "backend/api/notes.py",
+            "backend/domain/notes/**",
+            "backend/sync/handlers/note.py",
         ),
         "features": ("notes",),
     },

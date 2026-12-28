@@ -161,6 +161,16 @@
             typeof row.title === 'string' && typeof row.excerpt === 'string' && typeof row.updated_at === 'string');
     }
 
+    /** The Note changes that this device has not settled; null when the queue cannot be read. */
+    async function noteOperations() {
+        try {
+            const rows = await root.prksSync.store.listOperations();
+            return Array.isArray(rows) ? rows.filter(op => op && op.entity_type === 'note') : null;
+        } catch (_error) {
+            return null;
+        }
+    }
+
     /* ---- durable writers ---- */
 
     async function write(name, args) {
@@ -217,6 +227,7 @@
         prksNoteFromOperation: noteFromOperation,
         prksNoteSummary: noteSummary,
         prksNoteAsWork: noteAsWork,
+        prksNoteOperations: noteOperations,
         prksNoteChange: noteChange,
         prksNoteName: noteName,
         prksPlainNoteText: plainText,

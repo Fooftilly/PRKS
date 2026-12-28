@@ -143,7 +143,7 @@ function remove(): void {
 }
 .note-page__note { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: var(--space-md); }
 .note-page__list { flex: 0 0 17rem; position: sticky; top: 0; max-height: calc(100dvh - 9rem); }
-.note-head { display: flex; align-items: center; gap: var(--space-sm); }
+.note-head { display: flex; align-items: stretch; gap: var(--space-sm); }
 .note-title {
   flex: 1 1 auto;
   min-width: 0;
