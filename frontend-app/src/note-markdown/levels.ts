@@ -66,49 +66,65 @@ function number(editor: NoteSelection, at: number, within: number): number {
   return String(next).length - line.digits
 }
 
+/** The last line of the item at `from`, with everything under it. */
+function itemEnd(editor: NoteSelection, from: number, line: Line): number {
+  const within = depth(line.quote)
+  let last = from
+  for (let at = from + 1; at < editor.lineCount(); at += 1) {
+    const next = read(editor, at, within)
+    if (depth(next.quote) !== within) break
+    if (next.empty) continue
+    // After an empty line only text that starts at the text of the item still belongs to it.
+    if (at > last + 1 ? next.indent < line.inner! : next.indent <= line.indent) break
+    last = at
+  }
+  return last
+}
+
+function itemMove(editor: NoteSelection, from: number, line: Line, step: 1 | -1): number {
+  const above = itemAbove(editor, from, line, step > 0)
+  const by = (step > 0 ? above?.inner ?? line.indent : above?.indent ?? 0) - line.indent
+  return by * step > 0 ? by : 0
+}
+
+function moveItem(editor: NoteSelection, from: number, last: number, line: Line, by: number): void {
+  const within = depth(line.quote)
+  // A number with one digit more or less moves everything under it too.
+  let move = by
+  for (let at = from; at <= last; at += 1) {
+    const { quote, indent, empty } = read(editor, at, within)
+    if (empty) continue
+    const start = { line: at, ch: quote.length }
+    if (move > 0) editor.replaceRange(' '.repeat(move), start, start)
+    else editor.replaceRange('', start, { line: at, ch: quote.length + Math.min(-move, indent) })
+    if (at === from) move += number(editor, at, within)
+  }
+}
+
+/** Every selected item goes its own way with what stands under it, so no item loses its children. */
+function moveItems(editor: NoteSelection, from: number, to: number, step: 1 | -1, dry: boolean): boolean {
+  let moved = false
+  for (let at = from; at <= to; at += 1) {
+    const line = read(editor, at)
+    if (line.inner == null) continue
+    const last = itemEnd(editor, at, line)
+    const by = itemMove(editor, at, line, step)
+    if (by) {
+      if (dry) return true
+      moveItem(editor, at, last, line, by)
+      moved = true
+    }
+    at = last
+  }
+  return moved
+}
+
 function change(editor: NoteSelection, step: 1 | -1): (() => void) | null {
   const from = editor.getCursor('from').line
   const to = editor.getCursor('to').line
   const line = read(editor, from)
   if (line.inner != null) {
-    const within = depth(line.quote)
-    const above = itemAbove(editor, from, line, step > 0)
-    const target = step > 0 ? above?.inner ?? line.indent : above?.indent ?? 0
-    const by = target - line.indent
-    if (step > 0 ? by <= 0 : by >= 0) return null
-    let last = to
-    // Everything under the selected items moves with them.
-    let holder = line
-    for (let at = from + 1; at <= to; at += 1) {
-      const next = read(editor, at, within)
-      if (next.inner != null && next.indent <= holder.indent) holder = next
-    }
-    let gap = false
-    for (let at = to + 1; at < editor.lineCount(); at += 1) {
-      const next = read(editor, at, within)
-      if (depth(next.quote) !== within) break
-      if (next.empty) {
-        gap = true
-        continue
-      }
-      // After an empty line only text that starts at the text of the item still belongs to it.
-      if (gap ? next.indent < holder.inner! : next.indent <= holder.indent) break
-      last = at
-    }
-    return () => {
-      // A number with one digit more or less moves everything under it too.
-      let wider = 0
-      for (let at = from; at <= last; at += 1) {
-        const { quote, indent, inner, empty } = read(editor, at, within)
-        if (empty) continue
-        const item = inner != null && indent <= line.indent
-        const move = item ? by : by + wider
-        const start = { line: at, ch: quote.length }
-        if (move > 0) editor.replaceRange(' '.repeat(move), start, start)
-        else editor.replaceRange('', start, { line: at, ch: quote.length + Math.min(-move, indent) })
-        if (item) wider = indent === line.indent ? number(editor, at, within) : 0
-      }
-    }
+    return moveItems(editor, from, to, step, true) ? () => { moveItems(editor, from, to, step, false) } : null
   }
   if (!line.quote) return null
   return () => {

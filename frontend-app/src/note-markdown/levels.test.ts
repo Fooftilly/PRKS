@@ -54,6 +54,11 @@ describe('the level of a list item or a quote', () => {
     expect(moved('9. a\n10. b\n    - c', 1, 1)).toBe('9. a\n   1. b\n      - c')
   })
 
+  it('moves each selected item from its own level', () => {
+    expect(moved('- a\n  - b\n- c\n  - d', -1, 1, 2)).toBe('- a\n- b\n- c\n  - d')
+    expect(moved('- a\n  - b\n- c\n  - d', 1, 1, 2)).toBe('- a\n  - b\n  - c\n    - d')
+  })
+
   it('numbers the items it moves', () => {
     expect(moved('1. a\n   1. b\n2. c\n3. d', 1, 2, 3)).toBe('1. a\n   1. b\n   2. c\n   3. d')
     expect(moved('4. a\n   1. b\n   2. c', -1, 2)).toBe('4. a\n   1. b\n5. c')
