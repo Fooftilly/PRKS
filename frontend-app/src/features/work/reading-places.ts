@@ -98,31 +98,48 @@ export function registerReadingPlaces(target: Window): () => void {
 
   /** The page that still waits for the running request of its file. */
   const next = new Map<string, { key: string | null, held: Held }>()
-  const sending = new Map<string, Promise<void>>()
+  const sending = new Map<string, { run: Promise<void>, stop: AbortController }>()
+  /** The tab closes: no code runs after an answer any more. */
+  let closing = false
 
   /** One request at a time for each file: of two that overlap, the older page can reach the server last. */
   function send(assetId: string, held: Held): Promise<void> {
-    next.set(assetId, { key: account(), held })
     const running = sending.get(assetId)
-    if (running) return running
+    if (running && closing) {
+      running.stop.abort()
+      next.delete(assetId)
+      return sendOne(assetId, held, account())
+    }
+    next.set(assetId, { key: account(), held })
+    if (running) return running.run
+    const stop = new AbortController()
     const run = (async () => {
       for (let page = next.get(assetId); page; page = next.get(assetId)) {
         next.delete(assetId)
-        await sendOne(assetId, page.held, page.key)
+        await sendOne(assetId, page.held, page.key, stop.signal)
       }
     })().finally(() => sending.delete(assetId))
-    sending.set(assetId, run)
+    sending.set(assetId, { run, stop })
     return run
   }
 
-  async function sendOne(assetId: string, held: Held, key: string | null): Promise<void> {
+  function onHide(): void {
+    closing = true
+    for (const [assetId, page] of next) if (page.key === account()) void send(assetId, page.held)
+  }
+  function onShow(): void {
+    closing = false
+    sendWaiting()
+  }
+
+  async function sendOne(assetId: string, held: Held, key: string | null, signal?: AbortSignal): Promise<void> {
     const userId = scope()?.userId
     if (typeof userId !== 'string' || account() !== key) return
     let answer: ReadingPlace | null = null
     try {
       // No session read comes first: a tab that closes has no time for it. The server refuses the page
       // of another account, so it gets nothing when another tab signed in as somebody else.
-      answer = await saveReadingPlace(assetId, userId, held.page, Math.max(0, Date.now() - held.at))
+      answer = await saveReadingPlace(assetId, userId, held.page, Math.max(0, Date.now() - held.at), signal)
     } catch (error) {
       noteFinalPrksTransportFailure(error)
       // A file that is gone needs no place. Every other failure is tried again later.
@@ -178,7 +195,20 @@ export function registerReadingPlaces(target: Window): () => void {
   target.prksReadingPlaceStoredNames = (key) => ({ prefixes: [nameOf(key, '')] })
 
   void target.prksBrowserScope?.resolve?.().then(sendWaiting, () => {})
-  return target.prksOfflineRuntimeSubscribe?.((state) => {
-    if (state === 'online') sendWaiting()
-  }) ?? (() => {})
+  // In the capture phase: the reader saves its page in another listener of the same event.
+  target.addEventListener('pagehide', onHide, true)
+  target.addEventListener('pageshow', onShow)
+  const stops = [
+    target.prksOfflineRuntimeSubscribe?.((state) => {
+      if (state === 'online') sendWaiting()
+    }),
+    target.prksBrowserScope?.subscribe?.((event) => {
+      if (event.type === 'signed-in') sendWaiting()
+    }),
+  ]
+  return () => {
+    target.removeEventListener('pagehide', onHide, true)
+    target.removeEventListener('pageshow', onShow)
+    stops.forEach((stop) => stop?.())
+  }
 }

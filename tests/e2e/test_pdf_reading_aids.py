@@ -321,10 +321,14 @@ class PdfReadingAidsTests(unittest.TestCase):
         self.start(_book)
         first = self.other_browser()
         self.read_page(first, 3)
+        # The save of a page before is still on its way.
+        first.route("**/reading-place", lambda route: None if route.request.post_data_json["page"] == 5 else route.continue_())
+        with first.expect_request("**/reading-place"):
+            self.go_to(first, 5)
         self.go_to(first, 9)
         first.wait_for_function("() => prksGetFocusedTabContext().getResource('pdf').pageSession.pageNumber === 9")
         # The reader still waits for more turns when the tab closes.
-        self.assertIn('"page":3,', first.evaluate(
+        self.assertIn('"page":5,', first.evaluate(
             "() => Object.entries(localStorage).find(([key]) => key.startsWith('prks.readingPlace.'))[1]"))
         work, context = self.server.ids["work_b"], first.context
         first.close()

@@ -13,6 +13,7 @@ let session: string
 let answer: (body: { page: number, age_ms: number }, url: string) => Response | Promise<Response>
 let sent: { url: string, page: number, age_ms: number, user_id: string, keepalive: boolean | undefined }[]
 let goOnline: (state: string) => void
+let tellScope: (event: { type?: string }) => void
 let stop: () => void
 
 const kept = (page: number, minutes = 0) => Response.json({ page, read_at: at(minutes) })
@@ -39,7 +40,8 @@ beforeEach(async () => {
     sent.push({ url, ...body, keepalive: init.keepalive })
     return answer(body, url)
   }))
-  window.prksBrowserScope = { current: () => account, resolve: async () => account, pageEpoch: () => epoch, verify: async () => session }
+  window.prksBrowserScope = { current: () => account, resolve: async () => account, pageEpoch: () => epoch, verify: async () => session,
+    subscribe: (listener) => { tellScope = listener; return () => {} } }
   window.prksScopeRemovalGeneration = () => removals
   window.prksOfflineRuntimeSubscribe = (listener) => { goOnline = listener; return () => {} }
   window.prksGetPdfRememberLastPageEnabled = () => true
@@ -206,6 +208,37 @@ describe('without a connection', () => {
     await settled()
     expect(sent.map(({ page }) => page)).toEqual([7, 9])
     expect(stored()).toMatchObject({ page: 9, unsent: false })
+  })
+
+  it('sends the last page while the tab closes, also when an earlier one is on its way', async () => {
+    const signals: (AbortSignal | null | undefined)[] = []
+    vi.stubGlobal('fetch', vi.fn((_url: string, init: RequestInit) => {
+      sent.push(JSON.parse(String(init.body)) as typeof sent[number])
+      signals.push(init.signal)
+      return new Promise(() => {})
+    }))
+    save(7)
+    await settled()
+    save(8)
+    // The reader saves its last page in a listener of the same event.
+    const flush = () => save(9)
+    window.addEventListener('pagehide', flush)
+    window.dispatchEvent(new Event('pagehide'))
+    window.removeEventListener('pagehide', flush)
+    await settled()
+    expect(sent.map(({ page }) => page).at(-1)).toBe(9)
+    expect(signals[0]?.aborted).toBe(true)
+  })
+
+  it('goes out when the same account signs in again', async () => {
+    answer = () => Response.json({ error: 'not_authenticated' }, { status: 401 })
+    save(7)
+    await settled()
+    answer = ({ page }) => kept(page)
+    tellScope({ type: 'signed-in' })
+    await settled()
+    expect(sent.map(({ page }) => page)).toEqual([7, 7])
+    expect(stored()).toMatchObject({ page: 7, unsent: false })
   })
 
   it.each([0, 1000])('keeps a page that was read %i ms later, while the last one was on its way', async (later) => {
