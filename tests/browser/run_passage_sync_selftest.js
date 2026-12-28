@@ -1395,14 +1395,16 @@ async function anAcknowledgedTitleIsWrittenOnlyOverTheRevisionBeforeIt() {
 }
 
 async function aTitleReachesTheSourcesThatQuoteThePassage() {
-    const { cache, offline } = caches();
-    await cache.putEntity("work-passages", WORK, [stored(OLD, { title: "Before", revision: 1 })]);
-    await cache.putEntity("argument", "A-1", { id: "A-1" });
-    await later();
-    const op = readOrder.operation({ entity_id: OLD, payload: { fields: { title: "After" } }, ...context });
-    await offline.reconcilePassageFields(
-        { passage_id: OLD, code: "ACKNOWLEDGED", changed: true, server_revision: 2 }, op);
-    assert.equal(await cache.getEntity("argument", "A-1"), null, "a cached Argument holds the old title");
+    for (const changed of [true, false]) {
+        const { cache, offline } = caches();
+        await cache.putEntity("work-passages", WORK, [stored(OLD, { title: "Before", revision: 1 })]);
+        await cache.putEntity("argument", "A-1", { id: "A-1" });
+        await later();
+        const op = readOrder.operation({ entity_id: OLD, payload: { fields: { title: "After" } }, ...context });
+        await offline.reconcilePassageFields(
+            { passage_id: OLD, code: "ACKNOWLEDGED", changed, server_revision: 2 }, op);
+        assert.equal(await cache.getEntity("argument", "A-1"), null, "a cached Argument holds the old title");
+    }
 
     const waiting = [{ operation: "SET_PASSAGE_FIELDS", entity_type: "passage", entity_id: OLD, status: "pending",
         sequence: 1, payload: { fields: { title: "Mine" } } }];
