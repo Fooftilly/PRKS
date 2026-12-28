@@ -155,11 +155,11 @@ class NoteMarkdownTests(unittest.TestCase):
     def test_text_from_right_to_left_begins_at_the_right(self):
         from backend.domain.works import work_commands
 
-        server, page = self.start("# مقدمة\n\nفقرة قصيرة.\n\nAn English paragraph.\n\n- كتاب\n\n> اقتباس")
+        server, page = self.start("# مقدمة\n\nفقرة قصيرة.\n\nAn English paragraph.\n\n- كتاب\n\n> اقتباس\n>\n> It is.")
         editor = "() => document.querySelector('.CodeMirror').CodeMirror.getOption('direction')"
         self.assertEqual(page.evaluate(editor), "rtl")
         # The space on each side of the text of a block, and the side of its quote line.
-        places = self.preview(page).evaluate("""(preview) => [...preview.children].map((block) => {
+        places = self.preview(page).evaluate("""(preview) => [...preview.querySelectorAll(':scope > *, blockquote p')].map((block) => {
             const range = document.createRange();
             const texts = document.createTreeWalker(block, NodeFilter.SHOW_TEXT, (text) =>
                 text.data.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP);
@@ -167,7 +167,8 @@ class NoteMarkdownTests(unittest.TestCase):
             const text = range.getBoundingClientRect(), pane = preview.getBoundingClientRect();
             return [block.tagName, text.left - pane.left > pane.right - text.right ? 'right' : 'left'];
         })""")
-        self.assertEqual(places, [["H1", "right"], ["P", "right"], ["P", "left"], ["UL", "right"], ["BLOCKQUOTE", "right"]])
+        self.assertEqual(places, [["H1", "right"], ["P", "right"], ["P", "left"], ["UL", "right"], ["BLOCKQUOTE", "right"],
+                                  ["P", "right"], ["P", "left"]])
         page.locator(".editor-toolbar button.preview").click()
 
         page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.setValue('An English note that names مقدمة once')")
