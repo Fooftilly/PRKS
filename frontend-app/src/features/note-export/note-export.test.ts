@@ -118,6 +118,14 @@ describe('citations', () => {
     expect(paragraphs(part(file, 'word/document.xml'))).toContain('Čolić, A. (1999). Shores & Tides. Press.')
   })
 
+  it('keeps the emphasis around a link on its citation, but not on a footnote for it', async () => {
+    const bold = (xml: Document) => Array.from(xml.getElementsByTagName('w:r')).filter((run) => run.getElementsByTagName('w:b').length).map(textOf)
+    expect(bold(part(await save('See **[[work:W-1|x]]** and [[work:W-2|x]].', 'docx'), 'word/document.xml'))).toEqual(['(Čolić, 1999)'])
+    const file = await save('See **[[work:W-1|x]]**.', 'docx', 'chicago-notes-bibliography')
+    expect(bold(part(file, 'word/document.xml'))).toEqual(['Shores & Tides'])
+    expect(bold(part(file, 'word/footnotes.xml'))).toEqual([])
+  })
+
   it('names a file that is gone as the note does', async () => {
     expect(paragraphs(part(await save('See [[work:W-9|A lost book]].', 'docx'), 'word/document.xml'))).toEqual(['Tides: a/b', 'See A lost book.'])
   })

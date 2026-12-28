@@ -40,7 +40,7 @@ export function buildDocument(
         id: target.work, ...(target.page ? { page: target.page } : {}), note: style.inNotes || place.inNote ? place.note : 0,
       }) - 1
       if (style.inNotes && place.inNote) inSentence.add(at)
-      const citation: Inline = { kind: 'reference', at, marks: inline.marks }
+      const citation: Inline = { kind: 'reference', at, marks: inFootnote ? {} : inline.marks }
       if (inFootnote) made = [plain(name, inline.marks), { kind: 'footnote', blocks: [{ kind: 'paragraph', inlines: [citation] }] }]
       else made = link.text ? [plain(`${link.text} `, inline.marks), citation] : [citation]
     }
@@ -55,6 +55,7 @@ export function buildDocument(
     if (inline.kind !== 'reference') return [inline]
     const html = formatted.citations[inline.at]!
     return readCitationHtml(inSentence.has(inline.at) ? html.replace(/\.$/, '') : html)
+      .map((part) => ('marks' in part ? { ...part, marks: { ...inline.marks, ...part.marks } } : part))
   }
   const blocks = mapInlines(placed, cite)
   const levels = blocks.flatMap((block) => (block.kind === 'heading' ? [block.level] : []))
