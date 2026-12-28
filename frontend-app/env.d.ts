@@ -494,6 +494,11 @@ interface PrksClassicGlobals {
   prksEffectiveProjectionRows?: (rows: unknown[], domain: string) => unknown[]
   prksOfflineDomainGeneration?: (domain: string) => unknown
   prksRefreshPendingWorkMetadata?: () => Promise<void>
+  /** The links between files and people, and the names of people, with the changes that this device still sends. */
+  prksRefreshPendingWorkRoles?: () => Promise<unknown>
+  prksRefreshPendingPersonNames?: () => Promise<unknown>
+  prksEffectiveWorkRolesRows?: <Row extends object>(rows: readonly Row[]) => Row[]
+  prksApplyPendingPersonNames?: <Row extends object>(rows: Row[]) => Row[]
   prksHydratePendingWorkMetadata?: () => Promise<void>
   prksEffectiveBrowseRows?: (rows: unknown[], projection: string) => unknown[]
   prksPendingWorkMetadataGeneration?: () => unknown
