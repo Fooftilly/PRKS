@@ -629,8 +629,18 @@ interface PrksClassicGlobals {
   prksIsModalUnsavedConfirmOpen?: () => boolean
   prksConfirmDestructive?: (opts: PrksConfirmDestructiveOptions) => Promise<boolean>
   prksAlertDialog?: (opts: PrksAlertOptions) => Promise<void>
+  /** One record as its own page shows it, with unsent changes (`app.js`). */
+  prksRecordPreview?: (
+    kind: import('./src/features/link-card/records').LinkedKind, id: string, signal: AbortSignal,
+  ) => Promise<{ record: Record<string, unknown> | null; gone: boolean }>
+  /** False where the window is too narrow for two panes (`workspace-tabs.js`). */
+  prksWorkspaceSplitFits?: () => boolean
   prksNavigate?: (hash: string, options?: PrksNavigateOptions) => void
-  prksContextFromElement?: (element: Element | null) => { tabId: string; lastResolvedRoute?: { canonicalHash?: string } | null } | null
+  prksContextFromElement?: (element: Element | null) => {
+    tabId: string
+    lastResolvedRoute?: { canonicalHash?: string } | null
+    getResource?: (name: string) => unknown
+  } | null
   prksGraphFocusHash?: (kind: string, id: string) => string
   prksTabContextOwnsEntityRoute?: (
     ctx: unknown,

@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
 from tests.e2e import test_offline as o
-from tests.e2e.fixtures import PERSON_DISPLAY, PERSON_LAST, WORK_A_TITLE, seed_library
+from tests.e2e.fixtures import PERSON_DISPLAY, PERSON_LAST, WORK_A_TITLE, WORK_B_TITLE, seed_library
 from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
 from tests.e2e.library_store import library_for
 from tests.narrowing import require
@@ -562,6 +562,46 @@ _RECOVERY_IDLE = """
         };
     }
 """
+
+
+class LinkCardTests(_WorkNotesPage, unittest.TestCase):
+    """The card of a link in a note (#2329)."""
+
+    def test_a_link_shows_its_record_without_leaving_the_note(self):
+        server, page, context = self.start()
+        # The link goes over two lines.
+        self.set_notes(page, f'{"Text " * 30}[[{WORK_B_TITLE}|{"the long reply to it " * 4}]] by [[person:{server.ids["person"]}]].')
+        self.pending(page, 'SET_WORK_RESEARCH_NOTE', 0)
+        page.locator('.editor-toolbar .preview').click()
+        preview = page.locator('.editor-preview-active')
+        link, person = preview.locator('a').all()
+        card = page.locator('[data-prks-link-card]')
+
+        lines = link.evaluate("node => [...node.getClientRects()].map(box => [box.left + box.width / 2, box.top + box.height / 2])")
+        self.assertGreater(len(lines), 1)
+        page.mouse.move(*lines[0])
+        card.get_by_text(WORK_B_TITLE).wait_for()
+        box, own = card.bounding_box(), link.bounding_box()
+        self.assertTrue(box['y'] >= own['y'] + own['height'] or box['y'] + box['height'] <= own['y'], (box, own))
+        card.get_by_role('button', name='Open', exact=True).hover()
+        page.keyboard.press('Escape')
+        card.wait_for(state='detached')
+        self.assertTrue(preview.is_visible())
+
+        self.offline(page, context)
+        person.focus()
+        page.keyboard.press('Space')
+        card.get_by_text(PERSON_DISPLAY).wait_for()
+        page.keyboard.press('Escape')
+        page.wait_for_function("() => document.activeElement?.matches('.editor-preview-active a')")
+        self.reconnect(page, context)
+
+        link.focus()
+        page.keyboard.press('Space')
+        card.get_by_role('button', name='Open beside').click()
+        page.locator('.prks-tile--secondary').get_by_text(WORK_B_TITLE).first.wait_for()
+        self.assertTrue(preview.first.is_visible())
+        self.assertEqual(page.evaluate("() => location.hash"), f'#/works/{server.ids["work_a"]}')
 
 
 class NewestNoteTests(_WorkNotesPage, unittest.TestCase):

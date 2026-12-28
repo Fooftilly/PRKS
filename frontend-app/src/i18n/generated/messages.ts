@@ -1183,6 +1183,17 @@ export interface MessageParams {
   'libraryRole.readerDetail': never
   'libraryRole.unsaved.message': never
   'libraryRole.unsaved.title': never
+  'linkCard.concept': never
+  'linkCard.files': { count: number }
+  'linkCard.gone': never
+  'linkCard.highlights': { count: number }
+  'linkCard.loading': never
+  'linkCard.open': never
+  'linkCard.openBeside': never
+  'linkCard.person': never
+  'linkCard.respondsTo': { names: string | number }
+  'linkCard.similar': never
+  'linkCard.unavailable': never
   'localSave.argument.cycle': never
   'localSave.argument.deleted': never
   'localSave.argument.failed.create': never
@@ -3084,6 +3095,7 @@ export interface MessageParams {
   'shortcuts.action.image': never
   'shortcuts.action.indent': never
   'shortcuts.action.italic': never
+  'shortcuts.action.linkCard': never
   'shortcuts.action.newTab': never
   'shortcuts.action.numberedList': never
   'shortcuts.action.open': never
@@ -3119,6 +3131,7 @@ export interface MessageParams {
   'shortcuts.key.enter': never
   'shortcuts.key.escape': never
   'shortcuts.key.home': never
+  'shortcuts.key.longPress': never
   'shortcuts.key.middleClick': never
   'shortcuts.key.pageDown': never
   'shortcuts.key.pageUp': never

@@ -1712,6 +1712,69 @@ async function prksNamedRecord(id, isPosition, ops) {
     return overlay(read.value, ops);
 }
 
+const PRKS_PREVIEW_READS = {
+    work: {
+        path: '/api/works/',
+        valid: prksIsWorkKeyValue,
+        deleted: ops => prksPendingWorkDeletions(ops),
+        created: (id, ops) => {
+            const op = prksPendingWorkCreates(ops).find(row => row.entity_id === id);
+            return op ? prksPendingWorkDetail(op) : null;
+        },
+        effective: async work => {
+            await prksHydratePendingWorkMetadata();
+            return prksEffectiveWorkDetailRoles(prksEffectiveWorkSync(work));
+        },
+    },
+    person: {
+        path: '/api/persons/',
+        domain: PRKS_PEOPLE_DOMAIN,
+        valid: prksIsPersonKeyValue,
+        deleted: ops => prksPendingPersonDeletions(ops),
+        created: prksPendingCreatedPerson,
+        effective: (person, ops) => prksEffectivePersonFields(person, ops),
+    },
+    concept: {
+        path: '/api/concepts/',
+        domain: PRKS_CONCEPTS_DOMAIN,
+        valid: prksIsConceptShape,
+        deleted: ops => prksPendingConceptDeletions(ops),
+        created: prksPendingCreatedConcept,
+        effective: (concept, ops) => prksEffectiveConceptDetail(concept, ops, []),
+    },
+    argument: {
+        path: '/api/arguments/',
+        domain: PRKS_ARGUMENTS_DOMAIN,
+        valid: prksIsArgumentShape,
+        deleted: ops => prksPendingArgumentDeletions(ops),
+        created: prksPendingCreatedArgument,
+        effective: async (argument, ops) => {
+            const own = prksEffectiveArgumentDetail(argument, ops);
+            return Object.assign({}, own, { targets: await prksNameArgumentRows(own.targets, ops) });
+        },
+    },
+};
+
+/**
+ * One record as its own page shows it, for a short look from a link to it.
+ * `gone` is true when the record is not in the Library, and false when this device cannot tell.
+ */
+async function prksRecordPreview(kind, id, signal) {
+    const reads = PRKS_PREVIEW_READS[kind];
+    const ops = await prksDurableOperationsOrNone();
+    if (reads.deleted(ops).has(id)) return { record: null, gone: true };
+    let record = reads.created(id, ops);
+    if (!record) {
+        const read = await prksOfflineDetailFetch(kind, id, reads.path + encodeURIComponent(id), signal, {
+            domain: reads.domain, preferCacheWhenOffline: true, validate: value => reads.valid(value, id),
+        });
+        if (!read.value) return { record: null, gone: read.source === 'server' };
+        record = read.value;
+    }
+    return { record: await reads.effective(record, ops), gone: false };
+}
+window.prksRecordPreview = prksRecordPreview;
+
 /**
  * Names for the rows an unsent change put on an Argument or Position page.
  * The change carries ids only; the cached lists and pages hold the names.
