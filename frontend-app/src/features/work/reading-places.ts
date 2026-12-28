@@ -96,6 +96,10 @@ export function registerReadingPlaces(target: Window): () => void {
 
   async function send(assetId: string, held: Held): Promise<void> {
     const key = account()
+    // Another tab can have signed in as somebody else: this page is not theirs.
+    const session = await target.prksBrowserScope?.verify?.()
+    if (session === 'unreachable' && typeof target.prksOfflineNoteRequestFailure === 'function') target.prksOfflineNoteRequestFailure()
+    if (session !== 'same' || account() !== key) return
     let answer: ReadingPlace | null = null
     try {
       answer = await saveReadingPlace(assetId, held.page, Math.max(0, Date.now() - held.at))

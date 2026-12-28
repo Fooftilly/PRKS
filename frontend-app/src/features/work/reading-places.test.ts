@@ -9,6 +9,7 @@ const key = (account: string, file = FILE) => `prks.readingPlace.v1:${account}:$
 let account: { key: string } | null
 let removals: number
 let epoch: string
+let session: string
 let answer: (body: { page: number, age_ms: number }, url: string) => Response | Promise<Response>
 let sent: { url: string, page: number, age_ms: number, keepalive: boolean | undefined }[]
 let goOnline: (state: string) => void
@@ -30,6 +31,7 @@ beforeEach(async () => {
   account = { key: 'a' }
   removals = 0
   epoch = '1'
+  session = 'same'
   sent = []
   answer = ({ page }) => kept(page)
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
@@ -37,7 +39,7 @@ beforeEach(async () => {
     sent.push({ url, ...body, keepalive: init.keepalive })
     return answer(body, url)
   }))
-  window.prksBrowserScope = { current: () => account, resolve: async () => account, pageEpoch: () => epoch }
+  window.prksBrowserScope = { current: () => account, resolve: async () => account, pageEpoch: () => epoch, verify: async () => session }
   window.prksScopeRemovalGeneration = () => removals
   window.prksOfflineRuntimeSubscribe = (listener) => { goOnline = listener; return () => {} }
   window.prksGetPdfRememberLastPageEnabled = () => true
@@ -140,8 +142,12 @@ describe('without a connection', () => {
     offline()
     save(7)
     await settled()
+    session = 'unreachable'
+    save(8)
+    await settled()
     delete window.prksOfflineNoteRequestFailure
-    expect(failed).toHaveBeenCalledOnce()
+    expect(failed).toHaveBeenCalledTimes(2)
+    expect(sent.map(({ page }) => page)).toEqual([7])
   })
 
   it('goes out when PRKS opens again, file by file, and a file that is gone is not asked twice', async () => {
@@ -212,6 +218,14 @@ describe('the copy in this browser', () => {
     await settled()
     expect(sent).toEqual([])
     expect(window.prksReadingPlaceStoredNames!('a').prefixes.some((prefix) => key('a').startsWith(prefix))).toBe(true)
+  })
+
+  it('does not reach the account that signed in through another tab', async () => {
+    session = 'changed'
+    save(7)
+    await settled()
+    expect(sent).toEqual([])
+    expect(stored()).toMatchObject({ page: 7, unsent: true })
   })
 
   it('is not written after another tab removed the data of the account', () => {
