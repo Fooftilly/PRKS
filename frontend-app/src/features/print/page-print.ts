@@ -1,5 +1,6 @@
 import { workCardYearPlain, type PrksWorkCardWork } from '../../components/work-card'
 import { t } from '../../i18n'
+import { drawNoteMath } from '../../note-markdown/math'
 import { projectWorkPanelRead } from '../work/panel-read'
 
 interface PrintedPage {
@@ -41,6 +42,7 @@ function printedWork(page: PrintedPage, work: PrksWorkCardWork): HTMLElement {
   const notes = document.createElement('div')
   notes.className = 'research-md'
   if (html) notes.innerHTML = html
+  drawNoteMath(notes)
   article.append(title, source, notes)
   return article
 }

@@ -840,6 +840,13 @@ Tab and Shift+Tab leave the editor and never change the note. Ctrl/Cmd+] and Ctr
 
 Headings in the source stay close to the text: 20px for level 1, 17px for level 2, bold text for the rest. The Notes preview and the text of a Concept, Position or Argument share one style for rendered Markdown.
 
+**Tasks, footnotes, formulas and marked words.** Rendered notes show `- [ ]` as a box, `[^1]` as a footnote, `$…$` and `$$…$$` as formulas and `==…==` as marked words. PRKS makes boxes, footnote buttons and formulas itself after the sanitizer; a note cannot bring its own form fields or ids.
+
+- A box in the preview changes one line of the note, with undo, and the note saves as usual. The focus stays on the box. A Reader and paper see the same boxes, locked. A box is at least 24px on a touch screen. The text of a finished task is struck through and uses `--text-secondary`, so it stays readable.
+- A footnote number and its way back are buttons. Each finds its pair in its own note, so the same note can be open in two panes.
+- Marked words use `--note-mark`. Selection, search results and PDF highlights MUST NOT use it.
+- A formula that cannot be read shows its own text and a short message in `--text-danger`. A wide formula scrolls inside its own box. The formula program loads with the first formula.
+
 The magnifying glass in the expanded Notes header opens Find in the current pane and temporarily leaves Markdown preview. It uses the live draft, including unsaved text. Keep the editor mounted throughout.
 
 - With an empty query, show the outline in place of the draft on all screen sizes. A desktop side pane can be as narrow as a phone. List the editor’s nonempty hash headings in document order. Indent nested headings, mark the section containing the caret and show line numbers to distinguish repeated titles. Skip code samples. When a finger or pen opens Find, let the user choose a heading without opening the keyboard. A mouse or keyboard opening focuses the search field, also on a touch laptop. Down and Up move between the field and headings.

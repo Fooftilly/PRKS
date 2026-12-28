@@ -78,6 +78,7 @@
     --text-tertiary: #586880;
     --text-inverse: #f8fafc;
     --text-danger: #b91c1c;
+    --note-mark: #fde68a;
     --text-success: #14532d;
     --text-warning: #713f12;
     --accent: #6d6cf7;
@@ -201,6 +202,7 @@
         --text-tertiary: #98a9bf;
         --text-inverse: #f8fafc;
         --text-danger: #fca5a5;
+        --note-mark: #6b5310;
         --text-success: #86efac;
         --text-warning: #fde68a;
         --border: #2b3748;
@@ -239,6 +241,7 @@
     --text-tertiary: #98a9bf;
     --text-inverse: #f8fafc;
     --text-danger: #fca5a5;
+    --note-mark: #6b5310;
     --text-success: #86efac;
     --text-warning: #fde68a;
     --border: #2b3748;
@@ -17113,6 +17116,88 @@ body > .CodeMirror-hints .CodeMirror-hint-active {
 :is(.research-md, .work-notes-editor-wrap .editor-preview) :is(code, pre) {
     background: var(--surface-muted);
     font-size: 0.92em;
+}
+
+:is(.research-md, .work-notes-editor-wrap .editor-preview) ul.note-tasks {
+    padding-inline-start: 0;
+    list-style: none;
+}
+
+:is(.research-md, .work-notes-editor-wrap .editor-preview) .note-task {
+    position: relative;
+    padding-inline-start: 1.75em;
+}
+
+:is(.research-md, .work-notes-editor-wrap .editor-preview) ul.note-tasks > li:not(.note-task) {
+    margin-inline-start: 1.75em;
+    list-style: disc;
+}
+
+:is(.research-md, .work-notes-editor-wrap .editor-preview) .note-task__box {
+    position: absolute;
+    inset-inline-start: 0;
+    inset-block-start: 0.35em;
+    width: 1.05em;
+    height: 1.05em;
+    margin: 0;
+    accent-color: var(--accent);
+}
+
+:is(.research-md, .work-notes-editor-wrap .editor-preview) .note-task__box:not(:disabled) {
+    cursor: pointer;
+}
+
+@media (any-pointer: coarse) {
+    :is(.research-md, .work-notes-editor-wrap .editor-preview) .note-task {
+        min-height: 2em;
+        padding-inline-start: 2.25em;
+    }
+
+    :is(.research-md, .work-notes-editor-wrap .editor-preview) .note-task__box:not(:disabled) {
+        inset-block-start: 0;
+        width: 1.6em;
+        height: 1.6em;
+    }
+}
+
+:is(.research-md, .work-notes-editor-wrap .editor-preview) .note-task__text--done {
+    color: var(--text-secondary);
+    text-decoration: line-through;
+}
+
+:is(.research-md, .work-notes-editor-wrap .editor-preview) mark {
+    padding-inline: 0.1em;
+    background: var(--note-mark);
+    color: inherit;
+}
+
+:is(.research-md, .work-notes-editor-wrap .editor-preview) .note-footnotes {
+    padding-block-start: var(--space-sm);
+    border-block-start: 1px solid var(--border);
+    color: var(--text-secondary);
+    font-size: 0.875em;
+}
+
+:is(.research-md, .work-notes-editor-wrap .editor-preview) :is(.note-footnote-ref, .note-footnote-back) {
+    min-height: 1.5em;
+    padding: 0 0.2em;
+    border: 0;
+    background: none;
+    color: var(--accent-text);
+    font: inherit;
+    line-height: 1;
+    cursor: pointer;
+}
+
+:is(.research-md, .work-notes-editor-wrap .editor-preview) .note-math--block {
+    display: block;
+    max-width: 100%;
+    overflow: auto hidden;
+}
+
+:is(.research-md, .work-notes-editor-wrap .editor-preview) .note-math--error {
+    color: var(--text-danger);
+    font-family: var(--font-family-mono);
 }
 
 :is(.research-md, .work-notes-editor-wrap .editor-preview) code {

@@ -36,6 +36,7 @@ import { registerResearchNotesRecoveryBridge } from './features/work/research-no
 import { registerPrivateNotesRecoveryBridge } from './features/work/private-notes-recovery'
 import { registerFolderPrivateNotesRecoveryBridge } from './features/folder-detail/private-notes-recovery'
 import { registerPagePrint } from './features/print/page-print'
+import { registerNoteMarkdownBridge } from './note-markdown/bridge'
 import { registerUndo } from './features/undo/undo'
 import { registerWorkStatus } from './features/work/work-status'
 import { registerWorkDetailBridge } from './features/work/session'
@@ -61,6 +62,7 @@ if (setupTarget) {
 }
 
 registerPerformanceDiagnosticsBridge(window)
+registerNoteMarkdownBridge(window)
 registerSettingsNavigationBridge(window)
 registerProgressBridge(window)
 registerConceptsBridge(window)

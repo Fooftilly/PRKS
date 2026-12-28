@@ -117,6 +117,17 @@ Research Notes live with a Work and use durable local-first operations. An image
 
 Type `[[` in a note to link a file or a person. The list shows the files you opened last first; type a part of the title to search. The link keeps working when the title changes.
 
+A note can hold more than plain Markdown. The preview shows these forms:
+
+| You type | The preview shows |
+| --- | --- |
+| `- [ ] Task` and `- [x] Task` | A task with a box. Click the box to change the note. Enter starts the next task, and Enter on an empty task ends the list. |
+| `[^1]` in the text and `[^1]: Note` on its own line | A footnote. Its number goes to the note at the end, and the arrow goes back. |
+| `$x^2$` or `$$x^2$$` | A formula in the line, or on its own line. A price such as `$5 and $10` stays text. |
+| `==word==` | A marked word. |
+
+PRKS loads the program for formulas with the first formula. Open a note with a formula once while you are online. After that, formulas also work offline.
+
 The **Aa** button above a note sets the font, the size and the line width of the preview, for all notes on this device.
 
 Print a page with your browser's Print. Paper gets only the content: a file prints its title, its source and its whole notes, without the PDF. To print the PDF, download it first.

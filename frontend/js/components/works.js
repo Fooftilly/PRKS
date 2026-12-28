@@ -1158,7 +1158,10 @@ async function prksLoadConceptsNamedByNote(ctx, notes, work, generation) {
 function prksRenderResearchNotes(ctx, work, markdown) {
     const linked = prksRenderResearchNotesLinks(markdown, prksPreviewResearchRefs(ctx, work),
         ctx.getResource('wikiWorkMap'), ctx.getResource('wikiPersonMap'));
-    return prksSanitizeMarkdownPreviewHtml(EasyMDE.prototype.markdown.call({ options: {} }, linked));
+    return window.prksRenderNoteMarkdown(linked, {
+        source: markdown,
+        editable: !(typeof window.prksLibraryReadOnly === 'function' && window.prksLibraryReadOnly()),
+    });
 }
 
 /** The whole note of the pane's Work, for paper. The editor starts after several reads; until then the note is the Work's own. */
@@ -1633,6 +1636,7 @@ const PRKS_EASYMDE_TOOLBAR_ICONS = {
     quote: 'quote',
     'unordered-list': 'list',
     'ordered-list': 'list-ordered',
+    'prks-task-list': 'list-checks',
     link: 'link',
     image: 'image',
     'prks-insert-concept': 'lightbulb',
@@ -1647,7 +1651,7 @@ const PRKS_EASYMDE_TOOLBAR_ICONS = {
 
 /** The tools that leave a narrow toolbar for its More tools menu, the first one first. */
 const PRKS_NOTES_TOOLS_OVERFLOW = [
-    'side-by-side', 'prks-notes-help', 'image', 'prks-notes-look', 'ordered-list', 'quote', 'unordered-list',
+    'side-by-side', 'prks-notes-help', 'image', 'prks-notes-look', 'prks-task-list', 'ordered-list', 'quote', 'unordered-list',
     'heading', 'fullscreen', 'link', 'italic', 'bold', 'prks-insert-argument', 'prks-insert-concept',
 ];
 
@@ -1851,6 +1855,12 @@ function prksNotesHelpHtml() {
             prksTHtml('work.notes.help.annotation', sample('[[pdf:<annotationId>]]')),
             prksTHtml('work.notes.help.annotationLabel', sample('[[pdf:<annotationId>|Label]]')),
         ]],
+        [prksTHtml('work.notes.help.formatting'), [
+            prksTHtml('work.notes.help.tasks', sample('- [ ] Task')),
+            prksTHtml('work.notes.help.footnotes', { markup: sample('[^1]').markup, note: sample('[^1]: Note').markup }),
+            prksTHtml('work.notes.help.marked', sample('==word==')),
+            prksTHtml('work.notes.help.formula', { markup: sample('$x^2$').markup, block: sample('$$x^2$$').markup }),
+        ]],
         [prksTHtml('work.notes.help.autocomplete'), [
             prksTHtml('work.notes.help.typeName', sample('[[')),
             prksTHtml('work.notes.help.typeConcept', sample('[[concept:')),
@@ -1898,6 +1908,16 @@ function initEasyMDE(ctx, work, ticket) {
             "quote",
             "unordered-list",
             "ordered-list",
+            {
+                name: "prks-task-list",
+                className: "fa fa-tasks prks-task-list",
+                title: prksI18n.t('work.notes.taskList'),
+                action: (editor) => {
+                    if (!prksWorkNotesMutationAllowed(ctx, editor.codemirror)) return;
+                    window.prksToggleTaskList(editor.codemirror);
+                    editor.codemirror.focus();
+                },
+            },
             "|",
             "link",
             "image",
@@ -2053,6 +2073,8 @@ function initEasyMDE(ctx, work, ticket) {
         prksScheduleWorkResearchNotesSave(ctx, work.id);
     }
     prksAttachWikiLinkAutocomplete(easyMDE.codemirror, ctx);
+    /* Paper cannot wait for the formula program, so a note with a formula asks for it now. */
+    if (easyMDE.value().includes('$')) prksRenderResearchNotes(ctx, work, easyMDE.value());
     const toolbarHost = ctx && ctx.query ? ctx.query('.work-notes-editor-wrap .editor-toolbar') : null;
     workNotes.toolbarObserver = prksBindNotesToolbar(toolbarHost);
     prksPaintEasyMDEToolbarIcons(toolbarHost);
@@ -2072,6 +2094,16 @@ function initEasyMDE(ctx, work, ticket) {
         };
         wrap.addEventListener('click', openAnnotationLink, true);
         wrap.addEventListener('auxclick', openAnnotationLink, true);
+        wrap.addEventListener('change', (e) => {
+            const box = e.target;
+            if (!box.matches('[data-prks-task]')) return;
+            const cm = easyMDE.codemirror;
+            const line = prksWorkNotesMutationAllowed(ctx, cm)
+                ? window.prksToggleNoteTask(cm, Number(box.dataset.prksTask), box.dataset.prksTaskText) : -1;
+            prksRefreshResearchNotesPreview(wrap, workNotes);
+            const again = wrap.querySelector('[data-prks-task="' + line + '"]');
+            if (again) again.focus({ preventScroll: true });
+        });
     }
 
     const notesChangeHandler = () => {

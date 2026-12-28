@@ -277,6 +277,11 @@
       "pdf": "PDF annotation links",
       "annotation": "{{markup}} goes to the annotation in the PDF viewer",
       "annotationLabel": "{{markup}} does the same and shows the label",
+      "formatting": "Tasks, footnotes and formulas",
+      "tasks": "{{markup}} makes a task. Click its box in the preview to change it.",
+      "footnotes": "{{markup}} in the text and {{note}} on its own line make a footnote",
+      "marked": "{{markup}} marks words",
+      "formula": "{{markup}} shows a formula in the line. {{block}} shows it on its own line.",
       "autocomplete": "Autocomplete",
       "typeName": "Type {{markup}} for files and people",
       "typeConcept": "Type {{markup}} for Concepts",
@@ -285,6 +290,11 @@
       "clickRecord": "Click a file, person, Concept or Argument link to open that record",
       "clickAnnotation": "Click a PDF link to go to the annotation"
     },
+    "task": "Task",
+    "taskList": "Task list",
+    "footnote": "Footnote {{number}}",
+    "footnoteBack": "Back to footnote {{number}} in the text",
+    "formulaError": "PRKS cannot read this formula.",
     "helpTooltip": "PRKS Notes Help",
     "moreTools": "More tools",
     "look": {

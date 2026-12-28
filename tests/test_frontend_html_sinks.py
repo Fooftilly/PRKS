@@ -236,6 +236,9 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
     "frontend-app/src/features/print/page-print.ts": (
         ('if (html) notes.innerHTML = html', SANITIZED),
     ),
+    "frontend-app/src/note-markdown/render.ts": (
+        ("const { body } = new DOMParser().parseFromString(clean, 'text/html')", SANITIZED),
+    ),
     "frontend-app/src/features/projects/ProjectDetailRoute.vue": (
         ('v-html="headerIcon"', ICON),
     ),

@@ -616,6 +616,7 @@ interface PrksClassicGlobals {
     },
   ) => Promise<unknown>
   prksResearchMarkdownHtml?: (text: string) => string
+  prksSanitizeMarkdownPreviewHtml?: (html: string) => string
   prksEscapeHtml?: (value: unknown) => string
   prksPageHeaderIconHtml?: (name: string) => string
   prksIcon?: (
@@ -992,6 +993,9 @@ interface PrksClassicGlobals {
  * in another Vue file. A Vue write of an undeclared window name fails.
  */
 interface PrksVueGlobals {
+  prksRenderNoteMarkdown?: typeof import('./src/note-markdown/render').renderNoteMarkdown
+  prksToggleNoteTask?: typeof import('./src/note-markdown/tasks').toggleNoteTask
+  prksToggleTaskList?: typeof import('./src/note-markdown/tasks').toggleTaskList
   /** Says what the user just changed and offers Undo. */
   /** Saves the status of a file at once, with Undo (`features/work/work-status.ts`). */
   prksSetWorkStatus?: (workId: string, status: string, place: import('./src/features/work/work-status').StatusPlace) => Promise<boolean>
@@ -1114,6 +1118,8 @@ interface PrksVueGlobals {
 
 /** Globals that a vendor script in `frontend/vendor/` defines, read by Vue. */
 interface PrksVendorGlobals {
+  /** Loaded with the first formula of a note. */
+  katex?: { render(tex: string, into: HTMLElement, options: Record<string, unknown>): void }
   /** citeproc-js, loaded on first use by `features/citations/engine.ts`. */
   CSL?: unknown
   /** `frontend/vendor/idb/idb.min.js`, loaded before `editor-recovery.js`. */

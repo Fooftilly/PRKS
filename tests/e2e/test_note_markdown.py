@@ -1,0 +1,191 @@
+"""Tasks, footnotes, formulas and marked words in the preview of Research Notes (#2380, #2381)."""
+import os
+import unittest
+
+import psycopg
+
+from tests.e2e import axe_advisory
+from tests.e2e.fixtures import seed_library
+from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
+from tests.e2e.library_store import library_for
+from tests.narrowing import require
+
+TASKS = "- [x] Read chapter 2\n- [ ] Check page 214\n    - [ ] Ask the library\n\nEnd"
+FORMS = (
+    "A claim[^1] costs $5 and $10, but $\\Box(P \\to Q)$ is a ==key word==.\n\n"
+    "$$\\sum_{i=1}^{n} i$$\n\nA broken $\\frac{1$ one.\n\n[^1]: The note of the claim.\n"
+)
+VALUE = "() => prksGetFocusedTabContext().getResource('workNotes').editor.value()"
+PREVIEW = ".editor-preview-active"
+
+
+def load_tests(loader, standard_tests, pattern):
+    return standard_tests if os.environ.get("PRKS_E2E") == "1" else unittest.TestSuite()
+
+
+def setUpModule():
+    global _PW, _BROWSER
+    _PW, _BROWSER = require_chromium()
+
+
+def tearDownModule():
+    _BROWSER.close()
+    _PW.stop()
+
+
+class NoteMarkdownTests(unittest.TestCase):
+    def start(self, note):
+        server = AppServer(seed_fn=seed_library)
+        self.addCleanup(server.stop_later)
+        server.start()
+        self.write_server_note(server, note)
+        page, context, collector = open_app_page(_BROWSER, server.origin)
+        self.addCleanup(context.close)
+        self.addCleanup(lambda: self.assertEqual(collector.pageerrors, []))
+        self.requests = []
+        page.on("request", lambda request: self.requests.append(request.url))
+        self.open_work(page, server)
+        return server, page
+
+    def open_work(self, page, server):
+        page.evaluate("h => { prksNavigate(h); }", "#/works/" + server.ids["work_a"])
+        page.wait_for_selector(".CodeMirror")
+
+    def write_server_note(self, server, text):
+        from backend.domain.works import notes
+
+        library_for(server).command(
+            lambda scope: notes.set_note(scope, server.ids["work_a"], notes.RESEARCH, text))
+
+    def server_note(self, server):
+        from backend.domain.works import work_commands
+
+        return require(library_for(server).run(work_commands.detail, server.ids["work_a"]))["text_content"]
+
+    def preview(self, page):
+        page.locator(".editor-toolbar button.preview").click()
+        return page.locator(PREVIEW)
+
+    def box(self, page, name):
+        return page.locator(PREVIEW).get_by_role("checkbox", name=name, exact=True)
+
+    def test_a_click_or_a_key_changes_one_task_and_the_note_is_saved(self):
+        server, page = self.start(TASKS)
+        preview = self.preview(page)
+        self.assertTrue(self.box(page, "Read chapter 2").is_checked())
+        self.assertFalse(self.box(page, "Check page 214").is_checked())
+        self.assertEqual(preview.locator(".note-tasks .note-tasks input").count(), 1)
+
+        self.box(page, "Check page 214").click()
+        done = TASKS.replace("[ ] Check", "[x] Check")
+        self.assertEqual(page.evaluate(VALUE), done)
+        self.assertTrue(self.box(page, "Check page 214").is_checked())
+
+        page.keyboard.press("Tab")
+        self.assertTrue(self.box(page, "Ask the library").evaluate("el => el === document.activeElement"))
+        page.keyboard.press("Space")
+        both = done.replace("[ ] Ask", "[x] Ask")
+        self.assertEqual(page.evaluate(VALUE), both)
+        self.assertTrue(self.box(page, "Ask the library").evaluate("el => el === document.activeElement"))
+
+        page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.undo()")
+        self.assertEqual(page.evaluate(VALUE), done)
+        page.evaluate("() => prksFlushPendingWorkResearchNotes(prksGetFocusedTabContext())")
+        wait_for_async(
+            page, "([id, text]) => fetch('/api/works/' + id).then(r => r.json()).then(w => w.text_content === text)",
+            arg=[server.ids["work_a"], done], timeout=20000, message="the note was not saved")
+        self.assertEqual(self.server_note(server), done)
+
+    def test_a_box_finds_its_line_after_the_note_changed(self):
+        _server, page = self.start(TASKS)
+        self.preview(page)
+        page.evaluate("""() => {
+            const cm = document.querySelector('.CodeMirror').CodeMirror;
+            cm.replaceRange('A new line\\n\\n', { line: 0, ch: 0 });
+        }""")
+        self.box(page, "Check page 214").click()
+        self.assertEqual(page.evaluate(VALUE), "A new line\n\n" + TASKS.replace("[ ] Check", "[x] Check"))
+
+    def test_the_editor_continues_a_list_of_tasks_and_the_toolbar_makes_one(self):
+        _server, page = self.start("Read")
+        page.evaluate("""() => {
+            const cm = document.querySelector('.CodeMirror').CodeMirror;
+            cm.focus();
+            cm.setCursor({ line: 0, ch: 4 });
+        }""")
+        page.locator(".editor-toolbar button.prks-task-list").evaluate("el => el.click()")
+        self.assertEqual(page.evaluate(VALUE), "- [ ] Read")
+        page.keyboard.press("End")
+        page.keyboard.press("Enter")
+        page.keyboard.type("Write")
+        self.assertEqual(page.evaluate(VALUE), "- [ ] Read\n- [ ] Write")
+        page.keyboard.press("Enter")
+        page.keyboard.press("Enter")
+        self.assertEqual(page.evaluate(VALUE).rstrip("\n"), "- [ ] Read\n- [ ] Write")
+
+    def test_the_forms_are_shown_and_can_be_read_aloud(self):
+        _server, page = self.start(FORMS)
+        preview = self.preview(page)
+        preview.locator(".katex").nth(1).wait_for()
+        self.assertEqual(preview.locator(".katex math").count(), 2)
+        self.assertEqual(preview.locator(".katex-display").count(), 1)
+        self.assertIn("costs $5 and $10, but", preview.inner_text())
+        self.assertEqual(preview.locator("mark").inner_text(), "key word")
+        self.assertIn("\\frac{1", preview.locator(".note-math--error").inner_text())
+        self.assertGreater(preview.locator(".katex-display .katex-html").bounding_box()["height"], 30)
+
+        there = preview.get_by_role("button", name="Footnote 1", exact=True)
+        there.focus()
+        page.keyboard.press("Enter")
+        self.assertEqual(page.evaluate("() => document.activeElement.getAttribute('data-prks-footnote-text')"), "1")
+        preview.locator(".note-footnote-back").click()
+        self.assertTrue(there.evaluate("el => el === document.activeElement"))
+        self.assertEqual(preview.locator("[id]").count(), 0)
+        for theme in ("light", "dark"):
+            page.emulate_media(color_scheme=theme)
+            report = axe_advisory.scan(page, PREVIEW, "work-detail")
+            self.assertEqual(report["violations"], [])
+
+    def test_a_note_without_a_formula_loads_no_formula_program(self):
+        _server, page = self.start("It costs $5 and $10.\n\n" + TASKS)
+        self.preview(page).locator(".note-task").first.wait_for()
+        self.assertEqual([url for url in self.requests if "/katex/" in url], [])
+
+    def test_the_same_note_in_two_panes_keeps_its_own_footnotes(self):
+        server, page = self.start(FORMS)
+        page.evaluate("h => { prksNavigate(h, { target: 'tile' }); }", "#/works/" + server.ids["work_a"])
+        page.wait_for_function("() => document.querySelectorAll('.editor-toolbar button.preview').length === 2")
+        previews = page.locator(PREVIEW)
+        for button in page.locator(".editor-toolbar button.preview").all():
+            button.evaluate("el => el.click()")
+        for at in (1, 0):
+            pane = previews.nth(at)
+            pane.locator(".katex").nth(1).wait_for(state="attached")
+            pane.locator(".note-footnote-ref").evaluate("el => el.click()")
+            self.assertTrue(pane.evaluate("el => el.contains(document.activeElement)"))
+            self.assertEqual(page.evaluate("() => document.activeElement.className"), "")
+            pane.locator(".note-footnote-back").evaluate("el => el.click()")
+            self.assertTrue(pane.locator(".note-footnote-ref").evaluate("el => el === document.activeElement"))
+
+    def test_paper_shows_boxes_and_formulas(self):
+        _server, page = self.start(FORMS + "\n" + TASKS)
+        page.wait_for_function("() => !!window.katex")
+        page.evaluate("() => window.dispatchEvent(new Event('beforeprint'))")
+        paper = page.locator(".work-print")
+        self.assertEqual(paper.locator("input[type=checkbox]").count(), 3)
+        self.assertEqual(paper.locator(".katex").count(), 2)
+        page.evaluate("() => window.dispatchEvent(new Event('afterprint'))")
+
+    def test_a_reader_sees_the_boxes_and_cannot_change_them(self):
+        server, page = self.start(TASKS)
+        library = require(server.library)
+        with psycopg.connect(library.fixture_conninfo, autocommit=True) as conn:
+            conn.execute("UPDATE prks.library_memberships SET role = 'reader' WHERE library_id = %s", (library.library_id,))
+        page.reload(wait_until="domcontentloaded")
+        page.locator(PREVIEW + " .note-task").first.wait_for()
+        boxes = page.locator(PREVIEW + " input[type=checkbox]")
+        self.assertEqual(boxes.evaluate_all("all => all.map((el) => el.disabled)"), [True, True, True])
+
+
+if __name__ == "__main__":
+    unittest.main()
