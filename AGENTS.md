@@ -23,8 +23,8 @@ Where things are documented:
 
 Detailed rules live next to the code they govern. Load only the scopes your change touches.
 
-- `backend/AGENTS.md`: backend architecture, privacy/logging, performance, persistence, backup/restore, schema and mutation rules; routes backend work to the shared sync, research and Saved Views contracts.
-- `frontend/AGENTS.md`: UI/runtime behavior, workspace navigation, settings, Saved Views, research surfaces, offline/PWA and interaction feedback.
+- `backend/AGENTS.md`: backend layout and architecture, privacy/logging, performance, persistence, backup/restore, schema and mutation rules; routes backend work to the shared sync, research and Saved Views contracts.
+- `frontend/AGENTS.md`: UI/runtime behavior, settings, Saved Views, research surfaces, offline/PWA and interaction feedback; its index routes to the area files in `docs/agent-rules/`.
 - `frontend-app/AGENTS.md`: Vue 3 + TypeScript source, component/service/state ownership and migration boundaries.
 - `tests/AGENTS.md`: routing for test-only changes. `tests/e2e/AGENTS.md`: browser E2E workflow and policy. `tests/ux_tour/AGENTS.md`: UX Interaction Tour.
 - `docs/agent-context/sync-map.md`: routing map for the local-first/offline specifications.
@@ -127,36 +127,10 @@ Rules for all issues:
 
 ## Layout
 
-- `prks_app.py`: the only process entry; roles `serve` (default), `migrate`, `worker`, `admin` (`backend/runtime/process_roles.py`).
-- `backend/server.py`: binds the storage root and Library into a `backend.web.app.App` and starts/stops the server.
-- `backend/web/`: the HTTP layer (`docs/http-server.md`): typed `Request`/`Response` (`http.py`), the route table (`routing.py`), the dispatcher (`dispatch.py`: host/origin checks, admission, the JSON body, error mapping, security headers), the Uvicorn adapter (`asgi.py`) and static files.
-- `backend/api/<family>.py`: one HTTP controller per route family, declaring its `ROUTES` (`backend/api/__init__.py` collects them). Handlers are `(Request) -> Response`; they call the family's commands (`backend/domain/<family>/commands.py` or a family-specific `*_commands.py`) with `*req.actor` (the Library's database and the admitted context), and import those commands inside the handler (the served app loads no PostgreSQL module at import time; `tests/test_e2e_policy.py`).
-- `backend/api_contract/`: typed request/response DTOs, the route contract types (`operation.py`) and the one OpenAPI document built from the route table (`openapi.py`; checked in as `docs/api/openapi.json` by `scripts/write_openapi.py`). A route declares its `contract` on its `ROUTES` row.
-- `backend/library.py`: `PostgresLibrary`, the handle the adapter holds as `db` (`database` and `storage` only), and `NotPortedError` (answered 501, never a fallback).
-- `backend/domain/`: the PostgreSQL domain packages (`works`, `people`, `organization`, `research`, `annotations`, `page_labels`, `objects`, `search`, `maintenance`, `identity`, `processing`, `saved_views`, `settings`). Package docstrings are short overviews, not the full rules: for invariants and lock order read `backend/AGENTS.md`, the cited design sections and the implementation module docstrings before changing a package. Shared rules (`*/rules.py`, `managed_pdf_names.py`, `etags.py`, `pdf_text.py`, `derived_caches.py`) are imported, never re-implemented.
-- `backend/domain/identity/`: sign-in, sessions, `RequestContext`, `authorize()` and `library_command`/`library_query`. These enforce actor, capability and epoch, not row scope: callers own their `library_id` predicates and add a cross-Library negative test per command or query. Operator notes: `docs/admin-bootstrap.md`, `docs/login-security.md`.
-- `backend/db/`: pool, `command()`/`query()`, SQLSTATE mapping, and the schema runner over `backend/db/schema/NNN_*.sql` (see `backend/AGENTS.md` "Database schema changes"). Tests in `tests/pg/` run through `scripts/test-postgres`.
-- `backend/sync/`: the durable-operation ledger (`protocol.py`) and per-family handlers; the shared envelope and operation registry are `envelope.py`; each family's payload rules live with its domain in `backend/domain/<area>/*_rules.py` (`backend/domain/annotations/rules.py` for PDF annotations).
-- `backend/jobs/`: the PostgreSQL job queue, runner, worker and embedded worker (`docs/job-worker.md`).
-- `backend/storage/`: root selection (`resolver.py` only), root marker and leases (`root_binding.py`, `root_marker.py`), and `objects.py` (`StorageBackend`). Design: `docs/storage-architecture.md`.
-- `backend/pdf/`: managed PDF names and paths, byte replacement (`work_pdf_replace.py`), linearization, text extraction, mentions, native page labels (`pdf_page_labels.py`), annotation adoption and materialization. `backend/media/`: derived caches and Person portraits. `backend/web/`: the ASGI server and HTTP helpers (`etags.py`, `byte_range.py`). `backend/runtime/`: settings reference, logging, process roles, readiness, startup timing, performance, the runtime dependency check (`dependency_check.py`; the repository gate is `scripts/dependency_gate.py`) and the testing reset. Top-level `backend/` holds only packages plus `server.py` and `library.py`.
-- `backend/runtime/readiness.py`: `GET /readyz`. `docker-compose.yml`: the only Compose file (`db`, `migrate`, `web`, `worker`); README "Docker" is the operator doc.
-- `backend/domain/text_identity.py`: the name identity key, twin of SQL `prks.identity_key` (shared vectors in `tests/fixtures/text_identity_vectors.json`).
-- Processing is a managed upload queue (`backend/domain/processing/`); do not bring back a scanned inbox directory.
-- `frontend/`: legacy UI shell and runtime (`js/tab-context.js`, `js/workspace-tabs.js`, `js/offline-store.js`, `js/offline-runtime.js`, service worker source `sw.source.js`); see `frontend/AGENTS.md` "Offline / PWA".
-- `frontend-app/`: Vue 3 + TypeScript source and Vite build (`src/app-shell/` holds the New File split button).
+- `prks_app.py`: the only process entry; roles `serve` (default), `migrate`, `worker`, `admin` (`backend/runtime/process_roles.py`). `docker-compose.yml`: the only Compose file (README "Docker").
+- `backend/`: HTTP layer, domain, database, sync, jobs, storage and PDF packages. Owners, handler rules and where new behavior goes: `backend/AGENTS.md` "Layout".
+- `frontend/`: legacy UI shell and runtime. `frontend-app/`: Vue 3 + TypeScript source and Vite build.
+- `tests/`: unittest; `tests/pg/` runs through `scripts/test-postgres`. Fixtures and answers: `tests/AGENTS.md`.
 - Frontend build outputs (`frontend/vue/`, the npm vendors in `frontend/vendor/`, the generated `frontend/js/` bridges, `frontend/sw.js`, `DEPENDENCY-MANIFEST.json`) are not in Git. Build them with `python scripts/build_frontend.py` (Node 24) after a clone or a frontend change; never commit or hand-edit them. List and checks: `docs/frontend-build-outputs.md`.
-- `tests/`: unittest. Tests build their Library as `backend.library.PostgresLibrary` and call domain commands directly; shared setup helpers live in `tests/<family>_fixtures.py`, and `tests/route_calls.py` `call_route` runs one route in-process. PostgreSQL tests spell out answers with `tests/pg/answers.py` and check only the keys they name, so add a field without touching unrelated tests.
 
-New File creates a PDF Work through Files for Processing (upload, draft `PATCH`, import) and a YouTube Work through durable `CREATE_WORK`. Never add a second creation API.
-
-New substantial behavior, in order of preference:
-
-1. Extend the focused module that already owns it.
-2. Otherwise add a focused domain module.
-3. Put workflows that coordinate several concerns (database, files, PDF, indexing) in the package that owns the files they write (for managed PDF bytes, `backend/pdf/`).
-4. Put a cohesive HTTP route family in `backend/api/<family>.py`. No `routes/` package, extra layers or frameworks ahead of real need.
-
-### HTTP adapter decomposition
-
-PRKS serves through Uvicorn with its own plain ASGI adapter (`backend/web/asgi.py`, `docs/http-server.md`); controllers and domain code stay synchronous on a bounded thread pool, and no web framework is added. `backend/web/dispatch.py` keeps host/origin validation, body size limits and JSON body parsing, admission, error mapping and the common headers; `backend/web/http.py` keeps response encoding/ETags; every route is a row in a family's `ROUTES`, with no path dispatch elsewhere. Controllers parse request shape, call domain code and map domain errors to status and JSON bodies; SQL, file mutation, indexing and sync semantics stay out of controllers. When moving routes, preserve paths, status codes, error bodies, ETags, cache headers, security checks and size limits, and do not move unrelated helpers between families just to shrink one. The request-layer rules of #1424 apply to every route and are not a move regression: a JSON route refuses a non-object or malformed body with the `invalid_request` 400, a known path asked with another method is 405 with `Allow`, and `;params` stay part of the path (`docs/http-server.md`).
+New File creates a PDF Work through Files for Processing (upload, draft `PATCH`, import) and a YouTube Work through durable `CREATE_WORK`. Never add a second creation API. Processing is a managed upload queue (`backend/domain/processing/`); do not bring back a scanned inbox directory.
