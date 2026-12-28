@@ -22,6 +22,11 @@ export function firstLine(record: Pick<EngineRecord, 'rect' | 'quadPoints'>): Re
     return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
 }
 
+/** Text on the page itself (free text), links and form fields hold no comment on it. */
+export function takesComment(type: number): boolean {
+    return type === 1 || (type >= 4 && type <= 15);
+}
+
 export function hasComment(annotation: Pick<PrksAnnotation, 'comment'>): boolean {
     return !!annotation.comment.trim();
 }

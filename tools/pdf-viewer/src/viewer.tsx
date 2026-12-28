@@ -44,6 +44,7 @@ import {
     subjectFor,
     subjectOf,
     subtypeName,
+    subtypeCode,
     toDraft,
     toPatch,
     toPrks,
@@ -51,7 +52,7 @@ import {
     type EngineRecord,
     type Written,
 } from './annotation-model';
-import { drawCommentLines, firstLine, placesOf, type Commented } from './comment-places';
+import { drawCommentLines, firstLine, placesOf, takesComment, type Commented } from './comment-places';
 import { HighlightMeanings } from './markup';
 import { PrksTextToken } from './text-plugin';
 import { SelectionClipboard } from './selection-clipboard';
@@ -382,7 +383,7 @@ function ApiBinder({
         };
         const list = () => {
             listed = records()
-                .filter((record) => annotationActionsOf(record).commentable)
+                .filter((record) => takesComment(subtypeCode(record.subtype)))
                 .map((record) => ({ page: record.page, line: firstLine(record), annotation: annotationOf(record) }));
             show();
         };

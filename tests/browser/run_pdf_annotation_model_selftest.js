@@ -11,7 +11,7 @@ const modelPath = path.join(rootDir, 'tools/pdf-viewer/src/annotation-model.ts')
 const runner = `
 import { annotationId, baseOf, holdsWritten, importRecord, rememberMeanings, subjectFor, toDraft, toPatch, toPrks, writtenNew } from ${JSON.stringify(pathToFileURL(modelPath).href)};
 import { HighlightMeanings } from ${JSON.stringify(pathToFileURL(path.join(path.dirname(modelPath), 'markup.ts')).href)};
-import { firstLine, hasComment, placesOf } from ${JSON.stringify(pathToFileURL(path.join(path.dirname(modelPath), 'comment-places.ts')).href)};
+import { firstLine, hasComment, placesOf, takesComment } from ${JSON.stringify(pathToFileURL(path.join(path.dirname(modelPath), 'comment-places.ts')).href)};
 import { meaningKey } from ${JSON.stringify(pathToFileURL(path.join(path.dirname(modelPath), 'reading-keys.ts')).href)};
 const rows = [];
 const check = (name, got, want) => rows.push({ name, got, want });
@@ -27,6 +27,8 @@ const view = { isVisible: (page) => page < 2, toViewport: (page, rect) => ({ ...
 check('the pages in view tell their comments from top to bottom', placesOf(near, '', view).map(({ annotation, top, bottom, right }) => [annotation.id, top, bottom, right]),
     [['a1', 6, 10, 22], ['a2', 18, 22, 22], ['b', 110, 114, 22]]);
 check('the selected one is told also without a comment and out of view', [placesOf(near, 'none', view)[0].annotation.id, placesOf(near, 'far', view)[3].annotation.id, hasComment({ comment: ' ' })], ['none', 'far', false]);
+check('notes, markup, shapes and ink tell their comments, page text, links and fields do not', [1, 5, 9, 11, 12, 15, 2, 3, 16, 20].map(takesComment),
+    [true, true, true, true, true, true, false, false, false, false]);
 
 check('stored PDF name Multiply blends as multiply', toDraft(mark('Multiply')).blendMode, 'multiply');
 check('stored number 1 blends as multiply', toDraft(mark(1)).blendMode, 'multiply');

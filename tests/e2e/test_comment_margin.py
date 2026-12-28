@@ -196,6 +196,22 @@ class CommentMarginTests(unittest.TestCase):
         page.wait_for_function(
             "() => document.querySelector('.work-comments textarea')?.value === 'First thought'")
 
+    def test_a_comment_that_prks_cannot_edit_is_shown(self):
+        page = self.page
+        self._comments()
+        page.evaluate("""() => {
+            const box = (x, y, width, height) => ({ origin: { x, y }, size: { width, height } });
+            const viewer = prksGetFocusedTabContext().getResource('pdf').viewer;
+            return Promise.all([
+                viewer.createAnnotation(0, { id: crypto.randomUUID(), type: 5, rect: box(60, 60, 80, 40), color: '#E44234', contents: 'On a square' }),
+                viewer.createAnnotation(0, { id: crypto.randomUUID(), type: 11, rect: box(60, 160, 80, 12), segmentRects: [box(60, 160, 80, 12)], color: '#E44234', contents: 'On a squiggle' }),
+            ]);
+        }""")
+        self._cards("On a square", "On a squiggle")
+        page.locator(".work-comment").nth(1).click()
+        page.locator('.work-comment[aria-current="true"]').wait_for()
+        self.assertEqual(self._box().count(), 0)
+
     def test_notes_and_a_comment_being_written_survive_the_switch(self):
         page = self.page
         page.locator(".work-notes-pane .CodeMirror").click()
