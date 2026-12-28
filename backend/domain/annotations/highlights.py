@@ -1,7 +1,6 @@
 """The highlights of one file, a Project, a Folder or the Library: ``GET /api/highlights`` (#2333).
 
-A highlight here is a text markup (its geometry has ``segmentRects``) on the
-file its Work shows, the primary managed PDF. Highlights come by the title of
+A highlight here is a text markup (``prks.marked_rects``) on the file its Work shows, the primary managed PDF. Highlights come by the title of
 their Work, then in page order.
 
 The search compares each word, folded as everywhere in Search, with the marked
@@ -15,6 +14,7 @@ from __future__ import annotations
 from typing import Any, LiteralString, Optional
 
 from backend.db.database import Database
+from backend.domain.annotations import marked_text
 from backend.domain.identity.library_scope import LibraryScope, library_query
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.page_labels import rules as page_labels
@@ -44,26 +44,29 @@ _WORDS: LiteralString = r"""
 """
 _FOUND: LiteralString = """
 SELECT n.id, n.work_id, n.asset_id, a.ingest_sha256, n.type, n.page_index, n.color, n.content AS comment, n.marked_text AS text,
-       CASE WHEN n.marked_sha256 IS NULL THEN 'unread'
-            WHEN n.marked_sha256 IS DISTINCT FROM a.ingest_sha256 AND n.marked_text <> '' THEN 'earlier'
+       CASE WHEN """ + marked_text.UNREAD + """ THEN 'unread'
+            WHEN n.marked_failed THEN 'failed'
+            WHEN n.marked_sha256 IS DISTINCT FROM a.ingest_sha256 THEN 'earlier'
             ELSE 'read' END AS text_state,
        COALESCE(n.geometry->'custom'->>'prksMeaning', '') AS meaning,
        COALESCE(m.title, w.title) AS work_title,
-       n.geometry#>'{segmentRects,0,origin,y}' AS y, n.geometry#>'{segmentRects,0,origin,x}' AS x
+       marked.rects#>'{0,origin,y}' AS y, marked.rects#>'{0,origin,x}' AS x
 FROM prks.works w
 JOIN prks.manifestations m
   ON m.library_id = w.library_id AND m.id = w.primary_manifestation_id AND m.work_id = w.id
 JOIN prks.assets a
   ON a.library_id = m.library_id AND a.id = m.primary_asset_id AND a.manifestation_id = m.id
 JOIN prks.annotations n ON n.library_id = a.library_id AND n.asset_id = a.id
+CROSS JOIN LATERAL (SELECT prks.marked_rects(n.type, n.geometry) AS rects) marked
 WHERE w.library_id = %(library_id)s AND a.kind = 'managed_file' AND a.state = 'active'
-  AND n.page_index IS NOT NULL AND jsonb_typeof(n.geometry->'segmentRects') = 'array'
+  AND n.page_index IS NOT NULL AND marked.rects IS NOT NULL
 """
 _PAGE_START: LiteralString = "WITH found AS MATERIALIZED ("
 _PAGE_END: LiteralString = """
 )
 SELECT f.id, f.work_id, f.type, f.page_index, f.color, f.comment, f.text, f.text_state, f.meaning,
-       CASE WHEN l.native_sha256 = f.ingest_sha256 THEN COALESCE(l.custom_ranges, l.native_ranges) END AS labels, t.total
+       CASE WHEN l.native_sha256 = f.ingest_sha256 AND f.page_index < l.page_count
+            THEN COALESCE(l.custom_ranges, l.native_ranges) END AS labels, t.total
 FROM (SELECT count(*) AS total FROM found) t
 LEFT JOIN LATERAL (
   SELECT * FROM found

@@ -4757,10 +4757,10 @@ export interface components {
             text: string;
             /**
              * Text State
-             * @description ``unread``: the text at this place is not read yet. ``earlier``: the text is that of a file that was replaced since.
+             * @description ``unread``: the text at this place is not read yet. ``failed``: PRKS could not read the PDF there. ``earlier``: the text is that of a file that was replaced since.
              * @enum {string}
              */
-            text_state: "read" | "unread" | "earlier";
+            text_state: "read" | "unread" | "failed" | "earlier";
             /**
              * Type
              * @description The PDF subtype number (9: highlight), or its name.

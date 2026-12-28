@@ -20,7 +20,7 @@ import unicodedata
 from collections.abc import Sequence
 from typing import Any, Optional
 
-from backend.pdf.pdf_text import PDFTextExtractionError, PDFTextExtractorBusy, PDFTextExtractorUnavailable
+from backend.pdf.pdf_text import PDFTextExtractionError, PDFTextExtractorBusy, PDFTextExtractorUnavailable, child_reason
 from backend.runtime import restricted_process
 from backend.runtime.log_safety import safe_error_type
 
@@ -36,8 +36,8 @@ _BROKEN_WORD = re.compile(rf"([^\W\d_]+)[{_HYPHENS}]$")
 _FIRST_WORD = re.compile(r"[^\W_]+")
 
 
-def marked_texts_bounded(pdf_path: str, marks: Sequence[Mark], timeout: float = TIMEOUT_SECONDS) -> list[str]:
-    """The text under each mark, in order; ``""`` where the PDF has none.
+def marked_texts_bounded(pdf_path: str, marks: Sequence[Mark], timeout: float = TIMEOUT_SECONDS) -> list[Optional[str]]:
+    """The text under each mark, in order; ``""`` where the PDF has none, None on a page that cannot be read.
 
     Raises like ``pdf_text.extract_pdf_bounded``: ``PDFTextExtractionError``
     for a PDF that cannot be read.
@@ -57,9 +57,8 @@ def marked_texts_bounded(pdf_path: str, marks: Sequence[Mark], timeout: float = 
         raise PDFTextExtractionError("extraction_timeout")
     texts = outcome.result.get("texts")
     if outcome.status != "ok" or not isinstance(texts, list) or len(texts) != len(marks) \
-            or not all(isinstance(text, str) and len(text) <= MAX_TEXT_CHARS for text in texts):
-        reason = outcome.result.get("error")
-        raise PDFTextExtractionError(reason if isinstance(reason, str) else "extractor_crashed")
+            or not all(text is None or isinstance(text, str) and len(text) <= MAX_TEXT_CHARS for text in texts):
+        raise PDFTextExtractionError(child_reason(outcome.result.get("error")))
     return texts
 
 
@@ -90,10 +89,10 @@ def storable(text: str) -> str:
     return clean if len(clean) <= MAX_TEXT_CHARS else clean[: MAX_TEXT_CHARS - 1].rstrip() + "…"
 
 
-def _marked_texts(pdf_path: str, marks: Sequence[Mark]) -> list[str]:
+def _marked_texts(pdf_path: str, marks: Sequence[Mark]) -> list[Optional[str]]:
     import pymupdf
 
-    texts = [""] * len(marks)
+    texts: list[Optional[str]] = [""] * len(marks)
     by_page: dict[int, list[int]] = {}
     for at, (page_index, _boxes) in enumerate(marks):
         by_page.setdefault(page_index, []).append(at)
@@ -102,7 +101,12 @@ def _marked_texts(pdf_path: str, marks: Sequence[Mark]) -> list[str]:
             if not 0 <= page_index < len(doc):
                 continue
             # Without the flag for ligatures "ﬁ" is read as two letters.
-            page: Any = doc.load_page(page_index).get_text("rawdict", flags=pymupdf.TEXT_PRESERVE_WHITESPACE)
+            try:
+                page: Any = doc.load_page(page_index).get_text("rawdict", flags=pymupdf.TEXT_PRESERVE_WHITESPACE)
+            except Exception:
+                for at in by_page[page_index]:
+                    texts[at] = None
+                continue
             lines = [([(str(char["c"]), char["bbox"]) for span in line["spans"] for char in span["chars"]], line["bbox"])
                      for block in page["blocks"] for line in block.get("lines", ())]
             page_text = "\n".join("".join(char for char, _bbox in chars) for chars, _bbox in lines)

@@ -21,7 +21,7 @@ so a failed, retried or reclaimed run resumes after the last committed batch:
   past the batch only after those extractions. An unreadable PDF is an
   outcome (status ``failed``); an unavailable extractor or a database error
   fails the run, which then resumes from the stored cursor. The marks of
-  the Asset that miss their text are read too
+  the Asset that miss their text, or whose read failed, are read too
   (:mod:`~backend.domain.annotations.marked_text`): a restore brings no jobs.
 - **research** runs the ``research.reindex_work`` transaction
   (:func:`~backend.domain.research.reindex.reindex_work`) for each Work, one
@@ -145,7 +145,7 @@ SELECT a.id,
                      AND """ + search_text.CURRENT_ROW + """) AS extract,
        EXISTS (SELECT 1 FROM prks.annotations n
                WHERE n.library_id = a.library_id AND n.asset_id = a.id
-                 AND """ + marked_text.UNREAD + """) AS unread_marks
+                 AND ((""" + marked_text.UNREAD + """) OR n.marked_failed)) AS unread_marks
 FROM prks.assets a
 WHERE a.library_id = %(library_id)s AND a.kind = 'managed_file'
   AND a.storage_locator IS NOT NULL AND a.content_sha256 IS NOT NULL
@@ -284,7 +284,7 @@ class Rebuild:
                     search_text.extract_asset(run, self.storage, str(row["id"]), self.extractor)
                 if row["unread_marks"]:
                     run.check()
-                    marked_text.read_asset(run, self.storage, str(row["id"]), self.marks_reader)
+                    marked_text.read_asset(run, self.storage, str(row["id"]), self.marks_reader, again=True)
             last = str(rows[-1]["id"])
 
             def save(scope: LibraryScope, last: str = last) -> None:

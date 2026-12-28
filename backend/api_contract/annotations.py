@@ -71,8 +71,8 @@ class Highlight(BaseModel):
     meaning: str = Field(description="The id of its meaning in the setting ``highlight_meanings``; empty when none.")
     comment: str
     text: str = Field(description="The marked text; empty when the PDF has no text there, as in a scan.")
-    text_state: Literal["read", "unread", "earlier"] = Field(description=(
-        "``unread``: the text at this place is not read yet. ``earlier``: the text is that of a file that was "
+    text_state: Literal["read", "unread", "failed", "earlier"] = Field(description=(
+        "``unread``: the text at this place is not read yet. ``failed``: PRKS could not read the PDF there. ``earlier``: the text is that of a file that was "
         "replaced since."))
 
 

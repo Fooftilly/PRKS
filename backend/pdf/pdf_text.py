@@ -34,6 +34,13 @@ EXTRACT_TIMEOUT_SECONDS = 300
 # to at most 12 bytes, and extraction keeps at most 2M characters.
 _MAX_RESULT_BYTES = 32 * 1024 * 1024
 _REASON_RE = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")
+
+
+def child_reason(reported: object) -> str:
+    """The reason a restricted child gave, when it is a plain label that a log may hold."""
+    known = isinstance(reported, str) and _REASON_RE.fullmatch(reported)
+    return str(reported) if known else "extractor_crashed"
+
 MAX_ANNOTATION_NAMES_BYTES = 16 * 1024 * 1024
 MAX_ANNOTATION_NAME_CHARS = 200  # keep equal to annotations.rules.MAX_ANNOTATION_ID_CHARS
 
@@ -136,9 +143,7 @@ def extract_pdf_bounded(
     if result.get("unavailable"):
         raise PDFTextExtractorUnavailable()
     if "error" in result:
-        reason = result["error"]
-        known = isinstance(reason, str) and _REASON_RE.fullmatch(reason)
-        raise PDFTextExtractionError(reason if known else "extractor_crashed")
+        raise PDFTextExtractionError(child_reason(result["error"]))
     found = _extraction(result, int(max_chars))
     if found is None:
         raise PDFTextExtractionError("extractor_crashed")

@@ -36,6 +36,12 @@
       "strict": true,
       "volatility": "i"
     },
+    "prks.marked_rects(text,jsonb)": {
+      "definition": "CREATE OR REPLACE FUNCTION prks.marked_rects(type text, geometry jsonb)\n RETURNS jsonb\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE\nBEGIN ATOMIC\n SELECT\n         CASE\n             WHEN ((jsonb_typeof((geometry -> 'segmentRects'::text)) = 'array'::text) AND ((geometry -> 'segmentRects'::text) <> '[]'::jsonb)) THEN (geometry -> 'segmentRects'::text)\n             WHEN ((lower(type) = ANY (ARRAY['9'::text, '10'::text, '11'::text, '12'::text, 'highlight'::text, 'underline'::text, 'squiggly'::text, 'strike'::text, 'strikeout'::text])) AND (jsonb_typeof((geometry -> 'rect'::text)) = 'object'::text)) THEN jsonb_build_array((geometry -> 'rect'::text))\n             ELSE NULL::jsonb\n         END AS \"case\";\nEND\n",
+      "parallel": "s",
+      "strict": false,
+      "volatility": "i"
+    },
     "prks.search_dj(text)": {
       "definition": "CREATE OR REPLACE FUNCTION prks.search_dj(s text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT replace(prks.search_fold(s), 'đ'::text, 'dj'::text) AS replace;\nEND\n",
       "parallel": "s",
@@ -600,6 +606,12 @@
           "type": "text"
         },
         {
+          "default": "false",
+          "name": "marked_failed",
+          "not_null": true,
+          "type": "boolean"
+        },
+        {
           "default": "now()",
           "name": "created_at",
           "not_null": true,
@@ -615,6 +627,7 @@
       "constraints": {
         "annotations_asset_fkey": "FOREIGN KEY (library_id, asset_id, work_id) REFERENCES prks.assets(library_id, id, work_id) ON UPDATE CASCADE",
         "annotations_asset_id_not_null": "NOT NULL asset_id",
+        "annotations_check": "CHECK (NOT marked_failed OR marked_text = ''::text AND marked_sha256 IS NOT NULL)",
         "annotations_color_not_null": "NOT NULL color",
         "annotations_content_not_null": "NOT NULL content",
         "annotations_created_at_not_null": "NOT NULL created_at",
@@ -624,6 +637,7 @@
         "annotations_id_not_null": "NOT NULL id",
         "annotations_library_id_asset_id_id_key": "UNIQUE (library_id, asset_id, id)",
         "annotations_library_id_not_null": "NOT NULL library_id",
+        "annotations_marked_failed_not_null": "NOT NULL marked_failed",
         "annotations_marked_sha256_check": "CHECK (marked_sha256 ~ '^[0-9a-f]{64}$'::text)",
         "annotations_marked_text_check": "CHECK (char_length(marked_text) <= 10000)",
         "annotations_marked_text_not_null": "NOT NULL marked_text",

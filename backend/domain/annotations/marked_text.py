@@ -10,12 +10,15 @@ derived value: a replaced PDF cannot give it again.
 was read from:
 
 - NULL: not read yet at this place. A create leaves it so, and a change of the
-  page or the rectangles sets it back (``store._UPDATE``).
-- the Asset's document: current. An empty text is an answer, such as for a scan.
+  page or the rectangles sets it back and drops the text (``store._UPDATE``).
+- the Asset's document: current. An empty text is an answer, such as for a
+  scan, unless ``marked_failed`` says that the read failed. A failed mark is
+  not read again by the next job, only by a rebuild of the text
+  (``read_asset(again=True)``), so a PDF that breaks the reader costs one read.
 - another one: the text belongs to an earlier file, and stays. An empty text
   is read again, since the new file may have one.
 
-The two columns are not part of the annotation the sync protocol carries: no
+The columns are not part of the annotation the sync protocol carries: no
 revision, set revision or ``updated_at`` moves when they are written, so a read
 never conflicts with an edit.
 
@@ -34,7 +37,8 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Callable, Sequence
-from typing import Any, LiteralString
+from functools import partial
+from typing import Any, LiteralString, Optional
 
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import LibraryScope
@@ -50,12 +54,15 @@ KIND = "annotations.read_text"
 # One child reads this many marks: it bounds the size of its answer.
 BATCH = 200
 
-Reader = Callable[[str, Sequence[Mark]], list[str]]
+Reader = Callable[[str, Sequence[Mark]], list[Optional[str]]]
 
 UNREAD: LiteralString = """
-n.page_index IS NOT NULL AND jsonb_typeof(n.geometry->'segmentRects') = 'array'
-AND n.geometry->'segmentRects' <> '[]'::jsonb
+n.page_index IS NOT NULL AND prks.marked_rects(n.type, n.geometry) IS NOT NULL
 AND (n.marked_sha256 IS NULL OR (n.marked_text = '' AND n.marked_sha256 IS DISTINCT FROM a.ingest_sha256))
+"""
+_FAILED_AGAIN: LiteralString = """
+UPDATE prks.annotations SET marked_sha256 = NULL, marked_failed = false
+WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s AND marked_failed
 """
 _HAS_UNREAD: LiteralString = """
 SELECT 1
@@ -63,7 +70,7 @@ FROM prks.assets a JOIN prks.annotations n ON n.library_id = a.library_id AND n.
 WHERE a.library_id = %(library_id)s AND a.id = %(asset_id)s AND a.kind = 'managed_file'
   AND a.ingest_sha256 IS NOT NULL AND """ + UNREAD + " LIMIT 1"
 _UNREAD_ROWS: LiteralString = """
-SELECT n.id, n.page_index, n.geometry->'segmentRects' AS segments, a.storage_locator, a.ingest_sha256
+SELECT n.id, n.page_index, prks.marked_rects(n.type, n.geometry) AS segments, a.storage_locator, a.ingest_sha256
 FROM prks.assets a JOIN prks.annotations n ON n.library_id = a.library_id AND n.asset_id = a.id
 WHERE a.library_id = %(library_id)s AND a.id = %(asset_id)s AND a.kind = 'managed_file'
   AND a.ingest_sha256 IS NOT NULL AND a.storage_locator IS NOT NULL AND """ + UNREAD + """
@@ -77,10 +84,10 @@ FOR SHARE
 """
 _WRITE: LiteralString = """
 UPDATE prks.annotations n
-SET marked_text = r.marked_text, marked_sha256 = %(sha256)s
+SET marked_text = COALESCE(r.marked_text, ''), marked_sha256 = %(sha256)s, marked_failed = r.marked_text IS NULL
 FROM jsonb_to_recordset(%(read)s::jsonb) AS r(id text, page_index integer, segments jsonb, marked_text text)
 WHERE n.library_id = %(library_id)s AND n.asset_id = %(asset_id)s AND n.id = r.id
-  AND n.page_index = r.page_index AND n.geometry->'segmentRects' = r.segments
+  AND n.page_index = r.page_index AND prks.marked_rects(n.type, n.geometry) = r.segments
 """
 
 
@@ -90,7 +97,7 @@ def queue_unread(scope: LibraryScope, asset_id: str) -> None:
         queue.enqueue_library_job(scope, KIND, {"asset_id": asset_id})
 
 
-def read_marks(path: str, marks: Sequence[Mark]) -> list[str]:
+def read_marks(path: str, marks: Sequence[Mark]) -> list[Optional[str]]:
     from backend.pdf.pdf_marked_text import marked_texts_bounded
 
     return marked_texts_bounded(path, marks)
@@ -103,17 +110,21 @@ def _write(scope: LibraryScope, asset_id: str, sha256: str, rows: list[dict[str,
     return scope.execute(_WRITE, {"asset_id": asset_id, "sha256": sha256, "read": json.dumps(rows)}).rowcount
 
 
-def read_asset(run: JobRun, storage: StorageBackend, asset_id: str, reader: Reader = read_marks) -> None:
-    """Read the text of every unread mark of the Asset.
+def read_asset(run: JobRun, storage: StorageBackend, asset_id: str, reader: Reader = read_marks, *,
+               again: bool = False) -> None:
+    """Read the text of every unread mark of the Asset, and with ``again`` of those that failed.
 
-    A PDF that cannot be read leaves its marks without text. An extractor that
-    is not installed raises, and the job is tried again.
+    A page or a PDF that cannot be read leaves its marks failed. An extractor
+    that is not installed raises, and the job is tried again.
     """
     from backend.pdf.pdf_text import PDFTextExtractionError
 
     def unread(scope: LibraryScope) -> list[dict[str, Any]]:
         return [dict(row) for row in scope.execute(_UNREAD_ROWS, {"asset_id": asset_id, "batch": BATCH})]
 
+    if again:
+        run.check()
+        run.library_command(Capability.EDIT_LIBRARY, lambda scope: scope.execute(_FAILED_AGAIN, {"asset_id": asset_id}))
     while True:
         run.check()
         rows = run.library_command(Capability.EDIT_LIBRARY, unread)
@@ -121,16 +132,17 @@ def read_asset(run: JobRun, storage: StorageBackend, asset_id: str, reader: Read
             return
         sha256, locator = str(rows[0]["ingest_sha256"]), str(rows[0]["storage_locator"])
         marks: list[Mark] = [(int(row["page_index"]), boxes_of(row["segments"]) or []) for row in rows]
+        texts: list[Optional[str]]
         try:
             with readable_path(storage, StorageKey(NAMESPACE_ASSET_OBJECTS, locator)) as path:
                 texts = reader(path, marks)
         except PDFTextExtractionError as exc:
             LOGGER.info("marked_text_read_failed reason=%s", exc.reason)
-            texts = [""] * len(marks)
+            texts = [None] * len(marks)
         read = [{"id": row["id"], "page_index": row["page_index"], "segments": row["segments"], "marked_text": text}
                 for row, text in zip(rows, texts, strict=True)]
         run.check()
-        if run.library_command(Capability.EDIT_LIBRARY, lambda scope: _write(scope, asset_id, sha256, read)) == 0:
+        if run.library_command(Capability.EDIT_LIBRARY, partial(_write, asset_id=asset_id, sha256=sha256, rows=read)) == 0:
             return
 
 

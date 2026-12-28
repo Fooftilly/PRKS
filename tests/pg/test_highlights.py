@@ -29,7 +29,7 @@ from backend.pdf.pdf_text import PDFTextExtractionError, PDFTextExtractorUnavail
 from tests import people_fixtures, works_fixtures
 from tests.pg.jobs_fixtures import LEASE
 from tests.pg.test_annotations_materialize import writing
-from tests.pg.test_page_labels import pdf
+from tests.pg.test_page_labels import native, pdf
 from tests.pg.test_passages import PassageTestCase
 from backend.domain.people import role_commands
 
@@ -47,7 +47,7 @@ class HighlightTestCase(PassageTestCase):
         self.before_answer: Optional[Callable[[], Any]] = None
         self.fails: Optional[Exception] = None
 
-    def reader(self, path: str, marks: Sequence[Mark]) -> list[str]:
+    def reader(self, path: str, marks: Sequence[Mark]) -> list[Optional[str]]:
         self.reads.append(len(marks))
         if self.fails is not None:
             raise self.fails
@@ -102,7 +102,7 @@ class MarkedTextTests(HighlightTestCase):
         self.assertEqual(self.queued_reads(), 0)
         self.assertEqual(self.texts(work_id), {item["id"]: ("page 3", "read")})
         self.save(work_id, {**item, "pageIndex": 4})
-        self.assertEqual(self.texts(work_id)[item["id"]][1], "unread")
+        self.assertEqual(self.texts(work_id), {item["id"]: ("", "unread")})
         self.run_marks()
         self.assertEqual(self.texts(work_id), {item["id"]: ("page 4", "read")})
 
@@ -110,8 +110,18 @@ class MarkedTextTests(HighlightTestCase):
         work_id, _asset = self.book()
         note = {**mark(), "type": 1}
         del note["segmentRects"]
-        self.save(work_id, note, mark(segmentRects=[]), {**mark(), "pageIndex": None})
-        self.assertEqual(self.queued_reads(), 0)
+        self.save(work_id, note, {**mark(), "pageIndex": None})
+        self.assertEqual((self.queued_reads(), self.texts(work_id)), (0, {}))
+
+    def test_a_markup_without_lines_is_read_under_its_rectangle(self) -> None:
+        work_id, _asset = self.book()
+        empty, missing = mark(3, segmentRects=[]), mark(4)
+        del missing["segmentRects"]
+        self.save(work_id, empty, missing)
+        self.run_marks()
+        self.assertEqual(self.texts(work_id), {empty["id"]: ("page 3", "read"), missing["id"]: ("page 4", "read")})
+        self.save(work_id, empty, {**missing, "rect": {"origin": {"x": 40, "y": 300}, "size": {"width": 80, "height": 20}}})
+        self.assertEqual(self.texts(work_id)[missing["id"]], ("", "unread"))
 
     def test_a_replaced_file_keeps_the_text_and_a_scan_is_read_again(self) -> None:
         work_id = self.add(pdf(7, text="old"))
@@ -121,6 +131,7 @@ class MarkedTextTests(HighlightTestCase):
         self.assertEqual(self.texts(work_id), {kept["id"]: ("old 3", "read"), empty["id"]: ("", "read")})
         self.reads.clear()
         annotation_commands.replace_pdf(self.db, self.ctx, self.objects, work_id, writing(pdf(7, text="new")))
+        self.assertEqual(self.texts(work_id), {kept["id"]: ("old 3", "earlier"), empty["id"]: ("", "unread")})
         self.assertEqual(self.run_marks(), [Outcome.SUCCEEDED])
         self.assertEqual(self.reads, [1])
         self.assertEqual(self.texts(work_id), {kept["id"]: ("old 3", "earlier"), empty["id"]: ("", "read")})
@@ -148,7 +159,24 @@ class MarkedTextTests(HighlightTestCase):
         self.save(work_id, item)
         self.fails = PDFTextExtractionError("extraction_timeout")
         self.assertEqual(self.run_marks(), [Outcome.SUCCEEDED])
-        self.assertEqual((self.reads, self.texts(work_id)), ([1], {item["id"]: ("", "read")}))
+        self.assertEqual((self.reads, self.texts(work_id)), ([1], {item["id"]: ("", "failed")}))
+        self.fails = None
+        later = mark(4)
+        self.save(work_id, item, later)
+        self.run_marks()
+        self.assertEqual(self.texts(work_id), {item["id"]: ("", "failed"), later["id"]: ("page 4", "read")})
+
+        self.command(lambda scope: rebuild.enqueue(scope, ("text",)))
+        self.run_marks(lambda registry: rebuild.attach(registry, self.objects))
+        self.assertEqual(self.texts(work_id)[item["id"]], ("page 3", "read"))
+
+    def test_a_page_that_cannot_be_read_does_not_cost_the_others(self) -> None:
+        work_id, _asset = self.book()
+        bad, good = mark(3), mark(4)
+        self.save(work_id, bad, good)
+        with mock.patch.object(marked_text, "read_marks", return_value=[None, "page 4"]):
+            self.run_marks()
+        self.assertEqual(self.texts(work_id), {bad["id"]: ("", "failed"), good["id"]: ("page 4", "read")})
 
     def test_a_missing_extractor_records_nothing(self) -> None:
         work_id, _asset = self.book()
@@ -233,6 +261,15 @@ class HighlightListTests(HighlightTestCase):
             with self.subTest(query=query):
                 self.assertEqual(self.ids(f"?q={query.replace(' ', '%20')}"), [item["id"] for item in found])
 
+    def test_a_page_the_file_no_longer_has_gets_no_number(self) -> None:
+        item = mark(5)
+        work_id = self.work("Book", item)
+        annotation_commands.replace_pdf(self.db, self.ctx, self.objects, work_id, writing(pdf(2, native((0, "r", "", 1)))))
+        self.command(lambda scope: page_labels.bytes_rewritten(scope, self.asset(work_id)["id"]))
+        self.run_marks(lambda registry: page_labels.attach(registry, self.objects))
+        [found] = self.list()["highlights"]
+        self.assertEqual((found["page_index"], found["page_label"]), (5, ""))
+
     def test_a_meaning_and_a_scope_narrow_the_list(self) -> None:
         meant, plain, filed = mark(custom={"prksMeaning": "question"}), mark(), mark()
         first, second = self.work("First", meant, plain), self.work("Second", filed)
@@ -288,3 +325,19 @@ class HighlightListTests(HighlightTestCase):
         written = library_command(self.db, other, Capability.EDIT_LIBRARY, lambda scope: marked_text._write(
             scope, asset_id, sha256, [{**row, "marked_text": "stolen"}]))
         self.assertEqual(written, 0)
+
+    def test_another_library_never_opens_the_file(self) -> None:
+        item = mark()
+        work_id = self.work("Mine", item)
+        asset_id = self.asset(work_id)["id"]
+        self.sql("DELETE FROM prks.jobs")
+        library_command(self.db, self.other_actor().context, Capability.EDIT_LIBRARY, lambda scope: (
+            queue.enqueue_library_job(scope, marked_text.KIND, {"asset_id": asset_id}),
+            rebuild.enqueue(scope, ("text",))))
+        opened: list[str] = []
+
+        def attach(registry: HandlerRegistry) -> None:
+            rebuild.attach(registry, self.objects).marks_reader = lambda path, marks: opened.append(path) or []
+
+        self.assertEqual(self.run_marks(attach), [Outcome.SUCCEEDED, Outcome.SUCCEEDED])
+        self.assertEqual((self.reads, opened, self.texts(work_id)), ([], [], {item["id"]: ("", "unread")}))

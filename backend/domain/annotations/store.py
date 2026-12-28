@@ -96,12 +96,14 @@ INSERT INTO prks.annotations (library_id, asset_id, id, work_id, type, content, 
 VALUES (%(library_id)s, %(asset_id)s, %(annotation_id)s, %(work_id)s, %(type)s, %(content)s,
         %(page_index)s, %(color)s, %(geometry)s::jsonb)
 """
+_SAME_PLACE: LiteralString = """(page_index IS NOT DISTINCT FROM %(page_index)s
+          AND prks.marked_rects(type, geometry) IS NOT DISTINCT FROM prks.marked_rects(%(type)s, %(geometry)s::jsonb))"""
 _UPDATE: LiteralString = """
 UPDATE prks.annotations
 SET type = %(type)s, content = %(content)s, page_index = %(page_index)s, color = %(color)s,
-    marked_sha256 = CASE WHEN page_index IS NOT DISTINCT FROM %(page_index)s
-                          AND geometry->'segmentRects' IS NOT DISTINCT FROM %(geometry)s::jsonb->'segmentRects'
-                         THEN marked_sha256 END,
+    marked_text = CASE WHEN """ + _SAME_PLACE + """ THEN marked_text ELSE '' END,
+    marked_sha256 = CASE WHEN """ + _SAME_PLACE + """ THEN marked_sha256 END,
+    marked_failed = marked_failed AND """ + _SAME_PLACE + """,
     geometry = %(geometry)s::jsonb, updated_at = now()
 WHERE library_id = %(library_id)s AND asset_id = %(asset_id)s AND id = %(annotation_id)s
 """

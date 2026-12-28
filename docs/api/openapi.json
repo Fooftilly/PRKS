@@ -22802,10 +22802,11 @@
             "type": "string"
           },
           "text_state": {
-            "description": "``unread``: the text at this place is not read yet. ``earlier``: the text is that of a file that was replaced since.",
+            "description": "``unread``: the text at this place is not read yet. ``failed``: PRKS could not read the PDF there. ``earlier``: the text is that of a file that was replaced since.",
             "enum": [
               "read",
               "unread",
+              "failed",
               "earlier"
             ],
             "title": "Text State",

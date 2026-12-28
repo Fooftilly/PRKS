@@ -56,6 +56,17 @@ class MarkedTextTests(unittest.TestCase):
     def test_a_page_without_text_gives_none(self) -> None:
         self.assertEqual(marked_texts_bounded(self.pdf(), [(0, [FIRST_LINE])]), [""])
 
+    def test_a_page_that_cannot_be_read_does_not_cost_the_others(self) -> None:
+        doc = pymupdf.open()
+        for text in ("Good page", "Bad page"):
+            doc.new_page(width=600, height=800).insert_text((72, 100), text)
+        doc.save(self.path)
+        doc.close()
+        load = pymupdf.Document.load_page
+        with mock.patch.object(pymupdf.Document, "load_page", lambda doc, at: load(doc, at) if at == 0 else 1 / 0):
+            found = pdf_marked_text._marked_texts(self.path, [(1, [FIRST_LINE]), (0, [FIRST_LINE])])
+        self.assertEqual(found, [None, "Good page"])
+
     def test_a_file_that_is_no_pdf_is_a_failure_of_that_file(self) -> None:
         with open(self.path, "wb") as handle:
             handle.write(b"not a pdf")
@@ -66,6 +77,8 @@ class MarkedTextTests(unittest.TestCase):
         marks = [(0, [FIRST_LINE])]
         for status, result, reason in (("timeout", None, "extraction_timeout"), ("crashed", None, "extractor_crashed"),
                                        ("ok", {"texts": []}, "extractor_crashed"), ("ok", {"texts": [5]}, "extractor_crashed"),
+                                       ("ok", {"error": "FzErrorFormat"}, "FzErrorFormat"),
+                                       ("ok", {"error": "words of the\nfile"}, "extractor_crashed"),
                                        ("ok", {"texts": ["x" * (MAX_TEXT_CHARS + 1)]}, "extractor_crashed")):
             with self.subTest(status=status, result=str(result)[:20]), _child(status, result):
                 with self.assertRaises(PDFTextExtractionError) as caught:
