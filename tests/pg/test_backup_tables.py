@@ -121,12 +121,13 @@ class BackupTableClassificationTests(PostgresTestCase):
                     self.assertLess(position[fk.parent], position[table],
                                     f"{fk.parent} must come before {table}")
 
-    def test_attribution_identities_are_the_ledger_and_uploader_keys(self) -> None:
+    def test_identities_are_the_ledger_uploader_and_template_owner_keys(self) -> None:
         found = tables.identity_columns(self.conn)
         users = {(fk.table, fk.columns) for fk in found["prks.users"]}
         devices = {(fk.table, fk.columns) for fk in found["prks.devices"]}
         self.assertEqual(users, {("prks.sync_operations", ("user_id",)),
                                  ("prks.processing_items", ("uploaded_by",)),
+                                 ("prks.note_templates", ("user_id",)),
                                  ("prks.request_outcomes", ("user_id",))})
         self.assertEqual(devices, {("prks.sync_operations", ("user_id", "device_id"))})
 

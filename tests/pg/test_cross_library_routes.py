@@ -435,6 +435,9 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     "DELETE /api/positions/{position_id}": Case(path={"position_id": "@position"}),
     **_state("notes", "note_id", "note", "", "/note-mentions"),
     **_state("saved-views", "view_id", "view", ""),
+    "PATCH /api/note-templates/{template_id}": Case(path={"template_id": "@template"},
+                                                    body={"base_revision": 0, "name": "Edited", "body": "Edited"}),
+    "DELETE /api/note-templates/{template_id}": Case(path={"template_id": "@template"}),
     "PATCH /api/saved-views/{view_id}": Case(path={"view_id": "@view"}, body={"base_revision": 0, "name": "Edited"}),
     "DELETE /api/saved-views/{view_id}": Case(path={"view_id": "@view"}),
     "GET /api/works": Case(query={"projection": "browse", "ids": "@work"}, shows="@work"),
@@ -669,6 +672,8 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
         "path.publisher_id": (404, "alias not found"),
         "query.alias": (404, "alias not found"),
     },
+    "DELETE /api/note-templates/{template_id}": {"path.template_id": (404, "Template not found.")},
+    "PATCH /api/note-templates/{template_id}": {"path.template_id": (404, "Template not found.")},
     "DELETE /api/saved-views/{view_id}": {"path.view_id": (404, "Saved View not found.")},
     "DELETE /api/tags/{tag_id}": {"path.tag_id": (404, "tag not found")},
     "DELETE /api/tags/{tag_id}/aliases": {
@@ -873,7 +878,7 @@ LISTS: dict[str, tuple[str, ...]] = {
     "/api/recent": ("",), "/api/recently-added": ("",), "/api/tags": ("", "?usage=1"), "/api/folders": ("",),
     "/api/playlists": ("",), "/api/persons": ("",), "/api/person-groups": ("",),
     "/api/publishers": ("", "?used=1"), "/api/concepts": ("",), "/api/argument-verdicts": ("",),
-    "/api/arguments": ("", "?kind=argument"), "/api/positions": ("",), "/api/notes": ("", "?q=Xlib"),
+    "/api/arguments": ("", "?kind=argument"), "/api/positions": ("",), "/api/notes": ("", "?q=Xlib"), "/api/note-templates": ("",),
     "/api/research-graph": ("", "?people=1"),
     "/api/saved-views": ("",), "/api/search": ("?q=Xlib", "?q=Xlib&any=1"), "/api/citation-styles": ("",),
     "/api/processing-items": ("", "?limit=500"), "/api/projects": ("",), "/api/projects/graph": ("",),
@@ -911,7 +916,7 @@ _ACCOUNTS_SQL = (
     "   FROM prks.sessions s WHERE s.user_id = u.id AND s.library_id = %(library)s)) AS v"
     " FROM prks.users u JOIN prks.library_memberships m ON m.user_id = u.id AND m.library_id = %(library)s) a"
 )
-_WORLD_KINDS = ("video", "portrait", "view", "style", "item", "backup", "work", "link", "passage", "note", "member")
+_WORLD_KINDS = ("video", "portrait", "view", "template", "style", "item", "backup", "work", "link", "passage", "note", "member")
 
 
 # Kinds one POST makes: the route and the body for a name.
@@ -929,6 +934,7 @@ _MADE_BY_POST: dict[str, tuple[str, Callable[[str], dict[str, Any]]]] = {
     "argument": ("/api/arguments", lambda name: {"name": name, "kind": "argument"}),
     "view": ("/api/saved-views", lambda name: {"name": name, "search": {
         "mode": "all", "q": name, "tag": "", "author": "", "publisher": ""}}),
+    "template": ("/api/note-templates", lambda name: {"name": name, "body": name}),
     "style": ("/api/citation-styles", lambda name: {"csl": _CSL.format(title=name)}),
     "project": ("/api/projects", lambda name: {"title": name}),
 }

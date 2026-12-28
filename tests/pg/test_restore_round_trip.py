@@ -29,6 +29,7 @@ from tests.pg.test_restore_commit import RestoreTestCase
 from backend.domain.organization import folder_commands
 from backend.domain.organization import playlist_commands
 from backend.domain.organization import tag_commands
+from backend.domain.notes import templates as note_templates
 from backend.domain.saved_views import commands as saved_view_commands
 from backend.domain.settings import commands as settings_commands
 from tests.acting_context import current_context
@@ -146,6 +147,7 @@ class EveryTableRoundTripTests(RestoreTestCase):
         # Notes: one that names a Concept and an Argument, in the Project.
         note = notes_fixtures.add_note(self.db, self.ctx, "Compare", f"[[concept:Engines]] [[argument:{base}]]")
         project_commands.add_link(lib.database, current_context(), project, {"target": {"type": "note", "id": note}})
+        note_templates.create(self.db, self.ctx, "Reading", "## Claim", test_key("POST /api/note-templates"))
         self.sql("INSERT INTO prks.asset_page_labels (library_id, asset_id, native_sha256, page_count, "
                  "native_ranges, custom_ranges, revision) "
                  "SELECT library_id, id, ingest_sha256, 12, %s::jsonb, %s::jsonb, 3 FROM prks.assets "
@@ -205,6 +207,7 @@ class EveryTableRoundTripTests(RestoreTestCase):
         people_fixtures.add_person(self.db, self.ctx, "Later", "Person")
         self.sql("DELETE FROM prks.library_settings")
         self.sql("DELETE FROM prks.citation_styles")
+        self.sql("DELETE FROM prks.note_templates")
         self.sql("DELETE FROM prks.sync_operations")
         project_commands.delete(self.db, self.ctx, ids["project"])
         self.sql("DELETE FROM prks.passages")
