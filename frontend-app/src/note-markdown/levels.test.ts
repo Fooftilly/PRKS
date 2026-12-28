@@ -176,6 +176,17 @@ describe('the level of a list item or a quote', () => {
     expect(moved('- a\n  <!-- one\n  - b\n  -->', -1, 2)).toBeNull()
   })
 
+  it('ends an item after other HTML, whose text is no Markdown until an empty line', () => {
+    for (const html of ['<p>inside</p>', '<table>', '</div>', '<b class="x">']) {
+      expect(moved(`- a\n- b\n\n  ${html}\noutside`, 1, 1)).toBe(`- a\n  - b\n\n    ${html}\noutside`)
+    }
+    expect(moved('- a\n- b\n  <p>inside</p>\noutside', 1, 1)).toBe('- a\n  - b\n    <p>inside</p>\noutside')
+    expect(moved('- a\n- b\n  <b>\ngoes on', 1, 1)).toBe('- a\n  - b\n    <b>\n  goes on')
+    expect(moved('- a\n- <b>bold</b> text\ngoes on', 1, 1)).toBe('- a\n  - <b>bold</b> text\n  goes on')
+    expect(moved('- a\n  <div>\n  - b\n  </div>', -1, 2)).toBeNull()
+    expect(moved('- a\n  <div>\n\n  - b\n\n  </div>', -1, 3)).toBe('- a\n  <div>\n\n- b\n\n  </div>')
+  })
+
   it('takes a line across the text for no item', () => {
     expect(moved('- a\n- - -', 1, 1)).toBeNull()
   })
