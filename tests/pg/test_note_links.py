@@ -94,6 +94,21 @@ class NoteLinkTests(ResearchIndexTestCase):
                 self.assertEqual(self.answer("work", capital)["pending"], pending)
         self.assertEqual(self.sources("work", capital), [reading])
 
+    def test_a_rebuild_of_another_library_leaves_an_answer_final(self) -> None:
+        capital = self.work("Das Kapital")
+        self.file_with_note("Reading", "On [[Das Kapital]].")
+        other = self.other_actor()
+        with acting_context.acting_as(other.context):
+            theirs = works_fixtures.add_work(self.db, other.context, self.storage, "Theirs")
+        self.run_jobs()
+        library_command(self.db, self.actor.context, Capability.EDIT_LIBRARY,
+                        partial(rebuild.enqueue, scopes=("research",)))
+        jobs = "SELECT id, state, payload FROM prks.jobs WHERE library_id = %s ORDER BY id"
+        before = self.sql(jobs, (self.actor.library_id,))
+        self.assertTrue(self.answer("work", capital)["pending"])
+        self.assertFalse(note_links.note_mentions(self.db, other.context, "work", theirs)["pending"])
+        self.assertEqual(self.sql(jobs, (self.actor.library_id,)), before)
+
     def test_a_title_of_two_works_names_none_of_them(self) -> None:
         one = self.work("Letters")
         reading = self.file_with_note("Reading", f"[[Letters]] and [[work:{one}|Letters]]")
