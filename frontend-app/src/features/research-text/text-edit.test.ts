@@ -51,6 +51,25 @@ it('keeps the draft in the page over a save that did not land', async () => {
   expect(owner.ui.conceptEditing).toBe(false)
 })
 
+it('opens once when Edit is pressed again while the text is on its way', async () => {
+  let arrive = (): void => undefined
+  const again = vi.fn(async () => undefined)
+  const done = edit(async (ask) => {
+    await new Promise<void>((resolve) => { arrive = resolve })
+    await ask({ defaultValue: 'Old' })
+  })
+  await edit(again)
+  arrive()
+  await flushPromises()
+  expect(again).not.toHaveBeenCalled()
+  expect(page.find('textarea').element.value).toBe('Old')
+  await page.find('textarea').trigger('keydown', { key: 'Escape' })
+  await done
+  void edit(async (ask) => { await ask({ defaultValue: 'Next' }) })
+  await flushPromises()
+  expect(page.find('textarea').element.value).toBe('Next')
+})
+
 it('saves with the keyboard only through the form, which a Reader cannot submit', async () => {
   const answers: (string | null)[] = []
   void edit(async (ask) => { answers.push(await ask({ defaultValue: 'Old' })) })

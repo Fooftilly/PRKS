@@ -39,6 +39,8 @@ export function useTextEdit(options: {
   watch(state, leave.sync, { flush: 'sync' })
   let answer: ((text: string | null) => void) | null = null
   let running = 0
+  /** The run that has not ended yet: its text can still be on the way. */
+  let busyWith = 0
 
   /** Focus in a pane makes it the pane of the workspace, so a late answer takes none from another. */
   function inFocusedPane(): boolean {
@@ -73,11 +75,13 @@ export function useTextEdit(options: {
   }
 
   async function run(edit: (ask: AskText) => Promise<void>): Promise<void> {
-    if (state.open) return
+    if (state.open || (busyWith && busyWith === running)) return
     const mine = ++running
+    busyWith = mine
     try {
       await edit(ask(mine))
     } finally {
+      if (busyWith === mine) busyWith = 0
       if (mine === running) {
         end()
         requestAnimationFrame(() => {
