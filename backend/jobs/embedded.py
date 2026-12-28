@@ -54,6 +54,7 @@ from backend.domain.objects import jobs as object_jobs
 from backend.domain.page_labels import materialize as page_labels
 from backend.domain.search import rebuild as search_rebuild
 from backend.domain.search import text as search_text
+from backend.domain.annotations import marked_text
 from backend.jobs.diagnostics import queue_depth
 from backend.jobs.handlers import REGISTRY, HandlerRegistry
 from backend.jobs.worker import (
@@ -123,6 +124,7 @@ class EmbeddedWorker:
         maintenance = object_jobs.attach(self.registry, root)
         if maintenance is not None:
             search_text.attach(self.registry, maintenance.storage)
+            marked_text.attach(self.registry, maintenance.storage)
             search_rebuild.attach(self.registry, maintenance.storage)
             page_labels.attach(self.registry, maintenance.storage)
             backup_jobs.attach(self.registry, maintenance.storage, root)

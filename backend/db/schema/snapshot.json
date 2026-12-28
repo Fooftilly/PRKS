@@ -589,6 +589,17 @@
           "type": "jsonb"
         },
         {
+          "default": "''::text",
+          "name": "marked_text",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "marked_sha256",
+          "not_null": false,
+          "type": "text"
+        },
+        {
           "default": "now()",
           "name": "created_at",
           "not_null": true,
@@ -613,6 +624,9 @@
         "annotations_id_not_null": "NOT NULL id",
         "annotations_library_id_asset_id_id_key": "UNIQUE (library_id, asset_id, id)",
         "annotations_library_id_not_null": "NOT NULL library_id",
+        "annotations_marked_sha256_check": "CHECK (marked_sha256 ~ '^[0-9a-f]{64}$'::text)",
+        "annotations_marked_text_check": "CHECK (char_length(marked_text) <= 10000)",
+        "annotations_marked_text_not_null": "NOT NULL marked_text",
         "annotations_page_index_check": "CHECK (page_index >= 0)",
         "annotations_pkey": "PRIMARY KEY (asset_id, id)",
         "annotations_type_not_null": "NOT NULL type",

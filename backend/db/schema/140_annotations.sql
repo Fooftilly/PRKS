@@ -19,6 +19,12 @@
 -- revision scope is `asset-annotation/[asset, id]` in `entity_revisions`, so
 -- a deleted annotation leaves its scope behind.
 --
+-- `marked_text` is the text a highlight or another text markup covers, read
+-- from the PDF by a job (`backend/domain/annotations/marked_text.py`), and
+-- `marked_sha256` the document it was read from: the Asset's `ingest_sha256`
+-- then, NULL while nothing was read for this place. A replaced PDF keeps the
+-- text, which then belongs to an earlier file.
+--
 -- An annotation owns a revision scope, so it never cascades away (§5.2): the
 -- Asset key is NO ACTION, and a Work delete removes the Work's annotations
 -- and tombstones their scopes before it deletes the Assets
@@ -34,6 +40,8 @@ CREATE TABLE prks.annotations (
   page_index integer CHECK (page_index >= 0),
   color      text NOT NULL DEFAULT '',
   geometry   jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(geometry) = 'object'),
+  marked_text   text NOT NULL DEFAULT '' CHECK (char_length(marked_text) <= 10000),
+  marked_sha256 text CHECK (marked_sha256 ~ '^[0-9a-f]{64}$'),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (asset_id, id),

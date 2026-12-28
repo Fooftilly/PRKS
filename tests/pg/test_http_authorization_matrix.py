@@ -97,6 +97,7 @@ ROWS: tuple[Row, ...] = (
         {"base_revision": 0, "base_document_version": "{document}", "ranges": []},
         allowed=(409,)),
     Row("passages", READ, "GET", "/api/works/{work}/passages"),
+    Row("highlights", READ, "GET", "/api/highlights"),
     Row("passages", READ, "GET", "/api/works/{work}/passage-ids"),
     Row("passages", READ, "GET", "/api/assets/{asset}/pages"),
     Row("passages", EDIT, "POST", "/api/passages",
@@ -158,7 +159,7 @@ ROWS: tuple[Row, ...] = (
 _NOT_FAMILIES = frozenset({"__init__", "setup", "session", "common", "health", "identity", "csp_reports"})
 # Families with no mutating route. A saved remote image is written only by a
 # read (``GET /api/remote-images`` fills it, as the portrait route does).
-_READ_ONLY = frozenset({"search", "remote_images", "deployment", "pdfs", "thumbnails", "research_graph"})
+_READ_ONLY = frozenset({"search", "highlights", "remote_images", "deployment", "pdfs", "thumbnails", "research_graph"})
 
 
 class AuthorizationMatrixTests(HttpAuthTestCase):

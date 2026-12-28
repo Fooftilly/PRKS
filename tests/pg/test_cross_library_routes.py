@@ -59,6 +59,7 @@ _VIDEO = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
 _HIGHLIGHT: dict[str, Any] = {
     "type": 9, "pageIndex": 0, "color": "#FFCD45", "opacity": 0.5,
     "rect": {"origin": {"x": 72, "y": 700}, "size": {"width": 160, "height": 14}},
+    "segmentRects": [{"origin": {"x": 72, "y": 700}, "size": {"width": 160, "height": 14}}],
 }
 
 
@@ -529,6 +530,13 @@ CASES.update({
     "GET /api/folders": (
         Case(query={"tag": "@tag.name"}, shows="@folder",
              setup=_link("POST", "/api/folders/@folder/tags", {"tag_id": "@tag"})),),
+    "GET /api/highlights": (
+        Case(query={"work_id": "@pdfwork"}, shows="@pdfwork.annotation"),
+        Case(query={"q": "@pdfwork.name"}, shows="@pdfwork.annotation"),
+        Case(query={"folder_id": "@folder"}, shows="@pdfwork.annotation",
+             setup=_link("PATCH", "/api/works/@pdfwork", {"folder_id": "@folder"})),
+        Case(query={"project_id": "@project"}, shows="@pdfwork.annotation",
+             setup=_link("POST", "/api/projects/@project/links", {"target": {"type": "work", "id": "@pdfwork"}}))),
     "GET /api/search": (
         Case(query={"q": "@work.name"}, shows="@work"),
         Case(query={"tag": "@tag.name"}, setup=_LINK_TAG, shows="@work"),
@@ -547,6 +555,8 @@ _REQUEST_KEY = ("a client-made request key: prks.request_outcomes is keyed by Li
 NOT_LIBRARY_INPUTS: dict[str, dict[str, str]] = {
     "*": {
         "query.limit": "a page size",
+        "query.offset": "a position in the list",
+        "query.meaning": "an id in the Library's own setting highlight_meanings, compared as text",
         "query.v": "a cache-busting version the client sends back",
         "query.page": "a PDF page number",
         "query.projection": "the shape of the list",
@@ -714,6 +724,12 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "GET /api/remote-images": {"query.url": (404, "IMAGE_NOT_AVAILABLE")},
     "GET /api/saved-views/{view_id}": {"path.view_id": (404, "Saved View not found.")},
     "GET /api/folders": {"query.tag": (200, None)},
+    "GET /api/highlights": {
+        "query.folder_id": (200, None),
+        "query.project_id": (200, None),
+        "query.q": (200, None),
+        "query.work_id": (200, None),
+    },
     "GET /api/search": {
         "query.author": (200, None),
         "query.publisher": (200, None),
@@ -875,7 +891,7 @@ LISTS: dict[str, tuple[str, ...]] = {
     "/api/arguments": ("", "?kind=argument"), "/api/positions": ("",), "/api/research-graph": ("", "?people=1"),
     "/api/saved-views": ("",), "/api/search": ("?q=Xlib", "?q=Xlib&any=1"), "/api/citation-styles": ("",),
     "/api/processing-items": ("", "?limit=500"), "/api/projects": ("",), "/api/projects/graph": ("",),
-    "/api/members": ("",), "/api/backups": ("",),
+    "/api/highlights": ("", "?q=Xlib"), "/api/members": ("",), "/api/backups": ("",),
 }
 # This test's servers run no job worker and no readiness probe: those routes answer so.
 _UNSERVED = {"/api/diagnostics/jobs": 404, "/readyz": 503}

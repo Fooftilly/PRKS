@@ -81,6 +81,7 @@ from backend.domain.research import reindex as _research_reindex  # noqa: F401  
 from backend.domain.page_labels import materialize as page_labels
 from backend.domain.search import rebuild as search_rebuild
 from backend.domain.search import text as search_text
+from backend.domain.annotations import marked_text
 from backend.jobs import queue
 from backend.jobs.diagnostics import WorkerStats
 from backend.jobs.handlers import REGISTRY, HandlerRegistry
@@ -527,7 +528,7 @@ def _attaching_objects(check: StartCheck, registry: HandlerRegistry, root: Joine
     """``check``, then (once, before the first claim) the lanes that read the paired root.
 
     The objects lane (cleanup and sweep), and ``text.extract``,
-    ``derived.rebuild`` and ``search.repair``, which read the managed PDFs
+    ``annotations.read_text``, ``derived.rebuild`` and ``search.repair``, which read the managed PDFs
     through the objects lane's storage (none is attached when the root is
     refused).
     """
@@ -543,6 +544,7 @@ def _attaching_objects(check: StartCheck, registry: HandlerRegistry, root: Joine
             maintenance = object_jobs.attach(registry, root.path)
             if maintenance is not None:
                 search_text.attach(registry, maintenance.storage)
+                marked_text.attach(registry, maintenance.storage)
                 search_rebuild.attach(registry, maintenance.storage)
                 page_labels.attach(registry, maintenance.storage)
                 backup_jobs.attach(registry, maintenance.storage, root.path)

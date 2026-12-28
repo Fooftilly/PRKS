@@ -59,6 +59,11 @@ Underlines work in the same way. Highlights from other programs do not change.
 To start the new selection on highlighted text, choose Highlight in the toolbar
 first. With the Pointer, a click there opens the highlight.
 
+PRKS keeps the marked text with each highlight and underline. It reads the text
+from the stored PDF in the background, also for highlights that you made without
+a connection or that came with the file. A scan without a text layer has none.
+When you replace the PDF, a highlight keeps the text of the old file.
+
 ## PDF text search
 
 PRKS stores searchable PDF text in PostgreSQL (`derived.asset_text`). A background worker runs the rebuild job (`derived.rebuild`). Scanned or image-only PDFs may have no searchable text because PRKS does not perform OCR.

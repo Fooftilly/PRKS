@@ -127,6 +127,7 @@ class RouteCostTests(unittest.TestCase):
         costs = {(one.method, one.pattern): one.cost for one in served_routes().routes if one.cost is not None}
         self.assertEqual(costs, {
             ("GET", "/api/search"): Cost.SEARCH,
+            ("GET", "/api/highlights"): Cost.SEARCH,
             ("GET", "/api/works/{work_id}/thumbnail"): Cost.RENDER,
             ("GET", "/api/works/{work_id}/page-labels"): Cost.RENDER,
             ("PUT", "/api/works/{work_id}/page-labels"): Cost.RENDER,
@@ -142,8 +143,10 @@ class RouteCostTests(unittest.TestCase):
 _CHILD_CALLS = frozenset({
     "render_bounded", "fetch_and_prepare", "annotation_names_bounded", "store_pdf", "linearize_pdf_to",
     "is_pdf_linearized", "read_native", "read_upload", "of_asset", "extract_pdf", "extract_pdf_bounded",
+    "marked_texts_bounded",
 })
-_CHILD_MODULES = frozenset({"pdf_page_labels", "pdf_thumbnail", "person_image", "pdf_text", "pdf_linearize"})
+_CHILD_MODULES = frozenset({"pdf_page_labels", "pdf_thumbnail", "person_image", "pdf_text", "pdf_linearize",
+                            "pdf_marked_text"})
 REVIEWED_CHILD_CALLS = {
     # Requests whose route declares a cost (ROUTES_THAT_START_A_CHILD).
     ("backend/api/persons.py", "_uncached"): "request",
@@ -167,6 +170,7 @@ REVIEWED_CHILD_CALLS = {
     ("backend/domain/page_labels/materialize.py", "_labeled"): "job",
     ("backend/domain/page_labels/materialize.py", "_one_pass"): "job",
     ("backend/domain/search/text.py", "extract_pdf"): "job",
+    ("backend/domain/annotations/marked_text.py", "read_marks"): "job",
 }
 ROUTES_THAT_START_A_CHILD = (
     ("GET", "/api/works/{work_id}/thumbnail"),

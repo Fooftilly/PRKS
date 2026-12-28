@@ -34,7 +34,9 @@ materialization or a save-confirm, is stale from then on) and
 new canonical revision when the Asset has no annotations (the empty set is
 trivially embedded), else 0, so the viewer sees the bytes as stale and
 materializes the set into the new document. No annotation is missing from
-the new bytes until that materialization says so.
+the new bytes until that materialization says so. A highlight keeps the text
+it marked in the old document; one without text is read again
+(``annotations.marked_text``).
 
 **Page labels.** The user's page-label mapping numbered the old document's
 pages. It is dropped, so the new document shows its own labels, unless the
@@ -60,6 +62,7 @@ from backend.domain.objects.content_url import asset_content_url
 from dataclasses import dataclass
 from typing import Any, LiteralString, Optional, Union
 
+from backend.domain.annotations import marked_text
 from backend.domain.annotations import store as annotation_store
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.objects import lifecycle
@@ -165,6 +168,7 @@ def commit(scope: LibraryScope, storage: StorageBackend, work_id: str, written: 
         storage_locator=written.working.key.name, source_locator=source, sha256=written.working.sha256,
         ingest_sha256=written.source.sha256, size=written.working.size, materialized=materialized))
     search_text.content_changed(scope, asset_id, written.working.sha256)
+    marked_text.queue_unread(scope, asset_id)
     page_labels.document_replaced(scope, asset_id, kept=new_labels if keep_page_labels else None)
     new = {written.working.key.name, written.source.key.name}
     stale = sorted({str(name) for name in (old["storage_locator"], old["source_locator"])

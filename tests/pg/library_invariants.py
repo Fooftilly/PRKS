@@ -22,6 +22,7 @@ from backend.domain.maintenance import consistency
 from backend.domain.objects import jobs as object_jobs
 from backend.domain.organization import folder_commands, playlist_commands, tag_commands
 from backend.domain.research import index_commands, reindex
+from backend.domain.annotations import marked_text
 from backend.domain.search import rebuild, search_commands
 from backend.domain.search import text as search_text
 from backend.domain.works import work_commands
@@ -62,6 +63,7 @@ class LibraryInvariants:
         registry = REGISTRY.copy()
         storage = LocalFilesystemStorage.for_config(self.storage)
         search_text.attach(registry, storage)
+        marked_text.attach(registry, storage)
         rebuild.attach(registry, storage)
         maintenance = object_jobs.ObjectMaintenance(storage, self.storage.root)
         registry.register(object_jobs.CLEANUP_KIND, maintenance.cleanup)
