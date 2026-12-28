@@ -79,6 +79,13 @@ describe('the level of a list item or a quote', () => {
     expect(moved('- a\n- b\n  - c\n\n        -\tcode', 1, 1)).toBe('- a\n  - b\n    - c\n\n          -\tcode')
   })
 
+  it('keeps the tabs at the start of a code sample', () => {
+    expect(moved('- a\n- b\n  ~~~make\n  \t\ttarget\n  ~~~', 1, 1)).toBe('- a\n  - b\n    ~~~make\n    \t\ttarget\n    ~~~')
+    expect(moved('- a\n  - b\n    ~~~\n\t\tcode\n    ~~~', -1, 1)).toBe('- a\n- b\n  ~~~\n  \tcode\n  ~~~')
+    expect(moved('- a\n- b\n  ~~~\n\tcode\n  ~~~', 1, 1)).toBe('- a\n  - b\n    ~~~\n      code\n    ~~~')
+    expect(moved('> - a\n> - b\n>   ~~~\n>   \tcode\n>   ~~~', 1, 1)).toBe('> - a\n>   - b\n>     ~~~\n>     \tcode\n>     ~~~')
+  })
+
   it('leaves a line inside a code sample alone', () => {
     expect(moved('- a\n- b\n  ~~~\n  - code\n  ~~~', -1, 3)).toBeNull()
     expect(moved('```\n- a\n- b\n```', 1, 2)).toBeNull()
