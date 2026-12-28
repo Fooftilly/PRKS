@@ -34,7 +34,7 @@ async function fromServer({ scope, words, meaning }: HighlightQuery, offset: num
 }
 
 async function kept(scope: HighlightScope): Promise<HighlightList | null> {
-  const held = await window.prksOfflinePeekEntity?.('highlights', scopeKey(scope))
+  const held = await window.prksOfflinePeekEntity?.('highlights', scopeKey(scope), 'highlights')
   return isHighlightList(held) ? held : null
 }
 
