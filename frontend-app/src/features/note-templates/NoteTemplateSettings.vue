@@ -4,6 +4,7 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { NO_TEXT, t, type LiveText } from '../../i18n'
+import { PrksApiError } from '../../api/http'
 import type { NoteTemplate } from '../../api/note-templates'
 import { settingsActiveCategory, settingsOpenCount } from '../settings/navigation'
 import SettingsSwitch from '../settings/SettingsSwitch.vue'
@@ -47,7 +48,8 @@ async function save(): Promise<void> {
     await close()
   } catch (failure) {
     error.value = templateFailure(failure)
-    // The next Save starts from the version that the list then shows.
+    if (!(failure instanceof PrksApiError && failure.code === 'revision_conflict')) return
+    // The message tells about the newer version. The next Save starts from it.
     const { data } = await retry()
     const newer = data?.find(({ id }) => id === form.held?.id)
     if (newer) form.held = newer

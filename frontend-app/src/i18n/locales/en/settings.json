@@ -217,7 +217,7 @@
       "builtIn": "Offer the PRKS templates",
       "builtInHint": "Close reading, Chapter by chapter, Short summary and Archive document. Stored on this device.",
       "own": "My templates",
-      "ownHint": "They belong to your account and only you see them.",
+      "ownHint": "They belong to your account. Other members do not see them in PRKS, but a backup of the Library holds them.",
       "empty": "You have no templates yet.",
       "loading": "Loading your templates…",
       "add": "New template",

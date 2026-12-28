@@ -59,18 +59,46 @@ it('changes a template from the version that the form showed', async () => {
   expect(templateFailure(failure)()).toContain('changed elsewhere')
 })
 
-it('drops the copy of this device before it reads the list again, and keeps it when nothing was stored', async () => {
+async function withList() {
   const steps: string[] = []
+  let answers = true
   window.prksOfflineMarkNoteTemplatesChanged = () => { steps.push('drop') }
-  window.prksOfflineReadList = vi.fn(async () => { steps.push('read'); return { value: [HELD], source: 'cache' as const } })
-  scope.run(() => useNoteTemplates(() => true, client))
+  window.prksOfflineReadList = vi.fn(async () => {
+    steps.push('read')
+    return answers ? { value: [HELD], source: 'cache' as const } : { value: null, source: 'unavailable' as const }
+  })
+  const { templates } = scope.run(() => useNoteTemplates(() => true, client))!
   await settle()
-  request.mockRejectedValueOnce(new TypeError('network'))
-  await expect(removeNoteTemplate(HELD.id, client)).rejects.toThrow()
+  return { steps, templates, stop: () => { answers = false } }
+}
+
+it('shows a stored change also when the list cannot be read again', async () => {
+  const { steps, templates, stop } = await withList()
+  stop()
+  request.mockResolvedValueOnce(answer(200, { ...HELD, body: 'New', revision: 4 }))
+  await changeNoteTemplate(HELD, { name: 'Letters', body: 'New' }, client)
   await settle()
+  expect(templates.value.map(({ body }) => body)).toEqual(['New'])
+  request.mockResolvedValueOnce(answer(200, { ...HELD, id: 'NT-2' }))
+  await noteTemplateCreator(client)(HELD)
   await removeNoteTemplate(HELD.id, client)
   await settle()
-  expect(steps).toEqual(['read', 'read', 'drop', 'read'])
+  expect(templates.value.map(({ id }) => id)).toEqual(['NT-2'])
+  expect(steps.slice(0, 3)).toEqual(['read', 'drop', 'read'])
+})
+
+it.each([
+  ['drops', 'a lost answer', true, () => Promise.reject(new TypeError('network')), ['read', 'drop', 'read']],
+  ['keeps', 'a refusal', true, async () => answer(409, { error: 'Changed.', code: 'revision_conflict' }), ['read', 'read']],
+  ['keeps', 'a request that never left', false, () => Promise.reject(new TypeError('network')), ['read', 'read']],
+])('%s the copy of this device after %s', async (_does, _case, online, reply, expected) => {
+  const { steps } = await withList()
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(online)
+  request.mockImplementationOnce(reply)
+  await expect(changeNoteTemplate(HELD, HELD, client)).rejects.toThrow()
+  await settle()
+  expect(steps).toEqual(expected)
+  vi.restoreAllMocks()
 })
 
 it('takes a template that is already gone as deleted', async () => {

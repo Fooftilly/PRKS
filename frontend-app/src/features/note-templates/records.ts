@@ -37,15 +37,27 @@ export function useNoteTemplates(wanted: () => boolean = () => true, client: Que
   }
 }
 
-async function write<T>(run: () => Promise<T>, client: QueryClient): Promise<T> {
+/** `change` puts the stored result into the list, which the next read can fail to bring. */
+async function write<T>(
+  run: () => Promise<T>, change: (list: NoteTemplate[], done: T) => NoteTemplate[], client: QueryClient,
+): Promise<T> {
+  const queryKey = prksQueryKeys.noteTemplates.all()
+  const sent = navigator.onLine
+  // The copy on this device can be older now. A read that fails must not show it again.
+  const dropCopy = () => window.prksOfflineMarkNoteTemplatesChanged?.()
   try {
     const done = await run()
-    // The copy on this device is older now. A read that fails must not show it again.
-    window.prksOfflineMarkNoteTemplatesChanged?.()
+    dropCopy()
+    await client.cancelQueries({ queryKey })
+    client.setQueryData<NoteTemplate[]>(queryKey, (list) => list && change(list, done))
     return done
+  } catch (error) {
+    // A lost answer does not say that nothing was stored.
+    const refused = error instanceof PrksApiError && error.status >= 400 && error.status < 500
+    if (sent && !refused) dropCopy()
+    throw error
   } finally {
-    // Also after a failure: a lost answer does not say that nothing was stored.
-    void client.invalidateQueries({ queryKey: prksQueryKeys.noteTemplates.all() })
+    void client.invalidateQueries({ queryKey })
   }
 }
 
@@ -55,7 +67,8 @@ export function noteTemplateCreator(client: QueryClient = prksQueryClient()) {
   return async (input: NoteTemplateInput): Promise<NoteTemplate> => {
     const same = JSON.stringify([input.name, input.body])
     if (sent.input !== same) sent = { input: same, key: newRequestId() }
-    const made = await write(() => createNoteTemplate(input, sent.key), client)
+    const made = await write(() => createNoteTemplate(input, sent.key),
+      (list, one) => [...list.filter(({ id }) => id !== one.id), one], client)
     sent = { input: '', key: '' }
     return made
   }
@@ -63,7 +76,8 @@ export function noteTemplateCreator(client: QueryClient = prksQueryClient()) {
 
 export const changeNoteTemplate = (
   held: NoteTemplate, input: NoteTemplateInput, client: QueryClient = prksQueryClient(),
-) => write(() => updateNoteTemplate(held.id, input, held.revision), client)
+) => write(() => updateNoteTemplate(held.id, input, held.revision),
+  (list, changed) => list.map((one) => (one.id === changed.id ? changed : one)), client)
 
 export const removeNoteTemplate = (id: string, client: QueryClient = prksQueryClient()) =>
   write(async () => {
@@ -72,7 +86,7 @@ export const removeNoteTemplate = (id: string, client: QueryClient = prksQueryCl
     } catch (error) {
       if (!(error instanceof PrksApiError && error.status === 404)) throw error
     }
-  }, client)
+  }, (list) => list.filter((one) => one.id !== id), client)
 
 export function templateFailure(error: unknown): LiveText {
   if (error instanceof PrksApiError && error.code === 'revision_conflict') {

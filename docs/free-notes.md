@@ -30,6 +30,10 @@ to one user in one Library; no other member reads it. Schema:
 `backend/domain/notes/templates.py`. Routes: `/api/note-templates`. Interface:
 `frontend-app/src/features/note-templates/`.
 
+No route shows a template to another member. A backup of the Library holds the
+templates of all members, and a restore gives those of an unknown account to the
+owner.
+
 The browser keeps the list for offline use, but a template is made, changed
 and deleted only with a connection. The templates of PRKS are messages of the
 interface, not rows. The browser fills `{{title}}`, `{{author}}`, `{{year}}`
