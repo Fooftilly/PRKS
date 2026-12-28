@@ -532,6 +532,23 @@ class DurablePlaylistTests(unittest.TestCase):
         page.locator('#prks-playlist-edit-status', has_text='was deleted in another tab').wait_for()
         self.assertEqual(page.locator('#prks-playlist-edit-desc').input_value(), 'Typed after the delete')
 
+    def test_a_save_does_not_wait_for_a_server_that_never_answers(self):
+        server, page, _context = self.start()
+        playlist = server.ids['playlist']
+        self.prepare_playlist(page, playlist)
+        page.locator('#prks-playlist-toggle-edit').click()
+        page.locator('#prks-playlist-edit-desc').fill('Typed on weak Wi-Fi')
+        self.assertTrue(page.evaluate('async () => !!(await prksGetFocusedTabContext().ui.playlistEditPin.base)'))
+        held = []
+        page.route('**/api/**', held.append)
+        page.locator('#prks-playlist-edit-save').click()
+        wait_for_async(
+            page,
+            """() => prksSync.store.listOperations().then(ops => ops.some(op =>
+                op.operation === 'SET_PLAYLIST_FIELD' && op.payload.value === 'Typed on weak Wi-Fi'))""",
+            timeout=15000, message='the edit was not queued while the server gave no answer')
+        self.assertTrue(held)
+
     def test_deleting_a_playlist_holding_videos_keeps_the_videos(self):
         """Unlike a Folder, a Playlist holding files is NOT protected: its items
         are memberships, not the videos themselves."""

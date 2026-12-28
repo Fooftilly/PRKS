@@ -632,10 +632,19 @@ function renderPlaylistsIndex(playlists, container, ctx) {
     if (typeof prksRefreshIcons === 'function') prksRefreshIcons(container);
 }
 
-/** Whether PRKS answers that it has no such Playlist. False offline, and for one that this device did not send yet. */
+const PRKS_PLAYLIST_GONE_WAIT_MS = 4000;
+
+/** Whether PRKS answers that it has no such Playlist. False offline, and for one that this device did not send yet.
+ * A Save waits for the answer, so a server that does not give one in time counts as offline. */
 async function prksPlaylistGone(playlistId) {
     const outcome = { gone: false };
-    await fetchPlaylistDetails(playlistId, { outcome: outcome, requestPolicy: { dedupe: false } });
+    const limit = new AbortController();
+    const timer = setTimeout(() => limit.abort(), PRKS_PLAYLIST_GONE_WAIT_MS);
+    try {
+        await fetchPlaylistDetails(playlistId, { outcome: outcome, signal: limit.signal, requestPolicy: { dedupe: false } });
+    } finally {
+        clearTimeout(timer);
+    }
     return outcome.gone;
 }
 window.prksPlaylistGone = prksPlaylistGone;
