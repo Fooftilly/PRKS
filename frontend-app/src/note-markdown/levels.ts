@@ -122,13 +122,23 @@ function moveItem(editor: NoteSelection, from: number, last: number, line: Line,
   const within = depth(line.quote)
   let move = by
   for (let at = from; at <= last; at += 1) {
-    const { quote, indent, lead, empty, mark, marked } = read(editor, at, within)
+    const { quote, column, indent, lead, empty, mark, marked } = read(editor, at, within)
     if (empty) continue
     const start = { line: at, ch: quote.length }
-    // In a code sample, what looks like the mark of an item is text.
-    const own = lines.code[at] ? { mark: '', marked: 0 } : { mark, marked }
-    const space = (quote.endsWith('>') ? 1 : 0) + Math.max(0, indent + move)
-    editor.replaceRange(' '.repeat(space) + own.mark, start, { line: at, ch: quote.length + lead + own.marked })
+    let end = quote.length + lead + marked
+    let width = indent
+    let own = mark
+    if (lines.code[at]) {
+      // In a code sample, what looks like the mark of an item is text, and so is the space after that of the list.
+      const text = editor.getLine(at)!
+      end = quote.length + lead
+      while (end > quote.length && column + columns(text.slice(quote.length, end - 1), column) >= lines.starts[at]!) end -= 1
+      const over = Math.max(0, column + columns(text.slice(quote.length, end), column) - lines.starts[at]!)
+      width -= columns(text.slice(end, quote.length + lead), column + columns(text.slice(quote.length, end), column)) + over
+      own = ' '.repeat(over)
+    }
+    const space = (quote.endsWith('>') ? 1 : 0) + Math.max(0, width + move)
+    editor.replaceRange(' '.repeat(space) + own, start, { line: at, ch: end })
     if (at === from) {
       number(editor, at, within, lines)
       // A number with one digit more or less moves the text of the item by another distance.
