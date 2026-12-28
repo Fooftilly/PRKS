@@ -439,7 +439,7 @@ async function onlyATurnedPageIsAReading() {
     const saves = [];
     global.prksReadingPlaces = {
         open: () => ({ page: 7 }),
-        save: (_asset, view, turned) => saves.push([view.page, view.zoom, turned]),
+        save: (_asset, view, turnedAt) => saves.push([view.page, view.zoom, turnedAt && Date.now() - turnedAt >= 800]),
     };
     global.prksGetPdfRememberLastPageEnabled = () => true;
     const world = await open();
@@ -453,7 +453,7 @@ async function onlyATurnedPageIsAReading() {
     await wait(950);
     delete global.prksReadingPlaces;
     delete global.prksGetPdfRememberLastPageEnabled;
-    assert.deepEqual(saves, [[7, 2, false], [9, 2, true], [9, 3, false]]);
+    assert.deepEqual(saves, [[7, 2, null], [9, 2, true], [9, 3, null]]);
 }
 
 async function anUnreadableReplacementIsReadOnlyToo() {

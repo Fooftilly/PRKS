@@ -56,7 +56,7 @@ afterEach(() => {
 })
 
 const open = (server?: { page: number, read_at: string } | null) => window.prksReadingPlaces!.open(FILE, server)
-const save = (page: number, turned = true) => window.prksReadingPlaces!.save(FILE, { page, zoom: 1.5, spread: 'two' }, turned)
+const save = (page: number, turnedAt: number | null = Date.now()) => window.prksReadingPlaces!.save(FILE, { page, zoom: 1.5, spread: 'two' }, turnedAt)
 const offline = () => { answer = () => Promise.reject(new TypeError('offline')) }
 
 describe('the page where a PDF opens', () => {
@@ -73,6 +73,12 @@ describe('the page where a PDF opens', () => {
     expect(open({ page: 7, read_at: at(0) })).toMatchObject({ page: 7, zoom: 1.5, spread: 'two' })
   })
 
+  it('is as old as its turn, however long the reader waited for more turns', async () => {
+    save(7, Date.now() - 900)
+    await settled()
+    expect(sent).toMatchObject([{ page: 7, age_ms: 900 }])
+  })
+
   it('is the one of the other device when that read later, with the zoom of this browser', async () => {
     save(7)
     await settled()
@@ -85,11 +91,11 @@ describe('the page where a PDF opens', () => {
   })
 
   it('is not moved by opening the file or by a change of the zoom', async () => {
-    save(1, false)
+    save(1, null)
     await settled()
     expect(sent).toEqual([])
     expect(open({ page: 30, read_at: at(-90) })).toMatchObject({ page: 30, zoom: 1.5 })
-    window.prksReadingPlaces!.save(FILE, { page: 30, zoom: 'fit-width' }, false)
+    window.prksReadingPlaces!.save(FILE, { page: 30, zoom: 'fit-width' }, null)
     await settled()
     expect(sent).toEqual([])
     expect(open({ page: 40, read_at: at(-80) })).toMatchObject({ page: 40, zoom: 'fit-width' })
@@ -101,7 +107,7 @@ describe('the page where a PDF opens', () => {
   it('stays the one of the newer tab when an older tab changes its zoom', async () => {
     save(20)
     await settled()
-    window.prksReadingPlaces!.save(FILE, { page: 5, zoom: 2 }, false)
+    window.prksReadingPlaces!.save(FILE, { page: 5, zoom: 2 }, null)
     await settled()
     expect(sent.map(({ page }) => page)).toEqual([20])
     expect(open(null)).toMatchObject({ page: 20, zoom: 2 })
@@ -156,7 +162,7 @@ describe('without a connection', () => {
   it('goes out when PRKS opens again, file by file, and a file that is gone is not asked twice', async () => {
     offline()
     save(7)
-    window.prksReadingPlaces!.save('AS-2', { page: 3 }, true)
+    window.prksReadingPlaces!.save('AS-2', { page: 3 }, Date.now())
     await settled()
     answer = ({ page }, url) => (url.includes('AS-1') ? Response.json({ error: 'PDF not found' }, { status: 404 }) : kept(page))
     sent = []

@@ -2099,8 +2099,8 @@ function createPdfLastPageController(work, runtime) {
     let alive = true;
     let persistOk = false;
     let changed = false;
-    /** Turned since the last save, also when it is the saved page again: another device can have saved one since. */
-    let turned = false;
+    /** The last turn since the last save, also to the saved page again: another device can have saved one since. */
+    let turnedAt = null;
     const openedAt = Date.now();
 
     function remembers() {
@@ -2121,8 +2121,8 @@ function createPdfLastPageController(work, runtime) {
         if (!changed || !remembers() || !session || session.workId !== workId) return;
         changed = false;
         const page = Math.floor(session.pageNumber);
-        window.prksReadingPlaces.save(assetId, { page, zoom: session.zoom, spread: session.spread }, turned);
-        turned = false;
+        window.prksReadingPlaces.save(assetId, { page, zoom: session.zoom, spread: session.spread }, turnedAt);
+        turnedAt = null;
     }
 
     function persistDebounced() {
@@ -2175,7 +2175,7 @@ function createPdfLastPageController(work, runtime) {
             }
             if (pn === 1 && target > 1 && Date.now() - openedAt < 8000) return;
             if (runtime) {
-                if (!runtime.pageSession || runtime.pageSession.pageNumber !== pn) turned = true;
+                if (!runtime.pageSession || runtime.pageSession.pageNumber !== pn) turnedAt = Date.now();
                 runtime.pageSession = {
                     workId,
                     pageNumber: pn,

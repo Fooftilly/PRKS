@@ -31,8 +31,11 @@ interface Held extends ReadingView {
 export interface ReadingPlaces {
   /** Where to open the file: the newer of this browser's copy and `server`, which came with the file's record. */
   open(assetId: string, server: ReadingPlace | null | undefined): ReadingView | null
-  /** `turned` is false when only the zoom or the layout changed: another tab can hold a newer page. */
-  save(assetId: string, view: ReadingView, turned: boolean): void
+  /**
+   * `turnedAt` is the time of the page turn, by the clock of this device. It is null when
+   * only the zoom or the layout changed: another tab can hold a newer page.
+   */
+  save(assetId: string, view: ReadingView, turnedAt: number | null): void
 }
 
 const isZoom = (value: unknown): value is ReadingView['zoom'] =>
@@ -180,14 +183,14 @@ export function registerReadingPlaces(target: Window): () => void {
       write(assetId, taken)
       return taken
     },
-    save(assetId, view, turned) {
+    save(assetId, view, turnedAt) {
       if (!isPage(view.page)) return
       const before = read(assetId)
-      if (!turned) {
+      if (turnedAt === null) {
         write(assetId, { at: 0, unsent: false, seen: '', epoch: epoch(), ...before, ...view, page: before?.page ?? view.page })
         return
       }
-      const held: Held = { ...view, at: Date.now(), unsent: true, seen: before?.seen ?? '', epoch: epoch() }
+      const held: Held = { ...view, at: turnedAt, unsent: true, seen: before?.seen ?? '', epoch: epoch() }
       write(assetId, held)
       void send(assetId, held)
     },

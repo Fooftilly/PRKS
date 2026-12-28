@@ -323,11 +323,13 @@ class PdfReadingAidsTests(unittest.TestCase):
         self.read_page(first, 3)
         page_is = "(page) => prksGetFocusedTabContext().getResource('pdf').pageSession.pageNumber === page"
         with first.expect_request(lambda request: request.url.endswith("/reading-place")
-                                  and (request.post_data_json or {}).get("page") == 3):
+                                  and (request.post_data_json or {}).get("page") == 3) as back:
             self.go_to(first, 4)
             first.wait_for_function(page_is, arg=4)
             self.go_to(first, 3)
             first.wait_for_function(page_is, arg=3)
+        # The page counts from its turn: another device can read on while this one waits for more turns.
+        self.assertGreaterEqual(back.value.post_data_json["age_ms"], 700)
 
     def test_a_page_turned_just_before_the_tab_closes_reaches_the_server(self):
         self.start(_book)
