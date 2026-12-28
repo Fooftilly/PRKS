@@ -2988,7 +2988,7 @@ window.prksOpenPassageFromNotes = async function (passageId, ctx, target = 'curr
         void prksAlertMessage(prksI18n.t('passages.link.replaced'), prksI18n.t('passages.link.unavailableTitle'));
         return;
     }
-    if (own) {
+    if (own && target === 'current') {
         if (!prksShowPassagePageIn(owner, pdf, row.asset_id, row.page_index_start, source)) {
             void prksAlertMessage(prksI18n.t('passages.notShown'), prksI18n.t('passages.link.unavailableTitle'));
         }

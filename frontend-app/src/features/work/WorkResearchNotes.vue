@@ -251,7 +251,8 @@ function revealPdf(event: Event): void {
   ;(event as CustomEvent<{ shown: Promise<void> | null }>).detail.shown = nextTick()
 }
 function revealNotes(): void {
-  if (comments.value) setWorkNotesView('notes')
+  // A collapsed column shows no comments, but it opens again on them.
+  if (hasPdf.value && workNotesView.value === 'comments') setWorkNotesView('notes')
 }
 const workspace = shallowRef<HTMLElement | null>(null)
 

@@ -285,6 +285,22 @@ class PassageViewerTests(unittest.TestCase):
         page.wait_for_function(_FIRST_PASSAGE_SHOWN)
         context.set_offline(False)
 
+        page.evaluate("() => prksGetFocusedTabContext().getResource('pdf').viewer.goToPage(2)")
+        page.wait_for_function("() => prksGetFocusedTabContext().getResource('pdf').viewer.getCurrentPage() === 2")
+        page.locator(".work-notes-editor-wrap a[data-passage-id]:visible").first.click(modifiers=["ControlOrMeta"])
+        page.locator("#prks-workspace-tabs [role='tab']").nth(1).wait_for()
+        self.assertEqual(page.evaluate("() => prksGetFocusedTabContext().getResource('pdf').viewer.getCurrentPage()"), 2)
+
+    def test_an_insert_opens_a_closed_column_on_the_note_and_not_on_the_comments(self):
+        _server, page, _context = self.start()
+        self.capture(page)
+        page.get_by_role("button", name="Comments", exact=True).click()
+        page.locator(".work-notes-pane[data-comments]").wait_for()
+        page.locator("[data-prks-role='work-notes-collapse-btn']").click()
+        page.locator(".work-workspace--notes-collapsed").wait_for()
+        page.locator(".prks-pdf-selection-popup").get_by_role("button", name="Insert in notes").click()
+        page.locator(".work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane:not([data-comments]) .CodeMirror").wait_for()
+
     def test_the_link_in_the_note_of_another_file_opens_the_passage(self):
         server, page, _context = self.start()
         self.capture(page)
