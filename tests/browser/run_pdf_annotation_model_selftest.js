@@ -26,7 +26,7 @@ const near = [said('b', 1, 5, 'B'), said('a2', 0, 9, 'A2'), said('a1', 0, 3, 'A1
 const view = { isVisible: (page) => page < 2, toViewport: (page, rect) => ({ ...rect, x: rect.x * 2, y: page * 100 + rect.y * 2, width: rect.width * 2, height: rect.height * 2 }) };
 check('the pages in view tell their comments from top to bottom', placesOf(near, '', view).map(({ annotation, top, bottom, right }) => [annotation.id, top, bottom, right]),
     [['a1', 6, 10, 22], ['a2', 18, 22, 22], ['b', 110, 114, 22]]);
-check('the selected one is told also without a comment and out of view', [placesOf(near, 'none', view)[0].annotation.id, placesOf(near, 'far', view)[3].annotation.id, hasComment({ comment: ' ' })], ['none', 'far', false]);
+check('the one being written is told also without a comment and out of view', [placesOf(near, 'none', view)[0].annotation.id, placesOf(near, 'far', view)[3].annotation.id, hasComment({ comment: ' ' })], ['none', 'far', false]);
 const lanes = (...marks) => placesOf(marks.map(([id, x, y, height = 10]) => ({ page: 0, line: { x, y, width: 10, height }, annotation: { id, pageIndex: 0, comment: id } })), '',
     { isVisible: () => true, toViewport: (page, rect) => rect }).map(({ annotation, lane }) => [annotation.id, lane]);
 check('a line leaves below its text', lanes(['a', 0, 50], ['b', 0, 90]), [['a', 60], ['b', 100]]);

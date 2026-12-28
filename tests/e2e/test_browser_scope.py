@@ -1864,12 +1864,17 @@ class ReaderRoleTests(_AccountPages):
         _wait_pdf_viewer(page)
         _wait_pdf_annotation_durable(page)
         page.evaluate("""() => prksGetFocusedTabContext().getResource('pdf').viewer.createAnnotation(0, {
-            id: crypto.randomUUID(), type: 9, pageIndex: 0, contents: 'A thought to read', color: '#ffcd45', strokeColor: '#ffcd45', opacity: 1, blendMode: 1,
+            id: crypto.randomUUID(), type: 9, pageIndex: 0, contents: 'A thought to read\\n'.repeat(80), color: '#ffcd45', strokeColor: '#ffcd45', opacity: 1, blendMode: 1,
             rect: { origin: { x: 72, y: 60 }, size: { width: 60, height: 14 } },
             segmentRects: [{ origin: { x: 72, y: 60 }, size: { width: 60, height: 14 } }],
         })""")
+        page.evaluate("""() => prksGetFocusedTabContext().getResource('pdf').viewer.createAnnotation(0, {
+            id: crypto.randomUUID(), type: 9, pageIndex: 0, contents: '', color: '#ffcd45', strokeColor: '#ffcd45', opacity: 1, blendMode: 1,
+            rect: { origin: { x: 72, y: 160 }, size: { width: 60, height: 14 } },
+            segmentRects: [{ origin: { x: 72, y: 160 }, size: { width: 60, height: 14 } }],
+        })""")
         wait_for_async(
-            page, "async (id) => (await (await fetch('/api/works/' + id + '/annotations-snapshot', { cache: 'no-store' })).json()).items.length === 1",
+            page, "async (id) => (await (await fetch('/api/works/' + id + '/annotations-snapshot', { cache: 'no-store' })).json()).items.length === 2",
             arg=self.work_id, message="the server never held the comment")
         page.close()
         page = self.open_as("reader", route=route)
@@ -1881,6 +1886,18 @@ class ReaderRoleTests(_AccountPages):
         page.locator(".work-comment[aria-current=true]").wait_for()
         self.assertEqual(page.locator("[data-prks-role='pdf-annotation-popup']").count(), 0)
         self.assertEqual(page.evaluate(_EDITING), [])
+        # A comment longer than the column scrolls in its card, and the card stays in view.
+        self.assertTrue(card.evaluate("""(card) => {
+            card.scrollTop = 1e6;
+            const area = card.closest('.work-comments').getBoundingClientRect();
+            const box = card.getBoundingClientRect();
+            const end = card.querySelector('.work-comment__text').getBoundingClientRect().bottom;
+            return card.scrollTop > 0 && box.top >= area.top - 1 && box.bottom <= area.bottom + 1 && end <= area.bottom;
+        }"""))
+        # A mark without a comment has no card for a reader, and so no line.
+        page.evaluate("() => { const { viewer } = prksGetFocusedTabContext().getResource('pdf'); viewer.selectAnnotation(viewer.getAnnotations().find((a) => !a.comment).id); }")
+        page.locator(".work-comment[aria-current=true]").wait_for(state="detached")
+        self.assertEqual(page.locator(".prks-pdf-comment-lines path").count(), 1)
 
     def test_an_open_menu_or_palette_closes_for_a_new_reader(self):
         page = self.open_as("editor")

@@ -223,6 +223,17 @@ class CommentMarginTests(unittest.TestCase):
         page.locator(".work-comment").first.click()
         page.wait_for_function(
             "() => document.querySelector('.work-comments textarea')?.value === 'First thought'")
+        # A comment that is not saved asks before it goes.
+        self._box().get_by_role("textbox").fill("Not saved yet")
+        page.locator(".work-comment").first.click()
+        asks = page.get_by_role("alertdialog")
+        asks.get_by_role("button", name="Keep editing").click()
+        asks.wait_for(state="detached")
+        self.assertEqual(self._box().get_by_role("textbox").input_value(), "Not saved yet")
+        page.locator(".work-comment").first.click()
+        asks.get_by_role("button", name="Discard changes").click()
+        page.wait_for_function(
+            "() => document.querySelector('.work-comments textarea')?.value === 'Second thought, longer'")
         page.keyboard.press("Escape")
 
         # A press on the text opens its comment.

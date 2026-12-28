@@ -9,8 +9,9 @@ import { layoutCards, routeLines } from './comment-layout'
 import { dockCommentBox, showCommentMargin, type CommentMargin, type MarginComment } from './comment-margin'
 import HighlightChip from './HighlightChip.vue'
 import { meaningById } from './highlight-meanings'
+import { assessAnnotationCommentLeave } from './pdf-annotation-popup'
 
-const props = defineProps<{ margin: CommentMargin }>()
+const props = defineProps<{ margin: CommentMargin; tabId: string }>()
 
 /** The line from the page meets a card at the middle of its first row. */
 const ROW_MIDDLE = 22
@@ -72,8 +73,8 @@ function place(): void {
     const card = heights.get(id)!
     // At the start of a file nothing can scroll a card back into view.
     const at = top + offset.y - Math.min(LIFT, Math.max(0, top + offset.y - 4))
-    // The open comment box stays whole in view for as long as its text is.
-    const inView = id === props.margin.editing && bottom + offset.y > 0 && at < height
+    // The comment in focus stays whole in view for as long as its text is.
+    const inView = id === focused && bottom + offset.y > 0 && at < height
     return { id, height: card, top: inView ? Math.max(0, Math.min(at, height - card)) : at }
   }), focused)
   const ways = routeLines(places.map(({ lane }, index) => ({ from: lane + offset.y, to: tops[index]! + ROW_MIDDLE })), offset.x, CARD_LEFT)
@@ -94,6 +95,11 @@ watch(() => props.margin.viewer, () => {
   viewport = area.value?.closest('.work-workspace')?.querySelector<HTMLElement>('.prks-pdf-viewport') ?? null
   measure()
 }, { flush: 'post' })
+watch(() => [props.margin.viewer, props.margin.editing] as const, ([reader, id], before) => {
+  if (before?.[0] !== reader) before?.[0]?.writeComment('')
+  reader?.writeComment(id)
+}, { immediate: true })
+onBeforeUnmount(() => props.margin.viewer?.writeComment(''))
 watch([shown, () => props.margin.editing], measure, { flush: 'post' })
 
 onMounted(() => {
@@ -119,7 +125,8 @@ watch(shown, (comments) => {
 }, { immediate: true })
 
 let opened = ''
-function open(comment: MarginComment): void {
+async function open(comment: MarginComment): Promise<void> {
+  if (await assessAnnotationCommentLeave({ tabId: props.tabId })) return
   opened = comment.id
   props.margin.viewer?.selectAnnotation(comment.id)
 }
@@ -146,9 +153,9 @@ function reveal(event: FocusEvent, id: string): void {
 function wheel(event: WheelEvent): void {
   if (event.ctrlKey) return
   // A long comment in its box scrolls first.
-  const inner = event.target instanceof Element ? event.target.closest<HTMLElement>('textarea, .pdf-annotation-popup') : null
+  const inner = event.target instanceof Element ? event.target.closest<HTMLElement>('textarea, .pdf-annotation-popup, .work-comment') : null
   for (let box = inner; box && box !== area.value; box = box.parentElement) {
-    if (box.scrollHeight > box.clientHeight && getComputedStyle(box).overflowY !== 'visible') return
+    if (box.scrollHeight > box.clientHeight && !['visible', 'clip', 'hidden'].includes(getComputedStyle(box).overflowY)) return
   }
   event.preventDefault()
   const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? height : 1
@@ -274,7 +281,11 @@ function dockAt(id: string, element: Element | ComponentPublicInstance | null): 
   :root:not([data-theme="light"]) .work-comment { border-left-color: var(--comment-color); }
 }
 .work-comment:hover { background: linear-gradient(var(--hover-overlay), var(--hover-overlay)) var(--surface); }
-.work-comment[aria-current] { box-shadow: var(--shadow-md); }
+.work-comment[aria-current] {
+  max-height: var(--comment-margin-height);
+  overflow-y: auto;
+  box-shadow: var(--shadow-md);
+}
 .work-comment:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 1px;

@@ -58,6 +58,7 @@ interface CommentViewer {
   selectAnnotation: (id: string) => void
   scrollBy: (dx: number, dy: number) => void
   openSearch: () => void
+  writeComment: (id: string) => void
   readTextUnder: (pageIndex: number, rects: readonly number[][]) => Promise<string>
 }
 

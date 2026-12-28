@@ -181,6 +181,8 @@ export interface PrksPdfViewerHandle {
      * from the marked text to the right edge.
      */
     onCommentPlaces(callback: (places: PrksCommentPlaces) => void): () => void;
+    /** The annotation whose comment is being written, or '': it has a place on every page and without a comment too. */
+    writeComment(id: string): void;
     /** Moves the pages as a wheel does. */
     scrollBy(dx: number, dy: number): void;
     onAnnotationEvent(callback: (event: PrksAnnotationEvent) => void): () => void;

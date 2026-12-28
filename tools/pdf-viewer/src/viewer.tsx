@@ -370,7 +370,7 @@ function ApiBinder({
         const show = () => {
             const selected = selectedRecord();
             const next = {
-                places: placesOf(listed, selected ? remember(selected) : '', {
+                places: placesOf(listed, controller.writtenComment, {
                     isVisible: (page) => stage.isPageVisible(page),
                     toViewport: (page, rect) => stage.pageRectToViewport(page, rect),
                 }),

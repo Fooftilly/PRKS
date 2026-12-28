@@ -84,17 +84,16 @@ function withLanes<Place extends Spot>(places: readonly Place[]): (Place & { lan
 }
 
 /**
- * The places of the comments on the pages in view, from top to bottom. The
- * selected annotation is in it on every page and without a comment too: its
- * comment is being written.
+ * The places of the comments on the pages in view, from top to bottom. The one
+ * being written is in it on every page and without a comment too.
  */
 export function placesOf<Page>(
     listed: readonly Commented<Page>[],
-    selectedId: string,
+    writtenId: string,
     view: { isVisible: (page: Page) => boolean; toViewport: (page: Page, rect: Rect) => Rect | null },
 ): PrksCommentPlaces['places'] {
     return withLanes(listed.flatMap(({ page, line, annotation }) => {
-            if (annotation.id !== selectedId && (!hasComment(annotation) || !view.isVisible(page))) return [];
+            if (annotation.id !== writtenId && (!hasComment(annotation) || !view.isVisible(page))) return [];
             const at = view.toViewport(page, line);
             const ink = inkOf((annotation.raw as { color?: unknown } | undefined)?.color);
             return at ? [{ annotation, ink, top: at.y, bottom: at.y + at.height, right: at.x + at.width }] : [];

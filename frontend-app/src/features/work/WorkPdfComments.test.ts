@@ -19,6 +19,7 @@ function viewer() {
     }),
     selectAnnotation: vi.fn(),
     scrollBy: vi.fn(),
+    writeComment: vi.fn(),
     readTextUnder: vi.fn(async (page: number, _rects: readonly number[][]) => `text of page ${page + 1}`),
     listened: () => listener !== null,
     tell: (places: Place[], selectedId = '', currentPage = 1) => listener?.({ places, selectedId, currentPage }),
@@ -36,7 +37,7 @@ let tabId: string
 beforeEach(() => { tabId = `tab-${tab += 1}` })
 afterEach(() => { readOnly.value = false })
 
-const show = () => mount(WorkPdfComments, { props: { margin: commentMargin(tabId) }, attachTo: document.body })
+const show = () => mount(WorkPdfComments, { props: { margin: commentMargin(tabId), tabId }, attachTo: document.body })
 const texts = (page: ReturnType<typeof show>) => page.findAll('.work-comment__text').map((found) => found.text())
 
 describe('comments beside the pages', () => {

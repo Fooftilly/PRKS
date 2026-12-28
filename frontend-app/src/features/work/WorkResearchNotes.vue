@@ -432,7 +432,7 @@ onBeforeUnmount(() => {
       @review="(opener) => emit('reviewRecovery', opener)"
     />
     <WorkNotesFind v-if="finding" ref="findView" :editor="finding" :start="findStart" :browse-first="browseFirst" @close="finding = null" />
-    <WorkPdfComments v-if="comments" :margin="margin" />
+    <WorkPdfComments v-if="comments" :margin="margin" :tab-id="tabId ?? ''" />
     <div v-show="!comments" ref="editorWrap" class="work-notes-editor-wrap" data-prks-role="work-notes-editor-region" :id="editorRegionId">
       <NotesOpening v-if="opening.phase !== 'ready'" :state="opening" />
       <textarea
