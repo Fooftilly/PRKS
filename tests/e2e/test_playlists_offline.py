@@ -216,6 +216,9 @@ class PlaylistsOfflineTests(unittest.TestCase):
         body = o._content_text(page)
         self.assertIn('Playlists not available offline', body)
         self.assertNotIn('No playlists yet.', body)
+        # Creating needs no answer from the server.
+        page.locator('#prks-playlists-header-new').click()
+        page.locator('#playlist-title').wait_for()
 
     def test_legitimately_empty_index_renders_its_empty_state(self):
         from backend.domain.organization import playlist_commands

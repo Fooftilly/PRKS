@@ -53,8 +53,7 @@ function activateRouteLink(event: KeyboardEvent): void {
 
 <template>
   <div data-prks-playlists-index-view>
-    <PrksPageState v-if="unavailable" kind="offline" :reason="t('playlists.index.unavailable')" :page="t('routes.playlists.title')" />
-    <div v-else class="playlists-page">
+    <div class="playlists-page">
       <div class="prks-page-header page-header prks-directory-header">
         <div class="page-header__title-row">
           <h1 class="prks-page-title"><PrksIcon name="clapperboard" size="nav" />{{ t('playlists.index.title') }}</h1>
@@ -72,7 +71,7 @@ function activateRouteLink(event: KeyboardEvent): void {
           icon="plus"
           id="prks-playlists-header-new"
           :compact-label="t('playlists.index.new')"
-          :variant="items.length ? 'primary' : 'secondary'"
+          :variant="items.length || unavailable ? 'primary' : 'secondary'"
           @click="onCreate"
         />
         <div v-if="items.length" class="prks-directory-header__tools">
@@ -86,7 +85,8 @@ function activateRouteLink(event: KeyboardEvent): void {
           />
         </div>
       </div>
-      <div class="list-view playlists-page__list">
+      <PrksPageState v-if="unavailable" level="h2" kind="offline" :reason="t('playlists.index.unavailable')" :page="t('routes.playlists.title')" />
+      <div v-else class="list-view playlists-page__list">
         <template v-if="results.matches.length">
           <div
             v-for="{ row: item, matchedAlias } in results.matches"
