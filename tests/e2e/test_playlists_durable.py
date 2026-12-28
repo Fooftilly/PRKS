@@ -491,6 +491,64 @@ class DurablePlaylistTests(unittest.TestCase):
         self.settled(page)
         self.assertNotIn('Empty Playlist', self.playlists_in_db(server))
 
+    def test_a_playlist_deleted_elsewhere_says_so_in_the_open_editor(self):
+        from backend.domain.organization import playlists
+        server, page, _context = self.start()
+        playlist = server.ids['playlist']
+        self.prepare_playlist(page, playlist)
+        page.locator('#prks-playlist-toggle-edit').click()
+        page.locator('#prks-playlist-edit-desc').fill('Typed after the delete')
+        library_for(server).command(lambda scope: playlists.delete(scope, playlist))
+        page.locator('#prks-playlist-edit-save').click()
+        page.locator('#prks-playlist-edit-status', has_text='was deleted in another tab').wait_for()
+        self.assertEqual(page.locator('#prks-playlist-edit-desc').input_value(), 'Typed after the delete')
+        self.assertEqual(page.evaluate('() => prksSync.store.listOperations().then(rows => rows.length)'), 0)
+        page.locator('.prks-playlist-detail').get_by_role('button', name='Cancel').click()
+        page.locator('[data-prks-playlist-detail-view]').get_by_text('Playlist not found').wait_for()
+        self.assertEqual(page.locator('.prks-playlist-detail').count(), 0)
+
+    def test_a_reload_during_save_keeps_the_text_of_a_deleted_playlist(self):
+        from backend.domain.organization import playlists
+        server, page, _context = self.start()
+        playlist = server.ids['playlist']
+        self.prepare_playlist(page, playlist)
+        page.locator('#prks-playlist-toggle-edit').click()
+        page.locator('#prks-playlist-edit-desc').fill('Typed after the delete')
+        library_for(server).command(lambda scope: playlists.delete(scope, playlist))
+        held = []
+
+        def hold_first(route):
+            if held:
+                route.continue_()
+            else:
+                held.append(route)
+
+        page.route(f'**/api/playlists/{playlist}', hold_first)
+        with page.expect_request(f'**/api/playlists/{playlist}'):
+            page.locator('#prks-playlist-edit-save').click()
+        page.evaluate('id => prksReloadPlaylistDetail(prksGetFocusedTabContext(), id)', playlist)
+        self.assertEqual(page.locator('#prks-playlist-edit-desc').input_value(), 'Typed after the delete')
+        held[0].continue_()
+        page.locator('#prks-playlist-edit-status', has_text='was deleted in another tab').wait_for()
+        self.assertEqual(page.locator('#prks-playlist-edit-desc').input_value(), 'Typed after the delete')
+
+    def test_a_save_does_not_wait_for_a_server_that_never_answers(self):
+        server, page, _context = self.start()
+        playlist = server.ids['playlist']
+        self.prepare_playlist(page, playlist)
+        page.locator('#prks-playlist-toggle-edit').click()
+        page.locator('#prks-playlist-edit-desc').fill('Typed on weak Wi-Fi')
+        self.assertTrue(page.evaluate('async () => !!(await prksGetFocusedTabContext().ui.playlistEditPin.base)'))
+        held = []
+        page.route('**/api/**', held.append)
+        page.locator('#prks-playlist-edit-save').click()
+        wait_for_async(
+            page,
+            """() => prksSync.store.listOperations().then(ops => ops.some(op =>
+                op.operation === 'SET_PLAYLIST_FIELD' && op.payload.value === 'Typed on weak Wi-Fi'))""",
+            timeout=15000, message='the edit was not queued while the server gave no answer')
+        self.assertTrue(held)
+
     def test_deleting_a_playlist_holding_videos_keeps_the_videos(self):
         """Unlike a Folder, a Playlist holding files is NOT protected: its items
         are memberships, not the videos themselves."""
