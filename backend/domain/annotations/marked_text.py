@@ -88,6 +88,7 @@ SET marked_text = COALESCE(r.marked_text, ''), marked_sha256 = %(sha256)s, marke
 FROM jsonb_to_recordset(%(read)s::jsonb) AS r(id text, page_index integer, segments jsonb, marked_text text)
 WHERE n.library_id = %(library_id)s AND n.asset_id = %(asset_id)s AND n.id = r.id
   AND n.page_index = r.page_index AND prks.marked_rects(n.type, n.geometry) = r.segments
+  AND (n.marked_sha256 IS DISTINCT FROM %(sha256)s OR (n.marked_failed AND r.marked_text IS NOT NULL))
 """
 
 
@@ -104,6 +105,7 @@ def read_marks(path: str, marks: Sequence[Mark]) -> list[Optional[str]]:
 
 
 def _write(scope: LibraryScope, asset_id: str, sha256: str, rows: list[dict[str, Any]]) -> int:
+    # Two jobs can read one mark: a failure must not replace the text that the other found.
     asset = scope.execute(_LOCK_ASSET, {"asset_id": asset_id}).fetchone()
     if asset is None or asset["ingest_sha256"] != sha256:
         return 0
