@@ -79,6 +79,20 @@ describe('the page where a PDF opens', () => {
     expect(sent).toMatchObject([{ page: 7, age_ms: 900 }])
   })
 
+  it('is the one that was turned last, also when an older turn of another tab is saved later', async () => {
+    offline()
+    const now = Date.now()
+    save(8, now)
+    save(7, now - 500)
+    await settled()
+    expect(open(null)).toMatchObject({ page: 8 })
+    sent.length = 0
+    answer = () => kept(8, 1)
+    goOnline('online')
+    await settled()
+    expect(sent.map(({ page }) => page)).toEqual([8])
+  })
+
   it('is the one of the other device when that read later, with the zoom of this browser', async () => {
     save(7)
     await settled()

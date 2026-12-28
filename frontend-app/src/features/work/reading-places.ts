@@ -190,6 +190,11 @@ export function registerReadingPlaces(target: Window): () => void {
         write(assetId, { at: 0, unsent: false, seen: '', epoch: epoch(), ...before, ...view, page: before?.page ?? view.page })
         return
       }
+      // Another tab read on while this one waited for more turns.
+      if (before?.unsent && before.at > turnedAt) {
+        void send(assetId, before)
+        return
+      }
       const held: Held = { ...view, at: turnedAt, unsent: true, seen: before?.seen ?? '', epoch: epoch() }
       write(assetId, held)
       void send(assetId, held)
