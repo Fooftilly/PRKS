@@ -230,6 +230,20 @@ async function main() {
             assert(await offline.reconcilePdfAnnotation(set(mark('NEW', 3), 1), create));
             assert.deepEqual(await kept(), [false, false, false, true], 'no kept list can be without the new highlight');
         }
+        for (const name of ['CREATE_PDF_ANNOTATION', 'SET_PDF_ANNOTATION']) {
+            /* The first read of a list begins before the change and ends after its answer. */
+            const cache = readOrder.stamp(createPrksOfflineStore({ dbName: 'prks-offline-v2:test', indexedDB: createFakeIndexedDBFactory() }));
+            let answer;
+            const offline = createPrksOfflineRuntime({ store: cache, window: null,
+                prksRequest: () => new Promise(resolve => { answer = resolve; }) });
+            const reading = offline.readThroughEntity('highlights', 'library', '/api/highlights', { domain: 'highlights', validate: () => true });
+            while (!answer) await later();
+            assert(await offline.reconcilePdfAnnotation(set(mark('NEW', 3), 1), { ...createdNow(), operation: name }));
+            answer({ ok: true, status: 200, headers: new Headers(), json: async () => ({ total: 0, works: [], highlights: [] }) });
+            await reading;
+            await later();
+            assert.equal(await cache.getEntity('highlights', 'library'), null, 'an answer from before the change is not kept: ' + name);
+        }
         for (const newer of [snapshot([['A', 3, 'newer']], {}, 5), snapshot([], { A: 3 }, 5)]) {
             const { cache, offline } = await start();
             await cache.putEntity(KIND, 'W', newer);

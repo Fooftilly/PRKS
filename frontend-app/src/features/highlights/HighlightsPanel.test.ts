@@ -136,6 +136,27 @@ describe('HighlightsPanel', () => {
     expect(wrapper.findAll('.highlight-card')).toHaveLength(1)
   })
 
+  it('keeps a highlight away that is deleted while the list is read', async () => {
+    window.prksHighlightFields = () => null
+    const wrapper = panel()
+    await flushPromises()
+    const later = window.prksOfflineReadEntity!
+    let go = () => undefined as void
+    window.prksOfflineReadEntity = async (...asked) => {
+      await new Promise<void>((resolve) => { go = resolve })
+      return later(...asked)
+    }
+    tell({ acknowledged: true, op: { operation: 'SET_WORK_FOLDER' } })
+    await vi.advanceTimersByTimeAsync(300)
+    queue = [{ operation: 'DELETE_PDF_ANNOTATION', entity_id: 'W-2', status: 'pending', payload: { annotation_id: 'a' } }]
+    tell()
+    await flushPromises()
+    expect(texts(wrapper)).toEqual(['Text b'])
+    go()
+    await flushPromises()
+    expect(texts(wrapper)).toEqual(['Text b'])
+  })
+
   it('reads again when page labels change', async () => {
     let changed: (workId: string) => void = () => undefined
     window.prksWatchPassageSources = (listener) => { changed = listener; return () => undefined }
