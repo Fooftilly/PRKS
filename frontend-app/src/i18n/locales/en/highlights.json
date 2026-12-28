@@ -91,7 +91,7 @@
     "waiting_one": "{{count}} new highlight appears here after it is sent.",
     "waiting_other": "{{count}} new highlights appear here after they are sent.",
     "stored": "You are offline. These highlights are stored on this device.",
-    "storedPart": "You are offline. PRKS searched only the highlights stored on this device.",
+    "storedPart": "You are offline. This device stores only a part of these highlights.",
     "unavailable": "These highlights are not stored on this device. They appear when PRKS is connected again.",
     "loadFailed": "The highlights could not be loaded.",
     "moreFailed": "More highlights could not be loaded.",

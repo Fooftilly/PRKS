@@ -112,7 +112,16 @@ describe('HighlightsPanel', () => {
     await wrapper.find('input').setValue('text b')
     await vi.advanceTimersByTimeAsync(300)
     expect(texts(wrapper)).toEqual(['Text b'])
-    expect(wrapper.text()).toContain('searched only the highlights stored on this device')
+    expect(wrapper.text()).toContain('stores only a part of these highlights')
+  })
+
+  it('says that a long stored list is only a part', async () => {
+    lists['folder:F-1'] = answer([row('a'), row('b')], 300)
+    window.prksOfflineReadEntity = async (_kind, id) => ({ value: lists[id] ?? null, source: 'cache' })
+    const wrapper = panel()
+    await flushPromises()
+    expect(wrapper.text()).toContain('stores only a part of these highlights')
+    expect(wrapper.find('[data-prks-role="highlights-more"]').exists()).toBe(false)
   })
 
   it.each(['offline', 'online'])('searches what this device still sends, %s', async (connection) => {

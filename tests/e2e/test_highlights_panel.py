@@ -129,6 +129,22 @@ class HighlightsPanelTests(unittest.TestCase):
             "() => /page two|My/.test(document.querySelector('[data-prks-role=\"pdf-annotation-popup\"] textarea')?.value || '')")
         self.assertEqual(page.locator(".prks-tile").count(), 2)
 
+    def test_a_full_split_view_shows_the_highlight_in_a_new_tab(self):
+        page = self.start(size=(1900, 1000))
+        page.evaluate("(id) => { prksNavigate('#/people/' + id, { target: 'tile' }); }", self.server.ids["person"])
+        page.wait_for_function("() => prksWorkspaceSnapshot().secondaryTree?.tabId")
+        for panes, axis in ((3, "top-bottom"), (4, "left-right")):
+            page.evaluate(
+                """([id, axis]) => { const tree = prksWorkspaceSnapshot().secondaryTree;
+                    prksWorkspaceSplitLeaf(tree.tabId || tree.second.tabId, axis, { hash: '#/works/' + id }); }""",
+                [self.server.ids["work_b"], axis])
+            page.wait_for_function("(panes) => prksTabContextDebugSnapshot().mountedCount === panes", arg=panes)
+        page.evaluate(
+            """(id) => { prksShowHighlightBeside({ id: 'mark-one', workId: id, pageIndex: 0 },
+                prksGetTabContext(prksWorkspaceSnapshot().mainTabId)); }""", self.server.ids["work_a"])
+        page.wait_for_function("(id) => location.hash.startsWith('#/works/' + id)", arg=self.server.ids["work_a"])
+        page.locator("[data-prks-role='pdf-annotation-popup']").first.wait_for()
+
     def test_two_files_that_hold_one_annotation_id_stay_apart(self):
         from backend.domain.annotations import annotation_commands
         from tests.e2e.library_store import library_for
