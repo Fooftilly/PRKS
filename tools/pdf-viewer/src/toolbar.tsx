@@ -810,22 +810,26 @@ export function Toolbar({
                             <HistoryTools labels={labels} onUndo={markup.onUndo} onRedo={markup.onRedo} />
                         </div>
                     </div>
-                    <div className="prks-pdf-toolbar__cluster prks-pdf-toolbar__more" ref={moreWrap}>
-                        <button
-                            type="button"
-                            title="More tools"
-                            aria-label="More tools"
-                            aria-haspopup="menu"
-                            aria-expanded={moreOpen}
-                            onClick={() => {
-                                setZoomOpen(false);
-                                setMoreOpen((open) => !open);
-                            }}
-                        >
-                            ⋯
-                        </button>
-                        {moreOpen ? (
-                            <div ref={keepInReader} className="prks-pdf-toolbar__menu prks-pdf-toolbar__menu--end" role="menu">
+                </>
+            ) : null}
+            <div className="prks-pdf-toolbar__cluster prks-pdf-toolbar__more" ref={moreWrap}>
+                <button
+                    type="button"
+                    title="More tools"
+                    aria-label="More tools"
+                    aria-haspopup="menu"
+                    aria-expanded={moreOpen}
+                    onClick={() => {
+                        setZoomOpen(false);
+                        setMoreOpen((open) => !open);
+                    }}
+                >
+                    ⋯
+                </button>
+                {moreOpen ? (
+                    <div ref={keepInReader} className="prks-pdf-toolbar__menu prks-pdf-toolbar__menu--end" role="menu">
+                        {work ? (
+                            <>
                                 <div className="prks-pdf-toolbar__compact" role="none">
                                     <button
                                         type="button"
@@ -860,31 +864,34 @@ export function Toolbar({
                                     />
                                     <span className="prks-pdf-toolbar__menu-sep" />
                                 </div>
-                                <MarkupTools
-                                    named
-                                    labels={labels}
-                                    meanings={meanings}
-                                    toolId={markupId}
-                                    onHighlight={markup.onHighlight}
-                                    onUnderline={markup.onUnderline}
-                                />
-                                <button
-                                    type="button"
-                                    data-prks-role="pdf-select-sentences"
-                                    onClick={() => {
-                                        closeMenus();
-                                        sentences.start();
-                                    }}
-                                >
-                                    <Icon d={ICONS.sentence} />
-                                    {labels.sentence.select}
-                                </button>
-                                <HistoryTools named labels={labels} onUndo={markup.onUndo} onRedo={markup.onRedo} />
-                            </div>
+                                <div className="prks-pdf-toolbar__narrow" role="none">
+                                    <MarkupTools
+                                        named
+                                        labels={labels}
+                                        meanings={meanings}
+                                        toolId={markupId}
+                                        onHighlight={markup.onHighlight}
+                                        onUnderline={markup.onUnderline}
+                                    />
+                                    <HistoryTools named labels={labels} onUndo={markup.onUndo} onRedo={markup.onRedo} />
+                                    <span className="prks-pdf-toolbar__menu-sep" />
+                                </div>
+                            </>
                         ) : null}
+                        <button
+                            type="button"
+                            data-prks-role="pdf-select-sentences"
+                            onClick={() => {
+                                closeMenus();
+                                sentences.start();
+                            }}
+                        >
+                            <Icon d={ICONS.sentence} />
+                            {labels.sentence.select}
+                        </button>
                     </div>
-                </>
-            ) : null}
+                ) : null}
+            </div>
             {onAnnotationDrawerToggle ? (
                 <div className="prks-pdf-toolbar__group prks-pdf-toolbar__end">
                     <AnnotationDrawerButton controller={controller} onToggle={onAnnotationDrawerToggle} />

@@ -1231,6 +1231,11 @@ try {
     await waitFor(() => largeViewer.getPageCount() >= 20, 25000, 'large page count');
     assert('large pdf pages', largeViewer.getPageCount() >= 20, String(largeViewer.getPageCount()));
     await waitFor(() => painted(hostLarge), 25000, 'large paint');
+    hostLarge.querySelector('[aria-label="More tools"]').click();
+    const readerMenu = await waitFor(() => hostLarge.querySelector('.prks-pdf-toolbar__menu'), 2000, 'preview menu');
+    const readerTools = [...readerMenu.querySelectorAll('button')].map((b) => b.dataset.prksRole);
+    assert('a preview offers only what changes nothing', readerTools.join() === 'pdf-select-sentences', readerTools.join());
+    hostLarge.querySelector('[aria-label="More tools"]').click();
     largeViewer.goToPage(10);
     await sleep(400);
     largeViewer.zoomIn();

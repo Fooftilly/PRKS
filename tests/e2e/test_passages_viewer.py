@@ -936,6 +936,37 @@ class PassageViewerTests(unittest.TestCase):
         page.wait_for_function(
             "(top) => document.querySelector('.prks-pdf-page').getBoundingClientRect().top !== top", arg=before)
 
+    def test_a_digit_right_after_an_arrow_marks_the_next_sentence(self):
+        server, page, _context = self.start(seed_fn=seed_reading_text_library, title=WORK_B_TITLE)
+        page.locator(".prks-pdf-viewport").focus()
+        page.keyboard.press("s")
+        self.said(page, READING_FIRST)
+        page.evaluate("""() => {
+            for (const key of ['ArrowDown', 'ArrowDown', '2']) {
+                document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {
+                    key, code: key === '2' ? 'Digit2' : key, bubbles: true, cancelable: true }));
+            }
+        }""")
+        self.said(page, READING_SECOND[98:158])
+        page.wait_for_function("() => prksGetFocusedTabContext().getResource('pdf').getAnnotationHints().length === 1")
+        wait_for_async(page, """async ([id, start]) => {
+            const read = await fetch('/api/highlights?work_id=' + encodeURIComponent(id), { credentials: 'same-origin' });
+            const [row] = (await read.json()).highlights;
+            return !!row && row.text.startsWith(start);
+        }""", arg=[server.ids["work_b"], READING_SECOND[98:140]], message="another sentence was marked")
+
+    def sentence_and_keys_are_in_sight(self, page):
+        # Twice at the same place: the pages have stopped.
+        page.wait_for_function(
+            """() => {
+                const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+                const still = window.lastFrameTop === box('.prks-pdf-sentence path').top;
+                window.lastFrameTop = box('.prks-pdf-sentence path').top;
+                if (!still) return false;
+                const [frame, keys, notes] = ['.prks-pdf-sentence path', '.prks-pdf-keys', '.work-notes-pane'].map(box);
+                return frame.top > box('.prks-pdf-viewport').top && frame.bottom <= keys.top && keys.bottom <= notes.top;
+            }""", polling=250)
+
     def test_the_menu_starts_the_selection_by_sentence_without_the_single_key(self):
         _server, page, _context = self.start(seed_fn=seed_reading_text_library, title=WORK_B_TITLE)
         page.evaluate("() => openModal('shortcuts-modal')")
@@ -964,16 +995,27 @@ class PassageViewerTests(unittest.TestCase):
         for _ in range(6):
             page.keyboard.press("ArrowDown")
         self.said(page, READING_VERSE[2])
-        # Twice at the same place: the pages have stopped.
-        page.wait_for_function(
-            """() => {
-                const box = (selector) => document.querySelector(selector).getBoundingClientRect();
-                const still = window.lastFrameTop === box('.prks-pdf-sentence path').top;
-                window.lastFrameTop = box('.prks-pdf-sentence path').top;
-                if (!still) return false;
-                const [frame, keys, notes] = ['.prks-pdf-sentence path', '.prks-pdf-keys', '.work-notes-pane'].map(box);
-                return frame.top > box('.prks-pdf-viewport').top && frame.bottom <= keys.top && keys.bottom <= notes.top;
-            }""", polling=250)
+        self.sentence_and_keys_are_in_sight(page)
+
+        page.keyboard.press("Escape")
+        page.set_viewport_size({"width": 1440, "height": 900})
+        page.locator(".work-workspace--notes-drawer").wait_for(state="detached")
+        page.locator(".prks-pdf-viewport").focus()
+        page.keyboard.press("Home")
+        page.wait_for_function("""() => {
+            const top = (selector) => document.querySelector(selector).getBoundingClientRect().top;
+            return top('.prks-pdf-page') >= top('.prks-pdf-viewport');
+        }""")
+        page.locator(".prks-pdf-toolbar").get_by_role("button", name="More tools").click()
+        page.locator("[data-prks-role='pdf-select-sentences']").click()
+        self.said(page, READING_FIRST)
+        for _ in range(6):
+            page.keyboard.press("ArrowDown")
+        self.said(page, READING_VERSE[2])
+        # The notes come over the pages while a sentence is selected.
+        page.set_viewport_size({"width": 820, "height": 900})
+        page.locator(".work-workspace--notes-drawer").wait_for()
+        self.sentence_and_keys_are_in_sight(page)
 
     def test_a_page_without_text_says_so_instead_of_a_selection(self):
         def blank(path):

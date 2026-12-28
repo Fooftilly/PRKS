@@ -6,6 +6,7 @@ import { useSelection } from '@embedpdf/react/selection';
 import { useStage } from '@embedpdf/react/stage';
 import { outlinesOf } from './sentence-outline';
 import { SentenceWalk, sentenceMove, type WalkMove, type WalkRange } from './sentence-walk';
+import type { PrksPdfViewerOptions } from './types';
 import { PrksTextToken, type PageSentences } from './text-plugin';
 import type { ToolbarLabels } from './toolbar-labels';
 
@@ -16,7 +17,7 @@ type Tools = {
     readSentences: (page: number) => Promise<PageSentences>;
     pages: () => HTMLElement | null;
     onError: (error: unknown) => void;
-    coveredBelow?: () => number;
+    coveredBelow?: PrksPdfViewerOptions['coveredBelow'];
 };
 type State = {
     on: boolean;
@@ -46,6 +47,9 @@ export class SentenceMode {
     private steps: Promise<unknown> = Promise.resolve();
     private waiting = 0;
     private padded: number | null = null;
+    private view = { width: 0, height: 0 };
+    private followAgain: (() => void) | null = null;
+    private stopWatching: (() => void) | undefined;
     private blankTimer: ReturnType<typeof setTimeout> | undefined;
 
     use(tools: Tools) {
@@ -70,6 +74,11 @@ export class SentenceMode {
         const held = this.read.get(index) ?? this.tools!.readSentences(index);
         this.read.set(index, held);
         return held;
+    }
+
+    /** Runs an action on the sentence that the keys before it ask for: its page may still be read. */
+    after(run: () => void) {
+        this.step(async () => run());
     }
 
     /** Runs the steps one after the other: a page is read before the next key counts. */
@@ -111,6 +120,7 @@ export class SentenceMode {
             }
             await walk.startAt(first);
             this.set({ on: true, menu: false, blank: false });
+            this.stopWatching = tools.coveredBelow?.subscribe(this.placed);
             await this.show(walk, 'next');
         });
         tools.pages()?.focus({ preventScroll: true });
@@ -120,7 +130,7 @@ export class SentenceMode {
     private cover(on: boolean) {
         const { stage, coveredBelow } = this.tools!;
         // A surface over nearly all pages leaves nothing to follow.
-        const covered = on ? Math.min(coveredBelow?.() ?? 0, Math.max(0, stage.getViewportSize().height - 160)) : 0;
+        const covered = on ? Math.min(coveredBelow?.read() ?? 0, Math.max(0, stage.getViewportSize().height - 160)) : 0;
         if (covered === this.state.covered) return;
         const { padding } = stage.getSettings();
         const sides = typeof padding === 'number' ? { top: padding, right: padding, bottom: padding, left: padding } : padding;
@@ -132,6 +142,17 @@ export class SentenceMode {
         if (!covered) this.padded = null;
         this.set({ covered });
     }
+
+    /** The window or the notes have another size: the sentence and the keys stay in sight. */
+    private readonly placed = () => {
+        const tools = this.tools;
+        if (!this.state.on || !tools) return;
+        const { width, height } = tools.stage.getViewportSize();
+        const before = this.state.covered;
+        this.cover(true);
+        if (this.state.covered === before && width === this.view.width && height === this.view.height) return;
+        this.followAgain?.();
+    };
 
     /** The sentence of the selected text, else the first one in view. */
     private async firstPlace({ selection, documents, stage }: Tools): Promise<{ page: number; sentence: number } | null> {
@@ -176,7 +197,8 @@ export class SentenceMode {
         this.set({ menu: false, said: { text: byWord ? word : sentence.text, count: this.state.said.count + 1 } });
         const lastWord = box(range.end.index - Math.max(1, word.length), range.end.index);
         const firstWord = box(sentence.start, sentence.words[0].end);
-        this.follow(page, byWord ? [lastWord] : [box(sentence.start, sentence.end), firstWord]);
+        this.followAgain = () => this.follow(page, byWord ? [lastWord] : [box(sentence.start, sentence.end), firstWord]);
+        this.followAgain();
     }
 
     private select() {
@@ -196,6 +218,7 @@ export class SentenceMode {
         const page = documents.getPage(pageIndex)?.ref;
         if (!page) return;
         const { width, height } = stage.getViewportSize();
+        this.view = { width, height };
         const floor = height - this.state.covered - HINT_PX;
         const room = floor - EDGE_PX;
         const rects = boxes.flatMap((rect) => (rect ? [rect] : []));
@@ -222,7 +245,9 @@ export class SentenceMode {
             return true;
         }
         if (event.key === 'Enter' && plain && event.target === event.currentTarget) {
-            if (this.state.on) this.set({ menu: true });
+            this.after(() => {
+                if (this.state.on) this.set({ menu: true });
+            });
             return true;
         }
         const move = sentenceMove(event);
@@ -244,18 +269,22 @@ export class SentenceMode {
     };
 
     stop() {
+        const { on } = this.state;
+        this.leave();
+        if (on) this.tools?.selection.clear();
+    }
+
+    private forget() {
         this.walk = null;
         this.wanted = null;
-        if (!this.state.on) return;
-        this.set({ on: false, menu: false, said: { text: '', count: this.state.said.count } });
-        this.cover(false);
-        this.tools?.selection.clear();
+        this.followAgain = null;
+        this.stopWatching?.();
+        this.stopWatching = undefined;
     }
 
     /** The user presses a pointer on the pages: the selection is theirs again. */
     leave() {
-        this.walk = null;
-        this.wanted = null;
+        this.forget();
         if (!this.state.on) return;
         this.set({ on: false, menu: false, said: { text: '', count: this.state.said.count } });
         this.cover(false);
@@ -263,8 +292,7 @@ export class SentenceMode {
 
     /** The document closes: nothing here may touch it later. */
     close() {
-        this.walk = null;
-        this.wanted = null;
+        this.forget();
         clearTimeout(this.blankTimer);
     }
 
@@ -291,7 +319,7 @@ export function useSentenceMode() {
     return { mode, ...useSyncExternalStore(mode.subscribe, mode.now) };
 }
 
-export function useSentenceModeOf(host: RefObject<HTMLElement | null>, onError: (error: unknown) => void, coveredBelow?: () => number): SentenceMode {
+export function useSentenceModeOf(host: RefObject<HTMLElement | null>, onError: (error: unknown) => void, coveredBelow?: PrksPdfViewerOptions['coveredBelow']): SentenceMode {
     const mode = useRef(new SentenceMode()).current;
     const selection = useSelection();
     const text = useCapability(PrksTextToken);

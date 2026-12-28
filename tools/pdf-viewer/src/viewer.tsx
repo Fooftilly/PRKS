@@ -771,6 +771,9 @@ function Reader({
     };
     // While PRKS stores the last highlight no text can be marked, and the keys are faster than that.
     const owed = useRef<string | null>(null);
+    const modeNow = useRef(mode);
+    modeNow.current = mode;
+    const keysPressed = useRef(0);
     useEffect(() => {
         const id = owed.current;
         if (mode !== 'work' || !id) return;
@@ -784,10 +787,15 @@ function Reader({
         if (event.key === ' ' && target !== event.currentTarget) return;
         const meaning = meanings.list()[meaningKey(event)];
         owed.current = null;
+        const press = (keysPressed.current += 1);
         if (meaning && selection.hasSelection() && (bySentence || mode === 'work')) {
             event.preventDefault();
-            if (mode === 'work' && controller.allowsUserAnnotationMutation()) highlightAs(meaning.id);
-            else owed.current = meaning.id;
+            const mark = () => {
+                if (modeNow.current === 'work' && controller.allowsUserAnnotationMutation()) highlightAs(meaning.id);
+                else if (keysPressed.current === press) owed.current = meaning.id;
+            };
+            if (bySentence) sentences.after(mark);
+            else mark();
             return;
         }
         if (!target.closest('.prks-pdf-floating-menu')) {

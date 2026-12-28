@@ -1136,6 +1136,21 @@ function prksPdfCoveredByNotes(ctx) {
     return Math.max(0, pdf.bottom - Math.max(notes.top, pdf.top));
 }
 
+/** Tells when the reader or the notes of the pane have another size, after both are laid out. */
+function prksWatchPdfPlace(ctx, listener) {
+    if (typeof ResizeObserver !== 'function') return () => undefined;
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(listener);
+    });
+    ctx.root?.querySelectorAll('.work-pdf-pane, .work-notes-pane').forEach(pane => observer.observe(pane));
+    return () => {
+        cancelAnimationFrame(frame);
+        observer.disconnect();
+    };
+}
+
 function prksSingleKeyLetter(event) {
     return window.prksSingleKeyShortcuts?.() === false ? '' : window.prksShortcutLetter(event);
 }
@@ -3146,7 +3161,7 @@ function prksPdfViewerOptions(ctx, work, runtime, generation) {
         documentTypeBorder: typeMeta && typeMeta.border ? typeMeta.border : undefined,
         toolbarLabels: prksPdfToolbarLabels(),
         singleKeyLetter: prksSingleKeyLetter,
-        coveredBelow: () => prksPdfCoveredByNotes(ctx),
+        coveredBelow: { read: () => prksPdfCoveredByNotes(ctx), subscribe: listener => prksWatchPdfPlace(ctx, listener) },
         pageColor: prksPdfPageColor,
         highlights: window.prksHighlightMeanings,
         initialZoom: (runtime.pageSession && runtime.pageSession.zoom) || undefined,
