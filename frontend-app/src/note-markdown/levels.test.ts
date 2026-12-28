@@ -128,6 +128,13 @@ describe('the level of a list item or a quote', () => {
     expect(moved('- a\n- b\n\n      code\noutside', 1, 1)).toBe('- a\n  - b\n\n        code\noutside')
   })
 
+  it('leaves the paragraph after an underlined heading where it is', () => {
+    for (const line of ['=', '===', '--', '---']) {
+      expect(moved(`- a\n- b\n  heading\n  ${line}\noutside`, 1, 1)).toBe(`- a\n  - b\n    heading\n    ${line}\noutside`)
+    }
+    expect(moved('- a\n- b\ninside', 1, 1)).toBe('- a\n  - b\n  inside')
+  })
+
   it('goes only into an item that is still open there', () => {
     expect(moved('- \n  - a\n  # Heading\n  - b', 1, 3)).toBeNull()
     expect(moved('  - a\n  - b\n  - c', -1, 1)).toBeNull()

@@ -7,6 +7,8 @@ export function columns(space: string, from = 0): number {
 
 const MARK = /^(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$)/
 const FENCE = /^(`{3,}(?!`))[^`]*$|^(~{3,})/
+/** Makes a heading of the paragraph above it. */
+const UNDERLINE = /^(?:=+|-+)[ \t]*$/
 const HEADING = /^#{1,6}(?:\s|$)/
 /** HTML whose text is no Markdown until the end that belongs to it, also over empty lines. */
 const RAW = /^<(?:(pre|script|style|textarea)(?=[\s>]|$)|!--)/i
@@ -52,9 +54,21 @@ class Rest {
   }
 }
 
-/** For each line up to `last`, whether it stands in a code sample, fenced or four columns in, inside the quotes and lists around it. */
+export interface NoteLines {
+  /** Whether a line stands in a code sample, fenced or four columns in, inside the quotes and lists around it. */
+  code: boolean[]
+  /** Whether a line only goes on with the paragraph above it, wherever it starts. */
+  continued: boolean[]
+}
+
 export function codeLines(lineAt: (line: number) => string | undefined, last: number): boolean[] {
+  return noteLines(lineAt, last).code
+}
+
+/** Reads the note from its start up to `last`. */
+export function noteLines(lineAt: (line: number) => string | undefined, last: number): NoteLines {
   const code: boolean[] = new Array(last + 1).fill(false)
+  const continued: boolean[] = new Array(last + 1).fill(false)
   /** What is open around the line, from the outside in: a quote, or a list item with the width before its text. */
   const open: ('quote' | number)[] = []
   let fence = ''
@@ -121,12 +135,17 @@ export function codeLines(lineAt: (line: number) => string | undefined, last: nu
       continue
     }
     bare = false
-    // A mark alone starts no item in a paragraph. A `-` makes a heading of it.
-    if (paragraph && depth === open.length && !rest.text.replace(MARK, '').trim()) {
-      paragraph = !rest.text.startsWith('-')
+    const inParagraph = paragraph && depth === open.length
+    if (inParagraph && rest.space < 4 && UNDERLINE.test(rest.text)) {
+      continued[at] = true
+      paragraph = false
       continue
     }
-    if (paragraph && (rest.space > 3 || (depth < open.length && goesOn(rest.text)))) continue
+    // A mark alone starts no item in a paragraph.
+    if ((inParagraph && !rest.text.replace(MARK, '').trim()) || (paragraph && (rest.space > 3 || (depth < open.length && goesOn(rest.text))))) {
+      continued[at] = true
+      continue
+    }
     open.length = depth
     const text = start(rest)
     bare = !text && !rest.text
@@ -143,22 +162,12 @@ export function codeLines(lineAt: (line: number) => string | undefined, last: nu
       if (rest.text.toLowerCase().includes(raw)) raw = ''
     }
     paragraph = text && !!rest.text && !opened && !HEADING.test(rest.text) && !isRule(rest.text) && !html
+    continued[at] = inParagraph && paragraph && open.length === depth
   }
-  return code
+  return { code, continued }
 }
 
 /** Whether the text can only go on with a paragraph above it, wherever it starts. */
-export function goesOn(text: string): boolean {
+function goesOn(text: string): boolean {
   return !!text && !/^(?:>|<[a-z!/?])/i.test(text) && !HEADING.test(text) && !FENCE.test(text) && !isRule(text) && !MARK.test(text)
-}
-
-/** Whether the text of an item starts a paragraph, also in an item in the item. */
-export function startsParagraph(text: string): boolean {
-  let rest = text
-  for (let mark; !isRule(rest) && (mark = MARK.exec(rest)); ) {
-    const after = rest.slice(mark[0].length)
-    if (columns(/^[ \t]*/.exec(after)![0]) > 4) return false
-    rest = after.trimStart()
-  }
-  return goesOn(rest)
 }

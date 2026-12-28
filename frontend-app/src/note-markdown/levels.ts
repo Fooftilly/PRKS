@@ -1,4 +1,4 @@
-import { codeLines, columns, goesOn, isRule, startsParagraph } from './code-blocks'
+import { codeLines, columns, isRule, noteLines, type NoteLines } from './code-blocks'
 import { selectedLines, type NoteSelection } from './tasks'
 
 const QUOTE = /^ {0,3}>[ \t]?/
@@ -20,10 +20,6 @@ interface Line {
   mark: string
   /** The same in letters of the note. */
   marked: number
-  /** Whether it can go on with a paragraph above it, wherever it starts. */
-  goesOn: boolean
-  /** Whether a paragraph is open after it. */
-  paragraph: boolean
 }
 
 /** Without text, or with text that is far away and so is code, an item starts one column after its mark. */
@@ -57,29 +53,20 @@ function read(editor: NoteSelection, at: number, within = Infinity): Line {
     empty: !rest.trim(),
     mark: item ? item[2]!.trimEnd() + ' '.repeat(columns(item[0], quote.length) - columns(item[0].trimEnd(), quote.length)) : '',
     marked: item ? item[2]!.length : 0,
-    goesOn: goesOn(rest.trimStart()),
-    paragraph: startsParagraph(rest.trimStart()),
   }
 }
 
 const depth = (quote: string) => quote.replace(/[^>]/g, '').length
 
-/** Whether the line only goes on with the paragraph of the line above it. */
-function isContinued(editor: NoteSelection, at: number, within: number, code: boolean[]): boolean {
-  if (at < 1 || code[at - 1] || !read(editor, at, within).goesOn) return false
-  const above = read(editor, at - 1, within)
-  return !above.empty && depth(above.quote) === within && above.paragraph
-}
-
 /** The nearest item above that can hold (`deeper`) or holds the item at `from`. */
-function itemAbove(editor: NoteSelection, from: number, line: Line, deeper: boolean, code: boolean[]): Line | null {
+function itemAbove(editor: NoteSelection, from: number, line: Line, deeper: boolean, lines: NoteLines): Line | null {
   const within = depth(line.quote)
   // A line ends every item whose text starts further in.
   let least = deeper ? Infinity : line.indent
   for (let at = from - 1; at >= 0 && least > 0; at -= 1) {
     const above = read(editor, at, within)
     if (depth(above.quote) !== within) return null
-    if (above.empty || code[at] || isContinued(editor, at, within, code)) continue
+    if (above.empty || lines.code[at] || lines.continued[at]) continue
     if (above.inner != null && above.inner <= least && (!deeper || above.indent <= line.indent)) return above
     least = Math.min(least, above.indent)
   }
@@ -87,13 +74,13 @@ function itemAbove(editor: NoteSelection, from: number, line: Line, deeper: bool
 }
 
 /** An item takes the number after the item before it. A list that does not start with 1 would not start at all. */
-function number(editor: NoteSelection, at: number, within: number, code: boolean[]): void {
+function number(editor: NoteSelection, at: number, within: number, lines: NoteLines): void {
   const line = read(editor, at, within)
   if (line.number == null) return
   let next = 1
   for (let before = at - 1; before >= 0; before -= 1) {
     const above = read(editor, before, within)
-    if (above.empty || code[before] || isContinued(editor, before, within, code)) continue
+    if (above.empty || lines.code[before] || lines.continued[before]) continue
     if (depth(above.quote) !== depth(line.quote) || above.indent < line.indent) break
     if (above.indent > line.indent || above.inner == null) continue
     if (above.number != null) next = above.number + 1
@@ -104,27 +91,27 @@ function number(editor: NoteSelection, at: number, within: number, code: boolean
 }
 
 /** The last line of the item at `from`, with everything under it. */
-function itemEnd(editor: NoteSelection, from: number, line: Line, code: boolean[]): number {
+function itemEnd(editor: NoteSelection, from: number, line: Line, lines: NoteLines): number {
   const within = depth(line.quote)
   let last = from
   for (let at = from + 1; at < editor.lineCount(); at += 1) {
     const next = read(editor, at, within)
     if (depth(next.quote) !== within) break
     if (next.empty) continue
-    if (next.indent < line.inner! && !(at === last + 1 && isContinued(editor, at, within, code))) break
+    if (next.indent < line.inner! && !(at === last + 1 && lines.continued[at])) break
     last = at
   }
   return last
 }
 
-function itemMove(editor: NoteSelection, from: number, line: Line, step: 1 | -1, code: boolean[]): number {
-  const above = itemAbove(editor, from, line, step > 0, code)
+function itemMove(editor: NoteSelection, from: number, line: Line, step: 1 | -1, lines: NoteLines): number {
+  const above = itemAbove(editor, from, line, step > 0, lines)
   if (!above) return 0
   const by = (step > 0 ? above.inner! : above.indent) - line.indent
   return by * step > 0 ? by : 0
 }
 
-function moveItem(editor: NoteSelection, from: number, last: number, line: Line, by: number, code: boolean[]): void {
+function moveItem(editor: NoteSelection, from: number, last: number, line: Line, by: number, lines: NoteLines): void {
   const within = depth(line.quote)
   let move = by
   for (let at = from; at <= last; at += 1) {
@@ -132,10 +119,10 @@ function moveItem(editor: NoteSelection, from: number, last: number, line: Line,
     if (empty) continue
     const start = { line: at, ch: quote.length }
     // In a code sample, what looks like the mark of an item is text.
-    const own = code[at] ? { mark: '', marked: 0 } : { mark, marked }
+    const own = lines.code[at] ? { mark: '', marked: 0 } : { mark, marked }
     editor.replaceRange(' '.repeat(Math.max(0, indent + move)) + own.mark, start, { line: at, ch: quote.length + lead + own.marked })
     if (at === from) {
-      number(editor, at, within, code)
+      number(editor, at, within, lines)
       // A number with one digit more or less moves the text of the item by another distance.
       move = read(editor, at, within).inner! - line.inner!
     }
@@ -144,20 +131,20 @@ function moveItem(editor: NoteSelection, from: number, last: number, line: Line,
 
 /** Every selected item goes its own way with what stands under it, so no item loses its children. */
 function moveItems(editor: NoteSelection, from: number, to: number, step: 1 | -1, dry: boolean): boolean {
-  const code = codeLines((at) => editor.getLine(at), dry ? to : editor.lineCount() - 1)
-  if (code[from]) return false
+  const lines = noteLines((at) => editor.getLine(at), dry ? to : editor.lineCount() - 1)
+  if (lines.code[from]) return false
   let moved = false
   for (let at = from; at <= to;) {
     const line = read(editor, at)
-    if (line.inner == null || code[at]) {
+    if (line.inner == null || lines.code[at]) {
       at += 1
       continue
     }
-    const last = itemEnd(editor, at, line, code)
-    const by = itemMove(editor, at, line, step, code)
+    const last = itemEnd(editor, at, line, lines)
+    const by = itemMove(editor, at, line, step, lines)
     if (by) {
       if (dry) return true
-      moveItem(editor, at, last, line, by, code)
+      moveItem(editor, at, last, line, by, lines)
       moved = true
     }
     at = last + 1
