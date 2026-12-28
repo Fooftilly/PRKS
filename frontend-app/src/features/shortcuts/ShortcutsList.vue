@@ -11,6 +11,7 @@ const mac = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgen
 const MOD = mac ? '⌘' : 'Ctrl'
 const ALT = mac ? '⌥' : 'Alt'
 const SHIFT = t('shortcuts.key.shift')
+const HEADING = mac ? [MOD, '⌃'] : [SHIFT, ALT]
 const enter = t('shortcuts.key.enter')
 const click = t('shortcuts.key.click')
 
@@ -73,8 +74,10 @@ const groups: { name: PlainMessageKey; rows: Shortcut[] }[] = [
     rows: [
       { keys: [[MOD, 'B']], action: 'shortcuts.action.bold' },
       { keys: [[MOD, 'I']], action: 'shortcuts.action.italic' },
-      { keys: [[MOD, 'H']], action: 'shortcuts.action.heading' },
-      { keys: [[SHIFT, MOD, 'H']], action: 'shortcuts.action.headingLarger' },
+      { keys: [[MOD, 'F']], action: 'shortcuts.action.findNotes' },
+      { keys: [mac ? [MOD, ALT, 'F'] : [MOD, 'H']], action: 'shortcuts.action.replaceNotes' },
+      { keys: [[...HEADING, '↓']], action: 'shortcuts.action.heading' },
+      { keys: [[...HEADING, '↑']], action: 'shortcuts.action.headingLarger' },
       { keys: [[MOD, 'L']], action: 'shortcuts.action.bulletList' },
       { keys: [[MOD, ALT, 'L']], action: 'shortcuts.action.numberedList' },
       { keys: [[SHIFT, MOD, 'L']], action: 'shortcuts.action.checkList' },

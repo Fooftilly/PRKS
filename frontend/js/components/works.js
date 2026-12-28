@@ -1641,13 +1641,14 @@ const PRKS_EASYMDE_TOOLBAR_ICONS = {
     'side-by-side': 'columns-2',
     fullscreen: 'maximize-2',
     'prks-notes-look': 'a-large-small',
+    'prks-notes-outline': 'list-tree',
     'prks-notes-help': 'circle-help',
     'prks-notes-more': 'ellipsis',
 };
 
 /** The tools that leave a narrow toolbar for its More tools menu, the first one first. */
 const PRKS_NOTES_TOOLS_OVERFLOW = [
-    'side-by-side', 'prks-notes-help', 'image', 'prks-notes-look', 'ordered-list', 'quote', 'unordered-list',
+    'side-by-side', 'prks-notes-help', 'image', 'prks-notes-look', 'prks-notes-outline', 'ordered-list', 'quote', 'unordered-list',
     'heading', 'fullscreen', 'link', 'italic', 'bold', 'prks-insert-argument', 'prks-insert-concept',
 ];
 
@@ -1888,8 +1889,8 @@ function initEasyMDE(ctx, work, ticket) {
         autoDownloadFontAwesome: false,
         /* Durable store is the source of truth; EasyMDE localStorage autosave would restore stale drafts after reload. */
         autosave: { enabled: false },
-        /* Ctrl/Cmd+K opens the command palette. */
-        shortcuts: { drawLink: null },
+        /* Ctrl/Cmd+K opens the command palette, and Ctrl+H replaces. */
+        shortcuts: { drawLink: null, toggleHeadingSmaller: null, toggleHeadingBigger: null },
         toolbar: [
             "bold",
             "italic",
@@ -1930,6 +1931,13 @@ function initEasyMDE(ctx, work, ticket) {
             "fullscreen",
             "|",
             {
+                // The list is `WorkNotesFind.vue`.
+                name: "prks-notes-outline",
+                className: "fa fa-list prks-notes-outline no-disable",
+                title: prksI18n.t('work.notes.outline'),
+                action: () => {},
+            },
+            {
                 // The menu is `NotesLookMenu.vue`. Preview locks the writing tools only.
                 name: "prks-notes-look",
                 className: "fa fa-font prks-notes-look no-disable",
@@ -1960,8 +1968,11 @@ function initEasyMDE(ctx, work, ticket) {
     });
 
     // Tab belongs to the page: it leaves the editor. Ctrl/Cmd+] and [ indent (CodeMirror's own keys).
+    const headingKey = /Mac|iPhone|iPad|iPod/.test(navigator.platform) ? 'Cmd-Ctrl-' : 'Shift-Alt-';
     easyMDE.codemirror.setOption('extraKeys', {
         ...easyMDE.codemirror.getOption('extraKeys'), Tab: false, 'Shift-Tab': false,
+        [headingKey + 'Down']: () => EasyMDE.toggleHeadingSmaller(easyMDE),
+        [headingKey + 'Up']: () => EasyMDE.toggleHeadingBigger(easyMDE),
     });
 
     const cmInput = easyMDE.codemirror && typeof easyMDE.codemirror.getInputField === 'function'

@@ -419,6 +419,9 @@ class AppShellAndNavigationTests(_BrowserE2E):
         )
         # A Mac shows symbols; CodeMirror has names.
         listed = [keys.replace("⌘", "Cmd").replace("⌥", "Alt") for keys in listed]
+        listed = [keys.replace("↓", "Down").replace("↑", "Up") for keys in listed]
+        # Find and Replace belong to the pane.
+        listed = [keys for keys in listed if keys not in ("Ctrl-F", "Ctrl-H")]
         # CodeMirror's own keys for the indent are not in the options of the editor.
         indent = [keys for keys in listed if keys.endswith(("]", "["))]
         self.assertEqual(len(indent), 2)
@@ -4768,6 +4771,82 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.replaceRange('!', { line: 1, ch: 0 })")
         page.wait_for_selector("[data-notes-find]", state="detached")
 
+    def test_find_keys_belong_to_the_notes_and_replace_changes_what_is_typed(self):
+        page = self._open_notes()
+        text = "Škola\n" + "\n".join("Line %d" % n for n in range(600)) + "\nskola, Skola and skola"
+        page.evaluate("""text => {
+            const cm = document.querySelector('.CodeMirror').CodeMirror;
+            cm.setValue(text);
+            cm.focus();
+            cm.setSelection({ line: 601, ch: 0 }, { line: 601, ch: 5 });
+        }""", text)
+        value = "() => document.querySelector('.CodeMirror').CodeMirror.getValue()"
+        focused = "() => document.querySelector('.CodeMirror').CodeMirror.hasFocus()"
+        status = page.locator("[data-notes-find] [role='status']")
+        page.keyboard.press("ControlOrMeta+f")
+        field = page.locator("[data-notes-find-query]")
+        field.wait_for()
+        self.assertEqual(field.input_value(), "skola")
+        self.assertEqual(status.text_content(), "1 of 4")
+        self.assertFalse(page.locator(".prks-pdf-search input").first.is_visible())
+        # A second time, the key is the browser's.
+        self.assertFalse(field.evaluate("""el => !el.dispatchEvent(new KeyboardEvent('keydown', {
+            key: 'f', code: 'KeyF', keyCode: 70, ctrlKey: true, bubbles: true, cancelable: true }))"""))
+        page.keyboard.press("Escape")
+        page.wait_for_function(focused)
+        self.assertEqual(page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.getSelection()"), "skola")
+
+        page.keyboard.press("Control+h")
+        page.locator("[data-notes-replace]:focus").wait_for()
+        self.assertEqual(status.text_content(), "1 of 2")
+        page.keyboard.type("school")
+        page.locator("[data-replace-all]").click()
+        self.assertEqual(status.text_content(), "2 places changed")
+        self.assertTrue(page.evaluate(value).endswith("school, Skola and school"))
+        page.locator("[data-notes-find]").get_by_role("checkbox").check()
+        page.locator("[data-notes-find-query]").fill("skola")
+        self.assertEqual(status.text_content(), "1 of 2")
+        page.locator("[data-replace-one]").click()
+        self.assertTrue(page.evaluate(value).startswith("school\n"))
+        self.assertEqual(status.text_content(), "1 of 1")
+        page.keyboard.press("Escape")
+        page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.undo()")
+        page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.undo()")
+        self.assertEqual(page.evaluate(value), text)
+
+    def test_the_list_of_headings_leads_to_a_section_in_the_editor_and_the_preview(self):
+        page = self._open_notes()
+        section = " ".join(["word"] * 3000)
+        page.evaluate("""text => {
+            const cm = document.querySelector('.CodeMirror').CodeMirror;
+            cm.setValue(text);
+            cm.setCursor({ line: 6, ch: 0 });
+        }""", "\n\n".join("## Part %d\n\n%s\n\n```\n# Sample %d\n```" % (n, section, n) for n in range(15)))
+        opener = page.locator(".prks-notes-outline")
+        took = page.evaluate("""async () => {
+            const start = performance.now();
+            document.querySelector('.prks-notes-outline').click();
+            while (!document.querySelector('[data-note-outline]')) await new Promise(requestAnimationFrame);
+            return performance.now() - start;
+        }""")
+        self.assertLess(took, 1000)
+        rows = page.locator("[data-note-outline] button")
+        self.assertEqual(rows.count(), 15)
+        self.assertIn("3,002 in this section", page.locator("[data-notes-find]").inner_text())
+        self.assertTrue(page.locator("[data-note-outline] [aria-current]").evaluate("el => el === document.activeElement"))
+        page.keyboard.press("ArrowDown")
+        page.keyboard.press("Enter")
+        page.wait_for_function("() => document.querySelector('.CodeMirror').CodeMirror.hasFocus()")
+        line = page.evaluate("() => { const cm = document.querySelector('.CodeMirror').CodeMirror; return cm.getLine(cm.getCursor().line); }")
+        self.assertEqual(line, "## Part 1")
+
+        page.locator(".editor-toolbar button.preview").click()
+        opener.evaluate("el => el.click()")
+        rows.nth(9).click()
+        heading = page.locator(".editor-preview-active h2", has_text="Part 9")
+        page.wait_for_function("() => document.activeElement.textContent === 'Part 9'")
+        self.assertLess(abs(heading.bounding_box()["y"] - page.locator(".editor-preview-active").bounding_box()["y"]), 40)
+
     def test_tab_leaves_the_editor_and_brackets_indent_a_list_item(self):
         page = self._open_notes()
         note = "- first\n- second"
@@ -4892,13 +4971,13 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page.wait_for_selector(".work-notes-more-tools[data-closed]", state="attached")
         page.wait_for_selector(".editor-toolbar > button[tabindex='0']")
         more.press("Enter")
-        page.locator(".work-notes-more-tools").get_by_role("button", name="Heading").click()
+        page.locator(".work-notes-more-tools").get_by_role("button", name="Heading", exact=True).click()
         page.wait_for_function("() => document.querySelector('.CodeMirror').CodeMirror.getValue() === '# Shore'")
         page.wait_for_function("() => document.querySelector('.CodeMirror').CodeMirror.hasFocus()")
         self.assertFalse(page.locator(".work-notes-more-tools").is_visible())
 
         more.focus()
-        page.evaluate("() => { document.querySelector('.work-notes-pane').style.minWidth = '520px'; }")
+        page.evaluate("() => { document.querySelector('.work-notes-pane').style.minWidth = '560px'; }")
         page.wait_for_selector(".editor-toolbar > .heading")
         self.assertTrue(more.is_hidden())
         # The tools stay one Tab stop, and focus does not fall to the page.

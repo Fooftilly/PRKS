@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
-import { noteMatches, type NoteEditor } from './note-find'
+import { noteFinder, noteWordCount, type NoteEditor } from './note-find'
 import WorkResearchNotes from './WorkResearchNotes.vue'
 
 function note(text = 'Tide at noon, low tide at dusk.', preview = false) {
@@ -15,6 +15,7 @@ function note(text = 'Tide at noon, low tide at dusk.', preview = false) {
     posFromIndex: (ch: number) => ({ line: 0, ch }),
     charCoords: () => ({ top: 240, bottom: 260 }),
     markText: vi.fn(() => ({ clear })),
+    getSelection: () => '', replaceRange: vi.fn(), operation: (change: () => void) => change(),
     scrollTo: vi.fn(), scrollIntoView: vi.fn(), setCursor: vi.fn(), focus: vi.fn(), refresh: vi.fn(),
     on: (_: string, handler: () => void) => { change = handler },
     off: vi.fn(),
@@ -33,10 +34,18 @@ afterEach(() => { document.body.replaceChildren() })
 
 describe('Find in Research Notes', () => {
   it('matches literal text at editor offsets, including Markdown, metacharacters and emoji', () => {
-    expect(noteMatches('🌱 [[a.b]]\n[[A.B]] [[acb]]', '[[a.b]]')).toEqual([3, 11])
-    expect(noteMatches('x\\y', '\\')).toEqual([1])
-    expect(noteMatches('aaa', 'aa')).toEqual([0])
-    expect(noteMatches('text', '')).toEqual([])
+    const find = (text: string, query: string, asTyped = false) =>
+      noteFinder(text)(query, asTyped).map(({ from, to }) => [from, text.slice(from, to)])
+    expect(find('🌱 [[a.b]]\n[[A.B]] [[acb]]', '[[a.b]]')).toEqual([[3, '[[a.b]]'], [11, '[[A.B]]']])
+    expect(find('x\\y', '\\')).toEqual([[1, '\\']])
+    expect(find('aaa', 'aa')).toEqual([[0, 'aa']])
+    expect(find('text', '')).toEqual([])
+    expect(find('Škola, škola, skola\u030c!', 'skola')).toEqual([[0, 'Škola'], [7, 'škola'], [14, 'skola\u030c']])
+    expect(find('Škola, škola, skola', 'škola', true)).toEqual([[7, 'škola']])
+  })
+
+  it('counts words', () => {
+    expect(noteWordCount('# Two words\n\nwell-known, don’t – 1377 и још')).toBe(7)
   })
 
   it('navigates real headings by line and preserves duplicate titles as text', async () => {
@@ -120,6 +129,35 @@ describe('Find in Research Notes', () => {
     expect(cm.setCursor).not.toHaveBeenCalled()
     expect(document.activeElement).toBe(trigger.element)
     pane.unmount()
+  })
+
+  it('replaces from the end of the note in one step, and only what is typed exactly', async () => {
+    const { pane, cm } = note('tide, Tide, tide')
+    await pane.get('[data-notes-find-open]').trigger('click')
+    await pane.get('input').setValue('tide')
+    await pane.get('[data-replace-toggle]').trigger('click')
+    await nextTick()
+    expect(pane.get('[data-notes-find] [role="status"]').text()).toBe('1 of 2')
+    await pane.get('[data-notes-replace]').setValue('ebb')
+    const operation = vi.spyOn(cm, 'operation')
+    await pane.get('[data-replace-all]').trigger('click')
+    expect(operation).toHaveBeenCalledOnce()
+    expect(cm.replaceRange.mock.calls).toEqual([
+      ['ebb', { line: 0, ch: 12 }, { line: 0, ch: 16 }], ['ebb', { line: 0, ch: 0 }, { line: 0, ch: 4 }],
+    ])
+    expect(pane.get('[data-notes-find] [role="status"]').text()).toBe('2 places changed')
+    pane.unmount()
+  })
+
+  it('offers no Replace to a Reader', async () => {
+    vi.stubGlobal('prksLibraryReadOnly', () => true)
+    const { pane } = note()
+    await pane.get('.CodeMirror').trigger('keydown', { key: 'h', ctrlKey: true })
+    await nextTick()
+    expect(pane.find('[data-replace-toggle]').exists()).toBe(false)
+    expect(pane.find('[data-notes-replace]').exists()).toBe(false)
+    pane.unmount()
+    vi.unstubAllGlobals()
   })
 
   it('returns to preview on cancel and keeps the editor open on jump', async () => {

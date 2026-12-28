@@ -15,6 +15,9 @@ export interface NoteEditor {
     scrollTo(left: number | null, top: number): void
     scrollIntoView(position: Position, margin: number): void
     setCursor(position: Position): void
+    getSelection(): string
+    replaceRange(text: string, from: Position, to: Position): void
+    operation(change: () => void): void
     focus(): void
     refresh(): void
     on(event: 'change', callback: () => void): void
@@ -22,14 +25,50 @@ export interface NoteEditor {
   }
 }
 
-/** Literal, non-overlapping matches in CodeMirror's UTF-16 offsets. */
-export function noteMatches(text: string, query: string): number[] {
-  if (!query) return []
-  const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const pattern = new RegExp(escaped, 'giu')
-  const offsets: number[] = []
-  for (let match = pattern.exec(text); match; match = pattern.exec(text)) offsets.push(match.index)
-  return offsets
+export interface NoteMatch { from: number; to: number }
+
+/** Case and accents do not count. `starts` and `ends` give the place of each folded letter in the text. */
+function fold(text: string) {
+  const starts: number[] = []
+  const ends: number[] = []
+  let folded = ''
+  let at = 0
+  for (const letter of text) {
+    const end = at + letter.length
+    const plain = letter.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replaceAll('đ', 'd')
+    for (let part = 0; part < plain.length; part += 1) {
+      starts.push(at)
+      ends.push(end)
+    }
+    // An accent written as its own letter belongs to the letter before it.
+    if (!plain && ends.length) ends[ends.length - 1] = end
+    folded += plain
+    at = end
+  }
+  return { folded, starts, ends }
+}
+
+/** Finds literal text in one note. Matches do not overlap, and count in CodeMirror's UTF-16 offsets. */
+export function noteFinder(text: string) {
+  let any: ReturnType<typeof fold> | undefined
+  return (query: string, asTyped: boolean): NoteMatch[] => {
+    const found: NoteMatch[] = []
+    if (asTyped) {
+      if (query) for (let at = text.indexOf(query); at >= 0; at = text.indexOf(query, at + query.length)) found.push({ from: at, to: at + query.length })
+      return found
+    }
+    const needle = fold(query).folded
+    if (!needle) return found
+    any ??= fold(text)
+    for (let at = any.folded.indexOf(needle); at >= 0; at = any.folded.indexOf(needle, at + needle.length)) {
+      found.push({ from: any.starts[at]!, to: any.ends[at + needle.length - 1]! })
+    }
+    return found
+  }
+}
+
+export function noteWordCount(text: string): number {
+  return text.match(/[\p{L}\p{M}\p{N}]+(?:['’-][\p{L}\p{M}\p{N}]+)*/gu)?.length ?? 0
 }
 
 /** The same hash headings EasyMDE inserts. Let the editor distinguish

@@ -836,16 +836,19 @@ A new control that is not a `button`, a form field, a `nav` or a `toolbar` MUST 
 
 ### Find in Research Notes
 
-Tab and Shift+Tab leave the editor and never change the note. Ctrl/Cmd+] and Ctrl/Cmd+[ indent a line or a list item. The Notes help and the list of keyboard shortcuts name these keys.
+Tab and Shift+Tab leave the editor and never change the note. Ctrl/Cmd+] and Ctrl/Cmd+[ indent a line or a list item. Alt+Shift+Down and Up (⌃⌘ on a Mac) change the level of a heading, because Ctrl+H replaces. The Notes help and the list of keyboard shortcuts name these keys.
 
 Headings in the source stay close to the text: 20px for level 1, 17px for level 2, bold text for the rest. The Notes preview and the text of a Concept, Position or Argument share one style for rendered Markdown.
 
 The magnifying glass in the expanded Notes header opens Find in the current pane and temporarily leaves Markdown preview. It uses the live draft, including unsaved text. Keep the editor mounted throughout.
 
 - With an empty query, show the outline in place of the draft on all screen sizes. A desktop side pane can be as narrow as a phone. List the editor’s nonempty hash headings in document order. Indent nested headings, mark the section containing the caret and show line numbers to distinguish repeated titles. Skip code samples. When a finger or pen opens Find, let the user choose a heading without opening the keyboard. A mouse or keyboard opening focuses the search field, also on a touch laptop. Down and Up move between the field and headings.
-- Typing replaces the outline with the draft and puts the match count, previous, next and cursor controls in the formatting toolbar’s space. Notes without headings open here directly. Search is literal and case-insensitive. Enter and Shift+Enter cycle through matches. Highlight only the active match. Clearing the field brings the outline back when available.
+- Typing replaces the outline with the draft and puts the match count, previous, next and cursor controls in the formatting toolbar’s space. Notes without headings open here directly. Search is literal and ignores case and accents. Enter and Shift+Enter cycle through matches. Highlight only the active match. Clearing the field brings the outline back when available.
 - Choosing a heading or **Move cursor after match** closes Find, keeps preview off and focuses the editor at the start of the heading or just after the matched text. Neither action selects or replaces text.
-- Escape or Close restores the earlier reading position and preview mode and returns focus to the magnifying glass. An edit or a sync replacement closes Find and drops the old matches and outline. Find has no save or sync state of its own.
+- While the focus is in the Notes, Ctrl/Cmd+F opens Find with the selected text. The second press goes to the browser. In the PDF the same key opens Find in document.
+- Ctrl+H (⌥⌘F on a Mac) or the Replace button opens a second row with **Replace** and **All**. Replace takes only the places written exactly as typed. A checkbox adds other capitals and accents. The count always shows the places that would change, and one Undo takes back **All**. A Reader sees no Replace.
+- **List of headings** in the formatting toolbar opens the outline alone, with the words of the note and of the present section. It works in the preview too. There, choosing a heading scrolls the preview and keeps it open.
+- Escape or Close restores the earlier reading position and preview mode. Focus returns to the text when a key opened Find there, otherwise to the control that opened it. An edit or a sync replacement closes Find and drops the old matches and outline. Find has no save or sync state of its own.
 - On a touch screen, the Find field fits the Notes pane above the software keyboard in the same frame as the editor, with the same Hide keyboard control.
 
 ### Research Notes recovery
