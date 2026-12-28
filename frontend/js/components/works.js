@@ -853,7 +853,7 @@ function prksWikiLinkHint(cm) {
         icon: row.person ? 'user' : 'file-text',
         detail: () => row.person
             ? prksI18n.t('work.notes.hintPerson')
-            : [row.author, row.year, folders.get(row.folderId)].filter(Boolean).join(' · '),
+            : prksI18n.joinFacts([row.author, row.year, folders.get(row.folderId)]),
         hint: prksWikiLinkCompletionPick,
     })));
 }
@@ -1162,6 +1162,15 @@ function prksRenderResearchNotes(ctx, work, markdown) {
         source: markdown,
         editable: !(typeof window.prksLibraryReadOnly === 'function' && window.prksLibraryReadOnly()),
     });
+}
+
+/** What follows from the text of a note: the direction of the editor, and the formula program. */
+function prksNotesFollowText(ctx, work, editor) {
+    const text = editor.value();
+    const direction = prksI18n.mainDirection(text);
+    if (editor.codemirror.getOption('direction') !== direction) editor.codemirror.setOption('direction', direction);
+    /* Paper cannot wait for the formula program, so a note with a formula asks for it before. */
+    if (!window.katex && text.includes('$')) prksRenderResearchNotes(ctx, work, text);
 }
 
 /** The whole note of the pane's Work, for paper. The editor starts after several reads; until then the note is the Work's own. */
@@ -1637,6 +1646,8 @@ const PRKS_EASYMDE_TOOLBAR_ICONS = {
     'unordered-list': 'list',
     'ordered-list': 'list-ordered',
     'prks-task-list': 'list-checks',
+    'prks-indent': 'list-indent-increase',
+    'prks-outdent': 'list-indent-decrease',
     link: 'link',
     image: 'image',
     'prks-insert-concept': 'lightbulb',
@@ -1651,7 +1662,7 @@ const PRKS_EASYMDE_TOOLBAR_ICONS = {
 
 /** The tools that leave a narrow toolbar for its More tools menu, the first one first. */
 const PRKS_NOTES_TOOLS_OVERFLOW = [
-    'side-by-side', 'prks-notes-help', 'image', 'prks-notes-look', 'prks-task-list', 'ordered-list', 'quote', 'unordered-list',
+    'side-by-side', 'prks-notes-help', 'image', 'prks-notes-look', 'prks-outdent', 'prks-indent', 'prks-task-list', 'ordered-list', 'quote', 'unordered-list',
     'heading', 'fullscreen', 'link', 'italic', 'bold', 'prks-insert-argument', 'prks-insert-concept',
 ];
 
@@ -1823,16 +1834,46 @@ function prksWorkNotesSessionLive(ctx, notes, generation) {
     return typeof ctx.getResource === 'function' && ctx.getResource('workNotes') === notes;
 }
 
+// Option+Shift+arrow selects words on a Mac. The arrows are on every keyboard, brackets are not.
+const prksNotesOnMac = () => /Mac|iPhone|iPad|iPod/.test(navigator.platform);
+
+function prksNoteLevelKey(arrow) {
+    // i18n-exempt: names of keys
+    return (prksNotesOnMac() ? '⌃⇧' : 'Alt+Shift+') + arrow;
+}
+
+function prksMoveNotesLevel(ctx, cm, step) {
+    if (!cm.getOption('readOnly') && prksWorkNotesMutationAllowed(ctx, cm)) window.prksMoveNoteLevel(cm, step);
+    cm.focus();
+}
+
+/** The level tools are for list items and quotes only. */
+function prksBindNotesLevelTools(cm, toolbar) {
+    const tools = [['.prks-indent', 1], ['.prks-outdent', -1]].map(([name, step]) => [toolbar?.querySelector(name), step]);
+    if (!toolbar || tools.some(([button]) => !button)) return;
+    const paint = () => {
+        let changed = false;
+        for (const [button, step] of tools) {
+            const off = !window.prksCanMoveNoteLevel(cm, step);
+            if (button.disabled === off) continue;
+            button.disabled = off;
+            changed = true;
+        }
+        if (changed) prksNotesToolbarTabStop(toolbar);
+    };
+    cm.on('cursorActivity', paint);
+    paint();
+}
+
 /** The syntax samples are part of the note format and are not translated. */
 function prksNotesHelpHtml() {
     const sample = markup => ({ markup: '<code>' + prksEscapeHtmlLite(markup) + '</code>' });
-    const mod = /Mac|iPhone|iPad|iPod/.test(navigator.platform) ? '⌘' : 'Ctrl+';
-    const keys = key => ({ keys: '<kbd>' + mod + key + '</kbd>' });
+    const keys = arrow => ({ keys: '<kbd>' + prksNoteLevelKey(arrow) + '</kbd>' });
     return [
         [prksTHtml('work.notes.help.keyboard'), [
             prksTHtml('work.notes.help.leave', { keys: '<kbd>Tab</kbd>' }),
-            prksTHtml('work.notes.help.indent', keys(']')),
-            prksTHtml('work.notes.help.outdent', keys('[')),
+            prksTHtml('work.notes.help.indent', keys('→')),
+            prksTHtml('work.notes.help.outdent', keys('←')),
         ]],
         [prksTHtml('work.notes.help.workLinks'), [
             prksTHtml('work.notes.help.openWork', sample('[[Work Title]]')),
@@ -1918,6 +1959,18 @@ function initEasyMDE(ctx, work, ticket) {
                     editor.codemirror.focus();
                 },
             },
+            {
+                name: "prks-outdent",
+                className: "fa fa-outdent prks-outdent",
+                title: prksI18n.t('work.notes.outdent', { keys: prksNoteLevelKey('←') }),
+                action: (editor) => prksMoveNotesLevel(ctx, editor.codemirror, -1),
+            },
+            {
+                name: "prks-indent",
+                className: "fa fa-indent prks-indent",
+                title: prksI18n.t('work.notes.indent', { keys: prksNoteLevelKey('→') }),
+                action: (editor) => prksMoveNotesLevel(ctx, editor.codemirror, 1),
+            },
             "|",
             "link",
             "image",
@@ -1979,9 +2032,12 @@ function initEasyMDE(ctx, work, ticket) {
         },
     });
 
-    // Tab belongs to the page: it leaves the editor. Ctrl/Cmd+] and [ indent (CodeMirror's own keys).
+    // Tab belongs to the page: it leaves the editor.
+    const levelKey = prksNotesOnMac() ? 'Shift-Ctrl-' : 'Shift-Alt-';
     easyMDE.codemirror.setOption('extraKeys', {
         ...easyMDE.codemirror.getOption('extraKeys'), Tab: false, 'Shift-Tab': false,
+        [levelKey + 'Right']: (cm) => prksMoveNotesLevel(ctx, cm, 1),
+        [levelKey + 'Left']: (cm) => prksMoveNotesLevel(ctx, cm, -1),
     });
 
     const cmInput = easyMDE.codemirror && typeof easyMDE.codemirror.getInputField === 'function'
@@ -2073,11 +2129,11 @@ function initEasyMDE(ctx, work, ticket) {
         prksScheduleWorkResearchNotesSave(ctx, work.id);
     }
     prksAttachWikiLinkAutocomplete(easyMDE.codemirror, ctx);
-    /* Paper cannot wait for the formula program, so a note with a formula asks for it now. */
-    if (easyMDE.value().includes('$')) prksRenderResearchNotes(ctx, work, easyMDE.value());
+    prksNotesFollowText(ctx, work, easyMDE);
     const toolbarHost = ctx && ctx.query ? ctx.query('.work-notes-editor-wrap .editor-toolbar') : null;
     workNotes.toolbarObserver = prksBindNotesToolbar(toolbarHost);
     prksPaintEasyMDEToolbarIcons(toolbarHost);
+    prksBindNotesLevelTools(easyMDE.codemirror, toolbarHost);
 
     const wrap = ctx && ctx.query ? ctx.query('.work-notes-editor-wrap') : null;
     if (wrap) {
@@ -2158,6 +2214,8 @@ function prksScheduleWorkResearchNotesSave(ctx, workId) {
             ctx.clearTimer('saveNotesTimeout');
         }
         prksEnqueueWorkResearchNotesSave(ctx, workId);
+        const notes = ctx && ctx.getResource ? ctx.getResource('workNotes') : null;
+        if (notes && notes.workId === String(workId) && notes.editor) prksNotesFollowText(ctx, { id: workId }, notes.editor);
     }, 2000);
     if (ctx && typeof ctx.setTimer === 'function') ctx.setTimer('saveNotesTimeout', tid);
 }

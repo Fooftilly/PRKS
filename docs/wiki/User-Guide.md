@@ -126,6 +126,10 @@ A note can hold more than plain Markdown. The preview shows these forms:
 | `$x^2$` or `$$x^2$$` | A formula in the line, or on its own line. A price such as `$5 and $10` stays text. |
 | `==word==` | A marked word. |
 
+Paragraphs in Arabic, Hebrew and other scripts that are written from right to left begin at the right in the preview. The editor turns to the right when most letters of the note are from such a script.
+
+Use the two level buttons above the note, or Alt+Shift+→ and Alt+Shift+← (Ctrl+Shift+→ and ← on a Mac), to move a list item or a quote one level deeper or back.
+
 PRKS loads the program for formulas with the first formula. Open a note with a formula once while you are online. After that, formulas also work offline.
 
 The **Aa** button above a note sets the font, the size and the line width of the preview, for all notes on this device.

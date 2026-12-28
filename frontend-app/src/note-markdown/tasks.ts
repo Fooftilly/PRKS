@@ -33,7 +33,7 @@ export function toggleNoteTask(note: NoteLines, line: number, shown: string): nu
   return at
 }
 
-interface NoteSelection extends NoteLines {
+export interface NoteSelection extends NoteLines {
   operation(change: () => void): void
   getCursor(end: 'from' | 'to'): { line: number; ch: number }
 }

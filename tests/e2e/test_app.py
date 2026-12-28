@@ -419,10 +419,8 @@ class AppShellAndNavigationTests(_BrowserE2E):
         )
         # A Mac shows symbols; CodeMirror has names.
         listed = [keys.replace("⌘", "Cmd").replace("⌥", "Alt") for keys in listed]
-        # CodeMirror's own keys for the indent are not in the options of the editor.
-        indent = [keys for keys in listed if keys.endswith(("]", "["))]
-        self.assertEqual(len(indent), 2)
-        self.assertEqual(sorted(listed), sorted(bound + indent))
+        listed = [keys.replace("→", "Right").replace("←", "Left") for keys in listed]
+        self.assertEqual(sorted(listed), sorted(bound))
 
     def test_prompts_give_focus_back_to_their_button(self):
         server, page, _collector = self._start_app()
@@ -4768,7 +4766,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.replaceRange('!', { line: 1, ch: 0 })")
         page.wait_for_selector("[data-notes-find]", state="detached")
 
-    def test_tab_leaves_the_editor_and_brackets_indent_a_list_item(self):
+    def test_tab_leaves_the_editor_and_arrows_indent_a_list_item(self):
         page = self._open_notes()
         note = "- first\n- second"
         page.evaluate("text => document.querySelector('.CodeMirror').CodeMirror.setValue(text)", note)
@@ -4794,14 +4792,14 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page.keyboard.press("Tab")
         page.wait_for_function(focused)
         page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.setCursor({ line: 1, ch: 4 })")
-        page.keyboard.press("ControlOrMeta+]")
+        page.keyboard.press("Alt+Shift+ArrowRight")
         self.assertRegex(page.evaluate(value), r"^- first\n\s+- second$")
         preview = toolbar.locator("button.preview")
         preview.click()
         page.wait_for_selector(".editor-preview-active li li")
         preview.click()
         page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.focus()")
-        page.keyboard.press("ControlOrMeta+[")
+        page.keyboard.press("Alt+Shift+ArrowLeft")
         self.assertEqual(page.evaluate(value), note)
 
     def test_headings_lists_quotes_and_tables_look_like_what_they_are(self):
@@ -4898,7 +4896,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         self.assertFalse(page.locator(".work-notes-more-tools").is_visible())
 
         more.focus()
-        page.evaluate("() => { document.querySelector('.work-notes-pane').style.minWidth = '520px'; }")
+        page.evaluate("() => { document.querySelector('.work-notes-pane').style.minWidth = '620px'; }")
         page.wait_for_selector(".editor-toolbar > .heading")
         self.assertTrue(more.is_hidden())
         # The tools stay one Tab stop, and focus does not fall to the page.

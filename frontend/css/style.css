@@ -5523,6 +5523,7 @@ i.prks-icon[data-lucide="x"]::before {
 
 .prks-command-palette__option-label {
     overflow: hidden;
+    text-align: left;
     text-overflow: ellipsis;
     white-space: nowrap;
     font-size: var(--text-sm);
@@ -12305,6 +12306,33 @@ textarea[data-prks-autosize="1"] {
     overflow-wrap: anywhere;
 }
 
+/* What the user writes begins on the side of its own letters. */
+input,
+textarea,
+.card-title,
+.prks-page-title,
+.page-header--work-title,
+.prks-research-row__title,
+.prks-research-row__meta-item,
+.prks-nav-back-row__title,
+.prks-pdf-toolbar__title,
+.prks-summary-link,
+.prks-command-palette__option-label,
+.palette-target > span,
+.prks-people-list__title,
+.prks-folder-tree__title,
+.prks-workspace-tab__title,
+.prks-tile-header__title,
+.prks-command-palette__title,
+.group-detail__title,
+.playlists-page__name,
+.publishers-page__name,
+.tags-page__name,
+.saved-views-page__name,
+.prks-project-link__title {
+    unicode-bidi: plaintext;
+}
+
 .doc-meta-card--editing {
     padding: 16px;
     border-color: var(--accent);
@@ -17096,7 +17124,7 @@ body > .CodeMirror-hints .CodeMirror-hint-active {
 }
 
 :is(.research-md, .work-notes-editor-wrap .editor-preview) :is(ul, ol) {
-    padding-left: var(--space-2xl);
+    padding-inline-start: var(--space-2xl);
 }
 
 :is(.research-md, .work-notes-editor-wrap .editor-preview) :is(li + li, li > :is(ul, ol), li > p + p) {
@@ -17104,8 +17132,8 @@ body > .CodeMirror-hints .CodeMirror-hint-active {
 }
 
 :is(.research-md, .work-notes-editor-wrap .editor-preview) blockquote {
-    padding-left: var(--space-md);
-    border-left: 3px solid var(--border-strong);
+    padding-inline-start: var(--space-md);
+    border-inline-start: 3px solid var(--border-strong);
     color: var(--text-secondary);
 }
 

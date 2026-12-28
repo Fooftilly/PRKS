@@ -1,5 +1,6 @@
 import { Marked, type Token, type TokenizerAndRendererExtension, type Tokens } from 'marked'
 import { t } from '../i18n'
+import { hasRightToLeft } from '../i18n/bidi'
 import { mathPlaceholder, watchNoteMath } from './math'
 import { isTaskLine } from './tasks'
 
@@ -74,7 +75,9 @@ export function renderNoteMarkdown(markdown: string, tasks?: NoteTaskOptions): s
   const notes = new Map<string, Footnote>()
   const cited: Footnote[] = []
   const boxLines = new WeakMap<object, number>()
-  const sourceLines = tasks?.source.split(/\r\n?|\n/) ?? []
+  const written = tasks?.source.split(/\r\n?|\n/) ?? []
+  // A link can take a line break out of the text. Then no box can tell its line.
+  const sourceLines = written.length === text.split('\n').length ? written : []
   let hasMath = false
 
   const math = (raw: string, tex: string, block: boolean) => {
@@ -158,10 +161,10 @@ export function renderNoteMarkdown(markdown: string, tasks?: NoteTaskOptions): s
         el.className = 'note-task__box'
         el.toggleAttribute('checked', token.checked)
         const line = boxLines.get(token)
-        const written = line == null ? undefined : sourceLines[line]
-        if (written != null && isTaskLine(written)) {
+        const task = line == null ? undefined : sourceLines[line]
+        if (task != null && isTaskLine(task)) {
           el.dataset.prksTask = String(line)
-          el.dataset.prksTaskText = written
+          el.dataset.prksTaskText = task
         }
         el.toggleAttribute('disabled', !tasks?.editable || el.dataset.prksTask == null)
         return place(el, token.raw)
@@ -216,6 +219,11 @@ function finish(clean: string, secret: string, made: Array<{ el: HTMLElement; ra
       const last = back?.previousElementSibling
       if (back && last?.tagName === 'P') last.append(' ', back)
     })
+  }
+  if (hasRightToLeft(body.textContent)) {
+    for (const block of body.querySelectorAll('p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, th, td')) {
+      if (block.tagName !== 'P' || !block.closest('li, blockquote')) block.setAttribute('dir', 'auto')
+    }
   }
   for (const link of body.querySelectorAll('a[href]')) {
     if (!/^https?:/i.test(link.getAttribute('href')!)) continue

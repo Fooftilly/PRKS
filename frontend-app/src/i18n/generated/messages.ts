@@ -3124,6 +3124,7 @@ export interface MessageParams {
   'shortcuts.key.pageUp': never
   'shortcuts.key.shift': never
   'shortcuts.key.space': never
+  'shortcuts.keyPlace': never
   'shortcuts.or': never
   'shortcuts.singleKey': never
   'shortcuts.singleKeyHint': never
@@ -3830,6 +3831,7 @@ export interface MessageParams {
   'work.notes.helpTooltip': never
   'work.notes.hintAlias': { name: string | number }
   'work.notes.hintPerson': never
+  'work.notes.indent': { keys: string | number }
   'work.notes.insertArgument': never
   'work.notes.insertConcept': never
   'work.notes.line': { number: string | number }
@@ -3851,6 +3853,7 @@ export interface MessageParams {
   'work.notes.openFailed': never
   'work.notes.openRetry': never
   'work.notes.opening': never
+  'work.notes.outdent': { keys: string | number }
   'work.notes.pickerSearch': never
   'work.notes.previousMatch': never
   'work.notes.refused': never
@@ -4015,6 +4018,7 @@ export interface MessageParams {
   'workspaces.copySuffix': never
   'workspaces.copySuffixN': { n: string | number }
   'workspaces.cycleHint': { keys: string | number }
+  'workspaces.cycleKeys': { next: string | number; previous: string | number }
   'workspaces.deleteConfirm': { name: string | number }
   'workspaces.deleteConfirmLabel': never
   'workspaces.deleteLabel': { name: string | number }

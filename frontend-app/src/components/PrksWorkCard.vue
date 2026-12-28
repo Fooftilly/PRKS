@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { joinFacts } from '../i18n/bidi'
 import { computed, ref, watch } from 'vue'
 import { newDomId } from './dom-id'
 import PrksIcon from './PrksIcon.vue'
@@ -37,7 +38,7 @@ const status = computed(() => workCardStatus(props.work))
 const statusClass = computed(() => workCardStatusClass(status.value))
 const credit = computed(() => options.value.credit ?? workCardCreditText(props.work))
 const year = computed(() => workCardYearPlain(props.work))
-const meta = computed(() => [credit.value, year.value].filter(Boolean).join(' · '))
+const meta = computed(() => joinFacts([credit.value, year.value]))
 const subtitle = computed(() => {
   const raw = options.value.subtitle
   return raw != null ? String(raw) : ''

@@ -2,26 +2,13 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import purifySource from '../../../frontend/vendor/dompurify/purify.min.js?raw'
 import sanitizeSource from '../../../frontend/js/markdown-sanitize.js?raw'
 import { renderNoteMarkdown } from './render'
+import { noteText as note } from './test-support/note-text'
 import { toggleNoteTask, toggleTaskList } from './tasks'
 
 function show(text: string, editable = true): HTMLElement {
   const root = document.createElement('div')
   root.innerHTML = renderNoteMarkdown(text, { source: text, editable })
   return root
-}
-
-function note(text: string, from = 0, to = from) {
-  const lines = text.split('\n')
-  return {
-    lineCount: () => lines.length,
-    getLine: (line: number) => lines[line],
-    replaceRange: (put: string, a: { line: number; ch: number }, b: { line: number; ch: number }) => {
-      lines[a.line] = lines[a.line]!.slice(0, a.ch) + put + lines[a.line]!.slice(b.ch)
-    },
-    operation: (change: () => void) => change(),
-    getCursor: (end: 'from' | 'to') => ({ line: end === 'from' ? from : to, ch: 0 }),
-    text: () => lines.join('\n'),
-  }
 }
 
 beforeEach(() => {
@@ -36,6 +23,12 @@ describe('tasks of a note', () => {
     '# Plan', '', '- [x] Read *chapter* 2', '- [ ] Check page 214', '  - [ ] nested', '  - plain', '',
     '> 1. [ ] quoted', '', 'A paragraph', 'of two lines', '', '* [X] loose', '', '  more', '', '* [ ] last',
   ].join('\n')
+
+  it('are locked when the lines of the note and of the shown text differ', () => {
+    const root = document.createElement('div')
+    root.innerHTML = renderNoteMarkdown('Link\n\n- [ ] a\n- [ ] b', { source: '[[work:W-1|two\nlines]]\n\n- [ ] a\n- [ ] b', editable: true })
+    expect(Array.from(root.querySelectorAll('input'), (box) => box.disabled)).toEqual([true, true])
+  })
 
   it('have a box that knows its line and its text', () => {
     const boxes = [...show(text).querySelectorAll<HTMLInputElement>('input')]
@@ -141,5 +134,16 @@ describe('HTML in a note', () => {
   it('opens web links in a new tab and record links here', () => {
     const [web, record] = show('[w](https://example.test/) [r](#/works/W-1)').querySelectorAll('a')
     expect([web!.target, web!.rel, record!.target]).toEqual(['_blank', 'noopener noreferrer', ''])
+  })
+})
+
+describe('text from right to left', () => {
+  it('gives each block its own direction, and other notes stay as they are', () => {
+    const blocks = show('# مقدمة\n\nEnglish text.\n\n- كتاب\n\n> اقتباس')
+    expect(Array.from(blocks.children, (el) => `${el.tagName} ${el.getAttribute('dir')}`))
+      .toEqual(['H1 auto', 'P auto', 'UL auto', 'BLOCKQUOTE auto'])
+    // A block inside takes the direction of its list or quote, whose signs stand beside it.
+    expect(blocks.querySelector('blockquote p')!.hasAttribute('dir')).toBe(false)
+    expect(show('# Увод\n\nΛόγος\n\n- a').querySelector('[dir]')).toBeNull()
   })
 })

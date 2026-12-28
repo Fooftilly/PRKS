@@ -13,7 +13,7 @@ from tests.narrowing import require
 TASKS = "- [x] Read chapter 2\n- [ ] Check page 214\n    - [ ] Ask the library\n\nEnd"
 FORMS = (
     "A claim[^1] costs $5 and $10, but $\\Box(P \\to Q)$ is a ==key word==.\n\n"
-    "$$\\sum_{i=1}^{n} i$$\n\nA broken $\\frac{1$ one.\n\n[^1]: The note of the claim.\n"
+    "$$\\sum_{i=1}^{n} i$$\n\nA broken $\\frac{1$ one.[^1]\n\n[^1]: The note of the claim.\n"
 )
 VALUE = "() => prksGetFocusedTabContext().getResource('workNotes').editor.value()"
 PREVIEW = ".editor-preview-active"
@@ -123,6 +123,65 @@ class NoteMarkdownTests(unittest.TestCase):
         page.keyboard.press("Enter")
         self.assertEqual(page.evaluate(VALUE).rstrip("\n"), "- [ ] Read\n- [ ] Write")
 
+    def test_a_list_item_changes_its_level_with_buttons_and_keys(self):
+        _server, page = self.start("1. First\n2. Second\n\nText")
+        toolbar = page.locator(".editor-toolbar")
+        deeper, back = (toolbar.locator("button.prks-" + name) for name in ("indent", "outdent"))
+        put = "([line, ch]) => { const cm = document.querySelector('.CodeMirror').CodeMirror; cm.focus(); cm.setCursor({ line, ch }); }"
+        page.evaluate(put, [3, 1])
+        self.assertTrue(deeper.is_disabled() and back.is_disabled())
+        page.evaluate(put, [1, 9])
+        self.assertTrue(deeper.is_enabled() and back.is_disabled())
+        self.assertIn("Alt+Shift+→", deeper.get_attribute("title"))
+
+        deeper.evaluate("el => el.click()")
+        nested = "1. First\n   1. Second\n\nText"
+        self.assertEqual(page.evaluate(VALUE), nested)
+        self.assertTrue(page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.hasFocus()"))
+        page.keyboard.press("Alt+Shift+ArrowLeft")
+        self.assertEqual(page.evaluate(VALUE), "1. First\n2. Second\n\nText")
+        page.keyboard.press("Alt+Shift+ArrowRight")
+        page.keyboard.press("Alt+Shift+ArrowRight")
+        self.assertEqual(page.evaluate(VALUE), nested)
+        self.assertEqual(self.preview(page).locator("ol ol li").inner_text(), "Second")
+
+    def test_text_from_right_to_left_begins_at_the_right(self):
+        from backend.domain.works import work_commands
+
+        server, page = self.start("# مقدمة\n\nفقرة قصيرة.\n\nAn English paragraph.\n\n- كتاب\n\n> اقتباس")
+        editor = "() => document.querySelector('.CodeMirror').CodeMirror.getOption('direction')"
+        self.assertEqual(page.evaluate(editor), "rtl")
+        # The space on each side of the text of a block, and the side of its quote line.
+        places = self.preview(page).evaluate("""(preview) => [...preview.children].map((block) => {
+            const range = document.createRange();
+            const texts = document.createTreeWalker(block, NodeFilter.SHOW_TEXT, (text) =>
+                text.data.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP);
+            range.selectNodeContents(texts.nextNode());
+            const text = range.getBoundingClientRect(), pane = preview.getBoundingClientRect();
+            return [block.tagName, text.left - pane.left > pane.right - text.right ? 'right' : 'left'];
+        })""")
+        self.assertEqual(places, [["H1", "right"], ["P", "right"], ["P", "left"], ["UL", "right"], ["BLOCKQUOTE", "right"]])
+        page.locator(".editor-toolbar button.preview").click()
+
+        page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.setValue('An English note that names مقدمة once')")
+        page.wait_for_function("() => document.querySelector('.CodeMirror').CodeMirror.getOption('direction') === 'ltr'")
+
+        library_for(server).run(work_commands.update_metadata, server.ids["work_b"], {
+            "title": "Ibn Khaldun, مقدمة, 1377", "author_text": "ابن خلدون", "year": "1377"})
+        page.reload(wait_until="domcontentloaded")
+        page.evaluate("h => { prksNavigate(h); }", "#/search?q=1377")
+        meta = page.locator(".work-card__meta", has_text="1377").first
+        meta.wait_for()
+        left = """(el) => ['خلدون', '1377'].map((word) => {
+            const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
+            const range = document.createRange(), at = text.data.indexOf(word);
+            range.setStart(text, at);
+            range.setEnd(text, at + word.length);
+            return range.getBoundingClientRect().left;
+        })"""
+        name, year = meta.evaluate(left)
+        self.assertLess(name, year)
+
     def test_the_forms_are_shown_and_can_be_read_aloud(self):
         _server, page = self.start(FORMS)
         preview = self.preview(page)
@@ -134,13 +193,17 @@ class NoteMarkdownTests(unittest.TestCase):
         self.assertIn("\\frac{1", preview.locator(".note-math--error").inner_text())
         self.assertGreater(preview.locator(".katex-display .katex-html").bounding_box()["height"], 30)
 
-        there = preview.get_by_role("button", name="Footnote 1", exact=True)
+        there = preview.get_by_role("button", name="Footnote 1", exact=True).first
         there.focus()
         page.keyboard.press("Enter")
         self.assertEqual(page.evaluate("() => document.activeElement.getAttribute('data-prks-footnote-text')"), "1")
         preview.locator(".note-footnote-back").click()
         self.assertTrue(there.evaluate("el => el === document.activeElement"))
         self.assertEqual(preview.locator("[id]").count(), 0)
+        again = preview.locator(".note-footnote-ref").nth(1)
+        again.click()
+        preview.locator(".note-footnote-back").click()
+        self.assertTrue(again.evaluate("el => el === document.activeElement"))
         for theme in ("light", "dark"):
             page.emulate_media(color_scheme=theme)
             report = axe_advisory.scan(page, PREVIEW, "work-detail")
@@ -161,11 +224,11 @@ class NoteMarkdownTests(unittest.TestCase):
         for at in (1, 0):
             pane = previews.nth(at)
             pane.locator(".katex").nth(1).wait_for(state="attached")
-            pane.locator(".note-footnote-ref").evaluate("el => el.click()")
+            pane.locator(".note-footnote-ref").first.evaluate("el => el.click()")
             self.assertTrue(pane.evaluate("el => el.contains(document.activeElement)"))
             self.assertEqual(page.evaluate("() => document.activeElement.className"), "")
             pane.locator(".note-footnote-back").evaluate("el => el.click()")
-            self.assertTrue(pane.locator(".note-footnote-ref").evaluate("el => el === document.activeElement"))
+            self.assertTrue(pane.locator(".note-footnote-ref").first.evaluate("el => el === document.activeElement"))
 
     def test_paper_shows_boxes_and_formulas(self):
         _server, page = self.start(FORMS + "\n" + TASKS)

@@ -996,6 +996,8 @@ interface PrksVueGlobals {
   prksRenderNoteMarkdown?: typeof import('./src/note-markdown/render').renderNoteMarkdown
   prksToggleNoteTask?: typeof import('./src/note-markdown/tasks').toggleNoteTask
   prksToggleTaskList?: typeof import('./src/note-markdown/tasks').toggleTaskList
+  prksMoveNoteLevel?: typeof import('./src/note-markdown/levels').moveNoteLevel
+  prksCanMoveNoteLevel?: typeof import('./src/note-markdown/levels').canMoveNoteLevel
   /** Says what the user just changed and offers Undo. */
   /** Saves the status of a file at once, with Undo (`features/work/work-status.ts`). */
   prksSetWorkStatus?: (workId: string, status: string, place: import('./src/features/work/work-status').StatusPlace) => Promise<boolean>

@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest'
+import { canMoveNoteLevel, moveNoteLevel } from './levels'
+import { noteText } from './test-support/note-text'
+
+function moved(text: string, step: 1 | -1, from: number, to = from): string | null {
+  const note = noteText(text, from, to)
+  if (!canMoveNoteLevel(note, step)) return null
+  moveNoteLevel(note, step)
+  return note.text()
+}
+
+describe('the level of a list item or a quote', () => {
+  it('goes under the item above, at the start of its text', () => {
+    expect(moved('- a\n- b', 1, 1)).toBe('- a\n  - b')
+    expect(moved('1. a\n2. b', 1, 1)).toBe('1. a\n   1. b')
+    expect(moved('10. [ ] a\n- [ ] b', 1, 1)).toBe('10. [ ] a\n    - [ ] b')
+    expect(moved('> - a\n> - b', 1, 1)).toBe('> - a\n>   - b')
+  })
+
+  it('stays when no item above can hold it', () => {
+    expect(moved('- a', 1, 0)).toBeNull()
+    expect(moved('- a\n  - b', 1, 1)).toBeNull()
+    expect(moved('Text\n- a', 1, 1)).toBeNull()
+    expect(moved('- a\n\nText\n\n- b', 1, 4)).toBeNull()
+    expect(moved('> - a\n- b', 1, 1)).toBeNull()
+  })
+
+  it('goes back to the level of the item that holds it', () => {
+    expect(moved('1. a\n   - b\n     - c', -1, 2)).toBe('1. a\n   - b\n   - c')
+    expect(moved('1. a\n   - b', -1, 1)).toBe('1. a\n- b')
+    expect(moved('- a', -1, 0)).toBeNull()
+  })
+
+  it('takes the selected items and the items under them along', () => {
+    expect(moved('- a\n- b\n  - c\n    more\n- d', 1, 1)).toBe('- a\n  - b\n    - c\n      more\n- d')
+    expect(moved('- a\n- b\n- c\n- d', 1, 1, 2)).toBe('- a\n  - b\n  - c\n- d')
+  })
+
+  it('numbers the items it moves', () => {
+    expect(moved('1. a\n   1. b\n2. c\n3. d', 1, 2, 3)).toBe('1. a\n   1. b\n   2. c\n   3. d')
+    expect(moved('4. a\n   1. b\n   2. c', -1, 2)).toBe('4. a\n   1. b\n5. c')
+  })
+
+  it('changes the depth of a quote', () => {
+    expect(moved('> a\n> b', 1, 0, 1)).toBe('> > a\n> > b')
+    expect(moved('> > a', -1, 0)).toBe('> a')
+    expect(moved('> a', -1, 0)).toBe('a')
+  })
+
+  it('leaves other text alone', () => {
+    expect(moved('Text', 1, 0)).toBeNull()
+    expect(moved('# Heading', 1, 0)).toBeNull()
+    expect(moved('    code', -1, 0)).toBeNull()
+  })
+})

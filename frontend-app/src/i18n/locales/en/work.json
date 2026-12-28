@@ -259,7 +259,7 @@
     "help": {
       "keyboard": "Keyboard",
       "leave": "{{keys}} leaves the editor.",
-      "indent": "{{keys}} indents the line or the list item.",
+      "indent": "{{keys}} moves a list item or a quote one level deeper.",
       "outdent": "{{keys}} moves it back.",
       "workLinks": "Work links",
       "openWork": "{{markup}} opens the file",
@@ -292,6 +292,8 @@
     },
     "task": "Task",
     "taskList": "Task list",
+    "indent": "One level deeper ({{keys}})",
+    "outdent": "One level back ({{keys}})",
     "footnote": "Footnote {{number}}",
     "footnoteBack": "Back to footnote {{number}} in the text",
     "formulaError": "PRKS cannot read this formula.",

@@ -1,3 +1,4 @@
+import { joinFacts } from '../../i18n/bidi'
 import { workCardYearPlain, type PrksWorkCardWork } from '../../components/work-card'
 import { t } from '../../i18n'
 import { drawNoteMath } from '../../note-markdown/math'
@@ -17,11 +18,11 @@ export function printedSourceLine(record: PrksWorkCardWork): string {
   const work = workDisplay(record)
   const authors = work.people.filter((person) => person.roleType === 'Author').map((person) => person.displayName)
   const issue = [work.volume.trim(), work.issue.trim() && `(${work.issue.trim()})`].join('')
-  const container = [work.journal.trim() || work.publisher.trim(), issue].filter(Boolean).join(' ')
-  return [
-    [authors.join(', ') || work.authorText, workCardYearPlain(record)].filter(Boolean).join(', '),
-    [container, work.pages.trim()].filter(Boolean).join(', '),
-  ].filter(Boolean).join(' · ')
+  const container = joinFacts([work.journal.trim() || work.publisher.trim(), issue], ' ')
+  return joinFacts([
+    joinFacts([authors.join(', ') || work.authorText, workCardYearPlain(record)], ', '),
+    joinFacts([container, work.pages.trim()], ', '),
+  ])
 }
 
 /** The record as the page shows it: with the changes that still wait to be sent. */
@@ -38,7 +39,7 @@ function printedWork(page: PrintedPage, work: PrksWorkCardWork): HTMLElement {
   title.textContent = workDisplay(work).title
   const source = document.createElement('p')
   source.className = 'work-print__source'
-  source.textContent = [printedSourceLine(work), html && t('work.surface.researchNotes')].filter(Boolean).join(' · ')
+  source.textContent = joinFacts([printedSourceLine(work), html && t('work.surface.researchNotes')])
   const notes = document.createElement('div')
   notes.className = 'research-md'
   if (html) notes.innerHTML = html

@@ -6566,10 +6566,10 @@ async function mountFolderLibraryAttachControls(folder) {
         row.className = 'result-item folder-choice';
         const title = work.title || work.id;
         const credit = work.primary_author || work.author_text || work.primary_editor;
-        const detail = [credit, work.year].filter(Boolean).join(' · ');
+        const detail = prksI18n.joinFacts([credit, work.year]);
         const here = work.folder_id === fid;
         const state = here ? prksI18n.t('folders.panel.inFolder') : '';
-        row.appendChild(prksFolderChoiceLabel(title, [detail, state].filter(Boolean).join(' · ')));
+        row.appendChild(prksFolderChoiceLabel(title, prksI18n.joinFacts([detail, state])));
         if (here) {
             row.insertAdjacentHTML('beforeend', prksIcon('check'));
         } else {
@@ -6579,7 +6579,7 @@ async function mountFolderLibraryAttachControls(folder) {
             button.type = 'button';
             button.className = 'prks-btn prks-btn--secondary prks-btn--sm';
             button.disabled = filing;
-            button.setAttribute('aria-label', [action, title, detail].filter(Boolean).join(' · '));
+            button.setAttribute('aria-label', prksI18n.joinFacts([action, title, detail]));
             if (moving) button.textContent = action;
             else {
                 button.title = action;
