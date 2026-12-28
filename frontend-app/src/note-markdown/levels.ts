@@ -1,4 +1,4 @@
-import { codeLines, columns, isRule, noteLines, type NoteLines } from './code-blocks'
+import { columns, isRule, noteLines, type NoteLines } from './code-blocks'
 import { selectedLines, type NoteSelection } from './tasks'
 
 const ITEM = /^([ \t]*)((?:[-*+]|\d{1,9}[.)])[ \t]+)/
@@ -174,7 +174,7 @@ function quoteAt(editor: NoteSelection, from: number, line: Line): { within: num
   return { within: within - 1, space: columns(text.slice(outer.quote.length, outer.quote.length + outer.lead), outer.column) }
 }
 
-function moveQuote(editor: NoteSelection, at: number, { within, space }: { within: number; space: number }, step: 1 | -1): void {
+function moveQuote(editor: NoteSelection, at: number, { within, space }: { within: number; space: number }, step: 1 | -1, lines: NoteLines): void {
   const text = editor.getLine(at) ?? ''
   const outer = read(editor, at, within)
   const [start, column] = depth(outer.quote) === within ? [outer.quote.length, outer.column] : [0, 0]
@@ -187,6 +187,8 @@ function moveQuote(editor: NoteSelection, at: number, { within, space }: { withi
     editor.replaceRange(' '.repeat(space - columns(kept, column)) + '> ', { line: at, ch }, { line: at, ch })
     return
   }
+  // The line does not stand in the quote that goes.
+  if (depth(outer.quote) !== within || (lines.code[at] && lines.quotes[at]! <= within)) return
   const mark = /^>[ \t]?/.exec(text.slice(start + before.length))?.[0]
   const ch = start + before.length
   if (mark && columns(before, column) - space <= 3) editor.replaceRange('', { line: at, ch }, { line: at, ch: ch + mark.length })
@@ -198,10 +200,11 @@ function change(editor: NoteSelection, step: 1 | -1): (() => void) | null {
   if (line.inner != null) {
     return moveItems(editor, from, to, step, true) ? () => { moveItems(editor, from, to, step, false) } : null
   }
-  if (codeLines((at) => editor.getLine(at), from)[from]) return null
+  const lines = noteLines((at) => editor.getLine(at), to)
+  if (lines.code[from]) return null
   const quote = quoteAt(editor, from, line)
   return quote && (() => {
-    for (let at = from; at <= to; at += 1) moveQuote(editor, at, quote, step)
+    for (let at = from; at <= to; at += 1) moveQuote(editor, at, quote, step, lines)
   })
 }
 

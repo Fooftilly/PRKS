@@ -65,6 +65,8 @@ export interface NoteLines {
   code: boolean[]
   /** Whether a line only goes on with the paragraph above it, wherever it starts. */
   continued: boolean[]
+  /** How many quotes a line of a code sample stands in: a further `>` on it is text. */
+  quotes: number[]
 }
 
 export function codeLines(lineAt: (line: number) => string | undefined, last: number): boolean[] {
@@ -75,6 +77,7 @@ export function codeLines(lineAt: (line: number) => string | undefined, last: nu
 export function noteLines(lineAt: (line: number) => string | undefined, last: number): NoteLines {
   const code: boolean[] = new Array(last + 1).fill(false)
   const continued: boolean[] = new Array(last + 1).fill(false)
+  const quotes: number[] = new Array(last + 1).fill(0)
   /** What is open around the line, from the outside in: a quote, or a list item with the width before its text. */
   const open: ('quote' | number)[] = []
   let fence = ''
@@ -83,6 +86,11 @@ export function noteLines(lineAt: (line: number) => string | undefined, last: nu
   let paragraph = false
   /** Whether the last line is an item without text, which an empty line ends. */
   let bare = false
+
+  const sample = (at: number): void => {
+    code[at] = true
+    quotes[at] = open.filter((box) => box === 'quote').length
+  }
 
   /** How many of the open quotes and items the line stands in. */
   const enter = (rest: Rest): number => {
@@ -123,20 +131,20 @@ export function noteLines(lineAt: (line: number) => string | undefined, last: nu
     const rest = new Rest(lineAt(at) ?? '')
     const depth = enter(rest)
     if (fence && depth === open.length) {
-      code[at] = true
+      sample(at)
       const end = rest.text.trimEnd()
       if (rest.space < 4 && end.startsWith(fence) && !end.replaceAll(fence[0]!, '')) fence = ''
       continue
     }
     fence = ''
     if (raw && depth === open.length) {
-      code[at] = true
+      sample(at)
       if (rest.text.toLowerCase().includes(raw)) raw = ''
       continue
     }
     raw = ''
     if (html && rest.text && depth === open.length) {
-      code[at] = true
+      sample(at)
       continue
     }
     html = false
@@ -162,7 +170,7 @@ export function noteLines(lineAt: (line: number) => string | undefined, last: nu
     const text = start(rest)
     bare = !text && !rest.text
     if (text && rest.space > 3) {
-      code[at] = true
+      sample(at)
       paragraph = false
       continue
     }
@@ -177,7 +185,7 @@ export function noteLines(lineAt: (line: number) => string | undefined, last: nu
     paragraph = text && !!rest.text && !opened && !HEADING.test(rest.text) && !isRule(rest.text) && !kept && !html
     continued[at] = inParagraph && paragraph && open.length === depth
   }
-  return { code, continued }
+  return { code, continued, quotes }
 }
 
 /** Whether the text can only go on with a paragraph above it, wherever it starts. */
