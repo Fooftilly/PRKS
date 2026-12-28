@@ -20,7 +20,7 @@ const props = defineProps<{ workId: string; problem: PdfProblem }>()
 const root = ref<HTMLElement | null>(null)
 const picker = ref<HTMLInputElement | null>(null)
 const passwordField = ref<HTMLInputElement | null>(null)
-const { blocked, working, failure, change, reload } = usePdfFile(() => props.workId, root)
+const { blocked, working, failure, change, reload } = usePdfFile(() => props.workId, root, () => props.problem.kind === 'locked' ? '' : props.problem.file)
 
 const password = ref('')
 const opening = ref(false)

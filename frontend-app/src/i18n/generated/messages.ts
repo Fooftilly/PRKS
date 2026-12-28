@@ -3927,6 +3927,7 @@ export interface MessageParams {
   'work.pdfFile.lockedHint': never
   'work.pdfFile.lockedNotice': never
   'work.pdfFile.malware': never
+  'work.pdfFile.maybeStored': never
   'work.pdfFile.noAnswer': never
   'work.pdfFile.none': never
   'work.pdfFile.noneHint': never

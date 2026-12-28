@@ -15,6 +15,13 @@ function pdfBody(file: Blob): Blob {
   return file.type === 'application/pdf' ? file : new Blob([file], { type: 'application/pdf' })
 }
 
+/** The content URL of the PDF that the Work holds now, or ''. */
+export async function readWorkPdf(workId: string): Promise<string> {
+  const work = await prksApiRequest(`/api/works/${encodeURIComponent(workId)}`)
+  const path = (work as { file_path?: unknown } | null)?.file_path
+  return typeof path === 'string' ? path : ''
+}
+
 /** Give a Work without a file its first PDF. A Work that has one keeps it. */
 export async function addWorkPdf(workId: string, file: Blob): Promise<void> {
   await prksCoordinatedMutation(pdfPath(workId), { body: pdfBody(file), query: { first: 'true' } })
@@ -50,6 +57,16 @@ const REFUSALS: Record<string, LiveText> = {
   REVISION_CONFLICT: () => t('work.pdfFile.itemChanged'),
   PDF_NOT_REPAIRABLE: () => t('work.pdfFile.notRepairable'),
   ANNOTATION_DOCUMENT_REPLACED: () => t('work.pdfFile.changedElsewhere'),
+}
+
+/** Whether PRKS said no, so that it stored nothing. After any other failure the change may be stored. */
+export function workPdfRefused(error: unknown): boolean {
+  return error instanceof PrksApiError && (error.status === 0 || (error.status >= 400 && error.status < 500))
+}
+
+/** Whether PRKS refused because the Work holds another file than the page shows. */
+export function workPdfIsAnother(error: unknown): boolean {
+  return error instanceof PrksApiError && (error.code === 'WORK_HAS_FILE' || error.code === 'ANNOTATION_DOCUMENT_REPLACED')
 }
 
 /** What a refused change of the file says. The Work keeps what it had. */

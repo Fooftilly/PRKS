@@ -118,6 +118,25 @@ class WorkFileStateTests(unittest.TestCase):
         self._go("#/processing-files")
         expect(page.locator("[data-processing-empty]")).to_be_visible()
 
+    def test_a_repair_whose_answer_is_lost_shows_the_copy(self):
+        from playwright.sync_api import expect
+
+        page = self.page
+        whole = _pdf()
+        self._import_queued("damaged-article.pdf", whole[:len(whole) // 2])
+        page.locator("[data-processing-import]:visible").click()
+        page.get_by_role("link", name="damaged-article").first.click()
+
+        def lose_the_answer(route):
+            route.fetch()
+            route.abort()
+
+        page.route("**/pdf/repair", lose_the_answer)
+        damaged = page.locator("[data-prks-pdf-problem='damaged']")
+        damaged.get_by_role("button", name="Try to repair it").click()
+        expect(page.locator("[data-prks-role='pdf-viewer'] .prks-pdf-toolbar")).to_be_visible()
+        expect(damaged).to_have_count(0)
+
     def test_a_locked_pdf_asks_for_its_password_and_opens(self):
         from playwright.sync_api import expect
 

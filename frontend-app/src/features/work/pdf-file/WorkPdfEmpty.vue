@@ -19,19 +19,17 @@ const queue = ref<InstanceType<typeof QueuedPdfPicker> | null>(null)
 const choosing = ref(false)
 const dragging = ref(false)
 let dragDepth = 0
-const { blocked, working, failure, change, reload } = usePdfFile(() => props.workId, root)
+const { blocked, working, failure, change, reload } = usePdfFile(() => props.workId, root, () => '')
 
 async function add(file: File | null): Promise<void> {
   if (file && await change('add', () => addWorkPdf(props.workId, file))) reload()
 }
 
 async function addQueued(itemId: string, revision: number): Promise<void> {
-  if (!await change('queue', () => addQueuedPdf(props.workId, itemId, revision))) {
-    void queue.value?.load()
-    return
-  }
+  const added = await change('queue', () => addQueuedPdf(props.workId, itemId, revision))
   void window.prksRefreshProcessingNavBadge?.()
-  reload()
+  if (added) reload()
+  else void queue.value?.load()
 }
 
 function closeQueue(): void {

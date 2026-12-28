@@ -1,6 +1,6 @@
 import { computed, onBeforeUnmount, ref, shallowRef, type Ref } from 'vue'
 import { noteFinalPrksTransportFailure } from '../../../api/http'
-import { workPdfFailure } from '../../../api/work-pdf'
+import { readWorkPdf, workPdfFailure, workPdfIsAnother, workPdfRefused } from '../../../api/work-pdf'
 import { useConnected } from '../../../components/use-connected'
 import type { LiveText } from '../../../i18n'
 import { t } from '../../../i18n'
@@ -12,8 +12,9 @@ const NO_TEXT: LiveText = () => ''
 /**
  * One change of a Work's file at a time, from the state in its reading area.
  * `root` finds the pane, which shows the Work again after the change.
+ * `present` is the content URL of the file the state is about, or ''.
  */
-export function usePdfFile(workId: () => string, root: Ref<HTMLElement | null>) {
+export function usePdfFile(workId: () => string, root: Ref<HTMLElement | null>, present: () => string) {
   const connected = useConnected()
   const working = ref('')
   const failure = shallowRef<LiveText>(NO_TEXT)
@@ -32,21 +33,45 @@ export function usePdfFile(workId: () => string, root: Ref<HTMLElement | null>) 
     if (pane && hash) window.prksNavigate?.(hash, { replace: true, tabId: pane.tabId })
   }
 
-  /** `name` says which action runs. Answers whether the change was made and the state still shows. */
+  /** After a change without a usable answer: the file that PRKS holds now says whether it was made. */
+  async function afterNoAnswer(id: string, before: string, error: unknown): Promise<void> {
+    let now: string
+    try {
+      now = await readWorkPdf(id)
+    } catch {
+      failure.value = () => t('work.pdfFile.maybeStored')
+      return
+    }
+    if (now === before) {
+      failure.value = workPdfFailure(error)
+      return
+    }
+    managedPdfChanged(id)
+    if (mounted) reload()
+  }
+
+  /** `name` says which action runs. Answers whether PRKS confirmed the change and the state still shows. */
   async function change(name: string, make: () => Promise<unknown>): Promise<boolean> {
     if (working.value || blocked.value) return false
+    const id = workId()
+    const before = present()
     working.value = name
     failure.value = NO_TEXT
     try {
       await make()
     } catch (error) {
       noteFinalPrksTransportFailure(error)
-      failure.value = workPdfFailure(error)
+      if (workPdfRefused(error)) {
+        failure.value = workPdfFailure(error)
+        if (workPdfIsAnother(error)) managedPdfChanged(id)
+      } else {
+        await afterNoAnswer(id, before, error)
+      }
       return false
     } finally {
       working.value = ''
     }
-    managedPdfChanged(workId())
+    managedPdfChanged(id)
     return mounted
   }
 

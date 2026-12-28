@@ -152,6 +152,7 @@
     "notRepairable": "No page of this PDF can be read. Replace the file.",
     "changedElsewhere": "The file was changed elsewhere. Reload the page to see it.",
     "noAnswer": "PRKS did not answer. Check the connection and try again.",
+    "maybeStored": "PRKS did not answer. The change may be stored. Check the connection, then reload the page.",
     "locked": "This PDF needs a password",
     "lockedHint": "The password is used only to show the file in this tab. Search and thumbnails do not work for this file.",
     "password": "PDF password",

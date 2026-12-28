@@ -111,6 +111,44 @@ describe('a Work without a file', () => {
     expect(navigate).toHaveBeenCalled()
   })
 
+  describe('without an answer to the change', () => {
+    const marked = vi.fn()
+    beforeEach(() => {
+      marked.mockReset()
+      vi.stubGlobal('prksOfflineMarkEntityChanged', marked)
+      answers['/api/works/W1/pdf?first=true'] = 'lost'
+    })
+
+    it('shows the file that PRKS stored', async () => {
+      answers['/api/works/W1'] = { status: 200, body: { id: 'W1', file_path: '/api/assets/A/content?v=1' } }
+      await empty()
+      await drop(pdf())
+      expect(marked).toHaveBeenCalledWith('work', 'W1', { refill: true })
+      expect(navigate).toHaveBeenCalledWith('#/works/W1', { replace: true, tabId: 'tab-2' })
+      expect(wrapper!.find('[data-prks-pdf-file-error]').exists()).toBe(false)
+    })
+
+    it('says to try again when PRKS stored nothing', async () => {
+      answers['/api/works/W1'] = { status: 200, body: { id: 'W1', file_path: '' } }
+      await empty()
+      await drop(pdf())
+      expect(wrapper!.get('[data-prks-pdf-file-error]').text()).toBe('PRKS did not answer. Check the connection and try again.')
+      expect([marked.mock.calls, navigate.mock.calls]).toEqual([[], []])
+    })
+
+    it('says that the change may be stored when PRKS cannot be read', async () => {
+      answers['/api/works/W1'] = 'lost'
+      await empty()
+      await drop(pdf())
+      expect(wrapper!.get('[data-prks-pdf-file-error]').text())
+        .toBe('PRKS did not answer. The change may be stored. Check the connection, then reload the page.')
+      expect(navigate).not.toHaveBeenCalled()
+      answers['/api/works/W1/pdf?first=true'] = { status: 409, body: { error: 'refused', code: 'WORK_HAS_FILE' } }
+      await drop(pdf())
+      expect(marked).toHaveBeenCalledWith('work', 'W1', { refill: true })
+    })
+  })
+
   it('waits for the write before it', async () => {
     answers['/api/works/W1/pdf?first=true'] = { status: 200, body: { file_path: '/api/assets/A/content' } }
     let finish: ((answer: Response) => void) | undefined
@@ -252,6 +290,15 @@ describe('a PDF that does not show', () => {
     expect(changes().map((request) => request.url)).toEqual([url])
     expect(wrapper!.get('[data-prks-pdf-file-error]').text()).toBe('The file was changed elsewhere. Reload the page to see it.')
     expect(navigate).not.toHaveBeenCalled()
+  })
+
+  it('shows the copy of a repair whose answer was lost', async () => {
+    answers['/api/works/W1/pdf/repair'] = 'lost'
+    answers['/api/works/W1'] = { status: 200, body: { id: 'W1', file_path: '/api/assets/A/content?v=2' } }
+    await problem({ kind: 'damaged', file: '/api/assets/A/content?v=1' })
+    await button('Try to repair it').trigger('click')
+    await flushPromises()
+    expect(navigate).toHaveBeenCalledWith('#/works/W1', { replace: true, tabId: 'tab-2' })
   })
 
   it('keeps the actions when no page can be read', async () => {
