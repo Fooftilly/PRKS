@@ -3359,7 +3359,7 @@
                 if (!note || note.id !== result.note_id) return false;
                 let row = root.prksNoteSummary(note);
                 const detail = await planProjectRecord('note', note.id, op, function (held) {
-                    if (/** @type {PrksRow} */ (held)) row = root.prksNoteSummary(held);
+                    if (held) row = root.prksNoteSummary(/** @type {PrksRow} */ (held));
                     return held || !result.changed ? { action: 'keep', value: null } : { action: 'write', value: note };
                 });
                 if (!detail.ok) return false;
