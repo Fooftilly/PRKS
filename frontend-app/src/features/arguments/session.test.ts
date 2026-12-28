@@ -829,7 +829,7 @@ describe('Arguments route bridge', () => {
     window.prksCommitArgumentEditorDraft = commit
     window.prksTabContextOwnsEntityRoute = () => true
     window.prksOpenPassagePage = vi.fn()
-    const passage = { title: '', quote: 'Why is there experience at all?', asset_id: 'AS-1', asset_state: 'active',
+    const passage = { title: 'Introduction', quote: 'Why is there experience at all?', asset_id: 'AS-1', asset_state: 'active',
       asset_primary: true, source_sha256: 'ab', source_state: 'current', page_index_start: 3, page_index_end: 3,
       page_label_start: 'iv', page_label_end: 'iv' }
     const present = (el: HTMLElement, pane: ReturnType<typeof owner>, generation: number) => presentArgumentDetail({

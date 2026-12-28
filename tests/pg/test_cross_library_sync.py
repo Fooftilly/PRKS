@@ -202,6 +202,21 @@ def _create_argument(w: World) -> Envelope:
     return w.argument_op(sources=[source(w.work())], targets=[position_target(w.position())])
 
 
+def _quoting(w: World) -> list[dict[str, Any]]:
+    work_id, asset_id, document = w.book()
+    passage = w.passage_op(asset_id, document)
+    w.acked(passage)
+    return [{**source(work_id), "passage_id": passage["entity_id"]}]
+
+
+def _create_quoting(w: World) -> Envelope:
+    return w.argument_op(sources=_quoting(w))
+
+
+def _cite_quoting(w: World) -> Envelope:
+    return w.op("SET_ARGUMENT_SOURCES", w.argument(), {"sources": _quoting(w)}, 0)
+
+
 def _rebuttal(argument_id: str) -> dict[str, Any]:
     return {"type": "argument", "id": argument_id, "verdict_id": "opposes"}
 
@@ -264,7 +279,8 @@ BUILDERS: dict[str, tuple[Builder, ...]] = {
     "CREATE_PERSON_GROUP": (_create_child_group,),
     "SET_FOLDER_FIELD": (BY_OPERATION["SET_FOLDER_FIELD"].change, _move_folder),
     "SET_PERSON_GROUP_FIELD": (BY_OPERATION["SET_PERSON_GROUP_FIELD"].change, _move_group),
-    "CREATE_ARGUMENT": (_create_argument, _create_rebuttal),
+    "CREATE_ARGUMENT": (_create_argument, _create_rebuttal, _create_quoting),
+    "SET_ARGUMENT_SOURCES": (BY_OPERATION["SET_ARGUMENT_SOURCES"].change, _cite_quoting),
     "SET_ARGUMENT_TARGETS": (BY_OPERATION["SET_ARGUMENT_TARGETS"].change, _retarget_as_rebuttal),
     "CREATE_PROJECT_QUESTION": (_create_subquestion,),
     "SET_PROJECT_QUESTION_FIELDS": (BY_OPERATION["SET_PROJECT_QUESTION_FIELDS"].change, _reparent_question),
@@ -343,11 +359,13 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "SET_POSITION_FIELD": {"entity_id": (404, "ENTITY_NOT_FOUND")},
     "DELETE_POSITION": {"entity_id": _UNCHANGED},
     "CREATE_ARGUMENT": {"entity_id": FORBIDDEN, "payload.sources[].work_id": (404, "WORK_NOT_FOUND"),
+                        "payload.sources[].passage_id": (404, "ARGUMENT_SOURCE_PASSAGE_NOT_FOUND"),
                         "payload.targets[].id(position)": (404, "POSITION_NOT_FOUND"),
                         "payload.targets[].id(argument)": (404, "TARGET_NOT_FOUND")},
     "SET_ARGUMENT_FIELD": {"entity_id": (404, "ENTITY_NOT_FOUND")},
     "SET_ARGUMENT_SOURCES": {"entity_id": (404, "ENTITY_NOT_FOUND"),
-                             "payload.sources[].work_id": (404, "WORK_NOT_FOUND")},
+                             "payload.sources[].work_id": (404, "WORK_NOT_FOUND"),
+                             "payload.sources[].passage_id": (404, "ARGUMENT_SOURCE_PASSAGE_NOT_FOUND")},
     "SET_ARGUMENT_TARGETS": {"entity_id": (404, "ENTITY_NOT_FOUND"),
                              "payload.targets[].id(position)": (404, "POSITION_NOT_FOUND"),
                              "payload.targets[].id(argument)": (404, "TARGET_NOT_FOUND")},

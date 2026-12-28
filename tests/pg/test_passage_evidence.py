@@ -10,10 +10,11 @@ from __future__ import annotations
 from typing import Any
 
 from backend.domain.annotations import annotation_commands
-from backend.domain.identity.library_scope import library_query
+from backend.domain.identity.authorization import Capability
+from backend.domain.identity.library_scope import library_command, library_query
 from backend.domain.projects import commands as project_commands
 from backend.domain.projects import links
-from backend.domain.research import argument_commands
+from backend.domain.research import argument_commands, arguments
 from backend.domain.research.rules import ResearchError
 from backend.domain.works import work_commands
 from tests import acting_context as facade_context
@@ -274,7 +275,9 @@ class CitedPassageTests(PassageTestCase):
                 self.refused(status, code, "POST", "/api/arguments",
                              {"name": "Claim", "kind": "argument", "sources": sources})
         pinned = self.argument({**quoting, "manifestation_id": self.version(asset_id)})
-        self.assertEqual(self.rows(pinned["id"]), [(work_id, "", self.version(asset_id), passage)])
+        unnamed = self.argument({**quoting, "manifestation_id": None})
+        for made in (pinned, unnamed):
+            self.assertEqual(self.rows(made["id"]), [(work_id, "", self.version(asset_id), passage)])
 
     def test_another_library_cannot_cite_the_passage(self) -> None:
         _work_id, asset_id = self.book()
@@ -286,6 +289,28 @@ class CitedPassageTests(PassageTestCase):
             argument_commands.create(self.db, other, name="Claim", kind="argument",
                                      sources=[{"work_id": theirs, "pages": "", "passage_id": passage}])
         self.assertEqual(caught.exception.code, "argument_source_passage_not_found")
+
+    def test_another_library_neither_reads_nor_changes_the_citation(self) -> None:
+        work_id, asset_id = self.book()
+        passage = self.captured(asset_id)
+        argument = self.argument({"work_id": work_id, "pages": "1", "passage_id": passage},
+                                 {"work_id": work_id, "pages": "1"})["id"]
+        mine, revision = self.ok("GET", f"/api/arguments/{argument}"), self.revision(argument)
+        other = self.other_actor().context
+        self.assertEqual(argument_commands.catalog(self.db, other), [])
+        self.assertIsNone(argument_commands.detail(self.db, other, argument))
+
+        library_command(self.db, other, Capability.EDIT_LIBRARY, lambda scope: arguments.release_passage(scope, passage))
+        with facade_context.acting_as(other):
+            source, target = (works_fixtures.add_work(self.db, other, self.storage, title) for title in ("A", "B"))
+            theirs = argument_commands.create(self.db, other, name="Theirs", kind="argument",
+                                              sources=[{"work_id": source, "pages": ""}])["id"]
+        preview = work_commands.merge_preview(self.db, other, source, target)
+        work_commands.merge_works(self.db, other, source, target, preview["plan_token"],
+                                  {name: "target" for name in preview["choices"]},
+                                  request_key("POST /api/works/{work_id}/merge"))
+        self.assertEqual(self.rows(theirs), [(target, "", None, None)])
+        self.assertEqual((self.ok("GET", f"/api/arguments/{argument}"), self.revision(argument)), (mine, revision))
 
     def test_the_citation_stays_when_its_passage_goes(self) -> None:
         work_id, asset_id = self.book()

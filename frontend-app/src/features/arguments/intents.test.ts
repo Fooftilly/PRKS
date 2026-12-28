@@ -380,7 +380,7 @@ describe('Argument intents', () => {
     window.fetchWorks = async () => [{ id: 'W1', title: 'Work' }]
     window.prksReadWorkPassages = async () => ({ value: [{
       id: 'PS-1', work_id: 'W1', asset_id: 'AS-1', source_state: 'current', page_index_start: 3, page_index_end: 4,
-      page_label_start: 'iv', page_label_end: 'v', quote: 'The hard problem', capture_method: 'text', title: '', revision: 0,
+      page_label_start: 'iv', page_label_end: 'v', quote: 'The hard problem', capture_method: 'text', title: 'Introduction', revision: 0,
     }] })
     window.prksEffectiveWorkPassages = (rows: unknown) => rows as never
     const onSource = vi.fn()

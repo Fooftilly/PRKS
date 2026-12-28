@@ -294,7 +294,7 @@ export function draftFromArgument(
       work_title: source.work_title,
       pages: source.pages,
       passage_id: source.passage_id,
-      quote: source.passage ? source.passage.title || source.passage.quote : '',
+      quote: source.passage ? source.passage.quote || source.passage.title : '',
     })),
   }
 }
