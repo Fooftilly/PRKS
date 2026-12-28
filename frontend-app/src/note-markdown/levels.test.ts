@@ -109,4 +109,18 @@ describe('the level of a list item or a quote', () => {
     expect(moved('# Heading', 1, 0)).toBeNull()
     expect(moved('    code', -1, 0)).toBeNull()
   })
+
+  it('closes a code sample only at a line that has nothing after the fence', () => {
+    expect(moved('- a\n- b\n  ~~~\n  ~~~not-a-close\n  -\tcode\n  ~~~', 1, 1))
+      .toBe('- a\n  - b\n    ~~~\n    ~~~not-a-close\n    -\tcode\n    ~~~')
+  })
+
+  it('reads each line a few times only, however many items are selected', () => {
+    const items = 2_000
+    const note = noteText(Array(items).fill('- a').join('\n'), 0, items - 1)
+    let reads = 0
+    const counted = { ...note, getLine: (at: number) => { reads += 1; return note.getLine(at) } }
+    expect(canMoveNoteLevel(counted, -1)).toBe(false)
+    expect(reads).toBeLessThan(items * 10)
+  })
 })

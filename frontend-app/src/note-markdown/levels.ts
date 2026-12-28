@@ -1,10 +1,9 @@
-import { columns, inCodeBlock } from './code-blocks'
+import { codeLines, columns } from './code-blocks'
 import { selectedLines, type NoteSelection } from './tasks'
 
 const QUOTE = /^ {0,3}>[ \t]?/
 /** A line that starts a block of its own, and so cannot go on with the paragraph above it. */
 const STARTS_BLOCK = /^(?:#{1,6}(?:[ \t]|$)|>|`{3}|~{3}|[-*_](?:[ \t]*[-*_]){2,}[ \t]*$|<[a-z!/?])/i
-const FENCE = /^(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*(`{3,}|~{3,})/
 const ITEM = /^([ \t]*)((?:[-*+]|\d{1,9}[.)])[ \t]+)/
 
 interface Line {
@@ -62,8 +61,6 @@ function read(editor: NoteSelection, at: number, within = Infinity): Line {
   }
 }
 
-const isCode = (editor: NoteSelection, at: number) => inCodeBlock((line) => editor.getLine(line), at)
-
 const depth = (quote: string) => quote.replace(/[^>]/g, '').length
 
 /** Whether the line only goes on with the paragraph of the line above it. */
@@ -74,7 +71,7 @@ function isContinued(editor: NoteSelection, at: number, within: number): boolean
 }
 
 /** The nearest item above that can hold (`deeper`) or holds the item at `from`. */
-function itemAbove(editor: NoteSelection, from: number, line: Line, deeper: boolean): Line | null {
+function itemAbove(editor: NoteSelection, from: number, line: Line, deeper: boolean, code: boolean[]): Line | null {
   for (let at = from - 1; at >= 0; at -= 1) {
     const above = read(editor, at, depth(line.quote))
     if (depth(above.quote) !== depth(line.quote)) return null
@@ -84,7 +81,7 @@ function itemAbove(editor: NoteSelection, from: number, line: Line, deeper: bool
       continue
     }
     if (deeper ? above.indent <= line.indent : above.indent < line.indent) {
-      if (!isCode(editor, at)) return above
+      if (!code[at]) return above
     }
   }
   return null
@@ -121,30 +118,22 @@ function itemEnd(editor: NoteSelection, from: number, line: Line): number {
   return last
 }
 
-function itemMove(editor: NoteSelection, from: number, line: Line, step: 1 | -1): number {
-  const above = itemAbove(editor, from, line, step > 0)
+function itemMove(editor: NoteSelection, from: number, line: Line, step: 1 | -1, code: boolean[]): number {
+  if (step < 0 && line.indent === 0) return 0
+  const above = itemAbove(editor, from, line, step > 0, code)
   const by = (step > 0 ? above?.inner ?? line.indent : above?.indent ?? 0) - line.indent
   return by * step > 0 ? by : 0
 }
 
-function moveItem(editor: NoteSelection, from: number, last: number, line: Line, by: number): void {
+function moveItem(editor: NoteSelection, from: number, last: number, line: Line, by: number, code: boolean[]): void {
   const within = depth(line.quote)
   let move = by
-  let fence = ''
-  /** Where the text of each open item starts, the innermost last. */
-  const open = [line.inner!]
   for (let at = from; at <= last; at += 1) {
-    const { quote, indent, lead, inner, empty, mark, marked } = read(editor, at, within)
+    const { quote, indent, lead, empty, mark, marked } = read(editor, at, within)
     if (empty) continue
     const start = { line: at, ch: quote.length }
-    const fenceMark = FENCE.exec(editor.getLine(at)!.slice(quote.length + lead))?.[1]
-    while (open.length > 1 && indent < open.at(-1)!) open.pop()
-    // In a code sample, fenced or four columns in, what looks like the mark of an item is text.
-    const code = fence !== '' || indent >= open.at(-1)! + 4
-    if (!code && at > from && inner != null) open.push(inner)
-    const own = code ? { mark: '', marked: 0 } : { mark, marked }
-    if (!fence) fence = fenceMark ?? ''
-    else if (fenceMark?.startsWith(fence)) fence = ''
+    // In a code sample, what looks like the mark of an item is text.
+    const own = code[at] ? { mark: '', marked: 0 } : { mark, marked }
     editor.replaceRange(' '.repeat(Math.max(0, indent + move)) + own.mark, start, { line: at, ch: quote.length + lead + own.marked })
     if (at === from) {
       number(editor, at, within)
@@ -156,15 +145,17 @@ function moveItem(editor: NoteSelection, from: number, last: number, line: Line,
 
 /** Every selected item goes its own way with what stands under it, so no item loses its children. */
 function moveItems(editor: NoteSelection, from: number, to: number, step: 1 | -1, dry: boolean): boolean {
+  const code = codeLines((at) => editor.getLine(at), dry ? to : editor.lineCount() - 1)
+  if (code[from]) return false
   let moved = false
   for (let at = from; at <= to; at += 1) {
     const line = read(editor, at)
-    if (line.inner == null || isCode(editor, at)) continue
+    if (line.inner == null || code[at]) continue
     const last = itemEnd(editor, at, line)
-    const by = itemMove(editor, at, line, step)
+    const by = itemMove(editor, at, line, step, code)
     if (by) {
       if (dry) return true
-      moveItem(editor, at, last, line, by)
+      moveItem(editor, at, last, line, by, code)
       moved = true
     }
     at = last
@@ -174,12 +165,11 @@ function moveItems(editor: NoteSelection, from: number, to: number, step: 1 | -1
 
 function change(editor: NoteSelection, step: 1 | -1): (() => void) | null {
   const { from, to } = selectedLines(editor)
-  if (isCode(editor, from)) return null
   const line = read(editor, from)
   if (line.inner != null) {
     return moveItems(editor, from, to, step, true) ? () => { moveItems(editor, from, to, step, false) } : null
   }
-  if (!line.quote) return null
+  if (!line.quote || codeLines((at) => editor.getLine(at), from)[from]) return null
   return () => {
     for (let at = from; at <= to; at += 1) {
       const text = editor.getLine(at) ?? ''
