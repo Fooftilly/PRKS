@@ -511,6 +511,30 @@ class LifecycleTests(RemoteImageTestCase):
                 save()
                 self.assertIsNone(self.sql("SELECT unnamed_since FROM prks.remote_images")[0]["unnamed_since"])
 
+    def test_a_pasted_picture_of_another_library_with_the_same_id_stays_as_it_is(self) -> None:
+        url = self.paste()
+        other = self.other_actor()
+        with facade_context.acting_as(other.context):
+            remote_images.save_pasted(self.db, other.context, self.objects, "0" * 32, image((1, 2, 3)))
+        theirs = self.saved(url, other.context)
+        self.assertNotEqual(self.saved(url), theirs)
+
+        def since() -> dict[str, Any]:
+            return {str(row["library_id"]): row["unnamed_since"] for row in self.sql(
+                "SELECT library_id, unnamed_since FROM prks.remote_images")}
+
+        self.sql("UPDATE prks.remote_images SET unnamed_since = now() - interval '31 days'")
+        before = since()[str(other.library_id)]
+        concept_commands.create(self.db, self.actor.context, "Kept", f"![]({url})")
+        self.assertEqual(since(), {str(self.actor.library_id): None, str(other.library_id): before})
+        self.sql("UPDATE prks.concepts SET description = ''")
+        self.sql("UPDATE prks.remote_images SET unnamed_since = now() - interval '31 days'")
+        before = since()[str(other.library_id)]
+        self.sql("DELETE FROM prks.jobs WHERE library_id = %s", (other.library_id,))
+        self.assertEqual(self.run_prune(), Outcome.SUCCEEDED)
+        self.assertEqual(since(), {str(other.library_id): before})
+        self.assertEqual(self.saved(url, other.context), theirs)
+
     def test_a_backup_carries_the_saved_copy(self) -> None:
         self.video()
         self.save(THUMB)

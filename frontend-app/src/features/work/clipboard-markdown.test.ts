@@ -52,6 +52,10 @@ describe('Markdown of a clipboard', () => {
   it('takes nothing that a page could use against the reader', () => {
     expect(clipboardMarkdown('<p><a href="javascript:alert(1)">x</a> <a href="#n">[1]</a> <a href="data:text/html,1">y</a> <b>z</b><script>s()</script><img src="https://example.org/p.png" onerror="e()"><svg><a href="https://e.org">v</a></svg></p>'))
       .toBe('x [1] y **z**')
+    for (const text of ['<span>[</span><span>[concept:Tides]]</span>', '[<!-- -->[concept:Tides]]', '[<u></u>[concept:Tides]]', '[<wbr>[concept:Tides]]', '[<b></b>[concept:Tides]]']) {
+      expect(clipboardMarkdown(`<p>${text} <b>example</b></p>`)).toBe('\\[[concept:Tides]] **example**')
+    }
+    expect(clipboardMarkdown('<p>[<a href="https://a.example/">1</a>]</p>')).toBe('\\[[1](https://a.example/)]')
     expect(clipboardMarkdown('<p><b>&lt;img src=x onerror=y&gt; &amp;lt; [a](javascript:b) [[concept:C]]</b></p>'))
       .toBe('**\\<img src=x onerror=y> \\&lt; [a\\](javascript:b) \\[[concept:C]]**')
   })

@@ -6,10 +6,13 @@ vi.mock('./pasted-picture', async (load) => ({ ...await load<typeof import('./pa
 
 const at = { line: 1, ch: 0 }
 
-function editor(place: () => typeof at | undefined) {
+const selection = { from: { line: 1, ch: 2 }, to: { line: 1, ch: 6 } }
+
+function editor(place: () => typeof at | undefined, selected = '', now = selected) {
   const replaceRange = vi.fn()
   const cm = {
-    getCursor: () => ({ line: 9, ch: 9 }), getSelection: () => '', getLine: () => '', getTokenAt: () => ({ type: null }), isReadOnly: () => false,
+    getCursor: () => ({ line: 9, ch: 9 }), getSelection: () => selected, getRange: () => now, getLine: () => '', getTokenAt: () => ({ type: null }), isReadOnly: () => false,
+    markText: () => ({ find: () => selection, clear: () => undefined }),
     setBookmark: () => ({ find: place, clear: () => undefined }), replaceRange,
   } as unknown as PictureEditor
   return { cm, replaceRange }
@@ -26,5 +29,21 @@ it('puts the picture where it was pasted, not at the cursor', async () => {
 it('writes nothing when other text took the place of the note while the picture was saved', async () => {
   const { cm, replaceRange } = editor(() => undefined)
   expect(await pastePictures(cm, [file], () => true)).toMatchObject({ tone: 'error' })
+  expect(replaceRange).not.toHaveBeenCalled()
+})
+
+it('takes the place of the selected text, but keeps text that was changed while the picture was saved', async () => {
+  const same = editor(() => at, 'word')
+  await pastePictures(same.cm, [file], () => true)
+  expect(same.replaceRange).toHaveBeenCalledExactlyOnceWith(expect.any(String), selection.from, selection.to, 'paste')
+  const changed = editor(() => at, 'word', 'words')
+  await pastePictures(changed.cm, [file], () => true)
+  expect(changed.replaceRange).toHaveBeenCalledExactlyOnceWith(expect.any(String), at, at, 'paste')
+})
+
+it('writes no picture when one of them cannot be saved', async () => {
+  picture.save.mockResolvedValueOnce({ url: 'https://pasted.prks.invalid/a', smaller: null }).mockRejectedValueOnce(new TypeError('offline'))
+  const { cm, replaceRange } = editor(() => at)
+  expect(await pastePictures(cm, [file, file], () => true)).toMatchObject({ tone: 'error' })
   expect(replaceRange).not.toHaveBeenCalled()
 })

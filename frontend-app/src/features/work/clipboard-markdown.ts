@@ -144,13 +144,24 @@ function tables(root: Element): void {
   }
 }
 
+/** Text that stands together becomes one node, so signs that belong together, such as `[[`, are seen together. */
+function joinText(root: Element): void {
+  const kept = `${BLOCK},strong,em,a,code,del,s,strike,br,caption,colgroup,col,thead,tbody,tfoot,tr,th,td`
+  for (const el of root.querySelectorAll(`:not(${kept})`)) unwrap(el)
+  const comments = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_COMMENT)
+  const found: Node[] = []
+  while (comments.nextNode()) found.push(comments.currentNode)
+  for (const comment of found) comment.parentNode!.removeChild(comment)
+  root.normalize()
+}
+
 function inline(node: Node): string {
   if (node.nodeType === Node.TEXT_NODE) return escapeNoteText((node.nodeValue ?? '').replace(/\s+/g, ' '))
   if (node.nodeType !== Node.ELEMENT_NODE) return ''
   const el = node as Element
   if (el.matches('br')) return '\n'
   if (el.matches('code')) return codeSpan(el)
-  let text = [...el.childNodes].map(inline).join('')
+  let text = [...el.childNodes].map(inline).reduce(join, '')
   // Markdown allows no space inside the signs.
   const around = (before: string, after: string) => {
     const inner = text.trim()
@@ -166,6 +177,11 @@ function inline(node: Node): string {
     return around('[', `](${el.getAttribute('href')})`)
   }
   return text
+}
+
+/** A `[` before a link would make a link of PRKS with the `[` of the link. */
+function join(before: string, after: string): string {
+  return after.startsWith('[') && /(?<!\\)(?:\\\\)*\[$/.test(before) ? `${before.slice(0, -1)}\\[${after}` : before + after
 }
 
 function fence(text: string, least: number): string {
@@ -283,7 +299,7 @@ function blocks(root: Element): string[] {
     if (el && (el.matches(BLOCK) || el.querySelector(BLOCK))) {
       close()
       found.push(...block(el))
-    } else text += inline(node)
+    } else text = join(text, inline(node))
   }
   close()
   return found
@@ -321,6 +337,7 @@ export function clipboardMarkdown(html: string): string | null {
   links(body)
   lists(body)
   tables(body)
+  joinText(body)
   if ([...body.querySelectorAll('table')].some((table) => !fits(table))) return null
   if (!body.querySelector(MEANING)) return null
   return blocks(body).join('\n\n').replaceAll(KEPT, ' ') || null

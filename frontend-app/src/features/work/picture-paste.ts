@@ -8,6 +8,7 @@ interface Mark<Place> { find(): Place | undefined; clear(): void }
 export interface PictureEditor extends PasteEditor {
   markText(from: Position, to: Position, options: object): Mark<{ from: Position; to: Position }>
   setBookmark(at: Position, options: { widget: HTMLElement }): Mark<Position>
+  getRange(from: Position, to: Position): string
   replaceRange(text: string, from: Position, to: Position, origin: string): void
 }
 
@@ -41,7 +42,8 @@ const pixels = ({ width, height }: { width: number; height: number }) => `${widt
  */
 export async function pastePictures(cm: PictureEditor, files: File[], live: () => boolean): Promise<PictureMessage | null> {
   if (inNoteCode(cm, cm.getCursor('from'))) return { tone: 'error', text: t('work.notes.picture.code') }
-  const replaced = cm.getSelection() ? cm.markText(cm.getCursor('from'), cm.getCursor('to'), {}) : null
+  const selected = cm.getSelection()
+  const replaced = selected ? cm.markText(cm.getCursor('from'), cm.getCursor('to'), {}) : null
   const widget = document.createElement('span')
   widget.className = 'notes-picture-wait'
   widget.setAttribute('role', 'status')
@@ -59,11 +61,15 @@ export async function pastePictures(cm: PictureEditor, files: File[], live: () =
       }
     }
   } catch (error) {
+    // All or nothing: after a new paste of the same pictures none stands there twice.
     failed = true
-    messages.push(failure(error))
+    written.length = 0
+    messages.splice(0, Infinity, failure(error))
   }
   const at = wait.find()
-  const place = replaced?.find()
+  let place = replaced?.find()
+  // Text that was changed in the meantime stays.
+  if (place && cm.getRange(place.from, place.to) !== selected) place = undefined
   replaced?.clear()
   wait.clear()
   // The mark is gone when other text took the place of the note, such as a recovered draft.
