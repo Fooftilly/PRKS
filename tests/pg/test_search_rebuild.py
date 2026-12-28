@@ -128,7 +128,7 @@ class RebuildTests(RebuildTestCase):
         self.assertEqual(self.extracted, [])  # the stored text was kept
         current = self.scalar("SELECT prks.search_folding()")
         self.assertEqual(self.rebuild_job()["payload"],
-                         {"scopes": ["research", "search", "text"], "done": ["search", "text", "research"],
+                         {"scopes": ["notes", "research", "search", "text"], "done": ["search", "text", "research", "notes"],
                           "cursor": None, "folding": current})
         self.sql("DELETE FROM prks.jobs")
         self.assertEqual(self.rebuild(), [Outcome.SUCCEEDED])
@@ -226,13 +226,13 @@ class RebuildTests(RebuildTestCase):
     def test_a_queued_rebuild_coalesces_and_another_scope_is_its_own_job(self) -> None:
         first = self.enqueue()
         self.assertIsNotNone(first)
-        self.assertIsNone(self.enqueue("text", "search", "research"))
+        self.assertIsNone(self.enqueue("text", "search", "notes", "research"))
         self.assertIsNotNone(self.enqueue("search"))
         rows = self.sql("SELECT dedupe_key, singleton_key FROM prks.jobs WHERE kind = %s ORDER BY created_at",
                         (rebuild.KIND,))
         library = self.actor.context.library_id
         self.assertEqual([row["dedupe_key"] for row in rows],
-                         [f"{library}:research,search,text", f"{library}:search"])
+                         [f"{library}:notes,research,search,text", f"{library}:search"])
         self.assertEqual({row["singleton_key"] for row in rows}, {f"derived:{library}"})
         with self.assertRaises(ValueError):
             rebuild.scope_key(["search", "everything"])
@@ -400,7 +400,7 @@ class FoldingTests(RebuildTestCase):
         library = self.actor.context.library_id
         self.assertEqual(self.check(), [library])
         self.assertEqual(self.check(), [])  # the queued rebuild will store the current folding
-        self.assertEqual(self.rebuilds(), [(["search", "text"], "queued")])
+        self.assertEqual(self.rebuilds(), [(["notes", "search", "text"], "queued")])
         self.assertEqual(self.run_jobs(), [Outcome.SUCCEEDED])
         self.assertEqual(self.stored(), self.current())
         self.assertEqual(self.sql("SELECT payload->>'folding' AS f FROM prks.jobs WHERE kind = %s",
@@ -422,13 +422,13 @@ class FoldingTests(RebuildTestCase):
         for thread in threads:
             thread.join(10)
         self.assertEqual(sorted(len(found) for found in results), [0, 1])
-        self.assertEqual(self.rebuilds(), [(["search", "text"], "queued")])
+        self.assertEqual(self.rebuilds(), [(["notes", "search", "text"], "queued")])
 
     def test_a_queued_search_only_rebuild_does_not_suppress_it(self) -> None:
         self.enqueue("search")
         self.set_stored("rules=old;server=1")
         self.assertEqual(len(self.check()), 1)
-        self.assertEqual(self.rebuilds(), [(["search"], "queued"), (["search", "text"], "queued")])
+        self.assertEqual(self.rebuilds(), [(["search"], "queued"), (["notes", "search", "text"], "queued")])
 
     def test_a_queued_full_rebuild_suppresses_it(self) -> None:
         self.enqueue()
@@ -437,11 +437,11 @@ class FoldingTests(RebuildTestCase):
 
     def test_a_running_rebuild_suppresses_it_only_with_the_current_folding(self) -> None:
         self.set_stored("rules=old;server=1")
-        self.enqueue("search", "text")
+        self.enqueue(*rebuild.FOLDING_SCOPES)
         library = self.actor.context.library_id
         for folding, queued in (("rules=older;server=0", [library]), (self.current(), [])):
             with self.subTest(folding=folding):
-                self.sql("DELETE FROM prks.jobs WHERE payload->'scopes' = '[\"search\", \"text\"]'::jsonb"
+                self.sql("DELETE FROM prks.jobs WHERE payload->'scopes' = '[\"notes\", \"search\", \"text\"]'::jsonb"
                          " AND state = 'queued' AND payload ? 'folding' IS FALSE AND id NOT IN"
                          " (SELECT id FROM prks.jobs WHERE kind = %s ORDER BY created_at LIMIT 1)",
                          (rebuild.KIND,))
@@ -453,7 +453,7 @@ class FoldingTests(RebuildTestCase):
 
     def test_a_running_rebuild_that_has_not_captured_a_folding_yet_suppresses_it(self) -> None:
         self.set_stored("rules=old;server=1")
-        self.enqueue("search", "text")
+        self.enqueue(*rebuild.FOLDING_SCOPES)
         self.sql("UPDATE prks.jobs SET state = 'running', attempts = 1, lease_id = gen_random_uuid(),"
                  " locked_by = 'test', locked_until = now() + interval '1 hour' WHERE kind = %s", (rebuild.KIND,))
         self.assertEqual(self.check(), [])
@@ -510,4 +510,4 @@ class FoldingTests(RebuildTestCase):
         with mock.patch.object(rebuild, "_CURRENT_FOLDING", "SELECT 'rules=new;server=2' AS folding"):
             now[0] = 200.0
             tick(self.db)  # a restart on a new release, seen on a later tick
-        self.assertEqual(self.rebuilds(), [(["search", "text"], "queued")])
+        self.assertEqual(self.rebuilds(), [(["notes", "search", "text"], "queued")])

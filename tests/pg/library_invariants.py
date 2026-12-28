@@ -40,6 +40,7 @@ _DERIVED = {
     "concept_mentions": "work_id, concept_id, start_offset, end_offset",
     "argument_mentions": "work_id, argument_id, start_offset, end_offset",
     "note_links": "work_id, target_kind, target, start_offset, end_offset",
+    "free_notes": "note_id, title_norm, text_norm, links",
 }
 
 

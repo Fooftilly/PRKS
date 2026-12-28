@@ -83,7 +83,7 @@ describe('the place of a link in a note', () => {
     expand.addEventListener('click', clicked)
     const frame = () => new Promise((done) => requestAnimationFrame(done))
 
-    answers({ pending: false, mentions: [note('W-2', occurrence('On [[A]].', '[[A]]'))] })
+    answers({ pending: false, notes: [], mentions: [note('W-2', occurrence('On [[A]].', '[[A]]'))] })
     const mentions = mount(NoteMentionsSection, { props: { type: 'work' as const, id: 'W-1', name: 'A' }, attachTo: document.body })
     await flushPromises()
     window.prksExpectNotePlaceOfLink!(mentions.get('a').element)
@@ -113,7 +113,7 @@ describe('the place of each opened note', () => {
   }
 
   it('is found in the preview of a link that has the id of a merged file', async () => {
-    answers({ pending: false, mentions: [note('W-2', occurrence('[[work:W-1|new]]', '[[work:W-1|new]]'),
+    answers({ pending: false, notes: [], mentions: [note('W-2', occurrence('[[work:W-1|new]]', '[[work:W-1|new]]'),
       occurrence('[[work:W-0|old]]', '[[work:W-0|old]]', 50), occurrence('[[X]]', '[[X]]', 90))] })
     const wrapper = mount(NoteMentionsSection, { props: { type: 'work' as const, id: 'W-1', name: 'X' }, attachTo: document.body })
     await flushPromises()
@@ -127,7 +127,7 @@ describe('the place of each opened note', () => {
   })
 
   it('waits in every tab that was opened in the background', async () => {
-    answers({ pending: false, mentions: [note('W-2', occurrence('[[X]]', '[[X]]'), occurrence('[[X]]', '[[X]]', 50))] })
+    answers({ pending: false, notes: [], mentions: [note('W-2', occurrence('[[X]]', '[[X]]'), occurrence('[[X]]', '[[X]]', 50))] })
     const wrapper = mount(NoteMentionsSection, { props: { type: 'work' as const, id: 'W-1', name: 'X' }, attachTo: document.body })
     await flushPromises()
     wrapper.findAll('a').forEach((link, at) => window.prksExpectNotePlaceOfLink!(link.element, `tab-${at}`))
@@ -150,7 +150,7 @@ describe('Mentioned in notes', () => {
   }
 
   it('lists the notes with the text around each link', async () => {
-    const read = answers({ pending: false, mentions: [note('W-2', occurrence('On [[Das Kapital]] first', '[[Das Kapital]]'),
+    const read = answers({ pending: false, notes: [], mentions: [note('W-2', occurrence('On [[Das Kapital]] first', '[[Das Kapital]]'),
       occurrence('and [[work:W-1|again]]', '[[work:W-1|again]]', 100))] })
     const wrapper = await section()
     expect(read.mock.calls[0]?.slice(0, 3)).toEqual(['note-mentions', 'work:W-1', '/api/works/W-1/note-mentions'])
@@ -161,7 +161,7 @@ describe('Mentioned in notes', () => {
   })
 
   it('shows five notes, then all', async () => {
-    answers({ pending: false, mentions: Array.from({ length: 12 }, (_, at) => note(`W-${at + 2}`, occurrence('[[X]]', '[[X]]'))) })
+    answers({ pending: false, notes: [], mentions: Array.from({ length: 12 }, (_, at) => note(`W-${at + 2}`, occurrence('[[X]]', '[[X]]'))) })
     const wrapper = mount(NoteMentionsSection, { props: { type: 'work' as const, id: 'W-1', name: 'X' }, attachTo: document.body })
     await flushPromises()
     expect(wrapper.findAll('li')).toHaveLength(5)
@@ -173,7 +173,7 @@ describe('Mentioned in notes', () => {
   })
 
   it('is absent when no note links to the record, or when this device has no answer', async () => {
-    answers({ pending: false, mentions: [] })
+    answers({ pending: false, notes: [], mentions: [] })
     expect((await section()).find('section').exists()).toBe(false)
     answers(null, 'unavailable')
     prksQueryClient().clear()
@@ -185,23 +185,23 @@ describe('Mentioned in notes', () => {
     let heard: ((event: unknown) => void) | undefined
     window.prksSync = { subscribe: (listener) => { heard = listener; return () => undefined } }
     registerNoteMentions(window)
-    const read = answers({ pending: true, mentions: [] })
+    const read = answers({ pending: true, notes: [], mentions: [] })
     const wrapper = mount(NoteMentionsSection, { props: { type: 'work' as const, id: 'W-1', name: 'X' } })
     await vi.advanceTimersByTimeAsync(1_000)
     expect(read).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(1_000)
     expect(read).toHaveBeenCalledTimes(2)
-    answers({ pending: false, mentions: [note('W-2', occurrence('[[X]]', '[[X]]'))] })
+    answers({ pending: false, notes: [], mentions: [note('W-2', occurrence('[[X]]', '[[X]]'))] })
     await vi.advanceTimersByTimeAsync(2_000)
     expect(wrapper.findAll('li')).toHaveLength(1)
-    const later = answers({ pending: false, mentions: [] })
+    const later = answers({ pending: false, notes: [], mentions: [] })
     heard?.({ relayed: { acknowledged: {}, operation: 'SET_WORK_TAG' } })
     await vi.advanceTimersByTimeAsync(5_000)
     expect(later).not.toHaveBeenCalled()
     heard?.({ relayed: { acknowledged: {}, operation: 'DELETE_WORK' } })
     await vi.advanceTimersByTimeAsync(1)
     expect(wrapper.findAll('li')).toHaveLength(0)
-    answers({ pending: false, mentions: [note('W-2', occurrence('[[X]]', '[[X]]'))] })
+    answers({ pending: false, notes: [], mentions: [note('W-2', occurrence('[[X]]', '[[X]]'))] })
     window.prksNoteMentionsChanged!()
     await vi.advanceTimersByTimeAsync(1)
     expect(wrapper.findAll('li')).toHaveLength(1)
@@ -209,7 +209,7 @@ describe('Mentioned in notes', () => {
   })
 
   it('shows no answer from before a change when this device can read no new one', async () => {
-    answers({ pending: false, mentions: [note('W-2', occurrence('[[X]]', '[[X]]'))] })
+    answers({ pending: false, notes: [], mentions: [note('W-2', occurrence('[[X]]', '[[X]]'))] })
     const wrapper = await section()
     expect(wrapper.findAll('li')).toHaveLength(1)
     answers(null, 'unavailable')
@@ -217,7 +217,7 @@ describe('Mentioned in notes', () => {
     await flushPromises()
     expect(wrapper.findAll('li')).toHaveLength(0)
 
-    answers({ pending: false, mentions: [note('W-2', occurrence('[[X]]', '[[X]]'))] })
+    answers({ pending: false, notes: [], mentions: [note('W-2', occurrence('[[X]]', '[[X]]'))] })
     noteMentionsChanged()
     await flushPromises()
     wrapper.unmount()
@@ -227,19 +227,19 @@ describe('Mentioned in notes', () => {
   })
 
   it('counts the notes for the question before deleting', async () => {
-    answers({ pending: false, mentions: [note('W-2', occurrence('[[X]]', '[[X]]'))] })
+    answers({ pending: false, notes: [], mentions: [note('W-2', occurrence('[[X]]', '[[X]]'))] })
     expect(await countNoteMentions('person', 'P-1')).toBe(1)
     answers(null, 'unavailable')
     expect(await countNoteMentions('person', 'P-1')).toBeNull()
 
     vi.useFakeTimers()
-    answers({ pending: true, mentions: [] })
+    answers({ pending: true, notes: [], mentions: [] })
     const settled = countNoteMentions('person', 'P-1')
     await vi.advanceTimersByTimeAsync(600)
-    answers({ pending: false, mentions: [note('W-2', occurrence('[[X]]', '[[X]]'))] })
+    answers({ pending: false, notes: [], mentions: [note('W-2', occurrence('[[X]]', '[[X]]'))] })
     await vi.advanceTimersByTimeAsync(600)
     expect(await settled).toBe(1)
-    answers({ pending: true, mentions: [note('W-2', occurrence('[[X]]', '[[X]]'))] })
+    answers({ pending: true, notes: [], mentions: [note('W-2', occurrence('[[X]]', '[[X]]'))] })
     const unknown = countNoteMentions('person', 'P-1')
     await vi.advanceTimersByTimeAsync(5_000)
     expect(await unknown).toBeNull()

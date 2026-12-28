@@ -105,6 +105,8 @@ BACKUP_CONTENT_TABLES: tuple[str, ...] = (
     "prks.research_questions",
     # Passages (190_passages.sql).
     "prks.passages",
+    # Notes (210_notes.sql).
+    "prks.notes",
     "prks.research_project_links",
     # Processing queue (160_processing.sql, §11.5): ordinary content rows.
     "prks.processing_items",
@@ -139,6 +141,7 @@ BACKUP_DERIVED_TABLES: frozenset[str] = frozenset({
     "derived.note_links",
     "derived.work_search",
     "derived.asset_text",
+    "derived.free_notes",
 })
 
 # Identity parents a content row may refer to. Users and devices travel as

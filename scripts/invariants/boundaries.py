@@ -450,6 +450,12 @@ OWNED_SQL_WRITES = (
         frozenset({"backend/domain/research/positions.py"}),
         "Positions change through backend.domain.research.positions",
     ),
+    (
+        "prks.notes",
+        None,
+        frozenset({"backend/domain/notes/notes.py"}),
+        "Notes change through backend.domain.notes.notes",
+    ),
     *(
         (table, None, frozenset({"backend/domain/research/arguments.py"}),
          "Arguments and their sources and targets change through backend.domain.research.arguments")

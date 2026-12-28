@@ -11,7 +11,8 @@ with the Library by id. Each selectable entry gets a state:
   that has to be unique; that entry stands for it.
 
 An entry *needs* the entries it names: a file its people, tags, folder and
-playlist, and the concepts and arguments its Research Note links to; a folder its parent and tags; a concept its parents; an argument its
+playlist, and the concepts and arguments its Research Note links to; a note those its text
+links to; a folder its parent and tags; a concept its parents; an argument its
 targets and sources; a project what it links to. :func:`plan` closes a choice
 over the needs that are missing. A need that is merged or whose name is taken
 is replaced by the entry that stands for it.
@@ -25,6 +26,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
+from itertools import chain
 from typing import Any, LiteralString, Optional
 
 from backend.domain.identity.library_scope import LibraryScope
@@ -33,9 +35,10 @@ from backend.domain.maintenance.format import IO_CHUNK_SIZE
 from backend.domain.research.research_markup import parse_research_markup
 
 WORK, FOLDER, PLAYLIST, PERSON, GROUP = "work", "folder", "playlist", "person", "person_group"
-CONCEPT, POSITION, ARGUMENT, PROJECT, TAG = "concept", "position", "argument", "project", "tag"
+CONCEPT, POSITION, ARGUMENT, PROJECT, NOTE, TAG = "concept", "position", "argument", "project", "note", "tag"
 # A tag only comes back with what it is on.
-KINDS: tuple[str, ...] = (WORK, FOLDER, PLAYLIST, PERSON, GROUP, CONCEPT, POSITION, ARGUMENT, PROJECT)
+KINDS: tuple[str, ...] = (WORK, FOLDER, PLAYLIST, PERSON, GROUP, CONCEPT, POSITION, ARGUMENT, PROJECT,
+                          NOTE)
 
 MISSING, SAME, OLDER, NEWER, MERGED, NAME_TAKEN = "missing", "same", "older", "newer", "merged", "name_taken"
 
@@ -65,7 +68,7 @@ class Contents:
 
     entries: dict[Key, Entry] = field(default_factory=dict)
     needs: dict[Key, list[Key]] = field(default_factory=lambda: defaultdict(list))
-    # The concept names in a file's Research Note, and the concept that holds each key in the backup.
+    # The concept names in a file's Research Note or a note, and the concept that holds each key in the backup.
     note_concepts: dict[Key, frozenset[str]] = field(default_factory=dict)
     concept_keys: dict[str, str] = field(default_factory=dict)
 
@@ -128,6 +131,7 @@ _ENTRIES: tuple[tuple[str, str, tuple[str, ...], str, Optional[str]], ...] = (
     (POSITION, "prks.positions", ("name",), "updated_at", None),
     (ARGUMENT, "prks.arguments", ("name",), "updated_at", None),
     (PROJECT, "prks.research_projects", ("title",), "updated_at", None),
+    (NOTE, "prks.notes", ("title",), "updated_at", None),
     (TAG, "prks.tags", ("name",), "created_at", None),
 )
 # table, (kind, column) that needs, (kind, column) that is needed
@@ -143,7 +147,7 @@ _NEEDS: tuple[tuple[str, tuple[str, str], tuple[tuple[str, str], ...]], ...] = (
     ("prks.argument_sources", (ARGUMENT, "argument_id"), ((WORK, "work_id"),)),
     ("prks.research_project_links", (PROJECT, "project_id"), (
         (WORK, "work_id"), (PERSON, "person_id"), (CONCEPT, "concept_id"), (POSITION, "position_id"),
-        (ARGUMENT, "argument_id"))),
+        (ARGUMENT, "argument_id"), (NOTE, "note_id"))),
 )
 
 
@@ -170,13 +174,14 @@ def read_contents(archive: Archive) -> Contents:
             found.needs[(PROJECT, project_id)].append((WORK, passage_works[passage_id]))
         if question_id in question_projects:
             found.needs[(PROJECT, project_id)].append((PROJECT, question_projects[question_id]))
-    for work_id, kind, body in rows(archive, "prks.work_notes", ("work_id", "kind", "body")):
-        if kind != "research":
-            continue
+    for key, body in chain(
+            (((WORK, work_id), body) for work_id, kind, body in rows(archive, "prks.work_notes", ("work_id", "kind", "body"))
+             if kind == "research"),
+            (((NOTE, note_id), body) for note_id, body in rows(archive, "prks.notes", ("id", "body")))):
         markup = parse_research_markup(body)
-        found.needs[(WORK, work_id)] += [(ARGUMENT, ref.argument_id) for ref in markup.argument_refs]
+        found.needs[key] += [(ARGUMENT, ref.argument_id) for ref in markup.argument_refs]
         if markup.concept_refs:
-            found.note_concepts[(WORK, work_id)] = frozenset(ref.name for ref in markup.concept_refs)
+            found.note_concepts[key] = frozenset(ref.name for ref in markup.concept_refs)
     for key_text, concept_id in rows(archive, "prks.concept_keys", ("key", "concept_id")):
         found.concept_keys[key_text] = concept_id
     return found
@@ -192,6 +197,7 @@ UNION ALL SELECT 'concept', id, updated_at FROM prks.concepts WHERE library_id =
 UNION ALL SELECT 'position', id, updated_at FROM prks.positions WHERE library_id = %(library_id)s
 UNION ALL SELECT 'argument', id, updated_at FROM prks.arguments WHERE library_id = %(library_id)s
 UNION ALL SELECT 'project', id, updated_at FROM prks.research_projects WHERE library_id = %(library_id)s
+UNION ALL SELECT 'note', id, updated_at FROM prks.notes WHERE library_id = %(library_id)s
 UNION ALL SELECT 'tag', id, created_at FROM prks.tags WHERE library_id = %(library_id)s
 """
 _MERGED: LiteralString = """
