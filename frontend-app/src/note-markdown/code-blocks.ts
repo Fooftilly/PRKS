@@ -30,7 +30,7 @@ export function inCodeBlock(lineAt: (line: number) => string | undefined, line: 
       if (depth === fence.quotes && (!text || indent >= fence.indent)) {
         if (at === line) return true
         const end = text.trimEnd()
-        if (end.startsWith(fence.mark) && !end.replaceAll(fence.mark[0]!, '') && indent < fence.indent + 4) fence = null
+        if (end.startsWith(fence.mark) && !end.replaceAll(fence.mark[0]!, '') && indent < Math.max(fence.indent, column) + 4) fence = null
         continue
       }
       fence = null

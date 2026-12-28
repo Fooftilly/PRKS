@@ -13,6 +13,7 @@ it('finds the lines of a fenced sample, with the line that ends it', () => {
   expect(code('- a', '  ~~~', '  - b', '  ~~~', '- c')).toEqual([2, 3])
   expect(code('1. ```', '   a', '   ```', '2. b')).toEqual([1, 2])
   expect(code('> ```', '> > a', '> ```', '> b')).toEqual([1, 2])
+  expect(code('> > ```', '> > a', '>>b', '> > ```', '> > c')).toEqual([1, 2, 3])
 })
 
 it('ends an open sample with the quote or the list item around it', () => {
