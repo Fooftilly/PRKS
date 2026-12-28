@@ -109,7 +109,6 @@ function ApiBinder({
     controller,
     ids,
     meanings,
-    author,
     mode,
     initialPage,
     initialZoom,
@@ -124,7 +123,6 @@ function ApiBinder({
     controller: ViewerController;
     ids: AnnotationIds;
     meanings: HighlightMeanings;
-    author: string | null;
     mode: ViewerMode;
     initialPage?: number;
     initialZoom: ReaderZoom;
@@ -776,7 +774,6 @@ function Reader({
                 controller={controller}
                 ids={ids}
                 meanings={meanings}
-                author={options.annotationAuthor || null}
                 mode={mode}
                 initialPage={options.initialPage}
                 initialZoom={options.initialZoom || 'auto'}
