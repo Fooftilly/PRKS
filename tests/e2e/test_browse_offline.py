@@ -729,7 +729,7 @@ class BrowseOfflineTests(unittest.TestCase):
         description = prefix + value
         from playwright.sync_api import expect
         expect(card).to_have_accessible_name(card.locator('.card-title').inner_text())
-        facts = [card.locator(part).inner_text() for part in ('.work-card__meta', '.status-badge', '.doc-type-badge')]
+        facts = [card.locator(part).inner_text() for part in ('.work-card__meta', '.status-badge', '.prks-doc-type')]
         expect(card).to_have_accessible_description(' '.join([*facts, description]))
         self.assertEqual(stamp.get_attribute('title'), description)
         self.assertTrue(stamp.evaluate("el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight"))

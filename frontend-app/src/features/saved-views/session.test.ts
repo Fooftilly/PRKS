@@ -604,7 +604,7 @@ describe('Saved View detail route', () => {
     presentSavedViewDetail({ owner: main, host: mainHost, availability: 'ready', view: VIEW, rows: [], generation: 2 })
     presentSavedViewDetail({ owner: other, host: otherHost, availability: 'ready', view: VIEW, rows: [], generation: 1 })
     const button = () => mainHost.querySelector('#prks-saved-view-delete') as HTMLButtonElement
-    expect(button().classList.contains('prks-btn--danger')).toBe(true)
+    expect(button().classList.contains('prks-btn--quiet-danger')).toBe(true)
     expect(button().textContent?.trim()).toBe('Delete Saved View')
 
     server.refuse('DELETE /api/saved-views/SV%201', { status: 500, body: null })

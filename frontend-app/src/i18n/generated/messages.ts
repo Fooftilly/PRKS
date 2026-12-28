@@ -1224,6 +1224,7 @@ export interface MessageParams {
   'localSave.playlist.failed.membership': never
   'localSave.playlist.failed.reorder': never
   'localSave.playlist.failed.save': never
+  'localSave.playlist.gone': never
   'localSave.playlist.invalid': never
   'localSave.playlist.notPrepared': never
   'localSave.playlist.scopeBusy': never
@@ -1377,17 +1378,9 @@ export interface MessageParams {
   'palette.tabAction': never
   'palette.untitledPage': never
   'panel.folderAbove': never
-  'panel.groupUnavailable': never
   'panel.metadata.discardWork': never
   'panel.personUnavailable': never
   'panel.playlist.changedElsewhere': never
-  'panel.playlist.done': never
-  'panel.playlist.fallback': never
-  'panel.playlist.items': { count: number }
-  'panel.playlist.noDescription': never
-  'panel.playlist.noOriginalUrl': never
-  'panel.playlist.notFound': never
-  'panel.playlist.originalUrl': never
   'panel.playlist.reloadFailed': never
   'panel.roles.missing': never
   'panel.roles.none': never
@@ -1675,12 +1668,11 @@ export interface MessageParams {
   'personGroups.detail.add': never
   'personGroups.detail.addPerson': never
   'personGroups.detail.addToGroup': never
-  'personGroups.detail.advanced': never
-  'personGroups.detail.all': never
   'personGroups.detail.allMembers': never
   'personGroups.detail.clearParent': never
   'personGroups.detail.couldNotDelete': never
   'personGroups.detail.couldNotSave': never
+  'personGroups.detail.currentUnavailable': never
   'personGroups.detail.delete': never
   'personGroups.detail.description': never
   'personGroups.detail.discardEdits': { name: string | number }
@@ -1688,6 +1680,7 @@ export interface MessageParams {
   'personGroups.detail.filterMembers': never
   'personGroups.detail.hierarchy': never
   'personGroups.detail.identity': never
+  'personGroups.detail.localUnavailable': never
   'personGroups.detail.manageMembers': never
   'personGroups.detail.memberSearch': never
   'personGroups.detail.memberSearchLabel': never
@@ -1695,7 +1688,6 @@ export interface MessageParams {
   'personGroups.detail.noDescription': never
   'personGroups.detail.noMembers': never
   'personGroups.detail.notFound': never
-  'personGroups.detail.parent': never
   'personGroups.detail.parentGroup': never
   'personGroups.detail.parentHelp': never
   'personGroups.detail.parentHint': never
@@ -1849,6 +1841,8 @@ export interface MessageParams {
   'playlists.error.reorder': never
   'playlists.error.save': never
   'playlists.error.titleTooLong': never
+  'playlists.index.about': never
+  'playlists.index.aboutText': never
   'playlists.index.empty': never
   'playlists.index.fallbackTitle': never
   'playlists.index.itemCount': { count: number }
@@ -2983,6 +2977,13 @@ export interface MessageParams {
   'shell.create.newPerson': never
   'shell.documentTitle': never
   'shell.imports': never
+  'shell.layout.all': never
+  'shell.layout.allTitle': never
+  'shell.layout.label': never
+  'shell.layout.notes': never
+  'shell.layout.notesTitle': never
+  'shell.layout.read': never
+  'shell.layout.readTitle': never
   'shell.loadingApp': never
   'shell.nav.arguments': never
   'shell.nav.collapse': never
@@ -3025,6 +3026,7 @@ export interface MessageParams {
   'shell.ribbon.changesNeedAttention': { count: number }
   'shell.ribbon.changesQueued': { count: number }
   'shell.ribbon.details': never
+  'shell.ribbon.detailsPanel': never
   'shell.ribbon.menu': never
   'shell.ribbon.more': never
   'shell.ribbon.moreCreate': never
@@ -3034,7 +3036,6 @@ export interface MessageParams {
   'shell.ribbon.noServiceWorker': never
   'shell.ribbon.noServiceWorkerDetail': never
   'shell.ribbon.offline': never
-  'shell.ribbon.openDetails': never
   'shell.ribbon.openDiagnostics': never
   'shell.ribbon.openNavigation': never
   'shell.ribbon.paletteShortcut': never
@@ -3084,6 +3085,8 @@ export interface MessageParams {
   'shortcuts.action.image': never
   'shortcuts.action.indent': never
   'shortcuts.action.italic': never
+  'shortcuts.action.layoutNext': never
+  'shortcuts.action.layoutPrevious': never
   'shortcuts.action.newTab': never
   'shortcuts.action.numberedList': never
   'shortcuts.action.open': never
@@ -3128,11 +3131,6 @@ export interface MessageParams {
   'shortcuts.singleKey': never
   'shortcuts.singleKeyHint': never
   'shortcuts.title': never
-  'sidebar.group.counts': { counts: string | number }
-  'sidebar.group.fallback': never
-  'sidebar.group.lede': never
-  'sidebar.group.members': { count: number }
-  'sidebar.group.subgroups': { count: number }
   'sidebar.groups.count': { count: number }
   'sidebar.groups.hint': never
   'sidebar.groups.lede': never
@@ -3141,9 +3139,7 @@ export interface MessageParams {
   'sidebar.library.hint': never
   'sidebar.library.lede': never
   'sidebar.library.title': never
-  'sidebar.link.allGroups': never
   'sidebar.link.allPeople': never
-  'sidebar.link.allPlaylists': never
   'sidebar.link.allTags': never
   'sidebar.link.allTypes': never
   'sidebar.link.backToPeople': never
@@ -3162,13 +3158,6 @@ export interface MessageParams {
   'sidebar.person.count': { count: number }
   'sidebar.person.fallback': never
   'sidebar.person.lede': never
-  'sidebar.playlist.count': { count: number }
-  'sidebar.playlist.fallback': never
-  'sidebar.playlist.lede': never
-  'sidebar.playlists.hint': never
-  'sidebar.playlists.lede': never
-  'sidebar.playlists.new': never
-  'sidebar.playlists.title': never
   'sidebar.processing.count': { count: number }
   'sidebar.processing.lede': { path: string | number }
   'sidebar.processing.title': never
@@ -3195,7 +3184,6 @@ export interface MessageParams {
   'sidebar.search.tagAuthor': { author: string | number }
   'sidebar.search.tagPublisher': { publisher: string | number }
   'sidebar.search.title': never
-  'sidebar.separator': never
   'sidebar.tags.lede': never
   'sidebar.tags.title': never
   'sidebar.types.detailCount': { count: number }
@@ -3865,7 +3853,6 @@ export interface MessageParams {
   'work.panel.abstractLabel': never
   'work.panel.author': never
   'work.panel.bibliographic': never
-  'work.panel.bibtexType': { type: string | number }
   'work.panel.copyBibtex': never
   'work.panel.delete': never
   'work.panel.deleteTitle': never
