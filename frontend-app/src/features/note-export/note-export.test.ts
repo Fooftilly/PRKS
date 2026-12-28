@@ -243,6 +243,13 @@ describe('Markdown', () => {
     expect(text).toMatch(/!\[B\]\(data:image\/png;base64,AQID\)/)
   })
 
+  it('writes a picture into the text in each form of its address', async () => {
+    const path = '/api/remote-images/a.png'
+    const text = await save(`![A](<${path}>) ![B][b] ![c]\n\n[b]: ${path} "T"\n[c]: <${path}>\n\n\`\`\`\n[b]: ${path}\n\`\`\``, 'md')
+    const data = 'data:image/png;base64,AQID'
+    expect(text).toContain(`![A](${data}) ![B][b] ![c]\n\n[b]: ${data} "T"\n[c]: ${data}\n\n\`\`\`\n[b]: ${path}\n`)
+  })
+
   it('writes the citations of a note style as footnotes with names of their own', async () => {
     const text = await save('[[work:W-1|x]][^cite-1]\n\n[^cite-1]: Mine', 'md', 'chicago-notes-bibliography')
     expect(text).toContain('Shores & Tides[^cite-x1][^cite-1]')

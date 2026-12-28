@@ -19,8 +19,11 @@ export function markdownOf(inlines: readonly Inline[]): string {
   }).join('')
 }
 
-/** A code span, which stays as it is, or a picture up to the end of its address. Neither goes over an empty line. */
-const PICTURE = /(?<!`)(`+)(?!`)(?:(?!\n[ \t]*\n)[^])*?(?<!`)\1(?!`)|(?<!\\)(!\[(?:\\.|(?!\n[ \t]*\n)[^\\\[\]]|\[[^\[\]\n]*\])*\]\()([^\s()<>]+)(?=[\s)])/g
+/**
+ * A code span, which stays as it is, a picture up to the end of its address, or the line that gives
+ * the address of `![text][name]`. None goes over an empty line.
+ */
+const PICTURE = /(?<!`)(`+)(?!`)(?:(?!\n[ \t]*\n)[^])*?(?<!`)\1(?!`)|(?<!\\)(!\[(?:\\.|(?!\n[ \t]*\n)[^\\\[\]]|\[[^\[\]\n]*\])*\]\([ \t]*)(?:<([^<>\n]*)>|([^\s()<>]+))(?=[\s)])|(?<=^|\n)( {0,3}\[(?:\\.|[^\\\[\]])+\]:[ \t]*\n?[ \t]*)(?:<([^<>\n]*)>|([^\s<>]+))(?=\s|$)/g
 
 function dataUri({ type, bytes }: Picture): string {
   let text = ''
@@ -33,7 +36,12 @@ function dataUri({ type, bytes }: Picture): string {
 export function withPictures(text: string, pictures: ReadonlyMap<string, Picture>): string {
   const lines = text.split('\n')
   const code = codeLines((at) => lines[at], lines.length - 1)
-  return text.replace(PICTURE, (all: string, _ticks: string | undefined, start: string | undefined, src: string | undefined, at: number) => {
+  return text.replace(PICTURE, (
+    all: string, _ticks?: string, inline?: string, inlineAngled?: string, inlineBare?: string,
+    line?: string, lineAngled?: string, lineBare?: string, at = 0,
+  ) => {
+    const start = inline ?? line
+    const src = inlineAngled ?? inlineBare ?? lineAngled ?? lineBare
     const picture = src?.startsWith('/') ? pictures.get(src) : undefined
     if (!picture || code[text.slice(0, at).split('\n').length - 1]) return all
     return `${start}${dataUri(picture)}`
