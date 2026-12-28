@@ -16,6 +16,11 @@ describe('Markdown of a clipboard', () => {
     expect(clipboardMarkdown(`<table>${'<tr><td colspan="100" rowspan="100">a</td><td>b</td></tr>'.repeat(3)}</table>`)).toBeNull()
   })
 
+  it('keeps the spaces of code that the page shows', () => {
+    expect(clipboardMarkdown('<p>a  <code style="white-space: pre">"b  c"</code>  d</p>')).toBe('a `"b  c"` d')
+    expect(clipboardMarkdown('<p>a <code>b\n   c</code></p>')).toBe('a `b c`')
+  })
+
   it('keeps a backslash before a pipe inside a cell', () => {
     expect(clipboardMarkdown('<table><tr><th>a</th><th><code>x\\|y</code></th></tr><tr><td>b</td><td>x\\|y</td></tr></table>'))
       .toBe('| a | `x\\\\\\|y` |\n| --- | --- |\n| b | x\\\\\\|y |')
