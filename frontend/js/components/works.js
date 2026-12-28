@@ -1234,7 +1234,7 @@ function prksLinkInDocument(inner, workId, knownArguments, highlights, works, pe
     const named = prksWikiLinkTarget(target, works, persons);
     const work = /^#\/works\/(.+)$/.exec(named.href || '');
     const byId = /^(?:work|person):/.test(target);
-    if (work) return { text: byId ? '' : label, work: decodeURIComponent(work[1]) };
+    if (work) return Object.assign({ text: byId ? '' : label, work: decodeURIComponent(work[1]) }, byId && { oldTitle: label });
     return { text: named.name || label || target };
 }
 

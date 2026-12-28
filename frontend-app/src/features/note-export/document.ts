@@ -28,7 +28,7 @@ export function buildDocument(
     if (inline.kind !== 'reference') return [inline]
     const link = note.links[inline.at]!
     const target = references.targets[inline.at]
-    const name = link.text || (target && references.items.get(target.work)!.title) || t('work.notes.export.unknownLink')
+    const name = link.text || (target && references.items.get(target.work)!.title) || link.oldTitle || t('work.notes.export.unknownLink')
     let made: Inline[]
     if (!target || !style) made = [plain(name, inline.marks)]
     else if (place.heading) {

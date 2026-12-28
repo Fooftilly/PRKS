@@ -17,6 +17,7 @@ const ITEMS = [
   { id: 'W-2', type: 'book', title: 'No Date' },
 ]
 const LINKS: Record<string, NoteLink> = {
+  'work:W-9|A lost book': { text: '', oldTitle: 'A lost book', work: 'W-9' },
   'work:W-1|Old name': { text: '', work: 'W-1' },
   'Shores & Tides|the shore book': { text: 'the shore book', work: 'W-1' },
   'pdf:AN-1|The sea rises': { text: 'The sea rises', annotation: 'AN-1' },
@@ -52,7 +53,7 @@ beforeEach(() => {
     if (path === '/api/works/W-2/page-labels') {
       return json({ work_id: 'W-2', page_count: 9, revision: 0, document_version: 'v', source: 'none', pdf_current: true, native_ranges: [], ranges: [] })
     }
-    if (path === '/api/remote-images') return new Response(new Uint8Array([1, 2, 3]), { headers: { 'Content-Type': 'image/png' } })
+    if (path.startsWith('/api/remote-images')) return new Response(new Uint8Array([1, 2, 3]), { headers: { 'Content-Type': 'image/png' } })
     if (path.endsWith('locales-en-US.xml')) return new Response(enUsLocale)
     if (path.endsWith('/ieee.csl')) return new Response(ieeeStyle)
     if (path.endsWith('/apa.csl')) return new Response(apaStyle)
@@ -107,6 +108,18 @@ describe('citations', () => {
     const notes = Array.from(part(file, 'word/footnotes.xml').getElementsByTagName('w:footnote'), textOf).slice(2)
     expect(notes[0]).toMatch(/^ My note on Ana Čolić, Shores & Tides \(Press, 1999\)\.$/)
     expect(notes[1]).toMatch(/^ Čolić, Shores & Tides/)
+  })
+
+  it('cites in every paragraph of a footnote, and leaves the code in one', async () => {
+    const file = await save('One[^a].\n\n[^a]: First.\n\n    Second [[work:W-1|x]].\n\n        [[kept]]', 'docx')
+    const [note] = Array.from(part(file, 'word/footnotes.xml').getElementsByTagName('w:footnote'), textOf).slice(2)
+    expect(note).toContain('Second (Čolić, 1999).')
+    expect(note).toContain('[[kept]]')
+    expect(paragraphs(part(file, 'word/document.xml'))).toContain('Čolić, A. (1999). Shores & Tides. Press.')
+  })
+
+  it('names a file that is gone as the note does', async () => {
+    expect(paragraphs(part(await save('See [[work:W-9|A lost book]].', 'docx'), 'word/document.xml'))).toEqual(['Tides: a/b', 'See A lost book.'])
   })
 
   it('names a file in a heading and lists it, and numbers a numbered style by first use', async () => {
@@ -206,6 +219,15 @@ describe('Markdown', () => {
     expect(text).toContain('```\n[[kept]]\n  two  spaces\n```')
     expect(text).toContain('![A picture](https://example.org/p.png)')
     expect(text).toMatch(/# Bibliography\n\nČolić, A. \(1999\). \*Shores & Tides\*. Press.\n$/)
+  })
+
+  it('writes a picture of PRKS into the text, only where the note shows it', async () => {
+    const path = '/api/remote-images/a.png'
+    const text = await save(`![A [b]](${path} "T") [x](${path}) \`![A](${path})\`\n\n    ![A](${path})\n\n![B](${path}-large.png)`, 'md')
+    expect(text.match(/data:image\/png;base64,/g)).toHaveLength(2)
+    expect(text).toMatch(/^!\[A \[b\]\]\(data:image\/png;base64,AQID "T"\) \[x\]\(\/api\S+a\.png\) `!\[A\]\(\/api\S+a\.png\)`$/m)
+    expect(text).toContain(`    ![A](${path})\n`)
+    expect(text).toMatch(/!\[B\]\(data:image\/png;base64,AQID\)/)
   })
 
   it('writes the citations of a note style as footnotes with names of their own', async () => {

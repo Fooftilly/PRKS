@@ -7,6 +7,8 @@ import { escapeXml } from './xml'
 export interface NoteLink {
   /** What the writer called it, or the name of the record. Empty for a file without a name of its own in the note. */
   readonly text: string
+  /** The old title that the note holds for a file. Used when the file is gone. */
+  readonly oldTitle?: string
   readonly work?: string
   readonly annotation?: string
   /** The page in the PDF, from 0. */
