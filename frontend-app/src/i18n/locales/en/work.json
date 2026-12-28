@@ -228,6 +228,16 @@
     "headings": "Jump to heading",
     "line": "Line {{number}}",
     "closeFind": "Close note search",
+    "picture": {
+      "saving": "Saving the picture…",
+      "smaller": "Made smaller: {{from}} → {{to}}",
+      "format": "This picture is in {{format}} format. Save it as JPEG and paste it again.",
+      "unreadable": "This picture cannot be read. Save it as JPEG and paste it again.",
+      "offline": "PRKS needs a connection to save a picture. Your note did not change.",
+      "failed": "The picture was not saved. Paste it again.",
+      "code": "A picture cannot stand inside a code sample.",
+      "closed": "The note was closed before the picture was saved. Paste it again."
+    },
     "findPosition": "{{index}} of {{count}}",
     "previousMatch": "Previous match",
     "nextMatch": "Next match",

@@ -2,6 +2,7 @@
 import PrksIconButton from '../../components/PrksIconButton.vue'
 import { useResizeObserver } from '@vueuse/core'
 import PrksIcon from '../../components/PrksIcon.vue'
+import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import NotesLookMenu from './NotesLookMenu.vue'
 import NotesOpening from './NotesOpening.vue'
 import WorkNotesFind from './WorkNotesFind.vue'
@@ -12,7 +13,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch,
 import EditorRecoveryNotice from '../editor-recovery/EditorRecoveryNotice.vue'
 import type { RecoveryNoticeView } from '../editor-recovery/types'
 import { notesLook } from './notes-look'
-import { pasteIntoNote, type PasteEditor } from './note-paste'
+import { pasteIntoNote } from './note-paste'
+import { pastePictures, picturesIn, type PictureEditor, type PictureMessage } from './picture-paste'
 import { useNotesViewport } from './notes-viewport'
 
 const props = defineProps<{
@@ -50,10 +52,21 @@ function paste(event: ClipboardEvent) {
   const plain = plainPaste
   plainPaste = false
   const cm = event.target instanceof Element
-    ? event.target.closest<HTMLElement & { CodeMirror?: PasteEditor }>('.CodeMirror')?.CodeMirror : undefined
-  if (plain || !cm || !pasteIntoNote(cm, event.clipboardData)) return
+    ? event.target.closest<HTMLElement & { CodeMirror?: PictureEditor }>('.CodeMirror')?.CodeMirror : undefined
+  if (plain || !cm) return
+  const pictures = cm.isReadOnly() ? [] : picturesIn(event.clipboardData)
+  if (!pictures.length && !pasteIntoNote(cm, event.clipboardData)) return
   event.preventDefault()
   event.stopPropagation()
+  if (pictures.length) void addPictures(cm, pictures)
+}
+const pictureMessage = shallowRef<PictureMessage | null>(null)
+let gone = false
+async function addPictures(cm: PictureEditor, files: File[]) {
+  pictureMessage.value = null
+  const message = await pastePictures(cm, files, () => (props.currentEditor()?.codemirror as unknown) === cm)
+  if (!gone) pictureMessage.value = message
+  else if (message) void window.prksAlertMessage?.(message.text, t('work.surface.researchNotes'))
 }
 const findLabel = computed(() => finding.value ? t('work.notes.closeFind') : t('work.notes.find'))
 
@@ -270,6 +283,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  gone = true
   workspace?.removeEventListener('prks:work-pdf-reveal', revealPdf)
 })
 </script>
@@ -357,6 +371,12 @@ onBeforeUnmount(() => {
       subject="researchNotes"
       @review="(opener) => emit('reviewRecovery', opener)"
     />
+    <div v-if="pictureMessage" class="notes-picture-message">
+      <PrksInlineMessage :tone="pictureMessage.tone" status>{{ pictureMessage.text }}</PrksInlineMessage>
+      <PrksIconButton variant="ghost" :label="t('common.action.close')" @click="pictureMessage = null">
+        <PrksIcon name="x" size="nav" />
+      </PrksIconButton>
+    </div>
     <WorkNotesFind v-if="finding" ref="findView" :editor="finding" :browse-first="browseFirst" @close="finding = null" />
     <div ref="editorWrap" class="work-notes-editor-wrap" data-prks-role="work-notes-editor-region" :id="editorRegionId">
       <NotesOpening v-if="opening.phase !== 'ready'" :state="opening" />
@@ -395,6 +415,21 @@ onBeforeUnmount(() => {
   color: var(--text-primary);
   background: var(--surface-selected);
   font-weight: var(--weight-semibold);
+}
+.notes-picture-message {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  padding-inline: var(--space-md) var(--space-sm);
+  border-bottom: 1px solid var(--border);
+}
+.work-workspace--notes-collapsed .notes-picture-message { display: none; }
+.document-view--work .work-notes-pane :deep(.notes-picture-wait) {
+  padding: 0 var(--space-xs);
+  color: var(--text-secondary);
+  background: var(--surface-selected);
+  font-size: var(--text-sm);
 }
 @media (max-width: 900px), (any-pointer: coarse) {
   .work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane-header button {

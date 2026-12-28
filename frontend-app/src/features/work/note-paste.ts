@@ -1,7 +1,7 @@
 import { inCodeBlock } from '../../note-markdown/code-blocks'
 import { clipboardMarkdown } from './clipboard-markdown'
 
-interface Position { line: number; ch: number }
+export interface Position { line: number; ch: number }
 
 export interface PasteEditor {
   getCursor(which?: 'from' | 'to'): Position
@@ -21,7 +21,7 @@ function address(text: string): string | null {
 }
 
 /** Code keeps what is pasted as it is. */
-function inCode(cm: PasteEditor, { line, ch }: Position): boolean {
+export function inNoteCode(cm: PasteEditor, { line, ch }: Position): boolean {
   if (inCodeBlock((at) => cm.getLine(at), line)) return true
   const type = (at: number) => cm.getTokenAt({ line, ch: at }, true).type?.split(' ') ?? []
   const before = type(ch)
@@ -59,7 +59,7 @@ function apart(cm: PasteEditor, text: string, plain: string): string {
 
 /** Pastes formatted text as Markdown, or an address as a link. False leaves the paste to the editor. */
 export function pasteIntoNote(cm: PasteEditor, clipboard: DataTransfer | null): boolean {
-  if (!clipboard || cm.isReadOnly() || cm.listSelections().length !== 1 || inCode(cm, cm.getCursor('from'))) return false
+  if (!clipboard || cm.isReadOnly() || cm.listSelections().length !== 1 || inNoteCode(cm, cm.getCursor('from'))) return false
   const plain = clipboard.getData('text/plain')
   const link = address(plain)
   const markdown = link ? null : clipboardMarkdown(clipboard.getData('text/html'))

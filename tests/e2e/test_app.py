@@ -4722,7 +4722,7 @@ class WorkDetailsPolishTests(_BrowserE2E):
 
 class ResearchNotesLayoutTests(_BrowserE2E):
     def _open_notes(self):
-        _server, page, _collector = self._start_app()
+        _server, page, self.collector = self._start_app()
         page.set_viewport_size({"width": 1800, "height": 900})
         _open_work_from_home(page, WORK_A_TITLE)
         _wait_pdf_viewer(page)
@@ -4821,6 +4821,75 @@ class ResearchNotesLayoutTests(_BrowserE2E):
             page.keyboard.press("Control+v")
             page.wait_for_function("() => document.querySelector('.CodeMirror').CodeMirror.getValue().includes('bold')")
             self.assertEqual(page.evaluate(value), pasted)
+
+    def test_a_pasted_picture_is_saved_shown_and_opened_large(self):
+        from playwright.sync_api import expect
+
+        page = self._open_notes()
+        value = "() => document.querySelector('.CodeMirror').CodeMirror.getValue()"
+        page.evaluate("""() => {
+            const cm = document.querySelector('.CodeMirror').CodeMirror;
+            cm.setValue('Before after');
+            cm.focus();
+            cm.setCursor(0, 7);
+        }""")
+        paste = """async ({ width, height, type, name }) => {
+            const canvas = new OffscreenCanvas(width, height);
+            const pen = canvas.getContext('2d');
+            pen.fillStyle = 'white';
+            pen.fillRect(0, 0, width, height);
+            pen.fillStyle = 'black';
+            pen.fillText('synthetic', 5, 20);
+            const drawn = await canvas.convertToBlob({ type: 'image/png' });
+            const clipboardData = new DataTransfer();
+            clipboardData.items.add(new File([type === 'image/png' ? drawn : 'x'], name, { type }));
+            document.querySelector('.CodeMirror textarea').dispatchEvent(
+                new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+        }"""
+        page.evaluate(paste, {"width": 5000, "height": 5000, "type": "image/png", "name": "image.png"})
+        page.wait_for_selector(".notes-picture-wait")
+        page.keyboard.type("typed ")
+        page.wait_for_selector(".notes-picture-wait", state="detached")
+        self.assertRegex(page.evaluate(value), r"^Before !\[\]\(https://pasted\.prks\.invalid/[0-9a-f]{32}\)typed after$")
+        message = page.locator(".notes-picture-message")
+        expect(message).to_contain_text("Made smaller: 5000 × 5000 → 4096 × 4096")
+        with_picture = page.evaluate(value)
+        page.keyboard.press("Control+z")
+        self.assertEqual(page.evaluate(value), "Before typed after")
+        page.keyboard.press("Control+Shift+z")
+        self.assertEqual(page.evaluate(value), with_picture)
+
+        page.evaluate(paste, {"width": 9, "height": 9, "type": "image/heic", "name": "IMG_1.heic"})
+        expect(message).to_contain_text("This picture is in HEIC format. Save it as JPEG and paste it again.")
+        page.context.set_offline(True)
+        page.evaluate(paste, {"width": 9, "height": 9, "type": "image/png", "name": "image.png"})
+        expect(message).to_contain_text("PRKS needs a connection to save a picture.")
+        page.context.set_offline(False)
+        # Requests that failed while the browser was offline are this test's own.
+        self.collector.console_errors[:] = [
+            e for e in self.collector.console_errors if "ERR_INTERNET_DISCONNECTED" not in e]
+        self.collector.failed_requests.clear()
+        self.assertEqual(page.evaluate(value), with_picture)
+        message.get_by_role("button", name="Close").click()
+        message.wait_for(state="detached")
+
+        page.locator(".editor-toolbar .preview").click()
+        picture = page.locator(".editor-preview-active").get_by_role("button", name="Show the picture large")
+        page.wait_for_function("() => document.querySelector('.editor-preview-active img')?.naturalWidth === 4096")
+        picture.focus()
+        page.keyboard.press("Enter")
+        large = page.locator(".work-preview--picture img")
+        large.wait_for()
+        expect(page.locator(".work-preview--picture")).to_be_focused()
+        page.get_by_role("button", name="Full size").click()
+        self.assertEqual(large.evaluate("img => img.clientWidth"), 4096)
+        self.assertGreater(large.evaluate(
+            "img => { const box = img.closest('.modal-body'); box.scrollLeft = 900; return box.scrollLeft; }"), 800)
+        page.get_by_role("button", name="Fit to width").click()
+        self.assertLess(large.evaluate("img => img.clientWidth"), 1800)
+        page.keyboard.press("Escape")
+        large.wait_for(state="detached")
+        expect(picture).to_be_focused()
 
     def test_tab_leaves_the_editor_and_brackets_indent_a_list_item(self):
         page = self._open_notes()

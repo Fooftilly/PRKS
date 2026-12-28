@@ -119,6 +119,8 @@ Type `[[` in a note to link a file or a person. The list shows the files you ope
 
 Text that you paste from a web page, an e-mail or a document keeps its headings, bold and italic words, links, lists, quotes, code and simple tables. Select words and paste a web address to make them a link. Press Ctrl+Shift+V (Cmd+Shift+V on macOS) to paste only the text.
 
+You can also paste a picture, for example a screenshot. PRKS saves it in your Library and puts it into the note, so it is part of your backups. A very large picture is made smaller. This needs a connection to PRKS. Click a picture in the preview to see it large. A picture that you remove from all notes is deleted about 30 days later.
+
 The **Aa** button above a note sets the font, the size and the line width of the preview, for all notes on this device.
 
 Print a page with your browser's Print. Paper gets only the content: a file prints its title, its source and its whole notes, without the PDF. To print the PDF, download it first.
