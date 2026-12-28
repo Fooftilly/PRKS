@@ -41,7 +41,8 @@ function fold(text: string) {
   let at = 0
   for (const letter of text) {
     const end = at + letter.length
-    const plain = lower(letter.normalize('NFD').replace(/[\u0300-\u036f]/g, '')).replaceAll('đ', 'd')
+    // Only the accents go: a Korean syllable or a voiced Japanese letter stays one letter.
+    const plain = lower(letter.normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC')).replaceAll('đ', 'd')
     for (let part = 0; part < plain.length; part += 1) {
       starts.push(at)
       ends.push(end)
