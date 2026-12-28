@@ -3282,6 +3282,8 @@ export interface MessageParams {
   'sync.editor.resolutionFailed': never
   'sync.editor.resolutionFailedThat': never
   'sync.editor.syncing': never
+  'sync.field.noteText': never
+  'sync.field.noteTitle': never
   'sync.field.reminders': never
   'sync.field.researchNotes': never
   'sync.field.videoSource': never
@@ -3331,6 +3333,8 @@ export interface MessageParams {
   'sync.op.createConcept': { name: string | number }
   'sync.op.createFolder': { name: string | number }
   'sync.op.createGroup': { name: string | number }
+  'sync.op.createNote': { name: string | number }
+  'sync.op.createNoteUnnamed': never
   'sync.op.createOpenProblem': { name: string | number }
   'sync.op.createPassage': { quote: string | number }
   'sync.op.createPerson': { who: string | number }
@@ -3353,6 +3357,8 @@ export interface MessageParams {
   'sync.op.deleteFolderUnnamed': never
   'sync.op.deleteGroup': { name: string | number }
   'sync.op.deleteGroupUnnamed': never
+  'sync.op.deleteNote': { name: string | number }
+  'sync.op.deleteNoteUnnamed': never
   'sync.op.deletePassage': { name: string | number }
   'sync.op.deletePassageUnnamed': never
   'sync.op.deletePerson': { name: string | number }
@@ -3421,6 +3427,7 @@ export interface MessageParams {
   'sync.refusal.invalidEnvelope': never
   'sync.refusal.invalidVerdict': never
   'sync.refusal.nameTaken': never
+  'sync.refusal.noteTextChanged': { bytes: string | number; revision: string | number }
   'sync.refusal.other': { code: string | number }
   'sync.refusal.parentCycle': never
   'sync.refusal.parentNotFound': never

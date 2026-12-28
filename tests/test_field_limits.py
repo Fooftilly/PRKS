@@ -241,7 +241,7 @@ class FieldLimitsTests(unittest.TestCase):
             "project-link": {"locator": rule(project_rules.LOCATOR_MAX, "chars", "words", plain=True),
                              "note": rule(project_rules.LINK_NOTE_MAX, "chars", "raw", plain=True)},
             "note": {"title": rule(free_note_rules.TITLE_MAX, "chars", "words", plain=True),
-                     "text": rule(note_rules.MAX_RESEARCH_NOTE_UTF8_BYTES, "bytes", "raw")},
+                     "text": rule(note_rules.MAX_RESEARCH_NOTE_UTF8_BYTES, "bytes", "raw", plain=True)},
             "work": {field: rule(metadata_rules.SYNCED_FIELDS[field],
                                  "bytes" if field in metadata_rules.BYTE_LIMITED_FIELDS else "chars", "strip")
                      for field in ("title", "abstract", "author_text", "year", "published_date")}
