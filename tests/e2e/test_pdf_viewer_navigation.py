@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 import unittest
 
-from tests.e2e.fixtures import WORK_A_TITLE, WORK_B_TITLE, seed_long_search_library, seed_outline_library
+from tests.e2e.fixtures import WORK_A_TITLE, WORK_B_TITLE, seed_long_search_library, seed_mapped_book_library, seed_outline_library
 from tests.e2e.harness import AppServer, open_app_page, require_chromium
 from tests.e2e.pdf_readiness import _wait_pdf_tab, _wait_pdf_viewer
 
@@ -692,6 +692,123 @@ class PdfViewerNavigationTests(unittest.TestCase):
         }""")
         viewer.locator(".prks-pdf-search__count").filter(has_text="1 of 1").wait_for()
         self._wait_page(viewer, 4)
+
+    def _map_shares(self, viewer, selector):
+        """Where the parts of the map start and end, from 0 to 1."""
+        return viewer.evaluate("""(root, selector) => {
+            const strip = root.querySelector('.prks-pdf-map__strip').getBoundingClientRect();
+            return [...root.querySelectorAll(selector)].map((el) => {
+                const rect = el.getBoundingClientRect();
+                return [(rect.top - strip.top) / strip.height, (rect.bottom - strip.top) / strip.height];
+            });
+        }""", selector)
+
+    def _point_at(self, page, viewer, share, click=False):
+        box = viewer.locator(".prks-pdf-map__strip").bounding_box()
+        (page.mouse.click if click else page.mouse.move)(box["x"] + box["width"] / 2, box["y"] + box["height"] * share)
+
+    def test_the_map_shows_the_book_and_leads_there_and_back(self):
+        server, page = self._start(seed_fn=seed_mapped_book_library)
+        self._open_work(page, server.ids["work_b"], WORK_B_TITLE)
+        viewer = page.locator(_VIEWER)
+        viewer.locator(".prks-pdf-map__mark").nth(1).wait_for()
+        viewer.locator(".prks-pdf-map__chapter").nth(2).wait_for()
+        chapters = self._map_shares(viewer, ".prks-pdf-map__chapter")
+        for got, want in zip(chapters, ((0, 0.25), (0.25, 0.75), (0.75, 1)), strict=True):
+            self.assertAlmostEqual(got[0], want[0], delta=0.006)
+            self.assertAlmostEqual(got[1], want[1], delta=0.006)
+        marks = self._map_shares(viewer, ".prks-pdf-map__mark")
+        for (top, _bottom), want in zip(marks, (20.5 / 40, 35.5 / 40), strict=True):
+            self.assertAlmostEqual(top, want, delta=0.01)
+        self.assertLess(self._map_shares(viewer, ".prks-pdf-map__view")[0][0], 0.01)
+        # The strip stands beside the pages and never on them.
+        self.assertTrue(viewer.evaluate("""(root) =>
+            root.querySelector('.prks-pdf-viewport').getBoundingClientRect().right
+                <= root.querySelector('.prks-pdf-map__strip').getBoundingClientRect().left"""))
+        self.assertEqual(viewer.locator(".prks-pdf-map").get_attribute("aria-hidden"), "true")
+
+        card = viewer.locator(".prks-pdf-map__card")
+        self._point_at(page, viewer, marks[0][0] + 0.002)
+        card.filter(has_text="Sentence of page").wait_for()
+        self.assertEqual(card.inner_text().split("\n"), ["Second part", "Page 21", "Sentence of page"])
+        self._point_at(page, viewer, 0.91)
+        card.filter(has_text="Third part").filter(has_text="Page 37").wait_for()
+
+        self._point_at(page, viewer, marks[0][0] + 0.002, click=True)
+        self._wait_page(viewer, 21)
+        page.wait_for_function(
+            "(root) => Math.abs(parseFloat(root.querySelector('.prks-pdf-map__view').style.top) - 50) < 3",
+            arg=viewer.element_handle(),
+        )
+        self.assertTrue(viewer.locator(".prks-pdf-viewport").evaluate("(el) => el === document.activeElement"))
+        viewer.locator(".prks-pdf-back button").click()
+        self._wait_page(viewer, 1)
+        self._point_at(page, viewer, 0.91, click=True)
+        self._wait_page(viewer, 37)
+        page.keyboard.press("Alt+ArrowLeft")
+        self._wait_page(viewer, 1)
+
+    def test_the_map_shows_the_results_while_find_is_open(self):
+        server, page = self._start(seed_fn=seed_mapped_book_library)
+        self._open_work(page, server.ids["work_b"], WORK_B_TITLE)
+        viewer = page.locator(_VIEWER)
+        viewer.locator(".prks-pdf-map__mark").nth(1).wait_for()
+        results = viewer.locator(".prks-pdf-map__result")
+        self.assertEqual(results.count(), 0)
+        viewer.locator('.prks-pdf-toolbar [aria-label="Find in document"]').click()
+        viewer.locator('[data-prks-role="pdf-search-query"]').fill("wombat")
+        viewer.locator(".prks-pdf-search__count").filter(has_text="1 of 2").wait_for()
+        results.nth(1).wait_for()
+        shares = self._map_shares(viewer, ".prks-pdf-map__result")
+        self.assertAlmostEqual(shares[0][0], 5.5 / 40, delta=0.01)
+        self.assertAlmostEqual(shares[1][0], 25.5 / 40, delta=0.01)
+        self._point_at(page, viewer, shares[1][0], click=True)
+        self._wait_page(viewer, 26)
+        viewer.locator(".prks-pdf-search__count").filter(has_text="2 of 2").wait_for()
+        self.assertEqual(results.nth(1).get_attribute("data-prks-current"), "true")
+        viewer.locator('.prks-pdf-search [aria-label="Close find"]').click()
+        results.first.wait_for(state="detached")
+        self.assertEqual(viewer.locator(".prks-pdf-map__mark").count(), 2)
+
+    def test_the_map_can_be_switched_off_and_is_only_in_long_files_on_large_screens(self):
+        server, page = self._start(seed_fn=seed_mapped_book_library)
+        self._open_work(page, server.ids["work_b"], WORK_B_TITLE)
+        viewer = page.locator(_VIEWER)
+        strip = viewer.locator(".prks-pdf-map__strip")
+        toggle = viewer.locator('[data-prks-role="pdf-map-toggle"]')
+        more = viewer.locator(".prks-pdf-toolbar__more > button")
+        strip.wait_for()
+        with_map = viewer.locator(".prks-pdf-viewport").evaluate("(el) => el.clientWidth")
+        more.click()
+        self.assertEqual(toggle.get_attribute("aria-pressed"), "true")
+        toggle.click()
+        strip.wait_for(state="detached")
+        self.assertEqual(viewer.locator(".prks-pdf-viewport").evaluate("(el) => el.clientWidth"), with_map + 26)
+
+        page.reload()
+        _wait_pdf_viewer(page)
+        more.click()
+        self.assertEqual(toggle.get_attribute("aria-pressed"), "false")
+        self.assertEqual(strip.count(), 0)
+        toggle.click()
+        strip.wait_for()
+
+        page.set_viewport_size({"width": 390, "height": 844})
+        strip.wait_for(state="detached")
+        more.click()
+        viewer.locator('[data-prks-role="pdf-select-sentences"]').wait_for()
+        self.assertEqual(toggle.count(), 0)
+        page.keyboard.press("Escape")
+        page.set_viewport_size({"width": 844, "height": 390})
+        self.assertEqual(strip.count(), 0)
+        page.set_viewport_size({"width": 1400, "height": 900})
+        strip.wait_for()
+
+        self._open_work(page, server.ids["work_a"], WORK_A_TITLE)
+        more.click()
+        viewer.locator('[data-prks-role="pdf-select-sentences"]').wait_for()
+        self.assertEqual((strip.count(), toggle.count()), (0, 0))
+
 
 if __name__ == "__main__":
     unittest.main()

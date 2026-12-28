@@ -1619,6 +1619,10 @@ export interface MessageParams {
   'pdfViewer.drawRegion': never
   'pdfViewer.highlight': never
   'pdfViewer.highlightAs': { meaning: string | number }
+  'pdfViewer.map.marks': { count: number }
+  'pdfViewer.map.page': { page: string | number }
+  'pdfViewer.map.results': { count: number }
+  'pdfViewer.map.show': never
   'pdfViewer.meanings': never
   'pdfViewer.nextPage': never
   'pdfViewer.noRoomForTwo': never

@@ -337,6 +337,36 @@ def seed_long_search_library(storage_root: str) -> dict:
     return seed_library(storage_root, prepare_related_pdf=_long_search_pdf)
 
 
+MAPPED_BOOK_PAGES = 40
+MAPPED_BOOK_CHAPTERS = (("First part", 1), ("Second part", 11), ("Third part", 31))
+
+
+def _mapped_book_pdf(pdf_path: str) -> None:
+    """A book with three chapters, highlights on the pages 21 and 36, and one word on the pages 6 and 26."""
+    import pymupdf
+
+    doc = pymupdf.open()
+    try:
+        for number in range(1, MAPPED_BOOK_PAGES + 1):
+            page = doc.new_page()
+            page.insert_text((72, 396), "Sentence of page %d" % number, fontsize=12)
+            if number in (6, 26):
+                page.insert_text((72, 430), "wombat", fontsize=12)
+            if number in (21, 36):
+                mark = page.add_highlight_annot(page.search_for("Sentence of page", quads=True))
+                mark.set_colors(stroke=(0, 0.5, 0) if number == 21 else (0.5, 0, 0))
+                mark.update()
+        doc.set_toc([[1, title, number] for title, number in MAPPED_BOOK_CHAPTERS])
+        doc.save(pdf_path)
+    finally:
+        doc.close()
+
+
+def seed_mapped_book_library(storage_root: str) -> dict:
+    """The default library, but Work B's PDF is a book. Work A's has two pages."""
+    return seed_library(storage_root, prepare_related_pdf=_mapped_book_pdf)
+
+
 # Width, height and /Rotate of each page, and the line of text on it.
 MIXED_PAGES = [
     (420, 595, 0, (40, 560), "Small page closing words"),

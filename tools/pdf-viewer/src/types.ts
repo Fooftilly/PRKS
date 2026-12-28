@@ -16,6 +16,13 @@ export type PageColorChoice = {
     subscribe: (listener: () => void) => () => void;
 };
 
+/** Whether the reader wants the map of the document. `subscribe` tells when it can have changed, also from another reader. */
+export type DocumentMapChoice = {
+    read: () => boolean;
+    write: (shown: boolean) => void;
+    subscribe: (listener: () => void) => () => void;
+};
+
 /** A fit that follows the size of the viewer, or a fixed level (1 = 100%). `auto` is fit width up to a limit, until the reader chooses a zoom. */
 export type ReaderZoom = 'auto' | 'fit-width' | 'fit-page' | number;
 
@@ -76,6 +83,8 @@ export interface PrksPdfViewerOptions {
     coveredBelow?: { read: () => number; subscribe: (listener: () => void) => () => void };
     /** Without it the pages are white and the zoom menu offers no color. */
     pageColor?: PageColorChoice;
+    /** Without it there is no map of the document. */
+    documentMap?: DocumentMapChoice;
     /** The colors of the highlighter with their meanings. Without it there is one color, and it means nothing. */
     highlights?: HighlightChoice;
     /** Toolbar control. Does not own the drawer session. */

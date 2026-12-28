@@ -18,6 +18,14 @@
   "twoPagesCover": "Two pages with a cover",
   "pagesInRow": "Pages side by side",
   "noRoomForTwo": "Two pages need a wider pane.",
+  "map": {
+    "show": "Map of the document",
+    "page": "Page {{page}}",
+    "marks_one": "{{count}} annotation here",
+    "marks_other": "{{count}} annotations here",
+    "results_one": "{{count}} result here",
+    "results_other": "{{count}} results here"
+  },
   "pageColor": "Page color",
   "pageColorWhite": "White",
   "pageColorWarm": "Warm",

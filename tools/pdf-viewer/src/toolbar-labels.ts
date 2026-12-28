@@ -37,6 +37,12 @@ export const TOOLBAR_LABELS = {
     twoPagesCover: 'Two pages with a cover',
     pagesInRow: 'Pages side by side',
     noRoomForTwo: 'Two pages need a wider pane.',
+    map: {
+        show: 'Map of the document',
+        page: (page: string) => `Page ${page}`,
+        marks: (count: number) => `${count} annotations here`,
+        results: (count: number) => `${count} results here`,
+    },
     pageColor: 'Page color',
     pageColors: { white: 'White', warm: 'Warm', dark: 'Dark' },
 };
