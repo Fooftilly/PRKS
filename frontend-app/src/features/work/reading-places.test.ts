@@ -135,6 +135,15 @@ describe('without a connection', () => {
     expect(sent).toEqual([])
   })
 
+  it('makes PRKS look for the server, whose return sends the page', async () => {
+    const failed = window.prksOfflineNoteRequestFailure = vi.fn()
+    offline()
+    save(7)
+    await settled()
+    delete window.prksOfflineNoteRequestFailure
+    expect(failed).toHaveBeenCalledOnce()
+  })
+
   it('goes out when PRKS opens again, file by file, and a file that is gone is not asked twice', async () => {
     offline()
     save(7)

@@ -6,7 +6,7 @@
  * opens again. The newest page wins, and the server decides which one that is:
  * its clock and the clock of this device can differ.
  */
-import { PrksApiError } from '../../api/http'
+import { noteFinalPrksTransportFailure, PrksApiError } from '../../api/http'
 import { saveReadingPlace } from '../../api/reading-place'
 import type { ReadingPlace } from '../../api/generated/openapi'
 
@@ -100,6 +100,7 @@ export function registerReadingPlaces(target: Window): () => void {
     try {
       answer = await saveReadingPlace(assetId, held.page, Math.max(0, Date.now() - held.at))
     } catch (error) {
+      noteFinalPrksTransportFailure(error)
       // A file that is gone needs no place. Every other failure is tried again later.
       if (!(error instanceof PrksApiError) || (error.status !== 404 && error.status !== 400)) return
     }
