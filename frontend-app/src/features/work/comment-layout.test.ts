@@ -40,6 +40,7 @@ describe('the lines to the comments', () => {
 
   it('rise to the card at 45 degrees', () => {
     expect(routeLines([{ from: 50, to: 30 }], -10, 24)).toEqual(['M -10 50 H 4 L 24 30'])
+    expect(routeLines([{ from: 60, to: 30 }], -20, 24)).toEqual(['M -20 60 H -6 L 24 30'])
     expect(routeLines([{ from: 50, to: 50 }], -10, 24)).toEqual(['M -10 50 H 24 L 24 50'])
   })
 

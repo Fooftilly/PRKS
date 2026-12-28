@@ -24,13 +24,13 @@ check('a comment stands at the first line that it marks', [firstLine({ rect: { x
     firstLine({ rect: { x: 1, y: 2, width: 3, height: 4 } })], [{ x: 5, y: 20, width: 10, height: 2 }, { x: 1, y: 2, width: 3, height: 4 }]);
 const said = (id, page, y, comment) => ({ page, line: { x: 1, y, width: 10, height: 2 }, annotation: { id, pageIndex: page, comment } });
 const near = [said('b', 1, 5, 'B'), said('a2', 0, 9, 'A2'), said('a1', 0, 3, 'A1'), said('none', 0, 1, ' '), said('far', 7, 1, 'F')];
-const view = { isVisible: (page) => page < 2, rowsOf: () => [], toViewport: (page, rect) => ({ ...rect, x: rect.x * 2, y: page * 100 + rect.y * 2, width: rect.width * 2, height: rect.height * 2 }) };
-check('the pages in view tell their comments from top to bottom', layLines(placesOf(near, '', view)).map(({ annotation, top, bottom, right }) => [annotation.id, top, bottom, right]),
+const view = { isVisible: (page) => page < 2, toViewport: (page, rect) => ({ ...rect, x: rect.x * 2, y: page * 100 + rect.y * 2, width: rect.width * 2, height: rect.height * 2 }) };
+check('the pages in view tell their comments from top to bottom', layLines(placesOf(near, '', view), []).map(({ annotation, top, bottom, right }) => [annotation.id, top, bottom, right]),
     [['a1', 6, 10, 22], ['a2', 18, 22, 22], ['b', 110, 114, 22]]);
-check('the one being written is told also without a comment and out of view', [layLines(placesOf(near, 'none', view))[0].annotation.id, layLines(placesOf(near, 'far', view))[3].annotation.id, hasComment({ comment: ' ' })], ['none', 'far', false]);
+check('the one being written is told also without a comment and out of view', [layLines(placesOf(near, 'none', view), [])[0].annotation.id, layLines(placesOf(near, 'far', view), [])[3].annotation.id, hasComment({ comment: ' ' })], ['none', 'far', false]);
 const textRow = (left, right, y) => ({ left, right, top: y, bottom: y + 8 });
-const placed = (id, right, y, rows = [], height = 10) => ({ id, top: y, bottom: y + height, right, rows });
-const lanes = (...marks) => layLines(marks).map(({ id, lane }) => [id, lane]);
+const placed = (id, right, y, height = 10) => ({ id, top: y, bottom: y + height, right });
+const lanes = (...marks) => layLines(marks, []).map(({ id, lane }) => [id, lane]);
 /** The heights at which the lines pass one place of the page, by the id of the mark. */
 const heightsAt = (x, laid) => Object.fromEntries(laid.map(({ id, path }) => {
     let [px, py, y] = [0, 0, null];
@@ -42,11 +42,11 @@ const heightsAt = (x, laid) => Object.fromEntries(laid.map(({ id, path }) => {
     return [id, y];
 }));
 check('without text a line leaves below its mark', lanes(placed('a', 10, 50), placed('b', 10, 90)), [['a', 60], ['b', 100]]);
-check('lines of one row of marks do not lie on each other', lanes(placed('right', 70, 50), placed('left', 10, 50.4), placed('middle', 40, 49, [], 12)), [['left', 47], ['middle', 49], ['right', 60]]);
+check('lines of one row of marks do not lie on each other', lanes(placed('right', 70, 50), placed('left', 10, 50.4), placed('middle', 40, 49, 12)), [['left', 47], ['middle', 49], ['right', 60]]);
 check('nor do those of two rows that touch', lanes(placed('above', 10, 40), placed('left', 10, 50), placed('right', 40, 50)), [['above', 48], ['left', 50], ['right', 60]]);
 // Two columns with rows of 8 and gaps of 4. The rows of the second one stand 5 lower.
 const columns = [0, 1, 2, 3, 4, 5].flatMap((row) => [textRow(0, 100, 20 + row * 12), textRow(120, 220, 25 + row * 12)]);
-const inColumns = layLines([placed('one', 30, 43, columns), placed('two', 60, 43, columns), placed('three', 160, 48, columns), placed('far', 40, 67, columns)]);
+const inColumns = layLines([placed('one', 30, 43), placed('two', 60, 43), placed('three', 160, 48), placed('far', 40, 67)], columns);
 const free = (x) => Object.values(heightsAt(x, inColumns)).every((y) => y === null || !columns.some((row) => row.left < x && x < row.right && row.top < y && y < row.bottom));
 check('a line runs between the rows of text, in each column', [35, 65, 99, 121, 165, 219].map(free), [true, true, true, true, true, true]);
 check('lines keep their order and their distance on the way', [99, 165, 300].map((x) => {

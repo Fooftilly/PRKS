@@ -1,4 +1,3 @@
-import type { TextRow } from './comment-lines';
 import type { EngineRecord } from './annotation-model';
 import type { PrksAnnotation, PrksCommentPlaces } from './types';
 
@@ -58,13 +57,13 @@ export function inkOf(color: unknown): string {
 export function placesOf<Page>(
     listed: readonly Commented<Page>[],
     writtenId: string,
-    view: { isVisible: (page: Page) => boolean; toViewport: (page: Page, rect: Rect) => Rect | null; rowsOf: (page: Page) => readonly TextRow[] },
+    view: { isVisible: (page: Page) => boolean; toViewport: (page: Page, rect: Rect) => Rect | null },
 ) {
     return listed.flatMap(({ page, line, annotation }) => {
             if (annotation.id !== writtenId && (!hasComment(annotation) || !view.isVisible(page))) return [];
             const at = view.toViewport(page, line);
             const ink = inkOf((annotation.raw as { color?: unknown } | undefined)?.color);
-            return at ? [{ annotation, ink, top: at.y, bottom: at.y + at.height, right: at.x + at.width, rows: view.rowsOf(page) }] : [];
+            return at ? [{ annotation, ink, top: at.y, bottom: at.y + at.height, right: at.x + at.width }] : [];
         });
 }
 

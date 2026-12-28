@@ -76,22 +76,24 @@ _LINES = """() => {
     });
 }"""
 
-# How many dark points of letters stand on the lines over the first page, from the pixels that the page shows.
+# How many dark points of letters stand on the lines over the pages, from the pixels that the pages show.
 _STRUCK = """() => {
-    const canvas = document.querySelector('.prks-pdf-page canvas, .prks-pdf-page img');
-    const box = canvas.getBoundingClientRect();
-    const copy = new OffscreenCanvas(box.width * 2, box.height * 2);
-    const ink = copy.getContext('2d');
-    ink.drawImage(canvas, 0, 0, copy.width, copy.height);
-    let struck = 0;
-    for (const path of document.querySelectorAll('.prks-pdf-comment-lines path')) {
+    const lines = [...document.querySelectorAll('.prks-pdf-comment-lines path')].flatMap((path) => {
         const toWindow = path.getScreenCTM();
-        for (let at = 2; at < 600; at += 0.5) {
-            const point = path.getPointAtLength(at).matrixTransform(toWindow);
-            const x = (point.x - box.left) * 2;
-            const y = (point.y - box.top) * 2;
-            if (x >= copy.width - 4) break;
-            const [red, green, blue, alpha] = ink.getImageData(x, y, 1, 1).data;
+        return Array.from({ length: 3000 }, (_, at) => path.getPointAtLength(2 + at / 2).matrixTransform(toWindow));
+    });
+    let struck = 0;
+    for (const page of document.querySelectorAll('.prks-pdf-page canvas, .prks-pdf-page img')) {
+        const box = page.getBoundingClientRect();
+        const copy = new OffscreenCanvas(box.width * 2, box.height * 2);
+        const ink = copy.getContext('2d', { willReadFrequently: true });
+        ink.drawImage(page, 0, 0, copy.width, copy.height);
+        const pixels = ink.getImageData(0, 0, copy.width, copy.height).data;
+        for (const { x, y } of lines) {
+            const [column, row] = [Math.floor((x - box.left) * 2), Math.floor((y - box.top) * 2)];
+            // The edge of a page is no letter.
+            if (column < 4 || column >= copy.width - 4 || row < 4 || row >= copy.height - 4) continue;
+            const [red, green, blue, alpha] = pixels.subarray((row * copy.width + column) * 4);
             if (alpha > 128 && red + green + blue < 200) struck += 1;
         }
     }
@@ -279,6 +281,49 @@ class CommentMarginTests(unittest.TestCase):
         page.mouse.click(mark["x"] + mark["width"] * (band["fx0"] + 0.02), mark["y"] + mark["height"] * band["fy"])
         page.wait_for_function(
             "() => document.querySelector('.work-comments textarea')?.value === 'First thought'")
+
+    def test_a_line_runs_between_the_rows_of_the_page_beside_its_own(self):
+        page = self.page
+        page.set_viewport_size({"width": 2300, "height": 1000})
+        self._comments()
+        page.evaluate("() => prksGetFocusedTabContext().getResource('pdf').viewer.setSpread('two')")
+        page.wait_for_function("""() => {
+            const [one, two] = [...document.querySelectorAll('.prks-pdf-page')].map((el) => el.getBoundingClientRect());
+            return !!two && two.left > one.right - 1 && Math.abs(two.top - one.top) < 1;
+        }""")
+        # The mark ends at the height of the middle of the letters, right of the text of its own page.
+        band = app._pdf_text_band_fractions(0, 0)
+        page.evaluate("""async (middle) => {
+            const viewer = prksGetFocusedTabContext().getResource('pdf').viewer;
+            const page = document.querySelector('.prks-pdf-page').getBoundingClientRect();
+            const height = 612 * page.height / page.width;
+            const mark = { origin: { x: 480, y: height * middle - 12 }, size: { width: 60, height: 12 } };
+            await viewer.createAnnotation(0, { id: crypto.randomUUID(), type: 9, rect: mark, segmentRects: [mark], color: '#ffcd45', contents: 'Left page' });
+        }""", band["fy"])
+        self._cards("Left page")
+        page.wait_for_function("() => (%s)() === 0" % _STRUCK)
+
+    def test_many_comments_of_one_place_can_all_be_read(self):
+        page = self.page
+        self._comments()
+        page.evaluate("""() => {
+            const box = (y) => ({ origin: { x: 60, y }, size: { width: 80, height: 5 } });
+            const viewer = prksGetFocusedTabContext().getResource('pdf').viewer;
+            return Promise.all(Array.from({ length: 14 }, (_, at) => viewer.createAnnotation(0, {
+                id: crypto.randomUUID(), type: 5, rect: box(60 + at * 8), color: '#E44234', contents: 'Comment ' + (at + 1) })));
+        }""")
+        self._cards(*["Comment %d" % (at + 1) for at in range(14)])
+        below = """() => document.querySelector('.work-comments__list > li:last-child').getBoundingClientRect().bottom
+            - document.querySelector('.work-comments').getBoundingClientRect().bottom"""
+        hidden = page.evaluate(below)
+        self.assertGreater(hidden, 50)
+        at = page.locator(".prks-pdf-page").first.bounding_box()["y"]
+        page.locator(".work-comments").hover(position={"x": 40, "y": 300})
+        page.mouse.wheel(0, hidden)
+        page.wait_for_function("() => (%s)() <= 1" % below)
+        self.assertAlmostEqual(page.locator(".prks-pdf-page").first.bounding_box()["y"], at, delta=1)
+        page.mouse.wheel(0, 60)
+        page.wait_for_function("(y) => document.querySelector('.prks-pdf-page').getBoundingClientRect().top < y - 30", arg=at)
 
     def test_a_comment_that_prks_cannot_edit_is_shown(self):
         page = self.page

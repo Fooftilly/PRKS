@@ -73,8 +73,6 @@ export interface Mark {
     top: number;
     bottom: number;
     right: number;
-    /** The rows of its page. Marks of one page share one list. */
-    rows: readonly TextRow[];
 }
 
 type Gap = { top: number; bottom: number; right: number; passes: Pass[]; laid: boolean };
@@ -108,7 +106,7 @@ function readingRows<Place extends Mark>(marks: readonly Place[]): Place[][] {
     return rows.map((row) => row.sort((a, b) => a.right - b.right));
 }
 
-/** The gaps of one page. Two rows that stand together share the gap between them. */
+/** The gaps between the rows. Two rows that stand together share the gap between them. */
 function gapsOf(rows: readonly TextRow[]) {
     const known = new Map<string, Gap>();
     const near = (row: TextRow, down: boolean): TextRow | null => {
@@ -137,7 +135,7 @@ function gapsOf(rows: readonly TextRow[]) {
     };
 }
 
-function rowOf({ top, bottom, right, rows }: Mark): TextRow | null {
+function rowOf({ top, bottom, right }: Mark, rows: readonly TextRow[]): TextRow | null {
     let best: TextRow | null = null;
     let most = 0;
     for (const row of rows) {
@@ -149,14 +147,14 @@ function rowOf({ top, bottom, right, rows }: Mark): TextRow | null {
 }
 
 /** The gaps that the line of a mark goes through, column by column. */
-function pass(way: Way<Mark>, gapAt: (row: TextRow, down: boolean) => Gap): void {
+function pass(way: Way<Mark>, rows: readonly TextRow[], gapAt: (row: TextRow, down: boolean) => Gap): void {
     const { mark } = way;
     const enter = (gap: Gap, from: number) => {
         const next: Pass = { way, at: way.passes.length, gap, from, y: middle(gap) };
         gap.passes.push(next);
         way.passes.push(next);
     };
-    const own = rowOf(mark);
+    const own = rowOf(mark, rows);
     let y = way.lane;
     let right = mark.right;
     if (own) {
@@ -167,7 +165,7 @@ function pass(way: Way<Mark>, gapAt: (row: TextRow, down: boolean) => Gap): void
     }
     for (;;) {
         let next: TextRow | null = null;
-        for (const row of mark.rows) {
+        for (const row of rows) {
             const reach = heightOf(row) / 2;
             if (row.left > right && y > row.top - reach && y < row.bottom + reach && (!next || row.left < next.left)) next = row;
         }
@@ -225,21 +223,20 @@ function pathOf({ mark, passes, lane, below }: Way<Mark>, edge: number): string 
 }
 
 /**
- * The lines of the marks in view, from top to bottom at the margin: `lane` is
+ * The lines of the marks between the rows of all pages in view, from top to bottom at the margin: `lane` is
  * the height at which each one gets there. No two of them lie on each other.
  */
-export function layLines<Place extends Mark>(marks: readonly Place[]): (Omit<Place, 'rows'> & { lane: number; path: string })[] {
+export function layLines<Place extends Mark>(
+    marks: readonly Place[],
+    rows: readonly TextRow[],
+): (Place & { lane: number; path: string })[] {
     let index = 0;
     const ways: Way<Place>[] = readingRows(marks).flatMap((row) => row.map((mark, at) => {
         const below = at === row.length - 1;
         return { mark, index: index++, below, passes: [], lane: below ? mark.bottom : Math.min(...row.map(({ top }) => top)) };
     }));
-    const gaps = new Map<readonly TextRow[], ReturnType<typeof gapsOf>>();
-    for (const way of ways) {
-        const { rows } = way.mark;
-        if (!gaps.has(rows)) gaps.set(rows, gapsOf(rows));
-        pass(way, gaps.get(rows)!);
-    }
+    const gapAt = gapsOf(rows);
+    for (const way of ways) pass(way, rows, gapAt);
     let edge = 0;
     for (const { passes } of ways) {
         const last = passes.at(-1);
@@ -252,8 +249,5 @@ export function layLines<Place extends Mark>(marks: readonly Place[]): (Omit<Pla
     for (let at = ways.length - 2; at >= 0; at -= 1) {
         ways[at].lane = Math.min(ways[at].lane, ways[at + 1].lane - MIN_STEP);
     }
-    return ways.map((way) => {
-        const { rows: _rows, ...place } = way.mark;
-        return { ...place, lane: way.lane, path: pathOf(way, edge) };
-    });
+    return ways.map((way) => ({ ...way.mark, lane: way.lane, path: pathOf(way, edge) }));
 }

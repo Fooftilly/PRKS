@@ -397,20 +397,18 @@ function ApiBinder({
             const wide = toViewport(page, { x: 0, y: 0, width: 2, height: 1 });
             return !!wide && wide.width > wide.height;
         };
+        /** A line crosses the page beside its own in a spread. */
         const rowsInView = () => {
-            const placed = new Map<number, readonly TextRow[]>();
-            return (page: Record_['page']) => {
-                const index = documents.getPageIndex(page);
-                let known = placed.get(index);
-                if (!known) {
-                    known = !isUpright(page) ? NO_ROWS : readRows(page).flatMap(({ left, top, right, bottom }) => {
-                        const at = toViewport(page, { x: left, y: top, width: right - left, height: bottom - top });
-                        return at ? [{ left: at.x, top: at.y, right: at.x + at.width, bottom: at.y + at.height }] : [];
-                    });
-                    placed.set(index, known);
-                }
-                return known;
-            };
+            const near = new Set(listed.filter(({ page }) => stage.isPageVisible(page))
+                .flatMap(({ page }) => [-1, 0, 1].map((step) => documents.getPageIndex(page) + step)));
+            return [...near].flatMap((index) => {
+                const page = index < 0 ? null : documents.getPage(index)?.ref;
+                if (!page || !stage.isPageVisible(page) || !isUpright(page)) return [];
+                return readRows(page).flatMap(({ left, top, right, bottom }) => {
+                    const at = toViewport(page, { x: left, y: top, width: right - left, height: bottom - top });
+                    return at ? [{ left: at.x, top: at.y, right: at.x + at.width, bottom: at.y + at.height }] : [];
+                });
+            });
         };
         const show = () => {
             const selected = selectedRecord();
@@ -418,8 +416,7 @@ function ApiBinder({
                 places: layLines(placesOf(listed, controller.writtenComment, {
                     isVisible: (page) => stage.isPageVisible(page),
                     toViewport,
-                    rowsOf: rowsInView(),
-                })),
+                }), rowsInView()),
                 selectedId: selected ? remember(selected) : '',
                 currentPage: stage.getCurrentPageIndex() + 1,
             };

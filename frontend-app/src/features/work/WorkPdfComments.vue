@@ -48,6 +48,9 @@ function dateOf(comment: MarginComment): string {
 }
 
 let viewport: HTMLElement | null = null
+/** How far cards that make room for others hang below the column, and how far they are moved up. */
+let hidden = 0
+let moved = 0
 /** The comment whose card was pressed last. */
 let opened = ''
 let height = 0
@@ -74,14 +77,19 @@ function place(): void {
   // A comment that nobody can edit here has no box: its card is the only place to read it.
   const whole = editing || (readOnly.value || opened === selectedId ? selectedId : '')
   const places = props.margin.places.filter(({ annotation }) => heights.has(annotation.id))
-  const tops = layoutCards(places.map(({ annotation: { id }, top, bottom }) => {
+  const wanted = places.map(({ annotation: { id }, top, bottom }) => {
     const card = heights.get(id)!
     // At the start of a file nothing can scroll a card back into view.
     const at = top + offset.y - Math.min(LIFT, Math.max(0, top + offset.y - 4))
     // The open comment stays whole in view for as long as its text is.
     const inView = id === whole && bottom + offset.y > 0 && at < height
     return { id, height: card, top: inView ? Math.max(0, Math.min(at, height - card)) : at }
-  }), focused)
+  })
+  const free = layoutCards(wanted, focused)
+  hidden = editing ? 0 : Math.max(0, ...wanted.map(({ top, height: card }, index) =>
+    top < height && free[index]! > top ? free[index]! + card - height : 0))
+  moved = Math.min(moved, hidden)
+  const tops = free.map((top) => top - moved)
   const ways = routeLines(places.map(({ lane }, index) => ({ from: lane + offset.y, to: tops[index]! + ROW_MIDDLE })), offset.x, CARD_LEFT)
   places.forEach(({ annotation: { id } }, index) => {
     const top = tops[index]!
@@ -143,6 +151,15 @@ watch(() => props.margin.editing, async (now, before) => {
   cards.get(before)?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true })
 }, { flush: 'post' })
 
+/** Moves the cards that hang below the column, and returns the way that is left for the pages. */
+function moveCards(way: number): number {
+  const before = moved
+  moved = Math.max(0, Math.min(hidden, moved + way))
+  if (moved === before) return way
+  place()
+  return way - (moved - before)
+}
+
 function reveal(event: FocusEvent, id: string): void {
   const target = event.target
   if (!(target instanceof HTMLElement) || !target.matches('button.work-comment:focus-visible')) return
@@ -151,7 +168,9 @@ function reveal(event: FocusEvent, id: string): void {
   if (!box || top === undefined) return
   const above = box.top - top
   const below = above + box.height - height
-  if (above < 0 || below > 0) props.margin.viewer?.scrollBy(0, above < 0 || box.height > height ? above : below)
+  const way = above < 0 || box.height > height ? above : Math.max(0, below)
+  const left = way && moveCards(way)
+  if (left) props.margin.viewer?.scrollBy(0, left)
 }
 
 function wheel(event: WheelEvent): void {
@@ -163,7 +182,7 @@ function wheel(event: WheelEvent): void {
   }
   event.preventDefault()
   const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? height : 1
-  props.margin.viewer?.scrollBy(event.deltaX * unit, event.deltaY * unit)
+  props.margin.viewer?.scrollBy(event.deltaX * unit, moveCards(event.deltaY * unit))
 }
 
 let dockedAt = ''

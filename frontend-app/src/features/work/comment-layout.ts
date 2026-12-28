@@ -36,6 +36,7 @@ export interface MarginLine {
 const TRACK_FIRST = 4
 const TRACK_STEP = 4
 const TRACK_LAST = 18
+const ALONE = 10
 
 /**
  * The way of each line through the gutter of `width` to its card, from `left`.
@@ -64,7 +65,8 @@ export function routeLines(lines: readonly MarginLine[], left: number, width: nu
     const way = to < from ? -1 : 1
     const far = Math.abs(to - from)
     const last = width - track
-    if (far <= last) return ['M', left, from, 'H', width - far, 'L', width, to].join(' ')
+    // A line without a neighbor can start to rise over the split handle.
+    if (far <= (longest[index] ? last : width + ALONE)) return ['M', left, from, 'H', width - far, 'L', width, to].join(' ')
     const first = Math.min(TRACK_FIRST, far - last)
     return ['M', left, from, 'H', track - first, 'L', track, from + way * first, 'V', to - way * last, 'L', width, to].join(' ')
   })
