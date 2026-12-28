@@ -121,6 +121,23 @@ Research Notes live with a Work and use durable local-first operations. An image
 
 Type `[[` in a note to link a file or a person. The list shows the files you opened last first; type a part of the title to search. The link keeps working when the title changes.
 
+Press Ctrl+F (Cmd+F on macOS) while you write in a note to search in it; press it again for the search of the browser. Ctrl+H (Option+Cmd+F on macOS) opens **Replace** too. It changes only what is written exactly as you typed it, unless you tick **Also with other capitals and accents**. One Undo takes back **All**. **List of headings** above a note shows its sections and how many words it has; choose one to go there, also from the preview.
+
+A note can hold more than plain Markdown. The preview shows these forms:
+
+| You type | The preview shows |
+| --- | --- |
+| `- [ ] Task` and `- [x] Task` | A task with a box. Click the box to change the note. Enter starts the next task, and Enter on an empty task ends the list. |
+| `[^1]` in the text and `[^1]: Note` on its own line | A footnote. Its number goes to the note at the end, and the arrow goes back. |
+| `$x^2$` or `$$x^2$$` | A formula in the line, or on its own line. A price such as `$5 and $10` stays text. |
+| `==word==` | A marked word. |
+
+Paragraphs in Arabic, Hebrew and other scripts that are written from right to left begin at the right in the preview. The editor turns to the right when most letters of the note are from such a script.
+
+Use the two level buttons above the note, or Alt+Shift+→ and Alt+Shift+← (⌃⌘→ and ⌃⌘← on a Mac), to move a list item or a quote one level deeper or back.
+
+PRKS loads the program for formulas with the first formula. Open a note with a formula once while you are online. After that, formulas also work offline.
+
 The other way round, **Mentioned in notes** on the page of a file or a person lists the notes that link to it, with the text around each link. Click one to open the note at that place. When you delete a file or a person, PRKS says how many notes link to it.
 
 The **Aa** button above a note sets the font, the size and the line width of the preview, for all notes on this device.

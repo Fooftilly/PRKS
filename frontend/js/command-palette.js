@@ -766,8 +766,7 @@
             const m = String(work.published_date).match(/^(\d{4})/);
             if (m) year = m[1];
         }
-        if (author && year) return author + ' · ' + year;
-        return author || year || '';
+        return root.prksI18n.joinFacts([author, year]);
     }
 
     function entityRows(list, q, kind, labelFn, hashFn, icon, limit) {

@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { expect, it } from 'vitest'
 import { readingKeyMove } from '../../../../tools/pdf-viewer/src/reading-keys'
 import ShortcutsList from './ShortcutsList.vue'
@@ -23,4 +23,26 @@ it('names every key that moves the pages of a PDF', () => {
     .filter(key => readingKeyMove({ key, shiftKey, ctrlKey: false, altKey: false, metaKey: false }, 800) !== null)
     .map(key => (shiftKey ? 'Shift+' : '') + key))
   expect(listed.sort()).toEqual(moves.sort())
+})
+
+it('names the signs of the keyboard in use, and the place of the keys where the browser does not know them', async () => {
+  const combos = (list: ReturnType<typeof mount>) => list.findAll('.shortcuts__combo').map((combo) => combo.text())
+  const unknown = mount(ShortcutsList)
+  await flushPromises()
+  expect(combos(unknown)).toContain('CtrlAlt]')
+  expect(unknown.text()).toContain('to the right of P')
+
+  Object.defineProperty(navigator, 'keyboard', {
+    configurable: true,
+    value: { getLayoutMap: async () => new Map([['BracketLeft', 'š'], ['BracketRight', 'đ']]) },
+  })
+  try {
+    const serbian = mount(ShortcutsList)
+    await flushPromises()
+    expect(combos(serbian)).toEqual(expect.arrayContaining(['CtrlAltĐ', 'CtrlAltŠ']))
+    expect(combos(serbian).join()).not.toMatch(/[[\]]/)
+    expect(serbian.text()).not.toContain('to the right of P')
+  } finally {
+    delete (navigator as { keyboard?: unknown }).keyboard
+  }
 })

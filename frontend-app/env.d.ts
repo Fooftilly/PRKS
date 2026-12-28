@@ -621,6 +621,7 @@ interface PrksClassicGlobals {
     },
   ) => Promise<unknown>
   prksResearchMarkdownHtml?: (text: string) => string
+  prksSanitizeMarkdownPreviewHtml?: (html: string) => string
   prksEscapeHtml?: (value: unknown) => string
   prksPageHeaderIconHtml?: (name: string) => string
   prksIcon?: (
@@ -1007,6 +1008,11 @@ interface PrksVueGlobals {
   prksHighlightMeanings?: import('./src/features/work/highlight-meanings').HighlightChoice
   /** The browser storage names of the account's copy of them, for the sign-out. */
   prksHighlightMeaningStoredNames?: (key: string) => { keys: string[] }
+  prksRenderNoteMarkdown?: typeof import('./src/note-markdown/render').renderNoteMarkdown
+  prksToggleNoteTask?: typeof import('./src/note-markdown/tasks').toggleNoteTask
+  prksToggleTaskList?: typeof import('./src/note-markdown/tasks').toggleTaskList
+  prksMoveNoteLevel?: typeof import('./src/note-markdown/levels').moveNoteLevel
+  prksCanMoveNoteLevel?: typeof import('./src/note-markdown/levels').canMoveNoteLevel
   /** How many notes link to a record; null when this device does not know (`features/note-mentions`). */
   prksCountNoteMentions?: (type: 'work' | 'person', id: string) => Promise<number | null>
   /** The links of the notes, or what they open, changed: what was read before is out of date. */
@@ -1135,6 +1141,8 @@ interface PrksVueGlobals {
 
 /** Globals that a vendor script in `frontend/vendor/` defines, read by Vue. */
 interface PrksVendorGlobals {
+  /** Loaded with the first formula of a note. */
+  katex?: { render(tex: string, into: HTMLElement, options: Record<string, unknown>): void }
   /** citeproc-js, loaded on first use by `features/citations/engine.ts`. */
   CSL?: unknown
   /** `frontend/vendor/idb/idb.min.js`, loaded before `editor-recovery.js`. */

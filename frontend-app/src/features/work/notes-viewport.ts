@@ -6,7 +6,7 @@ interface Frame {
 }
 
 // The note editor and its Find field open the software keyboard.
-const TYPING = 'textarea, [contenteditable="true"], input[type="search"]'
+const TYPING = 'textarea, [contenteditable="true"], input[type="search"], [data-notes-replace]'
 
 export function keyboardFrame(start: Frame, layout: Frame, viewport: VisualViewport | null) {
   // Zoom and orientation changes also shrink the visible area. Neither
