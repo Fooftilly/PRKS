@@ -221,6 +221,23 @@ async function aNotesLinkKnowsTheUnsentChangesOfThisDevice() {
     assert.deepEqual(await follow(world, 'copied', inOne), ['asked copied', 'work.annotations.linkMissing']);
 }
 
+async function aLinkThatNamesItsWorkNeverOpensAnotherCopy() {
+    const world = await open();
+    const at = (...works) => () => ok({ locations: works.map(work => ({ work_id: work, page_index: 1 })) });
+    const link = 'copied@W-3';
+    assert.deepEqual(await follow(world, link, at('W-2', 'W-3')), ['asked copied', 'went #/works/W-3 in t']);
+    assert.deepEqual(await follow(world, link, at('W-2')), ['asked copied', 'work.annotations.linkMissing']);
+    const many = Array.from({ length: 20 }, (_each, i) => 'W-other-' + i);
+    assert.deepEqual(await follow(world, link, at(...many)), ['asked copied', 'went #/works/W-3 in t'],
+        'the server lists only the first places');
+    await world.store.savePdfAnnotation('W-2', { annotation_id: 'copied', annotation: highlight('copied', 'new') },
+        { present: false, revision: 0 });
+    assert.deepEqual(await follow(world, link, () => refused(404)), ['asked copied', 'work.annotations.linkMissing'],
+        'an unsent copy in another Work');
+    await world.store.savePdfAnnotation('W-3', null, { annotation_id: 'copied', present: true, revision: 1 });
+    assert.deepEqual(await follow(world, link, at('W-3', 'W-2')), ['work.annotations.linkMissing'], 'deleted here, not sent yet');
+}
+
 async function theViewerOpensAndClosesThePopupInPlace() {
     const world = await open({ items: twoPages() });
     const { onAnnotationCommentRequest: request, onAnnotationCommentDismiss: dismiss } = world.viewer.options;
@@ -510,6 +527,7 @@ void run('Work PDF panels', [
     anUnsentAnnotationShowsWhenItsReaderHasIt,
     aNotesLinkThatLeadsNowhereSaysWhy,
     aNotesLinkKnowsTheUnsentChangesOfThisDevice,
+    aLinkThatNamesItsWorkNeverOpensAnotherCopy,
     theViewerOpensAndClosesThePopupInPlace,
     aReadOnlyPageOpensNoPopup,
     aPopupClosesOnlyForItsOwnVisit,

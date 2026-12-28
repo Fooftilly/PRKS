@@ -2197,6 +2197,14 @@
                 const held = rows => rows.find(row => row && row.id === id && row.work_id === workId);
                 const lists = await cache.getEntitiesByKind('highlights').catch(function () { return null; });
                 if (!Array.isArray(lists)) return false;
+                if (op.operation === 'CREATE_PDF_ANNOTATION' && fields(result.annotation)) {
+                    /* A stored list names no files, so only the list of another file is known to be right still. */
+                    const without = lists.filter(list => list.value && Array.isArray(list.value.highlights) &&
+                        !held(list.value.highlights) &&
+                        (!String(list.id).startsWith('work:') || String(list.id) === 'work:' + workId));
+                    const dropped = await Promise.all(without.map(list => dropUnprovenEntity('highlights', String(list.id))));
+                    if (!dropped.every(Boolean)) return false;
+                }
                 const holding = lists.filter(list => list.value && Array.isArray(list.value.highlights) &&
                     held(list.value.highlights));
                 if (!holding.length) return true;

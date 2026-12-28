@@ -54,6 +54,15 @@ export function useHighlights(query: Ref<HighlightQuery | null>, active: Ref<boo
   async function read(): Promise<void> {
     clearTimeout(timer)
     const wanted = query.value
+    if (!wanted) {
+      reading?.abort()
+      reading = null
+      shown.value = null
+      held.value = []
+      total.value = 0
+      more.value = ''
+      phase.value = 'loading'
+    }
     if (!wanted || !active.value) {
       stale = true
       return

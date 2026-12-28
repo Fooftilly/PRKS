@@ -905,6 +905,9 @@ function prksCloseOverlays() {
 }
 
 function prksOpenSidebarDrawer() {
+    if (document.body.classList.contains('prks-right-panel-open') && prksHighlightsFieldTab !== null) {
+        window.prksVueEndHighlightsField?.();
+    }
     document.body.classList.add('prks-sidebar-open', 'prks-overlay-open');
     document.body.classList.remove('prks-right-panel-open');
     prksSetOverlayBackdropVisible(true);

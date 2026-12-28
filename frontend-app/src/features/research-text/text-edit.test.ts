@@ -51,6 +51,20 @@ it('keeps the draft in the page over a save that did not land', async () => {
   expect(owner.ui.conceptEditing).toBe(false)
 })
 
+it('saves with the keyboard only through the form, which a Reader cannot submit', async () => {
+  const answers: (string | null)[] = []
+  void edit(async (ask) => { answers.push(await ask({ defaultValue: 'Old' })) })
+  await flushPromises()
+  await page.find('textarea').setValue('New')
+  const hold = (event: Event) => { event.preventDefault(); event.stopImmediatePropagation() }
+  document.addEventListener('submit', hold, true)
+  await page.find('textarea').trigger('keydown', { key: 'Enter', ctrlKey: true })
+  document.removeEventListener('submit', hold, true)
+  await flushPromises()
+  expect(answers).toEqual([])
+  expect(page.find('textarea').element.value).toBe('New')
+})
+
 it('asks before it drops changed text, on Escape and when the page is left', async () => {
   const answers: (string | null)[] = []
   void edit(async (ask) => { answers.push(await ask({ defaultValue: 'Old' })) })

@@ -4,7 +4,7 @@ import { inject, onBeforeUnmount, onMounted, ref, toRef, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { t } from '../../i18n'
-import { hideHighlightsFor, highlightsRecordKey, showHighlightsFor, type HighlightsField } from './session'
+import { hideHighlightsFor, highlightsRecordKey, showHighlightsFor, showsHighlightsFor, type HighlightsField } from './session'
 
 const props = defineProps<{
   /** What the field holds now. */
@@ -26,13 +26,22 @@ let placed = false
 function onFocus(): void {
   placed = true
 }
+/* The list closes before the form: the form listens to the same key later. */
+function onKey(event: KeyboardEvent): void {
+  if (event.key !== 'Escape' || event.isComposing || !showsHighlightsFor(shown)) return
+  event.preventDefault()
+  event.stopImmediatePropagation()
+  hideHighlightsFor(shown)
+}
 onMounted(() => {
   element = root.value?.parentElement?.querySelector('textarea') ?? null
   placed = !!element && document.activeElement === element
   element?.addEventListener('focus', onFocus)
+  element?.addEventListener('keydown', onKey, true)
 })
 onBeforeUnmount(() => {
   element?.removeEventListener('focus', onFocus)
+  element?.removeEventListener('keydown', onKey, true)
   hideHighlightsFor(shown)
 })
 
@@ -63,7 +72,7 @@ function show(): void {
 
 <template>
   <div ref="root" class="highlight-insert">
-    <PrksButton v-if="record" icon="highlighter" variant="ghost" size="sm" data-prks-role="insert-highlight" :disabled="disabled" @click="show">
+    <PrksButton v-if="record" icon="highlighter" variant="ghost" size="sm" data-prks-role="insert-highlight" data-prks-edit :disabled="disabled" @click="show">
       {{ t('highlights.panel.insertTool') }}
     </PrksButton>
     <PrksInlineMessage v-if="atEnd" status data-prks-role="highlight-at-end">{{ t('highlights.panel.atEndOfText') }}</PrksInlineMessage>

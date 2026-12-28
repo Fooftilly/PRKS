@@ -1322,7 +1322,7 @@ window.prksShowHighlightBeside = async function (place, ctx, intent) {
 async function prksFollowAnnotationLink(owner, place, target) {
     const generation = owner && owner.generation;
     const id = String(place.id);
-    let found = await prksLocatePdfAnnotation(id, place.workId);
+    let found = await prksLocatePdfAnnotation(id, place.workId, !place.anyWork);
     if (place.workId && !found.workId && !found.missing) found = place;
     if (!owner || (typeof owner.isCurrent === 'function' && !owner.isCurrent(generation))) return;
     if (!found.workId) {
@@ -1336,12 +1336,19 @@ async function prksFollowAnnotationLink(owner, place, target) {
         await window.jumpToPdfAnnotation(id, found.pageIndex, null, owner);
         return;
     }
-    return prksOpenWorkAtAnnotation(owner, found, id, target);
+    return prksOpenWorkAtPlace(owner, {
+        workId: found.workId, pageIndex: found.pageIndex, id: id, anyWork: place.anyWork || !place.workId,
+    }, target);
 }
 
+/* As many places of one annotation id as GET /api/annotations/{id} gives. */
+const PRKS_ANNOTATION_PLACES_LISTED = 20;
+
 /** Where an annotation is: this device's unsent changes first, then the server.
- * The file of `workId` wins where more than one holds the id. */
-async function prksLocatePdfAnnotation(id, workId = '') {
+ * Copies of a file hold the same id: a link that names `workId` never leads to
+ * another copy, except when `exact` is false. */
+async function prksLocatePdfAnnotation(id, workId = '', exact = true) {
+    const only = exact ? workId : '';
     const store = window.prksSync && window.prksSync.store;
     const mine = new Map();
     try {
@@ -1350,7 +1357,9 @@ async function prksLocatePdfAnnotation(id, workId = '') {
                 op.payload && op.payload.annotation_id === id;
         }).sort((a, b) => (a.sequence || 0) - (b.sequence || 0)).forEach(op => mine.set(String(op.entity_id), op));
     } catch (_e) { /* The server still knows every sent annotation. */ }
-    const live = Array.from(mine.values()).filter(op => op.operation !== 'DELETE_PDF_ANNOTATION');
+    if (only && mine.has(only) && mine.get(only).operation === 'DELETE_PDF_ANNOTATION') return { missing: true };
+    const live = Array.from(mine.values()).filter(op => op.operation !== 'DELETE_PDF_ANNOTATION' &&
+        (!only || String(op.entity_id) === only));
     const saved = live.find(op => String(op.entity_id) === workId) || live.at(-1);
     const here = saved && { workId: String(saved.entity_id), pageIndex: prksPageIndexFromAnnotationObject(saved.payload.annotation) };
     if (here && (!workId || mine.has(workId))) return here;
@@ -1359,8 +1368,11 @@ async function prksLocatePdfAnnotation(id, workId = '') {
         if (response.status === 404) return here || { missing: true };
         if (!response.ok) return {};
         // Another file can hold the same id: a delete here is only for its own file.
-        const places = (await response.json()).locations.filter(row => !mine.has(String(row.work_id)));
-        const place = places.find(row => String(row.work_id) === workId) || places[0];
+        const all = (await response.json()).locations;
+        const places = all.filter(row => !mine.has(String(row.work_id)));
+        const place = places.find(row => String(row.work_id) === workId) || (only ? null : places[0]);
+        // The server lists only the first ones, so the named Work can be one of the others.
+        if (!place && only && all.length >= PRKS_ANNOTATION_PLACES_LISTED) return {};
         if (!place) return here || { missing: true };
         return { workId: String(place.work_id), pageIndex: place.page_index === null ? Number.NaN : place.page_index };
     } catch (_e) {
@@ -1371,10 +1383,6 @@ async function prksLocatePdfAnnotation(id, workId = '') {
 /* A place in a PDF waits here, by tab, for the reader of the Work that has it.
  * It belongs to one navigation of that tab: a later route of the tab drops it. */
 const prksPendingPdfJumps = new Map();
-
-function prksOpenWorkAtAnnotation(owner, found, id, target) {
-    return prksOpenWorkAtPlace(owner, { workId: found.workId, pageIndex: found.pageIndex, id: id }, target);
-}
 
 /** `target` is 'current', 'background' or 'tile'. Answers the tab that opened. */
 async function prksOpenWorkAtPlace(owner, jump, target) {

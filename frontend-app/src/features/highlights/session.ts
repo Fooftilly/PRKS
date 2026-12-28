@@ -106,6 +106,10 @@ export function showHighlightsFor(next: HighlightsField): void {
   window.prksShowHighlightsForField?.(next.tabId)
 }
 
+export function showsHighlightsFor(open: HighlightsField | null): boolean {
+  return !!open && field.value === open
+}
+
 /** Ends the list of `ended` only: another field can have it by now. */
 export function hideHighlightsFor(ended: HighlightsField | null): void {
   if (!ended || field.value !== ended) return
