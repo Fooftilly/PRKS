@@ -158,6 +158,7 @@ def parse_research_markup(text: str) -> ResearchMarkup:
     arguments: List[ArgumentRef] = []
     links: List[RecordLink] = []
     bracket = _NextOccurrence(text, "]")
+    opener = _NextOccurrence(text, "[[")
     n = len(text)
     i = 0
     while i < n:
@@ -186,7 +187,7 @@ def parse_research_markup(text: str) -> ResearchMarkup:
                 i = parsed_arg.end
                 continue
         if text.startswith("[[", i):
-            link = _try_record_link(scan, bracket, i)
+            link = _try_record_link(scan, bracket, opener, i)
             if link is not None:
                 links.append(link)
                 i = link.end
@@ -277,14 +278,17 @@ _OTHER_MARKER = re.compile(r"(?:concept|concept-encoded|argument|pdf):", re.IGNO
 _RECORD_ID = re.compile(r"(work|person):([WP]-[0-9A-Za-z-]{1,64})")
 
 
-def _try_record_link(scan: _Scan, bracket: _NextOccurrence, start: int) -> Optional[RecordLink]:
+def _try_record_link(scan: _Scan, bracket: _NextOccurrence, opener: _NextOccurrence, start: int) -> Optional[RecordLink]:
     """The link that the notes preview makes of the marker at ``start`` (``prksWikiLinkTarget``)."""
     end = _marker_end(scan, start, start + 2)
     # The preview's marker holds no ``]``; one that opens another marker is left to that one.
     if end is None or bracket.at_or_after(start + 2) != end - 2:
         return None
+    # Before the text is copied: a note can hold many openers and one end.
+    if 0 <= opener.at_or_after(start + 2) < end - 2:
+        return None
     inner = scan.text[start + 2:end - 2].strip()
-    if "[[" in inner or _OTHER_MARKER.match(inner):
+    if _OTHER_MARKER.match(inner):
         return None
     target = inner.partition("|")[0].strip()
     record = _RECORD_ID.fullmatch(target)

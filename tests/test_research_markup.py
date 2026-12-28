@@ -3,6 +3,7 @@ import json
 import os
 import shutil
 import subprocess
+import time
 import unittest
 
 _PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -82,7 +83,11 @@ class ResearchMarkupTests(unittest.TestCase):
                 self.assertEqual(links(text), [])
 
     def test_many_unclosed_record_links_stay_linear(self):
-        self.assertEqual(parse_research_markup("[[a] " * 40_000 + "]]").record_links, ())
+        for text in ("[[a] " * 40_000 + "]]", "[[a " * 200_000 + "]]"):
+            started = time.process_time()
+            links = parse_research_markup(text).record_links
+            self.assertLess(time.process_time() - started, 5)
+            self.assertEqual(len(links), text.startswith("[[a "))
 
     def test_ref_spans_cover_the_whole_marker(self):
         text = "See [[concept:A]] and [[concept-encoded:B%20C]]."

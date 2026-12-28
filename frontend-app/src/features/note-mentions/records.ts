@@ -22,7 +22,7 @@ export async function readNoteMentions(type: MentionedType, id: string, signal?:
   const read = window.prksOfflineReadEntity
   const value = read
     ? (await read('note-mentions', `${type}:${id}`, path, {
-        signal, preferCacheWhenOffline: true, validate: isNoteMentions,
+        signal, domain: 'note-mentions', preferCacheWhenOffline: true, validate: isNoteMentions,
       })).value
     : await prksApiRequest(path, { signal })
   if (!isNoteMentions(value)) throw new PrksApiError('PRKS answered in an unexpected shape.', 200, 'invalid_response')

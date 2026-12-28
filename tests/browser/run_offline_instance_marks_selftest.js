@@ -31,6 +31,7 @@ const CACHED = {
     tags: [null, 'tags:index'],
     'research-graph-core': ['research-graph-core', null],
     'research-graph-people': ['research-graph-people', null],
+    'note-mentions': ['note-mentions', null],
 };
 const DOMAINS = Object.keys(CACHED);
 
@@ -83,7 +84,7 @@ const CASES = [
     {
         name: 'Person display field',
         expect: ['people', 'person-groups', 'research-graph-people', 'arguments', 'works-browse', 'recent',
-            'recently-added', 'folders'],
+            'recently-added', 'folders', 'note-mentions'],
         run: personField('first_name', 'Ida'),
     },
     {
@@ -93,7 +94,7 @@ const CASES = [
     },
     {
         name: 'Person delete',
-        expect: ['people', 'person-groups', 'research-graph-people'],
+        expect: ['people', 'person-groups', 'research-graph-people', 'note-mentions'],
         run: ({ offline }) => offline.reconcileDeletedPerson({ person_id: 'P' }),
     },
     {
@@ -130,6 +131,19 @@ const CASES = [
         name: 'Position description',
         expect: ['positions'],
         run: positionField('description'),
+    },
+    {
+        name: 'Research Note',
+        expect: ['concepts', 'arguments', 'research-graph-core', 'research-graph-people', 'note-mentions'],
+        run: ({ offline }) => offline.reconcileWorkNote({ work_id: 'W', server_revision: 1, changed: true },
+            readOrder.operation({ entity_id: 'W', base_revision: 0, payload: { text: 'A note' } })),
+    },
+    {
+        name: 'Work title',
+        expect: ['note-mentions'],
+        contains: true,
+        run: ({ offline }) => offline.reconcileWorkField({ work_id: 'W', field: 'title', value: 'New', server_revision: 1,
+            changed: true }, readOrder.operation({ entity_id: 'W' })),
     },
     {
         name: 'Work filing',
@@ -172,8 +186,9 @@ async function main() {
         const before = production();
         assert(await scenario.run(env), scenario.name + ': the ACK applies');
         const own = generations(env.offline.currentDomainGeneration);
-        assert.deepEqual(DOMAINS.filter(domain => own[domain] > 0).sort(), [...scenario.expect].sort(),
-            scenario.name + ': the changed domains of the reconciling runtime');
+        // A title also moves the read order of the pages it is patched into.
+        assert.deepEqual(DOMAINS.filter(domain => own[domain] > 0 && (!scenario.contains || scenario.expect.includes(domain))).sort(),
+            [...scenario.expect].sort(), scenario.name + ': the changed domains of the reconciling runtime');
         assert.deepEqual(production(), before, scenario.name + ': the production runtime is untouched');
         for (const domain of scenario.expect) {
             assert(await env.offline._domainCleanup(domain), scenario.name + ': ' + domain + ' sweep commits');

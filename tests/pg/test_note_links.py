@@ -17,7 +17,7 @@ class NoteLinkTests(ResearchIndexTestCase):
     def person(self, first: str, last: str) -> str:
         return people_fixtures.add_person(self.db, self.ctx, first, last)
 
-    def note(self, title: str, text: str) -> str:
+    def file_with_note(self, title: str, text: str) -> str:
         work = self.work(title)
         self.research_note(work, text)
         self.run_jobs()
@@ -31,8 +31,8 @@ class NoteLinkTests(ResearchIndexTestCase):
 
     def test_links_by_id_and_by_title_are_both_found(self) -> None:
         capital = self.work("Das Kapital")
-        by_id = self.note("Reading one", f"See [[work:{capital}|Das Kapital]] on value.")
-        by_title = self.note("Reading two", "First. [[das kapital|The book]] says so. Again [[Das Kapital]].")
+        by_id = self.file_with_note("Reading one", f"See [[work:{capital}|Das Kapital]] on value.")
+        by_title = self.file_with_note("Reading two", "First. [[das kapital|The book]] says so. Again [[Das Kapital]].")
         answer = self.answer("work", capital)
         self.assertFalse(answer["pending"])
         self.assertEqual([(row["work_id"], row["title"], len(row["occurrences"])) for row in answer["mentions"]],
@@ -42,7 +42,7 @@ class NoteLinkTests(ResearchIndexTestCase):
 
     def test_an_edited_note_and_a_new_title_change_the_answer(self) -> None:
         capital = self.work("Das Kapital")
-        reading = self.note("Reading", "On [[Das Kapital]].")
+        reading = self.file_with_note("Reading", "On [[Das Kapital]].")
         self.research_note(reading, "On [[Capital]].")
         self.assertTrue(self.answer("work", capital)["pending"])
         self.run_jobs()
@@ -52,7 +52,7 @@ class NoteLinkTests(ResearchIndexTestCase):
 
     def test_a_title_of_two_works_names_none_of_them(self) -> None:
         one = self.work("Letters")
-        reading = self.note("Reading", f"[[Letters]] and [[work:{one}|Letters]]")
+        reading = self.file_with_note("Reading", f"[[Letters]] and [[work:{one}|Letters]]")
         self.assertEqual(len(self.answer("work", one)["mentions"][0]["occurrences"]), 2)
         two = self.work("letters")
         self.assertEqual(self.sources("work", two), [])
@@ -60,12 +60,12 @@ class NoteLinkTests(ResearchIndexTestCase):
         self.assertEqual((left["work_id"], [row["start"] for row in left["occurrences"]]), (reading, [16]))
 
     def test_a_works_links_to_itself_are_left_out(self) -> None:
-        reading = self.note("Reading", "[[Reading]]")
+        reading = self.file_with_note("Reading", "[[Reading]]")
         self.assertEqual(self.sources("work", reading), [])
 
     def test_people_are_found_by_id_by_full_name_and_by_last_name(self) -> None:
         marx = self.person("Karl", "Marx")
-        reading = self.note("Reading", f"[[person:{marx}]] [[karl marx]] [[MARX]] [[Karl]]")
+        reading = self.file_with_note("Reading", f"[[person:{marx}]] [[karl marx]] [[MARX]] [[Karl]]")
         (row,) = self.answer("person", marx)["mentions"]
         self.assertEqual((row["work_id"], len(row["occurrences"])), (reading, 3))
         # Two people have the last name now, so it names neither.
@@ -75,7 +75,7 @@ class NoteLinkTests(ResearchIndexTestCase):
 
     def test_a_display_name_wins_over_a_last_name_and_a_title_over_both(self) -> None:
         plato, family = self.person("", "Plato"), self.person("Ann", "Plato")
-        reading = self.note("Reading", "[[Plato]]")
+        reading = self.file_with_note("Reading", "[[Plato]]")
         self.assertEqual((self.sources("person", plato), self.sources("person", family)), ([reading], []))
         self.work("Plato")
         self.assertEqual(self.sources("person", plato), [])
@@ -87,12 +87,12 @@ class NoteLinkTests(ResearchIndexTestCase):
                  " VALUES (%s, %s, 'merged', %s)", (self.actor.library_id, copy, capital))
         self.sql("INSERT INTO prks.person_merges (library_id, person_id, target_person_id) VALUES (%s, %s, %s)",
                  (self.actor.library_id, twin, marx))
-        reading = self.note("Reading", f"[[work:{copy}|Old]] [[person:{twin}|Old]]")
+        reading = self.file_with_note("Reading", f"[[work:{copy}|Old]] [[person:{twin}|Old]]")
         self.assertEqual((self.sources("work", capital), self.sources("person", marx)), ([reading], [reading]))
 
     def test_the_index_goes_with_the_note_and_the_work(self) -> None:
         capital = self.work("Das Kapital")
-        reading = self.note("Reading", "[[Das Kapital]]")
+        reading = self.file_with_note("Reading", "[[Das Kapital]]")
         work_commands.delete(self.db, self.ctx, reading)
         self.assertEqual(self.sources("work", capital), [])
 
