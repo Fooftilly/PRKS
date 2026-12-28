@@ -2159,7 +2159,7 @@ function initEasyMDE(ctx, work, ticket) {
             const box = e.target;
             if (!box.matches('[data-prks-task]')) return;
             const cm = easyMDE.codemirror;
-            const line = prksWorkNotesMutationAllowed(ctx, cm)
+            const line = prksWorkNotesMutationAllowed(ctx, cm) && !cm.isReadOnly()
                 ? window.prksToggleNoteTask(cm, Number(box.dataset.prksTask), box.dataset.prksTaskText) : -1;
             prksRefreshResearchNotesPreview(wrap, workNotes);
             const again = wrap.querySelector('[data-prks-task="' + line + '"]');
