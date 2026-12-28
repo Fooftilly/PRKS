@@ -18,7 +18,7 @@ _PERSIST_RUNNER = os.path.join(_PROJECT_DIR, "tests", "browser", "run_workspace_
 _DRAG_RUNNER = os.path.join(_PROJECT_DIR, "tests", "browser", "run_workspace_drag_selftest.js")
 
 _HASH_ASSIGN_RE = re.compile(r"(?:window\.)?location\.hash\s*=(?!=)")
-_OPEN_BLANK_RE = re.compile(r"""window\.open\s*\([^)]*['_"]_blank['_"]""")
+_WINDOW_OPEN_RE = re.compile(r"\b(?:window|globalThis|self)\s*\??\.\s*open\s*(?:\?\.\s*)?\(")
 
 _LOW_LEVEL_HASH_FILES = {
     os.path.join(_FRONTEND, "js", "navigation.js"),
@@ -38,6 +38,19 @@ def _frontend_js_files():
     for dirpath, _dirnames, filenames in os.walk(root):
         for name in filenames:
             if name.endswith(".js"):
+                out.append(os.path.join(dirpath, name))
+    out.sort()
+    return out
+
+
+def _vue_source_files():
+    root = os.path.join(_PROJECT_DIR, "frontend-app", "src")
+    out = []
+    for dirpath, _dirnames, filenames in os.walk(root):
+        if "test-support" in dirpath:
+            continue
+        for name in filenames:
+            if name.endswith((".ts", ".vue")) and ".test." not in name and ".stories." not in name:
                 out.append(os.path.join(dirpath, name))
     out.sort()
     return out
@@ -102,17 +115,17 @@ class FrontendWorkspaceTabsTests(unittest.TestCase):
         self.assertLess(coord_at, api_at)
         self.assertLess(api_at, app_at)
 
-    def test_no_window_open_blank_for_internal_hash(self):
+    def test_no_window_open(self):
         leftovers = []
-        for path in _frontend_js_files():
+        for path in _frontend_js_files() + _vue_source_files():
             src = _read(path)
-            if _OPEN_BLANK_RE.search(src):
+            if _WINDOW_OPEN_RE.search(src):
                 leftovers.append(os.path.relpath(path, _PROJECT_DIR))
         self.assertEqual(leftovers, [], leftovers)
 
     def test_feature_files_do_not_assign_location_hash(self):
         leftovers = []
-        for path in _frontend_js_files():
+        for path in _frontend_js_files() + _vue_source_files():
             if path in _LOW_LEVEL_HASH_FILES:
                 continue
             src = _read(path)
