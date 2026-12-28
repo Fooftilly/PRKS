@@ -102,6 +102,19 @@ _WAITING = """() => prksSync.store.listOperations().then(rows =>
     rows.filter(r => r.entity_type === 'passage' && r.status !== 'acknowledged').length)"""
 
 
+_NOTE = "() => prksGetFocusedTabContext().getResource('workNotes').editor.value()"
+
+# The first Passage of page 1 is in view, below the top of the pages.
+_FIRST_PASSAGE_SHOWN = """() => {
+    const area = document.querySelector('.prks-pdf-viewport').getBoundingClientRect();
+    const page = document.querySelector('.prks-pdf-page');
+    const viewer = prksGetFocusedTabContext()?.getResource('pdf')?.viewer;
+    if (!page || !viewer || viewer.getCurrentPage() !== 1) return false;
+    const box = page.getBoundingClientRect();
+    return box.bottom > area.top && box.top < area.bottom;
+}"""
+
+
 class PassageViewerTests(unittest.TestCase):
     def start(self, before_open=None, seed_fn=seed_library, title=WORK_A_TITLE):
         server = AppServer(seed_fn=seed_fn)
@@ -126,7 +139,7 @@ class PassageViewerTests(unittest.TestCase):
         page.wait_for_function(_PASSAGE_SOURCE_READ)
         return server, page, context
 
-    def capture(self, page, action="Save as Passage"):
+    def capture(self, page, action="Save as Passage", keyboard=False):
         """Real mouse text selection, then `action` in the selection menu."""
         pointer = page.locator('[data-prks-role="pdf-viewer"] .prks-pdf-toolbar [aria-label="Pointer"]')
         pointer.click()
@@ -137,7 +150,15 @@ class PassageViewerTests(unittest.TestCase):
         page.mouse.up()
         save = page.locator(".prks-pdf-selection-popup [aria-label='%s']" % action)
         save.wait_for(state="visible", timeout=8000)
-        save.click()
+        if keyboard:
+            save.focus()
+            page.keyboard.press("Enter")
+        else:
+            save.click()
+
+    def preview(self, page):
+        page.locator(".work-notes-pane .CodeMirror").click()
+        page.keyboard.press("F9")
 
     def show_point(self, page, index, fx, fy):
         """Bring a point of a page well inside the viewport and give its viewport coordinates."""
@@ -232,6 +253,72 @@ class PassageViewerTests(unittest.TestCase):
         row.wait_for(state="detached")
         self.settled(page)
         self.assertEqual(page.evaluate(_SERVER_ROWS, work_id), [])
+
+    def test_a_saved_passage_goes_into_the_note_and_its_link_leads_back(self):
+        _server, page, context = self.start()
+        page.locator(".work-notes-pane .CodeMirror").click()
+        page.keyboard.press("Control+Home")
+        before = page.evaluate(_NOTE)
+        self.capture(page, keyboard=True)
+        bar = page.locator(".prks-pdf-selection-popup")
+        bar.get_by_role("status").get_by_text("Passage saved").wait_for()
+        # The button that saved is gone; its place in the menu has the focus.
+        page.wait_for_function("() => document.activeElement?.textContent === 'Insert in notes'")
+        page.keyboard.press("Enter")
+        page.wait_for_function("() => document.activeElement?.closest('.CodeMirror')")
+        bar.get_by_role("status").get_by_text("Passage added to your notes").wait_for()
+        after = page.evaluate(_NOTE)
+        self.assertRegex(after, r"^> Hello[^\n]*\n>\n> \(\[\[passage:PS-[0-9A-F]{32}\|[^\]]*p\. 1\]\]\)\n\n")
+        self.assertTrue(after.endswith(before))
+        page.keyboard.press("Control+z")
+        self.assertEqual(page.evaluate(_NOTE), before)
+        page.keyboard.press("Control+Shift+z")
+        self.assertEqual(page.evaluate(_NOTE), after)
+
+        page.evaluate("() => prksGetFocusedTabContext().getResource('pdf').viewer.goToPage(2)")
+        page.wait_for_function("() => prksGetFocusedTabContext().getResource('pdf').viewer.getCurrentPage() === 2")
+        # The link answers without a connection too: this device holds the Passage.
+        self.settled(page)
+        context.set_offline(True)
+        self.preview(page)
+        page.locator(".work-notes-editor-wrap a[data-passage-id]:visible").first.click()
+        page.wait_for_function(_FIRST_PASSAGE_SHOWN)
+        context.set_offline(False)
+
+    def test_the_link_in_the_note_of_another_file_opens_the_passage(self):
+        server, page, _context = self.start()
+        self.capture(page)
+        page.locator(".prks-pdf-selection-popup").get_by_role("status").get_by_text("Passage saved").wait_for()
+        self.settled(page)
+        passage_id = page.evaluate(_SERVER_ROWS, server.ids["work_a"])[0]["id"]
+        o._open_work_from_home(page, WORK_B_TITLE)
+        page.locator(".work-notes-pane .CodeMirror").click()
+        page.keyboard.press("Control+End")
+        page.keyboard.insert_text(" See [[passage:%s|the greeting]] and [[passage:PS-%s]]." % (passage_id, "0" * 32))
+        self.preview(page)
+        links = page.locator(".work-notes-editor-wrap a[data-passage-id]:visible")
+        links.nth(1).click()
+        alert = page.get_by_role("alertdialog")
+        alert.get_by_text("Passage not found").wait_for()
+        page.keyboard.press("Escape")
+        alert.wait_for(state="detached")
+        links.first.click()
+        page.wait_for_function("(id) => location.hash === '#/works/' + id", arg=server.ids["work_a"])
+        _wait_pdf_viewer(page)
+        page.wait_for_function(_FIRST_PASSAGE_SHOWN)
+
+    def test_a_passage_of_a_highlight_goes_to_the_end_of_an_untouched_note(self):
+        _server, page, _context = self.start()
+        self.capture(page, "Highlight")
+        popup = page.locator('[data-prks-role="pdf-annotation-popup"]')
+        popup.get_by_role("button", name="Save as Passage").click()
+        popup.get_by_role("status").get_by_text("Passage saved").wait_for()
+        before = page.evaluate(_NOTE)
+        popup.get_by_role("button", name="Insert in notes").click()
+        popup.get_by_role("status").get_by_text("Passage added at the end of your notes").wait_for()
+        after = page.evaluate(_NOTE)
+        self.assertTrue(after.startswith(before.rstrip("\n")))
+        self.assertIn("> Hello", after[len(before.rstrip("\n")):])
 
     def test_the_reader_marks_a_passage_where_it_was_captured_until_it_is_deleted(self):
         server, page, _context = self.start()

@@ -1,10 +1,17 @@
-import { useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useCapability } from '@embedpdf/react/runtime';
 import { copySelection, useSelection } from '@embedpdf/react/selection';
 import { MenuBar, MenuButton } from './floating-menu';
 import type { HighlightMeanings } from './markup';
 import { Icon, ICONS, MeaningChip } from './icons';
-import { captureSelection, oneCaptureAtATime, type CaptureStart } from './passage-selection';
+import {
+    captureSelection,
+    oneCaptureAtATime,
+    sameSelection,
+    type CaptureNotice,
+    type CaptureStart,
+    type PageSelection,
+} from './passage-selection';
 import { PrksMarkupToken } from './markup-plugin';
 import { selectionScope } from './selection-model';
 import { useReadingSelection } from './selection-clipboard';
@@ -13,6 +20,7 @@ import type { ViewerController } from './controller';
 
 export function SelectionActions({
     controller,
+    editing,
     meanings,
     onPassageCaptureRequest,
     passageCaptureLabel,
@@ -22,6 +30,8 @@ export function SelectionActions({
     labels = TOOLBAR_LABELS,
 }: {
     controller: ViewerController;
+    /** False while PRKS stores or loads: the menu waits, and a notice stays. */
+    editing: boolean;
     meanings: HighlightMeanings;
     onPassageCaptureRequest?: CaptureStart;
     passageCaptureLabel?: string;
@@ -37,6 +47,7 @@ export function SelectionActions({
     const reading = useReadingSelection();
     const [capturing, setCapturing] = useState(false);
     const captureOnce = useRef(oneCaptureAtATime(setCapturing)).current;
+    const [noted, setNoted] = useState<{ notice: CaptureNotice; captured: readonly PageSelection[] } | null>(null);
 
     const apply = (tool: 'highlight' | 'underline') => {
         if (!controller.allowsUserAnnotationMutation()) return;
@@ -49,17 +60,75 @@ export function SelectionActions({
         apply('highlight');
     };
 
+    // The button that is used can be gone or disabled when the answer comes.
+    const bar = useRef<HTMLDivElement>(null);
+    const held = useRef(false);
+    const keepFocus = () => {
+        held.current = !!bar.current?.contains(document.activeElement);
+    };
+
     const handOver = (start: CaptureStart | undefined) => {
         if (!start) return;
+        keepFocus();
         const scope = selectionScope(reading.source, reading.pageIndexOf, reading.readText);
-        captureSelection(captureOnce, scope, scope.getFormattedSelection() || [], start);
+        const captured = scope.getFormattedSelection() || [];
+        captureSelection(captureOnce, scope, captured, start, (notice) => setNoted({ notice, captured }));
     };
+
+    const current = selectionScope(reading.source, reading.pageIndexOf, reading.readText).getFormattedSelection() || [];
+    const notice = noted && sameSelection(current, noted.captured) ? noted.notice : null;
+    const [running, setRunning] = useState(false);
+    const follow = (action: CaptureNotice['actions'][number]) => {
+        if (!noted || running) return;
+        const { captured } = noted;
+        keepFocus();
+        setRunning(true);
+        Promise.resolve()
+            .then(action.run)
+            .then((next) => {
+                if (next) setNoted((now) => (now?.captured === captured ? { notice: next, captured } : now));
+            }, controller.reportError)
+            .finally(() => setRunning(false));
+    };
+
+    useEffect(() => {
+        if (running) return;
+        if (notice && held.current && (document.activeElement ?? document.body) === document.body) {
+            bar.current?.querySelector('button')?.focus();
+        }
+        held.current = false;
+    }, [notice, running]);
+
+    if (!editing && !notice) return null;
 
     const captureLabel = (capturing && passageCaptureBusyLabel) || passageCaptureLabel;
 
     return (
-        <MenuBar className="prks-pdf-selection-popup" onEscape={() => selection.clear()}>
-            {colors.length ? (
+        <MenuBar
+            className={`prks-pdf-selection-popup${notice ? ' prks-pdf-selection-popup--notice' : ''}`}
+            onEscape={() => selection.clear()}
+            menuRef={bar}
+        >
+            {/* A screen reader says what changes in a region that was there before. */}
+            <span role="status" className="prks-pdf-capture-notice" data-empty={notice ? undefined : ''}>
+                {notice?.message}
+            </span>
+            {notice ? (
+                <div className="prks-pdf-selection-popup__actions">
+                    {notice.actions.map((action) => (
+                        <MenuButton
+                            key={action.label}
+                            title={action.label}
+                            aria-label={action.label}
+                            busy={running}
+                            onActivate={() => follow(action)}
+                        >
+                            {action.label}
+                        </MenuButton>
+                    ))}
+                </div>
+            ) : null}
+            {!notice && colors.length ? (
                 <div className="prks-pdf-meanings" role="group" aria-label={labels.meanings}>
                     {colors.map((meaning, index) => (
                         <MenuButton
@@ -76,47 +145,49 @@ export function SelectionActions({
                     ))}
                 </div>
             ) : null}
-            <div className="prks-pdf-selection-popup__actions">
-                <MenuButton
-                    title={chosen ? labels.highlightAs(chosen.name) : labels.highlight}
-                    aria-label={labels.highlight}
-                    onActivate={() => apply('highlight')}
-                >
-                    <Icon d={ICONS.highlight} size={18} />
-                </MenuButton>
-                <MenuButton title={labels.underline} aria-label={labels.underline} onActivate={() => apply('underline')}>
-                    <Icon d={ICONS.underline} size={18} />
-                </MenuButton>
-                {onPassageCaptureRequest && passageCaptureLabel ? (
+            {notice ? null : (
+                <div className="prks-pdf-selection-popup__actions">
                     <MenuButton
-                        title={captureLabel || ''}
-                        aria-label={captureLabel || ''}
-                        busy={capturing}
-                        onActivate={() => handOver(onPassageCaptureRequest)}
+                        title={chosen ? labels.highlightAs(chosen.name) : labels.highlight}
+                        aria-label={labels.highlight}
+                        onActivate={() => apply('highlight')}
                     >
-                        <Icon d={ICONS.passage} size={18} />
+                        <Icon d={ICONS.highlight} size={18} />
                     </MenuButton>
-                ) : null}
-                {onPassageProjectRequest && passageProjectLabel ? (
+                    <MenuButton title={labels.underline} aria-label={labels.underline} onActivate={() => apply('underline')}>
+                        <Icon d={ICONS.underline} size={18} />
+                    </MenuButton>
+                    {onPassageCaptureRequest && passageCaptureLabel ? (
+                        <MenuButton
+                            title={captureLabel || ''}
+                            aria-label={captureLabel || ''}
+                            busy={capturing}
+                            onActivate={() => handOver(onPassageCaptureRequest)}
+                        >
+                            <Icon d={ICONS.passage} size={18} />
+                        </MenuButton>
+                    ) : null}
+                    {onPassageProjectRequest && passageProjectLabel ? (
+                        <MenuButton
+                            title={passageProjectLabel}
+                            aria-label={passageProjectLabel}
+                            busy={capturing}
+                            onActivate={() => handOver(onPassageProjectRequest)}
+                        >
+                            <Icon d={ICONS.project} size={18} />
+                        </MenuButton>
+                    ) : null}
                     <MenuButton
-                        title={passageProjectLabel}
-                        aria-label={passageProjectLabel}
-                        busy={capturing}
-                        onActivate={() => handOver(onPassageProjectRequest)}
+                        title={labels.copyHint}
+                        aria-label={labels.copy}
+                        onActivate={({ shiftKey }) =>
+                            void copySelection(shiftKey ? selection : reading).catch(controller.reportError)
+                        }
                     >
-                        <Icon d={ICONS.project} size={18} />
+                        <Icon d={ICONS.copy} size={18} />
                     </MenuButton>
-                ) : null}
-                <MenuButton
-                    title={labels.copyHint}
-                    aria-label={labels.copy}
-                    onActivate={({ shiftKey }) =>
-                        void copySelection(shiftKey ? selection : reading).catch(controller.reportError)
-                    }
-                >
-                    <Icon d={ICONS.copy} size={18} />
-                </MenuButton>
-            </div>
+                </div>
+            )}
         </MenuBar>
     );
 }

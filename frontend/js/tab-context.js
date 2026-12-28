@@ -73,7 +73,6 @@
             workResearchNoteSession: null,
             researchNotesHints: null,
             /* A Go to page of a Passage that waits for this pane's reader. */
-            passageJump: null,
         };
     }
 

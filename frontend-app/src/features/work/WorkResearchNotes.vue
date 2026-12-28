@@ -250,6 +250,9 @@ function revealPdf(event: Event): void {
   writing.value = false
   ;(event as CustomEvent<{ shown: Promise<void> | null }>).detail.shown = nextTick()
 }
+function revealNotes(): void {
+  if (comments.value) setWorkNotesView('notes')
+}
 const workspace = shallowRef<HTMLElement | null>(null)
 
 // The comments need the pages at their side: a drawer over them has no lines to draw.
@@ -278,10 +281,12 @@ onMounted(() => {
   hasPdf.value = !!workspace.value?.querySelector('[data-prks-role="pdf-viewer"]')
   readSide()
   workspace.value?.addEventListener('prks:work-pdf-reveal', revealPdf)
+  workspace.value?.addEventListener('prks:work-notes-reveal', revealNotes)
 })
 
 onBeforeUnmount(() => {
   workspace.value?.removeEventListener('prks:work-pdf-reveal', revealPdf)
+  workspace.value?.removeEventListener('prks:work-notes-reveal', revealNotes)
 })
 </script>
 

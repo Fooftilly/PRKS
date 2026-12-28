@@ -743,7 +743,7 @@ function prksGetWikiLinkAutocompleteContext(cm) {
     const startCh = openAt + 2;
     const query = before.slice(startCh);
     if (/[\]|]/.test(query)) return null;
-    if (/^(pdf:|concept:|concept-encoded:|argument:|work:W-|person:P-)/i.test(query)) return null;
+    if (/^(pdf:|passage:|concept:|concept-encoded:|argument:|work:W-|person:P-)/i.test(query)) return null;
     const CM = cm.constructor;
     const from = CM.Pos(cur.line, startCh);
     const to = cur;
@@ -991,6 +991,13 @@ function prksDefaultLabelForPdfAnnId(annId) {
     return sid.length > 14 ? sid.slice(0, 10) + '…' : sid;
 }
 
+/** `[[passage:PS-…|label]]` → a link that opens the PDF at that Passage. */
+function prksReplacePassageWikiMarkers(plainText) {
+    return plainText.replace(/\[\[passage:(PS-[0-9A-F]{32})(?:\|([^\]]*))?\]\]/g, (_full, id, label) =>
+        '<a href="#" class="wiki-link-pdf-ann" data-passage-id="' + id + '">' +
+        prksEscapeHtmlLite((label || '').trim() || prksI18n.t('passages.link.name')) + '</a>');
+}
+
 /**
  * [[pdf:annotationId]] / [[pdf:annotationId|label]] → link that jumps to that PDF annotation in the viewer (preview click).
  * Process before [[…]] work links so "pdf:…" is not treated as a work title.
@@ -1109,7 +1116,7 @@ function prksFilterConceptsForHint(query, cm) {
  */
 function prksRenderResearchNotesLinks(plainText, refs, works, persons) {
     const replacePlain = (raw) => prksReplaceWikiMarkersWithLinks(
-        prksReplacePdfAnnotationWikiMarkers(raw), works, persons
+        prksReplacePassageWikiMarkers(prksReplacePdfAnnotationWikiMarkers(raw)), works, persons
     );
     return typeof window.prksReplaceResearchRefs === 'function'
         ? window.prksReplaceResearchRefs(plainText, refs, replacePlain)
@@ -1244,6 +1251,36 @@ function prksInsertNotesMarkup(cm, markup) {
     cm.replaceRange(markup, cur, cur, 'complete');
     cm.focus();
 }
+
+/**
+ * Puts paragraphs at the caret of the pane's Research Notes, or at the end
+ * while nobody has put a caret there. One Undo takes them out. Answers
+ * 'caret' or 'end', or '' when the pane has no note that can change.
+ */
+window.prksInsertNoteParagraphs = function (ctx, text) {
+    const notes = ctx && typeof ctx.getResource === 'function' ? ctx.getResource('workNotes') : null;
+    const cm = notes && notes.editor && notes.editor.codemirror;
+    if (!cm || cm.isReadOnly() || !prksWorkNotesMutationAllowed(ctx, cm)) return '';
+    const last = cm.lastLine();
+    const placed = !!notes.caretPlaced;
+    const end = { line: last, ch: cm.getLine(last).length };
+    const at = placed ? cm.getCursor('to') : end;
+    const before = cm.getRange({ line: 0, ch: 0 }, at);
+    const after = cm.getRange(at, end);
+    const lead = before.trim() ? '\n'.repeat(Math.max(0, 2 - /\n*$/.exec(before)[0].length)) : '';
+    const tail = '\n'.repeat(Math.max(0, 2 - /^\n*/.exec(after)[0].length));
+    cm.operation(function () {
+        cm.replaceRange(lead + text + tail, at, at, '+insert');
+        cm.setCursor(cm.posFromIndex(before.length + lead.length + text.length + 2));
+        cm.scrollIntoView(null, 40);
+    });
+    const workspace = ctx.query('.work-workspace');
+    if (workspace) workspace.dispatchEvent(new CustomEvent('prks:work-notes-reveal'));
+    prksRefreshResearchNotesPreview(ctx.query('.work-notes-editor-wrap'), notes);
+    // A finger that marks text reads on: focus would bring up the keyboard.
+    if (!window.matchMedia('(pointer: coarse)').matches) requestAnimationFrame(() => cm.focus());
+    return placed ? 'caret' : 'end';
+};
 
 function prksCurrentPdfPagesForWork(workId, ctx) {
     const owner = ctx || (typeof prksGetFocusedTabContext === 'function' ? prksGetFocusedTabContext() : null);
@@ -1850,6 +1887,7 @@ function prksNotesHelpHtml() {
         [prksTHtml('work.notes.help.pdf'), [
             prksTHtml('work.notes.help.annotation', sample('[[pdf:<annotationId>]]')),
             prksTHtml('work.notes.help.annotationLabel', sample('[[pdf:<annotationId>|Label]]')),
+            prksTHtml('work.notes.help.passage', sample('[[passage:<passageId>|Label]]')),
         ]],
         [prksTHtml('work.notes.help.autocomplete'), [
             prksTHtml('work.notes.help.typeName', sample('[[')),
@@ -2065,8 +2103,10 @@ function initEasyMDE(ctx, work, ticket) {
             if (!link) return;
             e.preventDefault();
             const annId = link.getAttribute('data-pdf-ann-id');
+            const passageId = link.getAttribute('data-passage-id');
             const intent = prksWorkspaceNavigationIntent(e);
-            if (annId && intent !== 'ignore' && typeof window.prksJumpToPdfAnnotationFromNotes === 'function') {
+            if (passageId && intent !== 'ignore') void window.prksOpenPassageFromNotes(passageId, ctx, intent);
+            else if (annId && intent !== 'ignore' && typeof window.prksJumpToPdfAnnotationFromNotes === 'function') {
                 void window.prksJumpToPdfAnnotationFromNotes(annId, ctx, intent);
             }
         };
@@ -2087,6 +2127,7 @@ function initEasyMDE(ctx, work, ticket) {
         prksScheduleWorkResearchNotesSave(ctx, work.id);
     };
     easyMDE.codemirror.on("change", notesChangeHandler);
+    easyMDE.codemirror.on('focus', () => { workNotes.caretPlaced = true; });
     easyMDE.__notesChangeHandler = notesChangeHandler;
     if (typeof window.prksApplyNotesRole === 'function') window.prksApplyNotesRole(ctx);
 }
@@ -2897,6 +2938,9 @@ function setupWorkNotesCollapseToggle(ctx, workId) {
 
     syncToggleUi();
     if (ctx && typeof ctx.setResource === 'function') ctx.setResource('workNotesCollapseSync', syncToggleUi);
+    ws.addEventListener('prks:work-notes-reveal', () => {
+        if (ws.classList.contains('work-workspace--notes-collapsed')) setCollapsed(false);
+    });
     btn.addEventListener('click', () => setCollapsed(!ws.classList.contains('work-workspace--notes-collapsed')));
 }
 

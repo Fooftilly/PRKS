@@ -1,5 +1,18 @@
 /// <reference types="vite/client" />
 
+/** The document of a Passage, and its first line in page space. */
+interface PassageJumpSource {
+  source_sha256?: string | null
+  base_document_version?: string
+  rect?: number[]
+}
+
+/** What the reader says at a saved Passage. An action can answer with the next notice. */
+interface PassageNotice {
+  message: string
+  actions: { label: string; run: () => PassageNotice | null | Promise<PassageNotice | null> }[]
+}
+
 interface TagsMutationOutcome {
   ok?: boolean
   reason?: string
@@ -540,9 +553,11 @@ interface PrksClassicGlobals {
   prksPassageSourceChanged?: (workId: string, assetId?: string) => void
   prksShowWorkPdfPage?: (
     tabId: string, generation: number, workId: string, assetId: string, pageIndex: number,
-    source: { source_sha256?: string | null; base_document_version?: string },
+    source: PassageJumpSource,
   ) => boolean
-  prksOpenPassagePage?: (workId: string, assetId: string, pageIndex: number, source: { source_sha256: string }) => void
+  prksPassageJumpSource?: (row: object) => PassageJumpSource
+  prksInsertNoteParagraphs?: (pane: unknown, text: string) => 'caret' | 'end' | ''
+  prksOpenPassagePage?: (workId: string, assetId: string, pageIndex: number, source: PassageJumpSource) => void
   prksSetPdfPassageCorrection?: (tabId: string, generation: number, workId: string, assetId: string, passageId: string) => boolean
   prksPdfPassageCorrection?: (tabId: string, generation: number, workId: string) => string
   prksBeginPdfPassageRegion?: (
@@ -1000,6 +1015,10 @@ interface PrksClassicGlobals {
  * in another Vue file. A Vue write of an undeclared window name fails.
  */
 interface PrksVueGlobals {
+  prksSavedPassageNotice?: (
+    pane: { getResource?: (name: string) => unknown },
+    passage: { id: string; quote: string; page_index_start: number; page_index_end: number; page_label_start?: string; page_label_end?: string },
+  ) => PassageNotice
   /** The highlight colors with their meanings, for the PDF reader (`features/work/highlight-meanings.ts`). */
   prksHighlightMeanings?: import('./src/features/work/highlight-meanings').HighlightChoice
   /** The browser storage names of the account's copy of them, for the sign-out. */

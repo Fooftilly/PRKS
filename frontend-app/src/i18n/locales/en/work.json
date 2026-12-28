@@ -287,6 +287,7 @@
       "pdf": "PDF annotation links",
       "annotation": "{{markup}} goes to the annotation in the PDF viewer",
       "annotationLabel": "{{markup}} does the same and shows the label",
+      "passage": "{{markup}} opens the PDF at a saved Passage",
       "autocomplete": "Autocomplete",
       "typeName": "Type {{markup}} for files and people",
       "typeConcept": "Type {{markup}} for Concepts",
