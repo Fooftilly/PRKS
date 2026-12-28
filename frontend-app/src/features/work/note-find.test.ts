@@ -21,7 +21,7 @@ function note(text = 'Tide at noon, low tide at dusk.', preview = false) {
   }
   const editor: NoteEditor = { codemirror: cm, isPreviewActive: () => preview, togglePreview: vi.fn() }
   const pane = mount(WorkResearchNotes, {
-    props: { currentEditor: () => editor, editorRegionId: 'region', opening: { phase: 'ready' as const, text: '', retry: null } }, attachTo: document.body,
+    props: { currentEditor: () => editor, noteForDocument: () => null, editorRegionId: 'region', opening: { phase: 'ready' as const, text: '', retry: null } }, attachTo: document.body,
   })
   const wrap = document.createElement('div')
   wrap.className = 'CodeMirror'

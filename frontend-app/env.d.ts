@@ -906,6 +906,7 @@ interface PrksClassicGlobals {
   prksResearchNotesRecoveryRestore?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['restore']
   prksResearchNotesRecoveryView?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['view']
   prksResearchNotesTextForWork?: unknown
+  prksNoteForDocument?: (ctx: object) => import('./src/features/note-export/source').NoteSource | null
   prksResolvePersonGroupParent?: (
     parentId: string,
     parentName: string,

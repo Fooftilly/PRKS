@@ -828,6 +828,8 @@ Tiling:
 
 **Text of the preview.** The Aa button opens one menu with Font (Inter, Serif, Mono), Size (Small, Normal, Large) and Line width (Full, 70 letters). The choice applies at once to the preview of every note on the device and keeps the reading position. It changes neither the editor's source, nor other Markdown in the app, nor paper. Serif and Mono are system fonts with the Latin and Cyrillic letters of Serbo-Croatian.
 
+**Save as a document.** The tool with the arrow down opens one panel: Format (Word, LibreOffice, Markdown, each with one line that says what it keeps), Citation style, a box for the bibliography with the number of cited files, Cancel and Save. The style and the box show only when the note cites a file. The panel names the files whose citation has gaps, and the PDFs without printed page numbers, before the user saves; neither stops the save. Cancel and Save stay in view when the panel scrolls. A Reader has the tool too, because it changes nothing in PRKS. In the document, a link to a file or a highlight is a citation in the chosen style. In a heading it is the title. Every other link is its name as plain text.
+
 ### Print
 
 Paper gets the content of the focused page and nothing of the app: no navigation, tabs, toolbars, buttons or fields. The content runs over as many sheets as it needs, in the light theme also when the app is dark. A Work prints its title, a source line (authors, year, where it was published) and its whole Research Notes, saved or not, without the PDF. An open dialog prints as it is on the screen.

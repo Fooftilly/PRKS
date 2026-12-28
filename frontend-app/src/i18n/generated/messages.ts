@@ -3786,6 +3786,31 @@ export interface MessageParams {
   'work.notes.expand': never
   'work.notes.expandEditor': never
   'work.notes.expandPanel': never
+  'work.notes.export.author': never
+  'work.notes.export.bibliography': never
+  'work.notes.export.checking': never
+  'work.notes.export.countedPages': never
+  'work.notes.export.docx': never
+  'work.notes.export.docxHint': never
+  'work.notes.export.empty': never
+  'work.notes.export.failed': never
+  'work.notes.export.format': never
+  'work.notes.export.gap': { missing: string | number; title: string | number }
+  'work.notes.export.incomplete': never
+  'work.notes.export.listCited': { count: number }
+  'work.notes.export.lostPictures': { count: number }
+  'work.notes.export.md': never
+  'work.notes.export.mdHint': never
+  'work.notes.export.odt': never
+  'work.notes.export.odtHint': never
+  'work.notes.export.offline': never
+  'work.notes.export.saved': never
+  'work.notes.export.style': never
+  'work.notes.export.title': never
+  'work.notes.export.titleField': never
+  'work.notes.export.unknownLink': never
+  'work.notes.export.untitled': never
+  'work.notes.export.year': never
   'work.notes.find': never
   'work.notes.findPlaceholder': never
   'work.notes.findPosition': { count: string | number; index: string | number }

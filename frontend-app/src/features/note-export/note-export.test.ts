@@ -1,0 +1,216 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import citeprocSource from '../../../../frontend/vendor/citeproc/citeproc.js?raw'
+import apaStyle from '../../../../frontend/vendor/csl/apa.csl?raw'
+import chicagoNotes from '../../../../frontend/vendor/csl/chicago-notes-bibliography.csl?raw'
+import ieeeStyle from '../../../../frontend/vendor/csl/ieee.csl?raw'
+import enUsLocale from '../../../../frontend/vendor/csl/locales-en-US.xml?raw'
+import sanitizeSource from '../../../../frontend/js/markdown-sanitize.js?raw'
+import purifySource from '../../../../frontend/vendor/dompurify/purify.min.js?raw'
+import { renderNoteMarkdown } from '../../note-markdown/render'
+import { setCiteprocLoaderForTests, type CiteprocModule } from '../citations/engine'
+import { checkNote, saveNote, type DocumentFormat } from './save'
+import type { NoteLink } from './source'
+
+const citeproc = new Function(`${citeprocSource}\nreturn CSL;`)() as CiteprocModule
+const ITEMS = [
+  { id: 'W-1', type: 'book', title: 'Shores & Tides', author: [{ family: 'Čolić', given: 'Ana' }], issued: { 'date-parts': [[1999]] }, publisher: 'Press' },
+  { id: 'W-2', type: 'book', title: 'No Date' },
+]
+const LINKS: Record<string, NoteLink> = {
+  'work:W-1|Old name': { text: '', work: 'W-1' },
+  'Shores & Tides|the shore book': { text: 'the shore book', work: 'W-1' },
+  'pdf:AN-1|The sea rises': { text: 'The sea rises', annotation: 'AN-1' },
+  'pdf:AN-2': { text: '', work: 'W-2', annotation: 'AN-2', pageIndex: 4 },
+  'pdf:AN-lost': { text: '', annotation: 'AN-lost' },
+  'work:W-2|x': { text: '', work: 'W-2' },
+  'concept:Care': { text: 'Care' },
+  'person:P-1|Ana': { text: 'Ana *Čolić*' },
+}
+const signal = new AbortController().signal
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+for (const source of [purifySource, sanitizeSource]) new Function(source).call(window)
+let saved: { name: string, blob: Blob }[]
+
+beforeEach(() => {
+  saved = []
+  setCiteprocLoaderForTests(() => Promise.resolve(citeproc))
+  window.prksRenderNoteMarkdown = renderNoteMarkdown
+  vi.stubGlobal('createImageBitmap', async () => ({ width: 400, height: 200, close: () => {} }))
+  vi.stubGlobal('fetch', vi.fn(async (input: string | URL, init?: RequestInit) => {
+    const path = new URL(input, location.href).pathname
+    if (path === '/api/citations') {
+      const { work_ids: ids } = JSON.parse(String(init!.body)) as { work_ids: string[] }
+      return json({ format: 'csl-json', items: ITEMS.filter(({ id }) => ids.includes(id)), missing: [] })
+    }
+    if (path === '/api/annotations/AN-1') return json({ locations: [{ work_id: 'W-1', page_index: 11 }] })
+    if (path === '/api/works/W-1/page-labels') {
+      return json({
+        work_id: 'W-1', page_count: 20, revision: 0, document_version: 'v', source: 'pdf', pdf_current: true, native_ranges: [],
+        ranges: [{ page_index: 0, style: 'roman_lower', prefix: '', first_number: 1 }],
+      })
+    }
+    if (path === '/api/works/W-2/page-labels') {
+      return json({ work_id: 'W-2', page_count: 9, revision: 0, document_version: 'v', source: 'none', pdf_current: true, native_ranges: [], ranges: [] })
+    }
+    if (path === '/api/remote-images') return new Response(new Uint8Array([1, 2, 3]), { headers: { 'Content-Type': 'image/png' } })
+    if (path.endsWith('locales-en-US.xml')) return new Response(enUsLocale)
+    if (path.endsWith('/ieee.csl')) return new Response(ieeeStyle)
+    if (path.endsWith('/apa.csl')) return new Response(apaStyle)
+    if (path.endsWith('/chicago-notes-bibliography.csl')) return new Response(chicagoNotes)
+    return json({ error: 'Not found.' }, 404)
+  }))
+  vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => { saved.push({ name: '', blob: blob as Blob }); return 'blob:x' })
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { saved.at(-1)!.name = this.download })
+})
+afterEach(() => {
+  setCiteprocLoaderForTests(null)
+  delete window.prksRenderNoteMarkdown
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+const check = (text: string) => checkNote({
+  title: 'Tides: a/b', style: '', text, link: (inner) => (inner.startsWith('work:W-1|') ? LINKS['work:W-1|Old name']! : LINKS[inner] ?? { text: inner }),
+}, signal)
+
+async function save(text: string, format: DocumentFormat, style = 'apa', bibliography = true): Promise<string> {
+  await saveNote(await check(text), { format, style, bibliography }, signal)
+  // Every entry of the file is stored without compression, so its text can be read.
+  return new TextDecoder().decode(await saved.at(-1)!.blob.arrayBuffer())
+}
+
+/** A part of the file as XML; reading it fails when it is not well formed. */
+function part(file: string, start: string): Document {
+  const xml = file.slice(file.indexOf(`${start}<?xml`) + start.length).replace(/PK[\u0001\u0003][^]*$/, '')
+  const parsed = new DOMParser().parseFromString(xml, 'application/xml')
+  expect(parsed.querySelector('parsererror')?.textContent).toBeUndefined()
+  return parsed
+}
+const textOf = (el: Element) => Array.from(el.getElementsByTagName('w:t'), (t) => t.textContent).join('')
+const paragraphs = (xml: Document) => Array.from(xml.getElementsByTagName('w:p'), textOf)
+
+describe('citations', () => {
+  it('writes each file and highlight in the chosen style, with the printed page', async () => {
+    const xml = part(await save('See [[work:W-1|Old name]] and [[pdf:AN-1|The sea rises]].\n\n[[pdf:AN-2]]', 'docx'), 'word/document.xml')
+    const text = paragraphs(xml)
+    expect(text[1]).toBe('See (Čolić, 1999) and The sea rises (Čolić, 1999, p. xii).')
+    expect(text[2]).toBe('(No Date, n.d., p. 5)')
+    expect(text.slice(3)).toEqual(['Bibliography', 'Čolić, A. (1999). Shores & Tides. Press.', 'No Date. (n.d.).'])
+  })
+
+  it('puts the citations of a note style in footnotes, among the footnotes of the writer', async () => {
+    const file = await save('One[^a] and [[Shores & Tides|the shore book]].\n\n[^a]: My note on [[work:W-1|x]].', 'docx', 'chicago-notes-bibliography')
+    const body = part(file, 'word/document.xml')
+    expect(paragraphs(body)[1]).toBe('One and the shore book.')
+    expect(Array.from(body.getElementsByTagName('w:footnoteReference'), (el) => el.getAttribute('w:id'))).toEqual(['1', '2'])
+    const notes = Array.from(part(file, 'word/footnotes.xml').getElementsByTagName('w:footnote'), textOf).slice(2)
+    expect(notes[0]).toMatch(/^ My note on Ana Čolić, Shores & Tides \(Press, 1999\)\.$/)
+    expect(notes[1]).toMatch(/^ Čolić, Shores & Tides/)
+  })
+
+  it('names a file in a heading and lists it, and numbers a numbered style by first use', async () => {
+    const xml = part(await save('## About [[work:W-1|x]]\n\n[[pdf:AN-2]]', 'docx', 'ieee'), 'word/document.xml')
+    expect(paragraphs(xml).slice(1)).toEqual(['About Shores & Tides', '[1, p. 5]', 'Bibliography', '[1] No Date.', '[2] A. Čolić, Shores & Tides. Press, 1999.'])
+    expect(Array.from(xml.getElementsByTagName('w:pStyle'), (el) => el.getAttribute('w:val')).slice(0, 4)).toEqual(['Title', 'Heading2', 'Heading2', 'Bibliography'])
+  })
+
+  it('tells before saving which files have gaps and which pages are counted', async () => {
+    const { references } = await check('[[work:W-1|x]] [[pdf:AN-2]] [[pdf:AN-1|The sea rises]]')
+    expect(references.incomplete).toEqual([{ id: 'W-2', title: 'No Date', missing: ['author', 'year'] }])
+    expect(references.countedPages).toEqual(['No Date'])
+  })
+
+  it('needs no connection for a note that cites nothing', async () => {
+    await save('Only [[concept:Care]].', 'odt')
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('leaves the bibliography out on request', async () => {
+    expect(await save('[[work:W-1|x]]', 'docx', 'apa', false)).not.toContain('Bibliography</w:t>')
+  })
+})
+
+const EVERYTHING = `# Heading [[concept:Care]]
+
+Text with **bold**, *italic*, ~~gone~~, ==marked==, \`code [[x]]\` and a [link](https://example.org/?a=1&b=2). Čćšđž éèç Ωμέγα Ђура 😀
+second line [[person:P-1|Ana]] [[pdf:AN-lost]]
+
+> A quote
+>
+> - in it
+
+3. three
+   - [x] done
+   - [ ] open
+4. four
+
+| a | b |
+| --- | ---: |
+| [[work:W-1|Old name]] | 2 |
+
+\`\`\`
+[[kept]]
+  two  spaces
+\`\`\`
+
+![A picture](https://example.org/p.png)
+
+$x^2$ and a note[^n].
+
+***
+
+[^n]: First.
+
+    - item
+`
+
+describe('files', () => {
+  it.each(['docx', 'odt'] as const)('writes every kind of text as well-formed %s, the same at each save', async (format) => {
+    const first = await save(EVERYTHING, format)
+    expect(await save(EVERYTHING, format)).toBe(first)
+    expect(saved[0]!.name).toBe(`Tides a b.${format}`)
+    const names = format === 'docx'
+      ? ['[Content_Types].xml', '_rels/.rels', 'docProps/core.xml', 'word/document.xml', 'word/_rels/document.xml.rels', 'word/styles.xml', 'word/numbering.xml', 'word/footnotes.xml', 'word/settings.xml']
+      : ['content.xml', 'styles.xml', 'meta.xml', 'META-INF/manifest.xml']
+    for (const name of names) part(first, name)
+    const body = part(first, format === 'docx' ? 'word/document.xml' : 'content.xml')
+    const text = body.documentElement.textContent
+    for (const words of ['Čćšđž éèç Ωμέγα Ђура 😀', 'Ana *Čolić*', 'unknown highlight', '☑ ', '☐ ', 'code [[x]]', '[[kept]]', 'x^2']) expect(text).toContain(words)
+    expect(text.replace('code [[x]]', '').replace('[[kept]]', '')).not.toMatch(/\[\[|pdf:|prks/)
+    expect(first).toContain(format === 'docx' ? 'word/media/image1.png' : 'Pictures/image1.png')
+    expect(first).toContain('https://example.org/?a=1&amp;b=2')
+  })
+
+  it('starts an ODT with its type, as the format asks', async () => {
+    expect((await save('x', 'odt')).slice(30, 77)).toBe('mimetypeapplication/vnd.oasis.opendocument.text')
+  })
+
+  it('leaves out signs that no XML can hold', async () => {
+    part(await save('a\u0001b\ud800c', 'docx'), 'word/document.xml')
+  })
+
+  it('counts a picture that PRKS cannot read, and writes its description', async () => {
+    const note = await check('![Lost [[concept:Care]]](/api/nothing.png)')
+    expect(await saveNote(note, { format: 'docx', style: 'apa', bibliography: true }, signal)).toBe(1)
+    expect(new TextDecoder().decode(await saved.at(-1)!.blob.arrayBuffer())).toContain('Lost Care')
+  })
+})
+
+describe('Markdown', () => {
+  it('keeps the text of the writer and puts names and citations in the place of links', async () => {
+    const text = await save(EVERYTHING, 'md')
+    expect(text.startsWith('# Tides: a/b\n\n# Heading Care\n')).toBe(true)
+    expect(text).toContain('second line Ana \\*Čolić\\* unknown highlight')
+    expect(text).toContain('| (Čolić, 1999) | 2 |')
+    expect(text).toContain('```\n[[kept]]\n  two  spaces\n```')
+    expect(text).toContain('![A picture](https://example.org/p.png)')
+    expect(text).toMatch(/# Bibliography\n\nČolić, A. \(1999\). \*Shores & Tides\*. Press.\n$/)
+  })
+
+  it('writes the citations of a note style as footnotes with names of their own', async () => {
+    const text = await save('[[work:W-1|x]][^cite-1]\n\n[^cite-1]: Mine', 'md', 'chicago-notes-bibliography')
+    expect(text).toContain('Shores & Tides[^cite-x1][^cite-1]')
+    expect(text).toContain('[^cite-x1]: Ana Čolić, *Shores & Tides* (Press, 1999).')
+  })
+})
