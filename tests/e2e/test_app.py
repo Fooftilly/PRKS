@@ -20905,6 +20905,63 @@ def _diagnostics_requests(page):
 
 
 class SettingsCategoryWorkflowTests(_BrowserE2E):
+    _THEME = """() => {
+        const root = document.documentElement;
+        const color = selector => getComputedStyle(document.querySelector(selector)).backgroundColor;
+        return {
+            samePage: window.e2eSamePage === true,
+            chosen: root.getAttribute('data-theme'),
+            chrome: document.querySelector('meta[name="theme-color"]').content,
+            page: color('body'),
+            note: color('.CodeMirror'),
+            route: location.hash,
+            tabs: document.querySelectorAll('.prks-workspace-tab').length,
+        };
+    }"""
+
+    def test_theme_changes_in_place(self):
+        server, page, _collector = self._start_app()
+        page.emulate_media(color_scheme="light")
+        page.evaluate("id => { prksNavigate('#/works/' + id); }", server.ids["work_a"])
+        page.locator("#panel-content button", has_text="Edit metadata").click()
+        page.wait_for_function("() => { const f = document.getElementById('meta-title'); return f && !f.disabled; }")
+        page.fill("#meta-title", "Not saved yet")
+        page.locator(".CodeMirror").first.wait_for()
+        page.evaluate("() => { window.e2eSamePage = true; }")
+        light = page.evaluate(self._THEME)
+        _open_settings(page)
+
+        page.locator('[data-prks-theme="dark"]').click()
+        dark = page.evaluate(self._THEME)
+        self.assertEqual((dark["chosen"], dark["chrome"]), ("dark", "#818cf8"))
+        self.assertNotEqual(dark["page"], light["page"])
+        self.assertNotEqual(dark["note"], light["note"])
+        self.assertTrue(page.locator("#prks-settings-panel-general").is_visible())
+        self.assertEqual(
+            page.evaluate("() => document.activeElement.dataset.prksTheme"), "dark")
+
+        page.locator('[data-prks-theme="light"]').click()
+        self.assertEqual(page.evaluate(self._THEME), {**light, "chosen": "light"})
+
+        page.locator('[data-prks-theme="system"]').click()
+        self.assertEqual(page.evaluate(self._THEME), light)
+        page.emulate_media(color_scheme="dark")
+        page.wait_for_function("() => document.querySelector('meta[name=\"theme-color\"]').content === '#818cf8'")
+        self.assertEqual(page.evaluate(self._THEME), {**dark, "chosen": None})
+        self.assertEqual(page.locator("#meta-title").input_value(), "Not saved yet")
+
+    def test_system_can_be_chosen_again_when_storage_is_refused(self):
+        _server, page, _collector = self._start_app()
+        page.emulate_media(color_scheme="light")
+        page.evaluate("() => { localStorage.setItem('prks-theme', 'dark'); }")
+        page.evaluate("() => { Storage.prototype.setItem = () => { throw new DOMException('refused'); }; }")
+        _open_settings(page)
+        page.locator('[data-prks-theme="dark"]').click()
+        page.locator('[data-prks-theme="system"]').click()
+        self.assertIsNone(page.evaluate("() => document.documentElement.getAttribute('data-theme')"))
+        page.emulate_media(color_scheme="dark")
+        page.wait_for_function("() => document.querySelector('meta[name=\"theme-color\"]').content === '#818cf8'")
+
     def test_click_navigation_switches_categories_and_state_retained(self):
         _server, page, _collector = self._start_app()
         _open_settings(page)

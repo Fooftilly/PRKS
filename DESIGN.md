@@ -1275,6 +1275,8 @@ The browser's Back (the Back button or gesture of a phone) closes the topmost la
 
 Retain `system`, `light`, and `dark`.
 
+A change of the theme, in Settings or by the system, applies in place and never reloads the page. A component that keeps colours outside CSS, such as the graph canvas, MUST draw again when `data-theme` or `prefers-color-scheme` changes.
+
 Primitives derive from semantic tokens. Encode light/dark differences on the tokens once. Do not duplicate large blocks of `:root[data-theme="dark"]` and `prefers-color-scheme: dark` for the same component when a token can carry the difference. The root `color-scheme` follows the PRKS theme, not the OS, so native controls, scrollbars and pickers match it. Native checkboxes and radios use `--accent` and the shared focus ring.
 
 Do not rewrite functional third-party overrides merely for aesthetic purity.

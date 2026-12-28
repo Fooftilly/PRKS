@@ -899,12 +899,10 @@ function prksReadStoredTheme() {
 
 function prksCommitTheme(theme) {
     const next = theme ? String(theme) : 'system';
-    if (next === prksReadStoredTheme()) return;
     try {
         localStorage.setItem('prks-theme', next);
     } catch (_e) {}
     applyTheme(next);
-    window.location.reload();
 }
 
 window.prksReadStoredTheme = prksReadStoredTheme;
@@ -923,11 +921,8 @@ function prksSyncThemeColor() {
 }
 if (typeof window.matchMedia === 'function') {
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    const onScheme = () => {
-        if (prksReadStoredTheme() === 'system') prksSyncThemeColor();
-    };
-    if (typeof mq.addEventListener === 'function') mq.addEventListener('change', onScheme);
-    else if (typeof mq.addListener === 'function') mq.addListener(onScheme);
+    if (typeof mq.addEventListener === 'function') mq.addEventListener('change', prksSyncThemeColor);
+    else if (typeof mq.addListener === 'function') mq.addListener(prksSyncThemeColor);
 }
 const PRKS_HOME_HASH = '#/folders';
 
