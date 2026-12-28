@@ -1,5 +1,5 @@
 import { computed, ref, shallowRef, toValue, watch, type MaybeRefOrGetter } from 'vue'
-import { useQuery, type QueryClient } from '@tanstack/vue-query'
+import { hashKey, useQuery, type QueryClient } from '@tanstack/vue-query'
 import { isAbortError, prksApiRequest, PrksApiError } from '../../api/http'
 import type { NoteDetail, NoteSummary } from '../../api/generated/openapi'
 import { prksQueryClient } from '../../query/client'
@@ -108,6 +108,24 @@ async function hearQueue(client: QueryClient): Promise<void> {
   if (refused().some((id) => !before.has(id))) void client.invalidateQueries({ queryKey: prksQueryKeys.notes.all() })
 }
 
+/** A name that another device changed reaches the open links with the next read of the list. */
+function tellNewNames(client: QueryClient): void {
+  const key = prksQueryKeys.notes.list()
+  const names = () => {
+    const rows = client.getQueryData<NoteRow[]>(key)
+    return rows && JSON.stringify(rows.map((row) => [row.id, window.prksNoteName?.(row) ?? row.title]).sort())
+  }
+  let told = names()
+  client.getQueryCache().subscribe(({ type, query }) => {
+    if (type !== 'updated' || query.queryHash !== hashKey(key)) return
+    const now = names()
+    if (!now || now === told) return
+    const first = told === undefined
+    told = now
+    if (!first) for (const heard of listeners) heard()
+  })
+}
+
 let watchedClient: QueryClient | null = null
 
 /** Follows every change of a Note, of this page and of other tabs, for the life of the page. */
@@ -115,6 +133,7 @@ export function watchNotes(client: QueryClient = prksQueryClient()): void {
   const subscribe = window.prksSync?.subscribe
   if (watchedClient === client || typeof subscribe !== 'function') return
   watchedClient = client
+  tellNewNames(client)
   subscribe((event) => {
     const ack = acknowledgementOf(event)
     const op = ack?.op
@@ -257,7 +276,8 @@ export function takeServerNote(id: string, read: NoteRecord | null, client: Quer
   const next = read && held ? newestNote(held, read) : read
   if (JSON.stringify(next) === JSON.stringify(held)) return
   client.setQueryData(key, next)
-  void client.invalidateQueries({ queryKey: prksQueryKeys.notes.list() })
+  // Also without a list on the page: the links in other panes need the new name.
+  void client.invalidateQueries({ queryKey: prksQueryKeys.notes.list(), refetchType: 'all' })
 }
 
 /** One Note as the server holds it, or as its unsent creation states it. `note` is null when there is none. */
@@ -294,15 +314,19 @@ export async function readNoteForPage(
   const unsent = window.prksAcknowledgedNote?.(null, pending, noteId) ?? null
   // The server answers 404 for a Note that only this device knows.
   const read = unsent ? { note: null, source: 'cache' as const } : await readDetail(noteId, signal)
-  const note = read.note ?? unsent
+  const key = prksQueryKeys.notes.detail(noteId)
+  // A save can be accepted while the read is on its way.
+  const held = client.getQueryData<NoteRecord | null>(key)
+  const stored = read.note && held ? newestNote(held, read.note) : read.note
+  const note = stored ?? unsent
   if (!note) {
-    client.setQueryData(prksQueryKeys.notes.detail(noteId), null)
+    client.setQueryData(key, null)
     return null
   }
-  if (read.note) client.setQueryData(prksQueryKeys.notes.detail(noteId), read.note)
+  if (stored) client.setQueryData(key, stored)
   const title = window.prksEffectiveNoteTitle?.(note, pending) ?? note.title
   return {
-    note, source: read.source, pendingCreate: !read.note,
+    note, source: read.source, pendingCreate: !stored,
     name: window.prksNoteName?.({ title, text: note.text }) ?? title,
   }
 }

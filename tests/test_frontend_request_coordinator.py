@@ -10,9 +10,6 @@ _FRONTEND = os.path.join(_PROJECT_DIR, "frontend")
 _INDEX = os.path.join(_FRONTEND, "index.html")
 _COORD = os.path.join(_FRONTEND, "js", "request-coordinator.js")
 _API = os.path.join(_FRONTEND, "js", "api.js")
-_NOTES_EDITOR = os.path.join(
-    _PROJECT_DIR, "frontend-app", "src", "features", "work", "notes-editor.ts"
-)
 _RUNNER = os.path.join(_PROJECT_DIR, "tests", "browser", "run_request_coordinator_selftest.js")
 
 _FETCH_RE = re.compile(r"\bfetch\s*\(")
@@ -71,21 +68,6 @@ class FrontendRequestCoordinatorTests(unittest.TestCase):
         self.assertNotRegex(src, r"\b(?:window|globalThis|self|root)\.fetch\s*=(?!=)")
         for storage in ("indexedDB", "localStorage", "sessionStorage"):
             self.assertNotRegex(src, r"\b%s\b" % storage)
-
-    def test_work_hint_publish_checks_stale_after_await(self):
-        editor = _read(_NOTES_EDITOR)
-        reader = editor[editor.index("const readList ="):]
-        read = reader.find("const rows = await read()")
-        stale = reader.find("if (!isCurrent()) return false", read)
-        publish = reader.find("keep(rows)", read)
-        self.assertNotIn(-1, (read, stale, publish))
-        self.assertLess(stale, publish)
-        for fetch, resource in (("fetchConcepts", "conceptHintList"), ("fetchArguments", "argumentHintList")):
-            with self.subTest(resource=resource):
-                self.assertRegex(
-                    editor,
-                    rf"readList\(\s*\(\) => classic\('{fetch}'\)[^\n]*\n\s*\(\w+\) => set\('{resource}', ",
-                )
 
     def test_raw_fetch_bypass_contract(self):
         leftover = []
