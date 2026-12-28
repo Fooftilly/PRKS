@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from functools import partial
 from typing import Any
 
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import library_command
 from backend.domain.research import note_links
+from backend.domain.search import rebuild
 from backend.domain.works import notes, work_commands
 from tests import acting_context, people_fixtures, works_fixtures
 from tests.pg.test_research_index import ResearchIndexTestCase
@@ -74,6 +76,21 @@ class NoteLinkTests(ResearchIndexTestCase):
         self.run_jobs()
         self.assertEqual(self.sources("work", capital), [])
         work_commands.update_metadata(self.db, self.ctx, capital, {"title": "Capital"})
+        self.assertEqual(self.sources("work", capital), [reading])
+
+    def test_an_answer_is_pending_until_a_rebuild_has_read_the_notes(self) -> None:
+        capital = self.work("Das Kapital")
+        reading = self.file_with_note("Reading", "On [[Das Kapital]].")
+        for scopes, payload, pending in ((("research",), None, True), (("search",), None, False),
+                                         (rebuild.SCOPES, None, True), (rebuild.SCOPES, "research", False)):
+            with self.subTest(scopes=scopes, done=payload):
+                self.sql("DELETE FROM prks.jobs WHERE library_id = %s", (self.actor.library_id,))
+                library_command(self.db, self.actor.context, Capability.EDIT_LIBRARY,
+                                partial(rebuild.enqueue, scopes=scopes))
+                if payload:
+                    self.sql("UPDATE prks.jobs SET payload = jsonb_set(payload, '{done}', to_jsonb(ARRAY[%s::text]))"
+                             " WHERE library_id = %s", (payload, self.actor.library_id))
+                self.assertEqual(self.answer("work", capital)["pending"], pending)
         self.assertEqual(self.sources("work", capital), [reading])
 
     def test_a_title_of_two_works_names_none_of_them(self) -> None:

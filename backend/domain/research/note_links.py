@@ -20,6 +20,7 @@ from backend.db.database import Database
 from backend.domain.identity.library_scope import LibraryScope, library_query
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.research import reindex
+from backend.domain.search import rebuild
 from backend.jobs import queue
 
 RecordKind = Literal["work", "person"]
@@ -68,7 +69,9 @@ WHERE library_id = %(library_id)s AND (""" + _FULL + " = ANY(%(names)s) OR " + _
 _PENDING_SQL: LiteralString = """
 SELECT EXISTS (
   SELECT 1 FROM prks.jobs j JOIN prks.libraries l ON l.id = j.library_id AND l.epoch = j.library_epoch
-  WHERE j.library_id = %(library_id)s AND j.kind = %(kind)s AND """ + queue.WILL_RUN + ") AS pending"
+  WHERE j.library_id = %(library_id)s AND """ + queue.WILL_RUN + """
+    AND (j.kind = %(reindex)s OR (j.kind = %(rebuild)s AND j.payload->'scopes' ? 'research'
+         AND NOT coalesce(j.payload->'done', '[]'::jsonb) ? 'research'))) AS pending"""
 
 
 def _opened_by(scope: LibraryScope, kind: RecordKind, record_id: str, names: list[str]) -> set[str]:
@@ -90,10 +93,10 @@ def mentions(scope: LibraryScope, kind: RecordKind, record_id: str) -> dict[str,
     """``{pending, mentions}``: the notes that link to the record, the one changed last first.
 
     A Work's links to itself are left out. ``pending`` is true while a saved
-    note waits for its index, so the answer can still change.
+    note or a rebuild waits for its index, so the answer can still change.
     """
     params: dict[str, Any] = {"id": record_id}
-    pending = scope.execute(_PENDING_SQL, {"kind": reindex.KIND}).fetchone()
+    pending = scope.execute(_PENDING_SQL, {"reindex": reindex.KIND, "rebuild": rebuild.KIND}).fetchone()
     answer: dict[str, Any] = {"pending": bool(pending and pending["pending"]), "mentions": []}
     record = scope.execute(_NAMES_SQL[kind], params).fetchone()
     if record is None:
