@@ -31,8 +31,8 @@ type State = {
     said: { text: string; count: number };
 };
 
-/** The hint over the pages covers this part of them. */
-const HINT_PX = 56;
+type SelectedRange = Parameters<Tools['selection']['select']>[0];
+
 const EDGE_PX = 8;
 const BLANK_MS = 5000;
 
@@ -46,8 +46,8 @@ export class SentenceMode {
     private wanted: WalkRange | null = null;
     private steps: Promise<unknown> = Promise.resolve();
     private waiting = 0;
-    private padded: number | null = null;
-    private view = { width: 0, height: 0 };
+    /** Another range is selected for a moment, for an action on it. */
+    private aside = false;
     private followAgain: (() => void) | null = null;
     private stopWatching: (() => void) | undefined;
     private blankTimer: ReturnType<typeof setTimeout> | undefined;
@@ -79,6 +79,36 @@ export class SentenceMode {
     /** Runs an action on the sentence that the keys before it ask for: its page may still be read. */
     after(run: () => void) {
         this.step(async () => run());
+    }
+
+    /** The sentence that is selected now. */
+    selected(): SelectedRange | null {
+        const { documents } = this.tools!;
+        const start = this.wanted && documents.getPage(this.wanted.start.page);
+        const end = this.wanted && documents.getPage(this.wanted.end.page);
+        if (!this.wanted || !start || !end) return null;
+        return { start: { page: start.ref, index: this.wanted.start.index }, end: { page: end.ref, index: this.wanted.end.index } };
+    }
+
+    /** Runs an action on a range that was selected before, and selects again what is selected now. */
+    onRange(range: SelectedRange, run: () => Promise<void>): Promise<void> {
+        const { selection } = this.tools!;
+        const done = this.steps.then(async () => {
+            const { on } = this.state;
+            const before = selection.getRange();
+            this.aside = true;
+            try {
+                selection.select(range);
+                await run();
+            } finally {
+                this.aside = false;
+                if (this.state.on) this.select();
+                else if (before && !on) selection.select(before);
+                else selection.clear();
+            }
+        });
+        this.steps = done.catch(() => undefined);
+        return done;
     }
 
     /** Runs the steps one after the other: a page is read before the next key counts. */
@@ -120,39 +150,24 @@ export class SentenceMode {
             }
             await walk.startAt(first);
             this.set({ on: true, menu: false, blank: false });
-            this.stopWatching = tools.coveredBelow?.subscribe(this.placed);
+            const stops = [
+                tools.coveredBelow?.subscribe(() => this.cover(true)),
+                tools.stage.onViewportChanged(() => this.followAgain?.()),
+            ];
+            this.stopWatching = () => stops.forEach((stop) => stop?.());
             await this.show(walk, 'next');
         });
         tools.pages()?.focus({ preventScroll: true });
     }
 
-    /** Makes room at the end of the last page, so that its text too can stand above what covers the pages. */
+    /** The keys and, during the mode, the pages end above what covers them. */
     private cover(on: boolean) {
-        const { stage, coveredBelow } = this.tools!;
+        const { pages, coveredBelow } = this.tools!;
+        const height = pages()?.parentElement?.clientHeight ?? 0;
         // A surface over nearly all pages leaves nothing to follow.
-        const covered = on ? Math.min(coveredBelow?.read() ?? 0, Math.max(0, stage.getViewportSize().height - 160)) : 0;
-        if (covered === this.state.covered) return;
-        const { padding } = stage.getSettings();
-        const sides = typeof padding === 'number' ? { top: padding, right: padding, bottom: padding, left: padding } : padding;
-        // The zoom of a whole page would follow the room.
-        const roomy = stage.getZoomMode() !== 'fit-page' || covered === 0;
-        if (!roomy) return this.set({ covered });
-        this.padded ??= sides.bottom;
-        stage.updateSettings({ padding: { ...sides, bottom: this.padded + covered } });
-        if (!covered) this.padded = null;
-        this.set({ covered });
+        const covered = on ? Math.min(coveredBelow?.read() ?? 0, Math.max(0, height - 160)) : 0;
+        if (covered !== this.state.covered) this.set({ covered });
     }
-
-    /** The window or the notes have another size: the sentence and the keys stay in sight. */
-    private readonly placed = () => {
-        const tools = this.tools;
-        if (!this.state.on || !tools) return;
-        const { width, height } = tools.stage.getViewportSize();
-        const before = this.state.covered;
-        this.cover(true);
-        if (this.state.covered === before && width === this.view.width && height === this.view.height) return;
-        this.followAgain?.();
-    };
 
     /** The sentence of the selected text, else the first one in view. */
     private async firstPlace({ selection, documents, stage }: Tools): Promise<{ page: number; sentence: number } | null> {
@@ -162,6 +177,8 @@ export class SentenceMode {
             const sentence = (await this.pageOf(page)).sentences.findIndex((each) => each.end > selected.index);
             if (sentence >= 0) return { page, sentence };
         }
+        // The view can show a margin or a picture only.
+        let next: { page: number; sentence: number } | null = null;
         for (const visible of stage.listVisiblePages()) {
             const { visibleRect: view } = visible;
             if (!view.width || !view.height) continue;
@@ -177,11 +194,14 @@ export class SentenceMode {
             // One long sentence can fill the view.
             const over = sentences.findIndex(({ start, end }) => {
                 const whole = box(start, end);
-                return !!whole && whole.y + whole.height > view.y;
+                return !!whole && whole.y + whole.height > view.y && whole.y < view.y + view.height
+                    && whole.x + whole.width > view.x && whole.x < view.x + view.width;
             });
             if (over >= 0) return { page, sentence: over };
+            const below = sentences.findIndex(({ start, end }) => (box(start, end)?.y ?? 0) >= view.y + view.height);
+            if (below >= 0) next ??= { page, sentence: below };
         }
-        return null;
+        return next;
     }
 
     private async show(walk: SentenceWalk, move: WalkMove) {
@@ -202,14 +222,9 @@ export class SentenceMode {
     }
 
     private select() {
-        const { selection, documents } = this.tools!;
-        const start = this.wanted && documents.getPage(this.wanted.start.page);
-        const end = this.wanted && documents.getPage(this.wanted.end.page);
-        if (!this.wanted || !start || !end) return this.stop();
-        selection.select({
-            start: { page: start.ref, index: this.wanted.start.index },
-            end: { page: end.ref, index: this.wanted.end.index },
-        });
+        const range = this.selected();
+        if (!range) return this.stop();
+        this.tools!.selection.select(range);
     }
 
     /** Brings the first of `boxes` that fits into the view. */
@@ -218,8 +233,7 @@ export class SentenceMode {
         const page = documents.getPage(pageIndex)?.ref;
         if (!page) return;
         const { width, height } = stage.getViewportSize();
-        this.view = { width, height };
-        const floor = height - this.state.covered - HINT_PX;
+        const floor = height - EDGE_PX;
         const room = floor - EDGE_PX;
         const rects = boxes.flatMap((rect) => (rect ? [rect] : []));
         if (rects.length && !stage.pageRectToViewport(page, rects[0])) stage.reveal(page, { rect: rects[0], zoom: 'keep', behavior: 'instant' });
@@ -299,7 +313,7 @@ export class SentenceMode {
     readonly selectionChanged = () => {
         const { selection, documents } = this.tools!;
         const wanted = this.wanted;
-        if (!this.state.on || !wanted) return;
+        if (!this.state.on || !wanted || this.aside) return;
         const range = selection.getRange();
         const same = range && documents.getPageIndex(range.start.page) === wanted.start.page && range.start.index === wanted.start.index
             && documents.getPageIndex(range.end.page) === wanted.end.page && range.end.index === wanted.end.index;
@@ -370,7 +384,7 @@ export function SentenceHint({ labels, menu }: { labels: ToolbarLabels['sentence
             <div className="prks-pdf-said" role="status" data-prks-role="pdf-sentence-said">
                 {on ? <span key={said.count}>{said.text}</span> : null}
             </div>
-            <div className="prks-pdf-keys" role="status" data-prks-role="pdf-sentence-keys" style={{ marginBottom: covered }}>
+            <div className="prks-pdf-keys" role="status" data-prks-role="pdf-sentence-keys" style={{ marginBottom: covered ? covered + EDGE_PX : undefined }}>
                 {on ? keys.map(([key, action]) => <span key={key}><kbd>{key}</kbd> {action}</span>) : null}
                 {blank ? <p>{labels.blank}</p> : null}
             </div>

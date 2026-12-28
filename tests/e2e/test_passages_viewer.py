@@ -955,6 +955,65 @@ class PassageViewerTests(unittest.TestCase):
             return !!row && row.text.startsWith(start);
         }""", arg=[server.ids["work_b"], READING_SECOND[98:140]], message="another sentence was marked")
 
+    def test_digits_that_are_faster_than_the_storing_mark_their_own_sentences(self):
+        server, page, _context = self.start(seed_fn=seed_reading_text_library, title=WORK_B_TITLE)
+        page.locator(".prks-pdf-viewport").focus()
+        page.keyboard.press("s")
+        self.said(page, READING_FIRST)
+        # The second digit comes while PRKS stores the first highlight, and the arrows go on.
+        page.evaluate("""() => {
+            const press = (key) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {
+                key, code: /[0-9]/.test(key) ? `Digit${key}` : key, bubbles: true, cancelable: true }));
+            press('1');
+            const wait = setInterval(() => {
+                if (document.querySelector('.prks-pdf-toolbar__secondary')) return;
+                clearInterval(wait);
+                ['ArrowDown', '2', 'ArrowDown', '3', 'ArrowDown'].forEach(press);
+            }, 1);
+        }""")
+        page.wait_for_function("() => prksGetFocusedTabContext().getResource('pdf').getAnnotationHints().length === 3")
+        self.said(page, "until the list was longer")
+        wait_for_async(page, """async ([id, texts]) => {
+            const read = await fetch('/api/highlights?work_id=' + encodeURIComponent(id), { credentials: 'same-origin' });
+            const rows = (await read.json()).highlights;
+            return texts.every(([start, meaning]) => rows.some((row) => row.text.startsWith(start) && row.meaning === meaning));
+        }""", arg=[server.ids["work_b"], [[READING_FIRST[:20], "claim"], [READING_SECOND[:40], "evidence"],
+                                             [READING_SECOND[98:140], "definition"]]],
+                       message="a digit marked another sentence")
+        self.focus_is(page, ".prks-pdf-viewport")
+
+    def test_it_starts_with_the_sentence_in_view(self):
+        _server, page, _context = self.start(seed_fn=seed_reading_text_library, title=WORK_B_TITLE)
+        page.evaluate("() => prksGetFocusedTabContext().getResource('pdf').viewer.setZoom(4)")
+        # The second column at the height of the first sentence. No sentence begins there.
+        self.show_point(page, 0, 0.8, 0.16)
+        page.locator(".prks-pdf-viewport").hover()
+        page.mouse.wheel(5000, 0)
+        page.wait_for_function("""() => {
+            const right = (selector) => document.querySelector(selector).getBoundingClientRect().right;
+            return right('.prks-pdf-page') <= right('.prks-pdf-viewport');
+        }""")
+        page.locator(".prks-pdf-viewport").focus()
+        page.keyboard.press("s")
+        self.said(page, READING_SECOND[98:158])
+
+    def test_a_whole_page_stays_above_the_notes(self):
+        _server, page, _context = self.start(seed_fn=seed_reading_text_library, title=WORK_B_TITLE)
+        page.set_viewport_size({"width": 820, "height": 900})
+        page.locator(".work-workspace--notes-drawer").wait_for()
+        page.evaluate("() => prksGetFocusedTabContext().getResource('pdf').viewer.setZoom('fit-page')")
+        page.locator(".prks-pdf-viewport").focus()
+        page.keyboard.press("s")
+        self.said(page, READING_FIRST)
+        for _ in range(6):
+            page.keyboard.press("ArrowDown")
+        self.said(page, READING_VERSE[2])
+        self.sentence_and_keys_are_in_sight(page)
+        height = "() => document.querySelector('.prks-pdf-page').getBoundingClientRect().height"
+        during = page.evaluate(height)
+        page.keyboard.press("Escape")
+        page.wait_for_function("(before) => document.querySelector('.prks-pdf-page').getBoundingClientRect().height > before", arg=during)
+
     def sentence_and_keys_are_in_sight(self, page):
         # Twice at the same place: the pages have stopped.
         page.wait_for_function(

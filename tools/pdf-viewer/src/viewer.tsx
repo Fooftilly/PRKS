@@ -765,37 +765,62 @@ function Reader({
     const sentences = useSentenceModeOf(host, controller.reportError, options.coveredBelow);
     const bySentence = useSyncExternalStore(sentences.subscribe, () => sentences.now().on);
     const onTranscribe = mode === 'work' ? options.onTranscribeRegionRequest : undefined;
-    const highlightAs = (id: string) => {
+    const highlightAs = (id: string, quiet = false) => {
         meanings.choose(id);
-        void markup.markSelection('highlight', bySentence).catch(controller.reportError);
+        return markup.markSelection('highlight', quiet);
     };
     // While PRKS stores the last highlight no text can be marked, and the keys are faster than that.
-    const owed = useRef<string | null>(null);
+    const owed = useRef<{ id: string; range: NonNullable<ReturnType<typeof sentences.selected>> }[]>([]);
     const modeNow = useRef(mode);
     modeNow.current = mode;
-    const keysPressed = useRef(0);
+    const writes = useRef(false);
+    writes.current ||= mode === 'work';
+    const settling = useRef(false);
+    const settleOwed = async () => {
+        if (settling.current) return;
+        settling.current = true;
+        try {
+            while (owed.current.length && modeNow.current === 'work' && controller.allowsUserAnnotationMutation()) {
+                const { id, range } = owed.current[0];
+                await sentences.onRange(range, async () => {
+                    // PRKS can start to store while a step before this one runs.
+                    if (modeNow.current !== 'work' || !controller.allowsUserAnnotationMutation()) return;
+                    owed.current.shift();
+                    await highlightAs(id, true);
+                });
+            }
+        } catch (error) {
+            controller.reportError(error);
+        } finally {
+            settling.current = false;
+        }
+    };
     useEffect(() => {
-        const id = owed.current;
-        if (mode !== 'work' || !id) return;
-        owed.current = null;
-        if (bySentence && controller.allowsUserAnnotationMutation()) highlightAs(id);
+        if (mode === 'work') void settleOwed();
     }, [mode]);
+    useEffect(() => {
+        // Who may only read gets no highlights later.
+        if (!bySentence && !writes.current) owed.current = [];
+    }, [bySentence]);
     const onReadingKey = (event: ReactKeyboardEvent<HTMLElement>) => {
         const target = event.target as HTMLElement;
         if (event.defaultPrevented || event.nativeEvent.isComposing || isForeignEditable(target)) return;
         // Space presses a focused control, such as an action of the selection menu.
         if (event.key === ' ' && target !== event.currentTarget) return;
         const meaning = meanings.list()[meaningKey(event)];
-        owed.current = null;
-        const press = (keysPressed.current += 1);
-        if (meaning && selection.hasSelection() && (bySentence || mode === 'work')) {
+        if (meaning && bySentence) {
             event.preventDefault();
-            const mark = () => {
-                if (modeNow.current === 'work' && controller.allowsUserAnnotationMutation()) highlightAs(meaning.id);
-                else if (keysPressed.current === press) owed.current = meaning.id;
-            };
-            if (bySentence) sentences.after(mark);
-            else mark();
+            sentences.after(() => {
+                const range = sentences.selected();
+                if (!range) return;
+                owed.current.push({ id: meaning.id, range });
+                void settleOwed();
+            });
+            return;
+        }
+        if (meaning && selection.hasSelection() && mode === 'work') {
+            event.preventDefault();
+            void highlightAs(meaning.id).catch(controller.reportError);
             return;
         }
         if (!target.closest('.prks-pdf-floating-menu')) {
@@ -922,7 +947,7 @@ function Reader({
                     onClose={() => setOutlineOpen(false)}
                 />
                 <div
-                    className="prks-pdf-viewport-host"
+                    className={`prks-pdf-viewport-host${bySentence ? ' prks-pdf-viewport-host--keys' : ''}`}
                     onPointerDownCapture={(event) => {
                         places.mark();
                         if (!(event.target as Element).closest('.prks-pdf-floating-menu')) sentences.leave();

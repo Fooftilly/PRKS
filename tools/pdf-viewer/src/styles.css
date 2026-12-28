@@ -655,6 +655,18 @@
     isolation: isolate;
 }
 
+/* The keys of the selection by sentence stand under the pages, so that a whole page also shows its last line. */
+.prks-pdf-viewport-host--keys {
+    display: flex;
+    flex-direction: column;
+    background: var(--pdf-pane-chrome-light, #dfe3e9);
+}
+
+.prks-pdf-viewport-host--keys > .prks-pdf-viewport {
+    flex: 1;
+    height: auto;
+}
+
 .prks-pdf-stage-view {
     height: 100%;
 }
@@ -1027,6 +1039,16 @@ div.prks-pdf-search-mark[data-prks-current] {
     gap: 4px 14px;
     color: var(--text-secondary, #475569);
     pointer-events: none;
+}
+
+.prks-pdf-viewport-host--keys > .prks-pdf-keys {
+    position: static;
+    order: 1;
+    flex: none;
+    align-self: center;
+    margin-block: 8px;
+    translate: none;
+    box-shadow: none;
 }
 
 .prks-pdf-keys kbd {
