@@ -1,4 +1,4 @@
-PyMuPDF==2.2
+PyMuPDF==2.3
 Pillow==13.0.0
 pydantic==2.14.4
 # PostgreSQL canonical runtime and server identity dependencies (#630).
@@ -12,4 +12,4 @@ fido2==2.3.0
 # Certificate expiry warnings (#1789) and the passkey signature checks.
 cryptography==51.0.1
 # Production HTTP server (#1329, docs/http-server.md).
-uvicorn==0.56.0
+uvicorn==0.58.0
