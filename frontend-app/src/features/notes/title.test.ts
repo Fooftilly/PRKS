@@ -1,6 +1,7 @@
+import { QueryClient } from '@tanstack/vue-query'
 import { effectScope, nextTick, ref } from 'vue'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { NoteRecord } from './records'
+import { watchNotes, type NoteRecord } from './records'
 import { useNoteTitle } from './title'
 
 const save = vi.fn()
@@ -17,7 +18,7 @@ function field() {
 beforeEach(() => {
   vi.useFakeTimers()
   vi.spyOn(console, 'warn').mockImplementation(() => {})
-  save.mockReset().mockResolvedValue(undefined)
+  save.mockReset().mockResolvedValue(null)
   window.prksSaveNoteTitleDurably = save
   scope = effectScope()
 })
@@ -66,6 +67,29 @@ it('waits for the title that is on its way, without a message', async () => {
   expect(title.error.value).toBe('')
   await vi.advanceTimersByTimeAsync(500)
   expect(save).toHaveBeenCalledTimes(2)
+})
+
+it.each([
+  ['its own save', 'OP-1', { value: 'Winds', revision: 5 }],
+  ['a save of another device', 'OP-9', { value: 'Tides', revision: 4 }],
+])('starts the next save from the title of %s only when it was its own', async (_what, opId, base) => {
+  let hear: (event: unknown) => void = () => {}
+  window.prksSync = { subscribe: (heard) => { hear = heard as typeof hear; return () => {} } }
+  watchNotes(new QueryClient())
+  const title = field()
+  save.mockResolvedValueOnce({ op_id: 'OP-1' })
+  title.type('Winds')
+  title.finish()
+  await vi.advanceTimersByTimeAsync(0)
+  save.mockRejectedValueOnce(Object.assign(new Error('busy'), { prksLocalStoreCode: 'scope_busy' }))
+  title.type('Tides')
+  title.finish()
+  await vi.advanceTimersByTimeAsync(0)
+  hear({ acknowledged: { server_revision: 5 }, op: { op_id: opId, operation: 'SET_NOTE_FIELD', entity_type: 'note',
+    entity_id: title.id, status: 'acknowledged', payload: { field: 'title', value: 'Winds' } } })
+  await vi.advanceTimersByTimeAsync(500)
+  expect(save.mock.lastCall).toEqual([title.id, 'Tides', base])
+  delete window.prksSync
 })
 
 it('keeps the typed title and says why when this device cannot hold it', async () => {

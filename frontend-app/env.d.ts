@@ -619,7 +619,7 @@ interface PrksClassicGlobals {
   prksCreateNoteDurably?: (fields: { title: string; text: string }) => Promise<{ entity_id: string }>
   prksSaveNoteTitleDurably?: (
     noteId: string, title: string, observed: { value: string; revision: number },
-  ) => Promise<unknown>
+  ) => Promise<{ op_id: string } | null>
   prksDeleteNoteDurably?: (noteId: string, label: string) => Promise<unknown>
   PRKS_OFFLINE_DOMAIN_NOTES?: string
   PRKS_OFFLINE_NOTES_LIST_KEY?: string

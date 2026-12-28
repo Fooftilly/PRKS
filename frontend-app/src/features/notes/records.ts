@@ -64,6 +64,15 @@ function acknowledgementOf(event: unknown): Acknowledged | null {
   return ack?.acknowledged ? (ack as Acknowledged) : null
 }
 
+type AcceptedTitle = (accepted: { opId: string; noteId: string; value: string; revision: number }) => void
+const acceptedTitles = new Set<AcceptedTitle>()
+
+/** Tells each title that the server accepted, with the operation that sent it. */
+export function onAcceptedTitle(heard: AcceptedTitle): () => void {
+  acceptedTitles.add(heard)
+  return () => acceptedTitles.delete(heard)
+}
+
 /** The open Note takes the accepted value at once, so the next edit starts from its revision. */
 function applyAcknowledged(client: QueryClient, ack: Acknowledged): void {
   const op = ack.op as NoteOperation
@@ -73,6 +82,9 @@ function applyAcknowledged(client: QueryClient, ack: Acknowledged): void {
   if (typeof value !== 'string' || typeof revision !== 'number') return
   client.setQueryData<NoteRecord | null>(prksQueryKeys.notes.detail(op.entity_id), (held) =>
     held && held[`${field}_revision`] <= revision ? { ...held, [field]: value, [`${field}_revision`]: revision } : held)
+  if (field === 'title') {
+    for (const heard of acceptedTitles) heard({ opId: op.op_id, noteId: op.entity_id, value, revision })
+  }
 }
 
 /** A refused change says that the server holds another value: the next edit starts from it. */
