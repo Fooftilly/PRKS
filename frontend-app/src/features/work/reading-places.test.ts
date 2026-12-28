@@ -111,6 +111,7 @@ describe('the page where a PDF opens', () => {
     answer = () => kept(30, 5)
     goOnline('online')
     await settled()
+    expect(open({ page: 2, read_at: at(-60) }), 'the record of the file is older than the answer').toMatchObject({ page: 30 })
     expect(open({ page: 30, read_at: at(5) })).toMatchObject({ page: 30 })
   })
 })

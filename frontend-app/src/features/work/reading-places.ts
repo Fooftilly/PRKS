@@ -111,8 +111,8 @@ export function registerReadingPlaces(target: Window): () => void {
     if (account() !== key) return
     const now = read(assetId)
     if (!now || now.at !== held.at) return
-    // A newer page of another device is not `seen`, so the next opening takes it.
-    write(assetId, { ...now, unsent: false, seen: answer?.page === held.page ? answer.read_at : now.seen })
+    // The answer can be a newer page of another device: the next opening starts there, also offline.
+    write(assetId, { ...now, ...(answer ? { page: answer.page, seen: answer.read_at } : {}), unsent: false })
   }
 
   function sendWaiting(): void {
