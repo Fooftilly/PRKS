@@ -77,6 +77,12 @@ describe('the level of a list item or a quote', () => {
     expect(moved('- a\n- b\n  - c\n\n        -\tcode', 1, 1)).toBe('- a\n  - b\n    - c\n\n          -\tcode')
   })
 
+  it('leaves a line inside a code sample alone', () => {
+    expect(moved('- a\n- b\n  ~~~\n  - code\n  ~~~', -1, 3)).toBeNull()
+    expect(moved('```\n- a\n- b\n```', 1, 2)).toBeNull()
+    expect(moved('- a\n\n  ```\n  - b\n  ```\n- c', 1, 5)).toBe('- a\n\n  ```\n  - b\n  ```\n  - c')
+  })
+
   it('writes a tab after the mark as spaces', () => {
     expect(moved('- a\n  -\tb\n    - c', -1, 1)).toBe('- a\n- b\n  - c')
   })

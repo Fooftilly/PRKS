@@ -1,3 +1,4 @@
+import { columns, inCodeBlock } from './code-blocks'
 import { selectedLines, type NoteSelection } from './tasks'
 
 const QUOTE = /^ {0,3}>[ \t]?/
@@ -24,12 +25,6 @@ interface Line {
   marked: number
   /** Whether it can go on with a paragraph above it, wherever it starts. */
   goesOn: boolean
-}
-
-function columns(space: string, from = 0): number {
-  let at = from
-  for (const letter of space) at += letter === '\t' ? 4 - at % 4 : 1
-  return at - from
 }
 
 /** Without text, or with text that is far away and so is code, an item starts one column after its mark. */
@@ -67,6 +62,8 @@ function read(editor: NoteSelection, at: number, within = Infinity): Line {
   }
 }
 
+const isCode = (editor: NoteSelection, at: number) => inCodeBlock((line) => editor.getLine(line), at)
+
 const depth = (quote: string) => quote.replace(/[^>]/g, '').length
 
 /** Whether the line only goes on with the paragraph of the line above it. */
@@ -86,7 +83,9 @@ function itemAbove(editor: NoteSelection, from: number, line: Line, deeper: bool
       if (above.indent === 0 && !isContinued(editor, at, depth(line.quote))) return null
       continue
     }
-    if (deeper ? above.indent <= line.indent : above.indent < line.indent) return above
+    if (deeper ? above.indent <= line.indent : above.indent < line.indent) {
+      if (!isCode(editor, at)) return above
+    }
   }
   return null
 }
@@ -160,7 +159,7 @@ function moveItems(editor: NoteSelection, from: number, to: number, step: 1 | -1
   let moved = false
   for (let at = from; at <= to; at += 1) {
     const line = read(editor, at)
-    if (line.inner == null) continue
+    if (line.inner == null || isCode(editor, at)) continue
     const last = itemEnd(editor, at, line)
     const by = itemMove(editor, at, line, step)
     if (by) {
@@ -175,6 +174,7 @@ function moveItems(editor: NoteSelection, from: number, to: number, step: 1 | -1
 
 function change(editor: NoteSelection, step: 1 | -1): (() => void) | null {
   const { from, to } = selectedLines(editor)
+  if (isCode(editor, from)) return null
   const line = read(editor, from)
   if (line.inner != null) {
     return moveItems(editor, from, to, step, true) ? () => { moveItems(editor, from, to, step, false) } : null
