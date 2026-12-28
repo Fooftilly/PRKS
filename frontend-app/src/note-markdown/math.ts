@@ -14,15 +14,22 @@ function loadKatex(): Promise<Katex> {
     style.href = `${ROOT}katex.min.css`
     const script = document.createElement('script')
     script.src = `${ROOT}katex.min.js`
-    script.onload = () => {
+    let left = 2
+    const loaded = () => {
+      left -= 1
       const katex = window.katex
+      if (left) return
       if (katex) resolve(katex)
       else reject(new Error('katex'))
     }
-    script.onerror = () => {
+    const failed = () => {
       script.remove()
       style.remove()
       reject(new Error('katex'))
+    }
+    for (const part of [style, script]) {
+      part.onload = loaded
+      part.onerror = failed
     }
     document.head.append(style, script)
   })
