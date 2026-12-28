@@ -10,7 +10,7 @@ const source = (name) => JSON.stringify(path.join(rootDir, 'tools/pdf-viewer/src
 
 const runner = `
 import { textBlocks } from ${source('reading-text.ts')};
-import { sentencesOf } from ${source('sentences.ts')};
+import { sentenceInView, sentencesOf } from ${source('sentences.ts')};
 import { outlinesOf } from ${source('sentence-outline.ts')};
 import { SentenceWalk, sentenceMove } from ${source('sentence-walk.ts')};
 const rows = [];
@@ -33,6 +33,19 @@ check('a page number is no sentence', texts('17'), []);
 check('text without letters after a sentence is left out', texts('The end. * * *'), ['The end.']);
 check('a Chinese word is a character', sentencesOf([{ text: '第一句。', at: [4, 5, 6, 7] }])[0].words,
     [{ text: '第', end: 5 }, { text: '一', end: 6 }, { text: '句', end: 7 }, { text: '。', end: 8 }]);
+
+{
+    // The first sentence goes from the foot of the left column to the head of the right one.
+    const places = [[40, 300], [40, 320], [270, 20], [270, 40], [270, 180], [270, 200]];
+    const box = (start, end) => {
+        const chosen = places.slice(start, end);
+        const x = Math.min(...chosen.map((at) => at[0]));
+        const y = Math.min(...chosen.map((at) => at[1]));
+        return { x, y, width: Math.max(...chosen.map((at) => at[0])) - x + 10, height: Math.max(...chosen.map((at) => at[1])) - y + 10 };
+    };
+    const inView = (y) => sentenceInView([{ start: 0, end: 4 }, { start: 4, end: 6 }], box, { x: 250, y, width: 100, height: 30 });
+    check('the space between two columns belongs to no sentence', [inView(30), inView(195), inView(100)], [0, 1, -1]);
+}
 
 const page = (lines) => {
     const chars = [];

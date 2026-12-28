@@ -10,7 +10,7 @@ import {
 } from '@embedpdf/react/runtime';
 import { Stage, useStage } from '@embedpdf/react/stage';
 import { useInteraction } from '@embedpdf/react/interaction';
-import { SelectionHandles, SelectionMenu, useSelection, useSelectionState } from '@embedpdf/react/selection';
+import { copySelection, SelectionHandles, SelectionMenu, useSelection, useSelectionState } from '@embedpdf/react/selection';
 import { AnnotationMenu, useAnnotation, useAnnotationState } from '@embedpdf/react/annotation';
 import { useHistory } from '@embedpdf/react/history';
 import { useSearch } from '@embedpdf/react/search';
@@ -55,7 +55,7 @@ import {
 import { drawCommentLines, firstLine, placesOf, takesComment, type Commented } from './comment-places';
 import { HighlightMeanings } from './markup';
 import { PrksTextToken } from './text-plugin';
-import { SelectionClipboard } from './selection-clipboard';
+import { SelectionClipboard, useReadingSelection } from './selection-clipboard';
 import { PrksSyncToken } from './sync-plugin';
 import { PrksMarkupToken } from './markup-plugin';
 import type { PrksAnnotation, PrksPdfViewerHandle, PrksPdfViewerOptions, ReaderZoom, ViewerMode } from './types';
@@ -762,6 +762,7 @@ function Reader({
     places.use(stage);
     const fit = useRef(new ReaderFit()).current;
     const pageText = usePageTextOf();
+    const reading = useReadingSelection();
     const sentences = useSentenceModeOf(host, controller.reportError, options.coveredBelow);
     const bySentence = useSyncExternalStore(sentences.subscribe, () => sentences.now().on);
     const onTranscribe = mode === 'work' ? options.onTranscribeRegionRequest : undefined;
@@ -821,6 +822,13 @@ function Reader({
         if (meaning && selection.hasSelection() && mode === 'work') {
             event.preventDefault();
             void highlightAs(meaning.id).catch(controller.reportError);
+            return;
+        }
+        const copies = (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey
+            && options.shortcutLetter?.(event.nativeEvent) === 'c';
+        if (copies && sentences.busy()) {
+            event.preventDefault();
+            sentences.after(() => void copySelection(reading).catch(controller.reportError));
             return;
         }
         if (!target.closest('.prks-pdf-floating-menu')) {

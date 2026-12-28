@@ -42,6 +42,22 @@ function wordsOf(text: string, at: readonly number[], from: number, to: number):
     return words;
 }
 
+type Box = { x: number; y: number; width: number; height: number };
+
+/** The first sentence with a character in the view. A box around a whole sentence also has what is between two columns. */
+export function sentenceInView(
+    sentences: readonly Pick<Sentence, 'start' | 'end'>[], box: (start: number, end: number) => Box | null, view: Box,
+): number {
+    return sentences.findIndex(({ start, end }) => {
+        for (let at = start; at < end; at += 1) {
+            const sign = box(at, at + 1);
+            if (sign && sign.y + sign.height > view.y && sign.y < view.y + view.height
+                && sign.x + sign.width > view.x && sign.x < view.x + view.width) return true;
+        }
+        return false;
+    });
+}
+
 export function sentencesOf(blocks: readonly Block[]): Sentence[] {
     const out: Sentence[] = [];
     for (const { text, at } of blocks) {

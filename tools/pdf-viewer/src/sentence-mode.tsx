@@ -6,6 +6,7 @@ import { useSelection } from '@embedpdf/react/selection';
 import { useStage } from '@embedpdf/react/stage';
 import { outlinesOf } from './sentence-outline';
 import { SentenceWalk, sentenceMove, type WalkMove, type WalkRange } from './sentence-walk';
+import { sentenceInView } from './sentences';
 import type { PrksPdfViewerOptions } from './types';
 import { PrksTextToken, type PageSentences } from './text-plugin';
 import type { ToolbarLabels } from './toolbar-labels';
@@ -80,6 +81,9 @@ export class SentenceMode {
     after(run: () => void) {
         this.step(async () => run());
     }
+
+    /** A key before this one still waits for its page. */
+    readonly busy = () => this.waiting > 0;
 
     /** The sentence that is selected now. */
     selected(): SelectedRange | null {
@@ -192,11 +196,7 @@ export class SentenceMode {
             const sentence = sentences.findIndex(inView);
             if (sentence >= 0) return { page, sentence };
             // One long sentence can fill the view.
-            const over = sentences.findIndex(({ start, end }) => {
-                const whole = box(start, end);
-                return !!whole && whole.y + whole.height > view.y && whole.y < view.y + view.height
-                    && whole.x + whole.width > view.x && whole.x < view.x + view.width;
-            });
+            const over = sentenceInView(sentences, box, view);
             if (over >= 0) return { page, sentence: over };
             const below = sentences.findIndex(({ start, end }) => (box(start, end)?.y ?? 0) >= view.y + view.height);
             if (below >= 0) next ??= { page, sentence: below };

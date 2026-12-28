@@ -955,6 +955,19 @@ class PassageViewerTests(unittest.TestCase):
             return !!row && row.text.startsWith(start);
         }""", arg=[server.ids["work_b"], READING_SECOND[98:140]], message="another sentence was marked")
 
+    def test_copy_right_after_an_arrow_copies_the_next_sentence(self):
+        server, page, context = self.start(seed_fn=seed_reading_text_library, title=WORK_B_TITLE)
+        context.grant_permissions(["clipboard-read", "clipboard-write"], origin=server.origin)
+        page.locator(".prks-pdf-viewport").focus()
+        page.keyboard.press("s")
+        self.said(page, READING_FIRST)
+        press = """(keys) => keys.map((key) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {
+            key, code: key === 'c' ? 'KeyC' : key, ctrlKey: key === 'c', bubbles: true, cancelable: true })))"""
+        copied = "([text]) => navigator.clipboard.readText().then((now) => now === text)"
+        page.evaluate(press, ["ArrowDown", "c", "ArrowDown"])
+        self.said(page, READING_SECOND[98:158])
+        wait_for_async(page, copied, arg=[READING_SECOND[:97]], message="another sentence was copied")
+
     def test_digits_that_are_faster_than_the_storing_mark_their_own_sentences(self):
         server, page, _context = self.start(seed_fn=seed_reading_text_library, title=WORK_B_TITLE)
         page.locator(".prks-pdf-viewport").focus()

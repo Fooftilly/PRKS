@@ -3160,6 +3160,7 @@ function prksPdfViewerOptions(ctx, work, runtime, generation) {
         documentTypeColor: typeMeta && typeMeta.color ? typeMeta.color : undefined,
         documentTypeBorder: typeMeta && typeMeta.border ? typeMeta.border : undefined,
         toolbarLabels: prksPdfToolbarLabels(),
+        shortcutLetter: window.prksShortcutLetter,
         singleKeyLetter: prksSingleKeyLetter,
         coveredBelow: { read: () => prksPdfCoveredByNotes(ctx), subscribe: listener => prksWatchPdfPlace(ctx, listener) },
         pageColor: prksPdfPageColor,
