@@ -80,6 +80,16 @@ async function aNoteMadeOfflineIsListedAndSentWithItsEdits() {
     assert.deepEqual((await listed(cache)).map(item => item.excerpt), ['Second']);
 }
 
+async function aLateAnswerToACreationListsTheNewerNote() {
+    const { local, cache } = await setup();
+    await cache.putList('notes:index', []);
+    const { entity_id: id } = await local.createNote({ title: 'Mine', text: '' });
+    await cache.putEntity('note', id, { id, title: 'Newer', text: 'Elsewhere', created_at: '2026-01-01 00:00:00',
+        updated_at: '2026-01-02 00:00:00', title_revision: 3, text_revision: 2 });
+    await send(local, () => ({}));
+    assert.deepEqual((await listed(cache)).map(row => [row.title, row.excerpt]), [['Newer', 'Elsewhere']]);
+}
+
 async function oneSaveReplacesAnotherAndBackIsNothing() {
     const store = newStore();
     await store.saveNoteField(NOTE, 'title', 'One', at('Was', 4));
@@ -93,6 +103,8 @@ async function oneSaveReplacesAnotherAndBackIsNothing() {
     const long = await store.saveNoteField(NOTE, 'text', 'x'.repeat(300000), at('', 2));
     assert.equal(long.payload.value.length, 300000, 'a text has the room of a File note');
     await assert.rejects(() => store.saveNoteField(NOTE, 'title', 'x'.repeat(241), at('', 0)));
+    await assert.rejects(() => store.saveNoteField(NOTE, 'text', 'a\fb', at('', 2)), 'the server refuses control characters');
+    await assert.rejects(() => store.createNote({ title: '', text: 'a\fb' }));
     await assert.rejects(() => store.saveNoteField(NOTE, 'other', 'x', at('', 0)),
         error => error.prksLocalStoreCode === 'invalid_envelope');
 }
@@ -173,6 +185,7 @@ async function aRefusedEditStaysAndShowsTheServersValue() {
 
 (async () => {
     await aNoteMadeOfflineIsListedAndSentWithItsEdits();
+    await aLateAnswerToACreationListsTheNewerNote();
     await oneSaveReplacesAnotherAndBackIsNothing();
     await aNoteThatWasNeverSentIsDeletedWithoutAWord();
     await anAcknowledgementMovesTheCachedNote();

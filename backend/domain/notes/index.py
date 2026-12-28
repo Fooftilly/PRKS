@@ -37,6 +37,7 @@ SELECT n.library_id, n.id, """ + _VALUES + """, %(links)s
 FROM prks.notes n WHERE n.library_id = %(library_id)s AND n.id = %(note_id)s
 ON CONFLICT (note_id) DO UPDATE
 SET title_norm = EXCLUDED.title_norm, text_norm = EXCLUDED.text_norm, links = EXCLUDED.links
+WHERE free_notes.library_id = %(library_id)s
 """
 _DELETE_SQL: LiteralString = "DELETE FROM derived.free_notes WHERE library_id = %(library_id)s AND note_id = %(note_id)s"
 ORPHANS_SQL: LiteralString = """

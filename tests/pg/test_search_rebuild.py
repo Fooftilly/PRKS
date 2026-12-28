@@ -15,6 +15,7 @@ import threading
 from typing import Any
 from unittest import mock
 
+from backend.domain.entity_ids import generate
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import LibraryScope, library_command
 from backend.domain.search import rebuild, refresh
@@ -27,7 +28,7 @@ from tests import acting_context as facade_context
 from backend.pdf.pdf_text import PDFTextExtractorUnavailable
 from tests.pg.test_search_text import TextTestCase
 from backend.domain.people import role_commands
-from tests import people_fixtures
+from tests import notes_fixtures, people_fixtures
 from backend.domain.works import work_commands
 from tests import works_fixtures
 
@@ -250,10 +251,17 @@ class RebuildTests(RebuildTestCase):
         links = "SELECT ctid::text, target FROM derived.note_links WHERE work_id = %s"
         before = self.sql(links, (theirs,))
         self.assertEqual([row["target"] for row in before], ["second paper"])
+        stale = notes_fixtures.add_note(self.db, other.context, "Theirs", "Their text.")
+        self.sql("UPDATE derived.free_notes SET text_norm = 'theirs, untouched' WHERE note_id = %s", (stale,))
+        self.sql("INSERT INTO derived.free_notes (library_id, note_id, title_norm, text_norm, links)"
+                 " VALUES (%s, %s, '', '', '{}')", (other.context.library_id, generate("N")))
+        their_notes = "SELECT ctid::text, note_id, text_norm FROM derived.free_notes ORDER BY note_id"
+        free_before = self.sql(their_notes)
         self.rebuild()
         self.assertEqual(self.scalar("SELECT text_norm FROM derived.work_search WHERE work_id = %s", theirs),
                          "theirs, untouched")
         self.assertEqual(self.sql(links, (theirs,)), before)
+        self.assertEqual(self.sql(their_notes), free_before)
 
 
 class ConcurrencyTests(RebuildTestCase):
