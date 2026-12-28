@@ -4871,6 +4871,14 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page.wait_for_function("() => document.activeElement.matches('.editor-preview-active h2')")
         self.assertEqual(page.evaluate("() => document.activeElement.nextElementSibling.textContent"), "second")
 
+        # The text of a footnote is shown at the end.
+        page.evaluate("""() => document.querySelector('.CodeMirror').CodeMirror.setValue(
+            'Text[^a]\\n\\n[^a]: ## Footnote\\n\\n## Main\\n\\nmain text')""")
+        opener.evaluate("el => el.click()")
+        rows.nth(0).click()
+        page.wait_for_function("() => document.activeElement.matches('.editor-preview-active h2')")
+        self.assertEqual(page.evaluate("() => document.activeElement.textContent"), "Main")
+
         # A note without headings: Escape still closes, and the focus goes to a tool that is visible.
         page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.setValue('text')")
         opener.evaluate("el => el.click()")

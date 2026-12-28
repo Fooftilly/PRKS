@@ -161,11 +161,13 @@ function goToHeading(row: typeof headings.value[number]) {
 }
 
 function headingInPreview(): HTMLElement | undefined {
+  // The text of a footnote stands at the end, wherever the note has it.
   const shown = Array.from(pane?.querySelectorAll<HTMLElement>('.editor-preview-active :is(h1, h2, h3, h4, h5, h6)') ?? [])
+    .filter(heading => !heading.closest('.note-footnotes'))
   if (shown.length === headings.value.length) return shown[place]
   // The preview also shows underlined headings, which the list leaves out. Count what the note shows up to this one.
   const above = draft.value.split('\n').slice(0, headings.value[place].line + 1).join('\n')
-  const count = props.editor.options?.previewRender?.(above).match(/<h[1-6][\s>]/g)?.length ?? 0
+  const count = props.editor.options?.previewRender?.(above).split('<ol class="note-footnotes"')[0].match(/<h[1-6][\s>]/g)?.length ?? 0
   return shown[count - 1]
 }
 
