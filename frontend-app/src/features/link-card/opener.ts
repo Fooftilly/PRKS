@@ -18,7 +18,7 @@ export interface OpenedLink {
 export interface OpenerHost {
   open(opened: OpenedLink): void
   close(): void
-  /** The link whose card is open. */
+  /** The link whose card is open, or will open when its record is read. */
   shown(): HTMLElement | null
   card(): HTMLElement | null
 }
@@ -78,6 +78,7 @@ export function watchLinks(host: OpenerHost): () => void {
   function onPointerDown(event: PointerEvent): void {
     stopOpening()
     endPress()
+    if (host.shown() && !host.card()) host.close()
     const link = event.pointerType === 'mouse' ? null : linkAt(event.target)
     if (!link || !event.isPrimary) return
     const { clientX: x, clientY: y } = event

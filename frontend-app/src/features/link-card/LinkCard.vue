@@ -31,6 +31,7 @@ const splitFits = ref(false)
 const thumbFailed = ref(false)
 const box = ref<HTMLElement | null>(null)
 let read: AbortController | null = null
+let pending: OpenedLink | null = null
 /** The tooltip of a link would lie over its card. */
 let tooltip: { link: HTMLElement; text: string } | null = null
 
@@ -57,10 +58,18 @@ async function open(next: OpenedLink): Promise<void> {
   if (!target) return
   read?.abort()
   const mine = read = new AbortController()
+  pending = next
   const show = (value: Card) => {
-    if (mine.signal.aborted || !next.link.isConnected) return
+    if (mine.signal.aborted) return
+    pending = null
+    if (!next.link.isConnected) return
+    if (opened.value === next) {
+      card.value = value
+      return
+    }
+    // The user went on with Tab before the card was there.
+    if (next.keyboard && document.activeElement !== next.link && !box.value?.contains(document.activeElement)) return mine.abort()
     card.value = value
-    if (opened.value === next) return
     restoreTooltip()
     if (next.link.title) {
       tooltip = { link: next.link, text: next.link.title }
@@ -122,6 +131,7 @@ function onFocusOutside(event: CustomEvent<{ originalEvent: FocusEvent }>): void
 
 function close(): void {
   read?.abort()
+  pending = null
   const link = opened.value?.link
   const focused = !!box.value?.contains(document.activeElement)
   restoreTooltip()
@@ -143,7 +153,7 @@ onMounted(() => {
   stop = watchLinks({
     open: (next) => void open(next),
     close,
-    shown: () => opened.value?.link ?? null,
+    shown: () => (pending ?? opened.value)?.link ?? null,
     card: () => box.value,
   })
   window.addEventListener('hashchange', close)

@@ -26,6 +26,9 @@ describe('where a link leads', () => {
     expect(target('<a class="wiki-link-internal" href="#/people/P-1">x</a>')).toEqual({ kind: 'person', id: 'P-1' })
     expect(target('<a class="wiki-link-internal" href="#/search?q=Same%20name">x</a>')).toEqual({ typed: 'Same name' })
     expect(target('<span class="wiki-link-unresolved">[[Tide|the tide]]</span>')).toEqual({ typed: 'Tide' })
+    expect(target('<a class="wiki-link-internal" href="#/works/W-1?x=1">x</a>')).toEqual({ kind: 'work', id: 'W-1' })
+    expect(target('<a class="wiki-link-internal" href="#/concepts/C-1">x</a>')).toEqual({ kind: 'concept', id: 'C-1' })
+    expect(target('<a class="wiki-link-internal" href="#/arguments/A-1">x</a>')).toEqual({ kind: 'argument', id: 'A-1' })
     expect(target('<a class="wiki-link-internal" href="#/works/%E0">x</a>')).toBeNull()
     expect(target('<a class="wiki-link-internal" href="#/works/W-1/x">x</a>')).toBeNull()
   })
@@ -59,6 +62,7 @@ describe('the card', () => {
   const press = (el: Element, type: string) =>
     el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerType: 'touch', isPrimary: true }))
   const key = (el: Element, name: string) => {
+    if (el instanceof HTMLElement) el.focus()
     const event = new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true })
     el.dispatchEvent(event)
     return event
@@ -115,6 +119,34 @@ describe('the card', () => {
     await pass(250)
     expect(card()).toBeNull()
     expect(from.title).toBe('Hint')
+  })
+
+  it('does not open when the user went on before the record was read', async () => {
+    const from = link(LINK)
+    const other = document.body.appendChild(document.createElement('button'))
+    let answer!: () => void
+    const late = () => read.mockReturnValueOnce(new Promise((done) => { answer = () => done({ record: WORK, gone: false }) }))
+    const leave: [() => void, () => void][] = [
+      [() => over(from), () => over(document.body)],
+      [() => over(from), () => key(from, 'Escape')],
+      [() => over(from), () => press(document.body, 'pointerdown')],
+      [() => key(from, ' '), () => other.focus()],
+    ]
+    for (const [open, away] of leave) {
+      late()
+      from.focus()
+      const reads = read.mock.calls.length
+      open()
+      await pass(read.mock.calls.length > reads ? 10 : 410)
+      away()
+      await pass(250)
+      answer()
+      await pass(1_000)
+      expect(card()).toBeNull()
+      over(document.body)
+    }
+    expect(document.activeElement).toBe(other)
+    expect(read).toHaveBeenCalledTimes(4)
   })
 
   it('opens with Space, gives the focus back with Escape, and not by focus alone', async () => {

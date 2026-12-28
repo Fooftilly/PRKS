@@ -4,6 +4,7 @@ import { formatters, t } from '../../i18n'
 import { workCardThumbUrl, workCardTitle, workCardYearPlain } from '../../components/work-card'
 import { acceptArgumentDetail } from '../arguments/projection'
 import { acceptConceptDetail } from '../concepts/projection'
+import { parseRoute } from '../../routing/route-model'
 import { similarNames } from '../name-filter'
 import { personDetailFromRow } from '../people/projection'
 import { plainLine } from './plain'
@@ -15,26 +16,17 @@ export type LinkTarget = { kind: LinkedKind; id: string } | { typed: string }
 
 export const LINK_SELECTOR = 'a.wiki-link-internal, .wiki-link-unresolved'
 
-const KINDS: Record<string, LinkedKind> = { works: 'work', people: 'person', concepts: 'concept', arguments: 'argument' }
 const SIMILAR = 3
-
-/** A note can hold a link written by hand, with a wrong address. */
-function decoded(part: string): string | null {
-  try {
-    return decodeURIComponent(part)
-  } catch {
-    return null
-  }
-}
 
 export function linkTarget(link: Element): LinkTarget | null {
   const href = link.getAttribute('href')
   if (href) {
-    const [, page, id] = /^#\/(works|people|concepts|arguments)\/([^/?]+)$/.exec(href) ?? []
-    const record = page && decoded(id!)
-    if (record) return { kind: KINDS[page]!, id: record }
-    const typed = decoded(/^#\/search\?q=([^&]+)$/.exec(href)?.[1] ?? '')
-    return typed ? { typed } : null
+    const route = parseRoute(href)
+    if (route.name === 'work') return { kind: 'work', id: route.params.workId }
+    if (route.name === 'person') return { kind: 'person', id: route.params.personId }
+    if (route.name === 'concept-detail') return { kind: 'concept', id: route.params.conceptId }
+    if (route.name === 'argument-detail') return { kind: 'argument', id: route.params.argumentId }
+    return route.name === 'search' && route.params.q ? { typed: route.params.q } : null
   }
   const typed = /^\[\[([^|\]]*)/.exec(link.textContent)?.[1] ?? link.textContent
   return { typed: typed.trim() }

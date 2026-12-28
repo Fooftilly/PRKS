@@ -1732,7 +1732,11 @@ const PRKS_PREVIEW_READS = {
         valid: prksIsPersonKeyValue,
         deleted: ops => prksPendingPersonDeletions(ops),
         created: prksPendingCreatedPerson,
-        effective: (person, ops) => prksEffectivePersonFields(person, ops),
+        effective: async (person, ops) => {
+            await prksHydratePendingWorkMetadata();
+            const own = prksEffectivePersonFields(person, ops);
+            return Object.assign({}, own, { works: prksEffectivePersonWorks(own, own.works) });
+        },
     },
     concept: {
         path: '/api/concepts/',

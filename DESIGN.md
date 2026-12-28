@@ -841,7 +841,7 @@ A link to a record inside rendered Markdown (`.wiki-link-internal`, `.wiki-link-
 - It opens 400ms after the mouse comes to rest on a link, with Space on a link in focus, and with a long press. Focus alone MUST NOT open it. A plain click or tap follows the link as before.
 - The pointer can move into the card. It closes 250ms after the pointer left both, and with Escape, a click outside, Back or a navigation. Space moves the focus to the first button, and closing returns it to the link.
 - It stands under the link, or above it when there is no room, and MUST NOT cover any line of the link.
-- Content, from the top: kind and year, title, authors or dates, the first paragraph of the text, then status and counts as text. The first page of a PDF stands at the start. A fact without a value has no line.
+- Content, from the top: kind and year, title, authors or dates, the first paragraph of the text, then status and counts as text. The cover of a PDF, as on its card in a list, stands at the start. A fact without a value has no line.
 - Actions are two secondary buttons: **Open** and **Open beside**. The second one is missing where two panes do not fit.
 - A link that leads nowhere says so in words and offers up to three similar names. A record that is not on this device says that too.
 
