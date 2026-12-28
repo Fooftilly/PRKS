@@ -1,3 +1,4 @@
+import { joinFacts } from '../i18n/bidi'
 import { workCardCreditText, workCardId, workCardTitle, workCardYearPlain, type PrksWorkCardWork } from './work-card'
 
 export interface ListedWork {
@@ -53,7 +54,7 @@ export function listedWork(work: PrksWorkCardWork, shown: boolean): ListedWork {
   return {
     id: workCardId(work),
     title: workCardTitle(work),
-    meta: [workCardCreditText(work), workCardYearPlain(work)].filter(Boolean).join(' · '),
+    meta: joinFacts([workCardCreditText(work), workCardYearPlain(work)]),
     shown,
   }
 }

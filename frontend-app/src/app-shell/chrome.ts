@@ -25,6 +25,9 @@ export interface ShellSyncQueue {
 
 export type MissingBrowserFeature = 'service-worker' | 'indexeddb'
 
+/** What stands beside the file: nothing, its Notes, or Notes and Details. */
+export type WorkLayout = 'read' | 'notes' | 'all'
+
 export interface ShellChromeSnapshot {
   route: ShellChromeRoute | null
   activeHref: string | null
@@ -38,6 +41,8 @@ export interface ShellChromeSnapshot {
   missingFeatures: MissingBrowserFeature[]
   sidebarOpen: boolean
   detailsOpen: boolean
+  /** The layout of the focused file; `mixed` is Details without Notes, null is another page. */
+  workLayout: WorkLayout | 'mixed' | null
   disclosureRevision: number
 }
 
@@ -90,6 +95,7 @@ export function emptyShellChrome(): ShellChromeSnapshot {
     missingFeatures: [],
     sidebarOpen: false,
     detailsOpen: false,
+    workLayout: null,
     disclosureRevision: 0,
   }
 }

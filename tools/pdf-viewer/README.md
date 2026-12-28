@@ -32,11 +32,13 @@ The application passes the names of the page, zoom, markup and history controls 
 
 The zoom percentage is a PRKS menu (presets plus Fit width/page). Narrow panes hide Highlight/Underline/Undo/Redo behind More tools using a container query at 750px. The toolbar wraps to a second row at any width where its controls do not fit, so every control stays in reach. A pane of 520px or less moves Zoom in and Zoom out into the zoom menu. In Work mode it also moves Previous and Next page into More tools, and Pointer and Pan on a touch screen. The other modes have no More tools menu and keep both in the toolbar.
 
-`src/reading-keys.ts` maps the reading keys to a move of the camera. It has no imports, so Node can test it alone. `onZoomChange` tells the zoom that the reader chose, as a fit or a level, and `initialZoom` takes it back.
+The application passes `shortcutLetter`, which gives the Latin letter of a key press on any keyboard layout. Without it a standalone viewer has no Ctrl/Cmd+F.
+
+`src/reading-keys.ts` maps the reading keys to a move of the camera. It has no imports, so Node can test it alone. `onZoomChange` tells the zoom that the reader chose, as a fit or a level, and `initialZoom` takes it back. Without it the zoom is `auto`: fit width with a limit.
 
 `src/place-history.ts` holds the places that jumps left. Every command that moves the reader to another place goes through `ReadingPlaces.jump`. A host asks for it with `goToPage(page, { jump: true })`; a restore of the last page is not a jump.
 
-`src/reader-fit.ts` fits the width by the usual page width (`src/page-width.ts`). The engine fits the widest page.
+`src/reader-fit.ts` fits the width by the usual page width (`src/page-width.ts`). The engine fits the widest page. It also puts one or two pages in a row. `onSpreadChange` tells the choice of the reader and `initialSpread` takes it back. A pane that is too narrow for two pages does not change the choice.
 
 The host passes `pageColor` (a store with `read`, `write` and `subscribe`) when it keeps the page color. `src/text-gap.ts` reads which pages have no text, only after a drag over an empty page or for an open Find. `onTranscribeRegionRequest` adds the way to type the text.
 

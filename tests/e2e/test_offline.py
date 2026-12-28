@@ -49,6 +49,7 @@ from tests.e2e.fixtures import (
     seed_positions_library,
 )
 from tests.e2e.harness import AppServer, PageCollector, open_app_page, require_chromium, wait_for_async
+from tests.e2e.pdf_readiness import _PDF_MARKUP_TOOLS_AVAILABLE_JS, _wait_pdf_markup_tools_settled
 from tests.e2e.postgres_identity import OWNER_LOGIN, PASSWORD, add_virtual_authenticator
 from tests.e2e.test_app import (
     MINIMAL_PDF,
@@ -517,40 +518,10 @@ def _pdf_open_markup_tool(page, label="Highlight"):
     return menu_tool
 
 
-_PDF_MARKUP_TOOLS_AVAILABLE_JS = """() => {
-    const pdf = (window.prksGetFocusedTabContext &&
-        window.prksGetFocusedTabContext().getResource('pdf'));
-    // Coherent catch-up / materialization holds a gate and flips
-    // setMutationEnabled(false) — mode may still be 'work' while tools are
-    // hidden. Settlement requires the gate released AND tools reachable.
-    // Catch-up releases its gate before materialization takes its own; the
-    // handoff and the catch-up block cover that interval. A scheduled
-    // stale-snapshot retry and a catch-up waiting for the gate are catch-ups
-    // still to come. Settled means none of the PDF's annotation gates is held
-    // or about to be.
-    if (pdf && (pdf._annotationMaterializing || pdf._annotationMaterializationHandoff ||
-        pdf._annotationCatchUpBlocksMutation || pdf._annotationMaterializationGate ||
-        pdf._annotationStaleSnapshotRetryScheduled || pdf._annotationCatchUpsWaiting > 0)) return false;
-    const root = document.querySelector('[data-prks-role="pdf-viewer"] .prks-pdf-toolbar');
-    if (!root) return false;
-    const primary = root.querySelector(
-        '.prks-pdf-toolbar__group > button[aria-label="Highlight"]');
-    if (primary && primary.offsetParent !== null) return true;
-    const more = root.querySelector(
-        '.prks-pdf-toolbar__more button[aria-label="More tools"]');
-    return !!(more && more.offsetParent !== null);
-}"""
-
-
 def _pdf_markup_tools_available(page):
     """True when markup tools are reachable (primary strip or More) and the
     materialization/catch-up gate is not holding user input locked."""
     return bool(page.evaluate(_PDF_MARKUP_TOOLS_AVAILABLE_JS))
-
-
-def _wait_pdf_markup_tools_settled(page, timeout=20000):
-    """Wait until catch-up/materialization unlocks and markup tools show."""
-    page.wait_for_function(_PDF_MARKUP_TOOLS_AVAILABLE_JS, timeout=timeout)
 
 
 def _pdf_has_pending_changes(page):
@@ -3952,7 +3923,7 @@ class OfflineConceptTests(unittest.TestCase):
         page.evaluate("id => window.prksNavigate('#/playlists/' + encodeURIComponent(id))", arg=playlist_id)
         page.wait_for_selector(".prks-playlist-detail")
         # The inline per-video rename controls only exist in the Playlist's edit mode.
-        page.locator("#prks-playlist-edit-btn").click()
+        page.locator("#prks-playlist-toggle-edit").click()
         page.wait_for_selector('[data-pl-rename="%s"]' % work_a)
         page.locator('[data-pl-rename="%s"]' % work_a).click()
         renamed = "Renamed From The Playlist"
@@ -5933,7 +5904,7 @@ class OfflineArgumentCoherenceTests(unittest.TestCase):
         )
         page.evaluate("id => window.prksNavigate('#/playlists/' + encodeURIComponent(id))", arg=playlist_id)
         page.wait_for_selector(".prks-playlist-detail")
-        page.locator("#prks-playlist-edit-btn").click()
+        page.locator("#prks-playlist-toggle-edit").click()
         page.wait_for_selector('[data-pl-rename="%s"]' % work_a)
         page.locator('[data-pl-rename="%s"]' % work_a).click()
         page.locator("#prks-pl-rename-input-" + work_a).fill("Renamed From The Playlist")
@@ -7233,7 +7204,7 @@ class OfflinePeopleCoherenceTests(unittest.TestCase):
         )
         page.evaluate("id => window.prksNavigate('#/playlists/' + encodeURIComponent(id))", arg=playlist_id)
         page.wait_for_selector(".prks-playlist-detail")
-        page.locator("#prks-playlist-edit-btn").click()
+        page.locator("#prks-playlist-toggle-edit").click()
         page.wait_for_selector('[data-pl-rename="%s"]' % work_a)
         page.locator('[data-pl-rename="%s"]' % work_a).click()
         page.locator("#prks-pl-rename-input-" + work_a).fill("Renamed From The Playlist")

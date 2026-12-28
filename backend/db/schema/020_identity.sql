@@ -47,6 +47,14 @@ CREATE TABLE prks.sessions (
   -- the last proof of a passkey or recovery code: the second step of the
   -- sign-in, or a step-up since (§9.3)
   stepped_up_at timestamptz,
+  -- What the lists of sessions show of the device (domain/identity/session_device.py);
+  -- NULL: not known. The User-Agent header itself is never stored.
+  browser       text CHECK (browser IN ('Chrome', 'Edge', 'Firefox', 'Opera', 'Safari', 'Samsung Internet')),
+  system        text CHECK (system IN ('Android', 'ChromeOS', 'Linux', 'Windows', 'iPad', 'iPhone', 'macOS')),
+  trusted       boolean,
+  device_name   text CHECK (char_length(device_name) BETWEEN 1 AND 60),
+  -- the login device that keeps device_name for the next sign-in
+  device_sha256 bytea CHECK (octet_length(device_sha256) = 32),
   FOREIGN KEY (library_id, user_id)    -- a session exists only while its membership does
     REFERENCES prks.library_memberships ON DELETE CASCADE
 );
@@ -75,7 +83,9 @@ CREATE TABLE prks.login_device_tokens (
   token_sha256 bytea PRIMARY KEY CHECK (octet_length(token_sha256) = 32),
   user_id      text NOT NULL REFERENCES prks.users ON DELETE CASCADE,
   created_at   timestamptz NOT NULL DEFAULT now(),
-  last_used_at timestamptz NOT NULL DEFAULT now()
+  last_used_at timestamptz NOT NULL DEFAULT now(),
+  -- what the user calls this device; it moves to the token that replaces this one
+  name         text CHECK (char_length(name) BETWEEN 1 AND 60)
 );
 CREATE INDEX login_device_tokens_user_id ON prks.login_device_tokens (user_id);
 CREATE INDEX login_device_tokens_created_at ON prks.login_device_tokens (created_at);

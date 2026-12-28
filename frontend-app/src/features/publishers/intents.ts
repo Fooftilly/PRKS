@@ -1,6 +1,6 @@
 import { t, type LiveText } from '../../i18n'
 import { MutationObserver, type QueryClient } from '@tanstack/vue-query'
-import { serverExplanation } from '../../api/http'
+import { PrksApiError, serverExplanation } from '../../api/http'
 import {
   addPublisherAlias,
   createPublisher,
@@ -37,6 +37,7 @@ const CREATE_FAILURE: LiveText = () => t('publishers.error.create')
 const RENAME_FAILURE: LiveText = () => t('publishers.error.rename')
 const ADD_FAILURE: LiveText = () => t('aliases.error.add')
 const REMOVE_ALIAS_FAILURE: LiveText = () => t('aliases.error.remove')
+const IN_USE: LiveText = () => t('publishers.error.inUse')
 const DELETE_FAILURE: LiveText = () => t('publishers.error.delete')
 const OFFLINE_MESSAGE = (): string => t('publishers.error.offline')
 
@@ -54,6 +55,7 @@ function failure(message: LiveText): PublishersActionOutcome {
 
 /** The server's refusal text as sent; otherwise the action's own failure, resolved at render. */
 function actionMessage(err: unknown, fallback: LiveText): LiveText {
+  if (err instanceof PrksApiError && err.code === 'publisher_in_use') return IN_USE
   const explained = serverExplanation(err)
   return explained ? () => explained : fallback
 }

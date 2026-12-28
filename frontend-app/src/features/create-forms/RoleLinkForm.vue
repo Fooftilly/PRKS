@@ -15,11 +15,12 @@ import { roleLabel } from '../../domain/labels'
 import { nextTick, onMounted, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import { useDialogLifecycle } from '../../modal/dialogs'
-import { nameFilterKey, sameSpelling } from '../name-filter'
+import { keyIs, nameFilterKey, nameMatches, sameSpelling } from '../name-filter'
 import { parseRoute } from '../../routing/route-model'
 import { fieldValue, setFieldValue } from './dom'
 import { newPersonFor, personLabel, personOptions, type NewPerson, type PersonFields as PersonRow, type PersonOption } from './person-options'
 import { focusInitialField } from './keyboard'
+import { inCatalogue, useHeldChoice } from './held-choice'
 import { useInlineCombobox } from './new-file/combobox'
 import { LINK_ROLES, roleLinkInputReady, submitRoleLink, type RoleLinkResult } from './role-link/save'
 
@@ -46,6 +47,7 @@ interface RoleLinkWindow {
   prksFocusedEntity?: (type: string) => (WorkRow & { roles?: unknown[] }) | null
   prksBindRoleCreditPicker?: (prefix: string) => void
   prksRefreshRoleCreditPicker?: (prefix: string, person: PersonRow | null) => void
+  prksSetRoleCreditPickerValue?: (prefix: string, credit: string) => void
   prksResolveRoleCreditNameForLink?: (prefix: string, personId: string, searchInputId: string) => string
   prksLinkPersonFromRoleModal?: (input: {
     person_id: string
@@ -81,6 +83,7 @@ const personRows = ref<PersonOption<PersonRow>[]>([])
 /** The picked person, while they exist in this form only. */
 const newPerson = ref<NewPerson | null>(null)
 const createLabel = ref('')
+const shownPerson = ref('')
 
 function persons(): PersonRow[] {
   const shared = runtime().allPersons
@@ -93,22 +96,43 @@ function exactFirst<T extends { label: string }>(rows: T[], query: string): T[] 
   if (!needle) return rows
   const tiers: T[][] = [[], [], []]
   for (const row of rows) {
-    if (nameFilterKey(row.label) !== needle) tiers[2].push(row)
+    if (!keyIs(nameFilterKey(row.label), needle)) tiers[2].push(row)
     else tiers[sameSpelling(row.label, query) ? 0 : 1].push(row)
   }
   return tiers.flat()
 }
 
+function currentFirst<T>(rows: T[], isCurrent: (row: T) => boolean): T[] {
+  const current = rows.find(isCurrent)
+  return current ? [current, ...rows.filter((row) => row !== current)] : rows
+}
+
 function renderPeople(): void {
   // A pending create owns the search until it settles: no other pick.
   if (personLocked.value) return
-  createLabel.value = fieldValue('role-person-search').trim()
-  personRows.value = personOptions(persons(), createLabel.value)
+  shownPerson.value = fieldValue('role-person-id')
+  createLabel.value = shownPerson.value ? '' : fieldValue('role-person-search').trim()
+  const draft = newPerson.value
+  const known = draft ? [draft, ...persons()] : persons()
+  const query = inCatalogue(known, shownPerson.value) ? '' : fieldValue('role-person-search').trim()
+  personRows.value = currentFirst(personOptions(known, query), (row) => String(row.person.id) === shownPerson.value)
   people.shown()
 }
 
 // Enter picks the first real match; it creates only when nothing matches.
-const people = useInlineCombobox('role-person-search', 'role-person-results', { onOpen: renderPeople, enterCreates: true })
+const people = useInlineCombobox('role-person-search', 'role-person-results', { onOpen: renderPeople, onEscape: () => heldPerson.putBack(), enterCreates: true })
+
+const heldPerson = useHeldChoice('role-person-search', {
+  read: () => {
+    const id = fieldValue('role-person-id')
+    const person = id ? newPerson.value ?? persons().find((row) => String(row.id) === id) : undefined
+    return person ? { person, created: newPerson.value, credit: fieldValue(`${PREFIX}-credit-input`) } : null
+  },
+  restore: (choice) => {
+    choosePerson(choice.person, choice.created)
+    runtime().prksSetRoleCreditPickerValue?.(PREFIX, choice.credit)
+  },
+})
 
 function refreshPicker(person: PersonRow | null): void {
   runtime().prksRefreshRoleCreditPicker?.(PREFIX, person)
@@ -124,7 +148,8 @@ function choosePerson(person: PersonRow, created: NewPerson | null = null): void
 
 function pickPerson(row: PersonOption<PersonRow>): void {
   if (personLocked.value) return
-  choosePerson(row.person)
+  if (String(row.person.id) !== fieldValue('role-person-id')) choosePerson(row.person)
+  heldPerson.picked()
   people.hide()
 }
 
@@ -132,19 +157,24 @@ async function createPerson(): Promise<void> {
   const typedName = createLabel.value
   people.hide()
   if (!typedName || personLocked.value) return
+  heldPerson.drop()
   const mine = opening
   const shown = dialogShown
   const stillApplies = () => mine === opening && shown()
   personLocked.value = true
   try {
     const person = await newPersonFor(typedName, stillApplies)
-    if (person) choosePerson(person, person)
+    if (person) {
+      choosePerson(person, person)
+      heldPerson.picked()
+    }
   } finally {
     if (stillApplies()) personLocked.value = false
   }
 }
 
 function onPersonFocus(): void {
+  heldPerson.onFocus()
   if (quietFocus) return
   renderPeople()
 }
@@ -167,26 +197,42 @@ interface WorkOption {
 
 const workRows = ref<WorkOption[]>([])
 
+const shownWork = ref('')
+
 function renderWorks(): void {
-  const query = fieldValue('role-work-search')
-  const needle = nameFilterKey(query)
+  shownWork.value = fieldValue('role-work-id')
+  const query = inCatalogue(works.value, shownWork.value) ? '' : fieldValue('role-work-search')
   const rows = works.value
-    .filter((work) => nameFilterKey(String(work.title || '')).includes(needle))
+    .filter((work) => nameMatches(String(work.title || ''), query))
     .map((work) => ({ key: String(work.id), work, label: String(work.title || '') }))
-  workRows.value = exactFirst(rows, query)
+  workRows.value = currentFirst(exactFirst(rows, query), (row) => String(row.work.id) === shownWork.value)
   files.shown()
 }
 
-const files = useInlineCombobox('role-work-search', 'role-work-results', { onOpen: renderWorks })
+const heldWork = useHeldChoice('role-work-search', {
+  read: () => {
+    const id = fieldValue('role-work-id')
+    return id ? { id, label: fieldValue('role-work-search') } : null
+  },
+  restore: chooseWork,
+})
+
+const files = useInlineCombobox('role-work-search', 'role-work-results', { onOpen: renderWorks, onEscape: heldWork.putBack })
+
+function chooseWork(choice: { id: string; label: string }): void {
+  setFieldValue('role-work-search', choice.label)
+  setFieldValue('role-work-id', choice.id)
+  error.value = ''
+}
 
 function pickWork(row: WorkOption): void {
-  setFieldValue('role-work-search', row.label)
-  setFieldValue('role-work-id', String(row.work.id))
-  error.value = ''
+  chooseWork({ id: String(row.work.id), label: row.label })
+  heldWork.picked()
   files.hide()
 }
 
 function onWorkFocus(): void {
+  heldWork.onFocus()
   if (!quietFocus) renderWorks()
 }
 
@@ -196,12 +242,27 @@ function onWorkInput(): void {
   renderWorks()
 }
 
+function onPersonBlur(): void {
+  people.onBlur()
+  heldPerson.onBlur(() => {})
+}
+
+function onWorkBlur(): void {
+  files.onBlur()
+  heldWork.onBlur(() => {})
+}
+
 function clearSearch(kind: 'person' | 'work'): void {
   if (kind === 'person' && personLocked.value) return
   const id = `role-${kind}-search`
   setFieldValue(id, '')
-  if (kind === 'person') onPersonInput()
-  else onWorkInput()
+  if (kind === 'person') {
+    onPersonInput()
+    heldPerson.drop()
+  } else {
+    onWorkInput()
+    heldWork.drop()
+  }
   document.getElementById(id)?.focus()
 }
 
@@ -251,6 +312,8 @@ async function listOf<T>(
 
 function resetFields(): void {
   opening += 1
+  heldPerson.drop()
+  heldWork.drop()
   setFieldValue('role-person-search', '')
   setFieldValue('role-person-id', '')
   setFieldValue('role-work-search', '')
@@ -418,7 +481,7 @@ defineExpose({ prepare, focusInitial, closeOpenList })
             @focus="onPersonFocus"
             @click="!people.open.value && onPersonFocus()"
             @input="onPersonInput"
-            @blur="people.onBlur"
+            @blur="onPersonBlur"
           >
           <PrksIconButton
             class="role-link-clear"
@@ -443,11 +506,13 @@ defineExpose({ prepare, focusInitial, closeOpenList })
             v-for="row in personRows"
             :key="row.key"
             class="result-item result-item--person-pick"
+            :aria-current="shownPerson && String(row.person.id) === shownPerson ? 'true' : undefined"
             @mousedown.left.prevent="pickPerson(row)"
           >
             <div class="result-item__primary">
               {{ row.label || t('common.unnamed') }}
               <span v-if="row.similar" class="result-item__note">{{ t('components.similarName') }}</span>
+              <PrksIcon v-if="shownPerson && String(row.person.id) === shownPerson" class="prks-current-option" name="check" size="nav" />
             </div>
             <div v-if="row.subtitle" class="result-item__secondary">{{ row.subtitle }}</div>
           </div>
@@ -473,7 +538,7 @@ defineExpose({ prepare, focusInitial, closeOpenList })
             @focus="onWorkFocus"
             @click="!files.open.value && onWorkFocus()"
             @input="onWorkInput"
-            @blur="files.onBlur"
+            @blur="onWorkBlur"
           >
           <PrksIconButton
             class="role-link-clear"
@@ -497,10 +562,12 @@ defineExpose({ prepare, focusInitial, closeOpenList })
             v-for="row in workRows"
             :key="row.key"
             class="result-item role-link-file"
+            :aria-current="shownWork && row.key === shownWork ? 'true' : undefined"
             @mousedown.left.prevent="pickWork(row)"
           >
             <span>{{ row.label || t('common.untitled') }}</span>
             <span v-if="row.work.year" class="role-link-year">{{ row.work.year }}</span>
+            <PrksIcon v-if="shownWork && row.key === shownWork" class="prks-current-option" name="check" size="nav" />
           </div>
         </div>
       </div>

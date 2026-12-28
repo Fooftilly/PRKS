@@ -162,6 +162,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/account/sessions/{session_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Name the device of one of the user's sessions */
+        patch: operations["nameAccountSession"];
+        trace?: never;
+    };
     "/api/account/sessions/end": {
         parameters: {
             query?: never;
@@ -457,6 +476,46 @@ export interface paths {
         get: operations["backupOverview"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/backups/bring-back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add missing entries of a staged archive to the Library
+         * @description Entries that the Library has are never changed. All entries are added, or none. Sent again, it is refused (library_changed): the entries are not missing any more.
+         */
+        post: operations["bringBackEntries"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/backups/contents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * List a staged archive's entries beside the Library
+         * @description Changes nothing.
+         */
+        post: operations["backupContents"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1441,6 +1500,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/persons/{person_id}/note-mentions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                person_id: string;
+            };
+            cookie?: never;
+        };
+        /** The Research Notes that link to a Person */
+        get: operations["getPersonNoteMentions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/persons/{person_id}/profile-image": {
         parameters: {
             query?: never;
@@ -1954,7 +2032,7 @@ export interface paths {
         post?: never;
         /**
          * Delete a Publisher group and its aliases
-         * @description Works keep their publisher text. Deleting a missing id is not an error.
+         * @description Deleting a missing id is not an error.
          */
         delete: operations["deletePublisher"];
         options?: never;
@@ -2603,6 +2681,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/works/{work_id}/note-mentions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        /** The Research Notes that link to a Work */
+        get: operations["getWorkNoteMentions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/works/{work_id}/notes-state": {
         parameters: {
             query?: never;
@@ -3132,6 +3229,11 @@ export interface components {
         };
         /** @description One live session of the signed-in user. */
         AccountSession: {
+            /**
+             * Browser
+             * @description The browser's product name, from the User-Agent header at sign-in; null when not known.
+             */
+            browser: string | null;
             /** Created At */
             created_at: string;
             /**
@@ -3145,6 +3247,21 @@ export interface components {
             id: string;
             /** Last Used At */
             last_used_at: string;
+            /**
+             * Name
+             * @description The user's own name for the device. Only the user sees it.
+             */
+            name: string | null;
+            /**
+             * System
+             * @description The operating system or kind of device, from the same header; null when not known.
+             */
+            system: string | null;
+            /**
+             * Trusted
+             * @description True when the user signed in with Trusted device on, false with it off; null when not known.
+             */
+            trusted: boolean | null;
         };
         /** @description ``GET /api/account/sessions``: the signed-in user's live sessions, most recently used first. */
         AccountSessions: {
@@ -3595,6 +3712,32 @@ export interface components {
             /** Tag Id */
             tag_id: string;
         };
+        /** @description ``POST /api/backups/contents``. */
+        BackupEntries: {
+            /** Entries */
+            entries: components["schemas"]["BackupEntry"][];
+        };
+        BackupEntry: {
+            /** Changed At */
+            changed_at: string;
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: ("work" | "folder" | "playlist" | "person" | "person_group" | "concept" | "position" | "argument" | "project") | "tag";
+            /**
+             * Needs
+             * @description Missing entries it names, which come back with it.
+             */
+            needs: components["schemas"]["NeededEntry"][];
+            /**
+             * State
+             * @description The backup's entry beside the Library's. merged and name_taken: the Library lacks the id, and another entry stands for it.
+             * @enum {string}
+             */
+            state: "missing" | "same" | "older" | "newer" | "merged" | "name_taken";
+            /** Title */
+            title: string;
+        };
         BackupFailed: {
             /**
              * Error
@@ -3754,6 +3897,22 @@ export interface components {
             /** Year */
             year?: boolean;
         };
+        BringBackRequest: {
+            /** Entries */
+            entries: components["schemas"]["ChosenEntry"][];
+            /**
+             * Token
+             * @description The staged archive's token.
+             */
+            token: string;
+        };
+        /** @description ``POST /api/backups/bring-back``: how many entries were added, by kind. */
+        BroughtBack: {
+            /** Added */
+            added: {
+                [key: string]: number;
+            };
+        };
         BulkMoveFolder: {
             /**
              * @description discriminator enum property added by openapi-typescript
@@ -3848,6 +4007,15 @@ export interface components {
              * @description Equal to ``requested``: every selected Work, changed or not.
              */
             updated: number;
+        };
+        ChosenEntry: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "work" | "folder" | "playlist" | "person" | "person_group" | "concept" | "position" | "argument" | "project";
         };
         /** @description ``format: bibtex``: each found Work's entry, separated by a blank line. */
         CitationsBibtex: {
@@ -4122,6 +4290,13 @@ export interface components {
             parent_ids: string[];
             /** Parents Revision */
             parents_revision: number;
+        };
+        ContentsRequest: {
+            /**
+             * Token
+             * @description The staged archive's token.
+             */
+            token: string;
         };
         Created: {
             /** Id */
@@ -5179,6 +5354,11 @@ export interface components {
         };
         /** @description One live session of a member in the owner's Library. */
         MemberSession: {
+            /**
+             * Browser
+             * @description The browser's product name, from the User-Agent header at sign-in; null when not known.
+             */
+            browser: string | null;
             /** Created At */
             created_at: string;
             /** Expires At */
@@ -5187,6 +5367,16 @@ export interface components {
             id: string;
             /** Last Used At */
             last_used_at: string;
+            /**
+             * System
+             * @description The operating system or kind of device, from the same header; null when not known.
+             */
+            system: string | null;
+            /**
+             * Trusted
+             * @description True when the user signed in with Trusted device on, false with it off; null when not known.
+             */
+            trusted: boolean | null;
         };
         /** @description ``GET /api/members/{user_id}/sessions``: most recently used first. */
         MemberSessions: {
@@ -5449,6 +5639,19 @@ export interface components {
              */
             value: string;
         };
+        NameSessionRequest: {
+            /**
+             * Name
+             * @description Up to 60 printable characters after trimming; null or empty removes the name.
+             */
+            name: string | null;
+        };
+        NeededEntry: {
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: ("work" | "folder" | "playlist" | "person" | "person_group" | "concept" | "position" | "argument" | "project") | "tag";
+        };
         NewPasskeyOptions: {
             passkey: components["schemas"]["PasskeyCreationOptions"];
         };
@@ -5466,6 +5669,19 @@ export interface components {
              * @description The recovery_codes_set this replaces, as GET /api/account/passkeys read it; null when no code is left.
              */
             replaces: string | null;
+        };
+        /** @description The Research Notes that link to a Work or a Person. */
+        NoteMentions: {
+            /**
+             * Mentions
+             * @description The note changed last comes first. A Work's links to itself are left out.
+             */
+            mentions: components["schemas"]["Mention"][];
+            /**
+             * Pending
+             * @description True while a saved note waits for its index: the answer can still change.
+             */
+            pending: boolean;
         };
         NoticesDismissed: {
             /** Dismissed */
@@ -5820,6 +6036,12 @@ export interface components {
         };
         PasskeySignInRequest: {
             credential: components["schemas"]["PasskeyCredential"];
+            /**
+             * Trusted
+             * @description The "Trusted device" choice, only for the user's list of sessions; null or left out: not known.
+             * @default null
+             */
+            trusted?: boolean | null;
         };
         PasskeyStep: {
             passkey: components["schemas"]["PasskeyRequestOptions"];
@@ -7973,6 +8195,12 @@ export interface components {
              * @description One unused recovery code; spaces and hyphens are ignored.
              */
             code: string;
+            /**
+             * Trusted
+             * @description The "Trusted device" choice, only for the user's list of sessions; null or left out: not known.
+             * @default null
+             */
+            trusted?: boolean | null;
         };
         RenamePasskeyRequest: {
             /**
@@ -9758,6 +9986,8 @@ export type ArgumentTargetsRequest = components['schemas']['ArgumentTargetsReque
 export type ArgumentUsage = components['schemas']['ArgumentUsage'];
 export type AssetPages = components['schemas']['AssetPages'];
 export type AssignedTag = components['schemas']['AssignedTag'];
+export type BackupEntries = components['schemas']['BackupEntries'];
+export type BackupEntry = components['schemas']['BackupEntry'];
 export type BackupFailed = components['schemas']['BackupFailed'];
 export type BackupOverview = components['schemas']['BackupOverview'];
 export type BackupProgressLine = components['schemas']['BackupProgressLine'];
@@ -9767,11 +9997,14 @@ export type BackupStaged = components['schemas']['BackupStaged'];
 export type BackupWorking = components['schemas']['BackupWorking'];
 export type BibtexExportFields = components['schemas']['BibtexExportFields'];
 export type BibtexExportFieldsPatch = components['schemas']['BibtexExportFieldsPatch'];
+export type BringBackRequest = components['schemas']['BringBackRequest'];
+export type BroughtBack = components['schemas']['BroughtBack'];
 export type BulkMoveFolder = components['schemas']['BulkMoveFolder'];
 export type BulkSetStatus = components['schemas']['BulkSetStatus'];
 export type BulkTags = components['schemas']['BulkTags'];
 export type BulkWorkChange = components['schemas']['BulkWorkChange'];
 export type BulkWorkResult = components['schemas']['BulkWorkResult'];
+export type ChosenEntry = components['schemas']['ChosenEntry'];
 export type CitationsBibtex = components['schemas']['CitationsBibtex'];
 export type CitationsCslJson = components['schemas']['CitationsCslJson'];
 export type CitationsRequest = components['schemas']['CitationsRequest'];
@@ -9795,6 +10028,7 @@ export type ConceptPatch = components['schemas']['ConceptPatch'];
 export type ConceptRead = components['schemas']['ConceptRead'];
 export type ConceptRef = components['schemas']['ConceptRef'];
 export type ConceptState = components['schemas']['ConceptState'];
+export type ContentsRequest = components['schemas']['ContentsRequest'];
 export type Created = components['schemas']['Created'];
 export type CreateMemberRequest = components['schemas']['CreateMemberRequest'];
 export type CslDate = components['schemas']['CslDate'];
@@ -9894,9 +10128,12 @@ export type MergeTags = components['schemas']['MergeTags'];
 export type MergeVersions = components['schemas']['MergeVersions'];
 export type MergeWorkRef = components['schemas']['MergeWorkRef'];
 export type MetadataFieldValue = components['schemas']['MetadataFieldValue'];
+export type NameSessionRequest = components['schemas']['NameSessionRequest'];
+export type NeededEntry = components['schemas']['NeededEntry'];
 export type NewPasskeyOptions = components['schemas']['NewPasskeyOptions'];
 export type NewPasskeyOptionsRequest = components['schemas']['NewPasskeyOptionsRequest'];
 export type NewRecoveryCodesRequest = components['schemas']['NewRecoveryCodesRequest'];
+export type NoteMentions = components['schemas']['NoteMentions'];
 export type NoticesDismissed = components['schemas']['NoticesDismissed'];
 export type NotPortedEnvelope = components['schemas']['NotPortedEnvelope'];
 export type PageLabelRange = components['schemas']['PageLabelRange'];
@@ -10823,6 +11060,80 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
+            /** @description The database is unavailable (unavailable). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+        };
+    };
+    nameAccountSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NameSessionRequest"];
+            };
+        };
+        responses: {
+            /** @description Named. Later sign-ins from the same browser keep the name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountSession"];
+                };
+            };
+            /** @description The body is not an object or has no name (invalid_request), or the name is longer than 60 characters or not printable (invalid_name). Also: The body is not one JSON object, or not JSON (invalid_request). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description No live session (not_authenticated). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The session's user is not a member, or the Origin is not allowed (origin_not_allowed). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description No live session of the user has that id (session_not_found), or loopback-owner mode. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            411: components["responses"]["LengthRequired"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
             /** @description The database is unavailable (unavailable). */
             503: {
                 headers: {
@@ -11912,6 +12223,117 @@ export interface operations {
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
             503: components["responses"]["Unavailable"];
+        };
+    };
+    bringBackEntries: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BringBackRequest"];
+            };
+        };
+        responses: {
+            /** @description Added, with the entries they need. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BroughtBack"];
+                };
+            };
+            /** @description A body of the wrong shape, or an unknown token (unknown_token). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupRefusal"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["ForbiddenOrStepUp"];
+            /** @description Nothing was added (`reason`); library_changed: an entry is not missing any more. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupRefusal"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            411: components["responses"]["LengthRequired"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+            /** @description The staged archive could not be prepared, or could not be kept (staged_lost: the token is gone); nothing was added. */
+            507: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupRefusal"];
+                };
+            };
+        };
+    };
+    backupContents: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContentsRequest"];
+            };
+        };
+        responses: {
+            /** @description Every entry of the archive with its state in the Library. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupEntries"];
+                };
+            };
+            /** @description A body of the wrong shape, or an unknown token (unknown_token). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupRefusal"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description An archive of another Library (other_library), or one this PRKS version cannot read (`reason`). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupRefusal"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            411: components["responses"]["LengthRequired"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
         };
     };
     downloadBackup: {
@@ -15110,6 +15532,45 @@ export interface operations {
             503: components["responses"]["UnavailableOrMaintenance"];
         };
     };
+    getPersonNoteMentions: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Conditional read: when equal to the current ETag, responds 304 Not Modified (bodyless). */
+                "If-None-Match"?: string;
+            };
+            path: {
+                person_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The notes with each link. Empty when no note links to the Person, also when there is no such Person. */
+            200: {
+                headers: {
+                    /** @description Opaque representation token for conditional GETs. */
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteMentions"];
+                };
+            };
+            /** @description Not modified: If-None-Match matched the current ETag. Bodyless. */
+            304: {
+                headers: {
+                    /** @description Opaque representation token for conditional GETs. */
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
     getPersonProfileImage: {
         parameters: {
             query?: never;
@@ -17111,7 +17572,15 @@ export interface operations {
             400: components["responses"]["EpochRequired"];
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
-            409: components["responses"]["EpochChanged"];
+            /** @description A Work has the Publisher's name or one of its aliases (code `publisher_in_use`). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
             503: components["responses"]["UnavailableOrMaintenance"];
         };
     };
@@ -19333,6 +19802,45 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    getWorkNoteMentions: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Conditional read: when equal to the current ETag, responds 304 Not Modified (bodyless). */
+                "If-None-Match"?: string;
+            };
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The notes with each link. Empty when no note links to the Work, also when there is no such Work. */
+            200: {
+                headers: {
+                    /** @description Opaque representation token for conditional GETs. */
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteMentions"];
+                };
+            };
+            /** @description Not modified: If-None-Match matched the current ETag. Bodyless. */
+            304: {
+                headers: {
+                    /** @description Opaque representation token for conditional GETs. */
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
             503: components["responses"]["Unavailable"];
         };
     };

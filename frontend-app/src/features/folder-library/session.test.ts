@@ -73,8 +73,7 @@ describe('Folder Library route bridge', () => {
     window.prksOpenFolderModalFromLibrarySearch = openFolder
     const el = host()
     presentFolderLibrary({ owner: owner(), host: el, folders: [], generation: 1 })
-    const toolbar = el.querySelector('.prks-folder-library__folders-toolbar')
-    const newFolder = toolbar?.querySelector<HTMLButtonElement>('.prks-folder-library__toolbar-actions button')
+    const newFolder = el.querySelector<HTMLButtonElement>('[data-prks-role="folder-library-new-folder"]')
     expect(newFolder?.textContent?.trim()).toBe('New Folder')
     newFolder?.click()
     expect(openFolder).toHaveBeenCalledWith('', newFolder)
@@ -82,7 +81,7 @@ describe('Folder Library route bridge', () => {
     const emptyState = el.querySelector('[data-pane="folders"] [data-prks-empty-library]')
     const newFile = emptyState?.querySelector<HTMLButtonElement>('button')
     expect(newFile?.textContent?.trim()).toBe('New File')
-    const search = toolbar?.querySelector<HTMLInputElement>('input')
+    const search = el.querySelector<HTMLInputElement>('#prks-folder-library-search')
     search?.focus()
     expect(document.activeElement).toBe(search)
     newFile?.click()
@@ -110,7 +109,7 @@ describe('Folder Library route bridge', () => {
       shell: false,
     })
     expect(mainHost.querySelector('[data-prks-folder-library-view]')).not.toBeNull()
-    expect(mainHost.textContent).toContain('Folder Library')
+    expect(mainHost.querySelector('h1')?.textContent).toBe('Folders')
     expect(mainHost.textContent).toContain('Main folder')
     expect(secondaryHost.textContent).toContain('Side folder')
     expect(readRouteSurface(main)).toMatchObject({
@@ -135,7 +134,7 @@ describe('Folder Library route bridge', () => {
     }
     registerFolderLibraryBridge(window)
     expect(window.prksVuePresentRoute).toBeTypeOf('function')
-    expect(el.textContent).toContain('Folder Library')
+    expect(el.querySelector('h1')?.textContent).toBe('Folders')
   })
 
   function beginRouteCleanups(cleanups: Set<() => void>): void {

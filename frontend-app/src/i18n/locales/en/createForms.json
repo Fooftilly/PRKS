@@ -58,6 +58,7 @@
     "searchPlaceholder": "Search playlists…",
     "createRow": "Create playlist \"{{title}}\"",
     "noResults": "No playlists found",
+    "notPicked": "Pick a playlist from the list, create this playlist, or clear this field.",
     "fallbackName": "Playlist",
     "hint": "The video is added to this playlist when the file is created."
   },

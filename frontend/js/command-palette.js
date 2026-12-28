@@ -57,6 +57,9 @@
         'workspace-previous': function () {
             if (typeof root.prksCycleNamedWorkspace === 'function') void root.prksCycleNamedWorkspace(-1);
         },
+        'set-work-status': function (row) {
+            if (typeof root.prksSetWorkStatus === 'function') void root.prksSetWorkStatus(row.workId, row.status, row.place);
+        },
         'reopen-tab': function () {
             void root.prksWorkspaceReopenTab();
         },
@@ -128,7 +131,7 @@
             id: 'navigate-projects',
             kind: 'navigate',
             get label() { return T('palette.command.projects'); },
-            get keywords() { return [T('routes.projects.title'), 'questions', 'open problems', 'inquiry']; },
+            keywords: ['research projects', 'questions', 'open problems', 'inquiry'],
             icon: 'telescope',
             hash: '#/projects',
             section: 'goto',
@@ -558,13 +561,14 @@
     function scoreText(text, q) {
         const t = normalizeQuery(text);
         if (!q || !t) return 0;
-        if (t === q) return 1000;
-        if (t.startsWith(q)) return 800;
+        if (root.prksKeyIs(t, q)) return 1000;
+        if (root.prksKeyStarts(t, q)) return 800;
         const words = t.split(' ');
         for (let i = 0; i < words.length; i++) {
-            if (words[i].startsWith(q)) return 600;
+            if (root.prksKeyStarts(words[i], q)) return 600;
         }
-        if (t.indexOf(q) >= 0) return 400;
+        if (root.prksKeyHas(t, q)) return 400;
+        if (root.prksNameHasWords(text, q)) return 350;
         return 0;
     }
 
@@ -576,8 +580,8 @@
         for (let i = 0; i < kws.length; i++) {
             const t = normalizeQuery(kws[i]);
             if (!t) continue;
-            if (t.startsWith(q)) kwScore = Math.max(kwScore, 300);
-            else if (t.indexOf(q) >= 0) kwScore = Math.max(kwScore, 100);
+            if (root.prksKeyStarts(t, q)) kwScore = Math.max(kwScore, 300);
+            else if (root.prksKeyHas(t, q)) kwScore = Math.max(kwScore, 100);
         }
         return Math.max(labelScore, kwScore);
     }
@@ -762,8 +766,7 @@
             const m = String(work.published_date).match(/^(\d{4})/);
             if (m) year = m[1];
         }
-        if (author && year) return author + ' · ' + year;
-        return author || year || '';
+        return root.prksI18n.joinFacts([author, year]);
     }
 
     function entityRows(list, q, kind, labelFn, hashFn, icon, limit) {
@@ -775,7 +778,7 @@
             const score = bestScore(labels, q);
             if (score <= 0) continue;
             const label = labels[0] || String(item.title || item.name || item.id);
-            const exact = normalizeQuery(label) !== q ? 0 : root.prksSameSpelling(label, state.query) ? 2 : 1;
+            const exact = !root.prksKeyIs(normalizeQuery(label), q) ? 0 : root.prksSameSpelling(label, state.query) ? 2 : 1;
             ranked.push({ item: item, label: label, exact: exact, score: score, index: i });
         }
         // The exact display name, as spelled in the query first, must survive the per-kind limit so it can lead the results.
@@ -874,6 +877,33 @@
                     section: 'actions',
                 });
             }
+        }
+        // The file the user works in can be in Secondary, which the URL never names.
+        const pane = typeof root.prksGetFocusedTabContext === 'function' ? root.prksGetFocusedTabContext() : null;
+        const work = pane && pane.lastResolvedRoute && pane.lastResolvedRoute.name === 'work' ? pane.getEntity('work') : null;
+        // Five rows would fill a palette without a query.
+        if (work && normalizeQuery(state.query)) {
+            const generation = pane.generation;
+            const place = {
+                live: function () { return pane.isCurrent(generation); },
+                shown: function () { return [work.status, (pane.getEntity('work') || work).status]; },
+            };
+            (root.PRKS_PROGRESS_STATUS_VALUES || []).forEach(function (status) {
+                const label = typeof root.prksWorkStatusLabel === 'function' ? root.prksWorkStatusLabel(status) : status;
+                out.push({
+                    id: 'set-status-' + status.toLowerCase().replace(/ /g, '-'),
+                    kind: 'context',
+                    actionId: 'set-work-status',
+                    workId: work.id,
+                    place: place,
+                    status: status,
+                    label: T('palette.context.setStatus', { status: label }),
+                    subtitle: T('palette.context.setStatusHint'),
+                    keywords: ['set status ' + label, 'status ' + label, 'mark as ' + label],
+                    icon: (root.PRKS_PROGRESS_STATUS_ICON || {})[status] || 'circle',
+                    section: 'actions',
+                });
+            });
         }
         if (route && route.name === 'saved-view-detail' && !active) {
             out.push({
@@ -979,8 +1009,7 @@
 
     function isOpenShortcut(e) {
         if (!e) return false;
-        const key = e.key;
-        if (key !== 'k' && key !== 'K') return false;
+        if (root.prksShortcutLetter(e) !== 'k') return false;
         if (!(e.ctrlKey || e.metaKey)) return false;
         if (e.altKey || e.shiftKey) return false;
         return true;
@@ -1188,11 +1217,11 @@
     }
 
     /** Commands that change the Library. A Reader is not offered them. */
-    const EDIT_COMMANDS = new Set(['link-person', 'save-search-view', 'edit-saved-view', 'navigate-processing']);
+    const EDIT_COMMANDS = new Set(['link-person', 'save-search-view', 'edit-saved-view', 'navigate-processing', 'set-work-status']);
 
     function offered(command) {
         const readOnly = typeof root.prksLibraryReadOnly === 'function' && root.prksLibraryReadOnly();
-        return !readOnly || (command.create !== true && !EDIT_COMMANDS.has(command.id));
+        return !readOnly || (command.create !== true && !EDIT_COMMANDS.has(command.actionId || command.id));
     }
 
     function assembleResults() {
@@ -1337,7 +1366,7 @@
         const exact = [];
         const related = [];
         for (const row of entities) {
-            if (normalizeQuery(row.label) === q) exact.push(row);
+            if (root.prksKeyIs(normalizeQuery(row.label), q)) exact.push(row);
             else related.push(row);
         }
         take(root.prksSpelledFirst(exact, qRaw, function (row) { return row.label; }), budget);
@@ -1544,7 +1573,7 @@
         if (kind === 'context') {
             const fn = CONTEXT_ACTIONS[row.actionId];
             closePalette({ restoreFocus: true });
-            if (typeof fn === 'function') fn();
+            if (typeof fn === 'function') fn(row);
         }
     }
 

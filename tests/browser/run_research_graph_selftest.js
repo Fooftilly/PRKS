@@ -72,6 +72,12 @@ function fakeCollection(items) {
         forEach: function (fn) {
             arr.forEach(fn);
         },
+        filter: function (fn) {
+            return fakeCollection(arr.filter(fn));
+        },
+        map: function (fn) {
+            return arr.map(fn);
+        },
         unselect: function () {},
         id: function () {
             return arr[0] ? arr[0].id() : '';
@@ -123,8 +129,10 @@ function fakeCytoscape(opts) {
         batch: function (fn) {
             fn();
         },
-        nodes: function () {
-            return fakeCollection(nodes.map((n) => ({ id: n.data.id })));
+        zoom: function () { return 1; },
+        style: function () { return { update: function () {} }; },
+        nodes: function (selector) {
+            return fakeCollection(selector ? [] : nodes.map((n) => ({ id: n.data.id })));
         },
         edges: function () {
             return fakeCollection(edges.map((e) => ({ id: e.data.id, source: e.data.source, target: e.data.target })));
@@ -407,6 +415,7 @@ assertEq(rows, 'find culture id', hits[0].id, 'concept:C-1');
 assertEq(rows, 'find ignores accents', g.findNodesByLabel({ nodes: [{ label: 'Čulno iskustvo' }] }, 'culno').length, 1);
 assertEq(rows, 'find lists the name spelled as typed first',
     g.findNodesByLabel({ nodes: [{ label: 'Skola' }, { label: 'Škola' }] }, 'škola')[0].label, 'Škola');
+assertEq(rows, 'find takes the words in any order', g.findNodesByLabel({ nodes: [{ label: 'Ђорђе Balašević' }] }, 'Balašević, Djordje').length, 1);
 const none = g.findNodesByLabel(fixture, 'zzzz-no-match');
 assertEq(rows, 'find no match', none.length, 0);
 
@@ -703,6 +712,8 @@ function makeCtx(tabId) {
     const wide = g.focusViewport({ x1: -540, y1: -100, x2: 540, y2: 100, w: 1080, h: 200 }, 700, 500);
     assertEq(rows, 'focus shows every neighbour inside the padding',
         JSON.stringify([wide.zoom, wide.pan.x - 540 * wide.zoom, wide.pan.x + 540 * wide.zoom]), '[0.5,80,620]');
+    const huge = g.focusViewport({ x1: 0, y1: 0, x2: 20000, y2: 100, w: 20000, h: 100 }, 700, 500);
+    assertEq(rows, 'a map that is too large shows its middle at the smallest zoom', JSON.stringify([huge.zoom, huge.pan.x]), '[0.15,-1150]');
     assertEq(rows, 'person focus requires people', g.peopleRequiredForFocus('person:P-123'), true);
     assertEq(rows, 'concept focus does not require people', g.peopleRequiredForFocus('concept:C-1'), false);
     assertEq(rows, 'empty focus does not require people', g.peopleRequiredForFocus(''), false);
@@ -1073,7 +1084,7 @@ function makeCtx(tabId) {
     assertEq(rows, 'secondary cytoscape kept', sideCy.destroyed, false);
     assertEq(rows, 'main observer disconnected', mainObs[0].disconnected, true);
     assertEq(rows, 'secondary observer kept', sideObs[0].disconnected, false);
-    assertEq(rows, 'destroy cancels the owner frame', pendingFrames.size, framesBefore);
+    assertEq(rows, 'destroy cancels both frames of the owner, for the size and for the names', pendingFrames.size, framesBefore - 1);
     assert(rows, 'secondary resource remains', sideCtx.getResource('researchGraph') != null);
 
     g.destroyResearchGraph(sideHost);

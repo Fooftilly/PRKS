@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, ref } from 'vue'
 import { addQueuedPdf, addWorkPdf } from '../../../api/work-pdf'
+import { navLinkLabel, PROCESSING_LINK } from '../../../app-shell/catalog'
 import PrksButton from '../../../components/PrksButton.vue'
 import PrksInlineMessage from '../../../components/PrksInlineMessage.vue'
 import PrksPictureState from '../../../components/PrksPictureState.vue'
@@ -76,7 +77,7 @@ function dropped(event: DragEvent): void {
         <PrksButton
           ref="queueButton" :busy="working === 'queue'" :busy-label="t('work.pdfFile.adding')" :disabled="!!working"
           :aria-expanded="choosing" data-prks-queued-pdf @click="choosing = !choosing"
-        >{{ t('processing.queue.title') }}</PrksButton>
+        >{{ navLinkLabel(PROCESSING_LINK) }}</PrksButton>
       </template>
     </PrksPictureState>
     <PrksInlineMessage v-if="failure()" class="work-pdf-state__below" tone="error" status data-prks-pdf-file-error>{{ failure() }}</PrksInlineMessage>

@@ -25,6 +25,10 @@ Common Work tasks include:
 
 To merge a duplicate file, open it and choose **More → Merge into…**. Pick the file to keep. The preview shows what moves: Versions and PDFs, tags, people and citations. Answer each difference, such as which Folder or which notes to keep, then choose **Merge**. Links to the merged file open the file you kept. A merge needs a connection to PRKS. When an upload on the Processing page has the same bytes as files already in the Library, it names them. Once you import it, **Merge into…** next to each named file opens the same dialog with that file picked as the one to keep.
 
+The three buttons beside **Split** choose what stands beside an open file: **Read** shows only the file, **Read + notes** adds its notes, and **Everything** adds the Details panel too. F8 goes to the next layout and Shift+F8 to the one before. PRKS remembers the layout for all files on this device. In a small window a file opens alone; on a phone the layouts are in the **More tabs** menu. The **Details panel** button at the top right closes and opens the Details panel on every page that has one. If you never used these buttons, PRKS closes Details by itself where the notes then fit beside the file.
+
+A video plays at the top of its page, with your Research Notes beside or under it. **Open on YouTube** beside the title opens the video in a new browser tab, for example when your network blocks the player. Without a connection your notes still work.
+
 PRKS keeps source identity separate from descriptive metadata. Video identity in particular is handled as an aggregate rather than as unrelated editable columns; see the [Work source identity design report](https://github.com/Fooftilly/PRKS/blob/master/docs/work-source-identity.md).
 
 ## Folders and browse views
@@ -33,19 +37,21 @@ PRKS keeps source identity separate from descriptive metadata. Video identity in
 
 On desktop, use **Collapse navigation** beside the search box to give the library more room. Use **Expand navigation** or **More** to bring back the full sidebar.
 
-Choose **New subfolder** in the folder header to start a folder with that parent already filled in. **Delete Folder** sits below the file list. It becomes available when the folder has no files or subfolders.
+Choose **New subfolder** in the folder header to start a folder with that parent already filled in. The trash button at the end of the header deletes the folder. It works only when the folder has no files or subfolders; otherwise PRKS says what to move first.
 
 Inside a folder or on **Recently added**, search by title, author, editor, year, publisher, file type or progress. Inside a folder, the number beside **Files** shows how many files match. Use **Select** next to Cards and List to choose files. Clearing the search restores the full list and keeps your selection.
 
 On a phone, use the bottom buttons for Library, Search, New, Projects and More. On a tablet, the same destinations sit on the left. More opens the full navigation drawer. Search in Settings jumps to a category or control without changing its value.
 
-Folders provide the main hierarchical organization for the library. Browse surfaces also include Progress, File types, Recently opened, Recently added, search results, and Saved Views.
+Folders provide the main hierarchical organization for the library. Browse surfaces also include Progress, File Types, Recent, Recently added, search results, and Saved Views.
 
-In **Recently Opened**, a clock marks the local date and time you last opened each file. In **Recently added**, a calendar with a plus sign marks the date the file joined the library.
+Every list page has the name of its link in the sidebar. The count, the search and the button that creates a new entry stand in the same places on each of them.
 
-In **My Progress**, select a status above the files to switch lists. Each shortcut shows the number of files in that status. On phones, the shortcuts use the same icons and order as the sidebar. The heading names the selected status.
+In **Recent**, a clock marks the local date and time you last opened each file. In **Recently added**, a calendar with a plus sign marks the date the file joined the library.
 
-**File types** shows the total number of files and a count beside each type. Select a row or focus it and press Enter to see those files. In those results, Recently Opened and My Progress, use **Cards** or **List** to change the layout and **Select** beside them to start a bulk action.
+In **Progress**, select a status above the files to switch lists. Each shortcut shows the number of files in that status. On phones, the shortcuts use the same icons and order as the sidebar. The heading names the selected status.
+
+**File Types** shows the total number of files and a count beside each type. Select a row or focus it and press Enter to see those files. In those results, Recent and Progress, use **Cards** or **List** to change the layout and **Select** beside them to start a bulk action.
 
 On a Folder detail page at a normal desktop width, a persistent **hierarchy tree** sits beside the current Folder’s contents so you can jump elsewhere in the library without leaving the page. On a narrow pane, tile, or small viewport, that tree yields to a compact **folder navigation** band (Library path crumbs, nearby Folders, and **Browse hierarchy**). Choosing a Folder uses the same Folder routes as the Folder library (including the current workspace tab or split pane).
 
@@ -55,7 +61,7 @@ Supported work-list pages provide bulk selection for operations such as progress
 
 Tags are reusable vocabulary. They can be attached to Works and Folders. Tag creation/deletion/merge and several tag-assignment paths are part of the local-first system; use the rollout-status document for the exact current coverage.
 
-In **All tags**, filter by name or alias. File and folder icons show how often each tag is used. Select the name to open matching files, or press **Enter** when the filter finds one tag. **Escape** clears the directory filter.
+In **Tags**, filter by name or alias. File and folder icons show how often each tag is used. Select the name to open matching files, or press **Enter** when the filter finds one tag. **Escape** clears the directory filter.
 
 Use the pencil to edit alternate names. To combine tags, choose the merge icon on the tag you want to retire, then find the tag to keep by name or alias. When one target matches, **Enter** opens the review step. Check both names before choosing **Merge**. **Back** keeps your search. The retired name becomes an alias of the tag you kept.
 
@@ -63,13 +69,13 @@ Use the pencil to edit alternate names. To combine tags, choose the merge icon o
 
 Open **Publishers** and type part of a name or an alias in the filter. If an alias matches, you can see it under the publisher’s name. Select the name to see its files, or press **Enter** in the filter when only one publisher matches. **Escape** clears the filter.
 
-To create a group, enter its name in **New publisher name** and choose **Add**. Use the pencil beside a publisher to add or remove alternate spellings. Grouping spellings leaves the metadata on your files unchanged.
+To create a group, choose **New publisher**, enter the name and choose **Add**. Use the pencil beside a publisher to add or remove alternate spellings. Grouping spellings leaves the metadata on your files unchanged. The trash button at the top of the same window deletes the publisher. It works only when no file uses the publisher or one of its aliases; the window says how many files do.
 
 ## People, roles, and groups
 
 In **People**, search by name, alias, biography, role or group. If an alias matches, it appears below the name. Select a group under a person to open that group directly.
 
-In **People groups**, the people icon counts members and the folders icon counts subgroups. Use the arrow beside a group to expand it, or the arrow beside search to expand or collapse the whole tree. Searching opens matching branches and shows their parents and children for context. Only names that match count toward the result total.
+In **Groups**, the people icon counts members and the folders icon counts subgroups. Use the arrow beside a group to expand it, or the arrow beside search to expand or collapse the whole tree. Searching opens matching branches and shows their parents and children for context. Only names that match count toward the result total.
 
 In either list, press **Enter** to open a single match or **Escape** to clear the search. Clearing a group search restores the branches you had open.
 
@@ -83,7 +89,7 @@ Remote profile images are optional and deliberately constrained: PRKS accepts di
 
 Open **Playlists** to see the number of items in each list. Search by title. Press **Enter** to open a single match or **Escape** to clear the search. The **+** button creates a playlist.
 
-Choose **Edit** in the playlist header or in **Details**. Use **Save** for the title, description and original URL. **Done** closes the editor and asks before discarding unsaved changes.
+The page shows the description and the original address of the playlist under its name. Choose **Edit** in the header to change them. Use **Save** for the title, description and original URL. **Done** closes the editor and asks before discarding unsaved changes.
 
 Video changes apply separately. Use the arrows to move a video, the pencil to rename the Work throughout your library, and the list with a minus sign to remove it from this playlist. Removing a video leaves the Work in your library. On phones the controls sit below each title.
 
@@ -114,6 +120,25 @@ When a result matches a concept alias, a project purpose, or an argument’s sou
 Research Notes live with a Work and use durable local-first operations. An image in Markdown (`![caption](https://…)`) and a video's thumbnail are shown from a copy PRKS saves the first time an editor views them, so the other site never sees who reads the note and the image survives if the site goes away. Only static JPEG, PNG, WebP or GIF images are saved (an animated GIF or an SVG is not), up to 1600 pixels on the longer edge. PRKS also supports structured research entities—Concepts, Positions, Arguments and Stances—described in [Research Network](Research-Network.md).
 
 Type `[[` in a note to link a file or a person. The list shows the files you opened last first; type a part of the title to search. The link keeps working when the title changes.
+
+Press Ctrl+F (Cmd+F on macOS) while you write in a note to search in it; press it again for the search of the browser. Ctrl+H (Option+Cmd+F on macOS) opens **Replace** too. It changes only what is written exactly as you typed it, unless you tick **Also with other capitals and accents**. One Undo takes back **All**. **List of headings** above a note shows its sections and how many words it has; choose one to go there, also from the preview.
+
+A note can hold more than plain Markdown. The preview shows these forms:
+
+| You type | The preview shows |
+| --- | --- |
+| `- [ ] Task` and `- [x] Task` | A task with a box. Click the box to change the note. Enter starts the next task, and Enter on an empty task ends the list. |
+| `[^1]` in the text and `[^1]: Note` on its own line | A footnote. Its number goes to the note at the end, and the arrow goes back. |
+| `$x^2$` or `$$x^2$$` | A formula in the line, or on its own line. A price such as `$5 and $10` stays text. |
+| `==word==` | A marked word. |
+
+Paragraphs in Arabic, Hebrew and other scripts that are written from right to left begin at the right in the preview. The editor turns to the right when most letters of the note are from such a script.
+
+Use the two level buttons above the note, or Alt+Shift+→ and Alt+Shift+← (⌃⌘→ and ⌃⌘← on a Mac), to move a list item or a quote one level deeper or back.
+
+PRKS loads the program for formulas with the first formula. Open a note with a formula once while you are online. After that, formulas also work offline.
+
+The other way round, **Mentioned in notes** on the page of a file or a person lists the notes that link to it, with the text around each link. Click one to open the note at that place. When you delete a file or a person, PRKS says how many notes link to it.
 
 The **Aa** button above a note sets the font, the size and the line width of the preview, for all notes on this device.
 
@@ -146,6 +171,8 @@ A bulk action is one request and one database transaction. If any selected file 
 
 ## Undo a change
 
+To change the status of an open file, click the status in Details and choose a symbol; it is saved at once. You can also type “set status” in the palette.
+
 After you change a status, folder, tag, playlist, person link or group member, a message at the bottom left says what changed. Choose **Undo** in it, or press Ctrl+Z (Cmd+Z on macOS) while you are not typing. Undo takes back the last change only, and each file gets its own earlier value. It works offline too: PRKS sends it when the connection returns. A file that somebody changed later stays as it is, and the message says so.
 
 ## Saved Views
@@ -174,9 +201,11 @@ Settings > Account > Passkeys lists your passkeys. Add a passkey on each device 
 
 At sign-in, **Trusted device** is off by default. Leave it off on a shared or public computer. On a shared device the Library opens only while PRKS answers, and signing out removes this account's offline copy, cached PDFs, saved layouts and recovery copies of unsaved text from the browser. Turn it on only on your own device: the browser then opens the offline copy without a connection while you are signed in, and keeps it after you sign out. Settings > Account says which kind of device the browser is; to change it, sign out and sign in again. **Sign out and remove this account's data** removes the data on a trusted device too. If changes were not sent to the server yet, or recovery copies of unsaved text are kept, Settings lists them first: review them in Diagnostics to copy or download each one, or confirm to delete them. Settings also counts your saved workspaces: PRKS has no copy of them on the server, so signing out with removal deletes them. When a session on a shared device ends without a sign-out, the next start of PRKS in that browser removes the cached data and the open tabs; unsent changes, recovery copies and saved workspaces stay until you sign in again.
 
+Settings > Account > Signed-in sessions lists where you are signed in: the browser and system, for example "Chrome on Linux", whether it is a trusted or a shared device, and when it was used. **This browser** marks the one you are using. Use the pencil button to give a device your own name; only you see that name. Sign out a device that you do not know, then change your password. When PRKS knows only the system, it shows the system. When it knows neither, it shows "Unknown device".
+
 ## Language
 
-In **Settings > General**, choose a theme or language with one click. Search for a language name to jump to the current choice without changing it. The language setting applies to this device. **System default** follows the browser's languages. Dates and numbers use the browser's region for the chosen language, if the browser lists one. With **System default** and no translation for the browser's languages, the text is English and dates and numbers follow the browser's first language. A chosen language always sets the formats itself: English on a French browser formats in English. PRKS never translates library content: titles, notes, names and tags stay as you typed them. English is the only complete translation; a message that a language lacks is shown in English.
+In **Settings > General**, choose a theme or language with one click. A new theme applies at once and keeps what you have open. Search for a language name to jump to the current choice without changing it. The language setting applies to this device. **System default** follows the browser's languages. Dates and numbers use the browser's region for the chosen language, if the browser lists one. With **System default** and no translation for the browser's languages, the text is English and dates and numbers follow the browser's first language. A chosen language always sets the formats itself: English on a French browser formats in English. PRKS never translates library content: titles, notes, names and tags stay as you typed them. English is the only complete translation; a message that a language lacks is shown in English.
 
 ## Reading and export settings
 

@@ -57,6 +57,14 @@ describe('Research Project view helpers', () => {
     expect(matchesProjectLink(record, 'RL-secret')).toBe(false)
   })
 
+  it('finds a linked person with the words in another order and spelling', () => {
+    const person = link('RL-n', {
+      target: { type: 'person', id: 'P-1', label: 'Đorđe Balašević', kind: null, project_id: null, project_title: null },
+    } as Partial<ProjectLink>)
+    expect(matchesProjectLink(person, 'Balašević, Djordje')).toBe(true)
+    expect(matchesProjectLink(person, 'Balašević, Ana')).toBe(false)
+  })
+
   it('searches the PDF page a linked Passage shows', () => {
     const passage = (labels: [string, string], end = 107) => link('RL-p', {
       target: {

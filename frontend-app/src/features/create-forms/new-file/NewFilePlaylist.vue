@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { t } from '../../../i18n'
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { fieldValue, setFieldValue } from '../dom'
 import PrksButton from '../../../components/PrksButton.vue'
 import FilePickerOption from './FilePickerOption.vue'
-import { nameFilterKey, sameSpelling } from '../../name-filter'
+import { keyHas, nameFilterKey, sameSpelling } from '../../name-filter'
 import { rankOptions } from './rank-options'
+import { inCatalogue, useHeldChoice } from '../held-choice'
 import { useInlineCombobox } from './combobox'
 import { alertMessage, loadList, runtime, type PlaylistRow } from './runtime'
+import { PLAYLIST_NOT_PICKED } from './save'
 import { useNewFileState } from './state'
 
 /** New File (YouTube): a searchable Playlist picker with inline create. */
@@ -27,13 +29,11 @@ function normalize(value: unknown): string {
 
 function render(): void {
   const raw = fieldValue('work-video-playlist-search').trim()
-  // Browse from a chosen playlist only while the catalogue still holds it; a
-  // missing one filters on its text, so Enter cannot swap in an unrelated playlist.
-  const current = playlists.some(row => row.id === state.playlistId.value) ? state.playlistId.value : ''
+  const current = inCatalogue(playlists, state.playlistId.value) ? state.playlistId.value : ''
   const typed = current ? '' : raw
   const query = normalize(typed)
   hasQuery.value = !!query
-  const matches = loading.value ? [] : playlists.filter(row => normalize(row.title).includes(query))
+  const matches = loading.value ? [] : playlists.filter(row => keyHas(normalize(row.title), query))
   const ranked = rankOptions(matches, typed, row => String(row.title || ''))
   const selected = current ? ranked.findIndex(row => row.id === current) : -1
   if (selected > 0) ranked.unshift(...ranked.splice(selected, 1))
@@ -42,8 +42,16 @@ function render(): void {
   combobox.shown()
 }
 
+const held = useHeldChoice('work-video-playlist-search', {
+  read: () => (state.playlistId.value ? { id: state.playlistId.value, title: fieldValue('work-video-playlist-search') } : null),
+  restore: choose,
+})
+
+watch(state.kind, held.drop)
+
 const combobox = useInlineCombobox('work-video-playlist-search', 'work-video-playlist-results', {
   onOpen: onFocus,
+  onEscape: held.putBack,
   enterCreates: true,
 })
 
@@ -61,6 +69,7 @@ async function loadPlaylists(): Promise<boolean> {
 
 async function onFocus(): Promise<void> {
   combobox.cancelBlur()
+  held.onFocus()
   loading.value = true
   render()
   if (!await loadPlaylists()) return
@@ -71,6 +80,8 @@ async function onFocus(): Promise<void> {
 function clearPlaylist(): void {
   const input = document.getElementById('work-video-playlist-search')
   setFieldValue('work-video-playlist-search', '')
+  state.playlistId.value = ''
+  held.drop()
   onInput()
   input?.focus()
 }
@@ -78,13 +89,30 @@ function clearPlaylist(): void {
 function onInput(): void {
   edit += 1
   state.playlistId.value = ''
+  state.errors.playlist = ''
   render()
 }
 
-function pick(row: PlaylistRow): void {
+function choose(choice: { id: string; title: string }): void {
   edit += 1
-  setFieldValue('work-video-playlist-search', String(row.title || ''))
-  state.playlistId.value = String(row.id)
+  setFieldValue('work-video-playlist-search', choice.title)
+  state.playlistId.value = choice.id
+  state.errors.playlist = ''
+}
+
+function onBlur(): void {
+  combobox.onBlur()
+  const opening = state.currentOpening()
+  held.onBlur(() => {
+    if (state.isOpening(opening) && !creating.value && fieldValue('work-video-playlist-search').trim()) {
+      state.errors.playlist = PLAYLIST_NOT_PICKED()
+    }
+  })
+}
+
+function pick(row: PlaylistRow): void {
+  choose({ id: String(row.id), title: String(row.title || '') })
+  held.picked()
   combobox.hide()
 }
 
@@ -94,6 +122,7 @@ const creating = ref(false)
 function create(): void {
   const title = createTitle.value
   if (!title || creating.value) return
+  held.drop()
   creating.value = true
   const startedAt = edit
   const w = runtime()
@@ -118,8 +147,8 @@ function create(): void {
           if (combobox.open.value && document.activeElement === document.getElementById('work-video-playlist-search')) render()
           return true
         }
-        setFieldValue('work-video-playlist-search', title)
-        state.playlistId.value = id
+        choose({ id, title })
+        held.picked()
         combobox.hide()
         return true
       } catch {
@@ -134,6 +163,7 @@ function create(): void {
 }
 
 function reset(): void {
+  held.drop()
   loadSeq += 1
   playlists = []
   loading.value = false
@@ -160,11 +190,12 @@ defineExpose({ reset, close: combobox.close })
           :placeholder="t('createForms.playlist.searchPlaceholder')"
           maxlength="300"
           autocomplete="off"
-          aria-describedby="work-video-playlist-hint"
+          aria-describedby="work-video-playlist-error work-video-playlist-hint"
+          :aria-invalid="state.errors.playlist ? 'true' : undefined"
           @focus="onFocus"
           @click="!combobox.open.value && onFocus()"
           @input="onInput"
-          @blur="combobox.onBlur"
+          @blur="onBlur"
         >
         <PrksButton
           class="prks-file-picker__clear"
@@ -205,6 +236,13 @@ defineExpose({ reset, close: combobox.close })
         </div>
       </div>
     </div>
+    <p
+      id="work-video-playlist-error"
+      class="folder-field-error"
+      :class="{ hidden: !state.errors.playlist }"
+      data-prks-field-error="work-video-playlist"
+      role="alert"
+    >{{ state.errors.playlist }}</p>
     <p id="work-video-playlist-hint" class="meta-row meta-row--hint meta-row--compact">{{ t('createForms.playlist.hint') }}</p>
   </div>
 </template>

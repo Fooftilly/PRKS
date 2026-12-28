@@ -373,7 +373,7 @@ describe('Processing queue page', () => {
     view.get<HTMLButtonElement>('[data-processing-next]').element.focus()
     finish()
     await flushPromises()
-    const heading = view.get('[data-processing-heading]').element
+    const heading = view.get('h1').element
     expect(document.activeElement).toBe(heading)
     uploaded({ item: processingItemRow({ id: 'c', original_filename: 'c.pdf' }), created: true, duplicates: { items: [], more_items: false, more_works: false, works: [] } })
     await upload

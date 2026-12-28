@@ -18,6 +18,7 @@ interface StubWindow {
   prksEffectiveBrowseRows?: (rows: unknown[], projection: string) => unknown[]
   prksFocusedEntity?: (type: string) => unknown
   prksRefreshRoleCreditPicker?: (prefix: string, person: unknown) => void
+  prksSetRoleCreditPickerValue?: (prefix: string, credit: string) => void
   prksBindRoleCreditPicker?: (prefix: string) => void
   prksResolveRoleCreditNameForLink?: (prefix: string, personId: string, searchId: string) => string
   prksLinkPersonFromRoleModal?: (input: unknown) => Promise<unknown>
@@ -40,6 +41,7 @@ const KEYS: Array<keyof StubWindow> = [
   'prksEffectiveBrowseRows',
   'prksFocusedEntity',
   'prksRefreshRoleCreditPicker',
+  'prksSetRoleCreditPickerValue',
   'prksBindRoleCreditPicker',
   'prksResolveRoleCreditNameForLink',
   'prksLinkPersonFromRoleModal',
@@ -244,6 +246,23 @@ describe('Link Person to Work form', () => {
     await flush()
     const rows = document.querySelectorAll('#role-work-results .result-item:not(.no-results)')
     expect(rows[0]?.textContent?.trim()).toBe('Compilers')
+  })
+
+  it('offers no other file or person in place of a choice that the catalogue lacks', async () => {
+    await form().prepare(() => true)
+    ;(document.getElementById('role-work-id') as HTMLInputElement).value = 'W9'
+    const work = document.getElementById('role-work-search') as HTMLInputElement
+    work.value = 'Focused Work'
+    work.focus()
+    await flush()
+    expect(document.querySelectorAll('#role-work-results .result-item:not(.no-results)')).toHaveLength(0)
+
+    ;(document.getElementById('role-person-id') as HTMLInputElement).value = 'P9'
+    const person = document.getElementById('role-person-search') as HTMLInputElement
+    person.value = 'Gone Person'
+    person.focus()
+    await flush()
+    expect(document.querySelectorAll('#role-person-results .result-item--person-pick')).toHaveLength(0)
   })
 
   it('finds a file typed without its accents, with the spelling typed first', async () => {
@@ -532,6 +551,44 @@ describe('Link Person to Work form', () => {
     await press('#role-person-results .result-item--person-pick')
     expect(value('role-person-id')).toBe('P2')
     expect(document.getElementById('role-person-new')!.textContent).toBe('')
+  })
+
+  it('keeps a typed person first in the list, on Enter and after an abandoned search', async () => {
+    stubs().prksGenerateEntityId = () => 'P-new'
+    await form().prepare(() => true)
+    const search = document.getElementById('role-person-search') as HTMLInputElement
+    const escape = () => search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    search.focus()
+    await type('role-person-search', 'Nora Novel')
+    await press('#role-person-results .result-item--create')
+    await type('role-person-search', 'Grace')
+    escape()
+    await flush()
+    expect(value('role-person-id')).toBe('P-new')
+    expect(document.getElementById('role-person-new')!.textContent).toMatch(NOTE)
+    search.click()
+    await flush()
+    const rows = document.querySelectorAll('#role-person-results .result-item')
+    expect([...rows].map((row) => row.getAttribute('aria-current'))).toEqual(['true', null, null])
+    expect(rows[0].textContent).toContain('Nora Novel')
+    await press('#role-person-results .result-item')
+    expect(value('role-person-id')).toBe('P-new')
+    expect(document.getElementById('role-person-new')!.textContent).toMatch(NOTE)
+  })
+
+  it('puts the name on file back with the person', async () => {
+    const setCredit = vi.fn()
+    stubs().prksSetRoleCreditPickerValue = setCredit
+    await form().prepare(() => true)
+    const search = document.getElementById('role-person-search') as HTMLInputElement
+    await type('role-person-search', 'Ada')
+    await press('#role-person-results .result-item--person-pick')
+    ;(document.getElementById('role-link-credit-input') as HTMLInputElement).value = 'A. A. L.'
+    search.focus()
+    await type('role-person-search', 'Grace')
+    search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    expect(value('role-person-id')).toBe('P1')
+    expect(setCredit).toHaveBeenLastCalledWith('role-link', 'A. A. L.')
   })
 
   it('applies no typed person once its dialog is dismissed', async () => {

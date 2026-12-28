@@ -1,9 +1,9 @@
 {
-  "title": "Publishers",
+  "new": "New publisher",
   "newName": "New publisher name",
   "add": "Add",
   "loading": "Loading publishers…",
-  "empty": "No publisher groups yet. Add a name above to group alternate spellings.",
+  "empty": "No publisher groups yet. Use New publisher to group alternate spellings.",
   "viewFiles": "View files for publisher {{name}}",
   "editTitle": "Edit publisher",
   "name": "Publisher name",
@@ -11,6 +11,8 @@
   "renameHelp": "Files keep their own publisher text. If a file or a Saved View uses the old name, that name becomes an alias.",
   "aliasHelp": "Aliases let you find the same publisher under different names. File metadata stays unchanged.",
   "deletePublisher": "Delete publisher",
+  "deleteBlocked_one": "You cannot delete this publisher: {{count}} file uses it. Change the publisher of that file first.",
+  "deleteBlocked_other": "You cannot delete this publisher: {{count}} files use it. Change the publisher of those files first.",
   "files_one": "{{count}} file",
   "files_other": "{{count}} files",
   "aliasCount_one": "{{count}} alias",
@@ -18,12 +20,13 @@
   "stats": "{{files}} · {{aliases}}",
   "deleteConfirm": {
     "title": "Delete publisher “{{name}}”?",
-    "message": "Works are not changed. Alternate spellings (aliases) for this publisher group will be removed."
+    "message": "No file uses it. Its aliases are deleted too."
   },
   "error": {
     "create": "Could not add publisher.",
     "rename": "Could not rename publisher.",
     "delete": "Could not delete publisher.",
+    "inUse": "PRKS did not delete this publisher, because a file uses it now.",
     "offline": "Publishers require a connection to PRKS.",
     "load": "Could not load publishers.",
     "refresh": "Could not refresh publishers."

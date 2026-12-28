@@ -693,6 +693,8 @@ class BrowserScopeTests(_AccountPages):
         self.wait_delivered(page)
 
     def test_the_account_menu_works_with_the_keyboard_and_in_the_phone_drawer(self):
+        from playwright.sync_api import expect
+
         self.sign_in(OWNER_LOGIN)
         page = self.open_page()
         account = page.locator("#prks-account-btn")
@@ -703,14 +705,16 @@ class BrowserScopeTests(_AccountPages):
         menu.get_by_text("Signed in as ").wait_for()
         page.keyboard.press("Escape")
         menu.wait_for(state="hidden")
-        self.assertTrue(account.evaluate("el => el === document.activeElement"))
+        page.wait_for_function("() => document.activeElement?.id === 'prks-account-btn'")
         for key in ("Tab", "Shift+Tab"):
             page.keyboard.press("Enter")
             menu.wait_for(state="visible")
             page.keyboard.press(key)
             menu.wait_for(state="hidden")
-            at_button = account.evaluate("el => el === document.activeElement")
-            self.assertEqual(at_button, key == "Shift+Tab", "Tab goes on, Shift+Tab goes back to the button")
+            if key == "Tab":
+                expect(account).not_to_be_focused()
+            else:
+                expect(account).to_be_focused()
             self.assertTrue(page.evaluate("() => document.activeElement !== document.body"))
             account.focus()
         page.keyboard.press("Enter")
@@ -780,7 +784,7 @@ class BrowserScopeTests(_AccountPages):
         self.assertGreaterEqual(listed, 3)
         self.assertEqual(page.locator('#prks-account-sessions li[data-session-current="true"]').count(), 1)
 
-        chosen = page.locator('#prks-account-sessions li[data-session-current="false"] button').first
+        chosen = page.locator('#prks-account-sessions [id^="prks-account-end-"]').first
         password = page.locator("#prks-account-sessions-current")
         # Escape drops a chosen session and keeps Settings open.
         chosen.click()
@@ -1549,6 +1553,25 @@ class BrowserScopeTests(_AccountPages):
         self.assertEqual(page.locator("[data-device-trust]").get_attribute("data-trust"), "trusted")
         self.assertTrue(page.locator("#prks-account-sign-out").is_visible())
 
+        own = page.locator('#prks-account-sessions li[data-session-current="true"]')
+        own.wait_for(state="visible")
+        self.assertIn("Chrome on ", own.locator("strong").inner_text())
+        self.assertIn("This browser", own.inner_text())
+        self.assertIn("Trusted device", own.inner_text())
+        own.get_by_role("button", name="Rename").click()
+        name = page.get_by_label("Device name", exact=True)
+        name.wait_for(state="visible")
+        page.wait_for_function("() => document.activeElement.id.startsWith('prks-account-session-name-')")
+        page.keyboard.press("Escape")
+        name.wait_for(state="detached")
+        self.assertTrue(page.locator("#settings-modal").is_visible(), "Escape closed Settings with the field")
+        page.wait_for_function("() => document.activeElement.id.startsWith('prks-account-name-')")
+        page.keyboard.press("Enter")
+        name.fill("Synthetic laptop")
+        page.keyboard.press("Enter")
+        own.get_by_text("Synthetic laptop", exact=True).wait_for(state="visible")
+        self.assertIn("Chrome on ", own.inner_text())
+
     def test_a_shared_choice_holds_when_the_page_reloads_on_the_sign_in_notices(self):
         """The choice is recorded when the sign-in answers, not when the notices are dismissed."""
         page = self.context.new_page()
@@ -1783,7 +1806,7 @@ class ReaderRoleTests(_AccountPages):
             ("#/folders/%s" % ids["folder_child"], "[data-prks-role='folder-detail-edit']"),
             ("#/people", "#prks-people-header-new"),
             ("#/people/%s" % ids["person_a"], ".person-sidebar__cta"),
-            ("#/people/groups/%s" % ids["person_group"], ".group-sidebar__primary-btn"),
+            ("#/people/groups/%s" % ids["person_group"], "[data-prks-group-edit]"),
             ("#/concepts", "#prks-concept-new"),
             ("#/concepts/%s" % ids["concept_parent"], "#prks-concept-add-parent"),
             ("#/positions", "#prks-position-new"),
@@ -1792,9 +1815,9 @@ class ReaderRoleTests(_AccountPages):
             ("#/arguments/%s" % ids["argument_a"], "#prks-arg-edit"),
             ("#/projects", "#prks-project-new"),
             ("#/tags", "[data-tag-merge]"),
-            ("#/publishers", "#publishers-page-new-name"),
-            ("#/playlists", "#prks-create-playlist-btn"),
-            ("#/playlists/%s" % ids["playlist_a"], "#prks-playlist-edit-btn"),
+            ("#/publishers", "#publishers-page-new"),
+            ("#/playlists", "#prks-playlists-header-new"),
+            ("#/playlists/%s" % ids["playlist_a"], "#prks-playlist-toggle-edit"),
             ("#/works/%s" % self.work_id, "[data-prks-action='work-details-mode']"),
         )
 
@@ -1908,10 +1931,11 @@ class ReaderRoleTests(_AccountPages):
         wait_for_async(page, edited, message="the reminder was never queued")
         self.set_role("reader")
         self.wait_role(page, "reader")
-        self.release_sync(page)
-        sent = self.sends(page)
         waiting = page.locator("[data-prks-role='held-changes-open']")
         waiting.wait_for()
+        # An attempt from before the role change can still be on its way until the change is held.
+        self.release_sync(page)
+        sent = self.sends(page)
         self.assertEqual(page.evaluate(_OPS), [])
         page.wait_for_function("([id]) => document.getElementById(id).value === ''", arg=["prks-private-notes-work-%s" % self.work_id])
         waiting.click()

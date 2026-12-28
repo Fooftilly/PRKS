@@ -36,7 +36,7 @@
 }
 
 .prks-pdf-toolbar__title {
-    /* Wrap the badge before it can squeeze the title down to zero. */
+    /* Wrap the type before it can squeeze the title down to zero. */
     flex: 1 1 5rem;
     min-width: 0;
     overflow: hidden;
@@ -48,25 +48,12 @@
     color: var(--text-secondary, #475569);
 }
 
-.prks-pdf-toolbar__type {
-    box-sizing: border-box;
+/* The look is that of `.prks-doc-type` in the page. */
+.prks-pdf-toolbar .prks-pdf-toolbar__type {
     flex-shrink: 0;
-    display: inline-flex;
-    align-items: center;
-    max-width: min(7.5rem, 100%);
+    max-width: min(9rem, 100%);
     overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 0.58rem;
-    font-weight: 600;
-    letter-spacing: 0.03em;
-    text-transform: uppercase;
-    line-height: 1.1;
-    color: #fff;
-    background: var(--text-tertiary, #64748b);
-    border: 1px solid transparent;
-    padding: 2px 6px;
-    border-radius: 999px;
 }
 
 .prks-pdf-toolbar__group {
@@ -384,7 +371,7 @@
         display: flex;
     }
 
-    .prks-pdf-toolbar__type {
+    .prks-pdf-toolbar .prks-pdf-toolbar__type {
         display: none;
     }
 
@@ -931,17 +918,17 @@
     }
 }
 
-.prks-pdf-toolbar__colors {
+.prks-pdf-toolbar__choices {
     display: flex;
     flex-direction: column;
     gap: 2px;
 }
 
-.prks-pdf-toolbar__colors button {
+.prks-pdf-toolbar__choices button {
     gap: 8px;
 }
 
-.prks-pdf-toolbar__colors button[aria-checked='true'] {
+.prks-pdf-toolbar__choices button[aria-checked='true'] {
     border-color: var(--accent, #6d6cf7);
     background: var(--surface-selected, #e0e7ff);
     font-weight: 600;

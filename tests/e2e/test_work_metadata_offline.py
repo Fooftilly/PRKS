@@ -2135,6 +2135,5 @@ class OfflineWorkMetadataTests(unittest.TestCase):
         page.wait_for_function(
             "() => { const b = document.getElementById('save-work-metadata-btn'); return b && b.disabled; }")
         self.assertTrue(page.locator('[data-prks-work-field="doi"]').is_disabled())
-        self.assertIn('not available offline',
-                      page.locator('[data-prks-role="work-bib-sync"]').inner_text())
+        page.locator('[data-prks-role="work-bib-sync"]', has_text='not available offline').wait_for()
         self.assertEqual(self.operations(page), [])

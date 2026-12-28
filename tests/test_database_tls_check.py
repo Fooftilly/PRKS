@@ -369,7 +369,7 @@ class DatabaseTlsCheckTests(unittest.TestCase):
                 self.assert_tls_event("U-1", library)
         self.record.reset_mock()
         with self.assertRaises(psycopg.OperationalError):
-            with restore._side_connection(conninfo, "U-2", library):
+            with restore.lease_connection(conninfo, "U-2", library):
                 pass
         self.assert_tls_event("U-2", library)
 

@@ -1,23 +1,25 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
-import { shallowRef } from 'vue'
+import PrksDocType from '../../components/PrksDocType.vue'
 import PrksRelSummary from '../../components/PrksRelSummary.vue'
 import type { RelSummaryPart } from '../../components/relSummary'
-import type { WorkVideoSource } from './video-embed'
+import { computed, shallowRef } from 'vue'
+import { youtubePage, type WorkVideoSource } from './video-embed'
 import WorkPdfEmpty from './pdf-file/WorkPdfEmpty.vue'
 import WorkPdfProblem, { type PdfProblem } from './pdf-file/WorkPdfProblem.vue'
 import WorkVideoPane from './WorkVideoPane.vue'
 
-defineProps<{
+const props = defineProps<{
   showHeader: boolean
   title: string
-  docTypeHtml: string
+  docType: string
   relSummaryParts: readonly RelSummaryPart[]
   workId: string
   kind: 'pdf' | 'video' | 'empty'
   hasFile: boolean
   video: WorkVideoSource | null
 }>()
+const original = computed(() => (props.kind === 'video' && props.video ? youtubePage(props.video) : ''))
 
 const problem = shallowRef<PdfProblem | null>(null)
 /** The PDF reader (`works-pdf.js`) says what stands in place of the PDF. */
@@ -31,7 +33,8 @@ function showProblem(event: Event): void {
     <div v-if="showHeader" class="prks-page-header page-header page-header--work">
       <div class="card-heading-row card-heading-row--wrap">
         <h1 class="page-header--work-title">{{ title }}</h1>
-        <span data-prks-role="work-header-doc-type-slot" v-html="docTypeHtml"></span>
+        <PrksDocType data-prks-role="work-header-doc-type" :type="docType" />
+        <a v-if="original" class="work-video-original" :href="original" target="_blank" rel="noopener noreferrer">{{ t('work.surface.openOnYoutube') }}<span class="prks-sr-only">{{ ' ' + t('work.surface.newTab') }}</span></a>
       </div>
       <PrksRelSummary :parts="relSummaryParts" />
     </div>

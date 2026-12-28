@@ -32,7 +32,7 @@ import {
 } from '../../api/work-merge'
 import { setFieldValue, fieldValue } from '../create-forms/dom'
 import { useInlineCombobox } from '../create-forms/new-file/combobox'
-import { nameFilterKey, sameSpelling } from '../name-filter'
+import { keyIs, keyStarts, nameFilterKey, nameMatches, sameSpelling } from '../name-filter'
 import {
   mergeAnswers,
   mergeDecisions,
@@ -138,10 +138,10 @@ function renderTargets(): void {
     if (seen.has(title)) repeated.add(title)
     seen.add(title)
     if (!needle || id === idQuery || sameSpelling(work.title || '', query)) spelled.push(work)
-    else if (title === needle) exact.push(work)
-    else if (title.startsWith(needle)) prefixes.push(work)
-    else if (title.includes(needle) || id.includes(idQuery)) titles.push(work)
-    else if (nameFilterKey(workAuthor(work)).includes(needle) || String(work.year ?? '').includes(idQuery)) metadata.push(work)
+    else if (keyIs(title, needle)) exact.push(work)
+    else if (keyStarts(title, needle)) prefixes.push(work)
+    else if (nameMatches(title, needle) || id.includes(idQuery)) titles.push(work)
+    else if (nameMatches(workAuthor(work), needle) || String(work.year ?? '').includes(idQuery)) metadata.push(work)
   }
   // Keep the identifier visible for ambiguous titles, even if a twin falls outside the limit.
   targetRows.value = spelled.concat(exact, prefixes, titles, metadata).slice(0, 50).map((work) => {

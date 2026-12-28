@@ -36,7 +36,8 @@ _NOT_PORTED = frozenset({"linearizeExistingPdfs"})
 #: The paths admission answers itself: sign-in, session and setup.
 _ADMISSION = frozenset((r.method, r.pattern) for r in IDENTITY_ROUTES)
 _ACCOUNT = {("POST", "/api/account/password"), ("GET", "/api/account/sessions"),
-            ("POST", "/api/account/sessions/end"), ("GET", "/api/members/{user_id}/sessions"),
+            ("POST", "/api/account/sessions/end"), ("PATCH", "/api/account/sessions/{session_id}"),
+            ("GET", "/api/members/{user_id}/sessions"),
             ("POST", "/api/members/{user_id}/sessions/end"), ("GET", "/api/account/passkeys"),
             ("POST", "/api/account/passkeys"), ("POST", "/api/account/passkeys/options"),
             ("PATCH", "/api/account/passkeys/{passkey_id}"), ("DELETE", "/api/account/passkeys/{passkey_id}"),
@@ -71,7 +72,8 @@ class OpenApiDocumentTests(unittest.TestCase):
         self.assertEqual(_ADMISSION, {("POST", "/api/login"), ("POST", "/api/login/passkey"),
                                       ("POST", "/api/login/recovery"), ("POST", "/api/logout"), ("GET", "/api/session"),
                                       ("POST", "/api/account/password"), ("GET", "/api/account/sessions"),
-                                      ("POST", "/api/account/sessions/end"), ("POST", "/api/account/setup"),
+                                      ("POST", "/api/account/sessions/end"),
+                                      ("PATCH", "/api/account/sessions/{session_id}"), ("POST", "/api/account/setup"),
                                       ("POST", "/api/account/setup/passkey"),
                                       ("GET", "/api/members/{user_id}/sessions"),
                                       ("POST", "/api/members/{user_id}/sessions/end"),

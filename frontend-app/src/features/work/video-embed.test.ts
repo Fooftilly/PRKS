@@ -5,6 +5,7 @@ import {
   resolveWorkVideoEmbed,
   workVideoSourceFromWork,
   YOUTUBE_HOSTS,
+  youtubePage,
   type WorkVideoSource,
 } from './video-embed'
 
@@ -201,5 +202,30 @@ describe('resolveWorkVideoEmbed', () => {
       }),
       { numRuns: 80 },
     )
+  })
+})
+
+describe('youtubePage', () => {
+  it('keeps the stored address of the video, with its start time', () => {
+    const url = `https://youtu.be/${ID}?t=90`
+    expect(youtubePage(source({ sourceUrl: url }))).toBe(url)
+    expect(youtubePage(source({ providerId: ID, sourceUrl: url }))).toBe(url)
+  })
+
+  it.each([
+    ['', 'nothing is stored'],
+    ['https://www.youtube.com/watch?v=otherVideo1', 'the address names another video'],
+    [`https://www.youtube.com/embed/${ID}`, 'the address is the player alone'],
+    [`https://name:word@www.youtube.com/watch?v=${ID}`, 'the address has a password'],
+    ['javascript:alert(1)', 'the address is no web address'],
+  ])('builds the address when %s: %s', (sourceUrl) => {
+    expect(youtubePage(source({ providerId: ID, sourceUrl }))).toBe(`https://www.youtube.com/watch?v=${ID}`)
+  })
+
+  it('is empty for a source without a YouTube video', () => {
+    expect(youtubePage(source())).toBe('')
+    expect(youtubePage(source({ sourceUrl: 'https://example.org/film' }))).toBe('')
+    expect(youtubePage(source({ provider: 'other', providerId: ID }))).toBe('')
+    expect(youtubePage(source({ providerId: '../x', sourceUrl: `https://youtu.be/${ID}` }))).toBe('')
   })
 })

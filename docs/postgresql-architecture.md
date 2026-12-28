@@ -671,7 +671,7 @@ is not in the 0.8 schema, and Slice K adds it with its own migration.
 | Settings | `library_settings` L, `instance_settings` | Split by scope (#612): which keys are Library-, instance- or account-scoped is decided with #612's configuration inventory |
 | Sync | `entity_revisions` L, `sync_operations` L, `request_outcomes` L | §6.6; a keyed request is `committed` or `closed`, whichever is written first (`docs/mutation-coordinator-stall-design.md`) |
 | Operations | `object_cleanup_claims`, `jobs`, `backup_runs`, `restore_runs`, `restore_run_objects`, `schema_migrations` | §11.3, §11.4, §12.1 |
-| Derived (schema `derived`) | `work_search`, `asset_text`, `concept_mentions`, `argument_mentions`, `work_note_state` | §8; excluded from backup |
+| Derived (schema `derived`) | `work_search`, `asset_text`, `concept_mentions`, `argument_mentions`, `note_links`, `work_note_state` | §8; excluded from backup |
 
 ### 6.6 Revisions and the ledger
 
@@ -946,8 +946,9 @@ would otherwise fail the command that saved it. The full text stays in
   lowercases, which keeps Greek final `ς` and medial `σ` (and similar pairs)
   apart. Every text indexed with this configuration, in `derived.work_search`
   and `derived.asset_text` alike, is passed as `to_tsvector('prks.prks_search',
-  casefold(normalize(t, NFC) COLLATE pg_unicode_fast))`, and query tokens
-  are folded by the same expression in SQL (below), never by Python's
+  prks.search_words(t))`, and query tokens pass through `prks.search_fold`
+  (`casefold(normalize(t, NFC) COLLATE pg_unicode_fast)`, then the Serbian
+  letters below), never by Python's
   `str.casefold`. Indexed and queried lexemes therefore use one Unicode
   implementation, PostgreSQL's, whatever Python version PRKS runs on, and
   the folding check (§8.6) covers both sides.
@@ -956,6 +957,18 @@ would otherwise fail the command that saved it. The full text stays in
   and PRKS never stemmed. Prefix matching (`'term':*`) covers most
   inflection needs. Per-language
   stemming can be evaluated later per Manifestation `language`.
+- **Serbian letters.** `prks.search_fold` also writes the letters of the
+  Serbian Cyrillic alphabet in Latin, so "svest" finds "Свест" and the other
+  way round. Other Cyrillic letters (й, ы, я, …) stay. "ђ" becomes "đ", and
+  "đ" has two spellings: "d" (from `unaccent`) and "dj" (`prks.search_dj`).
+  The indexed side stores both: `prks.search_words` adds the "dj" spelling of
+  each word with a "đ", for `doc` and `text_norm`; `prks.search_spellings`
+  adds a second line, for `title_norm`, `people_norm` and the publisher and
+  author filters. In a query each word with a "đ" searches both
+  spellings on its own (`prks.tsquery_word`). "Djordje" and
+  "Dorde" therefore find "Đorđe", and "Đorđe" finds "Djordje". A text
+  without these letters is indexed and found as before. The in-page filters
+  compare the same way (`tests/pg/test_name_filter_key.py`).
 - **`unaccent`** folds diacritics in *search only*, so "cevapi" finds
   "ćevapi" and "Σωκράτης" is found by "σωκρατης". The default `unaccent`
   rules must be checked against the parity vectors for Greek tonos and
@@ -986,7 +999,7 @@ would otherwise fail the command that saved it. The full text stays in
   it). The tokens are bound as a `text[]` parameter, and
   every Unicode step happens in SQL. The FTS query is
   `to_tsquery('prks.prks_search', (SELECT string_agg(prks.tsquery_prefix(
-  casefold(normalize(t, NFC) COLLATE pg_unicode_fast)), ' & ')
+  prks.search_fold(t)), ' & ')
   FROM unnest($tokens) AS t))`, where `prks.tsquery_prefix(f) = '''' ||
   replace(replace(f, '\', '\\'), '''', '''''') || ''':*'` quotes the
   operand by `tsquery`'s own rules. `quote_literal` is not used: it follows
@@ -1003,9 +1016,9 @@ CREATE TABLE derived.work_search (
   library_id text NOT NULL,
   work_id    text PRIMARY KEY,
   doc        tsvector NOT NULL,      -- title A, people/author text B, abstract C, notes D
-  title_norm text NOT NULL,          -- search_norm(title) for trigram matching
+  title_norm text NOT NULL,          -- search_spellings(title) for trigram matching
   people_norm text NOT NULL,
-  text_norm  text NOT NULL,          -- search_norm(title, author text, abstract, notes)
+  text_norm  text NOT NULL,          -- search_norm(search_words(title, author text, abstract, notes))
   updated_at timestamptz NOT NULL
 );
 CREATE INDEX work_search_doc  ON derived.work_search USING gin (doc);
@@ -1091,7 +1104,7 @@ CREATE INDEX work_search_text_trgm ON derived.work_search USING gin (text_norm e
 - **Substring and fuzzy** (`pg_trgm`) replace every `LOWER(…) LIKE` path,
   including author and publisher filters, with Unicode-correct folding via
   `prks.search_norm(s) = ext.unaccent('prks.search_unaccent'::regdictionary,
-  casefold(normalize(s, NFC) COLLATE pg_unicode_fast))`, an `IMMUTABLE` SQL
+  prks.search_fold(s))`, an `IMMUTABLE` SQL
   function that uses the same dictionary, `prks.search_unaccent`, as the
   text search configuration. Like `identity_key` and the
   FTS path, it pins `casefold` to `pg_unicode_fast`, so a bound token and a
@@ -1136,6 +1149,14 @@ CREATE INDEX work_search_text_trgm ON derived.work_search USING gin (text_norm e
   matching, now diacritic-insensitive too.
 
 ### 8.4 Research index and graph
+
+`derived.note_links` holds the links of each Research Note to Works and
+Persons as written: an id, or a lower-case name. The same reindex writes it.
+`backend/domain/research/note_links.py` decides at read time what a name
+opens, because a new title or Person name in the Library can change that.
+`GET /api/works/{id}/note-mentions` and `GET /api/persons/{id}/note-mentions`
+answer the notes that link to a record, with `pending` while a reindex of the
+Library waits.
 
 `derived.concept_mentions`, `derived.argument_mentions` and
 `derived.work_note_state(work_id, content_hash)` move into PostgreSQL
@@ -1214,8 +1235,8 @@ write:
   So mentions are written only by that one transaction, and the rebuild
   completes only after every Work has been reindexed; a Work whose reindex
   fails fails the rebuild, which resumes from the stored `work_id`.
-  A final transaction deletes `concept_mentions`, `argument_mentions` and
-  `work_note_state` rows whose Work no longer exists, as search does. A
+  A final transaction deletes `concept_mentions`, `argument_mentions`,
+  `note_links` and `work_note_state` rows whose Work no longer exists, as search does. A
   reindex that runs after that delete (a note command's job) cannot
   recreate them, because a reindex whose Work is gone writes nothing
   (§8.4).
@@ -1318,7 +1339,8 @@ tokens use the new one, and searches would silently miss existing Works.
 | --- | --- |
 | Greek title "Πολιτεία", query "πολιτεια" / "ΠΟΛΙΤΕΙΑ" / "Πολιτ" | found (case, tonos, prefix) |
 | Final sigma "Σωκράτης" vs "σωκρατησ" | found |
-| Serbian Cyrillic "Држава" and Latin "Država", query "drzava" | Latin found; Cyrillic only by Cyrillic query (no transliteration; §16) |
+| Serbian Cyrillic "Држава" and Latin "Država", query "drzava" or "држава" | both found |
+| "Đorđe", "Ђорђе" and "Djordje", query "Djordje" or "Đorđe" | all found; "Dorde" finds the first two |
 | "ćevapi" / "cevapi" | found both ways in search; distinct as tag names |
 | Tag "Λόγος" then create "ΛΌΓΟΣ" | `NAME_TAKEN` |
 | Tag "Résumé" then create "Resume" | allowed (distinct identity) |
@@ -1406,7 +1428,8 @@ authenticated owner of a `ready` instance (§11.4).
     `SameSite=Strict`, `Path=/`, one year; `__Host-` prefix and `Secure`
     on HTTPS; only the sign-in handler reads it) and
     stores its SHA-256 in `login_device_tokens(token_sha256 bytea PRIMARY
-    KEY, user_id, created_at, last_used_at)`; each success rotates it. A
+    KEY, user_id, name, created_at, last_used_at)`; each success rotates it
+    and keeps the user's own name for the device. A
     login that presents a valid token for the account it names is counted
     only under `dev:<token hash>` (5 attempts per window), and the
     account-wide limit never blocks it.
@@ -2447,6 +2470,38 @@ type change.
 a copy of the data root is documented for administrators, but it is not the
 user-facing backup and restoring it does not go through PRKS.
 
+#### Bringing back missing entries
+
+`POST /api/backups/contents` lists the entries of a staged archive (Works,
+Folders, Playlists, Persons, People groups, Concepts, Positions, Arguments and
+Projects) with their state in the Library, and changes nothing.
+`POST /api/backups/bring-back` adds chosen entries that the Library lacks
+(`backend/domain/maintenance/missing.py` and `bring_back.py`). Both need
+`ADMIN_LIBRARY`, the second also a step-up, and both refuse an archive of
+another Library.
+
+- A run is a `restore_runs` row: R0 and R1 are those of a restore, but R1
+  stages only the objects of the added entries.
+- The rows are added in one SERIALIZABLE command, which compares the archive
+  with the Library again. An entry that is not missing any more refuses the
+  whole run (`library_changed`). There is no maintenance state, and the epoch
+  stays, so devices keep their queued changes.
+- Entries keep their ids, so links in notes work again. An entry brings the
+  missing entries it names, also those that its Research Note links to. A row the Library has is never updated, except the
+  revisions of the lists that gain a member.
+- A link comes back when both its ends are in the Library afterwards and one of
+  them was added. A credit or an Argument source on one version of a Work needs that version. A Tag, a Concept parent and an Argument target come back only
+  with the entry that carries them.
+- An id that was merged away, or whose unique name another entry holds now,
+  stands for that entry and is not offered.
+- Every revision scope that names an added id continues above both the
+  Library's tombstone and the archive's count, so a change that a device made
+  before the deletion is refused and not applied to the returned entry. The
+  revision of a Project, question, Project link or Passage is in its own row,
+  so the deletion leaves none: it starts again at the milliseconds of the
+  clock, which no count of edits reaches.
+- Jobs rebuild the search text, research references and page labels.
+
 ### 11.5 Processing queue
 
 Files for Processing is a **managed upload queue** (decision 12, §16).
@@ -3235,8 +3290,7 @@ Approved with #619. Numbers are stable; other sections cite them.
    No NFKC and no diacritic folding for identity.
 4. **Search folding.** `unaccent` for search, verified against the Greek and
    Cyrillic parity vectors (§8.7), with a PRKS rules file only if the
-   defaults are wrong. Serbian Cyrillic↔Latin transliteration is deferred
-   beyond 0.8.
+   defaults are wrong. Serbian Cyrillic and Latin find each other (#2223).
 5. **Derived data (PG11).** Rebuildable indexes and extracted text live only
    in the separate `derived` schema of the same database, never backed up
    and always rebuildable.

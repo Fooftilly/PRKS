@@ -8,10 +8,11 @@ import type { EditStatus } from '../../components/edit-status'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import { useFocusHold } from '../../components/focusHold'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
-import { nameFilterKey, spelledFirst } from '../name-filter'
+import { keyIs, nameFilterKey, nameMatches, spelledFirst } from '../name-filter'
 import PrksField from '../../components/PrksField.vue'
 import PrksIconButton from '../../components/PrksIconButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
+import { safeHttpUrl } from '../work/panel-read'
 import { playlistTitleText, playlistVideoSubtitle, workTitleText } from './format'
 import { playlistIntentsKey, type PlaylistSaveResult, type PlaylistVideoChoice } from './intents'
 import { usePlaylistPendingAction } from './pending-action'
@@ -49,6 +50,7 @@ const itemOrder = computed(() => (playlist.value?.items ?? []).map((item) => ite
 // Keep direct destinations to at most two rows of five on a narrow phone.
 const directPositions = computed(() => (playlist.value?.items.length ?? 0) <= 10)
 const editing = computed(() => props.projection.editing && !!playlist.value)
+const originalHref = computed(() => safeHttpUrl(playlist.value?.originalUrl || ''))
 const unavailable = computed(() => props.projection.availability === 'unavailable')
 const notFound = computed(() => props.projection.availability === 'not-found' || !playlist.value)
 const shown = computed<PlaylistFieldDraft>(() => ({
@@ -76,9 +78,9 @@ const matchingChoices = computed(() => {
   const titles: PlaylistVideoChoice[] = []
   const details: PlaylistVideoChoice[] = []
   for (const { choice, title, channel } of indexedChoices.value) {
-    if (title === query) exact.push(choice)
-    else if (title.includes(query)) titles.push(choice)
-    else if (channel.includes(query)) details.push(choice)
+    if (keyIs(title, query)) exact.push(choice)
+    else if (nameMatches(title, query)) titles.push(choice)
+    else if (nameMatches(channel, query)) details.push(choice)
   }
   return [...spelledFirst(exact, addQuery.value, choice => workTitleText(choice.title)), ...titles, ...details].slice(0, 30)
 })
@@ -152,7 +154,7 @@ const visibleItems = computed(() => {
   const needle = videoNeedle.value
   const rows = (playlist.value?.items ?? []).map((item, index) => ({ item, index }))
   return needle ? rows.filter(({ item }) =>
-    nameFilterKey(workTitleText(item.title)).includes(needle) || nameFilterKey(item.subtitle).includes(needle),
+    nameMatches(workTitleText(item.title), needle) || nameMatches(item.subtitle, needle),
   ) : rows
 })
 
@@ -658,6 +660,7 @@ function onAddFocusOut(event: FocusEvent): void {
             :compact-label="t('playlists.detail.delete')"
             id="prks-playlist-delete-btn"
             variant="quiet-danger"
+            class="prks-page-action--destructive"
             :data-playlist-id="playlist.id"
             :busy="actionBusy('delete')"
             :disabled="actionBlocked('delete')"
@@ -667,6 +670,14 @@ function onAddFocusOut(event: FocusEvent): void {
         </div>
       </div>
       <p v-if="!editing && playlist.description" class="meta-row prks-playlist-detail__desc">{{ playlist.description }}</p>
+      <p v-if="!editing && playlist.originalUrl" class="meta-row prks-playlist-detail__desc" data-prks-role="playlist-original-url">
+        <strong>{{ t('playlists.detail.originalUrl') }}:</strong>&#32;<a
+          v-if="originalHref"
+          :href="originalHref"
+          target="_blank"
+          rel="noopener noreferrer"
+        >{{ playlist.originalUrl }}</a><template v-else>{{ playlist.originalUrl }}</template>
+      </p>
       <div
         v-if="!editing && playlist.items.length && (playlist.items.length > 2 || videoQuery || filterFocus.held.value)"
         class="playlist-filter"

@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import { joinFacts } from '../../i18n/bidi'
 import { t, type LiveText } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
 import { computed, ref, useId, watch } from 'vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
-import { nameFilterKey } from '../name-filter'
+import { nameFilterKey, textsMatch } from '../name-filter'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import { PrksApiError, serverExplanation } from '../../api/http'
@@ -70,7 +71,7 @@ const results = computed(() => {
   const entries = (loaded.value?.preview.entries ?? [])
     .filter(entry => !onlyNew.value || standing(entry) === 'fresh' || conflicts.value.has(entry.number))
   if (!query.value) return entries
-  return entries.filter(entry => entryKeys.value.get(entry.number)?.some(key => key.includes(query.value)))
+  return entries.filter(entry => textsMatch(entryKeys.value.get(entry.number) ?? [], query.value))
 })
 const importable = computed(() => results.value.filter(entry => !blocked(entry)))
 const fresh = computed(() => importable.value.filter(entry => standing(entry) === 'fresh'))
@@ -249,8 +250,7 @@ function failureText(failure: ImportPreview['errors'][number]): string {
 
 function byline(entry: ImportEntry): string {
   const fields = entry.fields
-  return [fields.author_text, fields.year || fields.published_date, fields.journal || fields.publisher]
-    .filter((part) => part && part.trim()).join(' · ')
+  return joinFacts([fields.author_text, fields.year || fields.published_date, fields.journal || fields.publisher])
 }
 </script>
 
@@ -352,7 +352,7 @@ function byline(entry: ImportEntry): string {
             >
             <span>
               <span class="prks-citation-import__name">{{ entry.fields.title }}</span>
-              <span class="meta-row">{{ [entry.key, entry.entry_type, byline(entry)].filter(Boolean).join(' · ') }}</span>
+              <span class="meta-row">{{ joinFacts([entry.key, entry.entry_type, byline(entry)]) }}</span>
             </span>
           </label>
           <I18nText v-if="entry.duplicate" class="meta-row" data-citation-import-duplicate keypath="processing.citation.duplicate">

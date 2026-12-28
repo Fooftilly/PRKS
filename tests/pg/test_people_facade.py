@@ -783,6 +783,18 @@ class PublisherCatalogTests(CatalogTestCase):
         self.assertEqual(self.rename(self.publisher("Verso"), "Verso Books"),
                          {"name": "Verso Books", "aliases": [], "work_count": 0})
 
+    def test_a_saved_view_of_another_library_never_keeps_a_former_name(self) -> None:
+        def view() -> None:
+            saved_view_commands.create(
+                self.db, self.ctx, "View", {"mode": "advanced", "q": "", "tag": "", "author": "", "publisher": "djak"},
+                test_key("POST /api/saved-views"))
+
+        with facade_context.acting_as(self.other_actor().context):
+            view()
+        self.assertEqual(self.rename(self.publisher("Ђак"), "Prosveta")["aliases"], [])
+        view()
+        self.assertEqual(self.rename(self.publisher("Đak"), "Nolit")["aliases"], ["Đak"])
+
     def test_a_spacing_only_rename_keeps_the_works_of_a_saved_view(self) -> None:
         oup = self.publisher("Oxford  UP", "OUP")
         self.works("OUP")
@@ -1038,6 +1050,13 @@ class AnswerTests(AnswerAssertions, PeopleFacadeTestCase):
         self.assertIs(publisher_commands.delete_alias(self.db, self.ctx, verso, "Verso Books"), False)
         self.assertIs(publisher_commands.delete_alias(self.db, self.ctx, verso, "  "), False)
         publisher_commands.add_alias(self.db, self.ctx, verso, "Verso Books")
+        with self.assertRaises(publisher_commands.PublisherInUse):
+            publisher_commands.delete(self.db, self.ctx, verso)
+        self.sql("UPDATE prks.manifestations SET publisher = 'Verso Books' WHERE publisher <> ''")
+        with self.assertRaises(publisher_commands.PublisherInUse):
+            publisher_commands.delete(self.db, self.ctx, verso)
+        self.assertEqual(publisher_commands.in_use(self.db, self.ctx)[1]["aliases"], ["Verso Books"])
+        self.sql("UPDATE prks.manifestations SET publisher = 'Unknown'")
         self.assertIsNone(publisher_commands.delete(self.db, self.ctx, verso))
         self.assertIsNone(publisher_commands.delete(self.db, self.ctx, verso))
         # The alias went with its publisher, so another may take it.

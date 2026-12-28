@@ -49,6 +49,7 @@ interface Row {
 }
 
 const OUP: Row = { id: 'p1', name: 'Oxford University Press', work_count: 2, aliases: ['OUP'] }
+const UNUSED: Row = { ...OUP, work_count: 0 }
 const CUP: Row = { id: 'p2', name: 'Cambridge', work_count: 1, aliases: [] }
 
 type Reply = { status: number; body: unknown }
@@ -137,6 +138,15 @@ function aliasIds(el: HTMLElement): (string | null)[] {
   )
 }
 
+async function typeNewName(el: HTMLElement, name: string): Promise<void> {
+  if (!el.querySelector('#publishers-page-new-name')) {
+    el.querySelector<HTMLButtonElement>('#publishers-page-new')!.click()
+    await nextTick()
+    expect(document.activeElement?.id).toBe('publishers-page-new-name')
+  }
+  typeInto(el, '#publishers-page-new-name', name)
+}
+
 async function openAliasDialog(el: HTMLElement, publisherId: string): Promise<void> {
   el.querySelector<HTMLButtonElement>(`[data-publisher-alias-edit="${publisherId}"]`)?.click()
   await nextTick()
@@ -216,7 +226,7 @@ describe('Publishers route surface', () => {
     const toggle = el.querySelector<HTMLButtonElement>('[data-directory-aliases]')!
     toggle.click()
     await nextTick()
-    typeInto(el, '#publishers-page-new-name', 'Island Press')
+    await typeNewName(el, 'Island Press')
     el.querySelector<HTMLButtonElement>('#publishers-page-add-btn')!.click()
     await flush()
     expect(toggle.getAttribute('aria-pressed')).toBe('false')
@@ -313,7 +323,7 @@ describe('Publishers route surface', () => {
     el.querySelector<HTMLButtonElement>('#publishers-page-alias-modal-close')!.click()
     await nextTick()
     expect(document.activeElement).toBe(el.querySelector('#publishers-page-filter'))
-    el.querySelector<HTMLButtonElement>('.publishers-page__filter button')!.click()
+    el.querySelector<HTMLButtonElement>('#publishers-page-filter-clear')!.click()
     await nextTick()
     expect(aliasIds(el)).toEqual(['p1', 'p2'])
   })
@@ -428,7 +438,7 @@ describe('Publishers route surface', () => {
   })
 
   it('creates, edits aliases, and deletes through the server and refreshes every pane', async () => {
-    const server = fakeServer([OUP, CUP])
+    const server = fakeServer([UNUSED, CUP])
     window.prksConfirmDestructive = async () => true
     const el = host()
     const other = host()
@@ -436,7 +446,7 @@ describe('Publishers route surface', () => {
     presentPublishers({ owner: owner(), host: other, generation: 1, shell: false })
     await flush()
 
-    typeInto(el, '#publishers-page-new-name', 'New Press')
+    await typeNewName(el, 'New Press')
     el.querySelector<HTMLButtonElement>('#publishers-page-add-btn')?.click()
     await flush()
     expect(el.querySelector<HTMLInputElement>('#publishers-page-new-name')?.value).toBe('')
@@ -450,7 +460,7 @@ describe('Publishers route surface', () => {
     expect(el.querySelector('#publishers-page-alias-modal')).not.toBeNull()
     expect(el.querySelector<HTMLInputElement>('#publishers-page-alias-input')?.value).toBe('')
     expect(el.querySelector('[data-publisher-alias-remove="Oxford UP"]')).not.toBeNull()
-    expect(other.querySelectorAll('.publishers-page__list-stats')[0]?.textContent).toBe('2 files · 2 aliases')
+    expect(other.querySelectorAll('.publishers-page__list-stats')[0]?.textContent).toBe('0 files · 2 aliases')
 
     el.querySelector<HTMLButtonElement>('[data-publisher-alias-remove="OUP"]')?.click()
     await flush()
@@ -504,7 +514,7 @@ describe('Publishers route surface', () => {
   })
 
   it('shows create, alias, and delete failures locally', async () => {
-    const server = fakeServer([OUP, CUP])
+    const server = fakeServer([UNUSED, CUP])
     const alert = vi.fn()
     window.prksAlertMessage = alert
     window.prksConfirmDestructive = async () => true
@@ -513,7 +523,7 @@ describe('Publishers route surface', () => {
     await flush()
 
     server.refuse('POST /api/publishers', { status: 400, body: { error: 'publisher name is empty' } })
-    typeInto(el, '#publishers-page-new-name', 'New Press')
+    await typeNewName(el, 'New Press')
     el.querySelector<HTMLButtonElement>('#publishers-page-add-btn')?.click()
     await flush()
     expect(el.querySelector('[data-publishers-create-error]')?.textContent).toContain('publisher name is empty')
@@ -555,14 +565,14 @@ describe('Publishers route surface', () => {
       return event
     }
 
-    typeInto(el, '#publishers-page-new-name', 'New Press')
+    await typeNewName(el, 'New Press')
     expect(enter('#publishers-page-new-name', { isComposing: true }).defaultPrevented).toBe(false)
     expect(enter('#publishers-page-new-name').defaultPrevented).toBe(true)
     await flush()
     expect(aliasIds(el)).toEqual(['p1', 'p2', 'new-1'])
 
     server.refuse('POST /api/publishers', { status: 400, body: { error: 'publisher name is empty' } })
-    typeInto(el, '#publishers-page-new-name', 'Other Press')
+    await typeNewName(el, 'Other Press')
     enter('#publishers-page-new-name')
     await flush()
     expect(el.querySelector('[data-publishers-create-error]')?.textContent).toContain('publisher name is empty')
@@ -579,15 +589,50 @@ describe('Publishers route surface', () => {
     ])
   })
 
-  it('marks create, alias, and delete busy while the write is in flight', async () => {
+  it('does not offer to delete a publisher that a file uses', async () => {
     const server = fakeServer([OUP, CUP])
+    window.prksConfirmDestructive = vi.fn(async () => true)
+    const el = host()
+    presentPublishers({ owner: owner(), host: el, generation: 1 })
+    await flush()
+    for (const [id, reason] of [['p1', '2 files use it'], ['p2', '1 file uses it']]) {
+      await openAliasDialog(el, id)
+      const button = el.querySelector<HTMLButtonElement>('#publishers-page-delete-btn')!
+      expect(button.disabled).toBe(true)
+      expect(button.title).toContain(reason)
+      expect(el.querySelector(`#${button.getAttribute('aria-describedby')}`)?.textContent).toBe(button.title)
+      el.querySelector<HTMLButtonElement>('#publishers-page-alias-modal-close')?.click()
+      await flush()
+    }
+    expect(window.prksConfirmDestructive).not.toHaveBeenCalled()
+    expect(server.requests).toEqual(['GET /api/publishers'])
+  })
+
+  it('says why when a file started to use the publisher in the meantime', async () => {
+    const server = fakeServer([UNUSED, CUP])
+    window.prksConfirmDestructive = async () => true
+    const el = host()
+    presentPublishers({ owner: owner(), host: el, generation: 1 })
+    await flush()
+    await openAliasDialog(el, 'p1')
+    server.refuse('DELETE /api/publishers/p1', {
+      status: 409, body: { error: 'A file uses this publisher.', code: 'publisher_in_use' },
+    })
+    el.querySelector<HTMLButtonElement>('#publishers-page-delete-btn')?.click()
+    await flush()
+    expect(el.querySelector('[data-publishers-delete-error]')?.textContent).toContain('because a file uses it now')
+    expect(server.requests.at(-1)).toBe('GET /api/publishers')
+  })
+
+  it('marks create, alias, and delete busy while the write is in flight', async () => {
+    const server = fakeServer([UNUSED, CUP])
     window.prksConfirmDestructive = async () => true
     const el = host()
     presentPublishers({ owner: owner(), host: el, generation: 6 })
     await flush()
 
     const releaseCreate = server.hold('POST /api/publishers')
-    typeInto(el, '#publishers-page-new-name', 'New Press')
+    await typeNewName(el, 'New Press')
     el.querySelector<HTMLButtonElement>('#publishers-page-add-btn')?.click()
     await flush()
     const createBtn = el.querySelector<HTMLButtonElement>('#publishers-page-add-btn')
@@ -671,10 +716,10 @@ describe('Publishers route surface', () => {
     await flush()
 
     const release = server.hold('POST /api/publishers')
-    typeInto(el, '#publishers-page-new-name', 'Alpha Press')
+    await typeNewName(el, 'Alpha Press')
     el.querySelector<HTMLButtonElement>('#publishers-page-add-btn')?.click()
     await flush()
-    typeInto(el, '#publishers-page-new-name', 'Beta Press')
+    await typeNewName(el, 'Beta Press')
     typeInto(el, '#publishers-page-filter', 'Alpha')
     release()
     await flush()
@@ -806,7 +851,7 @@ describe('Publishers route surface', () => {
 
     const releaseCreate = server.hold('POST /api/publishers')
     typeInto(el, '#publishers-page-filter', 'Oxford')
-    typeInto(el, '#publishers-page-new-name', 'Steady Press')
+    await typeNewName(el, 'Steady Press')
     el.querySelector<HTMLButtonElement>('#publishers-page-add-btn')?.click()
     await flush()
     expect(el.querySelector<HTMLInputElement>('#publishers-page-new-name')?.value).toBe('Steady Press')

@@ -5,7 +5,8 @@ import os
 import unittest
 
 from tests.e2e.fixtures import seed_library
-from tests.e2e.harness import AppServer, open_app_page, require_chromium
+from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
+from tests.e2e.test_app import _commit_pdf_highlight, _wait_pdf_materialized
 
 _PW = None
 _BROWSER = None
@@ -144,6 +145,46 @@ class WorkFileStateTests(unittest.TestCase):
         expect(locked).to_have_count(0)
         self.assertFalse([url for url, body in requests if _PASSWORD in url or _PASSWORD.encode() in body])
         self.assertNotIn(_PASSWORD, page.evaluate("JSON.stringify([{...localStorage}, {...sessionStorage}])"))
+
+    def test_a_highlight_in_a_locked_pdf_is_saved_into_the_file(self):
+        import pymupdf
+
+        page = self.page
+        document = pymupdf.open(stream=_pdf(2))
+        older = document[1].add_underline_annot(document[1].search_for("Page 2, line 1 of the test"))
+        document.xref_set_key(older.xref, "NM", "null")
+        for name, data, marks in (
+            ("locked-plain", _locked_pdf(), ["Highlight"]),
+            ("locked-marked", document.tobytes(
+                encryption=pymupdf.PDF_ENCRYPT_AES_128, user_pw=_PASSWORD, owner_pw="owner"), ["Highlight", "Underline"]),
+        ):
+            with self.subTest(name):
+                self._import_queued(name + ".pdf", data)
+                page.locator("[data-processing-import]:visible").click()
+                page.get_by_role("link", name=name).first.click()
+                field = page.locator("[data-prks-pdf-problem='locked']").get_by_label("PDF password")
+                field.fill(_PASSWORD)
+                field.press("Enter")
+                work_id = page.url.rsplit("/", 1)[1]
+                if "Underline" in marks:
+                    _wait_pdf_materialized(page, work_id)
+                before = page.evaluate(
+                    "id => fetch('/api/works/' + id + '/pdf-materialization').then(r => r.json())", work_id)
+                _commit_pdf_highlight(page, {"fx0": 0.125, "fx1": 0.3, "fy": 397 / 842})
+                wait_for_async(page, """([id, revision]) => fetch('/api/works/' + id + '/pdf-materialization',
+                    { cache: 'no-store' }).then(r => r.json())
+                    .then(m => m.stale === false && m.canonical_annotation_set_revision > revision)""",
+                               arg=[work_id, before["canonical_annotation_set_revision"]], timeout=30000)
+                stored = page.evaluate("""async id => {
+                    const work = await (await fetch('/api/works/' + id, { cache: 'no-store' })).json();
+                    const bytes = new Uint8Array(await (await fetch(work.file_path, { cache: 'no-store' })).arrayBuffer());
+                    return Array.from(bytes);
+                }""", work_id)
+                with pymupdf.open(stream=bytes(stored)) as saved:
+                    self.assertTrue(saved.needs_pass)
+                    self.assertTrue(saved.authenticate(_PASSWORD))
+                    held = [(mark.type[1], bool(mark.info["id"])) for sheet in saved for mark in sheet.annots()]
+                self.assertEqual(sorted(held), [(kind, True) for kind in marks])
 
     def test_a_damaged_pdf_can_be_repaired(self):
         from playwright.sync_api import expect

@@ -7,11 +7,12 @@
  * The tab-strip Workspaces button and the command palette open it. It also
  * owns the global next/previous workspace shortcut.
  */
+import { useBracketSigns } from '../shortcuts/key-signs'
 import { t } from '../../i18n'
 import { computed, nextTick, onBeforeUnmount, onMounted, onUpdated, ref } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
-import { nameFilterKey } from '../name-filter'
+import { keyHas, nameFilterKey } from '../name-filter'
 import PrksField from '../../components/PrksField.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksState from '../../components/PrksState.vue'
@@ -48,7 +49,7 @@ const filter = ref('')
 const needle = computed(() => filter.value && nameFilterKey(filter.value))
 const showFilter = computed(() => items.value.length > 1 || !!filter.value)
 const matches = computed(() => needle.value
-  ? items.value.filter(item => nameFilterKey(item.name).includes(needle.value))
+  ? items.value.filter(item => keyHas(nameFilterKey(item.name), needle.value))
   : items.value)
 const activeItems = computed(() => matches.value.filter(item => !item.archived))
 const archivedItems = computed(() => matches.value.filter(item => item.archived))
@@ -60,7 +61,11 @@ function openMatch(): void {
 }
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
-const cycleKeys = isMac ? '⌘⌥] and ⌘⌥[' : 'Ctrl+Alt+] and Ctrl+Alt+['
+const brackets = useBracketSigns()
+const cycleKeys = computed(() => {
+  const keys = isMac ? '⌘⌥' : 'Ctrl+Alt+'
+  return t('workspaces.cycleKeys', { next: keys + brackets.value.right, previous: keys + brackets.value.left })
+})
 const name = ref('')
 const nameError = ref('')
 const saving = ref(false)

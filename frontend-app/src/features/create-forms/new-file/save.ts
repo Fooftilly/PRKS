@@ -9,7 +9,7 @@ import { processingErrorMessage, type ProcessingDraftFill, type ProcessingNewPer
 export type SourceKind = 'pdf' | 'video'
 
 /** Fields with an inline error under them. */
-export type NewFileField = 'file' | 'videoUrl' | 'folder' | 'people' | 'date' | 'videoDate'
+export type NewFileField = 'file' | 'videoUrl' | 'folder' | 'people' | 'date' | 'videoDate' | 'playlist'
 
 export const CHOOSE_PDF = (): string => t('createForms.newFile.error.choosePdf')
 export const BAD_PDF_READ = (): string => t('createForms.newFile.error.badPdfRead')
@@ -36,6 +36,7 @@ export async function pdfFileProblem(file: Blob): Promise<string> {
 export const BAD_YOUTUBE_URL = (): string => t('createForms.newFile.error.badYoutubeUrl')
 export const BAD_DATE = (): string => t('createForms.newFile.error.badDate')
 export const NOTHING_SAVED = (): string => t('createForms.newFile.error.nothingSaved')
+export const PLAYLIST_NOT_PICKED = (): string => t('createForms.playlist.notPicked')
 export const PERSON_NOT_PICKED = (): string => t('createForms.newFile.error.personNotPicked')
 export const PERSON_NOT_ADDED = (): string => t('createForms.newFile.error.personNotAdded')
 export const ENRICHMENT_NOT_ADDED = (): string => t('createForms.newFile.error.enrichmentNotAdded')
@@ -68,6 +69,8 @@ export interface NewFileDraft {
   videoChannel: string
   videoPublished: string
   playlistId: string
+  /** Playlist search text; a query while `playlistId` is empty. */
+  playlistSearch: string
   pdfSourceUrl: string
   pdfPublished: string
   thumbPage: string
@@ -151,6 +154,9 @@ export function validateDraft(
   const pdfPublished = draft.pdfPublished.trim()
   if (draft.kind === 'pdf' && pdfPublished && !deps.parseDate(pdfPublished)) {
     errors.push(['date', BAD_DATE()])
+  }
+  if (draft.kind === 'video' && !draft.playlistId && draft.playlistSearch.trim()) {
+    errors.push(['playlist', PLAYLIST_NOT_PICKED()])
   }
   return errors
 }

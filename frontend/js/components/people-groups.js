@@ -229,7 +229,7 @@ function prksBindGroupSearchComboboxElements(input, results, { hidden, excludedI
         for (const g of list) {
             if (excluded.has(String(g.id))) continue;
             const label = prksGroupRowLabel(g, list, byId);
-            if (!val || prksNameFilterKey(label).includes(val)) choices.push({ g, label });
+            if (!val || prksKeyHas(prksNameFilterKey(label), val)) choices.push({ g, label });
         }
         for (const { g, label } of prksSpelledFirst(choices, query, (choice) => choice.g.name || '').slice(0, 80)) {
             const div = document.createElement('div');
@@ -367,6 +367,7 @@ function prksRefreshPersonGroupMain(ctx) {
         groupId: groupId,
         editing: !!(owner.ui && owner.ui.personGroupEditing),
         membersEditing: !!(owner.ui && owner.ui.personGroupMembersEditing),
+        editNotice: owner.ui && owner.ui.personGroupEditNotice,
         generation: owner.generation,
     });
 }
@@ -470,7 +471,6 @@ async function prksRerenderPersonGroupDetail(ctx, groupId, options) {
     }
     ctx.setEntity('personGroup', group);
     prksRefreshPersonGroupMain(ctx);
-    if (typeof updatePanelContent === 'function') updatePanelContent('details');
     if (typeof prksRefreshMountedPersonSurfaces === 'function') prksRefreshMountedPersonSurfaces();
     return true;
 }
@@ -492,7 +492,6 @@ function prksRepaintPersonGroupLocally(ctx, groupId) {
             if (ctx.ui.personGroupEditNotice) {
                 ctx.ui.personGroupEditNotice = null;
                 prksRefreshPersonGroupMain(ctx);
-                if (typeof updatePanelContent === 'function') updatePanelContent('details');
             }
         }
         return shown;
@@ -515,67 +514,11 @@ function prksCollectDescendantIds(groupId, allList) {
     return out;
 }
 
-function renderPersonGroupSummarySidebarHtml(g, notice) {
-    const nMem = Array.isArray(g.members) ? g.members.length : 0;
-    const nSub = Array.isArray(g.children) ? g.children.length : 0;
-    const shown = notice && String(notice.groupId) === String(g.id) ? notice : null;
-    return `
-        <div class="group-sidebar-pane group-sidebar-summary">
-            <p class="saved-view-detail__kicker">${escapeHtmlGroup(prksI18n.t('personGroups.index.fallbackName'))}</p>
-            <strong class="group-sidebar__name">${escapeHtmlGroup(g.name || '')}</strong>
-            <ul class="person-sidebar__stats">
-                <li>${escapeHtmlGroup(prksI18n.t('personGroups.index.members', { count: nMem }))}</li>
-                <li>${escapeHtmlGroup(prksI18n.t('personGroups.index.subgroups', { count: nSub }))}</li>
-            </ul>
-            <button type="button" class="prks-btn prks-btn--primary group-sidebar__primary-btn" data-prks-role="group-mutation-control" data-prks-action="person-group-edit">${typeof prksIcon === 'function' ? prksIcon('pencil', { size: 'sm' }) : ''}${escapeHtmlGroup(prksI18n.t('personGroups.detail.edit'))}</button>
-            <div class="prks-edit-status" aria-live="polite" data-prks-group-edit-notice="${prksEscapeHtml(String(g.id))}">${prksPersonGroupEditNoticeHtml(shown)}</div>
-            <p class="route-sidebar__action"><a href="#/people/groups" class="route-sidebar__link">${escapeHtmlGroup(prksI18n.t('personGroups.detail.all'))}</a></p>
-        </div>`;
-}
-
-function prksPersonGroupEditNoticeHtml(notice) {
-    const message = notice ? String(notice.message || '') : '';
-    if (!message) return '';
-    const conflict = notice.kind === 'conflict';
-    return `<p class="prks-inline-message${conflict ? '' : ' prks-inline-message--error'}" `
-        + `data-prks-role="group-edit-notice" data-prks-edit-status="${conflict ? 'conflict' : 'error'}">`
-        + `<span class="${conflict ? 'prks-op-conflict' : 'prks-status prks-status--danger'}">`
-        + `<span class="prks-status__dot" aria-hidden="true"></span>${conflict ? 'Conflict' : 'Error'}</span> `
-        + `<span data-prks-edit-status-message>${prksEscapeHtml(message)}</span></p>`;
-}
-
-function prksPersonGroupEditNoticeNode(notice) {
-    const conflict = notice.kind === 'conflict';
-    const p = document.createElement('p');
-    p.className = conflict ? 'prks-inline-message' : 'prks-inline-message prks-inline-message--error';
-    p.setAttribute('data-prks-role', 'group-edit-notice');
-    p.setAttribute('data-prks-edit-status', conflict ? 'conflict' : 'error');
-    const marker = document.createElement('span');
-    marker.className = conflict ? 'prks-op-conflict' : 'prks-status prks-status--danger';
-    const dot = document.createElement('span');
-    dot.className = 'prks-status__dot';
-    dot.setAttribute('aria-hidden', 'true');
-    marker.append(dot, conflict ? 'Conflict' : 'Error');
-    const text = document.createElement('span');
-    text.setAttribute('data-prks-edit-status-message', '');
-    text.textContent = String(notice.message || '');
-    p.append(marker, ' ', text);
-    return p;
-}
-
-/* Why Edit did not open, shown under the Edit group button. The region is
- * already mounted, so filling it in place is what screen readers announce. */
+/* Why Edit did not open, shown under the group's name. */
 function prksShowPersonGroupEditNotice(ctx, groupId, kind, message) {
     if (!ctx || !ctx.ui) return;
-    const notice = { groupId: String(groupId), kind: kind, message: message };
-    ctx.ui.personGroupEditNotice = notice;
-    const focused = typeof prksTabContextIsFocused !== 'function' || prksTabContextIsFocused(ctx);
-    const region = focused && typeof document !== 'undefined'
-        ? Array.from(document.querySelectorAll('#panel-content [data-prks-group-edit-notice]'))
-            .find(el => el.getAttribute('data-prks-group-edit-notice') === notice.groupId)
-        : null;
-    if (region) region.replaceChildren(prksPersonGroupEditNoticeNode(notice));
-    else if (typeof updatePanelContent === 'function') updatePanelContent('details');
+    ctx.ui.personGroupEditNotice = { groupId: String(groupId), kind: kind, message: message };
+    prksRefreshPersonGroupMain(ctx);
 }
 
 function openPersonGroupEdit(owner) {
@@ -591,8 +534,7 @@ function openPersonGroupEdit(owner) {
             const shown = ctx.getEntity ? ctx.getEntity('personGroup') : null;
             if (ctx.destroyed || ctx.generation !== generation || !shown || String(shown.id) !== String(g.id)) return;
             if (ctx.ui && ctx.ui.personGroupStale === String(g.id)) {
-                prksShowPersonGroupEditNotice(ctx, g.id, 'conflict', 'PRKS could not load the current version of this group. '
-                    + 'Try again when the server is reachable.');
+                prksShowPersonGroupEditNotice(ctx, g.id, 'conflict', prksI18n.t('personGroups.detail.currentUnavailable'));
             } else {
                 openPersonGroupEdit(ctx);
             }
@@ -607,8 +549,7 @@ function openPersonGroupEdit(owner) {
             if (painted) {
                 openPersonGroupEdit(ctx);
             } else {
-                prksShowPersonGroupEditNotice(ctx, g.id, 'error',
-                    'PRKS could not load this group on this device. Try again.');
+                prksShowPersonGroupEditNotice(ctx, g.id, 'error', prksI18n.t('personGroups.detail.localUnavailable'));
             }
         });
         return;
@@ -641,24 +582,6 @@ function openPersonGroupEdit(owner) {
         };
     }
     prksRefreshPersonGroupMain(ctx);
-    if (typeof updatePanelContent === 'function') updatePanelContent('details');
-    // The metadata editor lives in the page, underneath the mobile drawer.
-    if (typeof prksIsSmallScreen === 'function' && prksIsSmallScreen() &&
-        ctx === prksFocusedPersonGroupContext() && document.body.classList.contains('prks-right-panel-open')) {
-        const session = ctx.ui.personGroupEditSession;
-        const generation = ctx.generation;
-        const opener = document.activeElement;
-        prksToggleRightPanelOverlay(false);
-        requestAnimationFrame(() => {
-            if (ctx !== prksFocusedPersonGroupContext() || generation !== ctx.generation ||
-                !prksPersonGroupEditSessionStill(ctx, g.id, session) || prksAnyModalOpen()) return;
-            if (document.body.classList.contains('prks-right-panel-open')) return;
-            if (document.activeElement !== document.body && document.activeElement !== opener) return;
-            const name = ctx.root?.querySelector('#gd-name');
-            name?.scrollIntoView({ block: 'center' });
-            name?.focus({ preventScroll: true });
-        });
-    }
 }
 
 function closePersonGroupEdit(owner) {
@@ -674,7 +597,6 @@ function closePersonGroupEdit(owner) {
         ctx.ui.personGroupEditPin = null;
     }
     prksRefreshPersonGroupMain(ctx);
-    if (typeof updatePanelContent === 'function') updatePanelContent('details');
     if (!group || !group.id) return;
     if (!stale && ctx.ui && ctx.ui.personGroupLocalRefresh === String(group.id)) {
         void prksRepaintPersonGroupLocally(ctx, group.id);
@@ -698,7 +620,6 @@ function prksTogglePersonGroupMembersEdit(owner) {
     prksBumpPersonGroupMemberSession(ctx);
     ctx.ui.personGroupMembersEditing = !ctx.ui.personGroupMembersEditing;
     prksRefreshPersonGroupMain(ctx);
-    if (typeof updatePanelContent === 'function') updatePanelContent('details');
 }
 window.prksTogglePersonGroupMembersEdit = prksTogglePersonGroupMembersEdit;
 

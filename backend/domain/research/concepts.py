@@ -250,6 +250,9 @@ WHERE n.library_id = %(library_id)s AND n.kind = 'research' AND strpos(n.body, '
   AND (m.names_it OR (length(n.body) - length(replace(n.body, '[[concept', ''))) / length('[[concept') > coalesce(m.indexed, 0))
 ORDER BY n.work_id COLLATE "C"
 """
+_KEYS_OF_SQL: LiteralString = """
+SELECT key FROM prks.concept_keys WHERE library_id = %(library_id)s AND concept_id = ANY (%(concept_ids)s)
+"""
 _REFERENCED_SQL: LiteralString = """
 SELECT 1 AS found FROM prks.concept_keys
 WHERE library_id = %(library_id)s AND concept_id = %(concept_id)s
@@ -352,6 +355,15 @@ def _reindex_notes_naming(scope: LibraryScope, concept_id: str, keys: set[str]) 
     for work_id, found in names.items():
         if not affected.isdisjoint(found):
             reindex.enqueue(scope, work_id)
+
+
+def reindex_notes_naming_returned(scope: LibraryScope, concept_ids: Sequence[str]) -> None:
+    """Enqueue the reindex of each Research Note that names one of the Concepts, whose keys came back in this
+    transaction. The caller holds :func:`lock_keys` since before the keys were written."""
+    keys = {str(row["key"]) for row in scope.execute(_KEYS_OF_SQL, {"concept_ids": list(concept_ids)})}
+    if keys:
+        # Any of the ids: no note is indexed as naming one yet.
+        _reindex_notes_naming(scope, concept_ids[0], keys)
 
 
 # -- the state a client measures against ----------------------------------------

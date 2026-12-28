@@ -268,7 +268,7 @@ class MemberSessionsTests(HttpAuthTestCase):
         first, second = self.session_cookie("Editor"), self.session_cookie("Editor")
         rows = self.listed(self.editor).body["sessions"]
         self.assertEqual(len(rows), 2)
-        self.assertEqual(set(rows[0]), {"id", "created_at", "last_used_at", "expires_at"})
+        self.assertEqual(set(rows[0]), {"id", "created_at", "last_used_at", "expires_at", "browser", "system", "trusted"})
         res = self.end(self.editor, session_id=rows[0]["id"])
         self.assertEqual((res.status, res.body), (200, {"ended": 1}))
         self.assertEqual(sorted([self.alive(first), self.alive(second)]), [False, True])
@@ -280,11 +280,14 @@ class MemberSessionsTests(HttpAuthTestCase):
         member = self.session_cookie("Editor")
         other_lib = self.library("B")
         self.join(self.editor, other_lib, "editor")
-        self.run_sql("INSERT INTO prks.sessions (token_sha256, user_id, library_id, expires_at) "
-                     "VALUES (%s, %s, %s, now() + interval '1 day')", (uuid.uuid4().bytes * 2, self.editor, other_lib))
-        here = self.run_sql("SELECT id::text FROM prks.sessions WHERE user_id = %s AND library_id = %s",
-                            (self.editor, self.lib))
-        self.assertEqual([row["id"] for row in self.listed(self.editor).body["sessions"]], [here[0]["id"]])
+        self.run_sql("INSERT INTO prks.sessions (token_sha256, user_id, library_id, expires_at, browser, system, trusted) "
+                     "VALUES (%s, %s, %s, now() + interval '1 day', 'Safari', 'macOS', true)",
+                     (uuid.uuid4().bytes * 2, self.editor, other_lib))
+        here = self.run_sql("UPDATE prks.sessions SET browser = 'Firefox', system = 'Linux', trusted = false "
+                            "WHERE user_id = %s AND library_id = %s RETURNING id::text", (self.editor, self.lib))
+        self.assertEqual([(row["id"], row["browser"], row["system"], row["trusted"])
+                          for row in self.listed(self.editor).body["sessions"]],
+                         [(here[0]["id"], "Firefox", "Linux", False)])
         res = self.end(self.editor, all=True)
         self.assertEqual((res.status, res.body), (200, {"ended": 1}))
         self.assertFalse(self.alive(member))

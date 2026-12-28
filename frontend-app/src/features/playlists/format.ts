@@ -1,4 +1,5 @@
 /** Shared playlist display helpers. No durable reads. */
+import { joinFacts } from '../../i18n/bidi'
 import { formatters, t } from '../../i18n'
 
 export function playlistItemCountLabel(count: number): string {
@@ -22,5 +23,5 @@ export function playlistVideoSubtitle(channel: string, raw: string): string {
   // Keep partial or invalid catalogue values intact, including dates JS rolls into the next month.
   const valid = day && day.getDate() === Number(raw.slice(-2))
   const date = valid ? formatters().date(day) : raw
-  return [channel, date].filter(Boolean).join(' · ')
+  return joinFacts([channel, date])
 }

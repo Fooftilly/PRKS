@@ -6,7 +6,7 @@ import unittest
 
 from tests.e2e.fixtures import WORK_A_TITLE, WORK_B_TITLE, seed_library
 from tests.e2e.harness import AppServer, PageCollector, require_chromium
-from tests.e2e.pdf_readiness import _wait_pdf_viewer
+from tests.e2e.pdf_readiness import _wait_pdf_text_at, _wait_pdf_viewer
 
 
 def load_tests(loader, standard_tests, pattern):
@@ -185,6 +185,120 @@ class PdfReadingAidsTests(unittest.TestCase):
         self.assertGreater(page_box["width"], view["width"] * 0.85)
         self.assertLessEqual(page_box["width"], view["width"])
 
+    def sheet(self, number):
+        return self.pages.locator(f'[data-prks-page-index="{number - 1}"]')
+
+    def choose(self, name):
+        self.viewer.locator(".prks-pdf-toolbar__zoom").click()
+        self.viewer.get_by_role("menu").get_by_text(name, exact=True).click()
+
+    def expect_position(self, text):
+        from playwright.sync_api import expect
+
+        expect(self.viewer.get_by_role("button", name=f"Page numbering, PDF {text} of 20", exact=True)).to_be_visible()
+
+    def test_the_first_zoom_has_a_limit_and_a_chosen_fit_has_none(self):
+        from playwright.sync_api import expect
+
+        page = self.start(_book, viewport=(3440, 1440))
+        zoom = self.viewer.locator(".prks-pdf-toolbar__zoom")
+        expect(zoom).to_have_text("150%")
+        view, sheet = _box(self.pages), _box(self.sheet(1))
+        self.assertAlmostEqual(sheet["x"] + sheet["width"] / 2, view["x"] + view["width"] / 2, delta=3)
+        self.choose("Fit width")
+        expect(zoom).not_to_have_text("150%")
+        self.assertGreater(_box(self.sheet(1))["width"], view["width"] * 0.9)
+        self.choose("150%")
+        page.set_viewport_size({"width": 1200, "height": 900})
+        expect(zoom).to_have_text("150%")
+        self.choose("Fit width")
+        page.wait_for_function("() => Object.entries(localStorage).some(([key, value]) => key.startsWith('prks.pdf.lastPage.') && value.includes('fit-width'))")
+        page.set_viewport_size({"width": 3440, "height": 1440})
+        page.reload(wait_until="domcontentloaded")
+        _wait_pdf_viewer(page)
+        self.assertGreater(_box(self.sheet(1))["width"], _box(self.pages)["width"] * 0.9)
+
+    def test_two_pages_stand_side_by_side_and_the_choice_is_kept(self):
+        from playwright.sync_api import expect
+
+        page = self.start(_book, viewport=(2560, 1000))
+        self.choose("Two pages")
+        self.expect_position("pages 1–2")
+        left, right, view = _box(self.sheet(1)), _box(self.sheet(2)), _box(self.pages)
+        self.assertAlmostEqual(left["y"], right["y"], delta=1)
+        self.assertGreater(right["x"], left["x"] + left["width"])
+        self.assertLessEqual(right["x"] + right["width"], view["x"] + view["width"])
+
+        self.pages.focus()
+        page.keyboard.press("PageDown")
+        self.expect_position("page 3")
+        page.keyboard.press("PageDown")
+        self.expect_position("page 4")
+        page.keyboard.press("PageDown")
+        self.expect_position("pages 5–6")
+        page.keyboard.press("PageDown")
+        self.expect_position("pages 7–8")
+        page.keyboard.press("PageUp")
+        self.expect_position("pages 5–6")
+        self.viewer.get_by_role("button", name="Next page").click()
+        self.expect_position("pages 7–8")
+        self.pages.focus()
+        page.keyboard.press("End")
+        self.expect_position("pages 19–20")
+        expect(self.viewer.get_by_role("button", name="Next page")).to_be_disabled()
+
+        self.choose("Two pages with a cover")
+        self.pages.focus()
+        page.keyboard.press("Home")
+        self.expect_position("page 1")
+        page.keyboard.press("PageDown")
+        self.expect_position("pages 2–3")
+        page.wait_for_function("() => Object.entries(localStorage).some(([key, value]) => key.startsWith('prks.pdf.lastPage.') && value.includes('cover') && value.includes('\"p\":2'))")
+        page.reload(wait_until="domcontentloaded")
+        _wait_pdf_viewer(page)
+        self.expect_position("pages 2–3")
+
+        page.set_viewport_size({"width": 1000, "height": 1000})
+        self.expect_position("page 2")
+        self.viewer.locator(".prks-pdf-toolbar__zoom").click()
+        cover = self.viewer.get_by_role("menuitemradio", name="Two pages with a cover")
+        expect(cover).to_be_disabled()
+        expect(cover).to_be_checked()
+        expect(cover).to_have_accessible_description("Two pages need a wider pane.")
+        page.keyboard.press("Escape")
+        page.set_viewport_size({"width": 2560, "height": 1000})
+        self.expect_position("pages 2–3")
+
+    def test_the_right_page_of_a_pair_works_like_the_left_one(self):
+        from playwright.sync_api import expect
+
+        page = self.start(_book, viewport=(2560, 1000))
+        self.choose("Two pages")
+        self.expect_position("pages 1–2")
+        box = _box(self.sheet(2))
+        x, y = box["x"] + box["width"] * 0.15, box["y"] + box["height"] * (107 / 842)
+        _wait_pdf_text_at(page, x, y)
+        page.mouse.down()
+        page.mouse.move(x + 200, y, steps=5)
+        page.mouse.up()
+        menu = self.viewer.locator(".prks-pdf-floating-menu")
+        expect(menu).to_be_visible()
+        menu.get_by_role("button", name="Highlight").click()
+        expect(self.sheet(2).locator('[style*="mix-blend-mode: multiply"]')).not_to_have_count(0)
+
+        self.viewer.get_by_role("button", name="Find in document").click()
+        query = self.viewer.get_by_role("search").get_by_role("textbox")
+        query.fill("Page 6, line 2 of")
+        query.press("Enter")
+        self.expect_position("pages 5–6")
+        query.press("Escape")
+        self.pages.focus()
+        page.keyboard.press("Home")
+        self.sheet(1).get_by_role("link").first.click()
+        self.expect_position("pages 19–20")
+        page.keyboard.press("Alt+ArrowLeft")
+        self.expect_position("pages 1–2")
+
     def test_the_page_color_is_kept_for_each_theme(self):
         from playwright.sync_api import expect
 
@@ -242,7 +356,7 @@ class PdfReadingAidsTests(unittest.TestCase):
         page.wait_for_function("""() => document.querySelector('.prks-pdf-viewport').getBoundingClientRect().top <= 100""")
         more = page.locator(".prks-quick-nav").get_by_role("button", name="More")
         expect(more).to_be_in_viewport(ratio=1)
-        for name in ("New File", "Open details panel", "New tab"):
+        for name in ("New File", "Details panel", "New tab"):
             expect(page.locator("#main-content").get_by_role("button", name=name).first).to_be_in_viewport(ratio=0.95)
         more.tap()
         expect(page.locator("#sidebar").get_by_role("link", name="Concepts")).to_be_visible()

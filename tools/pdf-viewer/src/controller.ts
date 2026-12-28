@@ -1,3 +1,4 @@
+import type { PageSpread } from './page-width';
 import type { PrksPassageMarker, PrksPassageRegion } from './passage-selection';
 import type {
     MarkupTool,
@@ -16,6 +17,7 @@ type ReadyApi = {
     fitWidth: () => void;
     fitPage: () => void;
     setZoom: (zoom: ReaderZoom) => void;
+    setSpread: (spread: PageSpread) => void;
     goToPage: (pageNumber: number, options?: { jump?: boolean }) => void;
     getCurrentPage: () => number;
     getPageCount: () => number;
@@ -34,7 +36,7 @@ type ReadyApi = {
     selectAnnotation: (id: string) => void;
     deselectAnnotation: () => void;
     saveCopy: () => Promise<ArrayBuffer>;
-    readTextUnder: (pageIndex: number, rects: readonly number[][]) => Promise<string[]>;
+    readTextUnder: (pageIndex: number, rects: readonly number[][]) => Promise<string>;
     getDocumentId: () => string | null;
     isSelecting: () => boolean;
     openSearch: () => void;
@@ -60,6 +62,8 @@ type SearchChrome = {
 
 export class ViewerController {
     readonly ready: Promise<void>;
+    /** What unlocked the document, for a second copy of its bytes. It never leaves this object. */
+    password: string | undefined;
     private resolveReady!: () => void;
     private annotationLoad: { status: 'loading' | 'ready' } | { status: 'failed'; error: Error } = { status: 'loading' };
     private annotationWaiters: { resolve: () => void; reject: (error: Error) => void }[] = [];
@@ -381,6 +385,7 @@ export class ViewerController {
             fitWidth: () => need().fitWidth(),
             fitPage: () => need().fitPage(),
             setZoom: (zoom) => need().setZoom(zoom),
+            setSpread: (spread) => need().setSpread(spread),
             goToPage: (pageNumber, options) => need().goToPage(pageNumber, options),
             getCurrentPage: () => (this.api ? this.api.getCurrentPage() : 1),
             getPageCount: () => (this.api ? this.api.getPageCount() : 0),

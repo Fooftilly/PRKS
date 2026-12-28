@@ -3,6 +3,7 @@ export type InteractionMode = 'pointer' | 'pan';
 export type MarkupTool = 'highlight' | 'underline';
 
 import type { CaptureStart, PrksPassageMarker, PrksPassageRegion, PrksPassageSelection } from './passage-selection';
+import type { PageSpread } from './page-width';
 import type { PageColor, ToolbarLabels } from './toolbar-labels';
 
 export type { PrksPassageMarker, PrksPassageRegion, PrksPassageSelection };
@@ -14,8 +15,8 @@ export type PageColorChoice = {
     subscribe: (listener: () => void) => () => void;
 };
 
-/** A fit that follows the size of the viewer, or a fixed level (1 = 100%). */
-export type ReaderZoom = 'fit-width' | 'fit-page' | number;
+/** A fit that follows the size of the viewer, or a fixed level (1 = 100%). `auto` is fit width up to a limit, until the reader chooses a zoom. */
+export type ReaderZoom = 'auto' | 'fit-width' | 'fit-page' | number;
 
 export type ViewerSrc = string | Blob | ArrayBuffer;
 
@@ -35,8 +36,10 @@ export interface PrksPdfViewerOptions {
     documentTypeLabel?: string;
     documentTypeColor?: string;
     documentTypeBorder?: string;
-    /** What `onZoomChange` told last. Without it the page width fits. */
+    /** What `onZoomChange` told last. Without it the zoom is `auto`. */
     initialZoom?: ReaderZoom;
+    /** What `onSpreadChange` told last. Without it one page stands in a row. */
+    initialSpread?: PageSpread;
     /** 1-based page to open after the first layout is ready. */
     initialPage?: number;
     /** Pane owner stamped on the search surface. Search does not store this. */
@@ -49,6 +52,8 @@ export interface PrksPdfViewerOptions {
     onPageChange?: (info: { pageNumber: number; pageCount: number }) => void;
     /** The reader chose another zoom. A fit that only follows a new size is not told. */
     onZoomChange?: (zoom: ReaderZoom) => void;
+    /** The reader chose one or two pages in a row. A pane that is too narrow for two is not told. */
+    onSpreadChange?: (spread: PageSpread) => void;
     onAnnotationChange?: (event: PrksAnnotationEvent) => void;
     onAnnotationSelect?: (info: { annotationId: string; pageIndex: number }) => void;
     onAnnotationCommentRequest?: (info: {
@@ -71,6 +76,8 @@ export interface PrksPdfViewerOptions {
     passageProjectLabel?: string;
     /** Names of the toolbar controls, in the interface language. */
     toolbarLabels?: ToolbarLabels;
+    /** The Latin letter of a shortcut on any keyboard layout. Without it the viewer has no shortcut for Find. */
+    shortcutLetter?: (event: KeyboardEvent) => string;
     /** Without it the pages are white and the zoom menu offers no color. */
     pageColor?: PageColorChoice;
     /** Toolbar control. Does not own the drawer session. */
@@ -127,6 +134,7 @@ export interface PrksPdfViewerHandle {
     fitWidth(): void;
     fitPage(): void;
     setZoom(zoom: ReaderZoom): void;
+    setSpread(spread: PageSpread): void;
     /** With `jump`, the reader can go back to the place before it. */
     goToPage(pageNumber: number, options?: { jump?: boolean }): void;
     getCurrentPage(): number;
@@ -161,7 +169,7 @@ export interface PrksPdfViewerHandle {
      * consecutive characters. Each rectangle is two corners in the space
      * annotations use. Empty when the page has no text there.
      */
-    readTextUnder(pageIndex: number, rects: readonly number[][]): Promise<string[]>;
+    readTextUnder(pageIndex: number, rects: readonly number[][]): Promise<string>;
     getDocumentId(): string | null;
     isSelecting(): boolean;
     /**

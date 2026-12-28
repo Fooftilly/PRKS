@@ -553,6 +553,57 @@ class ModalLifecycleTests(unittest.TestCase):
         self.assertIn(work_hash.lstrip("#").split("?")[0], page.evaluate(
             "() => prksWorkspaceSnapshot().tabs.map(tab => tab.route).join(' ')"))
 
+    def test_typing_replaces_the_parent_that_a_new_subfolder_starts_with(self):
+        page = self._start()
+        parent, other = page.evaluate("""async () => {
+            const parent = await createFolder('The hard problem', '');
+            const other = await createFolder('Epistemology', '');
+            await prksSync.settled(15000);
+            prksNavigate('#/folders/' + parent);
+            return [parent, other];
+        }""")
+        opener = page.get_by_role("button", name="New subfolder")
+        search = page.locator("#folder-parent-search")
+        rows = page.locator("#folder-parent-results.is-open .result-item")
+        chosen = "() => [document.getElementById('folder-parent-id').value, document.getElementById('folder-parent-search').value]"
+
+        def by_click():
+            search.click()
+
+        def by_tab():
+            page.locator("#folder-title").focus()
+            page.keyboard.press("Tab")
+
+        for reach in (by_click, by_tab):
+            with self.subTest(reach=reach.__name__):
+                opener.click()
+                _wait_baseline(page, "folder-modal")
+                self.assertEqual(page.evaluate(chosen), [parent, "The hard problem"])
+                reach()
+                page.locator("#folder-parent-results [aria-current='true']", has_text="The hard problem").wait_for()
+                self.assertGreater(rows.count(), 1)
+                page.keyboard.type("Epi")
+                self.assertEqual(search.input_value(), "Epi")
+                rows.filter(has_text="Epistemology").wait_for()
+                self.assertEqual(rows.count(), 1)
+                page.locator("#folder-description").click()
+                page.wait_for_function("id => document.getElementById('folder-parent-id').value === id", arg=parent)
+                self.assertEqual(search.input_value(), "The hard problem")
+                search.click()
+                page.keyboard.type("Epi")
+                page.keyboard.press("Enter")
+                self.assertEqual(page.evaluate(chosen), [other, "Epistemology"])
+                page.keyboard.type("hard")
+                self.assertEqual(search.input_value(), "hard")
+                page.keyboard.press("Escape")
+                self.assertEqual(page.evaluate(chosen), [other, "Epistemology"])
+                page.locator("#folder-modal .prks-parent-clear").click()
+                page.locator("#folder-description").click()
+                self.assertEqual(page.evaluate(chosen), ["", ""])
+                page.locator("#folder-modal-cancel").click()
+                page.locator("#prks-modal-unsaved-confirm-discard").click()
+                page.locator("#folder-modal").wait_for(state="hidden")
+
     def test_work_new_folder_opens_while_the_folder_catalogue_loads(self):
         """New in a Work's folder editor works before the folder list arrives.
 

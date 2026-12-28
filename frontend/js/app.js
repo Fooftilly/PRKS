@@ -899,12 +899,10 @@ function prksReadStoredTheme() {
 
 function prksCommitTheme(theme) {
     const next = theme ? String(theme) : 'system';
-    if (next === prksReadStoredTheme()) return;
     try {
         localStorage.setItem('prks-theme', next);
     } catch (_e) {}
     applyTheme(next);
-    window.location.reload();
 }
 
 window.prksReadStoredTheme = prksReadStoredTheme;
@@ -923,11 +921,8 @@ function prksSyncThemeColor() {
 }
 if (typeof window.matchMedia === 'function') {
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    const onScheme = () => {
-        if (prksReadStoredTheme() === 'system') prksSyncThemeColor();
-    };
-    if (typeof mq.addEventListener === 'function') mq.addEventListener('change', onScheme);
-    else if (typeof mq.addListener === 'function') mq.addListener(onScheme);
+    if (typeof mq.addEventListener === 'function') mq.addEventListener('change', prksSyncThemeColor);
+    else if (typeof mq.addListener === 'function') mq.addListener(prksSyncThemeColor);
 }
 const PRKS_HOME_HASH = '#/folders';
 
@@ -2694,6 +2689,14 @@ function prksOfflineRefreshPanes() {
     prksForEachMountedTabContext(ctx => { void prksOfflineMaybeRefreshRoute(ctx); });
 }
 
+/** Every open page reads the server again. A file that is read now and a page with an edit in progress stay as they are. */
+function prksRefreshOpenPages() {
+    prksForEachMountedTabContext(ctx => {
+        if (!ctx.getEntity('work')) void prksOfflineMaybeRefreshRoute(ctx, () => true);
+    });
+}
+window.prksRefreshOpenPages = prksRefreshOpenPages;
+
 /** The read waits for the queue: one that lands between sending an edit and
  * its acknowledgement cannot prove that ACK, which then drops the cached copy. */
 async function prksOfflineMaybeRefreshRoute(ctx, lacksReads) {
@@ -3986,17 +3989,13 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                         ctx.ui.personGroupEditing = preserveGroupEditing;
                         ctx.ui.personGroupMembersEditing = preserveMembersEditing;
                     }
-                    publishSidebar({
-                        groupName: group.name,
-                        memberCount: Array.isArray(group.members) ? group.members.length : 0,
-                        subgroupCount: Array.isArray(group.children) ? group.children.length : 0,
-                    });
                     prksPresentVueRoute(ctx, contentDiv, 'person-group-detail', {
                         availability: 'ready',
                         group: group,
                         groupId: group.id,
                         editing: !!(ctx.ui && ctx.ui.personGroupEditing),
                         membersEditing: !!(ctx.ui && ctx.ui.personGroupMembersEditing),
+                        editNotice: ctx.ui && ctx.ui.personGroupEditNotice,
                         generation: generation,
                     });
                     prksOfflinePrependBanner(contentDiv, offlineGroup);

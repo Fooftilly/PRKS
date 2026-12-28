@@ -1,5 +1,7 @@
+import '../../../frontend/js/shortcut-letter.js'
 import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { h, render } from 'vue'
 import PrksWorkCard from './PrksWorkCard.vue'
 import { workPreview } from './work-preview'
 import {
@@ -101,7 +103,7 @@ describe('PrksWorkCard', () => {
     expect(wrapper.get('.work-card__context').text()).toBe('Added Sep 5, 2026')
     expect(wrapper.get('.work-card__meta').text()).not.toContain('Added Sep 5')
     expect(wrapper.get('.status-badge').text()).toBe('In Progress')
-    expect(wrapper.get('.status-badge').classes()).toContain('In.Progress')
+    expect(wrapper.get('.status-badge').attributes('data-status')).toBe('In Progress')
     expect(wrapper.get('.work-card__file-size').text()).toBe('1.00 MB')
     expect(wrapper.get('.work-card__thumb').classes()).toContain('work-card__thumb--pdf')
     expect(wrapper.get('.work-card__thumb').classes()).toContain('work-card__thumb--loading')
@@ -288,8 +290,41 @@ describe('PrksWorkCard preview', () => {
     expect(link.attributes('aria-keyshortcuts')).toBe('P')
     await link.trigger('keydown', { key: 'p', ctrlKey: true })
     expect(openModal).toHaveBeenCalledTimes(1)
-    await link.trigger('keydown', { key: 'p' })
+    await link.trigger('keydown', { key: 'п', code: 'KeyP' })
     expect(openModal).toHaveBeenLastCalledWith('work-preview-modal', { returnFocus: link.element })
+  })
+
+  it('names the link by its title and describes it with the facts on the card, each once', async () => {
+    vi.stubGlobal('prksDocTypeMeta', (type: string) => ({ value: type, label: type }))
+    const wrapper = mount(PrksWorkCard, {
+      attachTo: document.body,
+      props: {
+        work: { ...work, status: 'Planned', doc_type: 'article', year: '1986', author_text: 'Frank Jackson' },
+        options: { subtitle: 'Position on page 3' },
+      },
+    })
+    const link = wrapper.get('.work-card__link')
+    const described = () => (link.attributes('aria-describedby') ?? '').split(' ')
+      .map((id) => document.getElementById(id)?.textContent?.trim())
+    expect(link.attributes('aria-label')).toBe('Paper')
+    expect(described()).toEqual(['Author: Frank Jackson · 1986', 'Planned', 'article', 'Position on page 3'])
+    await wrapper.setProps({ work: { id: 'W-P', title: 'Paper' }, options: { hideDocTypeBadge: true } })
+    expect(link.attributes('aria-describedby')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('describes a card by its own facts when two tabs show cards', () => {
+    const hosts = ['First', 'Second'].map((author) => {
+      const host = document.body.appendChild(document.createElement('div'))
+      render(h(PrksWorkCard, { work: { ...work, author_text: author } }), host)
+      return host
+    })
+    for (const host of hosts) {
+      const ids = host.querySelector('.work-card__link')?.getAttribute('aria-describedby')?.split(' ') ?? []
+      expect(ids.length).toBeGreaterThan(0)
+      expect(ids.every((id) => host.contains(document.getElementById(id)))).toBe(true)
+    }
+    for (const host of hosts) { render(null, host); host.remove() }
   })
 
   it('opens nothing under the pointer, in Select mode, or for a failed thumbnail', async () => {

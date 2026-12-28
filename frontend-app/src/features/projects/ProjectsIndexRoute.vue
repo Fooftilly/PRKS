@@ -6,6 +6,8 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksPageState from '../../components/PrksPageState.vue'
 import PrksResearchRow from '../../components/PrksResearchRow.vue'
+import PrksListHeader from '../../components/PrksListHeader.vue'
+import { navLinkLabel, PROJECTS_LINK } from '../../app-shell/catalog'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksState from '../../components/PrksState.vue'
 import { t } from '../../i18n'
@@ -54,7 +56,6 @@ watch(availableStates, (states) => {
 })
 
 const rootEl = ref<HTMLElement | null>(null)
-const titleIconHost = ref<HTMLElement | null>(null)
 // Back waits for the rows before it returns to its place in the list.
 watch(loaded, (ready) => {
   if (ready) rootEl.value?.dispatchEvent(new Event('prks-rows-ready', { bubbles: true }))
@@ -79,7 +80,6 @@ const {
   unavailable,
   generation: computed(() => props.generation),
   rootEl,
-  titleIconHost,
 })
 
 function onCreate(): void {
@@ -89,15 +89,21 @@ function onCreate(): void {
 
 <template>
   <div ref="rootEl" class="prks-research-directory" data-prks-projects-index-view>
-    <div class="prks-page-header page-header prks-directory-header">
-      <div class="page-header__title-row">
-        <h1 class="prks-page-title">
-          <span ref="titleIconHost" aria-hidden="true"></span>
-          {{ t('projects.index.title') }}
-        </h1>
-        <PrksScopeLine v-if="showToolbar" v-bind="scopeLine" :filter="selectedState !== 'all' || scopeLine.filter" />
-      </div>
-      <div class="page-header__actions">
+    <PrksListHeader :link="PROJECTS_LINK" :search-hidden="!showToolbar">
+      <template v-if="showToolbar" #count>
+        <PrksScopeLine v-bind="scopeLine" :filter="selectedState !== 'all' || scopeLine.filter" />
+      </template>
+      <!-- In the page before the Projects are read, so that Back can restore its text. -->
+      <template #search>
+        <PrksNameFilter
+          v-model="searchQuery"
+          input-id="prks-project-search"
+          :placeholder="t('projects.index.search')"
+          :label="t('projects.index.search')"
+          @submit="openSingleMatch"
+        />
+      </template>
+      <template #actions>
         <PrksButton
           icon="plus" :compact-label="t('projects.index.new')" :variant="showToolbar ? 'primary' : 'secondary'"
           id="prks-project-new"
@@ -106,17 +112,7 @@ function onCreate(): void {
           :busy-label="t('common.status.creating')"
           @click="onCreate"
          />
-      </div>
-      <!-- In the page before the Projects are read, so that Back can restore its text. -->
-      <div v-show="showToolbar" class="prks-directory-header__tools">
-        <PrksNameFilter
-          v-model="searchQuery"
-          input-id="prks-project-search"
-          :placeholder="t('projects.index.search')"
-          :label="t('projects.index.search')"
-          @submit="openSingleMatch"
-        />
-      </div>
+      </template>
       <PrksChoiceGroup
         v-if="showToolbar && availableStates.length > 1"
         :id="stateGroupId"
@@ -128,7 +124,7 @@ function onCreate(): void {
         :short-label-for="stateLabel"
         :disabled="false"
       />
-    </div>
+    </PrksListHeader>
     <PrksInlineMessage v-if="refreshFailed" tone="error" status data-prks-projects-refresh-error>
       {{ t('projects.error.refresh') }}
       <PrksButton variant="secondary" size="sm" data-prks-role="projects-refresh-retry" @click="retry">
@@ -141,7 +137,7 @@ function onCreate(): void {
       :kind="unavailable ? 'offline' : 'failed'"
       level="h2"
       :reason="t(unavailable ? 'projects.index.unavailable' : 'projects.error.load')"
-      :page="t('projects.index.title')"
+      :page="navLinkLabel(PROJECTS_LINK)"
       :on-retry="retry"
     />
     <template v-if="loaded">

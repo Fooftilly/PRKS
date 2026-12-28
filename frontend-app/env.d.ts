@@ -48,6 +48,7 @@ type MergeAttempt = ({ work_id: string, target_work_id: string } | { person_id: 
   & { attempt_id: string }
 
 interface PrksClassicGlobals {
+  prksReadWorkMetadataState?: (workId: string) => Promise<unknown>
   prksObservedWorkField?: (workId: string, field: string) => Promise<{ value: string; revision: number } | null>
   prksAcknowledgedWorkFolder?: (workId: string) => Promise<{ folder_id: string; revision: number } | null>
   prksSetWorkFolderDurably?: (workId: string, folderId: string, observed: object, context: unknown) => Promise<unknown>
@@ -75,6 +76,8 @@ interface PrksClassicGlobals {
   prksShowPendingWorkPlacement?: (workId: string, part: string) => void
   /** Open pages without an open form show what an undo restored. */
   prksRepaintAfterUndo?: () => void
+  /** Open pages of a file take one field of it that a read of the server found. */
+  prksShowWorkFieldValue?: (workId: string, field: string, value: string) => void
   prksCompareNames: (a: unknown, b: unknown) => number
   /** The page's sign-in scope (`frontend/js/browser-scope.js`): its sign-in mode and explicit sign-out. */
   prksBrowserScope?: import('./src/api/account').BrowserScopeSignOut
@@ -87,8 +90,14 @@ interface PrksClassicGlobals {
   prksNormalizeConceptKey?: (text: string) => string
   prksCanonicalConceptName: (text: string) => string
   prksNameFilterKey: (text: string) => string
+  prksKeySpellings: (key: string) => string[]
+  prksKeyHas: (key: string, needle: string) => boolean
+  prksKeyStarts: (key: string, needle: string) => boolean
+  prksKeyIs: (key: string, needle: string) => boolean
   prksSameSpelling: (a: string, b: string) => boolean
   prksNameHasWords: (name: string, query: string) => boolean
+  prksTextsMatch: (texts: readonly string[], query: string) => boolean
+  prksNameMatches: (name: string, query: string) => boolean
   prksNameDistance: (name: string, query: string) => number
   prksSimilarNames: <T>(rows: readonly T[], query: string, namesOf: (row: T) => readonly string[]) => T[]
   prksGenerateEntityId: (prefix: string, uuid: () => string) => string
@@ -180,6 +189,8 @@ interface PrksClassicGlobals {
   prksLoadOfflineCacheStatus?: () => Promise<void> | void
   prksOfflineClearCache?: () => Promise<boolean>
   prksStartBackupProgress?: (signal: AbortSignal) => Promise<ReadableStreamDefaultReader<Uint8Array>>
+  prksRefreshOpenPages?: () => void
+  prksOfflineMarkRecordsAdded?: () => void
   prksStageBackup?: (file: File) => Promise<{
     token?: string
     summary?: Record<string, unknown>
@@ -214,8 +225,7 @@ interface PrksClassicGlobals {
   prksResetRequestCoordinatorDiagnostics?: () => void
   PRKS_REQUEST_MAX_READS?: number
   prksAbstractExcerpt?: (value: unknown) => string
-  prksDocTypeMeta?: (docType: unknown) => { label: string }
-  prksDocTypeBadgeHtml?: (docType: string) => string
+  prksDocTypeMeta?: (docType: unknown) => { value: string; label: string; color?: string; border?: string }
   prksWorkBrowseModeToggleHtml?: (hiddenId?: string) => string
   prksWorkBrowseCollectionClass?: (extraClass?: string) => string
   prksBindWorkBrowseMode?: (root: ParentNode | null) => void
@@ -267,6 +277,7 @@ interface PrksClassicGlobals {
   prksMarkProcessingImportChanged?: () => void
   prksParsePublishedDateInput?: (raw: string) => string
   prksShowInlineComboboxResults?: (input: HTMLElement, results: HTMLElement) => void
+  prksShortcutLetter?: (event: KeyboardEvent) => string
   prksBindComboboxKeys?: (
     input: HTMLInputElement,
     results: HTMLElement,
@@ -323,6 +334,9 @@ interface PrksClassicGlobals {
   prksToggleSidebarDrawer?: (forceOpen?: boolean) => void
   prksOpenSidebarDrawer?: () => void
   prksToggleRightPanelOverlay?: (forceOpen?: boolean) => void
+  prksWorkNotesStartCollapsed?: (workId: string) => boolean
+  prksSetWorkLayout?: (layout: import('./src/app-shell/chrome').WorkLayout) => void
+  prksStepWorkLayout?: (step: 1 | -1) => import('./src/app-shell/chrome').WorkLayout | null
   prksNavAttentionBadgeHtml?: (options: { count?: number | null; ariaLabel?: string }) => string
   prksRoleTypeIconHtml?: (role: string, opts?: { size?: string; className?: string }) => string
   prksEffectiveFolderDetailWorks?: (folder: unknown) => unknown[]
@@ -604,6 +618,7 @@ interface PrksClassicGlobals {
     },
   ) => Promise<unknown>
   prksResearchMarkdownHtml?: (text: string) => string
+  prksSanitizeMarkdownPreviewHtml?: (html: string) => string
   prksEscapeHtml?: (value: unknown) => string
   prksPageHeaderIconHtml?: (name: string) => string
   prksIcon?: (
@@ -673,6 +688,7 @@ interface PrksClassicGlobals {
   prksApplyPlaylistOfflineState?: (container: ParentNode | null) => void
   prksOpenNewPlaylistModalFromPlaylistsPage?: (owner?: object) => void
   prksTogglePlaylistEdit?: (ctx: unknown) => void
+  prksPlaylistGone?: (playlistId: string) => Promise<boolean>
   prksReloadPlaylistDetail?: (ctx: unknown, playlistId: string) => Promise<unknown>
   updatePlaylist?: (
     playlistId: string,
@@ -983,7 +999,20 @@ interface PrksClassicGlobals {
  * in another Vue file. A Vue write of an undeclared window name fails.
  */
 interface PrksVueGlobals {
+  prksRenderNoteMarkdown?: typeof import('./src/note-markdown/render').renderNoteMarkdown
+  prksToggleNoteTask?: typeof import('./src/note-markdown/tasks').toggleNoteTask
+  prksToggleTaskList?: typeof import('./src/note-markdown/tasks').toggleTaskList
+  prksMoveNoteLevel?: typeof import('./src/note-markdown/levels').moveNoteLevel
+  prksCanMoveNoteLevel?: typeof import('./src/note-markdown/levels').canMoveNoteLevel
+  /** How many notes link to a record; null when this device does not know (`features/note-mentions`). */
+  prksCountNoteMentions?: (type: 'work' | 'person', id: string) => Promise<number | null>
+  /** The links of the notes, or what they open, changed: what was read before is out of date. */
+  prksNoteMentionsChanged?: () => void
+  prksExpectNotePlaceOfLink?: (link: HTMLElement, tabId?: string) => void
+  prksShowExpectedNotePlace?: (workId: string, tabId: string, editor: import('./src/features/work/note-find').NoteEditor, workspace: Element) => void
   /** Says what the user just changed and offers Undo. */
+  /** Saves the status of a file at once, with Undo (`features/work/work-status.ts`). */
+  prksSetWorkStatus?: (workId: string, status: string, place: import('./src/features/work/work-status').StatusPlace) => Promise<boolean>
   prksShowChange?: (change: import('./src/features/undo/undo').Change) => void
   /** The value the user saw before a change, a queued one included. */
   prksValueBeforeChange?: (scope: import('./src/features/undo/families').ChangeScope, held: import('./src/features/undo/families').ChangeValue) => Promise<Pick<import('./src/features/undo/families').ChangeStep, 'before' | 'waiting'>>
@@ -1103,6 +1132,8 @@ interface PrksVueGlobals {
 
 /** Globals that a vendor script in `frontend/vendor/` defines, read by Vue. */
 interface PrksVendorGlobals {
+  /** Loaded with the first formula of a note. */
+  katex?: { render(tex: string, into: HTMLElement, options: Record<string, unknown>): void }
   /** citeproc-js, loaded on first use by `features/citations/engine.ts`. */
   CSL?: unknown
   /** `frontend/vendor/idb/idb.min.js`, loaded before `editor-recovery.js`. */

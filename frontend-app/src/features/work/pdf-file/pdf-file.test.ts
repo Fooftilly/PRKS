@@ -8,6 +8,7 @@ import PrksPdfNotice from '../../../components/PrksPdfNotice.vue'
 import { readOnly } from '../../library-role/role'
 import WorkPdfEmpty from './WorkPdfEmpty.vue'
 import WorkPdfProblem, { type PdfProblem } from './WorkPdfProblem.vue'
+import '../../../../../frontend/js/research-links.js'
 
 type Answer = { status: number; body: unknown } | 'lost'
 let answers: Record<string, Answer>
@@ -27,7 +28,6 @@ beforeEach(() => {
   })
   vi.stubGlobal('fetch', answered)
   installCoordinator(answered)
-  vi.stubGlobal('prksNameFilterKey', (value: string) => value.toLowerCase())
   vi.stubGlobal('prksNavigate', navigate)
   vi.stubGlobal('prksContextFromElement', () => ({ tabId: 'tab-2', lastResolvedRoute: { canonicalHash: '#/works/W1' } }))
 })
@@ -162,6 +162,22 @@ describe('a Work without a file', () => {
     await wrapper!.get('[data-prks-queued-pdfs] input').setValue('')
     expect(wrapper!.findAll('[data-prks-queued-pdfs] li')).toHaveLength(6)
     expect(wrapper!.find('[data-prks-queued-pdfs] input').exists()).toBe(true)
+  })
+
+  it.each(['dorde', 'djordje', 'Krstić, Đorđe'])('finds a waiting PDF of Đorđe Krstić by "%s"', async (typed) => {
+    const authors = ['Đorđe Krstić', 'Ada', 'Ben', 'Cleo', 'Dina', 'Ema', 'Finn']
+    const rows = authors.map((author, at) => {
+      const row = processingItemRow({ id: `PI-${at}`, original_filename: `file-${at}.pdf` })
+      return { ...row, draft: { ...row.draft, author_text: author } }
+    })
+    answers['/api/processing-items?limit=50'] = { status: 200, body: { items: rows, next_cursor: null } }
+    await empty()
+    await button('Files for Processing').trigger('click')
+    await flushPromises()
+    await wrapper!.get('[data-prks-queued-pdfs] input').setValue(typed)
+    const found = wrapper!.findAll('[data-prks-queued-pdfs] li')
+    expect(found).toHaveLength(1)
+    expect(found[0].text()).toContain('Đorđe Krstić')
   })
 
   it('shows the waiting PDF as it is now after its details changed', async () => {

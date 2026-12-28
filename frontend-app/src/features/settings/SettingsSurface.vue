@@ -6,7 +6,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import { SETTINGS_CATEGORIES, SETTINGS_GROUPS, type SettingsCategoryId } from './categories'
 import { useLibraryRole } from './library-role'
-import { nameFilterKey } from '../name-filter'
+import { keyHas, keyIs, keyStarts, nameFilterKey } from '../name-filter'
 import {
   activateSettingsCategory,
   bindSettingsNavOrientation,
@@ -142,14 +142,14 @@ const matches = computed(() => {
   return choices.flatMap(choice => {
     const name = searchKey(choice.label)
     const fields = [name, ...(choice.options ?? []).map(searchKey)]
-    const rank = fields.includes(query) ? 0 : fields.some(text => text.startsWith(query)) ? 1
-      : fields.some(text => text.includes(query)) ? 2 : 3
+    const rank = fields.some(text => keyIs(text, query)) ? 0 : fields.some(text => keyStarts(text, query)) ? 1
+      : fields.some(text => keyHas(text, query)) ? 2 : 3
     if (rank === 3) {
       // A category can qualify a field, but searching for a category alone
       // should not return every control inside it.
       const context = searchKey(choice.category + ' ' + choice.section)
-      if (!terms.some(term => fields.some(text => text.includes(term)))) return []
-      if (!terms.every(term => context.includes(term) || fields.some(text => text.includes(term)))) return []
+      if (!terms.some(term => fields.some(text => keyHas(text, term)))) return []
+      if (!terms.every(term => keyHas(context, term) || fields.some(text => keyHas(text, term)))) return []
     }
     return [{ ...choice, rank }]
   }).sort((a, b) => a.rank - b.rank)

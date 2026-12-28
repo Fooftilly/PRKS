@@ -326,7 +326,7 @@ def _state(collection: str, param: str, kind: str, *suffixes: str) -> dict[str, 
 # with the other Library's entity in turn; everything else stays the caller's.
 CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     **_work_routes("", "/metadata-state", "/source-state", "/notes-state", "/people-state", "/folder-state",
-                   "/playlist-state", "/annotations-state", "/annotations-snapshot", "/pdf-materialization"),
+                   "/note-mentions", "/playlist-state", "/annotations-state", "/annotations-snapshot", "/pdf-materialization"),
     "GET /api/annotations/{annotation_id}": Case(path={"annotation_id": "@pdfwork.annotation"}),
     "GET /api/works/{work_id}/annotations": Case(path={"work_id": "@pdfwork"}, shows="@pdfwork.annotation"),
     # A Folder holding another Work credited to the same Person.
@@ -397,7 +397,7 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     "POST /api/playlists/{playlist_id}/reorder": Case(
         path={"playlist_id": "@playlist"}, body={"work_ids": ["@work"]},
         setup=_link("POST", "/api/playlists/@playlist/items", {"work_id": "@work"})),
-    **_state("persons", "person_id", "person", "", "/group-state"),
+    **_state("persons", "person_id", "person", "", "/group-state", "/note-mentions"),
     "DELETE /api/persons/{person_id}": Case(path={"person_id": "@person"}),
     "POST /api/persons/{person_id}/merge-preview": Case(path={"person_id": "@person"},
                                                         body={"target_person_id": "@person2"}),
@@ -564,6 +564,9 @@ NOT_LIBRARY_INPUTS: dict[str, dict[str, str]] = {
         name: "an envelope field: tests/pg/test_cross_library_sync.py sends every operation's ids"
         for name in ("body.op_id", "body.device_id", "body.entity_id")},
     "GET /api/projects/references": {"query.type": "the record type vocabulary"},
+    "POST /api/backups/bring-back": {
+        "body.entries[].id": "an entry of the uploaded archive, which must be the caller's Library's: "
+                             "tests/pg/test_bring_back.py"},
     "POST /api/client-errors": {"body.request_id": "the browser's own request id, stored nowhere"},
     "POST /api/request-outcomes/{request_key}/close": {"path.request_key": _REQUEST_KEY},
     "POST /api/works": {"body.provider_id": "the video provider's id of the video"},
@@ -698,6 +701,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "GET /api/person-groups/{group_id}": {"path.group_id": (404, "Group not found")},
     "GET /api/person-groups/{group_id}/sync-state": {"path.group_id": (404, "Group not found")},
     "GET /api/persons/{person_id}": {"path.person_id": (404, "Person not found")},
+    "GET /api/persons/{person_id}/note-mentions": {"path.person_id": (200, None)},
     "GET /api/persons/{person_id}/group-state": {"path.person_id": (404, "Person not found")},
     "GET /api/persons/{person_id}/profile-image": {"path.person_id": (404, "Person not found")},
     "GET /api/playlists/{playlist_id}": {"path.playlist_id": (404, "Playlist not found")},
@@ -722,6 +726,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "GET /api/works/{work_id}/annotations": {"path.work_id": (200, None)},
     "GET /api/works/{work_id}/annotations-snapshot": {"path.work_id": (404, "Work not found")},
     "GET /api/works/{work_id}/passages": {"path.work_id": (404, "not_found")},
+    "GET /api/works/{work_id}/note-mentions": {"path.work_id": (200, None)},
     "GET /api/works/{work_id}/passage-ids": {"path.work_id": (404, "not_found")},
     "GET /api/works/{work_id}/annotations-state": {"path.work_id": (404, "Work not found")},
     "GET /api/works/{work_id}/folder-state": {"path.work_id": (404, "Work not found")},

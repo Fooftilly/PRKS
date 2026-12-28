@@ -30,6 +30,7 @@ from backend.api.common import objects, revalidated, typed_body
 from backend.api_contract.operation import ATTACHMENT, BINARY, Operation, body, error, ok, plain
 from backend.api_contract.operation import revalidated as revalidated_read
 from backend.api_contract.organization import Created, Done
+from backend.api_contract.research import NoteMentions
 from backend.api_contract.people import (
     PersonCard,
     PersonCreateRequest,
@@ -78,6 +79,13 @@ def detail(req: Request) -> Response:
     if data:
         return json_response(req, 200, data)
     return error_response(404, "Person not found")
+
+
+def note_mentions(req: Request) -> Response:
+    from backend.domain.research import note_links
+
+    person_id = unquote(req.params["person_id"])
+    return revalidated(req, "note-mentions", note_links.note_mentions(*req.actor, "person", person_id))
 
 
 def profile_image(req: Request) -> Response:
@@ -275,6 +283,9 @@ ROUTES = (
         "getPerson", "A Person with one Work row per credit and its groups", _TAG,
         {200: ok(PersonDetail, "The Person; for an id merged away, the Person it was merged into, with merged_from."),
          404: plain("No Person with that id.")})),
+    route("GET", "/api/persons/{person_id}/note-mentions", note_mentions, contract=revalidated_read(
+        "getPersonNoteMentions", "The Research Notes that link to a Person", _TAG, NoteMentions,
+        "The notes with each link. Empty when no note links to the Person, also when there is no such Person.")),
     route("PATCH", "/api/persons/{person_id}", update, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "updatePerson", "Change a Person's profile and, with group_ids, its groups, together", _TAG,
         {200: ok(Done, "Updated."),

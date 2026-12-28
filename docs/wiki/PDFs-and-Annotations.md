@@ -35,6 +35,12 @@ opens the new file before you can annotate again. If you are writing a comment
 there, the old file stays until you close the comment, so you can copy it. If the new file cannot be
 loaded, the reader stays read-only, says so, and tries again.
 
+Text that you highlight twice stays one highlight. If the new selection is
+longer, the highlight gets longer and keeps its comment. Undo takes this back.
+Underlines work in the same way. Highlights from other programs do not change.
+To start the new selection on highlighted text, choose Highlight in the toolbar
+first. With the Pointer, a click there opens the highlight.
+
 ## PDF text search
 
 PRKS stores searchable PDF text in PostgreSQL (`derived.asset_text`). A background worker runs the rebuild job (`derived.rebuild`). Scanned or image-only PDFs may have no searchable text because PRKS does not perform OCR.
@@ -48,6 +54,8 @@ PDF linearization for faster loading is unavailable for existing files.
 The Work page mounts the PRKS PDF viewer for managed PDF Works. Viewer lifecycle is scoped to the Work's TabContext, which matters when several Works are open or visible in split panes.
 
 The Outline control in the PDF toolbar shows the PDF's bookmarks as a tree. Choosing an entry jumps to it and keeps the zoom. In a narrow pane the outline closes after the jump, and the outline and Find in document close each other. A PDF without an outline says so. Ctrl/Cmd+F in the PDF pane, or the Find in document control in the toolbar, opens Find in document. It counts matches and scrolls to each one as you step through them. Closing it returns focus to the pages.
+
+A PDF first opens at the width of the pane, but not larger than 150%. After you choose a zoom, PRKS uses that zoom for this file. In the zoom menu you can also choose One page, Two pages, or Two pages with a cover. With a cover the first page stands alone, so that the left and right pages of a book are correct. Page Up and Page Down then move by two pages. Two pages need a wide pane: a narrow one shows one page until there is room again. The choice stays with the file on this device.
 
 ### Page labels
 

@@ -5,6 +5,8 @@ import PrksIcon from '../../components/PrksIcon.vue'
 import DirectoryAliasScope from '../DirectoryAliasScope.vue'
 import DirectoryAliasNames from '../DirectoryAliasNames.vue'
 import PrksField from '../../components/PrksField.vue'
+import PrksListHeader from '../../components/PrksListHeader.vue'
+import { PUBLISHERS_LINK } from '../../app-shell/catalog'
 import PrksIconButton from '../../components/PrksIconButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksPageState from '../../components/PrksPageState.vue'
@@ -28,6 +30,8 @@ const { rows, loaded, loading, loadError, refreshError, retry } = usePublishersC
 const { actionBusy, actionBlocked, withBusy } = usePendingAction()
 const rootEl = ref<HTMLElement | null>(null)
 const newNameInput = ref<HTMLInputElement | null>(null)
+const adding = ref(false)
+const addButton = ref<InstanceType<typeof PrksButton> | null>(null)
 const draftName = ref('')
 const filter = ref('')
 const aliasesOnly = ref(false)
@@ -96,7 +100,7 @@ function closeAlias(): void {
   // Removing the matching alias can take the original row out of the results.
   void nextTick(() => {
     const search = rootEl.value?.querySelector<HTMLInputElement>('#publishers-page-filter')
-    restoreFocus(trigger, aliasEditButton(publisherId) ?? search ?? newNameInput.value)
+    restoreFocus(trigger, aliasEditButton(publisherId) ?? search ?? rootEl.value?.querySelector<HTMLElement>('#publishers-page-new') ?? null)
   })
 }
 
@@ -132,6 +136,19 @@ function onAddEnter(event: KeyboardEvent, action: 'create' | 'rename' | 'alias-a
   if (!event.repeat && !actionBlocked(action)) run()
 }
 
+function toggleAdding(): void {
+  adding.value = !adding.value
+  if (adding.value) void nextTick(() => newNameInput.value?.focus())
+}
+
+function closeAdding(event: KeyboardEvent): void {
+  if (event.isComposing) return
+  event.preventDefault()
+  event.stopPropagation()
+  adding.value = false
+  addButton.value?.focus()
+}
+
 function createPublisher(): void {
   const name = draftName.value
   const previousFilter = filter.value
@@ -151,6 +168,11 @@ function createPublisher(): void {
     }
   })
 }
+
+const deleteBlocked = computed(() => {
+  const count = aliasPublisher.value?.workCount ?? 0
+  return count ? t('publishers.deleteBlocked', { count }) : ''
+})
 
 const nameChanged = computed(() => {
   const next = nameDraft.value.trim()
@@ -246,25 +268,32 @@ onUnmounted(() => {
 
 <template>
   <div ref="rootEl" class="tags-page publishers-page" data-prks-publishers-page>
-    <div class="prks-page-header page-header publishers-page__header">
-      <div class="page-header__title-row">
-        <h1 class="prks-page-title"><PrksIcon name="building-2" size="nav" />{{ t('publishers.title') }}</h1>
-        <DirectoryAliasScope v-if="loaded"
+    <PrksListHeader :link="PUBLISHERS_LINK">
+      <template v-if="loaded" #count>
+        <DirectoryAliasScope
           v-model="aliasesOnly"
           :available="!!aliased.length"
           :total="rows.length"
           :shown="results.matches.length"
           :filter="results.needle"
         />
-      </div>
-      <PrksNameFilter
-        v-if="loaded && (rows.length || filter)"
-        v-model="filter"
-        input-id="publishers-page-filter"
-        class="publishers-page__filter"
-        @submit="openMatch"
-      />
-      <div class="publishers-page__add">
+      </template>
+      <template v-if="loaded && (rows.length || filter)" #search>
+        <PrksNameFilter v-model="filter" input-id="publishers-page-filter" @submit="openMatch" />
+      </template>
+      <template #actions>
+        <PrksButton
+          id="publishers-page-new"
+          ref="addButton"
+          icon="plus"
+          variant="primary"
+          data-prks-edit
+          :compact-label="t('publishers.new')"
+          :aria-expanded="adding"
+          @click="toggleAdding"
+        />
+      </template>
+      <div v-if="adding" class="publishers-page__add" data-prks-edit @keydown.esc="closeAdding">
         <div class="publishers-page__add-row">
           <input
             id="publishers-page-new-name"
@@ -301,7 +330,7 @@ onUnmounted(() => {
           {{ createError() }}
         </PrksInlineMessage>
       </div>
-    </div>
+    </PrksListHeader>
     <PrksInlineMessage v-if="refreshError" tone="error" status data-publishers-refresh-error>
       {{ refreshError }}
     </PrksInlineMessage>
@@ -375,16 +404,39 @@ onUnmounted(() => {
       >
         <div class="modal-header">
           <h2 id="publishers-page-alias-heading">{{ t('publishers.editTitle') }}</h2>
-          <PrksIconButton
-            id="publishers-page-alias-modal-close"
-            class="close-btn"
-            :label="t('common.action.close')"
-            @click="closeAlias"
-          >
-            <PrksIcon name="x" size="nav" />
-          </PrksIconButton>
+          <div class="tags-page-alias-modal__actions">
+            <PrksButton
+              id="publishers-page-delete-btn"
+              icon="trash"
+              variant="quiet-danger"
+              :compact-label="t('publishers.deletePublisher')"
+              :title="deleteBlocked || t('publishers.deletePublisher')"
+              :aria-describedby="deleteBlocked ? 'publishers-page-delete-blocked' : undefined"
+              :busy="actionBusy('delete')"
+              :disabled="actionBlocked('delete') || !!deleteBlocked"
+              :busy-label="t('common.status.deleting')"
+              @click="removePublisher"
+            />
+            <PrksIconButton
+              id="publishers-page-alias-modal-close"
+              class="close-btn"
+              :label="t('common.action.close')"
+              @click="closeAlias"
+            >
+              <PrksIcon name="x" size="nav" />
+            </PrksIconButton>
+          </div>
         </div>
         <div class="modal-body modal-body--scroll tags-page-alias-modal__body">
+          <PrksInlineMessage
+            v-if="aliasDeleteError()"
+            id="publishers-page-delete-error"
+            tone="error"
+            status
+            data-publishers-delete-error
+          >
+            {{ aliasDeleteError() }}
+          </PrksInlineMessage>
           <PrksField
             v-slot="{ labelledBy, describedBy }"
             :label="t('publishers.name')"
@@ -485,28 +537,7 @@ onUnmounted(() => {
             >
               {{ aliasRemoveError() }}
             </PrksInlineMessage>
-            <div class="tags-page-alias-delete">
-              <PrksButton
-                id="publishers-page-delete-btn"
-                icon="trash"
-                variant="quiet-danger"
-                :busy="actionBusy('delete')"
-                :disabled="actionBlocked('delete')"
-                :busy-label="t('common.status.deleting')"
-                @click="removePublisher"
-              >
-                {{ t('publishers.deletePublisher') }}
-              </PrksButton>
-              <PrksInlineMessage
-                v-if="aliasDeleteError()"
-                id="publishers-page-delete-error"
-                tone="error"
-                status
-                data-publishers-delete-error
-              >
-                {{ aliasDeleteError() }}
-              </PrksInlineMessage>
-            </div>
+            <p v-if="deleteBlocked" id="publishers-page-delete-blocked" class="modal-helper">{{ deleteBlocked }}</p>
           </div>
         </div>
       </div>

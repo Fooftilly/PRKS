@@ -200,12 +200,7 @@ class DurablePersonGroupTests(unittest.TestCase):
         page.set_viewport_size({'width': 390, 'height': 690})
         self.detail(page, server.ids['person_group'])
         self.open_editor(page)
-        summary = page.locator('.group-sidebar__advanced summary')
-        summary.scroll_into_view_if_needed()
-        before = summary.bounding_box()
-        summary.click()
-        self.assertTrue(page.locator('.group-sidebar__advanced').evaluate('el => el.open'))
-        self.assertEqual(summary.bounding_box()['y'], before['y'])
+        page.locator('#gd-delete-btn').scroll_into_view_if_needed()
         page.locator('#gd-delete-btn').click()
         page.locator('#prks-modal-confirm').wait_for(state='visible', timeout=5000)
 

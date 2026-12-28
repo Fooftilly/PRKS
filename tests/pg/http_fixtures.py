@@ -301,14 +301,14 @@ class HttpAuthTestCase(IdentityTestCase):
         raise AssertionError("no waiting sign-in cookie")
 
     def answer_passkey(self, first: Response, *, cookies: Optional[dict[str, str]] = None,
-                       answer: Optional[dict[str, Any]] = None, **kwargs: Any) -> Response:
+                       answer: Optional[dict[str, Any]] = None, trusted: Any = None, **kwargs: Any) -> Response:
         options = first.body["passkey"]
         ids = [entry["id"] for entry in options["allowCredentials"]]
         origin = kwargs.get("origin", _SENTINEL)
         answer = {"origin": self.origin if origin in (_SENTINEL, None) else origin, **(answer or {})}
         credential = self.authenticator_for(ids).get(options, **answer)
         kwargs.pop("body", None)
-        return self.call("POST", "/api/login/passkey", body={"credential": credential},
+        return self.call("POST", "/api/login/passkey", body={"credential": credential, "trusted": trusted},
                          cookies={**(cookies or {}), **self.sign_in_cookie(first)}, **kwargs)
 
     def session_cookie(self, login: str = "Owner") -> dict[str, str]:

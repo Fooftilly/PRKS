@@ -522,6 +522,7 @@ function runScript(rel) {
 }
 
 runScript('frontend/js/i18n.js');
+runScript('frontend/js/shortcut-letter.js');
 runScript('frontend/js/research-links.js');
 runScript('frontend/js/route-model.js');
 runScript('frontend/js/navigation.js');
@@ -1029,6 +1030,16 @@ Promise.resolve()
         assertEq('an exact person after the person limit leads', ids()[0], 'open-person-P-JO');
         root.prksCloseCommandPalette();
         root.fetchPersons = function () {
+            return Promise.resolve(['Adams', 'Baker', 'Clark', 'Davis'].map(function (last, i) {
+                return { id: 'P-D' + i, first_name: 'Đorđe', last_name: last };
+            }).concat([{ id: 'P-DJ', first_name: 'Đorđe', last_name: '' }]));
+        };
+        root.prksOpenCommandPalette();
+        root.prksCommandPaletteSetQuery('Djordje');
+        await new Promise(function (r) { setTimeout(r, 0); });
+        assertEq('an exact person in another spelling leads past the limit', ids()[0], 'open-person-P-DJ');
+        root.prksCloseCommandPalette();
+        root.fetchPersons = function () {
             return Promise.resolve([{ id: 'P-SS', first_name: 'Straße', last_name: '' }]);
         };
         root.prksOpenCommandPalette();
@@ -1178,6 +1189,35 @@ Promise.resolve()
         root.prksOpenCommandPalette();
         assert('such a search offers no Save', ids().indexOf('save-search-view') < 0);
         root.prksCloseCommandPalette();
+
+        location.hash = '#/works/W-main';
+        const focusedContext = root.prksGetFocusedTabContext;
+        const pane = {
+            generation: 3, lastResolvedRoute: { name: 'work', params: { workId: 'W-1' } },
+            getEntity: function () { return { id: 'W-1', status: 'Planned' }; },
+            isCurrent: function (generation) { return generation === pane.generation; },
+        };
+        root.prksGetFocusedTabContext = function () { return pane; };
+        root.prksOpenCommandPalette();
+        assert('an empty palette offers no status', ids().every(function (id) { return id.indexOf('set-status-') < 0; }));
+        root.prksCommandPaletteSetQuery('set status');
+        assertEq('an open file offers every status', ids().filter(function (id) { return id.indexOf('set-status-') === 0; }).length, 5);
+        root.prksLibraryReadOnly = function () { return true; };
+        root.prksCommandPaletteSetQuery('set status');
+        assert('a Reader is offered no status', ids().every(function (id) { return id.indexOf('set-status-') < 0; }));
+        delete root.prksLibraryReadOnly;
+        const statusCalls = [];
+        let place = null;
+        root.prksSetWorkStatus = function (workId, status, where) { statusCalls.push([workId, status]); place = where; return Promise.resolve(true); };
+        root.prksCommandPaletteSetQuery('set status: paused');
+        root.prksCommandPaletteActivateFromPointer(ids().indexOf('set-status-paused'), {});
+        assertEq('a status command sets the status of the file in the focused pane', JSON.stringify(statusCalls), '[["W-1","Paused"]]');
+        assert('the command is live while the pane shows the file', place.live());
+        assertEq('the command knows the status that the pane shows', place.shown()[0], 'Planned');
+        pane.generation = 4;
+        assert('the command ends when the pane shows something else', !place.live());
+        root.prksCloseCommandPalette();
+        root.prksGetFocusedTabContext = focusedContext;
 
         [['concept', '#/concepts/C-1'], ['position', '#/positions/P-1'], ['argument', '#/arguments/A-1']].forEach(function (row) {
             location.hash = row[1];

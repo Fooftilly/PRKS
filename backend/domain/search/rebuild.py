@@ -149,7 +149,7 @@ LIMIT %(batch)s
 """
 _REFOLD: LiteralString = """
 UPDATE derived.asset_text
-SET doc = strip(to_tsvector('prks.prks_search'::regconfig, prks.search_fold(text))), updated_at = now()
+SET doc = strip(to_tsvector('prks.prks_search'::regconfig, prks.search_words(text))), updated_at = now()
 WHERE library_id = %(library_id)s AND asset_id = ANY(%(asset_ids)s::text[])
 """
 _TEXT_ORPHANS: LiteralString = """
@@ -168,7 +168,7 @@ DELETE FROM derived.{table} d
 WHERE d.library_id = %(library_id)s
   AND NOT EXISTS (SELECT 1 FROM prks.works w WHERE w.library_id = d.library_id AND w.id = d.work_id)
 """
-    for table in ("concept_mentions", "argument_mentions", "work_note_state"))
+    for table in ("concept_mentions", "argument_mentions", "note_links", "work_note_state"))
 
 
 @dataclass

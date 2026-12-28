@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import { joinFacts } from '../../i18n/bidi'
 import { computed, onMounted, ref, useId, watch } from 'vue'
 import { useEventListener } from '@vueuse/core'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
 import { t } from '../../i18n'
-import { nameFilterKey } from '../name-filter'
+import { nameFilterKey, nameMatches } from '../name-filter'
 import type { ProcessingQueue } from './queue'
 
 const props = defineProps<{
@@ -26,14 +27,12 @@ const files = computed(() => state.items.map((item, index) => {
   const draft = props.drafts.get(item.id)
   const filename = item.original_filename
   const title = draft?.title || filename
-  const detail = [title !== filename ? filename : '', draft?.author, draft?.year].filter(Boolean).join(' · ')
+  const detail = joinFacts([title !== filename ? filename : '', draft?.author, draft?.year])
   return { id: item.id, position: index + 1, title, detail, key: nameFilterKey([title, detail].join(' ')) }
 }))
 const results = computed(() => {
-  // Every word must match somewhere, like the other file filters.
-  const terms = nameFilterKey(query.value).split(' ')
   return files.value.filter(row => (!selected.value || state.selected.has(row.id))
-    && (!unsaved.value || state.dirty.has(row.id)) && terms.every(term => row.key.includes(term)))
+    && (!unsaved.value || state.dirty.has(row.id)) && nameMatches(row.key, query.value))
 })
 watch([query, selected, unsaved], () => {
   if (list.value) list.value.scrollTop = 0

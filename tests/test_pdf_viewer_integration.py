@@ -162,8 +162,8 @@ class PdfViewerIntegrationTests(unittest.TestCase):
         # parity: pdf-outline-model
         # parity: pdf-page-label-rules
         for name in (
-            "annotation_model", "viewer_annotation_load", "search_reveal", "outline", "page_labels", "passage_selection",
-            "reading_keys", "reading_aids",
+            "annotation_model", "markup_join", "viewer_annotation_load", "search_reveal", "outline", "page_labels", "passage_selection",
+            "reading_keys", "reading_aids", "reading_text",
         ):
             with self.subTest(name):
                 result = subprocess.run(

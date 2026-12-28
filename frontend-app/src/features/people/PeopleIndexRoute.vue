@@ -3,16 +3,19 @@ import { t } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
 import { roleLabel } from '../../domain/labels'
 import { computed, inject, ref, watch } from 'vue'
+import { newDomId } from '../../components/dom-id'
 import PrksPageState from '../../components/PrksPageState.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import { matchingExcerpt } from '../../research-index/matchingExcerpt'
-import { nameFilterKey } from '../name-filter'
+import { keyHas, keyIs, keyStarts, nameFilterKey, nameHasWords, nameMatches } from '../name-filter'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
+import PrksListHeader from '../../components/PrksListHeader.vue'
+import { PEOPLE_INDEX, peopleRoleLinks } from '../../app-shell/catalog'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import { peopleIntentsKey } from './intents'
-import { roleLabel as peopleRoleLabel, type PeopleIndexProjection } from './projection'
+import type { PeopleIndexProjection } from './projection'
 import type { PersonIndexItem } from './types'
 
 
@@ -21,6 +24,7 @@ const props = defineProps<{
 }>()
 
 const intents = inject(peopleIntentsKey)
+const listId = newDomId()
 const query = ref('')
 
 const unavailable = computed(() => props.projection.availability === 'unavailable')
@@ -28,10 +32,7 @@ const unknownRole = computed(() => props.projection.availability === 'unknown-ro
 const roleFilter = computed(() => props.projection.roleFilter)
 // Each role is a list of its own.
 watch(roleFilter, () => { query.value = '' })
-const title = computed(() => {
-  const role = peopleRoleLabel(props.projection.roleFilter)
-  return role ? t('people.index.titleRole', { role }) : t('people.index.title')
-})
+const link = computed(() => peopleRoleLinks().find((item) => item.role === roleFilter.value) ?? PEOPLE_INDEX)
 
 const rolePeople = computed(() => {
   const role = roleFilter.value
@@ -44,14 +45,15 @@ const shown = computed(() => {
   const rows = rolePeople.value.flatMap(person => {
     const name = nameFilterKey(`${person.firstName} ${person.lastName}`)
     const alias = matchingAlias(person, q)
-    const inBio = !!q && nameFilterKey(person.about).includes(q)
+    const inBio = !!q && keyHas(nameFilterKey(person.about), q)
     const roles = visibleRoles(person)
     // Match both stored roles and their translated labels, including the active role.
-    if (q && !name.includes(q) && !alias && !inBio &&
-        !person.roles.some(role => nameFilterKey(role).includes(q) || nameFilterKey(roleLabel(role)).includes(q)) &&
-        !person.groups.some(group => nameFilterKey(group.name).includes(q))) return []
+    const named = nameMatches(name, q)
+    if (q && !named && !alias && !inBio &&
+        !person.roles.some(role => keyHas(nameFilterKey(role), q) || keyHas(nameFilterKey(roleLabel(role)), q)) &&
+        !person.groups.some(group => keyHas(nameFilterKey(group.name), q))) return []
 
-    const rank = !q || name === q ? 0 : name.startsWith(q) ? 1 : name.includes(q) ? 2 : alias ? 3 : 4
+    const rank = !q || keyIs(name, q) ? 0 : keyStarts(name, q) ? 1 : named ? 2 : alias ? 3 : 4
     const excerpt = inBio && rank === 4 ? matchingExcerpt(person.about, query.value) : ''
     return [{ person, alias, roles, rank, about: excerpt || preview(person.about), excerpt }]
   })
@@ -89,8 +91,11 @@ function groupHref(id: string): string {
 }
 
 function matchingAlias(person: PersonIndexItem, q: string): string | undefined {
-  if (!q || nameFilterKey(`${person.firstName} ${person.lastName}`).includes(q)) return
-  return person.aliases.split(',').map(alias => alias.trim()).find(alias => nameFilterKey(alias).includes(q))
+  const name = `${person.firstName} ${person.lastName}`
+  if (!q || keyHas(nameFilterKey(name), q)) return
+  const aliases = person.aliases.split(',').map(alias => alias.trim())
+  return aliases.find(alias => keyHas(nameFilterKey(alias), q))
+    ?? (nameHasWords(name, query.value) ? undefined : aliases.find(alias => nameHasWords(alias, query.value)))
 }
 
 function openMatch(): void {
@@ -118,26 +123,15 @@ function openRow(event: MouseEvent, id: string): void {
   <div data-prks-people-index-view>
     <PrksPageState v-if="unavailable" kind="offline" :reason="t('people.index.unavailable')" :page="t('routes.people.title')" />
     <template v-else-if="unknownRole">
-      <div class="prks-page-header page-header">
-        <h1 class="prks-page-title">{{ t('people.index.title') }}</h1>
-      </div>
+      <PrksListHeader :link="PEOPLE_INDEX" />
       <PrksInlineMessage>{{ t('people.index.unknownRole') }}</PrksInlineMessage>
     </template>
     <div v-else class="prks-people-library">
-      <div class="prks-page-header page-header prks-directory-header prks-people-library__header">
-        <div class="page-header__title-row">
-          <h1 class="prks-page-title"><PrksIcon name="users" size="nav" />{{ title }}</h1>
-          <PrksScopeLine v-if="rolePeople.length" :shown="shown.length" :total="rolePeople.length" :filter="query.trim()" />
-        </div>
-        <PrksButton
-          icon="plus"
-          id="prks-people-header-new"
-          :compact-label="t('people.index.newPerson')"
-          :variant="collectionEmpty ? 'secondary' : 'primary'"
-          :data-prks-role="collectionEmpty ? undefined : 'person-create-control'"
-          @click="onCreate"
-        />
-        <div v-if="rolePeople.length" class="prks-directory-header__tools">
+      <PrksListHeader :link="link">
+        <template v-if="rolePeople.length" #count>
+          <PrksScopeLine :shown="shown.length" :total="rolePeople.length" :filter="query.trim()" />
+        </template>
+        <template v-if="rolePeople.length" #search>
           <PrksNameFilter
             v-model="query"
             input-id="prks-people-library-search"
@@ -146,8 +140,18 @@ function openRow(event: MouseEvent, id: string): void {
             :maxlength="300"
             @submit="openMatch"
           />
-        </div>
-      </div>
+        </template>
+        <template #actions>
+          <PrksButton
+            icon="plus"
+            id="prks-people-header-new"
+            :compact-label="t('people.index.newPerson')"
+            :variant="collectionEmpty ? 'secondary' : 'primary'"
+            :data-prks-role="collectionEmpty ? undefined : 'person-create-control'"
+            @click="onCreate"
+          />
+        </template>
+      </PrksListHeader>
       <div v-if="shown.length" class="prks-people-library__scroll" data-prks-people-list-host>
         <div class="prks-people-list" role="list">
           <div
@@ -165,6 +169,7 @@ function openRow(event: MouseEvent, id: string): void {
                 :href="rowHref(person.id)"
                 :data-prks-route="rowHref(person.id)"
                 data-prks-middleclick-nav="1"
+                :aria-describedby="alias || about || person.groups.length || roles.length ? `${listId}-${person.id}` : undefined"
                 @click="openRow($event, person.id)"
                 @keydown.enter.prevent="activateRouteLink"
               >
@@ -176,7 +181,7 @@ function openRow(event: MouseEvent, id: string): void {
                   <span v-if="person.lifespan" class="prks-people-list__lifespan">{{ person.lifespan }}</span>
                 </span>
               </a>
-              <div v-if="alias || about || person.groups.length || roles.length" class="prks-people-list__details">
+              <div v-if="alias || about || person.groups.length || roles.length" :id="`${listId}-${person.id}`" class="prks-people-list__details">
                 <p v-if="alias" class="meta-row">{{ t('aliases.matchedAlias', { alias }) }}</p>
                 <p v-if="about" class="meta-row" :class="{ 'person-card-about': !excerpt }">{{ about }}</p>
                 <p

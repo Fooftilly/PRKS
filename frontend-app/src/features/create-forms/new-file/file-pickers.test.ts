@@ -335,6 +335,28 @@ describe('New File playlist choices', () => {
     finish('c')
     expect(await waits[0]).toBe(true)
     expect(state.playlistId.value).toBe('c')
+    await input.setValue('Sur')
+    expect(state.playlistId.value).toBe('')
+    wrapper.vm.close()
+    expect([state.playlistId.value, input.element.value]).toEqual(['c', 'Coast'])
+    wrapper.unmount()
+  })
+
+  it('names a playlist search that was left without a pick', async () => {
+    vi.stubGlobal('fetchPlaylists', async () => [{ id: 's', title: 'Survey' }])
+    const { state, options } = setup()
+    state.kind.value = 'video'
+    const wrapper = mount(NewFilePlaylist, options)
+    const input = wrapper.get<HTMLInputElement>('#work-video-playlist-search')
+    input.element.focus()
+    await flushPromises()
+    await input.setValue('Sur')
+    input.element.blur()
+    await nextTick()
+    expect(wrapper.get('#work-video-playlist-error').text()).toContain('Pick a playlist')
+    expect(input.attributes('aria-invalid')).toBe('true')
+    await wrapper.get('.result-item:not(.result-item--create)').trigger('mousedown')
+    expect(wrapper.get('#work-video-playlist-error').text()).toBe('')
     wrapper.unmount()
   })
 
@@ -378,6 +400,29 @@ describe('New File playlist choices', () => {
     expect(wrapper.findAll('.result-item').map(row => row.text())).not.toContain('Alpha')
     input.element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
     expect(state.playlistId.value).not.toBe('a')
+    wrapper.unmount()
+  })
+
+  it('forgets the playlist when the source changes', async () => {
+    vi.stubGlobal('fetchPlaylists', async () => [{ id: 's', title: 'Survey' }])
+    const { state, options } = setup()
+    state.kind.value = 'video'
+    const wrapper = mount(NewFilePlaylist, options)
+    const input = wrapper.get<HTMLInputElement>('#work-video-playlist-search')
+    input.element.focus()
+    await flushPromises()
+    await input.setValue('Sur')
+    await wrapper.get('.result-item:not(.result-item--create)').trigger('mousedown')
+    state.kind.value = 'pdf'
+    state.playlistId.value = ''
+    input.element.value = ''
+    await nextTick()
+    state.kind.value = 'video'
+    await nextTick()
+    input.element.focus()
+    await input.setValue('x')
+    wrapper.vm.close()
+    expect([state.playlistId.value, input.element.value]).toEqual(['', 'x'])
     wrapper.unmount()
   })
 

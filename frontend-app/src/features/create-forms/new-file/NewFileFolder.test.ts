@@ -87,6 +87,14 @@ describe('New File destination', () => {
     expect(results().some(row => row.attributes('aria-current'))).toBe(false)
   })
 
+  it('offers no other folder in place of a chosen folder that the catalogue lacks', async () => {
+    const { search, id, results } = setup([{ id: 'coast', title: 'Coast' }])
+    id.element.value = 'gone'
+    search.element.value = 'Survey'
+    await search.trigger('focus')
+    expect(results().map(row => row.text()).join()).not.toMatch(/Coast|Uncategorized/)
+  })
+
   it('only offers creation for a typed, available root name and commits the returned ID', async () => {
     const create = vi.fn().mockResolvedValue('new')
     vi.stubGlobal('createFolder', create)
@@ -124,6 +132,20 @@ describe('New File destination', () => {
     expect(id.element.value).toBe('new')
     expect(wrapper.find('.prks-file-create-folder').exists()).toBe(false)
     expect(document.activeElement).toBe(search.element)
+  })
+
+  it('puts a quick-created folder back after an abandoned search', async () => {
+    vi.stubGlobal('createFolder', vi.fn().mockResolvedValue('new'))
+    vi.stubGlobal('fetchFolders', async () => [{ id: 'new', title: 'Shore' }])
+    const { wrapper, search, id } = setup([{ id: 'coast', title: 'Coast' }])
+    search.element.focus()
+    await search.setValue('Shore')
+    await wrapper.get('.prks-file-create-folder').trigger('click')
+    await flushPromises()
+    await search.setValue('Coa')
+    expect(id.element.value).toBe('')
+    wrapper.vm.close()
+    expect([id.element.value, search.element.value]).toEqual(['new', 'Shore'])
   })
 
   it('does not let a pending folder create replace a newer choice', async () => {

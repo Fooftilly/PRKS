@@ -238,6 +238,12 @@ class BrowseOfflineTests(unittest.TestCase):
         self.progress(page)
         page.locator(".prks-work-select-btn:visible").first.click()
         page.locator(".work-card__checkbox:visible").first.check()
+        selected = page.locator(".work-card__checkbox:checked").first
+        self.assertTrue(selected.get_attribute("aria-describedby"))
+        self.assertEqual(
+            selected.get_attribute("aria-describedby"),
+            selected.evaluate("el => el.closest('[data-work-id]').querySelector('.work-card__link').getAttribute('aria-describedby')"),
+        )
         page.locator('[data-bulk-open="tags"]').click()
         panel = page.locator(".prks-bulk-sheet__panel")
         panel.get_by_role("checkbox").first.check()
@@ -280,7 +286,7 @@ class BrowseOfflineTests(unittest.TestCase):
         collector = PageCollector(page, server.origin)
         self.addCleanup(collector.assert_clean)
         page.goto(server.origin + "/#/progress?status=In%20Progress", wait_until="domcontentloaded")
-        controls = page.locator(".prks-tile--main .prks-work-browse-header .page-header__actions")
+        controls = page.locator(".prks-tile--main .prks-list-header .page-header__actions")
         select = controls.locator(".prks-work-select-btn")
         select.wait_for()
         buttons = controls.locator("button:visible")
@@ -639,7 +645,7 @@ class BrowseOfflineTests(unittest.TestCase):
         self.offline(page, context)
         self.types(page)
         o._wait_offline_banner(page)
-        self.assertIn('File types', o._content_text(page))
+        self.assertIn('File Types', o._content_text(page))
         book = page.locator('.prks-tile--main a[href="#/types/book"]')
         book.focus()
         page.keyboard.press("Enter")
@@ -721,7 +727,10 @@ class BrowseOfflineTests(unittest.TestCase):
         self.assertTrue(value.strip())
         self.assertEqual(stamp.inner_text(), value)
         description = prefix + value
-        self.assertEqual(card.get_attribute('aria-description'), description)
+        from playwright.sync_api import expect
+        expect(card).to_have_accessible_name(card.locator('.card-title').inner_text())
+        facts = [card.locator(part).inner_text() for part in ('.work-card__meta', '.status-badge', '.prks-doc-type')]
+        expect(card).to_have_accessible_description(' '.join([*facts, description]))
         self.assertEqual(stamp.get_attribute('title'), description)
         self.assertTrue(stamp.evaluate("el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight"))
         icon.evaluate("svg => svg.remove()")

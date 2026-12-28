@@ -1164,20 +1164,20 @@ async function scenarioAddToProjectSavesThroughTheProjectChoice() {
         await window.prksMountPdfPreview(pane.node, 'blob:queued', 'Queued');
         assertEq('a preview names the toolbar', options.toolbarLabels.zoomIn, 'pdfViewer.zoomIn');
         options = readerOptions;
-        const linked = await options.onPassageProjectRequest()({ text: ['the text'], pages: [] });
+        const linked = await options.onPassageProjectRequest()({ text: 'the text', pages: [] });
         assertEq('a linked capture is saved', linked, true);
         assertEq('the capture goes through the Project choice', JSON.stringify(saved.added), JSON.stringify([['the text', '', 'Prisms']]));
         assertEq('no capture of its own', saved.created, 0);
         assertEq('Capture again still waits', runtime.passageCorrection && runtime.passageCorrection.passageId, 'PS-old');
         answer = 'none';
-        const none = await options.onPassageProjectRequest()({ text: ['the text'], pages: [] });
+        const none = await options.onPassageProjectRequest()({ text: 'the text', pages: [] });
         assertEq('without a Project the reader says so', saved.alerts.join(','), 'passages.capture.noProject');
         assertEq('without a Project the selection stays', none, false);
         answer = 'unavailable';
-        assertEq('an unread Project list keeps the selection', await options.onPassageProjectRequest()({ text: ['the text'], pages: [] }), false);
+        assertEq('an unread Project list keeps the selection', await options.onPassageProjectRequest()({ text: 'the text', pages: [] }), false);
         assertEq('an unread Project list is not called empty', saved.alerts[1], 'passages.capture.projectsUnavailable');
         answer = 'cancelled';
-        assertEq('a cancelled choice keeps the selection', await options.onPassageProjectRequest()({ text: ['the text'], pages: [] }), false);
+        assertEq('a cancelled choice keeps the selection', await options.onPassageProjectRequest()({ text: 'the text', pages: [] }), false);
         assertEq('the Project choice knows the reader is shown', typeof readerShown === 'function' && readerShown(), true);
         runtime._destroyed = true;
         assertEq('the Project choice knows the reader is gone', readerShown(), false);
@@ -1338,13 +1338,13 @@ async function scenarioARepeatedAnnotationQuoteSavesOnePassage() {
     const h = annotationQuoteHarness();
     const first = window.savePdfAnnotationAsPassage(h.owner, h.ticket);
     const second = window.savePdfAnnotationAsPassage(h.owner, h.ticket);
-    h.read(['words']);
+    h.read('words');
     assertEq('the first activation saves the Passage', await answered(first), true);
     assertEq('an activation while it runs is refused', await answered(second), false);
     assertEq('one Passage is queued', h.created.join(), 'PS-1');
     assertEq('the Passage names its annotation', h.named.join(), 'ann-q');
     const again = window.savePdfAnnotationAsPassage(h.owner, h.ticket);
-    h.read(['words']);
+    h.read('words');
     assertEq('a later activation saves again', await answered(again), true);
     h.restore();
 }
@@ -1361,7 +1361,7 @@ async function scenarioAHighlightThatFailedToSaveIsNotQuoted() {
     let failWrite = null;
     rolledBack.pdf._annotationDurableWriteChain = new Promise(function (resolve) { failWrite = resolve; });
     const answer = window.savePdfAnnotationAsPassage(rolledBack.owner, rolledBack.ticket);
-    rolledBack.read(['words']);
+    rolledBack.read('words');
     await settle();
     // The failed create rolls the highlight off the page, then the chain settles.
     rolledBack.removeAnnotation();
@@ -1373,7 +1373,7 @@ async function scenarioAHighlightThatFailedToSaveIsNotQuoted() {
 
     const unsaved = annotationQuoteHarness({ unsaved: true });
     const kept = window.savePdfAnnotationAsPassage(unsaved.owner, unsaved.ticket);
-    unsaved.read(['words']);
+    unsaved.read('words');
     assertEq('a highlight left unsaved on the page is not quoted', await answered(kept), false);
     assertEq('no Passage names the unsaved highlight', unsaved.created.length, 0);
     assertEq('the reader hears why it was not saved', unsaved.alerts.join(), 'passages.capture.annotationUnsaved');
@@ -1389,7 +1389,7 @@ async function scenarioACorrectionBelongsToTheCaptureThatStartedIt() {
     const ordinary = window.savePdfAnnotationAsPassage(late.owner, late.ticket);
     const chosen = { passageId: 'PS-old', assetId: 'AS-q' };
     late.pdf.passageCorrection = chosen;
-    late.read(['words']);
+    late.read('words');
     assertEq('the ordinary capture is saved', await answered(ordinary), true);
     assertEq('it corrects nothing', captures[0] && captures[0].corrects_passage_id, undefined);
     assertEq('the later correction stays', late.pdf.passageCorrection, chosen);
@@ -1403,7 +1403,7 @@ async function scenarioACorrectionBelongsToTheCaptureThatStartedIt() {
     const started = window.savePdfAnnotationAsPassage(moved.owner, moved.ticket);
     const other = { passageId: 'PS-b', assetId: 'AS-q' };
     moved.pdf.passageCorrection = other;
-    moved.read(['words']);
+    moved.read('words');
     await answered(started);
     assertEq('a capture whose correction changed corrects nothing', captures[1] && captures[1].corrects_passage_id, undefined);
     assertEq('the new correction stays', moved.pdf.passageCorrection, other);
@@ -1433,7 +1433,7 @@ async function scenarioAQuoteEndsWhenItsReaderChanges() {
         const h = annotationQuoteHarness();
         const answer = window.savePdfAnnotationAsPassage(h.owner, h.ticket);
         changes[name](h);
-        h.read(['words']);
+        h.read('words');
         assertEq(name + ' ends the quote', await answered(answer), false);
         assertEq(name + ' queues no Passage', h.created.length, 0);
         h.restore();
@@ -1617,7 +1617,7 @@ async function scenarioAnOlderRefusedCaptureDoesNotTakeBackALaterCorrection() {
     };
     assertEq('the reader takes the first correction', choose('PS-a'), true);
     const older = window.savePdfAnnotationAsPassage(h.owner, h.ticket);
-    h.read(['words']);
+    h.read('words');
     await settle();
     choose('PS-b');
     const newer = prksPdfPassageCaptureRequest(h.owner, { id: 'work-q' }, h.pdf, 1)()({ text: 'words' });
@@ -1631,7 +1631,7 @@ async function scenarioAnOlderRefusedCaptureDoesNotTakeBackALaterCorrection() {
 
     choose('PS-c');
     const cancelled = window.savePdfAnnotationAsPassage(h.owner, h.ticket);
-    h.read(['words']);
+    h.read('words');
     await settle();
     choose('');
     writes[2].reject({ prksLocalStoreCode: 'write_failed' });
@@ -1659,13 +1659,13 @@ async function scenarioALocallyRefusedCorrectionStaysForTheRetry() {
     const chosen = { passageId: 'PS-old', assetId: 'AS-q' };
     h.pdf.passageCorrection = chosen;
     const refused = window.savePdfAnnotationAsPassage(h.owner, h.ticket);
-    h.read(['words']);
+    h.read('words');
     assertEq('the refused capture answers false', await answered(refused), false);
     assertEq('the refused capture named the correction', captures[0].corrects_passage_id, 'PS-old');
     assertEq('the reader still holds the correction', h.pdf.passageCorrection, chosen);
     assertEq('the panel hears the correction state', published, 1);
     const retry = window.savePdfAnnotationAsPassage(h.owner, h.ticket);
-    h.read(['words']);
+    h.read('words');
     assertEq('the retry is saved', await answered(retry), true);
     assertEq('the retry corrects the chosen Passage', captures[1].corrects_passage_id, 'PS-old');
     assertEq('a saved correction is used up', h.pdf.passageCorrection, null);
@@ -1676,7 +1676,7 @@ async function scenarioALocallyRefusedCorrectionStaysForTheRetry() {
     });
     gone.pdf.passageCorrection = { passageId: 'PS-gone', assetId: 'AS-q' };
     const answer = window.savePdfAnnotationAsPassage(gone.owner, gone.ticket);
-    gone.read(['words']);
+    gone.read('words');
     await answered(answer);
     assertEq('a correction of a Passage being deleted is not kept', gone.pdf.passageCorrection, null);
     assertEq('the panel hears that too', published, 2);
@@ -1688,7 +1688,7 @@ async function scenarioAParkedPaneFinishesItsQuoteWithoutAlerts() {
     const h = annotationQuoteHarness();
     const answer = window.savePdfAnnotationAsPassage(h.owner, h.ticket);
     h.owner.suspended = true;
-    h.read(['words']);
+    h.read('words');
     assertEq('a valid quote of a parked pane is saved', await answered(answer), true);
     assertEq('its Passage is queued', h.created.join(), 'PS-1');
     const empty = window.savePdfAnnotationAsPassage(h.owner, h.ticket);
@@ -1702,7 +1702,7 @@ async function scenarioAParkedPaneFinishesItsQuoteWithoutAlerts() {
         create: function () { return new Promise(function (_, reject) { refuse = reject; }); },
     });
     const refused = window.savePdfAnnotationAsPassage(late.owner, late.ticket);
-    late.read(['words']);
+    late.read('words');
     await settle();
     late.owner.suspended = true;
     refuse(new Error('write_failed'));

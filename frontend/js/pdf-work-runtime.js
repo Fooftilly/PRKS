@@ -477,8 +477,7 @@
 
     function isPdfFindShortcut(event) {
         if (!event || event.repeat) return false;
-        const key = event.key;
-        if (key !== 'f' && key !== 'F') return false;
+        if (root.prksShortcutLetter(event) !== 'f') return false;
         if (!(event.ctrlKey || event.metaKey)) return false;
         if (event.altKey || event.shiftKey) return false;
         return true;
@@ -583,6 +582,7 @@
             if (typeof tile.contains !== 'function' || !tile.contains(surface)) return;
             onKey({
                 key: event.key,
+                code: event.code,
                 repeat: event.repeat,
                 ctrlKey: event.ctrlKey,
                 metaKey: event.metaKey,

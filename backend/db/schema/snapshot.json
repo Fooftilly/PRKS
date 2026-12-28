@@ -36,8 +36,14 @@
       "strict": true,
       "volatility": "i"
     },
+    "prks.search_dj(text)": {
+      "definition": "CREATE OR REPLACE FUNCTION prks.search_dj(s text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT replace(prks.search_fold(s), 'đ'::text, 'dj'::text) AS replace;\nEND\n",
+      "parallel": "s",
+      "strict": true,
+      "volatility": "i"
+    },
     "prks.search_fold(text)": {
-      "definition": "CREATE OR REPLACE FUNCTION prks.search_fold(s text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT casefold((NORMALIZE(s, NFC) COLLATE pg_unicode_fast)) AS casefold;\nEND\n",
+      "definition": "CREATE OR REPLACE FUNCTION prks.search_fold(s text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT replace(replace(replace(translate(casefold((NORMALIZE(s, NFC) COLLATE pg_unicode_fast)), 'абвгдђежзијклмнопрстћуфхцчшёѐѝ'::text, 'abvgdđezzijklmnoprstcufhccseei'::text), 'љ'::text, 'lj'::text), 'њ'::text, 'nj'::text), 'џ'::text, 'dz'::text) AS replace;\nEND\n",
       "parallel": "s",
       "strict": true,
       "volatility": "i"
@@ -49,7 +55,13 @@
       "volatility": "s"
     },
     "prks.search_norm(text)": {
-      "definition": "CREATE OR REPLACE FUNCTION prks.search_norm(s text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT ext.unaccent('prks.search_unaccent'::regdictionary, casefold((NORMALIZE(s, NFC) COLLATE pg_unicode_fast))) AS unaccent;\nEND\n",
+      "definition": "CREATE OR REPLACE FUNCTION prks.search_norm(s text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT ext.unaccent('prks.search_unaccent'::regdictionary, prks.search_fold(s)) AS unaccent;\nEND\n",
+      "parallel": "s",
+      "strict": true,
+      "volatility": "i"
+    },
+    "prks.search_spellings(text)": {
+      "definition": "CREATE OR REPLACE FUNCTION prks.search_spellings(s text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT (prks.search_norm(s) ||\n         CASE\n             WHEN (strpos(prks.search_fold(s), 'đ'::text) > 0) THEN ('\n'::text || prks.search_norm(prks.search_dj(s)))\n             ELSE ''::text\n         END);\nEND\n",
       "parallel": "s",
       "strict": true,
       "volatility": "i"
@@ -60,20 +72,32 @@
       "strict": true,
       "volatility": "i"
     },
+    "prks.search_words(text)": {
+      "definition": "CREATE OR REPLACE FUNCTION prks.search_words(s text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT (folded.f ||\n         CASE\n             WHEN (strpos(folded.f, 'đ'::text) > 0) THEN (' '::text || ( SELECT string_agg(replace(word.word, 'đ'::text, 'dj'::text), ' '::text) AS string_agg\n                FROM unnest(string_to_array(regexp_replace(folded.f, '[[:space:]]+'::text, ' '::text, 'g'::text), ' '::text)) word(word)\n               WHERE (strpos(word.word, 'đ'::text) > 0)))\n             ELSE ''::text\n         END)\n    FROM ( SELECT prks.search_fold(search_words.s) AS f) folded;\nEND\n",
+      "parallel": "s",
+      "strict": true,
+      "volatility": "i"
+    },
     "prks.tsquery_prefix(text)": {
       "definition": "CREATE OR REPLACE FUNCTION prks.tsquery_prefix(f text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT ((''''::text || replace(replace(f, '\\'::text, '\\\\'::text), ''''::text, ''''''::text)) || ''':*'::text);\nEND\n",
       "parallel": "s",
       "strict": true,
       "volatility": "i"
     },
+    "prks.tsquery_word(text)": {
+      "definition": "CREATE OR REPLACE FUNCTION prks.tsquery_word(t text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT\n         CASE\n             WHEN (strpos(prks.search_fold(t), 'đ'::text) > 0) THEN (((('('::text || prks.tsquery_prefix(prks.search_fold(t))) || ' | '::text) || prks.tsquery_prefix(prks.search_dj(t))) || ')'::text)\n             ELSE prks.tsquery_prefix(prks.search_fold(t))\n         END AS tsquery_prefix;\nEND\n",
+      "parallel": "s",
+      "strict": true,
+      "volatility": "i"
+    },
     "prks.work_search_doc(text,text,text,text,text)": {
-      "definition": "CREATE OR REPLACE FUNCTION prks.work_search_doc(title text, people text, author_text text, abstract text, notes text)\n RETURNS tsvector\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT (((setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_fold(\"left\"(title, 50000))), 'A'::\"char\") || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_fold(\"left\"(((people || ' '::text) || author_text), 50000))), 'B'::\"char\")) || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_fold(\"left\"(abstract, 50000))), 'C'::\"char\")) || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_fold(\"left\"(notes, 50000))), 'D'::\"char\"));\nEND\n",
+      "definition": "CREATE OR REPLACE FUNCTION prks.work_search_doc(title text, people text, author_text text, abstract text, notes text)\n RETURNS tsvector\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT (((setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(\"left\"(title, 50000))), 'A'::\"char\") || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(\"left\"(((people || ' '::text) || author_text), 50000))), 'B'::\"char\")) || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(\"left\"(abstract, 50000))), 'C'::\"char\")) || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(\"left\"(notes, 50000))), 'D'::\"char\"));\nEND\n",
       "parallel": "s",
       "strict": true,
       "volatility": "i"
     },
     "prks.work_search_text(text,text,text,text)": {
-      "definition": "CREATE OR REPLACE FUNCTION prks.work_search_text(title text, author_text text, abstract text, notes text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT prks.search_norm(concat_ws(' '::text, NULLIF(title, ''::text), NULLIF(author_text, ''::text), NULLIF(abstract, ''::text), NULLIF(notes, ''::text))) AS search_norm;\nEND\n",
+      "definition": "CREATE OR REPLACE FUNCTION prks.work_search_text(title text, author_text text, abstract text, notes text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT prks.search_norm(prks.search_words(concat_ws(' '::text, NULLIF(title, ''::text), NULLIF(author_text, ''::text), NULLIF(abstract, ''::text), NULLIF(notes, ''::text)))) AS search_norm;\nEND\n",
       "parallel": "s",
       "strict": true,
       "volatility": "i"
@@ -285,6 +309,67 @@
       "indexes": {
         "concept_mentions_concept": "CREATE INDEX concept_mentions_concept ON derived.concept_mentions USING btree (library_id, concept_id)",
         "concept_mentions_pkey": "CREATE UNIQUE INDEX concept_mentions_pkey ON derived.concept_mentions USING btree (work_id, start_offset)"
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
+    },
+    "derived.note_links": {
+      "columns": [
+        {
+          "name": "library_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "work_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "target_kind",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "target",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "start_offset",
+          "not_null": true,
+          "type": "integer"
+        },
+        {
+          "name": "end_offset",
+          "not_null": true,
+          "type": "integer"
+        }
+      ],
+      "constraints": {
+        "note_links_end_offset_not_null": "NOT NULL end_offset",
+        "note_links_library_id_not_null": "NOT NULL library_id",
+        "note_links_offsets_check": "CHECK (start_offset >= 0 AND end_offset > start_offset)",
+        "note_links_pkey": "PRIMARY KEY (work_id, start_offset)",
+        "note_links_start_offset_not_null": "NOT NULL start_offset",
+        "note_links_target_check": "CHECK (target <> ''::text)",
+        "note_links_target_kind_check": "CHECK (target_kind = ANY (ARRAY['work'::text, 'person'::text, 'name'::text]))",
+        "note_links_target_kind_not_null": "NOT NULL target_kind",
+        "note_links_target_not_null": "NOT NULL target",
+        "note_links_work_id_not_null": "NOT NULL work_id"
+      },
+      "force_row_security": true,
+      "indexes": {
+        "note_links_pkey": "CREATE UNIQUE INDEX note_links_pkey ON derived.note_links USING btree (work_id, start_offset)",
+        "note_links_target": "CREATE INDEX note_links_target ON derived.note_links USING btree (library_id, target_kind, md5(target))"
       },
       "policies": {
         "library_isolation": [
@@ -2494,11 +2579,17 @@
           "name": "last_used_at",
           "not_null": true,
           "type": "timestamp with time zone"
+        },
+        {
+          "name": "name",
+          "not_null": false,
+          "type": "text"
         }
       ],
       "constraints": {
         "login_device_tokens_created_at_not_null": "NOT NULL created_at",
         "login_device_tokens_last_used_at_not_null": "NOT NULL last_used_at",
+        "login_device_tokens_name_check": "CHECK (char_length(name) >= 1 AND char_length(name) <= 60)",
         "login_device_tokens_pkey": "PRIMARY KEY (token_sha256)",
         "login_device_tokens_token_sha256_check": "CHECK (octet_length(token_sha256) = 32)",
         "login_device_tokens_token_sha256_not_null": "NOT NULL token_sha256",
@@ -5390,16 +5481,45 @@
           "name": "stepped_up_at",
           "not_null": false,
           "type": "timestamp with time zone"
+        },
+        {
+          "name": "browser",
+          "not_null": false,
+          "type": "text"
+        },
+        {
+          "name": "system",
+          "not_null": false,
+          "type": "text"
+        },
+        {
+          "name": "trusted",
+          "not_null": false,
+          "type": "boolean"
+        },
+        {
+          "name": "device_name",
+          "not_null": false,
+          "type": "text"
+        },
+        {
+          "name": "device_sha256",
+          "not_null": false,
+          "type": "bytea"
         }
       ],
       "constraints": {
+        "sessions_browser_check": "CHECK (browser = ANY (ARRAY['Chrome'::text, 'Edge'::text, 'Firefox'::text, 'Opera'::text, 'Safari'::text, 'Samsung Internet'::text]))",
         "sessions_created_at_not_null": "NOT NULL created_at",
+        "sessions_device_name_check": "CHECK (char_length(device_name) >= 1 AND char_length(device_name) <= 60)",
+        "sessions_device_sha256_check": "CHECK (octet_length(device_sha256) = 32)",
         "sessions_expires_at_not_null": "NOT NULL expires_at",
         "sessions_id_not_null": "NOT NULL id",
         "sessions_last_used_at_not_null": "NOT NULL last_used_at",
         "sessions_library_id_not_null": "NOT NULL library_id",
         "sessions_library_id_user_id_fkey": "FOREIGN KEY (library_id, user_id) REFERENCES prks.library_memberships(library_id, user_id) ON DELETE CASCADE",
         "sessions_pkey": "PRIMARY KEY (id)",
+        "sessions_system_check": "CHECK (system = ANY (ARRAY['Android'::text, 'ChromeOS'::text, 'Linux'::text, 'Windows'::text, 'iPad'::text, 'iPhone'::text, 'macOS'::text]))",
         "sessions_token_sha256_check": "CHECK (octet_length(token_sha256) = 32)",
         "sessions_token_sha256_key": "UNIQUE (token_sha256)",
         "sessions_token_sha256_not_null": "NOT NULL token_sha256",

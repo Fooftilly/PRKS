@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
 import { t, type PlainMessageKey } from '../../i18n'
-import { animationChoice, chooseAnimations, type AnimationChoice } from '../../motion'
+import { animationChoice, chooseAnimations, chooseStopButton, stopButtonChosen, type AnimationChoice } from '../../motion'
+import SettingsSwitch from './SettingsSwitch.vue'
 
 const CHOICES = [
   { id: 'system', label: 'settings.animations.system' },
@@ -32,5 +33,20 @@ const CHOICES = [
       >{{ t(choice.label) }}</button>
     </div>
     <p id="prks-settings-animations-help" class="prks-settings-hint">{{ t('settings.animations.help') }}</p>
+    <SettingsSwitch
+      id="prks-setting-stop-animations"
+      class="stop-switch"
+      :on="stopButtonChosen"
+      :label="t('settings.animations.stopButton')"
+      labelled-by="prks-lbl-stop-animations"
+      described-by="prks-hint-stop-animations"
+      @click="chooseStopButton(!stopButtonChosen)"
+    >{{ t('settings.animations.stopButtonHint') }}</SettingsSwitch>
   </section>
 </template>
+
+<style scoped>
+.stop-switch {
+  margin-top: var(--space-md);
+}
+</style>

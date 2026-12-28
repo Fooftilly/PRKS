@@ -36,6 +36,10 @@ describe('Argument index match', () => {
     item({ id: 'A2', name: 'Unrelated Argument', main_text: 'Something else' }),
   ]
 
+  it('finds a source file with the words in another order', () => {
+    expect(filterArgumentIndexItems(rows, 'manuscripts, economic')).toEqual([rows[0]])
+  })
+
   it('matches the body with significant U+FEFF and shows the same phrase', () => {
     const argument = item({ id: 'A1', main_text: 'word '.repeat(70) + 'a\uFEFFb' })
     expect(filterArgumentIndexItems([argument], 'a\uFEFFb')).toEqual([argument])

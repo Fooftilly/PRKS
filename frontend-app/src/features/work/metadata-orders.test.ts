@@ -16,6 +16,7 @@ import ownerResourceSource from '../../../../frontend/js/owner-resource.js?raw'
 import tabContextSource from '../../../../frontend/js/tab-context.js?raw'
 import uiSource from '../../../../frontend/js/ui.js?raw'
 import noteSaveSource from '../../../../frontend/js/note-save.js?raw'
+import editorBaseSource from '../../../../frontend/js/editor-base.js?raw'
 import metadataEditorSource from '../../../../frontend/js/work-metadata-editor.js?raw'
 import sourceEditorSource from '../../../../frontend/js/work-source-editor.js?raw'
 import { registerWorkMetadataEditorBridge, resetWorkMetadataEditorForTests } from './metadata-session'
@@ -290,6 +291,7 @@ beforeAll(() => {
   win.eval(tabContextSource)
   win.eval(noteSaveSource)
   win.eval(uiSource)
+  win.eval(editorBaseSource)
   win.eval(metadataEditorSource)
   win.eval(sourceEditorSource)
   registerWorkMetadataEditorBridge(window)

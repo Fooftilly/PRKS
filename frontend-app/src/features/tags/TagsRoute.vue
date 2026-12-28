@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
+import PrksListHeader from '../../components/PrksListHeader.vue'
+import { TAGS_LINK } from '../../app-shell/catalog'
 import PrksIconButton from '../../components/PrksIconButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import I18nText from '../../i18n/I18nText'
@@ -360,9 +362,8 @@ onUnmounted(() => {
 
 <template>
   <div ref="rootEl" class="tags-page" data-prks-tags-page>
-    <div class="prks-page-header page-header tags-page__header">
-      <div class="page-header__title-row">
-        <h1 class="prks-page-title"><PrksIcon name="tags" size="nav" />{{ t('tags.title') }}</h1>
+    <PrksListHeader :link="TAGS_LINK">
+      <template #count>
         <DirectoryAliasScope
           v-model="aliasesOnly"
           :available="!!aliased.length"
@@ -370,14 +371,11 @@ onUnmounted(() => {
           :shown="results.matches.length"
           :filter="results.needle"
         />
-      </div>
-      <PrksNameFilter
-        v-if="rows.length || filter"
-        v-model="filter"
-        input-id="tags-page-filter"
-        @submit="openMatch"
-      />
-    </div>
+      </template>
+      <template v-if="rows.length || filter" #search>
+        <PrksNameFilter v-model="filter" input-id="tags-page-filter" @submit="openMatch" />
+      </template>
+    </PrksListHeader>
     <PrksInlineMessage v-if="refreshError" tone="error" status data-tags-refresh-error>
       {{ refreshError }}
     </PrksInlineMessage>
@@ -452,16 +450,37 @@ onUnmounted(() => {
       >
         <div class="modal-header">
           <h2 id="tags-page-alias-heading">{{ t('tags.editTitle') }}</h2>
-          <PrksIconButton
-            id="tags-page-alias-modal-close"
-            class="close-btn"
-            :label="t('common.action.close')"
-            @click="closeAlias"
-          >
-            <PrksIcon name="x" size="nav" />
-          </PrksIconButton>
+          <div class="tags-page-alias-modal__actions">
+            <PrksButton
+              id="tags-page-alias-delete-btn"
+              icon="trash"
+              variant="quiet-danger"
+              :compact-label="t('tags.deleteTag')"
+              :busy="actionBusy('alias-delete')"
+              :disabled="actionBlocked('alias-delete')"
+              :busy-label="t('common.status.deleting')"
+              @click="removeTag"
+            />
+            <PrksIconButton
+              id="tags-page-alias-modal-close"
+              class="close-btn"
+              :label="t('common.action.close')"
+              @click="closeAlias"
+            >
+              <PrksIcon name="x" size="nav" />
+            </PrksIconButton>
+          </div>
         </div>
         <div class="modal-body modal-body--scroll tags-page-alias-modal__body">
+          <PrksInlineMessage
+            v-if="aliasDeleteError()"
+            id="tags-page-alias-delete-error"
+            tone="error"
+            status
+            data-tags-alias-delete-error
+          >
+            {{ aliasDeleteError() }}
+          </PrksInlineMessage>
           <I18nText tag="p" class="tags-page-alias-panel__for" keypath="aliases.canonical">
             <template #name><strong id="tags-page-alias-canonical">{{ aliasTag.name }}</strong></template>
           </I18nText>
@@ -532,28 +551,6 @@ onUnmounted(() => {
             >
               {{ aliasRemoveError() }}
             </PrksInlineMessage>
-            <div class="tags-page-alias-delete">
-              <PrksButton
-                id="tags-page-alias-delete-btn"
-                icon="trash"
-                variant="quiet-danger"
-                :busy="actionBusy('alias-delete')"
-                :disabled="actionBlocked('alias-delete')"
-                :busy-label="t('common.status.deleting')"
-                @click="removeTag"
-              >
-                {{ t('tags.deleteTag') }}
-              </PrksButton>
-              <PrksInlineMessage
-                v-if="aliasDeleteError()"
-                id="tags-page-alias-delete-error"
-                tone="error"
-                status
-                data-tags-alias-delete-error
-              >
-                {{ aliasDeleteError() }}
-              </PrksInlineMessage>
-            </div>
           </div>
         </div>
       </div>

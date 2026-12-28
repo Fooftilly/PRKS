@@ -6,7 +6,8 @@ import PrksButton from '../../../components/PrksButton.vue'
 import PrksInlineMessage from '../../../components/PrksInlineMessage.vue'
 import PrksNameFilter from '../../../components/PrksNameFilter.vue'
 import { t, type LiveText } from '../../../i18n'
-import { nameFilterKey } from '../../name-filter'
+import { joinFacts } from '../../../i18n/bidi'
+import { nameFilterKey, nameMatches } from '../../name-filter'
 
 /** Choose one PDF that waits in Files for Processing. */
 defineProps<{ disabled: boolean }>()
@@ -23,13 +24,10 @@ const request = new AbortController()
 
 const named = computed(() => (items.value ?? []).map(({ id, revision, original_filename: file, draft }) => {
   const title = draft?.title?.trim() || file
-  const detail = [title === file ? '' : file, draft?.author_text, draft?.year].filter(Boolean).join(' · ')
+  const detail = joinFacts([title === file ? '' : file, draft?.author_text, draft?.year])
   return { id, revision, title, detail, key: nameFilterKey(`${title} ${detail}`) }
 }))
-const shown = computed(() => {
-  const words = nameFilterKey(term.value).split(' ')
-  return named.value.filter((item) => words.every((word) => item.key.includes(word)))
-})
+const shown = computed(() => named.value.filter((item) => nameMatches(item.key, term.value)))
 
 /** Reads the queue as it is now. */
 async function load(): Promise<void> {
