@@ -12,7 +12,8 @@ with the Library by id. Each selectable entry gets a state:
 
 An entry *needs* the entries it names: a file its people, tags, folder and
 playlist, and the concepts and arguments its Research Note links to; a note those its text
-links to; a folder its parent and tags; a concept its parents; an argument its
+links to (a link to a file, a person or a note is only text, and works again when that entry
+is back); a folder its parent and tags; a concept its parents; an argument its
 targets and sources; a project what it links to. :func:`plan` closes a choice
 over the needs that are missing. A need that is merged or whose name is taken
 is replaced by the entry that stands for it.
