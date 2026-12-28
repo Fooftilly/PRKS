@@ -131,7 +131,11 @@ export async function readUnsent(): Promise<UnsentHighlights> {
   return { changes, created }
 }
 
-/** Runs when a highlight or its page number changed on this device, with `true` once the server has the change. */
+/** Changes of the files that a folder or a project has. */
+const MOVES_FILES = /^(SET_WORK_FOLDER|(CREATE|MOVE|DELETE)_PROJECT_LINK|DELETE_PROJECT_QUESTION)$/
+
+/** Runs when a highlight, its page number or the files of a scope changed on this device, with `true` once the
+ * server has the change. */
 export function watchHighlights(listener: (sent: boolean) => void): () => void {
   interface Heard { acknowledged?: unknown; op?: { operation?: unknown } }
   const stop = window.prksSync?.subscribe?.((event) => {
@@ -140,6 +144,7 @@ export function watchHighlights(listener: (sent: boolean) => void): () => void {
     const operation = answer?.op?.operation
     if (operation === undefined) listener(false)
     else if (/_PDF_ANNOTATION$/.test(String(operation))) listener(!!answer?.acknowledged)
+    else if (answer?.acknowledged && MOVES_FILES.test(String(operation))) listener(true)
   })
   const stopSources = window.prksWatchPassageSources?.(() => listener(true))
   return () => {
