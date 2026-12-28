@@ -123,6 +123,13 @@ describe('the level of a list item or a quote', () => {
     expect(moved('- a\n  > b\ngoes on', 1, 1, 2)).toBe('- a\n  > > b\n  > goes on')
   })
 
+  it('takes a quote only from the lines that stand in it', () => {
+    expect(moved('> > quote\n> ~~~\n> > literal\n> ~~~', -1, 0, 3)).toBe('> quote\n> ~~~\n> > literal\n> ~~~')
+    expect(moved('> > quote\n>\n> > ~~~\n> > > literal\n> > ~~~\n> b', -1, 0, 5)).toBe('> quote\n>\n> ~~~\n> > literal\n> ~~~\n> b')
+    expect(moved('> quote\n\n~~~\n> literal\n~~~', -1, 0, 4)).toBe('quote\n\n~~~\n> literal\n~~~')
+    expect(moved('> quote\n\n~~~\n> literal\n~~~', 1, 0, 4)).toBe('> > quote\n> \n> ~~~\n> > literal\n> ~~~')
+  })
+
   it('finds a quote in items in items, also when they stand in a quote', () => {
     expect(moved('- a\n  - b\n    > c\n    > d', 1, 2, 3)).toBe('- a\n  - b\n    > > c\n    > > d')
     expect(moved('- a\n  - b\n    > c', -1, 2)).toBe('- a\n  - b\n    c')
