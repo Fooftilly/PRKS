@@ -1,6 +1,6 @@
 import { computed, onBeforeUnmount, ref, type Ref } from 'vue'
 import { pageLeaveGuard } from '../../lifecycle/page-leave-guard'
-import type { NoteRecord } from './records'
+import { onAcceptedTitle, type NoteRecord } from './records'
 
 const PAUSE_MS = 600
 const AGAIN_MS = 500
@@ -8,13 +8,24 @@ const AGAIN_MS = 500
 interface Typed {
   value: string
   /** The title that the typing started from. */
-  readonly base: { readonly value: string; readonly revision: number }
+  base: { readonly value: string; readonly revision: number }
   timer?: ReturnType<typeof setTimeout>
   saving: boolean
 }
 
 /** Titles that the queue of this device does not hold yet, by Note. They outlive the page that took them. */
 const typed = new Map<string, Typed>()
+/** The newest save of this page that the queue took, by Note. */
+const queued = new Map<string, string>()
+
+/** What was typed after a save of this page starts from that save, never from a change of another device. */
+onAcceptedTitle(({ opId, noteId, value, revision }) => {
+  if (queued.get(noteId) !== opId) return
+  queued.delete(noteId)
+  const entry = typed.get(noteId)
+  if (entry) entry.base = { value, revision }
+})
+
 const failed = ref<ReadonlyMap<string, string>>(new Map())
 
 const guardKey = (id: string) => `note-title:${id}`
@@ -34,7 +45,9 @@ async function save(id: string): Promise<void> {
   const { value } = entry
   try {
     if (!window.prksSaveNoteTitleDurably) throw new Error('Note editing is not available.')
-    await window.prksSaveNoteTitleDurably(id, value, entry.base)
+    const op = await window.prksSaveNoteTitleDurably(id, value, entry.base)
+    if (op) queued.set(id, op.op_id)
+    else queued.delete(id)
     setFailed(id, '')
     if (entry.value === value) {
       typed.delete(id)
