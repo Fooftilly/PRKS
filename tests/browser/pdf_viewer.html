@@ -469,6 +469,7 @@ const OTHER_LABELS = {
     undo: 'Take back',
     redo: 'Do again',
 };
+const SENTENCE_LABELS = { select: 'Take a sentence' };
 
 /** The buttons by which the host saves the selected text. */
 async function assertPassageControls(create, host) {
@@ -481,7 +482,7 @@ async function assertPassageControls(create, host) {
         src: LARGE,
         mode: 'work',
         assetBaseUrl: ASSET_BASE,
-        toolbarLabels: OTHER_LABELS,
+        toolbarLabels: { ...OTHER_LABELS, sentence: SENTENCE_LABELS },
         passageCaptureLabel: 'Keep these words',
         passageCaptureBusyLabel: 'Reading these words',
         onPassageCaptureRequest: () => (selection) => new Promise((saved) => { captures.push({ selection, saved }); }),
@@ -502,7 +503,8 @@ async function assertPassageControls(create, host) {
         named.push(...[...host.querySelectorAll('.prks-pdf-toolbar button')].flatMap((b) => [b.title, b.getAttribute('aria-label'), b.textContent.trim()]));
         host.querySelector(`.prks-pdf-toolbar button[title="${menu}"]`).click();
     }
-    const missing = Object.values(OTHER_LABELS).filter((name) => named.filter((n) => n === name).length < 3);
+    const missing = Object.values(OTHER_LABELS).filter((name) => named.filter((n) => n === name).length < 3)
+        .concat(named.includes(SENTENCE_LABELS.select) ? [] : SENTENCE_LABELS.select);
     const english = named.filter((n) => /^(Previous page|Next page|Zoom in|Zoom out|Highlight|Underline|Undo|Redo)$/.test(n));
     assert('the toolbar shows the names of the host', !missing.length && !english.length, JSON.stringify({ missing, english }));
     await waitFor(() => painted(host), 20000, 'passage paint');

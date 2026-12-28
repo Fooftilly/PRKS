@@ -888,6 +888,23 @@ div.prks-pdf-search-mark[data-prks-current] {
     background: #1f2937;
 }
 
+.prks-pdf-sentence {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+}
+
+.prks-pdf-sentence path {
+    fill: none;
+    stroke: var(--focus-ring, #6d6cf7);
+    stroke-width: 2;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+}
+
 .prks-pdf-passage-marker {
     position: absolute;
     pointer-events: none;
@@ -980,7 +997,8 @@ div.prks-pdf-search-mark[data-prks-current] {
     margin-inline-end: auto;
 }
 
-.prks-pdf-scan {
+.prks-pdf-scan,
+.prks-pdf-keys {
     position: absolute;
     z-index: 3;
     bottom: 12px;
@@ -1003,8 +1021,30 @@ div.prks-pdf-search-mark[data-prks-current] {
     box-shadow: 0 4px 16px rgba(15, 23, 42, 0.18);
 }
 
-.prks-pdf-scan:empty {
+.prks-pdf-scan:empty,
+.prks-pdf-keys:empty {
     visibility: hidden;
+}
+
+.prks-pdf-keys {
+    gap: 4px 14px;
+    color: var(--text-secondary, #475569);
+    pointer-events: none;
+}
+
+.prks-pdf-keys kbd {
+    font: inherit;
+    font-weight: 600;
+    color: var(--text-primary, #1e293b);
+}
+
+.prks-pdf-said {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
 }
 
 /* The region can start under the notice. */
@@ -1013,7 +1053,8 @@ div.prks-pdf-search-mark[data-prks-current] {
     pointer-events: none;
 }
 
-.prks-pdf-scan p {
+.prks-pdf-scan p,
+.prks-pdf-keys p {
     margin: 0;
 }
 

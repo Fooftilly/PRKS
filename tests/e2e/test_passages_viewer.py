@@ -859,6 +859,137 @@ class PassageViewerTests(unittest.TestCase):
         self.settled(page)
         self.assertEqual(page.evaluate(_SERVER_ROWS, server.ids["work_b"])[0]["quote"], words)
 
+    def said(self, page, text):
+        page.locator("[data-prks-role='pdf-sentence-said']", has_text=text).wait_for(state="attached")
+
+    def focus_is(self, page, selector):
+        page.wait_for_function("(selector) => document.activeElement?.matches(selector)", arg=selector)
+
+    def test_the_keyboard_selects_sentences_and_highlights_copies_and_saves_them(self):
+        server, page, context = self.start(seed_fn=seed_reading_text_library, title=WORK_B_TITLE)
+        context.grant_permissions(["clipboard-read", "clipboard-write"], origin=server.origin)
+        first, second = (READING_SECOND[:97], READING_SECOND[98:])
+        pages, press = page.locator(".prks-pdf-viewport"), page.keyboard.press
+        frames, menu = page.locator(".prks-pdf-sentence path"), page.locator(".prks-pdf-selection-popup")
+        pages.focus()
+        press("s")
+        self.said(page, READING_FIRST)
+        press("ArrowDown")
+        self.said(page, first)
+        self.assertEqual(frames.count(), 1)
+        press("Shift+ArrowDown")
+        self.said(page, second[:60])
+        self.assertEqual(frames.count(), 2, "each column has its own frame")
+        self.assertEqual(menu.count(), 0)
+        press("ArrowRight")
+        self.said(page, "year,")
+        press("ArrowRight")
+        self.said(page, "until")
+        self.assertEqual(frames.count(), 3, "the selection goes on over the end of the page")
+        press("Control+c")
+        wait_for_async(page, "([text]) => navigator.clipboard.readText().then(now => now === text)",
+                       arg=[READING_SECOND[:READING_SECOND.index("until") + 5]], message="the words were not copied")
+        press("Shift+ArrowUp")
+        self.said(page, second[:60])
+        press("Shift+ArrowUp")
+        self.said(page, first)
+
+        press("Enter")
+        self.focus_is(page, ".prks-pdf-meanings button")
+        press("Escape")
+        self.focus_is(page, ".prks-pdf-viewport")
+        self.said(page, first)
+        press("Enter")
+        self.focus_is(page, ".prks-pdf-meanings button")
+        press("Enter")
+        page.wait_for_function("() => prksGetFocusedTabContext().getResource('pdf').getAnnotationHints().length === 1")
+        self.focus_is(page, ".prks-pdf-viewport")
+        self.said(page, first)
+        press("ArrowDown")
+        self.said(page, second[:60])
+        press("2")
+        page.wait_for_function("() => prksGetFocusedTabContext().getResource('pdf').getAnnotationHints().length === 2")
+        _wait_pdf_materialized(page, server.ids["work_b"])
+        self.focus_is(page, ".prks-pdf-viewport")
+        self.assertEqual(page.locator("[data-prks-role='pdf-annotation-popup']").count(), 0)
+
+        press("ArrowDown")
+        self.said(page, "until the list was longer")
+        press("ArrowDown")
+        self.said(page, READING_VERSE[0])
+        press("Enter")
+        self.focus_is(page, ".prks-pdf-meanings button")
+        menu.get_by_role("button", name="Save as Passage", exact=True).focus()
+        press("Enter")
+        menu.get_by_text("Passage saved").wait_for()
+        self.settled(page)
+        self.assertEqual(page.evaluate(_SERVER_ROWS, server.ids["work_b"])[0]["quote"], READING_VERSE[0])
+        press("Escape")
+        self.focus_is(page, ".prks-pdf-viewport")
+        self.said(page, READING_VERSE[0])
+        press("Escape")
+        page.locator("[data-prks-role='pdf-sentence-keys']:empty").wait_for(state="attached")
+        self.assertFalse(page.evaluate("() => !!document.querySelector('.prks-pdf-sentence')"))
+        before = page.evaluate("() => document.querySelector('.prks-pdf-page').getBoundingClientRect().top")
+        press("Home")
+        press("ArrowDown")
+        page.wait_for_function(
+            "(top) => document.querySelector('.prks-pdf-page').getBoundingClientRect().top !== top", arg=before)
+
+    def test_the_menu_starts_the_selection_by_sentence_without_the_single_key(self):
+        _server, page, _context = self.start(seed_fn=seed_reading_text_library, title=WORK_B_TITLE)
+        page.evaluate("() => openModal('shortcuts-modal')")
+        page.locator("#prks-setting-single-key-shortcuts").click()
+        page.keyboard.press("Escape")
+        keys = page.locator("[data-prks-role='pdf-sentence-keys']")
+        page.locator(".prks-pdf-viewport").focus()
+        page.keyboard.press("s")
+        page.locator(".prks-pdf-toolbar").get_by_role("button", name="More tools").click()
+        self.assertEqual(keys.inner_text(), "")
+        page.locator("[data-prks-role='pdf-select-sentences']").click()
+        self.said(page, READING_FIRST)
+        self.focus_is(page, ".prks-pdf-viewport")
+        self.assertIn("Esc End", keys.inner_text().replace("\n", " "))
+        self.show_point(page, 0, 0.8, 0.8)
+        at = page.evaluate(_POINT, [0, 0.8, 0.8])
+        page.mouse.click(at["x"], at["y"])
+        page.locator("[data-prks-role='pdf-sentence-keys']:empty").wait_for(state="attached")
+
+        page.set_viewport_size({"width": 820, "height": 900})
+        page.locator(".work-workspace--notes-drawer").wait_for()
+        page.locator(".prks-pdf-viewport").focus()
+        page.locator(".prks-pdf-toolbar").get_by_role("button", name="More tools").click()
+        page.locator("[data-prks-role='pdf-select-sentences']").click()
+        self.said(page, READING_FIRST)
+        for _ in range(6):
+            page.keyboard.press("ArrowDown")
+        self.said(page, READING_VERSE[2])
+        # Twice at the same place: the pages have stopped.
+        page.wait_for_function(
+            """() => {
+                const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+                const still = window.lastFrameTop === box('.prks-pdf-sentence path').top;
+                window.lastFrameTop = box('.prks-pdf-sentence path').top;
+                if (!still) return false;
+                const [frame, keys, notes] = ['.prks-pdf-sentence path', '.prks-pdf-keys', '.work-notes-pane'].map(box);
+                return frame.top > box('.prks-pdf-viewport').top && frame.bottom <= keys.top && keys.bottom <= notes.top;
+            }""", polling=250)
+
+    def test_a_page_without_text_says_so_instead_of_a_selection(self):
+        def blank(path):
+            import pymupdf
+
+            with pymupdf.open() as doc:
+                doc.new_page()
+                doc.save(path)
+
+        _server, page, _context = self.start(
+            seed_fn=lambda root: seed_library(root, prepare_related_pdf=blank), title=WORK_B_TITLE)
+        page.locator(".prks-pdf-viewport").focus()
+        page.keyboard.press("s")
+        page.locator("[data-prks-role='pdf-sentence-keys']", has_text="no text to select").wait_for()
+        self.assertEqual(page.locator(".prks-pdf-viewport").get_attribute("role"), "region")
+
     def test_a_highlight_on_a_turned_page_marks_its_words_in_page_space(self):
         import pymupdf
 

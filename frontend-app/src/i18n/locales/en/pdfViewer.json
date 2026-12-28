@@ -24,6 +24,14 @@
   "pageColorDark": "Dark",
   "scan": "This PDF is a scan without text.",
   "blankPage": "This page has no text to select.",
+  "sentence": {
+    "select": "Select by sentence",
+    "next": "Sentence",
+    "more": "Longer or shorter",
+    "word": "Word",
+    "actions": "Actions",
+    "end": "End"
+  },
   "pagesWithoutText_one": "{{without}} of {{count}} page has no text",
   "pagesWithoutText_other": "{{without}} of {{count}} pages have no text",
   "drawRegion": "Drag a rectangle on the page. Esc cancels."

@@ -70,6 +70,10 @@ export interface PrksPdfViewerOptions {
     toolbarLabels?: ToolbarLabels;
     /** The Latin letter of a shortcut on any keyboard layout. Without it the viewer has no shortcut for Find. */
     shortcutLetter?: (event: KeyboardEvent) => string;
+    /** The same for a letter pressed alone, or '' while the user turned such shortcuts off. Without it the viewer has none. */
+    singleKeyLetter?: (event: KeyboardEvent) => string;
+    /** How many pixels at the lower edge of the viewer another surface covers. */
+    coveredBelow?: () => number;
     /** Without it the pages are white and the zoom menu offers no color. */
     pageColor?: PageColorChoice;
     /** The colors of the highlighter with their meanings. Without it there is one color, and it means nothing. */

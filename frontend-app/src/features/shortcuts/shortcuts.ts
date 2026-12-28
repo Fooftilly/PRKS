@@ -12,7 +12,7 @@ function stored(): boolean {
   }
 }
 
-/** Whether "/" and "?" act. A person who dictates or uses switches can turn them off (WCAG 2.1.4). */
+/** Whether "/", "?" and the "S" of the PDF reader act. A person who dictates or uses switches can turn them off (WCAG 2.1.4). */
 export const singleKeyShortcuts = ref(stored())
 
 export function setSingleKeyShortcuts(on: boolean): void {

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import { useContext, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode, RefObject } from 'react';
 import { useStage, useStageState } from '@embedpdf/react/stage';
 import { useInteraction, useInteractionState } from '@embedpdf/react/interaction';
@@ -14,6 +14,7 @@ import { usePageLabels } from './page-labels-context';
 import type { PageSpread } from './page-width';
 import { useReaderFit } from './reader-fit';
 import { useReadingPlaces } from './reading-places';
+import { SentenceModeContext } from './sentence-mode';
 
 const ZOOM_PRESETS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3] as const;
 
@@ -475,6 +476,7 @@ export function Toolbar({
 }) {
     const stage = useStage();
     const places = useReadingPlaces();
+    const sentences = useContext(SentenceModeContext);
     const fit = useReaderFit();
     const { zoomLevel, currentPageIndex, pageCount } = useStageState((state) => ({
         zoomLevel: state.zoomLevel,
@@ -866,6 +868,17 @@ export function Toolbar({
                                     onHighlight={markup.onHighlight}
                                     onUnderline={markup.onUnderline}
                                 />
+                                <button
+                                    type="button"
+                                    data-prks-role="pdf-select-sentences"
+                                    onClick={() => {
+                                        closeMenus();
+                                        sentences.start();
+                                    }}
+                                >
+                                    <Icon d={ICONS.sentence} />
+                                    {labels.sentence.select}
+                                </button>
                                 <HistoryTools named labels={labels} onUndo={markup.onUndo} onRedo={markup.onRedo} />
                             </div>
                         ) : null}

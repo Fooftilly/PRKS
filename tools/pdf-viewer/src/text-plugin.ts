@@ -1,7 +1,16 @@
 import { sliceText } from '@embedpdf/engine-core';
 import { createCapabilityToken, definePlugin } from '@embedpdf/react/runtime';
 import { charRangesUnder } from './passage-selection';
-import { readingText, type CharRange, type PageChars } from './reading-text';
+import { readingText, textBlocks, type CharRange, type PageChars } from './reading-text';
+import { sentencesOf, type Sentence } from './sentences';
+
+type Rect = { x: number; y: number; width: number; height: number };
+
+export interface PageSentences {
+    sentences: readonly Sentence[];
+    /** The box of the characters from `start` up to `end`, in page space. */
+    box(start: number, end: number): Rect | null;
+}
 
 export interface PrksTextCapability {
     /** The chosen characters of the pages as one text, without the line breaks inside a paragraph. */
@@ -9,10 +18,11 @@ export interface PrksTextCapability {
     /** The same for the characters under the rectangles of one page. */
     readTextUnder(pageIndex: number, rects: readonly unknown[]): Promise<string>;
     pageHasText(pageIndex: number): Promise<boolean>;
+    readSentences(pageIndex: number): Promise<PageSentences>;
 }
 
 export const PrksTextToken = createCapabilityToken<PrksTextCapability>('prks-text', {
-    promises: { readRanges: true, readTextUnder: true, pageHasText: true },
+    promises: { readRanges: true, readTextUnder: true, pageHasText: true, readSentences: true },
 });
 
 /**
@@ -48,6 +58,25 @@ export const prksTextPlugin = definePlugin({
                 const page = await charsOf(pageIndex);
                 if (!page) return '';
                 return readingText([{ page, ranges: charRangesUnder(page.charCount, page.charQuad, rects) }]);
+            },
+            async readSentences(pageIndex) {
+                const page = await charsOf(pageIndex);
+                if (!page) return { sentences: [], box: () => null };
+                return {
+                    sentences: sentencesOf(textBlocks(page)),
+                    box: (start, end) => {
+                        const corners = Array.from({ length: end - start }, (_, index) => page.charQuad(start + index))
+                            .flatMap((quad) => (quad ? [quad.upperLeft, quad.upperRight, quad.lowerLeft, quad.lowerRight] : []));
+                        if (!corners.length) return null;
+                        const x = Math.min(...corners.map((corner) => corner.x));
+                        const y = Math.min(...corners.map((corner) => corner.y));
+                        return {
+                            x, y,
+                            width: Math.max(...corners.map((corner) => corner.x)) - x,
+                            height: Math.max(...corners.map((corner) => corner.y)) - y,
+                        };
+                    },
+                };
             },
             async pageHasText(pageIndex) {
                 const info = ctx.getPage(pageIndex);

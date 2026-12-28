@@ -1037,6 +1037,8 @@ interface PrksClassicGlobals {
  * in another Vue file. A Vue write of an undeclared window name fails.
  */
 interface PrksVueGlobals {
+  /** Whether a key without Ctrl or Alt may be a shortcut (`features/shortcuts/shortcuts.ts`). */
+  prksSingleKeyShortcuts?: () => boolean
   prksSavedPassageNotice?: (
     pane: import('./src/features/passages/saved').Pane,
     passage: { id: string; work_id: string; quote: string; page_index_start: number; page_index_end: number; page_label_start?: string; page_label_end?: string },
