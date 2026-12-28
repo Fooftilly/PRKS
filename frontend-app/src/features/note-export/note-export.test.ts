@@ -221,6 +221,11 @@ describe('Markdown', () => {
     expect(text).toMatch(/# Bibliography\n\nČolić, A. \(1999\). \*Shores & Tides\*. Press.\n$/)
   })
 
+  it('leaves the emphasis around a link to the signs of the writer', async () => {
+    const text = await save('*[[concept:Care]]* and **[[work:W-1|x]]**', 'md', 'apa', false)
+    expect(text).toContain('\n*Care* and **(Čolić, 1999)**\n')
+  })
+
   it('writes a picture of PRKS into the text, only where the note shows it', async () => {
     const path = '/api/remote-images/a.png'
     const text = await save(`![A [b]](${path} "T") [x](${path}) \`![A](${path})\`\n\n    ![A](${path})\n\n![B](${path}-large.png)`, 'md')

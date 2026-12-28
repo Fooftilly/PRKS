@@ -44,7 +44,8 @@ export function buildDocument(
       if (inFootnote) made = [plain(name, inline.marks), { kind: 'footnote', blocks: [{ kind: 'paragraph', inlines: [citation] }] }]
       else made = link.text ? [plain(`${link.text} `, inline.marks), citation] : [citation]
     }
-    if (!written.has(inline.at)) written.set(inline.at, made)
+    // The signs of the writer around the link stay in the Markdown.
+    if (!written.has(inline.at)) written.set(inline.at, made.map((part) => ('marks' in part ? { ...part, marks: {} } : part)))
     return made
   })
 

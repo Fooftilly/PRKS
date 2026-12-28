@@ -126,7 +126,7 @@ describe('a [[name]] link in a document', () => {
   const ctx = { getEntity: () => ({ id: 'W-own', title: 'My file' }), getResource: (name: string) => held[name] }
 
   it.each([
-    ['a file by its id, without the old title in the note', 'work:W-1|Old', { text: '', work: 'W-1' }],
+    ['a file by its id, with the old title in the note only for a file that is gone', 'work:W-1|Old', { text: '', oldTitle: 'Old', work: 'W-1' }],
     ['a file by its title, with the words of the writer', 'What Mary|the paper', { text: 'the paper', work: 'W-1' }],
     ['a person by the present name', 'person:P-1|H. A.', { text: 'Hannah Arendt' }],
     ['a Concept', 'concept:Care', { text: 'Care' }],
