@@ -39,6 +39,7 @@ import { registerPagePrint } from './features/print/page-print'
 import { registerUndo } from './features/undo/undo'
 import { registerWorkStatus } from './features/work/work-status'
 import { registerWorkDetailBridge } from './features/work/session'
+import { registerHighlightMeanings } from './features/work/highlight-meanings'
 import { registerWorkPdfAnnotationPopupBridge } from './features/work/pdf-annotation-popup'
 import { registerPassageTitleLeave } from './features/passages/leave'
 import { registerWorkPdfAnnotationDrawerBridge } from './features/work/pdf-annotation-drawer'
@@ -97,6 +98,7 @@ registerWorkDetailBridge(window)
 registerPagePrint(window)
 registerUndo(window)
 registerWorkStatus(window)
+registerHighlightMeanings(window)
 registerWorkPdfAnnotationPopupBridge(window)
 registerPassageTitleLeave(window)
 registerWorkPdfAnnotationDrawerBridge(window)

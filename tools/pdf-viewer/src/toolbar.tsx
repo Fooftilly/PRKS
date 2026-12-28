@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode, RefObject } from 'react';
 import { useStage, useStageState } from '@embedpdf/react/stage';
 import { useInteraction, useInteractionState } from '@embedpdf/react/interaction';
@@ -7,6 +7,7 @@ import { TOOLBAR_LABELS } from './toolbar-labels';
 import type { PageColor, ToolbarLabels } from './toolbar-labels';
 import type { PageColorChoice, ViewerMode } from './types';
 import type { ViewerController } from './controller';
+import type { HighlightMeanings } from './markup';
 import { Icon, ICONS } from './icons';
 import { pageLabel, resolvePageQuery } from './page-labels';
 import { usePageLabels } from './page-labels-context';
@@ -54,28 +55,34 @@ function keepInReader(menu: HTMLDivElement | null) {
 
 function MarkupTools({
     labels,
+    meanings,
     toolId,
     named = false,
     onHighlight,
     onUnderline,
 }: {
     labels: ToolbarLabels;
+    meanings: HighlightMeanings;
     toolId: string | null;
     named?: boolean;
     onHighlight: () => void;
     onUnderline: () => void;
 }) {
+    const chosen = useSyncExternalStore(meanings.subscribe, meanings.chosen);
     return (
         <>
             <button
                 type="button"
                 className={toolId === 'highlight' ? 'is-active' : ''}
-                title={labels.highlight}
+                title={chosen ? labels.highlightAs(chosen.name) : labels.highlight}
                 aria-label={labels.highlight}
                 aria-pressed={toolId === 'highlight'}
                 onClick={onHighlight}
             >
-                <Icon d={ICONS.highlight} />
+                <span className="prks-pdf-toolbar__marker">
+                    <Icon d={ICONS.highlight} />
+                    {chosen ? <span className="prks-pdf-toolbar__ink" style={{ background: chosen.color }} /> : null}
+                </span>
                 {named ? labels.highlight : null}
             </button>
             <button
@@ -441,6 +448,7 @@ export function Toolbar({
     onPageLabelsRequest,
     onToolbarResize,
     pageColor,
+    meanings,
     shownColor,
     outlineOpen,
     outlinePanelId,
@@ -458,6 +466,7 @@ export function Toolbar({
     onPageLabelsRequest?: (info: { pageNumber: number; pageCount: number }) => void;
     onToolbarResize?: (toolbar: HTMLElement) => void;
     pageColor?: PageColorChoice;
+    meanings: HighlightMeanings;
     shownColor: PageColor;
     outlineOpen: boolean;
     outlinePanelId: string;
@@ -788,6 +797,7 @@ export function Toolbar({
                         <div className="prks-pdf-toolbar__group">
                             <MarkupTools
                                 labels={labels}
+                                meanings={meanings}
                                 toolId={markupId}
                                 onHighlight={markup.onHighlight}
                                 onUnderline={markup.onUnderline}
@@ -851,6 +861,7 @@ export function Toolbar({
                                 <MarkupTools
                                     named
                                     labels={labels}
+                                    meanings={meanings}
                                     toolId={markupId}
                                     onHighlight={markup.onHighlight}
                                     onUnderline={markup.onUnderline}

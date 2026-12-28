@@ -9,7 +9,9 @@ const rootDir = path.resolve(__dirname, '../..');
 const modelPath = path.join(rootDir, 'tools/pdf-viewer/src/annotation-model.ts');
 
 const runner = `
-import { annotationId, baseOf, holdsWritten, importRecord, toDraft, toPatch, toPrks } from ${JSON.stringify(pathToFileURL(modelPath).href)};
+import { annotationId, baseOf, holdsWritten, importRecord, meaningOf, rememberMeanings, toDraft, toPatch, toPrks, writtenNew } from ${JSON.stringify(pathToFileURL(modelPath).href)};
+import { HighlightMeanings, savedSubject } from ${JSON.stringify(pathToFileURL(path.join(path.dirname(modelPath), 'markup.ts')).href)};
+import { meaningKey } from ${JSON.stringify(pathToFileURL(path.join(path.dirname(modelPath), 'reading-keys.ts')).href)};
 const rows = [];
 const check = (name, got, want) => rows.push({ name, got, want });
 const box = (x, y, width, height) => ({ origin: { x, y }, size: { width, height } });
@@ -135,6 +137,34 @@ check('an import record without stored attribution names none',
     [bare.author === null, bare.createdAt === null, bare.modifiedAt === null], [true, true, true]);
 const boxed = { id: 's', type: 5, rect: box(72, 400, 80, 40), strokeWidth: 1 };
 check('an import record of a box keeps its rect', importRecord(boxed, toDraft(boxed), pageRef).rect, { x: 72, y: 400, width: 80, height: 40 });
+
+
+const quad = { upperLeft: { x: 1, y: 2 }, upperRight: { x: 4, y: 2 }, lowerLeft: { x: 1, y: 6 }, lowerRight: { x: 4, y: 6 } };
+const drawn = (color, contents = '') => ({ ref: { kind: 'objectNumber', objectNumber: 9 }, nm: 'h', subtype: 'highlight', rect: { x: 1, y: 2, width: 3, height: 4 },
+    quadPoints: [quad], color, opacity: 1, blendMode: 'multiply', contents, print: true });
+const claim = writtenNew(drawn('#ffcd45'), 0, 'claim');
+check('a new highlight holds the meaning of its color', [toPrks(drawn('#ffcd45'), 0, claim).custom, toPrks(drawn('#ffcd45'), 0, claim).color], [{ prksMeaning: 'claim' }, '#ffcd45']);
+const asked = { ...claim.stored, color: '#f9a8d4', strokeColor: '#f9a8d4', contents: 'Why', custom: { prksMeaning: 'question', prksComment: 'Why' } };
+const changed = rememberMeanings({ stored: asked, fields: { ...claim.fields, color: '#f9a8d4', contents: 'Why' }, meanings: claim.meanings }, claim.stored, asked);
+check('a changed highlight holds the new meaning', meaningOf(toPrks(drawn('#f9a8d4', 'Why'), 0, changed)), 'question');
+check('an undo of the color brings its meaning back and keeps the comment', toPrks(drawn('#ffcd45', 'Why'), 0, changed).custom, { prksComment: 'Why', prksMeaning: 'claim' });
+const old = { id: 'h', type: 9, color: '#ffcd45', custom: null };
+const named = rememberMeanings({ stored: { ...old, color: '#86efac', custom: { prksMeaning: 'evidence' } }, fields: { color: '#86efac' } }, old, { ...old, color: '#86efac', custom: { prksMeaning: 'evidence' } });
+check('an undo to a highlight without a meaning leaves none', toPrks(drawn('#ffcd45'), 0, named).custom, null);
+check('a highlight in a color PRKS never wrote keeps what is stored', toPrks(drawn('#123456'), 0, named).custom, { prksMeaning: 'evidence' });
+
+const listed = [{ id: 'claim', name: 'Claim', icon: 'flag', color: '#ffcd45' }, { id: 'evidence', name: 'Evidence', icon: 'check', color: '#86efac' }];
+const host = new HighlightMeanings({ read: () => listed, chosen: () => 'evidence', choose() {}, subscribe: () => () => {} });
+check('Highlight takes the chosen color, Underline its own', [host.look('highlight').color, host.look('underline').color], ['#86efac', '#2563eb']);
+check('a new highlight means what its color means', [host.ofNew('#FFCD45'), host.ofNew('#2563eb'), host.ofNew(null)], ['claim', null, null]);
+check('a meaning the library removed has no name', [host.nameOf('claim'), host.nameOf('gone'), host.nameOf(null)], ['Claim', null, null]);
+const alone = new HighlightMeanings(undefined);
+check('a reader without the colors highlights in yellow without a meaning', [alone.look('highlight').color, alone.ofNew('#ffcd45'), alone.chosen()], ['#ffcd45', null, null]);
+check('the saved file names the meaning of an own highlight', [savedSubject('Claim', null, true), savedSubject('Claim', 'Evidence', true), savedSubject(null, 'Claim', true)], ['Claim', 'Claim', null]);
+check('the saved file keeps the subject another program wrote', [savedSubject('Claim', 'Highlight', false), savedSubject('Claim', null, false), savedSubject(null, 'Highlight', false)], ['Highlight', 'Claim', 'Highlight']);
+const press = (key, more = {}) => meaningKey({ key, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, ...more });
+check('a digit names a color, also with Shift, never with Ctrl, Alt or Cmd', [press('1'), press('8'), press('0'), press('a'), press('2', { shiftKey: true }), press('2', { ctrlKey: true }), press('2', { altKey: true }), press('2', { metaKey: true })],
+    [0, 7, -1, -1, 1, -1, -1, -1]);
 
 console.log(JSON.stringify(rows));
 `;

@@ -283,7 +283,7 @@ onMounted(() => {
         <SettingsMembers />
       </SettingsPanel>
       <SettingsPanel category="reading" :active="settingsActiveCategory === 'reading'">
-        <SettingsReading />
+        <SettingsReading :owns="owns" />
       </SettingsPanel>
       <SettingsPanel category="export" :active="settingsActiveCategory === 'export'">
         <SettingsExport :owns="owns" />

@@ -1627,7 +1627,11 @@ async function testRemoval() {
         b.session.setItem('prks.routeStates.v1', '{}');
         const saved = { prksEditorRecovery: global.prksEditorRecovery, prksWorkspaceStoredNames: global.prksWorkspaceStoredNames,
             prksNavigationStoredNames: global.prksNavigationStoredNames,
-            prksResearchGraphStoredNames: global.prksResearchGraphStoredNames };
+            prksResearchGraphStoredNames: global.prksResearchGraphStoredNames,
+            prksHighlightMeaningStoredNames: global.prksHighlightMeaningStoredNames };
+        global.prksHighlightMeaningStoredNames = (key) => ({ keys: ['prks.highlights.v1:' + key] });
+        b.local.setItem('prks.highlights.v1:' + KEY_A, '{}');
+        b.local.setItem('prks.highlights.v1:' + KEY_B, '{}');
         global.prksEditorRecovery = { storedNames: recoveryNames };
         global.prksWorkspaceStoredNames = owners.workspaces.names;
         global.prksNavigationStoredNames = () => ({ keys: ['prks.routeStates.v1'] });
@@ -1640,6 +1644,8 @@ async function testRemoval() {
             JSON.stringify(result));
         record('the default owners include the account\'s graph layout, not another account\'s',
             b.local.getItem('prks.researchGraph.layout.v1:' + KEY_A) === null && b.local.getItem('prks.researchGraph.layout.v1:' + KEY_B) === '{}');
+        record('the default owners include the account\'s highlight colors, not another account\'s',
+            b.local.getItem('prks.highlights.v1:' + KEY_A) === null && b.local.getItem('prks.highlights.v1:' + KEY_B) === '{}');
         global.prksWorkspaceSavedNames = (key) => ({ databases: ['workspaces:' + key], prefixes: ['workspace.unsaved:' + key + ':'] });
         const ended = await browser();
         const kept = await scopeApi.prksRemoveScopeStores(KEY_A, env(ended, { owners: undefined, keepDurable: true }));

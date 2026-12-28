@@ -1161,6 +1161,50 @@ export interface MessageParams {
   'graph.verdict.opposes': never
   'graph.verdict.qualifies': never
   'graph.verdict.supports': never
+  'highlights.color.blue': never
+  'highlights.color.gray': never
+  'highlights.color.green': never
+  'highlights.color.lime': never
+  'highlights.color.orange': never
+  'highlights.color.pink': never
+  'highlights.color.purple': never
+  'highlights.color.red': never
+  'highlights.color.teal': never
+  'highlights.color.yellow': never
+  'highlights.filter': never
+  'highlights.filterOption': { count: string | number; name: string | number }
+  'highlights.icon.bookmark': never
+  'highlights.icon.check': never
+  'highlights.icon.comment': never
+  'highlights.icon.cross': never
+  'highlights.icon.flag': never
+  'highlights.icon.lightbulb': never
+  'highlights.icon.lines': never
+  'highlights.icon.link': never
+  'highlights.icon.question': never
+  'highlights.icon.quote': never
+  'highlights.icon.star': never
+  'highlights.icon.warning': never
+  'highlights.legend': never
+  'highlights.none': never
+  'highlights.settings.add': never
+  'highlights.settings.color': never
+  'highlights.settings.colorInUse': { color: string | number }
+  'highlights.settings.failed': never
+  'highlights.settings.heading': never
+  'highlights.settings.hint': never
+  'highlights.settings.icon': never
+  'highlights.settings.look': { name: string | number }
+  'highlights.settings.name': { color: string | number }
+  'highlights.settings.needsName': never
+  'highlights.settings.remove': { name: string | number }
+  'highlights.settings.removed': { name: string | number }
+  'highlights.settings.saved': never
+  'highlights.settings.unnamed': never
+  'highlights.standard.claim': never
+  'highlights.standard.definition': never
+  'highlights.standard.evidence': never
+  'highlights.standard.question': never
   'libraryRole.emptyGraph': never
   'libraryRole.emptyLibrary': never
   'libraryRole.held.askLede': never
@@ -1506,6 +1550,8 @@ export interface MessageParams {
   'pdfViewer.copyHint': never
   'pdfViewer.drawRegion': never
   'pdfViewer.highlight': never
+  'pdfViewer.highlightAs': { meaning: string | number }
+  'pdfViewer.meanings': never
   'pdfViewer.nextPage': never
   'pdfViewer.noRoomForTwo': never
   'pdfViewer.onePage': never
@@ -3092,6 +3138,7 @@ export interface MessageParams {
   'shortcuts.action.pdfBack': never
   'shortcuts.action.pdfFirst': never
   'shortcuts.action.pdfForward': never
+  'shortcuts.action.pdfHighlight': never
   'shortcuts.action.pdfLast': never
   'shortcuts.action.pdfPlaceBack': never
   'shortcuts.action.pdfPlaceForward': never

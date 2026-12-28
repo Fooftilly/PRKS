@@ -81,6 +81,8 @@ interface PrksClassicGlobals {
   prksCompareNames: (a: unknown, b: unknown) => number
   /** The page's sign-in scope (`frontend/js/browser-scope.js`): its sign-in mode and explicit sign-out. */
   prksBrowserScope?: import('./src/api/account').BrowserScopeSignOut
+  /** How many times this browser removed every store of the account `key`; null when it cannot tell. */
+  prksScopeRemovalGeneration?: (key: string) => number | null
   /** The page's one message runtime, installed by `frontend/js/i18n.js` (`src/i18n/runtime-entry.ts`). */
   prksI18n?: import('./src/i18n/runtime').PrksI18nRuntime
   /** Shared NFC, whitespace and case folding from research-links.js, loaded before Vue. */
@@ -178,6 +180,7 @@ interface PrksClassicGlobals {
     annotation_author?: string
     bibtex_export_fields?: Record<string, boolean>
     citation_style?: string
+    highlight_meanings?: import('./src/api/generated/openapi').HighlightMeaning[]
   }) => Promise<unknown>
   prksSetAnnotationAuthorCache?: (value: string) => void
   prksSetBibtexExportFieldsCache?: (value: Record<string, boolean>) => void
@@ -980,6 +983,11 @@ interface PrksClassicGlobals {
     text: string,
     captured: import('./src/features/work/pdf-adapter').WorkPdfAnnotationPopupCapture,
   ) => Promise<void> | void
+  savePdfAnnotationMeaning?: (
+    ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner,
+    meaning: import('./src/features/work/highlight-meanings').NamedMeaning | null,
+    captured: import('./src/features/work/pdf-adapter').WorkPdfAnnotationPopupCapture,
+  ) => Promise<void>
   setupWorkNotesCollapseToggle?: unknown
   setupWorkNotesSplitResize?: unknown
   syncPersonAliasesFromNames?: () => void
@@ -992,6 +1000,10 @@ interface PrksClassicGlobals {
  * in another Vue file. A Vue write of an undeclared window name fails.
  */
 interface PrksVueGlobals {
+  /** The highlight colors with their meanings, for the PDF reader (`features/work/highlight-meanings.ts`). */
+  prksHighlightMeanings?: import('./src/features/work/highlight-meanings').HighlightChoice
+  /** The browser storage names of the account's copy of them, for the sign-out. */
+  prksHighlightMeaningStoredNames?: (key: string) => { keys: string[] }
   /** Says what the user just changed and offers Undo. */
   /** Saves the status of a file at once, with Undo (`features/work/work-status.ts`). */
   prksSetWorkStatus?: (workId: string, status: string, place: import('./src/features/work/work-status').StatusPlace) => Promise<boolean>

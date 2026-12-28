@@ -20,6 +20,7 @@ export interface EngineRecord {
     subtype: string;
     rect: Rect;
     contents?: string | null;
+    subject?: string | null;
     author?: string | null;
     createdAt?: string | null;
     modifiedAt?: string | null;
@@ -212,6 +213,33 @@ function date(value: string | null | undefined): Date | null {
 export interface Written {
     stored: Record<string, unknown>;
     fields: Record<string, unknown>;
+    /**
+     * The meaning that a highlight had in each of its colors. The engine
+     * records only the color, so an undo or a redo names the meaning by it.
+     */
+    meanings?: Readonly<Record<string, string | null>>;
+}
+
+export function meaningOf(object: Record<string, unknown>): string | null {
+    const custom = object.custom as { prksMeaning?: unknown } | null | undefined;
+    return custom && typeof custom === 'object' && typeof custom.prksMeaning === 'string' ? custom.prksMeaning : null;
+}
+
+/** `written` with the meanings of the states before and after a change, the later state last. */
+export function rememberMeanings(written: Written, ...states: Record<string, unknown>[]): Written {
+    const meanings: Record<string, string | null> = { ...written.meanings };
+    for (const state of states) {
+        const color = hex(state.color) || hex(state.strokeColor);
+        if (color) meanings[color] = meaningOf(state);
+    }
+    return { ...written, meanings };
+}
+
+/** What PRKS holds for a highlight that the reader just made. */
+export function writtenNew(record: EngineRecord, pageIndex: number, meaning: string, idOf?: (ref: Ref) => string | null): Written {
+    const stored = { ...toPrks(record, pageIndex, null, idOf), custom: { prksMeaning: meaning } };
+    const { nm: _nm, ...fields } = toDraft(stored) ?? {};
+    return rememberMeanings({ stored, fields }, stored);
 }
 
 const NEAR = 0.01;
@@ -278,7 +306,8 @@ export function holdsWritten(record: EngineRecord, fields: Record<string, unknow
  * the engine holds what it wrote, the object is what PRKS wrote, so a value
  * the engine rounds or spells otherwise never shows as a change. `custom`
  * has no place in the engine record and comes from what PRKS wrote only; when
- * the engine moved on (an undo), its comment follows the engine contents.
+ * the engine moved on (an undo), its comment follows the engine contents and
+ * its meaning the engine color.
  */
 export function toPrks(
     record: EngineRecord,
@@ -326,6 +355,12 @@ export function toPrks(
     const custom = written && written.stored.custom;
     if (custom && typeof custom === 'object' && !Array.isArray(custom)) {
         out.custom = 'prksComment' in custom ? { ...custom, prksComment: out.contents } : { ...custom };
+    }
+    const meaning = color ? written?.meanings?.[color] : undefined;
+    if (meaning !== undefined) {
+        const { prksMeaning: _before, ...rest } = (out.custom ?? {}) as Record<string, unknown>;
+        const now = meaning ? { ...rest, prksMeaning: meaning } : rest;
+        out.custom = Object.keys(now).length ? now : null;
     }
     if (written && holdsWritten(record, written.fields)) {
         return { ...out, ...written.stored, id, pageIndex };

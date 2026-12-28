@@ -16,6 +16,8 @@ export function MenuButton({
     title,
     'aria-label': ariaLabel,
     busy = false,
+    pressed,
+    keyShortcut,
     children,
 }: {
     onActivate: (event: { shiftKey: boolean }) => void;
@@ -23,6 +25,8 @@ export function MenuButton({
     title: string;
     'aria-label': string;
     busy?: boolean;
+    pressed?: boolean;
+    keyShortcut?: string;
     children: ReactNode;
 }) {
     const skipClick = useRef(false);
@@ -37,6 +41,8 @@ export function MenuButton({
             aria-label={ariaLabel}
             disabled={busy}
             aria-busy={busy || undefined}
+            aria-pressed={pressed}
+            aria-keyshortcuts={keyShortcut}
             onPointerDownCapture={(event) => {
                 skipClick.current = false;
                 event.preventDefault();

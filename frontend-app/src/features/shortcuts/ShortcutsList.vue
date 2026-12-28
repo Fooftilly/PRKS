@@ -64,6 +64,7 @@ const groups: { name: PlainMessageKey; rows: Shortcut[] }[] = [
       { keys: [[t('shortcuts.key.pageUp')], [SHIFT, t('shortcuts.key.space')]], action: 'shortcuts.action.pdfBack' },
       { keys: [[t('shortcuts.key.home')]], action: 'shortcuts.action.pdfFirst' },
       { keys: [[t('shortcuts.key.end')]], action: 'shortcuts.action.pdfLast' },
+      { keys: [['1']], action: 'shortcuts.action.pdfHighlight' },
       { keys: [[ALT, '←']], action: 'shortcuts.action.pdfPlaceBack' },
       { keys: [[ALT, '→']], action: 'shortcuts.action.pdfPlaceForward' },
     ],

@@ -391,6 +391,8 @@
             // Record ids and coordinates, no text: a sign-out that keeps the account's work keeps them.
             researchGraph: typeof root.prksResearchGraphStoredNames === 'function'
                 ? { names: root.prksResearchGraphStoredNames, durable: true } : null,
+            highlightMeanings: typeof root.prksHighlightMeaningStoredNames === 'function'
+                ? { names: root.prksHighlightMeaningStoredNames } : null,
         };
     }
 

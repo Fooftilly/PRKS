@@ -1,0 +1,54 @@
+{
+  "legend": "Meaning",
+  "none": "No meaning",
+  "filter": "Show highlights by meaning",
+  "filterOption": "{{name}}, {{count}}",
+  "standard": {
+    "claim": "Claim",
+    "evidence": "Evidence",
+    "definition": "Definition",
+    "question": "Question"
+  },
+  "color": {
+    "yellow": "Yellow",
+    "green": "Green",
+    "blue": "Blue",
+    "pink": "Pink",
+    "orange": "Orange",
+    "purple": "Purple",
+    "teal": "Teal",
+    "red": "Red",
+    "lime": "Lime",
+    "gray": "Gray"
+  },
+  "icon": {
+    "flag": "Flag",
+    "check": "Check mark",
+    "lines": "Lines",
+    "question": "Question mark",
+    "lightbulb": "Light bulb",
+    "star": "Star",
+    "warning": "Warning sign",
+    "quote": "Quotation mark",
+    "bookmark": "Bookmark",
+    "comment": "Speech bubble",
+    "link": "Link",
+    "cross": "Cross"
+  },
+  "settings": {
+    "heading": "Highlight colors",
+    "hint": "The PDF reader offers these colors when you mark text. A highlight keeps its color and its meaning. A new color here applies to new highlights only.",
+    "name": "Name of the color {{color}}",
+    "look": "Color and icon of {{name}}",
+    "unnamed": "the new color",
+    "color": "Color",
+    "colorInUse": "{{color}} (in use)",
+    "icon": "Icon",
+    "add": "Add a color",
+    "remove": "Remove {{name}}",
+    "removed": "“{{name}}” is removed. Its highlights keep their color.",
+    "needsName": "Give this color a name.",
+    "saved": "Highlight colors saved",
+    "failed": "Not saved. Your changes are still here."
+  }
+}
