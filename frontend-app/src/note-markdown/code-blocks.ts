@@ -12,6 +12,12 @@ const UNDERLINE = /^(?:=+|-+)[ \t]*$/
 const HEADING = /^#{1,6}(?:\s|$)/
 /** HTML whose text is no Markdown until the end that belongs to it, also over empty lines. */
 const RAW = /^<(?:(pre|script|style|textarea)(?=[\s>]|$)|!--)/i
+/** Other HTML, whose text is no Markdown until an empty line. */
+const HTML = new RegExp('^</?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt'
+  + '|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav'
+  + '|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:[\\s>]|/>|$)', 'i')
+/** The same for any tag that has the line for itself and does not go on with a paragraph. */
+const ALONE = /^<(?:\/[a-z][a-z0-9-]*\s*|[a-z][a-z0-9-]*(?:\s+[a-z_:][\w.:-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*\s*\/?)>$/i
 /** A line of its own across the text, which looks like items in items. */
 const RULE = /^([-*_])(?:[ \t]*\1){2,}$/
 
@@ -73,6 +79,7 @@ export function noteLines(lineAt: (line: number) => string | undefined, last: nu
   const open: ('quote' | number)[] = []
   let fence = ''
   let raw = ''
+  let html = false
   let paragraph = false
   /** Whether the last line is an item without text, which an empty line ends. */
   let bare = false
@@ -128,6 +135,11 @@ export function noteLines(lineAt: (line: number) => string | undefined, last: nu
       continue
     }
     raw = ''
+    if (html && rest.text && depth === open.length) {
+      code[at] = true
+      continue
+    }
+    html = false
     if (!rest.text) {
       open.length = bare && depth === open.length ? depth - 1 : depth
       paragraph = false
@@ -156,12 +168,13 @@ export function noteLines(lineAt: (line: number) => string | undefined, last: nu
     }
     const opened = text ? FENCE.exec(rest.text) : null
     if (opened) fence = opened[1] ?? opened[2]!
-    const html = text ? RAW.exec(rest.text) : null
-    if (html) {
-      raw = html[1] ? `</${html[1].toLowerCase()}>` : '-->'
+    const kept = text ? RAW.exec(rest.text) : null
+    html = text && !kept && (HTML.test(rest.text) || (!(inParagraph && open.length === depth) && ALONE.test(rest.text.trimEnd())))
+    if (kept) {
+      raw = kept[1] ? `</${kept[1].toLowerCase()}>` : '-->'
       if (rest.text.toLowerCase().includes(raw)) raw = ''
     }
-    paragraph = text && !!rest.text && !opened && !HEADING.test(rest.text) && !isRule(rest.text) && !html
+    paragraph = text && !!rest.text && !opened && !HEADING.test(rest.text) && !isRule(rest.text) && !kept && !html
     continued[at] = inParagraph && paragraph && open.length === depth
   }
   return { code, continued }
