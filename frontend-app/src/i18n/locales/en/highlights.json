@@ -49,6 +49,7 @@
     "removed": "“{{name}}” is removed. Its highlights keep their color.",
     "needsName": "Give this color a name.",
     "saved": "Highlight colors saved",
-    "failed": "Not saved. Your changes are still here."
+    "failed": "Not saved. Your changes are still here.",
+    "unread": "The highlight colors of this Library could not be loaded, so they cannot be changed now."
   }
 }

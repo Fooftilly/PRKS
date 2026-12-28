@@ -427,10 +427,10 @@ onBeforeUnmount(() => {
         class="pdf-annotation-drawer__meaning"
         :aria-pressed="shownMeaning === choice.id"
         :aria-label="t('highlights.filterOption', { name: choice.name, count: choice.count })"
-        :title="choice.name"
         @click="meaning = shownMeaning === choice.id ? null : choice.id"
       >
         <HighlightChip :color="choice.color" :icon="choice.icon" />
+        <span class="pdf-annotation-drawer__meaning-name">{{ choice.name }}</span>
         <span>{{ choice.count }}</span>
       </button>
     </div>
@@ -507,6 +507,7 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  max-width: 100%;
   min-width: 44px;
   min-height: var(--control-height-md);
   padding: 2px 6px;
@@ -517,6 +518,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--border);
   cursor: pointer;
 }
+.pdf-annotation-drawer__meaning-name { min-width: 0; overflow-wrap: anywhere; }
 .pdf-annotation-drawer__meaning:hover { background: var(--hover-overlay); }
 .pdf-annotation-drawer__meaning[aria-pressed='true'] {
   background: var(--surface-selected);

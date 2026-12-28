@@ -6,13 +6,16 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
+import { settingsOpenCount } from './navigation'
 import HighlightChip from '../work/HighlightChip.vue'
 import {
   HIGHLIGHT_COLORS,
   HIGHLIGHT_ICONS,
   highlightMeanings,
+  highlightMeaningsRead,
   MAX_MEANINGS,
   MEANING_NAME_MAX,
+  readHighlightMeanings,
   saveHighlightMeanings,
   standardName,
   type HighlightColor,
@@ -20,7 +23,7 @@ import {
   type HighlightMeaning,
 } from '../work/highlight-meanings'
 
-defineProps<{ owns: boolean }>()
+const props = defineProps<{ owns: boolean }>()
 
 const SAVE_DELAY_MS = 450
 const colors = Object.keys(HIGHLIGHT_COLORS) as HighlightColor[]
@@ -29,6 +32,7 @@ const id = newDomId()
 
 const rows = ref<HighlightMeaning[]>([])
 const state = ref<'idle' | 'saving' | 'saved' | 'failed'>('idle')
+const unread = ref(false)
 const opened = ref('')
 const removed = ref<{ row: HighlightMeaning; at: number } | null>(null)
 const root = ref<HTMLElement | null>(null)
@@ -41,6 +45,27 @@ let timer = 0
 watch(highlightMeanings, (list) => {
   if (revision === written) rows.value = list.map((row) => ({ ...row }))
 }, { immediate: true })
+
+const editable = computed(() => props.owns && highlightMeaningsRead.value)
+
+async function read(): Promise<void> {
+  if (!props.owns || highlightMeaningsRead.value) return
+  unread.value = false
+  try {
+    unread.value = !await readHighlightMeanings()
+  } catch {
+    unread.value = true
+  }
+}
+
+// Retry leaves with the failure, so focus goes to the first color.
+async function retryRead(): Promise<void> {
+  await read()
+  await nextTick()
+  root.value?.querySelector<HTMLElement>('[data-highlights-retry], li button')?.focus()
+}
+
+watch([() => props.owns, settingsOpenCount], () => void read(), { immediate: true })
 
 const unnamed = computed(() => rows.value.some((row) => needsName(row)))
 const freeColor = computed(() => colors.find((color) => rows.value.every((row) => row.color !== color)))
@@ -137,7 +162,7 @@ onBeforeUnmount(() => {
     <p class="prks-settings-hint">{{ t('highlights.settings.hint') }}</p>
     <ul class="prks-highlight-list" role="list">
       <li v-for="row in rows" :key="row.id" class="prks-highlight-row">
-        <div v-if="!owns" class="prks-highlight-row__line">
+        <div v-if="!editable" class="prks-highlight-row__line">
           <HighlightChip :color="row.color" :icon="row.icon" /><span>{{ nameOf(row) }}</span>
         </div>
         <template v-else>
@@ -212,11 +237,18 @@ onBeforeUnmount(() => {
         </template>
       </li>
     </ul>
-    <PrksButton v-if="owns && rows.length < MAX_MEANINGS" data-highlights-focus icon="plus" @click="add">
+    <PrksButton v-if="editable && rows.length < MAX_MEANINGS" data-highlights-focus icon="plus" @click="add">
       {{ t('highlights.settings.add') }}
     </PrksButton>
     <div v-if="owns" :id="`${id}-status`" class="prks-preference-feedback" role="status">
-      <PrksInlineMessage v-if="unnamed" tone="error">{{ t('highlights.settings.needsName') }}</PrksInlineMessage>
+      <template v-if="!editable">
+        <template v-if="unread">
+          <PrksInlineMessage tone="error">{{ t('highlights.settings.unread') }}</PrksInlineMessage>
+          <PrksButton data-highlights-retry icon="rotate-ccw" @click="retryRead">{{ t('common.action.retry') }}</PrksButton>
+        </template>
+        <span v-else>{{ t('common.status.loading') }}</span>
+      </template>
+      <PrksInlineMessage v-else-if="unnamed" tone="error">{{ t('highlights.settings.needsName') }}</PrksInlineMessage>
       <template v-else-if="state === 'failed'">
         <PrksInlineMessage tone="error">{{ t('highlights.settings.failed') }}</PrksInlineMessage>
         <PrksButton icon="rotate-ccw" @click="save">{{ t('common.action.retry') }}</PrksButton>

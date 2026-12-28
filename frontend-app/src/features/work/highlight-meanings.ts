@@ -72,6 +72,8 @@ const STORE_PREFIX = 'prks.highlights.v1:'
 
 const list = shallowRef(STANDARD)
 const last = ref('')
+/** The account whose list the server gave to this page. A list from this browser's copy can be old. */
+const readFor = ref<string | null>(null)
 
 /** The name that PRKS gives in the reader's language; empty for a meaning that the Library added. */
 export function standardName(id: string): string {
@@ -103,6 +105,17 @@ function accountKey(): string | null {
   return typeof scope?.key === 'string' ? scope.key : null
 }
 
+const isRead = () => readFor.value !== null && readFor.value === accountKey()
+
+/** An edit of a list that the server did not give could remove colors of the Library. */
+export const highlightMeaningsRead = computed(isRead)
+
+/** Reads the list from the server unless this page has it. Says whether the page has it now. */
+export async function readHighlightMeanings(): Promise<boolean> {
+  if (!isRead()) take(await window.prksLoadAppSettings?.())
+  return isRead()
+}
+
 const started = new Map<string, number | null | undefined>()
 
 /** Another tab can remove the account's data before this page hears that the session ended. */
@@ -112,11 +125,16 @@ function removed(key: string): boolean {
   return started.get(key) !== now
 }
 
+function stored(key: string): Record<string, unknown> | null {
+  return JSON.parse(window.localStorage.getItem(STORE_PREFIX + key) ?? 'null') as Record<string, unknown> | null
+}
+
 function keep(): void {
   const key = accountKey()
   if (!key || removed(key)) return
   try {
-    window.localStorage.setItem(STORE_PREFIX + key, JSON.stringify({ list: list.value, last: last.value }))
+    const known = readFor.value === key ? list.value : stored(key)?.list
+    window.localStorage.setItem(STORE_PREFIX + key, JSON.stringify({ list: known, last: last.value }))
     if (removed(key)) window.localStorage.removeItem(STORE_PREFIX + key)
   } catch { /* Storage is full or denied: the choice lasts until the page closes. */ }
 }
@@ -125,7 +143,7 @@ function readKept(): void {
   const key = accountKey()
   if (!key || removed(key)) return
   try {
-    const kept = JSON.parse(window.localStorage.getItem(STORE_PREFIX + key) ?? 'null') as Record<string, unknown> | null
+    const kept = stored(key)
     list.value = listOf(kept?.list) ?? list.value
     if (typeof kept?.last === 'string') last.value = kept.last
   } catch { /* A copy that cannot be read is replaced by the next answer of the server. */ }
@@ -135,16 +153,18 @@ function take(settings: unknown): void {
   const read = listOf((settings as Partial<AppSettings> | null | undefined)?.highlight_meanings)
   if (!read) return
   list.value = read
+  readFor.value = accountKey()
   keep()
 }
 
 /** Saves the whole list. Rejects when the server did not take it. */
 export async function saveHighlightMeanings(next: HighlightMeaning[]): Promise<void> {
-  if (!window.prksPatchAppSettings) throw new Error('settings are not loaded')
+  if (!window.prksPatchAppSettings || !isRead()) throw new Error('settings are not loaded')
   take(await window.prksPatchAppSettings({ highlight_meanings: next }))
 }
 
 export function registerHighlightMeanings(target: Window): () => void {
+  readFor.value = null
   target.prksHighlightMeanings = {
     read: () => highlightMeanings.value,
     chosen: () => (meaningById(last.value) ?? highlightMeanings.value[0])?.id ?? '',

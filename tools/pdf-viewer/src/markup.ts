@@ -23,7 +23,7 @@ export type HighlightChoice = {
     subscribe: (listener: () => void) => () => void;
 };
 
-export type MarkupLook = { color: string; opacity: number; blendMode: string };
+export type MarkupLook = { color: string; opacity: number; blendMode: string; subject?: string };
 
 const NONE: readonly HighlightMeaning[] = [];
 
@@ -57,14 +57,6 @@ export class HighlightMeanings {
     look(tool: keyof typeof PRKS_TOOL_DEFAULTS): MarkupLook {
         const look = PRKS_TOOL_DEFAULTS[tool];
         const chosen = tool === 'highlight' ? this.chosen() : null;
-        return chosen ? { ...look, color: chosen.color } : look;
+        return chosen ? { ...look, color: chosen.color, subject: chosen.name } : look;
     }
-}
-
-/**
- * /Subj of an annotation in a saved file: the name of its meaning, so another
- * PDF program shows it. What another program or person wrote there stays.
- */
-export function savedSubject(name: string | null, held: string | null, own: boolean): string | null {
-    return own ? name : held || name;
 }

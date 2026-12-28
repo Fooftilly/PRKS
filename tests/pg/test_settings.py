@@ -214,6 +214,17 @@ class IsolationAndAccessTests(SettingsTestCase):
                                                "bibtex_export_fields": {**_ALL_ON, "doi": False}})
             self.assertEqual(set(library_query(self.db, self.ctx, app_settings.settings_map)), {"annotation_author", "bibtex_export_fields"})
 
+    def test_each_library_has_its_own_highlight_meanings(self) -> None:
+        other = self.other_actor()
+        mine = [{"id": "claim", "name": "Thesis", "icon": "star", "color": "#5eead4"}]
+        theirs = [{"id": "method", "name": "Method", "icon": "link", "color": "#fca5a5"}]
+        settings_commands.patch(self.db, self.ctx, {"highlight_meanings": mine})
+        with facade_context.acting_as(other.context):
+            self.assertEqual(self.response(), _DEFAULTS)
+            settings_commands.patch(self.db, self.ctx, {"highlight_meanings": theirs})
+            self.assertEqual(self.response()["highlight_meanings"], theirs)
+        self.assertEqual(self.response()["highlight_meanings"], mine)
+
     def test_readers_and_editors_read_but_only_an_owner_patches(self) -> None:
         settings_commands.patch(self.db, self.ctx, {"annotation_author": "Owner"})
         for role in ("reader", "editor"):

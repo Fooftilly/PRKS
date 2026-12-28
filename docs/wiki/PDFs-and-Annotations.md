@@ -42,7 +42,9 @@ The annotation list can show the highlights of one meaning. An owner changes the
 names, icons and colors in Settings, Reading & layout, Highlight colors. Older
 highlights, and highlights from other programs, keep their color and have no
 meaning. The saved PDF has the color and, as the subject of the annotation, the
-name of the meaning. Other programs can read both.
+name of the meaning. Other programs can read both. A subject that another program
+wrote stays. When an owner changes a name, the subject changes the next time that
+you choose a meaning for the highlight.
 
 Text that you highlight twice in one color stays one highlight. If the new selection is
 longer, the highlight gets longer and keeps its comment. Undo takes this back.

@@ -1195,6 +1195,7 @@ describe('highlight meanings in the annotation list', () => {
     const drawer = list(row('a', claim), row('b', evidence), row('c', { color: '#ffff00', meaning: '' }), row('d', null), row('e', evidence))
     const filter = drawer.get('[role=group][aria-label="Show highlights by meaning"]')
     expect(filter.findAll('button').map((found) => found.attributes('aria-label'))).toEqual(['Claim, 1', 'Evidence, 2', 'No meaning, 1'])
+    expect(filter.findAll('button').map((found) => found.text())).toEqual(['Claim1', 'Evidence2', 'No meaning1'])
     const [, second, none] = filter.findAll('button')
     await second!.trigger('click')
     expect(shown(drawer)).toHaveLength(2)

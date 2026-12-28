@@ -1201,6 +1201,7 @@ export interface MessageParams {
   'highlights.settings.removed': { name: string | number }
   'highlights.settings.saved': never
   'highlights.settings.unnamed': never
+  'highlights.settings.unread': never
   'highlights.standard.claim': never
   'highlights.standard.definition': never
   'highlights.standard.evidence': never

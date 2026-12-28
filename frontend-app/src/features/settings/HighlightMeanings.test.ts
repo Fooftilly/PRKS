@@ -116,6 +116,25 @@ describe('Highlight colors in Settings', () => {
     expect(page.get('[role=status]').text()).toContain('saved')
   })
 
+  it('lets an owner change nothing until the server gave the list', async () => {
+    stop()
+    let answer: () => Promise<unknown> = async () => ({})
+    vi.stubGlobal('prksBrowserScope', { current: () => ({ key: 'other' }), resolve: async () => null })
+    vi.stubGlobal('prksLoadAppSettings', () => answer())
+    stop = registerHighlightMeanings(window)
+    const page = open()
+    await flushPromises()
+    expect(page.findAll('li')).toHaveLength(2)
+    expect(page.find('input').exists()).toBe(false)
+    expect(page.get('[role=status]').text()).toContain('could not be loaded')
+    answer = async () => ({ highlight_meanings: [...LIST, { id: 'own', name: 'Method', icon: 'star', color: '#5eead4' }] })
+    await button(page, 'Retry').trigger('click')
+    await flushPromises()
+    expect(page.findAll('input[type=text]')).toHaveLength(3)
+    expect(document.activeElement).toBe(page.get('li button').element)
+    expect(saved).toEqual([])
+  })
+
   it('saves what was typed last when Settings closes', async () => {
     const page = open()
     await page.get('input[type=text]').setValue('Thesis')

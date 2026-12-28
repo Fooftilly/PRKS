@@ -41,6 +41,8 @@ import {
     meaningOf,
     mergePrks,
     rememberMeanings,
+    subjectFor,
+    subjectOf,
     subtypeName,
     toDraft,
     toPatch,
@@ -49,7 +51,7 @@ import {
     type EngineRecord,
     type Written,
 } from './annotation-model';
-import { HighlightMeanings, savedSubject } from './markup';
+import { HighlightMeanings } from './markup';
 import { PrksTextToken } from './text-plugin';
 import { SelectionClipboard } from './selection-clipboard';
 import { PrksSyncToken } from './sync-plugin';
@@ -241,28 +243,21 @@ function ApiBinder({
 
     /**
      * The document's bytes with each PRKS id as the record's /NM, so the id
-     * survives a save, and the name of its meaning as /Subj. The engine names a
-     * nameless create with its own UUID, and a file without names gets ids from
-     * object numbers. Both go into a copy: a write to the open document would be
-     * a step of its undo history.
+     * survives a save. The engine names a nameless create with its own UUID,
+     * and a file without names gets ids from object numbers. The names go into
+     * a copy: a write to the open document would be a step of its undo history.
      */
     const savedBytes = async () => {
         const pins = records().flatMap((record) => {
             const id = remember(record);
-            const patch: { nm?: string; subject?: string | null } = record.nm === id ? {} : { nm: id };
-            if (record.subtype === 'highlight') {
-                const held = record.subject || null;
-                const subject = savedSubject(meanings.nameOf(meanings.meaningOf(record)), held, !!author && record.author === author);
-                if (subject !== held) patch.subject = subject;
-            }
-            return Object.keys(patch).length ? [{ ref: record.ref as unknown as AnnotationRef, patch }] : [];
+            return record.nm === id ? [] : [{ ref: record.ref as unknown as AnnotationRef, id }];
         });
         if (!pins.length) return documents.download(undefined, { mode: 'rewrite' });
         // An incremental save keeps the object numbers the refs name.
         const bytes = await documents.download(undefined, { mode: 'incremental' });
         const copy = await kernel.engine.open({ kind: 'bytes', bytes });
         try {
-            for (const { ref, patch } of pins) await copy.page(ref.page).annotations.update(ref, patch);
+            for (const { ref, id } of pins) await copy.page(ref.page).annotations.update(ref, { nm: id });
             return await copy.download({ mode: 'rewrite' });
         } finally {
             await copy.close();
@@ -396,7 +391,7 @@ function ApiBinder({
             if (!record) return Promise.resolve();
             const before = written.get(id);
             const base = baseOf(record, pageIndexOf(record), before ?? null, idOf);
-            const stored = mergePrks(base.stored, patch);
+            let stored = mergePrks(base.stored, patch);
             const page = typeof patch.pageIndex === 'number' ? patch.pageIndex : pageIndexOf(record);
             if (('type' in patch && subtypeName(patch.type) !== record.subtype) || page !== pageIndexOf(record)) {
                 // The engine changes neither the kind nor the page of an annotation in place.
@@ -411,10 +406,16 @@ function ApiBinder({
                 );
             }
             const enginePatch = toPatch(patch, record);
-            const next = { stored, fields: { ...base.fields, ...enginePatch }, meanings: before?.meanings };
-            written.set(id, stored.type === HIGHLIGHT ? rememberMeanings(next, base.stored, stored) : next);
+            let meaningsHeld = before?.meanings;
+            if (stored.type === HIGHLIGHT) {
+                const named = subjectFor(record, base.stored, stored, caller.echo ? () => subjectOf(stored) : (meaning) => meanings.nameOf(meaning));
+                stored = named.stored;
+                if (named.subject !== (record.subject || null)) enginePatch.subject = named.subject;
+                meaningsHeld = rememberMeanings({ stored, fields: {}, meanings: meaningsHeld }, [base.stored, record.subject], [stored, named.subject]).meanings;
+            }
+            written.set(id, { stored, fields: { ...base.fields, ...enginePatch }, meanings: meaningsHeld });
             if (!Object.keys(enginePatch).length) {
-                // The engine tells of its own fields only.
+                // Beside a subject of another program, the engine does not see a new meaning in the same color.
                 if (!caller.echo && meaningOf(stored) !== meaningOf(base.stored)) {
                     controller.emitAnnotation({ kind: 'update', annotationId: id, documentId: documents.getActiveId() || '', committed: true });
                 }

@@ -136,6 +136,15 @@ class HighlightMeaningTests(unittest.TestCase):
         self._wait_marks(page, [[EVIDENCE, None]])
         self._wait_server(page, [[EVIDENCE, None]])
         self._saved(page)
+        self.assertEqual([a["subject"] for a in app._managed_pdf_annotations(page, self.work_id)], [""])
+        # The color did not change, and still it is one step of undo.
+        page.evaluate("() => %s.undo()" % app._FOCUSED_VIEWER)
+        self._wait_marks(page, [[EVIDENCE, "evidence"]])
+        self._saved(page)
+        page.evaluate("() => %s.redo()" % app._FOCUSED_VIEWER)
+        self._wait_marks(page, [[EVIDENCE, None]])
+        self._wait_server(page, [[EVIDENCE, None]])
+        self._saved(page)
         app._close_annotation_popup(page)
 
         # Highlight without a choice takes the color used last.

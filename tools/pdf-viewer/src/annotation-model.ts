@@ -214,10 +214,16 @@ export interface Written {
     stored: Record<string, unknown>;
     fields: Record<string, unknown>;
     /**
-     * The meaning that a highlight had in each of its colors. The engine
-     * records only the color, so an undo or a redo names the meaning by it.
+     * The meaning that a highlight had with each color and subject. The engine
+     * records only those two, so an undo or a redo names the meaning by them.
      */
-    meanings?: Readonly<Record<string, string | null>>;
+    meanings?: Readonly<Record<string, MeaningHeld>>;
+}
+
+interface MeaningHeld {
+    readonly meaning: string | null;
+    /** The subject that PRKS wrote, or null when the record has none or that of another program. */
+    readonly subject: string | null;
 }
 
 export function meaningOf(object: Record<string, unknown>): string | null {
@@ -225,21 +231,55 @@ export function meaningOf(object: Record<string, unknown>): string | null {
     return custom && typeof custom === 'object' && typeof custom.prksMeaning === 'string' ? custom.prksMeaning : null;
 }
 
-/** `written` with the meanings of the states before and after a change, the later state last. */
-export function rememberMeanings(written: Written, ...states: Record<string, unknown>[]): Written {
-    const meanings: Record<string, string | null> = { ...written.meanings };
-    for (const state of states) {
-        const color = hex(state.color) || hex(state.strokeColor);
-        if (color) meanings[color] = meaningOf(state);
+/** The subject that PRKS wrote for the meaning. Another subject in the file is of another program or person. */
+export function subjectOf(object: Record<string, unknown>): string | null {
+    const custom = object.custom as { prksSubject?: unknown } | null | undefined;
+    return custom && typeof custom === 'object' && typeof custom.prksSubject === 'string' ? custom.prksSubject : null;
+}
+
+const lookKey = (color: unknown, subject: string | null | undefined) => `${hex(color) ?? ''}|${subject || ''}`;
+
+function withMeaning(object: Record<string, unknown>, { meaning, subject }: MeaningHeld): Record<string, unknown> {
+    const { prksMeaning: _meaning, prksSubject: _subject, ...rest } = (object.custom ?? {}) as Record<string, unknown>;
+    const custom = { ...rest, ...(meaning ? { prksMeaning: meaning } : {}), ...(subject ? { prksSubject: subject } : {}) };
+    return { ...object, custom: Object.keys(custom).length ? custom : null };
+}
+
+/**
+ * A highlight after a change, with the subject its record gets: the name of
+ * the meaning, so another PDF program shows it. A change of the meaning alone
+ * is then a change for the engine too, and undo knows it. A subject that PRKS
+ * did not write stays.
+ */
+export function subjectFor(
+    record: EngineRecord,
+    before: Record<string, unknown>,
+    after: Record<string, unknown>,
+    nameOf: (meaning: string | null) => string | null,
+): { stored: Record<string, unknown>; subject: string | null } {
+    const held = record.subject || null;
+    const meaning = meaningOf(after);
+    if (held && held !== subjectOf(before) && held !== subjectOf(after)) {
+        return { stored: withMeaning(after, { meaning, subject: null }), subject: held };
+    }
+    const subject = meaning === meaningOf(before) ? subjectOf(after) : nameOf(meaning);
+    return { stored: withMeaning(after, { meaning, subject }), subject };
+}
+
+/** `written` with the meanings of these states, each with the subject of its record, the latest last. */
+export function rememberMeanings(written: Written, ...states: [Record<string, unknown>, string | null | undefined][]): Written {
+    const meanings: Record<string, MeaningHeld> = { ...written.meanings };
+    for (const [state, subject] of states) {
+        meanings[lookKey(hex(state.color) || state.strokeColor, subject)] = { meaning: meaningOf(state), subject: subjectOf(state) };
     }
     return { ...written, meanings };
 }
 
 /** What PRKS holds for a highlight that the reader just made. */
 export function writtenNew(record: EngineRecord, pageIndex: number, meaning: string, idOf?: (ref: Ref) => string | null): Written {
-    const stored = { ...toPrks(record, pageIndex, null, idOf), custom: { prksMeaning: meaning } };
+    const stored = withMeaning(toPrks(record, pageIndex, null, idOf), { meaning, subject: record.subject || null });
     const { nm: _nm, ...fields } = toDraft(stored) ?? {};
-    return rememberMeanings({ stored, fields }, stored);
+    return rememberMeanings({ stored, fields }, [stored, record.subject]);
 }
 
 const NEAR = 0.01;
@@ -261,6 +301,7 @@ export function heldFields(record: EngineRecord): Record<string, unknown> {
         subtype: record.subtype,
         quadPoints: record.quadPoints || null,
         contents: record.contents ?? '',
+        subject: record.subject || null,
         color: (record.color || '').toLowerCase(),
         opacity: record.opacity ?? 1,
         blendMode: record.blendMode || 'normal',
@@ -356,12 +397,8 @@ export function toPrks(
     if (custom && typeof custom === 'object' && !Array.isArray(custom)) {
         out.custom = 'prksComment' in custom ? { ...custom, prksComment: out.contents } : { ...custom };
     }
-    const meaning = color ? written?.meanings?.[color] : undefined;
-    if (meaning !== undefined) {
-        const { prksMeaning: _before, ...rest } = (out.custom ?? {}) as Record<string, unknown>;
-        const now = meaning ? { ...rest, prksMeaning: meaning } : rest;
-        out.custom = Object.keys(now).length ? now : null;
-    }
+    const meaning = written?.meanings?.[lookKey(color, record.subject)];
+    if (meaning) out.custom = withMeaning(out, meaning).custom;
     if (written && holdsWritten(record, written.fields)) {
         return { ...out, ...written.stored, id, pageIndex };
     }
@@ -460,6 +497,8 @@ export function toDraft(object: Record<string, unknown>): Record<string, unknown
     } else {
         return null;
     }
+    const subject = subjectOf(object);
+    if (subject) draft.subject = subject;
     const color = hex(object.color) || hex(object.strokeColor);
     if (color) draft.color = color;
     if (typeof object.opacity === 'number') draft.opacity = object.opacity;

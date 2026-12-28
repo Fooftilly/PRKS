@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
-import { highlightMeanings, meaningById, registerHighlightMeanings, saveHighlightMeanings, type HighlightMeaning } from './highlight-meanings'
+import { highlightMeanings, meaningById, readHighlightMeanings, registerHighlightMeanings, saveHighlightMeanings, type HighlightMeaning } from './highlight-meanings'
 
 const THESIS: HighlightMeaning = { id: 'claim', name: 'Thesis', icon: 'star', color: '#5eead4' }
 const EVIDENCE: HighlightMeaning = { id: 'evidence', name: '', icon: 'check', color: '#86efac' }
@@ -75,6 +75,23 @@ describe('the highlight colors', () => {
     off()
     window.prksHighlightMeanings!.choose('claim')
     expect(heard).toHaveBeenCalledTimes(2)
+  })
+
+  it('are not saved, here or in the copy, while the server did not give them', async () => {
+    account = { key: 'b' }
+    const copy = JSON.stringify({ list: [EVIDENCE], last: '' })
+    await start(async () => ({}))
+    localStorage.setItem('prks.highlights.v1:b', copy)
+    const patch = vi.fn(async (body: object) => body)
+    vi.stubGlobal('prksPatchAppSettings', patch)
+    await expect(saveHighlightMeanings([THESIS])).rejects.toThrow()
+    expect(patch).not.toHaveBeenCalled()
+    window.prksHighlightMeanings!.choose('claim')
+    expect(JSON.parse(localStorage.getItem('prks.highlights.v1:b')!)).toEqual({ list: [EVIDENCE], last: 'claim' })
+    window.prksLoadAppSettings = answer([THESIS]) as never
+    await expect(readHighlightMeanings()).resolves.toBe(true)
+    await saveHighlightMeanings([THESIS, EVIDENCE])
+    expect(names()).toEqual(['Thesis', 'Evidence'])
   })
 
   it('follow a change in another tab', async () => {
