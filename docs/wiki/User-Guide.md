@@ -117,6 +117,8 @@ Research Notes live with a Work and use durable local-first operations. An image
 
 Type `[[` in a note to link a file or a person. The list shows the files you opened last first; type a part of the title to search. The link keeps working when the title changes.
 
+Text that you paste from a web page, an e-mail or a document keeps its headings, bold and italic words, links, lists, quotes, code and simple tables. Select words and paste a web address to make them a link. Press Ctrl+Shift+V (Cmd+Shift+V on macOS) to paste only the text.
+
 The **Aa** button above a note sets the font, the size and the line width of the preview, for all notes on this device.
 
 Print a page with your browser's Print. Paper gets only the content: a file prints its title, its source and its whole notes, without the PDF. To print the PDF, download it first.

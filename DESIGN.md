@@ -848,6 +848,13 @@ The magnifying glass in the expanded Notes header opens Find in the current pane
 - Escape or Close restores the earlier reading position and preview mode and returns focus to the magnifying glass. An edit or a sync replacement closes Find and drops the old matches and outline. Find has no save or sync state of its own.
 - On a touch screen, the Find field fits the Notes pane above the software keyboard in the same frame as the editor, with the same Hide keyboard control.
 
+### Pasting into Research Notes
+
+- Text with a format becomes Markdown: headings, bold, italic, links, lists, quotes, code and plain tables. Nothing else is kept. Text without such a format is pasted as it is.
+- A web address pasted over selected words makes a link of them. Without a selection the address is inserted.
+- Ctrl/Cmd+Shift+V pastes plain text, and code always takes plain text.
+- One Undo takes back the whole paste.
+
 ### Research Notes recovery
 
 Browser recovery copies of Research Notes (#466) surface through two pieces, both inside the Work's Notes pane and both built from existing primitives:

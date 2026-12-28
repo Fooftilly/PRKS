@@ -54,6 +54,7 @@
     "headingLarger": "Heading, one level larger each time",
     "bulletList": "Bulleted list",
     "numberedList": "Numbered list",
+    "pastePlain": "Paste without format",
     "checkList": "Checklist",
     "indent": "Indent the line or list item",
     "outdent": "Move the line or list item back",

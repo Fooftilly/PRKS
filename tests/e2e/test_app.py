@@ -419,6 +419,8 @@ class AppShellAndNavigationTests(_BrowserE2E):
         )
         # A Mac shows symbols; CodeMirror has names.
         listed = [keys.replace("⌘", "Cmd").replace("⌥", "Alt") for keys in listed]
+        # The browser owns the paste.
+        listed = [keys for keys in listed if not keys.endswith("-V")]
         # CodeMirror's own keys for the indent are not in the options of the editor.
         indent = [keys for keys in listed if keys.endswith(("]", "["))]
         self.assertEqual(len(indent), 2)
@@ -4767,6 +4769,42 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         field.fill("tide")
         page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.replaceRange('!', { line: 1, ch: 0 })")
         page.wait_for_selector("[data-notes-find]", state="detached")
+
+    def test_a_paste_keeps_the_format_and_one_undo_takes_it_back(self):
+        page = self._open_notes()
+        value = "() => document.querySelector('.CodeMirror').CodeMirror.getValue()"
+        page.evaluate("""() => {
+            const cm = document.querySelector('.CodeMirror').CodeMirror;
+            cm.setValue('See this page');
+            cm.focus();
+            cm.setSelection({ line: 0, ch: 9 }, { line: 0, ch: 13 });
+        }""")
+        page.context.grant_permissions(["clipboard-read", "clipboard-write"])
+        copy = """async ({ text, html }) => {
+            const type = (kind, value) => ({ [kind]: new Blob([value], { type: kind }) });
+            await navigator.clipboard.write([new ClipboardItem({
+                ...type('text/plain', text), ...(html ? type('text/html', html) : {}),
+            })]);
+        }"""
+        page.evaluate(copy, {"text": "https://example.org/tides", "html": ""})
+        page.keyboard.press("Control+v")
+        page.wait_for_function("() => document.querySelector('.CodeMirror').CodeMirror.getValue().includes('tides')")
+        self.assertEqual(page.evaluate(value), "See this [page](https://example.org/tides)")
+
+        html = "<h2>Tide</h2><p>A <b>bold</b> <a href='https://example.org/'>link</a></p><ul><li>one</li><li>two</li></ul>"
+        page.evaluate(copy, {"text": "Tide\n\nA bold link\n\none\ntwo", "html": html})
+        page.keyboard.press("Control+v")
+        page.wait_for_function("() => document.querySelector('.CodeMirror').CodeMirror.getValue().includes('two')")
+        self.assertEqual(
+            page.evaluate(value),
+            "See this [page](https://example.org/tides)\n\n## Tide\n\nA **bold** [link](https://example.org/)\n\n- one\n- two",
+        )
+        page.keyboard.press("Control+z")
+        self.assertEqual(page.evaluate(value), "See this [page](https://example.org/tides)")
+
+        page.keyboard.press("Control+Shift+V")
+        page.wait_for_function("() => document.querySelector('.CodeMirror').CodeMirror.getValue().includes('two')")
+        self.assertTrue(page.evaluate(value).endswith("Tide\n\nA bold link\n\none\ntwo"))
 
     def test_tab_leaves_the_editor_and_brackets_indent_a_list_item(self):
         page = self._open_notes()

@@ -12,6 +12,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch,
 import EditorRecoveryNotice from '../editor-recovery/EditorRecoveryNotice.vue'
 import type { RecoveryNoticeView } from '../editor-recovery/types'
 import { notesLook } from './notes-look'
+import { pasteIntoNote, type PasteEditor } from './note-paste'
 import { useNotesViewport } from './notes-viewport'
 
 const props = defineProps<{
@@ -39,6 +40,20 @@ function toggleFind(event: MouseEvent) {
   browseFirst.value = event.detail > 0 && (findPointer === 'touch' || findPointer === 'pen')
   findPointer = ''
   finding.value = finding.value ? null : props.currentEditor()
+}
+// Ctrl/Cmd+Shift+V pastes plain text. Not every browser hides the formatted text then.
+let plainPaste = false
+function pasteKey(event: KeyboardEvent) {
+  plainPaste = event.type === 'keydown' && event.shiftKey && (event.ctrlKey || event.metaKey) && window.prksShortcutLetter?.(event) === 'v'
+}
+function paste(event: ClipboardEvent) {
+  const plain = plainPaste
+  plainPaste = false
+  const cm = event.target instanceof Element
+    ? event.target.closest<HTMLElement & { CodeMirror?: PasteEditor }>('.CodeMirror')?.CodeMirror : undefined
+  if (plain || !cm || !pasteIntoNote(cm, event.clipboardData)) return
+  event.preventDefault()
+  event.stopPropagation()
 }
 const findLabel = computed(() => finding.value ? t('work.notes.closeFind') : t('work.notes.find'))
 
@@ -269,6 +284,8 @@ onBeforeUnmount(() => {
     :data-notes-width="notesLook.width"
     :style="frame ? { '--notes-top': frame.top + 'px', '--notes-height': frame.height + 'px' } : undefined"
     @focusin="focusEditor"
+    @keydown.capture="pasteKey"
+    @paste.capture="paste"
     @focusout="schedule"
   >
     <div class="work-notes-pane-header">

@@ -3089,6 +3089,7 @@ export interface MessageParams {
   'shortcuts.action.open': never
   'shortcuts.action.outdent': never
   'shortcuts.action.palette': never
+  'shortcuts.action.pastePlain': never
   'shortcuts.action.pdfBack': never
   'shortcuts.action.pdfFirst': never
   'shortcuts.action.pdfForward': never
