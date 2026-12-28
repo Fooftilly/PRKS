@@ -450,11 +450,21 @@
         return true;
     }
 
-    /* Titles and corrections that name the Passage settle before its
+    /** Whether a citation list names the Passage, or replaces one that did: the deletion changes that list too. */
+    function changesCitationOf(op, passageId) {
+        const sources = (op.payload && op.payload.sources) || [];
+        const replaced = (op.local_context && op.local_context.replaced_passages) || [];
+        return sources.some(row => row && row.passage_id === passageId) || replaced.indexOf(passageId) !== -1;
+    }
+
+    /* Titles, corrections and citations that name the Passage settle before its
      * deletion. Their success is not needed: a refused one must not hold it. */
     function deleteReadyToSend(deletion, byId) {
         for (const other of byId.values()) {
-            if (other.entity_type !== 'passage' || !waits(other)) continue;
+            if (!waits(other)) continue;
+            if ((other.operation === 'CREATE_ARGUMENT' || other.operation === 'SET_ARGUMENT_SOURCES') &&
+                changesCitationOf(other, deletion.entity_id)) return false;
+            if (other.entity_type !== 'passage') continue;
             if (other.operation === 'SET_PASSAGE_FIELDS' && other.entity_id === deletion.entity_id) return false;
             if (other.operation === 'CREATE_PASSAGE' && other.payload &&
                 other.payload.corrects_passage_id === deletion.entity_id) return false;

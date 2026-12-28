@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backend.api_contract.boundary import omittable
 from backend.api_contract.organization import Revision
+from backend.api_contract.projects import LinkedPassage
 
 _FORBID = ConfigDict(extra="forbid")
 # A request names the fields it sends; the routes ignore keys they do not know.
@@ -184,6 +185,8 @@ class ArgumentSource(BaseModel):
     pages: str
     order_index: int
     work_title: Optional[str]
+    passage_id: Optional[str] = Field(description="The Passage the citation quotes.")
+    passage: Optional[LinkedPassage] = Field(description="What `passage_id` shows; null with it.")
     authors: list[SourceAuthor]
 
 
@@ -270,6 +273,7 @@ class SourceInput(BaseModel):
     work_id: str
     manifestation_id: Optional[str] = omittable("The cited Version; null: the Work as a whole.")
     pages: Optional[str] = omittable("Left out or null: none.")
+    passage_id: Optional[str] = omittable("The Passage of that Work the citation quotes. Left out or null: none.")
 
 
 class TargetInput(BaseModel):

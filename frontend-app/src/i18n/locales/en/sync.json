@@ -129,6 +129,7 @@
     "argumentSourceVersionRequired": "A source Work has several versions, so the source must name one.",
     "argumentSourceVersionNotFound": "The version that a source names no longer exists on the server.",
     "argumentSourceVersionMismatch": "A source names a version that belongs to another Work.",
+    "argumentSourcePassageNotFound": "The Passage that a source quotes no longer exists on the server.",
     "conceptExists": "Another concept already has that name or alias.",
     "ambiguousConcept": "More than one concept matches that name.",
     "aliasConflict": "That search key already belongs to another concept.",

@@ -3418,6 +3418,7 @@
                         });
                     }) && done;
                 }
+                if (result.changed) markArgumentsChanged();
                 return done;
             }
 

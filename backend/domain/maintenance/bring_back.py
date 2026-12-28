@@ -102,6 +102,10 @@ _KNOWN_MANIFESTATION: LiteralString = """
 (SELECT m.id FROM prks.manifestations m
  WHERE m.library_id = t.library_id AND m.id = t.manifestation_id AND m.work_id = w.other)
 """
+_KNOWN_PASSAGE: LiteralString = """
+(SELECT q.id FROM prks.passages q
+ WHERE q.library_id = t.library_id AND q.id = t.passage_id AND q.work_id = w.other)
+"""
 
 
 @dataclass(frozen=True)
@@ -235,21 +239,22 @@ _ROWS: tuple[_Copy, ...] = (
         JOIN _entry a ON a.kind = 'argument' AND a.added AND a.id = t.argument_id
         JOIN _entry p ON p.kind = 'argument' AND p.id = t.target_argument_id
     """, {"target_argument_id": "p.other"}, link=True),
-    _Copy("prks.argument_sources", """
-        JOIN _entry a ON a.kind = 'argument' AND a.id = t.argument_id
-        JOIN _entry w ON w.kind = 'work' AND w.id = t.work_id WHERE (a.added OR w.added)
-          AND (t.manifestation_id IS NULL OR EXISTS """ + _KNOWN_MANIFESTATION + ")", {
-              "argument_id": "a.other", "work_id": "w.other", "manifestation_id": _KNOWN_MANIFESTATION, "order_index": """
-        CASE WHEN a.added THEN t.order_index ELSE
-          (SELECT coalesce(max(o.order_index), -1) FROM prks.argument_sources o
-            WHERE o.library_id = t.library_id AND o.argument_id = a.other)
-          + row_number() OVER (PARTITION BY a.other ORDER BY t.order_index) END
-    """}, link=True),
     _own("prks.annotations", "work", "work_id"),
     _Copy("prks.asset_page_labels", _WORK_ASSET, _fresh_pair("revision", "materialized_revision")),
     _own("prks.research_projects", "project", changed=_NEXT_REVISION),
     _own("prks.research_questions", "project", "project_id", _NEXT_REVISION),
     _own("prks.passages", "work", "work_id", _NEXT_REVISION),
+    _Copy("prks.argument_sources", """
+        JOIN _entry a ON a.kind = 'argument' AND a.id = t.argument_id
+        JOIN _entry w ON w.kind = 'work' AND w.id = t.work_id WHERE (a.added OR w.added)
+          AND (t.manifestation_id IS NULL OR EXISTS """ + _KNOWN_MANIFESTATION + ")", {
+              "argument_id": "a.other", "work_id": "w.other", "manifestation_id": _KNOWN_MANIFESTATION,
+              "passage_id": _KNOWN_PASSAGE, "order_index": """
+        CASE WHEN a.added THEN t.order_index ELSE
+          (SELECT coalesce(max(o.order_index), -1) FROM prks.argument_sources o
+            WHERE o.library_id = t.library_id AND o.argument_id = a.other)
+          + row_number() OVER (PARTITION BY a.other ORDER BY t.order_index) END
+    """}, link=True),
     _Copy("prks.research_project_links", """
         JOIN _entry r ON r.kind = 'project' AND r.id = t.project_id
         LEFT JOIN _entry w ON w.kind = 'work' AND w.id = t.work_id

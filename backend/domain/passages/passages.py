@@ -19,7 +19,8 @@ names the document the selection was made on; a create on any other
 document is ``source_changed``, so a quote never lands on a document it was
 not selected from. The pages are read before the transaction, so the create
 compares what that read saw with the locked Asset (:class:`SourceMoved`).
-An edit and a delete hold the Passage row.
+An edit and a delete hold the Passage row; the delete then holds the
+Arguments that quote it (``arguments.release_passage``).
 
 **Revisions.** ``revision`` starts at 0 and advances by one on every change
 of ``title``. An edit names the revision its form opened on; any other is
@@ -35,6 +36,7 @@ from psycopg.types.json import Jsonb
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.passages import rules
 from backend.domain.passages.rules import PassageError
+from backend.domain.research import arguments
 
 NOT_FOUND = ("not_found", "Passage not found.", 404)
 SOURCE_NOT_FOUND = ("source_not_found", "The file of this Passage was not found.", 404)
@@ -266,6 +268,8 @@ def set_title(scope: LibraryScope, passage_id: str, title: str) -> None:
 
 
 def remove(scope: LibraryScope, passage_id: str) -> None:
+    """Delete the Passage held ``FOR UPDATE``; a citation that quotes it keeps its Work and its pages."""
+    arguments.release_passage(scope, passage_id)
     scope.execute(_DELETE_SQL, {"passage_id": passage_id})
 
 

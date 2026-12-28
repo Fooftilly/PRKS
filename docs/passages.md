@@ -146,7 +146,7 @@ The server moves a link only to a Passage that corrects the link's Passage.
 | The PDF is replaced | Stays; `source_state` is `replaced` |
 | The Work is merged into another | Moves with its Asset; only `work_id` changes |
 | The Asset or its Work is deleted | Deleted |
-| The Passage is deleted | Its Research Project links are deleted |
+| The Passage is deleted | Its Research Project links are deleted. A source of an Argument that quotes it stays, with its Work and its pages |
 
 A confirmation for a permanent delete of a Work MUST state how many
 Passages the delete removes. `GET /api/works/{work_id}/passage-ids` gives

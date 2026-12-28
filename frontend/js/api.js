@@ -1695,6 +1695,7 @@ function prksArgumentSaveMessage(error, action) {
         case 'invalid_envelope':
         case 'invalid_base':
             return String(error.message || prksI18n.t('localSave.argument.invalid'));
+        case 'duplicate_source': return prksI18n.t('localSave.argument.duplicateSource');
         case 'WORK_NOT_FOUND': return prksI18n.t('localSave.argument.workNotFound');
         case 'POSITION_NOT_FOUND': return prksI18n.t('localSave.argument.positionNotFound');
         case 'TARGET_NOT_FOUND': return prksI18n.t('localSave.argument.targetNotFound');

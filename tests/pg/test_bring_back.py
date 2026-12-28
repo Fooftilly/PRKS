@@ -140,7 +140,7 @@ class BringBackTests(EveryTableRoundTripTests):
         self.assertEqual(self.sql("SELECT title FROM prks.works WHERE id = %s", (ids["second"],))[0]["title"], "Newer")
         self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.research_projects")[0]["n"], 0)
         self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.argument_sources WHERE work_id = %s",
-                                  (ids["first"],))[0]["n"], 1)
+                                  (ids["first"],))[0]["n"], 2)
         raised = self.sql("SELECT revision FROM prks.entity_revisions WHERE scope_id = %s",
                           (f'["{ids["first"]}","title"]',))[0]["revision"]
         self.assertGreater(raised, base)
@@ -254,6 +254,19 @@ class BringBackTests(EveryTableRoundTripTests):
         self.assertEqual(self.sql("SELECT work_id, manifestation_id, pages FROM prks.argument_sources WHERE argument_id = %s",
                                   (argument,)),
                          [{"work_id": ids["second"], "manifestation_id": None, "pages": "3"}])
+
+    def test_a_citation_comes_back_without_a_passage_that_is_gone(self) -> None:
+        self.populate()
+        archive = self.backup()
+        base = self.sql("SELECT id FROM prks.arguments WHERE name = 'Base'")[0]["id"]
+        reply = self.sql("SELECT id FROM prks.arguments WHERE name = 'Reply'")[0]["id"]
+        for argument in (reply, base):
+            argument_commands.delete(self.db, self.ctx, argument)
+        self.sql("DELETE FROM prks.passages")
+        self.bring(archive.path, ("argument", base))
+        self.assertEqual(self.sql("SELECT pages, passage_id FROM prks.argument_sources WHERE argument_id = %s"
+                                  " ORDER BY order_index", (base,)),
+                         [{"pages": "1", "passage_id": None}, {"pages": "iv", "passage_id": None}])
 
     def test_an_edit_from_before_the_deletion_does_not_change_the_returned_project(self) -> None:
         ids = self.populate()

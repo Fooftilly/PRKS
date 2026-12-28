@@ -36,7 +36,9 @@
 -- - a Work delete removes the citations of that Work, advancing each citing
 --   Argument's `argument-sources`. SQLite's cascade drops them without
 --   advancing the list, so a client holding it could not see the change.
---   Until the Research commands do that, a cited Work refuses its delete.
+--   Until the Research commands do that, a cited Work refuses its delete;
+-- - a Passage delete clears the Passage of each citation that quotes it
+--   (195_passage_evidence.sql) and advances the same scopes.
 --
 -- Concept names are compared by `prks.identity_key` (§8.1), which is
 -- `normalize_concept_key` (backend/research_markup.py). A Concept's name and
