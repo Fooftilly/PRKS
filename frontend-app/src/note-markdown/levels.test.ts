@@ -137,6 +137,15 @@ describe('the level of a list item or a quote', () => {
     expect(moved('- a\n-\t~~~\n    - literal\n    ~~~', -1, 2)).toBeNull()
   })
 
+  it('does not change the text of raw HTML', () => {
+    const note = '- a\n- b\n  <pre>\n  -\tcode\n\n  - more\n  </pre>'
+    expect(moved(note, 1, 1)).toBe('- a\n  - b\n    <pre>\n    -\tcode\n\n    - more\n    </pre>')
+    expect(moved(note, -1, 3)).toBeNull()
+    expect(moved(note, -1, 5)).toBeNull()
+    expect(moved('- a\n  <pre>x</pre>\n- b', 1, 2)).toBe('- a\n  <pre>x</pre>\n  - b')
+    expect(moved('- a\n  <!-- one\n  - b\n  -->', -1, 2)).toBeNull()
+  })
+
   it('takes a line across the text for no item', () => {
     expect(moved('- a\n- - -', 1, 1)).toBeNull()
   })

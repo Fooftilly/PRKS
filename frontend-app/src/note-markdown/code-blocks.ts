@@ -8,6 +8,8 @@ export function columns(space: string, from = 0): number {
 const MARK = /^(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$)/
 const FENCE = /^(`{3,}(?!`))[^`]*$|^(~{3,})/
 const HEADING = /^#{1,6}(?:\s|$)/
+/** HTML whose text is no Markdown until the end that belongs to it, also over empty lines. */
+const RAW = /^<(?:(pre|script|style|textarea)(?=[\s>]|$)|!--)/i
 /** A line of its own across the text, which looks like items in items. */
 const RULE = /^([-*_])(?:[ \t]*\1){2,}$/
 
@@ -56,6 +58,7 @@ export function codeLines(lineAt: (line: number) => string | undefined, last: nu
   /** What is open around the line, from the outside in: a quote, or a list item with the width before its text. */
   const open: ('quote' | number)[] = []
   let fence = ''
+  let raw = ''
   let paragraph = false
   /** Whether the last line is an item without text, which an empty line ends. */
   let bare = false
@@ -105,6 +108,12 @@ export function codeLines(lineAt: (line: number) => string | undefined, last: nu
       continue
     }
     fence = ''
+    if (raw && depth === open.length) {
+      code[at] = true
+      if (rest.text.toLowerCase().includes(raw)) raw = ''
+      continue
+    }
+    raw = ''
     if (!rest.text) {
       open.length = bare && depth === open.length ? depth - 1 : depth
       paragraph = false
@@ -128,7 +137,12 @@ export function codeLines(lineAt: (line: number) => string | undefined, last: nu
     }
     const opened = text ? FENCE.exec(rest.text) : null
     if (opened) fence = opened[1] ?? opened[2]!
-    paragraph = text && !!rest.text && !opened && !HEADING.test(rest.text) && !isRule(rest.text)
+    const html = text ? RAW.exec(rest.text) : null
+    if (html) {
+      raw = html[1] ? `</${html[1].toLowerCase()}>` : '-->'
+      if (rest.text.toLowerCase().includes(raw)) raw = ''
+    }
+    paragraph = text && !!rest.text && !opened && !HEADING.test(rest.text) && !isRule(rest.text) && !html
   }
   return code
 }
