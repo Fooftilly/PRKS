@@ -264,7 +264,11 @@ FEATURES = {
     },
     "notes": {
         "description": "Research Notes / Reminders offline (Work note aggregates)",
-        "selectors": ("tests.e2e.test_work_notes_offline", "tests.e2e.test_folder_reminders"),
+        "selectors": (
+            "tests.e2e.test_work_notes_offline",
+            "tests.e2e.test_note_markdown",
+            "tests.e2e.test_folder_reminders",
+        ),
     },
     "pdf-annotations": {
         "description": (

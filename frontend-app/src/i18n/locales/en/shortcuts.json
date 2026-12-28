@@ -3,6 +3,7 @@
   "singleKey": "Use / and ? as shortcuts",
   "singleKeyHint": "Turn this off if speech input or a switch device types these keys by accident. Saved in this browser.",
   "or": "or",
+  "keyPlace": "Your browser does not tell PRKS the signs on your keyboard. For [ and ], use the two keys to the right of P.",
   "key": {
     "enter": "Enter",
     "escape": "Esc",
@@ -57,8 +58,8 @@
     "bulletList": "Bulleted list",
     "numberedList": "Numbered list",
     "checkList": "Checklist",
-    "indent": "Indent the line or list item",
-    "outdent": "Move the line or list item back",
+    "indent": "Move the list item or quote one level deeper",
+    "outdent": "Move the list item or quote one level back",
     "quote": "Quote",
     "code": "Code",
     "image": "Insert an image",

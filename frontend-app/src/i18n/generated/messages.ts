@@ -3110,6 +3110,7 @@ export interface MessageParams {
   'shortcuts.key.pageUp': never
   'shortcuts.key.shift': never
   'shortcuts.key.space': never
+  'shortcuts.keyPlace': never
   'shortcuts.or': never
   'shortcuts.singleKey': never
   'shortcuts.singleKeyHint': never
@@ -3761,6 +3762,9 @@ export interface MessageParams {
   'work.notes.find': never
   'work.notes.findPlaceholder': never
   'work.notes.findPosition': { count: string | number; index: string | number }
+  'work.notes.footnote': { number: string | number }
+  'work.notes.footnoteBack': { number: string | number }
+  'work.notes.formulaError': never
   'work.notes.goToMatch': never
   'work.notes.headings': never
   'work.notes.help.annotation': { markup: string | number }
@@ -3774,9 +3778,13 @@ export interface MessageParams {
   'work.notes.help.concept': { markup: string | number }
   'work.notes.help.conceptType': { markup: string | number }
   'work.notes.help.concepts': never
+  'work.notes.help.footnotes': { markup: string | number; note: string | number }
+  'work.notes.help.formatting': never
+  'work.notes.help.formula': { block: string | number; markup: string | number }
   'work.notes.help.indent': { keys: string | number }
   'work.notes.help.keyboard': never
   'work.notes.help.leave': { keys: string | number }
+  'work.notes.help.marked': { markup: string | number }
   'work.notes.help.openLastName': { markup: string | number }
   'work.notes.help.openPerson': { markup: string | number }
   'work.notes.help.openWork': { markup: string | number }
@@ -3786,6 +3794,7 @@ export interface MessageParams {
   'work.notes.help.peopleLinks': never
   'work.notes.help.preview': never
   'work.notes.help.recordLink': { markup: string | number }
+  'work.notes.help.tasks': { markup: string | number }
   'work.notes.help.typeAnnotation': { markup: string | number }
   'work.notes.help.typeConcept': { markup: string | number }
   'work.notes.help.typeName': { markup: string | number }
@@ -3795,6 +3804,7 @@ export interface MessageParams {
   'work.notes.helpTooltip': never
   'work.notes.hintAlias': { name: string | number }
   'work.notes.hintPerson': never
+  'work.notes.indent': { keys: string | number }
   'work.notes.insertArgument': never
   'work.notes.insertConcept': never
   'work.notes.line': { number: string | number }
@@ -3816,6 +3826,7 @@ export interface MessageParams {
   'work.notes.openFailed': never
   'work.notes.openRetry': never
   'work.notes.opening': never
+  'work.notes.outdent': { keys: string | number }
   'work.notes.pickerSearch': never
   'work.notes.previousMatch': never
   'work.notes.refused': never
@@ -3828,6 +3839,8 @@ export interface MessageParams {
   'work.notes.saving': never
   'work.notes.scopeBusy': never
   'work.notes.stance': never
+  'work.notes.task': never
+  'work.notes.taskList': never
   'work.notes.tooLong': never
   'work.notes.unavailable': never
   'work.notes.unconfirmed': never
@@ -3977,6 +3990,7 @@ export interface MessageParams {
   'workspaces.copySuffix': never
   'workspaces.copySuffixN': { n: string | number }
   'workspaces.cycleHint': { keys: string | number }
+  'workspaces.cycleKeys': { next: string | number; previous: string | number }
   'workspaces.deleteConfirm': { name: string | number }
   'workspaces.deleteConfirmLabel': never
   'workspaces.deleteLabel': { name: string | number }

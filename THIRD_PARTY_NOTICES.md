@@ -19,6 +19,7 @@ and [dependency-inventory.json](dependency-inventory.json).
 | EasyMDE | [MIT license](frontend/vendor/easymde/LICENSE) |
 | idb | [ISC license](frontend/vendor/idb/LICENSE) |
 | Inter typeface | [SIL Open Font License 1.1](frontend/vendor/inter/LICENSE) |
+| KaTeX | [MIT license](frontend/vendor/katex/LICENSE) |
 | Lucide icons | [ISC license](frontend/vendor/lucide/LICENSE) |
 | Swagger UI | [Apache 2.0 license](frontend/vendor/swagger-ui/LICENSE), [NOTICE](frontend/vendor/swagger-ui/NOTICE) and the [notices of its bundled components](frontend/vendor/swagger-ui/swagger-ui-bundle.js.LICENSE.txt) |
 

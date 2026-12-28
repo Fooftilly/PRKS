@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { joinFacts } from '../../i18n/bidi'
 import { computed, inject, reactive, toRefs, watch } from 'vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksChoiceGroup from '../../components/PrksChoiceGroup.vue'
@@ -122,7 +123,7 @@ const kindLine = computed(() => {
     parts.push(pageReference(place))
   }
   if (props.link.locator) parts.push(props.link.locator)
-  return parts.join(' · ')
+  return joinFacts(parts)
 })
 const pageOpens = computed(() => !!props.link.target.passage && canOpenPassagePage(props.link.target.passage))
 
