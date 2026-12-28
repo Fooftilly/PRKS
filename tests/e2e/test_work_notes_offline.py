@@ -985,8 +985,8 @@ class WorkNotesOpeningTests(_WorkNotesPage, unittest.TestCase):
 
 
 class _RecoveryPage(_WorkNotesPage):
-    def start(self, without_locks=False):
-        server, page, context = super().start(without_locks=without_locks)
+    def start(self, without_locks=False, seed_fn=seed_library):
+        server, page, context = super().start(without_locks=without_locks, seed_fn=seed_fn)
         self.dialogs = []
         self._dialog_handler = lambda d: (self.dialogs.append(d.type), d.accept())
         page.on('dialog', self._dialog_handler)

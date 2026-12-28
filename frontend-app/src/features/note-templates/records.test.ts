@@ -24,6 +24,7 @@ afterEach(() => {
   scope.stop()
   client.clear()
   delete window.prksOfflineReadList
+  delete window.prksOfflineMarkNoteTemplatesChanged
   vi.unstubAllGlobals()
 })
 
@@ -56,6 +57,20 @@ it('changes a template from the version that the form showed', async () => {
   expect(JSON.parse(request.mock.calls[0]![1].body)).toEqual({ base_revision: 3, name: 'Letters', body: 'Mine' })
   expect(failure).toBeInstanceOf(PrksApiError)
   expect(templateFailure(failure)()).toContain('changed elsewhere')
+})
+
+it('drops the copy of this device before it reads the list again, and keeps it when nothing was stored', async () => {
+  const steps: string[] = []
+  window.prksOfflineMarkNoteTemplatesChanged = () => { steps.push('drop') }
+  window.prksOfflineReadList = vi.fn(async () => { steps.push('read'); return { value: [HELD], source: 'cache' as const } })
+  scope.run(() => useNoteTemplates(() => true, client))
+  await settle()
+  request.mockRejectedValueOnce(new TypeError('network'))
+  await expect(removeNoteTemplate(HELD.id, client)).rejects.toThrow()
+  await settle()
+  await removeNoteTemplate(HELD.id, client)
+  await settle()
+  expect(steps).toEqual(['read', 'read', 'drop', 'read'])
 })
 
 it('takes a template that is already gone as deleted', async () => {

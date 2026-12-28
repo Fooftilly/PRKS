@@ -39,7 +39,10 @@ export function useNoteTemplates(wanted: () => boolean = () => true, client: Que
 
 async function write<T>(run: () => Promise<T>, client: QueryClient): Promise<T> {
   try {
-    return await run()
+    const done = await run()
+    // The copy on this device is older now. A read that fails must not show it again.
+    window.prksOfflineMarkNoteTemplatesChanged?.()
+    return done
   } finally {
     // Also after a failure: a lost answer does not say that nothing was stored.
     void client.invalidateQueries({ queryKey: prksQueryKeys.noteTemplates.all() })

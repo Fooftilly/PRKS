@@ -106,10 +106,10 @@ async function remove({ id, name }: NoteTemplate): Promise<void> {
     </ul>
     <form v-if="form.open" class="note-template-settings__form" @submit.prevent="save">
       <PrksField for-id="prks-note-template-name" :label="t('settings.reading.templates.name')">
-        <input id="prks-note-template-name" v-model="form.name" class="prks-input" type="text" maxlength="80" autocomplete="off">
+        <input id="prks-note-template-name" v-model="form.name" :readonly="busy" class="prks-input" type="text" maxlength="80" autocomplete="off">
       </PrksField>
       <PrksField for-id="prks-note-template-text" :label="t('settings.reading.templates.text')" :help="t('settings.reading.templates.fields', { fields })">
-        <textarea id="prks-note-template-text" v-model="form.body" class="prks-input" rows="10"></textarea>
+        <textarea id="prks-note-template-text" v-model="form.body" :readonly="busy" class="prks-input" rows="10"></textarea>
       </PrksField>
     </form>
     <PrksInlineMessage v-if="error()" tone="error" status>{{ error() }}</PrksInlineMessage>
