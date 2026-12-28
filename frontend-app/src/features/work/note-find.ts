@@ -18,7 +18,6 @@ export interface NoteEditor {
     setCursor(position: Position): void
     getSelection(): string
     replaceRange(text: string, from: Position, to: Position): void
-    operation(change: () => void): void
     focus(): void
     refresh(): void
     on(event: 'change', callback: () => void): void

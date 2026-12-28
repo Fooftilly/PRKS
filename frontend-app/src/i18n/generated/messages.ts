@@ -3804,6 +3804,7 @@ export interface MessageParams {
   'work.notes.help.concept': { markup: string | number }
   'work.notes.help.conceptType': { markup: string | number }
   'work.notes.help.concepts': never
+  'work.notes.help.headingLevel': { keys: string | number }
   'work.notes.help.indent': { keys: string | number }
   'work.notes.help.keyboard': never
   'work.notes.help.leave': { keys: string | number }
@@ -3816,6 +3817,7 @@ export interface MessageParams {
   'work.notes.help.peopleLinks': never
   'work.notes.help.preview': never
   'work.notes.help.recordLink': { markup: string | number }
+  'work.notes.help.replace': { keys: string | number }
   'work.notes.help.typeAnnotation': { markup: string | number }
   'work.notes.help.typeConcept': { markup: string | number }
   'work.notes.help.typeName': { markup: string | number }

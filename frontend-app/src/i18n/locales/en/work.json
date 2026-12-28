@@ -274,6 +274,8 @@
       "leave": "{{keys}} leaves the editor.",
       "indent": "{{keys}} indents the line or the list item.",
       "outdent": "{{keys}} moves it back.",
+      "headingLevel": "{{keys}} changes the level of a heading.",
+      "replace": "{{keys}} finds and replaces.",
       "workLinks": "Work links",
       "openWork": "{{markup}} opens the file",
       "openWorkLabel": "{{markup}} opens the file and shows the label",

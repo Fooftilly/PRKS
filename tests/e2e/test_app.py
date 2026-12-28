@@ -5,6 +5,7 @@ import base64
 import os
 import json
 import re
+import sys
 import time
 import unittest
 from contextlib import contextmanager, nullcontext
@@ -418,10 +419,10 @@ class AppShellAndNavigationTests(_BrowserE2E):
             "combos => combos.map((combo) => [...combo.children].map((key) => key.textContent).join('-'))"
         )
         # A Mac shows symbols; CodeMirror has names.
-        listed = [keys.replace("⌘", "Cmd").replace("⌥", "Alt") for keys in listed]
+        listed = [keys.replace("⌘", "Cmd").replace("⌥", "Alt").replace("⌃", "Ctrl") for keys in listed]
         listed = [keys.replace("↓", "Down").replace("↑", "Up") for keys in listed]
         # Find and Replace belong to the pane.
-        listed = [keys for keys in listed if keys not in ("Ctrl-F", "Ctrl-H")]
+        listed = [keys for keys in listed if keys not in ("Ctrl-F", "Ctrl-H", "Cmd-F", "Cmd-Alt-F")]
         # CodeMirror's own keys for the indent are not in the options of the editor.
         indent = [keys for keys in listed if keys.endswith(("]", "["))]
         self.assertEqual(len(indent), 2)
@@ -4796,12 +4797,12 @@ class ResearchNotesLayoutTests(_BrowserE2E):
         page.wait_for_function(focused)
         self.assertEqual(page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.getSelection()"), "skola")
 
-        page.keyboard.press("Control+h")
+        page.keyboard.press("Meta+Alt+f" if sys.platform == "darwin" else "Control+h")
         page.locator("[data-notes-replace]:focus").wait_for()
         self.assertEqual(status.text_content(), "1 of 2")
         page.keyboard.type("school")
         page.locator("[data-replace-all]").click()
-        self.assertEqual(status.text_content(), "2 places changed")
+        self.assertEqual(status.text_content().strip(), "2 places changed")
         self.assertTrue(page.evaluate(value).endswith("school, Skola and school"))
         page.locator("[data-notes-find]").get_by_role("checkbox").check()
         page.locator("[data-notes-find-query]").fill("skola")
@@ -4816,7 +4817,7 @@ class ResearchNotesLayoutTests(_BrowserE2E):
 
         page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.setValue('intro\\n# Old name\\ntext')")
         page.locator(".CodeMirror").click()
-        page.keyboard.press("Control+h")
+        page.keyboard.press("Meta+Alt+f" if sys.platform == "darwin" else "Control+h")
         page.locator("[data-notes-find-query]").fill("# Old")
         page.locator("[data-notes-replace]").fill("# New")
         page.locator("[data-replace-all]").click()
@@ -4833,6 +4834,12 @@ class ResearchNotesLayoutTests(_BrowserE2E):
             cm.setCursor({ line: 6, ch: 0 });
         }""", "\n\n".join("## Part %d\n\n%s\n\n```\n# Sample %d\n```" % (n, section, n) for n in range(15)))
         opener = page.locator(".prks-notes-outline")
+        page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.setCursor(6 + 8 * 12, 0)")
+        opener.evaluate("el => el.click()")
+        page.wait_for_function("() => document.activeElement.matches('[data-note-outline] [aria-current]')")
+        self.assertIn("Part 12", page.locator("[data-note-outline] [aria-current]").inner_text())
+        page.keyboard.press("Escape")
+        page.evaluate("() => document.querySelector('.CodeMirror').CodeMirror.setCursor(6, 0)")
         took = page.evaluate("""async () => {
             const start = performance.now();
             document.querySelector('.prks-notes-outline').click();

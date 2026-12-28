@@ -266,6 +266,13 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
     "frontend-app/src/features/work/WorkMetadataEditor.vue": (
         ('v-html="statusIcon(label)"', ICON),
     ),
+    # The preview is already sanitized. Find only counts its headings.
+    "frontend-app/src/features/work/WorkNotesFind.vue": (
+        ("const count = props.editor.options?.previewRender?.(above).match(/<h[1-6][\\s>]/g)?.length ?? 0", SANITIZED),
+    ),
+    "frontend-app/src/features/work/note-find.ts": (
+        ("options?: { previewRender?(text: string): string }", SANITIZED),
+    ),
     "frontend-app/src/modal/ModalHost.vue": (
         ('v-html="messageHtml"', CONSTANT),
     ),

@@ -1823,13 +1823,17 @@ function prksWorkNotesSessionLive(ctx, notes, generation) {
 /** The syntax samples are part of the note format and are not translated. */
 function prksNotesHelpHtml() {
     const sample = markup => ({ markup: '<code>' + prksEscapeHtmlLite(markup) + '</code>' });
-    const mod = /Mac|iPhone|iPad|iPod/.test(navigator.platform) ? '⌘' : 'Ctrl+';
+    const mac = /Mac|iPhone|iPad|iPod/.test(navigator.platform);
+    const mod = mac ? '⌘' : 'Ctrl+';
+    const headingKeys = { keys: '<kbd>' + (mac ? '⌃⌘↓' : 'Alt+Shift+↓') + '</kbd> / <kbd>↑</kbd>' };
     const keys = key => ({ keys: '<kbd>' + mod + key + '</kbd>' });
     return [
         [prksTHtml('work.notes.help.keyboard'), [
             prksTHtml('work.notes.help.leave', { keys: '<kbd>Tab</kbd>' }),
             prksTHtml('work.notes.help.indent', keys(']')),
             prksTHtml('work.notes.help.outdent', keys('[')),
+            prksTHtml('work.notes.help.headingLevel', headingKeys),
+            prksTHtml('work.notes.help.replace', { keys: '<kbd>' + (mac ? '⌘⌥F' : 'Ctrl+H') + '</kbd>' }),
         ]],
         [prksTHtml('work.notes.help.workLinks'), [
             prksTHtml('work.notes.help.openWork', sample('[[Work Title]]')),

@@ -1,3 +1,4 @@
+import '../../../../frontend/js/shortcut-letter.js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
@@ -15,7 +16,7 @@ function note(text = 'Tide at noon, low tide at dusk.', preview = false) {
     posFromIndex: (ch: number) => ({ line: 0, ch }),
     charCoords: () => ({ top: 240, bottom: 260 }),
     markText: vi.fn(() => ({ clear })),
-    getSelection: () => '', replaceRange: vi.fn(), operation: (change: () => void) => change(),
+    getSelection: () => '', replaceRange: vi.fn(),
     scrollTo: vi.fn(), scrollIntoView: vi.fn(), setCursor: vi.fn(), focus: vi.fn(), refresh: vi.fn(),
     on: (_: string, handler: () => void) => { change = handler },
     off: vi.fn(),
@@ -132,7 +133,7 @@ describe('Find in Research Notes', () => {
     pane.unmount()
   })
 
-  it('replaces from the end of the note in one step, and only what is typed exactly', async () => {
+  it('replaces with one edit, and only what is typed exactly', async () => {
     const { pane, cm } = note('tide, Tide, tide')
     await pane.get('[data-notes-find-open]').trigger('click')
     await pane.get('input').setValue('tide')
@@ -140,13 +141,9 @@ describe('Find in Research Notes', () => {
     await nextTick()
     expect(pane.get('[data-notes-find] [role="status"]').text()).toBe('1 of 2')
     await pane.get('[data-notes-replace]').setValue('ebb')
-    const operation = vi.spyOn(cm, 'operation')
     await pane.get('[data-replace-all]').trigger('click')
-    expect(operation).toHaveBeenCalledOnce()
-    expect(cm.replaceRange.mock.calls).toEqual([
-      ['ebb', { line: 0, ch: 12 }, { line: 0, ch: 16 }], ['ebb', { line: 0, ch: 0 }, { line: 0, ch: 4 }],
-    ])
-    expect(pane.get('[data-notes-find] [role="status"]').text()).toBe('2 places changed')
+    expect(cm.replaceRange.mock.calls).toEqual([['ebb, Tide, ebb', { line: 0, ch: 0 }, { line: 0, ch: 16 }]])
+    expect(pane.get('[data-notes-find] [role="status"]').text()).toBe('2 places changed · 1 of 2')
     pane.unmount()
   })
 
@@ -167,7 +164,7 @@ describe('Find in Research Notes', () => {
     vi.stubGlobal('prksLibraryReadOnly', () => true)
     const { pane } = note()
     await pane.get('.CodeMirror').trigger('keydown', { key: 'h', ctrlKey: true })
-    await nextTick()
+    await vi.waitFor(() => expect(pane.find('[data-notes-find-query]').exists()).toBe(true))
     expect(pane.find('[data-replace-toggle]').exists()).toBe(false)
     expect(pane.find('[data-notes-replace]').exists()).toBe(false)
     pane.unmount()

@@ -50,10 +50,11 @@ const outlineOnly = props.start === 'outline'
 const browsing = computed(() => outlineOnly || (!query.value && headings.value.length > 0 && !replacing.value))
 const matches = computed(() => finder.value(query.value, replacing.value && !anySpelling.value))
 const count = computed(() => matches.value.length)
-const position = computed(() => replaced.value
-  ? t('work.notes.replaced', { count: replaced.value })
-  : count.value ? t('work.notes.findPosition', { index: index.value + 1, count: count.value })
-  : query.value ? t('common.noResults') : '')
+const position = computed(() => {
+  const found = count.value ? t('work.notes.findPosition', { index: index.value + 1, count: count.value })
+    : query.value && !replaced.value ? t('common.noResults') : ''
+  return [replaced.value && t('work.notes.replaced', { count: replaced.value }), found].filter(Boolean).join(' · ')
+})
 let marker: { clear(): void } | undefined
 let changed = false
 let own = false
@@ -100,9 +101,12 @@ async function toggleReplace() {
 function change(places: typeof matches.value) {
   if (changed || !places.length || readOnly()) return false
   own = true
-  cm.operation(() => {
-    for (const { from, to } of [...places].reverse()) cm.replaceRange(replacement.value, cm.posFromIndex(from), cm.posFromIndex(to))
-  })
+  // One edit from the first place to the last: each edit makes the page read and save the whole note.
+  const text = draft.value
+  const start = places[0].from
+  const end = places[places.length - 1].to
+  const parts = places.map(({ to }, at) => replacement.value + text.slice(to, places[at + 1]?.from ?? end))
+  cm.replaceRange(parts.join(''), cm.posFromIndex(start), cm.posFromIndex(end))
   own = false
   draft.value = cm.getValue()
   return true
@@ -150,7 +154,7 @@ let place = -1
 
 /** From the preview the reader stays in the preview. */
 function goToHeading(row: typeof headings.value[number]) {
-  if (preview) {
+  if (preview && outlineOnly) {
     place = headings.value.indexOf(row)
     emit('close')
   } else jump({ line: row.line, ch: 0 })
@@ -215,7 +219,7 @@ onMounted(() => {
   cm.on('change', invalidate)
   cm.refresh()
   const initial = (props.browseFirst || outlineOnly) && browsing.value
-    ? (outlineOnly && outline.value?.querySelector<HTMLElement>('[aria-current], button')) || outline.value
+    ? (outlineOnly && (outline.value?.querySelector<HTMLElement>('[aria-current]') ?? outline.value?.querySelector('button'))) || outline.value
     : field.value
   ;(initial ?? root.value)?.focus({ preventScroll: true })
   if (query.value) {
@@ -301,9 +305,9 @@ onBeforeUnmount(() => {
       <label class="notes-find__spelling" data-prks-edit><input v-model="anySpelling" type="checkbox"> {{ t('work.notes.anySpelling') }}</label>
     </template>
     <template v-if="browsing">
+      <p class="meta-row notes-find__words">{{ words }}</p>
       <p v-if="!headings.length" class="meta-row notes-find__words">{{ t('work.notes.noHeadings') }}</p>
       <template v-else>
-        <p class="meta-row notes-find__words">{{ words }}</p>
         <div ref="outline" tabindex="-1" data-note-outline role="group" :aria-label="t('work.notes.headings')">
           <PrksButton v-for="row in headings" :key="row.line" variant="ghost"
             :aria-current="current === row ? 'location' : undefined"
