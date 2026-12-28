@@ -995,6 +995,30 @@ class PassageViewerTests(unittest.TestCase):
                        message="a digit marked another sentence")
         self.focus_is(page, ".prks-pdf-viewport")
 
+    def test_text_selected_by_hand_stays_when_the_highlight_before_it_is_ready(self):
+        _server, page, _context = self.start(seed_fn=seed_reading_text_library, title=WORK_B_TITLE)
+        page.locator(".prks-pdf-viewport").focus()
+        page.keyboard.press("s")
+        self.said(page, READING_FIRST)
+        # The engine answers late.
+        page.evaluate("""() => {
+            const post = Worker.prototype.postMessage;
+            const held = [];
+            Worker.prototype.postMessage = function (...message) { held.push(() => post.apply(this, message)); };
+            window.__held = held;
+            window.__release = () => { Worker.prototype.postMessage = post; held.splice(0).forEach((send) => send()); };
+        }""")
+        start, end = page.evaluate(_POINT, [0, 271 / 500, 56 / 400]), page.evaluate(_POINT, [0, 400 / 500, 70 / 400])
+        page.keyboard.press("1")
+        page.wait_for_function("() => window.__held.length > 0")
+        page.mouse.move(start["x"], start["y"])
+        page.mouse.down()
+        page.mouse.move(end["x"], end["y"])
+        page.mouse.up()
+        page.evaluate("() => window.__release()")
+        page.wait_for_function("() => prksGetFocusedTabContext().getResource('pdf').getAnnotationHints().length === 1")
+        page.locator(".prks-pdf-selection-popup").wait_for()
+
     def test_it_starts_with_the_sentence_in_view(self):
         _server, page, _context = self.start(seed_fn=seed_reading_text_library, title=WORK_B_TITLE)
         page.evaluate("() => prksGetFocusedTabContext().getResource('pdf').viewer.setZoom(4)")

@@ -100,19 +100,30 @@ export class SentenceMode {
         const done = this.steps.then(async () => {
             const { on } = this.state;
             const before = selection.getRange();
+            let asked = '';
             this.aside = true;
             try {
                 selection.select(range);
+                asked = this.placeOf(selection.getRange());
                 await run();
             } finally {
                 this.aside = false;
+                const now = this.placeOf(selection.getRange());
                 if (this.state.on) this.select();
-                else if (before && !on) selection.select(before);
-                else selection.clear();
+                // Text that the user selected with a pointer meanwhile stays.
+                else if (!now || now === asked) {
+                    if (before && !on) selection.select(before);
+                    else selection.clear();
+                }
             }
         });
         this.steps = done.catch(() => undefined);
         return done;
+    }
+
+    private placeOf(range: ReturnType<Tools['selection']['getRange']>): string {
+        const { documents } = this.tools!;
+        return range ? [range.start, range.end].map(({ page, index }) => `${documents.getPageIndex(page)}:${index}`).join('-') : '';
     }
 
     /** Runs the steps one after the other: a page is read before the next key counts. */
