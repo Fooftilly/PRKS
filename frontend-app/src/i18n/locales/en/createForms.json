@@ -177,6 +177,7 @@
     "docType": "Document type",
     "docTypeDefault": "Article",
     "year": "Year",
+    "doiInPdf": "The PDF names the DOI {{doi}}.",
     "publication": "Publication details",
     "optional": "Optional",
     "publicationHint": "What is included in publication details",
@@ -240,6 +241,7 @@
     "label": "People",
     "placeholder": "Add a person…",
     "pickPerson": "Choose a person from the list, or create one.",
+    "severalNamed": "More than one person has this name: {{names}}. Choose the right one.",
     "isNew": "New",
     "isNewHint": "PRKS creates this person together with the file.",
     "allRoles": "{{name}} already holds every role on this file.",
@@ -255,6 +257,8 @@
     "help": "Choosing a person adds them as Author. Change the role on their row."
   },
   "source": {
+    "protected": "This PDF asks for a password, so PRKS cannot read its title. You can still create the file.",
+    "unreadable": "PRKS cannot read this PDF. You can still create the file.",
     "heading": "Source",
     "type": "Source type",
     "pdf": "PDF",

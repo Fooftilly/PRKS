@@ -313,6 +313,7 @@ class BoundaryGuardTests(unittest.TestCase):
     ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     PARSER_MODULES = {
         "backend/pdf/pdf_text.py",
+        "backend/pdf/pdf_facts.py",
         "backend/pdf/pdf_page_labels.py",
         "backend/pdf/pdf_repair.py",
         "backend/media/pdf_thumbnail.py",
@@ -321,6 +322,7 @@ class BoundaryGuardTests(unittest.TestCase):
     # In-process parsers: each runs only in its own module's child entry point.
     IN_PROCESS = {
         "backend.pdf.pdf_text": {"extract_pdf", "_pdf_fingerprint", "_annotation_names"},
+        "backend.pdf.pdf_facts": {"_read"},
         "backend.pdf.pdf_page_labels": {"_open", "_read", "_write"},
         "backend.pdf.pdf_repair": {"_repair"},
         "backend.media.pdf_thumbnail": {"render"},

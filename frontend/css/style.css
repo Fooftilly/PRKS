@@ -2006,7 +2006,8 @@ body.prks-workspace-dragging * {
 .prks-tile__body:has(.prks-folder-library),
 .prks-tile__body:has(.prks-folder-detail),
 .prks-tile__body:has(.prks-group-library),
-.prks-tile__body:has(.prks-people-library) {
+.prks-tile__body:has(.prks-people-library),
+.prks-tile__body:has(.prks-processing-page--beside) {
     overflow: hidden;
 }
 
@@ -5817,15 +5818,27 @@ i.prks-icon[data-lucide="x"]::before {
 }
 
 /* A file uses the whole main column. So do the Graph and split view, which have their own rules. */
-#page-content:has(.document-view--work) {
+#page-content:has(.document-view--work, .prks-processing-page--beside) {
     max-width: none;
     width: 100%;
     margin-left: 0;
     margin-right: 0;
 }
 
+/* Files for Processing with the PDF beside the form fills the window. Without it the main column scrolls and the form's actions stay at its bottom edge. */
+.prks-tab-root > :has(> .prks-processing-page--beside) {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.prks-workspace-canvas--stacked .prks-tile__body:has(.prks-processing-page:not(.prks-processing-page--beside)) {
+    overflow: visible;
+}
+
 /* Work detail: fill main column height; PDF + resizable notes stack */
-#main-content:has(.prks-workspace-canvas--stacked .work-detail) {
+#main-content:has(.prks-workspace-canvas--stacked :is(.work-detail, .prks-processing-page--beside)) {
     display: flex;
     flex-direction: column;
     overflow: clip;
@@ -5833,24 +5846,24 @@ i.prks-icon[data-lucide="x"]::before {
     padding-bottom: 0;
 }
 
-#main-content:has(.prks-workspace-canvas--stacked .work-detail) .top-ribbon {
+#main-content:has(.prks-workspace-canvas--stacked :is(.work-detail, .prks-processing-page--beside)) .top-ribbon {
     flex-shrink: 0;
     margin-bottom: 0;
 }
 
-#main-content:has(.prks-workspace-canvas--stacked .work-detail) .prks-workspace-tabs-shell {
+#main-content:has(.prks-workspace-canvas--stacked :is(.work-detail, .prks-processing-page--beside)) .prks-workspace-tabs-shell {
     flex-shrink: 0;
     margin-bottom: 8px;
 }
 
-#main-content:has(.prks-workspace-canvas--stacked .work-detail) #page-content {
+#main-content:has(.prks-workspace-canvas--stacked :is(.work-detail, .prks-processing-page--beside)) #page-content {
     flex: 1;
     min-height: 0;
     display: flex;
     flex-direction: column;
 }
 
-#page-content:has(.prks-workspace-canvas--stacked .work-detail) {
+#page-content:has(.prks-workspace-canvas--stacked :is(.work-detail, .prks-processing-page--beside)) {
     flex: 1;
     min-height: 0;
     display: flex;
@@ -9446,6 +9459,13 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 .modal-body--scroll {
     min-height: 0;
     overflow-x: hidden;
+    overflow-y: auto;
+}
+/* One height for every search, so the rows and buttons do not move under the pointer. */
+.modal-body.link-records-body {
+    display: flex;
+    flex: 0 1 36rem;
+    min-height: 0;
     overflow-y: auto;
 }
 .modal-footer {

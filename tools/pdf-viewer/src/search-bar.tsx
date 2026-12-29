@@ -57,6 +57,7 @@ export function PdfSearchBar({
     const [open, setOpen] = useState(false);
     const openRef = useRef(false);
     openRef.current = open;
+    const focusOnOpen = useRef(true);
     const closeRef = useRef<() => void>(() => {});
     const [draft, setDraft] = useState('');
     const [pending, setPending] = useState(false);
@@ -64,7 +65,10 @@ export function PdfSearchBar({
 
     useEffect(() => {
         controller.bindSearchChrome({
-            open: () => setOpen(true),
+            open: (focus) => {
+                focusOnOpen.current = focus;
+                setOpen(true);
+            },
             close: () => {
                 dropStandaloneSearch();
                 returnFocusToPages(formRef.current);
@@ -99,7 +103,7 @@ export function PdfSearchBar({
     }, [controller]);
 
     useEffect(() => {
-        if (!open) return;
+        if (!open || !focusOnOpen.current) return;
         inputRef.current?.focus();
     }, [open]);
 
