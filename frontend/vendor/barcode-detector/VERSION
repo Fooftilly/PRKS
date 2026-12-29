@@ -1,0 +1,8 @@
+3.2.6
+source: https://github.com/Sec-ant/barcode-detector
+npm: barcode-detector@3.2.6, zxing-wasm@3.1.9
+js: node_modules/barcode-detector/dist/iife/ponyfill.js
+wasm: node_modules/zxing-wasm/dist/reader/zxing_reader.wasm
+sha256-js: 3e3327b858c1c3b457bb30c9c8b6c927647d34dc9f15ebbf36a749f3995b296c
+sha256-wasm: 98354cd653ca45dd875673c34ab4b0e995672f3eda758d6ab79a1ed8b77811f1
+license: MIT (zxing-cpp inside the wasm: Apache-2.0)

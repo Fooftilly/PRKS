@@ -2,14 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '../../../../frontend/js/research-links.js'
 import { PrksApiError } from '../../api/http'
 import { lookupMetadata } from '../../api/metadata-lookup'
-import { readPersons } from '../../api/persons'
 import { findAlikeWorks } from '../../api/works-alike'
 import { editOnOpen } from './edit-next'
 import { createIdentifierRows, type IdentifierRows } from './palette'
 import { takeStart } from './start'
 
 vi.mock('../../api/metadata-lookup', { spy: true })
-vi.mock('../../api/persons', { spy: true })
 vi.mock('../../api/works-alike', { spy: true })
 vi.mock('./edit-next', { spy: true })
 
@@ -25,13 +23,14 @@ const close = vi.fn()
 const navigate = vi.fn()
 const openModal = vi.fn()
 const create = vi.fn(async (_fields: unknown, _options: unknown): Promise<unknown> => ({ create: { entity_id: 'W-1' } }))
+const people = (value: unknown[] | null, source = 'server') => vi.stubGlobal('prksOfflinePeopleFetch', async () => ({ value, source }))
 const shown = () => rows.rows().map(row => [row.id, row.label])
 
 beforeEach(() => {
   vi.useFakeTimers()
   let n = 0
   vi.stubGlobal('prksGenerateEntityId', () => `P-NEW${++n}`)
-  vi.mocked(readPersons).mockReset().mockResolvedValue([{ id: 'P-1', first_name: 'Ana', last_name: 'Marín' }])
+  people([{ id: 'P-1', first_name: 'Ana', last_name: 'Marín' }])
   vi.stubGlobal('fetchFolders', async () => [{ id: 'F-1', title: 'Philosophy' }])
   vi.stubGlobal('prksCreateWorkDurably', create)
   vi.stubGlobal('prksNavigate', navigate)
@@ -85,7 +84,7 @@ describe('Search or jump by DOI or ISBN', () => {
   })
 
   it('keeps all authors as text when one name can be two people', async () => {
-    vi.mocked(readPersons).mockResolvedValue([{ id: 'P-1', first_name: 'Ana', last_name: 'Marin' }, { id: 'P-2', first_name: 'Ana', last_name: 'Marin' }])
+    people([{ id: 'P-1', first_name: 'Ana', last_name: 'Marin' }, { id: 'P-2', first_name: 'Ana', last_name: 'Marin' }])
     rows.setQuery(DOI)
     await rows.run('look-up', close)
     await rows.run('add', close)
@@ -103,8 +102,8 @@ describe('Search or jump by DOI or ISBN', () => {
     expect(navigate).toHaveBeenCalledOnce()
   })
 
-  it('creates nothing when the people could not be read', async () => {
-    vi.mocked(readPersons).mockRejectedValue(new TypeError('Failed to fetch'))
+  it.each(['unavailable', 'cache'])('creates nothing when the list of people is %s', async (source) => {
+    people(source === 'cache' ? [] : null, source)
     rows.setQuery(DOI)
     await rows.run('look-up', close)
     await rows.run('add', close)

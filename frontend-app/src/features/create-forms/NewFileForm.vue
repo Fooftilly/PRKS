@@ -513,7 +513,7 @@ async function prepare(stillOpening: () => boolean): Promise<void> {
   folder.value?.applyFolder('')
   setBusy(false)
   const w = runtime()
-  const [persons, folders] = await Promise.all([loadList(w.fetchPersons), loadList(w.fetchFolders)])
+  const [persons, folders] = await Promise.all([loadList(async () => (await w.prksOfflinePeopleFetch?.())?.value ?? await w.fetchPersons?.() ?? null), loadList(w.fetchFolders)])
   if (!stillOpening()) return
   state.persons.value = persons
   state.folders.value = folders

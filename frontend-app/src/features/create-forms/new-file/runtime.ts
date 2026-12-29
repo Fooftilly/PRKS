@@ -72,6 +72,7 @@ export interface DurableWorkFields extends Partial<Record<(typeof REFERENCE_FIEL
 export interface NewFileWindow {
   // Catalogues
   fetchPersons?: () => Promise<PersonRow[] | null>
+  prksOfflinePeopleFetch?: () => Promise<{ value: PersonRow[] | null; source: string } | null>
   fetchFolders?: () => Promise<FolderRow[] | null>
   fetchTags?: (options?: { usage?: boolean }) => Promise<TagRow[] | null>
   fetchPlaylists?: () => Promise<PlaylistRow[] | null>
