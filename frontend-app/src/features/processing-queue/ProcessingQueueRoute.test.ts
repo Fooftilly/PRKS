@@ -19,6 +19,7 @@ function deferredImports(): { api: ProcessingQueueApi, finish: () => void } {
   const api = {
     list: vi.fn(async () => ({ items: [processingItemRow({ id: 'a', original_filename: 'a.pdf' })], nextCursor: null })),
     upload: vi.fn(),
+    item: vi.fn(async (id: string) => processingItemRow({ id })),
     update: vi.fn(),
     remove: vi.fn(),
     importOne: vi.fn((id: string) => new Promise<ProcessingItemImported>((resolve) => {
@@ -182,10 +183,11 @@ describe('Processing queue page', () => {
     wrapper.unmount()
   })
 
-  it('closes a hidden preview without dropping edits', async () => {
+  it('shows the PDF of the open file only, and keeps the tab and the edits from file to file', async () => {
     const { api } = deferredImports()
     const destroy = vi.fn()
-    vi.stubGlobal('prksMountPdfPreview', async () => ({ destroy }))
+    const mountPdf = vi.fn(async (..._args: unknown[]) => ({ destroy }))
+    vi.stubGlobal('prksMountPdfPreview', mountPdf)
     vi.mocked(api.list).mockResolvedValue({
       items: [processingItemRow({ id: 'a' }), processingItemRow({ id: 'b' })], nextCursor: null,
     })
@@ -195,11 +197,14 @@ describe('Processing queue page', () => {
     await flushPromises()
     const title = wrapper.get<HTMLInputElement>('[data-field="title"]')
     await title.setValue('Revised')
-    await wrapper.get('[data-processing-preview]').trigger('click')
+    expect(mountPdf).not.toHaveBeenCalled()
+    await wrapper.get('[data-processing-tab="pdf"]').trigger('click')
     await flushPromises()
-    await wrapper.findAll('.processing-review__row button')[1]!.trigger('click')
+    expect(mountPdf.mock.calls.map(call => call[1])).toEqual(['/api/processing-items/a/pdf'])
+    await wrapper.get('[data-processing-row="b"] [aria-current], [data-processing-row="b"] .prks-btn').trigger('click')
     await flushPromises()
     expect(destroy).toHaveBeenCalledOnce()
+    expect(mountPdf.mock.calls.map(call => call[1])).toEqual(['/api/processing-items/a/pdf', '/api/processing-items/b/pdf'])
     expect(title.element.value).toBe('Revised')
     wrapper.unmount()
   })
@@ -218,7 +223,7 @@ describe('Processing queue page', () => {
     expect(back.attributes('disabled')).toBeDefined()
     const title = view.get('[data-processing-item-id="a"] [data-field="title"]')
     await title.setValue('My edited title')
-    await view.get('.processing-review__row input').setValue(true)
+    await view.get('[data-processing-row] input').setValue(true)
     expect((view.get('[data-processing-select-all]').element as HTMLInputElement).indeterminate).toBe(true)
     await next.trigger('click')
     expect(view.get('[data-processing-position]').text()).toBe('2 / 3')
@@ -475,8 +480,6 @@ describe('Processing queue page', () => {
       await flushPromises()
       expect(wrapper.find('[data-processing-import-selected]').exists()).toBe(false)
       expect(wrapper.get('[data-processing-upload]').attributes('title')).toBe('Upload PDFs')
-      expect(wrapper.get('[data-processing-preview]').attributes('title')).toBe('Preview')
-      expect(wrapper.get('[data-processing-save]').attributes('title')).toBe('Save draft')
       expect(wrapper.get('[data-processing-remove]').attributes('title')).toBe('Delete')
       expect(fields(wrapper)).toHaveLength(7)
       // Each draft control is a shared PrksField, named by its label.
@@ -557,7 +560,7 @@ describe('Processing queue page', () => {
     finish()
     await flushPromises()
     expect(document.activeElement?.getAttribute('href')).toBe('#/works/W-a')
-    expect(document.activeElement?.textContent).toContain('Imported “Tide”.')
+    expect(document.activeElement?.closest('[data-processing-departure="a"]')?.textContent).toContain('Imported “Tide”.')
     expect(wrapper.get('[data-processing-activity-status]').text()).toBe('Imported “Tide”.')
     wrapper.unmount()
   })

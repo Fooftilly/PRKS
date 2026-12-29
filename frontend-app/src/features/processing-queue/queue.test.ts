@@ -16,6 +16,7 @@ function fakeApi(overrides: Partial<ProcessingQueueApi> = {}): ProcessingQueueAp
   return {
     list: vi.fn(async () => ({ items: [], nextCursor: null })),
     upload: vi.fn(),
+    item: vi.fn(),
     update: vi.fn(),
     remove: vi.fn(),
     importOne: vi.fn(),

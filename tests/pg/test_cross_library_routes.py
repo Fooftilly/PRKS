@@ -457,7 +457,7 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     **_state("citation-styles", "style_id", "style", ""),
     "DELETE /api/citation-styles/{style_id}": Case(path={"style_id": "@style"}),
     "POST /api/processing-items/import": Case(body={"item_ids": ["@item"]}),
-    **_state("processing-items", "item_id", "item", "", "/pdf"),
+    **_state("processing-items", "item_id", "item", "", "/pdf", "/thumbnail"),
     "HEAD /api/processing-items/{item_id}/pdf": Case(path={"item_id": "@item"}),
     "DELETE /api/processing-items/{item_id}": Case(path={"item_id": "@item"}),
 }.items()}
@@ -707,6 +707,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "GET /api/processing-items": {"query.cursor": (200, None)},
     "GET /api/processing-items/{item_id}": {"path.item_id": (404, "ENTITY_NOT_FOUND")},
     "GET /api/processing-items/{item_id}/pdf": {"path.item_id": (404, "ENTITY_NOT_FOUND")},
+    "GET /api/processing-items/{item_id}/thumbnail": {"path.item_id": (404, "ENTITY_NOT_FOUND")},
     "GET /api/remote-images": {"query.url": (404, "IMAGE_NOT_AVAILABLE")},
     "GET /api/saved-views/{view_id}": {"path.view_id": (404, "Saved View not found.")},
     "GET /api/folders": {"query.tag": (200, None)},

@@ -11197,6 +11197,87 @@
         ]
       }
     },
+    "/api/processing-items/{item_id}/thumbnail": {
+      "parameters": [
+        {
+          "name": "item_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getProcessingItemThumbnail",
+        "summary": "A card-sized picture of the first page of a ready item's PDF",
+        "tags": [
+          "processing-items"
+        ],
+        "responses": {
+          "200": {
+            "description": "The page as WebP (JPEG or PNG when WebP encoding is unavailable).",
+            "headers": {
+              "Content-Disposition": {
+                "description": "`attachment` with a file name the server makes.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^attachment; filename=\"[^\"\\\\/\\x00-\\x1f\\x7f]+\"(; filename\\*=UTF-8\\'\\'[A-Za-z0-9%._~-]+)?$"
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "No ready item with that id (ENTITY_NOT_FOUND), or a page that cannot be rendered (THUMBNAIL_UNAVAILABLE).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessingItemRefusal"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
     "/api/projects": {
       "get": {
         "operationId": "listProjects",
@@ -29608,6 +29689,16 @@
             ],
             "title": "Deleted At"
           },
+          "pdf": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProcessingItemPdf"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "draft": {
             "anyOf": [
               {
@@ -29631,6 +29722,7 @@
           "imported_at",
           "imported_work_id",
           "deleted_at",
+          "pdf",
           "draft"
         ],
         "type": "object"
@@ -29891,6 +29983,70 @@
         "required": [
           "items",
           "next_cursor"
+        ],
+        "type": "object"
+      },
+      "ProcessingItemPdf": {
+        "additionalProperties": false,
+        "description": "What the PDF says about itself. Empty text and null stand for what it does not say.",
+        "properties": {
+          "state": {
+            "enum": [
+              "read",
+              "protected",
+              "unreadable"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "page_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Count"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "author_text": {
+            "description": "The names, joined with `; `.",
+            "title": "Author Text",
+            "type": "string"
+          },
+          "year": {
+            "title": "Year",
+            "type": "string"
+          },
+          "doi": {
+            "title": "Doi",
+            "type": "string"
+          },
+          "first_line": {
+            "description": "The first line of text on its first pages.",
+            "title": "First Line",
+            "type": "string"
+          },
+          "has_text": {
+            "description": "False: its first pages hold no text, as in a scan.",
+            "title": "Has Text",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "state",
+          "page_count",
+          "title",
+          "author_text",
+          "year",
+          "doi",
+          "first_line",
+          "has_text"
         ],
         "type": "object"
       },

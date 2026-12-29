@@ -867,7 +867,12 @@ interface PrksClassicGlobals {
   prksMarkRecentlyAddedChanged?: () => void
   prksMarkWorkBrowseDisplayChanged?: () => void
   prksMarkWorksBrowseChanged?: () => void
-  prksMountPdfPreview?: unknown
+  prksMountPdfPreview?: (
+    target: HTMLElement,
+    src: string,
+    title: string,
+    options?: { selectionUses?: { label: string; take: (text: string) => void }[] },
+  ) => Promise<{ destroy?: () => void } | null>
   prksNoteLibraryEpoch?: (response: Response) => void
   prksOfflineNoteRequestFailure?: unknown
   prksOfflineNoteRequestSuccess?: unknown

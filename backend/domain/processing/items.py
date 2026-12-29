@@ -21,6 +21,7 @@ from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.objects import lifecycle
 from backend.domain.organization import folders
 from backend.domain.works import metadata_rules, new_work
+from backend.pdf import pdf_facts
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageKey
 
 READY = "ready"
@@ -59,7 +60,7 @@ class Refused(Exception):
 _TIMESTAMP: LiteralString = "'YYYY-MM-DD HH24:MI:SS'"
 _ITEM_COLUMNS: LiteralString = (
     "i.id, i.original_filename, i.object_locator, i.sha256, i.byte_size, i.status, i.revision,"
-    " i.upload_key, i.imported_work_id, i.created_at AS position_at,"
+    " i.upload_key, i.imported_work_id, i.pdf_facts, i.created_at AS position_at,"
     " to_char(i.created_at AT TIME ZONE 'UTC', " + _TIMESTAMP + ") AS created_at,"
     " to_char(i.updated_at AT TIME ZONE 'UTC', " + _TIMESTAMP + ") AS updated_at,"
     " to_char(i.imported_at AT TIME ZONE 'UTC', " + _TIMESTAMP + ") AS imported_at,"
@@ -264,6 +265,7 @@ def _public(row: Any, roles: list[dict[str, Any]], tags: list[dict[str, Any]]) -
         "imported_at": row["imported_at"],
         "imported_work_id": row["imported_work_id"],
         "deleted_at": row["deleted_at"],
+        "pdf": None,
         "draft": None,
     }
     if row["draft_id"] is not None:
@@ -271,6 +273,8 @@ def _public(row: Any, roles: list[dict[str, Any]], tags: list[dict[str, Any]]) -
         draft.update(status_draft=row["status_draft"], doc_type=row["doc_type"], thumb_page=row["thumb_page"],
                      target_folder_id=row["target_folder_id"] or "", roles=roles, tags=tags)
         out["draft"] = draft
+        facts = pdf_facts.from_stored(row["pdf_facts"])
+        out["pdf"] = facts.as_dict() if facts else None
     return out
 
 

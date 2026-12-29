@@ -4219,6 +4219,11 @@
           "name": "deleted_at",
           "not_null": false,
           "type": "timestamp with time zone"
+        },
+        {
+          "name": "pdf_facts",
+          "not_null": false,
+          "type": "jsonb"
         }
       ],
       "constraints": {
@@ -4237,6 +4242,7 @@
         "processing_items_object_locator_check": "CHECK (object_locator ~ '^[^/\\\\]+$'::text AND object_locator !~ '^\\s|\\s$'::text AND (object_locator <> ALL (ARRAY['.'::text, '..'::text])) AND octet_length(object_locator) <= 255 AND \"left\"(object_locator, 6) <> '.prks-'::text AND \"left\"(object_locator, 12) <> '.linearized_'::text)",
         "processing_items_original_filename_check": "CHECK (octet_length(original_filename) <= 1024)",
         "processing_items_original_filename_not_null": "NOT NULL original_filename",
+        "processing_items_pdf_facts_check": "CHECK (jsonb_typeof(pdf_facts) = 'object'::text AND octet_length(pdf_facts::text) <= 65536)",
         "processing_items_pkey": "PRIMARY KEY (id)",
         "processing_items_revision_check": "CHECK (revision >= 0)",
         "processing_items_revision_not_null": "NOT NULL revision",

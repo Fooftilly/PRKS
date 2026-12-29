@@ -9,7 +9,9 @@
  */
 import { PrksApiError, noteFinalPrksTransportFailure } from './http'
 import {
+  deleteProcessingItem,
   fillProcessingItem,
+  getProcessingItem,
   importProcessingItem,
   processingRefusal,
   uploadProcessingItem,
@@ -39,6 +41,18 @@ export interface PdfUploadKeys {
   /** This key's last confirmed draft write, or null. */
   drafted: () => PdfDrafted | null
   markDrafted: (drafted: PdfDrafted) => void
+  /** The upload that began when the PDF was chosen, or null. */
+  early: () => PdfEarlyUpload | null
+  setEarly: (early: PdfEarlyUpload) => void
+}
+
+/** An upload begun before Create. */
+export interface PdfEarlyUpload {
+  /** The queue item's id, or null when the upload failed. */
+  item: Promise<string | null>
+  stop: () => void
+  /** Create relies on the upload: from then on only the queue may remove it. */
+  used: boolean
 }
 
 interface UploadRecord {
@@ -46,6 +60,7 @@ interface UploadRecord {
   file: File
   key: string
   drafted: PdfDrafted | null
+  early: PdfEarlyUpload | null
 }
 
 /**
@@ -57,7 +72,7 @@ export function pdfUploadKeys(newKey: () => string): (opening: string, file: Fil
   let latest: UploadRecord | null = null
   return (opening, file) => {
     if (!latest || latest.opening !== opening || latest.file !== file) {
-      latest = { opening, file, key: newKey(), drafted: null }
+      latest = { opening, file, key: newKey(), drafted: null, early: null }
     }
     const record = latest
     return {
@@ -70,6 +85,10 @@ export function pdfUploadKeys(newKey: () => string): (opening: string, file: Fil
       drafted: () => record.drafted,
       markDrafted: (drafted) => {
         record.drafted = drafted
+      },
+      early: () => record.early,
+      setEarly: (early) => {
+        record.early = early
       },
     }
   }
@@ -128,7 +147,38 @@ async function ours(item: ProcessingItem, keys: PdfUploadKeys, wanted: Wanted): 
   }
 }
 
+/** Send the PDF before Create, under the key Create will use. Resolves to the queue item's id. */
+export function startPdfUpload(file: File, keys: PdfUploadKeys): Promise<string | null> {
+  const abort = new AbortController()
+  const item = uploadProcessingItem(file, keys.current(), { signal: abort.signal })
+    .then(({ item: sent }) => sent.id, () => null)
+  keys.setEarly({ item, stop: () => abort.abort(), used: false })
+  return item
+}
+
+/** Take back an early upload no Create used. */
+export async function dropPdfUpload(keys: PdfUploadKeys): Promise<void> {
+  const early = keys.early()
+  if (!early || early.used) return
+  early.stop()
+  const id = await early.item
+  if (id) await deleteProcessingItem(id).catch(() => undefined)
+}
+
+/** The item of the upload that began when the PDF was chosen, as it now is. */
+async function sentEarly(keys: PdfUploadKeys): Promise<ProcessingItem | null> {
+  const early = keys.early()
+  if (!early) return null
+  early.used = true
+  const id = await early.item
+  if (!id) return null
+  const item = await getProcessingItem(id)
+  return item.status === 'ready' || importedWork(item) ? item : null
+}
+
 async function upload(file: File, keys: PdfUploadKeys): Promise<ProcessingItem> {
+  const sent = await sentEarly(keys)
+  if (sent) return sent
   try {
     const { item } = await uploadProcessingItem(file, keys.current())
     if (item.status !== 'imported' || item.imported_work_id) return item

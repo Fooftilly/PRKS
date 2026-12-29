@@ -178,6 +178,8 @@ function keysOf(): PdfUploadKeys {
     markDrafted: (drafted) => {
       done = drafted
     },
+    early: () => null,
+    setEarly: () => {},
   }
 }
 

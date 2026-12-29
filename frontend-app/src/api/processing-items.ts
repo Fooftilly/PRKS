@@ -10,6 +10,7 @@ import type { components } from './generated/openapi'
 
 type Schemas = components['schemas']
 export type ProcessingItem = Schemas['ProcessingItem']
+export type ProcessingItemPdf = Schemas['ProcessingItemPdf']
 export type ProcessingItemDraft = Schemas['ProcessingItemDraft']
 export type ProcessingImportResult = Schemas['ProcessingImportResult']
 export type ProcessingDuplicates = Schemas['ProcessingDuplicates']
@@ -64,6 +65,14 @@ function parseDraft(value: unknown): ProcessingItemDraft | null {
   return raw as unknown as ProcessingItemDraft
 }
 
+function parsePdf(value: unknown): ProcessingItemPdf | null {
+  const raw = record(value)
+  if (!raw || (raw.state !== 'read' && raw.state !== 'protected' && raw.state !== 'unreadable')) return null
+  if (!(raw.page_count === null || typeof raw.page_count === 'number') || typeof raw.has_text !== 'boolean') return null
+  for (const key of ['title', 'author_text', 'year', 'doi', 'first_line']) if (!text(raw[key])) return null
+  return raw as unknown as ProcessingItemPdf
+}
+
 /** One queue item, or null when the value is not one. */
 export function parseProcessingItem(value: unknown): ProcessingItem | null {
   const raw = record(value)
@@ -76,7 +85,7 @@ export function parseProcessingItem(value: unknown): ProcessingItem | null {
   const draft = raw.draft === null ? null : parseDraft(raw.draft)
   if (raw.draft !== null && draft === null) return null
   if (raw.status === 'ready' && draft === null) return null
-  return { ...(raw as unknown as ProcessingItem), draft }
+  return { ...(raw as unknown as ProcessingItem), draft, pdf: parsePdf(raw.pdf) }
 }
 
 function requireItem(value: unknown): ProcessingItem {
@@ -124,6 +133,15 @@ export function processingErrorMessage(error: unknown, fallback: string): string
 
 function itemPath(id: string, tail = ''): string {
   return `${PROCESSING_ITEMS_PATH}/${encodeURIComponent(id)}${tail}`
+}
+
+export function processingItemThumbnailUrl(id: string): string {
+  return itemPath(id, '/thumbnail')
+}
+
+/** One item as it now is, or the marker that an import or a delete left. */
+export async function getProcessingItem(id: string, signal?: AbortSignal): Promise<ProcessingItem> {
+  return requireItem(await prksApiRequest(itemPath(id), { signal, readError: readRefusal }))
 }
 
 export interface ProcessingItemPage {

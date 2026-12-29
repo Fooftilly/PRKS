@@ -1802,6 +1802,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/processing-items/{item_id}/thumbnail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        /** A card-sized picture of the first page of a ready item's PDF */
+        get: operations["getProcessingItemThumbnail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/processing-items/import": {
         parameters: {
             query?: never;
@@ -7210,6 +7229,7 @@ export interface components {
             imported_work_id: string | null;
             /** Original Filename */
             original_filename: string;
+            pdf: components["schemas"]["ProcessingItemPdf"] | null;
             /** Revision */
             revision: number;
             /** Sha256 */
@@ -7325,6 +7345,37 @@ export interface components {
              * @description Pass as `cursor` for the next page; null on the last.
              */
             next_cursor: string | null;
+        };
+        /** @description What the PDF says about itself. Empty text and null stand for what it does not say. */
+        ProcessingItemPdf: {
+            /**
+             * Author Text
+             * @description The names, joined with `; `.
+             */
+            author_text: string;
+            /** Doi */
+            doi: string;
+            /**
+             * First Line
+             * @description The first line of text on its first pages.
+             */
+            first_line: string;
+            /**
+             * Has Text
+             * @description False: its first pages hold no text, as in a scan.
+             */
+            has_text: boolean;
+            /** Page Count */
+            page_count: number | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "read" | "protected" | "unreadable";
+            /** Title */
+            title: string;
+            /** Year */
+            year: string;
         };
         /**
          * @description Every refusal on these routes.
@@ -10142,6 +10193,7 @@ export type ProcessingItemDraft = components['schemas']['ProcessingItemDraft'];
 export type ProcessingItemImported = components['schemas']['ProcessingItemImported'];
 export type ProcessingItemImportRequest = components['schemas']['ProcessingItemImportRequest'];
 export type ProcessingItemPage = components['schemas']['ProcessingItemPage'];
+export type ProcessingItemPdf = components['schemas']['ProcessingItemPdf'];
 export type ProcessingItemRefusal = components['schemas']['ProcessingItemRefusal'];
 export type ProcessingItemUpdateRequest = components['schemas']['ProcessingItemUpdateRequest'];
 export type ProcessingItemUploaded = components['schemas']['ProcessingItemUploaded'];
@@ -16661,6 +16713,44 @@ export interface operations {
                 };
                 content?: never;
             };
+        };
+    };
+    getProcessingItemThumbnail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The page as WebP (JPEG or PNG when WebP encoding is unavailable). */
+            200: {
+                headers: {
+                    /** @description `attachment` with a file name the server makes. */
+                    "Content-Disposition": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                    "image/png": string;
+                    "image/webp": string;
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No ready item with that id (ENTITY_NOT_FOUND), or a page that cannot be rendered (THUMBNAIL_UNAVAILABLE). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingItemRefusal"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
         };
     };
     importProcessingItems: {
