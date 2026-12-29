@@ -4,8 +4,6 @@ from __future__ import annotations
 import os
 import unittest
 
-from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
-
 from tests.e2e import test_app as app
 from tests.e2e.fixtures import WORK_B_TITLE, _reading_document, seed_dictionary_library
 from tests.e2e.harness import AppServer, open_app_page, require_chromium
@@ -64,6 +62,8 @@ class LookUpTests(unittest.TestCase):
         return page
 
     def ask(self, page, word):
+        from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+
         geo = app._pdf_selection_geometry(page, word_band(word))
         button = page.locator(".prks-pdf-selection-popup").get_by_role("button", name=f"Look up “{word}”")
         for _try in range(4):
@@ -124,10 +124,13 @@ class LookUpTests(unittest.TestCase):
         card.get_by_text("No entry for “coast”.").wait_for()
         card.get_by_role("button", name="coastal").focus()
         press("Enter")
-        card.get_by_text("Near the sea.").wait_for()
+        card.get_by_text("Near the sea.").click()
         self.focus_is(page, ".prks-look-up")
+        # A press in the card does not end the selection by sentence, and its keys do not change it.
+        press("ArrowLeft")
         press("Escape")
         self.focus_is(page, "[data-prks-look-up] button")
+        self.assertEqual(page.locator("[data-prks-role='pdf-sentence-said']").inner_text().strip()[-6:], "coast.")
         press("Escape")
         self.focus_is(page, ".prks-pdf-viewport")
 

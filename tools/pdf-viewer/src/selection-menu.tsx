@@ -23,6 +23,7 @@ import { wordToLookUp } from './look-up';
 import type { PrksPdfViewerOptions } from './types';
 import type { ViewerController } from './controller';
 
+const STORES_MS = 1500;
 const CARD_GAP_PX = 8;
 const CARD_LEAST_PX = 120;
 
@@ -178,8 +179,17 @@ export function SelectionActions({
         held.current = false;
     }, [notice, running]);
 
+    // The pages take no marks for a moment while PRKS stores one. The menu of a reader who only reads waits that out.
+    const [resting, setResting] = useState(!editing);
+    useEffect(() => {
+        if (editing) return setResting(false);
+        const timer = setTimeout(() => setResting(true), STORES_MS);
+        return () => clearTimeout(timer);
+    }, [editing]);
+    const reads = !editing && (resting || !!readOnly?.());
+
     // The page can show the menu anew after each change that PRKS stores.
-    const opened = sentences.menu && (editing || !!notice);
+    const opened = sentences.menu && (editing || !!notice || (reads && !!word));
     useEffect(() => {
         const pages = bar.current?.closest('.prks-pdf-viewport');
         if (opened && (document.activeElement === document.body || document.activeElement === pages)) {
@@ -187,7 +197,6 @@ export function SelectionActions({
         }
     }, [opened]);
 
-    const reads = !editing && !!readOnly?.();
     if ((!editing && !notice && !looked && !(reads && word)) || (sentences.on && !sentences.menu)) return null;
 
     const captureLabel = (capturing && passageCaptureBusyLabel) || passageCaptureLabel;

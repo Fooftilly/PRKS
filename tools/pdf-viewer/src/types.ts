@@ -77,7 +77,7 @@ export interface PrksPdfViewerOptions {
     onLookUpRequest?: (word: string, element: HTMLElement, close: () => void) => () => void;
     /** The names of that control and of its card, in the interface language. Without them the control is absent. */
     lookUpLabels?: { action: (word: string) => string; card: (word: string) => string };
-    /** The user can never mark text here, so the menu of a selection only looks up and copies. */
+    /** The user can never mark text here, so the menu of a selection only looks up and copies, at once. */
     readOnly?: () => boolean;
     /** Names of the toolbar controls, in the interface language. */
     toolbarLabels?: ToolbarLabels;

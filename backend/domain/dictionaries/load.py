@@ -101,14 +101,17 @@ def lines(answer: outbound.Answer) -> Iterator[bytes]:
     unpack = zlib.decompressobj(wbits=31)
     total = 0
     rest = b""
+    inside = False
     while piece := answer.read(_PIECE):
         while piece:
+            inside = True
             text = unpack.decompress(piece, _PIECE * 4)
             piece = unpack.unconsumed_tail
             if unpack.eof:
                 # A gzip file may hold several members, one after the other.
                 piece = unpack.unused_data
                 unpack = zlib.decompressobj(wbits=31)
+                inside = False
             total += len(text)
             if total > MAX_FILE_BYTES:
                 raise Broken
@@ -116,6 +119,8 @@ def lines(answer: outbound.Answer) -> Iterator[bytes]:
             if len(rest) > MAX_LINE_BYTES:
                 raise Broken
             yield from whole
+    if inside:
+        raise Broken
     if rest:
         yield rest
 

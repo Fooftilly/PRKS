@@ -1896,6 +1896,13 @@ class ReaderRoleTests(_AccountPages):
         card.get_by_text("PRKS has no dictionary yet. The owner of the Library can download one in Settings.").wait_for()
         self.assertEqual(page.evaluate(_EDITING), [])
         self.assertEqual(card.get_by_role("button").count(), 1, "only Close")
+        page.keyboard.press("Escape")
+        page.keyboard.press("Escape")
+        page.locator(".prks-pdf-viewport").focus()
+        page.keyboard.press("s")
+        page.locator("[data-prks-role='pdf-sentence-said']:not(:empty)").wait_for(state="attached")
+        page.keyboard.press("Enter")
+        page.wait_for_function("() => document.activeElement?.closest('[data-prks-look-up]')")
 
     def test_an_open_menu_or_palette_closes_for_a_new_reader(self):
         page = self.open_as("editor")

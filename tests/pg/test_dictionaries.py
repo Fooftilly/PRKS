@@ -229,6 +229,7 @@ class RemoveTests(DictionaryTestCase):
         self.assertEqual(self.state("sh", other)["state"], "available")
         library.added(self.db, other, "sh")
         self.assertEqual((self.state("sh", other)["state"], len(self.asked)), ("ready", 1))
+        self.assertEqual(self.state("sh")["state"], "ready")
         library.removed(self.db, self.ctx, "sh")
         self.assertEqual((self.state("sh")["state"], self.look_up("uzrok")["entries"]), ("available", []))
         self.assertEqual(self.look_up("uzrok", other)["entries"][0]["word"], "uzrok")

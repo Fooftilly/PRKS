@@ -16,18 +16,21 @@ const row = (language: Dictionary['language'], more: Partial<Dictionary> = {}): 
 let rows: Dictionary[]
 let calls: string[]
 let failing: boolean
+let lost: boolean
 
 beforeEach(() => {
   vi.useFakeTimers()
   rows = [row('en'), row('sh')]
   calls = []
   failing = false
+  lost = false
   vi.stubGlobal('fetch', vi.fn(async (path: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET'
     calls.push(`${method} ${path}`)
     if (failing) throw new TypeError('offline')
     const language = path.split('/').pop()
     if (method === 'PUT') rows = rows.map((each) => (each.language === language ? { ...each, state: 'loading', error: null } : each))
+    if (method === 'PUT' && lost) throw new TypeError('lost')
     if (method === 'DELETE') rows = rows.map((each) => (each.language === language ? row(each.language) : each))
     return new Response(JSON.stringify({ dictionaries: rows }))
   }))
@@ -100,6 +103,15 @@ describe('SettingsDictionaries', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('PRKS is not reachable. Try again when the connection is back.')
     expect(en.get('button').text()).toBe('Try again')
+  })
+
+  it('finds a download that began although its answer was lost', async () => {
+    const wrapper = await show()
+    lost = true
+    await wrapper.get('[data-prks-dictionary="en"] button').trigger('click')
+    await vi.advanceTimersByTimeAsync(20)
+    await flushPromises()
+    expect(wrapper.get('[data-prks-dictionary="en"]').attributes('data-prks-dictionary-state')).toBe('loading')
   })
 
   it('has no buttons for another member', async () => {

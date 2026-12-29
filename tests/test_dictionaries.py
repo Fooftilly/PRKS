@@ -103,6 +103,12 @@ class LineTests(unittest.TestCase):
             with self.subTest(size=size):
                 self.assertEqual(self.lines(data, size), [b"one", b"two three", b"", b"last"])
 
+    def test_a_file_that_ends_inside_a_member_is_refused(self) -> None:
+        data = gzip.compress(b"one\n") + gzip.compress(b"two\n" * 1000)
+        for end in (-1, -12):
+            with self.subTest(end), self.assertRaises(load.Broken):
+                self.lines(data[:end])
+
     def test_a_body_that_unpacks_to_too_much_is_refused(self) -> None:
         with mock.patch.object(load, "MAX_LINE_BYTES", 1000), self.assertRaises(load.Broken):
             self.lines(gzip.compress(b"x" * 100_000), 1000)

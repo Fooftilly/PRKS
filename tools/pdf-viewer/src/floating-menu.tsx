@@ -70,6 +70,10 @@ export function MenuButton({
     );
 }
 
+export function inMenu(target: Element): boolean {
+    return !!target.closest('.prks-pdf-floating-menu, .prks-pdf-floating-card');
+}
+
 /** A dialog that a menu opened closes itself first. */
 function inOtherDialog(target: EventTarget | null): boolean {
     const dialog = target instanceof Element ? target.closest('[role="dialog"], [role="alertdialog"]') : null;
@@ -113,6 +117,8 @@ export function MenuBar({
             role={dialog ? 'dialog' : 'toolbar'}
             aria-label={dialog}
             data-no-interaction=""
+            // The arrow keys scroll a card, and Ctrl/Cmd+C copies its text.
+            onKeyDown={dialog ? (event) => event.stopPropagation() : undefined}
             onPointerDown={stopMenuEvent}
             onPointerUp={stopMenuEvent}
             onMouseDown={stopMenuEvent}

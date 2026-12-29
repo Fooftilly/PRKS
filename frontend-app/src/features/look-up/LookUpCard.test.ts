@@ -28,8 +28,7 @@ beforeEach(() => {
       ? new Response(JSON.stringify({ error: 'x' }), { status: next })
       : new Response(JSON.stringify(next))
   }))
-  vi.stubGlobal('prksNameFilterKey', (value: string) => value.toLowerCase())
-  window.fetchConcepts = async () => [{ id: 'C-1', name: 'Causation', aliases: ['Cause'] }]
+  window.fetchConcepts = async () => [{ id: 'C-0', name: 'Causé', aliases: [] }, { id: 'C-1', name: 'Causation', aliases: ['Cause'] }]
   window.prksBrowserScope = { role: () => 'owner' }
   window.prksOfflineRuntimeState = () => 'online'
   window.prksOfflineRuntimeSubscribe = (listener) => {

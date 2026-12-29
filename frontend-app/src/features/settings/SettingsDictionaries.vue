@@ -8,6 +8,7 @@ import { newDomId } from '../../components/dom-id'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksSectionHeader from '../../components/PrksSectionHeader.vue'
+import { useConnected } from '../../components/use-connected'
 import { formatters, t, type LiveText } from '../../i18n'
 import I18nText from '../../i18n/I18nText'
 import { prksQueryKeys } from '../../query/keys'
@@ -34,6 +35,9 @@ const query = useQuery<Dictionary[]>({
   refetchOnWindowFocus: false,
   retry: false,
   queryFn: ({ signal }) => listDictionaries(signal),
+})
+useConnected(() => {
+  if (query.isFetched.value) void query.refetch()
 })
 const rows = computed(() => query.data.value ?? [])
 
@@ -63,6 +67,8 @@ async function change(row: Dictionary, run: typeof addDictionary): Promise<void>
     queries.setQueryData(key, answer)
   } catch (error) {
     failure.value = requestFailureText(error, () => t('dictionary.settings.unreachable'))
+    // A lost answer does not say whether the change was made.
+    await queries.invalidateQueries({ queryKey: prksQueryKeys.dictionaries.all() })
   } finally {
     busy.value = ''
   }
