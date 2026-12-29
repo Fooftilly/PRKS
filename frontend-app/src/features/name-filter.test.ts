@@ -22,6 +22,7 @@ describe('the authors of a file with some linked people', () => {
   it.each([
     ['nobody is linked', 'Zec, Ana; Kos, Iva', []],
     ['everybody is linked', 'Zec, Ana', ['Ana Zec']],
+    ['only the letters of a linked author are in the text', 'Na, Li; Kos, Iva', ['Lin A']],
     ['a linked author is not in the text', 'Zec, Ana; Kos, Iva', ['Mark Twain']],
   ])('is the linked people alone when %s', (_name, text, linked) => {
     expect(list(text, ...linked)).toBeNull()

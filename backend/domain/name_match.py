@@ -159,14 +159,9 @@ def shortened(a: NameKey, b: NameKey) -> bool:
     return whole
 
 
-def _letters(key: NameKey) -> list[str]:
-    return sorted("".join(key.words).replace("dj", "d"))
-
-
 def same_person(a: NameKey, b: NameKey) -> bool:
-    """The same name in any word order and without accents. A plural is another name: "Davies" is not "Davy"."""
-    apart = distance(a, b)
-    return apart is not None and apart <= SAME and _letters(a) == _letters(b)
+    """The same words in any order and without accents. "Davies" is not "Davy", and "Lin A" is not "Li Na"."""
+    return sorted(word.replace("dj", "d") for word in a.words) == sorted(word.replace("dj", "d") for word in b.words)
 
 
 def _letter_mask(text: str) -> int:

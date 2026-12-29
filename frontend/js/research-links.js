@@ -219,9 +219,9 @@
         return tiers.flat();
     }
 
-    /* A plural is close to a name, but "Davies" and "Davy" are two people. */
-    function nameLetters(name) {
-        return wordsOf(nameFilterKey(name)).join('').replace(/đ|dj/g, 'd').split('').sort().join('');
+    /** Two names with the same words are one person, as `same_person` in backend/domain/name_match.py compares. */
+    function personWords(name) {
+        return wordsOf(nameFilterKey(name)).map(function (word) { return word.replace(/đ|dj/g, 'd'); }).sort().join(' ');
     }
 
     /**
@@ -235,7 +235,7 @@
         const open = linked.slice();
         const list = names.map(function (name) {
             const at = open.findIndex(function (other) {
-                return nameDistance(other, name) <= 1 && nameLetters(other) === nameLetters(name);
+                return personWords(other) === personWords(name);
             });
             if (at >= 0) return open.splice(at, 1)[0];
             const comma = name.indexOf(',');
