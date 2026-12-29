@@ -162,11 +162,22 @@ function readFacts(): void {
 }
 
 function targetDetail(row: TargetOption): string {
-  const known = facts.get(row.key)
-  return workDetail(row.work, row.showId || (row.twin && !known), known)
+  return workDetail(row.work, row.showId || (row.twin && !toldApart.value.has(row.key)), facts.get(row.key))
 }
 
 const targetRows = ref<TargetOption[]>([])
+
+/** The files whose shown facts no other listed file has. */
+const toldApart = computed(() => {
+  const byFacts = new Map<string, string[]>()
+  for (const { key, work } of targetRows.value) {
+    const known = facts.get(key)
+    if (!known) continue
+    const shown = JSON.stringify([nameFilterKey(work.title || ''), workDetail(work, false, known), workContents(known)])
+    byFacts.set(shown, [...(byFacts.get(shown) ?? []), key])
+  }
+  return new Set([...byFacts.values()].filter(keys => keys.length === 1).flat())
+})
 
 function renderTargets(): void {
   if (listFailed.value || retrying.value) return
@@ -215,9 +226,10 @@ function clearPreview(): void {
   for (const key of Object.keys(inherit)) delete inherit[key]
 }
 
-async function loadPreview(targetId: string, keepNotice = false): Promise<void> {
-  const from = source.value
+/** Until the answer is there, the file to remove is the one the dialog opened for. */
+async function loadPreview(targetId: string, keepNotice = false, from = source.value): Promise<void> {
   if (!from || openerMovedOn()) return
+  source.value = subject.value
   clearPreview()
   if (!keepNotice) notice.value = ''
   error.value = ''
@@ -226,6 +238,7 @@ async function loadPreview(targetId: string, keepNotice = false): Promise<void> 
   try {
     const next = await previewWorkMerge(from.id, targetId)
     if (mine !== request) return
+    source.value = from
     preview.value = next
   } catch (failure) {
     if (mine !== request) return
@@ -266,8 +279,7 @@ async function changeTarget(): Promise<void> {
 function swap(): void {
   const plan = preview.value
   if (busy.value || !plan) return
-  source.value = { id: plan.target.id, title: plan.target.title }
-  void loadPreview(plan.source.id)
+  void loadPreview(plan.source.id, false, { id: plan.target.id, title: plan.target.title })
 }
 
 function onSearchInput(): void {

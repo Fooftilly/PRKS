@@ -592,6 +592,46 @@ describe('Merge dialog', () => {
     }
   })
 
+  it('keeps the first file to remove when the preview of the swap fails or is left', async () => {
+    const other = { id: 'W-CCCCCCCC', title: 'Another edition' }
+    stubs().prksOfflineWorksBrowseFetch = async () => ({ value: [SOURCE, TARGET, other] })
+    const lastPreview = () => String((fetchMock.mock.calls as unknown as [string][]).filter(([url]) => url.includes('/merge-preview')).at(-1)?.[0])
+    await open()
+    answers.push({ status: 200, body: previewPayload() })
+    await pick(TARGET.id)
+    answers.push({ status: 503, body: { error: 'unavailable' } })
+    await wrapper!.get('[data-merge-swap]').trigger('click')
+    await flush()
+    expect(lastPreview()).toContain(`/api/works/${TARGET.id}/`)
+    expect(wrapper!.get('.modal-helper').text()).toContain(SOURCE.title)
+    answers.push({ status: 200, body: previewPayload() })
+    await pick(other.id)
+    expect(lastPreview()).toContain(`/api/works/${SOURCE.id}/`)
+
+    await wrapper!.get('[data-merge-swap]').trigger('click')
+    await wrapper!.get('#work-merge-target-search').trigger('input')
+    await flush()
+    expect(wrapper!.get('.modal-helper').text()).toContain(SOURCE.title)
+    expect(document.querySelector(`#work-merge-target-results [data-work-id="${SOURCE.id}"]`)).toBeNull()
+  })
+
+  it('keeps the ids of files that nothing else tells apart', async () => {
+    const twin = { ...TARGET, id: 'W-CCCCCCCC' }
+    const third = { ...TARGET, id: 'W-DDDDDDDD' }
+    stubs().prksOfflineWorksBrowseFetch = async () => ({ value: [SOURCE, TARGET, twin, third] })
+    facts = [factsPayload(TARGET.id), factsPayload(twin.id), factsPayload(third.id, { tags: 9 })]
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      await open()
+      vi.advanceTimersByTime(200)
+      await flush()
+      const shown = (id: string) => document.querySelector(`#work-merge-target-results [data-work-id="${id}"]`)?.textContent?.includes(id)
+      expect([TARGET.id, twin.id, third.id].map(shown)).toEqual([true, true, false])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('looks for another file to merge the first one into after a swap', async () => {
     await open()
     answers.push({ status: 200, body: previewPayload() })
