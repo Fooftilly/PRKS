@@ -1012,6 +1012,13 @@ class OwnSummaryTests(unittest.TestCase):
         page.locator('[data-prks-cite="bibtex"]', has_text="Copied").wait_for()
         self.assertIn("@book{Okafor2011", page.evaluate("() => navigator.clipboard.readText()"))
 
+        for query, label, copied in (("bibtex", "Copy BibTeX", "@book{Okafor2011"), ("cite", "Copy citation", "Okafor, J. (2011)")):
+            page.evaluate("() => navigator.clipboard.writeText('')")
+            page.keyboard.press("Control+k")
+            page.locator("#prks-command-palette-input").fill(query)
+            page.locator(".prks-command-palette__option-label").get_by_text(label, exact=True).click()
+            wait_for_async(page, "async (text) => (await navigator.clipboard.readText()).includes(text)", copied)
+
         page.locator('[data-prks-role="work-my-summary"] button').click()
         field = page.locator("#meta-my-summary")
         field.wait_for()
@@ -1020,8 +1027,8 @@ class OwnSummaryTests(unittest.TestCase):
         page.locator("#save-work-metadata-btn").click()
         page.locator("#panel-content").get_by_role("button", name="Close", exact=True).click()
         page.locator('[data-prks-role="work-my-summary"]', has_text="Why the marsh matters.").wait_for()
-        page.wait_for_function(
-            "async (id) => (await (await fetch(`/api/works/${id}`)).json()).my_summary === 'Why the marsh matters.'", arg=works[0])
+        wait_for_async(
+            page, "async (id) => (await (await fetch(`/api/works/${id}`)).json()).my_summary === 'Why the marsh matters.'", works[0])
 
         page.evaluate("(id) => { prksNavigate(`#/folders/${id}`); }", folder)
         page.locator('[data-prks-role="folder-annotated-bibliography"]').click()
