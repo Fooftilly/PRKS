@@ -297,9 +297,11 @@ def remove_uploaded_portrait(db: Database, ctx: RequestContext, person_id: str, 
         row = persons.person(scope, person_id) if persons.lock(scope, person_id) else None
         if row is None:
             return portraits.NOT_FOUND
-        if persons.portrait_uploaded(row):
-            if persons.image_url_revision(scope, person_id) != base_revision:
-                return portraits.SOURCE_CHANGED
+        uploaded = persons.portrait_uploaded(row)
+        # A Person without a picture and a URL is what the caller asks for: a retry answers it.
+        if (uploaded or row["image_url"]) and persons.image_url_revision(scope, person_id) != base_revision:
+            return portraits.SOURCE_CHANGED
+        if uploaded:
             portraits.forget(scope, person_id)
             persons.advance_portrait(scope, person_id)
         return _with_image_url_revision(scope, person_id)

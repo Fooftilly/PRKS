@@ -280,6 +280,7 @@ class PortraitTests(ServerApiTestCase):
         # An image URL set meanwhile is newer than the picture too.
         self.ok(self.send("PATCH", path, {"image_url": "https://example.invalid/p.jpg"}))
         self.refused(self.upload(person_id, portrait_png(), base + 1), 409)
+        self.refused(self.send("DELETE", self.portrait_path(person_id, base + 1)), 409)
         self.assertEqual(self.ok(self.get(path))["image_url"], "https://example.invalid/p.jpg")
 
     def test_a_portrait_change_names_the_revision_it_is_based_on(self) -> None:
