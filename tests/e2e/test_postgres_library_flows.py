@@ -1217,6 +1217,7 @@ class BookOnPaperTests(unittest.TestCase):
             arg=[self.TITLE, fields], timeout=30000, message="the paper copy was not stored")
 
     def test_a_scanned_book_is_added_found_by_its_place_and_changed(self):
+        import pymupdf
         from playwright.sync_api import expect
 
         server, page, _context = _start(self, seed_library)
@@ -1253,14 +1254,22 @@ class BookOnPaperTests(unittest.TestCase):
         expect(page.locator("#work-borrowed-until-error")).to_be_visible()
         page.locator("#work-borrowed-until").fill("28.02.2030")
         page.locator("#save-work-btn").click()
-        expect(page.locator(".work-pdf-empty")).to_contain_text("On paper · Office, top shelf")
+        expect(page.locator("[data-prks-work-pdf-empty]")).to_contain_text("On paper · Office, top shelf")
         self._stored(page, copy_kind="paper", copy_place="Office, top shelf", borrowed_until="2030-02-28", doc_type="book")
         expect(page.locator("#panel-content")).to_contain_text("Ana Marin")
         expect(page.locator("#panel-content .prks-work-folder-card")).to_contain_text("Uncategorized")
 
         page.evaluate("h => { prksNavigate(h); }", "#/search?copy_kind=paper&copy_place=OFFICE")
         page.locator(".prks-main-surface, main").get_by_text(self.TITLE).first.click()
-        expect(page.locator(".work-pdf-empty")).to_contain_text("Office, top shelf")
+        empty = page.locator("[data-prks-work-pdf-empty]")
+        expect(empty).to_contain_text("Office, top shelf")
+        with pymupdf.open() as doc:
+            doc.new_page()
+            scan = doc.tobytes()
+        empty.locator("input[type='file']").set_input_files(
+            {"name": "scan.pdf", "mimeType": "application/pdf", "buffer": scan})
+        a._wait_pdf_viewer(page)
+        self._stored(page, copy_kind="paper", copy_place="Office, top shelf")
         a._open_details_drawer_if_tiled(page)
         page.locator("#panel-content button", has_text="Edit metadata").click()
         page.locator("#meta-copy-kind").uncheck()

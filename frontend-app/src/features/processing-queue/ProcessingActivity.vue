@@ -4,6 +4,7 @@ import PrksButton from '../../components/PrksButton.vue'
 import PrksDisclosureButton from '../../components/PrksDisclosureButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import { formatters, t } from '../../i18n'
+import { alikeOfAdded, forgetAlike } from '../alike/added'
 import type { ProcessingQueueState } from './queue'
 
 const props = defineProps<{ state: ProcessingQueueState }>()
@@ -32,7 +33,7 @@ const duplicates = computed(() => props.state.uploads.flatMap(note => {
 const likeOthers = computed(() => {
   const told = new Set(duplicates.value.flatMap(row => row.source ? row.matches.works.map(work => `${row.source} ${work.id}`) : []))
   return props.state.imported.flatMap((done) => {
-    const works = done.alike.filter(work => !told.has(`${done.workId} ${work.id}`))
+    const works = alikeOfAdded(done.workId).filter(work => !told.has(`${done.workId} ${work.id}`))
     return works.length ? [{ ...done, works }] : []
   })
 })
@@ -71,13 +72,20 @@ function review(id: string): void {
   emit('choose', id)
 }
 
+const root = ref<HTMLElement | null>(null)
+/** The button goes with its row, so the list takes the focus. */
+function dismiss(workId: string): void {
+  forgetAlike(workId)
+  root.value?.focus()
+}
+
 function toggle(group: 'imported' | 'queued'): void {
   expanded.value = expanded.value === group ? null : group
 }
 </script>
 
 <template>
-  <div class="processing-activity">
+  <div ref="root" class="processing-activity" tabindex="-1">
     <p class="prks-sr-only" role="status" data-processing-activity-status>{{ summary }}</p>
     <div data-processing-uploads>
       <ul v-if="sending.length">
@@ -134,6 +142,10 @@ function toggle(group: 'imported' | 'queued'): void {
                   :data-processing-merge-into="work.id" @click="emit('merge', done.workId, work, $event)"
                 >{{ t('processing.queue.mergeIntoButton') }}</PrksButton>
               </template>
+              <PrksButton
+                size="sm" variant="ghost" icon="x" :compact-label="t('alike.dismiss')"
+                data-alike-dismiss @click="dismiss(done.workId)"
+              />
             </div>
           </li>
         </ul>

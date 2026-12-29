@@ -868,6 +868,7 @@ interface PrksClassicGlobals {
   prksMarkPeopleDomainChanged?: () => void
   prksMarkPersonGroupsDomainChanged?: () => void
   prksMarkRecentlyAddedChanged?: () => void
+  prksRefreshProcessingNavBadge?: () => Promise<void>
   prksMarkWorkBrowseDisplayChanged?: () => void
   prksMarkWorksBrowseChanged?: () => void
   prksMountPdfPreview?: (
@@ -876,6 +877,8 @@ interface PrksClassicGlobals {
     title: string,
     options?: { selectionUses?: { label: string; take: (text: string) => void }[] },
   ) => Promise<{ destroy?: () => void } | null>
+  /** Published by `components/works-pdf.js`: whether a PDF can be read, asked of the PDF engine. */
+  prksInspectPdf?: (source: Blob | string) => Promise<'readable' | 'locked' | 'damaged'>
   prksNoteLibraryEpoch?: (response: Response) => void
   prksOfflineNoteRequestFailure?: unknown
   prksOfflineNoteRequestSuccess?: unknown

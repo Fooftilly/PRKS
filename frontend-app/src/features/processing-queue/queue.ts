@@ -70,8 +70,6 @@ export interface ProcessingImported {
   itemId: string
   title: string
   workId: string
-  /** The files the card said the Library has already. */
-  alike: readonly AlikeWork[]
 }
 
 /** An import told in the queue at the place of its file, until {@link ProcessingQueue.forget}. */
@@ -486,10 +484,9 @@ export class ProcessingQueue {
   }
 
   private importedAs(itemId: string, title: string, workId: string): ProcessingImported {
-    const alike = this.alike.get(itemId) ?? []
+    rememberAlike(workId, this.alike.get(itemId) ?? [])
     this.alike.delete(itemId)
-    rememberAlike(workId, alike)
-    return { itemId, title, workId, alike }
+    return { itemId, title, workId }
   }
 
   /** A card reports whether its draft has unsaved edits. */

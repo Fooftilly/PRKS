@@ -160,7 +160,7 @@ const libraryEmpty = useLibraryEmpty(() => emptyQueue.value && !state.imported.l
 const allDone = computed(() => emptyQueue.value && !state.loadError() && !state.uploading && !activity.value?.attention &&
   (state.imported.length > 0 || libraryEmpty.value !== null))
 
-/** The next file opens for its title. An emptied queue gives the focus to the new Work's link. The person may have gone on. */
+/** The next file opens for review. An emptied queue gives the focus to the new Work's link. The person may have gone on. */
 async function followImport(run: () => Promise<void>): Promise<void> {
   const before = state.imported.length
   await run()
@@ -168,10 +168,8 @@ async function followImport(run: () => Promise<void>): Promise<void> {
   if (!mounted || state.imported.length === before) return
   const focused = document.activeElement
   if (focused && focused !== document.body && !focused.closest('[data-processing-import-selected]')) return
-  view.value = 'details'
-  await nextTick()
   const next = cards.value.find(card => card.searchInfo.id === active.value?.id)
-  if (next) next.focusTitle()
+  if (next) next.focusReview()
   else if (!list.value?.focusImported()) activity.value?.focusImported()
 }
 

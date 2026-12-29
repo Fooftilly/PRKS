@@ -36,6 +36,7 @@ REVISION_CONFLICT = "REVISION_CONFLICT"
 FOLDER_NOT_FOUND = "FOLDER_NOT_FOUND"
 PERSON_NOT_FOUND = "PERSON_NOT_FOUND"
 TAG_NOT_FOUND = "TAG_NOT_FOUND"
+WORK_NOT_FOUND = "WORK_NOT_FOUND"
 
 TEXT_FIELDS: tuple[LiteralString, ...] = (
     "title", "published_date", "abstract", "source_url", "author_text", "year", "publisher",

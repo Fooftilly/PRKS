@@ -72,8 +72,6 @@
     "uploaded": "uploaded {{date}}",
     "detailsTab": "Details",
     "pdfTab": "PDF",
-    "protected": "This PDF asks for a password, so PRKS cannot read its title.",
-    "unreadable": "PRKS cannot read this PDF. You can still import it.",
     "useAsTitle": "Use as title",
     "useAsAuthor": "Use as author",
     "titleTaken": "Title: {{text}}",

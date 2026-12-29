@@ -61,6 +61,7 @@ The behaviour of these parts is in its own file. Each file counts as much as thi
 | --- | --- |
 | [docs/ui/adding-files.md](docs/ui/adding-files.md) | New File, Files for Processing, new folders, citations and citation files |
 | [docs/ui/tabs-and-split-view.md](docs/ui/tabs-and-split-view.md) | Workspace tabs, panes, dividers and drag and drop. Saving a workspace is in [Workspace persistence](#workspace-persistence) |
+| [docs/ui/research-graph.md](docs/ui/research-graph.md) | The map and Connections of the Research Graph, its filters, legend and inspector |
 
 ### Approving a new component
 
@@ -988,6 +989,7 @@ An empty state contains at most: optional icon or one picture of the shared set 
 
 - `PrksPictureState` is the state with a picture, and `PrksPicture` holds the shared set. The picture has no text and is hidden from assistive technology. In a narrow or short area only the text stays. "Stop animations" shows while a picture moves, unless the person turned off its switch in **Settings → General → Animations**. The switch is on by default, holds for one device and changes only the button. A page without a signed-in account always shows the button.
 - `PrksPageState` is a page that has nothing to show: `offline`, `unsaved` (not on this device), `missing` and `failed`. It names what is missing, gives the reason and the time in one quiet line, and offers the next step. An offline page loads by itself when the connection is back.
+- The reading area of a Work has the same states in place of the PDF: no PDF yet (add one, drop one, or take one from Files for Processing), locked, damaged and not opened. Research Notes and Details stay usable beside them. A locked PDF asks for its password in the state; the password goes only to the PDF engine of that tab. A damaged PDF may have a third action, the download of the file as it is. `PrksPdfNotice` names a locked or damaged PDF before it is added.
 - `PrksEmptyLibrary` is the state of every file list in a Library without files. A list that is empty for another reason uses its own short text.
 
 A Details editor that waits for its data shows an empty status line of one row, and “Loading …” after 300 ms. It says “not available offline” only when PRKS cannot reach the server. A read that failed for another reason says that it could not be loaded and how to try again. An empty list (“No tags yet”) needs an answer from the server or this device.
@@ -1364,30 +1366,6 @@ Concept parents are picked by name or alias in the shared research picker, which
 Graph inspector selection uses one `doc-meta-card` (identity, action, neighbor lists). Do not wrap each neighbor group in another bordered card.
 
 Profile pages separate summary metadata (lifespan, aliases, groups) from long-form biography and from external references.
-
-## Research visualization
-
-The Research Graph canvas is the primary surface: when nothing is being configured or inspected, almost all available space belongs to it. The permanently visible toolbar is compact (Find, Fit, Hierarchy, Reset layout, Filters, Legend); filter checkboxes and the legend are disclosed on demand from that toolbar, not rendered permanently underneath it. Chrome around the graph (header, find, filters, legend) uses page / toolbar / field / panel / filter-toggle primitives.
-
-The lines on the map show what a relationship means, in color and in shape: Supports is a solid green line with an arrow, Opposes a solid red line with a bar, Qualifies a dashed amber line with a diamond, Holds a solid green line with a dot. Names keep one size on the screen (12px) at every zoom, on a background in the color of the map, and take up to three or four lines. A name stands below its record, or above it when there is no room below. A name that would cover another name or a record does not show; the selected record, its neighbours and the records with the most relationships take their place first. A long name is cut; the hovered and the selected record show the full name. A selected record also shows the label of each of its relationships. Two relationships between the same two records are two curves with labels on lines of their own. The Legend draws the same lines.
-
-The map has two layouts: the network, and **Hierarchy**, which puts each record below what it belongs to (a Concept below its parent, an Argument below what it answers, a Work below what cites it). A layout depends only on the data: **Reset layout** gives the same arrangement each time. A record that a person drags stays there, in that layout, until **Reset layout**. The layout choice and the dragged places are kept on the device for each account (`frontend/js/research-graph-layout.js`). Records without a relationship stand together in a labelled block next to the map; a record that a person drags out of the block leaves it. **Fit**, and the first view, show the map as large as it can be together with one row of that block; the other rows show where the canvas has room.
-
-Map and Connections share the view switch, Filters and Legend. People and Research Projects appear under Nodes in Filters. The filter button counts changes from the route's defaults: the People or Research Projects layer that a focus turns on is a default there. A focused route still opens the map. On a narrow pane, Connections shows the source, relation and destination vertically. Each record opens from its own row. Search matches words across both titles and the relationship, with exact matches first. Escape clears the query. Load more focuses the first added record.
-
-Filters and Legend are mutually exclusive inline disclosure panels local to the Research Graph, not a floating popover: opening one closes the other, and each collapses to zero height when closed while its controls stay alive in the DOM. Graph filter state (which node/relation types are shown) belongs to the workspace tab. The tab keeps it while it is open, so going Back to the graph or opening it again shows the same types. A focused route always shows the kind of its record. **Reset filters** in the Filters panel appears when a filter differs from the route's defaults and returns to them. The state is never persisted to localStorage, workspace persistence, `/api/settings`, or the URL — except the People toggle, which still triggers a graph reload with `people=1/0` as before. The Research Projects toggle is such a runtime filter: it is off unless the route focuses a Project or a record that only a Project brings into the graph, and it is disabled when the Projects layer is not available.
-
-The inspector exists only for an actual node or edge selection; it is TabContext-owned runtime state exposed by the focused Research Graph runtime (`hasSelection()`), never inferred from DOM markup. With no selection the global right panel is hidden and the canvas reclaims that width — there is no permanent empty "Selection" placeholder card. Selecting a node or edge reveals the panel; clearing the selection (canvas click, the inspector's explicit close control, or a filter hiding the current selection) hides it again. An unfocused Graph tile never controls the global right panel — only the focused Graph runtime's own selection does, and switching workspace focus away and back preserves that selection without remounting the graph or refetching data.
-
-Status messages (a node hidden by filters, a failed reload, a graph-too-large notice) belong to a Graph-local status region near the toolbar, not the inspector — the inspector's contract is selection details only, so it can be safely hidden when there is no selection without losing status feedback.
-
-A focused or found node is framed with its direct neighbours. The zoom never goes past 1, so a node without neighbours keeps its normal size.
-
-Showing or hiding the inspector must not reset the graph's pan, zoom, or layout: it only triggers a Cytoscape container resize (`cy.resize()`) on the next frame, never `fit()` or a layout re-run.
-
-Graph node colors are domain visualization (documented exception). Node types use the same Lucide icons as Research / People navigation (Concept `network`, Position `flag`, Argument/Stance `messages-square`, Work `file-text`, Person `user`) on a muted surface with a semantic border.
-
-Full relation descriptions belong in the inspector. Canvas edge labels are exceptional: short, horizontal (`text-rotation: none`), and only for the hovered or selected edge. Selecting a node highlights incident edges and dims the rest; it does not mass-label those edges.
 
 ---
 

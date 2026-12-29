@@ -4,7 +4,7 @@ import { effectScope } from 'vue'
 import type { AlikeProbe, AlikeWork } from '../../api/works-alike'
 import AddedAnyway from './AddedAnyway.vue'
 import AlikeNotice from './AlikeNotice.vue'
-import { alikeMerged, forgetAlike, rememberAlike } from './added'
+import { alikeMerged, alikeOfAdded, forgetAlike, rememberAlike } from './added'
 import { useAlikeCheck } from './check'
 
 enableAutoUnmount(afterEach)
@@ -146,6 +146,13 @@ describe('the offer on the page of the new file', () => {
     expect(open).toHaveBeenCalledWith({ id: 'W-NEW', title: 'New' }, expect.objectContaining({ target: { id: 'W/1', title: 'Facing Up' } }))
     await view.get('[data-alike-dismiss]').trigger('click')
     expect(view.find('[data-prks-added-anyway]').exists()).toBe(false)
+  })
+
+  it('never offers a merge of the new file with itself', () => {
+    rememberAlike('W-NEW', [work({ id: 'W-NEW', match: 'file' })])
+    expect(alikeOfAdded('W-NEW')).toEqual([])
+    rememberAlike('W-NEW', [work({ id: 'W-NEW', match: 'file' }), work()])
+    expect(alikeOfAdded('W-NEW').map(({ id }) => id)).toEqual(['W/1'])
   })
 
   it('goes when the other file is merged away', async () => {
