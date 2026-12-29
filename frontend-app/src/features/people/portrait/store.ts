@@ -16,7 +16,11 @@ export async function storePortrait(personId: string, change: PortraitChange, ba
   return person
 }
 
+/** The browser does not send the change; the message tells the reader why. */
+export class PortraitNotSent extends Error {}
+
 export function portraitFailure(error: unknown): string {
+  if (error instanceof PortraitNotSent) return error.message
   if (error instanceof PrksApiError && error.status === 404) return t('people.portrait.notSent')
   if (error instanceof PrksApiError && error.status === 409) return t('people.save.changedElsewhere')
   return serverExplanation(error) || t('people.portrait.failed')

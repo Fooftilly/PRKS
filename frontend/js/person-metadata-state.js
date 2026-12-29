@@ -147,6 +147,7 @@
             const value = person[name] != null ? String(person[name]) : '';
             base[name] = { value: value, revision: revisions[name] };
         });
+        base.portrait = person.portrait || '';
         return base;
     }
 
@@ -228,12 +229,16 @@
      * that save. `shown` is the stored form of every field the editor opened
      * on. `awaiting` names the unsent edits whose ACK settles a field the read
      * could not pair. Null when the revisions cannot be read here.
+     *
+     * An uploaded picture shares the revision of `image_url` and leaves that
+     * value empty, so only its id tells that the read holds another picture.
      */
-    async function pinPersonProfileEditBase(personId, shown, operations) {
+    async function pinPersonProfileEditBase(personId, shown, operations, shownPortrait) {
         const read = await acknowledgedPersonBase(personId, operations);
         if (!read) return null;
         const pending = pendingFieldBases(operations, personId);
         const pinned = reconcileCore.pinEditBase(shown, read, pending);
+        if (!pending.image_url && read.portrait !== (shownPortrait || '')) pinned.image_url = null;
         return { pinned: pinned, awaiting: reconcileCore.awaitedEditOps(shown, pinned, pending) };
     }
 

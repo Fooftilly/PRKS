@@ -851,7 +851,7 @@ async function prksReadPersonProfileEditPin(pin) {
     try {
         const ops = typeof prksDurableOperationsOrNone === 'function'
             ? await prksDurableOperationsOrNone() : [];
-        const read = await prksPinPersonProfileEditBase(pin.personId, pin.shown, ops);
+        const read = await prksPinPersonProfileEditBase(pin.personId, pin.shown, ops, pin.portrait);
         if (!read) return null;
         pin.awaiting = read.awaiting;
         return read.pinned;
@@ -907,6 +907,7 @@ function prksStartPersonProfileEditPin(ctx, personId) {
         personId: String(personId),
         session: prksPersonEditSessionToken(ctx),
         shown: shown,
+        portrait: person.portrait,
         acks: new Map(),
         awaiting: {},
         base: null,
@@ -1039,7 +1040,7 @@ async function prksSettledPersonEditBase(pin) {
 async function prksPersonPortraitBase(ctx, personId) {
     const session = prksPersonEditSessionToken(ctx);
     const base = await prksSettledPersonEditBase(prksPersonProfileEditPin(ctx, personId, session));
-    return base && base.image_url ? { session: session, revision: base.image_url.revision } : null;
+    return base && { session: session, revision: base.image_url ? base.image_url.revision : null };
 }
 window.prksPersonPortraitBase = prksPersonPortraitBase;
 

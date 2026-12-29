@@ -2,7 +2,7 @@ import { t, type LiveText } from '../../i18n'
 import type { InjectionKey } from 'vue'
 import type { StoredPortrait } from '../../api/person-portrait'
 import type { PortraitChange } from './portrait/picture'
-import { storePortrait } from './portrait/store'
+import { PortraitNotSent, storePortrait } from './portrait/store'
 import type { PersonFieldDraft } from './types'
 
 /** Owning TabContext fields People intents need. Not a second route model. */
@@ -163,7 +163,8 @@ export function browserPeopleIntents(
 
     async savePortrait(personId, change) {
       const base = await window.prksPersonPortraitBase?.(owner, personId)
-      if (!base) throw new Error(t('people.save.notPrepared'))
+      if (!base) throw new PortraitNotSent(t('people.save.notPrepared'))
+      if (base.revision === null) throw new PortraitNotSent(t('people.save.changedElsewhere'))
       const stored = await storePortrait(personId, change, base.revision)
       // An editor opened again meanwhile keeps the base of what it shows.
       window.prksMovePersonPortraitBase?.(owner, personId, base.session, stored.image_url_revision)

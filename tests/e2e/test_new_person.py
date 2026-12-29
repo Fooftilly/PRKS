@@ -31,6 +31,20 @@ def _picture(color):
 
 
 LINKED = "async id => (await (await fetch('/api/persons/' + id)).json())"
+STORE_ELSEWHERE = """async id => {
+    const canvas = Object.assign(document.createElement('canvas'), {width: 20, height: 20});
+    canvas.getContext('2d').fillRect(0, 0, 20, 20);
+    const body = await new Promise(done => canvas.toBlob(done, 'image/png'));
+    return (await (await prksRequest('/api/persons/' + id + '/portrait?base_revision=0',
+        {method: 'PUT', body})).json()).portrait;
+}"""
+FAIL_ONE_SAVE = """() => {
+    const save = window.savePersonProfileDraft;
+    window.savePersonProfileDraft = async () => {
+        window.savePersonProfileDraft = save;
+        return {ok: false, message: 'Not saved this time'};
+    };
+}"""
 
 
 class NewPersonTests(unittest.TestCase):
@@ -181,17 +195,44 @@ class NewPersonTests(unittest.TestCase):
         page.locator('.person-portrait-add').click()
         page.set_input_files('#pd-portrait', _picture('#336699'))
         page.locator('.portrait-box__picture').wait_for()
-        elsewhere = page.evaluate("""async id => {
-            const canvas = Object.assign(document.createElement('canvas'), {width: 20, height: 20});
-            canvas.getContext('2d').fillRect(0, 0, 20, 20);
-            const body = await new Promise(done => canvas.toBlob(done, 'image/png'));
-            return (await (await prksRequest('/api/persons/' + id + '/portrait?base_revision=0',
-                {method: 'PUT', body})).json()).portrait;
-        }""", person)
+        elsewhere = page.evaluate(STORE_ELSEWHERE, person)
         self.assertTrue(elsewhere)
         page.get_by_role('button', name='Save profile').click()
         page.locator('[data-prks-role="portrait-error"]', has_text='changed in another tab').wait_for()
         self.assertEqual(page.evaluate(LINKED, person)['portrait'], elsewhere)
+
+    def test_a_portrait_changed_elsewhere_before_edit_opened_is_not_replaced(self):
+        server, page, _context = self.start('#/people/{person}')
+        person = server.ids['person']
+        page.locator('.person-portrait-add').wait_for()
+        elsewhere = page.evaluate(STORE_ELSEWHERE, person)
+        page.locator('.person-portrait-add').click()
+        page.set_input_files('#pd-portrait', _picture('#336699'))
+        page.get_by_role('button', name='Save profile').click()
+        page.locator('[data-prks-role="portrait-error"]', has_text='changed in another tab').wait_for()
+        self.assertEqual(page.evaluate(LINKED, person)['portrait'], elsewhere)
+        page.locator('[data-prks-person-cancel]').click()
+        page.locator(f'.person-profile__hero img[src*="{elsewhere}"]').wait_for()
+
+    def test_a_portrait_that_replaced_a_link_can_be_removed_in_the_same_session(self):
+        server, page, _context = self.start('#/people/{person}')
+        person = server.ids['person']
+        page.locator('.person-portrait-add').click()
+        page.get_by_role('button', name='Use image URL').click()
+        page.fill('#pd-image-url', 'https://portraits.invalid/face.png')
+        page.get_by_role('button', name='Save profile').click()
+        wait_for_async(page, "async id => !!(await (await fetch('/api/persons/' + id)).json()).image_url", person)
+        page.get_by_role('button', name='Edit profile').first.click()
+        page.set_input_files('#pd-portrait', _picture('#336699'))
+        page.fill('#pd-about', 'New text')
+        page.evaluate(FAIL_ONE_SAVE)
+        page.get_by_role('button', name='Save profile').click()
+        page.get_by_text('Not saved this time').wait_for()
+        self.assertTrue(page.evaluate(LINKED, person)['portrait'])
+        page.get_by_role('button', name='Remove portrait').click()
+        page.get_by_role('button', name='Save profile').click()
+        page.locator('.person-portrait-add').wait_for()
+        self.assertIsNone(page.evaluate(LINKED, person)['portrait'])
 
     def test_an_edit_session_can_store_a_second_portrait(self):
         server, page, _context = self.start('#/people/{person}')
@@ -199,13 +240,7 @@ class NewPersonTests(unittest.TestCase):
         page.locator('.person-portrait-add').click()
         page.set_input_files('#pd-portrait', _picture('#336699'))
         page.fill('#pd-about', 'New text')
-        page.evaluate("""() => {
-            const save = window.savePersonProfileDraft;
-            window.savePersonProfileDraft = async () => {
-                window.savePersonProfileDraft = save;
-                return {ok: false, message: 'Not saved this time'};
-            };
-        }""")
+        page.evaluate(FAIL_ONE_SAVE)
         page.get_by_role('button', name='Save profile').click()
         page.get_by_text('Not saved this time').wait_for()
         first = page.evaluate(LINKED, person)['portrait']

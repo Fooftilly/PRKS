@@ -414,7 +414,7 @@ interface PrksClassicGlobals {
   ) => void
   prksMountPersonProfileGroupPicker?: (ctx: unknown, person: unknown, editor: HTMLElement) => Promise<void> | void
   /** The open edit session and the `image_url` revision it shows; null when that is not known. */
-  prksPersonPortraitBase?: (ctx: unknown, personId: string) => Promise<{ session: number; revision: number } | null>
+  prksPersonPortraitBase?: (ctx: unknown, personId: string) => Promise<{ session: number; revision: number | null } | null>
   /** That edit session continues from the portrait it stored: no URL, at this revision. */
   prksMovePersonPortraitBase?: (ctx: unknown, personId: string, session: number, revision: number) => void
   prksMarkPersonPortraitDraft?: (ctx: unknown, personId: string, changed: boolean) => void

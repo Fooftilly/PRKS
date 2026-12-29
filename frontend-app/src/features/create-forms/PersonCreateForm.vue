@@ -388,6 +388,7 @@ useDialogLifecycle({
         v-model="portrait"
         v-model:error="portraitError"
         input-id="person-portrait"
+        :saving="personBusy"
         src=""
         :connected="connected"
         small

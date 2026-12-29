@@ -123,6 +123,8 @@ const portraitError = ref<string | LiveText>('')
 const portraitErrorText = computed(() => (typeof portraitError.value === 'function' ? portraitError.value() : portraitError.value))
 /** What Save stored already, so the page is behind even when the rest is given up. */
 const portraitStored = ref<StoredPortrait | null>(null)
+/** The page shows a Person older than the stored one, so Cancel reads it again. */
+let behind = false
 /** The image URL that the chosen picture took the place of. */
 let replacedUrl = ''
 let focusPortrait = false
@@ -175,6 +177,7 @@ watch(
     portraitChange.value = null
     portraitError.value = ''
     portraitStored.value = null
+    behind = false
     askedForUrl.value = false
     invalidBirth.value = false
     invalidDeath.value = false
@@ -219,7 +222,7 @@ watch(portraitChange, (change) => {
     draft.value.image_url = ''
   }
   // Clearing the URL is the whole removal of a portrait that came from it.
-  if (change?.kind === 'remove' && person.value.imageUrl) portraitChange.value = null
+  if (change?.kind === 'remove' && person.value.imageUrl && !portraitStored.value) portraitChange.value = null
   else intents?.markPortrait(props.projection.personId, !!change)
 }, { flush: 'sync' })
 watch(() => draft.value.image_url, (url) => {
@@ -286,9 +289,10 @@ function onCancel(): void {
   const id = person.value?.id
   if (!id) return
   status.value = ''
-  const behind = !!portraitStored.value
+  const readAgain = behind
+  behind = false
   intents?.cancelEdit(id)
-  if (behind) window.prksRepaintAfterUndo?.()
+  if (readAgain) window.prksRepaintAfterUndo?.()
 }
 
 async function onSave(): Promise<void> {
@@ -326,10 +330,13 @@ async function onSave(): Promise<void> {
       try {
         stored = await intents.savePortrait(current.id, portraitChange.value)
       } catch (error) {
-        if (viewStill(identity)) portraitError.value = portraitFailure(error)
+        if (!viewStill(identity)) return
+        behind = true
+        portraitError.value = portraitFailure(error)
         return
       }
       if (!viewStill(identity)) return
+      behind = true
       portraitChange.value = null
       portraitStored.value = stored
       fieldBaseline.value.image_url = baselineSnapshot.image_url = ''
