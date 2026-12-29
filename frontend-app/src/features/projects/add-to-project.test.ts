@@ -148,5 +148,9 @@ describe('Add to a project from the menu of a file', () => {
     })
     expect(await addWorkToProject({ id: 'W-7', title: 'Prisms' }, list)).toEqual({ project: 'Late style', held: true })
     expect(queue.rows).toHaveLength(1)
+    const opened = vi.fn()
+    window.prksOpenResearchPicker = opened
+    expect(await addWorkToProject({ id: 'W-7', title: 'Prisms' }, list, () => false)).toBe('cancelled')
+    expect(opened).not.toHaveBeenCalled()
   })
 })

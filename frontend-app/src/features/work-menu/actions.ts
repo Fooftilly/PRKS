@@ -124,10 +124,20 @@ export function openSheet(file: MenuFile, kind: 'folder' | 'tags'): void {
   }, kind)
 }
 
+/** Whether the page that has the focus now still has it, with the same address. */
+function samePage(): () => boolean {
+  const page = () => {
+    const tab = window.prksGetFocusedTabContext?.() as { tabId?: unknown, lastResolvedRoute?: { canonicalHash?: string } } | null | undefined
+    return `${String(tab?.tabId ?? '')} ${tab?.lastResolvedRoute?.canonicalHash ?? ''}`
+  }
+  const from = page()
+  return () => page() === from
+}
+
 export async function addToProject(file: MenuFile): Promise<void> {
   const title = t('workMenu.project')
   try {
-    const answer = await addWorkToProject(file)
+    const answer = await addWorkToProject(file, undefined, samePage())
     if (answer === 'cancelled') return
     if (typeof answer === 'object') {
       showMessage(t(answer.held ? 'workMenu.inProject' : 'workMenu.addedToProject', { project: answer.project }))

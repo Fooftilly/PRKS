@@ -439,11 +439,13 @@
                 body.textContent = '';
             }
         }
+        const file = state.file;
         state.file = null;
         state.sheetKind = null;
         state.catalogueReady = false;
         state.catalogueLoadId += 1;
         state.submitting = false;
+        if (file?.saved) file.changed();
     }
 
     function exitSelection(opts) {
@@ -1477,16 +1479,22 @@
             else await file.saveTags(changedTags(), (tag, present) => {
                 if (present) file.held.add(String(tag.id));
                 else file.held.delete(String(tag.id));
+                // A later tag can fail, and the lists show what is saved once the sheet closes.
+                file.saved = true;
             });
         } catch (err) {
-            if (state.file !== file) return;
+            if (state.file !== file) {
+                if (file.saved) file.changed();
+                return;
+            }
             setSubmitting(false);
             setSheetError((err && err.message) || T('bulk.updateFailed'));
             updateSheetConfirm();
             return;
         }
+        file.saved = true;
         if (state.file === file) dismissSheet();
-        file.changed();
+        else file.changed();
     }
 
     async function submitSheet() {

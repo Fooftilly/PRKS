@@ -57,12 +57,13 @@ export async function addPassageToProject(
   return 'linked'
 }
 
-/** "Add to a project" for a file: asks for a Research Project, or a question of it, then queues the link. */
+/** "Add to a project" for a file: asks for a Research Project, or a question of it, then queues the link. `shown`: the page of the file is still in front. */
 export async function addWorkToProject(
   work: { readonly id: string; readonly title: string },
   records: ProjectRecords = projectRecords(),
+  shown: () => boolean = () => true,
 ): Promise<{ readonly project: string; readonly held: boolean } | 'cancelled' | 'none' | 'unavailable'> {
-  const picked = await pickProjectPlace(t('projects.addWork.pick'), work.title, records, () => true)
+  const picked = await pickProjectPlace(t('projects.addWork.pick'), work.title, records, shown)
   if (typeof picked === 'string') return picked
   // Without the Project's detail the server still refuses a second equal link.
   const detail = await readEffectiveProject(picked.id).catch(() => null)

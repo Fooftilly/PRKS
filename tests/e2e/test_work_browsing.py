@@ -1392,6 +1392,34 @@ class CardMenuTests(unittest.TestCase):
             "async id => (await prksRequest('/api/works/' + id)).json()", card.get_attribute("data-work-id"))
         self.assertEqual(saved["tags"], [])
 
+    def test_a_file_leaves_the_list_of_its_tag_also_when_another_tag_was_not_saved(self):
+        from playwright.sync_api import expect
+
+        page = self.start()
+        card = self.card(page, 6)
+        work = card.get_attribute("data-work-id")
+        sheet = page.locator("#prks-bulk-sheet")
+        card.click(button="right")
+        self.choose(page, "tags")
+        sheet.get_by_label("salt").check()
+        sheet.get_by_role("button", name="Apply").click()
+        expect(sheet).to_be_hidden()
+        page.evaluate("async () => { await prksSync.settled(5000); prksNavigate('#/search?tag=salt'); }")
+        card = page.locator(f"[data-prks-search-results] [data-work-id='{work}']")
+        card.click(button="right")
+        self.choose(page, "tags")
+        sheet.get_by_label("salt").uncheck()
+        sheet.get_by_label("tide").check()
+        page.evaluate("""salt => {
+            const { store } = prksSync, save = store.coalesceWorkTag.bind(store);
+            store.coalesceWorkTag = (work, tag, ...rest) => tag === salt ? save(work, tag, ...rest) : Promise.reject(new Error('full'));
+        }""", self.server.ids["tag"])
+        sheet.get_by_role("button", name="Apply").click()
+        expect(sheet.locator(".prks-bulk-sheet__error")).not_to_be_empty()
+        expect(card).to_be_visible()
+        sheet.get_by_role("button", name="Cancel").click()
+        expect(card).to_have_count(0)
+
     def test_the_question_before_a_deletion_does_not_open_over_another_page(self):
         page = self.start()
         page.evaluate("""() => {
