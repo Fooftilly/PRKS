@@ -3336,7 +3336,7 @@
         if (intent === 'tile') {
             void prksWorkspaceNavigate(hash, {
                 target: 'tile', tabId: ownerTabId, title: title,
-                onTab: function (tabId) { root.prksExpectPlaceOfLink?.(navEl, tabId); }
+                onTab: function (tabId) { root.prksExpectPlaceOfLink?.(navEl, tabId, true); }
             });
             return;
         }

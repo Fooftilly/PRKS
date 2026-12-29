@@ -161,6 +161,7 @@ class SearchOpensAtMatchTests(unittest.TestCase):
 
         self.page.set_viewport_size({"width": 390, "height": 844})
         self.result("tidal", "work_b").click(modifiers=["Alt"])
+        self.page.evaluate("() => { const now = Date.now.bind(Date); Date.now = () => now() + 120_000; }")
         self.page.wait_for_function("() => prksWorkspaceSnapshot().tabs.length === 2")
         self.result("brackish", "work_a").click()
         expect(self.page.locator("[data-notes-find-query]")).to_have_value("brackish")
