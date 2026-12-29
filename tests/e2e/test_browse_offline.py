@@ -244,7 +244,8 @@ class BrowseOfflineTests(unittest.TestCase):
             selected.get_attribute("aria-describedby"),
             selected.evaluate("el => el.closest('[data-work-id]').querySelector('.work-card__link').getAttribute('aria-describedby')"),
         )
-        page.locator('[data-bulk-open="tags"]').click()
+        page.locator("[data-bulk-more]").click()
+        page.locator('[data-bulk-more-item="tags"]').click()
         panel = page.locator(".prks-bulk-sheet__panel")
         panel.get_by_role("checkbox").first.check()
         panel.get_by_role("searchbox").fill("habitat")
@@ -319,7 +320,7 @@ class BrowseOfflineTests(unittest.TestCase):
         sizes = bar.locator("button:visible").evaluate_all(
             "buttons => buttons.map(b => [b.offsetWidth, b.offsetHeight])"
         )
-        self.assertEqual(len(sizes), 8)
+        self.assertEqual(len(sizes), 9)
         for width, height in sizes:
             self.assertGreaterEqual(min(width, height), 44)
 
@@ -423,7 +424,7 @@ class BrowseOfflineTests(unittest.TestCase):
         child.check()
         self.assertTrue(apply.is_enabled())
         search.fill("unknown destination")
-        self.assertFalse(child.is_checked())
+        child.wait_for(state="detached")
         self.assertTrue(apply.is_disabled())
         panel.get_by_role("button", name="Clear search").click()
         self.assertTrue(search.evaluate("el => el === document.activeElement"))
@@ -431,7 +432,8 @@ class BrowseOfflineTests(unittest.TestCase):
         self.assertTrue(folder_button.evaluate("el => el === document.activeElement"))
         self.assertNotIn("/api/folders", seen)
 
-        page.locator('[data-bulk-open="tags"]').click()
+        page.locator("[data-bulk-more]").click()
+        page.locator('[data-bulk-more-item="tags"]').click()
         tag = panel.get_by_role("checkbox", name=FOLDER_TAG_NAME)
         tag.check()
         self.assertEqual(search.get_attribute("aria-label"), "Search tags…")
@@ -494,7 +496,8 @@ class BrowseOfflineTests(unittest.TestCase):
         page.set_viewport_size({"width": 320, "height": 720})
         page.evaluate("id => prksNavigate('#/folders/' + id)", server.ids["folder"])
         page.locator(".prks-work-select-btn:visible").first.click()
-        page.locator("[data-bulk-select-all]").click()
+        page.locator("[data-bulk-more]").click()
+        page.locator('[data-bulk-more-item="all"]').click()
         page.locator(".folder-file-search").fill("Survey 1")
         review = page.locator('[data-bulk-open="review"]')
         visible = review.locator("[data-bulk-number]").inner_text()
@@ -624,7 +627,8 @@ class BrowseOfflineTests(unittest.TestCase):
         search.press("Enter")
         main.locator(f'[data-work-id="{first}"] .work-card__link:focus').wait_for()
         main.locator(".prks-work-select-btn").click()
-        page.locator("[data-bulk-select-all]").click()
+        page.locator("[data-bulk-more]").click()
+        page.locator('[data-bulk-more-item="all"]').click()
         self.assertEqual(page.evaluate("prksWorkSelectionGetIds()"), [first])
         search.fill(PLAYLIST_VIDEO_TWO_TITLE)
         search.press("Enter")

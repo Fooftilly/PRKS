@@ -137,6 +137,24 @@ export interface MessageParams {
   'arguments.work.target': { name: string | number; verdict: string | number }
   'arguments.work.title': never
   'bulk.addTags': never
+  'bulk.addTo.added': { count: number; target: string | number }
+  'bulk.addTo.addedSome': { added: string | number; held: string | number }
+  'bulk.addTo.allThere': { target: string | number }
+  'bulk.addTo.button': never
+  'bulk.addTo.changed': { time: string | number }
+  'bulk.addTo.created': { count: number; target: string | number }
+  'bulk.addTo.failed': never
+  'bulk.addTo.heading': { files: string | number }
+  'bulk.addTo.held': { count: number }
+  'bulk.addTo.newProject': never
+  'bulk.addTo.onlyVideos': never
+  'bulk.addTo.other': never
+  'bulk.addTo.otherHint': never
+  'bulk.addTo.playlist': never
+  'bulk.addTo.project': never
+  'bulk.addTo.someVideos': { count: number; files: string | number }
+  'bulk.addTo.title': never
+  'bulk.all': never
   'bulk.apply': never
   'bulk.cite.bibFile': never
   'bulk.cite.bibtex': never
@@ -150,7 +168,6 @@ export interface MessageParams {
   'bulk.cite.missing': { count: number }
   'bulk.cite.style': { style: string | number }
   'bulk.cite.title': { files: string | number }
-  'bulk.cite.unavailable': never
   'bulk.cite.without.author': never
   'bulk.cite.without.title': never
   'bulk.cite.without.year': never
@@ -165,7 +182,6 @@ export interface MessageParams {
   'bulk.confirm.fileTags': { count: number }
   'bulk.confirm.foldersUnavailable': never
   'bulk.confirm.move': { files: string | number; folder: string | number }
-  'bulk.confirm.moveSelected': { files: string | number }
   'bulk.confirm.removeFolder': { files: string | number }
   'bulk.confirm.removeTags': { files: string | number; tags: string | number }
   'bulk.confirm.status': { files: string | number; status: string | number }
@@ -188,10 +204,12 @@ export interface MessageParams {
   'bulk.load.tags': never
   'bulk.load.tagsFailed': never
   'bulk.markStatus': { files: string | number; status: string | number }
+  'bulk.more': never
   'bulk.moveToFolder': never
   'bulk.noAnswer': never
   'bulk.noFolder': never
   'bulk.noTagMatches': never
+  'bulk.none': never
   'bulk.offline': never
   'bulk.removeTags': never
   'bulk.review': { files: string | number }

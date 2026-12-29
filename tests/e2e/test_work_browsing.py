@@ -411,7 +411,7 @@ class LongListTests(unittest.TestCase):
         expect(self.main.locator(".prks-work-list-end")).to_be_hidden()
         search.fill("")
         page.get_by_role("button", name="Select", exact=True).click()
-        page.get_by_role("button", name="Select all", exact=False).click()
+        page.get_by_role("button", name="All", exact=True).click()
         expect(page.locator("#prks-bulk-toolbar [role='status']")).to_have_text(f"{LONG_LIST} selected")
 
     def test_back_returns_to_the_same_file_and_search_text(self):
@@ -749,17 +749,17 @@ class FileOrderTests(unittest.TestCase):
         expect(announced).to_have_text("4 selected")
         self.assertEqual(page.evaluate("() => String(getSelection())"), "")
 
-        page.get_by_role("button", name="Clear", exact=True).click()
+        page.get_by_role("button", name="None", exact=True).click()
         page.locator(".prks-tile--main .prks-collection-filter input").fill("Chapter 1")
         expect(cards).to_have_count(3)
         cards.nth(0).click()
         cards.nth(2).locator(".work-card__checkbox").click(modifiers=["Shift"])
         expect(selected).to_have_count(3)
 
-        page.get_by_role("button", name="Clear", exact=True).click()
+        page.get_by_role("button", name="None", exact=True).click()
         cards.nth(0).click(modifiers=["Shift"])
         expect(selected).to_have_count(1)
-        page.get_by_role("button", name="Clear", exact=True).click()
+        page.get_by_role("button", name="None", exact=True).click()
         cards.nth(0).locator(".work-card__checkbox").focus()
         page.keyboard.press("Shift+ArrowDown")
         expect(selected).to_have_count(2)

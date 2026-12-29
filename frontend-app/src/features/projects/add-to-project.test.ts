@@ -141,12 +141,14 @@ describe('Add to a project from the menu of a file', () => {
     fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: held }) })
     window.prksOpenResearchPicker = vi.fn((options) => options.onPick('RP-1', 'project'))
     const list = records(async () => [summary('RP-1', 'Late style')])
-    expect(await addWorkToProject({ id: 'W-7', title: 'Prisms' }, list)).toEqual({ project: 'Late style', held: false })
+    expect(await addWorkToProject({ id: 'W-7', title: 'Prisms' }, list)).toMatchObject({
+      project: 'Late style', steps: [{ kind: 'link', id: 'RL-NEW-1', part: 'RP-1', before: false, after: true, context: 'Prisms' }],
+    })
     expect(queue.last('CREATE_PROJECT_LINK')).toMatchObject({
       payload: { project_id: 'RP-1', question_id: null, role: 'related', target: { type: 'work', id: 'W-7' } },
       local_context: { label: 'Prisms' },
     })
-    expect(await addWorkToProject({ id: 'W-7', title: 'Prisms' }, list)).toEqual({ project: 'Late style', held: true })
+    expect(await addWorkToProject({ id: 'W-7', title: 'Prisms' }, list)).toEqual({ project: 'Late style', steps: [] })
     expect(queue.rows).toHaveLength(1)
   })
 })

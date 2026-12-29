@@ -56,6 +56,11 @@ export interface ProjectStore {
     link: Record<string, unknown>,
     context: Record<string, unknown>,
   ): Promise<ProjectOperation>
+  /** The links of one choice. All are queued, or none. */
+  createProjectLinks(
+    projectId: string,
+    links: readonly { link: Record<string, unknown>; context: Record<string, unknown> }[],
+  ): Promise<ProjectOperation[]>
   /** The server moves a link only to a Passage that corrects the link's Passage. All are queued, or none. */
   moveProjectLinks(
     moves: readonly { project_id: string; link_id: string; passage_id: string; context: Record<string, unknown> }[],

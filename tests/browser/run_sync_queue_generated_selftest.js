@@ -76,7 +76,7 @@ loadFrontendFunctions('js/api.js',
         'prksFolderSaveMessage', 'prksFileWorkInFolder', 'createFolder', 'deleteFolderCanonical',
         'prksConceptSaveMessage', 'prksConceptBaseUnavailable', 'updateConcept', 'putConceptAliases']);
 loadFrontendFunctions('js/components/playlists.js',
-    ['prksPlaylistSaveMessage', 'prksPlaylistBaseUnavailable', 'prksSetWorkPlaylist', 'createPlaylist',
+    ['prksPlaylistSaveMessage', 'prksPlaylistBaseUnavailable', 'prksSetWorkPlaylist', 'prksMoveWorkToPlaylist', 'createPlaylist',
         'deletePlaylistCanonical']);
 
 const WORK = 'W-1';

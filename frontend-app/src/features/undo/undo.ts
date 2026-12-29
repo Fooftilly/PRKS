@@ -1,7 +1,7 @@
 import { reactive, readonly } from 'vue'
 import { t } from '../../i18n'
 import {
-  queuedChange, readScope, sameValue, savedOperation, writeBack,
+  queuedChange, readScope, sameValue, savedOperation, stepAsMade, writeBack,
   type ChangeKind, type ChangeScope, type ChangeStep, type ChangeValue, type Observed, type QueuedOperation,
 } from './families'
 
@@ -141,7 +141,8 @@ interface Acknowledged {
 }
 
 function remember({ acknowledged, op }: Acknowledged): void {
-  const revision = acknowledged.server_revision
+  // The answer to a new link names no revision: it is the first one.
+  const revision = acknowledged.server_revision ?? (op.operation === 'CREATE_PROJECT_LINK' ? 0 : undefined)
   if (typeof revision !== 'number') return
   answers.set(op.op_id, acknowledged.changed === false ? null : revision)
   if (answers.size <= MAX_ANSWERS) return
@@ -279,12 +280,14 @@ export async function undoLast(): Promise<void> {
   const left: Step[] = []
   let outcome: Outcome = 'done'
   try {
+    // All at once: the steps of one Project share one read of it.
+    const asMade = await Promise.all(change.steps.map(stepAsMade))
     const operations = await queue()
     const deadline = Date.now() + SAVE_WAIT_MS
-    for (const step of change.steps) {
+    for (const [at, step] of change.steps.entries()) {
       let result: Outcome
       try {
-        result = await undoStep(step, operations, deadline)
+        result = asMade[at] ? await undoStep(step, operations, deadline) : 'kept'
       } catch {
         result = 'unavailable'
       }

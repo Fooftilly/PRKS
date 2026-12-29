@@ -210,3 +210,134 @@ class UndoChangesTests(unittest.TestCase):
         self.synced(page)
         self.assertEqual(self.values(server), list(STATUSES))
         self.assertEqual(purpose.input_value(), 'Compare the village records')
+
+
+def seed_places(root):
+    from backend.domain.organization import playlist_commands
+    from backend.domain.projects import commands as project_commands
+    from tests import works_fixtures
+    from tests.request_keys import test_key
+
+    db = open_library(StorageConfig.for_testing(root))
+    ctx = current_context()
+    folder = folder_commands.create(db.database, ctx, 'Ports', '', None)
+    for number in range(9):
+        folder_commands.file_work(db.database, ctx, folder, works_fixtures.add_work(
+            db.database, ctx, db.storage, f'Harbour {number}'))
+    video = works_fixtures.add_work(
+        db.database, ctx, db.storage, 'Harbour film', doc_type='online', source_kind='video',
+        source_url='https://www.youtube.com/watch?v=e2e0000003', provider='youtube', provider_id='e2e0000003')
+    folder_commands.file_work(db.database, ctx, folder, video)
+    project = project_commands.create(db.database, ctx, {'title': 'Coast'}, test_key('POST /api/projects'))['id']
+    return {'folder': folder, 'video': video, 'project': project, 'playlist': playlist_commands.create(db.database, ctx, 'Lectures')}
+
+
+class AddSelectedFilesTests(unittest.TestCase):
+    """"Add to…" on the bar of the selected files."""
+
+    def start(self):
+        server = AppServer(seed_fn=seed_places)
+        self.addCleanup(server.stop_later)
+        server.start()
+        page, context, collector = open_app_page(_BROWSER, server.origin, service_workers='allow')
+        self.addCleanup(context.close)
+        self.addCleanup(lambda: self.assertEqual(collector.pageerrors, []))
+        o._wait_sw_active(page)
+        self.show(page, '#/folders/' + server.ids['folder'])
+        return server, page, context
+
+    def show(self, page, route, count=10):
+        page.evaluate('route => { prksNavigate(route); }', route)
+        page.locator('.project-card--work-card:visible').nth(count - 1).wait_for()
+
+    def add(self, page, place):
+        page.locator('[data-bulk-open="add"]').click()
+        page.locator('[data-add-to="%s"]' % place).click()
+
+    def message(self, page, text):
+        page.locator(MESSAGE, has_text=text).wait_for()
+
+    def count(self, page, url, key):
+        return page.evaluate("([url, key]) => fetch(url).then(r => r.json()).then(body => body[key].length)", [url, key])
+
+    def synced(self, page):
+        wait_for_async(page, "() => prksSync.store.listOperations().then(rows => rows.length === 0)")
+
+    def test_ten_files_go_to_a_project_once_and_come_out_again(self):
+        server, page, context = self.start()
+        project = '/api/projects/' + server.ids['project']
+        page.locator('.prks-work-select-btn:visible').first.click()
+        page.locator('.project-card--work-card:visible .card-title').first.click()
+        self.add(page, server.ids['project'])
+        self.message(page, '1 file added to Coast')
+        page.locator('#prks-bulk-toolbar').wait_for(state='hidden')
+        self.synced(page)
+
+        context.set_offline(True)
+        page.evaluate('() => prksOfflineNoteRequestFailure()')
+        page.wait_for_function("() => prksOfflineRuntimeState() !== 'online'")
+        page.locator('.prks-work-select-btn:visible').first.click()
+        page.locator('[data-bulk-select-all]').click()
+        page.locator('[data-bulk-open="add"]').focus()
+        page.keyboard.press('Enter')
+        page.locator('[data-add-to="%s"]' % server.ids['project']).focus()
+        page.keyboard.press('Enter')
+        self.message(page, '9 files added to Coast, 1 was already there')
+        context.set_offline(False)
+        self.synced(page)
+        self.assertEqual(self.count(page, project, 'links'), 10)
+
+        page.locator(UNDO).click()
+        self.message(page, 'Undone')
+        self.synced(page)
+        self.assertEqual(self.count(page, project, 'links'), 1)
+
+    def test_a_phone_adds_a_video_to_a_playlist_from_every_list(self):
+        server, page, _ = self.start()
+        page.set_viewport_size({'width': 390, 'height': 844})
+        bar = page.locator('#prks-bulk-toolbar')
+        page.evaluate('id => { prksNavigate("#/works/" + id); }', server.ids['video'])
+        page.locator('.work-video-player, iframe, video').first.wait_for()
+        for route, count in (('#/recent', 1), ('#/search?q=Harbour', 10), ('#/progress?status=Not%20Started', 10)):
+            with self.subTest(route=route):
+                self.show(page, route, count)
+                page.locator('.prks-work-select-btn:visible').first.click()
+                page.locator('[data-bulk-more]').click()
+                page.locator('[data-bulk-more-item="all"]').click()
+                self.assertTrue(bar.evaluate("""bar => {
+                    const box = bar.getBoundingClientRect();
+                    const buttons = [...bar.querySelectorAll('button')].map(el => el.getBoundingClientRect()).filter(b => b.width);
+                    return box.left >= 0 && box.right <= innerWidth && buttons.length === 6
+                        && buttons.every(b => b.height >= 44 && b.left >= box.left && b.right <= box.right && b.top === buttons[0].top);
+                }"""))
+                page.locator('[data-bulk-open="add"]').click()
+                page.locator('[data-add-to="%s"]' % server.ids['playlist'], has_text='takes only videos: 1 of 10 files' if count > 1 else 'Playlist').wait_for()
+                page.keyboard.press('Escape')
+                self.assertTrue(page.locator('[data-bulk-open="add"]').evaluate('el => el === document.activeElement'))
+                page.locator('[data-bulk-exit]').click()
+
+        self.show(page, '#/folders/' + server.ids['folder'])
+        page.locator('.prks-work-select-btn:visible').first.click()
+        page.locator('.project-card--work-card:visible', has_text='Harbour 1').click()
+        page.locator('[data-bulk-open="add"]').click()
+        only = page.locator('[data-add-to="%s"]' % server.ids['playlist'], has_text='only for videos')
+        only.wait_for()
+        self.assertTrue(only.is_disabled())
+        page.keyboard.press('Escape')
+        page.locator('.project-card--work-card:visible', has_text='Harbour film').click()
+        self.add(page, server.ids['playlist'])
+        self.message(page, '1 file added to Lectures')
+        self.synced(page)
+        self.assertEqual(self.count(page, '/api/playlists/' + server.ids['playlist'], 'items'), 1)
+
+    def test_a_new_project_opens_with_the_files(self):
+        server, page, _ = self.start()
+        page.locator('.prks-work-select-btn:visible').first.click()
+        page.locator('[data-bulk-select-all]').click()
+        self.add(page, 'new')
+        page.locator('#prks-modal-confirm .prks-modal-prompt__input').fill('Tides')
+        page.locator('#prks-modal-confirm-ok').click()
+        self.message(page, 'Project Tides created with 10 files')
+        page.locator('.prks-tile--main .prks-page-title', has_text='Tides').wait_for()
+        self.synced(page)
+        self.assertEqual(self.count(page, '/api/projects/' + page.evaluate("() => location.hash.split('/').pop()"), 'links'), 10)

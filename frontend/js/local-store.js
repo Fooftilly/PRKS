@@ -5661,6 +5661,31 @@
         }
 
         /**
+         * The links of one choice, in one transaction: a refusal of any queues none.
+         * @param {unknown} projectId
+         * @param {unknown} links `{link, context}` of each, as `createProjectLink` takes them
+         * @returns {Promise<PrksStoredOperation[]>}
+         */
+        function createProjectLinks(projectId, links) {
+            /** @type {ReturnType<typeof projectLinkEnvelope>[]} */
+            let envelopes;
+            try {
+                if (!Array.isArray(links) || !links.length) throw localStoreError('invalid_envelope', 'Invalid link.');
+                envelopes = links.map(row => projectLinkEnvelope(projectId, row.link, row.context));
+            } catch (err) { return Promise.reject(err); }
+            return runIntent(async (request, setResult) => {
+                let rows = await request(STORE_OPERATIONS, s => s.getAll());
+                const made = [];
+                for (const envelope of envelopes) {
+                    const row = await queueProjectLinkIn(request, rows, envelope);
+                    if (rows.indexOf(row) === -1) rows = rows.concat([row]);
+                    made.push(row);
+                }
+                setResult(made);
+            });
+        }
+
+        /**
          * The checked payload of a link and the context the page showed.
          * Throws `invalid_envelope` for a link the server would refuse.
          * @param {unknown} projectId
@@ -8433,7 +8458,7 @@
             savePositionFields: savePositionFields,
             deletePosition: deletePosition,
             createPassage, createPassageWithProjectLink, savePassageTitle, deletePassage,
-            createProject, createProjectQuestion, saveProjectRecord, moveProjectQuestion, createProjectLink, moveProjectLink,
+            createProject, createProjectQuestion, saveProjectRecord, moveProjectQuestion, createProjectLink, createProjectLinks, moveProjectLink,
             moveProjectLinks, settleLinkEditBase,
             deleteProjectRecord, renameProjectLink, noteProjectReadAbsent, projectFieldReading,
             createArgument: createArgument,

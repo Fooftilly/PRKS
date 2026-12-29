@@ -1283,6 +1283,24 @@ async function anEditAfterAMoveIsNotFoldedIntoAnEditBeforeIt() {
     assert.deepEqual([moved.target.id, moved.role, moved.note, moved.revision], ['PS-B', 'supports', 'On B', 3]);
 }
 
+async function oneChoiceOfFilesIsQueuedWholeOrNotAtAll() {
+    const server = createServer(RECORDS);
+    const device = createDevice(server, 54);
+    const id = (await device.store.createProject({ title: 'Files' })).entity_id;
+    await device.drain();
+    const file = (work) => ({ link: { target: { type: 'work', id: work }, role: 'related' }, context: { label: work } });
+    await assert.rejects(device.store.createProjectLinks(id, [file('W-00000001'), { link: { target: { type: 'work' } } }]),
+        error => error.prksLocalStoreCode === 'invalid_envelope');
+    await assert.rejects(device.store.createProjectLinks(id, []));
+    assert.deepEqual(await device.operations(), []);
+    const made = await device.store.createProjectLinks(id, [file('W-00000001'), file('W-00000002'), file('W-00000001')]);
+    assert.equal(made[2].op_id, made[0].op_id, 'a file that is named twice is linked once');
+    await device.drain();
+    assert.deepEqual(server.detail(id).links.map(held => held.target.id).sort(), ['W-00000001', 'W-00000002']);
+    await device.store.deleteProjectRecord('project', id, id, 'Files');
+    await assert.rejects(device.store.createProjectLinks(id, [file('W-00000001')]), /being deleted/);
+}
+
 async function oneChoiceOfMovesIsQueuedWholeOrNotAtAll() {
     const server = createServer(new Set(['PS-A', 'PS-B']), [], [['PS-B', 'PS-A']]);
     const device = createDevice(server, 53);
@@ -1610,6 +1628,7 @@ async function main() {
     await aMoveOfALinkBeingDeletedIsRefusedAndNotListed();
     await aRefusedMoveFailsTheEditThatWaitsForIt();
     await anEditAfterAMoveIsNotFoldedIntoAnEditBeforeIt();
+    await oneChoiceOfFilesIsQueuedWholeOrNotAtAll();
     await oneChoiceOfMovesIsQueuedWholeOrNotAtAll();
     await anEditAfterAMoveStillMeetsAnEditFromAnotherDevice();
     await aRepeatedMoveIsQueuedOnce();
