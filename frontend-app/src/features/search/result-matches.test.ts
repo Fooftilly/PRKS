@@ -24,6 +24,11 @@ describe('the words of a search in a field', () => {
 })
 
 describe('where the search found a file', () => {
+  it('marks a whole ISBN that was typed without its hyphens', () => {
+    const isbn = '978-0-19-511789-9'
+    expect(searchMatches({ matches: [match('isbn', isbn)] }, '9780195117899')[0]!.parts).toEqual([{ text: isbn, hit: true }])
+  })
+
   it('names each field, the alias of a tag, and a long text without its text', () => {
     const facts = searchMatches({ matches: [
       match('journal', 'Mind'), match('tag', 'consciousness', 'awareness'), match('abstract'), match('pdf'), match('later'),

@@ -74,26 +74,21 @@ END;
 
 -- The words of a text as a quoted phrase compares them (§8.3): search_norm,
 -- one space for everything that is not a letter or a digit, and a space at
--- both ends. A text with a "đ" has its second spelling on another line.
+-- both ends. "dj" reads as "d", so each "đ" of a phrase is found in either
+-- spelling; the words of the phrase tell the two apart (prks.tsquery_word).
 -- IMMUTABLE on the same promise as prks.search_norm.
 CREATE FUNCTION prks.search_phrase(s text) RETURNS text
   LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
 BEGIN ATOMIC
-  SELECT ' ' || btrim(regexp_replace(prks.search_norm(s), '[^[:alnum:]]+', ' ', 'g')) || ' ';
-END;
-
-CREATE FUNCTION prks.search_phrases(s text) RETURNS text
-  LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
-BEGIN ATOMIC
-  SELECT prks.search_phrase(s)
-      || CASE WHEN strpos(prks.search_fold(s), 'đ') > 0 THEN E'\n' || prks.search_phrase(prks.search_dj(s)) ELSE '' END;
+  SELECT ' ' || btrim(replace(regexp_replace(prks.search_norm(s), '[^[:alnum:]]+', ' ', 'g'), 'dj', 'd')) || ' ';
 END;
 
 -- The LIKE patterns of one quoted phrase, or NULL without a letter or digit:
--- each spelling of its "đ", and each with its hyphenated words written
--- together, which is how prks.search_unbroken leaves a compound that a PDF
--- breaks at its hyphen. The phrase starts and ends at a word, except next to
--- a letter of a script that writes no spaces.
+-- as written, and with its hyphenated words written together, which is how
+-- prks.search_unbroken leaves a compound that a PDF breaks at its hyphen, and
+-- with "-" at one place, for the break in prks.asset_search_phrases. The
+-- phrase starts and ends at a word, except next to a letter of a script that
+-- writes no spaces.
 CREATE FUNCTION prks.phrase_patterns(phrase text) RETURNS text[]
   LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
 BEGIN ATOMIC
@@ -103,9 +98,11 @@ BEGIN ATOMIC
            || CASE WHEN words ~ '[฀-๿ກ-໿က-႟ក-៿぀-ヿ㐀-䶿一-鿿]$' THEN '' ELSE ' ' END
            || '%')
   FROM (
-    SELECT btrim(prks.search_phrase(written)) AS words
-    FROM (VALUES (phrase), (regexp_replace(phrase, '([[:alpha:]])[-‐]([[:alpha:]])', '\1\2', 'g'))) AS hyphens(h)
-    CROSS JOIN LATERAL (VALUES (h), (prks.search_dj(h))) AS spellings(written)
+    SELECT btrim(prks.search_phrase(regexp_replace(phrase, '([[:alpha:]])[-‐]([[:alpha:]])', '\1\2', 'g'))) AS words
+    UNION ALL
+    SELECT array_to_string(w[:n], ' ') || CASE WHEN n < cardinality(w) THEN '-' ELSE '' END || array_to_string(w[n + 1:], ' ')
+    FROM (SELECT string_to_array(btrim(prks.search_phrase(phrase)), ' ') AS w) one
+    CROSS JOIN LATERAL generate_series(1, cardinality(w)) AS n
   ) spelled
   WHERE words <> '';
 END;
@@ -116,6 +113,40 @@ CREATE FUNCTION prks.search_unbroken(s text) RETURNS text
 BEGIN ATOMIC
   SELECT replace(regexp_replace(s, '([[:alpha:]])[-‐' || chr(173) || '][ \t\r]*\n[[:space:]]*([[:lower:]])', '\1\2', 'g'),
                  chr(173), '');
+END;
+
+-- The words of a PDF's text for its quoted phrases. A hyphen at a line end can
+-- also belong to a compound ("well-" / "known"), so the lines around each one
+-- follow once more with "-" at the break. No half of a broken word is a word
+-- there: only a pattern with the same "-" goes over the break, and the half
+-- of another broken word at either end is left out.
+CREATE FUNCTION prks.asset_search_phrases(s text) RETURNS text
+  LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+BEGIN ATOMIC
+  SELECT concat_ws(E'\n', prks.search_phrase(prks.search_unbroken(s)), (
+    SELECT string_agg(rtrim(prks.search_phrase(prks.search_unbroken(concat_ws(E'\n', l1, l2)))) || '-'
+                      || ltrim(prks.search_phrase(prks.search_unbroken(concat_ws(E'\n', l3, l4)))), E'\n' ORDER BY i)
+    FROM (
+      SELECT i, line AS l2, lead(line) OVER (ORDER BY i) AS l3,
+             CASE WHEN lag(line, 2) OVER (ORDER BY i) ~ '[[:alpha:]][-‐][[:space:]]*$'
+                  THEN regexp_replace(lag(line) OVER (ORDER BY i), '^[[:space:]]*[^[:space:]]+', '')
+                  ELSE lag(line) OVER (ORDER BY i) END AS l1,
+             regexp_replace(lead(line, 2) OVER (ORDER BY i), '[^[:space:]]*[-‐][[:space:]]*$', '') AS l4
+      FROM string_to_table(s, E'\n') WITH ORDINALITY AS l(line, i)
+      WHERE line ~ '[^[:space:]]'
+    ) lines
+    WHERE l2 ~ '[[:alpha:]][-‐][[:space:]]*$' AND l3 IS NOT NULL));
+END;
+
+-- Whether a normalized text holds one part of a query: a word, as `needle`
+-- finds it anywhere or `word` as full text, or a quoted phrase in one line.
+CREATE FUNCTION prks.search_holds(s text, needle text[], word tsquery, phrase text[]) RETURNS boolean
+  LANGUAGE sql IMMUTABLE PARALLEL SAFE
+BEGIN ATOMIC
+  SELECT coalesce(CASE WHEN phrase IS NULL
+    THEN s LIKE ANY (needle) OR to_tsvector('prks.prks_search'::regconfig, prks.search_words(s)) @@ word
+    ELSE EXISTS (SELECT 1 FROM string_to_table(s, E'\n') AS line WHERE prks.search_phrase(line) LIKE ANY (phrase)) END,
+    false);
 END;
 
 -- The search document of a PDF's text (§8.3, PDF text): its words, and the
@@ -175,7 +206,7 @@ CREATE FUNCTION prks.work_search_phrases(title text, people text, author_text te
                                          notes text) RETURNS text
   LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
 BEGIN ATOMIC
-  SELECT coalesce(string_agg(prks.search_phrases(part), E'\n' ORDER BY i), '')
+  SELECT coalesce(string_agg(prks.search_phrase(part), E'\n' ORDER BY i), '')
   FROM unnest(ARRAY[title, author_text, abstract, notes] || string_to_array(people, E'\n')
               || string_to_array(details, E'\n')) WITH ORDINALITY AS parts(part, i)
   WHERE part <> '';
@@ -241,7 +272,7 @@ CREATE TABLE derived.asset_text (
   truncated         boolean  NOT NULL DEFAULT false,
   text              text     NOT NULL DEFAULT '',
   doc               tsvector NOT NULL,
-  -- prks.search_phrases of the unbroken text: a quoted phrase must be in it.
+  -- prks.asset_search_phrases: a quoted phrase must be in it.
   phrases           text     NOT NULL DEFAULT '',
   updated_at        timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (asset_id, content_sha256),

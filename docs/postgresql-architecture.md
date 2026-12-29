@@ -959,7 +959,8 @@ would otherwise fail the command that saved it. The full text stays in
   stemming can be evaluated later per Manifestation `language`.
 - **Serbian letters.** `prks.search_fold` also writes the letters of the
   Serbian Cyrillic alphabet in Latin, so "svest" finds "Свест" and the other
-  way round. Other Cyrillic letters (й, ы, я, …) stay. "ђ" becomes "đ", and
+  way round. Other Cyrillic letters (й, ы, я, …) stay. The apostrophes
+  ’, ‘ and ʼ become '. "ђ" becomes "đ", and
   "đ" has two spellings: "d" (from `unaccent`) and "dj" (`prks.search_dj`).
   The indexed side stores both: `prks.search_words` adds the "dj" spelling of
   each word with a "đ", for `doc` and `text_norm`; `prks.search_spellings`
@@ -1078,11 +1079,14 @@ CREATE INDEX work_search_text_trgm ON derived.work_search USING gin (text_norm e
   whole words. Every word of the query still finds and ranks the candidates;
   then `phrases` must hold each phrase (`prks.phrase_patterns`). Python only
   finds the pairs of marks. Case, accents, punctuation and line breaks do not
-  count, and no phrase runs from one input into the next. A word that a PDF
-  breaks at a line end is put together first (`prks.search_unbroken`). A
+  count, and no phrase runs from one input into the next. A phrase reads `dj` as
+  `d`, so each `đ` in it is found in either spelling. A word that a PDF
+  breaks at a line end is put together first (`prks.search_unbroken`), and the
+  lines around it are kept as written too, for a compound. A
   `tsvector` position ends at 16383, so it cannot decide a phrase in a long PDF.
 - **Where a result matched.** `GET /api/search` names, for each Work, the
-  fields that hold the words its title and credits do not (`matches`).
+  fields that hold the words and phrases its title and credits do not (`matches`).
+  A field holds them as the search finds them (`prks.search_holds`).
 - PDF text lives in `derived.asset_text(asset_id, content_sha256,
   extractor_version, status, truncated, text, doc tsvector, phrases)`, filled by the
   `text.extract` job (§12.1). It is keyed by Asset and by the content hash, so

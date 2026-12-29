@@ -8353,7 +8353,7 @@ export interface components {
         SearchMatch: {
             /**
              * Alias
-             * @description The alias that matched, for a ``tag`` whose name did not.
+             * @description The aliases that hold a word, for a ``tag`` whose name does not hold it.
              */
             alias: string | null;
             /**
