@@ -6336,6 +6336,31 @@ class ResearchGraphChromeTests(_BrowserE2E):
         self.assertEqual(page.evaluate("() => window.getSelectedGraphNodeId()"), work_node)
         page.locator("#prks-graph-inspector-title").wait_for()
 
+    def test_find_lies_over_the_map_and_closes_after_a_choice(self):
+        _server, page, _collector = self._start_app(seed_fn=seed_graph_context_library)
+        self._open_graph(page)
+        find_input = page.locator('[data-prks-role="graph-find"]')
+        results = page.locator('[data-prks-role="graph-find-results"]')
+        size = "() => { const cy = prksGetResearchGraphDebug().cy; return [cy.width(), cy.height(), cy.container().getBoundingClientRect().top]; }"
+        before = page.evaluate(size)
+        find_input.fill("e")
+        results.wait_for()
+        self.assertEqual(page.evaluate(size), before)
+        self.assertTrue(results.evaluate("el => el.scrollHeight <= el.clientHeight || getComputedStyle(el).overflowY === 'auto'"))
+        chosen = results.locator('[aria-selected="true"]').get_attribute("data-graph-node")
+        find_input.press("Enter")
+        results.wait_for(state="hidden")
+        self.assertEqual(page.evaluate("() => window.getSelectedGraphNodeId()"), chosen)
+        page.wait_for_function("""(id) => {
+            const cy = prksGetResearchGraphDebug().cy;
+            const at = cy.getElementById(id).renderedPosition();
+            return Math.abs(at.x - cy.width() / 2) < 2 && Math.abs(at.y - cy.height() / 2) < 2;
+        }""", arg=chosen)
+        find_input.press("ArrowDown")
+        results.wait_for()
+        page.locator('[data-prks-role="graph-legend-toggle"]').focus()
+        results.wait_for(state="hidden")
+
     def test_mobile_selection_does_not_auto_open_overlay(self):
         server, page, _collector = self._start_app(seed_fn=seed_graph_context_library)
         work_id = server.ids["work_a"]
@@ -19336,6 +19361,29 @@ class WorkspaceDragDropTests(_BrowserE2E):
 
 
 class WorkCreateWorkflowTests(_BrowserE2E):
+    def test_search_and_new_file_keep_their_words_beside_details(self):
+        server, page, _collector = self._start_app()
+        search = page.locator("#prks-command-palette-launch")
+        search_word = search.locator(".prks-palette-launch__label")
+        file_word = page.locator("#prks-ribbon-new-file .ribbon-btn__label")
+        for path in ("#/people/" + server.ids["person"], "#/works/" + server.ids["work_a"]):
+            page.evaluate("hash => { prksNavigate(hash); }", path)
+            page.wait_for_function("hash => location.hash === hash", arg=path)
+            page.locator("#right-panel").wait_for()
+            for width in (1440, 1280, 1100):
+                with self.subTest(path=path.split("/")[1], width=width):
+                    page.set_viewport_size({"width": width, "height": 800})
+                    self.assertTrue(search_word.is_visible())
+                    self.assertTrue(file_word.is_visible())
+                    left, right = search.bounding_box(), page.locator("#prks-ribbon-create").bounding_box()
+                    assert left is not None and right is not None
+                    self.assertLess(left["x"] + left["width"], right["x"])
+            page.set_viewport_size({"width": 960, "height": 800})
+            # Details can come back beside a file only after the resize event.
+            search_word.wait_for(state="hidden")
+            self.assertTrue(file_word.is_visible())
+            self.assertEqual(search.get_attribute("title"), "Search or jump")
+
     def test_unified_create_control_and_menu(self):
         _server, page, _collector = self._start_app()
         page.wait_for_selector("#prks-ribbon-create")
