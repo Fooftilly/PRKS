@@ -49,11 +49,12 @@ class ProjectsRouteSurfaceTests(unittest.TestCase):
         page.locator("#prks-modal-confirm-ok").click()
 
     def pick(self, page, label):
-        picker = page.locator("#prks-research-picker")
-        picker.wait_for(state="visible")
-        picker.locator(".prks-research-picker__q").fill(label)
-        picker.locator(f".prks-research-picker__item:has-text('{label}')").first.click()
-        picker.wait_for(state="detached")
+        window = page.locator("#link-records-modal")
+        page.locator("#link-records-modal[data-prks-dialog-ready]").wait_for()
+        window.locator("#link-records-search").fill(label)
+        window.locator(".link-row__main", has_text=label).first.click()
+        window.locator("[data-link-records='link']").click()
+        window.wait_for(state="hidden")
 
     def test_create_edit_link_and_delete_round_trip(self):
         server, page = self.start()

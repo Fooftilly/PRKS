@@ -5,11 +5,14 @@ describe('projectPickerItems', () => {
   it('lists every record type and leaves the asking question out', () => {
     const items = projectPickerItems(
       {
-        works: [{ id: 'W-1', title: 'Minima Moralia' }, { title: 'no id' }],
+        works: [{ id: 'W-1', title: 'Minima Moralia', author_text: 'Theodor Adorno', year: '1951' }, { title: 'no id' }],
         persons: [{ id: 'P-1', first_name: 'Theodor', last_name: 'Adorno', aliases: 'Wiesengrund' }],
         concepts: [{ id: 'C-1', name: 'Late style', aliases: ['Spätstil'] }],
         positions: [{ id: 'PO-1', name: 'Formalism' }],
-        arguments: [{ id: 'A-1', name: 'From the sketches' }],
+        arguments: [{
+          id: 'A-1', name: 'From the sketches', kind: 'stance',
+          targets: [{ id: 'PO-1', type: 'position', name: 'Formalism', verdict_id: 'opposes', verdict_label: 'Rejects' }],
+        }],
       },
       {
         questions: [
@@ -27,6 +30,8 @@ describe('projectPickerItems', () => {
       ['argument', 'A-1', 'From the sketches'],
       ['question', 'RQ-2', 'Other'],
     ])
+    expect(items.map((item) => item.detail)).toEqual(['Theodor Adorno · 1951', '', 'Spätstil', '', 'Rejects · Formalism', ''])
+    expect(items[4].kind).toBe('Stance')
     expect(items[1].haystack).toContain('Wiesengrund')
     expect(items[2].haystack).toContain('Spätstil')
   })
