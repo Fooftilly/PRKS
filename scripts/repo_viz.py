@@ -766,7 +766,7 @@ SCHEMA_GROUPS = {
     "people": r"^(person|roles$)",
     "organization": r"^(folder|tag|playlist|saved_view|work_tags$)",
     "research": r"^(argument|concept|position|research_|passage|work_notes$)",
-    "documents": r"^(annotation|asset_page_labels$|processing_|remote_images$|object_cleanup)",
+    "documents": r"^(annotation|asset_page_labels$|reading_places$|processing_|remote_images$|object_cleanup)",
     "sync-jobs-recovery": r"^(sync_|entity_revisions$|request_outcomes$|jobs$|backup_|restore_|schema_migrations$)",
 }
 FOREIGN_KEY = re.compile(r"^FOREIGN KEY \(([^)]+)\) REFERENCES ([a-z_][a-z_0-9]*\.[a-z_][a-z_0-9]*)\(([^)]+)\)")

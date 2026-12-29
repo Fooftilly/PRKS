@@ -198,7 +198,7 @@ A smoke/feature/affected PASS is **not** a full-gate PASS. Reports print the tie
 
 | Path | Role |
 | ---- | ---- |
-| `DESIGN.md` | Authoritative UI visual/interaction contract. |
+| `DESIGN.md`, `docs/ui/` | Authoritative UI visual/interaction contract. |
 | `prks_app.py` | Only process entry: parses `--testing`, `--port`, `--host`, starts the server. |
 | `backend/server.py` | Request handler behind the ASGI adapter (`backend/web/asgi.py`): static frontend, method dispatch, shared transport (host/origin, body limits, JSON/ETags). |
 | `backend/api/` | Optional domain HTTP controllers extracted from `server.py` (parse/validate, invoke domain, map errors). First family: Saved Views. |

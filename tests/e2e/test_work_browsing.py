@@ -823,9 +823,9 @@ def seed_long_lists_and_projects(storage_root: str) -> dict:
 
     ids = seed_long_lists_library(storage_root)
     db = open_library(StorageConfig.for_testing(storage_root))
-    for number in ("01", "02"):
+    for number in range(1, LONG_LIST_LENGTH + 1):
         project_commands.create(
-            db.database, current_context(), {"title": "Project " + number}, test_key("POST /api/projects")
+            db.database, current_context(), {"title": "Project %02d" % number}, test_key("POST /api/projects")
         )
     return ids
 
@@ -876,7 +876,7 @@ class IndexFilterTests(unittest.TestCase):
                 expect(first).to_be_visible()
                 expect(search).to_have_value("")
 
-    def test_back_restores_the_filter_when_the_projects_must_load_again(self):
+    def test_back_restores_the_place_when_the_projects_must_load_again(self):
         from playwright.sync_api import expect
 
         server = AppServer(seed_fn=seed_long_lists_and_projects)
@@ -886,19 +886,33 @@ class IndexFilterTests(unittest.TestCase):
         self.addCleanup(context.close)
         main = page.locator(".prks-tile--main")
         search = main.locator(".prks-name-filter input")
+        scroll_top = """() => Math.max(
+            ...["#main-content", ".prks-tile--main .prks-tile__body"].map(box => document.querySelector(box).scrollTop))"""
         page.clock.install()
+
+        def leave_and_go_back():
+            page.evaluate("() => { prksNavigate('#/recent'); }")
+            expect(main.get_by_role("heading", level=1)).to_have_text("Recent")
+            # The list leaves the memory after five minutes.
+            page.clock.fast_forward("06:00")
+            with page.expect_response(lambda response: response.url.endswith("/api/projects")):
+                page.go_back()
+
         page.evaluate("() => { prksNavigate('#/projects'); }")
+        first = main.locator("a", has_text="Project 01")
+        expect(first).to_be_visible()
+        main.locator("a", has_text="Project 30").scroll_into_view_if_needed()
+        page.wait_for_function(scroll_top)
+        place = page.evaluate(scroll_top)
+        leave_and_go_back()
+        page.wait_for_function("place => Math.abs((%s)() - place) < 2" % scroll_top, arg=place)
+
         search.fill("Project 02")
-        expect(main.locator("a", has_text="Project 01")).to_have_count(0)
-        page.evaluate("() => { prksNavigate('#/recent'); }")
-        expect(main.get_by_role("heading", level=1)).to_have_text("Recent")
-        # The list leaves the memory after five minutes.
-        page.clock.fast_forward("06:00")
-        with page.expect_response(lambda response: response.url.endswith("/api/projects")):
-            page.go_back()
+        expect(first).to_have_count(0)
+        leave_and_go_back()
         expect(main.locator("a", has_text="Project 02")).to_be_visible()
         expect(search).to_have_value("Project 02")
-        expect(main.locator("a", has_text="Project 01")).to_have_count(0)
+        expect(first).to_have_count(0)
 
 
 class LongPageScrollTests(unittest.TestCase):

@@ -2,12 +2,12 @@
 name: Engineering audit finding
 about: Record an engineering observation that is not automatically approved roadmap work
 title: "[Audit Finding] "
-labels: "audit-finding,candidate"
+labels: "audit-finding"
 assignees: ""
 ---
 
 <!-- Before submitting, replace EF-XXX with the next unused ID after searching open and closed issues labeled `audit-finding`. -->
-> **Status:** Candidate audit finding — not approved implementation work.
+> **Status:** Undecided audit finding — not approved implementation work.
 >
 > **Finding ID:** EF-XXX
 > **Last verified:** `master@COMMIT_SHA`

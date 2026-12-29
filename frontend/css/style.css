@@ -3112,6 +3112,127 @@ body.prks-workspace-dragging * {
     margin-top: var(--space-sm);
 }
 
+/* A long press shows the card of the link instead of the browser's own preview. */
+.wiki-link-internal,
+.wiki-link-unresolved {
+    -webkit-touch-callout: none;
+}
+
+.wiki-link-unresolved[tabindex] {
+    cursor: help;
+}
+
+.prks-link-card {
+    z-index: var(--z-dropdown);
+    width: min(22rem, calc(100vw - 16px));
+    max-height: var(--reka-popover-content-available-height);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text-primary);
+    box-shadow: var(--shadow-sm);
+    font-size: var(--text-sm);
+    line-height: 1.45;
+}
+
+.prks-link-card__box {
+    display: flex;
+    gap: var(--space-md);
+    padding: var(--space-md);
+}
+
+.prks-link-card__thumb {
+    flex: none;
+    align-self: flex-start;
+    width: 72px;
+    max-height: 104px;
+    object-fit: contain;
+    object-position: top;
+    border: 1px solid var(--border);
+}
+
+.prks-link-card__body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--space-xs);
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.prks-link-card__body p {
+    margin: 0;
+}
+
+.prks-link-card__kicker,
+.prks-link-card__line,
+.prks-link-card__facts {
+    color: var(--text-secondary);
+}
+
+.prks-link-card__kicker {
+    font-size: var(--text-xs);
+}
+
+.prks-link-card__title {
+    font-size: var(--text-md);
+    font-weight: 600;
+    line-height: 1.35;
+}
+
+.prks-link-card__title,
+.prks-link-card__text {
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.prks-link-card__text {
+    -webkit-line-clamp: 5;
+}
+
+.prks-link-card__facts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-xs) var(--space-sm);
+}
+
+.prks-link-card__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-sm);
+    margin-top: var(--space-xs);
+}
+
+.prks-link-card__similar {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.prks-link-card__name {
+    padding: 2px 0;
+    border: 0;
+    background: none;
+    color: var(--accent-text);
+    font: inherit;
+    text-align: start;
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
+    cursor: pointer;
+}
+
+@media (any-pointer: coarse) {
+    .prks-link-card .prks-btn,
+    .prks-link-card__name {
+        min-height: 44px;
+    }
+}
+
 /* A missing browser feature stays for the whole visit; in a narrow main column only its icon shows.
  * Beside such a notice the connection status shows its icon only too, so New File keeps its room;
  * its label stays in the accessibility tree because the pill is a live status. */
@@ -5583,7 +5704,7 @@ i.prks-icon[data-lucide="x"]::before {
     overscroll-behavior: contain;
 }
 
-/* Narrow main column (sidebar + details): icon-only quick actions, no horizontal scroll */
+/* Beside Details the row gives up its words in steps: the shortcut first, then Search, then New File. */
 @container prks-main (max-width: 720px) {
     .top-ribbon {
         overflow-x: hidden;
@@ -5596,26 +5717,34 @@ i.prks-icon[data-lucide="x"]::before {
         overflow-clip-margin: var(--space-xs);
     }
 
-    .top-ribbon__center .ribbon-btn__label {
-        display: none;
-    }
-
     .top-ribbon__center .ribbon-btn {
         padding: 7px 9px;
-        gap: 0;
     }
 
     .prks-palette-launch {
+        flex: 0 1 auto;
+    }
+
+    .prks-palette-launch__hint {
+        display: none;
+    }
+}
+
+@container prks-main (max-width: 480px) {
+    .prks-palette-launch {
         flex: 0 0 auto;
-        max-width: none;
         width: 36px;
-        height: 36px;
         padding: 0;
         justify-content: center;
     }
 
-    .prks-palette-launch__label,
-    .prks-palette-launch__hint {
+    .prks-palette-launch__label {
+        display: none;
+    }
+}
+
+@container prks-main (max-width: 340px) {
+    .top-ribbon__center .ribbon-btn__label {
         display: none;
     }
 }
@@ -8676,6 +8805,16 @@ button.prks-folder-nav__crumb:focus-visible {
     z-index: var(--z-panel);
 }
 
+/* The metadata form takes the width that the page can spare beside the navigation and 480px of the file. */
+@media (min-width: 901px) {
+    #right-panel:has(.work-details-panel--metadata) {
+        width: clamp(300px, 100vw - 480px - var(--prks-nav-width, 250px), 720px);
+    }
+    #app-container:has(> .prks-quick-nav--compact) {
+        --prks-nav-width: 72px;
+    }
+}
+
 /* Tiled Details is contextual, non-modal overlay. Fixed positioning removes it
    from shell sizing, so open/close cannot resize PDF panes or alter split ratios. */
 #app-container.app-container--tiled #right-panel {
@@ -10596,40 +10735,40 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     }
 }
 
-/* New File shares the status widget with narrower metadata editors. */
+/* New File and Edit metadata show every status with its name. */
 #work-modal .prks-work-upload-status-field {
     margin-top: var(--space-sm);
 }
-#work-modal .prks-segmented--status .prks-segmented__btn {
+:is(#work-modal, .work-meta-editor) .prks-segmented--status .prks-segmented__btn {
     padding: var(--space-xs);
     gap: var(--space-xs);
     font-size: var(--text-xs);
     line-height: var(--line-compact);
     hyphens: none;
 }
-#work-modal .prks-segmented--status .prks-segmented__btn-icon {
+:is(#work-modal, .work-meta-editor) .prks-segmented--status .prks-segmented__btn-icon {
     flex: none;
 }
 @media (max-width: 900px), (any-pointer: coarse) {
-    #work-modal .prks-segmented--status .prks-segmented__btn {
+    :is(#work-modal, .work-meta-editor) .prks-segmented--status .prks-segmented__btn {
         min-height: 44px;
     }
 }
 @container prks-status-seg (max-width: 34rem) {
-    #work-modal .prks-segmented--status .prks-segmented__btn {
+    :is(#work-modal, .work-meta-editor) .prks-segmented--status .prks-segmented__btn {
         flex-direction: column;
         padding: var(--space-xs) 2px;
     }
 }
 @container prks-status-seg (max-width: 28rem) {
-    #work-modal .prks-segmented--status {
+    :is(#work-modal, .work-meta-editor) .prks-segmented--status {
         grid-template-columns: repeat(6, minmax(0, 1fr));
         gap: var(--space-xs);
     }
-    #work-modal .prks-segmented--status .prks-segmented__btn {
+    :is(#work-modal, .work-meta-editor) .prks-segmented--status .prks-segmented__btn {
         grid-column: span 2;
     }
-    #work-modal .prks-segmented--status .prks-segmented__btn:nth-child(n + 4) {
+    :is(#work-modal, .work-meta-editor) .prks-segmented--status .prks-segmented__btn:nth-child(n + 4) {
         grid-column: span 3;
         flex-direction: row;
     }
@@ -12276,42 +12415,7 @@ textarea,
     color: var(--accent-text);
 }
 
-.work-meta-editor__progress {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: var(--space-xs) var(--space-sm);
-    font-size: var(--text-sm);
-    overflow-wrap: anywhere;
-}
-
-.work-meta-editor__progress span {
-    margin-inline-start: auto;
-    color: var(--text-secondary);
-}
-
 .doc-meta-card--editing .prks-work-upload-status-field { margin-top: 0; }
-
-.doc-meta-card--editing .prks-work-upload-status-field .prks-segmented--status .prks-segmented__btn {
-    min-height: var(--control-height-md);
-    gap: 0;
-    padding-inline: 0;
-}
-
-@media (max-width: 900px), (any-pointer: coarse) {
-    .doc-meta-card--editing .prks-work-upload-status-field .prks-segmented--status .prks-segmented__btn {
-        min-height: 44px;
-    }
-}
-
-.doc-meta-card--editing .prks-work-upload-status-field .prks-segmented--status .prks-segmented__btn-label {
-    display: none;
-}
-
-.doc-meta-card--editing .prks-work-upload-status-field .prks-segmented--status .prks-segmented__btn-icon .prks-icon,
-.doc-meta-card--editing .prks-work-upload-status-field .prks-segmented--status .prks-segmented__btn-icon .prks-icon svg {
-    --prks-icon-size: var(--icon-lg);
-}
 
 .work-details-metadata summary,
 .work-details-advanced summary {
@@ -12626,9 +12730,20 @@ textarea,
 /* Details owns scrolling. An unbounded .form-pane otherwise traps the sticky
    actions at the very end of the editor, outside the visible panel. */
 .work-meta-editor.form-pane { overflow: visible; max-height: none; }
-.work-meta-editor__section { display: flex; flex-direction: column; gap: var(--space-xs); padding-top: var(--space-sm); }
+.work-meta-editor__section { display: flex; flex-direction: column; gap: var(--space-sm); padding-top: var(--space-sm); }
 .work-meta-editor__section + .work-meta-editor__section { border-top: 1px solid var(--border); margin-top: var(--space-sm); }
 .work-meta-editor__section h4 { margin: 0; font-size: var(--text-sm); }
+.work-details-panel--metadata { container: work-meta-form / inline-size; }
+.form-pane .work-meta-editor__title { min-height: var(--control-height-md); overflow: hidden; resize: none; }
+.work-meta-editor__row { display: grid; gap: var(--space-sm) var(--space-md); }
+.work-meta-editor__issue { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-sm); }
+.work-meta-editor__issue > :last-child { grid-column: 1 / -1; }
+.work-meta-editor__lookup { display: flex; flex-direction: column; gap: var(--space-xs); min-width: 0; }
+@container work-meta-form (min-width: 28rem) {
+    .work-meta-editor__row { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+    .work-meta-editor__issue { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .work-meta-editor__issue > :last-child { grid-column: auto; }
+}
 .work-meta-editor__sticky-actions {
     position: sticky;
     /* Cover the Details scroller's bottom padding as well as the form. */
@@ -13608,8 +13723,7 @@ textarea,
     flex: 1 1 auto;
     min-height: 120px;
     display: flex;
-    align-items: center;
-    justify-content: center;
+    flex-direction: column;
     background: var(--surface-muted);
 }
 
@@ -13671,10 +13785,50 @@ textarea,
     background: var(--accent);
 }
 
-.document-view--work .work-pdf-empty {
-    color: var(--text-secondary);
-    font-size: var(--text-md);
-    margin: 0;
+/* The state in place of a PDF: none yet, locked, damaged or not opened. */
+.work-pdf-state {
+    flex: 1 1 auto;
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding: 0 var(--space-lg) var(--space-lg);
+    overflow-y: auto;
+    container: work-pdf-state / size;
+}
+/* On a phone the pane shares the screen with the notes: the actions come before the picture. */
+@container work-pdf-state (max-height: 24rem) {
+    .prks-picture-state__picture {
+        display: none;
+    }
+    .prks-picture-state__body {
+        padding-block: var(--space-lg) var(--space-sm);
+    }
+}
+.work-pdf-state--cover {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    background: var(--surface-muted);
+}
+.work-pdf-state--drop {
+    outline: 2px dashed var(--accent);
+    outline-offset: -8px;
+}
+.work-pdf-state > .prks-picture-state {
+    margin-block: auto;
+}
+.work-pdf-state__below {
+    width: 100%;
+    max-width: 34rem;
+    margin: 0 auto var(--space-md);
+}
+.work-pdf-state__form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-sm);
+    width: min(20rem, 100%);
+    text-align: start;
 }
 
 /* The Research Notes mount is not a box. .work-notes-pane stays the flex
@@ -16126,12 +16280,31 @@ a.prks-project-link__title:focus-visible {
     flex: 1 1 12rem;
 }
 
-.research-graph__find-results {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    max-height: 8rem;
-    overflow: auto;
+.research-graph__find {
+    position: relative;
+    min-width: min(12rem, 100%);
+    flex: 1 1 12rem;
+}
+
+.research-graph__find > .prks-input {
+    width: 100%;
+    min-width: 0;
+}
+
+.combobox-results.research-graph__find-results {
+    max-height: min(24rem, 45vh);
+    border-top: 1px solid var(--border);
+}
+
+.research-graph__find-results > .meta-row {
+    margin: 0;
+    padding: var(--space-sm);
+}
+
+.research-graph__find-hit {
+    width: 100%;
+    color: var(--text-primary);
+    font-family: inherit;
 }
 
 .research-graph__find-hit.is-active {
@@ -16594,7 +16767,7 @@ a.prks-project-link__title:focus-visible {
 }
 
 /* The folder choice reuses the Create File Optional-disclosure grammar
-   (.work-upload-meta__details / __summary, DESIGN.md "Optional"). */
+   (.work-upload-meta__details / __summary, docs/ui/adding-files.md "Enrichment on demand"). */
 .prks-setup__folder-body {
     display: grid;
     gap: var(--space-sm);

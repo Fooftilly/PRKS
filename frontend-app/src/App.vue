@@ -20,6 +20,7 @@
   <AppChrome />
   <WorkMenu />
   <ChangeMessage />
+  <LinkCard />
 </template>
 
 <script setup lang="ts">
@@ -38,6 +39,7 @@ import PersonMergeDialog from './features/person-merge/PersonMergeDialog.vue'
 import PageLabelsDialog from './features/page-labels/PageLabelsDialog.vue'
 import ChangeMessage from './features/undo/ChangeMessage.vue'
 import WorkMenu from './features/work-menu/WorkMenu.vue'
+import LinkCard from './features/link-card/LinkCard.vue'
 import HeldChangesDialog from './features/library-role/HeldChangesDialog.vue'
 import ShortcutsDialog from './features/shortcuts/ShortcutsDialog.vue'
 
