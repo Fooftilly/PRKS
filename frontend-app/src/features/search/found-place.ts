@@ -1,0 +1,45 @@
+import type { SearchMatch } from '../../api/generated/openapi'
+import { serbianCyrillic, serbianLatin } from '../../serbian-script'
+import type { SearchResultRow } from './types'
+
+/** Where the page of a file shows what the search found: the first of `texts` that this field holds. */
+export interface FoundPlace {
+  readonly workId: string
+  readonly field: 'pdf' | 'notes'
+  readonly texts: readonly string[]
+}
+
+const PHRASE = /"([^"]+)"|[“”„‟]([^“”„‟"]+)[“”‟"]|«([^«»]+)»|»([^«»]+)«|「([^「」]+)」/gu
+
+/** The other spellings that the server's search finds for a text: Serbian Cyrillic in Latin, "đ" and "dj" for each other. */
+function spellings(text: string): string[] {
+  const latin = serbianLatin(text.toLowerCase())
+  const own = latin === text.toLowerCase() ? text : latin
+  return [text, own, own.replace(/dj/giu, 'đ'), own.replace(/đ/giu, 'dj')]
+}
+
+const longestFirst = (words: string[]): string[] => words.sort((a, b) => b.length - a.length)
+
+/** Find looks for one text, the search for words anywhere: the phrases, all words as typed, then the longest word, as typed and without punctuation. Cyrillic for Latin comes last. */
+export function textsToFind(query: string): string[] {
+  const phrases = [...query.matchAll(PHRASE)].map((match) => match.slice(1).find(Boolean) ?? '')
+  const typed = query.replace(/["“”„‟«»「」]/gu, ' ').replace(/\s+/gu, ' ')
+  // The word breaks of the server's `split_query`.
+  const words = typed.split(/[\s\-_]+/u)
+  // The server also finds a word without its comma, and the parts of "l'homme". One letter would be found everywhere.
+  const parts = typed.split(/[^\p{L}\p{N}\p{M}]+/u).filter((part) => [...part].length > 1)
+  const texts = [...phrases, ...(phrases.length ? [] : [typed]), ...longestFirst(words), ...longestFirst(parts)]
+  const named = texts.map((text) => text.trim()).filter((text) => /[\p{L}\p{N}]/u.test(text))
+  const cyrillic = named.map((text) => serbianCyrillic(serbianLatin(text.toLowerCase()).replace(/dj/gu, 'đ')))
+    .filter((text) => !/[a-zđžćčš]/u.test(text))
+  return [...new Set([...named.flatMap(spellings), ...cyrillic])]
+}
+
+/** For the link of a result, as JSON. None when the title or another detail holds the words. */
+export function foundPlace(work: SearchResultRow, query: string): string | undefined {
+  const matches = Array.isArray(work.matches) ? work.matches as SearchMatch[] : []
+  const field = matches.map((match) => match.field).find((name) => name === 'pdf' || name === 'notes')
+  const texts = textsToFind(query)
+  if (!field || !texts.length || typeof work.id !== 'string') return undefined
+  return JSON.stringify({ workId: work.id, field, texts } satisfies FoundPlace)
+}

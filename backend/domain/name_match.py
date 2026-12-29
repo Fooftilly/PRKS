@@ -59,6 +59,15 @@ def _singular(word: str) -> str:
     return word[:-3] + "y" if len(word) > 4 and word.endswith("ies") else word
 
 
+def _one(word: str) -> str:
+    """An English plural as one: "ports", "boxes", "studies". "Marx", "Mars" and "ethos" stay."""
+    if len(word) < 5 or word.endswith(("ss", "us", "is", "os")) or not word.endswith("s"):
+        return word
+    if word.endswith("ies"):
+        return _singular(word)
+    return word[:-2] if word.endswith(("sses", "xes", "zes", "ches", "shes")) else word[:-1]
+
+
 def _forms(words: list[str]) -> tuple[str, str]:
     return "".join(words), " ".join(sorted(words))
 
@@ -176,6 +185,7 @@ class NameIndex(Generic[Value]):
         self._tails: dict[tuple[int, str], list[int]] = defaultdict(list)
         self._starts: dict[tuple[int, str, int], list[tuple[int, int]]] = defaultdict(list)
         self._word: dict[str, list[int]] = defaultdict(list)
+        self._plains: dict[tuple[int, str], list[int]] = defaultdict(list)
 
     @staticmethod
     def _texts(key: NameKey) -> list[tuple[int, str]]:
@@ -194,6 +204,13 @@ class NameIndex(Generic[Value]):
             self._starts[form, text[0], len(text)].append((at, _letter_mask(text)))
         for word in set(key.words):
             self._word[word].append(at)
+        for form in self._plain(key):
+            self._plains[form].append(at)
+
+    @staticmethod
+    def _plain(key: NameKey) -> list[tuple[int, str]]:
+        return [(form, " ".join(sorted(map(_one, text.split())))) for form, (_joined, text) in enumerate(key.spellings)] + [
+            (form, _one(text)) for form, (text, _sorted) in enumerate(key.spellings, 2)]
 
     def _near(self, key: NameKey) -> set[int]:
         """Every name :func:`distance` can be within reach of, and a few more."""
@@ -240,6 +257,21 @@ class NameIndex(Generic[Value]):
         return list(dict.fromkeys(
             value for other, value in (self._names[at] for at in sorted(near))
             if same_person(other, key)))
+
+    def same_words(self, name: str) -> Optional[Value]:
+        """What has the words of ``name``, apart from case, accents, hyphens, order and a plural: the closest spelling."""
+        key = NameKey.read(name)
+        if key is None:
+            return None
+        found = {at for form in self._plain(key) for at in self._plains.get(form, ())}
+        if not found:
+            return None
+
+        def apart(at: int) -> tuple[int, int]:
+            steps = distance(self._names[at][0], key)
+            return (9 if steps is None else steps, at)
+
+        return self._names[min(found, key=apart)][1]
 
     def longer_or_shorter(self, name: str) -> list[Value]:
         """What has a name :func:`shortened` ties to ``name``, in the order added."""

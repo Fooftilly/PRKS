@@ -1,9 +1,13 @@
 """The Tags and People an imported entry names (#2322). Pure: no store.
 
-A keyword is an existing Tag when the name is the same or similar; two similar
-keywords of one file are one new Tag. An author is a Person only when exactly
-one has that name, in any word order and without accents; anybody else stays
-text and is named with the reason. Nobody is created.
+A keyword is an existing Tag when both are the same words, in any order,
+without accents, one or many; two such keywords of one file are one new Tag.
+One wrong letter can be another concept (theism, atheism), so a similar name is
+only a hint.
+
+An author is a Person only when exactly one has that name, in any word order
+and without accents; anybody else stays text and is named with the reason.
+Nobody is created.
 """
 
 from __future__ import annotations
@@ -25,6 +29,8 @@ class TagUse:
     keyword: str
     name: str
     tag_id: Optional[str]
+    #: For a new Tag: the name that is nearest to it, of a Tag or of a keyword before.
+    similar: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -50,17 +56,21 @@ def tags_of(entries: Iterable[ParsedEntry], tags: Iterable[Mapping[str, Any]]) -
         for name in (tag["name"], *tag["aliases"]):
             index.add(str(name), (str(tag["name"]), str(tag["id"])))
     seen: dict[str, tuple[str, Optional[str]]] = {}
+    hints: dict[str, str] = {}
     out: dict[int, list[TagUse]] = {}
     for entry in entries:
         used: dict[tuple[str, Optional[str]], TagUse] = {}
         for keyword in entry.keywords:
             if keyword not in seen:
-                _distance, found = index.nearest(keyword)
-                seen[keyword] = found[0] if found else (keyword, None)
+                found = index.same_words(keyword)
+                seen[keyword] = found or (keyword, None)
                 if not found:
+                    near = index.nearest(keyword)[1]
+                    if near:
+                        hints[keyword] = near[0][0]
                     index.add(keyword, (keyword, None))
             name, tag_id = seen[keyword]
-            used.setdefault((name, tag_id), TagUse(keyword, name, tag_id))
+            used.setdefault((name, tag_id), TagUse(keyword, name, tag_id, hints.get(name) if tag_id is None else None))
         out[entry.number] = list(used.values())
     return out
 

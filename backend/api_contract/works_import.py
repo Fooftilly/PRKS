@@ -72,13 +72,14 @@ class ImportProbableWork(BaseModel):
 
 
 class ImportTag(BaseModel):
-    """The Tag a keyword becomes: one with the same or a similar name, or a new one (``tag_id`` null)."""
+    """The Tag a keyword becomes: one with the same words, or a new one (``tag_id`` null)."""
 
     model_config = _FORBID
 
     keyword: str
     name: str
     tag_id: Optional[str]
+    similar: Optional[str] = Field(description="For a new Tag, a name that is only a few letters apart.")
 
 
 class ImportAuthor(BaseModel):

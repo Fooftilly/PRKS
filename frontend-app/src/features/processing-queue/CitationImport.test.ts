@@ -498,7 +498,7 @@ describe('CitationImport', () => {
   })
 
   describe('what all files of an import get', () => {
-    const tag = (name: string, tag_id: string | null = null, keyword = name) => ({ name, tag_id, keyword })
+    const tag = (name: string, tag_id: string | null = null, keyword = name, similar: string | null = null) => ({ name, tag_id, keyword, similar })
     const author = (name: string, standing: string, person: string | null = null) => ({ name, standing, person, person_id: standing === 'known' ? 'P-1' : null })
     const SHELF = {
       format: 'bibtex', errors: [],
@@ -507,7 +507,7 @@ describe('CitationImport', () => {
           skipped: ['keywords', 'month'], keyword_fields: ['keywords'], tags: [tag('Ports', 'T-1', 'port'), tag('customs')],
           authors: [author('Ana Zec', 'known', 'Ana Zec'), author('Iva Kos', 'several'), author('M. Kovac', 'similar', 'Marija Kovač'), author('Author New', 'new')],
         }),
-        entry(2, 'Salt', { skipped: ['keywords'], keyword_fields: ['keywords'], tags: [tag('customs')] }),
+        entry(2, 'Salt', { skipped: ['keywords'], keyword_fields: ['keywords'], tags: [tag('customs'), tag('atheism', null, 'atheism', 'theism')] }),
       ],
     }
     const FOLDERS = [{ value: 'F-1', label: 'Lectures and talks' }, { value: 'F-2', label: 'Coast' }]
@@ -527,9 +527,9 @@ describe('CitationImport', () => {
       const { wrapper, fetchMock } = await review()
       expect(gets(wrapper)).toEqual([
         'Tags: Ports (for “port”), customs · Links Ana Zec · Stays text: Iva Kos (several people), M. Kovac (similar to Marija Kovač), Author New (not in People)',
-        'Tags: customs',
+        'Tags: customs, atheism (new, similar to “theism”)',
       ])
-      expect(wrapper.get('.citation-choices').text()).toContain('(1 new tag)')
+      expect(wrapper.get('.citation-choices').text()).toContain('(2 new tags)')
       const skipped = () => wrapper.findAll('.prks-citation-import__skipped').map(line => line.text())
       expect(skipped()).toEqual(['Not imported: month'])
       await wrapper.get('[data-citation-import-tags]').setValue(false)

@@ -336,10 +336,10 @@ class ImportChoicesTests(ImportRequests):
 
     def test_the_preview_says_what_each_entry_gets(self) -> None:
         first, second, third = self.preview(_SHELF)["entries"]
-        self.assertEqual(first["tags"], [{"keyword": "port", "name": "Ports", "tag_id": self.ports},
-                                         {"keyword": "Customs", "name": "Customs", "tag_id": None}])
+        self.assertEqual(first["tags"], [{"keyword": "port", "name": "Ports", "tag_id": self.ports, "similar": None},
+                                         {"keyword": "Customs", "name": "Customs", "tag_id": None, "similar": None}])
         self.assertEqual((first["skipped"], first["keyword_fields"]), (["keywords"], ["keywords"]))
-        self.assertEqual([tag["name"] for tag in third["tags"]], ["salt trade", "harbour"])
+        self.assertEqual([tag["name"] for tag in third["tags"]], ["salt trade", "harbor"])
         self.assertEqual([(a["name"], a["standing"], a["person"]) for a in first["authors"] + second["authors"]], [
             ("Ana Zec", "known", "Ana Zec"), ("Author New", "new", None),
             ("Samuel Clemens", "known", "Mark Twain"), ("Iva Kos", "several", None),
@@ -353,8 +353,8 @@ class ImportChoicesTests(ImportRequests):
         self.assertEqual((first["folder_id"], third["folder_id"]), (shelf, shelf))
         self.assertEqual(sorted(tag["name"] for tag in first["tags"]), ["Customs", "Ports"])
         # The name that the preview showed, though the entry that gave it is not in the import.
-        self.assertEqual(sorted(tag["name"] for tag in third["tags"]), ["harbour", "salt trade"])
-        self.assertEqual(self.tag_names(), ["Customs", "Ports", "harbour", "salt trade"])
+        self.assertEqual(sorted(tag["name"] for tag in third["tags"]), ["harbor", "salt trade"])
+        self.assertEqual(self.tag_names(), ["Customs", "Ports", "harbor", "salt trade"])
         self.assertEqual([(role["id"], role["role_type"], role["credit_name"]) for role in first["roles"]],
                          [(self.people["Ana Zec"], "Author", None)])
         self.assertEqual((third["roles"], third["author_text"]), ([], "New, Author"))

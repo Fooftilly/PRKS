@@ -52,7 +52,7 @@ describe('Processing activity', () => {
     await flushPromises()
     expect(view.find('[data-activity-file="a"]').exists()).toBe(false)
     const shown = () => view.findAll('[data-processing-imported] li').filter((row) => row.isVisible()).map((row) => row.text())
-    expect(shown()).toEqual(['Imported “Work f”.'])
+    expect(shown()).toEqual([])
     expect(view.get('[data-processing-activity-status]').text()).toContain('Imported (4), the latest is “Work f”')
     const queued = view.get('[data-activity-queued]')
     await queued.trigger('click')

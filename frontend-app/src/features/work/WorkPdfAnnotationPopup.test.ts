@@ -372,3 +372,57 @@ describe('annotation popup Passage action', () => {
     wrapper.unmount()
   })
 })
+
+describe('the meaning of a highlight', () => {
+  const open = (highlight: { color: string, meaning: string } | null, chosen: unknown[] = []) => mount(WorkPdfAnnotationPopup, {
+    props: {
+      state: { ...state, highlight }, tabId: 'tab-a', anchor: () => null, boundary: () => null,
+      onSave: () => {}, onClose: () => {}, onDelete: () => {},
+      onMeaning: (meaning, ticket) => { chosen.push([meaning?.id ?? null, ticket]) },
+    },
+  })
+
+  afterEach(() => {
+    readOnly.value = false
+  })
+
+  it('stands on the meaning it has and gives the choice to the reader', async () => {
+    const chosen: unknown[] = []
+    const popup = open({ color: '#86efac', meaning: 'evidence' }, chosen)
+    expect(popup.get('fieldset').text()).toBe('MeaningClaimEvidenceDefinitionQuestionNo meaning')
+    expect(popup.get<HTMLInputElement>('input:checked').element.value).toBe('evidence')
+    await popup.get('input[value=claim]').setValue()
+    await popup.get('input[value=""]').setValue()
+    const ticket = { generation: 1, annId: 'A', epoch: 1 }
+    expect(chosen).toEqual([['claim', ticket], [null, ticket]])
+    popup.unmount()
+  })
+
+  it('goes back to the meaning it still has when the change was refused', async () => {
+    const popup = open({ color: '#86efac', meaning: 'evidence' })
+    await popup.get('input[value=claim]').setValue()
+    await popup.setProps({ state: { ...state, highlight: { color: '#86efac', meaning: 'evidence' } } })
+    expect(popup.get<HTMLInputElement>('input:checked').element.value).toBe('evidence')
+    popup.unmount()
+  })
+
+  it('is none for a highlight whose meaning the Library removed', () => {
+    const popup = open({ color: '#86efac', meaning: 'gone' })
+    expect(popup.get<HTMLInputElement>('input:checked').element.value).toBe('')
+    popup.unmount()
+  })
+
+  it('is not there for an annotation that is no highlight', () => {
+    const popup = open(null)
+    expect(popup.find('fieldset').exists()).toBe(false)
+    popup.unmount()
+  })
+
+  it('is only shown to a Reader', () => {
+    readOnly.value = true
+    const popup = open({ color: '#86efac', meaning: 'evidence' })
+    expect(popup.find('input').exists()).toBe(false)
+    expect(popup.get('p.pdf-annotation-popup__meaning').text()).toBe('Evidence')
+    popup.unmount()
+  })
+})

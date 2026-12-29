@@ -39,6 +39,8 @@ export interface PrksWorkCardOptions {
   thumbPage?: unknown
   hideDocTypeBadge?: boolean
   suppressThumbnail?: boolean
+  /** Where the search found the file, as JSON: the page of the file opens there. */
+  found?: string
 }
 
 export const WORK_THUMB_PLACEHOLDER =
@@ -61,6 +63,12 @@ export function workCardHref(work: PrksWorkCardWork | null | undefined): string 
 
 export function workCardStatus(work: PrksWorkCardWork | null | undefined): string {
   return work && work.status ? String(work.status) : ''
+}
+
+/** The name that the credit line of a card shows. */
+export function workCreditName(work: PrksWorkCardWork): string {
+  const names = [work.linked_authors, work.primary_author, work.author_text, work.primary_editor]
+  return names.map((name) => (name == null ? '' : String(name).trim())).find(Boolean) ?? ''
 }
 
 /** Linked Author(s) with those only author_text has, else author_text, else linked Editor. Never HTML. */

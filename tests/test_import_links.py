@@ -1,11 +1,11 @@
-"""Which Person an imported author is."""
+"""Which Person an imported author is, and which Tag a keyword is."""
 
 from __future__ import annotations
 
 import unittest
 
 from backend.domain.works.bib_import_parse import parse_bibtex
-from backend.domain.works.import_links import AuthorUse, authors_of
+from backend.domain.works.import_links import AuthorUse, TagUse, authors_of, tags_of
 
 
 def _person(person_id: str, first: str, last: str, aliases: str = "") -> dict[str, str]:
@@ -41,6 +41,30 @@ class AuthorsOfTests(unittest.TestCase):
     def test_another_name_keeps_a_family_name_of_two_words(self) -> None:
         person = _person("P-1", "Gabo", "", "Gabriel García Márquez")
         self.assertEqual(self.read("{García Márquez}, Gabriel", person).credit_name, "García Márquez, Gabriel")
+
+
+class TagsOfTests(unittest.TestCase):
+    def read(self, keywords: str, *names: str) -> list[TagUse]:
+        parsed = parse_bibtex("@book{a, title = {T}, keywords = {%s}}" % keywords)
+        return tags_of(parsed.entries, [{"id": f"T-{name}", "name": name, "aliases": []} for name in names])[1]
+
+    def test_another_letter_is_another_tag_with_a_hint(self) -> None:
+        self.assertEqual(
+            [(use.name, use.tag_id, use.similar) for use in self.read("theism, atheism, modal, model, Marx, Mark", "theism", "Mark")],
+            [("theism", "T-theism", None), ("atheism", None, "theism"), ("modal", None, None), ("model", None, "modal"),
+             ("Marx", None, "Mark"), ("Mark", "T-Mark", None)])
+
+    def test_the_same_words_are_the_tag_of_the_library(self) -> None:
+        for keyword, name in (("port", "Ports"), ("Études", "etude"), ("trade salt", "Salt trade"),
+                              ("self-knowledge", "Self knowledge"), ("case studies", "case study"), ("churches", "Church")):
+            with self.subTest(keyword=keyword):
+                self.assertEqual(self.read(keyword, name), [TagUse(keyword, name, f"T-{name}")])
+
+    def test_the_exact_spelling_comes_before_a_plural(self) -> None:
+        self.assertEqual([use.name for use in self.read("means", "mean", "means")], ["means"])
+
+    def test_two_spellings_in_one_file_are_one_new_tag(self) -> None:
+        self.assertEqual([use.name for use in self.read("harbour, harbours")], ["harbour"])
 
 
 if __name__ == "__main__":

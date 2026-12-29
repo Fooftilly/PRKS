@@ -195,6 +195,12 @@ class PlaylistsRouteSurfaceTests(unittest.TestCase):
         expect(page.locator("#prks-hint-popover")).to_contain_text("A playlist keeps videos in order")
         page.keyboard.press("Escape")
         expect(page.locator("#prks-hint-popover")).to_be_hidden()
+        page.evaluate("""() => {
+            document.querySelector('.playlists-page__hint').click();
+            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+            return new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+        }""")
+        self.assertFalse(page.locator("#prks-hint-popover").is_visible(), "closed before it was placed")
 
         page.evaluate("id => { prksNavigate('#/playlists/' + id); }", server.ids["playlist_a"])
         edit = page.locator("#prks-playlist-toggle-edit")
