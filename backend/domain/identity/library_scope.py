@@ -19,7 +19,8 @@ needs first, in one fixed order, and only then decides:
 4. ``authorize(tx, ctx, capability)``, which locks the session, membership,
    user and claimed device rows ``FOR SHARE`` and then checks expiry against
    ``clock_timestamp()``, after every lock wait of steps 2–4. A command needs
-   ``EDIT_LIBRARY`` or ``ADMIN_LIBRARY``; ``READ_LIBRARY`` never authorizes
+   ``EDIT_LIBRARY`` or ``ADMIN_LIBRARY``, or ``KEEP_OWN_STATE`` when it
+   writes only rows of the acting user; ``READ_LIBRARY`` never authorizes
    a write.
 5. Only an authorized actor gets past step 4, so only an authorized actor
    learns the Library's state: a held restore lock or a committed
@@ -251,7 +252,7 @@ def library_command(
     must lock the asking session in one order with other rows.
     """
     if capability not in MUTATION_CAPABILITIES:
-        raise ValueError("library_command takes EDIT_LIBRARY or ADMIN_LIBRARY")
+        raise ValueError("library_command takes KEEP_OWN_STATE, EDIT_LIBRARY or ADMIN_LIBRARY")
     if updates_library and capability is not Capability.ADMIN_LIBRARY and ctx.source is not Source.WORKER:
         raise ValueError("only an ADMIN_LIBRARY command or a job changes the Library row")
     row_lock = _EPOCH_FOR_UPDATE_SQL if updates_library else _EPOCH_FOR_SHARE_SQL

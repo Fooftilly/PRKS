@@ -391,6 +391,9 @@
             // Record ids and coordinates, no text: a sign-out that keeps the account's work keeps them.
             researchGraph: typeof root.prksResearchGraphStoredNames === 'function'
                 ? { names: root.prksResearchGraphStoredNames, durable: true } : null,
+            // A page read offline waits here for the server.
+            readingPlaces: typeof root.prksReadingPlaceStoredNames === 'function'
+                ? { names: root.prksReadingPlaceStoredNames, durable: true } : null,
         };
     }
 
