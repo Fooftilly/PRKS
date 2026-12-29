@@ -685,6 +685,12 @@ async function readQueueNow(): Promise<boolean> {
   return false
 }
 
+/** The changes of one record that the server has not confirmed. Rejects when the queue cannot be read. */
+export async function waitingChanges(recordId: string): Promise<ProjectOperation[]> {
+  if (!(await readQueueNow())) throw new ProjectUnavailable()
+  return operations.value.filter((op) => op.entity_id === recordId && op.status !== 'acknowledged')
+}
+
 /** The Project as this device knows it, with its waiting changes: null when it has not read it. */
 function knownProject(
   projectId: string,

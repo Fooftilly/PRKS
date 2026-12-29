@@ -23,6 +23,8 @@
         anchor: '',
         rangeClick: false,
         submitting: false,
+        /* Counts the times Select mode opened. */
+        session: 0,
         /* The one file a sheet is open for, without Select mode. */
         file: null,
         sheetKind: null,
@@ -111,7 +113,7 @@
     function publish() {
         document.body?.classList.toggle('prks-bulk-selection-active', state.active);
         root.prksShowWorkSelection?.({
-            active: state.active, ids: Array.from(state.ids), submitting: state.submitting,
+            active: state.active, session: state.session, ids: Array.from(state.ids), submitting: state.submitting,
             sheet: state.sheetKind, file: state.file, error: state.error,
         });
     }
@@ -275,6 +277,7 @@
         const route = currentRoute();
         if (!isSupportedRoute(route) || searchRefreshPending()) return;
         state.active = true;
+        state.session += 1;
         const btn = document.querySelector('.prks-work-select-btn');
         if (btn) {
             btn.hidden = true;

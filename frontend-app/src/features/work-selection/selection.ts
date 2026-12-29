@@ -8,6 +8,8 @@ export type SheetKind = 'review' | 'status' | 'folder' | 'tags' | 'cite'
 /** What Select mode (`frontend/js/work-selection.js`) says: it owns the selection and saves the changes. */
 export interface SelectionView {
   readonly active: boolean
+  /** Another number is another selection. */
+  readonly session: number
   readonly ids: readonly string[]
   readonly submitting: boolean
   readonly sheet: SheetKind | null
@@ -54,7 +56,7 @@ export interface SheetPart {
   apply?(): unknown
 }
 
-const NONE: SelectionView = { active: false, ids: [], submitting: false, sheet: null, file: null, error: '' }
+const NONE: SelectionView = { active: false, session: 0, ids: [], submitting: false, sheet: null, file: null, error: '' }
 export const selection = shallowRef<SelectionView>(NONE)
 
 export function targetIds(): readonly string[] {

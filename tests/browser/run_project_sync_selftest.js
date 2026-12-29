@@ -1294,9 +1294,11 @@ async function oneChoiceOfFilesIsQueuedWholeOrNotAtAll() {
     await assert.rejects(device.store.createProjectLinks(id, []));
     assert.deepEqual(await device.operations(), []);
     const made = await device.store.createProjectLinks(id, [file('W-00000001'), file('W-00000002'), file('W-00000001')]);
-    assert.equal(made[2].op_id, made[0].op_id, 'a file that is named twice is linked once');
+    assert.equal(made.length, 2, 'a file that is named twice is linked once');
+    assert.deepEqual((await device.store.createProjectLinks(id, [file('W-00000002'), file('W-00000003')]))
+        .map(op => op.payload.target.id), ['W-00000003'], 'a link that waits already is not a new one');
     await device.drain();
-    assert.deepEqual(server.detail(id).links.map(held => held.target.id).sort(), ['W-00000001', 'W-00000002']);
+    assert.deepEqual(server.detail(id).links.map(held => held.target.id).sort(), ['W-00000001', 'W-00000002', 'W-00000003']);
     await device.store.deleteProjectRecord('project', id, id, 'Files');
     await assert.rejects(device.store.createProjectLinks(id, [file('W-00000001')]), /being deleted/);
 }

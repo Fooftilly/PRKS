@@ -77,9 +77,16 @@ export function placeDetail(place: RecentPlace, files: readonly ChosenFile[]): s
   return [kind, fit || changed].filter(Boolean).join(' · ')
 }
 
-/** The change is saved: Select mode ends, and the message says what happened. */
-function finish(target: string, steps: readonly ChangeStep[], held: number): void {
+/** Ends Select mode, unless the user has left the selection of `session` since. */
+function leaveSelection(session: number): boolean {
+  if (!selection.value.active || selection.value.session !== session) return false
   window.prksWorkSelectionExit?.()
+  return true
+}
+
+/** The change is saved: Select mode ends, and the message says what happened. */
+function finish(session: number, target: string, steps: readonly ChangeStep[], held: number): void {
+  leaveSelection(session)
   if (!steps.length) {
     showMessage(t('bulk.addTo.allThere', { target }))
     return
@@ -92,16 +99,20 @@ async function failed(error: unknown): Promise<void> {
   await window.prksAlertDialog?.({ title: t('bulk.addTo.title'), message: projectActionMessage(error, t('bulk.addTo.failed')) })
 }
 
-export async function addToProject(place: ProjectPlace, files: readonly ChosenFile[]): Promise<void> {
+export async function addToProject(
+  place: ProjectPlace, files: readonly ChosenFile[], session = selection.value.session,
+): Promise<void> {
   try {
     const steps = await linkWorks(place, files)
-    finish(place.label, steps, files.length - steps.length)
+    finish(session, place.label, steps, files.length - steps.length)
   } catch (error) {
     await failed(error)
   }
 }
 
-export async function addToPlaylist(id: string, title: string, files: readonly ChosenFile[]): Promise<void> {
+export async function addToPlaylist(
+  id: string, title: string, files: readonly ChosenFile[], session = selection.value.session,
+): Promise<void> {
   const videos = files.filter(({ video }) => video)
   const steps: ChangeStep[] = []
   let problem = ''
@@ -116,11 +127,12 @@ export async function addToPlaylist(id: string, title: string, files: readonly C
       break
     }
   }
-  if (steps.length || !problem) finish(title, steps, held)
+  if (steps.length || !problem) finish(session, title, steps, held)
   if (problem) await window.prksAlertDialog?.({ title: t('bulk.addTo.title'), message: problem })
 }
 
 export async function addElsewhere(places: Places, files: readonly ChosenFile[]): Promise<void> {
+  const { session } = selection.value
   const picked = await pickPlace(
     t('bulk.addTo.heading', { files: filesText(files.length) }), '', places.projects,
     playlistFit(files) === t('bulk.addTo.onlyVideos') ? [] : places.playlists.map(({ id, title }) => ({
@@ -128,11 +140,12 @@ export async function addElsewhere(places: Places, files: readonly ChosenFile[])
     })),
   )
   if (!picked) return
-  if (picked.pickType === 'playlist') await addToPlaylist(picked.id, picked.label, files)
-  else await addToProject(picked, files)
+  if (picked.pickType === 'playlist') await addToPlaylist(picked.id, picked.label, files, session)
+  else await addToProject(picked, files, session)
 }
 
 export async function addToNewProject(files: readonly ChosenFile[]): Promise<void> {
+  const { session } = selection.value
   const title = (await window.prksPromptTextDialog?.({
     title: t('bulk.addTo.newProject'), requiredField: t('common.field.title'), okLabel: t('projects.index.create'),
   }))?.trim()
@@ -141,8 +154,7 @@ export async function addToNewProject(files: readonly ChosenFile[]): Promise<voi
     const { entity_id: id } = await projectWrite((store) => store.createProject({ title }))
     // The page of the new Project shows what it got, also when the links could not be saved.
     const problem = await linkWorks({ id, label: title, questionId: null, role: 'related' }, files).then(() => null, (error: unknown) => ({ error }))
-    window.prksWorkSelectionExit?.()
-    window.prksNavigate?.(projectHref(id))
+    if (leaveSelection(session)) window.prksNavigate?.(projectHref(id))
     if (problem) await failed(problem.error)
     else showMessage(t('bulk.addTo.created', { count: files.length, target: title }))
   } catch (error) {

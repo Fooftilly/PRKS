@@ -56,7 +56,7 @@ const PATHS: Record<string, string> = { 'F-1': 'Coast', 'F-2': 'Coast → Marsh'
 
 beforeEach(async () => {
   files = new Map([['W-1', file('Harbours')], ['W-2', file('Tide film', true)], ['W-3', file('Salt', false, false)]])
-  view = { active: false, ids: [], submitting: false, sheet: null, file: null, error: '' }
+  view = { active: false, session: 0, ids: [], submitting: false, sheet: null, file: null, error: '' }
   submitted = []
   registerWorkSelection(window)
   // jsdom lays nothing out.
@@ -346,6 +346,40 @@ describe('Add to…', () => {
     await undoLast()
     expect(queue.rows.map(({ entity_id }) => entity_id)).toEqual([second.entity_id])
     expect(message.text).toContain('1')
+  })
+
+  it('leaves a link whose role was changed here since, also before it is sent', async () => {
+    await open()
+    await choose('RP-1', () => expect(message.undoable).toBe(true))
+    const [first] = queue.rows as [QueuedOperation]
+    await queue.store.saveProjectRecord('link', 'RP-1', first.entity_id, { note: 'Chapter 2' }, 0)
+    await undoLast()
+    expect(queue.rows.map(({ operation, entity_id }) => [operation, entity_id])).toEqual([
+      ['CREATE_PROJECT_LINK', first.entity_id], ['SET_PROJECT_LINK_FIELDS', first.entity_id]])
+  })
+
+  it('takes nothing out while the server cannot say whether a link is as it was', async () => {
+    await open()
+    await choose('RP-1', () => expect(message.undoable).toBe(true))
+    for (const op of [...queue.rows]) queue.acknowledge(op)
+    fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 503, body: { error: 'down' } }) })
+    await undoLast()
+    expect(queue.rows).toEqual([])
+    expect(message.undoable).toBe(true)
+  })
+
+  it('leaves another selection alone when an earlier one is saved', async () => {
+    let saved!: () => void
+    vi.stubGlobal('prksMoveWorkToPlaylist', (id: string) => new Promise((resolve) => {
+      saved = () => resolve({ kind: 'playlist', id, before: '', after: 'L-1' })
+    }))
+    await open()
+    place('L-1').click()
+    await vi.waitFor(() => expect(saved).toBeDefined())
+    await show({ session: 9, ids: ['W-3'] })
+    saved()
+    await vi.waitFor(() => expect(message.text).toBe('1 file added to Lectures'))
+    expect(view).toMatchObject({ active: true, ids: ['W-3'] })
   })
 
   it('adds only the videos to a playlist', async () => {

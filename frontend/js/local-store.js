@@ -5664,7 +5664,7 @@
          * The links of one choice, in one transaction: a refusal of any queues none.
          * @param {unknown} projectId
          * @param {unknown} links `{link, context}` of each, as `createProjectLink` takes them
-         * @returns {Promise<PrksStoredOperation[]>}
+         * @returns {Promise<PrksStoredOperation[]>} the new operations: a link that waits already is not among them
          */
         function createProjectLinks(projectId, links) {
             /** @type {ReturnType<typeof projectLinkEnvelope>[]} */
@@ -5678,7 +5678,8 @@
                 const made = [];
                 for (const envelope of envelopes) {
                     const row = await queueProjectLinkIn(request, rows, envelope);
-                    if (rows.indexOf(row) === -1) rows = rows.concat([row]);
+                    if (rows.indexOf(row) !== -1) continue;
+                    rows = rows.concat([row]);
                     made.push(row);
                 }
                 setResult(made);

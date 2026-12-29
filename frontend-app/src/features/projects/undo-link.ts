@@ -1,10 +1,22 @@
-import { readEffectiveProject, refreshProjectOperations, type ProjectStore } from './records'
+import {
+  ProjectUnavailable, projectServerRead, readEffectiveProject, refreshProjectOperations, waitingChanges,
+  type ProjectStore,
+} from './records'
 
-/** The link has what "Add to a project" gave it. A note or another role is work of the user. */
+/**
+ * The link has what "Add to a project" gave it. A note or another role is work
+ * of the user. Rejects when nobody can tell: a deletion names no revision, so
+ * the server would take a newer note with the link.
+ */
 export async function linkAsMade(projectId: string, linkId: string): Promise<boolean> {
-  const project = await readEffectiveProject(projectId).catch(() => null)
-  if (!project) return true
-  const link = project.links.find(({ id }) => id === linkId)
+  const waiting = await waitingChanges(linkId)
+  if (waiting.some(({ operation }) => operation !== 'CREATE_PROJECT_LINK')) return false
+  // A link the server has not confirmed is known to this device only.
+  if (waiting.length) return true
+  if (!await readEffectiveProject(projectId)) return true
+  const server = projectServerRead(projectId)
+  if (!server) throw new ProjectUnavailable()
+  const link = server.links.find(({ id }) => id === linkId)
   return !!link && !link.note && !link.locator && link.revision === 0
 }
 

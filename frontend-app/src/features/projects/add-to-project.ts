@@ -85,8 +85,10 @@ export async function linkWorks(place: ProjectPlace, works: readonly LinkedWork[
     link: { target: { type: 'work', id }, question_id: place.questionId, role: place.role },
     context: { label: title },
   }))))
-  return made.map((op, at) => ({
-    kind: 'link', id: op.entity_id, part: place.id, before: false, after: true, saved: op, context: missing[at]?.title,
+  const titles = new Map(missing.map(({ id, title }) => [id, title]))
+  return made.map((op) => ({
+    kind: 'link', id: op.entity_id, part: place.id, before: false, after: true, saved: op,
+    context: titles.get((op.payload?.target as { id: string }).id),
   }))
 }
 

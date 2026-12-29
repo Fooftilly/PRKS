@@ -281,13 +281,13 @@ export async function undoLast(): Promise<void> {
   let outcome: Outcome = 'done'
   try {
     // All at once: the steps of one Project share one read of it.
-    const asMade = await Promise.all(change.steps.map(stepAsMade))
+    const asMade = await Promise.all(change.steps.map((step) => stepAsMade(step).catch(() => null)))
     const operations = await queue()
     const deadline = Date.now() + SAVE_WAIT_MS
     for (const [at, step] of change.steps.entries()) {
       let result: Outcome
       try {
-        result = asMade[at] ? await undoStep(step, operations, deadline) : 'kept'
+        result = asMade[at] === null ? 'unavailable' : asMade[at] ? await undoStep(step, operations, deadline) : 'kept'
       } catch {
         result = 'unavailable'
       }
