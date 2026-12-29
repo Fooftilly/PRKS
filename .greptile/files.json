@@ -66,6 +66,14 @@
       ]
     },
     {
+      "path": "docs/ui/pdf-reader.md",
+      "description": "Part of DESIGN.md: the Page numbering dialog of the PDF reader.",
+      "scope": [
+        "frontend/**",
+        "frontend-app/**"
+      ]
+    },
+    {
       "path": "tests/AGENTS.md",
       "description": "Test-layer routing, storage safety, and rules for loading the production-domain invariants exercised by a test.",
       "scope": [
