@@ -116,8 +116,8 @@ def edit(db: Database, ctx: RequestContext, item_id: str, revision: Any, fields:
                     serializable=request.tags is not None)
 
 
-def delete(db: Database, ctx: RequestContext, item_id: str) -> dict[str, Any]:
-    return _command(db, ctx, lambda scope: items.delete(scope, item_id))
+def delete(db: Database, ctx: RequestContext, item_id: str, revision: Optional[int] = None) -> dict[str, Any]:
+    return _command(db, ctx, lambda scope: items.delete(scope, item_id, revision))
 
 
 # -- import -------------------------------------------------------------------------

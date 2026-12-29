@@ -257,6 +257,8 @@
     "help": "Choosing a person adds them as Author. Change the role on their row."
   },
   "source": {
+    "protected": "This PDF asks for a password, so PRKS cannot read its title. You can still create the file.",
+    "unreadable": "PRKS cannot read this PDF. You can still create the file.",
     "heading": "Source",
     "type": "Source type",
     "pdf": "PDF",

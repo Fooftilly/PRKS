@@ -11,6 +11,8 @@ const READ_DELAYS_MS = [300, 700, 1000, 2000, 4000, 8000, 15000]
  */
 export function pdfDetails(found: (pdf: ProcessingItemPdf) => void) {
   let current: { keys: PdfUploadKeys; stop: AbortController } | null = null
+  let held = false
+  let waiting: ProcessingItemPdf | null = null
 
   async function read(id: string, signal: AbortSignal): Promise<void> {
     for (const delay of READ_DELAYS_MS) {
@@ -19,7 +21,8 @@ export function pdfDetails(found: (pdf: ProcessingItemPdf) => void) {
       const item = await getProcessingItem(id, signal)
       if (signal.aborted || item.status !== 'ready') return
       if (item.pdf) {
-        found(item.pdf)
+        if (held) waiting = item.pdf
+        else found(item.pdf)
         return
       }
     }
@@ -28,6 +31,7 @@ export function pdfDetails(found: (pdf: ProcessingItemPdf) => void) {
   return {
     start(file: File, keys: PdfUploadKeys): void {
       const stop = new AbortController()
+      waiting = null
       current = { keys, stop }
       void startPdfUpload(file, keys)
         .then(id => id && !stop.signal.aborted ? read(id, stop.signal) : undefined)
@@ -35,10 +39,18 @@ export function pdfDetails(found: (pdf: ProcessingItemPdf) => void) {
     },
     /** Create runs: the fields stay as they are now. The upload goes on. */
     hold(): void {
-      current?.stop.abort()
+      held = true
+    },
+    /** Create ended. A form that is still open gets what came meanwhile. */
+    release(): void {
+      held = false
+      const pdf = waiting
+      waiting = null
+      if (pdf) found(pdf)
     },
     /** Another PDF, or none. An upload that no Create used leaves the queue again. */
     drop(): void {
+      waiting = null
       if (!current) return
       current.stop.abort()
       void dropPdfUpload(current.keys)

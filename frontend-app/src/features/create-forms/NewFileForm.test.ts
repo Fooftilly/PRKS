@@ -275,6 +275,44 @@ describe('New File reads the chosen PDF', () => {
     expect(hints()).toEqual(['doi'])
   })
 
+  it('leaves a field empty that somebody emptied while the PDF was read', async () => {
+    serve()
+    open()
+    await flushPromises()
+    await pick()
+    for (const id of ['work-title', 'work-year']) {
+      type(id, 'x')
+      type(id, '')
+    }
+    await vi.waitFor(() => expect(byId('work-doi').value).toBe('10.1000/tide'), { timeout: 3000 })
+    expect([byId('work-title').value, byId('work-year').value]).toEqual(['', ''])
+  })
+
+  it('says why a protected PDF gives nothing, until another file is chosen', async () => {
+    serve({ ...PDF, state: 'protected', title: '', author_text: '', year: '', doi: '' })
+    open()
+    await flushPromises()
+    await pick()
+    const said = () => document.querySelector('#upload-source-pdf [role="status"]')?.textContent?.trim()
+    await vi.waitFor(() => expect(said()).toBe('This PDF asks for a password, so PRKS cannot read its title. You can still create the file.'), { timeout: 3000 })
+    byId('upload-pdf-change-btn').click()
+    await nextTick()
+    expect(said()).toBe('')
+  })
+
+  it('still fills the fields after Create was refused', async () => {
+    serve()
+    open()
+    await flushPromises()
+    await pick()
+    byId('work-folder-search').value = 'No such folder'
+    byId('work-folder-search').dispatchEvent(new Event('input', { bubbles: true }))
+    byId('save-work-btn').click()
+    await flushPromises()
+    expect(byId('work-year').value).toBe('')
+    await vi.waitFor(() => expect(byId('work-year').value).toBe('1998'), { timeout: 3000 })
+  })
+
   it('takes everything back with the PDF: the fields, and the upload', async () => {
     serve()
     open()
@@ -285,7 +323,7 @@ describe('New File reads the chosen PDF', () => {
     byId('upload-pdf-change-btn').click()
     await flushPromises()
     expect([byId('work-title').value, byId('work-year').value, byId('work-doi').value, people()]).toEqual(['', '2002', '', []])
-    expect(deleteProcessingItem).toHaveBeenCalledExactlyOnceWith('I')
+    expect(deleteProcessingItem).toHaveBeenCalledExactlyOnceWith('I', 0)
   })
 
   it('takes the upload back when the dialog closes without Create, and stops asking', async () => {
@@ -298,7 +336,7 @@ describe('New File reads the chosen PDF', () => {
     dialogsClosed()
     await flushPromises()
     const asked = vi.mocked(getProcessingItem).mock.calls.length
-    expect(deleteProcessingItem).toHaveBeenCalledExactlyOnceWith('I')
+    expect(deleteProcessingItem).toHaveBeenCalledExactlyOnceWith('I', 0)
     await new Promise(resolve => { setTimeout(resolve, 1200) })
     expect(getProcessingItem).toHaveBeenCalledTimes(asked)
   })

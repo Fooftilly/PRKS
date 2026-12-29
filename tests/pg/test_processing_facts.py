@@ -6,6 +6,10 @@ import tempfile
 from typing import Any, Optional
 from unittest import mock
 
+import psycopg
+from psycopg.rows import dict_row
+
+from backend.db.database import Isolation, Transaction
 from backend.domain.processing import facts
 from backend.jobs import queue
 from backend.jobs.handlers import REGISTRY
@@ -72,6 +76,14 @@ class PdfFactsTests(QueueTestCase):
         self.assertIsNone(self.row(removed["id"])["pdf_facts"])
         self.assertIsNone(self.row(imported["id"])["pdf_facts"])
 
+    def test_a_marker_keeps_nothing_of_the_pdf(self) -> None:
+        removed, imported = self.ready(), self.ready()
+        self.run_jobs()
+        self.assertIsNotNone(self.row(removed["id"])["pdf_facts"])
+        self.delete(removed["id"])
+        self.import_(imported["id"])
+        self.assertEqual([self.row(one["id"])["pdf_facts"] for one in (removed, imported)], [None, None])
+
     def test_a_file_nobody_can_read_stays_in_the_queue(self) -> None:
         item = self.ready()
         self.run_jobs(pdf_facts.PdfFacts("protected"))
@@ -96,5 +108,24 @@ class PdfFactsTests(QueueTestCase):
         self.assertFalse(self.serializable(lambda scope: facts.store(scope, item["id"], FOUND), other))
         self.serializable(lambda scope: scope.execute(facts._FILL_SQL, {
             "item_id": item["id"], "title": "x", "author_text": "x", "year": "1", "doi": "x"}), other)
-        self.assertEqual(facts.run(lambda fn: self.serializable(fn, other), self.objects, item["id"]), "nothing")
+        with mock.patch.object(pdf_facts, "read", return_value=FOUND) as reader:
+            self.assertEqual(facts.run(lambda fn: self.serializable(fn, other), self.objects, item["id"]), "nothing")
+        reader.assert_not_called()
         self.assertEqual((self.row(item["id"])["pdf_facts"], self.draft(item["id"])["title"]), (None, ""))
+
+    def test_a_restore_reads_the_items_of_its_library_only(self) -> None:
+        mine, other = self.ready(), self.other_actor().context
+        theirs = self.ready(ctx=other)
+        library_id = require(self.ctx.library_id)
+        conninfo = self.harness.fixture_conninfo(self.database_name)
+        with psycopg.Connection[dict[str, Any]].connect(conninfo, row_factory=dict_row) as conn:
+            conn.execute("DELETE FROM prks.jobs")
+            epoch = conn.execute("SELECT epoch FROM prks.libraries WHERE id = %s",
+                                 (library_id,)).fetchone()
+            tx = Transaction(conn, isolation=Isolation.SERIALIZABLE, read_only=False, attempt=1)
+            facts.enqueue_for_host(tx, library_id, int(require(epoch)["epoch"]))
+            tx.close()
+            asked = conn.execute("SELECT library_id, payload FROM prks.jobs WHERE kind = %s", (facts.KIND,)).fetchall()
+        self.assertEqual([(row["library_id"], row["payload"]["item_id"]) for row in asked],
+                         [(library_id, mine["id"])])
+        self.assertIsNone(self.get(theirs["id"]))

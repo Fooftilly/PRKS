@@ -50,7 +50,6 @@ export interface PdfUploadKeys {
 export interface PdfEarlyUpload {
   /** The queue item's id, or null when the upload failed. */
   item: Promise<string | null>
-  stop: () => void
   /** Create relies on the upload: from then on only the queue may remove it. */
   used: boolean
 }
@@ -80,6 +79,7 @@ export function pdfUploadKeys(newKey: () => string): (opening: string, file: Fil
       renew: () => {
         record.key = newKey()
         record.drafted = null
+        record.early = null
         return record.key
       },
       drafted: () => record.drafted,
@@ -149,30 +149,40 @@ async function ours(item: ProcessingItem, keys: PdfUploadKeys, wanted: Wanted): 
 
 /** Send the PDF before Create, under the key Create will use. Resolves to the queue item's id. */
 export function startPdfUpload(file: File, keys: PdfUploadKeys): Promise<string | null> {
-  const abort = new AbortController()
-  const item = uploadProcessingItem(file, keys.current(), { signal: abort.signal })
-    .then(({ item: sent }) => sent.id, () => null)
-  keys.setEarly({ item, stop: () => abort.abort(), used: false })
+  const item = uploadProcessingItem(file, keys.current()).then(({ item: sent }) => sent.id, () => null)
+  keys.setEarly({ item, used: false })
   return item
 }
 
-/** Take back an early upload no Create used. */
+/** The revision of an uploaded item that nobody has edited. */
+const UNTOUCHED = 0
+
+/**
+ * Take back an early upload no Create used, unless somebody edited it in the
+ * queue. The upload ends first: a server that has the whole PDF keeps it even
+ * when the browser no longer waits for the answer, and only the answer names it.
+ */
 export async function dropPdfUpload(keys: PdfUploadKeys): Promise<void> {
   const early = keys.early()
   if (!early || early.used) return
-  early.stop()
   const id = await early.item
-  if (id) await deleteProcessingItem(id).catch(() => undefined)
+  if (id) await deleteProcessingItem(id, UNTOUCHED).catch(() => undefined)
 }
 
 /** The item of the upload that began when the PDF was chosen, as it now is. */
 async function sentEarly(keys: PdfUploadKeys): Promise<ProcessingItem | null> {
   const early = keys.early()
   if (!early) return null
+  const first = !early.used
   early.used = true
   const id = await early.item
   if (!id) return null
   const item = await getProcessingItem(id)
+  if (first && item.status === 'ready' && item.revision !== UNTOUCHED) {
+    // Somebody edited it in the queue meanwhile: that draft is theirs, and this form sends its own copy.
+    keys.renew()
+    return null
+  }
   return item.status === 'ready' || importedWork(item) ? item : null
 }
 

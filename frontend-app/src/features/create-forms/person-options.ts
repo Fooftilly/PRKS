@@ -65,11 +65,12 @@ export function newPersonNamed(name: string): NewPerson {
   return { id: window.prksGenerateEntityId('P', newRequestId), ...splitName(name) }
 }
 
-/** "Čolić, Ana" and "Ana Čolić" name the same person. */
+/** "Research Group," is a family name alone, as a DOI lookup writes one of several words. "Čolić, Ana" and "Ana Čolić" name the same person. */
 function splitName(typed: string): Pick<NewPerson, 'first_name' | 'last_name'> {
   const name = typed.trim().replace(/\s+/g, ' ')
   const [last, first, ...more] = name.split(',').map(part => part.trim())
   if (last && first && !more.length) return { first_name: first, last_name: last }
+  if (last?.includes(' ') && first === '' && !more.length) return { first_name: '', last_name: last }
   const space = name.indexOf(' ')
   return space < 0
     ? { first_name: name, last_name: '' }

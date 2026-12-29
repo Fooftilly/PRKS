@@ -544,6 +544,7 @@ _REQUEST_KEY = ("a client-made request key: prks.request_outcomes is keyed by Li
 NOT_LIBRARY_INPUTS: dict[str, dict[str, str]] = {
     "*": {
         "query.limit": "a page size",
+        "query.revision": "a number compared with the item's own",
         "query.v": "a cache-busting version the client sends back",
         "query.page": "a PDF page number",
         "query.projection": "the shape of the list",

@@ -217,7 +217,7 @@ DELETE FROM prks.processing_item_drafts WHERE library_id = %(library_id)s AND it
 """
 _MARK_DELETED_SQL: LiteralString = """
 UPDATE prks.processing_items
-SET status = 'deleted', deleted_at = now(), object_locator = NULL, revision = revision + 1, updated_at = now()
+SET status = 'deleted', deleted_at = now(), object_locator = NULL, pdf_facts = NULL, revision = revision + 1, updated_at = now()
 WHERE library_id = %(library_id)s AND id = %(item_id)s
 """
 # One statement per field; each column name comes from this table, never from the request.
@@ -525,18 +525,21 @@ def lock_for_status(scope: LibraryScope, item_id: str) -> Optional[dict[str, Any
     return None if row is None else dict(row)
 
 
-def delete(scope: LibraryScope, item_id: str) -> dict[str, Any]:
+def delete(scope: LibraryScope, item_id: str, revision: Optional[int] = None) -> dict[str, Any]:
     """Turn a ``ready`` item into a deleted marker and release its key; the marker.
 
     The draft goes with its roles and tags, and ``objects.cleanup`` deletes
     the bytes once nothing names them. Deleting a deleted marker again
     returns it unchanged; an imported marker is refused
-    (``PROCESSING_ITEM_IMPORTED``).
+    (``PROCESSING_ITEM_IMPORTED``). With ``revision``, a ready item somebody
+    edited since is kept (``REVISION_CONFLICT``).
     """
     row = lock_for_status(scope, item_id)
     if row is None:
         raise Refused(NOT_FOUND)
     if row["status"] == READY:
+        if revision is not None and int(row["revision"]) != revision:
+            raise Refused(REVISION_CONFLICT, item(scope, item_id))
         scope.execute(DROP_DRAFT_SQL, {"item_id": item_id})
         scope.execute(_MARK_DELETED_SQL, {"item_id": item_id})
         lifecycle.release(scope, StorageKey(NAMESPACE_ASSET_OBJECTS, str(row["object_locator"])))

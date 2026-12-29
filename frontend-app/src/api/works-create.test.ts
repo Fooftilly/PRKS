@@ -11,14 +11,14 @@ const NONE = { items: [], works: [], more_items: false, more_works: false }
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
 /** The queue as the server holds it for one item, and what was asked. */
-function server(held: { status: 'ready' | 'imported' | 'deleted' } = { status: 'ready' }) {
+function server(held: { status: 'ready' | 'imported' | 'deleted'; revision?: number } = { status: 'ready' }) {
   const asked: string[] = []
-  const row = () => processingItemRow({ id: 'I', status: held.status, draft: held.status === 'ready' ? processingItemRow().draft : null })
+  const row = () => processingItemRow({ id: 'I', status: held.status, revision: held.revision ?? 0, draft: held.status === 'ready' ? processingItemRow().draft : null })
   vi.stubGlobal('prksRequest', undefined)
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
-    const path = new URL(String(input instanceof Request ? input.url : input), location.origin).pathname
+    const { pathname: path, search } = new URL(String(input instanceof Request ? input.url : input), location.origin)
     const method = init.method ?? 'GET'
-    asked.push(`${method} ${path}`)
+    asked.push(`${method} ${path}${search}`)
     if (method === 'DELETE') held.status = 'deleted'
     if (path.endsWith('/import')) return json({ item_id: 'I', work_id: 'W', title: 'Tide', created: true })
     if (method === 'POST' && held.status === 'deleted') {
@@ -54,7 +54,7 @@ describe('an upload that begins when the PDF is chosen', () => {
     const keys = keysFor()
     await startPdfUpload(FILE, keys)
     await dropPdfUpload(keys)
-    expect(asked).toEqual(['POST /api/processing-items', 'DELETE /api/processing-items/I'])
+    expect(asked).toEqual(['POST /api/processing-items', 'DELETE /api/processing-items/I?revision=0'])
   })
 
   it('goes up again when the queue lost it, or when it failed', async () => {
@@ -68,7 +68,26 @@ describe('an upload that begins when the PDF is chosen', () => {
     expect(asked.filter(one => one === 'POST /api/processing-items')).toHaveLength(3)
 
     const failed = keysFor()
-    failed.setEarly({ item: Promise.resolve(null), stop: () => {}, used: false })
+    failed.setEarly({ item: Promise.resolve(null), used: false })
     await expect(createWorkFromPdf(FILE, failed, DRAFT)).resolves.toBe('W')
+  })
+
+  it('waits for the answer before it leaves the queue', async () => {
+    const asked = server()
+    const keys = keysFor()
+    void startPdfUpload(FILE, keys)
+    await dropPdfUpload(keys)
+    expect(asked).toEqual(['POST /api/processing-items', 'DELETE /api/processing-items/I?revision=0'])
+  })
+
+  it('is left to whoever edited it in the queue', async () => {
+    const asked = server({ status: 'ready', revision: 1 })
+    const keys = keysFor()
+    await startPdfUpload(FILE, keys)
+    await expect(createWorkFromPdf(FILE, keys, DRAFT)).resolves.toBe('W')
+    expect(keys.current()).toBe('key-2')
+    expect(asked.slice(0, 3)).toEqual(['POST /api/processing-items', 'GET /api/processing-items/I', 'POST /api/processing-items'])
+    await dropPdfUpload(keys)
+    expect(asked.some(one => one.startsWith('DELETE'))).toBe(false)
   })
 })
