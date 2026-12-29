@@ -2,6 +2,7 @@ import { projectHref } from '../../routing/route-model'
 import { keyHas, nameFilterKey, nameMatches, nameRank } from '../name-filter'
 import { matchingExcerpt } from '../../research-index/matchingExcerpt'
 import { t } from '../../i18n'
+import type { BibliographyPart } from '../annotated-bibliography/opening'
 import { pageReference } from '../passages/model'
 import type {
   LinkRole,
@@ -316,4 +317,15 @@ export function projectEditorDomId(kind: string): string {
 /** The id of a field's "saved in another place" note while it shows. */
 export function elsewhereNoteId(forId: string, value: unknown): string | undefined {
   return value === undefined ? undefined : `${forId}-elsewhere`
+}
+
+/** The files that a Project cites: its own first, then those of each question under its text. */
+export function projectBibliographyParts(project: Pick<ProjectDetail, 'questions' | 'links'>): BibliographyPart[] {
+  const works = (links: readonly ProjectLink[]) => links.flatMap(({ target }) => (target.type === 'work' ? [target.id] : []))
+  const under = (nodes: readonly QuestionNode[], level: number): BibliographyPart[] => nodes.flatMap(({ question, links, children }) => [
+    { heading: question.statement, level, workIds: works(links) }, ...under(children, level + 1),
+  ])
+  const { questions, openProblems } = questionForest(project)
+  return [{ workIds: works(project.links.filter(({ question_id: question }) => !question)) }, ...under([...questions, ...openProblems], 1)]
+    .filter(({ workIds }) => workIds.length)
 }

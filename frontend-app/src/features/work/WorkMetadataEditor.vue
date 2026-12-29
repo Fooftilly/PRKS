@@ -572,6 +572,22 @@ watch(() => props.draft.doc_type, () => {
       </PrksField>
       </template>
 
+      <PrksField v-slot="{ labelledBy, describedBy }" :label="t('work.meta.mySummary')" for-id="meta-my-summary" :help="t('work.meta.mySummaryHelp')">
+      <textarea
+        id="meta-my-summary"
+        class="textarea-md"
+        data-prks-work-field="my_summary"
+        :value="draft.my_summary"
+        @input="onInput('my_summary', $event)"
+        :disabled="fieldOff('my_summary')"
+        :title="fieldTitle('my_summary')"
+        :aria-labelledby="labelledBy"
+        :aria-describedby="describedBy"
+        @focus="onFocus('my_summary')"
+        @blur="onBlur('my_summary')"
+      ></textarea>
+      </PrksField>
+
       <div class="prks-field">
         <span class="prks-field__label">{{ t('work.meta.citationStyle') }}</span>
         <CitationStyleChoices

@@ -531,6 +531,16 @@ async function tagsModeUpdatesClassicHost() {
     }
     assert('tags mode still rewrites the classic people host',
         html !== 'OLD' && html.indexOf('Ada') !== -1, html.slice(0, 180));
+
+    // The mode changes before the panel does, so the list of the view mode can still stand here.
+    node.innerHTML = '<div class="work-linked-persons-by-role" data-prks-role="work-people-read">VUE</div>' +
+        '<p data-prks-role="work-people-sync"></p>';
+    prksMountWorkRoleEditor(main, 'work-a', { editable: false });
+    for (let i = 0; i < 50 && !node.querySelector('p').textContent; i += 1) {
+        await new Promise(function (resolve) { setTimeout(resolve, 10); });
+    }
+    assert('the people list that Vue wrote stays as it is',
+        !!node.querySelector('p').textContent && node.querySelector('div').innerHTML === 'VUE');
     prksDestroyAllTabContexts();
 }
 

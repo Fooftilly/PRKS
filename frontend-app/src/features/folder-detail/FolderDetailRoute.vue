@@ -10,6 +10,7 @@ import { useWorkSort } from '../../components/work-sort'
 import { formatters, t } from '../../i18n'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
 import { workCardCollectionFingerprint, workCardId, workCardThumbOptions, workCardMatchesFilter, type PrksWorkCardWork } from '../../components/work-card'
+import { openAnnotatedBibliography } from '../annotated-bibliography/opening'
 import { nameFilterKey } from '../name-filter'
 import FolderTree from '../folder-library/FolderTree.vue'
 import { acceptFolderRows } from '../folder-library/projection'
@@ -356,6 +357,14 @@ watch(
           <PrksButton size="sm" icon="folder-plus" data-prks-role="folder-detail-new-folder" @click="onNewFolder">
             {{ t('folders.detail.newSubfolder') }}
           </PrksButton>
+          <PrksButton
+            v-if="folder && works.length"
+            size="sm"
+            icon="quote"
+            :compact-label="t('citations.annotated.title')"
+            data-prks-role="folder-annotated-bibliography"
+            @click="openAnnotatedBibliography({ title, parts: [{ workIds: works.map((work) => workCardId(work)) }] })"
+          />
           <PrksButton
             v-if="folder"
             size="sm"

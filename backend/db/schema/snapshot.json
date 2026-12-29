@@ -90,14 +90,14 @@
       "strict": true,
       "volatility": "i"
     },
-    "prks.work_search_doc(text,text,text,text,text)": {
-      "definition": "CREATE OR REPLACE FUNCTION prks.work_search_doc(title text, people text, author_text text, abstract text, notes text)\n RETURNS tsvector\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT (((setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(\"left\"(title, 50000))), 'A'::\"char\") || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(\"left\"(((people || ' '::text) || author_text), 50000))), 'B'::\"char\")) || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(\"left\"(abstract, 50000))), 'C'::\"char\")) || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(\"left\"(notes, 50000))), 'D'::\"char\"));\nEND\n",
+    "prks.work_search_doc(text,text,text,text,text,text)": {
+      "definition": "CREATE OR REPLACE FUNCTION prks.work_search_doc(title text, people text, author_text text, abstract text, summary text, notes text)\n RETURNS tsvector\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT ((((setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(\"left\"(title, 50000))), 'A'::\"char\") || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(\"left\"(((people || ' '::text) || author_text), 50000))), 'B'::\"char\")) || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(\"left\"(abstract, 50000))), 'C'::\"char\")) || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(\"left\"(summary, 50000))), 'C'::\"char\")) || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(\"left\"(notes, 50000))), 'D'::\"char\"));\nEND\n",
       "parallel": "s",
       "strict": true,
       "volatility": "i"
     },
-    "prks.work_search_text(text,text,text,text)": {
-      "definition": "CREATE OR REPLACE FUNCTION prks.work_search_text(title text, author_text text, abstract text, notes text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT prks.search_norm(prks.search_words(concat_ws(' '::text, NULLIF(title, ''::text), NULLIF(author_text, ''::text), NULLIF(abstract, ''::text), NULLIF(notes, ''::text)))) AS search_norm;\nEND\n",
+    "prks.work_search_text(text,text,text,text,text)": {
+      "definition": "CREATE OR REPLACE FUNCTION prks.work_search_text(title text, author_text text, abstract text, summary text, notes text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT prks.search_norm(prks.search_words(concat_ws(' '::text, NULLIF(title, ''::text), NULLIF(author_text, ''::text), NULLIF(abstract, ''::text), NULLIF(summary, ''::text), NULLIF(notes, ''::text)))) AS search_norm;\nEND\n",
       "parallel": "s",
       "strict": true,
       "volatility": "i"
@@ -6124,6 +6124,12 @@
           "type": "text"
         },
         {
+          "default": "''::text",
+          "name": "my_summary",
+          "not_null": true,
+          "type": "text"
+        },
+        {
           "default": "'Not Started'::text",
           "name": "status",
           "not_null": true,
@@ -6184,6 +6190,7 @@
         "works_library_id_fkey": "FOREIGN KEY (library_id) REFERENCES prks.libraries(id)",
         "works_library_id_id_key": "UNIQUE (library_id, id)",
         "works_library_id_not_null": "NOT NULL library_id",
+        "works_my_summary_not_null": "NOT NULL my_summary",
         "works_pkey": "PRIMARY KEY (id)",
         "works_primary_manifestation_fkey": "FOREIGN KEY (library_id, primary_manifestation_id, id) REFERENCES prks.manifestations(library_id, id, work_id) DEFERRABLE INITIALLY DEFERRED",
         "works_primary_manifestation_id_not_null": "NOT NULL primary_manifestation_id",

@@ -38,7 +38,7 @@ CONSTANT = "constant"
 # Parsed into an inert document and read as text.
 INERT = "inert"
 
-ESCAPED_COUNT = 50
+ESCAPED_COUNT = 48
 
 # Options rendered as HTML: `messageHtml` of the confirm and alert dialogs,
 # `extraHtml` of the research picker. Each line that names one is listed, in
@@ -117,12 +117,9 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
         ('overlay.innerHTML =', ESCAPED),
         ('list.innerHTML = html;', ESCAPED),
         ("first.insertAdjacentHTML('beforeend', prksIcon('corner-down-left', { size: 'sm' }));", ICON),
-        ('btn.innerHTML = btn.dataset.copyBibtexOriginal;', RESTORE),
         ('if (preview) preview.innerHTML = notes.editor.options.previewRender(notes.editor.value());', SANITIZED),
         ('const easyMDE = new EasyMDE({', SANITIZED),
         ('previewRender: (plainText) => {', SANITIZED),
-        ('btn.innerHTML =', ESCAPED),
-        ('btn.innerHTML =', ESCAPED),
     ),
     "frontend/js/doc-types.js": (
         ('b.innerHTML =', ESCAPED),

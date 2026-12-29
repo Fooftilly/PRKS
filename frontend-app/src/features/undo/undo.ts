@@ -65,11 +65,11 @@ function show(text: string, options: { target?: string; undoable?: boolean; note
   state.note = options.note ?? ''
 }
 
-/** Why something was not saved while an undo ran: it shows with the result of the undo. */
+/** What came while an undo ran: it shows with the result of the undo. */
 let problem = ''
 
-/** Says why something was not saved, without Undo. The change before it can still be undone with the keyboard. */
-export function showProblem(text: string): void {
+/** Says something that has no Undo, such as why a change was not saved. The change before it can still be undone with the keyboard. */
+export function showNotice(text: string): void {
   if (state.busy) problem = text
   else show(text)
 }

@@ -377,5 +377,7 @@ def format_bibtex(work: dict, roles: List[dict], export_fields: Dict[str, bool],
         bibtex += f"  note = {{{_bibtex_note(notes)}}},\n"
     if work.get('abstract') and _export("abstract"):
         bibtex += f"  abstract = {{{esc(work['abstract'])}}},\n"
+    if work.get("my_summary") and _export("annotation"):
+        bibtex += f"  annotation = {{{esc(work['my_summary'])}}},\n"
     bibtex += "}"
     return bibtex

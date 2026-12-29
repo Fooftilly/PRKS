@@ -959,6 +959,13 @@ root.prksWorkSelectionSubmitPayload({
     await citeClick('csl-json-file');
     assert('Cite hides a transport error behind a plain message',
         citeErrorEl.textContent.includes('Citations need a connection to PRKS.'));
+    let annotated = null;
+    root.prksCitations.openAnnotated = ids => { annotated = ids; };
+    assert('Cite offers the annotated bibliography', citeBody.innerHTML.includes('data-bulk-annotated'));
+    citeSheet.listeners.find(x => x.type === 'click').fn({
+        target: { closest: sel => (sel === '[data-bulk-annotated]' ? {} : null), getAttribute: () => null },
+    });
+    assertEq('The annotated bibliography gets the selection', JSON.stringify(annotated.slice().sort()), '["W-1","W-2"]');
     delete root.prksCitations;
 
     const storeKeys = Object.keys(sandbox.localStorage.store);

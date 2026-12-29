@@ -46,7 +46,9 @@
     "libraryDefault": "Library default · {{style}}",
     "imported": "Imported",
     "unlistedStyle": "An imported style that is not available (cited in the library default)",
-    "save": "Save"
+    "save": "Save",
+    "mySummary": "My summary",
+    "mySummaryHelp": "Two or three sentences in your own words. Not the abstract of the author."
   },
   "lookup": {
     "field": {
@@ -131,7 +133,10 @@
     "tagSearchLabel": "Search or add tag",
     "yearLabel": "Year",
     "publishedLabel": "Published",
-    "abstractLabel": "Abstract"
+    "abstractLabel": "Abstract",
+    "mySummary": "My summary",
+    "writeSummary": "Write a summary",
+    "editSummary": "Edit summary"
   },
   "surface": {
     "notFound": "File not found.",
@@ -392,11 +397,6 @@
     "drafts": "Text of its notes that is not saved yet can be lost too.",
     "confirm": "Delete file",
     "failed": "Error deleting file!"
-  },
-  "bibtex": {
-    "copied": "BibTeX copied!",
-    "empty": "No BibTeX available — refresh",
-    "profileUnsaved": "Export settings not saved"
   },
   "browse": {
     "layout": "Work browse layout",

@@ -1056,6 +1056,8 @@
                 return '<button type="button" class="prks-btn prks-btn--secondary" data-bulk-cite="' +
                     pair[0] + '">' + esc(T(pair[1])) + '</button>';
             }).join('') +
+            '<button type="button" class="prks-btn prks-btn--secondary" data-bulk-annotated>' +
+            esc(T('citations.annotated.open')) + '</button>' +
             '</div>' +
             (style ? '<p class="meta-row" data-bulk-cite-style>' + esc(style) + '</p>' : '') +
             '<div data-bulk-cite-incomplete role="status"></div>'
@@ -1275,6 +1277,12 @@
         const retry = t.closest('[data-bulk-retry]');
         if (retry) {
             if (!state.submitting) void openSheet(retry.getAttribute('data-bulk-retry'));
+            return;
+        }
+        if (t.closest('[data-bulk-annotated]')) {
+            const ids = selectedIds();
+            closeSheet();
+            root.prksCitations?.openAnnotated?.(ids);
             return;
         }
         const cite = t.closest('[data-bulk-cite]');

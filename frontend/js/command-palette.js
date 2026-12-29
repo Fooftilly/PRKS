@@ -60,6 +60,9 @@
         'set-work-status': function (row) {
             if (typeof root.prksSetWorkStatus === 'function') void root.prksSetWorkStatus(row.workId, row.status, row.place);
         },
+        'copy-citation': function (row) {
+            if (root.prksCitations) void root.prksCitations.copyWork(row.work, row.citation);
+        },
         'reopen-tab': function () {
             void root.prksWorkspaceReopenTab();
         },
@@ -881,6 +884,22 @@
         // The file the user works in can be in Secondary, which the URL never names.
         const pane = typeof root.prksGetFocusedTabContext === 'function' ? root.prksGetFocusedTabContext() : null;
         const work = pane && pane.lastResolvedRoute && pane.lastResolvedRoute.name === 'work' ? pane.getEntity('work') : null;
+        if (work) {
+            [['formatted', T('citations.copy')], ['bibtex', T('work.panel.copyBibtex')]].forEach(function (pair) {
+                out.push({
+                    id: 'copy-citation-' + pair[0],
+                    kind: 'context',
+                    actionId: 'copy-citation',
+                    work: pane.getEntity('work'),
+                    citation: pair[0],
+                    label: pair[1],
+                    subtitle: T('palette.context.setStatusHint'),
+                    keywords: ['cite', 'reference', 'bibliography', 'copy'],
+                    icon: 'quote',
+                    section: 'actions',
+                });
+            });
+        }
         // Five rows would fill a palette without a query.
         if (work && normalizeQuery(state.query)) {
             const generation = pane.generation;

@@ -177,6 +177,7 @@ class WorkByteLimitedRevisions(BaseModel):
 
     abstract: int
     author_text: int
+    my_summary: int
     source_url: int
     title: int
 
@@ -190,6 +191,7 @@ class WorkDetail(BaseModel):
     title: str
     status: str
     abstract: Optional[str]
+    my_summary: str = Field(description="The user's own words about the file; empty when none.")
     text_content: str = Field(description="The Research Note (Markdown); empty when none.")
     html_content: str = omittable("The Research Note with its wiki links resolved; left out when empty.")
     private_notes: Optional[str]
@@ -380,6 +382,7 @@ class WorkPatch(BaseModel):
     title: str = omittable()
     status: str = omittable()
     abstract: Optional[str] = omittable()
+    my_summary: Optional[str] = omittable("The user's own words about the file: at most 64 KiB.")
     text_content: str = omittable("The Research Note (Markdown).")
     private_notes: Optional[str] = omittable()
     author_text: Optional[str] = omittable()

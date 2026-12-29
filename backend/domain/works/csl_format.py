@@ -23,7 +23,8 @@ Field mapping, from the record's names to CSL 1.0.2 variables:
   ``year`` (a year, a range of years, or an ISO month or date), gives ``issued``.
 - ``journal`` is the ``container-title``; ``publisher``, ``location``,
   ``edition``, ``volume``, ``issue``, ``pages``, ``isbn``, ``source_url``
-  and ``abstract`` map one to one.
+  and ``abstract`` map one to one; ``my_summary`` is ``annote``, which only
+  styles for annotated bibliographies print.
 - ``doi`` gives ``DOI`` as the bare DOI name, because styles add the resolver
   or ``doi:`` prefix themselves; a value that names no valid DOI is left out.
 - ``accessed`` is the ``urldate`` (a full ``YYYY-MM-DD`` date) whenever there
@@ -203,6 +204,7 @@ def format_csl(work_id: str, work: dict[str, Any], roles: list[dict[str, Any]], 
         ("DOI", _doi(work.get("doi"))),
         ("URL", _text(work.get("source_url"))),
         ("abstract", _text(work.get("abstract"))),
+        ("annote", _text(work.get("my_summary"))),
     ):
         if value:
             item[variable] = value

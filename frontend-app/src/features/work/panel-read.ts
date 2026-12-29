@@ -62,6 +62,8 @@ export interface WorkPanelDisplay {
   readonly isbn: string
   readonly doi: string
   readonly abstract: string
+  /** The user's own words, never the author's. */
+  readonly mySummary: string
   readonly authorText: string
   readonly thumbPage: string
   readonly sourceUrl: string
@@ -120,6 +122,7 @@ export const WORK_PANEL_EDITOR_FIELDS = [
   'thumb_page',
   'author_text',
   'citation_style',
+  'my_summary',
 ] as const
 
 const BIB_FIELDS = [
@@ -303,6 +306,7 @@ export function projectWorkPanelRead(input: WorkPanelReadInput): WorkPanelReadMo
     isbn,
     doi,
     abstract,
+    mySummary: text(effective?.my_summary).trim(),
     authorText,
     thumbPage,
     sourceUrl,
@@ -398,6 +402,7 @@ function displayRecord(current: WorkPanelReadModel): Record<string, unknown> {
     thumb_page: display.thumbPage,
     source_url: display.sourceUrl,
     citation_style: display.citationStyle,
+    my_summary: display.mySummary,
     roles: current.display.people.map(personToRole),
   }
 }

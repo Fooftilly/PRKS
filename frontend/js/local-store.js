@@ -197,6 +197,7 @@
         author_text: 64 * 1024,
         title: 64 * 1024,
         source_url: 64 * 1024,
+        my_summary: 64 * 1024,
     });
     const MAX_ABSTRACT_VALUE_BYTES = WORK_FIELD_VALUE_BYTES.abstract;
     /* Mirrors `backend/domain/works/source_rules.MAX_SOURCE_URL_UTF8_BYTES`. Deliberately

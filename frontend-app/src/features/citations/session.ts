@@ -3,10 +3,13 @@
  *
  * The selection toolbar (`frontend/js/work-selection.js`) offers Cite… for
  * the selected Works and calls `window.prksCitations`, so the request,
- * formatting, clipboard and download stay in this one module. The Work
- * Details Copy BibTeX button waits on `settleBibtexProfile` the same way.
+ * formatting, clipboard and download stay in this one module.
  */
+import { t } from '../../i18n'
+import { openAnnotatedBibliography } from '../annotated-bibliography/opening'
+import { showNotice } from '../undo/undo'
 import { settleBibtexProfile } from './bibtex-profile'
+import { copyCitation, type CopiedCitation } from './copy'
 import { exportCitations, incompleteCitations, type CitationExportKind, type CitationExportResult, type IncompleteCitation } from './export'
 import { citationStyleLabel, libraryCitationStyle } from './styles'
 
@@ -15,6 +18,10 @@ export interface CitationsBridge {
   /** Which of the Works have no author, year or title to cite. */
   incompleteSelection(workIds: readonly string[]): Promise<IncompleteCitation[]>
   libraryStyleLabel(): string
+  /** Opens the window for a bibliography with a few sentences under each entry. */
+  openAnnotated(workIds: readonly string[]): void
+  /** Copies the citation of the open file and says so in the message at the bottom of the page. */
+  copyWork(work: { id: string, citation_style?: string }, kind: CopiedCitation): Promise<void>
   /** False when a pending BibTeX export-profile save failed. */
   settleBibtexProfile(): Promise<boolean>
 }
@@ -30,6 +37,11 @@ export function citationsBridge(): CitationsBridge {
     },
     incompleteSelection: incompleteCitations,
     libraryStyleLabel: () => citationStyleLabel(libraryCitationStyle()),
+    openAnnotated: (workIds) => openAnnotatedBibliography({ parts: [{ workIds: [...workIds] }] }),
+    async copyWork(work, kind) {
+      const refused = await copyCitation(work.id, work.citation_style ?? '', kind)
+      showNotice(refused || t(kind === 'bibtex' ? 'citations.bibtexCopied' : 'citations.copied'))
+    },
     settleBibtexProfile,
   }
 }

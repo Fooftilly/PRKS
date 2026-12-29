@@ -3915,6 +3915,7 @@
                 "schema": {
                   "discriminator": {
                     "mapping": {
+                      "annotated": "#/components/schemas/CitationsAnnotated",
                       "bibtex": "#/components/schemas/CitationsBibtex",
                       "csl-json": "#/components/schemas/CitationsCslJson"
                     },
@@ -3926,6 +3927,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/CitationsBibtex"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CitationsAnnotated"
                     }
                   ]
                 }
@@ -20587,6 +20591,10 @@
           "abstract": {
             "title": "Abstract",
             "type": "boolean"
+          },
+          "annotation": {
+            "title": "Annotation",
+            "type": "boolean"
           }
         },
         "required": [
@@ -20607,7 +20615,8 @@
           "isbn",
           "doi",
           "url",
-          "abstract"
+          "abstract",
+          "annotation"
         ],
         "type": "object"
       },
@@ -20685,6 +20694,10 @@
           },
           "abstract": {
             "title": "Abstract",
+            "type": "boolean"
+          },
+          "annotation": {
+            "title": "Annotation",
             "type": "boolean"
           }
         },
@@ -21028,6 +21041,49 @@
         ],
         "type": "object"
       },
+      "CitationsAnnotated": {
+        "additionalProperties": false,
+        "description": "``format: annotated``: the CSL-JSON items, and the Tags of each Work that has any.",
+        "properties": {
+          "format": {
+            "const": "annotated",
+            "title": "Format",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CslItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "tags": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "description": "Tag names by Work id.",
+            "title": "Tags",
+            "type": "object"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          }
+        },
+        "required": [
+          "format",
+          "items",
+          "tags",
+          "missing"
+        ],
+        "type": "object"
+      },
       "CitationsBibtex": {
         "additionalProperties": false,
         "description": "``format: bibtex``: each found Work's entry, separated by a blank line.",
@@ -21101,7 +21157,8 @@
           "format": {
             "enum": [
               "csl-json",
-              "bibtex"
+              "bibtex",
+              "annotated"
             ],
             "title": "Format",
             "type": "string"
@@ -21751,6 +21808,10 @@
           },
           "abstract": {
             "title": "Abstract",
+            "type": "string"
+          },
+          "annote": {
+            "title": "Annote",
             "type": "string"
           }
         },
@@ -34555,6 +34616,10 @@
             "title": "Author Text",
             "type": "integer"
           },
+          "my_summary": {
+            "title": "My Summary",
+            "type": "integer"
+          },
           "source_url": {
             "title": "Source Url",
             "type": "integer"
@@ -34567,6 +34632,7 @@
         "required": [
           "abstract",
           "author_text",
+          "my_summary",
           "source_url",
           "title"
         ],
@@ -34779,6 +34845,11 @@
               }
             ],
             "title": "Abstract"
+          },
+          "my_summary": {
+            "description": "The user's own words about the file; empty when none.",
+            "title": "My Summary",
+            "type": "string"
           },
           "text_content": {
             "description": "The Research Note (Markdown); empty when none.",
@@ -35216,6 +35287,7 @@
           "title",
           "status",
           "abstract",
+          "my_summary",
           "text_content",
           "private_notes",
           "file_path",
@@ -35667,6 +35739,18 @@
               }
             ],
             "title": "Abstract"
+          },
+          "my_summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The user's own words about the file: at most 64 KiB.",
+            "title": "My Summary"
           },
           "text_content": {
             "description": "The Research Note (Markdown).",

@@ -78,22 +78,24 @@ END;
 -- new row from the values it inserts. IMMUTABLE on the same promise as
 -- prks.search_norm; nothing indexes or defaults to their output.
 CREATE FUNCTION prks.work_search_doc(title text, people text, author_text text, abstract text,
-                                     notes text) RETURNS tsvector
+                                     summary text, notes text) RETURNS tsvector
   LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
 BEGIN ATOMIC
   SELECT setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(left(title, 50000))), 'A')
       || setweight(to_tsvector('prks.prks_search'::regconfig,
                                prks.search_words(left(people || ' ' || author_text, 50000))), 'B')
       || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(left(abstract, 50000))), 'C')
+      || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(left(summary, 50000))), 'C')
       || setweight(to_tsvector('prks.prks_search'::regconfig, prks.search_words(left(notes, 50000))), 'D');
 END;
 
-CREATE FUNCTION prks.work_search_text(title text, author_text text, abstract text, notes text)
+CREATE FUNCTION prks.work_search_text(title text, author_text text, abstract text, summary text, notes text)
   RETURNS text
   LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
 BEGIN ATOMIC
   SELECT prks.search_norm(prks.search_words(concat_ws(' ', nullif(title, ''), nullif(author_text, ''),
-                                                      nullif(abstract, ''), nullif(notes, ''))));
+                                                      nullif(abstract, ''), nullif(summary, ''),
+                                                      nullif(notes, ''))));
 END;
 
 -- One row per Work: its search document and the normalized text the
@@ -106,9 +108,9 @@ END;
 -- nothing but a Work delete waiting on, or cascading into, a derived table.
 -- The *_norm columns are plain columns that the refresh writes through
 -- prks.search_norm; nothing generates or indexes that function's output.
---   doc         title A, linked people and author text B, abstract C,
---               Research Note D (to_tsvector of prks.search_words); each
---               of the four inputs contributes its first 50000 characters
+--   doc         title A, linked people and author text B, abstract and
+--               the user's summary C, Research Note D (to_tsvector of prks.search_words);
+--               each of these inputs contributes its first 50000 characters
 --               (at most about 700 kB of tsvector even for short distinct
 --               words), so a long note can never exceed PostgreSQL's 1 MB
 --               tsvector limit and fail the command that saved it. The rest
@@ -116,7 +118,7 @@ END;
 --   title_norm  search_spellings(displayed title)
 --   people_norm search_spellings of each linked person's name and each alias,
 --               one per line
---   text_norm   search_norm(search_words(title, author text, abstract, Research Note)):
+--   text_norm   search_norm(search_words(title, author text, abstract, summary, Research Note)):
 --               the infix fallback's text
 CREATE TABLE derived.work_search (
   library_id  text        NOT NULL,

@@ -608,6 +608,7 @@ its compatibility note and by the clean start:
      id         text PRIMARY KEY CHECK (id ~ '^W-[0-9A-F]{32}$'),
      title      text NOT NULL,
      abstract   text,
+     my_summary text,
      status     text NOT NULL DEFAULT 'Not Started' CHECK (status IN (…)),
      last_opened_at timestamptz,
      primary_manifestation_id  text NOT NULL,
@@ -1015,10 +1016,10 @@ would otherwise fail the command that saved it. The full text stays in
 CREATE TABLE derived.work_search (
   library_id text NOT NULL,
   work_id    text PRIMARY KEY,
-  doc        tsvector NOT NULL,      -- title A, people/author text B, abstract C, notes D
+  doc        tsvector NOT NULL,      -- title A, people/author text B, abstract and summary C, notes D
   title_norm text NOT NULL,          -- search_spellings(title) for trigram matching
   people_norm text NOT NULL,
-  text_norm  text NOT NULL,          -- search_norm(search_words(title, author text, abstract, notes))
+  text_norm  text NOT NULL,          -- search_norm(search_words(title, author text, abstract, summary, notes))
   updated_at timestamptz NOT NULL
 );
 CREATE INDEX work_search_doc  ON derived.work_search USING gin (doc);

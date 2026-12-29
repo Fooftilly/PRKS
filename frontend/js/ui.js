@@ -25,6 +25,7 @@ const PRKS_AUTOSIZE_TEXTAREA_SELECTOR = [
     '#prks-playlist-edit-desc',
     '#gd-description',
     '#meta-abstract',
+    '#meta-my-summary',
     'textarea.prks-private-notes-input'
 ].join(', ');
 
@@ -4646,6 +4647,7 @@ function prksWorkMetaDraftFromWork(rawWork) {
         location: work.location || '', edition: work.edition || '', journal: work.journal || '',
         volume: work.volume || '', issue: work.issue || '', pages: work.pages || '', isbn: work.isbn || '',
         doi: work.doi || '', source_url: work.source_url || '', abstract: work.abstract || '',
+        my_summary: work.my_summary || '',
         thumb_page: work.thumb_page == null ? '' : String(work.thumb_page),
         /* Every Work carries `author_text`, and now every Work has a control
          * for it -- "Channel name" for a video, the textual Author otherwise.
@@ -4777,7 +4779,7 @@ function prksCaptureWorkMetaDraft(ownerCtx) {
         published_date: 'meta-date', publisher: 'meta-publisher', location: 'meta-location',
         edition: 'meta-edition', journal: 'meta-journal', volume: 'meta-volume', issue: 'meta-issue',
         pages: 'meta-pages', isbn: 'meta-isbn', doi: 'meta-doi', source_url: 'meta-source-url',
-        abstract: 'meta-abstract', thumb_page: 'meta-thumb-page', author_text: 'meta-author-text',
+        abstract: 'meta-abstract', my_summary: 'meta-my-summary', thumb_page: 'meta-thumb-page', author_text: 'meta-author-text',
     };
     Object.keys(fields).forEach((key) => {
         const el = panel.querySelector('#' + fields[key]);
@@ -4933,6 +4935,7 @@ async function prksSetWorkDetailsMode(mode, focusTarget) {
         const targetOf = () => focusTarget === 'status'
             ? panel.querySelector('[data-prks-role="work-status-editor"] [aria-checked="true"]:enabled') ||
                 panel.querySelector('[data-prks-role="work-status-editor"]')
+            : focusTarget === 'summary' ? panel.querySelector('#meta-my-summary')
             : focusTarget === 'tags' ? panel.querySelector('#work-tag-search')
             : focusTarget === 'people' ? panel.querySelector('.work-link-person-btn')
             : focusTarget === 'back-tags' ? panel.querySelector('[data-work-focus="tags"]')
@@ -5297,7 +5300,6 @@ function prksWorkPanelViewShellHtml(work, parts) {
             <div id="work-bib-rows" data-prks-role="work-bib-rows">${prksWorkBibRowsHtml(work)}</div>
             <div data-prks-role="work-panel-source">${originalUrl}${abstractRow}${emptyRow}</div>
             <div data-prks-role="work-panel-citation"></div>
-            <button type="button" class="prks-btn prks-btn--secondary prks-btn--sm copy-bibtex-btn" aria-live="polite">${typeof prksIcon === 'function' ? prksIcon('copy', { size: 'sm' }) : ''} ${escapeHtml(prksI18n.t('work.panel.copyBibtex'))}</button>
             </div>
         </details>
         <div class="doc-meta-card">
@@ -5431,7 +5433,6 @@ function renderWorkMetaTab(work, mode = 'view') {
             }
             ${renderRow(prksI18n.t('work.panel.abstractLabel'), work.abstract)}
             ${!hasMetadata ? `<p class="meta-row meta-row--muted-italic" data-prks-role="work-meta-empty">${escapeHtml(prksI18n.t('work.panel.noMetadata'))}</p>` : ''}
-            <button type="button" class="prks-btn prks-btn--secondary prks-btn--sm copy-bibtex-btn" aria-live="polite">${typeof prksIcon === 'function' ? prksIcon('copy', { size: 'sm' }) : ''} ${escapeHtml(prksI18n.t('work.panel.copyBibtex'))}</button>
             </div>
         </details>
         <div class="doc-meta-card">

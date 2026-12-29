@@ -108,10 +108,11 @@ export function incompleteItems(items: readonly CslItem[]): IncompleteCitation[]
   })
 }
 
-/** Copy or download the Works' citations; formatted copies use the Library's default style. */
+/** Copy or download the Works' citations; formatted copies use the Library's default style, or `style`. */
 export async function exportCitations(
   workIds: readonly string[],
   kind: CitationExportKind,
+  style: () => string = libraryCitationStyle,
 ): Promise<CitationExportResult> {
   if (new Set(workIds).size > CITATION_EXPORT_MAX) {
     throw new CitationExportError(`Select at most ${CITATION_EXPORT_MAX} files to cite at once.`)
@@ -131,7 +132,7 @@ export async function exportCitations(
   if (kind === 'csl-json-file') {
     downloadFile('prks-citations.json', JSON.stringify(items, null, 2) + '\n', 'application/vnd.citationstyles.csl+json')
   } else {
-    const formatted = await formatInCurrentStyle(items, libraryCitationStyle)
+    const formatted = await formatInCurrentStyle(items, style)
     await copyRichText(formatted.html, formatted.text)
   }
   return { cited: items.length, missing: missing.length }

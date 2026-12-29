@@ -2,7 +2,7 @@ import { workStatusLabel } from '../../domain/labels'
 import { isWorkStatus, type WorkStatus } from '../../domain/work-status'
 import { t } from '../../i18n'
 import { queuedChange, readScope, type ChangeScope, type QueuedOperation } from '../undo/families'
-import { queue, showChange, showProblem } from '../undo/undo'
+import { queue, showChange, showNotice } from '../undo/undo'
 
 function storeCode(error: unknown): unknown {
   return (error as { prksLocalStoreCode?: unknown } | null)?.prksLocalStoreCode
@@ -36,7 +36,7 @@ async function save(workId: string, status: WorkStatus, place: StatusPlace): Pro
       if (saved !== 'again') return saved
     }
   } catch (error) {
-    showProblem(storeCode(error) === 'scope_busy' ? t('sync.metadataEditor.stillSyncing') : t('work.panel.statusFailed'))
+    showNotice(storeCode(error) === 'scope_busy' ? t('sync.metadataEditor.stillSyncing') : t('work.panel.statusFailed'))
     return false
   }
 }
@@ -52,7 +52,7 @@ async function attempt(workId: string, status: WorkStatus, { live, shown }: Stat
   if (!observed) throw new Error('The saved status is not known.')
   const before = waiting ? waiting.value : observed.value
   if (!waiting && !shown().includes(String(observed.value))) {
-    showProblem(t('work.panel.statusMoved'))
+    showNotice(t('work.panel.statusMoved'))
     window.prksShowWorkFieldValue?.(workId, 'status', String(observed.value))
     return false
   }

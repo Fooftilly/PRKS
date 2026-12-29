@@ -3213,99 +3213,11 @@ function setupWorkNotesCollapseToggle(ctx, workId) {
     btn.addEventListener('click', () => setCollapsed(!ws.classList.contains('work-workspace--notes-collapsed')));
 }
 
-const copyBibTeXResetTimers = new WeakMap();
-
-async function prksCopyBibTeXToClipboard(text) {
-    const s = text == null ? '' : String(text);
-    // A deleted Work can currently return HTTP 200 with an empty export.
-    // Never report success without placing an actual citation on the clipboard.
-    if (!s.trim()) {
-        const error = new Error('No BibTeX export available');
-        error.code = 'bibtex_empty';
-        throw error;
-    }
-    // The shared helper handles Clipboard API failures and insecure-context
-    // textarea fallback. Do not maintain a second implementation here.
-    if (typeof window.prksCopyTextToClipboard !== 'function') {
-        throw new Error('Clipboard helper unavailable');
-    }
-    await window.prksCopyTextToClipboard(s);
-}
-
-async function copyBibTeX(workId, btn) {
-    if (!btn) return;
-    const snapshotIfNeeded = () => {
-        if (btn.dataset.copyBibtexOriginal == null) {
-            btn.dataset.copyBibtexOriginal = btn.innerHTML;
-            btn.dataset.copyBibtexStyle = btn.style.cssText;
-        }
-    };
-    const restore = () => {
-        if (btn.dataset.copyBibtexOriginal != null) {
-            btn.innerHTML = btn.dataset.copyBibtexOriginal;
-            delete btn.dataset.copyBibtexOriginal;
-        }
-        if (btn.dataset.copyBibtexStyle != null) {
-            // CSSOM, not the style attribute: the CSP refuses inline style.
-            btn.style.cssText = btn.dataset.copyBibtexStyle;
-            delete btn.dataset.copyBibtexStyle;
-        }
-    };
-    const previousTimer = copyBibTeXResetTimers.get(btn);
-    if (previousTimer) {
-        clearTimeout(previousTimer);
-        copyBibTeXResetTimers.delete(btn);
-        restore();
-    }
-    try {
-        /* PRKS builds BibTeX from the saved export profile, so toggles still being saved are sent first. */
-        const citations = window.prksCitations;
-        if (citations && typeof citations.settleBibtexProfile === 'function' &&
-            !await citations.settleBibtexProfile()) {
-            throw Object.assign(new Error('bibtex profile unsaved'), { code: 'bibtex_profile_unsaved' });
-        }
-        const res = await prksRequest('/api/bibtex/' + encodeURIComponent(workId));
-        if (!res.ok) throw new Error('bibtex fetch failed');
-        const text = await res.text();
-        await prksCopyBibTeXToClipboard(text);
-        snapshotIfNeeded();
-        btn.innerHTML =
-            (typeof prksIcon === 'function' ? prksIcon('check', { size: 'sm' }) : '') + ' ' +
-            prksEscapeHtmlLite(prksI18n.t('work.bibtex.copied'));
-        if (typeof prksRefreshIcons === 'function') prksRefreshIcons(btn);
-        btn.style.color = 'var(--text-success)';
-        btn.style.borderColor = 'var(--success)';
-        const resetTimer = setTimeout(() => {
-            restore();
-            copyBibTeXResetTimers.delete(btn);
-        }, 2500);
-        copyBibTeXResetTimers.set(btn, resetTimer);
-    } catch (e) {
-        snapshotIfNeeded();
-        btn.innerHTML =
-            (typeof prksIcon === 'function' ? prksIcon('x', { size: 'sm' }) : '') +
-            ' ' + prksEscapeHtmlLite(prksI18n.t(e && e.code === 'bibtex_empty' ? 'work.bibtex.empty'
-                : e && e.code === 'bibtex_profile_unsaved' ? 'work.bibtex.profileUnsaved' : 'common.status.copyFailed'));
-        if (typeof prksRefreshIcons === 'function') prksRefreshIcons(btn);
-        btn.style.color = 'var(--text-danger)';
-        btn.style.borderColor = 'var(--danger)';
-        const resetTimer = setTimeout(() => {
-            restore();
-            copyBibTeXResetTimers.delete(btn);
-        }, 2500);
-        copyBibTeXResetTimers.set(btn, resetTimer);
-    }
-}
-
-/** Wire Copy BibTeX / Merge into / Delete File in #panel-content (right column Details tab). */
+/** Wire Merge into / Delete File in #panel-content (right column Details tab). */
 function initWorkDetailRightPanelActions(work, ownerCtx) {
     const panel = document.getElementById('panel-content');
     if (ownerCtx && typeof prksRightPanelOwnedBy === 'function' && !prksRightPanelOwnedBy(ownerCtx, panel)) return;
     if (!panel || !work || !work.id) return;
-    const copyBtn = panel.querySelector('.copy-bibtex-btn');
-    if (copyBtn) {
-        copyBtn.addEventListener('click', () => void copyBibTeX(work.id, copyBtn));
-    }
     const mergeBtn = panel.querySelector('.merge-work-btn');
     if (mergeBtn) {
         mergeBtn.addEventListener('click', () => {
@@ -3342,8 +3254,6 @@ if (typeof module !== 'undefined' && module.exports) {
         prksGetConceptLinkAutocompleteContext,
         prksConceptLinkCompletionPick,
         prksConceptPickerOptions,
-        prksCopyBibTeXToClipboard,
-        copyBibTeX,
         deleteWork,
     };
 }
