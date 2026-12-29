@@ -1486,7 +1486,6 @@ The approved texts for D1 to D23 are in [#2512](https://github.com/Fooftilly/PRK
 | File types: an icon instead of a square | #2512, D2 | [#2465](https://github.com/Fooftilly/PRKS/issues/2465) | 2026-12-28 |
 | One colour for each kind of record | #2512, D3 | [#2474](https://github.com/Fooftilly/PRKS/issues/2474) | 2026-12-28 |
 | Cards: size and offline sign on the cover | #2512, D4 | [#2470](https://github.com/Fooftilly/PRKS/issues/2470) | 2026-12-28 |
-| A menu for each card | #2512, D5 | [#2387](https://github.com/Fooftilly/PRKS/issues/2387) | 2026-12-28 |
 | Notes: one small sign for saving | #2512, D6 | [#2452](https://github.com/Fooftilly/PRKS/issues/2452) | 2026-12-28 |
 | People and groups: portrait or initials, and the people of a group | #2512, D7 | [#2455](https://github.com/Fooftilly/PRKS/issues/2455), [#2485](https://github.com/Fooftilly/PRKS/issues/2485) | 2026-12-28 |
 | Tags: a line for the use | #2512, D8 | [#2473](https://github.com/Fooftilly/PRKS/issues/2473) | 2026-12-28 |
