@@ -68,6 +68,10 @@ describe('Processing activity', () => {
       expect(alikeOfAdded('W-9')).toEqual([known])
       await view.get('[data-processing-alike="W-9"] [data-processing-merge-into="W-1"]').trigger('click')
       expect(merge).toHaveBeenCalledWith({ id: 'W-9' }, expect.objectContaining({ target: known }))
+      await view.get('[data-processing-alike="W-9"] [data-alike-dismiss]').trigger('click')
+      expect(view.find('[data-processing-alike]').exists()).toBe(false)
+      expect(alikeOfAdded('W-9')).toEqual([])
+      expect(document.activeElement).toBe(view.get('.processing-activity').element)
     } finally {
       vi.unstubAllGlobals()
       asked.mockResolvedValue([])
@@ -76,7 +80,7 @@ describe('Processing activity', () => {
 
   it('switches between batches, retires imported receipts and resets an expanded upload list on replacement', async () => {
     const { view, state } = await activity()
-    state.imported = ['a', 'd', 'e', 'f'].map(itemId => ({ itemId, title: 'Work ' + itemId, workId: 'W/' + itemId, alike: [] }))
+    state.imported = ['a', 'd', 'e', 'f'].map(itemId => ({ itemId, title: 'Work ' + itemId, workId: 'W/' + itemId }))
     state.items.shift()
     await flushPromises()
     expect(view.find('[data-activity-file="a"]').exists()).toBe(false)
