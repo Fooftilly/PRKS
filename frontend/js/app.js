@@ -4216,6 +4216,10 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                 const { rows, folders, error: searchError } = await prksEffectiveSearchResults(
                     query, tag, { author, publisher, any }, routeSignal, stale);
                 if (stale()) return;
+                if (!internalRefresh && !searchError) {
+                    const made = prksSearchQueryCodec.definitionFromRoute(route);
+                    if (made.ok) window.prksActivity?.searched(made.definition, rows.length + folders.length);
+                }
                 publishSidebar({
                     query,
                     tag,
@@ -4521,10 +4525,12 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     : (!internalRefresh && !!offlineWork.value);
                 if (recordWorkOpen && offlineWork.value && typeof prksRecordWorkOpened === 'function') {
                     void prksRecordWorkOpened(offlineWork.value);
+                    window.prksActivity?.opened('work', workId, String(offlineWork.value.title || ''));
                 }
                 if (!offlineWork.value && offlineWork.source === 'server' &&
                     typeof prksForgetWorkOpened === 'function') {
                     void prksForgetWorkOpened(workId);
+                    window.prksActivity?.forget('work', workId);
                 }
                 /* Where this file has been FILED and which PLAYLIST it is in,
                  * as the user last decided -- the acknowledged record plus any

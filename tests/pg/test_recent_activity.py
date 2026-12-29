@@ -1,0 +1,125 @@
+"""What each member did last (#2389): the route, who reads it, what is kept, and what a restore leaves."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from backend.domain.activity import recent
+from tests.pg.facade_context import provision_actor
+from tests.pg.server_api_fixtures import ServerApiTestCase
+
+_HOUR = 60 * 60 * 1000
+
+
+def _search(q: str = "tides", **other: str) -> dict[str, str]:
+    return {"mode": "all", "q": q, "tag": "", "author": "", "publisher": "", **other}
+
+
+def _nothing(user_id: str) -> dict[str, Any]:
+    return {"user_id": user_id, "records": [], "searches": [], "keep_searches": True}
+
+
+class RecentActivityTests(ServerApiTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.work = self.create_pdf_work("Book", "", "book.pdf", data=b"%PDF-1.4\nbook", status="Planned")["id"]
+
+    def me(self) -> str:
+        return self.ok(self.get("/api/session"))["user"]["id"]
+
+    def put(self, **change: Any) -> Any:
+        return self.send("PUT", "/api/activity", {"user_id": self.me(), **change})
+
+    def opened(self, *entries: tuple[str, str, int]) -> list[tuple[str, str]]:
+        answer = self.ok(self.put(opened=[{"type": type_, "id": record, "age_ms": age} for type_, record, age in entries]))
+        return [(row["type"], row["id"]) for row in answer["records"]]
+
+    def searched(self, *entries: tuple[str, int, int]) -> list[tuple[str, int]]:
+        answer = self.ok(self.put(searched=[{"search": _search(q), "results": n, "age_ms": age} for q, n, age in entries]))
+        return [(row["search"]["q"], row["results"]) for row in answer["searches"]]
+
+    def project(self, title: str) -> str:
+        return self.ok(self.send("POST", "/api/projects", {"title": title}), 201)["id"]
+
+    def test_the_records_opened_last_come_first_with_their_name_and_page(self) -> None:
+        project = self.project("Tides and time")
+        self.assertEqual(self.opened(("work", self.work, _HOUR), ("project", project, 2 * _HOUR)),
+                         [("work", self.work), ("project", project)])
+        asset = self.ok(self.get(f"/api/works/{self.work}"))["primary_asset_id"]
+        self.ok(self.send("PUT", f"/api/assets/{asset}/reading-place", {"user_id": self.me(), "page": 12, "age_ms": 0}))
+        self.assertEqual(self.opened(("project", project, 0)), [("project", project), ("work", self.work)])
+        # An older time from an offline device does not move a record back.
+        self.assertEqual(self.opened(("project", project, 5 * _HOUR))[0], ("project", project))
+        rows = self.ok(self.get("/api/activity"))["records"]
+        self.assertEqual([(row["title"], row["page"]) for row in rows], [("Tides and time", None), ("Book", 12)])
+
+    def test_a_record_that_is_gone_is_left_out(self) -> None:
+        self.assertEqual(self.opened(("work", self.work, 0), ("work", "W-" + "0" * 32, 0)), [("work", self.work)])
+        self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.recent_records"), [{"n": 1}])
+        self.ok(self.send("DELETE", f"/api/works/{self.work}"))
+        self.assertEqual(self.ok(self.get("/api/activity"))["records"], [])
+
+    def test_a_repeated_search_is_one_entry_with_its_newest_count(self) -> None:
+        self.assertEqual(self.searched(("gap", 4, _HOUR), ("tides", 1, 2 * _HOUR)), [("gap", 4), ("tides", 1)])
+        self.assertEqual(self.searched(("tides", 3, 0)), [("tides", 3), ("gap", 4)])
+        self.assertEqual(self.searched(("tides", 9, _HOUR)), [("tides", 3), ("gap", 4)])
+
+    def test_clear_takes_the_searches_from_before_it(self) -> None:
+        self.searched(("old", 1, 2 * _HOUR), ("new", 1, 0))
+        # The clear was made offline an hour ago.
+        self.assertEqual([row["search"]["q"] for row in self.ok(self.put(cleared_age_ms=_HOUR))["searches"]], ["new"])
+        self.assertEqual(self.ok(self.put(cleared_age_ms=0))["searches"], [])
+
+    def test_a_member_who_keeps_no_searches_loses_the_old_ones_too(self) -> None:
+        self.searched(("old", 1, 0))
+        off = self.ok(self.put(keep_searches=False))
+        self.assertEqual((off["searches"], off["keep_searches"]), ([], False))
+        self.assertEqual(self.searched(("other", 1, 0)), [])
+        self.assertEqual(self.opened(("work", self.work, 0)), [("work", self.work)])
+        self.assertTrue(self.ok(self.put(keep_searches=True))["keep_searches"])
+        self.assertEqual(self.searched(("other", 1, 0)), [("other", 1)])
+
+    def test_each_member_has_their_own_also_a_reader(self) -> None:
+        self.opened(("work", self.work, 0))
+        self.searched(("private", 1, 0))
+        owner, mine, cookies = self.me(), self.ok(self.get("/api/activity")), self.cookies
+        self.user("Reader", library=self.lib, role="reader")
+        self.cookies = self.session_cookie("Reader")
+        self.assertEqual(self.ok(self.get("/api/activity")), _nothing(self.me()))
+        self.assertEqual(self.opened(("work", self.work, 0)), [("work", self.work)])
+        self.ok(self.put(cleared_age_ms=0, keep_searches=False))
+        # The tab of the owner still sends after somebody else signed in.
+        self.refused(self.send("PUT", "/api/activity", {"user_id": owner, "cleared_age_ms": 0}), 409)
+        self.cookies = cookies
+        self.assertEqual(self.ok(self.get("/api/activity")), mine)
+
+    def test_another_library_neither_reads_nor_changes_it(self) -> None:
+        self.opened(("work", self.work, 0))
+        self.searched(("private", 1, 0))
+        mine = self.ok(self.get("/api/activity"))
+        foreign = provision_actor(self.db).context
+        assert foreign.user_id is not None
+        nothing = _nothing(foreign.user_id)
+        self.assertEqual(recent.listed(self.db, foreign), nothing)
+        theirs = recent.update(self.db, foreign, {
+            "user_id": foreign.user_id, "cleared_age_ms": 0, "opened": [{"type": "work", "id": self.work, "age_ms": 0}]})
+        self.assertEqual(theirs, nothing)
+        self.assertEqual(self.ok(self.get("/api/activity")), mine)
+
+    def test_only_the_newest_are_kept(self) -> None:
+        for start in range(0, 14, 7):
+            self.searched(*((f"q{n}", 0, (100 - n) * _HOUR) for n in range(start, start + 7)))
+        self.assertEqual([q for q, _ in self.searched()], [f"q{n}" for n in range(13, 13 - recent.SEARCHES_KEPT, -1)])
+
+    def test_what_cannot_be_kept_is_refused(self) -> None:
+        good = {"type": "work", "id": self.work, "age_ms": 0}
+        for change in ({"opened": [{**good, "type": "tag"}]}, {"opened": [{**good, "id": ""}]}, {"opened": [{**good, "id": 3}]},
+                       {"opened": [{**good, "id": "a\x00"}]}, {"opened": [{**good, "age_ms": -1}]}, {"opened": "all"},
+                       {"opened": [good] * (recent.RECORDS_KEPT + 1)}, {"opened": ["x"]},
+                       {"searched": [{"search": _search(""), "results": 0, "age_ms": 0}]},
+                       {"searched": [{"search": _search("q" * 501), "results": 0, "age_ms": 0}]},
+                       {"searched": [{"search": _search(), "results": -1, "age_ms": 0}]}, {"searched": [{}]},
+                       {"cleared_age_ms": "0"}, {"cleared_age_ms": recent.AGE_MAX_MS + 1}, {"keep_searches": "no"}):
+            with self.subTest(change=change):
+                self.refused(self.put(**change), 400)
+        self.assertEqual(self.ok(self.get("/api/activity")), _nothing(self.me()))

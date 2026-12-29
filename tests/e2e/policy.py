@@ -172,6 +172,7 @@ FEATURES = {
             "tests.e2e.test_app.MarkdownFixtureTests",
             "tests.e2e.test_app.DesignSystemGalleryTests",
             "tests.e2e.test_page_states",
+            "tests.e2e.test_command_palette_start",
         ),
     },
     "tabs": {

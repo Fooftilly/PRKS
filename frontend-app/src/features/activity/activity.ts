@@ -1,0 +1,249 @@
+/**
+ * What this account opened and searched last (#2389). The server keeps the
+ * list, so it is the same in every browser. This browser keeps a copy, which
+ * Search or jump shows at once and offline, with the entries that the server
+ * did not get yet. The server answers each change with its list, which takes
+ * the place of the copy.
+ */
+import { accountStorage } from '../../api/account-storage'
+import { fetchActivity, sendActivity } from '../../api/activity'
+import { noteFinalPrksTransportFailure, PrksApiError } from '../../api/http'
+import type { Activity, SavedViewSearch } from '../../api/generated/openapi'
+
+const STORE_PREFIX = 'prks.activity.v1:'
+const STORE_NAME = 'own'
+/** What the server keeps too. */
+const RECORDS_KEPT = 30
+const SEARCHES_KEPT = 10
+
+export type RecentType = 'work' | 'project'
+
+/** `at` is a time by the clock of the server, or of this device for an entry that is not sent. */
+export interface RecentRecord {
+  readonly type: RecentType
+  readonly id: string
+  readonly title: string
+  readonly page: number | null
+  readonly at: number
+}
+
+export interface RecentSearch {
+  readonly search: SavedViewSearch
+  readonly results: number
+  readonly at: number
+}
+
+export interface ActivityView {
+  readonly records: readonly RecentRecord[]
+  readonly searches: readonly RecentSearch[]
+  readonly keepSearches: boolean
+}
+
+export interface OwnActivity {
+  view(): ActivityView
+  opened(type: RecentType, id: string, title: string): void
+  searched(search: SavedViewSearch, results: number): void
+  /** The record is gone: it leaves the list of this browser. The server leaves it out by itself. */
+  forget(type: RecentType, id: string): void
+  clearSearches(): void
+  setKeepSearches(keep: boolean): void
+  /** Sends what waits, or reads the list of the server. */
+  refresh(): Promise<void>
+  subscribe(listener: () => void): () => void
+}
+
+interface Held extends ActivityView {
+  /** Not sent, the newest first. */
+  readonly opened: readonly RecentRecord[]
+  readonly searched: readonly RecentSearch[]
+  /** When the searches were cleared here, until the server knows it. */
+  readonly clearedAt: number | null
+  readonly keepUnsent: boolean
+}
+
+const EMPTY: Held = {
+  records: [], searches: [], keepSearches: true, opened: [], searched: [], clearedAt: null, keepUnsent: false,
+}
+
+const recordKey = (row: { type: string, id: string }) => `${row.type}:${row.id}`
+const searchKey = ({ search: s }: RecentSearch) => JSON.stringify([s.mode, s.q, s.tag, s.author, s.publisher])
+
+/** `rows` with the first of each key only, and at most `most`. */
+function firstOfEach<T>(rows: readonly T[], keyOf: (row: T) => string, most: number): T[] {
+  const byKey = new Map<string, T>()
+  for (const row of rows) if (!byKey.has(keyOf(row))) byKey.set(keyOf(row), row)
+  return [...byKey.values()].slice(0, most)
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
+const rows = <T>(value: unknown, fits: (row: Record<string, unknown>) => boolean) =>
+  (Array.isArray(value) ? value.filter((row) => isObject(row) && fits(row)) : []) as T[]
+const records = (value: unknown) => rows<RecentRecord>(value, (row) =>
+  (row.type === 'work' || row.type === 'project') && typeof row.id === 'string' && typeof row.title === 'string'
+  && typeof row.at === 'number')
+const searches = (value: unknown) => rows<RecentSearch>(value, (row) =>
+  isObject(row.search) && typeof row.results === 'number' && typeof row.at === 'number')
+
+function readHeld(value: unknown): Held {
+  if (!isObject(value)) return EMPTY
+  return {
+    records: records(value.records),
+    searches: searches(value.searches),
+    keepSearches: value.keepSearches !== false,
+    opened: records(value.opened),
+    searched: searches(value.searched),
+    clearedAt: typeof value.clearedAt === 'number' ? value.clearedAt : null,
+    keepUnsent: value.keepUnsent === true,
+  }
+}
+
+const waits = (held: Held) =>
+  held.opened.length > 0 || held.searched.length > 0 || held.clearedAt !== null || held.keepUnsent
+
+export function registerActivity(target: Window): () => void {
+  const storage = accountStorage(target, STORE_PREFIX)
+  const read = () => readHeld(storage.read(STORE_NAME))
+  const listeners = new Set<() => void>()
+
+  function write(held: Held): void {
+    storage.write(STORE_NAME, held)
+    for (const listener of listeners) listener()
+  }
+
+  const userId = () => {
+    const value = (target.prksBrowserScope?.current?.() as { userId?: unknown } | null | undefined)?.userId
+    return typeof value === 'string' ? value : null
+  }
+
+  function take(answer: Activity, sent: Held): void {
+    const now = read()
+    const left = <T extends { at: number }>(all: readonly T[], done: readonly T[], keyOf: (row: T) => string) =>
+      all.filter((row) => !done.some((other) => other.at === row.at && keyOf(other) === keyOf(row)))
+    const clearedAt = now.clearedAt === sent.clearedAt ? null : now.clearedAt
+    const keepUnsent = now.keepUnsent && !(sent.keepUnsent && sent.keepSearches === now.keepSearches)
+    const keepSearches = keepUnsent ? now.keepSearches : answer.keep_searches
+    write({
+      records: answer.records.map((row) => ({ ...row, at: Date.parse(row.at) })),
+      searches: clearedAt !== null || !keepSearches
+        ? [] : answer.searches.map((row) => ({ ...row, at: Date.parse(row.at) })),
+      keepSearches,
+      opened: left(now.opened, sent.opened, recordKey),
+      searched: left(now.searched, sent.searched, searchKey),
+      clearedAt,
+      keepUnsent,
+    })
+  }
+
+  /** True when the server answered. */
+  async function sync(): Promise<boolean> {
+    const key = storage.key()
+    const user = userId()
+    if (!key || !user) return false
+    const sent = read()
+    const age = (at: number) => Math.max(0, Date.now() - at)
+    try {
+      const answer = waits(sent)
+        ? await sendActivity({
+            user_id: user,
+            opened: sent.opened.map((row) => ({ type: row.type, id: row.id, age_ms: age(row.at) })),
+            searched: sent.searched.map((row) => ({ search: row.search, results: row.results, age_ms: age(row.at) })),
+            ...(sent.clearedAt === null ? {} : { cleared_age_ms: age(sent.clearedAt) }),
+            ...(sent.keepUnsent ? { keep_searches: sent.keepSearches } : {}),
+          })
+        : await fetchActivity()
+      // Another tab can sign in as somebody else while this one still shows the first account.
+      if (storage.key() !== key || answer.user_id !== user) return false
+      take(answer, sent)
+      return true
+    } catch (error) {
+      noteFinalPrksTransportFailure(error)
+      // An entry that the server cannot keep would stop every later one.
+      if (error instanceof PrksApiError && error.status === 400 && storage.key() === key) {
+        const now = read()
+        write({ ...now, opened: [], searched: [], clearedAt: null, keepUnsent: false })
+      }
+      return false
+    }
+  }
+
+  let running: Promise<void> | null = null
+  let again = false
+  /** One request at a time: the answer of an older one would bring back an older list. */
+  function refresh(): Promise<void> {
+    again = true
+    running ??= (async () => {
+      while (again) {
+        again = false
+        if (!await sync()) break
+      }
+    })().finally(() => { running = null })
+    return running
+  }
+
+  function change(next: (held: Held) => Held): void {
+    if (!storage.key()) return
+    write(next(read()))
+    void refresh()
+  }
+
+  target.prksActivity = {
+    view() {
+      const held = read()
+      return {
+        records: firstOfEach([...held.opened, ...held.records], recordKey, RECORDS_KEPT),
+        searches: held.keepSearches ? firstOfEach([...held.searched, ...held.searches], searchKey, SEARCHES_KEPT) : [],
+        keepSearches: held.keepSearches,
+      }
+    },
+    opened(type, id, title) {
+      change((held) => {
+        const page = held.records.find((row) => row.type === type && row.id === id)?.page ?? null
+        const row = { type, id, title, page, at: Date.now() }
+        return { ...held, opened: firstOfEach([row, ...held.opened], recordKey, RECORDS_KEPT) }
+      })
+    },
+    searched(search, results) {
+      if (!read().keepSearches) return
+      const row = { search, results, at: Date.now() }
+      change((held) => ({ ...held, searched: firstOfEach([row, ...held.searched], searchKey, SEARCHES_KEPT) }))
+    },
+    forget(type, id) {
+      const held = read()
+      const others = (row: RecentRecord) => row.type !== type || row.id !== id
+      if (held.opened.every(others) && held.records.every(others)) return
+      write({ ...held, opened: held.opened.filter(others), records: held.records.filter(others) })
+    },
+    clearSearches() {
+      change((held) => ({ ...held, searches: [], searched: [], clearedAt: Date.now() }))
+    },
+    setKeepSearches(keep) {
+      change((held) => ({
+        ...held, keepSearches: keep, keepUnsent: true, ...(keep ? {} : { searches: [], searched: [] }),
+      }))
+    },
+    refresh,
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => { listeners.delete(listener) }
+    },
+  }
+  target.prksActivityStoredNames = storage.storedNames
+
+  const sendWaiting = () => { if (waits(read())) void refresh() }
+  void target.prksBrowserScope?.resolve?.().then(sendWaiting, () => {})
+  const stops = [
+    target.prksOfflineRuntimeSubscribe?.((state) => { if (state === 'online') sendWaiting() }),
+    target.prksBrowserScope?.subscribe?.((event) => { if (event.type === 'signed-in') sendWaiting() }),
+    target.prksSync?.subscribe?.((event) => {
+      const { acknowledged, operation, op } =
+        (event ?? {}) as { acknowledged?: unknown, operation?: unknown, op?: { entity_id?: unknown } }
+      const type = operation === 'DELETE_WORK' ? 'work' : operation === 'DELETE_PROJECT' ? 'project' : null
+      if (acknowledged && type && typeof op?.entity_id === 'string') target.prksActivity?.forget(type, op.entity_id)
+    }),
+  ]
+  return () => {
+    stops.forEach((stop) => stop?.())
+    delete target.prksActivity
+    delete target.prksActivityStoredNames
+  }
+}

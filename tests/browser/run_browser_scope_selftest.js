@@ -1628,11 +1628,13 @@ async function testRemoval() {
         const saved = { prksEditorRecovery: global.prksEditorRecovery, prksWorkspaceStoredNames: global.prksWorkspaceStoredNames,
             prksNavigationStoredNames: global.prksNavigationStoredNames,
             prksResearchGraphStoredNames: global.prksResearchGraphStoredNames,
-            prksReadingPlaceStoredNames: global.prksReadingPlaceStoredNames };
+            prksReadingPlaceStoredNames: global.prksReadingPlaceStoredNames,
+            prksActivityStoredNames: global.prksActivityStoredNames };
         global.prksEditorRecovery = { storedNames: recoveryNames };
         global.prksWorkspaceStoredNames = owners.workspaces.names;
         global.prksNavigationStoredNames = () => ({ keys: ['prks.routeStates.v1'] });
         global.prksReadingPlaceStoredNames = (key) => ({ prefixes: ['places:' + key + ':'] });
+        global.prksActivityStoredNames = (key) => ({ prefixes: ['activity:' + key + ':'] });
         require('../../frontend/js/research-graph-layout.js');
         b.local.setItem('prks.researchGraph.layout.v1:' + KEY_A, '{}');
         b.local.setItem('prks.researchGraph.layout.v1:' + KEY_B, '{}');
@@ -1648,12 +1650,15 @@ async function testRemoval() {
         global.prksWorkspaceSavedNames = (key) => ({ databases: ['workspaces:' + key], prefixes: ['workspace.unsaved:' + key + ':'] });
         const ended = await browser();
         ended.local.setItem('places:' + KEY_A + ':AS-1', '{}');
+        [KEY_A, KEY_B].forEach((key) => ended.local.setItem('activity:' + key + ':own', '{}'));
         const kept = await scopeApi.prksRemoveScopeStores(KEY_A, env(ended, { owners: undefined, keepDurable: true }));
         record('the default workspace owner keeps the named workspaces when a session only ended',
             kept.removed === true && ended.idb.__databases.has('workspaces:' + KEY_A) && ended.local.getItem('workspace:' + KEY_A) === null,
             JSON.stringify(kept));
         record('a page read offline waits for the next sign-in when a session only ended',
             ended.local.getItem('places:' + KEY_A + ':AS-1') === '{}');
+        record('what the account opened and searched goes when the session ends, not another account\'s',
+            ended.local.getItem('activity:' + KEY_A + ':own') === null && ended.local.getItem('activity:' + KEY_B + ':own') === '{}');
         delete global.prksWorkspaceSavedNames;
         delete global.prksNavigationStoredNames;
         const missing = await scopeApi.prksRemoveScopeStores(KEY_A, env(await browser(), { owners: undefined }));

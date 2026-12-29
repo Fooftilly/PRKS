@@ -113,6 +113,7 @@ def route_inputs(found: Route) -> set[str]:
 
 # The random part of an id (32 hex digits), a token or a name made here (12).
 _TOKEN = re.compile(r"(?<![0-9A-Fa-f])(?:[0-9A-F]{32}|[0-9a-f]{32}|[0-9a-f]{12})(?![0-9A-Fa-f])")
+_TIME = re.compile(r"\d{4}-\d\d-\d\dT[\d:.]+Z")
 
 
 def said(res: Response) -> Optional[str]:
@@ -132,8 +133,8 @@ def answer(res: Response) -> tuple[int, Optional[str]]:
 
 
 def whole(res: Response) -> tuple[int, str]:
-    """The status and the whole body, ids masked."""
-    return res.status, _TOKEN.sub("<id>", res.raw.decode(errors="replace"))
+    """The status and the whole body, ids and times masked."""
+    return res.status, _TIME.sub("<at>", _TOKEN.sub("<id>", res.raw.decode(errors="replace")))
 
 
 def unknown(value: Any) -> Any:
@@ -362,6 +363,8 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     "HEAD /api/assets/{asset_id}/content": Case(path={"asset_id": "@pdfwork.asset"}),
     "PUT /api/assets/{asset_id}/reading-place": Case(
         path={"asset_id": "@pdfwork.asset"}, body={"user_id": "@account", "page": 1, "age_ms": 0}),
+    "PUT /api/activity": Case(body={"user_id": "@account", "opened": [
+        {"type": "work", "id": "@work", "age_ms": 0}, {"type": "project", "id": "@project", "age_ms": 0}]}, shows="@work.name"),
     "POST /api/citations": Case(body={"work_ids": ["@work"], "format": "csl-json"}, shows="@work.name"),
     "POST /api/roles": Case(body={**_ROLE, "work_id": "@work"}),
     "PATCH /api/works/{work_id}/roles": Case(path={"work_id": "@work"}, setup=_LINK_ROLE,
@@ -538,7 +541,8 @@ CASES.update({
 
 
 # What an id names depends on its item's ``type``, from this vocabulary.
-_TYPED = {"body.targets[].id": argument_rules.TARGET_TYPES, "body.target.id": project_rules.TARGET_TYPES}
+_TYPED = {"body.opened[].id": ("work", "project"), "body.targets[].id": argument_rules.TARGET_TYPES,
+          "body.target.id": project_rules.TARGET_TYPES}
 
 # Inputs that name no row of a Library: for every route, then by route.
 _REQUEST_KEY = ("a client-made request key: prks.request_outcomes is keyed by Library, "
@@ -690,6 +694,10 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "GET /api/assets/{asset_id}/pages": {"path.asset_id": (404, "not_found")},
     "PUT /api/assets/{asset_id}/reading-place": {
         "path.asset_id": (404, "PDF not found"), "body.user_id": (409, "Another account read this page.")},
+    "PUT /api/activity": {
+        "body.user_id": (409, "Another account did this."),
+        **{f"body.opened[].id({kind})": Writes(200, None, frozenset({"prks.recent_records"}))
+           for kind in ("work", "project")}},
     "GET /api/backups/download": {"query.token": (404, "Backup is not available.")},
     "GET /api/bibtex/{work_id}": {"path.work_id": (200, None)},
     "GET /api/citation-styles/{style_id}": {"path.style_id": (404, "Citation style not found.")},
@@ -872,7 +880,7 @@ LISTS: dict[str, tuple[str, ...]] = {
     "/api/playlists": ("",), "/api/persons": ("",), "/api/person-groups": ("",),
     "/api/publishers": ("", "?used=1"), "/api/concepts": ("",), "/api/argument-verdicts": ("",),
     "/api/arguments": ("", "?kind=argument"), "/api/positions": ("",), "/api/research-graph": ("", "?people=1"),
-    "/api/saved-views": ("",), "/api/search": ("?q=Xlib", "?q=Xlib&any=1"), "/api/citation-styles": ("",),
+    "/api/saved-views": ("",), "/api/activity": ("",), "/api/search": ("?q=Xlib", "?q=Xlib&any=1"), "/api/citation-styles": ("",),
     "/api/processing-items": ("", "?limit=500"), "/api/projects": ("",), "/api/projects/graph": ("",),
     "/api/members": ("",), "/api/backups": ("",),
 }

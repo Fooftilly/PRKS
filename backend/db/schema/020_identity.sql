@@ -31,6 +31,8 @@ CREATE TABLE prks.library_memberships (
   library_id text NOT NULL REFERENCES prks.libraries ON DELETE CASCADE,
   user_id    text NOT NULL REFERENCES prks.users ON DELETE CASCADE,
   role       text NOT NULL CHECK (role IN ('owner', 'editor', 'reader')),
+  -- The member's own choice: false keeps no search (`196_recent_activity.sql`).
+  keeps_searches boolean NOT NULL DEFAULT true,
   PRIMARY KEY (library_id, user_id)
 );
 

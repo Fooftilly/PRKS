@@ -674,6 +674,14 @@ Keep **Search or jump** as the accessible dialog and input name. Show it once in
 
 When arriving results remove the focused Split or New tab button, return focus to the query. An open confirmation or unsaved-changes prompt takes precedence over the palette.
 
+Before typing, the list starts with what the user does next. **Continue** holds the last four files and Projects, without the page that is open in the focused pane, so Ctrl/Cmd+K and Enter go back to the last file. **Last searches** holds three, and a **Clear** button at the end of its heading. **Create** follows, then every place of the sidebar in the groups of the sidebar. A page number, a day or a number of results stands at the end of its row. The user's own last files and searches are the same on all their devices and are shown to no other member.
+
+While the user types, commands come first, as before. Every page of Settings is a result (`Settings › Reading & layout`), and so are the theme, a backup download, the import and Sign out. A command that cannot run now stays in the list with the reason under its name; Enter does nothing there. A command that deletes something is never a result, and Sign out only leads to its question or button in Settings.
+
+The footer shows keys in key boxes (`PrksKey.vue`, also used in **Keyboard shortcuts**), each beside its action: Open, New tab and Split at the start, Move at the end. It names only what works for the highlighted row, with the signs of the computer (⌘ and ⌥ on a Mac).
+
+A listbox owns only options and groups. The Clear button stands beside a group, so an empty `role="listbox"` element owns the groups through `aria-owns`, as the tab strip does with its tabs. Screen readers hear the name of the group and the number of results.
+
 **Ctrl/Cmd+K** opens the palette from every place, text fields and the Research Notes editor included. The exception is Ctrl+K in a text field on a Mac, which deletes to the end of the line; Cmd+K opens the palette there.
 
 Show search scopes in two columns with distinct icons. Keep the full query in each scope's accessible name and tooltip. Results and toolbar buttons have at least 44 px of height on narrow and touch screens. The phone footer keeps the current workspace location without the desktop shortcut list. When a software keyboard reduces the visible area, the palette follows the visual viewport, hides the hint strip and leaves results scrollable between the input and active action. Keep the active file and action on one line, truncating long labels with an ellipsis while preserving their full names and tooltips. Restore normal layout when the keyboard closes, the palette closes or the user pinch-zooms. Composition keys belong to the input method.

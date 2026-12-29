@@ -10,6 +10,9 @@
       "name": "Passages"
     },
     {
+      "name": "activity"
+    },
+    {
       "name": "annotations"
     },
     {
@@ -1649,6 +1652,134 @@
                 }
               }
             }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/activity": {
+      "get": {
+        "operationId": "getActivity",
+        "summary": "What the signed-in user opened and searched last",
+        "tags": [
+          "activity"
+        ],
+        "responses": {
+          "200": {
+            "description": "The newest first. No route shows it to another member, and no backup holds it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Activity"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      },
+      "put": {
+        "operationId": "updateActivity",
+        "summary": "Keep what the signed-in user opened and searched",
+        "tags": [
+          "activity"
+        ],
+        "description": "Every member may keep their own, also a reader. Each age counts from the moment of the request, so a client that sends an entry again names the age it has then.",
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActivityUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The list as it is now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Activity"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A value that PRKS cannot keep. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "Another account than the signed-in one did it. Nothing is kept. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
           }
         },
         "security": [
@@ -19250,6 +19381,99 @@
         ],
         "type": "object"
       },
+      "Activity": {
+        "additionalProperties": false,
+        "description": "What the signed-in user did last, the newest first.",
+        "properties": {
+          "user_id": {
+            "description": "The account that did it.",
+            "title": "User Id",
+            "type": "string"
+          },
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/OpenedRecord"
+            },
+            "title": "Records",
+            "type": "array"
+          },
+          "searches": {
+            "items": {
+              "$ref": "#/components/schemas/DoneSearch"
+            },
+            "title": "Searches",
+            "type": "array"
+          },
+          "keep_searches": {
+            "title": "Keep Searches",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "user_id",
+          "records",
+          "searches",
+          "keep_searches"
+        ],
+        "type": "object"
+      },
+      "ActivityUpdateRequest": {
+        "properties": {
+          "user_id": {
+            "description": "The account that did it. The server refuses it for another one.",
+            "title": "User Id",
+            "type": "string"
+          },
+          "opened": {
+            "default": [],
+            "description": "A record that is gone is left out.",
+            "items": {
+              "$ref": "#/components/schemas/OpenedRecordInput"
+            },
+            "title": "Opened",
+            "type": "array"
+          },
+          "searched": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DoneSearchInput"
+            },
+            "title": "Searched",
+            "type": "array"
+          },
+          "cleared_age_ms": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Deletes every search that is at least this old, before `searched` is kept.",
+            "title": "Cleared Age Ms"
+          },
+          "keep_searches": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "False deletes the kept searches and keeps no other.",
+            "title": "Keep Searches"
+          }
+        },
+        "required": [
+          "user_id"
+        ],
+        "type": "object"
+      },
       "AddPasskeyRequest": {
         "properties": {
           "credential": {
@@ -21995,6 +22219,55 @@
         },
         "required": [
           "status"
+        ],
+        "type": "object"
+      },
+      "DoneSearch": {
+        "additionalProperties": false,
+        "properties": {
+          "search": {
+            "$ref": "#/components/schemas/SavedViewSearch"
+          },
+          "results": {
+            "description": "How many files the search found then.",
+            "minimum": 0,
+            "title": "Results",
+            "type": "integer"
+          },
+          "at": {
+            "description": "UTC with a fixed width, so two of them compare as text.",
+            "title": "At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "search",
+          "results",
+          "at"
+        ],
+        "type": "object"
+      },
+      "DoneSearchInput": {
+        "properties": {
+          "search": {
+            "$ref": "#/components/schemas/SavedViewSearch"
+          },
+          "results": {
+            "minimum": 0,
+            "title": "Results",
+            "type": "integer"
+          },
+          "age_ms": {
+            "description": "How many milliseconds ago it happened, by the clock of the device.",
+            "minimum": 0,
+            "title": "Age Ms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "search",
+          "results",
+          "age_ms"
         ],
         "type": "object"
       },
@@ -25267,6 +25540,80 @@
         },
         "required": [
           "dismissed"
+        ],
+        "type": "object"
+      },
+      "OpenedRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "enum": [
+              "work",
+              "project"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the user stopped in the PDF, counted from 1.",
+            "title": "Page"
+          },
+          "at": {
+            "description": "UTC with a fixed width, so two of them compare as text.",
+            "title": "At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "title",
+          "page",
+          "at"
+        ],
+        "type": "object"
+      },
+      "OpenedRecordInput": {
+        "properties": {
+          "type": {
+            "enum": [
+              "work",
+              "project"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "age_ms": {
+            "description": "How many milliseconds ago it happened, by the clock of the device.",
+            "minimum": 0,
+            "title": "Age Ms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "type",
+          "id",
+          "age_ms"
         ],
         "type": "object"
       },

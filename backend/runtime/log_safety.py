@@ -113,6 +113,7 @@ _STATIC_API_PATHS = frozenset(
         "/api/openapi.json",
         "/api/research-graph",
         "/api/remote-images",
+        "/api/activity",
     }
 )
 

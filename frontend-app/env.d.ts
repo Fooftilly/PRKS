@@ -307,6 +307,7 @@ interface PrksClassicGlobals {
     splitPlacement?: { targetLeafTabId?: string; axis?: string; placement?: string } | null
   }) => boolean | void
   prksCloseCommandPalette?: () => void
+  prksCommandPaletteClearSearches?: () => void
   prksCommandPaletteView?: () => import('./src/palette/types').PaletteView
   prksCommandPaletteSubscribe?: (
     listener: (view: import('./src/palette/types').PaletteView) => void,
@@ -1001,6 +1002,10 @@ interface PrksVueGlobals {
   /** Where this account stopped in each PDF (`src/features/work/reading-places.ts`). */
   prksReadingPlaces?: import('./src/features/work/reading-places').ReadingPlaces
   prksReadingPlaceStoredNames?: (key: string) => { prefixes: string[] }
+  prksActivity?: import('./src/features/activity/activity').OwnActivity
+  prksPaletteActions?: () => import('./src/palette/actions').PaletteAction[]
+  prksRunPaletteAction?: (id: string) => void
+  prksActivityStoredNames?: (key: string) => { prefixes: string[] }
   prksRenderNoteMarkdown?: typeof import('./src/note-markdown/render').renderNoteMarkdown
   prksToggleNoteTask?: typeof import('./src/note-markdown/tasks').toggleNoteTask
   prksToggleTaskList?: typeof import('./src/note-markdown/tasks').toggleTaskList

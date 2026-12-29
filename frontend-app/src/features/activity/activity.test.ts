@@ -1,0 +1,181 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ActivityUpdateRequest } from '../../api/generated/openapi'
+import { registerActivity } from './activity'
+
+const NOW = Date.parse('2026-05-01T10:00:00.000Z')
+const at = (minutes: number) => new Date(NOW + minutes * 60_000).toISOString()
+const work = (id: string, minutes = 0, page: number | null = null) => ({ type: 'work', id, title: `Title ${id}`, page, at: at(minutes) })
+const search = (q: string) => ({ mode: 'all' as const, q, tag: '', author: '', publisher: '' })
+const found = (q: string, results = 1, minutes = 0) => ({ search: search(q), results, at: at(minutes) })
+
+interface Answer { user_id: string, records: unknown[], searches: unknown[], keep_searches: boolean }
+
+let account: { key: string, userId: string } | null
+let server: Answer
+let answer: () => Response | Promise<Response>
+let sent: (ActivityUpdateRequest | null)[]
+let goOnline: (state: string) => void
+let tellSync: (event: unknown) => void
+let stop: () => void
+
+const settled = () => vi.advanceTimersByTimeAsync(0)
+const own = () => window.prksActivity!
+const ids = () => own().view().records.map((row) => row.id)
+const queries = () => own().view().searches.map((row) => row.search.q)
+
+async function start(): Promise<void> {
+  stop = registerActivity(window)
+  await settled()
+}
+
+beforeEach(async () => {
+  vi.useFakeTimers({ now: NOW })
+  localStorage.clear()
+  account = { key: 'a', userId: 'U-a' }
+  server = { user_id: 'U-a', records: [], searches: [], keep_searches: true }
+  sent = []
+  answer = () => Response.json(server)
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+    sent.push(init?.body ? JSON.parse(String(init.body)) as ActivityUpdateRequest : null)
+    return answer()
+  }))
+  window.prksBrowserScope = { current: () => account, resolve: async () => account, pageEpoch: () => '1',
+    verify: async () => 'same', subscribe: () => () => {} }
+  window.prksScopeRemovalGeneration = () => 0
+  window.prksOfflineRuntimeSubscribe = (listener) => { goOnline = listener; return () => {} }
+  window.prksSync = { subscribe: (listener: (event: unknown) => void) => { tellSync = listener; return () => {} } } as never
+  await start()
+})
+afterEach(() => {
+  stop()
+  for (const name of ['prksBrowserScope', 'prksScopeRemovalGeneration', 'prksOfflineRuntimeSubscribe', 'prksSync'] as const) {
+    delete window[name]
+  }
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
+
+const offline = () => { answer = () => Promise.reject(new TypeError('offline')) }
+
+describe('what the account opened last', () => {
+  it('is shown at once, and the answer of the server takes its place', async () => {
+    server.records = [work('W-1', 0, 12), work('W-2', -60)]
+    own().opened('work', 'W-1', 'Title W-1')
+    expect(ids()).toEqual(['W-1'])
+    await settled()
+    expect(sent).toEqual([{ user_id: 'U-a', opened: [{ type: 'work', id: 'W-1', age_ms: 0 }], searched: [] }])
+    expect(own().view().records).toEqual([
+      { type: 'work', id: 'W-1', title: 'Title W-1', page: 12, at: NOW },
+      { type: 'work', id: 'W-2', title: 'Title W-2', page: null, at: NOW - 3_600_000 },
+    ])
+  })
+
+  it('waits offline, also over a reload, and goes out with its age', async () => {
+    offline()
+    own().opened('work', 'W-1', 'One')
+    await vi.advanceTimersByTimeAsync(5000)
+    own().opened('project', 'P-1', 'Two')
+    await settled()
+    stop()
+    await start()
+    expect(ids()).toEqual(['P-1', 'W-1'])
+    answer = () => Response.json(server)
+    sent = []
+    goOnline('online')
+    await settled()
+    expect(sent[0]?.opened).toEqual([{ type: 'project', id: 'P-1', age_ms: 0 }, { type: 'work', id: 'W-1', age_ms: 5000 }])
+    goOnline('online')
+    await settled()
+    expect(sent).toHaveLength(1)
+  })
+
+  it('keeps an entry that came while a request ran, and sends it next', async () => {
+    let release = (_: Response) => {}
+    answer = () => new Promise((resolve) => { release = resolve })
+    own().opened('work', 'W-1', 'One')
+    await settled()
+    own().opened('work', 'W-2', 'Two')
+    await settled()
+    expect(sent).toHaveLength(1)
+    answer = () => Response.json({ ...server, records: [work('W-2'), work('W-1')] })
+    release(Response.json({ ...server, records: [work('W-1')] }))
+    await settled()
+    expect(sent[1]?.opened?.map((row) => row.id)).toEqual(['W-2'])
+    expect(ids()).toEqual(['W-2', 'W-1'])
+  })
+
+  it('takes no list of another account, and shows the own list only', async () => {
+    server = { ...server, user_id: 'U-b', records: [work('W-9')] }
+    await own().refresh()
+    expect(ids()).toEqual([])
+    offline()
+    own().opened('work', 'W-1', 'One')
+    account = { key: 'b', userId: 'U-b' }
+    expect(ids()).toEqual([])
+    expect(window.prksActivityStoredNames!('a').prefixes.some((prefix) =>
+      Object.keys(localStorage).every((name) => name.startsWith(prefix)))).toBe(true)
+  })
+
+  it('drops what the server refuses for good', async () => {
+    answer = () => Response.json({ error: 'type must be work or project.' }, { status: 400 })
+    own().opened('work', 'W-1', 'One')
+    await settled()
+    answer = () => Response.json(server)
+    sent = []
+    await own().refresh()
+    expect(sent).toEqual([null])
+  })
+
+  it('forgets a record whose deletion the server took', async () => {
+    server.records = [work('W-1'), work('W-2')]
+    await own().refresh()
+    tellSync({ acknowledged: true, operation: 'DELETE_WORK', op: { entity_id: 'W-1' } })
+    expect(ids()).toEqual(['W-2'])
+  })
+})
+
+describe('the last searches', () => {
+  it('hold each search once with its newest count', async () => {
+    offline()
+    own().searched(search('gap'), 4)
+    own().searched(search('tides'), 1)
+    own().searched(search('gap'), 5)
+    expect(own().view().searches.map((row) => [row.search.q, row.results])).toEqual([['gap', 5], ['tides', 1]])
+  })
+
+  it('stay cleared while the server does not know it yet', async () => {
+    server.searches = [found('gap')]
+    await own().refresh()
+    expect(queries()).toEqual(['gap'])
+    offline()
+    own().clearSearches()
+    await settled()
+    expect(queries()).toEqual([])
+    own().searched(search('new'), 0)
+    await settled()
+    server.searches = [found('new')]
+    answer = () => Response.json(server)
+    sent = []
+    goOnline('online')
+    await settled()
+    expect(sent[0]).toMatchObject({ cleared_age_ms: 0, searched: [{ results: 0, age_ms: 0 }] })
+    expect(queries()).toEqual(['new'])
+  })
+
+  it('are not kept after the account asked for that, here and on the server', async () => {
+    server.searches = [found('gap')]
+    await own().refresh()
+    offline()
+    own().setKeepSearches(false)
+    await settled()
+    own().searched(search('other'), 1)
+    expect(own().view()).toMatchObject({ searches: [], keepSearches: false })
+    server = { ...server, searches: [], keep_searches: false }
+    answer = () => Response.json(server)
+    sent = []
+    goOnline('online')
+    await settled()
+    expect(sent).toEqual([{ user_id: 'U-a', opened: [], searched: [], keep_searches: false }])
+    expect(own().view().keepSearches).toBe(false)
+  })
+})
