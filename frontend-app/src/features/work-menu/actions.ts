@@ -63,7 +63,7 @@ async function showInLists(file: MenuFile): Promise<void> {
 export function openHere(file: MenuFile): void {
   const link = shownCard(file)?.querySelector<HTMLElement>('.work-card__link')
   if (link) link.click()
-  else window.location.hash = file.href
+  else window.prksNavigate?.(file.href)
 }
 
 export function openFile(file: MenuFile, target: 'new-tab' | 'tile'): void {
