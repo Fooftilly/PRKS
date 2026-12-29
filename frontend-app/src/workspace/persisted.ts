@@ -42,6 +42,7 @@ export interface PersistedTab {
   /** `route`: the tab showed its route's own title; `title` then holds it in English for older readers, and a restore names the tab in the active language. */
   readonly titleKind?: 'route'
   readonly icon?: string
+  readonly color?: string
 }
 
 export interface PersistedLeaf {
@@ -101,6 +102,7 @@ export interface WorkspaceLayoutSource {
     readonly title?: unknown
     readonly titleKind?: unknown
     readonly icon?: unknown
+    readonly color?: unknown
   }[]
   readonly mainTabId?: unknown
   readonly focusedTabId?: unknown
@@ -166,10 +168,14 @@ function unstorableShape(value: unknown): boolean {
   return false
 }
 
-function tabOut(id: string, route: string, title: unknown, titleKind: unknown, icon: unknown): PersistedTab {
-  const t = cleanTitle(title)
-  const i = cleanIcon(icon)
-  return { id, route, ...(t ? { title: t } : {}), ...(titleKind === 'route' ? { titleKind } : {}), ...(i ? { icon: i } : {}) }
+function tabOut(id: string, route: string, tab: Pick<NonNullable<WorkspaceLayoutSource['tabs']>[number], 'title' | 'titleKind' | 'icon' | 'color'>): PersistedTab {
+  const title = cleanTitle(tab.title)
+  const icon = cleanIcon(tab.icon)
+  const color = cleanIcon(tab.color)
+  return {
+    id, route, ...(title ? { title } : {}), ...(tab.titleKind === 'route' ? { titleKind: tab.titleKind } : {}),
+    ...(icon ? { icon } : {}), ...(color ? { color } : {}),
+  }
 }
 
 function treeOut(node: unknown): PersistedPaneNode | null {
@@ -215,7 +221,7 @@ export function serializePersistedWorkspace(state: WorkspaceLayoutSource | null 
   const tabs: PersistedTab[] = []
   for (const tab of state.tabs) {
     if (!tab || !isPersistedTabId(tab.id) || !isPersistedRoute(tab.route)) return null
-    tabs.push(tabOut(tab.id, tab.route, tab.title, tab.titleKind, tab.icon))
+    tabs.push(tabOut(tab.id, tab.route, tab))
   }
   const mainTabId = String(state.mainTabId)
   const secondaryTree = treeOut(state.secondaryTree)
@@ -267,7 +273,7 @@ export function parsePersistedWorkspace(raw: unknown, checks: PersistedRouteChec
     if (!isPersistedRoute(tab.route)) return MALFORMED
     if (checks.routeKnown && !checks.routeKnown(tab.route)) return MALFORMED
     if (tab.titleKind !== undefined && tab.titleKind !== 'route') return MALFORMED
-    byId.set(tab.id, tabOut(tab.id, tab.route, tab.title, tab.titleKind, tab.icon))
+    byId.set(tab.id, tabOut(tab.id, tab.route, tab))
   }
   const mainTabId = raw.mainTabId
   if (!byId.has(mainTabId)) return MALFORMED

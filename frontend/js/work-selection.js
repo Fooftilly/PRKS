@@ -845,7 +845,7 @@
                   };
         return rows
             .map(f => ({
-                id: f.id, label: labelFn(f), title: f.title || T('bulk.folder'),
+                id: f.id, color: f.color, symbol: f.symbol, label: labelFn(f), title: f.title || T('bulk.folder'),
                 parent: byId.has(f.parent_id) ? labelFn(byId.get(f.parent_id)) : '',
             }))
             .sort((a, b) => root.prksCompareNames(a.label, b.label));
@@ -1000,7 +1000,7 @@
             html +=
                 '<label class="prks-bulk-choice"><input type="radio" name="prks-bulk-folder" value="' +
                 esc(f.id) + '" data-folder-path="' + esc(f.label) +
-                '"><span><span class="prks-bulk-folder-label">' + esc(f.title) + '</span>' +
+                '">' + (root.prksRecordIcon ? root.prksRecordIcon(f, 'folder', { size: 'nav' }) : '') + '<span><span class="prks-bulk-folder-label">' + esc(f.title) + '</span>' +
                 (f.parent ? '<span class="prks-bulk-choice-detail">' + esc(f.parent) + '</span>' : '') +
                 '</span></label>';
         });

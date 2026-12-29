@@ -29,7 +29,7 @@ function setup() {
 }
 const fields = (names, revision, overrides) => Object.fromEntries(names.map(name =>
     [name, { revision: (overrides && overrides[name]) || revision }]));
-const FOLDER_FIELDS = ['title', 'description', 'private_notes', 'parent_id'];
+const FOLDER_FIELDS = ['title', 'description', 'private_notes', 'parent_id', 'color', 'symbol'];
 const GROUP_FIELDS = ['name', 'description', 'parent_id'];
 const folderAck = revision => ({ code: 'ACKNOWLEDGED', folder_id: 'F', field: 'description',
     server_revision: revision, member_work_ids: [] });

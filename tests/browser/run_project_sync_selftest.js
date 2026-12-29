@@ -105,7 +105,7 @@ function createServer(known, mergedAway, corrected) {
         switch (op.operation) {
             case 'CREATE_PROJECT': {
                 if (projects.has(id)) return ack({ project_id: id }, false);
-                projects.set(id, Object.assign({ id, revision: 0, questions: [], links: [] }, p));
+                projects.set(id, Object.assign({ id, revision: 0, color: '', symbol: '', questions: [], links: [] }, p));
                 return ack({ project_id: id }, true);
             }
             case 'SET_PROJECT_FIELDS': {
@@ -873,7 +873,7 @@ async function aLinkChangedWhileItsCreationSettlesNamesTheStoredOne() {
 /* A copy already past an acknowledgement keeps what it holds. */
 function aLateAcknowledgementLeavesNewerRecordsAlone() {
     const stamp = '2026-12-07 12:00:00';
-    const held = { id: 'RP-1', title: 'Newer', purpose: '', description: '', scope: '', state: 'active', revision: 2,
+    const held = { id: 'RP-1', title: 'Newer', purpose: '', description: '', scope: '', color: '', symbol: '', state: 'active', revision: 2,
         created_at: stamp, updated_at: stamp,
         questions: [{ id: 'RQ-1', parent_question_id: null, kind: 'question', statement: 'Newer?', notes: '',
             state: 'open', resolution: '', order_index: 0, revision: 3, created_at: stamp, updated_at: stamp }],

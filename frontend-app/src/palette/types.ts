@@ -6,6 +6,7 @@ export interface PaletteRowView {
   shortLabel?: string
   subtitle: string
   icon: string
+  color?: string
   section: string
   /** Section heading rendered before this row, or empty when the section continues. */
   heading: string

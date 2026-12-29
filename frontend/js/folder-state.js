@@ -22,11 +22,12 @@
             ? require('./python-text.js').pythonStrip : null);
 
     const FIELDS = root.PRKS_LOCAL_FOLDER_FIELDS ||
-        Object.freeze(['title', 'description', 'private_notes', 'parent_id']);
+        Object.freeze(['title', 'description', 'private_notes', 'parent_id', 'color', 'symbol']);
 
     const LABELS = Object.freeze({
         title: 'fieldLabel.folder.title', description: 'fieldLabel.folder.description',
         private_notes: 'fieldLabel.folder.privateNotes', parent_id: 'fieldLabel.folder.parentId',
+        color: 'fieldLabel.look.color', symbol: 'fieldLabel.look.symbol',
     });
     /* Field names in the reader's language, read when shown. */
     const LABEL_TEXT = Object.freeze(Object.defineProperties({}, Object.fromEntries(Object.keys(LABELS).map(
@@ -65,6 +66,8 @@
             description: String(payload.description == null ? '' : payload.description),
             private_notes: String(payload.private_notes == null ? '' : payload.private_notes),
             parent_id: payload.parent_id ? String(payload.parent_id) : null,
+            color: '',
+            symbol: '',
             work_count: 0,
             child_count: 0,
         };

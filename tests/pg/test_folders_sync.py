@@ -16,7 +16,7 @@ from typing import Any, Optional
 
 from backend.sync import envelope
 from backend.domain.identity.authorization import AccessRefused, Refusal
-from backend.domain.organization import folders
+from backend.domain.organization import folder_rules, folders
 from backend.domain.entity_ids import generate
 from backend.domain.organization.folder_rules import scope_key
 from tests import acting_context as facade_context
@@ -85,7 +85,7 @@ class CreateTests(FolderSyncTestCase):
         first = self.send(data)
         self.assertEqual(first, (200, {"code": "ACKNOWLEDGED", "folder_id": folder_id, "changed": True,
                                        "folder": {"id": folder_id, "title": "Λόγος", "description": "About",
-                                                  "parent_id": parent, "private_notes": "",
+                                                  "parent_id": parent, "private_notes": "", "color": "", "symbol": "",
                                                   "work_count": 0, "child_count": 0}}))
         self.assertEqual(self.send(data), first)  # a replay
         folder_commands.file_work(self.db, self.ctx, folder_id, works_fixtures.add_work(self.db, self.ctx, self.storage, "W"))
@@ -189,7 +189,17 @@ class FieldTests(FolderSyncTestCase):
         self.assertEqual(self.send(self.folder_field(missing, "title", "X", 0)),
                          (404, {"code": "ENTITY_NOT_FOUND", "folder_id": missing, "field": "title"}))
         self.assertEqual(self.field_revisions(folder_id),
-                         {"description": 0, "parent_id": 0, "private_notes": 1, "title": 1})
+                         {"color": 0, "description": 0, "parent_id": 0, "private_notes": 1, "symbol": 0, "title": 1})
+
+    def test_color_and_symbol_are_two_decisions_and_only_known_names(self) -> None:
+        folder_id = self.create_folder("Folder")
+        self.assertEqual(self.send(self.folder_field(folder_id, "color", "blue", 0))[1]["server_revision"], 1)
+        self.assertEqual(self.send(self.folder_field(folder_id, "symbol", "mic", 0))[1]["server_revision"], 1)
+        self.assertEqual(self.send(self.folder_field(folder_id, "color", "green", 0))[1]["code"], "REVISION_CONFLICT")
+        self.assertEqual(self.send(self.folder_field(folder_id, "color", "", 1))[1]["server_revision"], 2)
+        for field, value in (("color", "#2f82a8"), ("symbol", "folder")):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                folder_rules.validate_field(self.folder_field(folder_id, field, value, 1))
 
     def test_moves_refuse_cycles_and_taken_titles(self) -> None:
         a = self.create_folder("A")

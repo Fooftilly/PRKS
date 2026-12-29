@@ -247,7 +247,7 @@ watch(
               :aria-selected="row.index === view.activeIndex ? 'true' : 'false'"
               @click="onOptionClick(row.index, $event)"
             >
-              <span class="prks-command-palette__option-icon" v-html="iconHtml(row.icon)"></span>
+              <span class="prks-command-palette__option-icon" :data-prks-color="row.color || undefined" v-html="iconHtml(row.icon)"></span>
               <span class="prks-command-palette__option-text">
                 <span class="prks-command-palette__option-label" :title="row.label" v-text="row.shortLabel || row.label"></span>
                 <span v-if="row.subtitle" class="prks-command-palette__sub" v-text="row.subtitle"></span>

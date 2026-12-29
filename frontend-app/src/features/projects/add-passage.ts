@@ -3,6 +3,7 @@ import { linkRoleLabel } from './view'
 import { LINK_ROLES, type LinkRole, type ProjectSummary } from '../../api/projects'
 import type { PassageRow } from '../passages/model'
 import { passageLabel, passagePlace, pickRecord } from './picker'
+import { lookOf } from '../looks/looks'
 import { readEffectiveProject, ProjectCatalogUnavailable, projectRecords, projectWrite, type ProjectRecords } from './records'
 
 const ROLE_ICONS = {
@@ -50,6 +51,7 @@ export async function addPassageToProject(
   if (!projects.length) return 'none'
   const items = projects.map((project) => ({
     id: project.id, label: project.title, kind: t('projects.wholeProject'), pickType: 'project', haystack: project.title,
+    look: lookOf(project),
     questionId: null as string | null, role: 'related' as LinkRole,
   }))
   const picked = await pickRecord(t('projects.addPassage.pick'), items, {

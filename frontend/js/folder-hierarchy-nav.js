@@ -479,7 +479,8 @@
         icon.setAttribute('aria-hidden', 'true');
         const glyph = d.createElement('i');
         glyph.className = 'prks-icon';
-        glyph.dataset.lucide = 'folder';
+        glyph.dataset.lucide = row.symbol || 'folder';
+        if (row.color) item.dataset.prksColor = row.color;
         icon.appendChild(glyph);
         const title = d.createElement('span');
         title.className = 'prks-folder-tree__title';

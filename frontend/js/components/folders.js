@@ -37,7 +37,7 @@ function prksFolderChoices(rows, excluded) {
         const parent = row.parent_id;
         if (parent && !paths.has(parent)) paths.set(parent, prksFolderPathLabel(parent, byId));
         const path = paths.get(parent) || '';
-        choices.push({ id: row.id, title, path, name: prksNameFilterKey(title), ancestor: prksNameFilterKey(path) });
+        choices.push({ id: row.id, title, path, color: row.color, symbol: row.symbol, name: prksNameFilterKey(title), ancestor: prksNameFilterKey(path) });
     }
     return function matches(raw, limit, selected) {
         const query = prksNameFilterKey(raw);
@@ -91,7 +91,7 @@ function prksBindFolderDestination(input, hidden, results, choices, options) {
         for (const item of matches) {
             const row = document.createElement('div');
             row.className = 'result-item folder-choice';
-            row.innerHTML = prksIcon(item.id === hidden.value ? 'check' : 'folder');
+            row.innerHTML = item.id === hidden.value ? prksIcon('check') : prksRecordIcon(item, 'folder');
             row.appendChild(prksFolderChoiceLabel(item.title, item.path));
             row.onmousedown = event => {
                 if (event.button !== 0) return;

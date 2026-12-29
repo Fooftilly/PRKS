@@ -802,7 +802,9 @@ export async function readProjectTitle(
   signal?: AbortSignal,
   queryClient: QueryClient = prksQueryClient(),
 ): Promise<string | null> {
-  return (await readEffectiveProject(projectId, signal, queryClient))?.title ?? null
+  const project = await readEffectiveProject(projectId, signal, queryClient)
+  if (project) window.prksWorkspaceLookRecords?.('#/projects/', [project])
+  return project?.title ?? null
 }
 
 export function readEffectiveProject(

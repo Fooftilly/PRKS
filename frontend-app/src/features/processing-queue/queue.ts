@@ -14,6 +14,7 @@
  */
 import { NO_TEXT, t, type LiveText } from '../../i18n'
 import { reactive } from 'vue'
+import type { Look } from '../looks/looks'
 import {
   deleteProcessingItem,
   importProcessingItem,
@@ -58,6 +59,7 @@ export interface ProcessingQueueOption {
   value: string
   label: string
   path?: string
+  look?: Look
 }
 
 /** One finished import, for the page to link to the Work. */

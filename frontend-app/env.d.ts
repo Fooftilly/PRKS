@@ -153,6 +153,8 @@ interface PrksClassicGlobals {
   /** `workspace-persistence.js`: the id of every named workspace of this page's scope; null when unreadable. */
   prksSavedWorkspaceIds?: () => Promise<string[] | null>
   prksWorkspaceNotice?: (message: string) => void
+  /** Open tabs of these records take their color and symbol. */
+  prksWorkspaceLookRecords?: (prefix: '#/folders/' | '#/projects/', rows: readonly { id: string; color?: string; symbol?: string }[]) => void
   /** `ui.js`: whether any feature modal is open. */
   prksAnyModalOpen?: () => boolean
   /** Sanitized `/api/client-errors` reporter from `api.js` (deduped there). */
@@ -359,12 +361,13 @@ interface PrksClassicGlobals {
     container: HTMLElement,
     options?: { preserveFolderWorkspace?: boolean },
   ) => void
+  prksCollectFolderDescendantIds?: (folderId: string, rows: readonly { id?: string; parent_id?: string | null }[]) => Set<string>
   prksMountFolderHierarchyNav?: (ctx: unknown, folder: unknown, container: ParentNode | null) => void
   /** `shown` is what the editor opened on; another value by now throws `changed_elsewhere` with `field` and `current`. */
   patchFolder?: (
     folderId: string,
-    updates: { title?: string; description?: string },
-    options: { shown: { title?: string; description?: string } },
+    updates: { title?: string; description?: string; color?: string; symbol?: string },
+    options: { shown: { title?: string; description?: string; color?: string; symbol?: string } },
   ) => Promise<void>
   prksShowFolderEdit?: (folderId: string, title?: string) => Promise<void>
   prksDeleteFolderFromDetail?: (folderId: string, still?: () => boolean) => Promise<void>
@@ -622,7 +625,7 @@ interface PrksClassicGlobals {
   prksResearchMarkdownHtml?: (text: string) => string
   prksSanitizeMarkdownPreviewHtml?: (html: string) => string
   prksEscapeHtml?: (value: unknown) => string
-  prksPageHeaderIconHtml?: (name: string) => string
+  prksPageHeaderIconHtml?: (name: string, record?: { color?: unknown; symbol?: unknown } | null) => string
   prksIcon?: (
     name: string,
     options?: { size?: string | number; className?: string },

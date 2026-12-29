@@ -1425,7 +1425,8 @@ function prksOpenResearchPicker(opts) {
                     (r.pickType
                         ? ' data-pick-type="' + prksEscapeAttr(r.pickType) + '"'
                         : '') +
-                    '><span class="prks-research-row__body">' +
+                    '>' + (r.look ? prksRecordIcon(r.look, 'telescope', { size: 'nav' }) : '') +
+                    '<span class="prks-research-row__body">' +
                     kind +
                     '<span class="prks-research-row__title">' +
                     prksEscapeHtmlLite(r.label) +
@@ -1454,6 +1455,7 @@ function prksOpenResearchPicker(opts) {
         const empty = !html;
         if (empty) html = '<p class="meta-row">' + prksEscapeHtmlLite(prksI18n.t('common.noResults')) + '</p>';
         list.innerHTML = html;
+        if (matches.some(function (row) { return row.look; })) prksRefreshIcons(list);
         status.textContent = empty ? prksI18n.t('common.noResults') : '';
         list.scrollTop = 0;
         const first = typed && list.querySelector('button[data-id]');

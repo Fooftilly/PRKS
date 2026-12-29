@@ -10,7 +10,7 @@ import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import { useFocusHold } from '../../components/focusHold'
 import PrksResearchSectionHead from '../../components/PrksResearchSectionHead.vue'
 import PrksState from '../../components/PrksState.vue'
-import type { EditStatus } from '../../components/edit-status'
+import { editStatusText, type EditStatus } from '../../components/edit-status'
 import { t } from '../../i18n'
 import type { ProjectDestination } from '../../routing/route-model'
 import type { ProjectDetail, QuestionKind } from '../../api/projects'
@@ -29,6 +29,8 @@ import ProjectRefusedChanges from './ProjectRefusedChanges.vue'
 import ProjectStrandedDrafts from './ProjectStrandedDrafts.vue'
 import { useProjectDetail } from './records'
 import { matchesProjectLink, projectEditorDomId, projectLinkGroups, projectStateLabel, questionForest, questionTreeSize, targetTypeLabel } from './view'
+import { openLook } from '../looks/look-request'
+import { lookOf } from '../looks/looks'
 import { jumpToSection } from '../../components/sectionJump'
 
 const props = defineProps<{
@@ -224,7 +226,23 @@ const questionCounts = computed(() => ({
   problems: questionTreeSize(forest.value.openProblems),
 }))
 
-const headerIcon = computed(() => window.prksPageHeaderIconHtml?.('telescope') ?? '')
+const headerIcon = computed(() => window.prksPageHeaderIconHtml?.('telescope', project.value) ?? '')
+watch(headerIcon, () => window.prksRefreshIcons?.(rootEl.value), { flush: 'post' })
+
+function chooseLook(): void {
+  const current = project.value
+  if (!current) return
+  openLook({
+    name: current.title,
+    icon: 'telescope',
+    look: lookOf(current),
+    subfolders: 0,
+    async save(look) {
+      const outcome = await editing.saveProject({ color: look.color, symbol: look.symbol }, current.revision)
+      return outcome && (editStatusText(outcome) || null)
+    },
+  })
+}
 
 const summaryParts = computed(() => {
   const p = project.value
@@ -324,6 +342,7 @@ watch(project, refreshIcons, { flush: 'post' })
               @click="finding ? closeFinder() : showFinder()"
             />
             <PrksButton icon="share-2" :compact-label="t('common.action.viewGraph')" id="prks-project-view-graph" @click="onViewGraph" />
+            <PrksButton icon="palette" :compact-label="t('looks.title')" data-prks-edit data-prks-role="project-look" @click="chooseLook" />
             <PrksButton
               icon="trash"
               :compact-label="t('projects.detail.deleteProject')"

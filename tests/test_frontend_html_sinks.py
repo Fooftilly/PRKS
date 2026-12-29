@@ -94,7 +94,7 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
         ('contentDiv.innerHTML =', ESCAPED),
     ),
     "frontend/js/components/folders.js": (
-        ("row.innerHTML = prksIcon(item.id === hidden.value ? 'check' : 'folder');", ICON),
+        ("row.innerHTML = item.id === hidden.value ? prksIcon('check') : prksRecordIcon(item, 'folder');", ICON),
         ('card.outerHTML = renderFolderAttachControlsHtml(work, ctx);', ESCAPED),
         ("row.innerHTML = prksIcon('plus');", ICON),
     ),

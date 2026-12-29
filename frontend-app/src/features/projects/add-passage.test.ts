@@ -12,7 +12,7 @@ const CAPTURE = {
 }
 
 function summary(id: string, title: string) {
-  return { id, title, purpose: '', state: 'active', revision: 0, question_count: 0, link_count: 0, created_at: NOW, updated_at: NOW }
+  return { id, title, purpose: '', state: 'active', color: '', symbol: '', revision: 0, question_count: 0, link_count: 0, created_at: NOW, updated_at: NOW }
 }
 
 function records(list: () => Promise<unknown[]>): ProjectRecords {
