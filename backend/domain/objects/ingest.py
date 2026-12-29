@@ -154,6 +154,16 @@ def _put(storage: StorageBackend, name: str, write: Writer) -> StoredObject:
     return StoredObject(info.key, info.size, info.sha256, info.version)
 
 
+def store_copy(storage: StorageBackend, file_name: str, path: str) -> StoredObject:
+    """The local file at ``path`` under a new key."""
+
+    def copy(sink: WriteSink) -> None:
+        with open(path, "rb") as handle:
+            shutil.copyfileobj(handle, sink, IO_CHUNK_SIZE)
+
+    return _put(storage, mint_name(NAMESPACE_ASSET_OBJECTS, file_name), copy)
+
+
 def _linearized(storage: StorageBackend, source: StoredObject, file_name: str,
                 context: str) -> tuple[StoredObject | None, str]:
     """A linearized copy of ``source`` under a new key, or ``(None, reason)``."""
@@ -170,12 +180,7 @@ def _linearized(storage: StorageBackend, source: StoredObject, file_name: str,
                 written, reason = linearize_pdf_to(path, out, context=context)
             if not written:
                 return None, reason
-
-            def copy(sink: WriteSink) -> None:
-                with open(out, "rb") as handle:
-                    shutil.copyfileobj(handle, sink, IO_CHUNK_SIZE)
-
-            return _put(storage, mint_name(NAMESPACE_ASSET_OBJECTS, file_name), copy), reason
+            return store_copy(storage, file_name, out), reason
     except (OSError, StorageObjectError) as exc:
         LOGGER.warning("pdf_linearize_error context=%s error_type=%s", safe_log_label(context),
                        safe_error_type(exc))

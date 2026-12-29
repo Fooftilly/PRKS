@@ -548,7 +548,10 @@ describe('Processing queue page', () => {
     wrapper.unmount()
   })
 
-  it('opens the next file for its title after an import, on the details', async () => {
+  it.each([
+    ['its title', 'details', 'prks-pq-b-title'],
+    ['its PDF, with the tab that was chosen,', 'pdf', 'prks-pq-b-tab-pdf'],
+  ])('opens the next file for %s after an import', async (_name, tab, focused) => {
     const { api, finish } = deferredImports()
     vi.stubGlobal('prksMountPdfPreview', async () => ({ destroy: vi.fn() }))
     vi.mocked(api.list).mockResolvedValue({ items: ['a', 'b'].map(id => processingItemRow({ id })), nextCursor: null })
@@ -556,12 +559,13 @@ describe('Processing queue page', () => {
       props: { queue: new ProcessingQueue(api), folders: [], docTypes: [] }, attachTo: document.body,
     })
     await flushPromises()
+    await wrapper.get(`[data-processing-item-id="a"] [data-processing-tab="${tab}"]`).trigger('click')
     const button = wrapper.get<HTMLElement>('[data-processing-item-id="a"] [data-processing-import]')
     button.element.focus()
     await button.trigger('click')
     finish()
     await flushPromises()
-    expect(document.activeElement?.id).toBe('prks-pq-b-title')
+    expect(document.activeElement?.id).toBe(focused)
     expect(wrapper.find('[data-processing-departure="a"]').exists()).toBe(true)
     // One file is left, and the list stays: the form keeps its place.
     expect(wrapper.findAll('[data-processing-row]')).toHaveLength(1)

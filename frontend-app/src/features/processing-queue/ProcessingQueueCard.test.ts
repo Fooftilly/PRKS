@@ -166,9 +166,19 @@ describe('ProcessingQueueCard beside its PDF', () => {
     expect(value(view, 'title')).toBe('Tide tables')
   })
 
-  it('names why a PDF gave nothing', () => {
-    const view = mount(ProcessingQueueCard, { props: { ...props, item: { ...blank, pdf: { ...PDF, state: 'protected', page_count: null, title: '' } } } })
-    expect(view.get('[data-processing-unread]').text()).toContain('asks for a password')
+  it('checks the PDF once, when its card is first shown', async () => {
+    const inspect = vi.fn(async () => 'locked')
+    vi.stubGlobal('prksInspectPdf', inspect)
+    const locked = { ...blank, pdf: { ...PDF, state: 'protected' as const, page_count: null, title: '' } }
+    const view = mount(ProcessingQueueCard, { props: { ...props, item: locked, active: false } })
+    await flushPromises()
+    expect(inspect).not.toHaveBeenCalled()
+    await view.setProps({ active: true })
+    await flushPromises()
+    expect(view.get('[data-prks-pdf-notice="locked"]').text()).toContain('needs a password')
+    await view.setProps({ active: false })
+    await view.setProps({ active: true })
+    expect(inspect).toHaveBeenCalledOnce()
   })
 
   it('walks the two tabs with the arrow keys', async () => {

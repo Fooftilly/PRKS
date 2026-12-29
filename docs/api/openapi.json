@@ -10904,7 +10904,7 @@
             }
           },
           "409": {
-            "description": "A deleted item (PROCESSING_ITEM_DELETED), an imported item whose Work was deleted (IMPORTED_WORK_DELETED), a chosen Folder that is gone (FOLDER_NOT_FOUND), a named Person or Tag whose role or link is gone (PERSON_NOT_FOUND, TAG_NOT_FOUND), a draft changed since the named revision (REVISION_CONFLICT), or missing bytes (PROCESSING_OBJECT_MISSING). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "description": "A deleted item (PROCESSING_ITEM_DELETED), an imported item whose Work was deleted (IMPORTED_WORK_DELETED), a chosen Folder that is gone (FOLDER_NOT_FOUND), a named Person or Tag whose role or link is gone (PERSON_NOT_FOUND, TAG_NOT_FOUND), a chosen Work that is gone (WORK_NOT_FOUND) or has a file (WORK_HAS_FILE), an item that another Work got (PROCESSING_ITEM_IMPORTED), a draft changed since the named revision (REVISION_CONFLICT), or missing bytes (PROCESSING_OBJECT_MISSING). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -17887,7 +17887,7 @@
       ],
       "post": {
         "operationId": "writeWorkPdf",
-        "summary": "Replace a Work's PDF, or store its annotated rendering",
+        "summary": "Add or replace a Work's PDF, or store its annotated rendering",
         "tags": [
           "annotations"
         ],
@@ -17923,6 +17923,26 @@
               "default": false
             },
             "description": "On a replacement: keep the user's page-label mapping for the new document, without the ranges it has no page for. Left out or false: the mapping is dropped and the new document shows its own labels."
+          },
+          {
+            "name": "first",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            },
+            "description": "True: the Work has no file yet and gets this one. Its details, notes and links stay. A file that is there is never replaced (WORK_HAS_FILE)."
+          },
+          {
+            "name": "replaces",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "description": "On a replacement: the content URL of the PDF to replace, with its version, as the Work names it. Other bytes stay (ANNOTATION_DOCUMENT_REPLACED). Left out: the bytes replace what is there."
           },
           {
             "name": "Content-Length",
@@ -17975,7 +17995,7 @@
             }
           },
           "400": {
-            "description": "An invalid materialization revision, a materialization revision or a source_sha256 without the other, a keep_page_labels that is not true or false, a bad Content-Length (invalid_request), a body shorter than Content-Length (PDF_UPLOAD_INCOMPLETE), or a mapping to keep for a file that cannot be read as a PDF (PAGE_LABELS_UNREADABLE). Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "description": "An invalid materialization revision, a materialization revision or a source_sha256 without the other, a keep_page_labels that is not true or false, a replaces that names no version of a PDF or stands beside first or a set revision, a bad Content-Length (invalid_request), a body shorter than Content-Length (PDF_UPLOAD_INCOMPLETE), or a mapping to keep for a file that cannot be read as a PDF (PAGE_LABELS_UNREADABLE). Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -17991,7 +18011,7 @@
             "$ref": "#/components/responses/Forbidden"
           },
           "404": {
-            "description": "No such Work, or it has no managed PDF.",
+            "description": "No such Work, or, without first, it has no managed PDF.",
             "content": {
               "application/json": {
                 "schema": {
@@ -18011,7 +18031,7 @@
             }
           },
           "409": {
-            "description": "The claimed set revision is not the current one, or the Work's document was replaced since the viewer loaded it. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "description": "The claimed set revision is not the current one, or the Work's document was replaced since the viewer loaded it, or is not the one replaces names; or, with first, the Work has a file already (WORK_HAS_FILE). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -18134,6 +18154,135 @@
           },
           "503": {
             "$ref": "#/components/responses/Unavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/works/{work_id}/pdf/repair": {
+      "parameters": [
+        {
+          "name": "work_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "repairWorkPdf",
+        "summary": "Replace a damaged PDF with a readable copy",
+        "tags": [
+          "annotations"
+        ],
+        "description": "The copy holds each page whose content can still be read. The uploaded file stays as the source of the copy, and annotations and page labels stay.",
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PdfRepairRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Repaired: what the Asset now holds, and the number of pages that can be read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PdfRepaired"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No file_path, or one that names no version of a PDF (invalid_request). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "No such Work, or it has no managed PDF.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The Work has other bytes than file_path names: another file, or the copy an earlier call made (ANNOTATION_DOCUMENT_REPLACED). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "422": {
+            "description": "No page can be read (PDF_NOT_REPAIRABLE), or the malware scanner detected the copy (MALWARE_DETECTED); the Work keeps its file.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The malware scan gave no clean result and scanning is required (MALWARE_SCAN_INCOMPLETE), no document child could start in time (DOCUMENT_PROCESSING_BUSY, with Retry-After), or this server cannot read documents (DOCUMENT_PROCESSING_UNAVAILABLE). Also: The Library is unavailable or in maintenance (unavailable, MAINTENANCE).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -26206,6 +26355,93 @@
         ],
         "type": "object"
       },
+      "PdfRepairRequest": {
+        "properties": {
+          "file_path": {
+            "description": "The content URL of the document that did not open, with its version, as the Work names it.",
+            "maxLength": 200,
+            "title": "File Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file_path"
+        ],
+        "type": "object"
+      },
+      "PdfRepaired": {
+        "additionalProperties": false,
+        "description": "``POST /api/works/{id}/pdf/repair``: the repaired copy the Work now shows.",
+        "properties": {
+          "status": {
+            "const": "success",
+            "title": "Status",
+            "type": "string"
+          },
+          "work_id": {
+            "title": "Work Id",
+            "type": "string"
+          },
+          "file_path": {
+            "description": "``/api/assets/<id>/content?v=<version>``.",
+            "title": "File Path",
+            "type": "string"
+          },
+          "content_sha256": {
+            "description": "The stored working file (linearization may rewrite it).",
+            "title": "Content Sha256",
+            "type": "string"
+          },
+          "byte_size": {
+            "title": "Byte Size",
+            "type": "integer"
+          },
+          "canonical_annotation_set_revision": {
+            "title": "Canonical Annotation Set Revision",
+            "type": "integer"
+          },
+          "materialized_pdf_annotation_revision": {
+            "title": "Materialized Pdf Annotation Revision",
+            "type": "integer"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "pdf_missing_annotation_ids": {
+            "description": "Annotations of the materialized set whose name the PDF bytes do not hold.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Pdf Missing Annotation Ids",
+            "type": "array"
+          },
+          "ingest_sha256": {
+            "description": "The bytes as uploaded.",
+            "title": "Ingest Sha256",
+            "type": "string"
+          },
+          "pages": {
+            "description": "The pages that can be read. A lost page between them is blank in the copy.",
+            "title": "Pages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status",
+          "work_id",
+          "file_path",
+          "content_sha256",
+          "byte_size",
+          "canonical_annotation_set_revision",
+          "materialized_pdf_annotation_revision",
+          "stale",
+          "pdf_missing_annotation_ids",
+          "ingest_sha256",
+          "pages"
+        ],
+        "type": "object"
+      },
       "PdfReplaced": {
         "additionalProperties": false,
         "description": "The Work's PDF was replaced.",
@@ -29946,6 +30182,19 @@
             "default": null,
             "description": "The draft revision the caller wrote; refused when the draft changed since, also for an item imported from another revision.",
             "title": "Revision"
+          },
+          "work_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Give the file to this Work, which has none, instead of making a new Work. Its details stay and the draft is dropped.",
+            "title": "Work Id"
           }
         },
         "type": "object"
