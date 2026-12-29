@@ -1,4 +1,5 @@
 import type { LookupResult } from '../../api/metadata-lookup'
+import { readPersons } from '../../api/persons'
 import type { Identifier } from '../../domain/identifiers'
 import { newPersonNamed, peopleNamed, type NewPerson } from '../create-forms/person-options'
 import { PUBLICATION_FIELDS, runtime, type RoleLink } from '../create-forms/new-file/runtime'
@@ -11,8 +12,8 @@ export async function createReference(identifier: Identifier, found: LookupResul
   const w = runtime()
   const { fields } = found
   const names = namesIn(fields.author_text || '')
-  const persons = names.length ? await w.fetchPersons?.() : []
-  if (!persons || !w.prksCreateWorkDurably) throw new Error('PRKS is not ready')
+  const persons = names.length ? await readPersons() : []
+  if (!w.prksCreateWorkDurably) throw new Error('PRKS is not ready')
   const matches = names.map(name => ({ name, known: peopleNamed(persons, name) }))
   // One name of several people: a guess can link the wrong one, so all authors stay text.
   const unclear = matches.some(({ known }) => known.length > 1)
