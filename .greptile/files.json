@@ -27,6 +27,38 @@
       ]
     },
     {
+      "path": "docs/agent-rules/frontend-requests.md",
+      "description": "Part of frontend/AGENTS.md: client request coordinator, server-state ownership and reachability.",
+      "scope": [
+        "frontend/**",
+        "frontend-app/**"
+      ]
+    },
+    {
+      "path": "docs/agent-rules/frontend-routes.md",
+      "description": "Part of frontend/AGENTS.md: route model, route surfaces and the owner of each page.",
+      "scope": [
+        "frontend/**",
+        "frontend-app/**"
+      ]
+    },
+    {
+      "path": "docs/agent-rules/frontend-work-detail.md",
+      "description": "Part of frontend/AGENTS.md: work detail projection, panel editors, PDF runtime and annotation owners.",
+      "scope": [
+        "frontend/**",
+        "frontend-app/**"
+      ]
+    },
+    {
+      "path": "docs/agent-rules/frontend-workspace.md",
+      "description": "Part of frontend/AGENTS.md: navigation, tabs, panes, leave guards, TabContext and workspace storage.",
+      "scope": [
+        "frontend/**",
+        "frontend-app/**"
+      ]
+    },
+    {
       "path": "frontend-app/AGENTS.md",
       "description": "Vue 3 + TypeScript source, migration ownership boundaries, typed API/state guidance, and routing to shared frontend/offline contracts.",
       "scope": [
