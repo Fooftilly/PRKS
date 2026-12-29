@@ -113,14 +113,14 @@ Public issues use the checked-in templates in `.github/ISSUE_TEMPLATE/`; pick by
 - `engineering-task.md`: bounded work whose outcome is decided (features, refactors, CI, tests). Sized for one PR or a short sequence.
 - `research-evaluation.md`: an unsettled question whose output is evidence and a decision (`research` label). Keeping the current approach is a valid outcome; a PoC does not authorize a production migration.
 - `audit-finding.md`: an engineering observation (`audit-finding` label, `[Audit Finding]` title, next unused `EF-xxx` ID in the body; re-check the ID just before submitting).
-- `ux-ui-finding.md`: usability, accessibility, feedback or visual problems (`ux-finding`, `candidate`, `area:ux`; legacy titles use `UX:`, `UI:`, `A11y:`). Record tested commit, steps, observed vs expected, impact, evidence; separate observation from guessed causes. Screenshots use synthetic data only.
+- `ux-ui-finding.md`: usability, accessibility, feedback or visual problems (`ux-finding`, `area:ux`; legacy titles use `UX:`, `UI:`, `A11y:`). Record tested commit, steps, observed vs expected, impact, evidence; separate observation from guessed causes. Screenshots use synthetic data only.
 - `roadmap.md`: a broad direction to split into focused work (`roadmap` label).
 - Vulnerabilities, exploit details, secrets or private data never go in public issues: follow `SECURITY.md`.
 
 Rules for all issues:
 
 - Search open and closed issues (by label first, title prefix as fallback) before creating one; update an overlapping issue instead of duplicating it. Keep the original tracking issue and link focused follow-ups.
-- Apply `priority:*` and `area:*` labels when supported. `candidate`/`accepted` are maintainer-only lifecycle labels for roadmap, audit and UX findings. `accepted` on a finding means it is valid, not that implementation is authorized.
+- Apply `priority:*` and `area:*` labels when supported. A milestone is the only sign that the maintainer decided to do an issue, and only the maintainer sets it. An open issue without one is undecided.
 - Findings are not implementation instructions: implement one only when the maintainer assigns it or the current task names it, and re-verify older findings against `master` first. This file wins over a finding until the maintainer changes the policy.
 - Close fixed, obsolete, rejected or duplicate items with the matching GitHub close reason (`completed`, `not planned`, `duplicate`) and a short disposition.
 - Never put real library content (titles, notes, names, file names, paths, search terms, URLs) in issues, logs or screenshots.
