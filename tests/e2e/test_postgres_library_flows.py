@@ -680,6 +680,10 @@ class PdfDetailsTests(unittest.TestCase):
         after.locator('[data-field="title"]').fill("Typed")
         after.get_by_role("tab", name="PDF").click()
         after.locator("[data-processing-preview-host] .prks-pdf-page").first.wait_for(timeout=30000)
+        after.locator("[data-processing-save]").click()
+        expect(after.locator("[data-processing-save-status]")).to_have_text("Draft saved.")
+        for action in ("import", "save", "remove"):
+            expect(after.locator(f"[data-processing-{action}]")).to_be_in_viewport(ratio=1)
         after.get_by_role("tab", name="Details").click()
         expect(after.locator('[data-field="title"]')).to_have_value("Typed")
         expect(after.locator("[data-processing-import]")).to_be_in_viewport(ratio=1)
