@@ -287,6 +287,14 @@ describe('Markdown', () => {
     expect(text).toMatch(/!\[B\]\(data:image\/png;base64,AQID\)/)
   })
 
+  it('writes a picture into the text whose address has brackets', async () => {
+    const path = '/api/remote-images?url=photo(1).png&figure=1'
+    const escaped = path.replace(/[()]/g, '\\$&')
+    const text = await save(`![A](${path}) ![B](${escaped} "T") (![C](${path}))`, 'md')
+    const data = 'data:image/png;base64,AQID'
+    expect(text).toContain(`![A](${data}) ![B](${data} "T") (![C](${data}))`)
+  })
+
   it('writes a picture into the text in each form of its address', async () => {
     const path = '/api/remote-images/a.png'
     const text = await save(`![A](<${path}>) ![B][b] ![c]\n\n[b]: ${path} "T"\n[c]: <${path}>\n\n\`\`\`\n[b]: ${path}\n\`\`\``, 'md')
