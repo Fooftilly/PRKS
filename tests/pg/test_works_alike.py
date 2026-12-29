@@ -1,0 +1,169 @@
+"""``POST /api/works/alike`` and ``POST /api/works/facts`` (#2245, #2261)."""
+
+from __future__ import annotations
+
+import io
+import json
+import uuid
+from typing import Any
+
+import psycopg
+
+from backend.domain.annotations import annotation_commands
+from backend.domain.organization import folder_commands, tag_commands
+from backend.domain.people import role_commands
+from backend.domain.processing import commands as processing
+from backend.domain.works import alike, facts, work_commands
+from tests import people_fixtures, works_fixtures
+from tests.pg.server_api_fixtures import ServerApiTestCase
+from tests.pg.test_annotations import annotation
+from tests.pg.test_page_labels import pdf
+from tests.pg.test_search_text import TextTestCase
+
+_TITLE = "Facing Up to the Problem of Consciousness"
+_TABLES = ("prks.works", "prks.manifestations", "prks.roles", "prks.persons", "prks.folder_files", "prks.folders",
+           "prks.processing_items", "prks.assets", "prks.work_notes", "prks.annotations", "prks.work_tags",
+           "derived.work_search", "derived.asset_text")
+
+
+class AlikeTestCase(TextTestCase):
+    def work(self, title: str = _TITLE, ctx: Any = None, **fields: Any) -> str:
+        return works_fixtures.add_work(self.db, ctx or self.ctx, self.storage, title, **fields)
+
+    def find(self, ctx: Any = None, **probe: Any) -> list[tuple[str, str]]:
+        return [(row["id"], row["match"]) for row in alike.read(self.db, ctx or self.ctx, alike.Probe(**probe))]
+
+    def item(self, data: bytes, ctx: Any = None) -> str:
+        return processing.upload(self.db, ctx or self.ctx, self.objects, upload_key=str(uuid.uuid4()),
+                                 filename="a.pdf", body=io.BytesIO(data), content_length=len(data),
+                                 max_bytes=len(data)).item["id"]
+
+    def without_row_security(self) -> None:
+        with psycopg.connect(self.harness.fixture_conninfo(self.database_name), autocommit=True) as conn:
+            for table in _TABLES:
+                conn.execute(f"ALTER TABLE {table} DISABLE ROW LEVEL SECURITY")  # pyright: ignore
+
+
+class AlikeWorkTests(AlikeTestCase):
+    def test_a_title_with_its_author_or_year_is_found_in_any_spelling(self) -> None:
+        work = self.work(author_text="Chalmers, David", year="1995")
+        for probe, match in (
+                ({"title": _TITLE.upper() + "!", "author": "David Chálmers"}, "same"),
+                ({"title": _TITLE, "year": "1995"}, "same"),
+                ({"title": _TITLE.replace("Conscious", "Concious"), "author": "Chalmers"}, "similar"),
+                ({"title": _TITLE, "author": "Dennett", "year": "1996"}, None),
+                ({"title": _TITLE}, None),
+                ({"title": "The Conscious Mind", "author": "Chalmers"}, None),
+                ({}, None)):
+            with self.subTest(probe=probe):
+                self.assertEqual(self.find(**probe), [(work, match)] if match else [])
+
+    def test_a_linked_author_and_the_folder_are_named(self) -> None:
+        work = self.work(year="1995")
+        role_commands.add(self.db, self.ctx, people_fixtures.add_person(self.db, self.ctx, "David", "Chalmers"),
+                          work, "Author")
+        folder = folder_commands.create(self.db, self.ctx, "The hard problem")
+        folder_commands.move_work(self.db, self.ctx, work, folder)
+        self.assertEqual(alike.read(self.db, self.ctx, alike.Probe(title=_TITLE, author="Chalmers")), [{
+            "id": work, "title": _TITLE, "author": "David Chalmers", "year": "1995",
+            "folder": {"id": folder, "title": "The hard problem"}, "match": "same"}])
+
+    def test_parts_of_one_work_are_not_alike(self) -> None:
+        self.work("A History of Philosophy, Part 1", author_text="Copleston", year="1946")
+        self.assertEqual(self.find(title="A History of Philosophy, Part 2", author="Copleston", year="1946"), [])
+
+    def test_a_doi_or_isbn_is_enough_in_any_spelling(self) -> None:
+        article = self.work("Some article", doi="https://doi.org/10.1000%2FABC.1")
+        book = self.work("A book", isbn="0-14-032872-6", doc_type="book")
+        self.work("Another", doi="10.1000/abc.12")
+        self.assertEqual(self.find(doi="doi:10.1000/abc.1"), [(article, "same")])
+        self.assertEqual(self.find(isbn="978-0-14-032872-1"), [(book, "same")])
+        # A chapter carries its book's ISBN.
+        self.assertEqual(self.find(isbn="978-0-14-032872-1", doc_type="incollection"), [])
+
+    def test_the_same_bytes_come_first_and_three_are_named(self) -> None:
+        data = pdf(2)
+        holder = works_fixtures.add_work_with_pdf(self.db, self.ctx, self.storage, "a.pdf",
+                                                  lambda handle: handle.write(data), title="Scan 0001")
+        others = [self.work(year="1995") for _ in range(4)]
+        found = self.find(item_id=self.item(data), title=_TITLE, year="1995")
+        self.assertEqual(found, [(holder, "file"), (others[0], "same"), (others[1], "same")])
+
+    def test_another_library_is_never_searched(self) -> None:
+        other = self.other_actor().context
+        data = pdf(1)
+        self.work(ctx=other, year="1995", doi="10.1/x", isbn="9780140328721")
+        works_fixtures.add_work_with_pdf(self.db, other, self.storage, "a.pdf",
+                                         lambda handle: handle.write(data), title="Theirs")
+        theirs, mine = self.item(data, other), self.item(data)
+        self.without_row_security()
+        self.assertEqual(len(self.find(other, item_id=theirs, title=_TITLE, year="1995")), 2)
+        for probe in ({"title": _TITLE, "year": "1995"}, {"doi": "10.1/x"}, {"isbn": "9780140328721"},
+                      {"item_id": mine}, {"item_id": theirs}):
+            with self.subTest(probe=probe):
+                self.assertEqual(self.find(**probe), [])
+        # An item of another Library names no Work here, even one with its bytes.
+        works_fixtures.add_work_with_pdf(self.db, self.ctx, self.storage, "a.pdf",
+                                         lambda handle: handle.write(data), title="Ours")
+        self.assertEqual(self.find(item_id=theirs), [])
+        self.assertEqual(len(self.find(item_id=mine)), 1)
+
+
+class WorkFactsTests(AlikeTestCase):
+    def test_the_facts_tell_two_works_apart(self) -> None:
+        full = self.pdf_work("Same title", "words on a page")
+        bare = self.work("Same title")
+        folder = folder_commands.create(self.db, self.ctx, "Reading")
+        folder_commands.move_work(self.db, self.ctx, full, folder)
+        tag_commands.tag_work(self.db, self.ctx, full, tag_commands.create(self.db, self.ctx, "One")["id"])
+        work_commands.update_metadata(self.db, self.ctx, full, {"text_content": "Three short words",
+                                                                "private_notes": "and  two"})
+        annotation_commands.save(self.db, self.ctx, full, json.dumps(
+            [annotation(id="a"), annotation(id="b", type=10), annotation(id="c", type=1)]), base_set_revision=0)
+        [before, _] = facts.read(self.db, self.ctx, [full, bare])
+        self.assertIsNone(before["pages"])
+        self.run_jobs()
+        [first, second] = facts.read(self.db, self.ctx, [full, "W-NONE", bare, full])
+        self.assertRegex(first.pop("created_at"), r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$")
+        self.assertEqual(first, {"id": full, "folder": {"id": folder, "title": "Reading"}, "pages": 1,
+                                 "note_words": 5, "highlights": 2, "other_marks": 1, "tags": 1})
+        second.pop("created_at")
+        self.assertEqual(second, {"id": bare, "folder": None, "pages": None, "note_words": 0, "highlights": 0,
+                                  "other_marks": 0, "tags": 0})
+        preview = work_commands.merge_preview(self.db, self.ctx, bare, full)
+        self.assertEqual((preview["target"]["highlights"], preview["source"]["title"]), (2, "Same title"))
+
+    def test_another_librarys_work_is_left_out(self) -> None:
+        other = self.other_actor().context
+        theirs = self.work(ctx=other)
+        self.without_row_security()
+        self.assertEqual(facts.read(self.db, self.ctx, [theirs]), [])
+        self.assertEqual(len(facts.read(self.db, other, [theirs])), 1)
+
+
+class RouteTests(ServerApiTestCase):
+    def test_the_check_answers_and_changes_nothing(self) -> None:
+        work = self.create_work(_TITLE, year="1995")["id"]
+        answer = self.ok(self.send("POST", "/api/works/alike", {"title": _TITLE, "year": "1995", "status": "x"}))
+        self.assertEqual([(row["id"], row["match"]) for row in answer["works"]], [(work, "same")])
+        self.assertEqual(self.ok(self.send("POST", "/api/works/facts", {"work_ids": [work]}))["works"][0]["id"], work)
+        self.assertEqual(len(self.titles()), 1)
+
+    def test_a_long_or_odd_value_is_no_error(self) -> None:
+        for body in ({"title": "word " * 20000, "year": "1"}, {"title": "%_\\", "year": "1"},
+                     {"doi": "10.1/%_", "isbn": "x"}, {"processing_item_id": "nothing"}):
+            with self.subTest(keys=sorted(body)):
+                self.assertEqual(self.ok(self.send("POST", "/api/works/alike", body)), {"works": []})
+
+    def test_refusals(self) -> None:
+        self.refused(self.send("POST", "/api/works/alike", {"title": 5}), 400)
+        for ids in ([], ["W-1"] * 51, "W-1"):
+            self.refused(self.send("POST", "/api/works/facts", {"work_ids": ids}), 400)
+
+    def test_a_reader_adds_and_merges_nothing_so_asks_nothing(self) -> None:
+        work = self.create_work(_TITLE)["id"]
+        self.user("Reader", library=self.lib, role="reader")
+        cookies = self.session_cookie("Reader")
+        for path, body in (("alike", {"title": _TITLE}), ("facts", {"work_ids": [work]})):
+            self.refused(self.call("POST", f"/api/works/{path}", body=body, cookies=cookies,
+                                   epoch=self.library_epoch()), 403)

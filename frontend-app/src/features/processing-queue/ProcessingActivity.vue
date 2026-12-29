@@ -28,7 +28,15 @@ const duplicates = computed(() => props.state.uploads.flatMap(note => {
   if (!source && !loaded.value.has(note.itemId) && !props.state.nextCursor) return []
   return [{ id: note.itemId, name: note.filename, matches: note.duplicates, source }]
 }))
-const attention = computed(() => failed.value.length + errors.value.length + duplicates.value.length)
+/** Imported although its card named a file like it. A file with the same bytes stands in `duplicates` already. */
+const likeOthers = computed(() => {
+  const told = new Set(duplicates.value.flatMap(row => row.source ? row.matches.works.map(work => `${row.source} ${work.id}`) : []))
+  return props.state.imported.flatMap((done) => {
+    const works = done.alike.filter(work => !told.has(`${done.workId} ${work.id}`))
+    return works.length ? [{ ...done, works }] : []
+  })
+})
+const attention = computed(() => failed.value.length + errors.value.length + duplicates.value.length + likeOthers.value.length)
 const newestImports = computed(() => [...props.state.imported].reverse())
 // One mounted status summarizes the activity. Lists created with their rows,
 // and each progress tick, would be missed or announced too often.
@@ -113,6 +121,19 @@ function toggle(group: 'imported' | 'queued'): void {
                 <span v-else>{{ other.original_filename }}</span>
               </template>
               <span v-if="row.matches.more_items || row.matches.more_works">{{ t('processing.queue.andMore') }}</span>
+            </div>
+          </li>
+          <li v-for="done in likeOthers" :key="done.itemId" class="activity-duplicate" :data-processing-alike="done.workId">
+            <strong>{{ done.title }}</strong>
+            <div class="activity-line">
+              {{ t('processing.queue.likeOthers') }}
+              <template v-for="work in done.works" :key="work.id">
+                <a :href="`#/works/${encodeURIComponent(work.id)}`">{{ work.title || t('processing.queue.aWork') }}</a>
+                <PrksButton
+                  data-prks-edit size="sm" :aria-label="t('processing.queue.mergeInto', { work: work.title || t('processing.queue.thisWork') })"
+                  :data-processing-merge-into="work.id" @click="emit('merge', done.workId, work, $event)"
+                >{{ t('processing.queue.mergeIntoButton') }}</PrksButton>
+              </template>
             </div>
           </li>
         </ul>

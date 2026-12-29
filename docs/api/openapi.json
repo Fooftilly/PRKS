@@ -15335,6 +15335,91 @@
         ]
       }
     },
+    "/api/works/alike": {
+      "post": {
+        "operationId": "findAlikeWorks",
+        "summary": "Works that look like the one being added",
+        "tags": [
+          "works"
+        ],
+        "description": "Needs the right to edit.",
+        "x-prks-outcome": "no_effect",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlikeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The matches, for the person to judge. Nothing was saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlikeResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A field of another type. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/EpochChanged"
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
     "/api/works/bulk": {
       "post": {
         "operationId": "bulkUpdateWorks",
@@ -15421,6 +15506,91 @@
                 }
               }
             }
+          },
+          "409": {
+            "$ref": "#/components/responses/EpochChanged"
+          },
+          "411": {
+            "$ref": "#/components/responses/LengthRequired"
+          },
+          "413": {
+            "$ref": "#/components/responses/RequestTooLarge"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
+    "/api/works/facts": {
+      "post": {
+        "operationId": "readWorkFacts",
+        "summary": "What tells Works with the same title apart",
+        "tags": [
+          "works"
+        ],
+        "description": "Needs the right to edit, as the merge that shows them does.",
+        "x-prks-outcome": "no_effect",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkFactsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The facts of each Work found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkFactsList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No ids, or more than 50. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "409": {
             "$ref": "#/components/responses/EpochChanged"
@@ -19303,6 +19473,133 @@
           "skipped_existing",
           "skipped_non_user",
           "skipped_known_absent"
+        ],
+        "type": "object"
+      },
+      "AlikeRequest": {
+        "description": "The form so far. An empty field is not compared.",
+        "properties": {
+          "title": {
+            "default": "",
+            "title": "Title",
+            "type": "string"
+          },
+          "author": {
+            "default": "",
+            "description": "The first author.",
+            "title": "Author",
+            "type": "string"
+          },
+          "year": {
+            "default": "",
+            "title": "Year",
+            "type": "string"
+          },
+          "doi": {
+            "default": "",
+            "title": "Doi",
+            "type": "string"
+          },
+          "isbn": {
+            "default": "",
+            "title": "Isbn",
+            "type": "string"
+          },
+          "doc_type": {
+            "default": "",
+            "title": "Doc Type",
+            "type": "string"
+          },
+          "volume": {
+            "default": "",
+            "title": "Volume",
+            "type": "string"
+          },
+          "issue": {
+            "default": "",
+            "title": "Issue",
+            "type": "string"
+          },
+          "processing_item_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The uploaded PDF, to find a Work with the same bytes.",
+            "title": "Processing Item Id"
+          }
+        },
+        "type": "object"
+      },
+      "AlikeResult": {
+        "additionalProperties": false,
+        "properties": {
+          "works": {
+            "description": "At most three, the surest match first.",
+            "items": {
+              "$ref": "#/components/schemas/AlikeWork"
+            },
+            "title": "Works",
+            "type": "array"
+          }
+        },
+        "required": [
+          "works"
+        ],
+        "type": "object"
+      },
+      "AlikeWork": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "author": {
+            "title": "Author",
+            "type": "string"
+          },
+          "year": {
+            "title": "Year",
+            "type": "string"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MergePlace"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "match": {
+            "description": "``file``: the same bytes. ``same``: the same DOI or ISBN, or the same title and first author or year. ``similar``: a title a few letters away and the same first author or year.",
+            "enum": [
+              "file",
+              "same",
+              "similar"
+            ],
+            "title": "Match",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "author",
+          "year",
+          "folder",
+          "match"
         ],
         "type": "object"
       },
@@ -25038,6 +25335,49 @@
             "title": "Id",
             "type": "string"
           },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MergePlace"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pages": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pages of its PDF; null without a PDF or before PRKS has read it.",
+            "title": "Pages"
+          },
+          "note_words": {
+            "title": "Note Words",
+            "type": "integer"
+          },
+          "highlights": {
+            "description": "Text marked in its PDFs: highlights, underlines and strikeouts.",
+            "title": "Highlights",
+            "type": "integer"
+          },
+          "other_marks": {
+            "title": "Other Marks",
+            "type": "integer"
+          },
+          "tags": {
+            "title": "Tags",
+            "type": "integer"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -25045,6 +25385,13 @@
         },
         "required": [
           "id",
+          "created_at",
+          "folder",
+          "pages",
+          "note_words",
+          "highlights",
+          "other_marks",
+          "tags",
           "title"
         ],
         "type": "object"
@@ -35421,6 +35768,104 @@
           "field_revisions",
           "research_note_revision",
           "private_note_revision"
+        ],
+        "type": "object"
+      },
+      "WorkFacts": {
+        "additionalProperties": false,
+        "description": "What tells a Work apart from another one with the same title.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "folder": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MergePlace"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pages": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pages of its PDF; null without a PDF or before PRKS has read it.",
+            "title": "Pages"
+          },
+          "note_words": {
+            "title": "Note Words",
+            "type": "integer"
+          },
+          "highlights": {
+            "description": "Text marked in its PDFs: highlights, underlines and strikeouts.",
+            "title": "Highlights",
+            "type": "integer"
+          },
+          "other_marks": {
+            "title": "Other Marks",
+            "type": "integer"
+          },
+          "tags": {
+            "title": "Tags",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "created_at",
+          "folder",
+          "pages",
+          "note_words",
+          "highlights",
+          "other_marks",
+          "tags"
+        ],
+        "type": "object"
+      },
+      "WorkFactsList": {
+        "additionalProperties": false,
+        "properties": {
+          "works": {
+            "description": "In the order asked; a Work that is not in this Library is left out.",
+            "items": {
+              "$ref": "#/components/schemas/WorkFacts"
+            },
+            "title": "Works",
+            "type": "array"
+          }
+        },
+        "required": [
+          "works"
+        ],
+        "type": "object"
+      },
+      "WorkFactsRequest": {
+        "properties": {
+          "work_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Work Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "work_ids"
         ],
         "type": "object"
       },

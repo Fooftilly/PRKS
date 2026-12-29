@@ -361,6 +361,9 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     "GET /api/assets/{asset_id}/content": Case(path={"asset_id": "@pdfwork.asset"}),
     "HEAD /api/assets/{asset_id}/content": Case(path={"asset_id": "@pdfwork.asset"}),
     "POST /api/citations": Case(body={"work_ids": ["@work"], "format": "csl-json"}, shows="@work.name"),
+    # tests/pg/test_works_alike.py has the item whose bytes another Library's Work holds.
+    "POST /api/works/alike": Case(body={"processing_item_id": "@item"}),
+    "POST /api/works/facts": Case(body={"work_ids": ["@work"]}, shows="@work"),
     "POST /api/roles": Case(body={**_ROLE, "work_id": "@work"}),
     "PATCH /api/works/{work_id}/roles": Case(path={"work_id": "@work"}, setup=_LINK_ROLE,
                                              body={**_ROLE, "credit_name": "A. Lovelace", "order_index": 0}),
@@ -775,6 +778,8 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
         "body.targets[].id(position)": (404, "position_not_found"),
     },
     "POST /api/citations": {"body.work_ids": (200, None)},
+    "POST /api/works/alike": {"body.processing_item_id": (200, None)},
+    "POST /api/works/facts": {"body.work_ids": (200, None)},
     "POST /api/folders": {"body.parent_id": (409, "Parent folder not found.")},
     "POST /api/folders/{folder_id}/works": {
         "body.work_id": (404, "Work not found"),

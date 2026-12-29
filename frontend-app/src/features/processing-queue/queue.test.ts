@@ -222,7 +222,7 @@ describe('Processing queue', () => {
     await queue.load()
     await queue.importOne('a')
     expect(queue.state.items.map((one) => one.id)).toEqual(['b'])
-    expect(queue.state.imported).toEqual([{ itemId: 'a', title: 'Tide', workId: 'W-9' }])
+    expect(queue.state.imported).toEqual([{ itemId: 'a', title: 'Tide', workId: 'W-9', alike: [] }])
     expect(counts.at(-1)).toBe(1)
   })
 

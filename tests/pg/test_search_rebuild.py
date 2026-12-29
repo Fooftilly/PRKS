@@ -185,7 +185,7 @@ class RebuildTests(RebuildTestCase):
         assets = sorted((self.asset(work)["id"] for work in works), key=lambda a: a.encode())
         calls: list[str] = []
 
-        def extract(path: str) -> tuple[str, bool]:
+        def extract(path: str) -> search_text.Extracted:
             calls.append(path)
             if len(calls) == 2:
                 raise PDFTextExtractorUnavailable()

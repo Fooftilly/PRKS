@@ -8,10 +8,13 @@ import { saveNewFile } from './new-file/save'
 import { deleteProcessingItem, getProcessingItem, uploadProcessingItem, type ProcessingItemPdf } from '../../api/processing-items'
 import { processingItemRow } from '../../api/processing-items.fixtures'
 import { lookupMetadata } from '../../api/metadata-lookup'
+import { findAlikeWorks } from '../../api/works-alike'
+import { alikeOfAdded } from '../alike/added'
 
 vi.mock('./new-file/save', { spy: true })
 vi.mock('../../api/processing-items', { spy: true })
 vi.mock('../../api/metadata-lookup', { spy: true })
+vi.mock('../../api/works-alike', { spy: true })
 
 const byId = <T extends HTMLElement = HTMLInputElement>(id: string) => document.getElementById(id) as T
 
@@ -26,6 +29,7 @@ beforeEach(() => {
   vi.mocked(uploadProcessingItem).mockReset().mockRejectedValue(new TypeError('offline'))
   vi.mocked(getProcessingItem).mockReset()
   vi.mocked(deleteProcessingItem).mockReset().mockResolvedValue(processingItemRow())
+  vi.mocked(findAlikeWorks).mockReset().mockResolvedValue([])
   vi.stubGlobal('fetchPersons', async () => [])
   vi.stubGlobal('fetchFolders', async () => [{ id: 'coast', title: 'Coast' }])
   const wrapper = mount(CreateFormsHost, { attachTo: document.body })
@@ -301,6 +305,25 @@ describe('New File reads the chosen PDF', () => {
     expect(deleteProcessingItem).toHaveBeenCalledExactlyOnceWith('I')
     await new Promise(resolve => { setTimeout(resolve, 1200) })
     expect(getProcessingItem).toHaveBeenCalledTimes(asked)
+  })
+
+  it('names the file the library has already, and lets Create go on', async () => {
+    const known = { id: 'W-1', title: 'Harbour records', author: 'Ana Marín', year: '1998', folder: null }
+    const asked = vi.mocked(findAlikeWorks).mockImplementation(async probe => probe.processing_item_id
+      ? [{ ...known, match: 'file' as const }, ...(probe.title ? [{ ...known, id: 'W-2', match: 'similar' as const }] : [])] : [])
+    serve()
+    open()
+    await flushPromises()
+    await pick()
+    await vi.waitFor(() => expect(document.querySelectorAll('#work-modal [data-alike-match]')).toHaveLength(2), { timeout: 3000 })
+    expect(asked.mock.calls.at(-1)![0]).toMatchObject({ processing_item_id: 'I', title: 'scan 01' })
+    const source = document.querySelector('.prks-create-section--source')!
+    expect(source.querySelector('[data-alike-match]')?.getAttribute('data-alike-match')).toBe('file')
+    expect(byId('work-title').closest('.prks-field')?.querySelector('[data-alike-match]')?.getAttribute('data-alike-match')).toBe('similar')
+    vi.mocked(saveNewFile).mockImplementationOnce(async (deps) => { deps.closeAndOpen('W-NEW') })
+    byId('save-work-btn').click()
+    await flushPromises()
+    expect(alikeOfAdded('W-NEW').map(work => work.id)).toEqual(['W-1', 'W-2'])
   })
 
   it('looks the DOI up only when asked, and copies what was chosen', async () => {

@@ -3303,6 +3303,8 @@
         // and let that component's own handler give the feedback.
         if (navEl.getAttribute && navEl.getAttribute('aria-disabled') === 'true') return;
         if (nestedInteractive(e.target, navEl)) return;
+        // The browser opens it in a tab of its own, so a form in this one keeps what is typed.
+        if (navEl.target === '_blank') return;
         // This listener runs before the one of bulk selection.
         if (root.prksWorkSelectionTakesClick?.(e)) return;
         let hash = '';

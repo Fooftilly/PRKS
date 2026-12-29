@@ -341,6 +341,7 @@ defineExpose({ titleIsOpen, previewVideo, isValidYoutubeUrl, initialControl, res
         data-prks-field-error="work-file"
         role="alert"
       >{{ state.errors.file }}</p>
+      <slot name="file-note" />
     </div>
 
     <div id="work-video-url-row" class="prks-field" :class="{ hidden: state.kind.value !== 'video' }">

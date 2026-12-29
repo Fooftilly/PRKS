@@ -88,6 +88,7 @@
     "reviewFile": "Review {{file}}",
     "needsAttention": "Needs attention ({{count}})",
     "uploadingFile": "Uploading {{file}}",
+    "likeOthers": "In the library there is already",
     "sameFileAs": "Same file as",
     "aWork": "a Work",
     "mergeInto": "Merge the imported file into {{work}}",

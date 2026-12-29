@@ -54,15 +54,15 @@ class TextTestCase(SearchTestCase):
         search_text.attach(registry, self.objects).extractor = self.extract
         return registry
 
-    def extract(self, path: str) -> tuple[str, bool]:
+    def extract(self, path: str) -> search_text.Extracted:
         self.extracted.append(path)
         if self.fake is None:
             return search_text.extract_pdf(path)
         if isinstance(self.fake, BaseException):
             raise self.fake
         if isinstance(self.fake, tuple):
-            return self.fake
-        return self.fake, False
+            return search_text.Extracted(*self.fake, None)
+        return search_text.Extracted(self.fake, False, None)
 
     def run_jobs(self) -> list[Outcome]:
         registry = self.registry()
@@ -297,7 +297,7 @@ class OrderingTests(TextTestCase):
         self.sql("DELETE FROM prks.jobs")
 
     def write_old(self, scope: LibraryScope) -> bool:
-        return search_text.write_text(scope, self.asset_id, self.sha256, "indexed", "old words", False)
+        return search_text.write_text(scope, self.asset_id, self.sha256, "indexed", "old words", False, None)
 
     def test_a_delete_waits_for_an_extraction_then_removes_its_row(self) -> None:
         with self.paused(self.write_old):
@@ -338,7 +338,7 @@ class OrderingTests(TextTestCase):
         # the bytes change in between.
         replaced = threading.Event()
 
-        def extract_then_replace(path: str) -> tuple[str, bool]:
+        def extract_then_replace(path: str) -> search_text.Extracted:
             if not replaced.is_set():
                 replaced.set()
                 annotation_commands.replace_pdf(self.db, self.ctx, works_fixtures.objects(self.storage), self.work, lambda handle: handle.write(pdf_bytes("new words")))

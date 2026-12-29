@@ -715,6 +715,80 @@ class PdfDetailsTests(unittest.TestCase):
         self.assertEqual(_api(page, "GET", "/api/processing-items")["body"]["items"], [])
 
 
+class AlreadyHereTests(unittest.TestCase):
+    """PRKS says that a file is in the library already, and the merge tells the two apart (#2245, #2261)."""
+
+    PDF = _described_pdf("The tide tables", "Boris Kovac", ["Harbour records"])
+
+    def _add(self, page, name="tide.pdf"):
+        page.evaluate("() => window.openModal('work-modal')")
+        page.locator("#work-modal[data-prks-dialog-ready]").wait_for()
+        page.locator("#work-file").set_input_files({"name": name, "mimeType": "application/pdf", "buffer": self.PDF})
+
+    def _create(self, page, before=""):
+        page.locator("#save-work-btn").click()
+        page.wait_for_function("was => location.hash.startsWith('#/works/') && !location.hash.endsWith(was || '#')", arg=before)
+        return page.evaluate("() => location.hash.split('/').pop()")
+
+    def test_the_same_pdf_is_named_before_create_and_merged_after_it(self):
+        from playwright.sync_api import expect
+
+        server, page, context = _start(self, seed_queue_library)
+        self._add(page)
+        expect(page.locator("#upload-roles-list")).to_contain_text("Boris Kovac")
+        first = self._create(page)
+        self._add(page, "again.pdf")
+        same_file = page.locator('.prks-create-section--source [data-alike-match="file"]')
+        expect(same_file).to_contain_text("This PDF is already in your library: The tide tables · Boris Kovac")
+        with context.expect_page() as opened:
+            same_file.get_by_role("link").click()
+        self.assertTrue(opened.value.url.endswith("#/works/" + first), opened.value.url)
+        opened.value.close()
+        expect(page.locator("#work-title")).to_have_value("The tide tables")
+        second = self._create(page, first)
+
+        # The new file is the one that goes, until Swap.
+        page.locator(f'[data-prks-added-anyway] [data-alike-merge="{first}"]').click()
+        side = {name: page.locator(f'#work-merge-modal [data-merge-side="{name}"]') for name in ("target", "source")}
+        expect(side["target"]).to_contain_text("ID: " + first)
+        expect(side["source"]).to_contain_text("no notes · no highlights")
+        here = page.locator("#work-merge-modal dt", has=page.locator("[data-merge-here]"))
+        expect(here).to_contain_text("Remove")
+        page.locator("[data-merge-swap]").click()
+        expect(side["target"]).to_contain_text("ID: " + second)
+        expect(here).to_contain_text("Keep")
+        for decision in page.locator("#work-merge-modal fieldset[data-merge-choice]").all():
+            decision.locator('input[value="source"]').check()
+        page.locator("#work-merge-confirm-btn:not([disabled])").click()
+        page.locator("#work-merge-modal.hidden").wait_for(state="attached")
+        self.assertEqual(page.evaluate("() => location.hash"), "#/works/" + second)
+        expect(page.locator("[data-prks-added-anyway]")).to_have_count(0)
+        self.assertEqual(_api(page, "GET", "/api/works/" + first)["body"]["id"], second)
+
+    def test_a_spelling_mistake_still_names_the_file_and_offline_the_form_stays_quiet(self):
+        from playwright.sync_api import expect
+
+        _server, page, context = _start(self, seed_queue_library)
+        self._add(page)
+        expect(page.locator("#upload-roles-list")).to_contain_text("Boris Kovac")
+        self._create(page)
+        page.evaluate("h => prksNavigate(h)", "#/processing-files")
+        page.locator("[data-processing-picker]").set_input_files(
+            {"name": "other.pdf", "mimeType": "application/pdf", "buffer": _described_pdf("", "", ["Another scan"])})
+        card = page.locator("[data-processing-item-id]", has_text="other.pdf")
+        card.locator('[data-field="author_text"]').fill("KOVÁC, Boris")
+        card.locator('[data-field="title"]').fill("The tide tabels")
+        note = card.locator('[data-alike-match="similar"]')
+        expect(note).to_contain_text("Similar to a file you have: The tide tables")
+        card.locator('[data-field="title"]').fill("The tide tables, part 2")
+        expect(note).to_have_count(0)
+        context.set_offline(True)
+        with page.expect_event("requestfailed", lambda request: request.url.endswith("/api/works/alike")):
+            card.locator('[data-field="title"]').fill("The tide tables")
+        expect(card.locator("[data-alike-match]")).to_have_count(0)
+        expect(card.locator("[data-processing-error]")).to_have_count(0)
+
+
 class WorkMergeRedirectTests(unittest.TestCase):
     def test_the_old_link_of_a_merged_work_opens_the_work_it_was_merged_into(self):
         server, page, context = _start(self, seed_library)

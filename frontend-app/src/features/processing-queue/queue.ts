@@ -34,6 +34,8 @@ import {
   type ProcessingItemUploaded,
 } from '../../api/processing-items'
 import { noteFinalPrksTransportFailure } from '../../api/http'
+import type { AlikeWork } from '../../api/works-alike'
+import { rememberAlike } from '../alike/added'
 
 /** The client calls the queue makes; tests pass fakes. */
 export interface ProcessingQueueApi {
@@ -68,6 +70,8 @@ export interface ProcessingImported {
   itemId: string
   title: string
   workId: string
+  /** The files the card said the Library has already. */
+  alike: readonly AlikeWork[]
 }
 
 /** An import told in the queue at the place of its file, until {@link ProcessingQueue.forget}. */
@@ -182,6 +186,7 @@ export class ProcessingQueue {
   private factTimer: ReturnType<typeof setTimeout> | null = null
   private factWait = 0
   private closed = false
+  private readonly alike = new Map<string, readonly AlikeWork[]>()
 
   constructor(
     private readonly api: ProcessingQueueApi = browserProcessingQueueApi,
@@ -458,8 +463,20 @@ export class ProcessingQueue {
     if (!done) return
     this.depart({ id, before: this.after(id), count: 1, title: done.title, workId: done.workId })
     this.drop(id)
-    this.state.imported = [...this.state.imported, { itemId: id, title: done.title, workId: done.workId }]
+    this.state.imported = [...this.state.imported, this.importedAs(id, done.title, done.workId)]
     this.count()
+  }
+
+  /** A card reports the files that look like its own. */
+  setAlike(id: string, works: readonly AlikeWork[]): void {
+    this.alike.set(id, works)
+  }
+
+  private importedAs(itemId: string, title: string, workId: string): ProcessingImported {
+    const alike = this.alike.get(itemId) ?? []
+    this.alike.delete(itemId)
+    rememberAlike(workId, alike)
+    return { itemId, title, workId, alike }
   }
 
   /** A card reports whether its draft has unsaved edits. */
@@ -525,7 +542,7 @@ export class ProcessingQueue {
     for (const result of results) {
       if (result.ok && result.work_id) {
         this.drop(result.item_id)
-        imported.push({ itemId: result.item_id, title: result.title ?? '', workId: result.work_id })
+        imported.push(this.importedAs(result.item_id, result.title ?? '', result.work_id))
         continue
       }
       if (result.item) this.place(result.item)

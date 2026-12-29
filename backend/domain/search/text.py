@@ -52,7 +52,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from typing import Any, LiteralString, Optional
+from typing import Any, LiteralString, NamedTuple, Optional
 
 from backend.db.errors import DatabaseError
 from backend.domain.identity.authorization import Capability
@@ -76,7 +76,14 @@ MAX_CHARS = 2_000_000
 MAX_HALVINGS = 8
 _TOO_LONG = "54000"  # program_limit_exceeded
 
-Extractor = Callable[[str], tuple[str, bool]]
+
+class Extracted(NamedTuple):
+    text: str
+    truncated: bool
+    pages: Optional[int]
+
+
+Extractor = Callable[[str], Extracted]
 
 
 # -- the commands' side ----------------------------------------------------------------
@@ -137,33 +144,34 @@ FOR SHARE
 """
 _UPSERT: LiteralString = """
 INSERT INTO derived.asset_text AS t
-  (library_id, asset_id, content_sha256, extractor_version, status, truncated, text, doc)
-VALUES (%(library_id)s, %(asset_id)s, %(sha256)s, %(version)s, %(status)s, %(truncated)s, %(text)s,
+  (library_id, asset_id, content_sha256, extractor_version, status, truncated, page_count, text, doc)
+VALUES (%(library_id)s, %(asset_id)s, %(sha256)s, %(version)s, %(status)s, %(truncated)s,
+        %(pages)s, %(text)s,
         strip(to_tsvector('prks.prks_search'::regconfig, prks.search_words(%(text)s))))
 ON CONFLICT (asset_id, content_sha256) DO UPDATE
 SET extractor_version = EXCLUDED.extractor_version, status = EXCLUDED.status,
-    truncated = EXCLUDED.truncated, text = EXCLUDED.text, doc = EXCLUDED.doc, updated_at = now()
+    truncated = EXCLUDED.truncated, page_count = EXCLUDED.page_count, text = EXCLUDED.text, doc = EXCLUDED.doc, updated_at = now()
 WHERE t.library_id = %(library_id)s
 """
 
 
 def write_text(scope: LibraryScope, asset_id: str, sha256: str, status: str, text: str,
-               truncated: bool) -> bool:
+               truncated: bool, pages: Optional[int]) -> bool:
     """Store one extraction outcome for ``sha256``; False (nothing written) when the bytes moved on."""
     row = scope.execute(_LOCK_ASSET, {"asset_id": asset_id}).fetchone()
     if row is None or row["content_sha256"] != sha256:
         return False
     scope.execute(_UPSERT, {"asset_id": asset_id, "sha256": sha256, "version": EXTRACTOR_VERSION,
-                            "status": status, "truncated": truncated, "text": text})
+                            "status": status, "truncated": truncated, "pages": pages, "text": text})
     return True
 
 
-def extract_pdf(path: str) -> tuple[str, bool]:
-    """``(text, truncated)`` of the PDF at ``path`` (``backend.pdf.pdf_text.extract_pdf_bounded``)."""
+def extract_pdf(path: str) -> Extracted:
+    """What the text index stores of the PDF at ``path`` (``backend.pdf.pdf_text.extract_pdf_bounded``)."""
     from backend.pdf.pdf_text import extract_pdf_bounded as extract
 
     found = extract(path, MAX_CHARS)
-    return ("" if found.empty else found.text), found.truncated
+    return Extracted("" if found.empty else found.text, found.truncated, found.pages)
 
 
 def extract_asset(run: JobRun, storage: StorageBackend, asset_id: str,
@@ -182,11 +190,11 @@ def extract_asset(run: JobRun, storage: StorageBackend, asset_id: str,
     key = StorageKey(NAMESPACE_ASSET_OBJECTS, str(asset["storage_locator"]))
     try:
         with readable_path(storage, key) as path:
-            text, truncated = extractor(path)
+            text, truncated, pages = extractor(path)
         status = "indexed" if text.strip() else "empty"
     except PDFTextExtractionError as exc:
         LOGGER.info("text_extract_failed reason=%s", exc.reason)
-        text, truncated, status = "", False, "failed"
+        text, truncated, pages, status = "", False, None, "failed"
     if status != "indexed":
         # An empty prefix of a longer document keeps its truncated flag.
         text, truncated = "", truncated and status == "empty"
@@ -196,7 +204,7 @@ def extract_asset(run: JobRun, storage: StorageBackend, asset_id: str,
             written = run.library_command(
                 Capability.EDIT_LIBRARY,
                 lambda scope, text=text, truncated=truncated: write_text(
-                    scope, asset_id, sha256, status, text, truncated))
+                    scope, asset_id, sha256, status, text, truncated, pages))
         except DatabaseError as exc:
             if exc.sqlstate != _TOO_LONG or not text:
                 raise

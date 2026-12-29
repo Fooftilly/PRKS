@@ -6,6 +6,7 @@ import type { RelSummaryPart } from '../../components/relSummary'
 import { computed } from 'vue'
 import { youtubePage, type WorkVideoSource } from './video-embed'
 import WorkVideoPane from './WorkVideoPane.vue'
+import AddedAnyway from '../alike/AddedAnyway.vue'
 
 const props = defineProps<{
   showHeader: boolean
@@ -31,6 +32,7 @@ const original = computed(() => (props.kind === 'video' && props.video ? youtube
       <PrksRelSummary :parts="relSummaryParts" />
     </div>
     <h1 v-else class="prks-sr-only">{{ title }}</h1>
+    <AddedAnyway :work-id="workId" :title="title" />
     <div class="document-view document-view--work">
       <div class="work-main-column">
         <div class="work-workspace" :data-work-id="workId">

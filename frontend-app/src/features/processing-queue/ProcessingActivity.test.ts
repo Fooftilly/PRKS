@@ -3,6 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { processingItemRow } from '../../api/processing-items.fixtures'
 import { ProcessingQueue, type ProcessingQueueApi, type ProcessingUploadNote } from './queue'
 import ProcessingQueueRoute from './ProcessingQueueRoute.vue'
+import { findAlikeWorks, type AlikeWork } from '../../api/works-alike'
+import { alikeOfAdded } from '../alike/added'
+
+vi.mock('../../api/works-alike', () => ({ findAlikeWorks: vi.fn(async () => []) }))
 
 enableAutoUnmount(afterEach)
 afterEach(() => {
@@ -45,9 +49,34 @@ describe('Processing activity', () => {
     expect([...state.selected]).toEqual(['c'])
   })
 
+  it('checks only the open file, and offers the merge once it is imported', async () => {
+    const known: AlikeWork = { id: 'W-1', title: 'Tide', author: '', year: '1998', folder: null, match: 'same' }
+    const asked = vi.mocked(findAlikeWorks).mockResolvedValue([known])
+    const merge = vi.fn()
+    vi.stubGlobal('prksOpenWorkMerge', merge)
+    const items = ['a', 'b'].map(id => processingItemRow({ id }))
+    const queue = new ProcessingQueue({
+      list: vi.fn(async () => ({ items, nextCursor: null })),
+      importOne: vi.fn(async () => ({ itemId: 'a', workId: 'W-9', title: 'Tides', created: true })),
+    } as unknown as ProcessingQueueApi)
+    const view = mount(ProcessingQueueRoute, { props: { queue, folders: [], docTypes: [] }, attachTo: document.body })
+    try {
+      await vi.waitFor(() => expect(view.find('[data-processing-item-id="a"] [data-alike-match="same"]').exists()).toBe(true), { timeout: 2000 })
+      expect(asked.mock.calls.map(([probe]) => probe.processing_item_id)).toEqual(['a'])
+      await queue.importOne('a')
+      await flushPromises()
+      expect(alikeOfAdded('W-9')).toEqual([known])
+      await view.get('[data-processing-alike="W-9"] [data-processing-merge-into="W-1"]').trigger('click')
+      expect(merge).toHaveBeenCalledWith({ id: 'W-9' }, expect.objectContaining({ target: known }))
+    } finally {
+      vi.unstubAllGlobals()
+      asked.mockResolvedValue([])
+    }
+  })
+
   it('switches between batches, retires imported receipts and resets an expanded upload list on replacement', async () => {
     const { view, state } = await activity()
-    state.imported = ['a', 'd', 'e', 'f'].map(itemId => ({ itemId, title: 'Work ' + itemId, workId: 'W/' + itemId }))
+    state.imported = ['a', 'd', 'e', 'f'].map(itemId => ({ itemId, title: 'Work ' + itemId, workId: 'W/' + itemId, alike: [] }))
     state.items.shift()
     await flushPromises()
     expect(view.find('[data-activity-file="a"]').exists()).toBe(false)
