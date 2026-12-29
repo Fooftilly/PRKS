@@ -15,6 +15,8 @@ const { data } = useQuery({
   queryKey: prksQueryKeys.copyPlaces.list(),
   queryFn: ({ signal }) => readCopyPlaces(signal),
   retry: false,
+  // Queued metadata, new, deleted and restored files change the places, in any tab: read at each opening.
+  staleTime: 0,
 }, prksQueryClient())
 const shown = computed(() => {
   const key = window.prksNameFilterKey(props.typed)
