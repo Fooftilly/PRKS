@@ -107,6 +107,8 @@ class SearchOpensAtMatchTests(unittest.TestCase):
         self.expect_page(FOUND_PAGES[0])
         count = self.viewer.locator(".prks-pdf-search__count")
         expect(count).to_have_text("1 of 2")
+        # A click in the page moves nothing.
+        self.viewer.get_by_role("region", name="PDF pages").click(position={"x": 5, "y": 5})
         self.viewer.get_by_role("button", name="Next match").click()
         self.expect_page(FOUND_PAGES[1])
         expect(count).to_have_text("2 of 2")

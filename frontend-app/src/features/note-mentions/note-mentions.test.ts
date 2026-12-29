@@ -130,7 +130,7 @@ describe('the place of each opened note', () => {
     answers({ pending: false, mentions: [note('W-2', occurrence('[[X]]', '[[X]]'), occurrence('[[X]]', '[[X]]', 50))] })
     const wrapper = mount(NoteMentionsSection, { props: { type: 'work' as const, id: 'W-1', name: 'X' }, attachTo: document.body })
     await flushPromises()
-    wrapper.findAll('a').forEach((link, at) => window.prksExpectPlaceOfLink!(link.element, `tab-${at}`))
+    wrapper.findAll('a').forEach((link, at) => window.prksExpectPlaceOfLink!(link.element, `tab-${at}`, true))
     vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3_600_000)
     for (const at of [1, 0]) {
       const { workspace, marked } = opened('#/works/W-1', '#/works/W-1')

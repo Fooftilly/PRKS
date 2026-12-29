@@ -1,26 +1,31 @@
 /** A place not taken by then belongs to a navigation that did not happen. */
 const WAIT_MS = 60_000
 
+interface Expected<Place> {
+  readonly place: Place
+  readonly until: number
+}
+
 /** Places in a file that a followed link names, until the page of the file takes them. */
 export class ExpectedPlaces<Place extends { readonly workId: string }> {
-  /** By tab, for a tab that waits in the background until the user goes to it. */
-  private readonly inTabs = new Map<string, Place>()
-  /** For the pane that opens now. */
-  private next: { readonly place: Place, readonly until: number } | null = null
+  private readonly inTabs = new Map<string, Expected<Place>>()
+  /** For a link whose tab is not known. */
+  private next: Expected<Place> | null = null
 
-  /** The workspace follows a link: in this pane, or in a new tab in the background. No place ends the one before. */
-  followed(place: Place | null, tabId?: string): void {
-    if (!tabId) this.next = place && { place, until: Date.now() + WAIT_MS }
-    else if (place) this.inTabs.set(tabId, place)
+  /** The workspace follows a link. No place ends the one before in the same tab. `waits`: in a background tab, until the user goes to it. */
+  followed(place: Place | null, tabId?: string | null, waits = false): void {
+    const expected = place && { place, until: waits ? Infinity : Date.now() + WAIT_MS }
+    if (!tabId) this.next = expected
+    else if (expected) this.inTabs.set(tabId, expected)
+    else this.inTabs.delete(tabId)
   }
 
   take(workId: string, tabId: string): Place | null {
     const ofTab = this.inTabs.get(tabId)
     this.inTabs.delete(tabId)
-    if (ofTab?.workId === workId) return ofTab
-    if (this.next?.place.workId !== workId) return null
-    const { place, until } = this.next
-    this.next = null
-    return Date.now() <= until ? place : null
+    const expected = ofTab?.place.workId === workId ? ofTab : this.next
+    if (expected?.place.workId !== workId) return null
+    if (expected === this.next) this.next = null
+    return Date.now() <= expected.until ? expected.place : null
   }
 }
