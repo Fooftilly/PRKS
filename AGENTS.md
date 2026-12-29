@@ -6,7 +6,7 @@ Where things are documented:
 
 - `README.md`: exact run, configuration and safety contracts (host/port, Docker, env vars, auth).
 - `docs/wiki/`: current feature and user behavior; it is the source of the GitHub Wiki (published by `.github/workflows/publish-wiki.yml`; never edit the rendered wiki alone).
-- `DESIGN.md`: UI and interaction authority. Read only the sections for the component you change.
+- `DESIGN.md`: UI and interaction authority. Read only the sections for the component you change. The behaviour of single parts is in `docs/ui/`; the index in `DESIGN.md` names each file.
 - `docs/i18n.md`: interface text, message catalogs, locale fallback and formatting. User-facing text in new or changed UI comes from the catalog.
 - `docs/local-first-rollout-status.md`: current offline/sync status.
 - `docs/architecture/structurizr/`: optional curated architecture views. Update the affected model and reference summaries when a documented process or ownership boundary changes; existing architecture docs remain authoritative.
@@ -113,14 +113,14 @@ Public issues use the checked-in templates in `.github/ISSUE_TEMPLATE/`; pick by
 - `engineering-task.md`: bounded work whose outcome is decided (features, refactors, CI, tests). Sized for one PR or a short sequence.
 - `research-evaluation.md`: an unsettled question whose output is evidence and a decision (`research` label). Keeping the current approach is a valid outcome; a PoC does not authorize a production migration.
 - `audit-finding.md`: an engineering observation (`audit-finding` label, `[Audit Finding]` title, next unused `EF-xxx` ID in the body; re-check the ID just before submitting).
-- `ux-ui-finding.md`: usability, accessibility, feedback or visual problems (`ux-finding`, `candidate`, `area:ux`; legacy titles use `UX:`, `UI:`, `A11y:`). Record tested commit, steps, observed vs expected, impact, evidence; separate observation from guessed causes. Screenshots use synthetic data only.
+- `ux-ui-finding.md`: usability, accessibility, feedback or visual problems (`ux-finding`, `area:ux`; legacy titles use `UX:`, `UI:`, `A11y:`). Record tested commit, steps, observed vs expected, impact, evidence; separate observation from guessed causes. Screenshots use synthetic data only.
 - `roadmap.md`: a broad direction to split into focused work (`roadmap` label).
 - Vulnerabilities, exploit details, secrets or private data never go in public issues: follow `SECURITY.md`.
 
 Rules for all issues:
 
 - Search open and closed issues (by label first, title prefix as fallback) before creating one; update an overlapping issue instead of duplicating it. Keep the original tracking issue and link focused follow-ups.
-- Apply `priority:*` and `area:*` labels when supported. `candidate`/`accepted` are maintainer-only lifecycle labels for roadmap, audit and UX findings. `accepted` on a finding means it is valid, not that implementation is authorized.
+- Apply `priority:*` and `area:*` labels when supported. An issue is decided when it has a milestone or stands in `DESIGN.md` "Approved, not built yet", and only the maintainer puts it there. An open issue with neither is undecided.
 - Findings are not implementation instructions: implement one only when the maintainer assigns it or the current task names it, and re-verify older findings against `master` first. This file wins over a finding until the maintainer changes the policy.
 - Close fixed, obsolete, rejected or duplicate items with the matching GitHub close reason (`completed`, `not planned`, `duplicate`) and a short disposition.
 - Never put real library content (titles, notes, names, file names, paths, search terms, URLs) in issues, logs or screenshots.
