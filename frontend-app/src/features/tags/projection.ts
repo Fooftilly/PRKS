@@ -39,6 +39,8 @@ const SAFE_COLOR_KEYWORDS = new Set([
 export interface AcknowledgedField {
   readonly value: string
   readonly revision: number
+  /** The edit of this device that the row shows instead, which the server has not answered yet. */
+  readonly pendingOp?: string
 }
 
 export interface TagCloudRow extends IndexedName {

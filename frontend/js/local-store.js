@@ -3191,13 +3191,15 @@
          * The name or the colour of one Tag, coalescing to one unsent edit.
          *
          * `observed` is the acknowledged value and its revision, as the
-         * catalogue holds them. The catalogue can be older than an edit of this
-         * device that was acknowledged since, so the revision of that
-         * acknowledgement counts when it is newer.
+         * catalogue holds them, with the edit it showed in their place
+         * (`pendingOp`) and the last one this page made (`ownOp`). When one of
+         * these two was acknowledged since, its revision counts. An
+         * acknowledgement of any other edit does not: the user never saw that
+         * edit, so the server must refuse to replace it.
          * @param {unknown} tagId
          * @param {string} field
          * @param {string} value
-         * @param {{value: string, revision: number}} observed
+         * @param {{value: string, revision: number, pendingOp?: string, ownOp?: string}} observed
          * @returns {Promise<PrksStoredOperation | null>}
          */
         function setTagField(tagId, field, value, observed) {
@@ -3225,10 +3227,14 @@
                     }
                     await replaceRefusedEdits(request, rows, fieldRows.filter(refusedEdit));
                     const retired = await retiredFieldAckIn(request, 'SET_TAG_FIELD', tagId, field);
+                    const seen = (/** @type {PrksSyncOperation | PrksRetiredFieldAck} */ r) =>
+                        r.op_id === observed.pendingOp || r.op_id === observed.ownOp;
                     const acknowledged = Math.max(-1, ...fieldRows.map(r => r.status === STATUS_ACKNOWLEDGED &&
-                        typeof r.server_revision === 'number' ? r.server_revision : -1),
-                        retired ? retired.server_revision : -1);
-                    if (acknowledged <= observed.revision && desired === observed.value) { setResult(null); return; }
+                        seen(r) && typeof r.server_revision === 'number' ? r.server_revision : -1),
+                        retired && seen(retired) ? retired.server_revision : -1);
+                    /* A shown edit that is gone without its own answer was sent and replaced: only the server can say by what. */
+                    const replaced = !!observed.pendingOp && !existing && acknowledged < 0;
+                    if (!replaced && acknowledged <= observed.revision && desired === observed.value) { setResult(null); return; }
                     setResult(await insertEnvelopeIn(request, {
                         operation: 'SET_TAG_FIELD', entity_type: 'tag', entity_id: tagId,
                         payload: { field: field, value: desired },

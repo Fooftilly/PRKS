@@ -2275,7 +2275,12 @@ The Work-Tag *relationship* has been durable since Phase 2. `CREATE_TAG`,
 `SET_TAG_FIELD` sets the `name` or the `color` of one Tag. Each of the two has
 its own revision (`field_revisions`), so a rename on one device and a new color
 on another both apply. A second edit of one field replaces the first while that
-one was never sent, and waits for its answer when it was. A name that another
+one was never sent, and waits for its answer when it was. The base moves on only
+with an edit that the row showed (`pendingOp`) or that the page made itself; an
+edit of another tab that the user did not see is refused with
+`REVISION_CONFLICT`. An answer changes the chips of an open Work or Folder under
+the shared ordering rule: the chips carry no revision, so a copy that is not
+proven older is read again. A name that another
 Tag has, also as an alias, is refused with `NAME_TAKEN` and the id of that Tag;
 the Tags page then offers the merge. The former name becomes an alias when a
 Work, a Folder or a Saved View uses the Tag, so that a link by name keeps
