@@ -36543,6 +36543,18 @@
             ],
             "title": "Links Other"
           },
+          "portrait": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The version of the portrait PRKS holds; null for none.",
+            "title": "Portrait"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -36595,6 +36607,7 @@
           "link_stanford_encyclopedia",
           "link_iep",
           "links_other",
+          "portrait",
           "created_at",
           "updated_at",
           "role_type",

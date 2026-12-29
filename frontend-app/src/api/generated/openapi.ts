@@ -9666,6 +9666,11 @@ export interface components {
             manifestation_id: string | null;
             /** Order Index */
             order_index: number;
+            /**
+             * Portrait
+             * @description The version of the portrait PRKS holds; null for none.
+             */
+            portrait: string | null;
             /** Role Type */
             role_type: string;
             /** Updated At */

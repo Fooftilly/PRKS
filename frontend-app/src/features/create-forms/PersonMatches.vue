@@ -92,7 +92,7 @@ function details(person: PersonFields & { assigned_roles?: string[] }): string {
   padding: var(--space-xs) var(--space-sm);
 }
 .person-matches__row + .person-matches__row { border-top: 1px solid var(--border); }
-.person-matches__icon { display: inline-flex; flex: none; color: var(--warning); }
+.person-matches__icon { display: inline-flex; flex: none; color: var(--text-warning); }
 .person-matches__initials {
   display: grid;
   flex: none;

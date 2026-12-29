@@ -1797,6 +1797,8 @@ export interface MessageParams {
   'personMerge.summary.groups': { groups: string | number }
   'personMerge.summary.links': { source: string | number; target: string | number }
   'personMerge.summary.moved': { count: number; target: string | number }
+  'personMerge.summary.portraitDropped': { target: string | number }
+  'personMerge.summary.portraitMoved': { target: string | number }
   'personMerge.summary.shared': { count: number; target: string | number }
   'personMerge.thisPerson': never
   'personMerge.title': never

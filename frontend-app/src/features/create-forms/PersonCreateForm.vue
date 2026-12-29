@@ -574,8 +574,8 @@ useDialogLifecycle({
   </div>
   <Teleport defer to="#person-modal-footer">
     <p class="person-create__keys" aria-hidden="true">
-      <kbd>Enter</kbd> {{ t('createForms.person.keyCreate') }} ·
-      <kbd>{{ mac ? '⌘' : 'Ctrl' }}</kbd><kbd>Enter</kbd> {{ t('createForms.person.keyCreateOpen') }}
+      <span><kbd>Enter</kbd> {{ t('createForms.person.keyCreate') }}</span>
+      <span><kbd>{{ mac ? '⌘' : 'Ctrl' }}</kbd><kbd>Enter</kbd> {{ t('createForms.person.keyCreateOpen') }}</span>
     </p>
     <PrksButton
       id="create-person-btn"
@@ -682,14 +682,17 @@ useDialogLifecycle({
   padding-top: var(--space-sm);
 }
 .person-create__keys {
+  display: flex;
   flex: 1 1 0;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-md);
   order: -1;
   margin: 0;
   color: var(--text-secondary);
   font-size: var(--text-xs);
 }
 .person-create__keys kbd {
-  padding: 1px 5px;
+  padding: 1px 4px;
   border: 1px solid var(--border);
   border-radius: 0;
   background: var(--surface);
