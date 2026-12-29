@@ -1,4 +1,5 @@
 import type { SearchMatch } from '../../api/generated/openapi'
+import { serbianCyrillic, serbianLatin } from '../../serbian-script'
 import type { SearchResultRow } from './types'
 
 /** Where the page of a file shows what the search found: the first of `texts` that this field holds. */
@@ -9,16 +10,25 @@ export interface FoundPlace {
 }
 
 const PHRASE = /"([^"]+)"|[“”„‟]([^“”„‟"]+)[“”‟"]|«([^«»]+)»|»([^«»]+)«|「([^「」]+)」/gu
-const MOST_TEXTS = 9
 
-/** Find looks for one text, the search for words anywhere: the phrases, all words as typed, then the longest word. */
+/** The other spellings that the server's search finds for a text: Serbian Cyrillic in Latin, "đ" and "dj" for each other. */
+function spellings(text: string): string[] {
+  const latin = serbianLatin(text.toLowerCase())
+  const own = latin === text.toLowerCase() ? text : latin
+  return [text, own, own.replace(/dj/giu, 'đ'), own.replace(/đ/giu, 'dj')]
+}
+
+/** Find looks for one text, the search for words anywhere: the phrases, all words as typed, then the longest word. Cyrillic for Latin comes last. */
 export function textsToFind(query: string): string[] {
   const phrases = [...query.matchAll(PHRASE)].map((match) => match.slice(1).find(Boolean) ?? '')
   const typed = query.replace(/["“”„‟«»「」]/gu, ' ').replace(/\s+/gu, ' ')
   // The word breaks of the server's `split_query`.
   const words = typed.split(/[\s\-_]+/u)
   const texts = [...phrases, ...(phrases.length ? [] : [typed]), ...words.sort((a, b) => b.length - a.length)]
-  return [...new Set(texts.map((text) => text.trim()).filter((text) => /[\p{L}\p{N}]/u.test(text)))].slice(0, MOST_TEXTS)
+  const named = texts.map((text) => text.trim()).filter((text) => /[\p{L}\p{N}]/u.test(text))
+  const cyrillic = named.map((text) => serbianCyrillic(serbianLatin(text.toLowerCase()).replace(/dj/gu, 'đ')))
+    .filter((text) => !/[a-zđžćčš]/u.test(text))
+  return [...new Set([...named.flatMap(spellings), ...cyrillic])]
 }
 
 /** For the link of a result, as JSON. None when the title or another detail holds the words. */
