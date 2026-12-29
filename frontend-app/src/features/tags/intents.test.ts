@@ -173,7 +173,7 @@ describe('Tags intents', () => {
     expect((await intents.create('Etics', [])).status).toBe('success')
     expect((await intents.setField('t1', 'color', '#3d8f6e', BASE)).status).toBe('success')
     expect(create).toHaveBeenCalledWith('Etics', [])
-    expect(setField).toHaveBeenCalledWith('t1', 'color', '#3d8f6e', BASE)
+    expect(setField).toHaveBeenCalledWith('t1', 'color', '#3d8f6e', BASE, expect.any(Map))
     expect(reload).toHaveBeenCalledTimes(2)
     state.generation = 3
     expect((await intents.setField('t1', 'name', 'Ethics', BASE)).status).toBe('quiet')

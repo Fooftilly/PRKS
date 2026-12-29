@@ -138,34 +138,14 @@
             ackRevision: ack.server_revision,
             heldRevision: state.options ? root.prksFolderTagBase(state.options, ack.tag_id).revision : null,
             operationOrder: operationOrder(op),
-        }, {
-            get: () => {
-                const folder = ctx.getEntity('folder');
-                return folder && folder.id === ack.folder_id && Array.isArray(folder.tags) ? folder : null;
-            },
-            set: value => ctx.setEntity('folder', value),
+        }, ownerTags(ctx, ack.folder_id, {
             agrees: folder => folder.tags.some(t => t.id === ack.tag_id) === !!ack.present,
             patch: folder => {
                 const tags = folder.tags.filter(t => t.id !== ack.tag_id);
                 if (ack.present) tags.push(ack.tag);
                 return { ...folder, tags };
             },
-            // A corrective read must start after the ACK, never join an older flight.
-            read: () => root.prksOfflineReadEntity('folder', ack.folder_id,
-                '/api/folders/' + encodeURIComponent(ack.folder_id), {
-                    validate: v => !!(v && typeof v === 'object' && v.id === ack.folder_id),
-                    domain: 'folders',
-                    requestPolicy: { dedupe: false },
-                }),
-            // Only the links come from the re-read: the held Folder also
-            // carries pending edits and ACKs of other families.
-            merge: (held, fresh) => ({ ...held, tags: Array.isArray(fresh.tags) ? fresh.tags : held.tags }),
-            // The editor mounted when the re-read lands, not the one that started it.
-            adopted: () => {
-                const current = ctx.getResource('folderTagEditor');
-                if (current && current.folderId === ack.folder_id) refreshOptions(ctx, current);
-            },
-        });
+        }));
         if (plan === 'superseded') return;
         if (state.options) {
             state.options.assigned = state.options.assigned.filter(t => t.tag_id !== ack.tag_id);
@@ -175,6 +155,39 @@
         }
         // An ACK during a read cancelled it (readVersion): read again.
         if (state.refreshing || (state.loading && !state.options)) refreshOptions(ctx, state);
+    }
+    /** An acknowledged name or colour of a Tag, on the chips that this owner holds. The chips carry no revision. */
+    function applyTagFieldAck(ctx, state, event) {
+        const ack = root.prksTagFieldAcknowledgement?.(event);
+        if (!ack || !live(ctx, state)) return;
+        reconcileCore.applyOwnerAck({ ackRevision: ack.revision, heldRevision: null, operationOrder: operationOrder(ack.op) },
+            ownerTags(ctx, state.folderId, ack));
+    }
+    function ownerTags(ctx, folderId, change) {
+        return {
+            get: () => {
+                const folder = ctx.getEntity('folder');
+                return folder && folder.id === folderId && Array.isArray(folder.tags) ? folder : null;
+            },
+            set: value => ctx.setEntity('folder', value),
+            agrees: change.agrees,
+            patch: change.patch,
+            // A corrective read must start after the ACK, never join an older flight.
+            read: () => root.prksOfflineReadEntity('folder', folderId,
+                '/api/folders/' + encodeURIComponent(folderId), {
+                    validate: v => !!(v && typeof v === 'object' && v.id === folderId),
+                    domain: 'folders',
+                    requestPolicy: { dedupe: false },
+                }),
+            // Only the links come from the re-read: the held Folder also
+            // carries pending edits and ACKs of other families.
+            merge: (held, fresh) => ({ ...held, tags: Array.isArray(fresh.tags) ? fresh.tags : held.tags }),
+            // The editor mounted when the re-read lands, not the one that started it.
+            adopted: () => {
+                const current = ctx.getResource('folderTagEditor');
+                if (current && current.folderId === folderId) refreshOptions(ctx, current);
+            },
+        };
     }
     /* A re-read moved the Folder past the options base (another device's link
      * change), so an edit made against the old base could be a no-op or the
@@ -330,7 +343,7 @@
                 if (event.acknowledged && ['ADD_FOLDER_TAG', 'REMOVE_FOLDER_TAG'].includes(event.operation)) {
                     acceptAck(ctx, next, event.acknowledged, event.op);
                 }
-                if (live(ctx, next)) root.prksApplyTagFieldAcknowledgement?.(ctx, 'folder', event);
+                applyTagFieldAck(ctx, next, event);
                 void paint(ctx, next).catch(() => {});
             });
             state = next;

@@ -129,14 +129,23 @@
         return tags.filter(tag => !tag || !gone.has(tag.id)).map(tag => withPendingFields(tag, fields));
     }
 
-    /** Puts an acknowledged name or colour on the chips of the Work or Folder that `ctx` holds, also when another tab sent it. */
-    function applyFieldAcknowledgement(ctx, kind, event) {
+    /**
+     * The acknowledged name or colour in `event`, also when another tab sent
+     * it, as a change of the chips of one Work or Folder. Null for any other
+     * event.
+     */
+    function fieldAcknowledgement(event) {
         const heard = event && (event.relayed || event);
         const data = heard && heard.operation === 'SET_TAG_FIELD' ? heard.acknowledged : null;
-        const entity = data && ctx.getEntity(kind);
-        if (!entity || !Array.isArray(entity.tags) || !entity.tags.some(tag => tag && tag.id === data.tag_id)) return;
-        ctx.setEntity(kind, { ...entity, tags: entity.tags.map(tag => tag && tag.id === data.tag_id
-            ? { ...tag, [data.field]: data.tag[data.field] } : tag) });
+        if (!data) return null;
+        const value = data.tag[data.field];
+        return {
+            op: heard.op,
+            revision: data.server_revision,
+            agrees: entity => !entity.tags.some(tag => tag && tag.id === data.tag_id && tag[data.field] !== value),
+            patch: entity => ({ ...entity, tags: entity.tags.map(tag => tag && tag.id === data.tag_id
+                ? { ...tag, [data.field]: value } : tag) }),
+        };
     }
 
     /**
@@ -144,7 +153,8 @@
      * vocabulary intent. Nothing counts a Tag that is still to be created, so
      * its row counts the files and Folders that are to get it. `name_taken`
      * is a rename the server refused, with the Tag that has the name. `base`
-     * is each field as the server last gave it, which an edit is measured against.
+     * is each field as the server last gave it, which an edit is measured
+     * against, with the edit of this device that the row shows in its place.
      */
     function effectiveTagUsage(rows, operations) {
         if (!Array.isArray(rows)) return rows;
@@ -155,12 +165,18 @@
             op.server_result && op.server_result.code === 'NAME_TAKEN')
             .map(op => [op.entity_id, { name: op.payload.value, tag_id: op.server_result.target_tag_id }]));
         const created = new Map(unsettled(operations, 'CREATE_TAG').map(op => [op.entity_id, catalogRowFromOp(op)]));
-        const base = (tag, field) => ({ value: String((tag && tag[field]) || ''),
-            revision: (tag && tag.field_revisions && tag.field_revisions[field]) || 0 });
+        const shown = new Map(unsettled(operations, 'SET_TAG_FIELD').filter(op => !refusedEdit(op))
+            .map(op => [op.entity_id + '\u0000' + op.payload.field, op.op_id]));
+        const base = (id, field) => {
+            const tag = known.get(id) || created.get(id);
+            const pendingOp = shown.get(id + '\u0000' + field);
+            return { value: String((tag && tag[field]) || ''),
+                revision: (tag && tag.field_revisions && tag.field_revisions[field]) || 0,
+                ...(pendingOp ? { pendingOp } : {}) };
+        };
         return effectiveTagCatalogue(rows, operations).map(row => ({
             ...row,
-            base: { name: base(known.get(row.id) || created.get(row.id), 'name'),
-                color: base(known.get(row.id) || created.get(row.id), 'color') },
+            base: { name: base(row.id, 'name'), color: base(row.id, 'color') },
             ...(known.has(row.id) ? {} : {
                 work_count: waiting('ADD_WORK_TAG', row.id),
                 folder_count: waiting('ADD_FOLDER_TAG', row.id),
@@ -199,16 +215,20 @@
      * is on the wire waits for its answer, so that quick clicks through the
      * colours end at the last one. `base` is the acknowledged value and
      * revision that the user saw, so a newer change from elsewhere is refused.
+     * `ownEdits` keeps the last edit of the caller's pane, by Tag and field:
+     * its user saw it. Another pane has its own.
      */
-    async function setTagFieldDurably(tagId, field, value, base) {
+    async function setTagFieldDurably(tagId, field, value, base, ownEdits = new Map()) {
         const sync = root.prksSync;
         if (!sync || !sync.store || typeof sync.store.setTagField !== 'function') {
             throw new Error('Changing a tag is not available.');
         }
         const until = Date.now() + SETTLE_MS;
+        const key = tagId + '\u0000' + field;
         for (;;) {
             try {
-                const op = await sync.store.setTagField(tagId, field, value, base);
+                const op = await sync.store.setTagField(tagId, field, value, { ...base, ownOp: ownEdits.get(key) });
+                if (op) ownEdits.set(key, op.op_id);
                 if (typeof sync.changed === 'function') sync.changed();
                 return op;
             } catch (error) {
@@ -322,7 +342,7 @@
         prksEffectiveTagCatalogue: effectiveTagCatalogue,
         prksEffectiveTagChips: effectiveTagChips,
         prksEffectiveTagUsage: effectiveTagUsage,
-        prksApplyTagFieldAcknowledgement: applyFieldAcknowledgement,
+        prksTagFieldAcknowledgement: fieldAcknowledgement,
         prksCreateTagDurably: createTagDurably,
         prksSetTagFieldDurably: setTagFieldDurably,
         prksDeleteTagDurably: deleteTagDurably,
