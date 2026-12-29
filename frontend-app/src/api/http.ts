@@ -320,13 +320,16 @@ type PrksCoordinatorRoot = typeof globalThis & {
  * A Library mutation through the classic request coordinator
  * (`frontend/js/request-coordinator.js`). It is sent only after every write
  * accepted before it, and is never retried. The coordinator sets the Library
- * epoch and reports reachability.
+ * epoch and reports reachability; `noteFinalPrksTransportFailure` reports an
+ * answer that stopped part way.
  */
 export async function prksCoordinatedMutation(
   path: string,
   init: {
     method?: 'POST' | 'PATCH' | 'PUT' | 'DELETE'
-    body?: string
+    /** As in `prksApiRequest`. */
+    body?: string | Blob
+    query?: Record<string, string>
     readError?: (payload: unknown) => unknown
     /** The `PRKS-Request-Key` of a keyed route. */
     requestKey?: string
@@ -337,7 +340,8 @@ export async function prksCoordinatedMutation(
   if (typeof send !== 'function') {
     throw new PrksApiError(PRKS_API_FALLBACK_ERROR, 0, 'coordinator_unavailable', null, true)
   }
-  const response = await send(apiPath, {
+  const search = init.query ? `?${new URLSearchParams(init.query).toString()}` : ''
+  const response = await send(`${apiPath}${search}`, {
     method: init.method ?? 'POST',
     body: init.body,
     headers: {

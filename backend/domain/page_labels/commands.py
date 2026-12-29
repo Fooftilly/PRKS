@@ -60,7 +60,7 @@ def _require(seen: Seen) -> store.Asset:
 
 
 def _native(storage: StorageBackend, asset: store.Asset) -> Optional[Native]:
-    """The pristine bytes' labels; None when the file cannot be read as a PDF."""
+    """The document's own labels; None when the file cannot be read as a PDF."""
     try:
         return materialize.read_native(storage, asset)
     except PageLabelsUnreadable:
@@ -68,12 +68,12 @@ def _native(storage: StorageBackend, asset: store.Asset) -> Optional[Native]:
 
 
 def _document_version(asset: store.Asset) -> str:
-    """Names one upload into the Asset.
+    """Names one upload into the Asset, or its repaired copy.
 
     Made from the upload's object, which no later upload reuses: the same
     bytes uploaded again are another document, with its own mapping.
     """
-    return hashlib.sha256(f"{asset.asset_id}:{asset.pristine_locator}".encode()).hexdigest()[:16]
+    return hashlib.sha256(f"{asset.asset_id}:{asset.upload_locator}:{asset.document_sha256}".encode()).hexdigest()[:16]
 
 
 def _seen_with_native(db: Database, ctx: RequestContext, storage: StorageBackend, work_id: str,
@@ -141,7 +141,7 @@ class AssetPages:
 
 
 def _version(asset: store.Asset, labels: Optional[store.Labels]) -> tuple[str, str, int]:
-    return asset.ingest_sha256, _document_version(asset), 0 if labels is None else labels.revision
+    return asset.document_sha256, _document_version(asset), 0 if labels is None else labels.revision
 
 
 def pages_version(scope: LibraryScope, asset_id: str) -> Optional[tuple[str, str, int]]:
@@ -220,7 +220,7 @@ def save(db: Database, ctx: RequestContext, storage: StorageBackend, work_id: st
         if now is None:
             raise NotFound(NO_PDF)
         held = store.read_labels(scope, now.asset_id)
-        if (now.asset_id != asset.asset_id or now.ingest_sha256 != asset.ingest_sha256
+        if (now.asset_id != asset.asset_id or now.document_sha256 != asset.document_sha256
                 or _document_version(now) != document or base != (0 if held is None else held.revision)):
             raise Stale(STALE)
         if held is None or not held.native_current(now):
