@@ -13,7 +13,7 @@ import {
 import { createPdfAnnotationCatchUp } from '/js/pdf-annotation-catch-up.js';
 import { createPdfAnnotationEdits } from '/js/pdf-annotation-edits.js';
 import { createPdfViewerReplacement } from '/js/pdf-viewer-replacement.js';
-import { createPrksPdfViewer } from '/js/pdf-viewer-runtime.js';
+import { createPrksPdfViewer, inspectPdf } from '/js/pdf-viewer-runtime.js';
 
 function prksResolvePdfCtx(element) {
     if (typeof prksOwnerTabContext === 'function' && element) {
@@ -1225,6 +1225,8 @@ window.prksMountPdfPreview = function (target, src, title) {
         onError: (err) => console.error('PDF preview failed', err),
     });
 };
+
+window.prksInspectPdf = inspectPdf;
 
 window.prksGetPdfAnnotationHintList = function (ctx) {
     const owner = prksPdfOwnerOrFocused(ctx);
@@ -2955,6 +2957,35 @@ function prksPdfPageLabelsRequest(work, runtime) {
     };
 }
 
+/** Tells the page (WorkPdfProblem.vue) what stands in place of the PDF; null when the PDF shows. */
+function prksTellPdfProblem(ctx, problem) {
+    const pane = ctx && typeof ctx.query === 'function' ? ctx.query('.work-pdf-pane') : null;
+    if (pane) pane.dispatchEvent(new CustomEvent('prks-pdf-problem', { detail: problem }));
+}
+
+/** The viewer waits for a password. The page asks for it, and hands it to the PDF engine only. */
+function prksPdfLockedRequest(ctx, runtime, generation) {
+    return function (locked) {
+        const stale = typeof ctx.isCurrent === 'function' && !ctx.isCurrent(generation);
+        if (stale || !runtime || runtime._destroyed) {
+            locked.close();
+            return;
+        }
+        runtime.lockedPdf = locked;
+        prksTellPdfProblem(ctx, {
+            kind: 'locked',
+            unlock: async function (password) {
+                const opened = await locked.unlock(password);
+                if (opened && runtime.lockedPdf === locked) {
+                    runtime.lockedPdf = null;
+                    prksTellPdfProblem(ctx, null);
+                }
+                return opened;
+            },
+        });
+    };
+}
+
 /**
  * What each viewer of a Work PDF gets, the first one and a replacement. The
  * caller stores the created viewer in `owner.viewer`: a callback of a viewer
@@ -2990,6 +3021,7 @@ function prksPdfViewerOptions(ctx, work, runtime, generation) {
         },
         onToolbarResize: prksPlaceAnnotationDrawerBelowToolbar,
         onPageLabelsRequest: prksPdfPageLabelsRequest(work, runtime),
+        onLocked: prksPdfLockedRequest(ctx, runtime, generation),
         onPassageCaptureRequest: prksPdfPassageCaptureRequest(ctx, work, runtime, generation),
         passageCaptureLabel: prksI18n.t('passages.capture.action'),
         passageCaptureBusyLabel: prksI18n.t('passages.capture.busy'),
@@ -3133,6 +3165,8 @@ export function initPdfViewerForWork(ctx, work) {
                 },
                 dispose: function () {
                     const pane = typeof ctx.query === 'function' ? ctx.query('.work-pdf-pane') : null;
+                    if (runtime.lockedPdf) runtime.lockedPdf.close();
+                    runtime.lockedPdf = null;
                     runtime.destroy();
                     if (pane && typeof window.prksApplyPdfAnnotationDrawerChrome === 'function') {
                         window.prksApplyPdfAnnotationDrawerChrome(pane, { placement: 'closed' });
@@ -3159,7 +3193,14 @@ export function initPdfViewerForWork(ctx, work) {
         prksWatchAnnotationDrawerPane(ctx, runtime, _pdfGen);
         prksLayoutAnnotationDrawer(ctx);
         void prksMountPdfViewer(ctx, work, runtime, targetNode, lastPage.initialPage, 'preview').catch((err) => {
+            if (runtime._destroyed) return;
             console.error('Failed to load PDF viewer', err);
+            if (!runtime.viewer) {
+                prksTellPdfProblem(ctx, {
+                    kind: err && err.condition === 'damaged' ? 'damaged' : 'failed',
+                    file: String(work.file_path || ''),
+                });
+            }
         });
     }, 100);
     if (ctx && typeof ctx.setTimer === 'function') ctx.setTimer('pdfDeferredSetup', setupTimer);

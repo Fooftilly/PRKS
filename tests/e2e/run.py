@@ -179,6 +179,7 @@ DEFAULT_E2E_MODULES = (
     "tests.e2e.test_person_edit_offline",
     "tests.e2e.test_modal_lifecycle",
     "tests.e2e.test_page_states",
+    "tests.e2e.test_work_file_states",
     "tests.e2e.test_graph_names",
     "tests.e2e.test_work_video",
     "tests.e2e.test_wait_for_async",

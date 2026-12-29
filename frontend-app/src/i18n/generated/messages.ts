@@ -3957,6 +3957,45 @@ export interface MessageParams {
   'work.panel.titleHeading': never
   'work.panel.year': never
   'work.panel.yearLabel': never
+  'work.pdfFile.add': never
+  'work.pdfFile.adding': never
+  'work.pdfFile.changedElsewhere': never
+  'work.pdfFile.chooseQueued': never
+  'work.pdfFile.damaged': never
+  'work.pdfFile.damagedHint': never
+  'work.pdfFile.damagedHintReader': never
+  'work.pdfFile.damagedNotice': never
+  'work.pdfFile.download': never
+  'work.pdfFile.failed': never
+  'work.pdfFile.failedHint': never
+  'work.pdfFile.hasFile': never
+  'work.pdfFile.itemChanged': never
+  'work.pdfFile.itemGone': never
+  'work.pdfFile.locked': never
+  'work.pdfFile.lockedHint': never
+  'work.pdfFile.lockedNotice': never
+  'work.pdfFile.malware': never
+  'work.pdfFile.maybeStored': never
+  'work.pdfFile.noAnswer': never
+  'work.pdfFile.none': never
+  'work.pdfFile.noneHint': never
+  'work.pdfFile.notAPdf': never
+  'work.pdfFile.notRepairable': never
+  'work.pdfFile.offline': never
+  'work.pdfFile.open': never
+  'work.pdfFile.openFailed': never
+  'work.pdfFile.password': never
+  'work.pdfFile.queueFailed': never
+  'work.pdfFile.queuedHint': never
+  'work.pdfFile.reader': never
+  'work.pdfFile.recovered': { count: number }
+  'work.pdfFile.repair': never
+  'work.pdfFile.repaired': never
+  'work.pdfFile.repairing': never
+  'work.pdfFile.replace': never
+  'work.pdfFile.show': never
+  'work.pdfFile.tooLarge': never
+  'work.pdfFile.wrongPassword': never
   'work.pdfSearch.none': never
   'work.pdfSearch.position': { current: string | number; total: string | number }
   'work.pdfSearch.searching': never
@@ -3966,8 +4005,6 @@ export interface MessageParams {
   'work.surface.hideKeyboard': never
   'work.surface.newTab': never
   'work.surface.noEmbed': never
-  'work.surface.noFile': never
-  'work.surface.noPdf': never
   'work.surface.notFound': never
   'work.surface.notesOnly': never
   'work.surface.openLink': never
