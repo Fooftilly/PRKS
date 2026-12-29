@@ -2308,6 +2308,18 @@ export interface MessageParams {
   'search.fromViewDeleted': never
   'search.keywordsLabel': never
   'search.keywordsPlaceholder': never
+  'search.match.abstract': never
+  'search.match.alias': { alias: string | number; name: string | number }
+  'search.match.doi': never
+  'search.match.isbn': never
+  'search.match.journal': never
+  'search.match.location': never
+  'search.match.notes': never
+  'search.match.pdf': never
+  'search.match.publisher': never
+  'search.match.subtitle': never
+  'search.match.tag': never
+  'search.match.year': never
   'search.noMatch.all': never
   'search.noMatch.heading': { query: string | number }
   'search.noMatch.message': never

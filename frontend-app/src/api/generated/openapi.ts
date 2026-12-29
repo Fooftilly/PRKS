@@ -8476,6 +8476,123 @@ export interface components {
             /** @default null */
             search?: components["schemas"]["SavedViewSearchInput"] | null;
         };
+        /** @description A field that holds a word of the query. */
+        SearchMatch: {
+            /**
+             * Alias
+             * @description The aliases that hold a word, for a ``tag`` whose name does not hold it.
+             */
+            alias: string | null;
+            /**
+             * Field
+             * @enum {string}
+             */
+            field: "journal" | "tag" | "subtitle" | "publisher" | "location" | "year" | "doi" | "isbn" | "abstract" | "notes" | "pdf";
+            /**
+             * Text
+             * @description The value of the field; null for ``abstract``, ``notes`` and ``pdf``.
+             */
+            text: string | null;
+        };
+        /** @description ``GET /api/search``: a Work summary and where the search found it. */
+        SearchResult: {
+            /** Abstract */
+            abstract: string | null;
+            /** Asset Count */
+            asset_count: number;
+            /** Author Text */
+            author_text: string | null;
+            /** Created At */
+            created_at: string;
+            /** Doc Type */
+            doc_type: string | null;
+            /** Doi */
+            doi: string | null;
+            /** Edition */
+            edition: string | null;
+            /**
+             * File Path
+             * @description ``/api/assets/<id>/content?v=<version>`` for a managed PDF, else empty.
+             */
+            file_path: string;
+            /**
+             * File Size Bytes
+             * @description The managed PDF's recorded size (its Asset's ``byte_size``), read from the database, not the disk; null without one.
+             */
+            file_size_bytes: number | null;
+            /**
+             * Folder Id
+             * @description Left out of a Tag filter's rows (``GET /api/search?tag=``).
+             * @default null
+             */
+            folder_id?: string | null;
+            /** Id */
+            id: string;
+            /** Isbn */
+            isbn: string | null;
+            /** Issue */
+            issue: string | null;
+            /** Journal */
+            journal: string | null;
+            /** Last Opened At */
+            last_opened_at: string | null;
+            /**
+             * Linked Authors
+             * @description The Authors' display names, comma separated.
+             */
+            linked_authors: string | null;
+            /** Linked People */
+            linked_people: components["schemas"]["LinkedPerson"][];
+            /** Location */
+            location: string | null;
+            /** Manifestation Count */
+            manifestation_count: number;
+            /**
+             * Matches
+             * @description The fields that hold a word of ``q``, besides the title and the credits. Empty when there is none.
+             */
+            matches: components["schemas"]["SearchMatch"][];
+            /** Pages */
+            pages: string | null;
+            /** Primary Asset Id */
+            primary_asset_id: string | null;
+            /** Primary Author */
+            primary_author: string | null;
+            /** Primary Editor */
+            primary_editor: string | null;
+            /** Primary Manifestation Id */
+            primary_manifestation_id: string;
+            /** Provider */
+            provider: string | null;
+            /** Provider Id */
+            provider_id: string | null;
+            /** Published Date */
+            published_date: string | null;
+            /** Publisher */
+            publisher: string | null;
+            /** Source Kind */
+            source_kind: ("pdf" | "video") | null;
+            /** Source Mime */
+            source_mime: string | null;
+            /** Source Url */
+            source_url: string | null;
+            /** Status */
+            status: string;
+            /** Thumb Page */
+            thumb_page: number | null;
+            /** Thumb Url */
+            thumb_url: string | null;
+            /** Title */
+            title: string;
+            /** Updated At */
+            updated_at: string;
+            /** Urldate */
+            urldate: string | null;
+            /** Volume */
+            volume: string | null;
+            /** Year */
+            year: string | null;
+        };
         SessionLibrary: {
             /**
              * Content
@@ -9765,7 +9882,7 @@ export interface components {
              */
             status: "updated" | "deleted" | "opened";
         };
-        /** @description ``GET /api/works`` and ``GET /api/search``: the whole summary row. */
+        /** @description ``GET /api/works``: the whole summary row. ``GET /api/search`` adds ``matches``. */
         WorkSummary: {
             /** Abstract */
             abstract: string | null;
@@ -10325,6 +10442,8 @@ export type SavedViewDeleted = components['schemas']['SavedViewDeleted'];
 export type SavedViewSearch = components['schemas']['SavedViewSearch'];
 export type SavedViewSearchInput = components['schemas']['SavedViewSearchInput'];
 export type SavedViewUpdateRequest = components['schemas']['SavedViewUpdateRequest'];
+export type SearchMatch = components['schemas']['SearchMatch'];
+export type SearchResult = components['schemas']['SearchResult'];
 export type SessionLibrary = components['schemas']['SessionLibrary'];
 export type SessionsEnded = components['schemas']['SessionsEnded'];
 export type SessionState = components['schemas']['SessionState'];
@@ -18326,7 +18445,7 @@ export interface operations {
                 author?: string;
                 /** @description A publisher name. */
                 publisher?: string;
-                /** @description Keywords: at most 500 characters, 100 words split at spaces, ``-`` and ``_``, and 50 parts split at punctuation in one word. */
+                /** @description Keywords: at most 500 characters, 100 words split at spaces, ``-`` and ``_``, and 50 parts split at punctuation in one word. Words in quotation marks (``"…"``, ``“…”``, ``„…“``, ``«…»``) are found only as this phrase. */
                 q?: string;
                 /** @description A Tag name. */
                 tag?: string;
@@ -18343,7 +18462,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WorkSummary"][];
+                    "application/json": components["schemas"]["SearchResult"][];
                 };
             };
             /** @description The search is longer than 500 characters (QUERY_TOO_LONG), or has more than 100 words or a word of more than 50 parts (QUERY_TOO_COMPLEX). */
