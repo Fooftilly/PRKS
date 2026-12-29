@@ -9,6 +9,11 @@ function askable(probe: AlikeProbe): boolean {
   return !!(probe.processing_item_id || probe.doi || probe.isbn || (probe.title && (probe.author || probe.year)))
 }
 
+function online(): boolean {
+  const state = window.prksOfflineRuntimeState?.()
+  return state === undefined || state === 'online'
+}
+
 export interface AlikeCheck {
   works: Readonly<Ref<readonly AlikeWork[]>>
   /** The form as it now is. The same values again ask nothing. */
@@ -21,7 +26,8 @@ export interface AlikeCheck {
 
 /**
  * Asks, while a form is filled in, whether the Library has the file already.
- * This is a help only: offline, or after any other failure, it says nothing.
+ * This is a help only: after a failure it says nothing. Offline it does not ask;
+ * the values of the form are checked when the connection returns.
  */
 export function useAlikeCheck(ask = findAlikeWorks): AlikeCheck {
   const works = shallowRef<readonly AlikeWork[]>([])
@@ -29,9 +35,12 @@ export function useAlikeCheck(ask = findAlikeWorks): AlikeCheck {
   let askedFile = ''
   let timer: ReturnType<typeof setTimeout> | undefined
   let request: AbortController | null = null
+  /** The values that wait for a connection. */
+  let held: AlikeProbe | null = null
 
   function cancel(): void {
     clearTimeout(timer)
+    held = null
     request?.abort()
     request = null
   }
@@ -43,8 +52,17 @@ export function useAlikeCheck(ask = findAlikeWorks): AlikeCheck {
       const found = await ask(probe, own.signal)
       if (request === own) works.value = found
     } catch {
-      if (request === own) works.value = []
+      if (request !== own) return
+      works.value = []
+      // The lost connection can show here before the page knows of it.
+      held = probe
     }
+  }
+
+  function schedule(probe: AlikeProbe): void {
+    if (!askable(probe)) return
+    if (online()) timer = setTimeout(() => void run(probe), PAUSE_MS)
+    else held = probe
   }
 
   function look(probe: AlikeProbe): void {
@@ -57,7 +75,7 @@ export function useAlikeCheck(ask = findAlikeWorks): AlikeCheck {
     const file = next.processing_item_id || ''
     works.value = file === askedFile ? works.value.filter(work => work.match === 'file') : []
     askedFile = file
-    if (askable(next)) timer = setTimeout(() => void run(next), PAUSE_MS)
+    schedule(next)
   }
 
   function drop(): void {
@@ -67,6 +85,15 @@ export function useAlikeCheck(ask = findAlikeWorks): AlikeCheck {
     works.value = []
   }
 
-  onScopeDispose(cancel)
+  const unsubscribe = window.prksOfflineRuntimeSubscribe?.(() => {
+    if (!held || !online()) return
+    const probe = held
+    cancel()
+    schedule(probe)
+  })
+  onScopeDispose(() => {
+    unsubscribe?.()
+    cancel()
+  })
   return { works, look, show: (found) => { works.value = found }, drop }
 }

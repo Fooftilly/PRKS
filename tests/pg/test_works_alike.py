@@ -68,6 +68,12 @@ class AlikeWorkTests(AlikeTestCase):
             self.assertEqual(self.find(title="Introduction", year="1974"), [(by_year, "same")])
             self.assertEqual(self.find(title="Introduction", author="Boris Kovač"), [(by_author, "same")])
 
+    def test_one_mistake_in_a_short_title_is_found(self) -> None:
+        for stored, typed in (("Dune", "Dnue"), ("Emma", "Emam"), ("Persuasion", "Presuasion")):
+            work = self.work(stored, author_text="Marin, Ana")
+            with self.subTest(title=stored):
+                self.assertEqual(self.find(title=typed, author="Marin"), [(work, "similar")])
+
     def test_a_linked_author_and_the_folder_are_named(self) -> None:
         work = self.work(year="1995")
         role_commands.add(self.db, self.ctx, people_fixtures.add_person(self.db, self.ctx, "David", "Chalmers"),

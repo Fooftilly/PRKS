@@ -66,6 +66,38 @@ describe('the check while a form is filled in', () => {
     expect(alike.works.value).toEqual([])
   })
 
+  it('asks nothing offline, and checks the form when the connection returns', async () => {
+    let state = 'server-unreachable'
+    let changed = () => {}
+    vi.stubGlobal('prksOfflineRuntimeState', () => state)
+    vi.stubGlobal('prksOfflineRuntimeSubscribe', (listener: () => void) => {
+      changed = listener
+      return () => {}
+    })
+    const ask = vi.fn(async () => [work()])
+    const alike = check(ask)
+    alike.look(PROBE)
+    await vi.advanceTimersByTimeAsync(600)
+    expect(ask).not.toHaveBeenCalled()
+    state = 'online'
+    changed()
+    await vi.advanceTimersByTimeAsync(600)
+    expect(ask).toHaveBeenCalledTimes(1)
+    expect(alike.works.value).toHaveLength(1)
+
+    ask.mockRejectedValueOnce(new TypeError('no connection'))
+    alike.look({ ...PROBE, year: '1995' })
+    await vi.advanceTimersByTimeAsync(600)
+    state = 'server-unreachable'
+    changed()
+    state = 'online'
+    changed()
+    await vi.advanceTimersByTimeAsync(600)
+    expect(ask).toHaveBeenCalledTimes(3)
+    expect(alike.works.value).toHaveLength(1)
+    vi.unstubAllGlobals()
+  })
+
   it('ignores an answer to values that are gone', async () => {
     const answers: ((works: AlikeWork[]) => void)[] = []
     const alike = check(() => new Promise((resolve) => { answers.push(resolve) }))
