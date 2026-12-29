@@ -204,7 +204,7 @@ useDialogLifecycle({
         v-for="item in shown"
         :key="itemKey(item)"
         class="link-row"
-        :class="{ 'link-row--chosen': has(item), 'link-row--linked': isLinked(item), 'link-row--active': item === active }"
+        :class="{ 'link-row--chosen': has(item), 'link-row--linked': isLinked(item) }"
         :data-key="itemKey(item)"
       >
         <label class="link-row__main">
@@ -218,6 +218,7 @@ useDialogLifecycle({
             <span class="link-row__name">{{ item.label }}</span>
             <span v-if="detail(item)" class="link-row__detail" :class="{ 'link-row__detail--quote': item.passage && !showsChosen }">{{ detail(item) }}</span>
           </span>
+          <PrksIcon v-if="item === active" name="corner-down-left" size="sm" class="link-row__enter" />
           <span class="link-row__kind">
             {{ item.kind }}
             <span v-if="isLinked(item)" class="link-row__held">{{ t('projects.link.linked') }}</span>
@@ -282,7 +283,6 @@ useDialogLifecycle({
 .link-row { display: flex; align-items: center; border-bottom: 1px solid var(--border); }
 .link-row:last-child { border-bottom: 0; }
 .link-row--chosen { background: var(--surface-selected); }
-.link-row--active { box-shadow: inset 2px 0 0 var(--accent); }
 .link-row:not(.link-row--linked):hover { background-image: linear-gradient(var(--hover-overlay), var(--hover-overlay)); }
 .link-row__main {
   display: flex;
@@ -309,6 +309,7 @@ useDialogLifecycle({
 }
 .link-row__detail--quote { display: block; max-height: 8em; overflow: auto; }
 .link-row__kind { display: flex; flex: none; flex-direction: column; align-items: flex-end; color: var(--text-secondary); font-size: var(--text-sm); }
+.link-row__enter { flex: none; margin-top: 3px; color: var(--text-secondary); }
 .link-row__held { font-weight: var(--weight-semibold); }
 .link-row__passages { flex: none; margin-inline-end: var(--space-md); }
 .link-records__count { order: -1; margin-inline-end: auto; font-weight: var(--weight-semibold); }
