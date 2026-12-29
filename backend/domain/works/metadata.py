@@ -49,8 +49,9 @@ _MANIFESTATION_COLUMNS: tuple[LiteralString, ...] = (
 )
 _ASSET_COLUMNS: tuple[LiteralString, ...] = ("thumb_page", "thumb_url", "media_type")
 
-# The Work columns a search row is built from (§8.3).
+# The columns a search row is built from (§8.3).
 SEARCHED_WORK_COLUMNS = frozenset({"title", "abstract", "author_text", "my_summary"})
+SEARCHED_MANIFESTATION_COLUMNS = frozenset(search_refresh.DETAIL_FIELDS)
 
 # Legacy field name -> (owning row, column).
 FIELD_COLUMNS: dict[str, tuple[str, str]] = {
@@ -168,6 +169,8 @@ def write(scope: LibraryScope, row: Mapping[str, Any], field: str, database_valu
         return
     if owner == "manifestation":
         scope.execute(_SET_MANIFESTATION[column], params)
+        if column in SEARCHED_MANIFESTATION_COLUMNS:
+            search_refresh.refresh_work_search(scope, [row["id"]])
     elif row["asset_id"] is not None:
         scope.execute(_SET_ASSET[column], params)
     revisions.touch_works(scope, [row["id"]])

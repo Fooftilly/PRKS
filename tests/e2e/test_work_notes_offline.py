@@ -574,6 +574,63 @@ _RECOVERY_IDLE = """
 """
 
 
+class LinkCardTests(_WorkNotesPage, unittest.TestCase):
+    """The card of a link in a note (#2329)."""
+
+    def test_a_link_shows_its_record_without_leaving_the_note(self):
+        server, page, context = self.start()
+        # The link goes over two lines.
+        self.set_notes(page, f'{"Text " * 30}[[{WORK_B_TITLE}|{"the long reply to it " * 4}]] by [[person:{server.ids["person"]}]].')
+        self.pending(page, 'SET_WORK_RESEARCH_NOTE', 0)
+        page.locator('.editor-toolbar .preview').click()
+        preview = page.locator('.editor-preview-active')
+        link, person = preview.locator('a').all()
+        card = page.locator('[data-prks-link-card]')
+
+        lines = link.evaluate("node => [...node.getClientRects()].map(box => [box.left + box.width / 2, box.top + box.height / 2])")
+        self.assertGreater(len(lines), 1)
+        page.mouse.move(*lines[0])
+        card.get_by_text(WORK_B_TITLE).wait_for()
+        box, own = card.bounding_box(), link.bounding_box()
+        self.assertTrue(box['y'] >= own['y'] + own['height'] or box['y'] + box['height'] <= own['y'], (box, own))
+        card.get_by_role('button', name='Open', exact=True).hover()
+        page.keyboard.press('Escape')
+        card.wait_for(state='detached')
+        self.assertTrue(preview.is_visible())
+
+        person.focus()
+        page.keyboard.press('Space')
+        card.get_by_text('1 file', exact=True).wait_for()
+        page.keyboard.press('Escape')
+        card.wait_for(state='detached')
+        # The link can only be removed offline when this device knows its state.
+        o._wait_entity_cached(page, 'work-people-state', server.ids['work_a'])
+        self.offline(page, context)
+        person.focus()
+        page.keyboard.press('Space')
+        card.get_by_text(PERSON_DISPLAY).wait_for()
+        card.get_by_text('1 file', exact=True).wait_for()
+        page.keyboard.press('Escape')
+        page.wait_for_function("() => document.activeElement?.matches('.editor-preview-active a')")
+        page.evaluate("() => { void prksSetWorkDetailsMode('people'); }")
+        page.locator(f'.work-linked-persons__unlink[data-person-id="{server.ids["person"]}"]').click()
+        page.locator('#prks-modal-confirm-ok').click()
+        self.pending(page, 'REMOVE_WORK_PERSON_ROLE', 1)
+        person.focus()
+        page.keyboard.press('Space')
+        card.get_by_text('0 files', exact=True).wait_for()
+        page.keyboard.press('Escape')
+        card.wait_for(state='detached')
+        self.reconnect(page, context)
+
+        link.focus()
+        page.keyboard.press('Space')
+        card.get_by_role('button', name='Open beside').click()
+        page.locator('.prks-tile--secondary').get_by_text(WORK_B_TITLE).first.wait_for()
+        self.assertTrue(preview.first.is_visible())
+        self.assertEqual(page.evaluate("() => location.hash"), f'#/works/{server.ids["work_a"]}')
+
+
 class NoteMentionsTests(_WorkNotesPage, unittest.TestCase):
     """"Mentioned in notes" on the page of a file and of a person (#2318)."""
 

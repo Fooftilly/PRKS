@@ -41,7 +41,7 @@ class SearchTestCase(WorksFacadeTestCase):
         return self.command(lambda scope: refresh.refresh_work_search(scope, work_ids))
 
     def row(self, work_id: str) -> dict[str, Any] | None:
-        rows = self.sql("SELECT library_id, title_norm, people_norm, text_norm, doc::text AS doc"
+        rows = self.sql("SELECT library_id, title_norm, people_norm, details_norm, text_norm, phrases, doc::text AS doc"
                         " FROM derived.work_search WHERE work_id = %s", (work_id,))
         return rows[0] if rows else None
 

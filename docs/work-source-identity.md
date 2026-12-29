@@ -82,9 +82,9 @@ normally dominate are absent.
 Then the Work shell (`detail-lifecycle.ts` / `WorkVideoPane`):
 
 ```
-kind == 'pdf'    -> PDF pane if file_path, else "No PDF file attached."
+kind == 'pdf'    -> PDF pane if file_path, else "No PDF yet"
 kind == 'video'  -> Vue video pane from the effective source
-otherwise        -> "No file attached."
+otherwise        -> "No PDF yet"
 ```
 
 And `resolveWorkVideoEmbed` (`frontend-app/src/features/work/video-embed.ts`):
