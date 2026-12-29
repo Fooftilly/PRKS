@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 Feature and scope: $ARGUMENTS
 
-Read root AGENTS.md and the relevant scoped rules. Use existing feature documentation, DESIGN.md and coverage maps as the source of truth. Do not invent a separate global feature inventory.
+Read root AGENTS.md and the relevant scoped rules. Use existing feature documentation, DESIGN.md, docs/ui/ and coverage maps as the source of truth. Do not invent a separate global feature inventory.
 
 1. Identify the exact user-visible contract, entry point, state owner, persisted state and existing coverage.
 2. Define observable success, refusal, cancellation and recovery behavior as applicable. Identify where each assertion belongs: pure logic, API, PostgreSQL, browser integration or real browser.

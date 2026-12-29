@@ -42,6 +42,14 @@
       ]
     },
     {
+      "path": "docs/ui/adding-files.md",
+      "description": "Part of DESIGN.md: New File, Files for Processing, new folders, citations and citation files.",
+      "scope": [
+        "frontend/**",
+        "frontend-app/**"
+      ]
+    },
+    {
       "path": "tests/AGENTS.md",
       "description": "Test-layer routing, storage safety, and rules for loading the production-domain invariants exercised by a test.",
       "scope": [

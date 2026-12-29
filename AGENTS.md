@@ -6,7 +6,7 @@ Where things are documented:
 
 - `README.md`: exact run, configuration and safety contracts (host/port, Docker, env vars, auth).
 - `docs/wiki/`: current feature and user behavior; it is the source of the GitHub Wiki (published by `.github/workflows/publish-wiki.yml`; never edit the rendered wiki alone).
-- `DESIGN.md`: UI and interaction authority. Read only the sections for the component you change.
+- `DESIGN.md`: UI and interaction authority. Read only the sections for the component you change. The behaviour of single parts is in `docs/ui/`; the index in `DESIGN.md` names each file.
 - `docs/i18n.md`: interface text, message catalogs, locale fallback and formatting. User-facing text in new or changed UI comes from the catalog.
 - `docs/local-first-rollout-status.md`: current offline/sync status.
 - `docs/architecture/structurizr/`: optional curated architecture views. Update the affected model and reference summaries when a documented process or ownership boundary changes; existing architecture docs remain authoritative.
