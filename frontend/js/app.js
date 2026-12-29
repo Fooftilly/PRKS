@@ -506,7 +506,7 @@ function prksPlaceOpenWorks(workId, place) {
     prksForEachLiveTabContext(function (ctx) {
         const held = ctx.getEntity ? ctx.getEntity('work') : null;
         if (!held || String(held.id) !== String(workId)) return;
-        const next = place(held);
+        const next = place(held, ctx);
         if (next === held) return;
         ctx.setEntity('work', next);
         if (typeof prksRefreshOwnedWorkFolder === 'function') prksRefreshOwnedWorkFolder(ctx, next);
@@ -554,16 +554,28 @@ async function prksShowCreatedWork(workId) {
     const run = {};
     const parts = ['folder', 'playlist', 'roles'];
     parts.forEach(part => prksPlacementReads.set(part + ':' + workId, run));
+    const before = new Map();
+    if (typeof prksForEachLiveTabContext === 'function') {
+        prksForEachLiveTabContext(ctx => before.set(ctx, { generation: ctx.generation, held: ctx.getEntity ? ctx.getEntity('work') : null }));
+    }
     const read = await prksOfflineReadEntity('work', workId, '/api/works/' + encodeURIComponent(workId),
         { validate: value => !!value && value.id === workId, requestPolicy: { dedupe: false } });
     const unchanged = parts.filter(part => prksPlacementReads.get(part + ':' + workId) === run);
     unchanged.forEach(part => prksPlacementReads.delete(part + ':' + workId));
     if (!read || !read.value) return;
     const placed = prksPlacePendingWork(read.value);
-    const names = {};
-    unchanged.forEach(part => Object.assign(names, part === 'roles' ? { roles: placed.roles }
-        : { [part + '_id']: placed[part + '_id'], [part + '_title']: placed[part + '_title'] }));
-    prksPlaceOpenWorks(workId, held => Object.assign({}, held, names));
+    prksPlaceOpenWorks(workId, function (held, ctx) {
+        const start = before.get(ctx);
+        /* A page that loaded, or got other values, during the read holds a newer answer. */
+        if (!start || start.generation !== ctx.generation) return held;
+        const names = {};
+        unchanged.forEach(function (part) {
+            const fields = part === 'roles' ? ['roles'] : [part + '_id', part + '_title'];
+            if (start.held && fields.some(field => held[field] !== start.held[field])) return;
+            fields.forEach(field => { names[field] = placed[field]; });
+        });
+        return Object.assign({}, held, names);
+    });
 }
 
 function initPrksWorkPlacementSettle() {

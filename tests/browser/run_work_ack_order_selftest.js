@@ -327,6 +327,19 @@ async function workPlacementRestored() {
         roles: [{ id: 'P', last_name: 'Marin' }] });
     assert.equal(globalThis.prksPlacementReads.size, 0);
 
+    /* The page is loaded again, or gets a newer answer, while the created Work is read. */
+    for (const generation of [1, 2]) {
+        page.generation = 1;
+        page.entity = { id: 'W', title: 'Paper', folder_id: 'F1', folder_title: null, roles: [] };
+        void globalThis.prksShowCreatedWork('W');
+        const newer = { ...stored, folder_id: 'F2', folder_title: 'Later', roles: [{ id: 'Q' }] };
+        page.generation = generation;
+        page.entity = newer;
+        await answer({ ...stored, roles: [{ id: 'P' }] });
+        assert.equal(page.entity.folder_id, 'F2');
+        assert.deepEqual(page.entity.roles, [{ id: 'Q' }]);
+    }
+
     /* A person linked while the created Work is read is not lost to that older answer. */
     let settle;
     globalThis.window = globalThis.window || globalThis;
