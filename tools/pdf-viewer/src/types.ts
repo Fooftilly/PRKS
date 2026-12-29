@@ -20,6 +20,13 @@ export type ReaderZoom = 'auto' | 'fit-width' | 'fit-page' | number;
 
 export type ViewerSrc = string | Blob | ArrayBuffer;
 
+/** A PDF that asks for its password. The viewer waits until `unlock` succeeds or `close` ends it. */
+export interface LockedPdf {
+    /** False for a wrong password. The password goes only to the PDF engine of this tab. */
+    unlock: (password: string) => Promise<boolean>;
+    close: () => void;
+}
+
 export interface PrksPdfViewerOptions {
     target: HTMLElement;
     src: ViewerSrc;
@@ -40,6 +47,8 @@ export interface PrksPdfViewerOptions {
     ownerGeneration?: number | string;
     assetBaseUrl?: string;
     onReady?: (viewer: PrksPdfViewerHandle) => void;
+    /** Without it a PDF with a password does not open. */
+    onLocked?: (locked: LockedPdf) => void;
     onPageChange?: (info: { pageNumber: number; pageCount: number }) => void;
     /** The reader chose another zoom. A fit that only follows a new size is not told. */
     onZoomChange?: (zoom: ReaderZoom) => void;
