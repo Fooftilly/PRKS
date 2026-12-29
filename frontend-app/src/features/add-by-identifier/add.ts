@@ -1,18 +1,24 @@
 import type { LookupResult } from '../../api/metadata-lookup'
-import { readPersons } from '../../api/persons'
 import type { Identifier } from '../../domain/identifiers'
 import { newPersonNamed, peopleNamed, type NewPerson } from '../create-forms/person-options'
-import { PUBLICATION_FIELDS, runtime, type RoleLink } from '../create-forms/new-file/runtime'
+import { PUBLICATION_FIELDS, runtime, type PersonRow, type RoleLink } from '../create-forms/new-file/runtime'
 
 /** One author string of a look-up: "Marin, Ana; Kovac, Boris". */
 export const namesIn = (text: string): string[] => text.split(';').map(name => name.trim()).filter(Boolean)
+
+/** Everybody in People, those who wait to be sent included. A list that may miss somebody would make them twice. */
+async function everyPerson(): Promise<PersonRow[]> {
+  const read = await runtime().prksOfflinePeopleFetch?.()
+  if (read?.source !== 'server' || !read.value) throw new Error('People could not be read')
+  return read.value
+}
 
 /** Saves a found file without a PDF. Known people are linked, unknown ones are created with it. */
 export async function createReference(identifier: Identifier, found: LookupResult, folderId: string): Promise<string> {
   const w = runtime()
   const { fields } = found
   const names = namesIn(fields.author_text || '')
-  const persons = names.length ? await readPersons() : []
+  const persons = names.length ? await everyPerson() : []
   if (!w.prksCreateWorkDurably) throw new Error('PRKS is not ready')
   const matches = names.map(name => ({ name, known: peopleNamed(persons, name) }))
   // One name of several people: a guess can link the wrong one, so all authors stay text.

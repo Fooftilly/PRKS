@@ -552,7 +552,7 @@ async function prksRestoreWorkPlacement(workId, part) {
 /** Open pages of a Work this device just created show the names that only the server's answer has. */
 async function prksShowCreatedWork(workId) {
     const run = {};
-    const parts = ['folder', 'playlist'];
+    const parts = ['folder', 'playlist', 'roles'];
     parts.forEach(part => prksPlacementReads.set(part + ':' + workId, run));
     const read = await prksOfflineReadEntity('work', workId, '/api/works/' + encodeURIComponent(workId),
         { validate: value => !!value && value.id === workId, requestPolicy: { dedupe: false } });
@@ -560,8 +560,9 @@ async function prksShowCreatedWork(workId) {
     unchanged.forEach(part => prksPlacementReads.delete(part + ':' + workId));
     if (!read || !read.value) return;
     const placed = prksPlacePendingWork(read.value);
-    const names = { roles: placed.roles };
-    unchanged.forEach(part => Object.assign(names, { [part + '_id']: placed[part + '_id'], [part + '_title']: placed[part + '_title'] }));
+    const names = {};
+    unchanged.forEach(part => Object.assign(names, part === 'roles' ? { roles: placed.roles }
+        : { [part + '_id']: placed[part + '_id'], [part + '_title']: placed[part + '_title'] }));
     prksPlaceOpenWorks(workId, held => Object.assign({}, held, names));
 }
 
@@ -574,6 +575,11 @@ function initPrksWorkPlacementSettle() {
         const op = refused || (event && event.acknowledged && event.op);
         if (op && !refused && op.operation === 'CREATE_WORK') {
             void prksShowCreatedWork(String(op.entity_id)).catch(function () {});
+            return;
+        }
+        /* The people changed while the created Work is read: only a newer read has them. */
+        if (op && !refused && /_WORK_PERSON_ROLE(_CREDIT)?$/.test(op.operation)) {
+            if (prksPlacementReads.has('roles:' + op.entity_id)) void prksShowCreatedWork(String(op.entity_id)).catch(function () {});
             return;
         }
         if (!op || (op.operation !== 'SET_WORK_FOLDER' && op.operation !== 'SET_WORK_PLAYLIST')) return;
