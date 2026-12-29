@@ -4,9 +4,9 @@
 Work's primary managed-PDF Asset, the Asset its annotations live on
 (``annotations.store``). A Work without one has no labels.
 
-**Native labels.** The labels of the pristine upload are read from its bytes
-and kept on the row with the ``ingest_sha256`` they were read from. A
-replacement changes that hash, so the row's native labels are stale until
+**Native labels.** The document's own labels are read from its bytes
+and kept on the row with the ``document_sha256`` they were read from. A
+replacement or a repair changes that hash, so the row's native labels are stale until
 they are read again (:func:`save_native`).
 
 **Revisions.** ``revision`` advances once per change to what the Asset shows
@@ -32,7 +32,8 @@ from backend.domain.page_labels.rules import Ranges
 from backend.domain.works import revisions
 
 _ASSET: LiteralString = """
-SELECT a.id, a.work_id, a.storage_locator, a.source_locator, a.content_sha256, a.ingest_sha256
+SELECT a.id, a.work_id, a.storage_locator, a.source_locator, a.content_sha256, a.document_sha256,
+       a.repaired_sha256 IS NOT NULL AS repaired
 FROM prks.assets a
 WHERE a.library_id = %(library_id)s AND a.id = %(asset_id)s AND a.kind = 'managed_file'
 """
@@ -79,17 +80,23 @@ class Asset:
     storage_locator: str
     source_locator: Optional[str]
     content_sha256: str
-    ingest_sha256: str
+    document_sha256: str
+    repaired: bool
 
     @property
-    def pristine_locator(self) -> str:
-        """The object native labels are read from.
+    def upload_locator(self) -> str:
+        """The object that holds the uploaded bytes.
 
         The kept source, else the working object: a rewrite keeps the
         upload as the source (``lifecycle.replace_object``), so without one
         the working bytes are the upload.
         """
         return self.source_locator or self.storage_locator
+
+    @property
+    def native_locator(self) -> str:
+        """The object native labels are read from: a damaged upload does not hold the pages of its repaired copy."""
+        return self.storage_locator if self.repaired else self.upload_locator
 
 
 @dataclass(frozen=True)
@@ -105,7 +112,7 @@ class Labels:
     materialized_sha256: Optional[str]
 
     def native_current(self, asset: Asset) -> bool:
-        return self.native_sha256 == asset.ingest_sha256
+        return self.native_sha256 == asset.document_sha256
 
     def materialized(self, asset: Asset) -> bool:
         return self.materialized_revision == self.revision and self.materialized_sha256 == asset.content_sha256
@@ -117,7 +124,7 @@ def read_asset(scope: LibraryScope, asset_id: str, *, lock: bool = False) -> Opt
         return None
     return Asset(str(row["id"]), str(row["work_id"]), str(row["storage_locator"]),
                  None if row["source_locator"] is None else str(row["source_locator"]),
-                 str(row["content_sha256"]), str(row["ingest_sha256"]))
+                 str(row["content_sha256"]), str(row["document_sha256"]), bool(row["repaired"]))
 
 
 def read_labels(scope: LibraryScope, asset_id: str) -> Optional[Labels]:
@@ -164,8 +171,8 @@ def add_unread(scope: LibraryScope, asset_id: str) -> None:
 
 
 def save_native(scope: LibraryScope, asset: Asset, page_count: int, native: Ranges) -> None:
-    """Record the labels read from the bytes ``asset.ingest_sha256``; a re-read advances the revision."""
-    scope.execute(_UPSERT_NATIVE, {"asset_id": asset.asset_id, "sha256": asset.ingest_sha256,
+    """Record the labels read from the document ``asset.document_sha256``; a re-read advances the revision."""
+    scope.execute(_UPSERT_NATIVE, {"asset_id": asset.asset_id, "sha256": asset.document_sha256,
                                    "page_count": page_count, "native": _json(native)})
 
 

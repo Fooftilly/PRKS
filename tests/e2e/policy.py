@@ -323,6 +323,7 @@ FEATURES = {
             "tests.e2e.test_work_notes_offline",
             "tests.e2e.test_work_tags_offline",
             "tests.e2e.test_work_source_offline",
+            "tests.e2e.test_work_file_states",
         ),
     },
     "work-create": {
