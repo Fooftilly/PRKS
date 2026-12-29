@@ -620,7 +620,7 @@ Thumbnails carry a source class (`work-card__thumb--pdf` or `work-card__thumb--v
 
 **Sort:** each list with Cards and List has one Sort control beside them (`PrksWorkSort`), when it has more than one file. A select names the field: title, first author, year, date added, last opened. An arrow button names and reverses the order. A new field starts in its usual direction: names from A, dates from the newest. Search and Saved Views start with "Best match", the order of the server, which has no direction. Entries without the value come last in both directions. The browser keeps one choice for each kind of list. Names compare without case or accents, and numbers in names compare by value (`prks.name_order` in PostgreSQL, `prksCompareNames` in the browser).
 
-Work cards are navigation surfaces, not control panels: no per-card `…` menu, favorite, quick delete/edit, or status buttons. Clicking the Work link remains the one action; existing bulk-selection behavior is unaffected.
+**Menu:** A card has one menu, “…”. The right button, a long press and Shift+F10 open the same menu. Its groups always have the same order: open, change, copy, select and delete. A card has no other buttons except the preview and the box of Select. A click on the card still opens the file.
 
 ### Panels
 

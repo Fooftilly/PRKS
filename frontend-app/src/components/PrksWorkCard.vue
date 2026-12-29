@@ -8,6 +8,7 @@ import PrksStatusBadge from './PrksStatusBadge.vue'
 import PrksIconButton from './PrksIconButton.vue'
 import { t } from '../i18n'
 import { openWorkPreview } from './work-preview'
+import { keepsBrowserMenu, onHold, workMenu, type WorkMenuRequest } from './work-menu'
 import {
   WORK_THUMB_PLACEHOLDER,
   workCardCreditText,
@@ -82,6 +83,41 @@ function preview(returnFocus: HTMLElement): boolean {
   }, returnFocus)
 }
 
+const menuButton = ref<{ $el: HTMLElement } | null>(null)
+const menuShown = computed(() => !!card.value && workMenu.value?.card === card.value)
+/** A press on the button of an open menu closes the menu. The click after it does not open it again. */
+let closing = false
+
+function openMenu(at?: WorkMenuRequest['at']): void {
+  if (!card.value || !href.value || window.prksWorkSelectionIsActive?.()) return
+  workMenu.value = {
+    id: workId.value, title: title.value, href: href.value, status: status.value,
+    work: props.work, card: card.value, at: at ?? menuButton.value?.$el ?? card.value,
+  }
+}
+
+function onMenuButton(): void {
+  if (closing) workMenu.value = null
+  else openMenu()
+  closing = false
+}
+
+function onContextMenu(event: MouseEvent): void {
+  if (keepsBrowserMenu(event) || window.prksWorkSelectionIsActive?.()) return
+  event.preventDefault()
+  if (!menuShown.value) openMenu({ getBoundingClientRect: () => new DOMRect(event.clientX, event.clientY, 0, 0) })
+}
+
+function onKey(event: KeyboardEvent): void {
+  if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
+    if (window.prksWorkSelectionIsActive?.()) return
+    event.preventDefault()
+    openMenu()
+    return
+  }
+  onPreviewKey(event)
+}
+
 function onPreviewKey(event: KeyboardEvent): void {
   if (window.prksShortcutLetter?.(event) !== 'p' || event.metaKey || event.ctrlKey || event.altKey || event.repeat) return
   const link = card.value?.querySelector<HTMLElement>('.work-card__link')
@@ -96,9 +132,11 @@ function onPreviewKey(event: KeyboardEvent): void {
     :data-work-id="workId"
     :data-prks-route="href || undefined"
     data-prks-middleclick-nav="1"
-    @keydown="onPreviewKey"
+    @keydown="onKey"
+    @contextmenu="onContextMenu"
+    @pointerdown="onHold($event, openMenu)"
   >
-    <a v-if="href" class="work-card__link" :href="href" :data-prks-record-title="title" :aria-label="title" :aria-describedby="facts" :aria-keyshortcuts="thumbSrc ? 'P' : undefined">
+    <a v-if="href" class="work-card__link" :href="href" :data-prks-record-title="title" :aria-label="title" :aria-describedby="facts" :aria-keyshortcuts="thumbSrc ? 'P Shift+F10' : 'Shift+F10'">
       <div
         v-if="thumbSrc"
         :key="thumbSrc"
@@ -151,6 +189,21 @@ function onPreviewKey(event: KeyboardEvent): void {
       @click="preview($event.currentTarget as HTMLElement)"
     >
       <PrksIcon name="zoom-in" size="sm" />
+    </PrksIconButton>
+    <PrksIconButton
+      v-if="href"
+      ref="menuButton"
+      class="work-card__menu-btn"
+      tabindex="-1"
+      size="sm"
+      aria-haspopup="menu"
+      :aria-expanded="menuShown"
+      :label="t('workMenu.label', { title })"
+      :title="t('workMenu.button')"
+      @pointerdown.stop="closing = menuShown"
+      @click="onMenuButton"
+    >
+      <PrksIcon name="ellipsis" size="sm" />
     </PrksIconButton>
   </div>
 </template>

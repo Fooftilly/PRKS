@@ -1,0 +1,154 @@
+import type { WorkMenuRequest } from '../../components/work-menu'
+import type { WorkStatus } from '../../domain/work-status'
+import { t } from '../../i18n'
+import { CitationExportError, exportCitations } from '../citations/export'
+import { addWorkToProject } from '../projects/add-to-project'
+import { projectActionMessage } from '../projects/records'
+import type { ChangeStep } from '../undo/families'
+import { saveValue } from '../undo/save'
+import { queue, showChange, showMessage } from '../undo/undo'
+import { setWorkStatus } from '../work/work-status'
+
+export type MenuFile = Pick<WorkMenuRequest, 'id' | 'title' | 'href' | 'status' | 'work' | 'card'>
+
+interface MenuTag {
+  readonly id: string
+  readonly name: string
+}
+
+/** What the Folder and Tags sheet of Select mode needs to change one file. */
+export interface FileSheet {
+  readonly id: string
+  /** The tags that the file has now, by id. */
+  readTags(): Promise<Set<string>>
+  move(folderId: string, path: string): Promise<unknown>
+  saveTags(changes: readonly { readonly tag: MenuTag; readonly present: boolean }[]): Promise<void>
+  /** The change is saved: the lists show it. */
+  changed(): void
+  returnFocus(): void
+}
+
+export function focusCard({ card }: Pick<MenuFile, 'card'>): void {
+  card.querySelector<HTMLElement>('.work-card__link')?.focus({ preventScroll: true })
+}
+
+const SETTLE_MS = 3000
+const CARD = '.project-card--work-card'
+
+/** The lists show the change. The focus stays on the card, or goes to the one that took its place. */
+async function showInLists(file: MenuFile): Promise<void> {
+  const page = file.card.closest('.prks-tab-root') ?? document
+  const place = [...page.querySelectorAll(CARD)].indexOf(file.card)
+  // A read that runs while the change is sent can answer without it. Offline, the lists add what waits.
+  if (window.prksOfflineRuntimeState?.() === 'online') await window.prksSync?.settled?.(SETTLE_MS)
+  await window.prksRepaintAfterUndo?.()
+  if (document.activeElement && document.activeElement !== document.body) return
+  const cards = [...page.querySelectorAll<HTMLElement>(CARD)]
+  const card = cards.find((other) => other.dataset.workId === file.id) ?? cards[Math.min(place, cards.length - 1)]
+  if (card) focusCard({ card })
+}
+
+export function openFile(file: MenuFile, target: 'new-tab' | 'tile'): void {
+  void window.prksWorkspaceNavigate?.(file.href, { target, activate: false, title: file.title })
+}
+
+export async function changeStatus(file: MenuFile, status: WorkStatus): Promise<void> {
+  if (await setWorkStatus(file.id, status, { live: () => true, shown: () => [file.status] })) await showInLists(file)
+}
+
+async function readTags(id: string): Promise<Set<string>> {
+  const options = (await window.prksReadWorkTagOptions?.(id))?.value as
+    { assigned?: readonly { tag_id: string }[] } | undefined
+  if (!options?.assigned || !window.prksEffectiveWorkTags) throw new Error('The tags of the file are not known.')
+  const tags = options.assigned.map((row) => ({ id: row.tag_id }))
+  const now = window.prksEffectiveWorkTags({ id, tags }, [...await queue()]) as MenuTag[]
+  return new Set(now.map((tag) => tag.id))
+}
+
+async function saveTags(id: string, changes: Parameters<FileSheet['saveTags']>[0]): Promise<void> {
+  const steps: ChangeStep[] = []
+  try {
+    for (const { tag, present } of changes) {
+      const step = await saveValue({ kind: 'tag', id, part: tag.id }, present, { context: tag })
+      if (typeof step !== 'string') steps.push(step)
+    }
+  } catch (error) {
+    const busy = (error as { prksLocalStoreCode?: unknown } | null)?.prksLocalStoreCode === 'scope_busy'
+    throw new Error(t(busy ? 'sync.metadataEditor.stillSyncing' : 'workMenu.tagsFailed'), { cause: error })
+  } finally {
+    if (steps.length) showChange(tagChange(changes, steps))
+  }
+}
+
+function tagChange(changes: Parameters<FileSheet['saveTags']>[0], steps: readonly ChangeStep[]): Parameters<typeof showChange>[0] {
+  const [only] = steps
+  const target = steps.length === 1 ? changes.find(({ tag }) => tag.id === only?.part)?.tag.name : undefined
+  if (!target) return { text: t('undo.change.tagsChanged'), steps }
+  return { text: t(only?.after ? 'undo.change.tagAdded' : 'undo.change.tagRemoved', { count: 1, target }), target, steps }
+}
+
+export function openSheet(file: MenuFile, kind: 'folder' | 'tags'): void {
+  window.prksWorkSelectionOpenFileSheet?.({
+    id: file.id,
+    readTags: () => readTags(file.id),
+    move: async (folderId, path) => window.patchWorkFolder?.(file.id, folderId, () => true, path),
+    saveTags: (changes) => saveTags(file.id, changes),
+    changed: () => { void showInLists(file) },
+    returnFocus: () => focusCard(file),
+  }, kind)
+}
+
+export async function addToProject(file: MenuFile): Promise<void> {
+  const title = t('workMenu.project')
+  try {
+    const answer = await addWorkToProject(file)
+    if (answer === 'cancelled') return
+    if (typeof answer === 'object') {
+      showMessage(t(answer.held ? 'workMenu.inProject' : 'workMenu.addedToProject', { project: answer.project }))
+      return
+    }
+    await window.prksAlertDialog?.({
+      title, message: t(answer === 'none' ? 'workMenu.noProject' : 'passages.capture.projectsUnavailable'),
+    })
+  } catch (error) {
+    await window.prksAlertDialog?.({ title, message: projectActionMessage(error, t('workMenu.projectFailed')) })
+  }
+}
+
+export async function copyCitation(file: MenuFile): Promise<void> {
+  try {
+    await exportCitations([file.id], 'formatted')
+    showMessage(t('workMenu.citationCopied'))
+  } catch (error) {
+    showMessage(error instanceof CitationExportError && error.message ? error.message : t('workMenu.citationFailed'))
+  }
+}
+
+/** The link of a note to this file, with a label that cannot end the link. */
+export function noteLink(file: Pick<MenuFile, 'id' | 'title'>): string {
+  const label = file.title.replace(/\s+/g, ' ').replace(/\[/g, '(').replace(/\]/g, ')').replace(/\|/g, '/').trim()
+  return `[[work:${file.id}|${label}]]`
+}
+
+export async function copyNoteLink(file: MenuFile): Promise<void> {
+  try {
+    await window.prksCopyTextToClipboard?.(noteLink(file))
+    showMessage(t('workMenu.linkCopied'))
+  } catch {
+    showMessage(t('common.status.copyFailed'))
+  }
+}
+
+export function canSelect(): boolean {
+  return !!window.prksWorkSelectionIsSupportedRoute?.(window.prksParseRoute?.(window.location.hash))
+}
+
+export function selectFile(file: MenuFile): void {
+  window.prksWorkSelectionEnter?.()
+  window.prksWorkSelectionToggle?.(file.id)
+  file.card.querySelector<HTMLElement>('.work-card__checkbox')?.focus({ preventScroll: true })
+}
+
+export async function deleteFile(file: MenuFile): Promise<void> {
+  if (await window.prksDeleteListedWork?.(file.work)) await showInLists(file)
+}

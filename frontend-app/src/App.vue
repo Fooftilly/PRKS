@@ -18,6 +18,7 @@
   </ModalHost>
   <WorkspaceShell />
   <AppChrome />
+  <WorkMenu />
   <ChangeMessage />
 </template>
 
@@ -36,6 +37,7 @@ import WorkMergeDialog from './features/work-merge/WorkMergeDialog.vue'
 import PersonMergeDialog from './features/person-merge/PersonMergeDialog.vue'
 import PageLabelsDialog from './features/page-labels/PageLabelsDialog.vue'
 import ChangeMessage from './features/undo/ChangeMessage.vue'
+import WorkMenu from './features/work-menu/WorkMenu.vue'
 import HeldChangesDialog from './features/library-role/HeldChangesDialog.vue'
 import ShortcutsDialog from './features/shortcuts/ShortcutsDialog.vue'
 

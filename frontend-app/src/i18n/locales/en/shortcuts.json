@@ -40,6 +40,7 @@
     "newTab": "Open in a new tab",
     "split": "Open in split view",
     "preview": "Show a larger thumbnail of the focused file",
+    "fileMenu": "Open the menu of the focused file",
     "open": "Open the selected result",
     "layoutNext": "Next layout: Read, Read + notes, Everything",
     "layoutPrevious": "Layout before",
