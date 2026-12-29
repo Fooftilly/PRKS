@@ -33,8 +33,8 @@ require(path.join(rootDir, 'frontend/js/pdf-annotation-state.js'));
 
 global.__prksManagedWrite = loadManagedWrite();
 let pdfSource = worksPdfScriptSource().replace(
-    "import { createPrksPdfViewer } from '/js/pdf-viewer-runtime.js';\n",
-    'const createPrksPdfViewer = null;\n'
+    "import { createPrksPdfViewer, inspectPdf } from '/js/pdf-viewer-runtime.js';\n",
+    'const createPrksPdfViewer = null; const inspectPdf = null;\n'
 );
 pdfSource = pdfSource.replace('export function initPdfViewerForWork', 'function initPdfViewerForWork');
 // Same CommonJS loading as run_work_pdf_lifecycle_selftest.js (no dynamic eval).

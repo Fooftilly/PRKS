@@ -22,11 +22,13 @@ from backend.domain.annotations import annotation_commands
 from backend.domain.identity.authorization import AccessRefused, Capability
 from backend.domain.identity.library_scope import library_command
 from backend.domain.objects import malware_scan
+from backend.domain.annotations import annotation_commands
 from backend.domain.page_labels import commands, materialize, rules, store
 from backend.domain.page_labels.rules import PageLabelsRefused
 from backend.domain.works import work_commands
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageKey
 from tests import works_fixtures
+from tests.narrowing import require
 from tests.request_keys import test_key
 from tests.pg.test_annotations import HIGHLIGHT
 from tests.pg.test_annotations_materialize import MaterializeTestCase, writing
@@ -134,6 +136,46 @@ class PageLabelTestCase(MaterializeTestCase):
         return [row["payload"]["asset_id"] for row in self.sql(
             "SELECT payload FROM prks.jobs WHERE kind = %s AND state = 'queued' ORDER BY created_at",
             (materialize.KIND,))]
+
+
+class RepairedPdfTests(PageLabelTestCase):
+    """A repaired copy shows its own page count and labels; its damaged upload cannot say them (#2312)."""
+
+    def damaged(self) -> str:
+        whole = pdf(12, native((0, "r", "", 1), (4, "D", "", 1)), text="page " * 200)
+        return self.add(whole[:len(whole) // 2])
+
+    def repair(self, work_id: str) -> int:
+        shown = require(work_commands.detail(self.db, self.ctx, work_id))["file_path"]
+        return int(annotation_commands.repair_pdf(self.db, self.ctx, self.objects, work_id, shown)["pages"])
+
+    def test_the_row_describes_the_copy(self) -> None:
+        work_id = self.damaged()
+        before = self.read_labels(work_id)
+        self.assertEqual(before["page_count"], 12)
+        count = self.repair(work_id)
+        after = self.read_labels(work_id)
+        self.assertTrue(4 < count < 12, count)
+        self.assertEqual((after["page_count"], after["source"]), (count, "pdf"))
+        self.assertGreater(after["revision"], before["revision"])
+        self.assertEqual(self.write_labels(work_id), "marked")
+        self.assertEqual(held(self.working(work_id)), ["i", "ii", "iii", "iv", *map(str, range(1, count - 3))])
+        self.assertTrue(self.read_labels(work_id)["pdf_current"])
+
+    def test_a_mapping_can_be_set_and_taken_back(self) -> None:
+        work_id = self.damaged()
+        count = self.repair(work_id)
+        self.save(work_id, [rule(0, first_number=100)])
+        self.assertEqual(self.read_labels(work_id)["ranges"], [rule(0, first_number=100)])
+        self.assertEqual(self.write_labels(work_id), "written")
+        self.assertEqual(held(self.working(work_id))[0], "100")
+        self.assertEqual(self.repair(work_id), count)
+        self.assertEqual(self.read_labels(work_id)["ranges"], [rule(0, first_number=100)])
+        self.assertEqual(self.write_labels(work_id), "written")
+        self.assertEqual(held(self.working(work_id))[0], "100")
+        self.save(work_id, None)
+        self.assertEqual(self.write_labels(work_id), "written")
+        self.assertEqual(held(self.working(work_id)), ["i", "ii", "iii", "iv", *map(str, range(1, count - 3))])
 
 
 class ReadTests(PageLabelTestCase):
@@ -502,7 +544,7 @@ class WriteTests(PageLabelTestCase):
         self.write_labels(work_id)
         wanted = ["Cover", "IX", "X", "1", "2", "12a", "3", "4", "App. a", "App. b"]
         self.assertEqual(held(self.working(work_id)), wanted)
-        asset = store.Asset(self.asset(work_id)["id"], work_id, self.asset(work_id)["storage_locator"], None, "", "")
+        asset = store.Asset(self.asset(work_id)["id"], work_id, self.asset(work_id)["storage_locator"], None, "", "", False)
         count, read_back = materialize.read_native(self.objects, asset)
         self.assertEqual((count, rules.wire(read_back)), (10, mapping))
 
@@ -896,4 +938,26 @@ class RestoreEnqueueTests(PageLabelTestCase):
 
         self.db.command(enqueue)
         self.assertEqual(sorted(self.queued()), sorted([self.asset(lagging)["id"], self.asset(unchecked)["id"]]))
+
+    def test_a_restore_enqueues_no_asset_of_another_library(self) -> None:
+        other = self.other_actor()
+        repaired: dict[str, str] = {}
+        for ctx, library_id in ((self.ctx, self.actor.library_id), (other.context, other.library_id)):
+            whole = pdf(12, text="page " * 200)
+            work_id = works_fixtures.add_work_with_pdf(
+                self.db, ctx, self.storage, "damaged.pdf",
+                lambda sink, whole=whole: sink.write(whole[:len(whole) // 2]), title="Book")
+            shown = require(work_commands.detail(self.db, ctx, work_id))["file_path"]
+            annotation_commands.repair_pdf(self.db, ctx, self.objects, work_id, shown)
+            repaired[library_id] = self.asset(work_id)["id"]
+        for library_id, asset_id in repaired.items():
+            self.forget_jobs()
+
+            def enqueue(tx: Any, library_id: str = library_id) -> None:
+                instance_scope(tx)
+                materialize.enqueue_for_host(tx, library_id, 0)
+
+            self.db.command(enqueue)
+            self.assertEqual(self.sql("SELECT library_id, payload->>'asset_id' AS asset_id FROM prks.jobs"),
+                             [{"library_id": library_id, "asset_id": asset_id}])
 

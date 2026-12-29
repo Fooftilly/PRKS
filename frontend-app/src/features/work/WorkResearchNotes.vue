@@ -3,6 +3,8 @@ import PrksIconButton from '../../components/PrksIconButton.vue'
 import { useMutationObserver, useResizeObserver } from '@vueuse/core'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
+import NoteExport from '../note-export/NoteExport.vue'
+import type { NoteSource } from '../note-export/source'
 import NotesLookMenu from './NotesLookMenu.vue'
 import NotesOpening from './NotesOpening.vue'
 import WorkPdfComments from './WorkPdfComments.vue'
@@ -19,6 +21,7 @@ import { useNotesViewport } from './notes-viewport'
 
 const props = defineProps<{
   currentEditor: () => NoteEditor | null
+  noteForDocument: () => NoteSource | null
   opening: NotesOpeningState
   editorRegionId: string
   tabId?: string
@@ -446,6 +449,7 @@ onBeforeUnmount(() => {
       ></textarea>
     </div>
     <NotesLookMenu v-show="!comments" />
+    <NoteExport v-show="!comments" :source="noteForDocument" />
   </div>
 </template>
 

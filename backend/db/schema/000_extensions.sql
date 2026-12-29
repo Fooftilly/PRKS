@@ -48,12 +48,13 @@ END;
 -- The letters search compares (§8.3), before diacritics fold: NFC, full case
 -- folding pinned to pg_unicode_fast, and Serbian Cyrillic written in Latin.
 -- "ђ" becomes "đ", which prks.search_dj can still write as "dj".
+-- Every apostrophe is the plain one: the word parser splits a name only there.
 CREATE FUNCTION prks.search_fold(s text) RETURNS text
   LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
 BEGIN ATOMIC
   SELECT replace(replace(replace(
     translate(casefold(normalize(s, NFC) COLLATE pg_unicode_fast),
-              'абвгдђежзијклмнопрстћуфхцчшёѐѝ', 'abvgdđezzijklmnoprstcufhccseei'),
+              'абвгдђежзијклмнопрстћуфхцчшёѐѝ’‘ʼ', 'abvgdđezzijklmnoprstcufhccseei'''''''),
     'љ', 'lj'), 'њ', 'nj'), 'џ', 'dz');
 END;
 

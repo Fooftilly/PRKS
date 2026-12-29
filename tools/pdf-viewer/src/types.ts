@@ -21,6 +21,19 @@ export type ReaderZoom = 'auto' | 'fit-width' | 'fit-page' | number;
 
 export type ViewerSrc = string | Blob | ArrayBuffer;
 
+export type SelectionUse = {
+    /** The name of the control, in the interface language. */
+    label: string;
+    take: (text: string) => void;
+};
+
+/** A PDF that asks for its password. The viewer waits until `unlock` succeeds or `close` ends it. */
+export interface LockedPdf {
+    /** False for a wrong password. The password goes only to the PDF engine of this tab. */
+    unlock: (password: string) => Promise<boolean>;
+    close: () => void;
+}
+
 export interface PrksPdfViewerOptions {
     target: HTMLElement;
     src: ViewerSrc;
@@ -41,6 +54,8 @@ export interface PrksPdfViewerOptions {
     ownerGeneration?: number | string;
     assetBaseUrl?: string;
     onReady?: (viewer: PrksPdfViewerHandle) => void;
+    /** Without it a PDF with a password does not open. */
+    onLocked?: (locked: LockedPdf) => void;
     onPageChange?: (info: { pageNumber: number; pageCount: number }) => void;
     /** The reader chose another zoom. A fit that only follows a new size is not told. */
     onZoomChange?: (zoom: ReaderZoom) => void;
@@ -66,6 +81,8 @@ export interface PrksPdfViewerOptions {
     onPassageProjectRequest?: CaptureStart;
     /** The name of that control, in the interface language. Without it the control is absent. */
     passageProjectLabel?: string;
+    /** What the selected text of a preview can be used for, such as the title of a form. The reader sends the text; the host owns the form. */
+    selectionUses?: SelectionUse[];
     /** Names of the toolbar controls, in the interface language. */
     toolbarLabels?: ToolbarLabels;
     /** The Latin letter of a shortcut on any keyboard layout. Without it the viewer has no shortcut for Find. */

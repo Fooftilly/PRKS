@@ -17,6 +17,7 @@ import { useSearch } from '@embedpdf/react/search';
 import { useLink } from '@embedpdf/react/link';
 import type { AnnotationRef } from '@embedpdf/engine-core';
 import { ViewerController } from './controller';
+import { assetBase, inspectPdf, PdfOpenError } from './inspect-pdf';
 import { buildPlugins, createEngine, srcToOpenInput } from './plugins';
 import { PageView } from './page-view';
 import {
@@ -31,7 +32,7 @@ import { NARROW_VIEWER_PX, OutlinePanel } from './outline-panel';
 import { PageLabelsContext, useControllerPageLabels } from './page-labels-context';
 import { PassageMarkersContext, useControllerPassageMarkers } from './passage-markers-context';
 import { PassageRegionContext, PassageRegionCover, usePassageRegionTool } from './passage-region';
-import { SelectionActions } from './selection-menu';
+import { SelectionActions, SelectionUses } from './selection-menu';
 import { AnnotationActions, annotationActionsOf } from './annotation-menu';
 import { AnnotationIds, AnnotationIdsContext } from './annotation-ids';
 import {
@@ -259,7 +260,7 @@ function ApiBinder({
         if (!pins.length) return documents.download(undefined, { mode: 'rewrite' });
         // An incremental save keeps the object numbers the refs name.
         const bytes = await documents.download(undefined, { mode: 'incremental' });
-        const copy = await kernel.engine.open({ kind: 'bytes', bytes });
+        const copy = await kernel.engine.open({ kind: 'bytes', bytes }, { password: controller.password });
         try {
             for (const { ref, id } of pins) await copy.page(ref.page).annotations.update(ref, { nm: id });
             return await copy.download({ mode: 'rewrite' });
@@ -763,6 +764,10 @@ function Overlay({
                         <AnnotationActions onDeleteRequest={options.onAnnotationDeleteRequest} />
                     </AnnotationMenu>
                 </>
+            ) : options.selectionUses?.length ? (
+                <SelectionMenu>
+                    <SelectionUses uses={options.selectionUses} controller={controller} />
+                </SelectionMenu>
             ) : null}
             <SelectionHandles />
             <PassageRegionCover />
@@ -961,11 +966,47 @@ function Reader({
 
 function Failed({ controller, error, engine = false }: { controller: ViewerController; error: unknown; engine?: boolean }) {
     useEffect(() => {
-        const failure = error instanceof Error ? error : new Error(String(error));
+        // A failed document names its error as plain data, not as an Error.
+        const failure = error instanceof Error ? error : new Error(String((error as { message?: unknown } | null)?.message ?? error));
         controller.fail(failure);
         if (engine) controller.reportError(failure);
     }, [controller, error, engine]);
     return <div className="prks-pdf-status prks-pdf-status--error">Could not open PDF.</div>;
+}
+
+function Locked({
+    controller,
+    documentId,
+    onLocked,
+}: {
+    controller: ViewerController;
+    documentId: string;
+    onLocked: PrksPdfViewerOptions['onLocked'];
+}) {
+    const documents = useDocuments();
+    const told = useRef(false);
+    useEffect(() => {
+        if (told.current) return;
+        told.current = true;
+        if (!onLocked) {
+            controller.fail(new PdfOpenError('locked', 'PDF is locked'));
+            return;
+        }
+        onLocked({
+            unlock: async (password) => {
+                try {
+                    await documents.unlock(documentId, { password });
+                    controller.password = password;
+                    return true;
+                } catch (error) {
+                    if ((error as { code?: unknown } | null)?.code === 'permission-denied') return false;
+                    throw error;
+                }
+            },
+            close: () => controller.fail(new PdfOpenError('locked', 'PDF is locked')),
+        });
+    }, [controller, documentId, documents, onLocked]);
+    return null;
 }
 
 function ViewerTree({
@@ -1004,7 +1045,7 @@ function ViewerTree({
                     <DocumentGate
                         fallback={<div className="prks-pdf-status">Loading document…</div>}
                         error={(failed) => <Failed controller={controller} error={failed.error} />}
-                        locked={() => <Failed controller={controller} error={new Error('PDF is locked')} />}
+                        locked={({ id }) => <Locked controller={controller} documentId={id} onLocked={options.onLocked} />}
                     >
                         <Reader options={options} mode={mode} controller={controller} meanings={meanings} />
                     </DocumentGate>
@@ -1018,8 +1059,7 @@ export async function createPrksPdfViewer(options: PrksPdfViewerOptions): Promis
     const host = document.createElement('div');
     host.className = 'prks-pdf-viewer';
     host.style.height = '100%';
-    const base = new URL((options.assetBaseUrl || '/vendor/prks-pdf-viewer/').replace(/\/?$/, '/'), window.location.origin)
-        .href;
+    const base = assetBase(options.assetBaseUrl);
     host.dataset.wasmUrl = `${base}embedpdf.wasm`;
     if (options.ownerTabId) {
         host.dataset.prksOwnerTabId = String(options.ownerTabId);
@@ -1090,7 +1130,10 @@ export async function createPrksPdfViewer(options: PrksPdfViewerOptions): Promis
     } catch (error) {
         // The caller gets no handle to destroy a viewer whose document failed to open.
         handle.destroy();
-        throw error;
+        if (error instanceof PdfOpenError) throw error;
+        // The viewer reports no engine code, so the file is asked once more.
+        const condition = await inspectPdf(options.src, base).catch(() => 'failed' as const);
+        throw new PdfOpenError(condition === 'readable' ? 'failed' : condition, error);
     }
     options.onReady?.(handle);
     return handle;

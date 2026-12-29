@@ -64,6 +64,8 @@ type SearchChrome = {
 
 export class ViewerController {
     readonly ready: Promise<void>;
+    /** What unlocked the document, for a second copy of its bytes. It never leaves this object. */
+    password: string | undefined;
     private resolveReady!: () => void;
     private annotationLoad: { status: 'loading' | 'ready' } | { status: 'failed'; error: Error } = { status: 'loading' };
     private annotationWaiters: { resolve: () => void; reject: (error: Error) => void }[] = [];

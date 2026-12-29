@@ -53,7 +53,6 @@
     "findFolder": "Find a folder",
     "reuseFolder": "Use {{name}} again",
     "select": "Select {{file}} for import",
-    "meta": "{{size}} · uploaded {{date}}",
     "titleFallback": "Without a title, the import uses the file name: “{{title}}”.",
     "author": "Author",
     "type": "Type",
@@ -62,14 +61,21 @@
     "noFolder": "No folder",
     "unknownFolder": "(Unknown folder)",
     "saveDraft": "Save draft",
-    "preview": "Preview",
-    "hidePreview": "Hide preview",
     "saving": "Saving…",
     "unsaved": "Unsaved changes.",
     "saved": "Draft saved.",
     "previewOf": "Preview of {{file}}",
     "viewerMissing": "The PDF viewer is not available.",
-    "previewFailed": "The preview could not be opened."
+    "previewFailed": "The preview could not be opened.",
+    "pages_one": "{{count}} page",
+    "pages_other": "{{count}} pages",
+    "uploaded": "uploaded {{date}}",
+    "detailsTab": "Details",
+    "pdfTab": "PDF",
+    "useAsTitle": "Use as title",
+    "useAsAuthor": "Use as author",
+    "titleTaken": "Title: {{text}}",
+    "authorTaken": "Author: {{text}}"
   },
   "queue": {
     "upload": "Upload PDFs",
@@ -124,5 +130,14 @@
     "nothingYet": "Nothing here yet",
     "doneText": "No PDFs are waiting. New uploads land here.",
     "nothingText": "New uploads land here."
+  },
+  "row": {
+    "scan": "Scan, no text",
+    "protected": "Protected with a password",
+    "unreadable": "PRKS cannot read this PDF",
+    "look": "Show the PDF",
+    "open": "Open",
+    "openWork": "Open “{{work}}”",
+    "importedMany": "Imported {{count}} files"
   }
 }
