@@ -107,7 +107,7 @@ Open the command palette with Ctrl+K (Cmd+K on macOS), or use **Search or jump**
 
 Before you type, **Continue** shows the files and Projects that you opened last, with the page where you stopped. Press Ctrl+K and Enter to go back to the last file. **Last searches** repeats a search; **Clear** removes them on all your devices. Other members see neither. To keep no searches, turn off **Settings > General > Keep my last searches**. A backup does not hold these two lists.
 
-Type a query and choose **All fields**, **Keywords**, **People** or **Publishers** to search the library. Use the backspace icon inside the field to clear the query and keep typing. Choose **Close** (×) or press Escape to return to where you started. Use the up and down arrows to move through results and Enter to open one.
+Type a query and choose **All fields**, **Keywords**, **People** or **Publishers** to search the library. Use the backspace icon inside the field to clear the query and keep typing. Choose **Close** (×) or press Escape to return to where you started. Use the up and down arrows to move through results and Enter to open one. On the Search page, **All fields** also finds a journal or book title, place, year, DOI, ISBN and tag with its aliases, and each result names the field that matched. Put words in quotation marks to find only this phrase, for example “fundamental theory”.
 
 It can navigate to major entities and sections, search the library, create common records, and open Settings/actions. Type part of a Research Project title to open that Project. This also works offline for Projects that this device listed in Projects or made. Alt+Enter can route supported destinations into split view. The highlighted result also offers **Split** on wide screens or **New tab** on narrow ones when eligible.
 
@@ -147,6 +147,8 @@ PRKS loads the program for formulas with the first formula. Open a note with a f
 The other way round, **Mentioned in notes** on the page of a file or a person lists the notes that link to it, with the text around each link. Click one to open the note at that place. When you delete a file or a person, PRKS says how many notes link to it.
 
 The **Aa** button above a note sets the font, the size and the line width of the preview, for all notes on this device.
+
+**Save as a document** above a note makes a file for Word (.docx), LibreOffice (.odt) or another Markdown app (.md). Headings, lists, quotes, tables, pictures and footnotes are real ones in Word and LibreOffice. A link to a file or to a highlight becomes a citation in the style that you choose, with the printed page of the highlight, and the bibliography stands at the end. Links to people, Concepts, Arguments and Positions become plain text. PRKS first tells you which cited files have no author, year or title. A formula stays as its TeX text. A note that cites files needs a connection to PRKS.
 
 Print a page with your browser's Print. Paper gets only the content: a file prints its title, its source and its whole notes, without the PDF. To print the PDF, download it first.
 

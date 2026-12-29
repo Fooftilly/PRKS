@@ -25,6 +25,7 @@ from backend.domain.organization import folder_tag_rules
 from backend.domain.organization import work_tag_rules
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.organization import lifecycle
+from backend.domain.search import refresh as search_refresh
 from backend.domain.works import revisions
 
 
@@ -239,15 +240,16 @@ def linked_pairs(scope: LibraryScope, link: Link, pairs: list[tuple[str, str]]) 
     return {(str(row["owner_id"]), str(row["tag_id"])) for row in rows}
 
 
-def set_many(scope: LibraryScope, link: Link, pairs: Iterable[tuple[str, str]],
-             present: bool) -> list[tuple[str, str]]:
+def set_many(scope: LibraryScope, link: Link, pairs: Iterable[tuple[str, str]], present: bool, *,
+             refresh_search: bool = True) -> list[tuple[str, str]]:
     """Make many links ``present`` or absent; the ``(owner, tag)`` pairs that changed, sorted.
 
     The caller holds every owner and Tag (the package lock order) and has
     checked they exist when adding. The changed links' scopes are locked
     together in sorted order (already held by a caller that locked them),
     written and advanced, in a number of statements that does not grow with
-    the pairs.
+    the pairs. ``refresh_search`` is False for a caller that refreshes the
+    changed Works' search rows itself, after its last change.
     """
     wanted = sorted(set(pairs))
     linked = linked_pairs(scope, link, wanted)
@@ -258,6 +260,8 @@ def set_many(scope: LibraryScope, link: Link, pairs: Iterable[tuple[str, str]],
     revisions.lock_many(scope, keys)
     scope.execute(link.add_pairs_sql if present else link.remove_pairs_sql, _pairs(changing))
     revisions.advance_many(scope, keys)
+    if link is WORK and refresh_search:
+        search_refresh.refresh_work_search(scope, [owner for owner, _tag in changing])
     return changing
 
 
