@@ -110,6 +110,8 @@ export function MenuBar({
         return () => document.removeEventListener('keydown', onKey, true);
     }, [onEscape]);
 
+    // The text of a card can be selected, so its pointer events keep their default action.
+    const stopPointer = dialog ? (event: ReactPointerEvent | ReactMouseEvent) => event.stopPropagation() : stopMenuEvent;
     return (
         <div
             ref={menuRef}
@@ -119,10 +121,10 @@ export function MenuBar({
             data-no-interaction=""
             // The arrow keys scroll a card, and Ctrl/Cmd+C copies its text.
             onKeyDown={dialog ? (event) => event.stopPropagation() : undefined}
-            onPointerDown={stopMenuEvent}
-            onPointerUp={stopMenuEvent}
-            onMouseDown={stopMenuEvent}
-            onMouseUp={stopMenuEvent}
+            onPointerDown={stopPointer}
+            onPointerUp={stopPointer}
+            onMouseDown={stopPointer}
+            onMouseUp={stopPointer}
         >
             {children}
         </div>

@@ -84,6 +84,8 @@ class LookUpTests(unittest.TestCase):
             self.assertIn(text, card.inner_text())
         self.assertNotIn("luka", card.inner_text())
         self.assertEqual(card.get_by_text("Of a harbour.").count(), 0)
+        card.get_by_text("To give shelter to.").click(click_count=3)
+        self.assertEqual(page.evaluate("getSelection().toString().trim()"), "To give shelter to.")
         card.get_by_role("button", name="1 more entry").click()
         card.get_by_text("Of a harbour.").wait_for()
 
