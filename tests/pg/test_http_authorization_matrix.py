@@ -132,6 +132,7 @@ ROWS: tuple[Row, ...] = (
     Row("publishers", EDIT, "POST", "/api/publishers", {"name": "Matrix press {unique}"}),
     Row("processing", READ, "GET", "/api/processing-items"),
     Row("processing", READ, "GET", "/api/processing-items/{item}/pdf"),  # streams the uploaded object
+    Row("processing", READ, "GET", "/api/processing-items/{item}/thumbnail", allowed=(404,)),  # no PDF page to render
     # ``{ready}`` is a ready item uploaded just before each request, so every permitted caller imports one.
     Row("processing", EDIT, "POST", "/api/processing-items/import", {"item_ids": ["{ready}"]}, verify="imported"),
     Row("search", READ, "GET", "/api/search?q=matrix"),

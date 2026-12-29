@@ -172,7 +172,7 @@ _NESTED_STATIC = {
     "folders": frozenset({"works", "tags"}),
     "tags": frozenset({"aliases"}),
     "publishers": frozenset({"aliases"}),
-    "processing-items": frozenset({"pdf", "import"}),
+    "processing-items": frozenset({"pdf", "import", "thumbnail"}),
     "concepts": frozenset({"parents", "aliases"}),
     "arguments": frozenset({"sources", "targets"}),
     "projects": frozenset({"questions", "links"}),

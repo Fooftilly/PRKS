@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computePosition, flip, offset, shift, size } from '@floating-ui/dom'
 import { computed, ref, useId } from 'vue'
 import PrksChoiceGroup from '../../components/PrksChoiceGroup.vue'
 import { t } from '../../i18n'
 import { NOTES_FONTS, NOTES_SIZES, NOTES_WIDTHS, notesLook, setNotesLook, type NotesLook } from './notes-look'
+import { placeNotesPopover } from './notes-popover'
 
 const id = useId()
 const menu = ref<HTMLElement | null>(null)
@@ -26,27 +26,9 @@ const widthLabel = (value: NotesLook['width']) => ({
   full: t('work.notes.look.full'), text: t('work.notes.look.letters'),
 })[value]
 
-/** The toolbar button, or More tools when the button is in that closed menu. */
-function anchor(): HTMLElement | undefined {
-  const buttons = menu.value?.closest('.work-notes-pane')?.querySelectorAll<HTMLElement>('.prks-notes-look, .prks-notes-more')
-  return Array.from(buttons ?? []).find((button) => button.getClientRects().length > 0)
-}
-
 async function toggled(event: ToggleEvent) {
-  const at = anchor()
-  const el = menu.value
-  if (event.newState !== 'open' || !at || !el) return
-  const position = await computePosition(at, el, {
-    placement: 'bottom-end',
-    strategy: 'fixed',
-    middleware: [offset(4), flip({ padding: 8 }), shift({ padding: 8 }), size({
-      padding: 8,
-      apply: ({ availableHeight }) => { el.style.maxHeight = `${availableHeight}px` },
-    })],
-  })
-  el.style.left = `${position.x}px`
-  el.style.top = `${position.y}px`
-  el.querySelector<HTMLElement>('input:checked')?.focus({ preventScroll: true })
+  if (!(await placeNotesPopover(event, menu.value, '.prks-notes-look'))) return
+  menu.value?.querySelector<HTMLElement>('input:checked')?.focus({ preventScroll: true })
 }
 </script>
 

@@ -232,6 +232,10 @@
             activeIndex: -1,
             status: 'idle',
             epoch: 0,
+            /** Texts to try when the file does not hold the one before. */
+            others: [],
+            /** The search starts at page 1 and leaves the focus alone: the user did not open it. */
+            fromStart: false,
         };
     }
 
@@ -718,6 +722,7 @@
             return {
                 id: id,
                 displayText: pdfAnnotationHintText(item, idx) + ' - p. ' + pdfAnnotationHintPage(item),
+                pageIndex: item.pageIndex ?? item.page ?? item.pageNumber ?? item.page_index ?? null,
             };
         }
 
@@ -770,6 +775,8 @@
             if (runtime._destroyed) return false;
             runtime.search.epoch += 1;
             runtime.search.open = false;
+            runtime.search.others = [];
+            runtime.search.fromStart = false;
             runtime.search.query = '';
             runtime.search.total = 0;
             runtime.search.activeIndex = -1;
@@ -780,6 +787,21 @@
 
         runtime.setSearchQuery = function (query) {
             if (runtime._destroyed || !runtime.search.open) return false;
+            runtime.search.others = [];
+            runtime.search.fromStart = false;
+            return commitSearch(query);
+        };
+
+        /** The file was opened for these texts: finds the first one it holds, once the viewer is there. */
+        runtime.findOnOpen = function (texts) {
+            if (runtime._destroyed || !texts.length) return false;
+            runtime.search.open = true;
+            runtime.search.others = texts.slice(1);
+            runtime.search.fromStart = true;
+            return commitSearch(texts[0]);
+        };
+
+        function commitSearch(query) {
             const next = query == null ? '' : String(query);
             runtime.search.epoch += 1;
             const epoch = runtime.search.epoch;
@@ -794,9 +816,9 @@
             runtime.search.total = 0;
             runtime.search.activeIndex = -1;
             runtime.search.status = 'pending';
-            callViewerSearch('commitSearch', [next, epoch]);
+            callViewerSearch('commitSearch', runtime.search.fromStart ? [next, epoch, { fromStart: true }] : [next, epoch]);
             return true;
-        };
+        }
 
         runtime.applySearchResult = function (result) {
             if (runtime._destroyed || !result || !runtime.search.open) return false;
@@ -817,6 +839,7 @@
             const count = Number.isFinite(total) && total > 0 ? Math.floor(total) : 0;
             runtime.search.total = count;
             if (count < 1) {
+                if (runtime.search.others.length) return commitSearch(runtime.search.others.shift());
                 runtime.search.activeIndex = -1;
                 runtime.search.status = 'empty';
                 return true;
@@ -825,6 +848,8 @@
             const active = Number.isFinite(index) ? Math.floor(index) : 0;
             runtime.search.activeIndex = Math.min(count - 1, Math.max(0, active));
             runtime.search.status = 'ready';
+            runtime.search.others = [];
+            runtime.search.fromStart = false;
             return true;
         };
 
@@ -861,9 +886,10 @@
         runtime.attachSearchViewer = function (viewer) {
             if (runtime._destroyed || !viewer || runtime.viewer !== viewer) return false;
             if (!runtime.search.open) return true;
-            if (typeof viewer.openSearch === 'function') viewer.openSearch();
+            const fromStart = runtime.search.fromStart;
+            if (typeof viewer.openSearch === 'function') viewer.openSearch(...(fromStart ? [{ focus: false }] : []));
             if (runtime.search.query.trim() && typeof viewer.commitSearch === 'function') {
-                viewer.commitSearch(runtime.search.query, runtime.search.epoch);
+                viewer.commitSearch(runtime.search.query, runtime.search.epoch, ...(fromStart ? [{ fromStart: true }] : []));
             }
             return true;
         };
@@ -898,6 +924,24 @@
          * Comment popup session for this runtime. Opening and closing do not
          * replace the viewer or change viewerSetupToken.
          */
+        /** The color and the meaning of the popup's highlight as the viewer holds them now; an undo changes both. */
+        function popupHighlight(annId) {
+            const viewer = runtime.viewer;
+            if (!annId || !viewer || typeof viewer.getAnnotation !== 'function') return null;
+            let raw;
+            try {
+                raw = (viewer.getAnnotation(annId) || {}).raw;
+            } catch (_e) {
+                return null;
+            }
+            if (!raw || Number(raw.type) !== 9) return null;
+            const custom = raw.custom && typeof raw.custom === 'object' ? raw.custom : {};
+            return {
+                color: String(raw.color || raw.strokeColor || ''),
+                meaning: typeof custom.prksMeaning === 'string' ? custom.prksMeaning : '',
+            };
+        }
+
         runtime.readAnnotationPopup = function () {
             const popup = runtime.annotationPopup || emptyAnnotationPopup();
             const page = Number(popup.pageIndex);
@@ -911,6 +955,7 @@
                 epoch: typeof popup.epoch === 'number' ? popup.epoch : 0,
                 deletable: !!(popup.open && popup.deletable),
                 quotable: !!(popup.open && popup.quotable),
+                highlight: popup.open ? popupHighlight(popup.annId) : null,
             };
         };
 

@@ -20,6 +20,7 @@ export interface EngineRecord {
     subtype: string;
     rect: Rect;
     contents?: string | null;
+    subject?: string | null;
     author?: string | null;
     createdAt?: string | null;
     modifiedAt?: string | null;
@@ -212,6 +213,94 @@ function date(value: string | null | undefined): Date | null {
 export interface Written {
     stored: Record<string, unknown>;
     fields: Record<string, unknown>;
+    /**
+     * The meaning that a highlight had with each color and subject. The engine
+     * records only those two, so an undo or a redo names the meaning by them.
+     */
+    meanings?: Readonly<Record<string, MeaningHeld>>;
+}
+
+interface MeaningHeld {
+    readonly meaning: string | null;
+    /** The subject that PRKS wrote, or null when the record has none or that of another program. */
+    readonly subject: string | null;
+}
+
+export function meaningOf(object: Record<string, unknown>): string | null {
+    const custom = object.custom as { prksMeaning?: unknown } | null | undefined;
+    return custom && typeof custom === 'object' && typeof custom.prksMeaning === 'string' ? custom.prksMeaning : null;
+}
+
+/** The subject that PRKS wrote for the meaning. Another subject in the file is of another program or person. */
+export function subjectOf(object: Record<string, unknown>): string | null {
+    const custom = object.custom as { prksSubject?: unknown } | null | undefined;
+    return custom && typeof custom === 'object' && typeof custom.prksSubject === 'string' ? custom.prksSubject : null;
+}
+
+const SUBJECTS_KEPT = 20;
+
+/**
+ * The other subjects that PRKS wrote for this highlight. The file is behind
+ * the stored highlight for a time, so it can still hold one of them.
+ */
+function earlierSubjects(object: Record<string, unknown>): string[] {
+    const custom = object.custom as { prksEarlierSubjects?: unknown } | null | undefined;
+    const names = custom && typeof custom === 'object' ? custom.prksEarlierSubjects : null;
+    return Array.isArray(names) ? names.filter((name): name is string => typeof name === 'string') : [];
+}
+
+const lookKey = (color: unknown, subject: string | null | undefined) => `${hex(color) ?? ''}|${subject || ''}`;
+
+function withMeaning(object: Record<string, unknown>, { meaning, subject }: MeaningHeld): Record<string, unknown> {
+    const { prksMeaning: _meaning, prksSubject: _subject, prksEarlierSubjects: _earlier, ...rest } = (object.custom ?? {}) as Record<string, unknown>;
+    const last = subjectOf(object);
+    const earlier = [...new Set([...earlierSubjects(object), ...(last ? [last] : [])])].filter((name) => name !== subject).slice(-SUBJECTS_KEPT);
+    const custom = {
+        ...rest,
+        ...(meaning ? { prksMeaning: meaning } : {}),
+        ...(subject ? { prksSubject: subject } : {}),
+        ...(earlier.length ? { prksEarlierSubjects: earlier } : {}),
+    };
+    return { ...object, custom: Object.keys(custom).length ? custom : null };
+}
+
+/**
+ * A highlight after a change, with the subject its record gets: the name of
+ * the meaning, so another PDF program shows it. A change of the meaning alone
+ * is then a change for the engine too, and undo knows it. A subject that PRKS
+ * did not write stays.
+ */
+export function subjectFor(
+    record: EngineRecord,
+    before: Record<string, unknown>,
+    after: Record<string, unknown>,
+    nameOf: (meaning: string | null) => string | null,
+): { stored: Record<string, unknown>; subject: string | null } {
+    const held = record.subject || null;
+    const meaning = meaningOf(after);
+    const ours = [before, after].flatMap((state) => [subjectOf(state), ...earlierSubjects(state)]);
+    if (held && !ours.includes(held)) {
+        const { prksSubject: _subject, prksEarlierSubjects: _earlier, ...custom } = (after.custom ?? {}) as Record<string, unknown>;
+        return { stored: withMeaning({ ...after, custom }, { meaning, subject: null }), subject: held };
+    }
+    const subject = meaning === meaningOf(before) ? subjectOf(after) : nameOf(meaning);
+    return { stored: withMeaning(after, { meaning, subject }), subject };
+}
+
+/** `written` with the meanings of these states, each with the subject of its record, the latest last. */
+export function rememberMeanings(written: Written, ...states: [Record<string, unknown>, string | null | undefined][]): Written {
+    const meanings: Record<string, MeaningHeld> = { ...written.meanings };
+    for (const [state, subject] of states) {
+        meanings[lookKey(hex(state.color) || state.strokeColor, subject)] = { meaning: meaningOf(state), subject: subjectOf(state) };
+    }
+    return { ...written, meanings };
+}
+
+/** What PRKS holds for a highlight that the reader just made. */
+export function writtenNew(record: EngineRecord, pageIndex: number, meaning: string, idOf?: (ref: Ref) => string | null): Written {
+    const stored = withMeaning(toPrks(record, pageIndex, null, idOf), { meaning, subject: record.subject || null });
+    const { nm: _nm, ...fields } = toDraft(stored) ?? {};
+    return rememberMeanings({ stored, fields }, [stored, record.subject]);
 }
 
 const NEAR = 0.01;
@@ -233,6 +322,7 @@ export function heldFields(record: EngineRecord): Record<string, unknown> {
         subtype: record.subtype,
         quadPoints: record.quadPoints || null,
         contents: record.contents ?? '',
+        subject: record.subject || null,
         color: (record.color || '').toLowerCase(),
         opacity: record.opacity ?? 1,
         blendMode: record.blendMode || 'normal',
@@ -278,7 +368,8 @@ export function holdsWritten(record: EngineRecord, fields: Record<string, unknow
  * the engine holds what it wrote, the object is what PRKS wrote, so a value
  * the engine rounds or spells otherwise never shows as a change. `custom`
  * has no place in the engine record and comes from what PRKS wrote only; when
- * the engine moved on (an undo), its comment follows the engine contents.
+ * the engine moved on (an undo), its comment follows the engine contents and
+ * its meaning the engine color.
  */
 export function toPrks(
     record: EngineRecord,
@@ -327,23 +418,41 @@ export function toPrks(
     if (custom && typeof custom === 'object' && !Array.isArray(custom)) {
         out.custom = 'prksComment' in custom ? { ...custom, prksComment: out.contents } : { ...custom };
     }
+    const meaning = written?.meanings?.[lookKey(color, record.subject)];
+    if (meaning) out.custom = withMeaning(out, meaning).custom;
     if (written && holdsWritten(record, written.fields)) {
         return { ...out, ...written.stored, id, pageIndex };
     }
     return out;
 }
 
+/** What an engine field stands for in the stored object. */
+const STANDS_FOR: Readonly<Record<string, readonly string[]>> = {
+    quadPoints: ['rect', 'segmentRects'],
+    contents: ['contents', 'custom'],
+    color: ['color', 'strokeColor', 'custom'],
+    subject: ['custom'],
+    opacity: ['opacity'],
+    blendMode: ['blendMode'],
+};
+
 /**
  * The stored object to apply a patch to, and the engine fields it stands for.
- * The engine moves markup by itself when it joins or undoes, so the lines come
- * from the record then.
+ * The engine changes an annotation by itself when it joins, undoes or redoes,
+ * so what it changed comes from the record.
  */
 export function baseOf(record: EngineRecord, pageIndex: number, written: Written | null, idOf?: (ref: Ref) => string | null): Written {
     const now = toPrks(record, pageIndex, written, idOf);
-    const fields = { ...written?.fields, ...(record.quadPoints ? { quadPoints: record.quadPoints } : {}) };
+    const fields: Record<string, unknown> = { ...written?.fields, ...(record.quadPoints ? { quadPoints: record.quadPoints } : {}) };
     if (!written) return { stored: now, fields };
-    const moved = !!record.quadPoints && !!written.fields.quadPoints && !nearQuads(record.quadPoints, written.fields.quadPoints);
-    return { stored: moved ? { ...written.stored, rect: now.rect, segmentRects: now.segmentRects } : written.stored, fields };
+    const held = heldFields(record);
+    let stored = written.stored;
+    for (const [field, keys] of Object.entries(STANDS_FOR)) {
+        if (!(field in written.fields) || (field === 'quadPoints' && !record.quadPoints) || same(field, held[field], written.fields[field])) continue;
+        fields[field] = held[field];
+        stored = { ...stored, ...Object.fromEntries(keys.map((key) => [key, now[key]])) };
+    }
+    return { stored, fields };
 }
 
 /** Stored objects hold the blend mode as the v2 number or as the PDF name. */
@@ -425,6 +534,8 @@ export function toDraft(object: Record<string, unknown>): Record<string, unknown
     } else {
         return null;
     }
+    const subject = subjectOf(object);
+    if (subject) draft.subject = subject;
     const color = hex(object.color) || hex(object.strokeColor);
     if (color) draft.color = color;
     if (typeof object.opacity === 'number') draft.opacity = object.opacity;
