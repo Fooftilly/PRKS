@@ -182,30 +182,32 @@ function contentType(body: string | Blob | undefined): Record<string, string> {
   return {}
 }
 
-export async function prksApiRequest(
-  path: string,
-  init: {
-    method?: string
-    /** A JSON string, or a Blob sent as is under its own type (an upload). */
-    body?: string | Blob
-    /** Extra request headers. Accept, Content-Type and the epoch header are set here. */
-    headers?: Record<string, string>
-    signal?: AbortSignal
-    /** Query parameters. The path itself never carries a query. */
-    query?: Record<string, string>
-    /**
-     * Reads the fields a feature service needs from a failed answer's body.
-     * The result is the error's `detail`; the body itself is not kept.
-     */
-    readError?: (payload: unknown) => unknown
-    /**
-     * Upload progress for a Blob body, in bytes sent. Fetch cannot report
-     * it, so such a request goes through XMLHttpRequest with the same
-     * headers, epoch and answer handling.
-     */
-    onUploadProgress?: (sent: number, total: number) => void
-  } = {},
-): Promise<unknown> {
+interface PrksRequestInit {
+  method?: string
+  /** A JSON string, or a Blob sent as is under its own type (an upload). */
+  body?: string | Blob
+  /** Extra request headers. Accept, Content-Type and the epoch header are set here. */
+  headers?: Record<string, string>
+  signal?: AbortSignal
+  /** Query parameters. The path itself never carries a query. */
+  query?: Record<string, string>
+  /**
+   * Reads the fields a feature service needs from a failed answer's body.
+   * The result is the error's `detail`; the body itself is not kept.
+   */
+  readError?: (payload: unknown) => unknown
+  /**
+   * Upload progress for a Blob body, in bytes sent. Fetch cannot report
+   * it, so such a request goes through XMLHttpRequest with the same
+   * headers, epoch and answer handling.
+   */
+  onUploadProgress?: (sent: number, total: number) => void
+}
+
+/** One request and its whole answer, the body read by `read`. */
+async function exchange<T>(
+  path: string, init: PrksRequestInit, read: (response: Response) => Promise<T>,
+): Promise<{ response: Response, body: T }> {
   const apiPath = resolvePrksApiPath(path)
   const search = init.query ? new URLSearchParams(init.query).toString() : ''
   const method = (init.method ?? 'GET').toUpperCase()
@@ -238,10 +240,38 @@ export async function prksApiRequest(
     throw transportFailure(error, !isManagedPdfPath(apiPath))
   }
   noteLibraryEpoch(response)
-  const text = await readBody(response, !isManagedPdfPath(apiPath))
+  let body: T
+  try {
+    body = await read(response)
+  } catch (error) {
+    throw transportFailure(error, !isManagedPdfPath(apiPath))
+  }
   // Headers alone are not an answer: the connection can still drop.
   if (!isManagedPdfPath(apiPath)) callReachabilityHook('prksOfflineNoteRequestSuccess', issuedAtGeneration)
-  return readAnswer(response, text, init.readError)
+  return { response, body }
+}
+
+export async function prksApiRequest(path: string, init: PrksRequestInit = {}): Promise<unknown> {
+  const { response, body } = await exchange(path, init, (answer) => answer.text())
+  return readAnswer(response, body, init.readError)
+}
+
+/** The file name a `Content-Disposition` header gives, or ''. */
+function attachmentName(header: string | null): string {
+  const extended = /;\s*filename\*=UTF-8''([^;]+)/i.exec(header ?? '')?.[1]
+  try {
+    if (extended) return decodeURIComponent(extended)
+  } catch { /* The plain name below still serves. */ }
+  return /;\s*filename="([^"]+)"/i.exec(header ?? '')?.[1] ?? ''
+}
+
+/** A file the server makes for the user, with the name it gives. */
+export async function prksApiDownload(
+  path: string, init: { query?: Record<string, string>, signal?: AbortSignal } = {},
+): Promise<{ blob: Blob, name: string }> {
+  const { response, body } = await exchange(path, init, (answer) => answer.blob())
+  if (!response.ok) readAnswer(response, await body.text())
+  return { blob: body, name: attachmentName(response.headers.get('Content-Disposition')) }
 }
 
 /** What to throw when no complete answer came: an abort as it is, anything else a TypeError. */

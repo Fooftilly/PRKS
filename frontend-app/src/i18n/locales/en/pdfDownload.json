@@ -1,0 +1,22 @@
+{
+  "title": "Download PDF",
+  "open": "Download PDF",
+  "openTitle": "Download a copy that carries these details",
+  "intro": "The copy carries these details, so other programs can read them. The file in PRKS does not change.",
+  "reading": "Reading the details…",
+  "authors": "Authors",
+  "date": "Date",
+  "abstractSet": "Included",
+  "keeps": "A detail that is empty in PRKS stays as it is in the file.",
+  "private": "Notes and reminders are never written.",
+  "tags": "Include tags",
+  "behind": "The newest highlights are not in the file yet. Open this file in PRKS once, then download it.",
+  "download": "Download PDF",
+  "making": "Making the copy…",
+  "original": "Download the original file",
+  "signed": "This PDF is signed. A changed copy would lose the signature, so PRKS does not make one.",
+  "protected": "This PDF is protected, so PRKS cannot write the details into a copy.",
+  "unreadable": "PRKS cannot read this file, so it cannot write the details into a copy.",
+  "originalOffer": "You can download the file as it was added, without the details and without highlights from PRKS.",
+  "offline": "Downloading the PDF needs a connection to PRKS."
+}

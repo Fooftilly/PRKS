@@ -333,7 +333,7 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     "GET /api/works/{work_id}/related_folders": Case(path={"work_id": "@work"}, shows="@folder", setup=_steps(
         _LINK_ROLE, _link("POST", "/api/roles", {**_ROLE, "work_id": "@work2"}),
         _link("PATCH", "/api/works/@work2", {"folder_id": "@folder"}))),
-    **_work_routes("/thumbnail", "/page-labels", ref="@pdfwork"),
+    **_work_routes("/thumbnail", "/page-labels", "/pdf-copy", "/pdf-original", ref="@pdfwork"),
     "PUT /api/works/{work_id}/page-labels": Case(path={"work_id": "@pdfwork"},
                                                  body={"base_revision": 0, "ranges": [],
                                                        "base_document_version": "@pdfwork.document"}),
@@ -544,6 +544,7 @@ _REQUEST_KEY = ("a client-made request key: prks.request_outcomes is keyed by Li
 NOT_LIBRARY_INPUTS: dict[str, dict[str, str]] = {
     "*": {
         "query.limit": "a page size",
+        "query.tags": "a flag",
         "query.v": "a cache-busting version the client sends back",
         "query.page": "a PDF page number",
         "query.projection": "the shape of the list",
@@ -729,6 +730,8 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "GET /api/works/{work_id}/metadata-state": {"path.work_id": (404, "Work not found")},
     "GET /api/works/{work_id}/notes-state": {"path.work_id": (404, "Work not found")},
     "GET /api/works/{work_id}/page-labels": {"path.work_id": (404, "Work not found")},
+    "GET /api/works/{work_id}/pdf-copy": {"path.work_id": (404, "Work not found, or it has no stored PDF")},
+    "GET /api/works/{work_id}/pdf-original": {"path.work_id": (404, "Work not found, or it has no stored PDF")},
     "GET /api/works/{work_id}/pdf-materialization": {"path.work_id": (404, "Work not found")},
     "GET /api/works/{work_id}/people-state": {"path.work_id": (404, "Work not found")},
     "GET /api/works/{work_id}/playlist-state": {"path.work_id": (404, "Work not found")},

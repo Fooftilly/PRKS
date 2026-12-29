@@ -2824,6 +2824,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/works/{work_id}/pdf-copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * A copy of a Work's PDF that carries the Work's details
+         * @description The title, authors, abstract, date, journal, volume, issue, pages, DOI and publisher go into the document information and the XMP packet. The stored files do not change.
+         */
+        get: operations["downloadPdfCopy"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/works/{work_id}/pdf-materialization": {
         parameters: {
             query?: never;
@@ -2835,6 +2857,25 @@ export interface paths {
         };
         /** Whether a Work's PDF bytes hold its current annotations */
         get: operations["getPdfMaterialization"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/works/{work_id}/pdf-original": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        /** A Work's PDF as it was uploaded */
+        get: operations["downloadPdfOriginal"];
         put?: never;
         post?: never;
         delete?: never;
@@ -20151,6 +20192,56 @@ export interface operations {
             };
         };
     };
+    downloadPdfCopy: {
+        parameters: {
+            query?: {
+                /** @description `include` writes the Tags too. Without it the copy never names them. */
+                tags?: "include";
+            };
+            header?: never;
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file. */
+            200: {
+                headers: {
+                    /** @description `attachment` with a file name the server makes. */
+                    "Content-Disposition": string;
+                    /** @description The bytes in this answer. */
+                    "Content-Length": number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such Work, or it has no stored PDF. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The file is signed, protected or not readable, so no copy was made (PDF_COPY_SIGNED, PDF_COPY_PROTECTED, PDF_COPY_UNREADABLE). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+        };
+    };
     getPdfMaterialization: {
         parameters: {
             query?: never;
@@ -20174,6 +20265,44 @@ export interface operations {
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
             /** @description No Work with that id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    downloadPdfOriginal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file. */
+            200: {
+                headers: {
+                    /** @description `attachment` with a file name the server makes. */
+                    "Content-Disposition": string;
+                    /** @description The bytes in this answer. */
+                    "Content-Length": number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such Work, or it has no stored PDF. */
             404: {
                 headers: {
                     [name: string]: unknown;

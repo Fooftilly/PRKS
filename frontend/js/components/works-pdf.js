@@ -1117,6 +1117,7 @@ function prksPdfToolbarLabels() {
         twoPages: prksI18n.t('pdfViewer.twoPages'),
         twoPagesCover: prksI18n.t('pdfViewer.twoPagesCover'),
         pagesInRow: prksI18n.t('pdfViewer.pagesInRow'),
+        download: prksI18n.t('pdfDownload.open'),
         noRoomForTwo: prksI18n.t('pdfViewer.noRoomForTwo'),
         pageColor: prksI18n.t('pdfViewer.pageColor'),
         pageColors: {
@@ -2947,6 +2948,7 @@ function prksPdfViewerOptions(ctx, work, runtime, generation) {
         },
         onToolbarResize: prksPlaceAnnotationDrawerBelowToolbar,
         onPageLabelsRequest: prksPdfPageLabelsRequest(work, runtime),
+        onDownloadRequest: (from) => window.prksOpenPdfDownload?.(String(work.id), { returnFocus: from }),
         onPassageCaptureRequest: prksPdfPassageCaptureRequest(ctx, work, runtime, generation),
         passageCaptureLabel: prksI18n.t('passages.capture.action'),
         passageCaptureBusyLabel: prksI18n.t('passages.capture.busy'),

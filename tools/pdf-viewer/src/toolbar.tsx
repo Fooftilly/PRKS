@@ -181,6 +181,29 @@ function HistoryTools({
     );
 }
 
+function DownloadTool({
+    labels,
+    named = false,
+    onDownload,
+}: {
+    labels: ToolbarLabels;
+    named?: boolean;
+    onDownload: (from: HTMLElement) => void;
+}) {
+    return (
+        <button
+            type="button"
+            title={labels.download}
+            aria-label={labels.download}
+            aria-haspopup="dialog"
+            onClick={(event) => onDownload(event.currentTarget)}
+        >
+            <Icon d={ICONS.download} />
+            {named ? labels.download : null}
+        </button>
+    );
+}
+
 function PageField({
     page,
     lastInRow,
@@ -439,6 +462,7 @@ export function Toolbar({
     controller,
     onAnnotationDrawerToggle,
     onPageLabelsRequest,
+    onDownloadRequest,
     onToolbarResize,
     pageColor,
     shownColor,
@@ -456,6 +480,7 @@ export function Toolbar({
     controller: ViewerController;
     onAnnotationDrawerToggle?: () => void;
     onPageLabelsRequest?: (info: { pageNumber: number; pageCount: number }) => void;
+    onDownloadRequest?: (from: HTMLElement) => void;
     onToolbarResize?: (toolbar: HTMLElement) => void;
     pageColor?: PageColorChoice;
     shownColor: PageColor;
@@ -791,6 +816,14 @@ export function Toolbar({
                         <div className="prks-pdf-toolbar__group">
                             <HistoryTools labels={labels} onUndo={markup.onUndo} onRedo={markup.onRedo} />
                         </div>
+                        {onDownloadRequest ? (
+                            <>
+                                <span className="prks-pdf-toolbar__sep" />
+                                <div className="prks-pdf-toolbar__group">
+                                    <DownloadTool labels={labels} onDownload={onDownloadRequest} />
+                                </div>
+                            </>
+                        ) : null}
                     </div>
                     <div className="prks-pdf-toolbar__cluster prks-pdf-toolbar__more" ref={moreWrap}>
                         <button
@@ -850,8 +883,26 @@ export function Toolbar({
                                     onUnderline={markup.onUnderline}
                                 />
                                 <HistoryTools named labels={labels} onUndo={markup.onUndo} onRedo={markup.onRedo} />
+                                {onDownloadRequest ? (
+                                    <DownloadTool
+                                        named
+                                        labels={labels}
+                                        onDownload={() => {
+                                            const opener = moreWrap.current?.querySelector('button');
+                                            closeMenus();
+                                            if (opener) onDownloadRequest(opener);
+                                        }}
+                                    />
+                                ) : null}
                             </div>
                         ) : null}
+                    </div>
+                </>
+            ) : onDownloadRequest ? (
+                <>
+                    <span className="prks-pdf-toolbar__sep" />
+                    <div className="prks-pdf-toolbar__group">
+                        <DownloadTool labels={labels} onDownload={onDownloadRequest} />
                     </div>
                 </>
             ) : null}

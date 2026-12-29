@@ -1489,6 +1489,26 @@ export interface MessageParams {
   'passages.untitled': { quote: string | number }
   'passages.waiting': never
   'passages.wholeQuote': never
+  'pdfDownload.abstractSet': never
+  'pdfDownload.authors': never
+  'pdfDownload.behind': never
+  'pdfDownload.date': never
+  'pdfDownload.download': never
+  'pdfDownload.intro': never
+  'pdfDownload.keeps': never
+  'pdfDownload.making': never
+  'pdfDownload.offline': never
+  'pdfDownload.open': never
+  'pdfDownload.openTitle': never
+  'pdfDownload.original': never
+  'pdfDownload.originalOffer': never
+  'pdfDownload.private': never
+  'pdfDownload.protected': never
+  'pdfDownload.reading': never
+  'pdfDownload.signed': never
+  'pdfDownload.tags': never
+  'pdfDownload.title': never
+  'pdfDownload.unreadable': never
   'pdfViewer.backKeys': never
   'pdfViewer.backToPage': { page: string | number }
   'pdfViewer.blankPage': never

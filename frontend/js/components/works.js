@@ -3246,6 +3246,10 @@ function initWorkDetailRightPanelActions(work, ownerCtx) {
     if (copyBtn) {
         copyBtn.addEventListener('click', () => void copyBibTeX(work.id, copyBtn));
     }
+    const downloadBtn = panel.querySelector('.download-pdf-btn');
+    if (downloadBtn) {
+        downloadBtn.addEventListener('click', () => window.prksOpenPdfDownload?.(String(work.id), { returnFocus: downloadBtn }));
+    }
     const mergeBtn = panel.querySelector('.merge-work-btn');
     if (mergeBtn) {
         mergeBtn.addEventListener('click', () => {

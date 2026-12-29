@@ -61,8 +61,8 @@ export async function copyRichText(html: string, text: string): Promise<void> {
   await copyPlainText(text)
 }
 
-export function downloadText(fileName: string, text: string, type: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type }))
+export function downloadFile(fileName: string, content: BlobPart, type: string): void {
+  const url = URL.createObjectURL(new Blob([content], { type }))
   const link = document.createElement('a')
   link.href = url
   link.download = fileName
@@ -120,13 +120,13 @@ export async function exportCitations(
     const { text, missing } = await explained(() => fetchBibtex(workIds))
     if (!text.trim()) throw nothingLeft()
     if (kind === 'bibtex') await copyPlainText(text)
-    else downloadText('prks-citations.bib', text + '\n', 'application/x-bibtex')
+    else downloadFile('prks-citations.bib', text + '\n', 'application/x-bibtex')
     return { cited: new Set(workIds).size - missing.length, missing: missing.length }
   }
   const { items, missing } = await explained(() => fetchCslItems(workIds))
   if (!items.length) throw nothingLeft()
   if (kind === 'csl-json-file') {
-    downloadText('prks-citations.json', JSON.stringify(items, null, 2) + '\n', 'application/vnd.citationstyles.csl+json')
+    downloadFile('prks-citations.json', JSON.stringify(items, null, 2) + '\n', 'application/vnd.citationstyles.csl+json')
   } else {
     const formatted = await formatInCurrentStyle(items, libraryCitationStyle)
     await copyRichText(formatted.html, formatted.text)

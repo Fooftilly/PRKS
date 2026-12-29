@@ -149,6 +149,8 @@ _NESTED_STATIC = {
             "annotations-state",
             "annotations-snapshot",
             "pdf-materialization",
+            "pdf-copy",
+            "pdf-original",
             "related_folders",
             "pdf",
             "tags",

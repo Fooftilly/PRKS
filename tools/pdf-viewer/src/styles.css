@@ -302,7 +302,7 @@
     }
 }
 
-@container (max-width: 750px) {
+@container (max-width: 800px) {
     .prks-pdf-toolbar__secondary,
     .prks-pdf-toolbar__sep--secondary {
         display: none;

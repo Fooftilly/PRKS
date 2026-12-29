@@ -669,6 +669,7 @@ AFFECTED_RULES = (
             "frontend-app/src/api/page-labels.ts",
             "backend/domain/page_labels/**",
             "backend/pdf/pdf_page_labels.py",
+            "backend/pdf/pdf_details.py",
             "backend/api/page_labels.py",
         ),
         "features": ("pdf-viewer",),
