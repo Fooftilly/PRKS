@@ -6,9 +6,30 @@ export interface FoundPart {
   readonly hit: boolean
 }
 
+/** The words of a search as the server compares them: cut at spaces, "-" and "_", without other signs. */
+function searchedWords(query: string): string[] {
+  return query.split(/[\s\-_]+/).map((word) => nameFilterKey(word).replace(/[\p{P}\p{S}]+/gu, '')).filter(Boolean)
+}
+
+/** Where the first of `wanted` stands in a run of words. The run can be a whole text, if it is written without spaces. */
+function placeInRun(run: string, wanted: readonly string[]): number {
+  const letters = Array.from(run)
+  let shortest = 0
+  let longest = letters.length
+  while (shortest < longest) {
+    const middle = (shortest + longest) >> 1
+    const key = nameFilterKey(letters.slice(0, middle).join(''))
+    if (wanted.some((needle) => keyHas(key, needle))) longest = middle
+    else shortest = middle + 1
+  }
+  const key = nameFilterKey(letters.slice(0, longest).join(''))
+  const found = wanted.filter((needle) => keyHas(key, needle)).map((needle) => Array.from(needle).length)
+  return letters.slice(0, Math.max(0, longest - Math.max(0, ...found))).join('').length
+}
+
 /** `text` in parts: each run of words that hold a word of the search is one hit. */
 export function foundParts(text: string, query: string): FoundPart[] {
-  const wanted = query.split(/[\s\-_\p{P}]+/u).map(nameFilterKey).filter(Boolean)
+  const wanted = searchedWords(query)
   const parts: { text: string; hit: boolean }[] = []
   for (const piece of text.split(/([^\p{L}\p{N}\p{M}]+)/u).filter(Boolean)) {
     const word = /[\p{L}\p{N}]/u.test(piece)
@@ -31,6 +52,7 @@ export function foundExcerpt(text: string, query: string, max: number): FoundPar
   const whole = foundParts(line, query)
   const hit = whole.findIndex((part) => part.hit)
   const at = hit < 0 ? 0 : whole.slice(0, hit).reduce((sum, part) => sum + part.text.length, 0)
+    + (whole[hit]!.text.length > max / 3 ? placeInRun(whole[hit]!.text, searchedWords(query)) : 0)
   const wish = Math.min(Math.max(0, at - Math.floor(max / 3)), line.length - max)
   // A text without spaces, such as Chinese, is cut between two characters.
   const from = wish && at < max * 0.8 ? 0 : cut(line, wish)

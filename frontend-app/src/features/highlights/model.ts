@@ -30,6 +30,21 @@ export function isHighlightList(value: unknown): value is HighlightList {
 /** What this device still sends about one highlight. */
 export type Unsent = { gone: true } | { gone: false; comment: string; color: string; meaning: string; moved: boolean }
 
+/** What this device still sends about the saved Passages: their titles, and which are deleted. */
+export interface UnsentPassages {
+  readonly titles: ReadonlyMap<string, string>
+  readonly gone: ReadonlySet<string>
+}
+
+/** The rows of Passages, and the highlights that name one, with these changes. */
+export function withUnsentPassages(rows: readonly Highlight[], { titles, gone }: UnsentPassages): Highlight[] {
+  return rows.flatMap((row) => {
+    if (row.passage_id && gone.has(row.passage_id)) return row.type === 'passage' ? [] : [{ ...row, passage_id: '' }]
+    const title = row.type === 'passage' ? titles.get(row.id) : undefined
+    return [title === undefined ? row : { ...row, comment: title }]
+  })
+}
+
 export function withUnsent(rows: readonly Highlight[], unsent: ReadonlyMap<string, Unsent>): Highlight[] {
   return rows.flatMap((row) => {
     const now = unsent.get(`${row.work_id}\n${row.id}`)

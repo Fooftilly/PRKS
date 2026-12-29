@@ -15,6 +15,8 @@ from collections.abc import Callable, Sequence
 from typing import Any, Optional
 from unittest import mock
 
+import psycopg
+
 from backend.domain.annotations import annotation_commands, highlights, marked_text, search_words
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import library_command
@@ -373,6 +375,21 @@ class HighlightListTests(HighlightTestCase):
         library_command(self.db, self.other_actor().context, Capability.EDIT_LIBRARY,
                         lambda scope: search_words.refresh(scope, [asset_id], again=True))
         self.assertEqual(len(self.old_rows()), 2)
+
+    def test_a_row_of_another_library_is_not_replaced(self) -> None:
+        asset_id = self.asset(self.work("Mine", mark(contents="secret")))["id"]
+        self.capture(asset_id)
+        # The key and the row security refuse this too; the statement does it by itself.
+        with psycopg.connect(self.harness.fixture_conninfo(self.database_name)) as owner:
+            owner.execute("ALTER TABLE derived.annotation_search DISABLE ROW LEVEL SECURITY,"
+                          " DROP CONSTRAINT annotation_search_annotation_fkey")
+            owner.execute("ALTER TABLE derived.passage_search DISABLE ROW LEVEL SECURITY,"
+                          " DROP CONSTRAINT passage_search_passage_fkey")
+            owner.execute("UPDATE derived.annotation_search SET library_id = 'other', words = 'theirs'")
+            owner.execute("UPDATE derived.passage_search SET library_id = 'other', words = 'theirs'")
+        self.command(lambda scope: search_words.refresh(scope, [asset_id], again=True))
+        self.assertEqual([row["words"] for row in self.sql(
+            "SELECT words FROM derived.annotation_search UNION ALL SELECT words FROM derived.passage_search")], ["theirs"] * 2)
 
     def test_a_page_the_file_no_longer_has_gets_no_number(self) -> None:
         item = mark(5)

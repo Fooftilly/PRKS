@@ -1,6 +1,6 @@
 /** Reads the highlights of a scope: from the server, else the first part that this device keeps. */
 import { isAbortError, noteFinalPrksTransportFailure, prksApiRequest, PrksApiError } from '../../api/http'
-import { isHighlightList, scopeKey, scopeQuery, type HighlightList, type HighlightScope, type HighlightWork, type Unsent } from './model'
+import { isHighlightList, scopeKey, scopeQuery, type HighlightList, type HighlightScope, type HighlightWork, type Unsent, type UnsentPassages } from './model'
 
 /** As many as the server gives at once. The unfiltered first part stays on the device. */
 export const PART = 200
@@ -104,9 +104,12 @@ export interface UnsentHighlights {
   changes: ReadonlyMap<string, Unsent>
   /** New highlights by Work: their text is read only after they are sent. */
   created: ReadonlyMap<string, number>
+  passages: UnsentPassages
 }
 
-const NOTHING_UNSENT: UnsentHighlights = { changes: new Map(), created: new Map() }
+export const NOTHING_UNSENT: UnsentHighlights = {
+  changes: new Map(), created: new Map(), passages: { titles: new Map(), gone: new Set() },
+}
 
 /** What this device still sends about highlights and their sources. */
 export async function readUnsent(): Promise<UnsentHighlights> {
@@ -117,7 +120,9 @@ export async function readUnsent(): Promise<UnsentHighlights> {
     window.prksRefreshPendingWorkRoles?.(),
     window.prksRefreshPendingPersonNames?.(),
   ])
-  if (!fields || !Array.isArray(queue)) return NOTHING_UNSENT
+  if (!Array.isArray(queue)) return NOTHING_UNSENT
+  const passages = window.prksPendingPassages?.(queue) ?? NOTHING_UNSENT.passages
+  if (!fields) return { ...NOTHING_UNSENT, passages }
   const latest = new Map<string, AnnotationOperation & { created: boolean }>()
   const sent = (queue as AnnotationOperation[])
     .filter((op) => /_PDF_ANNOTATION$/.test(String(op.operation)) && op.status !== 'acknowledged' && op.payload?.annotation_id)
@@ -148,7 +153,7 @@ export async function readUnsent(): Promise<UnsentHighlights> {
     const was = before.get(workId)!.map(fields).find((item) => item?.id === op.payload?.annotation_id)
     changes.set(key, { gone: false, comment: now.comment, color: now.color, meaning: now.meaning, moved: !was || was.place !== now.place })
   }
-  return { changes, created }
+  return { changes, created, passages }
 }
 
 /** Changes of the files that a folder or a project has, and of the Passages. */

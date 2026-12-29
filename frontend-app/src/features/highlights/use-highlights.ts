@@ -1,7 +1,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch, type Ref } from 'vue'
 import { isAbortError } from '../../api/http'
-import { matching, withUnsent, type Highlight, type HighlightWork } from './model'
-import { readHighlights, readMoreHighlights, readUnsent, watchHighlights, withSourceChanges, type HighlightQuery, type UnsentHighlights } from './records'
+import { matching, withUnsent, withUnsentPassages, type Highlight, type HighlightWork } from './model'
+import { NOTHING_UNSENT, readHighlights, readMoreHighlights, readUnsent, watchHighlights, withSourceChanges, type HighlightQuery, type UnsentHighlights } from './records'
 
 /** Rows that enter the page at once. */
 const STEP = 50
@@ -21,7 +21,7 @@ export function useHighlights(query: Ref<HighlightQuery | null>, active: Ref<boo
   const sources = shallowRef<readonly HighlightWork[]>([])
   const total = ref(0)
   const stored = ref<'' | 'whole' | 'part'>('')
-  const unsent = shallowRef<UnsentHighlights>({ changes: new Map(), created: new Map() })
+  const unsent = shallowRef<UnsentHighlights>(NOTHING_UNSENT)
   const works = computed<ReadonlyMap<string, HighlightWork>>(() => {
     // Each read of what is unsent can bring another title, author or year.
     void unsent.value
@@ -41,14 +41,15 @@ export function useHighlights(query: Ref<HighlightQuery | null>, active: Ref<boo
 
   const searched = computed(() => !!shown.value?.words || !!shown.value?.meaning)
   const rows = computed(() => {
-    const { changes } = unsent.value
-    if (!searched.value) return withUnsent(held.value, changes)
+    const { changes, passages } = unsent.value
+    const effective = (list: readonly Highlight[]) => withUnsentPassages(withUnsent(list, changes), passages)
+    if (!searched.value) return effective(held.value)
     const has = new Set(held.value.map(keyOf))
     const changedHere = kept.value.filter((row) => changes.has(keyOf(row)) && !has.has(keyOf(row)))
-    const now = withUnsent([...held.value, ...changedHere], changes)
+    const now = effective([...held.value, ...changedHere])
     const found = new Set(matching(now, shown.value!.words, shown.value!.meaning))
     // The server searched the rows that did not change here.
-    return now.filter((row) => found.has(row) || (!stored.value && !changes.has(keyOf(row))))
+    return now.filter((row) => found.has(row) || (!stored.value && !changes.has(keyOf(row)) && !(row.type === 'passage' && passages.titles.has(row.id))))
   })
   const visible = computed(() => rows.value.slice(0, drawn.value))
   const count = computed(() => stored.value && searched.value ? rows.value.length : Math.max(rows.value.length, total.value - (held.value.length - rows.value.length)))

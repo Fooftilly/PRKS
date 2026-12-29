@@ -1,6 +1,7 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import '../../../../frontend/js/research-links.js'
+import '../../../../frontend/js/passage-state.js'
 import type { Highlight, HighlightList } from '../highlights/model'
 
 const request = vi.hoisted(() => vi.fn())
@@ -71,6 +72,18 @@ it('drops a highlight whose new comment on the way lost the words, and keeps the
   request.mockResolvedValue(answer(row('kept', { text: 'Silt', comment: 'Sand', passage_id: 'PS-2' }), row('PS-3', { type: 'passage', passage_id: 'PS-3', text: 'Sand' })))
   const wrapper = await open()
   expect(wrapper.findAll('.search-highlight').map((each) => each.attributes('data-highlight-id'))).toEqual(['PS-3'])
+})
+
+it('shows the Passages as this device changed them', async () => {
+  const passage = (id: string, more: Partial<Highlight> = {}) => row(id, { type: 'passage', passage_id: id, comment: 'Old title', ...more })
+  const op = (operation: string, id: string, title?: string) => ({ operation, entity_type: 'passage', entity_id: id, status: 'pending', sequence: 1, payload: { fields: { title } } })
+  queue = [op('DELETE_PASSAGE', 'PS-1'), op('DELETE_PASSAGE', 'PS-9'), op('SET_PASSAGE_FIELDS', 'PS-2', 'New title'), op('SET_PASSAGE_FIELDS', 'PS-3', 'Mud')]
+  request.mockResolvedValue(answer(passage('PS-1'), passage('PS-2'), passage('PS-3', { text: 'Silt', comment: 'Sand' }), row('a', { passage_id: 'PS-9' })))
+  const wrapper = await open()
+  const shown = wrapper.findAll('.search-highlight')
+  expect(shown.map((each) => each.attributes('data-highlight-id'))).toEqual(['PS-2', 'a'])
+  expect(shown[0]!.text()).toContain('New title')
+  expect(shown[1]!.text()).not.toContain('Saved Passage')
 })
 
 it('says why there is no list', async () => {

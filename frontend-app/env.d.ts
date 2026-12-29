@@ -547,6 +547,7 @@ interface PrksClassicGlobals {
     options?: { requestPolicy?: { dedupe?: boolean } },
   ) => Promise<{ value?: unknown } | null | undefined>
   prksEffectiveWorkPassages?: (rows: unknown, operations: readonly unknown[], workId: string) => unknown
+  prksPendingPassages?: (operations: readonly unknown[]) => { titles: ReadonlyMap<string, string>; gone: ReadonlySet<string> }
   prksSavePassageTitleDurably?: (
     passageId: string,
     title: string,

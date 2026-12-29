@@ -9,6 +9,7 @@ it('marks the words of the search without accents and case', () => {
   expect(marked(foundParts('Šta je svest, naïve?', 'sta naive'))).toBe('[Šta] je svest, [naïve]?')
   expect(marked(foundParts('salt marsh', 'salt-marsh'))).toBe('[salt marsh]')
   expect(marked(foundParts('Nothing', '"'))).toBe('Nothing')
+  expect(marked(foundParts('Learn C++ and ab', 'C++ a.b'))).toBe('Learn [C++ and ab]'.replace('C++ and ab', 'C]++ and [ab'))
 })
 
 it('cuts a long text around the first hit', () => {
@@ -25,4 +26,11 @@ it('cuts a long text around the first hit', () => {
 it('cuts a text without spaces, and no character in two', () => {
   const found = foundExcerpt('𠀀'.repeat(300), 'x', 101).map((part) => part.text).join('')
   expect(found).toMatch(/^𠀀+…$/u)
+})
+
+it('finds the match inside a long run without spaces', () => {
+  const texts = (text: string, query: string) => foundExcerpt(text, query, 400).map((part) => part.text).join('')
+  expect(texts(`${'甲'.repeat(500)}乙${'甲'.repeat(500)}`, '乙')).toContain('乙')
+  expect(texts(`${'𠀀'.repeat(700)}Çedille${'𠀀'.repeat(700)}`, 'cedille')).toMatch(/^…𠀀+Çedille𠀀+…$/u)
+  expect(texts(`${'甲'.repeat(500)}乙`, '乙')).toMatch(/乙$/)
 })
