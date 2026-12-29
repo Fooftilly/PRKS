@@ -177,6 +177,8 @@ useDialogLifecycle({
 
 <template>
   <form ref="root" class="link-records" @submit.prevent @keydown.capture="onKey">
+    <!-- The unsaved-changes question compares fields, and the list shows only a part of the choice. -->
+    <input type="hidden" name="link-records-chosen" :value="[...chosen.keys()].join(' ')">
     <p v-if="linkRequest?.context" class="link-records__context">{{ linkRequest.context }}</p>
     <div v-if="inside && !showsChosen" class="link-records__inside">
       <PrksButton icon="arrow-left" @click="leavePassages">{{ t('common.action.back') }}</PrksButton>
@@ -250,7 +252,9 @@ useDialogLifecycle({
       <PrksButton
         variant="primary"
         data-link-records="link"
-        :disabled="linking || !chosen.size"
+        :disabled="!chosen.size"
+        :busy="linking"
+        :busy-label="t('createForms.roleLink.linking')"
         @click="link([...chosen.values()])"
       >
         {{ chosen.size ? t('projects.link.linkCount', { count: chosen.size }) : t('projects.link.linkRecords') }}

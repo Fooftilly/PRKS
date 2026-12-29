@@ -95,6 +95,34 @@ it('loses nothing on a close while no record is chosen', async () => {
   expect(isDialogDirty(LINK_RECORDS_MODAL)).toBe(false)
 })
 
+it('asks before a close loses a choice that the list does not show', async () => {
+  host.querySelector<HTMLButtonElement>('.link-row__passages')!.click()
+  await flush()
+  box('passage:PS-1').click()
+  await flush()
+  host.querySelector<HTMLButtonElement>('.link-records__inside button')!.click()
+  await flush()
+  expect(host.querySelector('.link-row--chosen')).toBeNull()
+  expect(isDialogDirty(LINK_RECORDS_MODAL)).toBe(true)
+  button('chosen').click()
+  await flush()
+  box('passage:PS-1').click()
+  await flush()
+  expect(isDialogDirty(LINK_RECORDS_MODAL)).toBe(false)
+})
+
+it('says that the records are being linked', async () => {
+  let answer = (_: null) => {}
+  link.mockReturnValue(new Promise((resolve) => { answer = resolve }))
+  box('work:W-1').click()
+  await nextTick()
+  button('link').click()
+  await nextTick()
+  expect([button('link').textContent!.trim(), button('link').getAttribute('aria-busy')]).toEqual(['Linking…', 'true'])
+  answer(null)
+  await flush()
+})
+
 it('marks what is linked already, and does not take it again', async () => {
   linked.value = new Set(['work:W-1'])
   await search('harbour')
