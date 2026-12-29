@@ -19776,12 +19776,21 @@
             "description": "A shipped style id or an imported style's id.",
             "title": "Citation Style",
             "type": "string"
+          },
+          "highlight_meanings": {
+            "description": "What the highlight colors mean, in their order.",
+            "items": {
+              "$ref": "#/components/schemas/HighlightMeaning"
+            },
+            "title": "Highlight Meanings",
+            "type": "array"
           }
         },
         "required": [
           "annotation_author",
           "bibtex_export_fields",
-          "citation_style"
+          "citation_style",
+          "highlight_meanings"
         ],
         "type": "object"
       },
@@ -19800,6 +19809,14 @@
             "description": "A shipped style id or one this Library imported.",
             "title": "Citation Style",
             "type": "string"
+          },
+          "highlight_meanings": {
+            "description": "The whole list, 1 to 8 meanings, each with its own id and color.",
+            "items": {
+              "$ref": "#/components/schemas/HighlightMeaning"
+            },
+            "title": "Highlight Meanings",
+            "type": "array"
           }
         },
         "type": "object"
@@ -23016,6 +23033,63 @@
           "person_id",
           "revision",
           "present"
+        ],
+        "type": "object"
+      },
+      "HighlightMeaning": {
+        "additionalProperties": false,
+        "description": "What one highlight color means.",
+        "properties": {
+          "id": {
+            "description": "What a highlight keeps in ``custom.prksMeaning``.",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "description": "Empty for the standard name of ``claim``, ``evidence``, ``definition`` or ``question``.",
+            "title": "Name",
+            "type": "string"
+          },
+          "icon": {
+            "enum": [
+              "flag",
+              "check",
+              "align-left",
+              "circle-help",
+              "lightbulb",
+              "star",
+              "triangle-alert",
+              "quote",
+              "bookmark",
+              "message-square",
+              "link",
+              "x"
+            ],
+            "title": "Icon",
+            "type": "string"
+          },
+          "color": {
+            "enum": [
+              "#ffcd45",
+              "#86efac",
+              "#93c5fd",
+              "#f9a8d4",
+              "#fdba74",
+              "#c4b5fd",
+              "#5eead4",
+              "#fca5a5",
+              "#d9f99d",
+              "#cbd5e1"
+            ],
+            "title": "Color",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "icon",
+          "color"
         ],
         "type": "object"
       },

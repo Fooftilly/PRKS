@@ -7930,6 +7930,7 @@ def _managed_pdf_annotations(page, work_id):
             {
                 "name": a.info.get("id", ""),
                 "content": a.info.get("content", ""),
+                "subject": a.info.get("subject", ""),
                 "author": a.info.get("title", ""),
                 "created": a.info.get("creationDate", ""),
                 "flags": a.flags,

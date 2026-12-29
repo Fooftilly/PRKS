@@ -3461,6 +3461,11 @@ export interface components {
              * @description A shipped style id or an imported style's id.
              */
             citation_style: string;
+            /**
+             * Highlight Meanings
+             * @description What the highlight colors mean, in their order.
+             */
+            highlight_meanings: components["schemas"]["HighlightMeaning"][];
         };
         /** @description ``PATCH /api/settings``: the keys sent change; the others are kept. */
         AppSettingsPatch: {
@@ -3476,6 +3481,11 @@ export interface components {
              * @description A shipped style id or one this Library imported.
              */
             citation_style?: string;
+            /**
+             * Highlight Meanings
+             * @description The whole list, 1 to 8 meanings, each with its own id and color.
+             */
+            highlight_meanings?: components["schemas"]["HighlightMeaning"][];
         };
         /** @description ``GET /api/arguments``: an Argument with its lists and counts, by name. */
         ArgumentCard: {
@@ -4774,6 +4784,29 @@ export interface components {
             present: boolean;
             /** Revision */
             revision: number;
+        };
+        /** @description What one highlight color means. */
+        HighlightMeaning: {
+            /**
+             * Color
+             * @enum {string}
+             */
+            color: "#ffcd45" | "#86efac" | "#93c5fd" | "#f9a8d4" | "#fdba74" | "#c4b5fd" | "#5eead4" | "#fca5a5" | "#d9f99d" | "#cbd5e1";
+            /**
+             * Icon
+             * @enum {string}
+             */
+            icon: "flag" | "check" | "align-left" | "circle-help" | "lightbulb" | "star" | "triangle-alert" | "quote" | "bookmark" | "message-square" | "link" | "x";
+            /**
+             * Id
+             * @description What a highlight keeps in ``custom.prksMeaning``.
+             */
+            id: string;
+            /**
+             * Name
+             * @description Empty for the standard name of ``claim``, ``evidence``, ``definition`` or ``question``.
+             */
+            name: string;
         };
         /** @description ``409``: nothing was created. */
         ImportConflictRefusal: {
@@ -10230,6 +10263,7 @@ export type GraphTooLarge = components['schemas']['GraphTooLarge'];
 export type GroupChip = components['schemas']['GroupChip'];
 export type GroupMemberRequest = components['schemas']['GroupMemberRequest'];
 export type GroupMemberScope = components['schemas']['GroupMemberScope'];
+export type HighlightMeaning = components['schemas']['HighlightMeaning'];
 export type ImportConflictRefusal = components['schemas']['ImportConflictRefusal'];
 export type ImportCreated = components['schemas']['ImportCreated'];
 export type ImportDuplicateEntry = components['schemas']['ImportDuplicateEntry'];

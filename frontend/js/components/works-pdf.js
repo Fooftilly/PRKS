@@ -419,6 +419,17 @@ function prksPdfPageReference(labels, pageNumber) {
     return prksI18n.t('pageLabels.refPage', { page: pageNumber });
 }
 
+/** The color and the meaning of a highlight; null for another kind of annotation. */
+function prksHighlightOf(item) {
+    const raw = item && item.raw && typeof item.raw === 'object' ? item.raw : item;
+    if (!raw || Number(raw.type) !== 9) return null;
+    const custom = raw.custom && typeof raw.custom === 'object' ? raw.custom : {};
+    return {
+        color: String(raw.color || raw.strokeColor || ''),
+        meaning: typeof custom.prksMeaning === 'string' ? custom.prksMeaning : '',
+    };
+}
+
 function prksProjectPdfAnnotationDrawerItem(item, index, labels) {
     const id = item && (item.id || item.uuid || item.annotationId || item._id);
     if (id == null || id === '') return null;
@@ -440,6 +451,7 @@ function prksProjectPdfAnnotationDrawerItem(item, index, labels) {
         pageIndex: Number.isFinite(pageIndex) ? pageIndex : null,
         wikiLink: prksBuildPdfAnnWikiLink(id, label),
         metadataLabels: prksAnnotationDrawerMetadataLabels(item),
+        highlight: prksHighlightOf(item),
     };
 }
 window.prksProjectPdfAnnotationDrawerItem = prksProjectPdfAnnotationDrawerItem;
@@ -957,6 +969,56 @@ window.deletePdfAnnotationFromEditor = async function (ctx, captured) {
     } catch (_e) {}
 };
 
+/** Waits until PRKS wrote its own annotations into the viewer. False when the popup of `ticket` may not write then. */
+async function prksAnnotationPopupMayWrite(owner, pdf, ticket) {
+    const until = prksAnnotationMutationWaitDeadline();
+    do {
+        await prksWaitOutAnnotationMaterialization(pdf, { deadline: until });
+    } while (prksAnnotationMaterializationReclaimed(pdf, until));
+    if (owner && owner.destroyed) return false;
+    if (!prksAnnotationPopupGenerationCurrent(owner, ticket)) return false;
+    if (typeof pdf.annotationPopupWriteStill === 'function' && !pdf.annotationPopupWriteStill(ticket)) return false;
+    if (prksPdfUserMutationStillAllowed(pdf)) return true;
+    prksRefusePdfUserMutation(pdf);
+    return false;
+}
+
+/**
+ * Gives the popup's highlight another meaning, with the color of that meaning,
+ * or none: then the color stays. The comment draft is not touched. The
+ * viewer's update event records the change, as for a comment.
+ */
+window.savePdfAnnotationMeaning = async function (ctx, meaning, captured) {
+    const owner = prksPdfOwnerOrFocused(ctx);
+    const pdf = prksPdfRuntime(owner);
+    if (!pdf || typeof pdf.captureAnnotationPopupTicket !== 'function') return;
+    const ticket = pdf.captureAnnotationPopupTicket(captured);
+    if (!ticket || !ticket.annId || ticket.direct) return;
+    const viewer = ticket.viewer;
+    let comment = '';
+    try {
+        if (!(await prksAnnotationPopupMayWrite(owner, pdf, ticket))) return;
+        // The writer can take its gate again before this function resumes.
+        while (!prksPdfUserMutationStillAllowed(pdf)) {
+            if (!(await prksAnnotationPopupMayWrite(owner, pdf, ticket))) return;
+        }
+        const live = viewer && pdf.viewer === viewer ? prksFindViewerAnnotation(viewer, ticket.annId) : null;
+        const now = prksHighlightOf(live);
+        if (!now) return;
+        const { prksMeaning: _before, ...rest } = live.custom || {};
+        const custom = meaning ? { ...rest, prksMeaning: meaning.id } : rest;
+        const color = meaning ? { color: meaning.color, strokeColor: meaning.color } : {};
+        if (now.meaning === (meaning ? meaning.id : '') && (!meaning || now.color.toLowerCase() === meaning.color)) return;
+        comment = prksAnnotationCommentText(live);
+        if (typeof pdf.noteAnnotationEditAttempt === 'function') pdf.noteAnnotationEditAttempt(ticket.annId, comment);
+        await viewer.updateAnnotation(ticket.annId, { ...color, custom: Object.keys(custom).length ? custom : null });
+    } catch (_e) {
+        prksReportPdfAnnotationEditNotSaved(pdf, ticket.annId, comment);
+    } finally {
+        if (owner && !owner.destroyed) prksSyncAnnotationPopup(owner);
+    }
+};
+
 window.savePdfAnnotationComment = async function (ctx, text, captured) {
     const owner = prksPdfOwnerOrFocused(ctx);
     const pdf = prksPdfRuntime(owner);
@@ -964,34 +1026,11 @@ window.savePdfAnnotationComment = async function (ctx, text, captured) {
     const ticket = pdf.captureAnnotationPopupTicket(captured);
     if (!ticket || !ticket.annId || ticket.direct) return;
     const val = (text == null ? '' : String(text)).trim();
-    const until = prksAnnotationMutationWaitDeadline();
-    do {
-        await prksWaitOutAnnotationMaterialization(pdf, { deadline: until });
-    } while (prksAnnotationMaterializationReclaimed(pdf, until));
-    if (owner && owner.destroyed) return;
-    if (!prksAnnotationPopupGenerationCurrent(owner, ticket)) return;
-    if (typeof pdf.annotationPopupWriteStill === 'function' && !pdf.annotationPopupWriteStill(ticket)) {
-        return;
-    }
-    if (!prksPdfUserMutationStillAllowed(pdf)) {
-        prksRefusePdfUserMutation(pdf);
-        return;
-    }
     try {
-        const untilGate = prksAnnotationMutationWaitDeadline();
-        do {
-            await prksWaitOutAnnotationMaterialization(pdf, { deadline: untilGate });
-        } while (prksAnnotationMaterializationReclaimed(pdf, untilGate));
-        if (owner && owner.destroyed) return;
-        if (!prksAnnotationPopupGenerationCurrent(owner, ticket)) return;
-        if (typeof pdf.annotationPopupWriteStill === 'function' && !pdf.annotationPopupWriteStill(ticket)) {
-            return;
-        }
-        // Re-check after the gate: connectivity/capability may have flipped.
-        // Do not patch a newer popup as though this update belonged to it.
-        if (!prksPdfUserMutationStillAllowed(pdf)) {
-            prksRefusePdfUserMutation(pdf);
-            return;
+        if (!(await prksAnnotationPopupMayWrite(owner, pdf, ticket))) return;
+        // The writer can take its gate again before this function resumes.
+        while (!prksPdfUserMutationStillAllowed(pdf)) {
+            if (!(await prksAnnotationPopupMayWrite(owner, pdf, ticket))) return;
         }
         const viewer = ticket.viewer;
         if (!viewer || pdf.viewer !== viewer || typeof viewer.updateAnnotation !== 'function') {
@@ -1010,12 +1049,8 @@ window.savePdfAnnotationComment = async function (ctx, text, captured) {
             prksReportPdfAnnotationEditNotSaved(pdf, ticket.annId, val);
             return;
         }
-        const baseCustom =
-            liveAnn && liveAnn.custom && typeof liveAnn.custom === 'object'
-                ? liveAnn.custom
-                : ticket.custom && typeof ticket.custom === 'object'
-                  ? ticket.custom
-                  : {};
+        const held = liveAnn ? liveAnn.custom : ticket.custom;
+        const baseCustom = held && typeof held === 'object' ? held : {};
         const patch = {
             custom: Object.assign({}, baseCustom, { prksComment: val }),
             contents: val,
@@ -1100,6 +1135,8 @@ function prksPdfToolbarLabels() {
         zoomIn: prksI18n.t('pdfViewer.zoomIn'),
         zoomOut: prksI18n.t('pdfViewer.zoomOut'),
         highlight: prksI18n.t('pdfViewer.highlight'),
+        highlightAs: meaning => prksI18n.t('pdfViewer.highlightAs', { meaning }),
+        meanings: prksI18n.t('pdfViewer.meanings'),
         underline: prksI18n.t('pdfViewer.underline'),
         copy: prksI18n.t('pdfViewer.copy'),
         copyHint: prksI18n.t('pdfViewer.copyHint'),
@@ -1515,7 +1552,12 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
     // One function for every viewer, so offAnnotationEvent removes what
     // onAnnotationEvent added.
     function onAnnotationEvent(event) {
-        return edits.onAnnotationEvent(event);
+        const taken = edits.onAnnotationEvent(event);
+        // An undo or a redo can change the color that the open popup shows.
+        if (event && event.kind === 'update' && runtime.annotationPopup && runtime.annotationPopup.annId === event.annotationId) {
+            prksSyncAnnotationPopup(ctx);
+        }
+        return taken;
     }
 
     function applyCapability() {
@@ -2928,6 +2970,7 @@ function prksPdfViewerOptions(ctx, work, runtime, generation) {
         documentTypeBorder: typeMeta && typeMeta.border ? typeMeta.border : undefined,
         toolbarLabels: prksPdfToolbarLabels(),
         pageColor: prksPdfPageColor,
+        highlights: window.prksHighlightMeanings,
         initialZoom: (runtime.pageSession && runtime.pageSession.zoom) || undefined,
         initialSpread: (runtime.pageSession && runtime.pageSession.spread) || undefined,
         onPageChange: (info) => lastPage()?.onPageChange(info),

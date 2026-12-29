@@ -180,6 +180,7 @@ interface PrksClassicGlobals {
     annotation_author?: string
     bibtex_export_fields?: Record<string, boolean>
     citation_style?: string
+    highlight_meanings?: import('./src/api/generated/openapi').HighlightMeaning[]
   }) => Promise<unknown>
   prksSetAnnotationAuthorCache?: (value: string) => void
   prksSetBibtexExportFieldsCache?: (value: Record<string, boolean>) => void
@@ -1001,6 +1002,11 @@ interface PrksClassicGlobals {
     text: string,
     captured: import('./src/features/work/pdf-adapter').WorkPdfAnnotationPopupCapture,
   ) => Promise<void> | void
+  savePdfAnnotationMeaning?: (
+    ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner,
+    meaning: import('./src/features/work/highlight-meanings').NamedMeaning | null,
+    captured: import('./src/features/work/pdf-adapter').WorkPdfAnnotationPopupCapture,
+  ) => Promise<void>
   setupWorkNotesCollapseToggle?: unknown
   setupWorkNotesSplitResize?: unknown
   syncPersonAliasesFromNames?: () => void
@@ -1015,6 +1021,10 @@ interface PrksClassicGlobals {
  * in another Vue file. A Vue write of an undeclared window name fails.
  */
 interface PrksVueGlobals {
+  /** The highlight colors with their meanings, for the PDF reader (`features/work/highlight-meanings.ts`). */
+  prksHighlightMeanings?: import('./src/features/work/highlight-meanings').HighlightChoice
+  /** The browser storage names of the account's copy of them, for the sign-out. */
+  prksHighlightMeaningStoredNames?: (key: string) => { keys: string[] }
   /** Where this account stopped in each PDF (`src/features/work/reading-places.ts`). */
   prksReadingPlaces?: import('./src/features/work/reading-places').ReadingPlaces
   prksReadingPlaceStoredNames?: (key: string) => { prefixes: string[] }

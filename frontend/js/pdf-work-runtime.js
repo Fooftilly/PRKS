@@ -899,6 +899,24 @@
          * Comment popup session for this runtime. Opening and closing do not
          * replace the viewer or change viewerSetupToken.
          */
+        /** The color and the meaning of the popup's highlight as the viewer holds them now; an undo changes both. */
+        function popupHighlight(annId) {
+            const viewer = runtime.viewer;
+            if (!annId || !viewer || typeof viewer.getAnnotation !== 'function') return null;
+            let raw;
+            try {
+                raw = (viewer.getAnnotation(annId) || {}).raw;
+            } catch (_e) {
+                return null;
+            }
+            if (!raw || Number(raw.type) !== 9) return null;
+            const custom = raw.custom && typeof raw.custom === 'object' ? raw.custom : {};
+            return {
+                color: String(raw.color || raw.strokeColor || ''),
+                meaning: typeof custom.prksMeaning === 'string' ? custom.prksMeaning : '',
+            };
+        }
+
         runtime.readAnnotationPopup = function () {
             const popup = runtime.annotationPopup || emptyAnnotationPopup();
             const page = Number(popup.pageIndex);
@@ -912,6 +930,7 @@
                 epoch: typeof popup.epoch === 'number' ? popup.epoch : 0,
                 deletable: !!(popup.open && popup.deletable),
                 quotable: !!(popup.open && popup.quotable),
+                highlight: popup.open ? popupHighlight(popup.annId) : null,
             };
         };
 

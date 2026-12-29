@@ -569,6 +569,8 @@ NOT_LIBRARY_INPUTS: dict[str, dict[str, str]] = {
     "POST /api/backups/bring-back": {
         "body.entries[].id": "an entry of the uploaded archive, which must be the caller's Library's: "
                              "tests/pg/test_bring_back.py"},
+    "PATCH /api/settings": {
+        "body.highlight_meanings[].id": "a key in the Library's own list, which the request replaces"},
     "POST /api/client-errors": {"body.request_id": "the browser's own request id, stored nowhere"},
     "POST /api/request-outcomes/{request_key}/close": {"path.request_key": _REQUEST_KEY},
     "POST /api/works": {"body.provider_id": "the video provider's id of the video"},
