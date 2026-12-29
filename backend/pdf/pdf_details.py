@@ -150,6 +150,10 @@ def merged_packet(packet: str, details: Details, old_producer: str) -> str:
     properties = _properties(details)
     names = {_q(name) for name in properties}
     history = ET.Element(_q("rdf:Seq"))
+    producer = _q("pdf:Producer")
+    if not old_producer:
+        old_producer = next((said.strip() for one in rdf.findall(_q("rdf:Description"))
+                             if (said := one.get(producer) or one.findtext(producer))), "")
     for description in rdf.findall(_q("rdf:Description")):
         for name in names & set(description.attrib):
             del description.attrib[name]

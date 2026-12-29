@@ -62,7 +62,7 @@ it('shows what the copy will say and downloads it without the tags', async () =>
   expect(rows).toEqual([['Title', 'Rising tides'], ['Authors', 'Ada Byron; C. Diaz'], ['Date', '2019'], ['Abstract', 'Included']])
   expect(dialog.textContent).not.toContain('newest highlights')
   await submit()
-  expect(asked).toEqual(['/api/works/W-1', '/api/works/W-1/pdf-copy'])
+  expect(asked).toEqual(['/api/works/W-1', '/api/works/W-1', '/api/works/W-1/pdf-copy'])
   expect(downloadFile).toHaveBeenCalledWith('Марић 2019.pdf', expect.anything(), 'application/pdf')
   expect(window.closeModals).toHaveBeenCalled()
   app.unmount()
@@ -99,6 +99,18 @@ it('waits for highlights that the file does not hold yet', async () => {
   expect(dialog.textContent).not.toContain('newest highlights')
   await vi.advanceTimersByTimeAsync(10000)
   expect(asked).toHaveLength(2)
+  app.unmount()
+})
+
+it('leaves out highlights that the file does not hold only after the user has read so', async () => {
+  const { app, dialog, submit } = await open()
+  answers['/api/works/W-1'] = () => new Response(JSON.stringify({ ...work, canonical_annotation_set_revision: 3 }))
+  await submit()
+  expect(downloadFile).not.toHaveBeenCalled()
+  expect(dialog.textContent).toContain('newest highlights')
+  expect(dialog.querySelector('button[type=submit]')!.textContent).toContain('Download without them')
+  await submit()
+  expect(downloadFile).toHaveBeenCalledTimes(1)
   app.unmount()
 })
 

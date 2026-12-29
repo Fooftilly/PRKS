@@ -49,28 +49,32 @@ function failed(error: unknown): LiveText {
   return requestFailureText(error, () => t('pdfDownload.offline'))
 }
 
+function show(found: PdfDetails): void {
+  details.value = found
+  window.clearTimeout(again)
+  if (found.highlightsBehind) again = window.setTimeout(() => { void read() }, BEHIND_AGAIN_MS)
+}
+
 async function read(): Promise<void> {
   reading?.abort()
   const own = reading = new AbortController()
   problem.value = NO_TEXT
   try {
     const found = await fetchPdfDetails(pdfDownloadWork.value, own.signal)
-    if (own.signal.aborted) return
-    details.value = found
-    if (found.highlightsBehind) again = window.setTimeout(() => { void read() }, BEHIND_AGAIN_MS)
+    if (!own.signal.aborted) show(found)
   } catch (error) {
     if (!own.signal.aborted) problem.value = failed(error)
   }
 }
 
-async function save(make: (signal: AbortSignal) => Promise<DownloadedFile>): Promise<void> {
+async function save(make: (signal: AbortSignal) => Promise<DownloadedFile | null>): Promise<void> {
   if (making.value) return
   const own = running = new AbortController()
   making.value = true
   problem.value = NO_TEXT
   try {
     const file = await make(own.signal)
-    if (own.signal.aborted) return
+    if (!file || own.signal.aborted) return
     downloadFile(file.name || 'document.pdf', file.blob, 'application/pdf')
     window.closeModals?.()
   } catch (error) {
@@ -83,11 +87,22 @@ async function save(make: (signal: AbortSignal) => Promise<DownloadedFile>): Pro
   }
 }
 
+/** Highlights drawn while the window was open are missing only when the user has read so. */
+async function copy(workId: string, signal: AbortSignal): Promise<DownloadedFile | null> {
+  if (!details.value?.highlightsBehind) {
+    const found = await fetchPdfDetails(workId, signal)
+    if (signal.aborted) return null
+    show(found)
+    if (found.highlightsBehind) return null
+  }
+  return fetchPdfCopy(workId, { tags: tags.value, signal })
+}
+
 function submit(): void {
   const workId = pdfDownloadWork.value
   void save(refused.value
     ? (signal) => fetchOriginalPdf(workId, signal)
-    : (signal) => fetchPdfCopy(workId, { tags: tags.value, signal }))
+    : (signal) => copy(workId, signal))
 }
 
 function stop(): void {
@@ -138,7 +153,7 @@ useDialogLifecycle({
       <PrksInlineMessage v-if="making" status>{{ t('pdfDownload.making') }}</PrksInlineMessage>
       <PrksButton v-if="problem() && !details" icon="rotate-ccw" @click="read">{{ t('common.action.retry') }}</PrksButton>
       <PrksButton type="submit" variant="primary" icon="download" :disabled="making || (!details && !refused)">
-        {{ refused ? t('pdfDownload.original') : t('pdfDownload.download') }}
+        {{ t(refused ? 'pdfDownload.original' : details?.highlightsBehind ? 'pdfDownload.without' : 'pdfDownload.download') }}
       </PrksButton>
     </div>
   </form>

@@ -60,6 +60,14 @@ class PacketTests(unittest.TestCase):
         self.assertEqual(texts(rdf, "dc:title"), ["scan0012"])
         self.assertEqual(texts(rdf, "dc:creator"), [])
 
+    def test_a_producer_that_only_the_packet_names_stays_in_the_history(self) -> None:
+        details = Details("PRKS 1", WHEN)
+        as_element = PACKET.replace(' pdf:Producer="Press 1"', "").replace(
+            'lab:room="12"/>', 'lab:room="12"><pdf:Producer> Press 1 </pdf:Producer></rdf:Description>')
+        for packet in (PACKET, as_element):
+            with self.subTest(element=packet is as_element):
+                self.assertEqual(agents(packet_of(merged_packet(packet, details, ""))), ["Press 1", "Press 1", "PRKS 1"])
+
     def test_a_packet_that_is_no_xmp_gives_way_to_a_new_one(self) -> None:
         entity = '<!DOCTYPE a [<!ENTITY b "c">]><x:xmpmeta xmlns:x="adobe:ns:meta/">&b;</x:xmpmeta>'
         for packet in ("", "  ", "<broken", "<a/>", entity):

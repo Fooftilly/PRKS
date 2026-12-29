@@ -18001,7 +18001,7 @@
         "tags": [
           "works"
         ],
-        "description": "The title, authors, abstract, date, journal, volume, issue, pages, DOI and publisher go into the document information and the XMP packet. The stored files do not change.",
+        "description": "The title, authors, abstract and tags go into the document information and the XMP packet; the date, journal, volume, issue, pages, DOI and publisher only into the XMP packet, because the document information has no field for them. The stored files do not change.",
         "parameters": [
           {
             "name": "tags",

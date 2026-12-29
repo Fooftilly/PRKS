@@ -238,8 +238,9 @@ ROUTES = (
                     "(PDF_COPY_SIGNED, PDF_COPY_PROTECTED, PDF_COPY_UNREADABLE).")},
         params=(Param("tags", schema={"type": "string", "enum": ["include"]},
                       description="`include` writes the Tags too. Without it the copy never names them."),),
-        description="The title, authors, abstract, date, journal, volume, issue, pages, DOI and publisher go into the "
-                    "document information and the XMP packet. The stored files do not change.")),
+        description="The title, authors, abstract and tags go into the document information and the XMP packet; the "
+                    "date, journal, volume, issue, pages, DOI and publisher only into the XMP packet, because the "
+                    "document information has no field for them. The stored files do not change.")),
     route("GET", "/api/works/{work_id}/pdf-original", pdf_original, contract=Operation(
         "downloadPdfOriginal", "A Work's PDF as it was uploaded", "works",
         {200: _DOWNLOAD, 404: _NO_PDF})),

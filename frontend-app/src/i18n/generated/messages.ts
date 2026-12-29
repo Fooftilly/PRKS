@@ -1509,6 +1509,7 @@ export interface MessageParams {
   'pdfDownload.tags': never
   'pdfDownload.title': never
   'pdfDownload.unreadable': never
+  'pdfDownload.without': never
   'pdfViewer.backKeys': never
   'pdfViewer.backToPage': { page: string | number }
   'pdfViewer.blankPage': never

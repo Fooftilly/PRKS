@@ -2835,7 +2835,7 @@ export interface paths {
         };
         /**
          * A copy of a Work's PDF that carries the Work's details
-         * @description The title, authors, abstract, date, journal, volume, issue, pages, DOI and publisher go into the document information and the XMP packet. The stored files do not change.
+         * @description The title, authors, abstract and tags go into the document information and the XMP packet; the date, journal, volume, issue, pages, DOI and publisher only into the XMP packet, because the document information has no field for them. The stored files do not change.
          */
         get: operations["downloadPdfCopy"];
         put?: never;
