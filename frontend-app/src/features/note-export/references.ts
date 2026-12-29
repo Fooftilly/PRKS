@@ -34,6 +34,12 @@ async function orNothing<T>(read: Promise<T>): Promise<T | null> {
 }
 
 async function placeOfAnnotation(id: string, signal: AbortSignal): Promise<Place | null> {
+  const here = await window.prksLocatePdfAnnotation?.(id)
+  if (here?.missing) return null
+  if (here?.workId) {
+    return { work: here.workId, ...(Number.isInteger(here.pageIndex) ? { pageIndex: here.pageIndex } : {}) }
+  }
+  // This read says why the place is not known.
   const answer = await orNothing(prksApiRequest(`/api/annotations/${encodeURIComponent(id)}`, { signal }))
   const found = (answer as { locations?: { work_id?: unknown, page_index?: unknown }[] } | null)?.locations?.[0]
   if (typeof found?.work_id !== 'string') return null

@@ -1,7 +1,6 @@
 import { codeLines } from '../../note-markdown/code-blocks'
 import { mapInlines, plain, type Block, type Inline } from './model'
 import { readNoteHtml } from './read-html'
-import { escapeXml } from './xml'
 
 /** What a `[[…]]` of a note names. */
 export interface NoteLink {
@@ -24,7 +23,7 @@ export interface NoteSource {
 }
 
 export interface ReadNote {
-  /** The note with a word that nobody can guess in the place of each link. */
+  /** The note with a word that nobody can guess in the place of each link. The descriptions of `blocks` have it too. */
   readonly marked: string
   readonly word: RegExp
   readonly links: readonly NoteLink[]
@@ -50,8 +49,7 @@ export function readNote(source: NoteSource): ReadNote {
     if (!inner?.trim() || code[line]) return all
     return `${secret}y${links.push(source.link(inner.replace(/\s+/g, ' ').trim())) - 1}y`
   })
-  const html = (window.prksRenderNoteMarkdown?.(marked) ?? '')
-    .replace(/ (?:alt|title)="[^"]*"/g, (attribute) => attribute.replace(word, (_all, at: string) => escapeXml(links[Number(at)]!.text)))
+  const html = window.prksRenderNoteMarkdown?.(marked) ?? ''
   const pictures = new Set<string>()
   const blocks = readNoteHtml(html, (part, marks, href) => part.split(word).flatMap((piece, at): Inline[] => {
     if (at % 2) return [{ kind: 'reference', at: Number(piece), marks }]

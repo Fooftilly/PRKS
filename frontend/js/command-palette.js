@@ -131,7 +131,7 @@
             id: 'navigate-projects',
             kind: 'navigate',
             get label() { return T('palette.command.projects'); },
-            get keywords() { return [T('routes.projects.title'), 'questions', 'open problems', 'inquiry']; },
+            keywords: ['research projects', 'questions', 'open problems', 'inquiry'],
             icon: 'telescope',
             hash: '#/projects',
             section: 'goto',

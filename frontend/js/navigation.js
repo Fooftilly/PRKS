@@ -355,7 +355,7 @@
     /** The filter fields of a page. The fields of the search form belong to its address. */
     function prksPageFilterFields(ctx) {
         const fields = ctx.root && ctx.root.querySelectorAll
-            ? Array.from(ctx.root.querySelectorAll('input[type="search"], input[data-prks-page-filter]'))
+            ? Array.from(ctx.root.querySelectorAll('input[type="search"]'))
             : [];
         return fields.filter(function (field) { return !field.closest('[role="search"]'); });
     }

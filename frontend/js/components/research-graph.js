@@ -1678,11 +1678,17 @@
             liveDom = host && host.querySelector ? host.querySelector('.research-graph') : null;
             if (!liveDom) return;
             syncLayoutButton();
-            listen(root.matchMedia && root.matchMedia('(prefers-color-scheme: dark)'), 'change', function () {
+            const repaint = function () {
                 if (!liveCy) return;
                 liveCy.style(cytoscapeStyle());
                 applySelectionContext(liveCy);
-            });
+            };
+            listen(root.matchMedia && root.matchMedia('(prefers-color-scheme: dark)'), 'change', repaint);
+            if (typeof MutationObserver === 'function') {
+                const theme = new MutationObserver(repaint);
+                theme.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+                unbinders.push(function () { theme.disconnect(); });
+            }
             listen(liveDom, 'click', function (ev) {
                 const t = ev.target;
                 if (!t || !t.closest) return;

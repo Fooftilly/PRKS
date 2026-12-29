@@ -209,7 +209,7 @@ A smoke/feature/affected PASS is **not** a full-gate PASS. Reports print the tie
 | `backend/storage/paths.py` | Path derivation and testing-mode containment. |
 | `backend/runtime/performance.py` | In-memory API/DB/span performance diagnostics. |
 | `backend/pdf/pdf_annotations.py` | Canonical PDF annotation normalize/validate/reconstruct. |
-| `backend/domain/research/research_markup.py` | Authoritative `[[concept:]]` / `[[argument:]]` parser. |
+| `backend/domain/research/research_markup.py` | Authoritative parser of `[[concept:]]`, `[[argument:]]` and the links to Works and Persons. |
 | `frontend/` | Static SPA (HTML, CSS, legacy JS), PWA assets, and the built Vue bundle and vendors (not in Git). |
 | `frontend-app/` | Vue 3 + TypeScript source. Maintainer Node build only. |
 | `frontend/vue/` | Vite production bundle served by the Python app. `python scripts/build_frontend.py` writes it; Git ignores it. |

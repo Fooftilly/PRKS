@@ -14,6 +14,12 @@ const UNDERLINE = /^(?:=+|-+)[ \t]*$/
 const HEADING = /^#{1,6}(?:\s|$)/
 /** HTML whose text is no Markdown until the end that belongs to it, also over empty lines. */
 const RAW = /^<(?:(pre|script|style|textarea)(?=[\s>]|$)|!--)/i
+/** Other HTML, whose text is no Markdown until an empty line. */
+const HTML = new RegExp('^</?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt'
+  + '|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav'
+  + '|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:[\\s>]|/>|$)', 'i')
+/** The same for any tag that has the line for itself and does not go on with a paragraph. */
+const ALONE = /^<(?:\/[a-z][a-z0-9-]*\s*|[a-z][a-z0-9-]*(?:\s+[a-z_:][\w.:-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*\s*\/?)>$/i
 /** A line of its own across the text, which looks like items in items. */
 const RULE = /^([-*_])(?:[ \t]*\1){2,}$/
 
@@ -28,7 +34,8 @@ export function inCodeBlock(lineAt: (line: number) => string | undefined, line: 
 class Rest {
   space = 0
   text = ''
-  private column = 0
+  /** Where `space` starts on the line. */
+  column = 0
 
   constructor(line: string) { this.set(line) }
 
@@ -61,6 +68,10 @@ export interface NoteLines {
   code: boolean[]
   /** Whether a line only goes on with the paragraph above it, wherever it starts. */
   continued: boolean[]
+  /** How many quotes a line of a code sample stands in: a further `>` on it is text. */
+  quotes: number[]
+  /** The column where the text of a line of a code sample starts: what stands before it belongs to the quotes and lists. */
+  starts: number[]
 }
 
 export function codeLines(lineAt: (line: number) => string | undefined, last: number): boolean[] {
@@ -71,13 +82,22 @@ export function codeLines(lineAt: (line: number) => string | undefined, last: nu
 export function noteLines(lineAt: (line: number) => string | undefined, last: number): NoteLines {
   const code: boolean[] = new Array(last + 1).fill(false)
   const continued: boolean[] = new Array(last + 1).fill(false)
+  const quotes: number[] = new Array(last + 1).fill(0)
+  const starts: number[] = new Array(last + 1).fill(0)
   /** What is open around the line, from the outside in: a quote, a footnote, or a list item with the width before its text. */
   const open: ('quote' | 'footnote' | number)[] = []
   let fence = ''
   let raw = ''
+  let html = false
   let paragraph = false
   /** Whether the last line is an item without text, which an empty line ends. */
   let bare = false
+
+  const sample = (at: number, rest: Rest): void => {
+    code[at] = true
+    starts[at] = rest.column
+    quotes[at] = open.filter((box) => box === 'quote').length
+  }
 
   /** How many of the open quotes and items the line stands in. */
   const enter = (rest: Rest): number => {
@@ -128,18 +148,23 @@ export function noteLines(lineAt: (line: number) => string | undefined, last: nu
     const rest = new Rest(lineAt(at) ?? '')
     const depth = enter(rest)
     if (fence && depth === open.length) {
-      code[at] = true
+      sample(at, rest)
       const end = rest.text.trimEnd()
       if (rest.space < 4 && end.startsWith(fence) && !end.replaceAll(fence[0]!, '')) fence = ''
       continue
     }
     fence = ''
     if (raw && depth === open.length) {
-      code[at] = true
+      sample(at, rest)
       if (rest.text.toLowerCase().includes(raw)) raw = ''
       continue
     }
     raw = ''
+    if (html && rest.text && depth === open.length) {
+      sample(at, rest)
+      continue
+    }
+    html = false
     if (!rest.text) {
       open.length = bare && depth === open.length ? depth - 1 : depth
       paragraph = false
@@ -149,7 +174,7 @@ export function noteLines(lineAt: (line: number) => string | undefined, last: nu
     bare = false
     // A paragraph goes on without its indent in a list or a quote, but not in a footnote.
     if (open.includes('footnote', depth)) paragraph = false
-    const inParagraph = paragraph && depth === open.length
+    const inParagraph: boolean = paragraph && depth === open.length
     if (inParagraph && rest.space < 4 && UNDERLINE.test(rest.text)) {
       continued[at] = true
       paragraph = false
@@ -164,21 +189,22 @@ export function noteLines(lineAt: (line: number) => string | undefined, last: nu
     const text = start(rest)
     bare = !text && !rest.text
     if (text && rest.space > 3) {
-      code[at] = true
+      sample(at, rest)
       paragraph = false
       continue
     }
     const opened = text ? FENCE.exec(rest.text) : null
     if (opened) fence = opened[1] ?? opened[2]!
-    const html = text ? RAW.exec(rest.text) : null
-    if (html) {
-      raw = html[1] ? `</${html[1].toLowerCase()}>` : '-->'
+    const kept = text ? RAW.exec(rest.text) : null
+    html = text && !kept && (HTML.test(rest.text) || (!(inParagraph && open.length === depth) && ALONE.test(rest.text.trimEnd())))
+    if (kept) {
+      raw = kept[1] ? `</${kept[1].toLowerCase()}>` : '-->'
       if (rest.text.toLowerCase().includes(raw)) raw = ''
     }
-    paragraph = text && !!rest.text && !opened && !HEADING.test(rest.text) && !isRule(rest.text) && !html
+    paragraph = text && !!rest.text && !opened && !HEADING.test(rest.text) && !isRule(rest.text) && !kept && !html
     continued[at] = inParagraph && paragraph && open.length === depth
   }
-  return { code, continued }
+  return { code, continued, quotes, starts }
 }
 
 /** Whether the text can only go on with a paragraph above it, wherever it starts. */

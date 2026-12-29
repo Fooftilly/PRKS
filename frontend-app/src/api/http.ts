@@ -322,6 +322,11 @@ export async function prksCoordinatedMutation(
 export async function readPictureFile(src: string, signal?: AbortSignal): Promise<Blob | null> {
   const url = new URL(src, location.href)
   if (url.origin !== location.origin) return null
-  const response = await fetch(url, { credentials: 'same-origin', signal })
-  return response.ok ? response.blob() : null
+  // An answer does not show that the server is there: it can come from the browser's own copy.
+  try {
+    const response = await fetch(url, { credentials: 'same-origin', signal })
+    return response.ok ? await response.blob() : null
+  } catch (error) {
+    throw transportFailure(error, true)
+  }
 }

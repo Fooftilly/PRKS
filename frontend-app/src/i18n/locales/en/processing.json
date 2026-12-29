@@ -72,7 +72,6 @@
     "previewFailed": "The preview could not be opened."
   },
   "queue": {
-    "title": "Files for Processing",
     "upload": "Upload PDFs",
     "pickerLabel": "Choose PDFs to upload",
     "drop": "Drop PDFs here, or use Upload PDFs. Items wait here, outside search and the graph, until you import them.",

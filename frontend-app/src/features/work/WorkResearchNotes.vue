@@ -41,8 +41,51 @@ function toggleFind(event: MouseEvent) {
   // A finger or pen opens on the outline, so no keyboard covers it. A mouse on a touch laptop types.
   browseFirst.value = event.detail > 0 && (findPointer === 'touch' || findPointer === 'pen')
   findPointer = ''
+  findStart.value = 'field'
   finding.value = finding.value ? null : props.currentEditor()
 }
+const findStart = ref<'field' | 'outline' | 'text'>('field')
+
+async function openFind(start: 'outline' | 'text'): Promise<boolean> {
+  const editor = props.opening.phase === 'ready' ? props.currentEditor() : null
+  if (!editor) return false
+  if (finding.value) {
+    finding.value = null
+    await nextTick()
+  }
+  findStart.value = start
+  browseFirst.value = false
+  finding.value = editor
+  await nextTick()
+  return true
+}
+
+const onMac = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent)
+
+/** Ctrl/Cmd+F finds in the notes, a second one leaves the key to the browser. Ctrl+H (⌥⌘F on a Mac) replaces. */
+async function findKeys(event: KeyboardEvent) {
+  if (event.defaultPrevented || event.repeat || event.shiftKey || !(onMac ? event.metaKey : event.ctrlKey)) return
+  if (collapsed() || props.opening.phase !== 'ready') return
+  const letter = window.prksShortcutLetter?.(event)
+  const inFind = event.target instanceof Element && !!event.target.closest('[data-notes-find]')
+  if (letter === 'f' && !event.altKey) {
+    if (inFind && findStart.value !== 'outline') return
+    event.preventDefault()
+    event.stopPropagation()
+    await openFind('text')
+  } else if (onMac ? letter === 'f' && event.altKey : letter === 'h' && !event.altKey) {
+    event.preventDefault()
+    event.stopPropagation()
+    if (!inFind || findStart.value === 'outline') await openFind('text')
+    await findView.value?.toggleReplace()
+  }
+}
+
+function openOutline(event: MouseEvent) {
+  if (event.target instanceof Element && event.target.closest('.prks-notes-outline')) void openFind('outline')
+}
+
+const collapsed = () => !!pane.value?.closest('.work-workspace--notes-collapsed')
 const findLabel = computed(() => finding.value ? t('work.notes.closeFind') : t('work.notes.find'))
 
 const hasPdf = ref(false)
@@ -272,6 +315,8 @@ onBeforeUnmount(() => {
     :data-notes-width="notesLook.width"
     :style="frame ? { '--notes-top': frame.top + 'px', '--notes-height': frame.height + 'px' } : undefined"
     @focusin="focusEditor"
+    @keydown.capture="findKeys"
+    @click="openOutline"
     @focusout="schedule"
   >
     <div class="work-notes-pane-header">
@@ -343,7 +388,7 @@ onBeforeUnmount(() => {
       subject="researchNotes"
       @review="(opener) => emit('reviewRecovery', opener)"
     />
-    <WorkNotesFind v-if="finding" ref="findView" :editor="finding" :browse-first="browseFirst" @close="finding = null" />
+    <WorkNotesFind v-if="finding" ref="findView" :editor="finding" :start="findStart" :browse-first="browseFirst" @close="finding = null" />
     <div ref="editorWrap" class="work-notes-editor-wrap" data-prks-role="work-notes-editor-region" :id="editorRegionId">
       <NotesOpening v-if="opening.phase !== 'ready'" :state="opening" />
       <textarea
@@ -378,7 +423,7 @@ onBeforeUnmount(() => {
 .work-notes-pane-header button:focus-visible { outline-offset: -2px; }
 .document-view--work .work-notes-pane:has([data-note-outline]) .work-notes-editor-wrap { display: none; }
 .document-view--work .work-notes-pane:has([data-notes-find]) :deep(.editor-toolbar) { display: none; }
-.document-view--work .work-notes-pane :deep(.CodeMirror .notes-find-hit) {
+.document-view--work .work-notes-pane :deep(:is(.CodeMirror, .editor-preview) .notes-find-hit) {
   color: var(--text-primary);
   background: var(--surface-selected);
   font-weight: var(--weight-semibold);

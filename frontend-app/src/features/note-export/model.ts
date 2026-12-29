@@ -28,7 +28,10 @@ export type Inline =
   | TextRun
   | { readonly kind: 'break' }
   | { readonly kind: 'picture'; readonly src: string; readonly alt: string }
-  | { readonly kind: 'footnote'; readonly blocks: readonly Block[] }
+  /** `id` is the name that the note gives it; a footnote that a citation makes has none. */
+  | { readonly kind: 'footnote'; readonly blocks: readonly Block[]; readonly id?: string }
+  /** One more reference to a footnote that is already in the text. */
+  | { readonly kind: 'footnoteAgain'; readonly id: string }
   /** A link of the note that is not text yet. */
   | { readonly kind: 'reference'; readonly at: number; readonly marks: Marks }
 

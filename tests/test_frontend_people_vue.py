@@ -41,12 +41,13 @@ globalThis.prksTabContextOwnsEntityRoute = (owner, generation, type, id, route) 
   calls.push({ generation, type, id, route, tabId: owner && owner.tabId });
   return owns;
 };
+globalThis.window = { prksCountNoteMentions: async () => 0 };
 globalThis.prksDeletePersonDurably = async () => { deleted = true; };
 globalThis.prksConfirmDestructive = () => new Promise((resolve) => { confirm = resolve; });
 globalThis.prksNavigate = (hash, opts) => { navigated = { hash, tabId: opts && opts.tabId }; };
 (async () => {
   const stale = deletePerson(ctx, 4);
-  await Promise.resolve();
+  while (!confirm) await new Promise(setImmediate);
   owns = false;
   ctx.generation = 9;
   confirm(true);
@@ -54,7 +55,7 @@ globalThis.prksNavigate = (hash, opts) => { navigated = { hash, tabId: opts && o
   if (deleted) throw new Error('stale confirmation deleted the person');
   if (navigated) throw new Error('stale confirmation navigated');
   if (ctx.ui.personDetailEditing !== true) throw new Error('stale confirmation cleared editing');
-  if (calls.length !== 1) throw new Error('expected one ownership check, got ' + calls.length);
+  if (calls.length !== 2) throw new Error('expected an ownership check before and after the question, got ' + calls.length);
   process.stdout.write(JSON.stringify({ calls: calls.length }));
 })().catch((error) => { console.error(error); process.exit(1); });
 """,
@@ -62,7 +63,7 @@ globalThis.prksNavigate = (hash, opts) => { navigated = { hash, tabId: opts && o
         )
         proc = subprocess.run(["node", "-e", _with_i18n(script)], capture_output=True, text=True, check=False, timeout=15)
         self.assertEqual(proc.returncode, 0, proc.stderr)
-        self.assertEqual(json.loads(proc.stdout)["calls"], 1)
+        self.assertEqual(json.loads(proc.stdout)["calls"], 2)
 
     def test_older_profile_save_does_not_close_a_later_session(self):
         people = (FRONTEND / "components" / "people.js").read_text()

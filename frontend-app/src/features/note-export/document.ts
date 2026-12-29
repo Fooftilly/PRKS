@@ -24,11 +24,18 @@ export function buildDocument(
   /** What the first place of each link became, for the Markdown. */
   const written = new Map<number, readonly Inline[]>()
 
+  const nameOf = (at: number): string => {
+    const link = note.links[at]!
+    const target = references.targets[at]
+    return link.text || (target && references.items.get(target.work)!.title) || link.oldTitle || t('work.notes.export.unknownLink')
+  }
+
   const placed = mapInlines(note.blocks, (inline, place) => {
+    if (inline.kind === 'picture') return [{ ...inline, alt: inline.alt.replace(note.word, (_all, at: string) => nameOf(Number(at))) }]
     if (inline.kind !== 'reference') return [inline]
     const link = note.links[inline.at]!
     const target = references.targets[inline.at]
-    const name = link.text || (target && references.items.get(target.work)!.title) || link.oldTitle || t('work.notes.export.unknownLink')
+    const name = nameOf(inline.at)
     let made: Inline[]
     if (!target || !style) made = [plain(name, inline.marks)]
     else if (place.heading) {
@@ -75,8 +82,8 @@ export function buildDocument(
     return label
   }).join('')
   const text = withPictures(note.marked, pictures).replace(note.word, (_all, at: string) =>
-    (written.has(Number(at)) ? inMarkdown(written.get(Number(at))!) : escapeMarkdown(note.links[Number(at)]!.text)))
-  const markdown = [`# ${escapeMarkdown(title)}`, text.trim(), footnotes.join('\n'), markdownBibliography(bibliography)]
+    (written.has(Number(at)) ? inMarkdown(written.get(Number(at))!) : escapeMarkdown(nameOf(Number(at)))))
+  const markdown = [`# ${escapeMarkdown(title)}`, text.replace(/^(?:[ \t]*\n)+/, '').trimEnd(), footnotes.join('\n'), markdownBibliography(bibliography)]
     .filter(Boolean).join('\n\n')
 
   return { title, blocks: [...blocks, ...bibliography], pictures, markdown: `${markdown}\n` }

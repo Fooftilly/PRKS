@@ -67,6 +67,8 @@ class Writer {
   readonly document = new Part()
   readonly notes = new Part()
   readonly footnotes: string[] = []
+  /** The numbers of the footnotes that have a name. */
+  private readonly named = new Map<string, number>()
   readonly numbers: string[] = []
   readonly media = new Map<Picture, string>()
   private drawings = 0
@@ -92,8 +94,9 @@ class Writer {
       tag('a:graphic', { 'xmlns:a': `${DRAWING}/main` }, tag('a:graphicData', { uri: `${DRAWING}/picture` }, image)))))
   }
 
-  private footnote(blocks: readonly Block[]): string {
+  private footnote(blocks: readonly Block[], name?: string): string {
     const id = this.footnotes.length + 1
+    if (name) this.named.set(name, id)
     const at = this.footnotes.push('') - 1
     const mark = run('<w:footnoteRef/>', val('rStyle', 'FootnoteReference')) + run(words(' '))
     const text = this.blocks(blocks, { part: this.notes, indent: 0, style: 'FootnoteText' })
@@ -101,7 +104,14 @@ class Writer {
     const first = /^<w:p>(?:<w:pPr>.*?<\/w:pPr>)?/.exec(blocks[0]?.kind === 'paragraph' ? text : '')?.[0]
     this.footnotes[at] = tag('w:footnote', { 'w:id': id },
       first ? first + mark + text.slice(first.length) : `<w:p><w:pPr>${val('pStyle', 'FootnoteText')}</w:pPr>${mark}</w:p>${text}`)
-    return run(tag('w:footnoteReference', { 'w:id': id }), val('rStyle', 'FootnoteReference'))
+    const reference = run(tag('w:footnoteReference', { 'w:id': id }), val('rStyle', 'FootnoteReference'))
+    return name ? tag('w:bookmarkStart', { 'w:id': id, 'w:name': `_RefNote${id}` }) + reference + tag('w:bookmarkEnd', { 'w:id': id }) : reference
+  }
+
+  private footnoteAgain(name: string): string {
+    const id = this.named.get(name)
+    // i18n-exempt: a field code of Word
+    return id ? tag('w:fldSimple', { 'w:instr': ` NOTEREF _RefNote${id} \\f \\h ` }, run(words(String(id)), val('rStyle', 'FootnoteReference'))) : ''
   }
 
   inlines(inlines: readonly Inline[], part: Part): string {
@@ -112,7 +122,9 @@ class Writer {
         case 'picture':
           return this.picture(inline.src, inline.alt, part)
         case 'footnote':
-          return this.footnote(inline.blocks)
+          return this.footnote(inline.blocks, inline.id)
+        case 'footnoteAgain':
+          return this.footnoteAgain(inline.id)
         case 'reference':
           return ''
         default: {

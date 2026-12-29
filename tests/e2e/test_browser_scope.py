@@ -1808,7 +1808,7 @@ class ReaderRoleTests(_AccountPages):
             ("#/folders/%s" % ids["folder_child"], "[data-prks-role='folder-detail-edit']"),
             ("#/people", "#prks-people-header-new"),
             ("#/people/%s" % ids["person_a"], ".person-sidebar__cta"),
-            ("#/people/groups/%s" % ids["person_group"], ".group-sidebar__primary-btn"),
+            ("#/people/groups/%s" % ids["person_group"], "[data-prks-group-edit]"),
             ("#/concepts", "#prks-concept-new"),
             ("#/concepts/%s" % ids["concept_parent"], "#prks-concept-add-parent"),
             ("#/positions", "#prks-position-new"),
@@ -1817,9 +1817,9 @@ class ReaderRoleTests(_AccountPages):
             ("#/arguments/%s" % ids["argument_a"], "#prks-arg-edit"),
             ("#/projects", "#prks-project-new"),
             ("#/tags", "[data-tag-merge]"),
-            ("#/publishers", "#publishers-page-new-name"),
-            ("#/playlists", "#prks-create-playlist-btn"),
-            ("#/playlists/%s" % ids["playlist_a"], "#prks-playlist-edit-btn"),
+            ("#/publishers", "#publishers-page-new"),
+            ("#/playlists", "#prks-playlists-header-new"),
+            ("#/playlists/%s" % ids["playlist_a"], "#prks-playlist-toggle-edit"),
             ("#/works/%s" % self.work_id, "[data-prks-action='work-details-mode']"),
         )
 

@@ -13,6 +13,8 @@ export type ReadText = (text: string, marks: Marks, href?: string) => Inline[]
 interface Reader {
   readonly text: ReadText
   readonly footnotes: ReadonlyMap<string, Element>
+  /** The footnotes that already have a place in the text. */
+  readonly placed: Set<string>
   /** The footnotes around the present place: one that cites itself ends there. */
   readonly inside: readonly string[]
 }
@@ -59,10 +61,12 @@ function inlinesOf(node: Node, reader: Reader, marks: Marks = {}, href?: string)
   if (footnote) {
     const body = reader.footnotes.get(footnote)
     if (!body || reader.inside.includes(footnote)) return []
+    if (!reader.inside.length && reader.placed.has(footnote)) return [{ kind: 'footnoteAgain', id: footnote }]
+    if (!reader.inside.length) reader.placed.add(footnote)
     const blocks = blocksOf(body, { ...reader, inside: [...reader.inside, footnote] })
     // A document has no footnote in a footnote.
     if (reader.inside.length) return [plain(' ['), ...flat(blocks), plain(']')]
-    return [{ kind: 'footnote', blocks }]
+    return [{ kind: 'footnote', blocks, id: footnote }]
   }
   if (node.dataset.prksFootnoteBack) return []
   if (node.classList.contains('note-math')) return reader.text(node.textContent, { ...marks, italic: true }, href)
@@ -157,12 +161,12 @@ export function readNoteHtml(html: string, text: ReadText): Block[] {
   const body = inert(html)
   const footnotes = new Map(Array.from(body.querySelectorAll('.note-footnotes > [data-prks-footnote-text]'),
     (item) => [item.getAttribute('data-prks-footnote-text')!, item] as const))
-  return blocksOf(body, { text, footnotes, inside: [] })
+  return blocksOf(body, { text, footnotes, placed: new Set(), inside: [] })
 }
 
 /** One line of HTML that the citation formatter wrote. A numbered style puts the number and the text in two boxes. */
 export function readCitationHtml(html: string): Inline[] {
   const body = inert(html)
   for (const box of body.querySelectorAll('div')) box.append(' ')
-  return trimmed(inlinesOf(body, { text: (text, marks) => [plain(text, marks)], footnotes: new Map(), inside: [] }))
+  return trimmed(inlinesOf(body, { text: (text, marks) => [plain(text, marks)], footnotes: new Map(), placed: new Set(), inside: [] }))
 }

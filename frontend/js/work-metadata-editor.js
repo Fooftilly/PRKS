@@ -155,8 +155,6 @@
                     docType: docMeta ? {
                         value: docMeta.value,
                         label: docMeta.label,
-                        color: docMeta.color,
-                        border: docMeta.border,
                     } : null,
                     statusIcon: statusIcon,
                 });

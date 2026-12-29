@@ -190,3 +190,12 @@ class GraphNameTests(unittest.TestCase):
             "light => prksGetResearchGraphDebug().cy.nodes('.graph-node')[0].style('color') !== light", arg=light
         )
         self._check_names(self._map(page))
+
+    def test_the_map_follows_a_theme_chosen_in_prks(self):
+        _server, page = self._start()
+        page.emulate_media(color_scheme="light")
+        light = self._map(page)["nodes"][0]["color"]
+        page.evaluate("() => prksCommitTheme('dark')")
+        page.wait_for_function(
+            "light => prksGetResearchGraphDebug().cy.nodes('.graph-node')[0].style('color') !== light", arg=light
+        )

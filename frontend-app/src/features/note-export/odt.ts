@@ -50,6 +50,7 @@ class Writer {
   private readonly automatic = new Map<string, string>()
   readonly media = new Map<Picture, string>()
   private notes = 0
+  private readonly namedNotes = new Map<string, number>()
   private tables = 0
   private frames = 0
 
@@ -90,9 +91,16 @@ class Writer {
           return this.picture(inline.src, inline.alt)
         case 'footnote': {
           const number = this.notes += 1
+          if (inline.id) this.namedNotes.set(inline.id, number)
           return tag('text:note', { 'text:id': `ftn${number}`, 'text:note-class': 'footnote' },
             tag('text:note-citation', {}, String(number)) +
             tag('text:note-body', {}, this.blocks(spaced(inline.blocks), { style: 'Footnote', indent: 0 }) || tag('text:p', { 'text:style-name': 'Footnote' })))
+        }
+        case 'footnoteAgain': {
+          const number = this.namedNotes.get(inline.id)
+          return number ? tag('text:span', { 'text:style-name': this.named('text', textProperties({ sup: true })) }, tag('text:note-ref', {
+            'text:note-class': 'footnote', 'text:reference-format': 'text', 'text:ref-name': `ftn${number}`,
+          }, String(number))) : ''
         }
         case 'reference':
           return ''

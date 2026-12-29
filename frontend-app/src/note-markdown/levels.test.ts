@@ -79,6 +79,13 @@ describe('the level of a list item or a quote', () => {
     expect(moved('- a\n- b\n  - c\n\n        -\tcode', 1, 1)).toBe('- a\n  - b\n    - c\n\n          -\tcode')
   })
 
+  it('keeps the tabs at the start of a code sample', () => {
+    expect(moved('- a\n- b\n  ~~~make\n  \t\ttarget\n  ~~~', 1, 1)).toBe('- a\n  - b\n    ~~~make\n    \t\ttarget\n    ~~~')
+    expect(moved('- a\n  - b\n    ~~~\n\t\tcode\n    ~~~', -1, 1)).toBe('- a\n- b\n  ~~~\n  \tcode\n  ~~~')
+    expect(moved('- a\n- b\n  ~~~\n\tcode\n  ~~~', 1, 1)).toBe('- a\n  - b\n    ~~~\n      code\n    ~~~')
+    expect(moved('> - a\n> - b\n>   ~~~\n>   \tcode\n>   ~~~', 1, 1)).toBe('> - a\n>   - b\n>     ~~~\n>     \tcode\n>     ~~~')
+  })
+
   it('leaves a line inside a code sample alone', () => {
     expect(moved('- a\n- b\n  ~~~\n  - code\n  ~~~', -1, 3)).toBeNull()
     expect(moved('```\n- a\n- b\n```', 1, 2)).toBeNull()
@@ -123,6 +130,36 @@ describe('the level of a list item or a quote', () => {
     expect(moved('- a\n  > b\ngoes on', 1, 1, 2)).toBe('- a\n  > > b\n  > goes on')
   })
 
+  it('goes past a line that goes on without the mark of its quote', () => {
+    expect(moved('> - a\n> - b\nlazy\n>   - c', 1, 1)).toBe('> - a\n>   - b\nlazy\n>     - c')
+    expect(moved('> - a\nlazy\n> - b', 1, 2)).toBe('> - a\nlazy\n>   - b')
+    expect(moved('> - a\n> - b\n- c', 1, 1)).toBe('> - a\n>   - b\n- c')
+  })
+
+  it('takes a quote only from the lines that stand in it', () => {
+    expect(moved('> > quote\n> ~~~\n> > literal\n> ~~~', -1, 0, 3)).toBe('> quote\n> ~~~\n> > literal\n> ~~~')
+    expect(moved('> > quote\n>\n> > ~~~\n> > > literal\n> > ~~~\n> b', -1, 0, 5)).toBe('> quote\n>\n> ~~~\n> > literal\n> ~~~\n> b')
+    expect(moved('> quote\n\n~~~\n> literal\n~~~', -1, 0, 4)).toBe('quote\n\n~~~\n> literal\n~~~')
+    expect(moved('> quote\n\n~~~\n> literal\n~~~', 1, 0, 4)).toBe('> > quote\n> \n> ~~~\n> > literal\n> ~~~')
+  })
+
+  it('finds a quote in items in items, also when they stand in a quote', () => {
+    expect(moved('- a\n  - b\n    > c\n    > d', 1, 2, 3)).toBe('- a\n  - b\n    > > c\n    > > d')
+    expect(moved('- a\n  - b\n    > c', -1, 2)).toBe('- a\n  - b\n    c')
+    expect(moved('- a\n\t- b\n\t  > c', 1, 2)).toBe('- a\n\t- b\n\t  > > c')
+    expect(moved('> - a\n>   - b\n>     > c', 1, 2)).toBe('> - a\n>   - b\n>     > > c')
+    expect(moved('> - a\n>   > b', -1, 1)).toBe('> - a\n>   b')
+    expect(moved('- a\n\n      > code', 1, 2)).toBeNull()
+    expect(moved('    > code', 1, 0)).toBeNull()
+  })
+
+  it('counts a tab after the mark of a quote from the place where it stands', () => {
+    expect(moved('>\t-\ta\n>\t- b', 1, 1)).toBe('>\t-\ta\n>       - b')
+    expect(moved('>\t- a\n>\t- b', 1, 1)).toBe('>\t- a\n>     - b')
+    expect(moved('>\t- a\n>     - b', -1, 1)).toBe('>\t- a\n>   - b')
+    expect(moved('>- a\n>- b', 1, 1)).toBe('>- a\n>   - b')
+  })
+
   it('finds a code sample in a quote in an item, and in an item in a quote', () => {
     const note = '- > ~~~\n  > - first\n  > - second\n  > ~~~\n- a\n- b'
     expect(moved(note, 1, 2)).toBeNull()
@@ -157,6 +194,17 @@ describe('the level of a list item or a quote', () => {
     expect(moved(note, -1, 5)).toBeNull()
     expect(moved('- a\n  <pre>x</pre>\n- b', 1, 2)).toBe('- a\n  <pre>x</pre>\n  - b')
     expect(moved('- a\n  <!-- one\n  - b\n  -->', -1, 2)).toBeNull()
+  })
+
+  it('ends an item after other HTML, whose text is no Markdown until an empty line', () => {
+    for (const html of ['<p>inside</p>', '<table>', '</div>', '<b class="x">']) {
+      expect(moved(`- a\n- b\n\n  ${html}\noutside`, 1, 1)).toBe(`- a\n  - b\n\n    ${html}\noutside`)
+    }
+    expect(moved('- a\n- b\n  <p>inside</p>\noutside', 1, 1)).toBe('- a\n  - b\n    <p>inside</p>\noutside')
+    expect(moved('- a\n- b\n  <b>\ngoes on', 1, 1)).toBe('- a\n  - b\n    <b>\n  goes on')
+    expect(moved('- a\n- <b>bold</b> text\ngoes on', 1, 1)).toBe('- a\n  - <b>bold</b> text\n  goes on')
+    expect(moved('- a\n  <div>\n  - b\n  </div>', -1, 2)).toBeNull()
+    expect(moved('- a\n  <div>\n\n  - b\n\n  </div>', -1, 3)).toBe('- a\n  <div>\n\n- b\n\n  </div>')
   })
 
   it('takes a line across the text for no item', () => {

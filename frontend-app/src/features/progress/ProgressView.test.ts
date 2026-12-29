@@ -120,7 +120,7 @@ describe('ProgressView', () => {
       { id: 'other', title: 'Other', status: 'Planned', abstract_excerpt: 'no' },
     ]
     presentProgress({ owner: pane, host: el, status: 'Paused', rows, offlineCached: false, generation: 1 })
-    expect(el.querySelector('.prks-page-title')?.textContent).toBe('Files · Paused')
+    expect(el.querySelector('.prks-page-title')?.textContent).toBe('Paused')
     expect(el.querySelector('.prks-scope-line')?.textContent).toBe('2 files')
     expect(Array.from(el.querySelectorAll('[data-work-id]')).map((node) => node.getAttribute('data-work-id'))).toEqual([
       'a',
@@ -144,7 +144,7 @@ describe('ProgressView', () => {
       })
       await nextTick()
       expect(el.querySelector('[data-prks-work-selection-host]')).toBe(selection)
-      expect(el.querySelector('.prks-page-title')?.textContent).toBe(`Files · ${status}`)
+      expect(el.querySelector('.prks-page-title')?.textContent).toBe(`${status}`)
       expect(el.querySelector('.prks-scope-line')?.textContent).toBe('1 file')
       expect(el.querySelectorAll('[data-work-id]').length).toBe(1)
       expect(el.querySelector('[data-work-id]')?.getAttribute('data-work-id')).toBe(status)
@@ -192,7 +192,7 @@ describe('ProgressView', () => {
     expect(Array.from(el.querySelectorAll('[data-work-id]')).map((node) => node.getAttribute('data-work-id'))).toEqual([
       'move',
     ])
-    expect(el.querySelector('.prks-page-title')?.textContent).toBe('Files · Completed')
+    expect(el.querySelector('.prks-page-title')?.textContent).toBe('Completed')
     expect(el.querySelector('[data-work-id="move"] .work-card__context')?.textContent).toBe('c…')
     expect(el.querySelector('[data-work-id="move"] .work-card__thumb--empty')).not.toBeNull()
   })
@@ -210,7 +210,7 @@ describe('ProgressView', () => {
       offlineCached: false,
       generation: 3,
     })
-    expect(el.querySelector('.prks-page-title')?.textContent).toBe('Files · Not Started')
+    expect(el.querySelector('.prks-page-title')?.textContent).toBe('Not Started')
     expect(window.location.hash).toBe(hash)
 
     presentProgress({
@@ -222,7 +222,7 @@ describe('ProgressView', () => {
       generation: 2,
     })
     await nextTick()
-    expect(el.querySelector('.prks-page-title')?.textContent).toBe('Files · Not Started')
+    expect(el.querySelector('.prks-page-title')?.textContent).toBe('Not Started')
     expect(el.querySelector('[data-work-id="late"]')).toBeNull()
     expect(el.querySelector('[data-work-id="n"]')).not.toBeNull()
   })

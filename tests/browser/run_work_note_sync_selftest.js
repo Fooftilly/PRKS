@@ -693,6 +693,25 @@ async function relayedAckDuringSettlementIsKept() {
     }
 }
 
+/* sync-runtime writes an acknowledgement, then tells the page, then removes the row. */
+async function aSaveBeforeThePageHearsTheAckWaitsForIt() {
+    const h = await busyNoteHarness('ack-not-heard');
+    try {
+        await h.store.updateOperationSyncState(h.a.op_id, { status: 'acknowledged', last_error: null, server_revision: 1 });
+        h.type('A B');
+        h.ctx.clearTimer('saveNotesTimeout');
+        assert.equal((await globalThis.prksEnqueueWorkResearchNotesSave(h.ctx, 'W-1')).code, 'scope_busy');
+        await settle();
+        const event = await h.ack(h.a, 1);
+        h.emit(event);
+        await until(() => h.session().state === 'committed', 'the newer text to be queued');
+        assert.deepEqual((await h.rows()).map(r => [r.payload.text, r.base_revision]), [['A B', 1]],
+            'the newer text is measured against the save before it');
+    } finally {
+        h.done();
+    }
+}
+
 async function correctiveAckReplacesTheMountedNote() {
     const h = await busyNoteHarness('corrective-remount');
     let shown = 'A';
@@ -967,6 +986,31 @@ async function ownProvenanceSurvivesANewerSaveDuringSettlement() {
     await until(() => h.session().state === 'committed', 'the retried save');
     const rows = await h.rows();
     assert.equal(rows[0].base_revision, 1, 'B goes out at A\'s revision');
+    h.done();
+}
+
+async function aNewEditorSaysOnlyWhatIsProvenOfItsText() {
+    const h = await busyNoteHarness('new-editor');
+    const paint = async function (text) {
+        h.statusEl.innerText = '';
+        Object.defineProperty(h.statusEl, 'textContent', { configurable: true, get() { return this.innerText; } });
+        h.notes.editor.value = () => text;
+        await globalThis.prksPaintResearchNotesQueueForTest(h.ctx, h.notes, 1);
+        return h.statusEl.innerText;
+    };
+    h.resources.workNotesCanonical = { id: 'W-1', text_content: '' };
+    assert.equal(await paint('A'), globalThis.prksUnsentStatus(await h.rows()), 'the shown body waits');
+    assert.equal(await paint('A B'), '', 'the queue holds another body than the shown one');
+
+    /* The change is taken back: the queue is empty, and the server still holds the old body. */
+    await h.store.updateOperationSyncState(h.a.op_id, { status: 'acknowledged', last_error: null });
+    await h.store.deleteAcknowledgedOperation(h.a.op_id);
+    assert.equal(await paint('A'), '', 'an empty queue does not prove a save');
+    h.resources.workNotesCanonical.text_content = 'A';
+    assert.equal(await paint('A'), 'All changes saved');
+
+    h.ctx.ui.workResearchNoteSession.state = 'error';
+    assert.equal(await paint('A'), 'Error saving changes');
     h.done();
 }
 
@@ -1245,6 +1289,7 @@ async function guardedCarriedReminderCancellation() {
     assert.equal((await rows()).length, 0);
 
     /* While X is never-sent, reverting to V cancels X atomically. */
+    await store.deleteAcknowledgedOperation(acknowledged.op_id);
     await store.saveWorkNote('W-1', PRIVATE, 'X', base);
     await assert.rejects(cancel('foreign'), e => e.prksLocalStoreCode === 'stale_handoff');
     assert.equal((await rows())[0].payload.text, 'X', 'a foreign row is never removed');
@@ -1784,6 +1829,7 @@ async function main() {
     await coalescingFor(PRIVATE, 'Private');
     await guardedCarriedReminderCancellation();
     await scopesDoNotBlockEachOther();
+    await aSaveBeforeThePageHearsTheAckWaitsForIt();
     await byteLimits();
     await mutationTestAtoBtoA();
     await durableSaveThroughObservedBaseCancels();
@@ -1799,6 +1845,7 @@ async function main() {
     await refreshedBaseCountsOnlyForThisSessionsOwnBlockingSave();
     await ownPredecessorIsRecognizedWithoutRacesOrStaleHistory();
     await ownProvenanceSurvivesANewerSaveDuringSettlement();
+    await aNewEditorSaysOnlyWhatIsProvenOfItsText();
     await blockedRevertToTheStaleBaseIsNeverReadAsSaved();
     await aStaleWorksBlockedSettlementLeavesTheLiveRetry();
     await reconciliation();

@@ -1,4 +1,4 @@
-import { readPictureFile } from '../../api/http'
+import { noteFinalPrksTransportFailure, readPictureFile } from '../../api/http'
 import type { Picture } from './model'
 
 const KEPT: Readonly<Record<string, Picture['type']>> = { 'image/png': 'png', 'image/jpeg': 'jpeg', 'image/gif': 'gif' }
@@ -34,6 +34,7 @@ export async function readPictures(sources: readonly string[], signal: AbortSign
   for (const src of sources) {
     const picture = await readPicture(src, signal).catch((error: unknown) => {
       if (signal.aborted) throw error
+      noteFinalPrksTransportFailure(error)
       return null
     })
     if (!picture || bytes + picture.bytes.length > MOST_BYTES) continue

@@ -126,6 +126,14 @@ describe('citations', () => {
     expect(bold(part(file, 'word/footnotes.xml'))).toEqual([])
   })
 
+  it('cites a highlight where this device has it, before the server knows', async () => {
+    vi.stubGlobal('prksLocatePdfAnnotation', async (id: string) =>
+      id === 'AN-new' ? { workId: 'W-1', pageIndex: 2 } : id === 'AN-1' ? { missing: true } : {})
+    LINKS['pdf:AN-new'] = { text: '', annotation: 'AN-new' }
+    const text = paragraphs(part(await save('[[pdf:AN-new]]\n\n[[pdf:AN-1|The sea rises]]\n\n[[pdf:AN-lost]]', 'docx'), 'word/document.xml'))
+    expect(text.slice(1, 4)).toEqual(['(Čolić, 1999, p. iii)', 'The sea rises', 'unknown highlight'])
+  })
+
   it('names a file that is gone as the note does', async () => {
     expect(paragraphs(part(await save('See [[work:W-9|A lost book]].', 'docx'), 'word/document.xml'))).toEqual(['Tides: a/b', 'See A lost book.'])
   })
@@ -207,6 +215,23 @@ describe('files', () => {
     expect((await save('x', 'odt')).slice(30, 77)).toBe('mimetypeapplication/vnd.oasis.opendocument.text')
   })
 
+  it('writes a footnote once, and names it again at its other references', async () => {
+    const text = 'One[^a], two[^b], again[^a].\n\n[^a]: First.\n[^b]: Second.'
+    const word = await save(text, 'docx')
+    const body = part(word, 'word/document.xml')
+    expect(Array.from(body.getElementsByTagName('w:footnoteReference'), (el) => el.getAttribute('w:id'))).toEqual(['1', '2'])
+    const field = body.getElementsByTagName('w:fldSimple')[0]!
+    const bookmark = /NOTEREF (\S+) \\f \\h/.exec(field.getAttribute('w:instr')!)![1]
+    expect(field.textContent).toBe('1')
+    expect(body.getElementsByTagName('w:bookmarkStart')[0]!.getAttribute('w:name')).toBe(bookmark)
+    expect(part(word, 'word/footnotes.xml').getElementsByTagName('w:footnote')).toHaveLength(4)
+
+    const open = part(await save(text, 'odt'), 'content.xml')
+    expect(open.getElementsByTagName('text:note')).toHaveLength(2)
+    const again = open.getElementsByTagName('text:note-ref')[0]!
+    expect([again.getAttribute('text:ref-name'), again.textContent]).toEqual(['ftn1', '1'])
+  })
+
   it('leaves out signs that no XML can hold', async () => {
     part(await save('a\u0001b\ud800c', 'docx'), 'word/document.xml')
   })
@@ -216,9 +241,28 @@ describe('files', () => {
     expect(await saveNote(note, { format: 'docx', style: 'apa', bibliography: true }, signal)).toBe(1)
     expect(new TextDecoder().decode(await saved.at(-1)!.blob.arrayBuffer())).toContain('Lost Care')
   })
+
+  it('names a file in the description of a picture, in each format', async () => {
+    const text = '![See [[work:W-1|Old name]] and [[work:W-9|A lost book]]](/api/remote-images/a.png)'
+    expect(await save(text, 'docx')).toContain('descr="See Shores &amp; Tides and A lost book"')
+    expect(await save(text, 'md')).toContain('![See Shores & Tides and A lost book](data:')
+  })
+
+  it('reports a picture request without an answer to the offline runtime', async () => {
+    const failed = vi.fn()
+    vi.stubGlobal('prksOfflineNoteRequestFailure', failed)
+    const note = await check('![A](/api/remote-images/a.png)')
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
+    expect(await saveNote(note, { format: 'docx', style: 'apa', bibliography: true }, signal)).toBe(1)
+    expect(failed).toHaveBeenCalledOnce()
+  })
 })
 
 describe('Markdown', () => {
+  it('keeps the indent of code at the start of the note', async () => {
+    expect(await save('\n  \n    [[kept]]\n\nText', 'md')).toBe('# Tides: a/b\n\n    [[kept]]\n\nText\n')
+  })
+
   it('keeps the text of the writer and puts names and citations in the place of links', async () => {
     const text = await save(EVERYTHING, 'md')
     expect(text.startsWith('# Tides: a/b\n\n# Heading Care\n')).toBe(true)
