@@ -139,6 +139,34 @@ describe('the pinned places of an account', () => {
     expect(sent.at(-1)!.changes).toEqual([{ type: 'folder', id: 'F-9', pinned: true, before: null }])
   })
 
+  it('holds the moves that count from a record that the server does not know yet', async () => {
+    queue = [{ operation: 'CREATE_FOLDER', entity_id: 'F-9', status: 'queued' }]
+    own().pin(place('folder', 'F-9'))
+    own().move(place('folder', 'F-9'), { type: 'folder', id: 'F-1' })
+    own().move(place('work', 'W-1'), { type: 'folder', id: 'F-9' })
+    await settled()
+    expect(ids()).toEqual(['W-1', 'F-9', 'F-1'])
+    expect(sent.at(-1)).toBeNull()
+    queue = []
+    tellSync({ acknowledged: true, operation: 'CREATE_FOLDER', op: { entity_id: 'F-9' } })
+    await settled()
+    expect(sent.at(-1)!.changes.map(({ id }) => id)).toEqual(['F-9', 'W-1'])
+  })
+
+  it('keeps a change that another tab made after it sent the one that this tab waits for', async () => {
+    let release: (answer: Response) => void = () => {}
+    answer = () => new Promise<Response>((resolve) => { release = resolve })
+    own().pin(place('folder', 'F-2'))
+    await settled()
+    const name = Object.keys(localStorage).find((key) => key.startsWith('prks.pins.v1:'))!
+    const held = JSON.parse(localStorage.getItem(name)!) as { changes: object[] }
+    localStorage.setItem(name, JSON.stringify({ ...held, changes: [{ ...held.changes[0], id: 'F-3', key: 'other' }] }))
+    offline()
+    release(Response.json(server))
+    await settled()
+    expect(own().view().map(({ id }) => id)).toContain('F-3')
+  })
+
   it('drops a change that the server refuses, and keeps one that it did not get', async () => {
     answer = () => Response.json({ error: 'no' }, { status: 400 })
     own().pin(place('folder', 'F-2'))

@@ -8,6 +8,7 @@ import { shallowRef } from 'vue'
 import { accountStorage } from '../../api/account-storage'
 import { noteFinalPrksTransportFailure, PrksApiError } from '../../api/http'
 import { fetchPins, sendPinChanges } from '../../api/pins'
+import { newRequestId } from '../../api/request-id'
 import type { Pins } from '../../api/generated/openapi'
 import { savedViewRecords } from '../saved-views/records'
 
@@ -37,8 +38,8 @@ export interface Pin extends PinPlace {
 }
 
 interface PinChange extends Pin {
-  /** Later than every change that waits. */
-  readonly n: number
+  /** Never used again: another tab can send this change too, and then wait with a new one. */
+  readonly key: string
   readonly pinned: boolean
   /** The place it goes before, null for the end. Without it, a pinned place stays where it is. */
   readonly before?: PinPlace | null
@@ -82,7 +83,7 @@ const isPlace = (value: unknown): value is PinPlace =>
   isObject(value) && typeof value.type === 'string' && value.type in PLACES && typeof value.id === 'string'
 const isPin = (value: unknown): value is Pin => isPlace(value) && typeof (value as Partial<Pin>).title === 'string'
 const isChange = (value: unknown): value is PinChange =>
-  isPin(value) && typeof (value as Partial<PinChange>).pinned === 'boolean' && typeof (value as Partial<PinChange>).n === 'number'
+  isPin(value) && typeof (value as Partial<PinChange>).pinned === 'boolean' && typeof (value as Partial<PinChange>).key === 'string'
   && ((value as PinChange).before == null || isPlace((value as PinChange).before))
 
 function readHeld(value: unknown): Held {
@@ -152,8 +153,8 @@ export function registerPins(target: Window): () => void {
 
   /** A change can come while a request runs: `sent` names the ones that the server has. */
   const unsent = (sent: readonly PinChange[]) => {
-    const done = new Set(sent.map(({ n }) => n))
-    return read().changes.filter(({ n }) => !done.has(n))
+    const done = new Set(sent.map(({ key }) => key))
+    return read().changes.filter(({ key }) => !done.has(key))
   }
 
   function take(answer: Pins, sent: readonly PinChange[]): void {
@@ -173,8 +174,10 @@ export function registerPins(target: Window): () => void {
     if (!key || !user) return false
     await readQueue()
     if (storage.key() !== key) return false
-    // The server skips a record that it does not know yet, so such a change stays here.
-    const ready = read().changes.filter((change) => !waits('CREATE', change))
+    // The server skips a record that it does not know yet. Such a change stays here with the ones after it, which can count from it.
+    const held = read().changes
+    const stop = held.findIndex((change) => waits('CREATE', change) || (change.before && waits('CREATE', change.before)))
+    const ready = stop < 0 ? held : held.slice(0, stop)
     const sent = ready.slice(0, PINS_MAX)
     if (sent.length < ready.length) again = true
     try {
@@ -213,12 +216,12 @@ export function registerPins(target: Window): () => void {
     return running
   }
 
-  function change(next: Omit<PinChange, 'n'>): void {
+  function change(next: Omit<PinChange, 'key'>): void {
     if (!storage.key()) return
     const held = read()
     const last = held.changes.at(-1)
     const before = last && samePin(last, next) ? held.changes.slice(0, -1) : held.changes
-    write({ ...held, changes: [...before, { ...next, n: (last?.n ?? 0) + 1 }] })
+    write({ ...held, changes: [...before, { ...next, key: newRequestId() }] })
     void refresh()
   }
 
