@@ -283,6 +283,9 @@ class ProcessingItemImportRequest(BaseModel):
     revision: int | None = Field(default=None, ge=0, description=(
         "The draft revision the caller wrote; refused when the draft changed since, also for an item imported "
         "from another revision."))
+    work_id: str | None = Field(default=None, description=(
+        "Give the file to this Work, which has none, instead of making a new Work. Its details stay and the draft "
+        "is dropped."))
 
 
 class ProcessingImportRequest(BaseModel):

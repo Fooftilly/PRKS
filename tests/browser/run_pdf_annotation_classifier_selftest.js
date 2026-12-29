@@ -17,8 +17,8 @@ const { loadManagedWrite, worksPdfScriptSource } = require('./pdf_module_loader.
 
 global.__prksManagedWrite = loadManagedWrite();
 let pdfSource = worksPdfScriptSource().replace(
-    "import { createPrksPdfViewer } from '/js/pdf-viewer-runtime.js';\n",
-    'const createPrksPdfViewer = null;\n'
+    "import { createPrksPdfViewer, inspectPdf } from '/js/pdf-viewer-runtime.js';\n",
+    'const createPrksPdfViewer = null; const inspectPdf = null;\n'
 );
 pdfSource = pdfSource.replace('export function initPdfViewerForWork', 'function initPdfViewerForWork');
 const scriptDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prks-pdf-classifier-'));

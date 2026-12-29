@@ -8,6 +8,7 @@ import { readOnly } from '../library-role/role'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
+import PrksPdfNotice from '../../components/PrksPdfNotice.vue'
 import type { LookupField } from '../../api/metadata-lookup'
 import { processingItemPdfUrl, type ProcessingItem, type ProcessingItemEdit } from '../../api/processing-items'
 import AlikeNotice from '../alike/AlikeNotice.vue'
@@ -49,6 +50,10 @@ const emit = defineEmits<{
 }>()
 
 type PdfPreview = NonNullable<Awaited<ReturnType<NonNullable<typeof window.prksMountPdfPreview>>>>
+
+/** The check reads the whole PDF, so a file is checked when its card is first shown. */
+const seen = ref(false)
+watch(() => props.active, (active) => { if (active) seen.value = true }, { immediate: true })
 
 const previewHost = ref<HTMLElement | null>(null)
 const previewError = shallowRef<LiveText>(NO_TEXT)
@@ -156,7 +161,9 @@ const searchInfo = computed(() => ({
 defineExpose({
   searchInfo,
   focusFile: () => fileHeading.value?.focus(),
-  focusTitle: () => document.getElementById(`${domId.value}-title`)?.focus(),
+  /** The Title, or the tab that hides it. */
+  focusReview: () => (!props.beside && props.tab === 'pdf' ? tabRow.value?.querySelector<HTMLElement>('[aria-selected="true"]')
+    : document.getElementById(`${domId.value}-title`))?.focus(),
 })
 
 /** The draft as it was when Save was pressed, until the next revision arrives. */
@@ -231,10 +238,6 @@ const facts = computed(() => {
     t('processing.card.uploaded', { date: uploaded.value }),
   ])
 })
-const unread = computed(() => {
-  const state = props.item.pdf?.state
-  return state === 'protected' ? t('processing.card.protected') : state === 'unreadable' ? t('processing.card.unreadable') : ''
-})
 
 const uploaded = computed(() => formatters().date(parseServerInstant(props.item.created_at)) || props.item.created_at)
 
@@ -295,7 +298,6 @@ watch(draft, () => {
       </label>
       <div ref="fileHeading" tabindex="-1" class="card-title prks-processing-card__title">{{ item.original_filename }}</div>
       <p class="meta-row prks-processing-card__meta">{{ facts }}</p>
-      <p v-if="unread" class="meta-row prks-processing-card__meta" data-processing-unread>{{ unread }}</p>
     </header>
     <div v-if="!beside" ref="tabRow" class="prks-tabs prks-processing-card__tabs" role="tablist" :aria-label="item.original_filename" @keydown="onTabKey">
       <button
@@ -361,6 +363,7 @@ watch(draft, () => {
         </div>
       </form>
       <div class="prks-processing-card__foot">
+        <PrksPdfNotice :source="seen ? processingItemPdfUrl(item.id) : null" />
         <PrksInlineMessage v-if="error" tone="error" status data-processing-error>{{ error }}</PrksInlineMessage>
         <div class="prks-processing-card__actions">
           <PrksButton data-prks-edit variant="primary" :disabled="busy"
