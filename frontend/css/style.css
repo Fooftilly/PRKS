@@ -3112,6 +3112,127 @@ body.prks-workspace-dragging * {
     margin-top: var(--space-sm);
 }
 
+/* A long press shows the card of the link instead of the browser's own preview. */
+.wiki-link-internal,
+.wiki-link-unresolved {
+    -webkit-touch-callout: none;
+}
+
+.wiki-link-unresolved[tabindex] {
+    cursor: help;
+}
+
+.prks-link-card {
+    z-index: var(--z-dropdown);
+    width: min(22rem, calc(100vw - 16px));
+    max-height: var(--reka-popover-content-available-height);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text-primary);
+    box-shadow: var(--shadow-sm);
+    font-size: var(--text-sm);
+    line-height: 1.45;
+}
+
+.prks-link-card__box {
+    display: flex;
+    gap: var(--space-md);
+    padding: var(--space-md);
+}
+
+.prks-link-card__thumb {
+    flex: none;
+    align-self: flex-start;
+    width: 72px;
+    max-height: 104px;
+    object-fit: contain;
+    object-position: top;
+    border: 1px solid var(--border);
+}
+
+.prks-link-card__body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--space-xs);
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.prks-link-card__body p {
+    margin: 0;
+}
+
+.prks-link-card__kicker,
+.prks-link-card__line,
+.prks-link-card__facts {
+    color: var(--text-secondary);
+}
+
+.prks-link-card__kicker {
+    font-size: var(--text-xs);
+}
+
+.prks-link-card__title {
+    font-size: var(--text-md);
+    font-weight: 600;
+    line-height: 1.35;
+}
+
+.prks-link-card__title,
+.prks-link-card__text {
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.prks-link-card__text {
+    -webkit-line-clamp: 5;
+}
+
+.prks-link-card__facts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-xs) var(--space-sm);
+}
+
+.prks-link-card__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-sm);
+    margin-top: var(--space-xs);
+}
+
+.prks-link-card__similar {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.prks-link-card__name {
+    padding: 2px 0;
+    border: 0;
+    background: none;
+    color: var(--accent-text);
+    font: inherit;
+    text-align: start;
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
+    cursor: pointer;
+}
+
+@media (any-pointer: coarse) {
+    .prks-link-card .prks-btn,
+    .prks-link-card__name {
+        min-height: 44px;
+    }
+}
+
 /* A missing browser feature stays for the whole visit; in a narrow main column only its icon shows.
  * Beside such a notice the connection status shows its icon only too, so New File keeps its room;
  * its label stays in the accessibility tree because the pill is a live status. */

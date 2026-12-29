@@ -123,6 +123,8 @@ Research Notes live with a Work and use durable local-first operations. An image
 
 Type `[[` in a note to link a file or a person. The list shows the files you opened last first; type a part of the title to search. The link keeps working when the title changes.
 
+Rest the pointer on such a link in the preview to see a small card: for a file its cover, authors, year, status and number of highlights; for a person the dates, the profile and the number of files; for a Concept its definition; for an Argument its text and what it responds to. **Open** goes there, **Open beside** keeps the note open next to it. With the keyboard, move to the link and press Space; on a touch screen, press the link for a moment. Escape closes the card. A link that leads nowhere says so and offers similar names. Offline, the card shows what is stored on this device.
+
 Press Ctrl+F (Cmd+F on macOS) while you write in a note to search in it; press it again for the search of the browser. Ctrl+H (Option+Cmd+F on macOS) opens **Replace** too. It changes only what is written exactly as you typed it, unless you tick **Also with other capitals and accents**. One Undo takes back **All**. **List of headings** above a note shows its sections and how many words it has; choose one to go there, also from the preview.
 
 A note can hold more than plain Markdown. The preview shows these forms:
