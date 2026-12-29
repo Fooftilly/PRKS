@@ -204,6 +204,8 @@ export async function prksApiRequest(
      * headers, epoch and answer handling.
      */
     onUploadProgress?: (sent: number, total: number) => void
+    /** The request may outlive the page. The browser allows it only small bodies. */
+    keepalive?: boolean
   } = {},
 ): Promise<unknown> {
   const apiPath = resolvePrksApiPath(path)
@@ -233,6 +235,7 @@ export async function prksApiRequest(
         signal: init.signal,
         credentials: 'same-origin',
         headers,
+        ...(init.keepalive ? { keepalive: true } : {}),
       })
   } catch (error) {
     throw transportFailure(error, !isManagedPdfPath(apiPath))

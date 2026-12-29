@@ -628,7 +628,6 @@
             pageSession: opts.pageSession || {
                 workId: workId,
                 pageNumber: 1,
-                totalPages: undefined,
             },
             lastPage: opts.lastPage || null,
             annotationCache: emptyAnnotationCache(workId),
