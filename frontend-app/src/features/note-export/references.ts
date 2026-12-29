@@ -47,11 +47,14 @@ async function placeOfAnnotation(id: string, signal: AbortSignal): Promise<Place
 }
 
 /** One answer for each key, read once. */
-async function readEach<T>(keys: Iterable<string>, read: (key: string) => Promise<T>): Promise<Map<string, T>> {
+async function readEach<T>(keys: Iterable<string>, signal: AbortSignal, read: (key: string) => Promise<T>): Promise<Map<string, T>> {
   const waiting = [...new Set(keys)]
   const answers = new Map<string, T>()
   await Promise.all(Array.from({ length: 4 }, async () => {
-    for (let key = waiting.shift(); key !== undefined; key = waiting.shift()) answers.set(key, await read(key))
+    for (let key = waiting.shift(); key !== undefined; key = waiting.shift()) {
+      signal.throwIfAborted()
+      answers.set(key, await read(key))
+    }
   }))
   return answers
 }
@@ -59,7 +62,7 @@ async function readEach<T>(keys: Iterable<string>, read: (key: string) => Promis
 /** Reads what the links of a note cite. Only a note without files and highlights needs no connection. */
 export async function readReferences(links: readonly NoteLink[], signal: AbortSignal): Promise<References> {
   const found = await readEach(
-    links.flatMap(({ annotation, work }) => (annotation && !work ? [annotation] : [])), (id) => placeOfAnnotation(id, signal))
+    links.flatMap(({ annotation, work }) => (annotation && !work ? [annotation] : [])), signal, (id) => placeOfAnnotation(id, signal))
   const places = links.map(({ work, annotation, pageIndex }): Place | null =>
     work ? { work, ...(pageIndex == null ? {} : { pageIndex }) } : annotation ? found.get(annotation) ?? null : null)
   const ids = [...new Set(places.flatMap((place) => (place ? [place.work] : [])))]
@@ -68,7 +71,7 @@ export async function readReferences(links: readonly NoteLink[], signal: AbortSi
     for (const item of (await fetchCslItems(ids.slice(at, at + CITATION_EXPORT_MAX), signal)).items) items.set(item.id, item)
   }
   const labels = await readEach(
-    places.flatMap((place) => (place?.pageIndex != null && items.has(place.work) ? [place.work] : [])),
+    places.flatMap((place) => (place?.pageIndex != null && items.has(place.work) ? [place.work] : [])), signal,
     async (id) => {
       const state = await orNothing(readPageLabels(id, signal))
       return state && shownLabels(state.ranges, state.page_count)

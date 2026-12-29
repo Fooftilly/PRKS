@@ -1,3 +1,4 @@
+import { readReferences } from './references'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import citeprocSource from '../../../../frontend/vendor/citeproc/citeproc.js?raw'
 import apaStyle from '../../../../frontend/vendor/csl/apa.csl?raw'
@@ -258,6 +259,17 @@ describe('files', () => {
   })
 })
 
+describe('a check that the user closed', () => {
+  it('looks up no further highlight', async () => {
+    const stop = new AbortController()
+    const located: string[] = []
+    vi.stubGlobal('prksLocatePdfAnnotation', async (id: string) => { located.push(id); stop.abort(); return { workId: 'W-1' } })
+    const links = Array.from({ length: 12 }, (_, at) => ({ text: '', annotation: `AN-${at}` }))
+    await expect(readReferences(links, stop.signal)).rejects.toThrow()
+    expect(located.length).toBeLessThanOrEqual(4)
+  })
+})
+
 describe('Markdown', () => {
   it('keeps the indent of code at the start of the note', async () => {
     expect(await save('\n  \n    [[kept]]\n\nText', 'md')).toBe('# Tides: a/b\n\n    [[kept]]\n\nText\n')
@@ -290,6 +302,7 @@ describe('Markdown', () => {
   it.each([
     ['# Results', '\\# Results'], ['1. First', '1\\. First'], ['12) Next', '12\\) Next'], ['- Dash', '\\- Dash'],
     ['+ Plus', '\\+ Plus'], ['#tag', '#tag'], ['1.5 metres', '1.5 metres'], ['-ness', '-ness'],
+    ['&copy; and &#169;', '\\&copy; and \\&#169;'], ['Q&A; R & D', 'Q\\&A; R & D'],
   ])('keeps a name that starts with a sign of Markdown as text: %s', async (name, written) => {
     LINKS[`concept:${name}`] = { text: name }
     expect(await save(`[[concept:${name}]] is here`, 'md')).toContain(`\n${written} is here`)
