@@ -186,8 +186,8 @@ describe('Research Graph route bridge', () => {
     const graph = mainHost.querySelector('.research-graph')!
     const other = secondaryHost.querySelector('.research-graph')!
     other.querySelectorAll<HTMLButtonElement>('.prks-segmented__btn')[1].click()
-    const findResults = graph.querySelector<HTMLElement>('[data-prks-role="graph-find-results"]')!
-    findResults.hidden = false
+    const findBox = graph.querySelector<HTMLElement>('[data-prks-role="graph-find-box"]')!
+    findBox.hidden = false
     graph.dispatchEvent(new CustomEvent('prks-connections', { detail: {
       nodes: [{ id: 'work:1', label: 'A book' }, { id: 'person:1', label: 'An author' }],
       edges: [{ id: 'author', source: 'work:1', target: 'person:1', label: 'Author' }],
@@ -195,7 +195,7 @@ describe('Research Graph route bridge', () => {
     graph.querySelectorAll<HTMLButtonElement>('.prks-segmented__btn')[1].click()
     await nextTick()
     expect(graph.querySelector('[data-graph-open="work:1"]')?.textContent).toBe('A book')
-    expect(findResults.style.display).toBe('none')
+    expect(findBox.style.display).toBe('none')
     expect(other.querySelector('[data-graph-open="work:1"]')).toBeNull()
     expect(other.querySelector('input[type="search"]:not([data-prks-role])')).not.toBeNull()
     const search = graph.querySelector<HTMLInputElement>('input[type="search"]:not([data-prks-role])')!

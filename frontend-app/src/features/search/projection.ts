@@ -36,6 +36,11 @@ export function acceptSearchSource(params: unknown): SearchSource | null {
   return id ? { id, revision: /^\d+$/.test(text(rev)) ? Number(rev) : null } : null
 }
 
+/** A query that is one phrase has its own quotation marks, and the heading writes a pair too. */
+function unquoted(q: string): string {
+  return /^["“”„‟«»]([^"“”„‟«»]+)["“”‟«»]$/u.exec(q)?.[1] ?? q
+}
+
 export function searchTitle(request: SearchRequest): string {
   const { copy_kind: paper, copy_place: place } = request
   if (!paper) return criteriaTitle(request)
@@ -47,7 +52,8 @@ export function searchTitle(request: SearchRequest): string {
 }
 
 function criteriaTitle(request: SearchRequest): string {
-  const { q, tag, author, publisher } = request
+  const { tag, author, publisher } = request
+  const q = unquoted(request.q)
   if (tag) return t('search.title.tag', { tag })
   if (author && q && publisher) return t('search.title.queryAuthorPublisher', { q, author, publisher })
   if (author && publisher && !q) return t('search.title.authorPublisher', { author, publisher })

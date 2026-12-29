@@ -52,7 +52,7 @@ def _allowed(scope: LibraryScope, filters: Filters) -> Optional[set[str]]:
     for asked, matching, needle in (
         (filters.author.strip(), queries.author_work_ids, filters.author),
         (filters.publisher.strip(), queries.publisher_work_ids, filters.publisher),
-        (filters.copy_kind == PAPER, queries.on_paper_work_ids, filters.copy_place),
+        (filters.copy_kind == PAPER, queries.on_paper, filters.copy_place),
     ):
         if asked and (allowed is None or allowed):
             found = set(matching(scope, needle))
@@ -85,7 +85,8 @@ def any_rows(scope: LibraryScope, term: str) -> List[dict]:
     """One term, OR-ed across the keyword search and the author, publisher and place filters.
 
     Keyword hits come first in their order, then the Works only a filter
-    match adds, most recently updated first.
+    match adds, most recently updated first. A phrase in quotation marks is
+    a rule for the text as a whole, so those filters add nothing.
     """
     from backend.domain.search import queries
 
@@ -93,10 +94,20 @@ def any_rows(scope: LibraryScope, term: str) -> List[dict]:
     if not t:
         return []
     ids = queries.keyword_work_ids(scope, t)
+    if queries.parse_query(t).phrases:
+        return summaries(scope, ids)
     seen = set(ids)
-    extra = {wid for matching in (queries.author_work_ids, queries.publisher_work_ids, queries.on_paper_work_ids)
-             for wid in matching(scope, t)} - seen
-    return summaries(scope, ids + queries.by_recency(scope, sorted(extra)))
+    by_author = set(queries.author_work_ids(scope, t)) - seen
+    by_publisher = set(queries.publisher_work_ids(scope, t)) - by_author - seen
+    places = queries.on_paper(scope, t)
+    by_place = set(places) - by_author - by_publisher - seen
+    rows = summaries(scope, ids + queries.by_recency(scope, sorted(by_author | by_publisher | by_place)))
+    for row in rows:
+        if row["id"] in by_publisher:
+            row["matches"] = [{"field": "publisher", "text": row["publisher"], "alias": None}]
+        elif row["id"] in by_place:
+            row["matches"] = [{"field": "copy_place", "text": places[row["id"]], "alias": None}]
+    return rows
 
 
 def tagged_rows(scope: LibraryScope, tag_name: str) -> List[dict]:
@@ -110,6 +121,19 @@ def tagged_rows(scope: LibraryScope, tag_name: str) -> List[dict]:
 
 
 def _search(scope: LibraryScope, q: str, tag: str, filters: Filters, any_mode: bool) -> List[dict]:
+    """The rows of one search, each with ``matches``: where the words of ``q`` are, besides title and credits."""
+    from backend.domain.search import queries
+
+    rows = _found(scope, q, tag, filters, any_mode)
+    if tag:
+        q = ""
+    places = queries.matches(scope, q, [str(row["id"]) for row in rows])
+    for row in rows:
+        row.setdefault("matches", places.get(str(row["id"]), []))
+    return rows
+
+
+def _found(scope: LibraryScope, q: str, tag: str, filters: Filters, any_mode: bool) -> List[dict]:
     from backend.domain.search import text
 
     if not (tag or any_mode):
@@ -123,7 +147,8 @@ def _search(scope: LibraryScope, q: str, tag: str, filters: Filters, any_mode: b
     existing = {str(row["id"]) for row in rows}
     extra = [wid for wid in text.pdf_text_work_ids(scope, q, PDF_TEXT_LIMIT)
              if wid not in existing and (allowed is None or wid in allowed)]
-    return rows + summaries(scope, extra)
+    in_text = summaries(scope, extra)
+    return rows + [{**row, "matches": [{"field": "pdf", "text": None, "alias": None}]} for row in in_text]
 
 
 def search(db: Database, ctx: RequestContext, *, q: str = "", tag: str = "", filters: Filters = Filters(),
@@ -135,6 +160,8 @@ def search(db: Database, ctx: RequestContext, *, q: str = "", tag: str = "", fil
     across the keyword, author, publisher and place matches, and adds the
     Works whose PDF text matches ``q`` (after the filters); without it, ``q``
     is the keyword search ANDed with the filters.
+    Each row's ``matches`` names the fields that hold a word of ``q``, besides
+    the title and the credits.
     Raises :class:`~backend.domain.search.queries.QueryRefused` for a query
     past a limit.
     """

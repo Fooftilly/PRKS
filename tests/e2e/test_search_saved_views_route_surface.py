@@ -172,6 +172,53 @@ class SearchSavedViewsRouteSurfaceTests(unittest.TestCase):
         folder.click()
         expect(main.locator(".prks-page-title")).to_contain_text("Drafts")
 
+    def test_all_fields_finds_a_journal_and_a_tag_and_a_phrase_and_names_the_field(self):
+        from playwright.sync_api import expect
+
+        server, page = self.start()
+        work, other = server.ids["work_a"], server.ids["work_b"]
+        page.evaluate("""async ([work, other]) => {
+            const send = async (method, path, body) => (await prksRequest(path, {
+                method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
+            await send('PATCH', `/api/works/${work}`, { journal: 'The Philosophical Review', abstract: 'A theory of minds.' });
+            await send('PATCH', `/api/works/${other}`, { journal: 'Mind', abstract: 'Minds of a theory.' });
+            const tag = (await send('POST', '/api/tags', { name: 'consciousness' })).id;
+            await send('POST', `/api/tags/${tag}/aliases`, { alias: 'awareness' });
+            await send('POST', `/api/works/${work}/tags`, { tag_id: tag });
+        }""", [work, other])
+        main = page.locator(".prks-tile--main")
+        cards = main.locator("[data-prks-search-results] .project-card--work-card")
+        context = cards.locator(".work-card__context")
+
+        page.evaluate("() => prksNavigate('#/search?any=1&q=philosophical%20review')")
+        expect(cards).to_have_count(1)
+        expect(cards).to_have_attribute("data-work-id", work)
+        expect(context).to_have_text("Journal: The Philosophical Review")
+        expect(context.locator("mark")).to_have_text("Philosophical Review")
+
+        query = main.locator("#search-any-input")
+        for text, line in (("awareness", "Tag: consciousness (also awareness)"),
+                           ("\u201ctheory of minds\u201d", "In the abstract"), ('"theory of minds"', "In the abstract")):
+            with self.subTest(text=text):
+                query.fill(text)
+                query.press("Enter")
+                expect(main.locator(".search-heading h1")).to_contain_text(text.strip('"'))
+                expect(cards).to_have_count(1)
+                expect(cards).to_have_attribute("data-work-id", work)
+                expect(context).to_have_text(line)
+
+        main.locator("#prks-save-view-btn").click()
+        page.wait_for_selector("#saved-view-modal[data-prks-dialog-ready]")
+        page.locator("#saved-view-name").fill("Minds")
+        page.locator("#saved-view-name").press("Enter")
+        page.wait_for_selector("#saved-view-modal", state="hidden")
+        page.evaluate("() => prksNavigate('#/search?any=1&q=%22theory%20of%20minds')")
+        expect(cards).to_have_count(2)
+        page.evaluate("() => prksNavigate('#/views')")
+        main.get_by_role("link", name="Minds").first.click()
+        expect(cards).to_have_count(1)
+        expect(context).to_have_text("In the abstract")
+
     def test_a_search_opened_from_a_saved_view_updates_that_view(self):
         from playwright.sync_api import expect
 

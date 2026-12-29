@@ -204,6 +204,8 @@ export async function prksApiRequest(
      * headers, epoch and answer handling.
      */
     onUploadProgress?: (sent: number, total: number) => void
+    /** The request may outlive the page. The browser allows it only small bodies. */
+    keepalive?: boolean
   } = {},
 ): Promise<unknown> {
   const apiPath = resolvePrksApiPath(path)
@@ -233,6 +235,7 @@ export async function prksApiRequest(
         signal: init.signal,
         credentials: 'same-origin',
         headers,
+        ...(init.keepalive ? { keepalive: true } : {}),
       })
   } catch (error) {
     throw transportFailure(error, !isManagedPdfPath(apiPath))
@@ -320,4 +323,17 @@ export async function prksCoordinatedMutation(
     },
   })
   return readAnswer(response, await readBody(response, true), init.readError)
+}
+
+/** The bytes of a picture that a page of PRKS shows; null when PRKS does not have it. */
+export async function readPictureFile(src: string, signal?: AbortSignal): Promise<Blob | null> {
+  const url = new URL(src, location.href)
+  if (url.origin !== location.origin) return null
+  // An answer does not show that the server is there: it can come from the browser's own copy.
+  try {
+    const response = await fetch(url, { credentials: 'same-origin', signal })
+    return response.ok ? await response.blob() : null
+  } catch (error) {
+    throw transportFailure(error, true)
+  }
 }

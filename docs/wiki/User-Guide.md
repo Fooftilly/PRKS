@@ -21,6 +21,8 @@ Common Work tasks include:
 - viewing or annotating a managed PDF;
 - opening related Concepts, Positions, Arguments/Stances, and graph context.
 
+In a wide window, **Edit metadata** opens as a wide form beside the PDF, so you can copy from the first page while you type.
+
 **Look up DOI** and **Look up ISBN** sit under the DOI and ISBN fields of the metadata editor and of a Processing card. A click asks Crossref (a DOI) or Open Library (an ISBN) once, through the PRKS server. PRKS lists the fields that differ from the form, with empty fields chosen. A Year or Published Date that disagrees with the other is not chosen, and Copy waits until the two agree. Nothing changes until you choose **Copy**, and nothing is saved until you save the form. Settings > Export names both services.
 
 **Add a file by its DOI or ISBN.** Type or paste a DOI, an ISBN, or a web address with a DOI into **Search or jump** and choose **Look up this DOI**. PRKS shows the title, the people, the year and the journal. **Add** creates the file in the open Folder, or in Uncategorized, without a PDF. The next row adds it and opens Edit metadata. People you already have are linked. When a name fits several people, PRKS keeps the authors as text. A file you already have is offered to open instead. New File has the same under **DOI or ISBN**, where you can change the fields before you create the file. If the number is unknown or there is no connection, fill in the fields by hand.
@@ -109,7 +111,7 @@ The icons beside each name update the saved layout, rename it, duplicate it, arc
 
 Open the command palette with Ctrl+K (Cmd+K on macOS), or use **Search or jump**.
 
-Type a query and choose **All fields**, **Keywords**, **People** or **Publishers** to search the library. Use the backspace icon inside the field to clear the query and keep typing. Choose **Close** (×) or press Escape to return to where you started. Use the up and down arrows to move through results and Enter to open one.
+Type a query and choose **All fields**, **Keywords**, **People** or **Publishers** to search the library. Use the backspace icon inside the field to clear the query and keep typing. Choose **Close** (×) or press Escape to return to where you started. Use the up and down arrows to move through results and Enter to open one. On the Search page, **All fields** also finds a journal or book title, place, year, DOI, ISBN and tag with its aliases, and each result names the field that matched. Put words in quotation marks to find only this phrase, for example “fundamental theory”. A file that was found by its PDF text or its Research Notes opens at the first match, with the words already in Find. **Next** and **Previous** go through the matches, and **Back to page** takes you to the page you had read to.
 
 It can navigate to major entities and sections, search the library, create common records, and open Settings/actions. Type part of a Research Project title to open that Project. This also works offline for Projects that this device listed in Projects or made. Alt+Enter can route supported destinations into split view. The highlighted result also offers **Split** on wide screens or **New tab** on narrow ones when eligible.
 
@@ -126,6 +128,8 @@ When a result matches a concept alias, a project purpose, or an argument’s sou
 Research Notes live with a Work and use durable local-first operations. An image in Markdown (`![caption](https://…)`) and a video's thumbnail are shown from a copy PRKS saves the first time an editor views them, so the other site never sees who reads the note and the image survives if the site goes away. Only static JPEG, PNG, WebP or GIF images are saved (an animated GIF or an SVG is not), up to 1600 pixels on the longer edge. PRKS also supports structured research entities—Concepts, Positions, Arguments and Stances—described in [Research Network](Research-Network.md).
 
 Type `[[` in a note to link a file or a person. The list shows the files you opened last first; type a part of the title to search. The link keeps working when the title changes.
+
+Rest the pointer on such a link in the preview to see a small card: for a file its cover, authors, year, status and number of highlights; for a person the dates, the profile and the number of files; for a Concept its definition; for an Argument its text and what it responds to. **Open** goes there, **Open beside** keeps the note open next to it. With the keyboard, move to the link and press Space; on a touch screen, press the link for a moment. Escape closes the card. A link that leads nowhere says so and offers similar names. Offline, the card shows what is stored on this device.
 
 Press Ctrl+F (Cmd+F on macOS) while you write in a note to search in it; press it again for the search of the browser. Ctrl+H (Option+Cmd+F on macOS) opens **Replace** too. It changes only what is written exactly as you typed it, unless you tick **Also with other capitals and accents**. One Undo takes back **All**. **List of headings** above a note shows its sections and how many words it has; choose one to go there, also from the preview.
 
@@ -147,6 +151,8 @@ PRKS loads the program for formulas with the first formula. Open a note with a f
 The other way round, **Mentioned in notes** on the page of a file or a person lists the notes that link to it, with the text around each link. Click one to open the note at that place. When you delete a file or a person, PRKS says how many notes link to it.
 
 The **Aa** button above a note sets the font, the size and the line width of the preview, for all notes on this device.
+
+**Save as a document** above a note makes a file for Word (.docx), LibreOffice (.odt) or another Markdown app (.md). Headings, lists, quotes, tables, pictures and footnotes are real ones in Word and LibreOffice. A link to a file or to a highlight becomes a citation in the style that you choose, with the printed page of the highlight, and the bibliography stands at the end. Links to people, Concepts, Arguments and Positions become plain text. PRKS first tells you which cited files have no author, year or title. A formula stays as its TeX text. A note that cites files needs a connection to PRKS.
 
 Print a page with your browser's Print. Paper gets only the content: a file prints its title, its source and its whole notes, without the PDF. To print the PDF, download it first.
 
@@ -215,7 +221,7 @@ In **Settings > General**, choose a theme or language with one click. A new them
 
 ## Reading and export settings
 
-Tap anywhere in a switch row to change it, or focus the row and press Space. In **Settings > Reading & layout**, choose whether to reopen each PDF at its last page, use mobile navigation or show notes beside a PDF in narrow stacked views. These choices apply to this device.
+Tap anywhere in a switch row to change it, or focus the row and press Space. In **Settings > Reading & layout**, choose whether to reopen each PDF at its last page, use mobile navigation or show notes beside a PDF in narrow stacked views. These choices apply to this device. The last page itself belongs to your account: another browser or device where you are signed in opens the PDF at the same page. A page that you read offline is sent when PRKS is connected again, and the page that you read last wins. PRKS does not show it to other members. A backup of the library contains the last pages of all members, so an owner can find them there.
 
 In **Settings > Export**, tap a field name to include it in or omit it from copied BibTeX. **Journal** also controls the book or proceedings title (`booktitle`) of a chapter or paper, and **Publisher** also controls the `institution` of a thesis or report. The count above the fields updates as you go. These choices apply across the library and leave the saved metadata intact.
 

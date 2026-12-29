@@ -37,6 +37,8 @@ describe('search projection', () => {
     expect(searchTitle(req({ q: 'q', author: 'a' }))).toBe('Search: “q” · author “a”')
     expect(searchTitle(req({ author: 'a' }))).toBe('Files with author matching “a”')
     expect(searchTitle(req({ q: '<b>' }))).toBe('Search results for “<b>”')
+    expect(searchTitle(req({ q: '"a b"' }))).toBe('Search results for “a b”')
+    expect(searchTitle(req({ q: '„a b“ c "d"' }))).toBe('Search results for “„a b“ c "d"”')
   })
 
   it('offers Save View for any non-empty request and picks the empty copy', () => {

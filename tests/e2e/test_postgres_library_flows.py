@@ -869,7 +869,7 @@ class WorkMergeRedirectTests(unittest.TestCase):
         imported = page.locator("[data-processing-imported] a", has_text="Imported “dup-upload”.")
         imported.wait_for()
         source = imported.get_attribute("href").rsplit("/", 1)[-1]
-        note.locator('[data-processing-merge-into="%s"]' % target).click()
+        page.locator('[data-processing-alike="%s"] [data-processing-merge-into="%s"]' % (source, target)).click()
         page.wait_for_selector("#work-merge-modal:not(.hidden)[data-prks-dialog-ready]")
         summary = page.locator('[data-prks-role="work-merge-summary"]')
         summary.wait_for()

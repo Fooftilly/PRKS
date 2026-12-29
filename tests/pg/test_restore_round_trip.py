@@ -151,6 +151,9 @@ class EveryTableRoundTripTests(RestoreTestCase):
                  "WHERE work_id = %s",
                  ('[{"page_index":0,"style":"roman_lower","prefix":"","first_number":1}]',
                   '[{"page_index":4,"style":"decimal","prefix":"A-","first_number":7}]', first))
+        self.sql("INSERT INTO prks.reading_places (library_id, asset_id, user_id, page, read_at) "
+                 "SELECT library_id, id, %s, 12, '2026-05-01 10:00:00.123456+00' FROM prks.assets WHERE work_id = %s",
+                 (self.actor.user_id, first))
         # Passages: one made from the annotation, and its correction.
         for passage_id, corrects, annotation in (("PS-" + "1" * 32, None, HIGHLIGHT["id"]),
                                                  ("PS-" + "2" * 32, "PS-" + "1" * 32, None)):

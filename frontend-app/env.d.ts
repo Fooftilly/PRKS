@@ -81,6 +81,8 @@ interface PrksClassicGlobals {
   prksCompareNames: (a: unknown, b: unknown) => number
   /** The page's sign-in scope (`frontend/js/browser-scope.js`): its sign-in mode and explicit sign-out. */
   prksBrowserScope?: import('./src/api/account').BrowserScopeSignOut
+  /** How many times this browser removed every store of the account `key`; null when it cannot tell. */
+  prksScopeRemovalGeneration?: (key: string) => number | null
   /** The page's one message runtime, installed by `frontend/js/i18n.js` (`src/i18n/runtime-entry.ts`). */
   prksI18n?: import('./src/i18n/runtime').PrksI18nRuntime
   /** Shared NFC, whitespace and case folding from research-links.js, loaded before Vue. */
@@ -178,6 +180,7 @@ interface PrksClassicGlobals {
     annotation_author?: string
     bibtex_export_fields?: Record<string, boolean>
     citation_style?: string
+    highlight_meanings?: import('./src/api/generated/openapi').HighlightMeaning[]
   }) => Promise<unknown>
   prksSetAnnotationAuthorCache?: (value: string) => void
   prksSetBibtexExportFieldsCache?: (value: Record<string, boolean>) => void
@@ -235,6 +238,7 @@ interface PrksClassicGlobals {
   prksRegisterWorkThumbUrl?: (workId: string, rawSrc: string) => string
   prksRefreshIcons?: (root: ParentNode | Document | null) => void
   prksBindAutosizeTextareas?: (root: ParentNode | null) => void
+  prksAutosizeTextarea?: (field: HTMLTextAreaElement) => void
   prksProgressStatusIconHtml?: (status: string, opts?: { className?: string; size?: string | number }) => string
   initPrksDocTypeMenu?: (hiddenInputId: string, opts?: { disabled?: boolean; selectedValue?: string }) => void
   prksSaveWorkMetadataEdits?: (workId: string) => Promise<void>
@@ -635,8 +639,18 @@ interface PrksClassicGlobals {
   prksIsModalUnsavedConfirmOpen?: () => boolean
   prksConfirmDestructive?: (opts: PrksConfirmDestructiveOptions) => Promise<boolean>
   prksAlertDialog?: (opts: PrksAlertOptions) => Promise<void>
+  /** One record as its own page shows it, with unsent changes (`app.js`). */
+  prksRecordPreview?: (
+    kind: import('./src/features/link-card/records').LinkedKind, id: string, signal: AbortSignal,
+  ) => Promise<{ record: Record<string, unknown> | null; gone: boolean }>
+  /** False where the window is too narrow for two panes (`workspace-tabs.js`). */
+  prksWorkspaceSplitFits?: () => boolean
   prksNavigate?: (hash: string, options?: PrksNavigateOptions) => void
-  prksContextFromElement?: (element: Element | null) => { tabId: string; lastResolvedRoute?: { canonicalHash?: string } | null } | null
+  prksContextFromElement?: (element: Element | null) => {
+    tabId: string
+    lastResolvedRoute?: { canonicalHash?: string } | null
+    getResource?: (name: string) => unknown
+  } | null
   prksGraphFocusHash?: (kind: string, id: string) => string
   prksTabContextOwnsEntityRoute?: (
     ctx: unknown,
@@ -920,6 +934,7 @@ interface PrksClassicGlobals {
   prksResearchNotesRecoveryRestore?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['restore']
   prksResearchNotesRecoveryView?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['view']
   prksResearchNotesTextForWork?: unknown
+  prksNoteForDocument?: (ctx: object) => import('./src/features/note-export/source').NoteSource | null
   prksResolvePersonGroupParent?: (
     parentId: string,
     parentName: string,
@@ -995,10 +1010,17 @@ interface PrksClassicGlobals {
     text: string,
     captured: import('./src/features/work/pdf-adapter').WorkPdfAnnotationPopupCapture,
   ) => Promise<void> | void
+  savePdfAnnotationMeaning?: (
+    ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner,
+    meaning: import('./src/features/work/highlight-meanings').NamedMeaning | null,
+    captured: import('./src/features/work/pdf-adapter').WorkPdfAnnotationPopupCapture,
+  ) => Promise<void>
   setupWorkNotesCollapseToggle?: unknown
   setupWorkNotesSplitResize?: unknown
   syncPersonAliasesFromNames?: () => void
   toggleWorkMetaEdit?: unknown
+  /** The Work and the page (from 0, or NaN) of an annotation, unsent changes included. An empty answer: not known now. */
+  prksLocatePdfAnnotation?: (id: string) => Promise<{ workId?: string, pageIndex?: number, missing?: boolean }>
 }
 
 /**
@@ -1007,6 +1029,13 @@ interface PrksClassicGlobals {
  * in another Vue file. A Vue write of an undeclared window name fails.
  */
 interface PrksVueGlobals {
+  /** The highlight colors with their meanings, for the PDF reader (`features/work/highlight-meanings.ts`). */
+  prksHighlightMeanings?: import('./src/features/work/highlight-meanings').HighlightChoice
+  /** The browser storage names of the account's copy of them, for the sign-out. */
+  prksHighlightMeaningStoredNames?: (key: string) => { keys: string[] }
+  /** Where this account stopped in each PDF (`src/features/work/reading-places.ts`). */
+  prksReadingPlaces?: import('./src/features/work/reading-places').ReadingPlaces
+  prksReadingPlaceStoredNames?: (key: string) => { prefixes: string[] }
   prksRenderNoteMarkdown?: typeof import('./src/note-markdown/render').renderNoteMarkdown
   prksToggleNoteTask?: typeof import('./src/note-markdown/tasks').toggleNoteTask
   prksToggleTaskList?: typeof import('./src/note-markdown/tasks').toggleTaskList
@@ -1016,7 +1045,8 @@ interface PrksVueGlobals {
   prksCountNoteMentions?: (type: 'work' | 'person', id: string) => Promise<number | null>
   /** The links of the notes, or what they open, changed: what was read before is out of date. */
   prksNoteMentionsChanged?: () => void
-  prksExpectNotePlaceOfLink?: (link: HTMLElement, tabId?: string) => void
+  prksExpectPlaceOfLink?: (link: HTMLElement, tabId?: string | null, waits?: boolean) => void
+  prksTakeFoundInPdf?: (workId: string, tabId: string) => readonly string[] | null
   prksShowExpectedNotePlace?: (workId: string, tabId: string, editor: import('./src/features/work/note-find').NoteEditor, workspace: Element) => void
   /** Says what the user just changed and offers Undo. */
   /** Saves the status of a file at once, with Undo (`features/work/work-status.ts`). */

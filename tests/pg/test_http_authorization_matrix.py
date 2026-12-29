@@ -99,6 +99,9 @@ ROWS: tuple[Row, ...] = (
     Row("passages", READ, "GET", "/api/works/{work}/passages"),
     Row("passages", READ, "GET", "/api/works/{work}/passage-ids"),
     Row("passages", READ, "GET", "/api/assets/{asset}/pages"),
+    # A row of the caller alone: every member may write it.
+    Row("reading_places", READ, "PUT", "/api/assets/{asset}/reading-place", {"user_id": "{caller}", "page": 3, "age_ms": 0},
+        verify="place_kept"),
     Row("works", READ, "GET", "/api/works/{work}/note-mentions"),
     Row("persons", READ, "GET", "/api/persons/{person}/note-mentions"),
     Row("passages", EDIT, "POST", "/api/passages",
@@ -163,7 +166,8 @@ ROWS: tuple[Row, ...] = (
 _NOT_FAMILIES = frozenset({"__init__", "setup", "session", "common", "health", "identity", "csp_reports"})
 # Families with no mutating route. A saved remote image is written only by a
 # read (``GET /api/remote-images`` fills it, as the portrait route does).
-_READ_ONLY = frozenset({"search", "remote_images", "deployment", "pdfs", "thumbnails", "research_graph"})
+# A reading place is a write that every member has the right to.
+_READ_ONLY = frozenset({"reading_places", "search", "remote_images", "deployment", "pdfs", "thumbnails", "research_graph"})
 
 
 class AuthorizationMatrixTests(HttpAuthTestCase):
@@ -276,6 +280,9 @@ class AuthorizationMatrixTests(HttpAuthTestCase):
                             " AND kind = 'research'", (self.lib, self.ids["work"]))
         self.assertEqual([row["body"] for row in rows], [body["text_content"]], "the Research Note was not saved")
 
+    def verify_place_kept(self, body: dict[str, Any], res: Response) -> None:
+        self.assertEqual(res.body["page"], body["page"])
+
     def verify_imported(self, body: dict[str, Any], res: Response) -> None:
         (result,) = res.body["results"]
         self.assertTrue(result["ok"], result)
@@ -287,9 +294,12 @@ class AuthorizationMatrixTests(HttpAuthTestCase):
     def send(self, row: Row, cookie: Optional[dict[str, str]]) -> tuple[Response, Any]:
         role = next(self.roles)  # one role per request, so each caller asks for a different one
 
+        session = self.call("GET", "/api/session", cookies=cookie)
+        caller = session.body["user"]["id"] if session.status == 200 else "U-nobody"
+
         def fill(value: Any) -> Any:
             if isinstance(value, str):
-                return value.format(**self.ids, unique=uuid.uuid4().hex[:8], role=role)
+                return value.format(**self.ids, unique=uuid.uuid4().hex[:8], role=role, caller=caller)
             if isinstance(value, dict):
                 return {key: fill(item) for key, item in value.items()}
             if isinstance(value, list):

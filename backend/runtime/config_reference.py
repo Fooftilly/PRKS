@@ -257,6 +257,8 @@ SETTINGS: tuple[Setting, ...] = (
             restart=False, owner="backend.domain.settings.app_settings"),
     Setting("citation_style", Scope.LIBRARY, "The Library's default citation style.", "the built-in default",
             restart=False, owner="backend.domain.settings.app_settings"),
+    Setting("highlight_meanings", Scope.LIBRARY, "What the highlight colors mean: name, icon and color of each.",
+            "Claim, Evidence, Definition and Question", restart=False, owner="backend.domain.settings.app_settings"),
     # --- retired ----------------------------------------------------------------------
     Setting("PRKS_LIBRARY_BACKEND", Scope.RETIRED, "PostgreSQL is the only Library backend (PG-C2 #641); its database is PRKS_DATABASE_URL.",
             owner="prks_app"),

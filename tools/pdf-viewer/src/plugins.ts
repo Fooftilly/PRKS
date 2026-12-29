@@ -10,7 +10,7 @@ import { searchPlugin } from '@embedpdf/react/search';
 import { outlinePlugin } from '@embedpdf/react/outline';
 import { linkPlugin } from '@embedpdf/react/link';
 import type { ReaderZoom, ViewerSrc } from './types';
-import { PRKS_TOOL_DEFAULTS } from './markup';
+import { PRKS_TOOL_DEFAULTS, type HighlightMeanings } from './markup';
 import { prksTextPlugin } from './text-plugin';
 import { prksSyncPlugin } from './sync-plugin';
 import { prksMarkupPlugin } from './markup-plugin';
@@ -45,13 +45,13 @@ export async function srcToOpenInput(src: ViewerSrc): Promise<OpenInput> {
     return { kind: 'bytes', bytes: new Uint8Array(await src.arrayBuffer()) };
 }
 
-export function buildPlugins(initialZoom: ReaderZoom, author: string | null) {
+export function buildPlugins(initialZoom: ReaderZoom, author: string | null, meanings: HighlightMeanings) {
     return [
         stagePlugin({ zoom: typeof initialZoom === 'number' ? { level: initialZoom } : { mode: initialZoom === 'auto' ? 'fit-width' : initialZoom }, scrollBehavior: 'instant', scrollChaining: false }),
         renderPlugin(),
         interactionPlugin(),
         selectionPlugin(),
-        prksMarkupPlugin(author),
+        prksMarkupPlugin(author, meanings),
         annotationPlugin({
             tools: [
                 { id: 'highlight', defaults: PRKS_TOOL_DEFAULTS.highlight },

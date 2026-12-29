@@ -90,4 +90,4 @@ Each family that gains client recovery adds: a request that never answers, a lat
 ## 7. Related documents
 
 - `docs/local-first-sync.md`: the durable operation ledger.
-- `frontend/AGENTS.md`, section "Client request coordinator": the mutation lane.
+- `docs/agent-rules/frontend-requests.md`, section "Client request coordinator": the mutation lane.
