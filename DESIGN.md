@@ -14,8 +14,8 @@ This file exists so UI work does not invent a second look, a second button famil
 
 It governs:
 
-- `frontend/css/style.css` (the only runtime stylesheet)
-- `frontend/index.html` and first-party `frontend/js/` templates
+- `frontend/css/style.css` (shared styles and tokens)
+- `frontend/index.html`, first-party `frontend/js/` templates and `frontend-app/`
 - `tests/browser/design_system.html` (the production-class visual reference)
 - browser/PWA chrome that carries the application accent (`manifest.webmanifest`, `theme-color`)
 
@@ -63,7 +63,7 @@ Any future feature that needs a genuinely new primitive must:
 4. Add the primitive to `tests/browser/design_system.html`.
 5. Then use it in production.
 
-Do not create a new button, card, tab, status, or dialog style inside a feature file first. This is especially important for upcoming workspace tabs, tiling, splitters, and PWA offline/sync UI.
+Do not create a new button, card, tab, status, or dialog style inside a feature file first. This is especially important for workspace tabs, tiling, splitters, and PWA offline/sync UI.
 
 Exceptions must be documented in [Documented exceptions](#documented-exceptions) rather than silently invented.
 
@@ -89,7 +89,7 @@ The same semantic action looks the same across pages. A primary save, a secondar
 
 ### Stable under resizing
 
-Components respond to their available container, especially in preparation for future tiled workspace tabs. A Work page inside a 600px tile must behave like a 600px container even if the monitor is 1920px wide.
+Components respond to their available container, especially inside the tiles of split view. A Work page inside a 600px tile must behave like a 600px container even if the monitor is 1920px wide.
 
 ### State must be visible
 
@@ -396,7 +396,7 @@ All animation must respect the setting **Settings → General → Animations** (
 
 ## Canonical component vocabulary
 
-Vanilla HTML/CSS/JS only. No component framework. Classes are the API.
+PRKS uses Vue 3 components from `frontend-app/src/components/`. Use a component when there is one. Older parts in `frontend/js/` use the same classes without Vue.
 
 ### Layout primitives
 
@@ -635,7 +635,7 @@ Use for right-panel cards, grouped metadata, local editor/tool sections, and sec
 
 ### Local / content tabs versus workspace tabs
 
-These are different concepts. Mixing them will break the later workspace project.
+These are different concepts. Mixing them breaks the workspace.
 
 **Local / content tabs** switch content inside a component (example: the Arguments kind filter). Canonical:
 
@@ -1311,7 +1311,7 @@ Do not rewrite functional third-party overrides merely for aesthetic purity.
 
 ## Responsive strategy
 
-Design for desktop application, medium/narrow application window, mobile/narrow PWA, and future tiled containers.
+Design for desktop application, medium/narrow application window, mobile/narrow PWA, and tiled containers.
 
 **Viewport media queries** are for genuine application-shell transitions:
 
@@ -1324,7 +1324,7 @@ Design for desktop application, medium/narrow application window, mobile/narrow 
 - Work page internals
 - cards / list density
 - toolbars
-- future tiled tab contents
+- tiled tab contents
 - detail layouts
 
 **Low windows** (at most 500px high, 480px to 900px wide: a phone in landscape): most of the height goes to the page. The tab strip and the top ribbon share one row, without the brand. The contextual back arrow stands in the PDF toolbar. Together they take at most 100px above a PDF. The last item of the rail, **More**, stays at the bottom while the other items scroll under it. No action is removed.
@@ -1365,11 +1365,15 @@ Forced colours remove the fills of the selected state. One rule in `style.css` f
 
 ### Touch target
 
-Dense desktop visual controls may be compact. Mobile / coarse-pointer hit areas must remain usable.
+Dense desktop visual controls may be compact. A control is at least 24 × 24 px, and 44 × 44 px on a touch screen. Links inside a sentence are free.
 
 ### Color
 
 Never the sole carrier of state.
+
+### Contrast
+
+In both themes, text has at least 4.5 : 1. Large text, icons and the parts of a control that carry meaning have at least 3 : 1.
 
 ### Reduced motion
 
@@ -1381,7 +1385,7 @@ Layouts must tolerate browser zoom without important controls disappearing.
 
 ### ARIA
 
-Use native HTML semantics first. Future workspace splitters use `role="separator"`, `aria-orientation`, `aria-valuenow` where applicable, and keyboard arrows.
+Use native HTML semantics first. Workspace splitters use `role="separator"`, `aria-orientation`, `aria-valuenow` where applicable, and keyboard arrows.
 
 ---
 
@@ -1400,7 +1404,7 @@ Established by the Usability Polish 10 pass. Governs how async mutations, destru
 - **The status control** (`WorkStatusControl.vue`) changes a status where it is shown, without a form. A click opens the badge from right to left into the five status symbols; its right edge stays, it covers the word “Status”, and nothing else moves. A choice slides the mark to the new symbol, closes the row to the right and saves at once. It is saved also when the user leaves the file at the same moment. Opening and closing take about 250 ms and stop with the reduced-motion rule. The name of a symbol shows above it for the pointer and the keyboard focus. Left and Right, Home and End move without saving; Enter or Space chooses. Escape, a click outside, Back, or the present status close it without a change, and the focus returns to the badge. A symbol is 34 by 28 px, 44 px on a touch or narrow screen. The button is named “Status: In Progress”; the choices are a named group of buttons with `aria-pressed`. In an open file, the palette offers the same choices as “Set status: …” once something is typed.
 - **One message after a change that can be undone.** A change of a status, folder, tag, playlist or its order, person link or group member says what changed and for how many files, and offers **Undo** (`window.prksShowChange`, `ChangeMessage.vue`). There is one message at a time: the next change replaces it. It is at the bottom left of the page area, above the bar for selected files, and never moves the page or takes the focus. It stays for 8 seconds, and as long as the pointer or the focus is on it. A polite live region reads it once. Ctrl/Cmd+Z presses Undo when no text field, notes editor, PDF or dialog has the focus, also after the message is gone. Escape closes it and gives the focus back. While Undo works, the button says so. If Undo cannot finish, the reason is below, and Undo stays. Undo is a new change through the normal sync, also offline, and gives every file its own earlier value. A file that has a newer change stays as it is, and the message says how many. Changes that cannot be undone keep their question.
 - **No other notifications.** Do not use this message for plain saves, or for errors and progress of anything but its own Undo. One exception: a control that saves at once and has no line for an error (the status control, a palette command) says here, without Undo, that nothing was saved. A notification center, other toasts and progress overlays are out of scope: inline status regions, inline field errors, temporary button feedback, and the existing confirm/alert modal cover these needs.
-- **Focus-visible and reduced motion are application-wide, not per-feature.** New interaction states must render through `:focus-visible` (never suppress focus without a replacement) and must not add motion outside what `prefers-reduced-motion: reduce` already accounts for.
+- **Focus-visible and reduced motion are application-wide, not per-feature.** New interaction states must render through `:focus-visible` (never suppress focus without a replacement) and must follow the setting **Animations**. Only its value “Follow the system” reads `prefers-reduced-motion`.
 
 ---
 
@@ -1461,11 +1465,9 @@ Do not implement a naïve “no `#` in frontend” test.
 
 ## CSS organization
 
-One runtime file: `frontend/css/style.css`.
+Shared styles and tokens are in `frontend/css/style.css`. A Vue component may have scoped styles for its own layout, with tokens only, and never with its own colours, text sizes or corners. No other style tool, and no extra stylesheet request.
 
-Do not add Sass, PostCSS, Tailwind, Webpack, Vite, or extra CSS HTTP requests. The upcoming PWA/tunnel work benefits from a compact runtime dependency graph.
-
-Sections, in order:
+Sections of `style.css`, in order:
 
 1. Tokens
 2. Reset / base
@@ -1497,30 +1499,7 @@ introduce canonical primitive
 
 Do not delete a legacy rule first and then repair every broken page.
 
-B4/B5 CSS ownership (Vue class application for primitives lives in `frontend-app/src/components/`; rules stay here).
-
-**B5 deletion follows proven selector consumers, never section number alone.** Physical `/* 0N */` placement is migration-era and is not a purge boundary. A selector that is unlisted in an older draft of this table is not safe to delete; this table is exhaustive for sections 01–15. Not every family in a section has a Vue primitive: §05 is not “all controls are now B4 Vue-owned.”
-
-| Section | Semantic / shared families | Ownership | Physical placement now (not a delete boundary) |
-| --- | --- | --- | --- |
-| 01–04 | tokens, reset, a11y, layout primitives | Keep. App-wide | Canonical sections |
-| 05 | `.prks-btn`, `.prks-icon-btn` | B4 Vue primitives (`PrksButton`, `PrksLinkButton`, `PrksIconButton`) plus remaining classic callers. Other controls in this numbered section are not automatically Vue primitives. There is no generic `.prks-disclosure` family. Research Graph uses `PrksDisclosureButton` on the button contract; classic graph JS still owns live expanded state. | Canonical button rules in §05. `.prks-btn--quiet-danger` is physically in §12. `.prks-tab:focus-visible` is grouped with §05 focus-visible rules; the tab family itself is §07. |
-| 06 | `.prks-field` + form-pane | B4 Vue primitive (`PrksField`) for ordinary labeled native controls, plus remaining classic form-pane callers. Combobox, EasyMDE, and search-advanced stay specialized. | Canonical field rules in §06. Segmented is **not** a §06 Vue primitive; see specialized families. |
-| 07 | `.prks-tab`, `.prks-tabs` | Shared/retained. Used by current Vue routes (Arguments, Folder Library) **and** classic callers. Not dead. Not classic-only. No B4 Vue tab primitive. | Canonical tab rules in §07 |
-| 08 | `.prks-list-row` | B4 shared list-row contract. Work cards stay B5 feature CSS. | `.prks-list-row` in §08. `.prks-research-row` is a shared primitive but physically in §12. `.prks-scope-line` / `.prks-rel-summary` are physically in §08; semantically they belong with status/summary. |
-| 09 | `.prks-state`, `.prks-inline-message` | B4 Vue primitives (`PrksState`, `PrksInlineMessage`) plus remaining classic callers. Classic Work-card summaries stay. | `.prks-state` in §09. Base `.prks-inline-message` (and `--empty` / duplicate `--error`) are physically in §12; a `--error` color rule also sits in §09. |
-| 10 | `.prks-dialog` | Canonical shared structural contract (header/body/actions). Not a B4 Vue dialog primitive. Remaining classic caller: research picker in `frontend/js/components/works.js`, kept with the Research Notes product owner by the B5 audit; do not delete the family while it has consumers. | Canonical rules in §10 |
-| 11 | application shell, sidebar `.nav-disclosure` | B5 shell/feature. `.nav-disclosure` is sidebar navigation, not `PrksDisclosureButton`. | Canonical section |
-| 12 | feature layouts (work cards, PDF, ribbon, folder tree, processing, graph canvas) | B5 feature CSS **except** any shared/specialized selector that currently lives here. Deleting “all of §12” is forbidden. | Shared/specialized selectors physically here include `.prks-research-row`, base `.prks-inline-message`, `.prks-segmented*`, `.prks-btn--quiet-danger` |
-| 13 | third-party integrations | B5. Keep while those integrations exist. | Canonical section |
-| 14 | responsive / container rules | Cross-cutting. Ownership follows the selectors/features they modify. A media query wrapping a shared primitive is still that primitive’s CSS. | Canonical section |
-| 15 | reduced motion | Permanent global accessibility behavior. Not B5 cleanup. | Canonical section |
-
-Specialized canonical control family (used by Vue and classic; **not** a B4 Vue primitive):
-
-- `.prks-segmented` — physically in §12. Keep the existing family (normal / status / icon). B5 may later wrap or migrate callers; do not treat it as a B4 primitive family and do not purge it as “§12 feature CSS.”
-
-B4 does not split `style.css` into multiple HTTP files. Dead-rule deletion waits until B5 can prove no classic (or Vue) caller of that **selector**.
+Who uses each shared class, and where its rules are: [Shared CSS families](docs/frontend-migration-boundaries.md#shared-css-families).
 
 ---
 
@@ -1641,7 +1620,7 @@ Representative container widths for review: 1440, 900, 600, 390.
 
 The gallery is the place to answer “how should a PRKS button / tab / field / status look?” without searching a random feature page.
 
-Future workspace examples in the gallery are static visual specimens only.
+Workspace examples in the gallery are static visual specimens only.
 
 ---
 
@@ -1667,6 +1646,7 @@ Each exception states the component, the rule being broken, why, and whether it 
 | Component | Rule | Why | Duration |
 | --- | --- | --- | --- |
 | PDF canvas / EmbedPDF pane | Surface tokens; square chrome only around the viewer | The canvas background is owned by the PDF renderer; light-theme pane chrome `--pdf-pane-chrome-light` is a documented PDF-integration surface, not a generic page gray | Permanent |
+| PDF toolbar buttons in a reader 520px wide or narrower | Touch target of 44 × 44 px | The buttons are 40 × 44 px on a touch screen, so that the toolbar fits one row down to a 360px phone | Permanent |
 | EasyMDE / CodeMirror internals | UI type scale, focus ring, square chrome | Editor mechanics and generated markup are third-party; PRKS styles the wrap, toolbar, and theme tokens only | Permanent |
 | User-selected tag color | Generic accent palette | Tag color is user/domain data via `--tag-accent` | Permanent |
 | Document-type colors | Generic accent palette | Type identity is domain data via `--doc-type-color` | Permanent |
@@ -1698,3 +1678,36 @@ Upcoming work that must not invent a parallel visual system:
 Queued / syncing / conflict sync UI already ships with the durable outbox and
 must keep using the operational-state contract above — do not invent a parallel
 visual system.
+
+---
+
+## Approved, not built yet
+
+One line for each approved change: what, which issue, when it was approved. The pull request that builds it removes the line.
+
+The approved texts for D1 to D23 are in [#2512](https://github.com/Fooftilly/PRKS/issues/2512). The other texts are in the issue of the line.
+
+| Change | Text | Issue | Approved |
+| --- | --- | --- | --- |
+| Icons: the PRKS set instead of Lucide | #2512, D1 | [#2464](https://github.com/Fooftilly/PRKS/issues/2464) | 2026-12-28 |
+| File types: an icon instead of a square | #2512, D2 | [#2465](https://github.com/Fooftilly/PRKS/issues/2465) | 2026-12-28 |
+| One colour for each kind of record | #2512, D3 | [#2474](https://github.com/Fooftilly/PRKS/issues/2474) | 2026-12-28 |
+| Cards: size and offline sign on the cover | #2512, D4 | [#2470](https://github.com/Fooftilly/PRKS/issues/2470) | 2026-12-28 |
+| A menu for each card | #2512, D5 | [#2387](https://github.com/Fooftilly/PRKS/issues/2387) | 2026-12-28 |
+| Notes: one small sign for saving | #2512, D6 | [#2452](https://github.com/Fooftilly/PRKS/issues/2452) | 2026-12-28 |
+| People and groups: portrait or initials, and the people of a group | #2512, D7 | [#2455](https://github.com/Fooftilly/PRKS/issues/2455), [#2485](https://github.com/Fooftilly/PRKS/issues/2485) | 2026-12-28 |
+| Tags: a line for the use | #2512, D8 | [#2473](https://github.com/Fooftilly/PRKS/issues/2473) | 2026-12-28 |
+| One look for lists | #2512, D9 | [#2475](https://github.com/Fooftilly/PRKS/issues/2475) | 2026-12-28 |
+| The mark that slides, in a neutral colour | #2512, D10 | [#2491](https://github.com/Fooftilly/PRKS/issues/2491) | 2026-12-28 |
+| Small charts that answer a question | #2512, D11 | [#2482](https://github.com/Fooftilly/PRKS/issues/2482), [#437](https://github.com/Fooftilly/PRKS/issues/437) | 2026-12-28 |
+| Where the accent may stand | #2512, D12 | [#2481](https://github.com/Fooftilly/PRKS/issues/2481), [#2494](https://github.com/Fooftilly/PRKS/issues/2494), [#2482](https://github.com/Fooftilly/PRKS/issues/2482), [#2484](https://github.com/Fooftilly/PRKS/issues/2484) | 2026-12-28 |
+| PDF toolbar and menus as PRKS controls | #2512, D18 | [#2513](https://github.com/Fooftilly/PRKS/issues/2513) | 2026-12-28 |
+| One header for every record page | #2512, D19 | [#2509](https://github.com/Fooftilly/PRKS/issues/2509) | 2026-12-28 |
+| A page without a repeating Details panel | #2512, D20 | [#2510](https://github.com/Fooftilly/PRKS/issues/2510) | 2026-12-28 |
+| Status colours in the dark theme | #2512, D21 | [#2508](https://github.com/Fooftilly/PRKS/issues/2508) | 2026-12-28 |
+| Find in notes marks every place | #2512, D22 | [#2504](https://github.com/Fooftilly/PRKS/issues/2504) | 2026-12-28 |
+| Text taken from a note, shown without its signs | #2512, D23 | [#2506](https://github.com/Fooftilly/PRKS/issues/2506) | 2026-12-28 |
+| Movement that explains something | In the issue | [#2461](https://github.com/Fooftilly/PRKS/issues/2461) | 2026-12-28 |
+| New logo in the style of the icons | In the issue | [#2486](https://github.com/Fooftilly/PRKS/issues/2486) | 2026-12-28 |
+| PRKS Linija for the names of pages and the logo | In the issue | [#2477](https://github.com/Fooftilly/PRKS/issues/2477) | 2026-12-28 |
+| A picture in the empty notes field | In the issue | [#2448](https://github.com/Fooftilly/PRKS/issues/2448) | 2026-12-28 |

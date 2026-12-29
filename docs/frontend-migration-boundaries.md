@@ -256,6 +256,38 @@ Each has one writer and one reader.
 
 `#sidebar` and `#prks-top-ribbon` in `index.html` are permanent hosts. They stay empty until `AppChrome` mounts. That empty host is the load gap before the module, not a second renderer and not a no-JS product surface. `ribbon-create.js`, `prksInitNavDisclosures`, and `prksSetDisclosureVisual` are retired: the last click and DOM writers moved into `src/app-shell/`.
 
+## Shared CSS families
+
+The rules of every shared class are in `frontend/css/style.css`. Vue components
+and classic scripts use the same classes.
+
+- Delete a selector only after a search proves that no Vue file and no classic
+  script uses it. The section number proves nothing: some shared rules stand in
+  the feature section 12. Never delete section 12 as a whole.
+- Sections 01 to 04 (tokens, reset, accessibility, layout primitives) and 15
+  (reduced motion) are for the whole app. Keep them.
+- A media or container query around a shared class belongs to that class, also
+  when it stands in section 14.
+- Keep section 13 (third-party integrations) while the integrations exist.
+
+| Class | Vue component | Where its rules are, and limits |
+| --- | --- | --- |
+| `.prks-btn`, `.prks-icon-btn` | `PrksButton`, `PrksLinkButton`, `PrksIconButton` | 05. `.prks-btn--quiet-danger` is in 12. |
+| `.prks-field` | `PrksField`, for ordinary native controls with a label | 06. Comboboxes, EasyMDE and the advanced search are specialized. |
+| `.prks-tab`, `.prks-tabs` | None. Arguments, Folder Library and the right panel in `index.html` use the classes. | 07. `.prks-tab:focus-visible` is with the focus rules in 05. |
+| `.prks-list-row` | None. Vue pages and classic scripts use the class. | 08. Work cards have their own feature rules. |
+| `.prks-research-row` | `PrksResearchRow` | 12 |
+| `.prks-scope-line`, `.prks-rel-summary` | `PrksScopeLine`, `PrksRelSummary` | 08 |
+| `.prks-state` | `PrksState` | 09 |
+| `.prks-inline-message` | `PrksInlineMessage` | The base rule, `--empty` and a second `--error` rule are in 12. The colour rules for `--error` and `--warning` are in 09. |
+| `.prks-dialog` | None. The research picker in `works.js` uses the class. | 10. The contract for header, body and actions. |
+| `.prks-segmented` | `PrksChoiceGroup`, for radio choices with a label. Other Vue and classic controls use the class. | 12. Shared, with a normal, a status and an icon form. |
+| `.nav-disclosure` | Sidebar in `src/app-shell/` | 11. Only for the sidebar. |
+
+`PrksDisclosureButton` uses the button classes and is not `.nav-disclosure`. In
+the Research Graph, `research-graph.js` owns the expanded state of that button.
+There is no `.prks-disclosure` class.
+
 ## Dialog inventory (#1036)
 
 Every live dialog and dialog-like surface, with its owner and its decision.
