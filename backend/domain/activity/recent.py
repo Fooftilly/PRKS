@@ -44,18 +44,21 @@ SELECT mode, q, tag, author, publisher, results,
  ORDER BY searched_at DESC, search_md5
 """
 _KEEPS_SQL: LiteralString = (
-    "SELECT keeps_searches, to_char(activity_changed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')"
-    " AS changed_at FROM prks.library_memberships WHERE library_id = %(library_id)s AND user_id = %(user_id)s")
+    "SELECT keeps_searches, to_char(changed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')"
+    " AS changed_at FROM prks.recent_activity WHERE library_id = %(library_id)s AND user_id = %(user_id)s")
 # The first statement of a change: the row lock orders the member's changes.
 _CHANGE_SQL: LiteralString = """
-UPDATE prks.library_memberships
-   SET keeps_searches = COALESCE(%(keep)s::boolean, keeps_searches),
+INSERT INTO prks.recent_activity AS held (library_id, user_id, keeps_searches, searches_cleared_at, changed_at)
+VALUES (%(library_id)s, %(user_id)s, COALESCE(%(keep)s::boolean, true),
+        CASE WHEN NOT %(keep)s::boolean THEN now()
+             ELSE now() - %(clear_age_ms)s::bigint * interval '1 millisecond' END,
+        clock_timestamp())
+ON CONFLICT (library_id, user_id) DO UPDATE
+   SET keeps_searches = COALESCE(%(keep)s::boolean, held.keeps_searches),
        searches_cleared_at = CASE
-         WHEN NOT COALESCE(%(keep)s::boolean, keeps_searches) THEN now()
-         WHEN %(clear_age_ms)s::bigint IS NULL THEN searches_cleared_at
-         ELSE GREATEST(searches_cleared_at, now() - %(clear_age_ms)s::bigint * interval '1 millisecond') END,
-       activity_changed_at = GREATEST(clock_timestamp(), activity_changed_at + interval '1 microsecond')
- WHERE library_id = %(library_id)s AND user_id = %(user_id)s
+         WHEN NOT COALESCE(%(keep)s::boolean, held.keeps_searches) THEN now()
+         ELSE GREATEST(held.searches_cleared_at, EXCLUDED.searches_cleared_at) END,
+       changed_at = GREATEST(clock_timestamp(), held.changed_at + interval '1 microsecond')
 """
 _OPENED_SQL: LiteralString = """
 INSERT INTO prks.recent_records AS held (library_id, user_id, type, record_id, opened_at)
@@ -70,7 +73,7 @@ _SEARCHED_SQL: LiteralString = """
 INSERT INTO prks.recent_searches AS held (library_id, user_id, mode, q, tag, author, publisher, results, searched_at)
 SELECT %(library_id)s, %(user_id)s, %(mode)s, %(q)s, %(tag)s, %(author)s, %(publisher)s, %(results)s,
        now() - %(age_ms)s * interval '1 millisecond'
-  FROM prks.library_memberships m
+  FROM prks.recent_activity m
  WHERE m.library_id = %(library_id)s AND m.user_id = %(user_id)s AND m.keeps_searches
    AND (m.searches_cleared_at IS NULL OR now() - %(age_ms)s * interval '1 millisecond' > m.searches_cleared_at)
 ON CONFLICT (library_id, user_id, search_md5) DO UPDATE
@@ -79,7 +82,7 @@ ON CONFLICT (library_id, user_id, search_md5) DO UPDATE
 """
 _CLEAR_SQL: LiteralString = """
 DELETE FROM prks.recent_searches s
- USING prks.library_memberships m
+ USING prks.recent_activity m
  WHERE m.library_id = %(library_id)s AND m.user_id = %(user_id)s
    AND s.library_id = %(library_id)s AND s.user_id = %(user_id)s AND s.searched_at <= m.searches_cleared_at
 """
@@ -149,7 +152,7 @@ def _listed(scope: LibraryScope) -> dict[str, Any]:
             {"search": {name: row[name] for name in ("mode", "q", "tag", "author", "publisher")},
              "results": row["results"], "at": row["at"]}
             for row in scope.execute(_SEARCHES_SQL, mine).fetchall()],
-        "keep_searches": bool(keeps and keeps["keeps_searches"]),
+        "keep_searches": bool(keeps is None or keeps["keeps_searches"]),
         "changed_at": keeps["changed_at"] if keeps else "",
     }
 

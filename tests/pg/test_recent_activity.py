@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import psycopg
+
 from backend.domain.activity import recent
 from tests.pg.facade_context import provision_actor
 from tests.pg.server_api_fixtures import ServerApiTestCase
@@ -108,6 +110,13 @@ class RecentActivityTests(ServerApiTestCase):
         self.assertEqual(self.opened(("work", self.work, 0)), [("work", self.work)])
         self.assertTrue(self.ok(self.put(keep_searches=True))["keep_searches"])
         self.assertEqual(self.searched(("other", 1, 0)), [("other", 1)])
+
+    def test_two_changes_of_one_member_at_the_same_time_both_succeed(self) -> None:
+        user = self.me()
+        with psycopg.connect(self.harness.fixture_conninfo(self.name)) as other:
+            # What the check of another request holds until its transaction ends.
+            other.execute("SELECT 1 FROM prks.library_memberships WHERE user_id = %s FOR SHARE", (user,))
+            self.assertEqual(self.opened(("work", self.work, 0)), [("work", self.work)])
 
     def test_each_member_has_their_own_also_a_reader(self) -> None:
         self.opened(("work", self.work, 0))

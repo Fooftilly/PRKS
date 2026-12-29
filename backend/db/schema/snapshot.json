@@ -2439,28 +2439,9 @@
           "name": "role",
           "not_null": true,
           "type": "text"
-        },
-        {
-          "default": "true",
-          "name": "keeps_searches",
-          "not_null": true,
-          "type": "boolean"
-        },
-        {
-          "name": "searches_cleared_at",
-          "not_null": false,
-          "type": "timestamp with time zone"
-        },
-        {
-          "default": "now()",
-          "name": "activity_changed_at",
-          "not_null": true,
-          "type": "timestamp with time zone"
         }
       ],
       "constraints": {
-        "library_memberships_activity_changed_at_not_null": "NOT NULL activity_changed_at",
-        "library_memberships_keeps_searches_not_null": "NOT NULL keeps_searches",
         "library_memberships_library_id_fkey": "FOREIGN KEY (library_id) REFERENCES prks.libraries(id) ON DELETE CASCADE",
         "library_memberships_library_id_not_null": "NOT NULL library_id",
         "library_memberships_pkey": "PRIMARY KEY (library_id, user_id)",
@@ -4530,6 +4511,58 @@
       "indexes": {
         "reading_places_library": "CREATE INDEX reading_places_library ON prks.reading_places USING btree (library_id, asset_id)",
         "reading_places_pkey": "CREATE UNIQUE INDEX reading_places_pkey ON prks.reading_places USING btree (asset_id, user_id)"
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
+    },
+    "prks.recent_activity": {
+      "columns": [
+        {
+          "name": "library_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "user_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "true",
+          "name": "keeps_searches",
+          "not_null": true,
+          "type": "boolean"
+        },
+        {
+          "name": "searches_cleared_at",
+          "not_null": false,
+          "type": "timestamp with time zone"
+        },
+        {
+          "name": "changed_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        }
+      ],
+      "constraints": {
+        "recent_activity_changed_at_not_null": "NOT NULL changed_at",
+        "recent_activity_keeps_searches_not_null": "NOT NULL keeps_searches",
+        "recent_activity_library_id_not_null": "NOT NULL library_id",
+        "recent_activity_member_fkey": "FOREIGN KEY (library_id, user_id) REFERENCES prks.library_memberships(library_id, user_id) ON DELETE CASCADE",
+        "recent_activity_pkey": "PRIMARY KEY (library_id, user_id)",
+        "recent_activity_user_id_not_null": "NOT NULL user_id"
+      },
+      "force_row_security": true,
+      "indexes": {
+        "recent_activity_pkey": "CREATE UNIQUE INDEX recent_activity_pkey ON prks.recent_activity USING btree (library_id, user_id)"
       },
       "policies": {
         "library_isolation": [

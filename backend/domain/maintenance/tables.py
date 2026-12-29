@@ -127,6 +127,7 @@ BACKUP_CONTENT_TABLES: tuple[str, ...] = (
 # Never exported, never touched by a restore (§11.4, "Not exported").
 BACKUP_EXCLUDED_TABLES: frozenset[str] = frozenset({
     "prks.library_memberships",
+    "prks.recent_activity",
     "prks.recent_records",
     "prks.recent_searches",
     "prks.sessions",
