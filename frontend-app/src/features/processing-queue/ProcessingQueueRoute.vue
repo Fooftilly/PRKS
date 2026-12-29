@@ -28,6 +28,19 @@ const props = defineProps<{
 }>()
 
 const state = props.queue.state
+
+/** With the folders that an import here made. */
+const newFolders = ref<ProcessingQueueOption[]>([])
+const allFolders = computed(() => newFolders.value.length
+  ? [...props.folders, ...newFolders.value].sort((a, b) => window.prksCompareNames(a.label, b.label))
+  : props.folders)
+
+function filed(folder: { id: string; title: string }): void {
+  if (!allFolders.value.some(row => row.value === folder.id)) {
+    newFolders.value = [...newFolders.value, { value: folder.id, label: folder.title }]
+  }
+  recentFolder.value = folder.id
+}
 const picker = ref<HTMLInputElement | null>(null)
 const dragging = ref(false)
 let dragDepth = 0
@@ -264,7 +277,7 @@ onMounted(() => {
         {{ t('processing.queue.drop') }}
       </p>
     </div>
-    <CitationImport data-prks-edit />
+    <CitationImport data-prks-edit :folders="allFolders" :recent-folder="recentFolder" @filed="filed" />
     <ProcessingActivity ref="activity" v-show="!finder" :state="state" @choose="showFile" @merge="mergeInto" />
     <PrksInlineMessage v-if="state.loadError()" tone="error" status data-processing-load-error>{{ state.loadError() }}</PrksInlineMessage>
     <ProcessingQueueFinder
@@ -340,7 +353,7 @@ onMounted(() => {
           :key="item.id"
           v-show="item === active"
           :item="item"
-          :folders="folders"
+          :folders="allFolders"
           :recent-folder="recentFolder"
           @folder-picked="recentFolder = $event"
           :doc-types="docTypes"

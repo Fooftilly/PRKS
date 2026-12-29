@@ -5,7 +5,9 @@ r"""BibTeX and RIS files read as new-Work metadata (#1597).
 (``new_work.NEW_WORK_DEFAULTS`` names, ``source_url`` for the URL), and
 each entry it cannot, as an :class:`EntryError` naming the entry, its key and
 the line. One bad entry never hides the others, and a field PRKS has no place
-for is listed in :attr:`ParsedEntry.skipped` rather than dropped unseen.
+for is listed in :attr:`ParsedEntry.skipped` rather than dropped unseen. Keywords
+are no Work field either: :attr:`ParsedEntry.keywords` has them for an import that
+makes Tags of them.
 
 BibTeX text is read as TeX: braces group, ``\&`` and the other escapes
 ``bibtex_format`` writes are their characters, accents are combined characters,
@@ -41,8 +43,9 @@ import calendar
 import re
 import unicodedata
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import Iterable, Optional
 
+from backend.domain.organization import tag_rules
 from backend.domain.works import metadata_rules
 from backend.domain.works.bibtex_format import BOOKTITLE_TYPES, INSTITUTION_TYPES
 from backend.domain.works.identifiers import isbn_keys
@@ -53,6 +56,9 @@ WORK_FIELDS = (
     "journal", "volume", "issue", "pages", "isbn", "doi", "source_url", "urldate", "abstract",
     "doc_type",
 )
+
+
+_BIB_KEYWORD_FIELDS = frozenset({"keywords", "keyword"})
 
 
 @dataclass(frozen=True)
@@ -67,6 +73,10 @@ class ParsedEntry:
     skipped: tuple[str, ...] = ()
     #: The TeX commands kept as written in ``fields``, each once.
     unknown: tuple[str, ...] = ()
+    #: What the file's keyword fields name, each once; the fields stay in ``skipped``.
+    keywords: tuple[str, ...] = ()
+    #: The keyword fields that ``keywords`` holds whole.
+    keyword_fields: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -131,13 +141,23 @@ def _refusal(fields: dict[str, str]) -> Optional[str]:
 
 
 def _entry_or_error(number: int, line: int, key: str, entry_type: str, fields: dict[str, str],
-                    skipped: list[str], unknown: tuple[str, ...] = ()) -> ParsedEntry | EntryError:
+                    skipped: list[str], unknown: tuple[str, ...] = (),
+                    keywords: Iterable[tuple[str, list[str]]] = ()) -> ParsedEntry | EntryError:
     kept = {name: value for name, value in fields.items() if value}
     kept["doc_type"] = fields.get("doc_type") or metadata_rules.DEFAULT_DOC_TYPE
     refused = _refusal(kept)
     if refused is not None:
         return EntryError(number, line, key, refused)
-    return ParsedEntry(number, line, key, entry_type, kept, tuple(sorted(set(skipped))), unknown)
+    named = [(field, [" ".join(word.split()) for word in words]) for field, words in keywords]
+    return ParsedEntry(
+        number, line, key, entry_type, kept, tuple(sorted(set(skipped))), unknown,
+        tuple(dict.fromkeys(word for _field, words in named for word in words if _is_tag_name(word))),
+        tuple(dict.fromkeys(field for field, words in named if any(words)
+                            and all(_is_tag_name(word) for word in words if word))))
+
+
+def _is_tag_name(word: str) -> bool:
+    return bool(word) and "\x00" not in word and len(word.encode("utf-8")) <= tag_rules.MAX_NAME_BYTES
 
 
 _MONTHS = {name.lower(): index for index, name in enumerate(calendar.month_name) if name}
@@ -787,6 +807,15 @@ def _bib_fields(entry_type: str, raw_fields: list[tuple[str, str, int]],
     return fields, skipped, tuple(unknown)
 
 
+def _bib_keywords(raw_fields: list[tuple[str, str, int]]) -> list[tuple[str, list[str]]]:
+    found: list[tuple[str, list[str]]] = []
+    for name, raw, _pos in raw_fields:
+        if name in _BIB_KEYWORD_FIELDS:
+            text = _tex_text(raw, keep_paragraphs=False)
+            found.append((name, text.split(";" if ";" in text else ",")))
+    return found
+
+
 def parse_bibtex(text: str, max_entries: Optional[int] = None) -> ParseResult:
     """Every entry of a BibTeX or BibLaTeX file, and every entry that fails.
 
@@ -856,9 +885,11 @@ def parse_bibtex(text: str, max_entries: Optional[int] = None) -> ParseResult:
             read_to = pos
             try:
                 fields, skipped, unknown = _bib_fields(kind.group(), raw_fields)
+                keywords = _bib_keywords(raw_fields)
             except RecursionError:
                 raise _Failure("A field nests TeX commands too deeply.", at) from None
-            done = _entry_or_error(number, reader.lines.at(at), key, kind.group(), fields, skipped, unknown)
+            done = _entry_or_error(number, reader.lines.at(at), key, kind.group(), fields, skipped, unknown,
+                                   keywords)
         except _Failure as failure:
             errors.append(EntryError(number if is_entry else None, reader.lines.at(failure.pos), key,
                                      failure.message if is_entry
@@ -1055,7 +1086,8 @@ def parse_ris(text: str, max_entries: Optional[int] = None) -> ParseResult:
 
     def finish(entry: _RisEntry) -> None:
         key, fields, skipped = _ris_fields(entry)
-        done = _entry_or_error(entry.number, entry.line, key, entry.entry_type, fields, skipped)
+        keywords = [(tag, value.split(";")) for tag, value in entry.tags if tag == "KW"]
+        done = _entry_or_error(entry.number, entry.line, key, entry.entry_type, fields, skipped, keywords=keywords)
         if isinstance(done, ParsedEntry):
             entries.append(done)
         else:

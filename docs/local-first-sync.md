@@ -962,6 +962,11 @@ one:
 linked Author(s)  ->  author_text  ->  linked Editor  ->  no credit
 ```
 
+When `author_text` names more people than are linked, and every linked Author is
+one of them, the credit shows all names in the order of `author_text`.
+`prksWholeAuthorList()` in `frontend/js/research-links.js` and
+`whole_author_list()` in `backend/domain/works/credits.py` hold that rule.
+
 So a pending `author_text` always changes the FIELD and only sometimes changes
 what the user sees. That is not a defect to design around; it is the existing
 composition, and synchronization must not quietly take it over.

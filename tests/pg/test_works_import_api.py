@@ -34,17 +34,20 @@ _BIB = (
 )
 
 
-class ImportRouteTests(ServerApiTestCase):
+class ImportRequests(ServerApiTestCase):
     def preview(self, text: str = _BIB, fmt: str = "bibtex") -> dict[str, Any]:
         return self.ok(self.send("POST", "/api/works/import-preview", {"format": fmt, "text": text}))
 
-    def commit(self, entries: list[int], text: str = _BIB, fmt: str = "bibtex", key: str = "") -> Any:
-        return self.send("POST", "/api/works/import", {"format": fmt, "text": text, "entries": entries},
+    def commit(self, entries: list[int], text: str = _BIB, fmt: str = "bibtex", key: str = "",
+               **choices: Any) -> Any:
+        return self.send("POST", "/api/works/import", {"format": fmt, "text": text, "entries": entries, **choices},
                          headers=[("PRKS-Request-Key", key or str(uuid.uuid4()))])
 
     def work_count(self) -> int:
         return int(self.sql("SELECT count(*) AS n FROM prks.works")[0]["n"])
 
+
+class ImportRouteTests(ImportRequests):
     def test_preview_lists_entries_and_failures_and_changes_nothing(self) -> None:
         answer = self.preview()
         self.assertEqual(answer["format"], "bibtex")
@@ -296,6 +299,92 @@ class ImportRouteTests(ServerApiTestCase):
         self.assertEqual(self.work_count(), 0)
 
 
+_SHELF = (
+    "@article{a, title = {Ports}, author = {Zec, Ana and New, Author}, keywords = {port, Customs, CUSTOMS}}\n"
+    "@article{b, title = {Salt}, author = {Clemens, Samuel and Kos, Iva and Kovac, M.}, keywords = {salt trade; harbour}}\n"
+    "@article{c, title = {Letters}, author = {New, Author}, keywords = {Salt trades, harbor}}\n"
+)
+
+
+class ImportChoicesTests(ImportRequests):
+    """One Folder, Tags from keywords and known authors for a whole import (#2322)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.people = {name: self.person(*name.split(), **more) for name, more in (
+            ("Ana Zec", {}), ("Mark Twain", {"aliases": "Samuel Clemens"}), ("Marija Kovač", {}))}
+        for _ in range(2):
+            self.person("Iva", "Kos")
+        self.ports = self.ok(self.send("POST", "/api/tags", {"name": "Ports"}))["id"]
+
+    def person(self, first: str, last: str, **more: str) -> str:
+        return str(self.ok(self.send("POST", "/api/persons", {"first_name": first, "last_name": last, **more}))["id"])
+
+    def folder(self, title: str) -> str:
+        return str(self.ok(self.send("POST", "/api/folders", {"title": title}))["id"])
+
+    def tag_names(self) -> list[str]:
+        return [row["name"] for row in self.sql("SELECT name FROM prks.tags ORDER BY name COLLATE \"C\"")]
+
+    def test_the_preview_says_what_each_entry_gets(self) -> None:
+        first, second, third = self.preview(_SHELF)["entries"]
+        self.assertEqual(first["tags"], [{"keyword": "port", "name": "Ports", "tag_id": self.ports},
+                                         {"keyword": "Customs", "name": "Customs", "tag_id": None}])
+        self.assertEqual((first["skipped"], first["keyword_fields"]), (["keywords"], ["keywords"]))
+        self.assertEqual([tag["name"] for tag in third["tags"]], ["salt trade", "harbour"])
+        self.assertEqual([(a["name"], a["standing"], a["person"]) for a in first["authors"] + second["authors"]], [
+            ("Ana Zec", "known", "Ana Zec"), ("Author New", "new", None),
+            ("Samuel Clemens", "known", "Mark Twain"), ("Iva Kos", "several", None),
+            ("M. Kovac", "similar", "Marija Kovač")])
+
+    def test_one_import_files_tags_and_links_all_its_works(self) -> None:
+        shelf = self.folder("Lectures and talks")
+        answer = self.ok(self.commit([1, 3], _SHELF, folder_id=shelf, keywords_as_tags=True, link_authors=True))
+        self.assertEqual(answer["folder"], {"id": shelf, "title": "Lectures and talks"})
+        first, third = (self.ok(self.get(f"/api/works/{one['work_id']}")) for one in answer["created"])
+        self.assertEqual((first["folder_id"], third["folder_id"]), (shelf, shelf))
+        self.assertEqual(sorted(tag["name"] for tag in first["tags"]), ["Customs", "Ports"])
+        # The name that the preview showed, though the entry that gave it is not in the import.
+        self.assertEqual(sorted(tag["name"] for tag in third["tags"]), ["harbour", "salt trade"])
+        self.assertEqual(self.tag_names(), ["Customs", "Ports", "harbour", "salt trade"])
+        self.assertEqual([(role["id"], role["role_type"], role["credit_name"]) for role in first["roles"]],
+                         [(self.people["Ana Zec"], "Author", None)])
+        self.assertEqual((third["roles"], third["author_text"]), ([], "New, Author"))
+        self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.persons")[0]["n"], 5)
+
+    def test_the_authors_who_are_not_linked_stay_in_the_citation(self) -> None:
+        created = self.ok(self.commit([1, 2], _SHELF, link_authors=True))["created"]
+        first, second = (self.get(f"/api/bibtex/{one['work_id']}").raw.decode() for one in created)
+        self.assertIn("@article{Zec", first)
+        self.assertIn("author = {Zec, Ana and New, Author}", first)
+        self.assertIn("author = {Samuel Clemens and Kos, Iva and Kovac, M.}", second)
+        self.assertEqual(self.sql("SELECT alias FROM prks.person_aliases"), [{"alias": "Samuel Clemens"}])
+        self.assertEqual(self.tag_names(), ["Ports"])
+
+    def test_a_new_folder_comes_with_the_import(self) -> None:
+        answer = self.ok(self.commit([1], _SHELF, new_folder=" Coast "))
+        self.assertEqual(answer["folder"]["title"], "Coast")
+        work = self.ok(self.get(f"/api/works/{answer['created'][0]['work_id']}"))
+        self.assertEqual((work["folder_id"], work["tags"], work["roles"]), (answer["folder"]["id"], [], []))
+
+    def test_a_refused_or_failed_import_leaves_nothing(self) -> None:
+        from backend.domain.organization import links
+
+        self.folder("Coast")
+        gone = self.folder("Gone")
+        self.ok(self.send("DELETE", f"/api/folders/{gone}"))
+        before = (self.sql("SELECT id FROM prks.folders ORDER BY id"), self.tag_names())
+        for choices, code in (({"new_folder": "coast"}, "IMPORT_FOLDER"), ({"folder_id": gone}, "IMPORT_FOLDER"),
+                              ({"folder_id": gone, "new_folder": "Hills"}, "invalid_request"),
+                              ({"keywords_as_tags": "yes"}, "invalid_request")):
+            with self.subTest(choices=choices):
+                self.assertEqual(self.refused(self.commit([1], _SHELF, **choices), 400)["code"], code)
+        with mock.patch.object(links, "set_many", side_effect=ValueError("simulated failure")):
+            res = self.commit([1, 2], _SHELF, new_folder="Hills", keywords_as_tags=True, link_authors=True)
+        self.assertEqual(res.status, 500)
+        self.assertEqual((self.sql("SELECT id FROM prks.folders ORDER BY id"), self.tag_names()), before)
+        self.assertEqual(self.work_count(), 0)
+
 
 _IMPORT_ROUTE = "POST /api/works/import"
 
@@ -335,6 +424,28 @@ class ImportIsolationTests(WorksFacadeTestCase):
         with self.assertRaises(bib_import.ImportRefused) as caught:
             bib_import.commit(self.db, self.ctx, request, test_key(_IMPORT_ROUTE, key, request))
         self.assertEqual(caught.exception.detail, {"duplicates": [{"number": 1, "work_id": mine}]})
+
+    def test_another_librarys_folder_tags_and_people_are_out_of_reach(self) -> None:
+        from backend.domain.organization import folder_commands, tag_commands
+        from backend.domain.people import person_commands
+        from backend.domain.works import bib_import
+
+        shelf = folder_commands.create(self.db, self.ctx, "Mine")
+        tag = tag_commands.create(self.db, self.ctx, "Ports")["id"]
+        person = person_commands.create(self.db, self.ctx, {"first_name": "Ana", "last_name": "Zec"})
+        request = {"format": "bibtex", "text": _SHELF, "entries": [1], "keywords_as_tags": True, "link_authors": True}
+        other = self.other_actor()
+        with facade_context.acting_as(other.context):
+            entry = bib_import.preview(self.db, self.ctx, request)["entries"][0]
+            self.assertEqual([one["tag_id"] for one in entry["tags"]], [None, None])
+            self.assertEqual({one["standing"] for one in entry["authors"]}, {"new"})
+            reaching = {**request, "folder_id": shelf}
+            with self.assertRaises(bib_import.ImportRefused):
+                bib_import.commit(self.db, self.ctx, reaching, test_key(_IMPORT_ROUTE, str(uuid.uuid4()), reaching))
+            bib_import.commit(self.db, self.ctx, request, test_key(_IMPORT_ROUTE, str(uuid.uuid4()), request))
+        self.assertEqual({row["library_id"] for row in self.sql("SELECT library_id FROM prks.works")}, {other.library_id})
+        self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.work_tags WHERE tag_id = %s", (tag,))[0]["n"], 0)
+        self.assertEqual(self.sql("SELECT count(*) AS n FROM prks.roles WHERE person_id = %s", (person,))[0]["n"], 0)
 
     def test_another_library_cannot_read_or_close_a_key(self) -> None:
         from backend.domain import request_outcomes

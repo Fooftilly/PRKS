@@ -55,6 +55,7 @@ class BibtexTests(unittest.TestCase):
             "abstract": "First line wrapped.\n\nSecond paragraph.", "doc_type": "article",
         })
         self.assertEqual(entry.skipped, ("keywords", "month"))
+        self.assertEqual((entry.keywords, entry.keyword_fields), (("a", "b"), ("keywords",)))
 
     def test_a_name_with_no_first_name_is_all_family_name(self) -> None:
         # "van der Waals" has no First part: BibTeX reads it all as the family name, which the

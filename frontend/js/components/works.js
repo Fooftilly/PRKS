@@ -28,7 +28,7 @@ function prksBuildWikiAutocompleteWorkList(works) {
         .map((w) => ({
             id: w.id,
             title: String(w.title || '').trim(),
-            author: String(w.linked_authors || w.author_text || w.primary_editor || '').trim(),
+            author: String(window.prksWholeAuthors(w) || w.linked_authors || w.author_text || w.primary_editor || '').trim(),
             year: String(w.year || w.published_date || '').trim().slice(0, 4),
             folderId: w.folder_id || '',
             opened: String(w.last_opened_at || ''),

@@ -937,6 +937,41 @@ class MetadataImportTests(unittest.TestCase):
         self.assertEqual(review.locator("[data-citation-import-entry]").count(), 1)
         review.get_by_role("button", name="Discard").click()
 
+    def test_an_import_files_tags_and_links_all_its_entries_at_once(self):
+        server, page, _context = _start(self, seed_queue_library)
+        self.assertTrue(server.ids)
+        page.wait_for_function("() => !!window.prksLibraryEpochHeaders")
+        person = _api(page, "POST", "/api/persons", {"first_name": "Dušan", "last_name": "Marin"})["body"]["id"]
+        tag = _api(page, "POST", "/api/tags", {"name": "ports"})["body"]["id"]
+        page.evaluate("h => { prksNavigate(h); }", "#/processing-files")
+        bib = ("@article{a, title = {Ports and customs}, author = {Marin, Dusan and New, Author}, keywords = {port, customs}}\n"
+               "@book{b, title = {A town and its salt}, author = {New, Author}, keywords = {salt}}\n")
+        page.locator("[data-citation-import-picker]").set_input_files(
+            {"name": "new.bib", "mimeType": "text/plain", "buffer": bib.encode()})
+        review = page.locator("[data-citation-import-review]")
+        first = review.locator('[data-citation-import-entry="1"] [data-citation-import-gets]')
+        first.wait_for()
+        self.assertIn("Links Dušan Marin", first.inner_text())
+        self.assertIn("Author New (not in People)", first.inner_text())
+        review.locator("[data-field=target_folder_id]").click()
+        page.keyboard.type("Harbours")
+        review.locator("[data-processing-folder-create]").click()
+        review.locator("[data-citation-import-run]").click()
+        folder = page.locator("[data-citation-import-folder]", has_text="Harbours")
+        folder.wait_for()
+        works = [page.locator("[data-citation-import-created] li a", has_text=title).get_attribute("href").rsplit("/", 1)[1]
+                 for title in ("Ports and customs", "A town and its salt")]
+        shelf = folder.get_attribute("href").rsplit("/", 1)[1]
+        first_work, second_work = (_api(page, "GET", "/api/works/%s" % work)["body"] for work in works)
+        self.assertEqual({first_work["folder_id"], second_work["folder_id"]}, {shelf})
+        self.assertIn(tag, [one["id"] for one in first_work["tags"]])
+        self.assertEqual([one["id"] for one in first_work["roles"]], [person])
+        self.assertEqual(second_work["roles"], [])
+        folder.click()
+        card = page.locator(".project-card--work-card", has_text="Ports and customs").first
+        card.wait_for()
+        self.assertIn("Dušan Marin, Author New", card.inner_text())
+
     def test_a_doi_lookup_is_reviewed_copied_and_saved(self):
         server, page, _context = _start(self, seed_library)
         work_id = server.ids["work_a"]

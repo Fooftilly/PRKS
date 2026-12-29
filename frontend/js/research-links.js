@@ -219,6 +219,32 @@
         return tiers.flat();
     }
 
+    /**
+     * Every author of a file when only some of them are linked: where Author
+     * (text) has more names and each linked name is one of them, its names in
+     * their order. Null where the linked names are the author list.
+     */
+    function wholeAuthorList(authorText, linked) {
+        const names = String(authorText || '').split(';').map(function (name) { return name.trim(); }).filter(Boolean);
+        if (!linked.length || names.length <= linked.length) return null;
+        const open = linked.slice();
+        const list = names.map(function (name) {
+            const at = open.findIndex(function (other) { return nameDistance(other, name) <= 1; });
+            if (at >= 0) return open.splice(at, 1)[0];
+            const comma = name.indexOf(',');
+            return comma < 0 ? name : (name.slice(comma + 1).trim() + ' ' + name.slice(0, comma).trim()).trim();
+        });
+        return open.length ? null : list;
+    }
+
+    /** The author line of a file that credits some authors only as text; else "". */
+    function wholeAuthors(work) {
+        if (work.source_kind === 'video' || !Array.isArray(work.linked_people)) return '';
+        const linked = work.linked_people.filter(function (person) { return person.role_type === 'Author' && person.display_name; });
+        const list = wholeAuthorList(work.author_text, linked.map(function (person) { return person.display_name; }));
+        return list ? list.join(', ') : '';
+    }
+
     /* The first index of `needle` at or after `from`, for a scan whose `from`
      * never decreases: each part of the text is searched once, so a note of
      * unclosed markers stays linear. */
@@ -577,6 +603,8 @@
         prksNameMatches: nameMatches,
         prksNameDistance: nameDistance,
         prksSimilarNames: similarNames,
+        prksWholeAuthorList: wholeAuthorList,
+        prksWholeAuthors: wholeAuthors,
         prksParseResearchMarkup: parseResearchMarkup,
         prksReplaceResearchRefs: replaceResearchRefs,
     };
