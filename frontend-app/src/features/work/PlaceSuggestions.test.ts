@@ -21,3 +21,11 @@ it('offers the place of a book that was filed after the last opening', async () 
   expect(second.text()).toBe('Shelf 2')
   second.unmount()
 })
+
+it('finds a place by lower case letters without accents', async () => {
+  places.now = ['Kuća, polica 3', 'Office']
+  const wrapper = mount(PlaceSuggestions, { props: { typed: 'kuca' } })
+  await flushPromises()
+  expect(wrapper.text()).toBe('Kuća, polica 3')
+  wrapper.unmount()
+})

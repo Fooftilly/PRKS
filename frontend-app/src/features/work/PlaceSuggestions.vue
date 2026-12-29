@@ -6,6 +6,7 @@ import { readCopyPlaces } from '../../api/copy-places'
 import { t } from '../../i18n'
 import { prksQueryClient } from '../../query/client'
 import { prksQueryKeys } from '../../query/keys'
+import { keyHas, nameFilterKey } from '../name-filter'
 
 const SHOWN = 4
 const props = defineProps<{ typed: string; disabled?: boolean }>()
@@ -19,9 +20,9 @@ const { data } = useQuery({
   staleTime: 0,
 }, prksQueryClient())
 const shown = computed(() => {
-  const key = window.prksNameFilterKey(props.typed)
+  const key = nameFilterKey(props.typed)
   return (data.value ?? [])
-    .filter((place) => place !== props.typed.trim() && window.prksKeyHas(place, key))
+    .filter((place) => place !== props.typed.trim() && keyHas(nameFilterKey(place), key))
     .slice(0, SHOWN)
 })
 </script>
