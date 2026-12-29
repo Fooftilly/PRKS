@@ -1,3 +1,5 @@
+import { serbianLatin } from '../../serbian-script'
+
 interface Position { line: number; ch: number }
 
 /** Only the active Work's EasyMDE session supplies this handle. */
@@ -36,7 +38,7 @@ function lower(letter: string): string {
 /** The dot below an Indian letter or the voice mark of a Japanese one makes another letter of it. */
 const OTHER_LETTER = /[\u093c\u09bc\u0a3c\u0abc\u0b3c\u0cbc\u3099\u309a]/
 
-/** Case and accents do not count. `starts` and `ends` give the place of each folded letter in the text. */
+/** Case and accents do not count, and Serbian Cyrillic reads as Latin. `starts` and `ends` give the place of each folded letter in the text. */
 function fold(text: string) {
   const starts: number[] = []
   const ends: number[] = []
@@ -45,7 +47,7 @@ function fold(text: string) {
   for (const letter of text) {
     const end = at + letter.length
     // Only the accents go: a Korean syllable or a voiced Japanese letter stays one letter.
-    const plain = lower(letter.normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC')).replaceAll('đ', 'd')
+    const plain = serbianLatin(lower(letter)).normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC').replaceAll('đ', 'd')
     for (let part = 0; part < plain.length; part += 1) {
       starts.push(at)
       ends.push(end)

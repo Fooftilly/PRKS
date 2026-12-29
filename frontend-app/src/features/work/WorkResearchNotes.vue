@@ -46,11 +46,14 @@ function toggleFind(event: MouseEvent) {
   browseFirst.value = event.detail > 0 && (findPointer === 'touch' || findPointer === 'pen')
   findPointer = ''
   findStart.value = 'field'
+  findTexts.value = []
   finding.value = finding.value ? null : props.currentEditor()
 }
 const findStart = ref<'field' | 'outline' | 'text'>('field')
+/** What the search found, when the file was opened from its results. */
+const findTexts = shallowRef<readonly string[]>([])
 
-async function openFind(start: 'outline' | 'text'): Promise<boolean> {
+async function openFind(start: 'field' | 'outline' | 'text', texts: readonly string[] = []): Promise<boolean> {
   const editor = props.opening.phase === 'ready' ? props.currentEditor() : null
   if (!editor) return false
   if (finding.value) {
@@ -58,6 +61,7 @@ async function openFind(start: 'outline' | 'text'): Promise<boolean> {
     await nextTick()
   }
   findStart.value = start
+  findTexts.value = texts
   browseFirst.value = false
   finding.value = editor
   await nextTick()
@@ -314,11 +318,18 @@ function readSide(): void {
 useMutationObserver(workspace, readSide, { attributes: true, attributeFilter: ['class'] })
 const margin = commentMargin(props.tabId ?? '')
 const mayShowComments = computed(() => hasPdf.value && beside.value && !writing.value && !!margin.viewer)
-const comments = computed(() => mayShowComments.value && workNotesView.value === 'comments')
+// A jump into the note of this file shows the notes here. The choice for other files stays.
+const showNotes = ref(false)
+const comments = computed(() => mayShowComments.value && workNotesView.value === 'comments' && !showNotes.value)
 const onThisPage = computed(() => margin.comments.filter(({ comment, page }) => comment && page === margin.currentPage).length)
+function revealNotes(): void {
+  showNotes.value = true
+}
 function switchView(): void {
   finding.value = null
-  setWorkNotesView(comments.value ? 'notes' : 'comments')
+  const next = comments.value ? 'notes' : 'comments'
+  showNotes.value = false
+  setWorkNotesView(next)
 }
 // The editor could not measure its lines while it was hidden.
 watch(comments, (shown) => {
@@ -331,10 +342,12 @@ onMounted(() => {
   hasPdf.value = !!workspace.value?.querySelector('[data-prks-role="pdf-viewer"]')
   readSide()
   workspace.value?.addEventListener('prks:work-pdf-reveal', revealPdf)
+  workspace.value?.addEventListener('prks:work-notes-reveal', revealNotes)
 })
 
 onBeforeUnmount(() => {
   workspace.value?.removeEventListener('prks:work-pdf-reveal', revealPdf)
+  workspace.value?.removeEventListener('prks:work-notes-reveal', revealNotes)
 })
 </script>
 
@@ -351,6 +364,7 @@ onBeforeUnmount(() => {
     @focusin="focusEditor"
     @keydown.capture="findKeys"
     @click="openOutline"
+    @prks-find="openFind('field', $event.detail)"
     @focusout="schedule"
   >
     <div class="work-notes-pane-header">
@@ -434,7 +448,7 @@ onBeforeUnmount(() => {
       subject="researchNotes"
       @review="(opener) => emit('reviewRecovery', opener)"
     />
-    <WorkNotesFind v-if="finding" ref="findView" :editor="finding" :start="findStart" :browse-first="browseFirst" @close="finding = null" />
+    <WorkNotesFind v-if="finding" ref="findView" :editor="finding" :start="findStart" :browse-first="browseFirst" :texts="findTexts" @close="finding = null" />
     <WorkPdfComments v-if="comments" :margin="margin" :tab-id="tabId ?? ''" />
     <div v-show="!comments" ref="editorWrap" class="work-notes-editor-wrap" data-prks-role="work-notes-editor-region" :id="editorRegionId">
       <NotesOpening v-if="opening.phase !== 'ready'" :state="opening" />

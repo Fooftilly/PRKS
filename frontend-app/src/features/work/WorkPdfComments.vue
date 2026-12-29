@@ -177,10 +177,12 @@ function reveal(event: FocusEvent, id: string): void {
 
 function wheel(event: WheelEvent): void {
   if (event.ctrlKey) return
-  // A long comment in its box scrolls first.
+  // A long comment in its box scrolls first, to its end.
   const inner = event.target instanceof Element ? event.target.closest<HTMLElement>('textarea, .pdf-annotation-popup, .work-comment') : null
   for (let box = inner; box && box !== area.value; box = box.parentElement) {
-    if (box.scrollHeight > box.clientHeight && !['visible', 'clip', 'hidden'].includes(getComputedStyle(box).overflowY)) return
+    const left = event.deltaY < 0 ? box.scrollTop : event.deltaY > 0 ? box.scrollHeight - box.clientHeight - box.scrollTop : 0
+    // Zoom leaves parts of a pixel at the end.
+    if (left >= 1 && !['visible', 'clip', 'hidden'].includes(getComputedStyle(box).overflowY)) return
   }
   event.preventDefault()
   const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? height : 1

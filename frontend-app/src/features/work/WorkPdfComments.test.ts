@@ -91,6 +91,27 @@ describe('comments beside the pages', () => {
     expect(reader.scrollBy).toHaveBeenCalledWith(0, 30)
   })
 
+  it('scrolls the pages once a long comment is at its end', async () => {
+    const reader = viewer()
+    followCommentViewer(tabId, reader)
+    const page = show()
+    reader.tell([place('a', 'Long')], 'a')
+    await flushPromises()
+    const card = page.get<HTMLElement>('.work-comment').element
+    card.style.overflowY = 'auto'
+    Object.defineProperties(card, { scrollHeight: { value: 500 }, clientHeight: { value: 200 } })
+    const wheel = (deltaY: number) => {
+      vi.mocked(reader.scrollBy).mockClear()
+      card.dispatchEvent(new WheelEvent('wheel', { deltaY, bubbles: true, cancelable: true }))
+      return vi.mocked(reader.scrollBy).mock.calls
+    }
+    expect(wheel(-30)).toEqual([[0, -30]])
+    expect(wheel(30)).toEqual([])
+    card.scrollTop = 299.6
+    expect(wheel(-30)).toEqual([])
+    expect(wheel(30)).toEqual([[0, 30]])
+  })
+
   it('follows a new reader and forgets one that is gone', async () => {
     const [old, next] = [viewer(), viewer()]
     followCommentViewer(tabId, old)

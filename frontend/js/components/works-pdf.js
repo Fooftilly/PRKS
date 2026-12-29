@@ -2146,6 +2146,10 @@ function createPdfLastPageController(work, runtime) {
     let alive = true;
     let persistOk = false;
     let changed = false;
+    /** The page shows a match of the search: the remembered page stays until the reader moves the document. */
+    let held = false;
+    /** The last input was outside Find: a click or a key alone moves nothing, but the next page change is its. */
+    let movedByReader = false;
     /** The last turn since the last save, also to the saved page again: another device can have saved one since. */
     let turnedAt = null;
     const openedAt = Date.now();
@@ -2173,7 +2177,7 @@ function createPdfLastPageController(work, runtime) {
     }
 
     function persistDebounced() {
-        if (!alive) return;
+        if (!alive || held) return;
         changed = true;
         if (!remembers()) return;
         const sess = runtime && runtime.pageSession;
@@ -2208,6 +2212,13 @@ function createPdfLastPageController(work, runtime) {
         setViewer() {},
         persistNow,
         debounceClear,
+        holdUntilMoved(host) {
+            held = true;
+            ['wheel', 'touchmove', 'pointerdown', 'keydown'].forEach((type) => host.addEventListener(type, (event) => {
+                movedByReader = !event.target.closest('[data-prks-role="pdf-search"]');
+                if (movedByReader && (type === 'wheel' || type === 'touchmove')) held = false;
+            }, { capture: true, passive: true }));
+        },
         onPageChange(info) {
             if (!alive) return;
             if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
@@ -2221,8 +2232,9 @@ function createPdfLastPageController(work, runtime) {
                 else return;
             }
             if (pn === 1 && target > 1 && Date.now() - openedAt < 8000) return;
+            if (movedByReader) held = false;
             if (runtime) {
-                if (!runtime.pageSession || runtime.pageSession.pageNumber !== pn) turnedAt = Date.now();
+                if (!held && (!runtime.pageSession || runtime.pageSession.pageNumber !== pn)) turnedAt = Date.now();
                 runtime.pageSession = {
                     workId,
                     pageNumber: pn,
@@ -3156,6 +3168,8 @@ export function initPdfViewerForWork(ctx, work) {
         if (typeof bindPdfSurfaceSearch === 'function') {
             bindPdfSurfaceSearch(ctx, runtime, targetNode, _pdfGen);
         }
+        const found = window.prksTakeFoundInPdf?.(String(work.id), String(ctx.tabId));
+        if (found && runtime.findOnOpen(found)) lastPage.holdUntilMoved(targetNode);
         prksWatchAnnotationDrawerPane(ctx, runtime, _pdfGen);
         prksLayoutAnnotationDrawer(ctx);
         void prksMountPdfViewer(ctx, work, runtime, targetNode, lastPage.initialPage, 'preview').catch((err) => {

@@ -20,6 +20,7 @@ function openFile(): void {
   const preview = workPreview.value
   if (!preview) return
   emit('close')
+  window.prksExpectPlaceOfLink?.(preview.card, preview.tabId)
   window.prksNavigate?.(preview.href, { tabId: preview.tabId })
 }
 </script>

@@ -6,7 +6,7 @@ import unittest
 
 from tests.e2e import test_app as app
 from tests.e2e import test_offline as offline
-from tests.e2e.fixtures import WORK_A_TITLE, seed_library
+from tests.e2e.fixtures import WORK_A_TITLE, WORK_B_TITLE, seed_library
 from tests.e2e.harness import AppServer, open_app_page, require_chromium, wait_for_async
 from tests.e2e.pdf_readiness import _wait_pdf_viewer
 
@@ -374,6 +374,33 @@ class CommentMarginTests(unittest.TestCase):
         page.reload(wait_until="domcontentloaded")
         self._ready()
         self._cards("A whole comment")
+
+    def test_a_link_to_a_place_in_the_note_shows_the_notes_and_keeps_the_choice(self):
+        page = self.page
+        lines = "\n\n".join(f"Line {number}" for number in range(80))
+        page.locator(".work-notes-pane .CodeMirror").evaluate(
+            "(box, text) => box.CodeMirror.setValue(text)", f"{lines}\n\nSee [[{WORK_B_TITLE}|the reply]].\n\n{lines}")
+        page.evaluate("() => prksFlushPendingWorkResearchNotes(prksGetFocusedTabContext())")
+        wait_for_async(
+            page, "async () => (await prksDurableOperationsOrNone()).every((op) => op.status === 'acknowledged')",
+            message="the note was never saved")
+        self._comments()
+        page.locator(".work-comments").wait_for()
+
+        page.evaluate("(id) => { prksNavigate('#/works/' + id); }", self.server.ids["work_b"])
+        page.locator("#right-panel [data-prks-note-mentions] a", has_text=WORK_A_TITLE).click()
+        hit = page.locator(".CodeMirror .notes-find-hit").first
+        hit.wait_for(state="visible")
+        page.wait_for_function("""() => {
+            const box = document.querySelector('.notes-find-hit').getBoundingClientRect();
+            const view = document.querySelector('.work-notes-pane .CodeMirror').getBoundingClientRect();
+            return box.top >= view.top && box.bottom <= view.bottom && document.activeElement.closest('.CodeMirror');
+        }""")
+        self._ready()
+        self.assertTrue(hit.is_visible())
+        self.assertEqual(page.evaluate("() => localStorage.getItem('prks.ui.workNotesView')"), "comments")
+        self._comments()
+        page.locator(".work-comments").wait_for()
 
     def test_a_narrow_window_keeps_the_present_way(self):
         page = self.page
