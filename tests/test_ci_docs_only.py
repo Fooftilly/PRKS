@@ -167,7 +167,7 @@ class DocsOnlyCIClassifierTests(unittest.TestCase):
             ".github/ISSUE_TEMPLATE/bug-report.md",
         )
         rejected = (
-            "AGENTS.md", "docs/AGENTS.md", "DESIGN.md", "README.md", "docs/wiki/README.md",
+            "AGENTS.md", "docs/AGENTS.md", "DESIGN.md", "docs/ui/adding-files.md", "README.md", "docs/wiki/README.md",
             "CONTRIBUTING.md", "docs/agent-rules/offline-pwa.md",
             ".github/pull_request_template.md", "docs/secure-coding.md",
             "docs/local-first-rollout-status.md", "docs/wiki/User-Guide.md",

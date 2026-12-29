@@ -26,7 +26,7 @@ AFFECTING_PATHS = {
     "scripts/update_demo_screenshots.py",
     "tests/e2e/install_browser.py",
 }
-AFFECTING_PREFIXES = ("frontend/",)
+AFFECTING_PREFIXES = ("docs/ui/", "frontend/")
 
 # Keep in sync with scripts/capture_demo_screenshots.py scenario names.
 EXPECTED_README_FILES = frozenset({"folders.png", "work.png", "people.png"})

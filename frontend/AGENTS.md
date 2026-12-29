@@ -1,6 +1,6 @@
 # PRKS frontend agent instructions
 
-This file governs the shipped `frontend/` runtime. It applies on top of the root `AGENTS.md`. Vue/TypeScript source in `frontend-app/` has its own `frontend-app/AGENTS.md`; load both only when a change crosses the bridge, shared workspace/runtime ownership, or offline/sync behavior. Classic/Vue window crossings are declared in `frontend-app/env.d.ts` and checked by `frontend-app/src/bridge-crossings.test.ts`; their owners are in `docs/frontend-migration-boundaries.md`. A new crossing gets its declaration there. `DESIGN.md` is authoritative for UI and interaction; read the sections for the component you change.
+This file governs the shipped `frontend/` runtime. It applies on top of the root `AGENTS.md`. Vue/TypeScript source in `frontend-app/` has its own `frontend-app/AGENTS.md`; load both only when a change crosses the bridge, shared workspace/runtime ownership, or offline/sync behavior. Classic/Vue window crossings are declared in `frontend-app/env.d.ts` and checked by `frontend-app/src/bridge-crossings.test.ts`; their owners are in `docs/frontend-migration-boundaries.md`. A new crossing gets its declaration there. `DESIGN.md` and `docs/ui/` are authoritative for UI and interaction; read the sections for the component you change.
 
 ## Code Review Rules
 
@@ -16,7 +16,7 @@ This file governs the shipped `frontend/` runtime. It applies on top of the root
 - For route, request, cache and Vue bridge changes, check the canonical
   owners defined below. Flag parallel state or request paths that diverge
   from the owner contract. For user-visible changes, verify the affected
-  workflow against `DESIGN.md`, including loading, refusal and recovery.
+  workflow against `DESIGN.md` and `docs/ui/`, including loading, refusal and recovery.
 
 ## Vue application
 
@@ -219,7 +219,7 @@ Performance diagnostics loads on first activation of the Diagnostics category an
 
 ### Server-state ownership
 
-Publishers, Saved Views, Research Projects, Performance Diagnostics, Deployment settings, the storage status and the backup overview (`GET /api/backups`; all three read-only) use `prksApiRequest` and TanStack Query and must not call `prksRequest`. The Processing queue and New File's PDF create use `prksApiRequest` through the Processing typed client (`frontend-app/src/api/processing-items.ts`) without TanStack Query. Page labels read through `prksApiRequest` in their typed client (`frontend-app/src/api/page-labels.ts`) without TanStack Query, because they need a connection and have no effective or durable owner; their save goes through `prksCoordinatedMutation`. Every other family stays on `prksRequest` because it has an effective or durable owner: Folders, Persons, Tags, Search, PDF bytes and annotations, browse/Recent snapshots, Concepts/Positions/Arguments, Person Groups, Playlists, Settings and maintenance, and BibTeX export. The Work and Person merge clients and the two POSTs of a verified backup (`frontend-app/src/api/backups.ts`) keep their typed parsing and send through `prksCoordinatedMutation` (`frontend-app/src/api/http.ts`), which is `prksRequest`. Do not add a Query family for any of them. `fetchFolders`, `fetchConcepts`, `fetchPositions` and `fetchArguments` read only the effective catalogue and must not grow a raw fallback.
+Publishers, Saved Views, Research Projects, Performance Diagnostics, Deployment settings, the storage status and the backup overview (`GET /api/backups`; all three read-only) use `prksApiRequest` and TanStack Query and must not call `prksRequest`. The Processing queue and New File's PDF create use `prksApiRequest` through the Processing typed client (`frontend-app/src/api/processing-items.ts`) without TanStack Query. Page labels read through `prksApiRequest` in their typed client (`frontend-app/src/api/page-labels.ts`) without TanStack Query, because they need a connection and have no effective or durable owner; their save goes through `prksCoordinatedMutation`. Every other family stays on `prksRequest` because it has an effective or durable owner: Folders, Persons, Tags, Search, PDF bytes and annotations, browse/Recent snapshots, Concepts/Positions/Arguments, Person Groups, Playlists, Settings and maintenance, and BibTeX export. The Work and Person merge clients, the client of a Work's PDF file (`frontend-app/src/api/work-pdf.ts`) and the two POSTs of a verified backup (`frontend-app/src/api/backups.ts`) keep their typed parsing and send through `prksCoordinatedMutation` (`frontend-app/src/api/http.ts`), which is `prksRequest`. Do not add a Query family for any of them. `fetchFolders`, `fetchConcepts`, `fetchPositions` and `fetchArguments` read only the effective catalogue and must not grow a raw fallback.
 
 ## Offline / PWA
 
