@@ -2,7 +2,7 @@
 
 Follow the repository-root `AGENTS.md` and any nested `AGENTS.md` that applies to files being changed. Do not reload unrelated scoped instructions.
 
-For UI or interaction work, `DESIGN.md` is authoritative. Read the relevant sections for the affected component rather than loading the full document by default.
+For UI or interaction work, `DESIGN.md` and the files in `docs/ui/` that it names are authoritative. Read the relevant sections for the affected component rather than loading the full document by default.
 
 Before design or implementation, apply `docs/secure-coding.md` as root `AGENTS.md` "Secure development" requires.
 

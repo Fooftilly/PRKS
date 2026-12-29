@@ -25,9 +25,12 @@ otherwise (``ANNOTATION_MATERIALIZATION_STALE`` for a stale claim,
 from __future__ import annotations
 
 from backend.domain.objects.content_url import asset_content_url
+import contextlib
 import json
 import logging
-from typing import Any, Callable, List, NoReturn, Optional, TypeVar
+import os
+import tempfile
+from typing import Any, Callable, Iterator, List, NoReturn, Optional, TypeVar, Union
 
 from backend.db.database import Database, Isolation
 from backend.domain.annotations import materialize, operations, store
@@ -39,6 +42,7 @@ from backend.domain.page_labels import materialize as page_labels
 from backend.domain.page_labels.rules import UNREADABLE as LABELS_UNREADABLE, PageLabelsRefused
 from backend.runtime.log_safety import safe_error_type, safe_log_id
 from backend.pdf.pdf_annotations import parse_annotations_json
+from backend.pdf.pdf_materialization import DOCUMENT_REPLACED_CODE
 from backend.pdf.pdf_page_labels import PageLabelsUnreadable
 from backend.storage.objects import StorageBackend, StorageObjectError, Writer, readable_path
 
@@ -144,8 +148,11 @@ def materialize_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, 
 
 
 def replace_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, work_id: str,
-                write: Writer, *, keep_page_labels: bool = False) -> dict[str, Any]:
+                write: Writer, *, shown: Optional[str] = None, keep_page_labels: bool = False) -> dict[str, Any]:
     """Replace the Work's managed PDF with the document ``write`` produces.
+
+    ``shown`` is the content URL of the document the person chose to replace:
+    another one stays (``ANNOTATION_DOCUMENT_REPLACED``).
 
     One command adopts the bytes under the Work and Asset locks
     (:func:`backend.domain.objects.replace.commit`), which also queues the new
@@ -153,14 +160,14 @@ def replace_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, work
     ``keep_page_labels`` has a mapping to keep and the document cannot be
     read as a PDF.
     """
-    refused = library_query(db, ctx, lambda scope: replace.check(scope, work_id),
+    refused = library_query(db, ctx, lambda scope: replace.check(scope, work_id, shown),
                             capability=Capability.EDIT_LIBRARY)
     if refused is not None:
         _raise_refused(refused)
     written = _store_pdf(db, ctx, storage, "replaced.pdf", write, "work-pdf-overwrite")
     labels = _labels(storage, written)
     new_labels = _page_labels(storage, written) if keep_page_labels else None
-    done = _command(db, ctx, lambda scope: replace.commit(scope, storage, work_id, written,
+    done = _command(db, ctx, lambda scope: replace.commit(scope, storage, work_id, written, shown=shown,
                                                           keep_page_labels=keep_page_labels,
                                                           new_labels=new_labels))
     if isinstance(done, str):
@@ -169,10 +176,91 @@ def replace_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, work
     return replace.result(done)
 
 
+def add_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, work_id: str,
+            write: Writer) -> dict[str, Any]:
+    """Give a Work without a file the document ``write`` produces (:func:`works.commands.add_file`).
+
+    Raises ``LookupError`` for a missing Work, and ``ValueError`` with
+    ``WORK_HAS_FILE`` when the Work has a file or a video already.
+    """
+    from backend.domain.entity_ids import generate
+    from backend.domain.works import commands, metadata
+
+    refused = library_query(db, ctx, lambda scope: commands.refuse_file(
+        metadata.target(scope, work_id, for_update=False)), capability=Capability.EDIT_LIBRARY)
+    if refused is not None:
+        _raise_refused(refused)
+    written = _store_pdf(db, ctx, storage, "added.pdf", write, "work-pdf-add")
+    labels = _labels(storage, written)
+    asset_id = generate("AS")
+
+    def commit(scope: LibraryScope) -> Optional[str]:
+        code = commands.add_file(scope, work_id, asset_id, written.managed_file(), storage)
+        return None if code is None else replace.refuse(scope, written, code)
+
+    refused = _command(db, ctx, commit)
+    if refused is not None:
+        _raise_refused(refused)
+    _mention(db, ctx, work_id, labels)
+    return replace.result(replace.Replaced(
+        work_id, asset_id, written.working.key.name, None, written.working.sha256, written.source.sha256,
+        written.working.size, 0, 0, ()))
+
+
+def repair_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, work_id: str,
+               shown: str) -> dict[str, Any]:
+    """Show a repaired copy of the Work's damaged PDF; the uploaded file stays as its source.
+
+    The answer of :func:`replace_pdf` with ``pages``, the number of pages that
+    can be read. ``shown`` is the content URL of the document that did not
+    open. Raises ``pdf_repair.NotRepairable`` when nothing can be read,
+    ``MalwareRefused`` when the malware scan refuses the copy, and
+    ``ValueError`` with ``DOCUMENT_REPLACED_CODE`` when the Work has other
+    bytes now: another file, or the copy an earlier call made.
+    """
+    from backend.pdf import pdf_repair
+
+    source = library_query(db, ctx, lambda scope: (replace.check(scope, work_id, shown)
+                                                   or replace.pristine(scope, storage, work_id)),
+                           capability=Capability.EDIT_LIBRARY)
+    if isinstance(source, str):
+        _raise_refused(source)
+    with tempfile.TemporaryDirectory(prefix="prks-repair-") as scratch:
+        copy = os.path.join(scratch, "repaired.pdf")
+        with readable_path(storage, source.key) as path:
+            pages = pdf_repair.repair_to(path, copy)
+        working = ingest.store_copy(storage, "repaired.pdf", copy)
+    with _refused_bytes_claimed(db, ctx):
+        malware_scan.screen(storage, working.key, context="work-pdf-repair")
+    written = ingest.IngestedPdf(source=source, working=working, linearize="repaired")
+    labels = _page_labels(storage, ingest.IngestedPdf(source=working, working=working, linearize="repaired"))
+
+    def commit(scope: LibraryScope) -> Union[replace.Replaced, str]:
+        # The source is compared under the locks a replacement takes, so none can land after it.
+        target = store.lock_for_rewrite(scope, work_id)
+        if replace.refusal(target, shown) or replace.pristine(scope, storage, work_id) != source:
+            lifecycle.release(scope, working.key)
+            return DOCUMENT_REPLACED_CODE
+        return replace.commit(scope, storage, work_id, written, keep_page_labels=True, new_labels=labels,
+                              repaired=True)
+
+    done = _command(db, ctx, commit)
+    if isinstance(done, str):
+        _raise_refused(done)
+    return {**replace.result(done), "pages": pages}
+
+
 def _store_pdf(db: Database, ctx: RequestContext, storage: StorageBackend, file_name: str, write: Writer,
                context: str) -> ingest.IngestedPdf:
-    try:
+    with _refused_bytes_claimed(db, ctx):
         return ingest.store_pdf(storage, file_name, write, context=context)
+
+
+@contextlib.contextmanager
+def _refused_bytes_claimed(db: Database, ctx: RequestContext) -> Iterator[None]:
+    """Claim the new bytes that the malware scan refuses in this block, and let the refusal through."""
+    try:
+        yield
     except malware_scan.MalwareRefused as refused:
         lifecycle.release_refused(lambda fn: _command(db, ctx, fn), refused.key)
         raise

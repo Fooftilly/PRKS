@@ -704,7 +704,8 @@ function prksOpenHintPopover(anchor, hintType) {
     pop.classList.remove('hidden');
     pop.setAttribute('aria-hidden', 'false');
     requestAnimationFrame(() => {
-        prksPositionHintPopover(anchor);
+        // Escape can close it before this frame.
+        if (__prksHintAnchor === anchor) prksPositionHintPopover(anchor);
     });
 }
 
