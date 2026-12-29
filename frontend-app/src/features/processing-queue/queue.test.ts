@@ -248,6 +248,56 @@ describe('Processing queue', () => {
     expect(queue.state.busy.size).toBe(0)
   })
 
+  it('asks for what the server read in a new PDF until it answers, then stops', async () => {
+    vi.useFakeTimers()
+    try {
+      const pdf = { state: 'read' as const, page_count: 3, title: 'Tide', author_text: '', year: '', doi: '', first_line: '', has_text: true }
+      const filled = item('a', { pdf, draft: { ...item('a').draft!, title: 'Tide' } })
+      const ask = vi.fn().mockResolvedValueOnce(item('a')).mockRejectedValueOnce(new TypeError('offline')).mockResolvedValue(filled)
+      const queue = new ProcessingQueue(fakeApi({ list: vi.fn(async () => ({ items: [item('a'), item('b', { pdf })], nextCursor: null })), item: ask }))
+      await queue.load()
+      expect(ask).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(ask.mock.calls).toEqual([['a'], ['a'], ['a']])
+      expect(queue.state.items[0]).toEqual(filled)
+      await vi.advanceTimersByTimeAsync(120_000)
+      expect(ask).toHaveBeenCalledTimes(3)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('never paints a draft of another revision with what the PDF says, and stops when the page closes', async () => {
+    vi.useFakeTimers()
+    try {
+      const pdf = { state: 'read' as const, page_count: 3, title: 'Tide', author_text: '', year: '', doi: '', first_line: '', has_text: true }
+      const ask = vi.fn(async (id: string) => item(id, { pdf: id === 'a' ? pdf : null, revision: 4, draft: { ...item('a').draft!, title: 'Theirs' } }))
+      const queue = new ProcessingQueue(fakeApi({ list: vi.fn(async () => ({ items: [item('a'), item('b')], nextCursor: null })), item: ask }))
+      await queue.load()
+      await vi.advanceTimersByTimeAsync(700)
+      expect(queue.state.items[0]).toEqual(item('a', { pdf }))
+      queue.close()
+      await vi.advanceTimersByTimeAsync(120_000)
+      expect(ask.mock.calls.map(([id]) => id)).toEqual(['a', 'b'])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('leaves the row of an imported file where it stood, also when the next file goes too', async () => {
+    const importOne = vi.fn(async (id: string) => ({ itemId: id, workId: 'W-' + id, title: 'Work ' + id, created: true }))
+    const queue = new ProcessingQueue(fakeApi({
+      list: vi.fn(async () => ({ items: ['a', 'b', 'c'].map(id => item(id)), nextCursor: null })), importOne,
+    }))
+    await queue.load()
+    await queue.importOne('a')
+    expect(queue.state.departures).toEqual([{ id: 'a', before: 'b', count: 1, title: 'Work a', workId: 'W-a' }])
+    await queue.importOne('b')
+    expect(queue.state.departures.map(one => [one.id, one.before])).toEqual([['a', 'c'], ['b', 'c']])
+    queue.forget('a')
+    expect(queue.state.departures.map(one => one.id)).toEqual(['b'])
+  })
+
   it('removes an item', async () => {
     const queue = new ProcessingQueue(fakeApi({
       list: vi.fn(async () => ({ items: [item('a')], nextCursor: null })),

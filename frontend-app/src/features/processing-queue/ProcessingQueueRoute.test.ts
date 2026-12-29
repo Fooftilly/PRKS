@@ -548,6 +548,26 @@ describe('Processing queue page', () => {
     wrapper.unmount()
   })
 
+  it('opens the next file for its title after an import, on the details', async () => {
+    const { api, finish } = deferredImports()
+    vi.stubGlobal('prksMountPdfPreview', async () => ({ destroy: vi.fn() }))
+    vi.mocked(api.list).mockResolvedValue({ items: ['a', 'b'].map(id => processingItemRow({ id })), nextCursor: null })
+    const wrapper = mount(ProcessingQueueRoute, {
+      props: { queue: new ProcessingQueue(api), folders: [], docTypes: [] }, attachTo: document.body,
+    })
+    await flushPromises()
+    const button = wrapper.get<HTMLElement>('[data-processing-item-id="a"] [data-processing-import]')
+    button.element.focus()
+    await button.trigger('click')
+    finish()
+    await flushPromises()
+    expect(document.activeElement?.id).toBe('prks-pq-b-title')
+    expect(wrapper.find('[data-processing-departure="a"]').exists()).toBe(true)
+    // One file is left, and the list stays: the form keeps its place.
+    expect(wrapper.findAll('[data-processing-row]')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
   it('says what an import made and moves focus from the card that left to the new Work', async () => {
     const { api, finish } = deferredImports()
     const wrapper = mount(ProcessingQueueRoute, {
