@@ -118,6 +118,19 @@ it.each([{ stale: true }, { pdf_missing_annotation_ids: ['AN-1'] }])('leaves out
   app.unmount()
 })
 
+it('says so while a highlight waits in this browser', async () => {
+  const waiting = { operation: 'CREATE_PDF_ANNOTATION', entity_id: 'W-1', status: 'queued' }
+  let queue = [{ ...waiting, entity_id: 'W-2' }, { ...waiting, status: 'acknowledged' }]
+  vi.stubGlobal('prksDurableOperationsOrNone', async () => queue)
+  const { app, dialog, submit } = await open()
+  expect(dialog.textContent).not.toContain('Some highlights')
+  queue = [waiting]
+  await submit()
+  expect(downloadFile).not.toHaveBeenCalled()
+  expect(dialog.textContent).toContain('Some highlights')
+  app.unmount()
+})
+
 it('needs a connection and tries again', async () => {
   answers['/api/works/W-1'] = () => { throw new TypeError('Failed to fetch') }
   const { app, dialog } = await open()

@@ -49,6 +49,14 @@ function failed(error: unknown): LiveText {
   return requestFailureText(error, () => t('pdfDownload.offline'))
 }
 
+/** The server does not know of highlights that still wait in this browser. */
+async function readDetails(workId: string, signal: AbortSignal): Promise<PdfDetails> {
+  const [found, queue] = await Promise.all([fetchPdfDetails(workId, signal), window.prksDurableOperationsOrNone?.()])
+  const waits = (queue as { operation: string, entity_id?: string, status?: string }[] | undefined ?? []).some((op) =>
+    op.entity_id === workId && op.operation.endsWith('_PDF_ANNOTATION') && op.status !== 'acknowledged')
+  return { ...found, highlightsBehind: found.highlightsBehind || waits }
+}
+
 function show(found: PdfDetails): void {
   details.value = found
   window.clearTimeout(again)
@@ -60,7 +68,7 @@ async function read(): Promise<void> {
   const own = reading = new AbortController()
   problem.value = NO_TEXT
   try {
-    const found = await fetchPdfDetails(pdfDownloadWork.value, own.signal)
+    const found = await readDetails(pdfDownloadWork.value, own.signal)
     if (!own.signal.aborted) show(found)
   } catch (error) {
     if (!own.signal.aborted) problem.value = failed(error)
@@ -90,7 +98,7 @@ async function save(make: (signal: AbortSignal) => Promise<DownloadedFile | null
 /** Highlights drawn while the window was open are missing only when the user has read so. */
 async function copy(workId: string, signal: AbortSignal): Promise<DownloadedFile | null> {
   if (!details.value?.highlightsBehind) {
-    const found = await fetchPdfDetails(workId, signal)
+    const found = await readDetails(workId, signal)
     if (signal.aborted) return null
     show(found)
     if (found.highlightsBehind) return null
