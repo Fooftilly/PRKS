@@ -17,6 +17,7 @@ let sent: (ActivityUpdateRequest | null)[]
 let goOnline: (state: string) => void
 let tellSync: (event: unknown) => void
 let stop: () => void
+let queue: { operation: string, entity_id: string, status: string }[]
 
 const settled = () => vi.advanceTimersByTimeAsync(0)
 const own = () => window.prksActivity!
@@ -34,6 +35,7 @@ beforeEach(async () => {
   account = { key: 'a', userId: 'U-a' }
   server = { user_id: 'U-a', records: [], searches: [], keep_searches: true, changed_at: at(0) }
   sent = []
+  queue = []
   answer = () => Response.json(server)
   vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
     sent.push(init?.body ? JSON.parse(String(init.body)) as ActivityUpdateRequest : null)
@@ -43,7 +45,8 @@ beforeEach(async () => {
     verify: async () => 'same', subscribe: () => () => {} }
   window.prksScopeRemovalGeneration = () => 0
   window.prksOfflineRuntimeSubscribe = (listener) => { goOnline = listener; return () => {} }
-  window.prksSync = { subscribe: (listener: (event: unknown) => void) => { tellSync = listener; return () => {} } } as never
+  window.prksSync = { subscribe: (listener: (event: unknown) => void) => { tellSync = listener; return () => {} },
+    store: { listOperations: async () => queue } } as never
   await start()
 })
 afterEach(() => {
@@ -58,6 +61,31 @@ afterEach(() => {
 const offline = () => { answer = () => Promise.reject(new TypeError('offline')) }
 
 describe('what the account opened last', () => {
+  it('keeps a record made on this device until the server knows it', async () => {
+    queue = [{ operation: 'CREATE_PROJECT', entity_id: 'P-1', status: 'pending' }]
+    own().opened('project', 'P-1', 'One')
+    own().opened('work', 'W-1', 'Two')
+    await settled()
+    expect(sent.flatMap((request) => request?.opened ?? []).map((row) => row.id)).toEqual(['W-1'])
+    expect(ids()).toContain('P-1')
+    tellSync({ acknowledged: {}, operation: 'CREATE_PROJECT', op: { entity_id: 'P-1' } })
+    await settled()
+    expect(sent.at(-1)?.opened).toMatchObject([{ type: 'project', id: 'P-1' }])
+  })
+
+  it('leaves out a Project whose deletion waits, and brings it back when the deletion is discarded', async () => {
+    server.records = [{ ...work('P-1'), type: 'project' }, work('W-1')]
+    await own().refresh()
+    queue = [{ operation: 'DELETE_PROJECT', entity_id: 'P-1', status: 'pending' }]
+    tellSync(undefined)
+    await settled()
+    expect(ids()).toEqual(['W-1'])
+    queue = []
+    tellSync(undefined)
+    await settled()
+    expect(ids()).toEqual(['P-1', 'W-1'])
+  })
+
   it('is shown at once, and the answer of the server takes its place', async () => {
     server.records = [work('W-1', 0, 12), work('W-2', -60)]
     own().opened('work', 'W-1', 'Title W-1')
