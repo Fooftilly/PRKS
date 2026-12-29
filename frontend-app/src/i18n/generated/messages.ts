@@ -267,6 +267,7 @@ export interface MessageParams {
   'common.fileSize.petabytes': { size: string | number }
   'common.fileSize.terabytes': { size: string | number }
   'common.filterAll': never
+  'common.fromPdf': never
   'common.kind.concept': never
   'common.kind.position': never
   'common.mergeReview.change': never
@@ -464,6 +465,7 @@ export interface MessageParams {
   'createForms.newFile.docType': never
   'createForms.newFile.docTypeDefault': never
   'createForms.newFile.doi': never
+  'createForms.newFile.doiInPdf': { doi: string | number }
   'createForms.newFile.edition': never
   'createForms.newFile.editionPlaceholder': never
   'createForms.newFile.error.badDate': never
@@ -535,6 +537,7 @@ export interface MessageParams {
   'createForms.people.placeholder': never
   'createForms.people.remove': { name: string | number; role: string | number }
   'createForms.people.roleFor': { name: string | number }
+  'createForms.people.severalNamed': { names: string | number }
   'createForms.person.about': never
   'createForms.person.aliases': never
   'createForms.person.aliasesPlaceholder': never
@@ -616,7 +619,9 @@ export interface MessageParams {
   'createForms.source.heading': never
   'createForms.source.pdf': never
   'createForms.source.preview': never
+  'createForms.source.protected': never
   'createForms.source.type': never
+  'createForms.source.unreadable': never
   'createForms.source.videoModeNotice': never
   'createForms.source.youtube': never
   'createForms.source.youtubeHint': never
@@ -1930,15 +1935,16 @@ export interface MessageParams {
   'positions.index.search': never
   'positions.index.unavailable': never
   'processing.card.author': never
+  'processing.card.authorTaken': { text: string | number }
   'processing.card.clearFolder': never
+  'processing.card.detailsTab': never
   'processing.card.findFolder': never
   'processing.card.folder': never
-  'processing.card.hidePreview': never
-  'processing.card.meta': { date: string | number; size: string | number }
   'processing.card.moreTypes': never
   'processing.card.noFolder': never
   'processing.card.notSet': never
-  'processing.card.preview': never
+  'processing.card.pages': { count: number }
+  'processing.card.pdfTab': never
   'processing.card.previewFailed': never
   'processing.card.previewOf': { file: string | number }
   'processing.card.reuseFolder': { name: string | number }
@@ -1947,9 +1953,13 @@ export interface MessageParams {
   'processing.card.saving': never
   'processing.card.select': { file: string | number }
   'processing.card.titleFallback': { title: string | number }
+  'processing.card.titleTaken': { text: string | number }
   'processing.card.type': never
   'processing.card.unknownFolder': never
   'processing.card.unsaved': never
+  'processing.card.uploaded': { date: string | number }
+  'processing.card.useAsAuthor': never
+  'processing.card.useAsTitle': never
   'processing.card.viewerMissing': never
   'processing.citation.aWork': never
   'processing.citation.choose': { bib: string | number; ris: string | number }
@@ -2042,6 +2052,13 @@ export interface MessageParams {
   'processing.queue.uploadFailed': never
   'processing.queue.uploadingFile': { file: string | number }
   'processing.queueLabel': never
+  'processing.row.importedMany': { count: string | number }
+  'processing.row.look': never
+  'processing.row.open': never
+  'processing.row.openWork': { work: string | number }
+  'processing.row.protected': never
+  'processing.row.scan': never
+  'processing.row.unreadable': never
   'processing.saveAndImport': never
   'progress.empty': never
   'progress.files': { count: number }

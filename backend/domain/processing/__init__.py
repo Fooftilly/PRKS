@@ -3,7 +3,8 @@
 PDFs the browser uploads into managed objects, staged as drafts of the Works
 they will become, and imported one transaction per item: ``items`` (reads,
 the draft edit, delete), ``uploads`` (the body into a fresh key, then the
-item), ``imports`` (the item into a Work) and ``commands`` (each operation
+item), ``facts`` (what the PDF says about itself, read by a job),
+``imports`` (the item into a Work) and ``commands`` (each operation
 for one actor, as the HTTP routes call it). The schema is
 ``backend/db/schema/160_processing.sql``. The retired SQLite inbox
 directory, its scanner and its claims have no counterpart.

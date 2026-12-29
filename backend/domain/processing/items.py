@@ -21,6 +21,7 @@ from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.objects import lifecycle
 from backend.domain.organization import folders
 from backend.domain.works import metadata_rules, new_work
+from backend.pdf import pdf_facts
 from backend.storage.objects import NAMESPACE_ASSET_OBJECTS, StorageKey
 
 READY = "ready"
@@ -60,7 +61,7 @@ class Refused(Exception):
 _TIMESTAMP: LiteralString = "'YYYY-MM-DD HH24:MI:SS'"
 _ITEM_COLUMNS: LiteralString = (
     "i.id, i.original_filename, i.object_locator, i.sha256, i.byte_size, i.status, i.revision,"
-    " i.upload_key, i.imported_work_id, i.created_at AS position_at,"
+    " i.upload_key, i.imported_work_id, i.pdf_facts, i.created_at AS position_at,"
     " to_char(i.created_at AT TIME ZONE 'UTC', " + _TIMESTAMP + ") AS created_at,"
     " to_char(i.updated_at AT TIME ZONE 'UTC', " + _TIMESTAMP + ") AS updated_at,"
     " to_char(i.imported_at AT TIME ZONE 'UTC', " + _TIMESTAMP + ") AS imported_at,"
@@ -217,7 +218,7 @@ DELETE FROM prks.processing_item_drafts WHERE library_id = %(library_id)s AND it
 """
 _MARK_DELETED_SQL: LiteralString = """
 UPDATE prks.processing_items
-SET status = 'deleted', deleted_at = now(), object_locator = NULL, revision = revision + 1, updated_at = now()
+SET status = 'deleted', deleted_at = now(), object_locator = NULL, pdf_facts = NULL, revision = revision + 1, updated_at = now()
 WHERE library_id = %(library_id)s AND id = %(item_id)s
 """
 # One statement per field; each column name comes from this table, never from the request.
@@ -265,6 +266,7 @@ def _public(row: Any, roles: list[dict[str, Any]], tags: list[dict[str, Any]]) -
         "imported_at": row["imported_at"],
         "imported_work_id": row["imported_work_id"],
         "deleted_at": row["deleted_at"],
+        "pdf": None,
         "draft": None,
     }
     if row["draft_id"] is not None:
@@ -272,6 +274,8 @@ def _public(row: Any, roles: list[dict[str, Any]], tags: list[dict[str, Any]]) -
         draft.update(status_draft=row["status_draft"], doc_type=row["doc_type"], thumb_page=row["thumb_page"],
                      target_folder_id=row["target_folder_id"] or "", roles=roles, tags=tags)
         out["draft"] = draft
+        facts = pdf_facts.from_stored(row["pdf_facts"])
+        out["pdf"] = facts.as_dict() if facts else None
     return out
 
 
@@ -522,18 +526,21 @@ def lock_for_status(scope: LibraryScope, item_id: str) -> Optional[dict[str, Any
     return None if row is None else dict(row)
 
 
-def delete(scope: LibraryScope, item_id: str) -> dict[str, Any]:
+def delete(scope: LibraryScope, item_id: str, revision: Optional[int] = None) -> dict[str, Any]:
     """Turn a ``ready`` item into a deleted marker and release its key; the marker.
 
     The draft goes with its roles and tags, and ``objects.cleanup`` deletes
     the bytes once nothing names them. Deleting a deleted marker again
     returns it unchanged; an imported marker is refused
-    (``PROCESSING_ITEM_IMPORTED``).
+    (``PROCESSING_ITEM_IMPORTED``). With ``revision``, a ready item somebody
+    edited since is kept (``REVISION_CONFLICT``).
     """
     row = lock_for_status(scope, item_id)
     if row is None:
         raise Refused(NOT_FOUND)
     if row["status"] == READY:
+        if revision is not None and int(row["revision"]) != revision:
+            raise Refused(REVISION_CONFLICT, item(scope, item_id))
         scope.execute(DROP_DRAFT_SQL, {"item_id": item_id})
         scope.execute(_MARK_DELETED_SQL, {"item_id": item_id})
         lifecycle.release(scope, StorageKey(NAMESPACE_ASSET_OBJECTS, str(row["object_locator"])))

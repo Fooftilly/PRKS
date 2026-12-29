@@ -115,3 +115,76 @@ describe('ProcessingQueueCard title', () => {
     expect(wrapper.text()).not.toContain(hint)
   })
 })
+
+describe('ProcessingQueueCard beside its PDF', () => {
+  const PDF = { state: 'read' as const, page_count: 12, title: 'Harbour records', author_text: 'Ana Marin', year: '1998', doi: '', first_line: '', has_text: true }
+  const blank = processingItemRow({ id: 'a', revision: 0, draft: { ...processingItemRow().draft!, title: '' } })
+  const filled = { ...blank, pdf: PDF, draft: { ...blank.draft!, title: PDF.title, author_text: PDF.author_text, year: PDF.year } }
+  const props = { folders: [], docTypes: [], selected: null, active: true, error: '' }
+  type Use = { label: string, take: (text: string) => void }
+
+  function viewer() {
+    const uses: Use[][] = []
+    vi.stubGlobal('prksMountPdfPreview', vi.fn(async (_host: unknown, _src: string, _name: string, options: { selectionUses: Use[] }) => {
+      uses.push(options.selectionUses)
+      return { destroy: vi.fn() }
+    }))
+    return uses
+  }
+  const value = (view: ReturnType<typeof mount>, field: string) => view.get<HTMLInputElement>(`[data-field="${field}"]`).element.value
+
+  it('fills the fields nobody typed in, and says where the text is from', async () => {
+    viewer()
+    const view = mount(ProcessingQueueCard, { props: { ...props, item: blank } })
+    const author = view.get('[data-field="author_text"]')
+    await author.setValue('Typed')
+    await view.get('[data-field="year"]').setValue('1')
+    await view.get('[data-field="year"]').setValue('')
+    await view.setProps({ item: filled })
+    expect(['title', 'author_text', 'year'].map(field => value(view, field))).toEqual(['Harbour records', 'Typed', ''])
+    const help = (field: string) => document.createRange().createContextualFragment(view.get(`.prks-field:has([data-field="${field}"])`).html()).textContent
+    expect(help('title')).toContain('Taken from the PDF. Check it.')
+    expect(help('author_text')).not.toContain('Taken from the PDF')
+    expect(view.get('.prks-processing-card__meta').text()).toContain('12 pages')
+    await view.get('[data-field="title"]').setValue('Mine')
+    expect(help('title')).not.toContain('Taken from the PDF')
+  })
+
+  it('takes marked text of the PDF as title and author, but not while an import runs', async () => {
+    const uses = viewer()
+    const view = mount(ProcessingQueueCard, { props: { ...props, item: blank, beside: true } })
+    await flushPromises()
+    expect(view.find('[role="tab"]').exists()).toBe(false)
+    expect(uses[0]!.map(use => use.label)).toEqual(['Use as title', 'Use as author'])
+    uses[0]![0]!.take('Tide tables')
+    uses[0]![1]!.take('B. Kovac')
+    await flushPromises()
+    expect([value(view, 'title'), value(view, 'author_text')]).toEqual(['Tide tables', 'B. Kovac'])
+    expect(view.get('[data-processing-taken]').text()).toBe('Author: B. Kovac')
+    await view.setProps({ action: 'import' })
+    uses[0]![0]!.take('Late')
+    expect(value(view, 'title')).toBe('Tide tables')
+  })
+
+  it('checks the PDF once, when its card is first shown', async () => {
+    const inspect = vi.fn(async () => 'locked')
+    vi.stubGlobal('prksInspectPdf', inspect)
+    const locked = { ...blank, pdf: { ...PDF, state: 'protected' as const, page_count: null, title: '' } }
+    const view = mount(ProcessingQueueCard, { props: { ...props, item: locked, active: false } })
+    await flushPromises()
+    expect(inspect).not.toHaveBeenCalled()
+    await view.setProps({ active: true })
+    await flushPromises()
+    expect(view.get('[data-prks-pdf-notice="locked"]').text()).toContain('needs a password')
+    await view.setProps({ active: false })
+    await view.setProps({ active: true })
+    expect(inspect).toHaveBeenCalledOnce()
+  })
+
+  it('walks the two tabs with the arrow keys', async () => {
+    const view = mount(ProcessingQueueCard, { props: { ...props, item: blank, tab: 'details' } })
+    await view.get('[data-processing-tab="details"]').trigger('keydown', { key: 'ArrowRight' })
+    await view.get('[data-processing-tab="details"]').trigger('keydown', { key: 'Home' })
+    expect(view.emitted('update:tab')).toEqual([['pdf'], ['details']])
+  })
+})

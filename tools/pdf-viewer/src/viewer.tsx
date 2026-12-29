@@ -32,7 +32,7 @@ import { NARROW_VIEWER_PX, OutlinePanel } from './outline-panel';
 import { PageLabelsContext, useControllerPageLabels } from './page-labels-context';
 import { PassageMarkersContext, useControllerPassageMarkers } from './passage-markers-context';
 import { PassageRegionContext, PassageRegionCover, usePassageRegionTool } from './passage-region';
-import { SelectionActions } from './selection-menu';
+import { SelectionActions, SelectionUses } from './selection-menu';
 import { AnnotationActions, annotationActionsOf } from './annotation-menu';
 import { AnnotationIds, AnnotationIdsContext } from './annotation-ids';
 import {
@@ -665,6 +665,10 @@ function Overlay({
                         <AnnotationActions onDeleteRequest={options.onAnnotationDeleteRequest} />
                     </AnnotationMenu>
                 </>
+            ) : options.selectionUses?.length ? (
+                <SelectionMenu>
+                    <SelectionUses uses={options.selectionUses} controller={controller} />
+                </SelectionMenu>
             ) : null}
             <SelectionHandles />
             <PassageRegionCover />

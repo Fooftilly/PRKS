@@ -16,6 +16,8 @@ const props = defineProps<{
   onKindChanged: (kind: SourceKind, switched: boolean) => void
   /** Title or Channel was filled programmatically: the section counts follow. */
   onAutofilled: () => void
+  /** A PDF was chosen, or the chosen one was given up. */
+  onPdf: (file: File | null) => void
 }>()
 
 const state = useNewFileState()
@@ -37,7 +39,11 @@ function formatByteSize(n: number): string {
 const fileName = computed(() => (state.pdf.value ? String(state.pdf.value.name || 'PDF') : ''))
 const fileSize = computed(() => (state.pdf.value ? formatByteSize(state.pdf.value.size) : ''))
 
+/** The title the file name gave: nobody typed it, so the PDF's own title may replace it. */
+let titleFromName = ''
+
 function clearPdf(): void {
+  if (state.pdf.value) props.onPdf(null)
   state.pdf.value = null
   if (fileInput.value) fileInput.value.value = ''
 }
@@ -115,12 +121,21 @@ async function handleFile(file: File | null | undefined): Promise<void> {
     refuseFile(problem)
     return
   }
+  if (state.pdf.value) props.onPdf(null)
   state.pdf.value = file
   state.errors.file = ''
   const title = document.getElementById('work-title')
   if (title instanceof HTMLInputElement && !title.value) {
     title.value = file.name.replace(/\.pdf$/i, '').replace(/_/g, ' ')
+    titleFromName = title.value
   }
+  props.onPdf(file)
+}
+
+/** Title is free for the PDF's own: empty, or as the file name gave it. */
+function titleIsOpen(): boolean {
+  const title = fieldValue('work-title')
+  return !title.trim() || title === titleFromName
 }
 
 function browse(): void {
@@ -226,11 +241,12 @@ function initialControl(): HTMLElement | null {
 function reset(): void {
   clearPdf()
   clearVideo()
+  titleFromName = ''
   dragActive.value = false
   setKind('pdf', false)
 }
 
-defineExpose({ previewVideo, isValidYoutubeUrl, initialControl, reset })
+defineExpose({ titleIsOpen, previewVideo, isValidYoutubeUrl, initialControl, reset })
 </script>
 
 <template>
@@ -327,6 +343,9 @@ defineExpose({ previewVideo, isValidYoutubeUrl, initialControl, reset })
         data-prks-field-error="work-file"
         role="alert"
       >{{ state.errors.file }}</p>
+      <p class="prks-field__help" role="status">
+        <template v-if="state.pdfProblem.value">{{ t(state.pdfProblem.value === 'protected' ? 'createForms.source.protected' : 'createForms.source.unreadable') }}</template>
+      </p>
     </div>
 
     <div id="work-video-url-row" class="prks-field" :class="{ hidden: state.kind.value !== 'video' }">

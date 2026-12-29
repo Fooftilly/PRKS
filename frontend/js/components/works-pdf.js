@@ -1212,8 +1212,9 @@ const prksPdfPageColor = (function () {
  * Mount the PRKS PDF viewer read-only ('preview' mode: no annotation
  * mutation, nothing persisted) for a PDF that is not a Work yet, such as a
  * Processing queue item. Resolves the viewer; the caller destroys it.
+ * `selectionUses` are what the selected text can be used for: { label, take(text) }.
  */
-window.prksMountPdfPreview = function (target, src, title) {
+window.prksMountPdfPreview = function (target, src, title, { selectionUses } = {}) {
     return createPrksPdfViewer({
         target: target,
         src: src,
@@ -1222,6 +1223,7 @@ window.prksMountPdfPreview = function (target, src, title) {
         toolbarLabels: prksPdfToolbarLabels(),
         shortcutLetter: window.prksShortcutLetter,
         pageColor: prksPdfPageColor,
+        selectionUses,
         onError: (err) => console.error('PDF preview failed', err),
     });
 };
