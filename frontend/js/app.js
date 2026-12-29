@@ -4597,7 +4597,6 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     : (!internalRefresh && !!offlineWork.value);
                 if (recordWorkOpen && offlineWork.value && typeof prksRecordWorkOpened === 'function') {
                     void prksRecordWorkOpened(offlineWork.value);
-                    window.prksActivity?.opened('work', workId, String(offlineWork.value.title || ''));
                 }
                 if (!offlineWork.value && offlineWork.source === 'server' &&
                     typeof prksForgetWorkOpened === 'function') {
@@ -4623,6 +4622,7 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                         op => op.entity_id === workId);
                     work = prksPlacePendingWork(prksPendingWorkDetail(createOp));
                 }
+                if (work && !internalRefresh) window.prksActivity?.opened('work', workId, String(work.title || ''));
                 if (work && typeof prksRememberWorkNotesCanonical === 'function') {
                     /* A cached Work body is never verified against the server's revision. */
                     prksRememberWorkNotesCanonical(ctx, work,

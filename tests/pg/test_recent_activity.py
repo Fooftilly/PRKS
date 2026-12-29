@@ -89,6 +89,17 @@ class RecentActivityTests(ServerApiTestCase):
         self.ok(self.put(keep_searches=True))
         self.assertEqual(self.searched(("old", 1, _HOUR)), [])
 
+    def test_a_search_from_while_the_switch_was_off_never_comes_back(self) -> None:
+        self.ok(self.put(keep_searches=False))
+        self.assertEqual(self.opened(("work", self.work, 0)), [("work", self.work)])
+        self.sql("UPDATE prks.recent_activity SET searches_cleared_at = now() - interval '3 hours' RETURNING user_id")
+        # A device went offline while the switch was on. Another one turned it on again an hour ago, offline too.
+        self.ok(self.put(keep_searches=True, keep_age_ms=_HOUR))
+        self.assertEqual(
+            self.searched(("while off", 1, 2 * _HOUR), ("after", 1, _HOUR // 2)), [("after", 1)])
+        # The switch is on already: a second choice takes nothing away.
+        self.assertEqual(len(self.ok(self.put(keep_searches=True))["searches"]), 1)
+
     def test_the_switch_off_and_on_in_one_change_deletes_the_searches(self) -> None:
         self.searched(("old", 1, _HOUR))
         answer = self.ok(self.put(cleared_age_ms=0, keep_searches=True))
@@ -158,7 +169,7 @@ class RecentActivityTests(ServerApiTestCase):
                        {"searched": [{"search": _search(""), "results": 0, "age_ms": 0}]},
                        {"searched": [{"search": _search("q" * 501), "results": 0, "age_ms": 0}]},
                        {"searched": [{"search": _search(), "results": -1, "age_ms": 0}]}, {"searched": [{}]},
-                       {"cleared_age_ms": "0"}, {"cleared_age_ms": recent.AGE_MAX_MS + 1}, {"keep_searches": "no"}):
+                       {"cleared_age_ms": "0"}, {"cleared_age_ms": recent.AGE_MAX_MS + 1}, {"keep_age_ms": recent.AGE_MAX_MS + 1}, {"keep_searches": "no"}):
             with self.subTest(change=change):
                 self.refused(self.put(**change), 400)
         self.assertEqual(_own(self.ok(self.get("/api/activity"))), _nothing(self.me()))

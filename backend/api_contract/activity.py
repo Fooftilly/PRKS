@@ -67,3 +67,7 @@ class ActivityUpdateRequest(BaseModel):
     cleared_age_ms: Optional[int] = Field(
         default=None, ge=0, description="Deletes every search that is at least this old, and keeps none that arrives later.")
     keep_searches: Optional[bool] = Field(default=None, description="False deletes the kept searches and keeps no other.")
+    keep_age_ms: Optional[int] = Field(
+        default=None, ge=0, description=(
+            "How many milliseconds ago `keep_searches` was chosen; now without it."
+            " A search from before the switch went back on is not kept."))

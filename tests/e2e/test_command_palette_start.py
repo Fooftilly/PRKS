@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 import unittest
 
 import psycopg
@@ -87,6 +88,32 @@ class CommandPaletteStartTests(unittest.TestCase):
         other.context.set_offline(True)
         self.open(other)
         expect(self.rows(other, "Continue").first).to_contain_text(WORK_A_TITLE)
+
+    def test_a_file_made_and_opened_offline_is_in_continue_after_it_synchronizes(self):
+        from playwright.sync_api import expect
+
+        server, page = self.start()
+        page.context.set_offline(True)
+        page.evaluate("() => prksOfflineNoteRequestFailure()")
+        page.evaluate("""async () => {
+            const { create } = await prksSync.store.createWork({
+                title: 'Made Offline', status: 'Not Started', abstract: '', author_text: '', year: '', published_date: '',
+                urldate: '', private_notes: '', thumb_url: '', folder_id: '', playlist_id: '', roles: [],
+                source: { kind: 'video', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' },
+            });
+            prksNavigate('#/works/' + create.entity_id);
+        }""")
+        page.wait_for_function("() => document.title.includes('Made Offline')")
+        page.evaluate("() => prksNavigate('#/folders')")
+        self.open(page)
+        expect(self.rows(page, "Continue")).to_have_text([re.compile("Made Offline")])
+        page.keyboard.press("Escape")
+        with page.expect_response(lambda r: r.url.endswith("/api/activity") and '"work"' in (r.request.post_data or "")):
+            page.context.set_offline(False)
+            page.evaluate("() => window.dispatchEvent(new Event('online'))")
+        other = self.browser(server)
+        self.open(other)
+        expect(self.rows(other, "Continue")).to_have_text([re.compile("Made Offline")])
 
     def test_a_search_comes_back_with_its_count_until_it_is_cleared_everywhere(self):
         from playwright.sync_api import expect

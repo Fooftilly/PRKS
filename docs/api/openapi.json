@@ -19622,6 +19622,20 @@
             "default": null,
             "description": "False deletes the kept searches and keeps no other.",
             "title": "Keep Searches"
+          },
+          "keep_age_ms": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "How many milliseconds ago `keep_searches` was chosen; now without it. A search from before the switch went back on is not kept.",
+            "title": "Keep Age Ms"
           }
         },
         "required": [

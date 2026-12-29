@@ -55,9 +55,9 @@ VALUES (%(library_id)s, %(user_id)s, COALESCE(%(keep)s::boolean, true),
         clock_timestamp())
 ON CONFLICT (library_id, user_id) DO UPDATE
    SET keeps_searches = COALESCE(%(keep)s::boolean, held.keeps_searches),
-       searches_cleared_at = CASE
-         WHEN NOT COALESCE(%(keep)s::boolean, held.keeps_searches) THEN now()
-         ELSE GREATEST(held.searches_cleared_at, EXCLUDED.searches_cleared_at) END,
+       searches_cleared_at = GREATEST(held.searches_cleared_at, EXCLUDED.searches_cleared_at,
+         CASE WHEN %(keep)s::boolean AND NOT held.keeps_searches
+              THEN now() - %(keep_age_ms)s * interval '1 millisecond' END),
        changed_at = GREATEST(clock_timestamp(), held.changed_at + interval '1 microsecond')
 """
 _OPENED_SQL: LiteralString = """
@@ -168,6 +168,7 @@ def update(db: Database, ctx: RequestContext, change: dict[str, Any]) -> dict[st
     searched = [_searched(row) for row in _rows(change.get("searched"), "searched", SEARCHES_KEPT)]
     cleared = change.get("cleared_age_ms")
     clear_age = None if cleared is None else _whole(cleared, "cleared_age_ms", AGE_MAX_MS)
+    keep_age = _whole(change.get("keep_age_ms") or 0, "keep_age_ms", AGE_MAX_MS)
     keep = change.get("keep_searches")
     if keep is not None and not isinstance(keep, bool):
         raise ActivityRefused("keep_searches must be true or false.")
@@ -178,7 +179,7 @@ def update(db: Database, ctx: RequestContext, change: dict[str, Any]) -> dict[st
         if change.get("user_id") != scope.actor:
             raise OtherMember
         mine = {"user_id": scope.actor}
-        scope.execute(_CHANGE_SQL, {**mine, "keep": keep, "clear_age_ms": clear_age})
+        scope.execute(_CHANGE_SQL, {**mine, "keep": keep, "keep_age_ms": keep_age, "clear_age_ms": clear_age})
         scope.execute(_CLEAR_SQL, mine)
         for row in opened:
             scope.execute(_OPENED_SQL, {**mine, **row})

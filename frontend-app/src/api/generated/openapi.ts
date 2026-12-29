@@ -3338,6 +3338,12 @@ export interface components {
              */
             cleared_age_ms?: number | null;
             /**
+             * Keep Age Ms
+             * @description How many milliseconds ago `keep_searches` was chosen; now without it. A search from before the switch went back on is not kept.
+             * @default null
+             */
+            keep_age_ms?: number | null;
+            /**
              * Keep Searches
              * @description False deletes the kept searches and keeps no other.
              * @default null
