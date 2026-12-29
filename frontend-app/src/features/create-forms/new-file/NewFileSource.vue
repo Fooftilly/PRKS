@@ -7,6 +7,7 @@ import { fieldValue, setFieldValue } from '../dom'
 import { CHOOSE_PDF, BAD_YOUTUBE_URL, pdfFileProblem, type SourceKind } from './save'
 import { alertMessage, runtime, type VideoMeta } from './runtime'
 import { useNewFileState } from './state'
+import PrksPdfNotice from '../../../components/PrksPdfNotice.vue'
 
 const props = defineProps<{
   /** Focus a control (opening its disclosure first). */
@@ -331,6 +332,7 @@ defineExpose({ setKind, titleIsOpen, previewVideo, isValidYoutubeUrl, initialCon
           @change="onFileChange"
         >
       </div>
+      <PrksPdfNotice :source="state.pdf.value" />
       <p
         id="work-file-error"
         class="folder-field-error"

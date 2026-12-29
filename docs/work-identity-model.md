@@ -918,6 +918,7 @@ the Asset side of that seam.
 | `media_type` | `application/pdf`, `text/html`, `video/*` hint, … |
 | `byte_size` | Size of the current bytes. Filled at write time, or by the fingerprint pass. |
 | `ingest_sha256` | SHA-256 of the source bytes **as first ingested**, before linearization or materialization. Immutable once set. It is the content identity of the lineage. NULL for legacy Assets (§9.4). |
+| `repaired_sha256`, `document_sha256` | `repaired_sha256` is the hash of the repaired copy that is shown in place of a damaged upload; NULL for every other file. `document_sha256` is that hash, or else `ingest_sha256`. It names the document whose pages the working bytes show, so an open viewer, a Passage and a page-label row are compared with it. |
 | `content_sha256` | SHA-256 of the **working** bytes at `storage_locator`. Updated whenever PRKS rewrites them. Serves integrity checks and client cache validation. |
 | `content_generation` | `INTEGER NOT NULL DEFAULT 0`, set to 0 on creation and by the backfill. It is incremented (`content_generation + 1`) by every in-place rewrite of the working bytes. Because it is never NULL, the compare-and-set can always match. Otherwise `NULL = ?` never matches and `NULL + 1` stays NULL. Hash writers commit only if it is unchanged since they read it (§9.4, §12.4). |
 | `origin` | `upload` \| `processing_import` \| `adopted` \| `web_capture` \| `legacy`. |
@@ -1371,7 +1372,7 @@ The backfill rules:
   or annotation. That is necessarily before any Asset-bound revision or
   tombstone can exist for it, because a tombstone can only follow a value.
   Clearing values later never deletes the Asset. The projection shows it exactly as
-  today (`file_path` empty: "No file attached"), and none of its values or
+  today (`file_path` empty: "No PDF yet"), and none of its values or
   annotations are dropped or left without an owner.
 - A Work with **none** of these values gets a Manifestation and **no** Asset.
 - A non-video `source_url` goes to `manifestations.url`.
