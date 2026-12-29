@@ -125,6 +125,13 @@ class AdoptRequest(BaseModel):
         "The document the viewer shows, as the annotations snapshot names it."))
 
 
+class PdfRepairRequest(BaseModel):
+    model_config = _IGNORE
+
+    file_path: str = Field(max_length=200, description=(
+        "The content URL of the document that did not open, with its version, as the Work names it."))
+
+
 class Adopted(BaseModel):
     """The user markup only the bytes held, now stored; the rest counted by why it was skipped."""
 
@@ -167,6 +174,12 @@ class PdfMaterialized(_PdfWritten):
 
 
 PdfWritten = Union[PdfReplaced, PdfMaterialized]
+
+
+class PdfRepaired(PdfReplaced):
+    """``POST /api/works/{id}/pdf/repair``: the repaired copy the Work now shows."""
+
+    pages: int = Field(description="The pages that can be read. A lost page between them is blank in the copy.")
 
 
 class MaterializationStale(BaseModel):

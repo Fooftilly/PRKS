@@ -1179,6 +1179,17 @@ export interface MessageParams {
   'libraryRole.readerDetail': never
   'libraryRole.unsaved.message': never
   'libraryRole.unsaved.title': never
+  'linkCard.concept': never
+  'linkCard.files': { count: number }
+  'linkCard.gone': never
+  'linkCard.highlights': { count: number }
+  'linkCard.loading': never
+  'linkCard.open': never
+  'linkCard.openBeside': never
+  'linkCard.person': never
+  'linkCard.respondsTo': { names: string | number }
+  'linkCard.similar': never
+  'linkCard.unavailable': never
   'localSave.argument.cycle': never
   'localSave.argument.deleted': never
   'localSave.argument.failed.create': never
@@ -2296,6 +2307,18 @@ export interface MessageParams {
   'search.fromViewDeleted': never
   'search.keywordsLabel': never
   'search.keywordsPlaceholder': never
+  'search.match.abstract': never
+  'search.match.alias': { alias: string | number; name: string | number }
+  'search.match.doi': never
+  'search.match.isbn': never
+  'search.match.journal': never
+  'search.match.location': never
+  'search.match.notes': never
+  'search.match.pdf': never
+  'search.match.publisher': never
+  'search.match.subtitle': never
+  'search.match.tag': never
+  'search.match.year': never
   'search.noMatch.all': never
   'search.noMatch.heading': { query: string | number }
   'search.noMatch.message': never
@@ -3070,6 +3093,7 @@ export interface MessageParams {
   'shortcuts.action.italic': never
   'shortcuts.action.layoutNext': never
   'shortcuts.action.layoutPrevious': never
+  'shortcuts.action.linkCard': never
   'shortcuts.action.newTab': never
   'shortcuts.action.numberedList': never
   'shortcuts.action.open': never
@@ -3106,6 +3130,7 @@ export interface MessageParams {
   'shortcuts.key.enter': never
   'shortcuts.key.escape': never
   'shortcuts.key.home': never
+  'shortcuts.key.longPress': never
   'shortcuts.key.middleClick': never
   'shortcuts.key.pageDown': never
   'shortcuts.key.pageUp': never
@@ -3781,6 +3806,31 @@ export interface MessageParams {
   'work.notes.expand': never
   'work.notes.expandEditor': never
   'work.notes.expandPanel': never
+  'work.notes.export.author': never
+  'work.notes.export.bibliography': never
+  'work.notes.export.checking': never
+  'work.notes.export.countedPages': never
+  'work.notes.export.docx': never
+  'work.notes.export.docxHint': never
+  'work.notes.export.empty': never
+  'work.notes.export.failed': never
+  'work.notes.export.format': never
+  'work.notes.export.gap': { missing: string | number; title: string | number }
+  'work.notes.export.incomplete': never
+  'work.notes.export.listCited': { count: number }
+  'work.notes.export.lostPictures': { count: number }
+  'work.notes.export.md': never
+  'work.notes.export.mdHint': never
+  'work.notes.export.odt': never
+  'work.notes.export.odtHint': never
+  'work.notes.export.offline': never
+  'work.notes.export.saved': never
+  'work.notes.export.style': never
+  'work.notes.export.title': never
+  'work.notes.export.titleField': never
+  'work.notes.export.unknownLink': never
+  'work.notes.export.untitled': never
+  'work.notes.export.year': never
   'work.notes.find': never
   'work.notes.findPlaceholder': never
   'work.notes.findPosition': { count: string | number; index: string | number }
@@ -3928,6 +3978,45 @@ export interface MessageParams {
   'work.panel.titleHeading': never
   'work.panel.year': never
   'work.panel.yearLabel': never
+  'work.pdfFile.add': never
+  'work.pdfFile.adding': never
+  'work.pdfFile.changedElsewhere': never
+  'work.pdfFile.chooseQueued': never
+  'work.pdfFile.damaged': never
+  'work.pdfFile.damagedHint': never
+  'work.pdfFile.damagedHintReader': never
+  'work.pdfFile.damagedNotice': never
+  'work.pdfFile.download': never
+  'work.pdfFile.failed': never
+  'work.pdfFile.failedHint': never
+  'work.pdfFile.hasFile': never
+  'work.pdfFile.itemChanged': never
+  'work.pdfFile.itemGone': never
+  'work.pdfFile.locked': never
+  'work.pdfFile.lockedHint': never
+  'work.pdfFile.lockedNotice': never
+  'work.pdfFile.malware': never
+  'work.pdfFile.maybeStored': never
+  'work.pdfFile.noAnswer': never
+  'work.pdfFile.none': never
+  'work.pdfFile.noneHint': never
+  'work.pdfFile.notAPdf': never
+  'work.pdfFile.notRepairable': never
+  'work.pdfFile.offline': never
+  'work.pdfFile.open': never
+  'work.pdfFile.openFailed': never
+  'work.pdfFile.password': never
+  'work.pdfFile.queueFailed': never
+  'work.pdfFile.queuedHint': never
+  'work.pdfFile.reader': never
+  'work.pdfFile.recovered': { count: number }
+  'work.pdfFile.repair': never
+  'work.pdfFile.repaired': never
+  'work.pdfFile.repairing': never
+  'work.pdfFile.replace': never
+  'work.pdfFile.show': never
+  'work.pdfFile.tooLarge': never
+  'work.pdfFile.wrongPassword': never
   'work.pdfSearch.none': never
   'work.pdfSearch.position': { current: string | number; total: string | number }
   'work.pdfSearch.searching': never
@@ -3937,8 +4026,6 @@ export interface MessageParams {
   'work.surface.hideKeyboard': never
   'work.surface.newTab': never
   'work.surface.noEmbed': never
-  'work.surface.noFile': never
-  'work.surface.noPdf': never
   'work.surface.notFound': never
   'work.surface.notesOnly': never
   'work.surface.openLink': never
