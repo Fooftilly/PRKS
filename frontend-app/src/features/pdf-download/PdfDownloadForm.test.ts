@@ -15,8 +15,11 @@ const work = {
     { role_type: 'Editor', credit_name: 'Not her', first_name: '', last_name: '' },
     { role_type: 'Author', credit_name: 'C. Diaz', first_name: 'Carla', last_name: 'Diaz' },
   ],
-  tags: [{ id: 'T-1', name: 'marsh' }], canonical_annotation_set_revision: 2, materialized_pdf_annotation_revision: 2,
+  tags: [{ id: 'T-1', name: 'marsh' }],
 }
+const held = { stale: false, pdf_missing_annotation_ids: [] as string[] }
+const HELD = '/api/works/W-1/pdf-materialization'
+const answerHeld = (change: object = {}) => { answers[HELD] = () => new Response(JSON.stringify({ ...held, ...change })) }
 let asked: string[]
 let answers: Record<string, () => Response>
 const file = (name: string): Response => new Response('%PDF', { headers: { 'Content-Disposition': `attachment; filename="_.pdf"; filename*=UTF-8''${encodeURIComponent(name)}` } })
@@ -25,6 +28,7 @@ beforeEach(() => {
   asked = []
   answers = {
     '/api/works/W-1': () => new Response(JSON.stringify(work)),
+    [HELD]: () => new Response(JSON.stringify(held)),
     '/api/works/W-1/pdf-copy': () => file('Марић 2019.pdf'),
     '/api/works/W-1/pdf-original': () => file('Original.pdf'),
   }
@@ -60,9 +64,9 @@ it('shows what the copy will say and downloads it without the tags', async () =>
   const { app, dialog, submit } = await open()
   const rows = [...dialog.querySelectorAll('dl > div')].map((row) => [...row.children].map((one) => one.textContent))
   expect(rows).toEqual([['Title', 'Rising tides'], ['Authors', 'Ada Byron; C. Diaz'], ['Date', '2019'], ['Abstract', 'Included']])
-  expect(dialog.textContent).not.toContain('newest highlights')
+  expect(dialog.textContent).not.toContain('Some highlights')
   await submit()
-  expect(asked).toEqual(['/api/works/W-1', '/api/works/W-1', '/api/works/W-1/pdf-copy'])
+  expect(asked).toEqual(['/api/works/W-1', HELD, '/api/works/W-1', HELD, '/api/works/W-1/pdf-copy'])
   expect(downloadFile).toHaveBeenCalledWith('Марић 2019.pdf', expect.anything(), 'application/pdf')
   expect(window.closeModals).toHaveBeenCalled()
   app.unmount()
@@ -91,23 +95,23 @@ it('says why there is no copy of a signed file and offers the original', async (
 
 it('waits for highlights that the file does not hold yet', async () => {
   vi.useFakeTimers()
-  answers['/api/works/W-1'] = () => new Response(JSON.stringify({ ...work, canonical_annotation_set_revision: 3 }))
+  answerHeld({ stale: true })
   const { app, dialog } = await open()
-  expect(dialog.textContent).toContain('newest highlights')
-  answers['/api/works/W-1'] = () => new Response(JSON.stringify(work))
+  expect(dialog.textContent).toContain('Some highlights')
+  answerHeld()
   await vi.advanceTimersByTimeAsync(3000)
-  expect(dialog.textContent).not.toContain('newest highlights')
+  expect(dialog.textContent).not.toContain('Some highlights')
   await vi.advanceTimersByTimeAsync(10000)
-  expect(asked).toHaveLength(2)
+  expect(asked).toHaveLength(4)
   app.unmount()
 })
 
-it('leaves out highlights that the file does not hold only after the user has read so', async () => {
+it.each([{ stale: true }, { pdf_missing_annotation_ids: ['AN-1'] }])('leaves out highlights that the file does not hold only after the user has read so: %o', async (change) => {
   const { app, dialog, submit } = await open()
-  answers['/api/works/W-1'] = () => new Response(JSON.stringify({ ...work, canonical_annotation_set_revision: 3 }))
+  answerHeld(change)
   await submit()
   expect(downloadFile).not.toHaveBeenCalled()
-  expect(dialog.textContent).toContain('newest highlights')
+  expect(dialog.textContent).toContain('Some highlights')
   expect(dialog.querySelector('button[type=submit]')!.textContent).toContain('Download without them')
   await submit()
   expect(downloadFile).toHaveBeenCalledTimes(1)

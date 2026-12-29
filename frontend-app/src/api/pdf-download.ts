@@ -13,7 +13,7 @@ export interface PdfDetails {
   readonly publisher: string
   readonly abstract: string
   readonly tags: readonly string[]
-  /** Some highlights in PRKS are not in the stored file yet. */
+  /** Some highlights in PRKS are not in the stored file. */
   readonly highlightsBehind: boolean
 }
 
@@ -32,8 +32,10 @@ function record(value: unknown): Record<string, unknown> {
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '')
 const list = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? value.map(record) : [])
 
-export function parsePdfDetails(payload: unknown): PdfDetails {
+/** `materialization` also names highlights that a finished write had to leave out of the file. */
+export function parsePdfDetails(payload: unknown, materialization: unknown): PdfDetails {
   const work = record(payload)
+  const { stale, pdf_missing_annotation_ids: missing } = record(materialization)
   const authors = list(work.roles).filter((role) => role.role_type === 'Author')
     .map((role) => text(role.credit_name) || [text(role.first_name), text(role.last_name)].filter(Boolean).join(' ')).filter(Boolean)
   return {
@@ -43,14 +45,18 @@ export function parsePdfDetails(payload: unknown): PdfDetails {
     journal: text(work.journal), volume: text(work.volume), issue: text(work.issue), pages: text(work.pages),
     doi: text(work.doi), publisher: text(work.publisher), abstract: text(work.abstract),
     tags: list(work.tags).map((tag) => text(tag.name)).filter(Boolean),
-    highlightsBehind: Number(work.canonical_annotation_set_revision) > Number(work.materialized_pdf_annotation_revision),
+    highlightsBehind: stale === true || (Array.isArray(missing) && missing.length > 0),
   }
 }
 
 const path = (workId: string, end = ''): string => `/api/works/${encodeURIComponent(workId)}${end}`
 
 export async function fetchPdfDetails(workId: string, signal?: AbortSignal): Promise<PdfDetails> {
-  return parsePdfDetails(await prksApiRequest(path(workId), { signal }))
+  const [work, materialization] = await Promise.all([
+    prksApiRequest(path(workId), { signal }),
+    prksApiRequest(path(workId, '/pdf-materialization'), { signal }),
+  ])
+  return parsePdfDetails(work, materialization)
 }
 
 export function fetchPdfCopy(workId: string, options: { tags: boolean, signal: AbortSignal }): Promise<DownloadedFile> {
