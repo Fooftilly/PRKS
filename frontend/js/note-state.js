@@ -179,7 +179,17 @@
         reconcile: (data, op) => root.prksOfflineReconcileNoteField(data, op),
     };
 
+    /* An edit that was sent settles before the deletion. Its success is not needed: a refused one must not hold it. */
+    function deleteReadyToSend(deletion, byId) {
+        for (const other of byId.values()) {
+            if (other.operation === 'SET_NOTE_FIELD' && other.entity_id === deletion.entity_id &&
+                other.status !== 'acknowledged' && other.status !== 'conflict') return false;
+        }
+        return true;
+    }
+
     const deleteHandler = {
+        readyToSend: deleteReadyToSend,
         isResult: (data, op) => named(data, op) && accepted(data),
         terminal: code,
         reconcile: (data, op) => root.prksOfflineReconcileDeletedNote(data, op),

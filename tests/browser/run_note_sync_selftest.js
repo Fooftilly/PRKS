@@ -178,7 +178,41 @@ async function aRefusedEditStaysAndShowsTheServersValue() {
     assert.equal(root.prksEffectiveNoteTitle(await held(cache, NOTE), [op]), 'Was');
 }
 
+async function aRefusedEditDoesNotHoldTheDeletion() {
+    const { local } = await setup();
+    await local.saveNoteField(NOTE, 'text', 'Mine', at('Was', 3));
+    await send(local, () => ({ code: 'REVISION_CONFLICT', field: 'text', current_revision: 4, current_value: 'Theirs' }));
+    await local.deleteNote(NOTE, 'Idea');
+    const names = sent => sent.map(op => op.operation);
+    assert.deepEqual(names(await send(local, () => ({ code: 'INVALID_ENVELOPE' }))), ['DELETE_NOTE']);
+    const refused = (await queued(local)).find(op => op.operation === 'DELETE_NOTE');
+    assert.equal(refused.status, 'conflict');
+    const again = await local.deleteNote(NOTE, 'Idea');
+    assert.deepEqual((await queued(local)).filter(op => op.operation === 'DELETE_NOTE').map(op => op.op_id), [again.op_id],
+        'a refused deletion is asked again');
+    assert.notEqual(again.op_id, refused.op_id);
+}
+
+async function aDeletionWaitsForTheAnswerToAnEditThatWasSent() {
+    const { local } = await setup();
+    await local.saveNoteField(NOTE, 'text', 'Mine', at('Was', 3));
+    const ready = async () => {
+        const rows = await local.listOperations();
+        return root.prksNoteDeleteSyncHandler.readyToSend(rows.find(op => op.operation === 'DELETE_NOTE'),
+            new Map(rows.map(op => [op.op_id, op])));
+    };
+    let during = null;
+    const sent = await send(local, op => {
+        if (op.operation === 'SET_NOTE_FIELD') during = local.deleteNote(NOTE, 'Idea').then(ready);
+        return { field: 'text', server_revision: 4, value_omitted: true };
+    });
+    assert.equal(await during, false);
+    assert.deepEqual(sent.map(op => op.operation), ['SET_NOTE_FIELD', 'DELETE_NOTE']);
+}
+
 (async () => {
+    await aRefusedEditDoesNotHoldTheDeletion();
+    await aDeletionWaitsForTheAnswerToAnEditThatWasSent();
     await aNoteMadeOfflineIsListedAndSentWithItsEdits();
     await aLateAnswerToACreationListsTheNewerNote();
     await oneSaveReplacesAnotherAndBackIsNothing();
