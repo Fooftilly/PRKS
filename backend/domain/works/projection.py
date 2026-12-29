@@ -79,7 +79,7 @@ WORK_DETAIL_COLUMNS: tuple[str, ...] = (
     "source_kind", "source_url", "source_mime", "thumb_url", "provider", "provider_id",
     "urldate", "thumb_page", "author_text", "year", "publisher", "location", "edition",
     "journal", "volume", "issue", "pages", "isbn", "doi", "doc_type", "private_notes",
-    "hide_pdf_link_annotations", "citation_style", "my_summary", "canonical_annotation_set_revision",
+    "hide_pdf_link_annotations", "citation_style", "canonical_annotation_set_revision",
     "materialized_pdf_annotation_revision", "last_opened_at", "created_at", "updated_at",
     "primary_manifestation_id",
 )
@@ -311,6 +311,7 @@ def work_detail(core: Mapping[str, Any]) -> dict[str, Any]:
     out = _pick(core, WORK_DETAIL_COLUMNS)
     out.update(_pick(core, PROJECTION_EXTRAS))
     out.update({
+        "my_summary": core["my_summary"],
         "roles": [role_row(credit) for credit in _credits(core)],
         "arguments": [],
         "research_refs": {"concepts": [], "arguments": []},

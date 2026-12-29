@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import '../../../../frontend/js/name-order.js'
 import citeprocSource from '../../../../frontend/vendor/citeproc/citeproc.js?raw'
 import apaStyle from '../../../../frontend/vendor/csl/apa.csl?raw'
+import ieeeStyle from '../../../../frontend/vendor/csl/ieee.csl?raw'
 import enUsLocale from '../../../../frontend/vendor/csl/locales-en-US.xml?raw'
 import ModalHost from '../../modal/ModalHost.vue'
 import { beginOpening, resetDialogsForTest, showDialog } from '../../modal/dialogs'
@@ -20,15 +21,18 @@ const book = (id: string, annote?: string) => ({
 let answer: () => Response
 let asked: string[][]
 let copied: string[]
+let ieee: string | Promise<string>
 
 beforeEach(() => {
   setCiteprocLoaderForTests(async () => new Function(`${citeprocSource}\nreturn CSL;`)() as CiteprocModule)
   asked = []
   copied = []
+  ieee = ieeeStyle
   answer = () => new Response(JSON.stringify({ format: 'annotated', items: [book('W-1', 'Mine.'), book('W-2')], tags: {}, missing: ['W-3'] }))
   vi.stubGlobal('fetch', vi.fn(async (path: string, init?: RequestInit) => {
     if (path === '/api/citations') { asked.push(JSON.parse(String(init!.body)).work_ids); return answer() }
     if (path === '/vendor/csl/apa.csl') return new Response(apaStyle)
+    if (path === '/vendor/csl/ieee.csl') return new Response(await ieee)
     if (path === '/vendor/csl/locales-en-US.xml') return new Response(enUsLocale)
     return new Response('', { status: 404 })
   }))
@@ -88,5 +92,29 @@ it('asks for no more files than the server answers', async () => {
   const { app, dialog } = await open({ parts: [{ workIds: Array.from({ length: 501 }, (_, at) => `W-${at}`) }] })
   expect(asked).toEqual([])
   expect(dialog.textContent).toContain('at most 500 files')
+  app.unmount()
+})
+
+it('shows and saves the style chosen while the files and the style are still read', async () => {
+  let finish = () => {}
+  const files = answer()
+  const held = new Promise<void>((resolve) => { finish = resolve })
+  answer = (() => held.then(() => files)) as unknown as typeof answer
+  const { app, dialog } = await open({ parts: [{ workIds: ['W-1'] }] })
+  let sent = (_style: string) => {}
+  ieee = new Promise<string>((resolve) => { sent = resolve })
+  const select = [...dialog.querySelectorAll('select')].find((one) => one.querySelector('option[value=ieee]'))!
+  select.value = 'ieee'
+  select.dispatchEvent(new Event('change'))
+  finish()
+  await flushPromises()
+  const save = dialog.querySelector<HTMLButtonElement>('button[type=submit]')!
+  expect(save.disabled).toBe(true)
+  expect(dialog.querySelector('.annotated__paper')!.textContent).not.toContain('Byron')
+  sent(ieeeStyle)
+  await flushPromises()
+  await flushPromises()
+  expect(save.disabled).toBe(false)
+  expect(dialog.querySelector('.annotated__paper')!.textContent).toContain('[1]')
   app.unmount()
 })

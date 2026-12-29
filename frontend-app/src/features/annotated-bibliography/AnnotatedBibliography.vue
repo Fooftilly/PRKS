@@ -40,11 +40,14 @@ const chosenStyle = ref('')
 const format = ref<DocumentFormat>('docx')
 const files = shallowRef<BibliographyFiles | null>(null)
 const missing = ref(0)
-const resources = shallowRef<CitationResources | null>(null)
+/** What citeproc needs, and the style it is for. */
+const resources = shallowRef<{ style: string, read: CitationResources } | null>(null)
 const loading = ref(false)
+const styling = ref(false)
 const problem = shallowRef<LiveText>(NO_TEXT)
 const done = shallowRef<LiveText>(NO_TEXT)
 let running: AbortController | null = null
+let restyling: AbortController | null = null
 
 const styles = computed(() => [...CITATION_STYLES, ...importedStyles.value])
 const style = computed({
@@ -56,10 +59,10 @@ const hasHeadings = computed(() => parts.value.some(({ heading }) => heading))
 const count = computed(() => files.value?.items.size ?? 0)
 const unwritten = computed(() => (files.value ? withoutSummary(files.value) : []))
 const gaps = computed(() => (files.value ? incompleteItems([...files.value.items.values()]) : []))
-const document_ = computed(() => (files.value?.items.size && resources.value ? buildBibliography(parts.value, files.value, {
+const document_ = computed(() => (files.value?.items.size && resources.value?.style === style.value ? buildBibliography(parts.value, files.value, {
   title: title.value, summary: summary.value, abstract: abstract.value, tags: tags.value,
   headings: headings.value && hasHeadings.value, order: order.value,
-}, resources.value) : null))
+}, resources.value.read) : null))
 
 function failed(error: unknown): LiveText {
   return error instanceof PrksApiError || error instanceof TypeError
@@ -72,9 +75,23 @@ function stop(): void {
   loading.value = false
 }
 
-async function readStyle(signal: AbortSignal): Promise<void> {
-  const read = await loadCitationResources(style.value)
-  if (!signal.aborted) resources.value = read
+async function readStyle(): Promise<void> {
+  const wanted = style.value
+  if (resources.value?.style === wanted) return
+  restyling?.abort()
+  const own = restyling = new AbortController()
+  styling.value = true
+  try {
+    const read = await loadCitationResources(wanted)
+    if (!own.signal.aborted) resources.value = { style: wanted, read }
+  } catch (error) {
+    if (!own.signal.aborted) problem.value = failed(error)
+  } finally {
+    if (restyling === own) {
+      restyling = null
+      styling.value = false
+    }
+  }
 }
 
 async function load(): Promise<void> {
@@ -89,7 +106,7 @@ async function load(): Promise<void> {
       return
     }
     await loadImportedStyles().catch(() => { /* The styles of PRKS are still there. */ })
-    const [read] = await Promise.all([fetchAnnotatedItems(ids, own.signal), readStyle(own.signal)])
+    const [read] = await Promise.all([fetchAnnotatedItems(ids, own.signal), readStyle()])
     own.signal.throwIfAborted()
     files.value = { items: new Map(read.items.map((item) => [item.id, item])), tags: read.tags }
     missing.value = read.missing.length
@@ -101,17 +118,8 @@ async function load(): Promise<void> {
 }
 
 async function restyle(): Promise<void> {
-  if (!files.value) return
-  stop()
-  const own = running = new AbortController()
-  problem.value = NO_TEXT
-  try {
-    await readStyle(own.signal)
-  } catch (error) {
-    if (!own.signal.aborted) problem.value = failed(error)
-  } finally {
-    if (running === own) stop()
-  }
+  problem.value = done.value = NO_TEXT
+  await readStyle()
 }
 
 async function copy(): Promise<void> {
@@ -156,7 +164,10 @@ useDialogLifecycle({
     void load()
   },
   focusInitial: () => first.value?.focus({ preventScroll: true }),
-  closed: stop,
+  closed: () => {
+    stop()
+    restyling?.abort()
+  },
 })
 </script>
 
@@ -203,16 +214,16 @@ useDialogLifecycle({
       </div>
       <PrksInlineMessage v-if="missing" tone="warning">{{ t('bulk.cite.missing', { count: missing }) }}</PrksInlineMessage>
     </div>
-    <div class="annotated__paper" tabindex="0" role="region" :aria-label="t('citations.annotated.preview')" :aria-busy="loading">
-      <PrksInlineMessage v-if="loading" status>{{ t('citations.formatting') }}</PrksInlineMessage>
+    <div class="annotated__paper" tabindex="0" role="region" :aria-label="t('citations.annotated.preview')" :aria-busy="loading || styling">
+      <PrksInlineMessage v-if="loading || styling" status>{{ t('citations.formatting') }}</PrksInlineMessage>
       <BibliographyPreview v-else-if="document_" :document="document_" />
-      <PrksInlineMessage v-else-if="files">{{ t('citations.annotated.empty') }}</PrksInlineMessage>
+      <PrksInlineMessage v-else-if="files && !count">{{ t('citations.annotated.empty') }}</PrksInlineMessage>
     </div>
     <div class="annotated__foot">
       <PrksInlineMessage v-if="problem()" tone="error" status>{{ problem() }}</PrksInlineMessage>
       <PrksInlineMessage v-if="done()" status>{{ done() }}</PrksInlineMessage>
       <div class="annotated__actions">
-        <PrksButton v-if="problem() && !files" icon="rotate-ccw" data-annotated-retry @click="load">{{ t('common.action.retry') }}</PrksButton>
+        <PrksButton v-if="problem() && !document_" icon="rotate-ccw" data-annotated-retry @click="load">{{ t('common.action.retry') }}</PrksButton>
         <PrksButton icon="copy" data-annotated-copy :disabled="!document_" @click="copy">{{ t('citations.annotated.copy') }}</PrksButton>
         <select v-model="format" class="prks-input annotated__format" :aria-label="t('work.notes.export.format')">
           <option v-for="one in DOCUMENT_FORMATS" :key="one" :value="one">{{ t(FORMAT_LABEL[one]) }}</option>
