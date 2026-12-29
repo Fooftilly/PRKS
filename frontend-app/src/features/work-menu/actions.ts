@@ -34,8 +34,14 @@ export interface FileSheet {
   returnFocus(): void
 }
 
-export function focusCard({ card }: Pick<MenuFile, 'card'>): void {
-  card.querySelector<HTMLElement>('.work-card__link')?.focus({ preventScroll: true })
+/** The card of the file now: a list can read its rows again while a menu or a window is open. */
+function shownCard({ id, card }: Pick<MenuFile, 'id' | 'card'>): HTMLElement | undefined {
+  if (card.isConnected) return card
+  return [...document.querySelectorAll<HTMLElement>(CARD)].find((other) => other.dataset.workId === id)
+}
+
+export function focusCard(file: Pick<MenuFile, 'id' | 'card'>): void {
+  shownCard(file)?.querySelector<HTMLElement>('.work-card__link')?.focus({ preventScroll: true })
 }
 
 const SETTLE_MS = 3000
@@ -51,7 +57,13 @@ async function showInLists(file: MenuFile): Promise<void> {
   if (document.activeElement && document.activeElement !== document.body) return
   const cards = [...page.querySelectorAll<HTMLElement>(CARD)]
   const card = cards.find((other) => other.dataset.workId === file.id) ?? cards[Math.min(place, cards.length - 1)]
-  if (card) focusCard({ card })
+  if (card) focusCard({ id: file.id, card })
+}
+
+export function openHere(file: MenuFile): void {
+  const link = shownCard(file)?.querySelector<HTMLElement>('.work-card__link')
+  if (link) link.click()
+  else window.location.hash = file.href
 }
 
 export function openFile(file: MenuFile, target: 'new-tab' | 'tile'): void {
@@ -133,9 +145,9 @@ export async function copyCitation(file: MenuFile): Promise<void> {
   }
 }
 
-/** The link of a note to this file, with a label that cannot end the link. */
+/** The link of a note to this file, with a label that cannot end the link or start code in it. */
 export function noteLink(file: Pick<MenuFile, 'id' | 'title'>): string {
-  const label = file.title.replace(/\s+/g, ' ').replace(/\[/g, '(').replace(/\]/g, ')').replace(/\|/g, '/').trim()
+  const label = file.title.replace(/\s+/g, ' ').replace(/\[/g, '(').replace(/\]/g, ')').replace(/\|/g, '/').replace(/`/g, "'").trim()
   return `[[work:${file.id}|${label}]]`
 }
 
@@ -155,7 +167,7 @@ export function canSelect(): boolean {
 export function selectFile(file: MenuFile): void {
   window.prksWorkSelectionEnter?.()
   window.prksWorkSelectionToggle?.(file.id)
-  file.card.querySelector<HTMLElement>('.work-card__checkbox')?.focus({ preventScroll: true })
+  shownCard(file)?.querySelector<HTMLElement>('.work-card__checkbox')?.focus({ preventScroll: true })
 }
 
 export async function deleteFile(file: MenuFile): Promise<void> {

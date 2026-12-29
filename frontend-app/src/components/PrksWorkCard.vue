@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { joinFacts } from '../i18n/bidi'
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { newDomId } from './dom-id'
 import PrksIcon from './PrksIcon.vue'
 import PrksDocType from './PrksDocType.vue'
@@ -95,6 +95,8 @@ function openMenu(at?: WorkMenuRequest['at']): void {
     work: props.work, card: card.value, at: at ?? menuButton.value?.$el ?? card.value,
   }
 }
+
+onBeforeUnmount(() => { if (menuShown.value) workMenu.value = null })
 
 function onMenuButton(): void {
   if (closing) workMenu.value = null

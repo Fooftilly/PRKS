@@ -12,7 +12,7 @@ import { isWorkStatus, WORK_STATUSES } from '../../domain/work-status'
 import { t, type PlainMessageKey } from '../../i18n'
 import { readOnly } from '../library-role/role'
 import {
-  addToProject, canSelect, changeStatus, copyCitation, copyNoteLink, deleteFile, focusCard, openFile, openSheet, selectFile,
+  addToProject, canSelect, changeStatus, copyCitation, copyNoteLink, deleteFile, focusCard, openFile, openHere, openSheet, selectFile,
 } from './actions'
 
 interface Entry {
@@ -51,7 +51,7 @@ const groups = computed(() => {
     {
       id: 'open',
       entries: [
-        { id: 'open', icon: 'file-text', label: 'workMenu.open', run: ({ card }) => card.querySelector<HTMLElement>('.work-card__link')?.click() },
+        { id: 'open', icon: 'file-text', label: 'workMenu.open', run: openHere },
         { id: 'new-tab', icon: 'plus', label: 'workMenu.newTab', hint: t('workMenu.newTabKeys', { key: mac ? '⌘' : 'Ctrl' }), run: (it) => openFile(it, 'new-tab') },
         ...(besides.value ? [{ id: 'beside', icon: 'columns-2', label: 'workMenu.beside', run: (it) => openFile(it, 'tile') } satisfies Entry] : []),
       ],

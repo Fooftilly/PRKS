@@ -1,6 +1,6 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { h, nextTick } from 'vue'
+import { h, nextTick, shallowRef } from 'vue'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
 import { workMenu } from '../../components/work-menu'
 import { readOnly } from '../library-role/role'
@@ -133,6 +133,18 @@ describe('the menu of a file card', () => {
     expect(saved.mock.calls).toEqual([[changes[0]!.tag, true]])
   })
 
+  it('closes with its card, and gives the focus to the card that took its place', async () => {
+    const list = shallowRef(works.map((work) => ({ work, key: work.id })))
+    mount({ render: () => [h('div', { class: 'prks-tab-root' }, list.value.map(({ work, key }) => h(PrksWorkCard, { work, key }))), h(WorkMenu)] }, { attachTo: document.body })
+    document.querySelector<HTMLElement>('[data-work-id="W-1"] .work-card__menu-btn')!.click()
+    await settle()
+    expect(document.querySelector('#prks-work-menu')).not.toBeNull()
+    list.value = works.map((work) => ({ work, key: `again-${work.id}` }))
+    await vi.waitFor(() => expect(document.querySelector('#prks-work-menu')).toBeNull())
+    await settle()
+    expect(document.activeElement).toBe(document.querySelector('[data-work-id="W-1"] .work-card__link'))
+  })
+
   it('opens the sheets of Select mode with the tags that the file has', async () => {
     const sheet = vi.fn<(file: FileSheet, kind: string) => void>()
     vi.stubGlobal('prksWorkSelectionOpenFileSheet', sheet)
@@ -151,5 +163,6 @@ describe('the menu of a file card', () => {
 describe('the link of a note to a file', () => {
   it('keeps a title that would end the link inside it', () => {
     expect(noteLink({ id: 'W-1', title: 'On [some] | roads\nnorth' })).toBe('[[work:W-1|On (some) / roads north]]')
+    expect(noteLink({ id: 'W-1', title: 'On `roads`' })).toBe("[[work:W-1|On 'roads']]")
   })
 })
