@@ -471,6 +471,18 @@ describe('New File by DOI or ISBN', () => {
       .toEqual([undefined, 'My title', '', '', '9780195117899', []])
   })
 
+  it('starts the next file without the type that a look-up found', async () => {
+    field('work-identifier', '10.1000/tide')
+    await lookUp()
+    expect(byId('work-doc-type').value).toBe('inproceedings')
+    hideDialogs()
+    dialogsClosed()
+    await flushPromises()
+    open()
+    await flushPromises()
+    expect(byId('work-doc-type').value).toBe('article')
+  })
+
   it('keeps a document type and an ISBN that somebody chose', async () => {
     field('work-isbn', '9780306406157')
     field('work-identifier', '10.1000/tide')

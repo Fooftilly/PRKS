@@ -479,6 +479,7 @@ function resetFields(): void {
     'work-video-published-date',
     'work-pdf-source-url',
     'work-abstract',
+    'work-doc-type',
   ].forEach((id) => setFieldValue(id, ''))
   if (fieldValue('work-status') !== 'Not Started') {
     const notStarted = document.querySelector<HTMLElement>(

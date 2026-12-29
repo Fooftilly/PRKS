@@ -337,6 +337,22 @@ class CreateWorkTests(SyncTestCase):
         self.assertEqual(len(self.ledger()), 1)
         self.assertEqual(self.count("works"), 1)
 
+    def test_another_librarys_id_is_not_free_for_a_work_without_a_file(self) -> None:
+        work_id = "W-" + uuid.uuid4().hex.upper()
+        mine = create_payload(source=None, title="Tides", publisher="Harbour Press", doi="10.1000/tide")
+        self.send(self.envelope("CREATE_WORK", work_id, mine))
+        other = self.other_actor()
+        with facade_context.acting_as(other.context):
+            self.assertIsNone(work_commands.detail(self.db, self.ctx, work_id))
+        theirs = create_payload(source=None, title="Winds", publisher="Hill Press", doi="10.1000/wind")
+        with self.assertRaises(AccessRefused) as caught:
+            self.send(dict(self.envelope("CREATE_WORK", work_id, theirs),
+                           device_id=str(other.context.device_id)), other.context)
+        self.assertIs(caught.exception.refusal, Refusal.FORBIDDEN)
+        self.assertEqual((len(self.ledger()), self.count("works"), self.count("manifestations")), (1, 1, 1))
+        work = require(work_commands.detail(self.db, self.ctx, work_id))
+        self.assertEqual((work["title"], work["publisher"], work["doi"]), ("Tides", "Harbour Press", "10.1000/tide"))
+
 
 def every_edit(case: SyncTestCase, work_id: str, base: int) -> list[dict[str, Any]]:
     """One operation of each Works family that edits an existing Work."""
