@@ -471,6 +471,20 @@ describe('New File by DOI or ISBN', () => {
       .toEqual([undefined, 'My title', '', '', '9780195117899', []])
   })
 
+  it('looks up again without losing the authors beside one that was changed', async () => {
+    field('work-identifier', '10.1000/tide')
+    await lookUp()
+    expect(authors()).toHaveLength(2)
+    const before = authors()
+    const role = document.querySelector<HTMLSelectElement>('[data-upload-role-select="1"]')!
+    role.value = 'Editor'
+    role.dispatchEvent(new Event('change', { bubbles: true }))
+    await nextTick()
+    await lookUp()
+    expect(authors()).toEqual(before)
+    expect(Array.from(document.querySelectorAll<HTMLSelectElement>('[data-upload-role-select]'), el => el.value)).toEqual(['Author', 'Editor'])
+  })
+
   it('starts the next file without the type that a look-up found', async () => {
     field('work-identifier', '10.1000/tide')
     await lookUp()
