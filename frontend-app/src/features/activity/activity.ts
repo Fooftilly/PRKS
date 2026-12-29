@@ -58,13 +58,14 @@ interface Held extends ActivityView {
   readonly searched: readonly RecentSearch[]
   /** When the searches were cleared here, until the server knows it. */
   readonly clearedAt: number | null
-  readonly keepUnsent: boolean
+  /** When the switch was used here, until the server knows it. */
+  readonly choseAt: number | null
   /** The change of the server's list that this copy holds. */
   readonly changedAt: string
 }
 
 const EMPTY: Held = {
-  records: [], searches: [], keepSearches: true, opened: [], searched: [], clearedAt: null, keepUnsent: false,
+  records: [], searches: [], keepSearches: true, opened: [], searched: [], clearedAt: null, choseAt: null,
   changedAt: '',
 }
 
@@ -96,13 +97,13 @@ function readHeld(value: unknown): Held {
     opened: records(value.opened),
     searched: searches(value.searched),
     clearedAt: typeof value.clearedAt === 'number' ? value.clearedAt : null,
-    keepUnsent: value.keepUnsent === true,
+    choseAt: typeof value.choseAt === 'number' ? value.choseAt : null,
     changedAt: typeof value.changedAt === 'string' ? value.changedAt : '',
   }
 }
 
 const waits = (held: Held) =>
-  held.opened.length > 0 || held.searched.length > 0 || held.clearedAt !== null || held.keepUnsent
+  held.opened.length > 0 || held.searched.length > 0 || held.clearedAt !== null || held.choseAt !== null
 
 export function registerActivity(target: Window): () => void {
   const storage = accountStorage(target, STORE_PREFIX)
@@ -142,14 +143,14 @@ export function registerActivity(target: Window): () => void {
   }
 
   /** What waits without what was in `sent`: a change can come while a request runs. */
-  function withoutSent(now: Held, sent: Held): Pick<Held, 'opened' | 'searched' | 'clearedAt' | 'keepUnsent'> {
+  function withoutSent(now: Held, sent: Held): Pick<Held, 'opened' | 'searched' | 'clearedAt' | 'choseAt'> {
     const left = <T extends { at: number }>(all: readonly T[], done: readonly T[], keyOf: (row: T) => string) =>
       all.filter((row) => !done.some((other) => other.at === row.at && keyOf(other) === keyOf(row)))
     return {
       opened: left(now.opened, sent.opened, recordKey),
       searched: left(now.searched, sent.searched, searchKey),
       clearedAt: now.clearedAt === sent.clearedAt ? null : now.clearedAt,
-      keepUnsent: now.keepUnsent && !(sent.keepUnsent && sent.keepSearches === now.keepSearches),
+      choseAt: now.choseAt === sent.choseAt && now.keepSearches === sent.keepSearches ? null : now.choseAt,
     }
   }
 
@@ -158,8 +159,8 @@ export function registerActivity(target: Window): () => void {
     const waiting = withoutSent(now, sent)
     // Another tab can hold a later list than the answer to this one.
     if (answer.changed_at < now.changedAt) return write({ ...now, ...waiting })
-    const { clearedAt, keepUnsent } = waiting
-    const keepSearches = keepUnsent ? now.keepSearches : answer.keep_searches
+    const { clearedAt, choseAt } = waiting
+    const keepSearches = choseAt !== null ? now.keepSearches : answer.keep_searches
     write({
       records: answer.records.map((row) => ({ ...row, at: Date.parse(row.at) })),
       searches: clearedAt !== null || !keepSearches
@@ -188,7 +189,7 @@ export function registerActivity(target: Window): () => void {
             opened: sent.opened.map((row) => ({ type: row.type, id: row.id, age_ms: age(row.at) })),
             searched: sent.searched.map((row) => ({ search: row.search, results: row.results, age_ms: age(row.at) })),
             ...(sent.clearedAt === null ? {} : { cleared_age_ms: age(sent.clearedAt) }),
-            ...(sent.keepUnsent ? { keep_searches: sent.keepSearches } : {}),
+            ...(sent.choseAt === null ? {} : { keep_searches: sent.keepSearches, keep_age_ms: age(sent.choseAt) }),
           })
         : await fetchActivity()
       // Another tab can sign in as somebody else while this one still shows the first account.
@@ -258,10 +259,15 @@ export function registerActivity(target: Window): () => void {
       change((held) => ({ ...held, searches: [], searched: [], clearedAt: Date.now() }))
     },
     setKeepSearches(keep) {
-      change((held) => ({
-        // The clear is sent on its own, so it stays when the switch goes back on before that.
-        ...held, keepSearches: keep, keepUnsent: true, ...(keep ? {} : { searches: [], searched: [], clearedAt: Date.now() }),
-      }))
+      change((held) => {
+        const now = Date.now()
+        // The server may never hear that the switch was off here, so the clear says it, up to now.
+        const wasOff = !held.keepSearches && held.choseAt !== null
+        return {
+          ...held, keepSearches: keep, choseAt: now,
+          ...(keep ? {} : { searches: [], searched: [] }), ...(!keep || wasOff ? { clearedAt: now } : {}),
+        }
+      })
     },
     refresh,
     subscribe(listener) {

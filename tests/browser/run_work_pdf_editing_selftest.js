@@ -309,8 +309,11 @@ async function anAcknowledgementKeepsEditsThatStillWait() {
     assert.equal(world.viewer.text('a'), 'a1');
 }
 
+const CLAIM = { id: 'claim', name: 'Claim', icon: 'flag', color: '#86efac' };
+
 const EDITS = {
     comment: (world) => { world.popup('a'); return window.savePdfAnnotationComment(world.ctx, 'edited', { annId: 'a' }); },
+    meaning: (world) => { world.popup('a'); return window.savePdfAnnotationMeaning(world.ctx, CLAIM, { annId: 'a' }); },
     'popup delete': (world) => { world.popup('a'); return window.deletePdfAnnotationFromEditor(world.ctx, { annId: 'a' }); },
     'drawer delete': (world) => window.deletePdfAnnotationFromList(world.ctx, 'a'),
 };
@@ -322,12 +325,60 @@ async function anEditWaitsForTheRunningExport() {
         const done = edit(world);
         await wait(100);
         assert.deepEqual(world.viewer.userWrites, [], name);
-        assert.equal(world.confirms, name === 'comment' ? 0 : 1, name + ': the question does not wait');
+        assert.equal(world.confirms, name.endsWith('delete') ? 1 : 0, name + ': the question does not wait');
         managedWrite.prksEndAnnotationMaterializationGate(world.runtime);
         await wait(50);
         await done;
         assert.equal(world.viewer.userWrites.length, 1, name);
     }
+}
+
+/** An export can end and the next one begin in the few microtasks in which the edit resumes. */
+async function anEditNeverWritesIntoAnExportThatBeginsAgain() {
+    for (const [name, edit] of Object.entries(EDITS)) {
+        for (let steps = 0; steps < 12; steps += 1) {
+            const world = await open();
+            const during = [];
+            for (const write of ['updateAnnotation', 'deleteAnnotation']) {
+                const real = world.viewer[write];
+                world.viewer[write] = (...args) => {
+                    const before = world.viewer.userWrites.length;
+                    const answer = real(...args);
+                    if (world.viewer.userWrites.length > before) during.push(world.runtime._annotationMaterializing);
+                    return answer;
+                };
+            }
+            managedWrite.prksBeginAnnotationMaterializationGate(world.runtime);
+            const done = edit(world);
+            await wait(5);
+            managedWrite.prksEndAnnotationMaterializationGate(world.runtime);
+            for (let step = 0; step < steps; step += 1) await null;
+            managedWrite.prksBeginAnnotationMaterializationGate(world.runtime);
+            await wait(5);
+            managedWrite.prksEndAnnotationMaterializationGate(world.runtime);
+            await done;
+            assert.deepEqual(during, [false], name + ' after ' + steps + ' steps');
+        }
+    }
+}
+
+async function aNewMeaningKeepsTheCommentAndTheOtherFields() {
+    const { viewer, ctx, popup, queued } = await open();
+    const held = () => viewer.getAnnotation('a').raw;
+    const comment = held().contents;
+    const color = held().color;
+    popup('a');
+    await window.savePdfAnnotationMeaning(ctx, CLAIM, { annId: 'a' });
+    assert.equal(held().custom.prksMeaning, 'claim');
+    assert.deepEqual([held().color, held().strokeColor, held().contents], ['#86efac', '#86efac', comment]);
+    await window.savePdfAnnotationMeaning(ctx, CLAIM, { annId: 'a' });
+    assert.equal(viewer.userWrites.length, 1, 'the same meaning again writes nothing');
+    await window.savePdfAnnotationMeaning(ctx, null, { annId: 'a' });
+    assert.equal(Object.hasOwn(held().custom || {}, 'prksMeaning'), false);
+    assert.equal(held().color, '#86efac', 'without a meaning the color stays');
+    assert.notEqual(color, held().color);
+    await settle();
+    assert.deepEqual(await queued(), ['SET_PDF_ANNOTATION a']);
 }
 
 async function aReadOnlyPageRefusesEveryEdit() {
@@ -490,6 +541,8 @@ void run('Work PDF editing', [
     aReconnectKeepsEditsThatStillWait,
     aReplacedViewerSavesNothing,
     anEditWaitsForTheRunningExport,
+    anEditNeverWritesIntoAnExportThatBeginsAgain,
+    aNewMeaningKeepsTheCommentAndTheOtherFields,
     aReadOnlyPageRefusesEveryEdit,
     aPageThatLocksWhileTheEditWaitsRefusesIt,
     aDeleteReachesOnlyTheViewerItWasAskedIn,

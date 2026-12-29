@@ -7,6 +7,7 @@ import { mount } from '@vue/test-utils'
 import { assessProjectDraftLeave } from './leave'
 import ProjectReferencesSection from './ProjectReferencesSection.vue'
 import { projectEditing } from './editing'
+import { LINK_RECORDS_MODAL, linkRequest } from './link-records'
 import type { ProjectIntents } from './intents'
 import {
   ProjectCatalogUnavailable,
@@ -27,7 +28,16 @@ import { presentProjectDetail, presentProjectsIndex, registerProjectsBridge } fr
 
 installProjectState()
 
+/** Links a record as the Link records window does. */
+async function linkFromWindow(id: string): Promise<string | null> {
+  const request = linkRequest.value!
+  const answer = await request.link(request.items.find((item) => item.id === id)!)
+  await flush()
+  return answer
+}
+
 afterEach(() => {
+  linkRequest.value = null
   sessionStorage.clear()
   resetRouteSurfaceForTests()
   resetPrksQueryClientForTests()
@@ -601,9 +611,9 @@ describe('Research Projects session', () => {
     await expect(window.prksReadProjectTitle?.('RP-9')).resolves.toBeNull()
   })
 
-  it('sends nothing when the picker closes without a pick', async () => {
+  it('sends nothing when the window opens, and frees the button', async () => {
     const requests = fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: detail() }) })
-    window.prksOpenResearchPicker = vi.fn((opts) => opts.onClose?.())
+    vi.stubGlobal('openModal', vi.fn())
     const el = host()
     presentProjectDetail({ owner: owner('project-detail'), host: el, projectId: 'RP-1', generation: 1 })
     await flush()
@@ -614,13 +624,13 @@ describe('Research Projects session', () => {
     expect(button.disabled).toBe(false)
   })
 
-  it('neither opens the picker nor links once the owner has moved on', async () => {
+  it('does not open the window once the owner has moved on', async () => {
     const requests = fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: detail() }) })
     let release: (works: { id: string; title: string }[]) => void = () => {}
     window.prksOfflineWorksBrowseFetch = vi.fn(
       () => new Promise<{ value: { id: string; title: string }[] }>((resolve) => { release = (value) => resolve({ value }) }),
     )
-    window.prksOpenResearchPicker = vi.fn()
+    vi.stubGlobal('openModal', vi.fn())
     let current = true
     const moving = { ...owner('project-detail'), isCurrent: () => current }
     const el = host()
@@ -631,7 +641,7 @@ describe('Research Projects session', () => {
     current = false
     release([{ id: 'W-2', title: 'Doktor Faustus' }])
     await flush()
-    expect(window.prksOpenResearchPicker).not.toHaveBeenCalled()
+    expect(window.openModal).not.toHaveBeenCalled()
     expect(requests.some((request) => request.init.method === 'POST')).toBe(false)
   })
 
@@ -992,13 +1002,13 @@ describe('Research Projects session', () => {
     wrapper.unmount()
   })
 
-  it('neither opens the picker nor links once a read finds the Project gone', async () => {
+  it('does not open the window once a read finds the Project gone', async () => {
     const requests = fakeServer({})
     let release: (works: { id: string; title: string }[]) => void = () => {}
     window.prksOfflineWorksBrowseFetch = vi.fn(
       () => new Promise<{ value: { id: string; title: string }[] }>((resolve) => { release = (value) => resolve({ value }) }),
     )
-    window.prksOpenResearchPicker = vi.fn()
+    vi.stubGlobal('openModal', vi.fn())
     let project: ProjectDetail | null = detail() as ProjectDetail
     const intents = { owned: () => true } as unknown as ProjectIntents
     const editing = projectEditing(project.id, () => project as ProjectDetail, intents)
@@ -1007,7 +1017,7 @@ describe('Research Projects session', () => {
     project = null
     release([{ id: 'W-2', title: 'Doktor Faustus' }])
     await expect(linking).resolves.toBeNull()
-    expect(window.prksOpenResearchPicker).not.toHaveBeenCalled()
+    expect(window.openModal).not.toHaveBeenCalled()
     expect(requests).toHaveLength(0)
   })
 
@@ -1788,9 +1798,11 @@ describe('Research Projects session', () => {
   it('links a picked record as supporting evidence, shows it with its label, and removes it', async () => {
     const { queue, el } = await openDetail()
     window.prksOfflineWorksBrowseFetch = vi.fn(async () => ({ value: [{ id: 'W-2', title: 'Doktor Faustus' }] }))
-    window.prksOpenResearchPicker = vi.fn((options: { onPick(id: string, type: string): void }) => options.onPick('W-2', 'work'))
+    vi.stubGlobal('openModal', vi.fn())
     ;(el.querySelector('[data-prks-project-question="RQ-2"] [data-prks-role="project-add-supporting"]') as HTMLButtonElement).click()
     await flush()
+    expect(window.openModal).toHaveBeenCalledWith(LINK_RECORDS_MODAL, expect.anything())
+    expect(await linkFromWindow('W-2')).toBeNull()
     const link = queue.last('CREATE_PROJECT_LINK')
     expect(link.payload).toMatchObject({
       project_id: 'RP-1', question_id: 'RQ-2', role: 'supports', target: { type: 'work', id: 'W-2' },
@@ -1813,22 +1825,15 @@ describe('Research Projects session', () => {
     }
     window.prksReadWorkPassages = vi.fn(async () => pending ? null : { value: [passage] })
     window.prksEffectiveWorkPassages = (rows) => pending ? [{ ...passage, pending: true }] : rows
-    const host = document.createElement('div')
-    let dispose: (() => void) | undefined
-    window.prksOpenResearchPicker = vi.fn((options) => {
-      dispose = options.mountChoices?.(host, 'W-2', 'work', () => options.onClose?.())
-    })
+    vi.stubGlobal('openModal', vi.fn())
     ;(el.querySelector('[data-prks-project-question="RQ-2"] [data-prks-role="project-add-supporting"]') as HTMLButtonElement).click()
     await flush()
-    expect(window.prksOpenResearchPicker).toHaveBeenCalledTimes(1)
     expect(window.prksReadWorkPassages).not.toHaveBeenCalled()
-    host.querySelector('button')!.click()
-    await flush()
-    expect(host.querySelector('[role="status"]')!.textContent).toBe(pending ? 'PRKS could not read the saved Passages.' : '')
-    expect(host.textContent).toContain('Coda')
-    expect(host.textContent).toContain('the devil speaks')
-    host.querySelector<HTMLButtonElement>('.choice-row button')!.click()
-    dispose?.()
+    const request = linkRequest.value!
+    const { items, unread } = await request.passages(request.items.find(({ id }) => id === 'W-2')!)
+    expect(unread).toBe(pending)
+    expect(items[0]).toMatchObject({ label: 'Coda', detail: 'the devil speaks', kind: 'Page 3 (PDF 5)' })
+    expect(await request.link(items[0])).toBeNull()
     await flush()
     const link = queue.last('CREATE_PROJECT_LINK')
     expect(link.payload).toMatchObject({ role: 'supports', target: { type: 'passage', id: 'PS-1' } })
@@ -1849,18 +1854,22 @@ describe('Research Projects session', () => {
     delete window.prksEffectiveWorkPassages
   })
 
-  it('links the Work itself when its Passages are not wanted', async () => {
+  it('marks what is linked with the same role, and answers why a record was not linked', async () => {
     const { queue, el } = await openDetail()
     window.prksOfflineWorksBrowseFetch = vi.fn(async () => ({ value: [{ id: 'W-2', title: 'Doktor Faustus' }] }))
-    window.prksReadWorkPassages = vi.fn(async () => ({ value: [] }))
-    window.prksEffectiveWorkPassages = (rows) => rows
-    window.prksOpenResearchPicker = vi.fn((options) => options.onPick('W-2', 'work'))
-    ;(el.querySelector('[data-prks-project-question="RQ-2"] [data-prks-role="project-add-supporting"]') as HTMLButtonElement).click()
+    vi.stubGlobal('openModal', vi.fn())
+    const question = '[data-prks-project-question="RQ-2"] '
+    ;(el.querySelector(question + '[data-prks-role="project-add-supporting"]') as HTMLButtonElement).click()
     await flush()
-    expect(window.prksOpenResearchPicker).toHaveBeenCalledTimes(1)
-    expect(queue.last('CREATE_PROJECT_LINK').payload).toMatchObject({ target: { type: 'work', id: 'W-2' } })
-    delete window.prksReadWorkPassages
-    delete window.prksEffectiveWorkPassages
+    expect([...linkRequest.value!.linked()]).not.toContain('work:W-2')
+    await linkFromWindow('W-2')
+    expect([...linkRequest.value!.linked()]).toContain('work:W-2')
+    ;(el.querySelector(question + '[data-prks-role="project-add-contrary"]') as HTMLButtonElement).click()
+    await flush()
+    expect([...linkRequest.value!.linked()]).not.toContain('work:W-2')
+    queue.rows.length = 0
+    vi.stubGlobal('prksSync', undefined)
+    expect(await linkFromWindow('W-2')).toBeTruthy()
   })
 
   it('lists a refused edit with its text, applies it on the current revision, and discards it on request', async () => {

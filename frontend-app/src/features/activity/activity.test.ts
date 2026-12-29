@@ -213,7 +213,7 @@ describe('the last searches', () => {
     sent = []
     goOnline('online')
     await settled()
-    expect(sent).toEqual([{ user_id: 'U-a', opened: [], searched: [], cleared_age_ms: 0, keep_searches: false }])
+    expect(sent).toEqual([{ user_id: 'U-a', opened: [], searched: [], cleared_age_ms: 0, keep_searches: false, keep_age_ms: 0 }])
     expect(own().view().keepSearches).toBe(false)
   })
 
@@ -228,7 +228,7 @@ describe('the last searches', () => {
     sent = []
     goOnline('online')
     await settled()
-    expect(sent).toEqual([{ user_id: 'U-a', opened: [], searched: [], cleared_age_ms: 0, keep_searches: true }])
+    expect(sent).toEqual([{ user_id: 'U-a', opened: [], searched: [], cleared_age_ms: 0, keep_searches: true, keep_age_ms: 0 }])
   })
 
   it('keep a choice that came while a refused change ran', async () => {

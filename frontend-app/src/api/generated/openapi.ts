@@ -1866,6 +1866,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/processing-items/{item_id}/thumbnail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        /** A card-sized picture of the first page of a ready item's PDF */
+        get: operations["getProcessingItemThumbnail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/processing-items/import": {
         parameters: {
             query?: never;
@@ -2878,7 +2897,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Replace a Work's PDF, or store its annotated rendering
+         * Add or replace a Work's PDF, or store its annotated rendering
          * @description The body is the PDF. Any answer sent before the whole body was read carries `Connection: close`.
          */
         post: operations["writeWorkPdf"];
@@ -2901,6 +2920,28 @@ export interface paths {
         get: operations["getPdfMaterialization"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/works/{work_id}/pdf/repair": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Replace a damaged PDF with a readable copy
+         * @description The copy holds each page whose content can still be read. The uploaded file stays as the source of the copy, and annotations and page labels stay.
+         */
+        post: operations["repairWorkPdf"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3337,6 +3378,12 @@ export interface components {
              */
             cleared_age_ms?: number | null;
             /**
+             * Keep Age Ms
+             * @description How many milliseconds ago `keep_searches` was chosen; now without it. A search from before the switch went back on is not kept.
+             * @default null
+             */
+            keep_age_ms?: number | null;
+            /**
              * Keep Searches
              * @description False deletes the kept searches and keeps no other.
              * @default null
@@ -3530,6 +3577,11 @@ export interface components {
              * @description A shipped style id or an imported style's id.
              */
             citation_style: string;
+            /**
+             * Highlight Meanings
+             * @description What the highlight colors mean, in their order.
+             */
+            highlight_meanings: components["schemas"]["HighlightMeaning"][];
         };
         /** @description ``PATCH /api/settings``: the keys sent change; the others are kept. */
         AppSettingsPatch: {
@@ -3545,6 +3597,11 @@ export interface components {
              * @description A shipped style id or one this Library imported.
              */
             citation_style?: string;
+            /**
+             * Highlight Meanings
+             * @description The whole list, 1 to 8 meanings, each with its own id and color.
+             */
+            highlight_meanings?: components["schemas"]["HighlightMeaning"][];
         };
         /** @description ``GET /api/arguments``: an Argument with its lists and counts, by name. */
         ArgumentCard: {
@@ -4866,6 +4923,29 @@ export interface components {
             present: boolean;
             /** Revision */
             revision: number;
+        };
+        /** @description What one highlight color means. */
+        HighlightMeaning: {
+            /**
+             * Color
+             * @enum {string}
+             */
+            color: "#ffcd45" | "#86efac" | "#93c5fd" | "#f9a8d4" | "#fdba74" | "#c4b5fd" | "#5eead4" | "#fca5a5" | "#d9f99d" | "#cbd5e1";
+            /**
+             * Icon
+             * @enum {string}
+             */
+            icon: "flag" | "check" | "align-left" | "circle-help" | "lightbulb" | "star" | "triangle-alert" | "quote" | "bookmark" | "message-square" | "link" | "x";
+            /**
+             * Id
+             * @description What a highlight keeps in ``custom.prksMeaning``.
+             */
+            id: string;
+            /**
+             * Name
+             * @description Empty for the standard name of ``claim``, ``evidence``, ``definition`` or ``question``.
+             */
+            name: string;
         };
         /** @description ``409``: nothing was created. */
         ImportConflictRefusal: {
@@ -6327,6 +6407,56 @@ export interface components {
             /** Work Id */
             work_id: string;
         };
+        /** @description ``POST /api/works/{id}/pdf/repair``: the repaired copy the Work now shows. */
+        PdfRepaired: {
+            /** Byte Size */
+            byte_size: number;
+            /** Canonical Annotation Set Revision */
+            canonical_annotation_set_revision: number;
+            /**
+             * Content Sha256
+             * @description The stored working file (linearization may rewrite it).
+             */
+            content_sha256: string;
+            /**
+             * File Path
+             * @description ``/api/assets/<id>/content?v=<version>``.
+             */
+            file_path: string;
+            /**
+             * Ingest Sha256
+             * @description The bytes as uploaded.
+             */
+            ingest_sha256: string;
+            /** Materialized Pdf Annotation Revision */
+            materialized_pdf_annotation_revision: number;
+            /**
+             * Pages
+             * @description The pages that can be read. A lost page between them is blank in the copy.
+             */
+            pages: number;
+            /**
+             * Pdf Missing Annotation Ids
+             * @description Annotations of the materialized set whose name the PDF bytes do not hold.
+             */
+            pdf_missing_annotation_ids: string[];
+            /** Stale */
+            stale: boolean;
+            /**
+             * Status
+             * @constant
+             */
+            status: "success";
+            /** Work Id */
+            work_id: string;
+        };
+        PdfRepairRequest: {
+            /**
+             * File Path
+             * @description The content URL of the document that did not open, with its version, as the Work names it.
+             */
+            file_path: string;
+        };
         /** @description The Work's PDF was replaced. */
         PdfReplaced: {
             /** Byte Size */
@@ -7468,6 +7598,7 @@ export interface components {
             imported_work_id: string | null;
             /** Original Filename */
             original_filename: string;
+            pdf: components["schemas"]["ProcessingItemPdf"] | null;
             /** Revision */
             revision: number;
             /** Sha256 */
@@ -7573,6 +7704,12 @@ export interface components {
              * @default null
              */
             target_folder_id?: string | null;
+            /**
+             * Work Id
+             * @description Give the file to this Work, which has none, instead of making a new Work. Its details stay and the draft is dropped.
+             * @default null
+             */
+            work_id?: string | null;
         };
         /** @description GET /api/processing-items: one page of ``ready`` items, oldest upload first. */
         ProcessingItemPage: {
@@ -7583,6 +7720,37 @@ export interface components {
              * @description Pass as `cursor` for the next page; null on the last.
              */
             next_cursor: string | null;
+        };
+        /** @description What the PDF says about itself. Empty text and null stand for what it does not say. */
+        ProcessingItemPdf: {
+            /**
+             * Author Text
+             * @description The names, joined with `; `.
+             */
+            author_text: string;
+            /** Doi */
+            doi: string;
+            /**
+             * First Line
+             * @description The first line of text on its first pages.
+             */
+            first_line: string;
+            /**
+             * Has Text
+             * @description False: its first pages hold no text, as in a scan.
+             */
+            has_text: boolean;
+            /** Page Count */
+            page_count: number | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "read" | "protected" | "unreadable";
+            /** Title */
+            title: string;
+            /** Year */
+            year: string;
         };
         /**
          * @description Every refusal on these routes.
@@ -8633,6 +8801,123 @@ export interface components {
             name?: string | null;
             /** @default null */
             search?: components["schemas"]["SavedViewSearchInput"] | null;
+        };
+        /** @description A field that holds a word of the query. */
+        SearchMatch: {
+            /**
+             * Alias
+             * @description The aliases that hold a word, for a ``tag`` whose name does not hold it.
+             */
+            alias: string | null;
+            /**
+             * Field
+             * @enum {string}
+             */
+            field: "journal" | "tag" | "subtitle" | "publisher" | "location" | "year" | "doi" | "isbn" | "abstract" | "notes" | "pdf";
+            /**
+             * Text
+             * @description The value of the field; null for ``abstract``, ``notes`` and ``pdf``.
+             */
+            text: string | null;
+        };
+        /** @description ``GET /api/search``: a Work summary and where the search found it. */
+        SearchResult: {
+            /** Abstract */
+            abstract: string | null;
+            /** Asset Count */
+            asset_count: number;
+            /** Author Text */
+            author_text: string | null;
+            /** Created At */
+            created_at: string;
+            /** Doc Type */
+            doc_type: string | null;
+            /** Doi */
+            doi: string | null;
+            /** Edition */
+            edition: string | null;
+            /**
+             * File Path
+             * @description ``/api/assets/<id>/content?v=<version>`` for a managed PDF, else empty.
+             */
+            file_path: string;
+            /**
+             * File Size Bytes
+             * @description The managed PDF's recorded size (its Asset's ``byte_size``), read from the database, not the disk; null without one.
+             */
+            file_size_bytes: number | null;
+            /**
+             * Folder Id
+             * @description Left out of a Tag filter's rows (``GET /api/search?tag=``).
+             * @default null
+             */
+            folder_id?: string | null;
+            /** Id */
+            id: string;
+            /** Isbn */
+            isbn: string | null;
+            /** Issue */
+            issue: string | null;
+            /** Journal */
+            journal: string | null;
+            /** Last Opened At */
+            last_opened_at: string | null;
+            /**
+             * Linked Authors
+             * @description The Authors' display names, comma separated.
+             */
+            linked_authors: string | null;
+            /** Linked People */
+            linked_people: components["schemas"]["LinkedPerson"][];
+            /** Location */
+            location: string | null;
+            /** Manifestation Count */
+            manifestation_count: number;
+            /**
+             * Matches
+             * @description The fields that hold a word of ``q``, besides the title and the credits. Empty when there is none.
+             */
+            matches: components["schemas"]["SearchMatch"][];
+            /** Pages */
+            pages: string | null;
+            /** Primary Asset Id */
+            primary_asset_id: string | null;
+            /** Primary Author */
+            primary_author: string | null;
+            /** Primary Editor */
+            primary_editor: string | null;
+            /** Primary Manifestation Id */
+            primary_manifestation_id: string;
+            /** Provider */
+            provider: string | null;
+            /** Provider Id */
+            provider_id: string | null;
+            /** Published Date */
+            published_date: string | null;
+            /** Publisher */
+            publisher: string | null;
+            /** Source Kind */
+            source_kind: ("pdf" | "video") | null;
+            /** Source Mime */
+            source_mime: string | null;
+            /** Source Url */
+            source_url: string | null;
+            /** Status */
+            status: string;
+            /** Thumb Page */
+            thumb_page: number | null;
+            /** Thumb Url */
+            thumb_url: string | null;
+            /** Title */
+            title: string;
+            /** Updated At */
+            updated_at: string;
+            /** Urldate */
+            urldate: string | null;
+            /** Volume */
+            volume: string | null;
+            /** Year */
+            year: string | null;
         };
         SessionLibrary: {
             /**
@@ -9923,7 +10208,7 @@ export interface components {
              */
             status: "updated" | "deleted" | "opened";
         };
-        /** @description ``GET /api/works`` and ``GET /api/search``: the whole summary row. */
+        /** @description ``GET /api/works``: the whole summary row. ``GET /api/search`` adds ``matches``. */
         WorkSummary: {
             /** Abstract */
             abstract: string | null;
@@ -10275,6 +10560,7 @@ export type GraphTooLarge = components['schemas']['GraphTooLarge'];
 export type GroupChip = components['schemas']['GroupChip'];
 export type GroupMemberRequest = components['schemas']['GroupMemberRequest'];
 export type GroupMemberScope = components['schemas']['GroupMemberScope'];
+export type HighlightMeaning = components['schemas']['HighlightMeaning'];
 export type ImportConflictRefusal = components['schemas']['ImportConflictRefusal'];
 export type ImportCreated = components['schemas']['ImportCreated'];
 export type ImportDuplicateEntry = components['schemas']['ImportDuplicateEntry'];
@@ -10375,6 +10661,8 @@ export type PasswordSet = components['schemas']['PasswordSet'];
 export type PasswordSetupRequest = components['schemas']['PasswordSetupRequest'];
 export type PdfAnnotation = components['schemas']['PdfAnnotation'];
 export type PdfMaterialized = components['schemas']['PdfMaterialized'];
+export type PdfRepaired = components['schemas']['PdfRepaired'];
+export type PdfRepairRequest = components['schemas']['PdfRepairRequest'];
 export type PdfReplaced = components['schemas']['PdfReplaced'];
 export type PerformanceCounters = components['schemas']['PerformanceCounters'];
 export type PerformanceDiagnosticsReset = components['schemas']['PerformanceDiagnosticsReset'];
@@ -10441,6 +10729,7 @@ export type ProcessingItemDraft = components['schemas']['ProcessingItemDraft'];
 export type ProcessingItemImported = components['schemas']['ProcessingItemImported'];
 export type ProcessingItemImportRequest = components['schemas']['ProcessingItemImportRequest'];
 export type ProcessingItemPage = components['schemas']['ProcessingItemPage'];
+export type ProcessingItemPdf = components['schemas']['ProcessingItemPdf'];
 export type ProcessingItemRefusal = components['schemas']['ProcessingItemRefusal'];
 export type ProcessingItemUpdateRequest = components['schemas']['ProcessingItemUpdateRequest'];
 export type ProcessingItemUploaded = components['schemas']['ProcessingItemUploaded'];
@@ -10493,6 +10782,8 @@ export type SavedViewDeleted = components['schemas']['SavedViewDeleted'];
 export type SavedViewSearch = components['schemas']['SavedViewSearch'];
 export type SavedViewSearchInput = components['schemas']['SavedViewSearchInput'];
 export type SavedViewUpdateRequest = components['schemas']['SavedViewUpdateRequest'];
+export type SearchMatch = components['schemas']['SearchMatch'];
+export type SearchResult = components['schemas']['SearchResult'];
 export type SessionLibrary = components['schemas']['SessionLibrary'];
 export type SessionsEnded = components['schemas']['SessionsEnded'];
 export type SessionState = components['schemas']['SessionState'];
@@ -16845,7 +17136,10 @@ export interface operations {
     };
     deleteProcessingItem: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Remove it only when it is still at this revision. */
+                revision?: string;
+            };
             header: {
                 /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
                 "PRKS-Library-Epoch": string;
@@ -16866,7 +17160,15 @@ export interface operations {
                     "application/json": components["schemas"]["ProcessingItem"];
                 };
             };
-            400: components["responses"]["EpochRequired"];
+            /** @description A bad revision (VALIDATION_ERROR). Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingItemRefusal"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
             /** @description No such item in this Library (ENTITY_NOT_FOUND). */
@@ -16878,7 +17180,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProcessingItemRefusal"];
                 };
             };
-            /** @description The item was imported (PROCESSING_ITEM_IMPORTED). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description The item was imported (PROCESSING_ITEM_IMPORTED), or edited since the revision (REVISION_CONFLICT). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -17009,7 +17311,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProcessingItemRefusal"];
                 };
             };
-            /** @description A deleted item (PROCESSING_ITEM_DELETED), an imported item whose Work was deleted (IMPORTED_WORK_DELETED), a chosen Folder that is gone (FOLDER_NOT_FOUND), a named Person or Tag whose role or link is gone (PERSON_NOT_FOUND, TAG_NOT_FOUND), a draft changed since the named revision (REVISION_CONFLICT), or missing bytes (PROCESSING_OBJECT_MISSING). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description A deleted item (PROCESSING_ITEM_DELETED), an imported item whose Work was deleted (IMPORTED_WORK_DELETED), a chosen Folder that is gone (FOLDER_NOT_FOUND), a named Person or Tag whose role or link is gone (PERSON_NOT_FOUND, TAG_NOT_FOUND), a chosen Work that is gone (WORK_NOT_FOUND) or has a file (WORK_HAS_FILE), an item that another Work got (PROCESSING_ITEM_IMPORTED), a draft changed since the named revision (REVISION_CONFLICT), or missing bytes (PROCESSING_OBJECT_MISSING). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -17172,6 +17474,44 @@ export interface operations {
                 };
                 content?: never;
             };
+        };
+    };
+    getProcessingItemThumbnail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The page as WebP (JPEG or PNG when WebP encoding is unavailable). */
+            200: {
+                headers: {
+                    /** @description `attachment` with a file name the server makes. */
+                    "Content-Disposition": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                    "image/png": string;
+                    "image/webp": string;
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No ready item with that id (ENTITY_NOT_FOUND), or a page that cannot be rendered (THUMBNAIL_UNAVAILABLE). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingItemRefusal"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
         };
     };
     importProcessingItems: {
@@ -18642,7 +18982,7 @@ export interface operations {
                 author?: string;
                 /** @description A publisher name. */
                 publisher?: string;
-                /** @description Keywords: at most 500 characters, 100 words split at spaces, ``-`` and ``_``, and 50 parts split at punctuation in one word. */
+                /** @description Keywords: at most 500 characters, 100 words split at spaces, ``-`` and ``_``, and 50 parts split at punctuation in one word. Words in quotation marks (``"…"``, ``“…”``, ``„…“``, ``«…»``) are found only as this phrase. */
                 q?: string;
                 /** @description A Tag name. */
                 tag?: string;
@@ -18659,7 +18999,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WorkSummary"][];
+                    "application/json": components["schemas"]["SearchResult"][];
                 };
             };
             /** @description The search is longer than 500 characters (QUERY_TOO_LONG), or has more than 100 words or a word of more than 50 parts (QUERY_TOO_COMPLEX). */
@@ -20545,10 +20885,14 @@ export interface operations {
     writeWorkPdf: {
         parameters: {
             query?: {
+                /** @description True: the Work has no file yet and gets this one. Its details, notes and links stay. A file that is there is never replaced (WORK_HAS_FILE). */
+                first?: boolean;
                 /** @description On a replacement: keep the user's page-label mapping for the new document, without the ranges it has no page for. Left out or false: the mapping is dropped and the new document shows its own labels. */
                 keep_page_labels?: boolean;
                 /** @description The set revision the bytes render: they are the viewer's annotated PDF. Left out: the bytes replace the Work's PDF. */
                 materialized_annotation_set_revision?: number;
+                /** @description On a replacement: the content URL of the PDF to replace, with its version, as the Work names it. Other bytes stay (ANNOTATION_DOCUMENT_REPLACED). Left out: the bytes replace what is there. */
+                replaces?: string;
                 /** @description Required with the set revision: the document the viewer rendered, as the annotations snapshot names it. */
                 source_sha256?: string;
             };
@@ -20577,7 +20921,7 @@ export interface operations {
                     "application/json": components["schemas"]["PdfReplaced"] | components["schemas"]["PdfMaterialized"];
                 };
             };
-            /** @description An invalid materialization revision, a materialization revision or a source_sha256 without the other, a keep_page_labels that is not true or false, a bad Content-Length (invalid_request), a body shorter than Content-Length (PDF_UPLOAD_INCOMPLETE), or a mapping to keep for a file that cannot be read as a PDF (PAGE_LABELS_UNREADABLE). Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            /** @description An invalid materialization revision, a materialization revision or a source_sha256 without the other, a keep_page_labels that is not true or false, a replaces that names no version of a PDF or stands beside first or a set revision, a bad Content-Length (invalid_request), a body shorter than Content-Length (PDF_UPLOAD_INCOMPLETE), or a mapping to keep for a file that cannot be read as a PDF (PAGE_LABELS_UNREADABLE). Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -20588,7 +20932,7 @@ export interface operations {
             };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
-            /** @description No such Work, or it has no managed PDF. */
+            /** @description No such Work, or, without first, it has no managed PDF. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -20606,7 +20950,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
-            /** @description The claimed set revision is not the current one, or the Work's document was replaced since the viewer loaded it. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description The claimed set revision is not the current one, or the Work's document was replaced since the viewer loaded it, or is not the one replaces names; or, with first, the Work has a file already (WORK_HAS_FILE). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -20694,6 +21038,85 @@ export interface operations {
                 };
             };
             503: components["responses"]["Unavailable"];
+        };
+    };
+    repairWorkPdf: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PdfRepairRequest"];
+            };
+        };
+        responses: {
+            /** @description Repaired: what the Asset now holds, and the number of pages that can be read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PdfRepaired"];
+                };
+            };
+            /** @description No file_path, or one that names no version of a PDF (invalid_request). Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such Work, or it has no managed PDF. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The Work has other bytes than file_path names: another file, or the copy an earlier call made (ANNOTATION_DOCUMENT_REPLACED). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            411: components["responses"]["LengthRequired"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            /** @description No page can be read (PDF_NOT_REPAIRABLE), or the malware scanner detected the copy (MALWARE_DETECTED); the Work keeps its file. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description The malware scan gave no clean result and scanning is required (MALWARE_SCAN_INCOMPLETE), no document child could start in time (DOCUMENT_PROCESSING_BUSY, with Retry-After), or this server cannot read documents (DOCUMENT_PROCESSING_UNAVAILABLE). Also: The Library is unavailable or in maintenance (unavailable, MAINTENANCE). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
         };
     };
     getWorkPeopleState: {

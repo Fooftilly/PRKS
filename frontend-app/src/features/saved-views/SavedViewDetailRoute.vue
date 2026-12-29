@@ -103,6 +103,7 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
     </PrksInlineMessage>
     <SearchResultsCollection
       :projection="projection.results"
+      :words="view.search.q"
       sort-list="savedView"
       :filter-scope="view.id"
       :kept="kept"

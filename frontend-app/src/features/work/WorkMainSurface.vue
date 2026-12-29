@@ -4,8 +4,10 @@ import PrksDocType from '../../components/PrksDocType.vue'
 import PinButton from '../pins/PinButton.vue'
 import PrksRelSummary from '../../components/PrksRelSummary.vue'
 import type { RelSummaryPart } from '../../components/relSummary'
-import { computed } from 'vue'
+import { computed, shallowRef } from 'vue'
 import { youtubePage, type WorkVideoSource } from './video-embed'
+import WorkPdfEmpty from './pdf-file/WorkPdfEmpty.vue'
+import WorkPdfProblem, { type PdfProblem } from './pdf-file/WorkPdfProblem.vue'
 import WorkVideoPane from './WorkVideoPane.vue'
 
 const props = defineProps<{
@@ -19,6 +21,12 @@ const props = defineProps<{
   video: WorkVideoSource | null
 }>()
 const original = computed(() => (props.kind === 'video' && props.video ? youtubePage(props.video) : ''))
+
+const problem = shallowRef<PdfProblem | null>(null)
+/** The PDF reader (`works-pdf.js`) says what stands in place of the PDF. */
+function showProblem(event: Event): void {
+  problem.value = (event as CustomEvent<PdfProblem | null>).detail
+}
 </script>
 
 <template>
@@ -38,16 +46,14 @@ const original = computed(() => (props.kind === 'video' && props.video ? youtube
     <div class="document-view document-view--work">
       <div class="work-main-column">
         <div class="work-workspace" :data-work-id="workId">
-          <div v-if="kind === 'pdf' && hasFile" class="work-pdf-pane">
+          <div v-if="kind === 'pdf' && hasFile" class="work-pdf-pane" @prks-pdf-problem="showProblem">
             <div data-prks-role="pdf-viewer"></div>
+            <WorkPdfProblem v-if="problem" :key="problem.kind" :work-id="workId" :problem="problem" />
             <div data-prks-role="pdf-annotation-popup-host"></div>
-          </div>
-          <div v-else-if="kind === 'pdf'" class="work-pdf-pane work-pdf-pane--empty">
-            <p class="work-pdf-empty">{{ t('work.surface.noPdf') }}</p>
           </div>
           <WorkVideoPane v-else-if="kind === 'video'" :source="video" />
           <div v-else class="work-pdf-pane work-pdf-pane--empty">
-            <p class="work-pdf-empty">{{ t('work.surface.noFile') }}</p>
+            <WorkPdfEmpty :work-id="workId" />
           </div>
           <div
             class="work-split-handle"
