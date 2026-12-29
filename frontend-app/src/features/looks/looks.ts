@@ -58,3 +58,11 @@ const named = <T extends string>(names: readonly T[], value: unknown): T | '' =>
 export function lookOf(row: { readonly color?: unknown; readonly symbol?: unknown } | null | undefined): Look {
   return { color: named(LOOK_COLORS, row?.color), symbol: named(LOOK_SYMBOLS, row?.symbol) }
 }
+
+/** Only what the user chose: another window can have changed the other one. */
+export function lookChanges(from: Look, to: Look): Partial<Look> {
+  return {
+    ...(from.color === to.color ? {} : { color: to.color }),
+    ...(from.symbol === to.symbol ? {} : { symbol: to.symbol }),
+  }
+}

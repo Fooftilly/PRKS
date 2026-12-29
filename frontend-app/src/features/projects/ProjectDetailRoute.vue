@@ -30,7 +30,7 @@ import ProjectStrandedDrafts from './ProjectStrandedDrafts.vue'
 import { useProjectDetail } from './records'
 import { matchesProjectLink, projectEditorDomId, projectLinkGroups, projectStateLabel, questionForest, questionTreeSize, targetTypeLabel } from './view'
 import { openLook } from '../looks/look-request'
-import { lookOf } from '../looks/looks'
+import { lookChanges, lookOf } from '../looks/looks'
 import { jumpToSection } from '../../components/sectionJump'
 
 const props = defineProps<{
@@ -232,13 +232,14 @@ watch(headerIcon, () => window.prksRefreshIcons?.(rootEl.value), { flush: 'post'
 function chooseLook(): void {
   const current = project.value
   if (!current) return
+  const shown = lookOf(current)
   openLook({
     name: current.title,
     icon: 'telescope',
-    look: lookOf(current),
+    look: shown,
     subfolders: 0,
     async save(look) {
-      const outcome = await editing.saveProject({ color: look.color, symbol: look.symbol }, current.revision)
+      const outcome = await editing.saveProject(lookChanges(shown, look), current.revision)
       return { reason: outcome && (editStatusText(outcome) || null) }
     },
   })

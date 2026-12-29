@@ -7,6 +7,7 @@ import { mount } from '@vue/test-utils'
 import { assessProjectDraftLeave } from './leave'
 import ProjectReferencesSection from './ProjectReferencesSection.vue'
 import { projectEditing } from './editing'
+import { lookRequest } from '../looks/look-request'
 import type { ProjectIntents } from './intents'
 import {
   ProjectCatalogUnavailable,
@@ -1376,6 +1377,15 @@ describe('Research Projects session', () => {
     })
     await flush()
     expect(el.querySelector('.prks-page-title')?.textContent).toContain('Read later')
+  })
+
+  it('saves only the part of the look that the user changed', async () => {
+    const { queue, el } = await openDetail(() => detail(4))
+    el.querySelector<HTMLButtonElement>('[data-prks-role="project-look"]')!.click()
+    const request = lookRequest.value!
+    onTestFinished(() => { lookRequest.value = null })
+    await expect(request.save({ color: 'blue', symbol: '' }, false)).resolves.toEqual({ reason: null })
+    expect(queue.rows.map((row) => row.payload.fields)).toEqual([{ color: 'blue' }])
   })
 
   it('names no change for the operations a session finds in its queue', async () => {
