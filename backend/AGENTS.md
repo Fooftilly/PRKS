@@ -186,7 +186,9 @@ without a row MUST hold working bytes that came from ingest: `pdf_current`
 relies on it. A row with a user mapping MUST hold the native labels of the
 Asset's current upload: a replacement that keeps the mapping stores both in
 its own command. Without a user mapping the job writes the upload's own
-rules (`rules.in_force`), never the row's bounded copy of them.
+rules (`rules.in_force`), never the row's bounded copy of them. A repaired PDF
+is the exception: the row holds the page count and labels of the copy, because
+the damaged upload cannot say them.
 
 ## Post-delete cleanup recovery
 

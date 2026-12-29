@@ -108,6 +108,22 @@ describe('the portrait of a person just created', () => {
     expect(sent).toEqual(['PUT /api/persons/P-1/portrait?base_revision=0'])
   })
 
+  it.each([
+    ['is sent when another tab heard the answer first', null, 1],
+    ['is dropped when another tab heard a refusal', { code: 'REFUSED' }, 0],
+  ])('%s', async (_name, answer, times) => {
+    const send = vi.fn(async () => new Response('{"id":"P-1","image_url_revision":1}',
+      { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    vi.stubGlobal('prksDurableOperationsOrNone', async () => [
+      { operation: 'CREATE_PERSON', entity_id: 'P-1', status: 'acknowledged', server_result: answer },
+      { operation: 'ADD_WORK_PERSON_ROLE', entity_id: 'W-1', status: 'pending' },
+    ])
+    vi.stubGlobal('prksSync', { subscribe: () => () => {} })
+    vi.stubGlobal('fetch', send)
+    await storePortraitOfNewPerson('P-1', 'Cy Invented', face)
+    expect(send).toHaveBeenCalledTimes(times)
+  })
+
   it('is dropped with a person the server refused', async () => {
     const send = vi.fn()
     vi.stubGlobal('prksDurableOperationsOrNone', async () => [{ operation: 'CREATE_PERSON', entity_id: 'P-1', status: 'conflict' }])

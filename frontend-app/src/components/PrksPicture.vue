@@ -5,8 +5,8 @@
  * state. It is decoration: the heading and the sentence beside it say it all.
  */
 defineProps<{
-  name: 'plug' | 'shelf-gap' | 'first-book' | 'tray' | 'shelf-search' | 'connections'
-  /** The plug is connected again. */
+  name: 'plug' | 'shelf-gap' | 'first-book' | 'tray' | 'shelf-search' | 'connections' | 'page-place' | 'locked-page' | 'torn-page'
+  /** The plug is connected again, or the torn page is mended. */
   joined?: boolean
 }>()
 </script>
@@ -94,6 +94,45 @@ defineProps<{
       <circle class="connections-nd connections-n4" cx="112" cy="120" r="11"/>
       </g>
       <path class="connections-nd connections-n2" d="M102 67v14M95 74h14" stroke="var(--picture-accent)" stroke-width="3"/>
+    </template>
+    <template v-else-if="name === 'page-place'">
+      <path d="M66 16h48l24 24v84H66z" stroke="var(--picture-faint)" stroke-dasharray="5 5" stroke-width="2.5"/>
+      <path d="M114 16v24h24" stroke="var(--picture-faint)" stroke-dasharray="5 5"/>
+      <g class="page-place-down" stroke="var(--picture-accent)" stroke-width="3">
+      <path d="M102 48v34M90 71l12 12 12-12"/>
+      </g>
+      <path d="M84 100h36" stroke="var(--picture-accent)" stroke-width="3"/>
+    </template>
+    <template v-else-if="name === 'locked-page'">
+      <path d="M62 10h52l24 24v96H62z" fill="var(--picture-paper)" stroke="var(--picture-faint)"/>
+      <path d="M114 10v24h24" stroke="var(--picture-faint)"/>
+      <g class="locked-page-lock">
+      <path class="locked-page-shackle" d="M89 60V48a11 11 0 0 1 22 0v12" stroke-width="3"/>
+      <path d="M80 60h40v30H80z" fill="var(--picture-paper)"/>
+      <circle cx="100" cy="72" r="3" fill="var(--picture-line)"/>
+      <path d="M100 75v6" stroke-width="3"/>
+      </g>
+      <path d="M74 102h52v16H74z" fill="var(--picture-paper)" stroke="var(--picture-accent)"/>
+      <g fill="var(--picture-accent)" stroke="none">
+      <circle class="locked-page-d0" cx="84" cy="110" r="2.6"/>
+      <circle class="locked-page-d1" cx="94.7" cy="110" r="2.6"/>
+      <circle class="locked-page-d2" cx="105.4" cy="110" r="2.6"/>
+      <circle class="locked-page-d3" cx="116.1" cy="110" r="2.6"/>
+      </g>
+    </template>
+    <template v-else-if="name === 'torn-page'">
+      <g class="torn-page-bottom">
+      <path d="M66 67L75 75L84 67L93 75L102 67L111 75L120 67L129 75L138 67V122H66z" fill="var(--picture-paper)"/>
+      <path d="M80 92h44M80 104h30" stroke="var(--picture-faint)"/>
+      </g>
+      <g class="torn-page-top">
+      <path d="M66 14h48l24 24v29L129 75L120 67L111 75L102 67L93 75L84 67L75 75L66 67z" fill="var(--picture-paper)"/>
+      <path d="M114 14v24h24"/>
+      <path d="M80 40h22M80 52h44" stroke="var(--picture-faint)"/>
+      </g>
+      <g class="torn-page-stitch" stroke="var(--picture-accent)" stroke-width="3" stroke-dasharray="18">
+      <path d="M79 62v18M102 60v18M125 62v18"/>
+      </g>
     </template>
   </svg>
 </template>
@@ -277,4 +316,74 @@ defineProps<{
 .is-joined .plug-pr { animation: none; transform: translateX(-12px); }
 .is-joined .plug-sp { display: none; }
 .is-joined .plug-ok { opacity: 1; }
+.is-joined .torn-page-bottom,
+.is-joined .torn-page-top { animation: none; transform: none; }
+.is-joined .torn-page-stitch { animation: none; opacity: 1; }
+.page-place-down {
+  animation: page-place-dn 2.2s ease-in-out infinite;
+}
+@keyframes page-place-dn {
+  0%, 100% { transform: none; }
+  45% { transform: translateY(-14px); }
+  75% { transform: translateY(3px); }
+}
+.locked-page-lock {
+  animation: locked-page-lk 5s ease-in-out infinite;
+}
+.locked-page-shackle {
+  animation: locked-page-sh 5s ease-in-out infinite;
+}
+.locked-page-d0 { animation: locked-page-d0 5s linear infinite; }
+.locked-page-d1 { animation: locked-page-d1 5s linear infinite; }
+.locked-page-d2 { animation: locked-page-d2 5s linear infinite; }
+.locked-page-d3 { animation: locked-page-d3 5s linear infinite; }
+@keyframes locked-page-d0 { 0%, 8% { opacity: 0; } 10%, 86% { opacity: 1; } 94%, 100% { opacity: 0; } }
+@keyframes locked-page-d1 { 0%, 15% { opacity: 0; } 17%, 86% { opacity: 1; } 94%, 100% { opacity: 0; } }
+@keyframes locked-page-d2 { 0%, 22% { opacity: 0; } 24%, 86% { opacity: 1; } 94%, 100% { opacity: 0; } }
+@keyframes locked-page-d3 { 0%, 29% { opacity: 0; } 31%, 86% { opacity: 1; } 94%, 100% { opacity: 0; } }
+@keyframes locked-page-sh {
+  0%, 44% { transform: none; }
+  50%, 76% { transform: translateY(-9px); }
+  84%, 100% { transform: none; }
+}
+@keyframes locked-page-lk {
+  0%, 36% { transform: none; }
+  38.5% { transform: translateX(-2.5px); }
+  41% { transform: translateX(2.5px); }
+  43.5%, 100% { transform: none; }
+}
+.torn-page-bottom,
+.torn-page-top {
+  transform-box: view-box;
+}
+.torn-page-bottom {
+  transform: translateY(9px) rotate(5deg);
+  transform-origin: 138px 122px;
+  animation: torn-page-b 4.8s ease-in-out infinite;
+}
+.torn-page-top {
+  transform: translateY(-2px) rotate(-1.5deg);
+  transform-origin: 102px 14px;
+  animation: torn-page-t 4.8s ease-in-out infinite;
+}
+.torn-page-stitch {
+  opacity: 0;
+  animation: torn-page-s 4.8s linear infinite;
+}
+@keyframes torn-page-b {
+  0%, 14% { transform: translateY(9px) rotate(5deg); }
+  36%, 68% { transform: none; }
+  86%, 100% { transform: translateY(9px) rotate(5deg); }
+}
+@keyframes torn-page-t {
+  0%, 14% { transform: translateY(-2px) rotate(-1.5deg); }
+  36%, 68% { transform: none; }
+  86%, 100% { transform: translateY(-2px) rotate(-1.5deg); }
+}
+@keyframes torn-page-s {
+  0%, 38% { opacity: 0; stroke-dashoffset: 18; }
+  40% { opacity: 1; stroke-dashoffset: 18; }
+  52%, 64% { opacity: 1; stroke-dashoffset: 0; }
+  70%, 100% { opacity: 0; stroke-dashoffset: 0; }
+}
 </style>

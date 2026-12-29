@@ -36,6 +36,8 @@ export interface QueuedOperation {
   readonly status: string
   readonly base_revision?: number | null
   readonly attempt_count?: number
+  /** On an acknowledged row: a refusal that was dealt with. */
+  readonly server_result?: unknown
   readonly payload: Readonly<Record<string, unknown>>
   readonly local_context?: { readonly undo?: unknown; readonly order?: unknown } | null
 }

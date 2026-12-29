@@ -53,6 +53,8 @@ function whenCreated(personId: string): Promise<Created> {
       looking = false
       if (!waiting) finish('gone')
       else if (waiting.status === 'conflict') finish('refused')
+      // Another tab heard the answer, and the row stays while a queued link needs it.
+      else if (waiting.status === 'acknowledged') finish(waiting.server_result ? 'refused' : 'created')
     }
     void look()
   })

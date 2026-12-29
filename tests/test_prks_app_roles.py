@@ -188,6 +188,7 @@ class SourceCheckoutTests(unittest.TestCase):
             "backend/media/pdf_thumbnail.py",
             "backend/media/person_image.py",
             "backend/pdf/pdf_page_labels.py",
+            "backend/pdf/pdf_repair.py",
             "backend/pdf/pdf_text.py",
             "backend/runtime/config_reference.py",
             "backend/runtime/restricted_process.py",
