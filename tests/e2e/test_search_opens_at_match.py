@@ -127,6 +127,15 @@ class SearchOpensAtMatchTests(unittest.TestCase):
         self.go(file)
         self.expect_page(20)
 
+    def test_the_preview_of_a_result_opens_the_file_at_the_match(self):
+        from playwright.sync_api import expect
+
+        self.result("tidal", "work_b").focus()
+        self.page.keyboard.press("p")
+        self.page.locator("#work-preview-modal").get_by_role("button", name="Open file").click()
+        expect(self.find).to_have_value("tidal")
+        self.expect_page(FOUND_PAGES[0])
+
     def test_a_match_in_the_notes_opens_in_the_notes(self):
         from playwright.sync_api import expect
 

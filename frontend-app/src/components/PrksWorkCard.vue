@@ -74,14 +74,15 @@ const card = ref<HTMLElement | null>(null)
 
 /** Opens the preview, unless Select mode is on or the thumbnail could not load. */
 function preview(returnFocus: HTMLElement): boolean {
-  if (!thumbSrc.value || window.prksWorkSelectionIsActive?.()) return false
-  if (card.value?.querySelector('.work-card__thumb--error')) return false
+  if (!card.value || !thumbSrc.value || window.prksWorkSelectionIsActive?.()) return false
+  if (card.value.querySelector('.work-card__thumb--error')) return false
   return openWorkPreview({
     title: title.value,
     href: href.value,
     src: thumbSrc.value,
     page: thumbPage.value,
-    tabId: card.value?.closest<HTMLElement>('.prks-tile')?.dataset.prksTabId,
+    card: card.value,
+    tabId: card.value.closest<HTMLElement>('.prks-tile')?.dataset.prksTabId,
   }, returnFocus)
 }
 
