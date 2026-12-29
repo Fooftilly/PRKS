@@ -163,9 +163,10 @@ export function browserPeopleIntents(
 
     async savePortrait(personId, change) {
       const base = await window.prksPersonPortraitBase?.(owner, personId)
-      if (typeof base !== 'number') throw new Error(t('people.save.notPrepared'))
-      const stored = await storePortrait(personId, change, base)
-      window.prksMovePersonPortraitBase?.(owner, personId, stored.image_url_revision)
+      if (!base) throw new Error(t('people.save.notPrepared'))
+      const stored = await storePortrait(personId, change, base.revision)
+      // An editor opened again meanwhile keeps the base of what it shows.
+      window.prksMovePersonPortraitBase?.(owner, personId, base.session, stored.image_url_revision)
       return stored
     },
 

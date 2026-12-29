@@ -413,10 +413,10 @@ interface PrksClassicGlobals {
     replaceGroups: boolean,
   ) => void
   prksMountPersonProfileGroupPicker?: (ctx: unknown, person: unknown, editor: HTMLElement) => Promise<void> | void
-  /** The `image_url` revision of the open edit session; null when it is not known. */
-  prksPersonPortraitBase?: (ctx: unknown, personId: string) => Promise<number | null>
-  /** The edit session continues from a portrait it stored: no URL, at this revision. */
-  prksMovePersonPortraitBase?: (ctx: unknown, personId: string, revision: number) => void
+  /** The open edit session and the `image_url` revision it shows; null when that is not known. */
+  prksPersonPortraitBase?: (ctx: unknown, personId: string) => Promise<{ session: number; revision: number } | null>
+  /** That edit session continues from the portrait it stored: no URL, at this revision. */
+  prksMovePersonPortraitBase?: (ctx: unknown, personId: string, session: number, revision: number) => void
   prksMarkPersonPortraitDraft?: (ctx: unknown, personId: string, changed: boolean) => void
   /** Published by `offline-runtime.js`: the copies of a Person after a portrait change that the server answered. */
   prksOfflineReconcilePersonPortrait?: (person: import('./src/api/person-portrait').StoredPortrait) => Promise<boolean>

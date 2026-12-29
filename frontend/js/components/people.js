@@ -1037,14 +1037,14 @@ async function prksSettledPersonEditBase(pin) {
 }
 
 async function prksPersonPortraitBase(ctx, personId) {
-    const pin = prksPersonProfileEditPin(ctx, personId, prksPersonEditSessionToken(ctx));
-    const base = await prksSettledPersonEditBase(pin);
-    return base && base.image_url ? base.image_url.revision : null;
+    const session = prksPersonEditSessionToken(ctx);
+    const base = await prksSettledPersonEditBase(prksPersonProfileEditPin(ctx, personId, session));
+    return base && base.image_url ? { session: session, revision: base.image_url.revision } : null;
 }
 window.prksPersonPortraitBase = prksPersonPortraitBase;
 
-function prksMovePersonPortraitBase(ctx, personId, revision) {
-    const pin = prksPersonProfileEditPin(ctx, personId, prksPersonEditSessionToken(ctx));
+function prksMovePersonPortraitBase(ctx, personId, session, revision) {
+    const pin = prksPersonProfileEditPin(ctx, personId, session);
     if (!pin) return;
     pin.shown = Object.assign({}, pin.shown, { image_url: '' });
     pin.base = Promise.resolve(pin.base).then(base => base &&

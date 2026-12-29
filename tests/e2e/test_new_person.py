@@ -217,6 +217,29 @@ class NewPersonTests(unittest.TestCase):
         self.assertNotEqual(now['portrait'], first)
         self.assertTrue(now['portrait'])
 
+    def test_an_editor_opened_again_during_an_upload_keeps_its_own_base(self):
+        server, page, _context = self.start('#/people/{person}')
+        person = server.ids['person']
+        held = []
+        page.route('**/portrait?*', lambda route: held.append(route))
+        page.locator('.person-portrait-add').click()
+        page.set_input_files('#pd-portrait', _picture('#336699'))
+        with page.expect_request('**/portrait?*'):
+            page.get_by_role('button', name='Save profile').click()
+        page.locator('[data-prks-person-cancel]').click()
+        page.locator('.person-portrait-add').click()
+        page.locator('#pd-portrait').wait_for(state='attached')
+        page.evaluate("""async id => { await prksPersonPortraitBase(prksGetFocusedTabContext(), id); }""", person)
+        page.unroute('**/portrait?*')
+        with page.expect_response('**/portrait?*'):
+            held[0].continue_()
+        wait_for_async(page, "async id => !!(await (await fetch('/api/persons/' + id)).json()).portrait", person)
+        first = page.evaluate(LINKED, person)['portrait']
+        page.set_input_files('#pd-portrait', _picture('#993333'))
+        page.get_by_role('button', name='Save profile').click()
+        page.locator('[data-prks-role="portrait-error"]', has_text='changed in another tab').wait_for()
+        self.assertEqual(page.evaluate(LINKED, person)['portrait'], first)
+
     def test_offline_the_person_is_made_and_the_portrait_says_why_not(self):
         server, page, context = self.open_work()
         # The links of the file have been read while there is a connection.
