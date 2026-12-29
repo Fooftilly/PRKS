@@ -45,13 +45,13 @@ beforeEach(async () => {
     verify: async () => 'same', subscribe: () => () => {} }
   window.prksScopeRemovalGeneration = () => 0
   window.prksOfflineRuntimeSubscribe = (listener) => { goOnline = listener; return () => {} }
-  window.prksSync = { subscribe: (listener: (event: unknown) => void) => { tellSync = listener; return () => {} },
-    store: { listOperations: async () => queue } } as never
+  window.prksSync = { subscribe: (listener: (event: unknown) => void) => { tellSync = listener; return () => {} } } as never
+  window.prksProjectOperations = async () => queue as never
   await start()
 })
 afterEach(() => {
   stop()
-  for (const name of ['prksBrowserScope', 'prksScopeRemovalGeneration', 'prksOfflineRuntimeSubscribe', 'prksSync'] as const) {
+  for (const name of ['prksBrowserScope', 'prksScopeRemovalGeneration', 'prksOfflineRuntimeSubscribe', 'prksSync', 'prksProjectOperations', 'prksIsLivePendingWorkCreation'] as const) {
     delete window[name]
   }
   vi.unstubAllGlobals()
@@ -71,6 +71,16 @@ describe('what the account opened last', () => {
     tellSync({ acknowledged: {}, operation: 'CREATE_PROJECT', op: { entity_id: 'P-1' } })
     await settled()
     expect(sent.at(-1)?.opened).toMatchObject([{ type: 'project', id: 'P-1' }])
+  })
+
+  it('keeps a file made on this device until the server knows it', async () => {
+    window.prksIsLivePendingWorkCreation = (id) => id === 'W-1'
+    own().opened('work', 'W-1', 'One')
+    await settled()
+    expect(sent.flatMap((request) => request?.opened ?? [])).toEqual([])
+    tellSync({ acknowledged: {}, operation: 'CREATE_WORK', op: { entity_id: 'W-1' } })
+    await settled()
+    expect(sent.at(-1)?.opened).toMatchObject([{ id: 'W-1' }])
   })
 
   it('leaves out a Project whose deletion waits, and brings it back when the deletion is discarded', async () => {

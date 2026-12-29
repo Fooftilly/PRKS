@@ -557,6 +557,7 @@ interface PrksClassicGlobals {
   PRKS_OFFLINE_DOMAIN_PROJECT_REFERENCES?: string
   PRKS_OFFLINE_DOMAIN_PROJECTS?: string
   prksChangesProjectLinkTargets?: (op: { operation: string; payload?: unknown }) => boolean
+  prksIsLivePendingWorkCreation?: (workId: string) => boolean
   prksProjectOperations?: () => Promise<import('./src/features/projects/records').ProjectOperation[]>
   prksProjectIdOfOperation?: (op: unknown) => string | null
   /** What an acknowledgement does to a held Project: `keep`, `write` or `drop`, with the copy to show. */

@@ -112,23 +112,24 @@ export function registerActivity(target: Window): () => void {
   const read = () => unstored?.account === account() ? unstored.held : readHeld(storage.read(STORE_NAME))
   const listeners = new Set<() => void>()
 
-  /** Records that wait in the queue of this device, by `recordKey`: made here or deleted here. */
-  let making = new Set<string>()
-  let deleting = new Set<string>()
+  /** Projects that wait in the queue of this device: made here or deleted here. */
+  let making = new Set<unknown>()
+  let deleting = new Set<unknown>()
   /** Made on the server, while the queue can still hold the change. */
   const made = new Set<string>()
 
   async function readQueue(): Promise<void> {
-    const list = await Promise.resolve(target.prksSync?.store?.listOperations?.()).catch(() => null)
-    if (!Array.isArray(list)) return
-    const waiting = (list as { operation?: unknown, entity_id?: unknown, status?: unknown }[])
-      .filter((op) => op.status !== 'acknowledged' && op.status !== 'conflict')
-    const keys = (verb: string) => new Set(waiting.flatMap(({ operation, entity_id }) =>
-      operation === `${verb}_WORK` ? [`work:${entity_id}`] : operation === `${verb}_PROJECT` ? [`project:${entity_id}`] : []))
-    making = keys('CREATE')
-    for (const key of made) making.delete(key)
-    deleting = keys('DELETE')
+    const operations = await target.prksProjectOperations?.().catch(() => null)
+    if (!operations) return
+    const waiting = (name: string) => new Set<unknown>(operations
+      .filter((op) => op.operation === name && op.status !== 'acknowledged' && op.status !== 'conflict')
+      .map((op) => op.entity_id))
+    making = waiting('CREATE_PROJECT')
+    deleting = waiting('DELETE_PROJECT')
   }
+
+  const isMade = ({ type, id }: RecentRecord) => made.has(recordKey({ type, id }))
+    || !(type === 'work' ? target.prksIsLivePendingWorkCreation?.(id) : making.has(id))
 
   function write(held: Held): void {
     unstored = storage.write(STORE_NAME, held) ? null : { account: account(), held }
@@ -178,7 +179,7 @@ export function registerActivity(target: Window): () => void {
     if (storage.key() !== key) return false
     const held = read()
     // The server skips a record that it does not know yet, so such an entry stays here.
-    const sent = { ...held, opened: held.opened.filter((row) => !making.has(recordKey(row))) }
+    const sent = { ...held, opened: held.opened.filter(isMade) }
     const age = (at: number) => Math.max(0, Date.now() - at)
     try {
       const answer = waits(sent)
@@ -230,7 +231,7 @@ export function registerActivity(target: Window): () => void {
       const held = read()
       return {
         records: firstOfEach([...held.opened, ...held.records], recordKey, RECORDS_KEPT)
-          .filter((row) => !deleting.has(recordKey(row))),
+          .filter((row) => row.type !== 'project' || !deleting.has(row.id)),
         searches: held.keepSearches ? firstOfEach([...held.searched, ...held.searches], searchKey, SEARCHES_KEPT) : [],
         keepSearches: held.keepSearches,
       }
