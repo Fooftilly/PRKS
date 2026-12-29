@@ -377,7 +377,8 @@ function fillFromLookup(fields: Partial<LookupResult['fields']>): void {
   writeFields(values)
   people.value?.dropFound()
   const authors = namesIn(fields.author_text || '')
-  if (authors.length && !state.roles.value.length) people.value?.addFound(authors)
+  // An author whose role or credit was changed is still of the look-up; a person picked by hand is not.
+  if (authors.length && state.roles.value.every((role) => role.found === false)) people.value?.addFound(authors)
   refreshCounts()
 }
 
