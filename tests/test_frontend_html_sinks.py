@@ -227,6 +227,9 @@ ALLOWED: dict[str, tuple[tuple[str, str], ...]] = {
     "frontend-app/src/features/print/page-print.ts": (
         ('if (html) notes.innerHTML = html', SANITIZED),
     ),
+    "frontend-app/src/features/note-export/read-html.ts": (
+        ("return new DOMParser().parseFromString(html, 'text/html').body", INERT),
+    ),
     "frontend-app/src/note-markdown/render.ts": (
         ("const { body } = new DOMParser().parseFromString(clean, 'text/html')", SANITIZED),
     ),

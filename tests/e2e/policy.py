@@ -295,6 +295,7 @@ FEATURES = {
         "selectors": (
             "tests.e2e.test_pdf_viewer_navigation",
             "tests.e2e.test_pdf_reading_aids",
+            "tests.e2e.test_highlight_meanings",
             "tests.e2e.test_pdf_page_labels",
             "tests.e2e.test_app.PdfTouchSelectionTests",
             "tests.e2e.test_app.PdfAnnotationUndoTests",
@@ -372,6 +373,7 @@ FEATURES = {
             "tests.e2e.test_work_browsing",
             "tests.e2e.test_list_headers",
             "tests.e2e.test_progress_route_surface",
+            "tests.e2e.test_search_opens_at_match",
             "tests.e2e.test_search_saved_views_route_surface",
             "tests.e2e.test_undo_changes",
             "tests.e2e.test_work_status",

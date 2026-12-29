@@ -258,8 +258,15 @@ DEFECTS: tuple[Defect, ...] = (
            "        search_refresh.refresh_work_search(scope, [work_id])\n", "        pass\n",
            _INTERACTIONS),
     Defect("title-search-not-refreshed", _METADATA,
-           "            search_refresh.refresh_work_search(scope, [row[\"id\"]])\n", "            pass\n",
+           "        if column in SEARCHED_WORK_COLUMNS:\n"
+           "            search_refresh.refresh_work_search(scope, [row[\"id\"]])\n",
+           "        if column in SEARCHED_WORK_COLUMNS:\n            pass\n",
            _INTERACTIONS),
+    Defect("detail-search-not-refreshed", _METADATA,
+           "        if column in SEARCHED_MANIFESTATION_COLUMNS:\n"
+           "            search_refresh.refresh_work_search(scope, [row[\"id\"]])\n",
+           "        if column in SEARCHED_MANIFESTATION_COLUMNS:\n            pass\n",
+           "tests.pg.test_search_fields"),
     Defect("person-rename-search-not-refreshed", _PERSONS,
            "        search_refresh.refresh_person_works(scope, person_id)\n", "        pass\n",
            _INTERACTIONS, high_risk=True),

@@ -1,5 +1,5 @@
 import { newRequestId } from '../../api/request-id'
-import { nameMatches } from '../name-filter'
+import { nameFilterKey, nameMatches } from '../name-filter'
 import { rankWithSimilar } from './new-file/rank-options'
 import { splitName } from './person-name'
 
@@ -57,6 +57,19 @@ export function newEntityId(prefix: string): string {
   return window.prksGenerateEntityId(prefix, newRequestId)
 }
 
+/** The people whose name or other name is this one; accents do not count. */
+export function peopleNamed<P extends PersonFields>(persons: readonly P[], name: string): P[] {
+  const names = splitName(name)
+  const keys = new Set([name, personLabel(names)].map(nameFilterKey))
+  return persons.filter(person => [personLabel(person), ...String(person.aliases || '').split(',')]
+    .some(own => own.trim() && keys.has(nameFilterKey(own))))
+}
+
+/** A new person for a name that no question is asked about. */
+export function newPersonNamed(name: string): NewPerson {
+  return { id: newEntityId('P'), ...splitName(name) }
+}
+
 /**
  * The person a typed name describes, for the form to keep until it is saved.
  * Null when the user takes the name back, or the form moved on meanwhile.
@@ -65,6 +78,6 @@ export async function newPersonFor(typed: string, stillApplies: () => boolean): 
   const names = splitName(typed)
   const confirm = window.prksConfirmCreateAnotherPerson
   if (confirm && !await confirm(personLabel(names), stillApplies)) return null
-  return stillApplies() ? { id: newEntityId('P'), ...names } : null
+  return stillApplies() ? newPersonNamed(typed) : null
 }
 

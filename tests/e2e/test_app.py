@@ -7931,6 +7931,7 @@ def _managed_pdf_annotations(page, work_id):
             {
                 "name": a.info.get("id", ""),
                 "content": a.info.get("content", ""),
+                "subject": a.info.get("subject", ""),
                 "author": a.info.get("title", ""),
                 "created": a.info.get("creationDate", ""),
                 "flags": a.flags,
@@ -19590,12 +19591,12 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         def hold_create(route):
             req = route.request
             path = urlparse(req.url).path
-            if req.method == "POST" and path == "/api/processing-items":
+            if req.method == "POST" and path.endswith("/import"):
                 held.append(route)
                 return
             route.fallback()
 
-        page.route("**/api/processing-items", hold_create)
+        page.route("**/api/processing-items/*/import", hold_create)
         try:
             page.locator("#save-work-btn").click()
             page.wait_for_function("() => document.getElementById('save-work-btn').disabled === true")
@@ -19608,7 +19609,7 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         finally:
             _continue_held_routes(held)
             try:
-                page.unroute("**/api/processing-items", hold_create)
+                page.unroute("**/api/processing-items/*/import", hold_create)
             except Exception:
                 pass
         page.wait_for_function("() => location.hash.indexOf('#/works/') === 0")

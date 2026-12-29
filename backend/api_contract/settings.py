@@ -13,6 +13,7 @@ from typing import Any, Optional
 from pydantic import BaseModel, ConfigDict, Field, create_model
 
 from backend.api_contract.boundary import omittable
+from backend.domain.settings import highlight_meanings as meanings
 from backend.domain.settings.rules import PRKS_BIBTEX_EXPORT_FIELD_IDS
 
 _REQUIRED: dict[str, Any] = {name: (bool, ...) for name in PRKS_BIBTEX_EXPORT_FIELD_IDS}
@@ -33,6 +34,17 @@ BibtexExportFieldsPatch: type[BaseModel] = create_model(
 )
 
 
+class HighlightMeaning(BaseModel):
+    """What one highlight color means."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(description="What a highlight keeps in ``custom.prksMeaning``.")
+    name: str = Field(description="Empty for the standard name of ``claim``, ``evidence``, ``definition`` or ``question``.")
+    icon: meanings.Icon
+    color: meanings.Color
+
+
 class AppSettings(BaseModel):
     """``GET``/``PATCH /api/settings``: the Library's settings, defaults filled in."""
 
@@ -41,6 +53,7 @@ class AppSettings(BaseModel):
     annotation_author: str = Field(description="The name PDF annotations are signed with; empty when unset.")
     bibtex_export_fields: BibtexExportFields  # type: ignore[valid-type]
     citation_style: str = Field(description="A shipped style id or an imported style's id.")
+    highlight_meanings: list[HighlightMeaning] = Field(description="What the highlight colors mean, in their order.")
 
 
 class AppSettingsPatch(BaseModel):
@@ -53,3 +66,5 @@ class AppSettingsPatch(BaseModel):
                                   "trimmed (at most 500 characters, no NUL).")
     bibtex_export_fields: BibtexExportFieldsPatch = omittable()  # type: ignore[valid-type]
     citation_style: str = omittable("A shipped style id or one this Library imported.")
+    highlight_meanings: list[HighlightMeaning] = omittable(
+        f"The whole list, 1 to {meanings.MAX_MEANINGS} meanings, each with its own id and color.")

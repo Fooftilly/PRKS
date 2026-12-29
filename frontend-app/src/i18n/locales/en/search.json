@@ -11,7 +11,7 @@
   "fromView": "From Saved View:",
   "fromViewDeleted": "The Saved View of this search was deleted.",
   "viewChanged": "“{{name}}” changed in another tab or on another device. It now searches for {{summary}}. Update again to replace that search.",
-  "allPlaceholder": "Title, notes, people, publisher…",
+  "allPlaceholder": "Title, people, journal, tag, notes, “exact phrase”…",
   "allLabel": "Search all fields",
   "keywordsPlaceholder": "Title, notes, abstract, numbers…",
   "keywordsLabel": "Search keywords",
@@ -48,6 +48,20 @@
     "publisher": "Publisher: {{publisher}}",
     "keywords": "Keywords: {{q}}",
     "separator": " · "
+  },
+  "match": {
+    "journal": "Journal:",
+    "tag": "Tag:",
+    "subtitle": "Subtitle:",
+    "publisher": "Publisher:",
+    "location": "Location:",
+    "year": "Year:",
+    "doi": "DOI:",
+    "isbn": "ISBN:",
+    "alias": "{{name}} (also {{alias}})",
+    "abstract": "In the abstract",
+    "notes": "In the Research Notes",
+    "pdf": "In the text of the PDF"
   },
   "unsavable": "This search combination cannot be saved as a view.",
   "noMatch": {
