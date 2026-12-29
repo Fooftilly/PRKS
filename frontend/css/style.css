@@ -78,6 +78,7 @@
     --text-tertiary: #586880;
     --text-inverse: #f8fafc;
     --text-danger: #b91c1c;
+    --note-mark: #fde68a;
     --text-success: #14532d;
     --text-warning: #713f12;
     --accent: #6d6cf7;
@@ -201,6 +202,7 @@
         --text-tertiary: #98a9bf;
         --text-inverse: #f8fafc;
         --text-danger: #fca5a5;
+        --note-mark: #6b5310;
         --text-success: #86efac;
         --text-warning: #fde68a;
         --border: #2b3748;
@@ -239,6 +241,7 @@
     --text-tertiary: #98a9bf;
     --text-inverse: #f8fafc;
     --text-danger: #fca5a5;
+    --note-mark: #6b5310;
     --text-success: #86efac;
     --text-warning: #fde68a;
     --border: #2b3748;

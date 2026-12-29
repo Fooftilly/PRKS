@@ -4,6 +4,8 @@ import { t, type LiveText } from '../../i18n'
 import { savedViewRecords, SavedViewOfflineRefusal, type SavedViewRecords } from '../saved-views/records'
 import { definitionFromRoute, hashFromDefinition, setSource } from './codec'
 import { sameSearch } from './projection'
+import { linkTarget, type Highlight } from '../highlights/model'
+import { keepSearchTab, keptSearchTab, type SearchTab } from './search-tabs'
 import type { SearchFormDraft, SearchRequest, SearchSource } from './types'
 
 /** Owning TabContext fields Search intents need. Not a second route model. */
@@ -24,6 +26,11 @@ export type UpdateViewOutcome =
   | { status: 'error'; message: LiveText }
 
 export interface SearchIntents {
+  /** Open the PDF at a highlight or a Passage that the search found. */
+  openHighlight(row: Highlight, event: MouseEvent): void
+  /** The results on show, kept while the user comes back to this search. */
+  readonly tab: SearchTab
+  showTab(tab: SearchTab): void
   /** Navigate this owner to the submitted search. False when stale or empty. */
   run(draft: SearchFormDraft): boolean
   /** Drop one criterion from the submitted search and keep the others. */
@@ -80,7 +87,18 @@ export function browserSearchIntents(
     return { status: 'updated' }
   }
 
+  const tabId = owner?.tabId ?? ''
   return {
+    tab: keptSearchTab(tabId, canonicalHash),
+    showTab: (tab) => keepSearchTab(tabId, canonicalHash, tab),
+    openHighlight(row, event) {
+      const intent = window.prksWorkspaceNavigationIntent?.(event) ?? 'current'
+      if (intent === 'ignore') return
+      event.preventDefault()
+      if (!ownsSearch(owner, generation)) return
+      if (row.type === 'passage') void window.prksOpenPassageFromNotes?.(row.id, owner, intent)
+      else void window.prksJumpToPdfAnnotationFromNotes?.(linkTarget(row), owner, intent)
+    },
     run(draft) {
       if (!ownsSearch(owner, generation)) return false
       const definition = definitionOf(draft)

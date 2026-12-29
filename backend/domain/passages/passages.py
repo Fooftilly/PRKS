@@ -254,7 +254,7 @@ def create(scope: LibraryScope, passage_id: str, body: dict[str, Any],
     }).fetchone()
     if made is None:
         raise IdTaken(passage_id)
-    search_words.refresh(scope, [asset_id])
+    search_words.refresh(scope, [str(asset_id)])
     return row_or_refuse(scope, passage_id)
 
 

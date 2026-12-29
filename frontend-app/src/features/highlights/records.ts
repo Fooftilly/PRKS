@@ -9,6 +9,8 @@ export interface HighlightQuery {
   scope: HighlightScope
   words: string
   meaning: string
+  /** Also the saved Passages. */
+  passages?: boolean
 }
 
 /** From the device the list is not searched yet: unsent changes come first. `partial`: it is not the whole list. */
@@ -24,10 +26,11 @@ function invalid(): PrksApiError {
   return new PrksApiError('The highlights could not be read.', 200, 'invalid_response')
 }
 
-async function fromServer({ scope, words, meaning }: HighlightQuery, offset: number, signal: AbortSignal): Promise<HighlightList> {
+async function fromServer({ scope, words, meaning, passages }: HighlightQuery, offset: number, signal: AbortSignal): Promise<HighlightList> {
   const query: Record<string, string> = { ...scopeQuery(scope), limit: String(PART), offset: String(offset) }
   if (words) query.q = words
   if (meaning) query.meaning = meaning
+  if (passages) query.passages = '1'
   const value = await prksApiRequest('/api/highlights', { query, signal })
   if (!isHighlightList(value)) throw invalid()
   return value
@@ -148,8 +151,8 @@ export async function readUnsent(): Promise<UnsentHighlights> {
   return { changes, created }
 }
 
-/** Changes of the files that a folder or a project has. */
-const MOVES_FILES = /^(SET_WORK_FOLDER|(CREATE|MOVE|DELETE)_PROJECT_LINK|DELETE_PROJECT_QUESTION)$/
+/** Changes of the files that a folder or a project has, and of the Passages. */
+const MOVES_ROWS = /^(SET_WORK_FOLDER|(CREATE|MOVE|DELETE)_PROJECT_LINK|DELETE_PROJECT_QUESTION|(CREATE|DELETE)_PASSAGE|SET_PASSAGE_FIELDS)$/
 /** Changes of what a citation says. */
 const NAMES_SOURCE = /^((ADD|REMOVE)_WORK_PERSON_ROLE|SET_WORK_PERSON_ROLE_CREDIT|SET_PERSON_METADATA_FIELD)$/
 const CITED_FIELDS = ['title', 'author_text', 'year', 'published_date']
@@ -158,7 +161,7 @@ interface SentOperation { operation?: unknown; payload?: { field?: unknown } | n
 
 function changesList(op: SentOperation): boolean {
   const operation = String(op.operation)
-  return MOVES_FILES.test(operation) || NAMES_SOURCE.test(operation)
+  return MOVES_ROWS.test(operation) || NAMES_SOURCE.test(operation)
     || (operation === 'SET_WORK_METADATA_FIELD' && CITED_FIELDS.includes(String(op.payload?.field)))
 }
 

@@ -6,10 +6,13 @@ import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksPictureState from '../../components/PrksPictureState.vue'
 import PrksScopeLine from '../../components/PrksScopeLine.vue'
 import PrksWorkSort from '../../components/PrksWorkSort.vue'
-import { NO_TEXT, t, type LiveText } from '../../i18n'
+import { formatters, NO_TEXT, t, type LiveText } from '../../i18n'
 import { usePendingAction } from '../../route-surface/pending-action'
+import SearchHighlights from './SearchHighlights.vue'
 import SearchResultsCollection from './SearchResultsCollection.vue'
+import { newDomId } from '../../components/dom-id'
 import type { SearchIntents } from './intents'
+import type { SearchTab } from './search-tabs'
 import { definitionFromRoute, summaryText } from './codec'
 import { useSourceView } from './use-source-view'
 import { sameSearch, searchResultCount, searchTitle, type SearchRouteProjection } from './projection'
@@ -37,6 +40,32 @@ const modes = [
 const fileTotal = computed(() => props.projection.results.rows.length)
 const scopeTotal = computed(() => searchResultCount(props.projection.results))
 const scopeLabel = computed(() => t('search.result', { count: scopeTotal.value }))
+
+/* The highlights have words, and no author, publisher or tag of their own. */
+const hasTabs = computed(() => submitted.value && !failed.value && !!request.value.q && criteria.value.length === 1)
+const tab = ref<SearchTab>('files')
+watch(() => props.projection.canonicalHash, () => { tab.value = props.intents.tab }, { immediate: true })
+const files = computed(() => !hasTabs.value || tab.value === 'files')
+const highlightCount = ref<number | null>(null)
+const domId = newDomId()
+const tabs = computed(() => [
+  { id: 'files' as const, label: t('search.tabs.files'), count: busy.value ? null : scopeTotal.value },
+  { id: 'highlights' as const, label: t('search.tabs.highlights'), count: highlightCount.value },
+])
+
+function showTab(next: SearchTab): void {
+  tab.value = next
+  props.intents.showTab(next)
+}
+
+function onTabKey(event: KeyboardEvent): void {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+  const next = { ArrowLeft: files.value ? 'highlights' : 'files', ArrowRight: files.value ? 'highlights' : 'files', Home: 'files', End: 'highlights' }[event.key]
+  if (!next) return
+  event.preventDefault()
+  showTab(next as SearchTab)
+  rootEl.value?.querySelector<HTMLElement>(`[data-search-tab="${next}"]`)?.focus()
+}
 
 // Switching the draft mode must not change the displayed results or the saved view.
 const any = ref(false)
@@ -223,14 +252,14 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
       </div>
       <div v-show="submitted" class="page-header__title-row">
         <PrksScopeLine
-            v-show="!failed || busy"
+            v-show="!hasTabs && (!failed || busy)"
             :total="scopeTotal"
             :label="scopeLabel"
             :text="busy ? t('common.status.loading') : undefined"
           />
         <div class="page-header__actions">
-          <PrksWorkSort list="search" :count="fileTotal" />
-          <div v-show="fileTotal" ref="modeHost" class="work-html-slot" data-prks-search-mode-host></div>
+          <PrksWorkSort v-show="files" list="search" :count="fileTotal" />
+          <div v-show="files && fileTotal" ref="modeHost" class="work-html-slot" data-prks-search-mode-host></div>
           <PrksButton
             v-if="sourceView && canUpdateView"
             icon="check"
@@ -249,7 +278,7 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
             :compact-label="sourceView ? t('search.saveNewView') : t('search.saveView')"
             @click="intents.saveView()"
           />
-          <fieldset v-show="fileTotal" data-prks-work-selection-host :disabled="busy"></fieldset>
+          <fieldset v-show="files && fileTotal" data-prks-work-selection-host :disabled="busy"></fieldset>
         </div>
       </div>
       <PrksInlineMessage v-if="updateError()" tone="error" status data-search-update-error>{{ updateError() }}</PrksInlineMessage>
@@ -339,29 +368,68 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
         />
       </div>
     </div>
-    <SearchResultsCollection
+    <div v-if="hasTabs" class="prks-tabs search-tabs" role="tablist" :aria-label="t('search.tabs.label')" @keydown="onTabKey">
+      <button
+        v-for="each in tabs"
+        :id="`${domId}-${each.id}`"
+        :key="each.id"
+        type="button"
+        class="prks-tab"
+        :class="{ 'is-active': tab === each.id }"
+        role="tab"
+        :data-search-tab="each.id"
+        :aria-selected="tab === each.id"
+        :aria-controls="`${domId}-${each.id}-results`"
+        :tabindex="tab === each.id ? undefined : -1"
+        @click="showTab(each.id)"
+      >
+        {{ each.label }} <span v-if="each.count !== null" class="search-tabs__count">{{ formatters().number(each.count) }}</span>
+      </button>
+    </div>
+    <SearchHighlights
+      v-if="hasTabs"
+      v-show="!files"
+      :id="`${domId}-highlights-results`"
+      v-model:count="highlightCount"
+      role="tabpanel"
+      :aria-labelledby="`${domId}-highlights`"
+      :words="request.q"
+      :open="intents.openHighlight"
+    />
+    <div
       v-if="submitted"
-      :projection="projection.results"
-      sort-list="search"
-      :retrying="busy || actionBusy('retry')"
-      @retry="retry"
+      v-show="files"
+      :id="`${domId}-files-results`"
+      :role="hasTabs ? 'tabpanel' : undefined"
+      :aria-labelledby="hasTabs ? `${domId}-files` : undefined"
     >
-      <template v-if="showForm" #empty>
-        <PrksPictureState
-          picture="shelf-search"
-          :heading="t('search.noMatch.heading', { query: request.q || request.author || request.publisher })"
-          :message="t(canSearchAll ? 'search.noMatch.message' : 'search.noMatch.messageAll')"
-          data-search-empty
-        >
-          <PrksButton v-if="canSearchAll" variant="primary" :disabled="busy || changed" data-search-broaden @click="broaden">{{ t('search.noMatch.all') }}</PrksButton>
-          <PrksButton :disabled="busy" @click="intents.clear()">{{ t('common.clearSearch') }}</PrksButton>
-        </PrksPictureState>
-      </template>
-    </SearchResultsCollection>
+      <SearchResultsCollection
+        :projection="projection.results"
+        sort-list="search"
+        :retrying="busy || actionBusy('retry')"
+        @retry="retry"
+      >
+        <template v-if="showForm" #empty>
+          <PrksPictureState
+            picture="shelf-search"
+            :heading="t('search.noMatch.heading', { query: request.q || request.author || request.publisher })"
+            :message="t(canSearchAll ? 'search.noMatch.message' : 'search.noMatch.messageAll')"
+            data-search-empty
+          >
+            <PrksButton v-if="canSearchAll" variant="primary" :disabled="busy || changed" data-search-broaden @click="broaden">{{ t('search.noMatch.all') }}</PrksButton>
+            <PrksButton :disabled="busy" @click="intents.clear()">{{ t('common.clearSearch') }}</PrksButton>
+          </PrksPictureState>
+        </template>
+      </SearchResultsCollection>
+    </div>
   </div>
 </template>
 
 <style scoped>
+/* The tabs keep their own width: two of them do not fill a wide page. */
+.search-tabs { justify-content: flex-start; padding: 0; margin-bottom: var(--space-md); }
+.search-tabs .prks-tab { flex: none; padding-inline: var(--space-md); font-size: var(--text-sm); }
+.search-tabs__count { color: var(--text-secondary); font-weight: var(--weight-normal); }
 .search-source,
 [data-search-update-error] { grid-column: 1 / -1; }
 .search-source {

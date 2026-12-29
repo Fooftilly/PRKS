@@ -296,3 +296,83 @@ class HighlightsPanelTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def seed_marked_library_with_passage(storage_root):
+    """The marked library with a Passage on page 2 of Work A that no highlight holds."""
+    from backend.domain.passages import commands as passages
+    from backend.domain.works import work_commands
+    from backend.storage.config import StorageConfig
+    from backend.storage.objects import LocalFilesystemStorage
+    from tests.e2e.fixtures import current_context, open_library
+    from tests.request_keys import test_key
+
+    ids = seed_marked_library(storage_root)
+    config = StorageConfig.for_testing(storage_root)
+    db, context, storage = open_library(config).database, current_context(), LocalFilesystemStorage.for_config(config)
+    work = work_commands.detail(db, context, ids["work_a"])
+    assert work is not None
+    asset = work["primary_asset_id"]
+    seen = passages.pages(db, context, storage, asset)
+    assert seen is not None
+    passages.create(db, context, storage, {
+        "asset_id": asset, "base_document_version": seen["document_version"],
+        "page_index_start": 1, "page_index_end": 1, "quote": "Rivers bend on this page", "title": "Meander",
+        "geometry": [{"page_index": 1, "rects": [[40, 45, 120, 65]]}], "capture_method": "pdf_text",
+    }, test_key("POST /api/passages"))
+    return ids
+
+
+class SearchHighlightsTests(unittest.TestCase):
+    """The tab Highlights on the Search page (#2332)."""
+
+    def start(self):
+        self.server = AppServer(seed_fn=seed_marked_library_with_passage)
+        self.addCleanup(self.server.stop_later)
+        self.server.start()
+        page, context, self.collector = open_app_page(_BROWSER, self.server.origin)
+        self.addCleanup(context.close)
+        wait_for_async(
+            page,
+            """async () => (await (await fetch('/api/highlights', { cache: 'no-store' })).json())
+                .highlights.every((row) => row.text_state === 'read')""",
+            message="the server never read the marked text",
+        )
+        return page
+
+    def test_a_search_shows_the_marked_sentences_and_back_returns_to_them(self):
+        page = self.start()
+        page.evaluate("() => { prksNavigate('#/search?any=1&q=page'); }")
+        tab = page.get_by_role("tab", name="Highlights")
+        page.wait_for_function("() => document.querySelector('[data-search-tab=highlights]')?.textContent.trim() === 'Highlights 3'")
+        page.get_by_role("tab", name="Files").press("ArrowRight")
+        rows = page.locator(".search-highlight")
+        self.assertEqual(rows.count(), 3)
+        self.assertFalse(page.locator("[data-prks-search-results]").is_visible())
+        self.assertEqual(rows.first.locator("mark").all_inner_texts(), ["page"])
+        self.assertEqual(rows.first.locator(".search-highlight__source").inner_text(), f"{WORK_A_TITLE} · p. 1")
+        page.locator("[data-search-highlights-meaning]").select_option(label="Evidence")
+        page.wait_for_function("() => document.querySelectorAll('.search-highlight').length === 1")
+        self.assertEqual(rows.locator(".search-highlight__comment").inner_text(), "My *own* thought")
+        self.assertEqual(tab.inner_text(), "Highlights 3")
+        rows.get_by_role("link").focus()
+        page.keyboard.press("Enter")
+        page.locator("[data-prks-role='pdf-annotation-popup']").wait_for()
+        page.wait_for_function(
+            "() => document.querySelector('[data-prks-role=\"pdf-annotation-popup\"] textarea')?.value === 'My *own* thought'")
+        page.get_by_role("link", name="Search results").click()
+        rows.nth(2).wait_for()
+        self.assertEqual(tab.get_attribute("aria-selected"), "true")
+        page.get_by_role("link", name="Saved Passage. Rivers bend on this page").click()
+        _wait_pdf_viewer(page)
+        page.wait_for_function("() => prksGetFocusedTabContext().getResource('pdf').viewer.getCurrentPage() === 2")
+        self.collector.assert_clean()
+
+    def test_a_search_with_an_author_has_no_highlights(self):
+        page = self.start()
+        page.evaluate("() => { prksNavigate('#/search?q=page&author=Author'); }")
+        page.locator("[data-search-clear]").wait_for()
+        self.assertEqual(page.locator("[data-search-tab]").count(), 0)
+        page.evaluate("() => { prksNavigate('#/search?any=1&q=scan'); }")
+        page.get_by_role("tab", name="Highlights").click()
+        page.get_by_text("No highlight has these words in its text or its comment.").wait_for()

@@ -1,0 +1,55 @@
+import { keyHas, nameFilterKey } from '../name-filter'
+
+export interface FoundPart {
+  readonly text: string
+  /** Words of the search. */
+  readonly hit: boolean
+}
+
+/** `text` in parts: each run of words that hold a word of the search is one hit. */
+export function foundParts(text: string, query: string): FoundPart[] {
+  const wanted = query.split(/[\s\-_\p{P}]+/u).map(nameFilterKey).filter(Boolean)
+  const parts: { text: string; hit: boolean }[] = []
+  for (const piece of text.split(/([^\p{L}\p{N}\p{M}]+)/u).filter(Boolean)) {
+    const word = /[\p{L}\p{N}]/u.test(piece)
+    const key = word ? nameFilterKey(piece) : ''
+    const hit = word && wanted.some((needle) => keyHas(key, needle))
+    const last = parts.at(-1)
+    const before = parts.at(-2)
+    if (hit && last && !last.hit && before?.hit && !/[\p{L}\p{N}]/u.test(last.text)) {
+      parts.splice(-2, 2, { text: before.text + last.text + piece, hit: true })
+    } else if (last && last.hit === hit) last.text += piece
+    else parts.push({ text: piece, hit })
+  }
+  return parts
+}
+
+/** The part of a long text that holds its first hit, cut between words. */
+export function foundExcerpt(text: string, query: string, max: number): FoundPart[] {
+  const line = text.replace(/\s+/g, ' ').trim()
+  if (line.length <= max) return foundParts(line, query)
+  const whole = foundParts(line, query)
+  const hit = whole.findIndex((part) => part.hit)
+  const at = hit < 0 ? 0 : whole.slice(0, hit).reduce((sum, part) => sum + part.text.length, 0)
+  const wish = Math.min(Math.max(0, at - Math.floor(max / 3)), line.length - max)
+  // A text without spaces, such as Chinese, is cut between two characters.
+  const from = wish && at < max * 0.8 ? 0 : cut(line, wish)
+  const end = from + max >= line.length ? line.length : Math.max(cutBefore(line, from + max), from + 1)
+  return foundParts(`${from ? '…' : ''}${line.slice(from, end).trim()}${end < line.length ? '…' : ''}`, query)
+}
+
+function cut(line: string, at: number): number {
+  if (!at) return 0
+  const space = line.indexOf(' ', at)
+  return space >= 0 && space - at < 40 ? space + 1 : inside(line, at)
+}
+
+function cutBefore(line: string, at: number): number {
+  const space = line.lastIndexOf(' ', at)
+  return at - space < 40 ? space : inside(line, at)
+}
+
+/** Never between the halves of one character. */
+function inside(line: string, at: number): number {
+  return /[\uDC00-\uDFFF]/.test(line[at] ?? '') ? at - 1 : at
+}

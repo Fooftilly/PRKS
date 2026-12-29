@@ -47,8 +47,8 @@ export function useHighlights(query: Ref<HighlightQuery | null>, active: Ref<boo
     const changedHere = kept.value.filter((row) => changes.has(keyOf(row)) && !has.has(keyOf(row)))
     const now = withUnsent([...held.value, ...changedHere], changes)
     const found = new Set(matching(now, shown.value!.words, shown.value!.meaning))
-    // The server searched the rows that did not change here.
-    return now.filter((row) => found.has(row) || (!stored.value && !changes.has(keyOf(row))))
+    // The server searched the rows that did not change here, and the Passages.
+    return now.filter((row) => found.has(row) || (!stored.value && (!changes.has(keyOf(row)) || !!row.passage_id)))
   })
   const visible = computed(() => rows.value.slice(0, drawn.value))
   const count = computed(() => stored.value && searched.value ? rows.value.length : Math.max(rows.value.length, total.value - (held.value.length - rows.value.length)))
