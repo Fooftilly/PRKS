@@ -83,6 +83,7 @@ describe('the pinned places of an account', () => {
     goOnline('online')
     await settled()
     expect(sent.at(-1)!.changes).toEqual([
+      { key: expect.any(String), type: 'project', id: 'R-1', pinned: true, before: null },
       { key: expect.any(String), type: 'project', id: 'R-1', pinned: true, before: { type: 'folder', id: 'F-1' } },
       { key: expect.any(String), type: 'work', id: 'W-1', pinned: false },
     ])
@@ -174,7 +175,7 @@ describe('the pinned places of an account', () => {
     // The answer came to the runner of another tab.
     tellSync({ relayed: { acknowledged: true, operation: 'CREATE_FOLDER', op: { entity_id: 'F-9' } } })
     await settled()
-    expect(sent.at(-1)!.changes.map(({ id }) => id)).toEqual(['F-9', 'W-1'])
+    expect(sent.at(-1)!.changes.map(({ id }) => id)).toEqual(['F-9', 'F-9', 'W-1'])
   })
 
   it('keeps a change that another tab made after it sent the one that this tab waits for', async () => {
@@ -182,9 +183,9 @@ describe('the pinned places of an account', () => {
     answer = () => new Promise<Response>((resolve) => { release = resolve })
     own().pin(place('folder', 'F-2'))
     await settled()
-    const name = Object.keys(localStorage).find((key) => key.startsWith('prks.pins.v1:'))!
-    const held = JSON.parse(localStorage.getItem(name)!) as { changes: object[] }
-    localStorage.setItem(name, JSON.stringify({ ...held, changes: [{ ...held.changes[0], id: 'F-3', key: 'other' }] }))
+    const name = Object.keys(localStorage).find((key) => key.startsWith('prks.pin-changes.v1:'))!
+    const held = JSON.parse(localStorage.getItem(name)!) as object
+    localStorage.setItem(`${name}-other`, JSON.stringify({ ...held, id: 'F-3', key: 'other' }))
     offline()
     release(Response.json(server))
     await settled()
@@ -203,6 +204,22 @@ describe('the pinned places of an account', () => {
     own().unpin({ type: 'person', id: 'P-1' })
     await settled()
     expect(sent.filter((request) => request).at(-1)!.changes).toEqual([first, { key: expect.any(String), type: 'person', id: 'P-1', pinned: false }])
+  })
+
+  it('keeps a change that another tab makes while this one stores an answer', async () => {
+    own().pin(place('folder', 'F-2'))
+    const name = Object.keys(localStorage).find((key) => key.startsWith('prks.pin-changes.v1:'))!
+    const held = JSON.parse(localStorage.getItem(name)!) as object
+    const setItem = Storage.prototype.setItem
+    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+      if (key.startsWith('prks.pins.v1:')) setItem.call(this, `${name}-other`, JSON.stringify({ ...held, id: 'F-3', key: 'other' }))
+      setItem.call(this, key, value)
+    })
+    offline()
+    answer = () => { offline(); return Response.json(server) }
+    await settled()
+    write.mockRestore()
+    expect(ids()).toEqual(['F-1', 'W-1', 'F-3'])
   })
 
   it('drops a change that the server refuses, and keeps one that it did not get', async () => {

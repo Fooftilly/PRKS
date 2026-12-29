@@ -1631,7 +1631,8 @@ async function testRemoval() {
             prksHighlightMeaningStoredNames: global.prksHighlightMeaningStoredNames,
             prksReadingPlaceStoredNames: global.prksReadingPlaceStoredNames,
             prksActivityStoredNames: global.prksActivityStoredNames,
-            prksPinsStoredNames: global.prksPinsStoredNames };
+            prksPinsStoredNames: global.prksPinsStoredNames,
+            prksPinChangesStoredNames: global.prksPinChangesStoredNames };
         global.prksHighlightMeaningStoredNames = (key) => ({ keys: ['prks.highlights.v1:' + key] });
         b.local.setItem('prks.highlights.v1:' + KEY_A, '{}');
         b.local.setItem('prks.highlights.v1:' + KEY_B, '{}');
@@ -1641,6 +1642,7 @@ async function testRemoval() {
         global.prksReadingPlaceStoredNames = (key) => ({ prefixes: ['places:' + key + ':'] });
         global.prksActivityStoredNames = (key) => ({ prefixes: ['activity:' + key + ':'] });
         global.prksPinsStoredNames = (key) => ({ prefixes: ['pins:' + key + ':'] });
+        global.prksPinChangesStoredNames = (key) => ({ prefixes: ['pin-changes:' + key + ':'] });
         require('../../frontend/js/research-graph-layout.js');
         b.local.setItem('prks.researchGraph.layout.v1:' + KEY_A, '{}');
         b.local.setItem('prks.researchGraph.layout.v1:' + KEY_B, '{}');
@@ -1661,6 +1663,7 @@ async function testRemoval() {
         const ended = await browser();
         ended.local.setItem('places:' + KEY_A + ':AS-1', '{}');
         ended.local.setItem('pins:' + KEY_A + ':own', '{}');
+        ended.local.setItem('pin-changes:' + KEY_A + ':1', '{}');
         [KEY_A, KEY_B].forEach((key) => ended.local.setItem('activity:' + key + ':own', '{}'));
         const kept = await scopeApi.prksRemoveScopeStores(KEY_A, env(ended, { owners: undefined, keepDurable: true }));
         record('the default workspace owner keeps the named workspaces when a session only ended',
@@ -1670,6 +1673,8 @@ async function testRemoval() {
             ended.local.getItem('places:' + KEY_A + ':AS-1') === '{}');
         record('the titles of the pinned places go when the session ends',
             ended.local.getItem('pins:' + KEY_A + ':own') === null);
+        record('a pin that the server did not get waits for the next sign-in',
+            ended.local.getItem('pin-changes:' + KEY_A + ':1') === '{}');
         record('what the account opened and searched goes when the session ends, not another account\'s',
             ended.local.getItem('activity:' + KEY_A + ':own') === null && ended.local.getItem('activity:' + KEY_B + ':own') === '{}');
         delete global.prksWorkspaceSavedNames;

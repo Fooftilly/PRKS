@@ -1044,6 +1044,7 @@ interface PrksVueGlobals {
   prksActivityStoredNames?: (key: string) => { prefixes: string[] }
   prksPins?: import('./src/features/pins/pins').OwnPins
   prksPinsStoredNames?: (key: string) => { prefixes: string[] }
+  prksPinChangesStoredNames?: (key: string) => { prefixes: string[] }
   prksRenderNoteMarkdown?: typeof import('./src/note-markdown/render').renderNoteMarkdown
   prksToggleNoteTask?: typeof import('./src/note-markdown/tasks').toggleNoteTask
   prksToggleTaskList?: typeof import('./src/note-markdown/tasks').toggleTaskList

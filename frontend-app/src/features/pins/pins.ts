@@ -1,7 +1,9 @@
 /**
  * The places this account pinned to the sidebar (#2388). The server keeps the
  * list, so it is the same in every browser. This browser keeps a copy, which
- * shows at once and offline, with the changes that the server did not get yet.
+ * shows at once and offline, and apart from it each change that the server did
+ * not get yet. A change is added once and removed once: tabs that work at the
+ * same time cannot lose one of each other.
  * The server answers each change with its list, which takes the place of the copy.
  */
 import { shallowRef } from 'vue'
@@ -15,6 +17,7 @@ import { savedViewRecords } from '../saved-views/records'
 
 const STORE_PREFIX = 'prks.pins.v1:'
 const STORE_NAME = 'own'
+const CHANGES_PREFIX = 'prks.pin-changes.v1:'
 /** What the server keeps too. */
 export const PINS_MAX = 100
 
@@ -44,14 +47,10 @@ interface PinChange extends Pin {
   readonly pinned: boolean
   /** The place it goes before, null for the end. Without it, a pinned place stays where it is. */
   readonly before?: PinPlace | null
-  /** A request took it along, so the server can have it, now or later. */
-  readonly tried?: true
 }
 
 interface Held {
   readonly pins: readonly Pin[]
-  /** Not sent, the oldest first. A move counts from the order that the ones before it made. */
-  readonly changes: readonly PinChange[]
   /** The change of the server's list that this copy holds. */
   readonly changedAt: string
 }
@@ -71,7 +70,7 @@ export interface OwnPins {
   icon(place: PinPlace): string
 }
 
-const EMPTY: Held = { pins: [], changes: [], changedAt: '' }
+const EMPTY: Held = { pins: [], changedAt: '' }
 
 /** What the sidebar and the pin buttons show. */
 export const pinned = shallowRef<readonly Pin[]>([])
@@ -91,10 +90,8 @@ const isChange = (value: unknown): value is PinChange =>
 
 function readHeld(value: unknown): Held {
   if (!isObject(value)) return EMPTY
-  const list = <T>(rows: unknown, fits: (row: unknown) => row is T) => Array.isArray(rows) ? rows.filter(fits) : []
   return {
-    pins: list(value.pins, isPin),
-    changes: list(value.changes, isChange),
+    pins: Array.isArray(value.pins) ? value.pins.filter(isPin) : [],
     changedAt: typeof value.changedAt === 'string' ? value.changedAt : '',
   }
 }
@@ -118,6 +115,31 @@ export function registerPins(target: Window): () => void {
   const read = () => unstored?.account === account() ? unstored.held : readHeld(storage.read(STORE_NAME))
   const listeners = new Set<() => void>()
 
+  const changeStorage = accountStorage(target, CHANGES_PREFIX)
+  let unstoredChanges: { readonly account: string, readonly name: string, readonly change: PinChange }[] = []
+  /** Not sent, the oldest first. A move counts from the order that the ones before it made. */
+  function readChanges(): { name: string, change: PinChange }[] {
+    const stored = changeStorage.names().flatMap((name) => {
+      const change = changeStorage.read(name)
+      return isChange(change) ? [{ name, change }] : []
+    })
+    return [...stored, ...unstoredChanges.filter((row) => row.account === account())]
+      .sort((one, other) => one.name < other.name ? -1 : 1)
+  }
+  const changes = () => readChanges().map((row) => row.change)
+
+  function keepChange(name: string, change: PinChange): void {
+    unstoredChanges = unstoredChanges.filter((row) => row.name !== name)
+    if (!changeStorage.write(name, change)) unstoredChanges.push({ account: account(), name, change })
+  }
+
+  function dropChanges(sent: readonly PinChange[]): void {
+    const done = new Set(sent.map(({ key }) => key))
+    for (const { name, change } of readChanges()) if (done.has(change.key)) changeStorage.remove(name)
+    unstoredChanges = unstoredChanges.filter(({ change }) => !done.has(change.key))
+    show()
+  }
+
   /** `CREATE_…:id` and `DELETE_…:id` of the records that wait in the queue of this device. */
   let waiting = new Set<string>()
   const waits = (what: 'CREATE' | 'DELETE', { type, id }: PinPlace) => waiting.has(`${what}_${PLACES[type].record}:${id}`)
@@ -135,8 +157,7 @@ export function registerPins(target: Window): () => void {
   }
 
   function view(): readonly Pin[] {
-    const { pins, changes } = read()
-    return changes.reduce(applied, pins).filter((pin) => !waits('DELETE', pin))
+    return changes().reduce(applied, read().pins).filter((pin) => !waits('DELETE', pin))
   }
 
   function show(): void {
@@ -156,19 +177,11 @@ export function registerPins(target: Window): () => void {
     return typeof value === 'string' ? value : null
   }
 
-  /** A change can come while a request runs: `sent` names the ones that the server has. */
-  const unsent = (sent: readonly PinChange[]) => {
-    const done = new Set(sent.map(({ key }) => key))
-    return read().changes.filter(({ key }) => !done.has(key))
-  }
-
   function take(answer: Pins, sent: readonly PinChange[]): void {
     const now = read()
     // Another tab can hold a later list than the answer to this one.
-    const later = answer.changed_at < now.changedAt
-    write({
-      pins: later ? now.pins : answer.pins, changedAt: later ? now.changedAt : answer.changed_at, changes: unsent(sent),
-    })
+    if (answer.changed_at >= now.changedAt) write({ pins: answer.pins, changedAt: answer.changed_at })
+    dropChanges(sent)
   }
 
   function tellFull({ full }: PinsUpdated, sent: readonly PinChange[]): void {
@@ -186,17 +199,13 @@ export function registerPins(target: Window): () => void {
     const user = userId()
     if (!key || !user) return false
     const queueRead = await readQueue()
-    if (storage.key() !== key || (!queueRead && read().changes.length)) return false
+    if (storage.key() !== key || (!queueRead && changes().length)) return false
     // The server skips a record that it does not know yet. Such a change stays here with the ones after it, which can count from it.
-    const held = read().changes
+    const held = changes()
     const stop = held.findIndex((change) => waits('CREATE', change) || (change.before && waits('CREATE', change.before)))
     const ready = stop < 0 ? held : held.slice(0, stop)
     const sent = ready.slice(0, PINS_MAX)
     if (sent.length < ready.length) again = true
-    const names = new Set(sent.map(({ key: name }) => name))
-    if (sent.some(({ tried }) => !tried)) {
-      write({ ...read(), changes: held.map((change) => names.has(change.key) ? { ...change, tried: true } : change) })
-    }
     try {
       const answer = sent.length
         ? await sendPinChanges({
@@ -214,7 +223,7 @@ export function registerPins(target: Window): () => void {
       noteFinalPrksTransportFailure(error)
       // A change that the server cannot keep would stop every later one.
       if (error instanceof PrksApiError && error.status === 400 && storage.key() === key) {
-        write({ ...read(), changes: unsent(sent) })
+        dropChanges(sent)
         return true
       }
       return false
@@ -236,11 +245,11 @@ export function registerPins(target: Window): () => void {
 
   function change(next: Omit<PinChange, 'key'>): void {
     if (!storage.key()) return
-    const held = read()
-    const last = held.changes.at(-1)
-    // Another tab can still be sending the last one: the server must see it before this one.
-    const before = last && !last.tried && samePin(last, next) ? held.changes.slice(0, -1) : held.changes
-    write({ ...held, changes: [...before, { ...next, key: newRequestId() }] })
+    const key = newRequestId()
+    // After every change that is here, also when the clock went back.
+    const at = Math.max(Date.now(), Number(readChanges().at(-1)?.name.split(':')[0] ?? 0) + 1)
+    keepChange(`${String(at).padStart(15, '0')}:${key}`, { ...next, key })
+    show()
     void refresh()
   }
 
@@ -260,11 +269,12 @@ export function registerPins(target: Window): () => void {
     },
     named(pin) {
       const held = read()
-      const renamed = <T extends Pin>(rows: readonly T[]) =>
-        rows.map((row) => samePin(row, pin) ? { ...row, title: pin.title } : row)
       const old = view().find((row) => samePin(row, pin))
       if (old && old.title !== pin.title) {
-        write({ ...held, pins: renamed(held.pins), changes: renamed(held.changes) })
+        for (const { name, change: waits } of readChanges()) {
+          if (samePin(waits, pin)) keepChange(name, { ...waits, title: pin.title })
+        }
+        write({ ...held, pins: held.pins.map((row) => samePin(row, pin) ? { ...row, title: pin.title } : row) })
       }
     },
     refresh,
@@ -276,9 +286,10 @@ export function registerPins(target: Window): () => void {
     icon: pinIcon,
   }
   target.prksPinsStoredNames = storage.storedNames
+  target.prksPinChangesStoredNames = changeStorage.storedNames
 
   const start = () => { show(); void refresh() }
-  const onStorage = (event: StorageEvent) => { if (event.key?.startsWith(STORE_PREFIX)) show() }
+  const onStorage = (event: StorageEvent) => { if ([STORE_PREFIX, CHANGES_PREFIX].some((prefix) => event.key?.startsWith(prefix))) show() }
   const onVisible = () => { if (target.document.visibilityState === 'visible') void refresh() }
   void target.prksBrowserScope?.resolve?.().then(start, () => {})
   target.addEventListener('storage', onStorage)
@@ -291,9 +302,8 @@ export function registerPins(target: Window): () => void {
       // Another tab can own the runner: it relays what the server answered.
       const { relayed } = (event ?? {}) as { relayed?: unknown }
       const { acknowledged, op } = (relayed ?? event ?? {}) as { acknowledged?: unknown, op?: { entity_id?: unknown } }
-      const { pins, changes } = read()
       // It was made, renamed or deleted.
-      if (acknowledged && [...pins, ...changes].some((row) => row.id === op?.entity_id)) void refresh()
+      if (acknowledged && [...read().pins, ...changes()].some((row) => row.id === op?.entity_id)) void refresh()
       else void readQueue()
     }),
     () => target.removeEventListener('storage', onStorage),
@@ -304,5 +314,6 @@ export function registerPins(target: Window): () => void {
     pinned.value = []
     delete target.prksPins
     delete target.prksPinsStoredNames
+    delete target.prksPinChangesStoredNames
   }
 }
