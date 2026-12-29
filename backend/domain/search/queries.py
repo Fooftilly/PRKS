@@ -93,8 +93,9 @@ def parse_query(text: str) -> Query:
 
     def unquoted(match: re.Match[str]) -> str:
         words = next(part for part in match.groups() if part is not None)
-        if words.strip():
-            phrases.append(words.strip())
+        phrase = _DOI_ADDRESS.sub("", words.strip())
+        if phrase:
+            phrases.append(phrase)
         return " " + words + " "
 
     text = _PHRASE.sub(unquoted, text or "")
@@ -304,8 +305,8 @@ SELECT work_id, i, field, value AS text, alias FROM hits ORDER BY work_id, place
 
 
 Match = dict[str, Optional[str]]
-# (field, text) -> the words it holds, and the alias that matched.
-_Places = dict[tuple[str, Optional[str]], tuple[set[int], Optional[str]]]
+# (field, text) -> the words it holds, and the aliases that matched instead of the text.
+_Places = dict[tuple[str, Optional[str]], tuple[set[int], set[str]]]
 
 
 def matches(scope: LibraryScope, text: str, work_ids: list[str]) -> dict[str, list[Match]]:
@@ -320,22 +321,24 @@ def matches(scope: LibraryScope, text: str, work_ids: list[str]) -> dict[str, li
         return {}
     for row in scope.execute(_MATCHES_SQL, {"tokens": tokens, "work_ids": work_ids}):
         place = (row["field"], row["text"])
-        words, _alias = places.setdefault(str(row["work_id"]), {}).setdefault(place, (set(), row["alias"]))
+        words, aliases = places.setdefault(str(row["work_id"]), {}).setdefault(place, (set(), set()))
         words.add(row["i"])
+        if row["alias"]:
+            aliases.add(row["alias"])
     return {work_id: _fewest(fields) for work_id, fields in places.items()}
 
 
 def _fewest(fields: _Places) -> list[Match]:
     missing: set[int] = set()
-    for words, _alias in fields.values():
+    for words, _aliases in fields.values():
         missing |= words
     chosen: list[tuple[str, Optional[str]]] = []
     while missing:
         place = max(fields, key=lambda name: len(fields[name][0] & missing))
         chosen.append(place)
         missing -= fields[place][0]
-    return [{"field": place[0], "text": place[1], "alias": alias}
-            for place, (_words, alias) in fields.items() if place in chosen]
+    return [{"field": place[0], "text": place[1], "alias": ", ".join(sorted(aliases)) or None}
+            for place, (_words, aliases) in fields.items() if place in chosen]
 
 
 # A whole-string filter keeps punctuation on both sides (§8.3): the needle is

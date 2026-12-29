@@ -113,7 +113,7 @@ class SearchMatch(BaseModel):
     field: Literal["journal", "tag", "subtitle", "publisher", "location", "year", "doi", "isbn", "abstract", "notes",
                    "pdf"]
     text: Optional[str] = Field(description="The value of the field; null for ``abstract``, ``notes`` and ``pdf``.")
-    alias: Optional[str] = Field(description="The alias that matched, for a ``tag`` whose name did not.")
+    alias: Optional[str] = Field(description="The aliases that hold a word, for a ``tag`` whose name does not hold it.")
 
 
 class SearchResult(WorkSummary):

@@ -29,6 +29,7 @@ class QueryTests(SearchTestCase):
                         "DOI: 10.1/x"):
             with self.subTest(written=written):
                 self.assertEqual(queries.parse_query(written).tokens, ["10.1/x"])
+                self.assertEqual(queries.parse_query(f'"{written}"').phrases, ["10.1/x"])
 
 
 class SearchFieldsTestCase(SearchTestCase):
@@ -103,6 +104,15 @@ class FieldTests(SearchFieldsTestCase):
 
 
 class TagTests(SearchFieldsTestCase):
+    def test_a_tag_names_every_alias_that_holds_a_word(self) -> None:
+        tag = self.tag("consciousness", self.work("Bats"))
+        for alias in ("awareness", "sentience"):
+            tag_commands.add_alias(self.db, self.ctx, tag, alias)
+        for query, alias in (("consciousness", None), ("consciousness awareness", "awareness"),
+                             ("sentience awareness", "awareness, sentience")):
+            with self.subTest(query=query):
+                self.assertEqual(self.rows(query)[0]["matches"], [{"field": "tag", "text": "consciousness", "alias": alias}])
+
     def test_a_tag_and_each_alias_find_the_file_until_they_go(self) -> None:
         work = self.work("Tagged")
         tag = self.tag("thesis chapter 2", work)
@@ -175,6 +185,13 @@ class PhraseTests(SearchFieldsTestCase):
         for query in ('"Djurić i"', '"đurić i teorija"', '"DURIC I"', '"Ђурић и теорија"'):
             with self.subTest(query=query):
                 self.assertEqual(self.found(query), [work])
+
+    def test_each_word_of_a_phrase_has_its_own_spelling_of_a_dj(self) -> None:
+        work = self.work("Đurić Đukić")
+        for query in ('"Djuric Dukic"', '"Duric Djukic"', '"Đurić Djukić"', '"Djuric Djukic"', '"Ђурић Ђукић"'):
+            with self.subTest(query=query):
+                self.assertEqual(self.found(query), [work])
+        self.assertEqual(self.found('"Đukić Đurić"'), [])
 
     def test_a_phrase_of_a_script_without_spaces(self) -> None:
         work = self.work("量子力学の基礎")

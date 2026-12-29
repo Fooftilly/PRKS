@@ -1078,7 +1078,8 @@ CREATE INDEX work_search_text_trgm ON derived.work_search USING gin (text_norm e
   whole words. Every word of the query still finds and ranks the candidates;
   then `phrases` must hold each phrase (`prks.phrase_patterns`). Python only
   finds the pairs of marks. Case, accents, punctuation and line breaks do not
-  count, and no phrase runs from one input into the next. A word that a PDF
+  count, and no phrase runs from one input into the next. A phrase reads `dj` as
+  `d`, so each `đ` in it is found in either spelling. A word that a PDF
   breaks at a line end is put together first (`prks.search_unbroken`). A
   `tsvector` position ends at 16383, so it cannot decide a phrase in a long PDF.
 - **Where a result matched.** `GET /api/search` names, for each Work, the

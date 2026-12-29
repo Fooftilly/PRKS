@@ -74,26 +74,20 @@ END;
 
 -- The words of a text as a quoted phrase compares them (§8.3): search_norm,
 -- one space for everything that is not a letter or a digit, and a space at
--- both ends. A text with a "đ" has its second spelling on another line.
+-- both ends. "dj" reads as "d", so each "đ" of a phrase is found in either
+-- spelling; the words of the phrase tell the two apart (prks.tsquery_word).
 -- IMMUTABLE on the same promise as prks.search_norm.
 CREATE FUNCTION prks.search_phrase(s text) RETURNS text
   LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
 BEGIN ATOMIC
-  SELECT ' ' || btrim(regexp_replace(prks.search_norm(s), '[^[:alnum:]]+', ' ', 'g')) || ' ';
-END;
-
-CREATE FUNCTION prks.search_phrases(s text) RETURNS text
-  LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
-BEGIN ATOMIC
-  SELECT prks.search_phrase(s)
-      || CASE WHEN strpos(prks.search_fold(s), 'đ') > 0 THEN E'\n' || prks.search_phrase(prks.search_dj(s)) ELSE '' END;
+  SELECT ' ' || btrim(replace(regexp_replace(prks.search_norm(s), '[^[:alnum:]]+', ' ', 'g'), 'dj', 'd')) || ' ';
 END;
 
 -- The LIKE patterns of one quoted phrase, or NULL without a letter or digit:
--- each spelling of its "đ", and each with its hyphenated words written
--- together, which is how prks.search_unbroken leaves a compound that a PDF
--- breaks at its hyphen. The phrase starts and ends at a word, except next to
--- a letter of a script that writes no spaces.
+-- as written, and with its hyphenated words written together, which is how
+-- prks.search_unbroken leaves a compound that a PDF breaks at its hyphen. The
+-- phrase starts and ends at a word, except next to a letter of a script that
+-- writes no spaces.
 CREATE FUNCTION prks.phrase_patterns(phrase text) RETURNS text[]
   LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
 BEGIN ATOMIC
@@ -103,9 +97,8 @@ BEGIN ATOMIC
            || CASE WHEN words ~ '[฀-๿ກ-໿က-႟ក-៿぀-ヿ㐀-䶿一-鿿]$' THEN '' ELSE ' ' END
            || '%')
   FROM (
-    SELECT btrim(prks.search_phrase(written)) AS words
+    SELECT btrim(prks.search_phrase(h)) AS words
     FROM (VALUES (phrase), (regexp_replace(phrase, '([[:alpha:]])[-‐]([[:alpha:]])', '\1\2', 'g'))) AS hyphens(h)
-    CROSS JOIN LATERAL (VALUES (h), (prks.search_dj(h))) AS spellings(written)
   ) spelled
   WHERE words <> '';
 END;
@@ -175,7 +168,7 @@ CREATE FUNCTION prks.work_search_phrases(title text, people text, author_text te
                                          notes text) RETURNS text
   LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
 BEGIN ATOMIC
-  SELECT coalesce(string_agg(prks.search_phrases(part), E'\n' ORDER BY i), '')
+  SELECT coalesce(string_agg(prks.search_phrase(part), E'\n' ORDER BY i), '')
   FROM unnest(ARRAY[title, author_text, abstract, notes] || string_to_array(people, E'\n')
               || string_to_array(details, E'\n')) WITH ORDINALITY AS parts(part, i)
   WHERE part <> '';
@@ -241,7 +234,7 @@ CREATE TABLE derived.asset_text (
   truncated         boolean  NOT NULL DEFAULT false,
   text              text     NOT NULL DEFAULT '',
   doc               tsvector NOT NULL,
-  -- prks.search_phrases of the unbroken text: a quoted phrase must be in it.
+  -- prks.search_phrase of the unbroken text: a quoted phrase must be in it.
   phrases           text     NOT NULL DEFAULT '',
   updated_at        timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (asset_id, content_sha256),

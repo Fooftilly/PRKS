@@ -43,7 +43,7 @@
       "volatility": "i"
     },
     "prks.phrase_patterns(text)": {
-      "definition": "CREATE OR REPLACE FUNCTION prks.phrase_patterns(phrase text)\n RETURNS text[]\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT array_agg(DISTINCT (((('%'::text ||\n         CASE\n             WHEN (spelled.words ~ '^[฀-๿ກ-໿က-႟ក-៿぀-ヿ㐀-䶿一-鿿]'::text) THEN ''::text\n             ELSE ' '::text\n         END) || spelled.words) ||\n         CASE\n             WHEN (spelled.words ~ '[฀-๿ກ-໿က-႟ក-៿぀-ヿ㐀-䶿一-鿿]$'::text) THEN ''::text\n             ELSE ' '::text\n         END) || '%'::text)) AS array_agg\n    FROM ( SELECT btrim(prks.search_phrase(spellings.written)) AS words\n            FROM (( VALUES (phrase_patterns.phrase), (regexp_replace(phrase_patterns.phrase, '([[:alpha:]])[-‐]([[:alpha:]])'::text, '\\1\\2'::text, 'g'::text))) hyphens(h)\n              CROSS JOIN LATERAL ( VALUES (hyphens.h), (prks.search_dj(hyphens.h))) spellings(written))) spelled\n   WHERE (spelled.words <> ''::text);\nEND\n",
+      "definition": "CREATE OR REPLACE FUNCTION prks.phrase_patterns(phrase text)\n RETURNS text[]\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT array_agg(DISTINCT (((('%'::text ||\n         CASE\n             WHEN (spelled.words ~ '^[฀-๿ກ-໿က-႟ក-៿぀-ヿ㐀-䶿一-鿿]'::text) THEN ''::text\n             ELSE ' '::text\n         END) || spelled.words) ||\n         CASE\n             WHEN (spelled.words ~ '[฀-๿ກ-໿က-႟ក-៿぀-ヿ㐀-䶿一-鿿]$'::text) THEN ''::text\n             ELSE ' '::text\n         END) || '%'::text)) AS array_agg\n    FROM ( SELECT btrim(prks.search_phrase(hyphens.h)) AS words\n            FROM ( VALUES (phrase_patterns.phrase), (regexp_replace(phrase_patterns.phrase, '([[:alpha:]])[-‐]([[:alpha:]])'::text, '\\1\\2'::text, 'g'::text))) hyphens(h)) spelled\n   WHERE (spelled.words <> ''::text);\nEND\n",
       "parallel": "s",
       "strict": true,
       "volatility": "i"
@@ -73,13 +73,7 @@
       "volatility": "i"
     },
     "prks.search_phrase(text)": {
-      "definition": "CREATE OR REPLACE FUNCTION prks.search_phrase(s text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT ((' '::text || btrim(regexp_replace(prks.search_norm(s), '[^[:alnum:]]+'::text, ' '::text, 'g'::text))) || ' '::text);\nEND\n",
-      "parallel": "s",
-      "strict": true,
-      "volatility": "i"
-    },
-    "prks.search_phrases(text)": {
-      "definition": "CREATE OR REPLACE FUNCTION prks.search_phrases(s text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT (prks.search_phrase(s) ||\n         CASE\n             WHEN (strpos(prks.search_fold(s), 'đ'::text) > 0) THEN ('\n'::text || prks.search_phrase(prks.search_dj(s)))\n             ELSE ''::text\n         END);\nEND\n",
+      "definition": "CREATE OR REPLACE FUNCTION prks.search_phrase(s text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT ((' '::text || btrim(replace(regexp_replace(prks.search_norm(s), '[^[:alnum:]]+'::text, ' '::text, 'g'::text), 'dj'::text, 'd'::text))) || ' '::text);\nEND\n",
       "parallel": "s",
       "strict": true,
       "volatility": "i"
@@ -133,7 +127,7 @@
       "volatility": "i"
     },
     "prks.work_search_phrases(text,text,text,text,text,text)": {
-      "definition": "CREATE OR REPLACE FUNCTION prks.work_search_phrases(title text, people text, author_text text, details text, abstract text, notes text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT COALESCE(string_agg(prks.search_phrases(parts.part), '\n'::text ORDER BY parts.i), ''::text) AS \"coalesce\"\n    FROM unnest(((ARRAY[work_search_phrases.title, work_search_phrases.author_text, work_search_phrases.abstract, work_search_phrases.notes] || string_to_array(work_search_phrases.people, '\n'::text)) || string_to_array(work_search_phrases.details, '\n'::text))) WITH ORDINALITY parts(part, i)\n   WHERE (parts.part <> ''::text);\nEND\n",
+      "definition": "CREATE OR REPLACE FUNCTION prks.work_search_phrases(title text, people text, author_text text, details text, abstract text, notes text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT COALESCE(string_agg(prks.search_phrase(parts.part), '\n'::text ORDER BY parts.i), ''::text) AS \"coalesce\"\n    FROM unnest(((ARRAY[work_search_phrases.title, work_search_phrases.author_text, work_search_phrases.abstract, work_search_phrases.notes] || string_to_array(work_search_phrases.people, '\n'::text)) || string_to_array(work_search_phrases.details, '\n'::text))) WITH ORDINALITY parts(part, i)\n   WHERE (parts.part <> ''::text);\nEND\n",
       "parallel": "s",
       "strict": true,
       "volatility": "i"
