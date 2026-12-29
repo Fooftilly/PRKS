@@ -10,10 +10,12 @@ import {
   intentDeleteWorkPdfAnnotationPopup,
   intentQuoteWorkPdfAnnotationPopup,
   intentSaveWorkPdfAnnotationComment,
+  intentSetWorkPdfHighlightMeaning,
   readWorkPdfAnnotationPopup,
   type WorkPdfAnnotationPopupCapture,
 } from './pdf-adapter'
 import WorkPdfAnnotationPopup, { type AnnotationPopupView } from './WorkPdfAnnotationPopup.vue'
+import type { NamedMeaning } from './highlight-meanings'
 import { pageLeaveGuard } from '../../lifecycle/page-leave-guard'
 import type { LeaveAssessResult, LeaveProbe } from '../../lifecycle/tab-leave'
 
@@ -54,6 +56,7 @@ function emptyView(): AnnotationPopupView {
     generation: null,
     deletable: false,
     quotable: false,
+    highlight: null,
   }
 }
 
@@ -150,6 +153,7 @@ function applyRead(state: AnnotationPopupView, ctx: AnnotationPopupOwner): void 
   state.generation = typeof ctx.generation === 'number' ? ctx.generation : null
   state.deletable = read.deletable
   state.quotable = read.quotable
+  state.highlight = read.highlight
 }
 
 export function syncWorkPdfAnnotationPopup(ctx: AnnotationPopupOwner | null | undefined): boolean {
@@ -198,6 +202,14 @@ export function syncWorkPdfAnnotationPopup(ctx: AnnotationPopupOwner | null | un
         onClose: (ticket: WorkPdfAnnotationPopupCapture) => {
           const owner = owners.get(tabId)
           if (owner) intentCloseWorkPdfAnnotationPopup(owner, ticket)
+        },
+        onMeaning: (meaning: NamedMeaning | null, ticket: WorkPdfAnnotationPopupCapture) => {
+          const owner = owners.get(tabId)
+          if (!owner) return
+          void intentSetWorkPdfHighlightMeaning(owner, meaning, ticket).finally(() => {
+            // A refused change leaves the box of the meaning that the highlight still has.
+            if (sessions.get(tabId) === created) applyRead(created.state, owner)
+          })
         },
         onDelete: (ticket: WorkPdfAnnotationPopupCapture) => {
           const owner = owners.get(tabId)

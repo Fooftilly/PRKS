@@ -51,6 +51,7 @@
     "pdfBack": "Go back by one screen",
     "pdfFirst": "First page",
     "pdfLast": "Last page",
+    "pdfHighlight": "Highlight the selected text in the first color; 2 takes the second color, and so on",
     "pdfPlaceBack": "Go back to the place in the PDF before a link, a search result or another jump",
     "pdfPlaceForward": "Go forward again",
     "bold": "Bold",

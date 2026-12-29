@@ -17,7 +17,7 @@ import logging
 import os
 import threading
 from collections import OrderedDict
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from backend.api_contract.operation import ATTACHMENT, BINARY, Operation, Param, ok, plain
 from backend.media.derived_cache_publish import publish_derived_cache_bytes
@@ -27,7 +27,7 @@ from backend.media.derived_caches import (
     prks_thumb_cache_stem,
 )
 from backend.media import pdf_thumbnail
-from backend.runtime.log_safety import safe_log_id
+from backend.runtime.log_safety import safe_error_type, safe_log_id
 from backend.runtime.performance import record_counter, record_span
 from backend.storage.objects import (
     NAMESPACE_ASSET_OBJECTS,
@@ -203,6 +203,40 @@ def thumbnail(req: Request) -> Response:
     if not image:
         return error_response(404, "Thumbnail unavailable")
     return _image(image, f"image/{subtype}")
+
+
+def first_page(req: Request, owner_id: str, key: StorageKey, still_there: Callable[[], bool]) -> Optional[Response]:
+    """A card-sized render of page 1 of the PDF at ``key``, cached under ``owner_id``; None when it cannot be made.
+
+    ``still_there`` reads the owner again after a render: a copy published
+    after its delete cleared the thumbnails is removed here.
+    """
+    from backend.api.common import objects
+
+    thumbs_root = req.app.thumbs_dir
+    stem = prks_thumb_cache_stem(owner_id, 1, None, source=key.name)
+    # The key's bytes never change, so a copy never goes stale.
+    image = _cached(os.path.join(thumbs_root, stem + ".webp"), 0.0)
+    if image is not None:
+        _count("thumbnail_cache_hits")
+        return _image(image, "image/webp")
+    _count("thumbnail_cache_misses")
+    try:
+        with readable_path(objects(req), key) as pdf_path:
+            found = pdf_thumbnail.render_bounded(pdf_path, 1, _lossless())
+    except (StorageObjectError, OSError):
+        found = pdf_thumbnail.Thumbnail("failed")
+    if found.status != "ok" or not found.image:
+        LOGGER.warning("processing_thumbnail_failed request_id=%s reason=%s", safe_log_id(req.request_id), found.status)
+        return None
+    try:
+        publish_derived_cache_bytes(thumbs_root, f"{stem}.{found.subtype}", found.image)
+    except Exception as exc:
+        LOGGER.warning("processing_thumbnail_cache_failed error_type=%s", safe_error_type(exc))
+    if not still_there():
+        prks_delete_pdf_thumbnails_for_work_id(owner_id, thumbs_root)
+        return None
+    return _image(found.image, f"image/{found.subtype}")
 
 
 def _image(body: bytes, mime: str) -> Response:

@@ -5,6 +5,7 @@ export type MarkupTool = 'highlight' | 'underline';
 import type { CaptureStart, PrksPassageMarker, PrksPassageRegion, PrksPassageSelection } from './passage-selection';
 import type { PageSpread } from './page-width';
 import type { PageColor, ToolbarLabels } from './toolbar-labels';
+import type { HighlightChoice } from './markup';
 
 export type { PrksPassageMarker, PrksPassageRegion, PrksPassageSelection };
 
@@ -19,6 +20,12 @@ export type PageColorChoice = {
 export type ReaderZoom = 'auto' | 'fit-width' | 'fit-page' | number;
 
 export type ViewerSrc = string | Blob | ArrayBuffer;
+
+export type SelectionUse = {
+    /** The name of the control, in the interface language. */
+    label: string;
+    take: (text: string) => void;
+};
 
 /** A PDF that asks for its password. The viewer waits until `unlock` succeeds or `close` ends it. */
 export interface LockedPdf {
@@ -74,12 +81,16 @@ export interface PrksPdfViewerOptions {
     onPassageProjectRequest?: CaptureStart;
     /** The name of that control, in the interface language. Without it the control is absent. */
     passageProjectLabel?: string;
+    /** What the selected text of a preview can be used for, such as the title of a form. The reader sends the text; the host owns the form. */
+    selectionUses?: SelectionUse[];
     /** Names of the toolbar controls, in the interface language. */
     toolbarLabels?: ToolbarLabels;
     /** The Latin letter of a shortcut on any keyboard layout. Without it the viewer has no shortcut for Find. */
     shortcutLetter?: (event: KeyboardEvent) => string;
     /** Without it the pages are white and the zoom menu offers no color. */
     pageColor?: PageColorChoice;
+    /** The colors of the highlighter with their meanings. Without it there is one color, and it means nothing. */
+    highlights?: HighlightChoice;
     /** Toolbar control. Does not own the drawer session. */
     onAnnotationDrawerToggle?: () => void;
     /** The toolbar has a size, or a new one: its controls can wrap. */

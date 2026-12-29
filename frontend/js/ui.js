@@ -37,6 +37,7 @@ const PRKS_MODAL_UNSAVED_CONFIRM_IDS = new Set([
     'role-modal',
     'playlist-modal',
     'saved-view-modal',
+    'link-records-modal',
 ]);
 
 function prksGetModalBaselineStore() {

@@ -312,7 +312,7 @@ class ProcessingQueueTests(unittest.TestCase):
         card = self.card(page, filename).first
         card.wait_for(state="attached")
         if not card.is_visible():
-            page.locator(".processing-review__row button", has_text=filename).first.click()
+            page.locator("[data-processing-row] .prks-btn", has_text=filename).first.click()
         card.wait_for()
         return card
 
@@ -441,15 +441,12 @@ class ProcessingQueueTests(unittest.TestCase):
         page.get_by_role("button", name="Delete queued PDF", exact=True).click()
         self.card(page, "queue-progress.pdf").wait_for(state="detached")
 
-        # Preview: read-only, in the PRKS PDF viewer, from the uploaded bytes.
-        one = self.review(page, "queue-one.pdf")
-        with page.expect_response(lambda r: "/api/processing-items/" in r.url and "/pdf" in r.url) as preview:
-            one.locator("[data-processing-preview]").click()
+        # The PDF opens by itself beside the form: read-only, from the uploaded bytes.
+        with page.expect_response(lambda r: "/api/processing-items/" in r.url and r.url.endswith("/pdf")) as preview:
+            one = self.review(page, "queue-one.pdf")
         self.assertIn(preview.value.status, (200, 206))
         one.locator('[data-processing-preview-host] .prks-pdf-page').first.wait_for(timeout=30000)
         self.assertEqual(one.locator("[data-processing-preview-error]").count(), 0)
-        one.locator("[data-processing-preview]").click()
-        one.locator("[data-processing-preview-host]").wait_for(state="detached")
 
         # Draft edit at its revision, kept across a reload.
         drafted = next(item for item in _api(page, "GET", "/api/processing-items")["body"]["items"]
@@ -472,11 +469,12 @@ class ProcessingQueueTests(unittest.TestCase):
         one.wait_for()
         self.assertEqual(one.locator('[data-field="title"]').input_value(), "Queue One Title")
 
-        # Single import: the item leaves the queue, and focus is on the link of its Work.
+        # Single import: its row says so with a link to the Work, and the next file opens for its title.
         one.locator("[data-processing-import]").click()
-        page.wait_for_selector("[data-processing-imported] a:focus")
-        link = page.locator("[data-processing-imported] a:focus", has_text="Imported “Queue One Title”.")
-        expect(link).to_be_in_viewport()
+        page.locator('[data-field="title"]:focus').wait_for()
+        gone = page.locator("[data-processing-departure]", has_text="Imported “Queue One Title”.")
+        expect(gone).to_be_in_viewport()
+        link = gone.get_by_role("link")
         expect(page.locator("[data-processing-activity-status]")).to_contain_text("Imported “Queue One Title”.")
         self.assertEqual(self.card(page, "queue-one.pdf").count(), 0)
         work_id = link.get_attribute("href").rsplit("/", 1)[-1]
@@ -487,11 +485,13 @@ class ProcessingQueueTests(unittest.TestCase):
         for name in ("queue-two.pdf", "queue-three.pdf"):
             queued = self.review(page, name)
             expect(queued).to_contain_text("“%s”" % name.removesuffix(".pdf"))
-            page.locator(".processing-review__row", has_text=name).get_by_role("checkbox").check()
+            page.locator("[data-processing-row]", has_text=name).get_by_role("checkbox").check()
         page.locator("[data-processing-import-selected]").click()
+        page.locator("[data-processing-departure]", has_text="Imported 2 files").wait_for()
+        page.locator('[data-field="title"]:focus').wait_for()
+        page.locator("[data-activity-imported]").click()
         for title in ("queue-three", "queue-two"):
             page.locator("[data-processing-imported] a", has_text="Imported “%s”." % title).wait_for()
-        page.wait_for_selector("[data-processing-imported] a:focus")
         self.assertEqual(self.card(page, "queue-two.pdf").count(), 0)
 
         # Remove the duplicate: it is gone from the queue, also after a reload.
@@ -521,7 +521,7 @@ class ProcessingQueueTests(unittest.TestCase):
         card.locator("[data-processing-save-status]").filter(has_text="Unsaved changes").wait_for()
         # Keep every action within reach even with the longer Save and import label.
         actions = card.locator(".prks-processing-card__actions")
-        self.assertEqual(actions.get_by_role("button").count(), 4)
+        self.assertEqual(actions.get_by_role("button").count(), 3)
         self.assertTrue(actions.evaluate("""row => {
             const box = row.getBoundingClientRect();
             return [...row.querySelectorAll('button')].every(button => {
@@ -603,7 +603,6 @@ class ProcessingQueueTests(unittest.TestCase):
         ])
         card = self.card(page, "queue-find.pdf")
         card.wait_for()
-        card.locator("[data-processing-preview]").click()
         host = card.locator("[data-processing-preview-host]")
         host.locator(".prks-pdf-page").first.wait_for(timeout=30000)
         query = host.locator('[data-prks-role="pdf-search-query"]')
@@ -619,6 +618,106 @@ class ProcessingQueueTests(unittest.TestCase):
         self.assertTrue(query.evaluate("(el) => el === document.activeElement"))
         query.press("Escape")
         host.locator('[data-prks-role="pdf-search"]').wait_for(state="hidden")
+
+
+def _described_pdf(title, author, lines=()):
+    """A PDF with real text and document information."""
+    import pymupdf
+
+    with pymupdf.open() as doc:
+        page = doc.new_page()
+        for at, line in enumerate(lines):
+            page.insert_text((72, 120 + 60 * at), line, fontsize=24)
+        doc.set_metadata({"title": title, "author": author})
+        return doc.tobytes()
+
+
+class PdfDetailsTests(unittest.TestCase):
+    """What a PDF says about itself fills the empty fields (#430, #2246)."""
+
+    def test_a_file_is_reviewed_beside_its_pdf(self):
+        from playwright.sync_api import expect
+
+        _server, page, _context = _start(self, seed_queue_library)
+        page.set_viewport_size({"width": 1280, "height": 800})
+        page.evaluate("h => prksNavigate(h)", "#/processing-files")
+        page.locator("[data-processing-picker]").set_input_files([
+            {"name": "scan_1.pdf", "mimeType": "application/pdf",
+             "buffer": _described_pdf("", "", ["Harbour records", "Ana Marin"])},
+            {"name": "scan_2.pdf", "mimeType": "application/pdf",
+             "buffer": _described_pdf("The tide tables", "Boris Kovac", ["Other words"])},
+        ])
+        rows = page.locator("[data-processing-row]")
+        expect(rows.filter(has_text="scan_1.pdf")).to_contain_text("Harbour records")
+        expect(rows.filter(has_text="scan_2.pdf")).to_contain_text("The tide tables")
+        wait_for_async(page, """async () => [...document.querySelectorAll('[data-processing-picture] img')]
+            .filter(img => img.complete && img.naturalWidth > 0).length === 2""")
+
+        rows.filter(has_text="scan_1.pdf").locator(".prks-btn").click()
+        card = page.locator("[data-processing-item-id]", has_text="scan_1.pdf")
+        host = card.locator("[data-processing-preview-host]")
+        host.locator(".prks-pdf-page").first.wait_for(timeout=30000)
+        for action in ("import", "save", "remove"):
+            expect(card.locator(f"[data-processing-{action}]")).to_be_in_viewport(ratio=1)
+
+        # Mark the first line in the PDF and send it to the title.
+        page_box = host.locator(".prks-pdf-page").first.bounding_box()
+        scale = page_box["width"] / 595
+        use = host.get_by_role("button", name="Use as title", exact=True)
+        host.locator(".prks-pdf-page").first.dblclick(position={"x": 100 * scale, "y": 112 * scale})
+        use.click()
+        expect(card.locator('[data-field="title"]')).to_have_value("Harbour")
+
+        card.locator("[data-processing-import]").click()
+        after = page.locator("[data-processing-item-id]", has_text="scan_2.pdf")
+        expect(after.locator('[data-field="title"]')).to_be_focused()
+        expect(after.locator('[data-field="title"]')).to_have_value("The tide tables")
+        expect(after.locator('[data-field="author_text"]')).to_have_value("Boris Kovac")
+        after.locator("[data-processing-preview-host] .prks-pdf-page").first.wait_for(timeout=30000)
+        expect(page.locator("[data-processing-departure]")).to_contain_text("Imported “Harbour”.")
+
+        # Without room beside it the PDF is a tab, and the form keeps its text.
+        page.set_viewport_size({"width": 390, "height": 844})
+        after.locator('[data-field="title"]').fill("Typed")
+        after.get_by_role("tab", name="PDF").click()
+        after.locator("[data-processing-preview-host] .prks-pdf-page").first.wait_for(timeout=30000)
+        after.locator("[data-processing-save]").click()
+        expect(after.locator("[data-processing-save-status]")).to_have_text("Draft saved.")
+        for action in ("import", "save", "remove"):
+            expect(after.locator(f"[data-processing-{action}]")).to_be_in_viewport(ratio=1)
+        after.get_by_role("tab", name="Details").click()
+        expect(after.locator('[data-field="title"]')).to_have_value("Typed")
+        expect(after.locator("[data-processing-import]")).to_be_in_viewport(ratio=1)
+
+    def test_new_file_takes_the_details_from_the_pdf(self):
+        from playwright.sync_api import expect
+
+        _server, page, _context = _start(self, seed_queue_library)
+        page.evaluate("() => window.openModal('work-modal')")
+        title = page.locator("#work-title")
+
+        def choose(name, *described):
+            page.locator("#work-file").set_input_files(
+                {"name": name, "mimeType": "application/pdf", "buffer": _described_pdf(*described)})
+
+        choose("untitled1.pdf", "Microsoft Word - untitled1.doc", "")
+        expect(title).to_have_value("untitled1")
+        page.locator("#upload-pdf-change-btn").click()
+        wait_for_async(page, """async () => {
+            const res = await fetch('/api/processing-items');
+            return (await res.json()).items.length === 0;
+        }""")
+        title.fill("")
+        choose("scan_2.pdf", "The tide tables", "Boris Kovac")
+        expect(title).to_have_value("The tide tables")
+        expect(page.locator("#work-title-from-pdf")).to_have_text("Taken from the PDF. Check it.")
+        expect(page.locator("#upload-roles-list")).to_contain_text("Boris Kovac")
+        page.locator("#save-work-btn").click()
+        page.wait_for_function("() => location.hash.startsWith('#/works/')")
+        work = _api(page, "GET", "/api/works/" + page.evaluate("() => location.hash.split('/').pop()"))["body"]
+        self.assertEqual(work["title"], "The tide tables")
+        self.assertEqual([role["last_name"] for role in work["roles"]], ["Kovac"])
+        self.assertEqual(_api(page, "GET", "/api/processing-items")["body"]["items"], [])
 
 
 class WorkMergeRedirectTests(unittest.TestCase):

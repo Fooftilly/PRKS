@@ -2537,8 +2537,8 @@ item into a Work in one transaction.
   `object_locator` (the `asset-objects` key of the uploaded bytes),
   `sha256` and `byte_size` of those bytes, `status` (`ready`,
   `imported` or `deleted`), `revision`, `upload_key`, `uploaded_by`,
-  `created_at`, `updated_at`, `imported_at`, `imported_work_id` and
-  `deleted_at`.
+  `created_at`, `updated_at`, `imported_at`, `imported_work_id`,
+  `deleted_at` and `pdf_facts` (what the PDF says about itself, below).
   `UNIQUE (library_id, upload_key)` makes uploads idempotent, and an index
   on `(library_id, sha256)` serves duplicate warnings. A `ready` item has
   `object_locator` and neither `imported_at` nor `deleted_at`; an
@@ -2592,6 +2592,12 @@ the `processing-items` operations of `docs/api/openapi.json`.
    winner's row and answers exactly as step 2 does for its current state
    (so a winner deleted in the meantime answers `PROCESSING_ITEM_DELETED`).
    The two never both appear.
+   The same command queues a `processing.pdf_facts` job. The job reads
+   title, authors, publication year, DOI, page count and first line of text
+   in a restricted child (`backend/pdf/pdf_facts.py`), stores them on the
+   item, and gives them to the empty fields of a draft at revision 0. It
+   never changes a draft that somebody edited, and a file it cannot read
+   only gets the state `protected` or `unreadable`.
 5. Respond `201` (or `200` for an existing item) with the item and any
    **duplicate warning**: other `ready` items or Assets of this Library with
    the same `sha256`, at most ten of each with a flag when there are more,
@@ -2843,6 +2849,7 @@ CREATE INDEX jobs_expired ON prks.jobs (locked_until) WHERE state = 'running';
 - **0.8 job kinds**: `text.extract`,
   `research.reindex_work`, `objects.cleanup`, `objects.sweep`,
   `search.repair`, `derived.rebuild`, `backup.create`, `pdf.page_labels` (#446),
+  `processing.pdf_facts` (§11.5),
   `pdf.materialize` (if materialization moves off the request path), `sessions.prune`, `jobs.prune`,
   `remote_images.prune` (weekly per Library while it has saved remote images). Thumbnails stay on-demand and cached
   as derived files.
