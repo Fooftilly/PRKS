@@ -9,6 +9,7 @@ import { accountStorage } from '../../api/account-storage'
 import { noteFinalPrksTransportFailure, PrksApiError } from '../../api/http'
 import { fetchPins, sendPinChanges } from '../../api/pins'
 import type { Pins } from '../../api/generated/openapi'
+import { savedViewRecords } from '../saved-views/records'
 
 const STORE_PREFIX = 'prks.pins.v1:'
 const STORE_NAME = 'own'
@@ -36,6 +37,8 @@ export interface Pin extends PinPlace {
 }
 
 interface PinChange extends Pin {
+  /** Later than every change that waits. */
+  readonly n: number
   readonly pinned: boolean
   /** The place it goes before, null for the end. Without it, a pinned place stays where it is. */
   readonly before?: PinPlace | null
@@ -43,7 +46,7 @@ interface PinChange extends Pin {
 
 interface Held {
   readonly pins: readonly Pin[]
-  /** Not sent, the oldest first, one for each place. */
+  /** Not sent, the oldest first. A move counts from the order that the ones before it made. */
   readonly changes: readonly PinChange[]
   /** The change of the server's list that this copy holds. */
   readonly changedAt: string
@@ -79,7 +82,7 @@ const isPlace = (value: unknown): value is PinPlace =>
   isObject(value) && typeof value.type === 'string' && value.type in PLACES && typeof value.id === 'string'
 const isPin = (value: unknown): value is Pin => isPlace(value) && typeof (value as Partial<Pin>).title === 'string'
 const isChange = (value: unknown): value is PinChange =>
-  isPin(value) && typeof (value as Partial<PinChange>).pinned === 'boolean'
+  isPin(value) && typeof (value as Partial<PinChange>).pinned === 'boolean' && typeof (value as Partial<PinChange>).n === 'number'
   && ((value as PinChange).before == null || isPlace((value as PinChange).before))
 
 function readHeld(value: unknown): Held {
@@ -149,8 +152,8 @@ export function registerPins(target: Window): () => void {
 
   /** A change can come while a request runs: `sent` names the ones that the server has. */
   const unsent = (sent: readonly PinChange[]) => {
-    const done = new Set(sent.map((change) => JSON.stringify(change)))
-    return read().changes.filter((change) => !done.has(JSON.stringify(change)))
+    const done = new Set(sent.map(({ n }) => n))
+    return read().changes.filter(({ n }) => !done.has(n))
   }
 
   function take(answer: Pins, sent: readonly PinChange[]): void {
@@ -162,6 +165,7 @@ export function registerPins(target: Window): () => void {
     })
   }
 
+  let again = false
   /** True when the server answered. */
   async function sync(): Promise<boolean> {
     const key = storage.key()
@@ -170,7 +174,9 @@ export function registerPins(target: Window): () => void {
     await readQueue()
     if (storage.key() !== key) return false
     // The server skips a record that it does not know yet, so such a change stays here.
-    const sent = read().changes.filter((change) => !waits('CREATE', change))
+    const ready = read().changes.filter((change) => !waits('CREATE', change))
+    const sent = ready.slice(0, PINS_MAX)
+    if (sent.length < ready.length) again = true
     try {
       const answer = sent.length
         ? await sendPinChanges({
@@ -188,13 +194,13 @@ export function registerPins(target: Window): () => void {
       // A change that the server cannot keep would stop every later one.
       if (error instanceof PrksApiError && error.status === 400 && storage.key() === key) {
         write({ ...read(), changes: unsent(sent) })
+        return true
       }
       return false
     }
   }
 
   let running: Promise<void> | null = null
-  let again = false
   /** One request at a time: the answer of an older one would bring back an older list. */
   function refresh(): Promise<void> {
     again = true
@@ -207,10 +213,12 @@ export function registerPins(target: Window): () => void {
     return running
   }
 
-  function change(next: PinChange): void {
+  function change(next: Omit<PinChange, 'n'>): void {
     if (!storage.key()) return
     const held = read()
-    write({ ...held, changes: [...held.changes.filter((other) => !samePin(other, next)), next] })
+    const last = held.changes.at(-1)
+    const before = last && samePin(last, next) ? held.changes.slice(0, -1) : held.changes
+    write({ ...held, changes: [...before, { ...next, n: (last?.n ?? 0) + 1 }] })
     void refresh()
   }
 
@@ -256,6 +264,7 @@ export function registerPins(target: Window): () => void {
   const stops = [
     target.prksOfflineRuntimeSubscribe?.((state) => { if (state === 'online') void refresh() }),
     target.prksBrowserScope?.subscribe?.((event) => { if (event.type === 'signed-in') start(); else show() }),
+    savedViewRecords().onWrite(() => { if (read().pins.some(({ type }) => type === 'saved_view')) void refresh() }),
     target.prksSync?.subscribe?.((event) => {
       const { acknowledged, op } = (event ?? {}) as { acknowledged?: unknown, op?: { entity_id?: unknown } }
       const { pins, changes } = read()

@@ -2,6 +2,7 @@ import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PinsUpdateRequest } from '../../api/generated/openapi'
 import PinButton from './PinButton.vue'
+import { savedViewRecords } from '../saved-views/records'
 import { pinned, PINS_MAX, registerPins, type Pin, type PinType } from './pins'
 
 const at = (n: number) => `2026-05-01T10:00:0${n}.000000Z`
@@ -68,7 +69,7 @@ describe('the pinned places of an account', () => {
     expect(sent.at(-1)).toBeNull()
   })
 
-  it('keeps changes offline, one for each place, and sends them later', async () => {
+  it('keeps changes offline and sends them later', async () => {
     offline()
     own().pin(place('project', 'R-1'))
     own().move(place('project', 'R-1'), { type: 'folder', id: 'F-1' })
@@ -85,6 +86,45 @@ describe('the pinned places of an account', () => {
       { type: 'project', id: 'R-1', pinned: true, before: { type: 'folder', id: 'F-1' } },
       { type: 'work', id: 'W-1', pinned: false },
     ])
+  })
+
+  it('keeps a move that a later move counts from', async () => {
+    server = { ...server, pins: ['A', 'B', 'C'].map((id) => place('folder', id)), changed_at: at(2) }
+    goOnline('online')
+    await settled()
+    offline()
+    own().move(place('folder', 'A'), null)
+    own().move(place('folder', 'B'), { type: 'folder', id: 'A' })
+    own().move(place('folder', 'A'), { type: 'folder', id: 'C' })
+    expect(ids()).toEqual(['A', 'C', 'B'])
+    await settled()
+    answer = () => Response.json(server)
+    goOnline('online')
+    await settled()
+    expect(sent.at(-1)!.changes).toHaveLength(3)
+  })
+
+  it('sends more changes than one request takes in their order', async () => {
+    offline()
+    own().unpin({ type: 'work', id: 'W-1' })
+    for (let n = 1; n < PINS_MAX; n += 1) own().pin(place('folder', `F-n${n}`))
+    own().unpin({ type: 'folder', id: 'F-1' })
+    own().pin(place('folder', 'F-last'))
+    await settled()
+    sent = []
+    answer = () => Response.json(server)
+    goOnline('online')
+    await vi.waitFor(() => expect(sent.at(-1)?.changes.at(-1)?.id).toBe('F-last'))
+    expect(sent.map((body) => body?.changes.length)).toEqual([PINS_MAX, 2])
+  })
+
+  it('reads the list again after a Saved View was changed', async () => {
+    server = { ...server, pins: [place('saved_view', 'V-1')], changed_at: at(2) }
+    goOnline('online')
+    await settled()
+    server = { ...server, pins: [], changed_at: at(3) }
+    await savedViewRecords().remove('V-1').catch(() => {})
+    await vi.waitFor(() => expect(ids()).toEqual([]))
   })
 
   it('holds the pin of a record that the server does not know yet, and hides one that is deleted here', async () => {
