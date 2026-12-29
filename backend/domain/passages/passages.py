@@ -33,6 +33,7 @@ from typing import Any, Callable, LiteralString, Optional
 
 from psycopg.types.json import Jsonb
 
+from backend.domain.annotations import search_words
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.passages import rules
 from backend.domain.passages.rules import PassageError
@@ -114,6 +115,7 @@ _SHARE_SQL: LiteralString = _HELD_SQL + " FOR KEY SHARE"
 _UPDATE_SQL: LiteralString = """
 UPDATE prks.passages SET title = %(title)s, revision = revision + 1, updated_at = now()
 WHERE library_id = %(library_id)s AND id = %(passage_id)s
+RETURNING asset_id
 """
 _DELETE_SQL: LiteralString = (
     "DELETE FROM prks.passages WHERE library_id = %(library_id)s AND id = %(passage_id)s"
@@ -252,6 +254,7 @@ def create(scope: LibraryScope, passage_id: str, body: dict[str, Any],
     }).fetchone()
     if made is None:
         raise IdTaken(passage_id)
+    search_words.refresh(scope, [asset_id])
     return row_or_refuse(scope, passage_id)
 
 
@@ -264,7 +267,9 @@ def held(scope: LibraryScope, passage_id: str, *, write: bool = False) -> Option
 
 
 def set_title(scope: LibraryScope, passage_id: str, title: str) -> None:
-    scope.execute(_UPDATE_SQL, {"passage_id": passage_id, "title": title})
+    asset = scope.execute(_UPDATE_SQL, {"passage_id": passage_id, "title": title}).fetchone()
+    if asset is not None:
+        search_words.refresh(scope, [str(asset["asset_id"])])
 
 
 def remove(scope: LibraryScope, passage_id: str) -> None:

@@ -672,7 +672,7 @@ is not in the 0.8 schema, and Slice K adds it with its own migration.
 | Sync | `entity_revisions` L, `sync_operations` L, `request_outcomes` L | §6.6; a keyed request is `committed` or `closed`, whichever is written first (`docs/mutation-coordinator-stall-design.md`) |
 | Dictionaries | `dictionaries`, `dictionary_entries`, `library_dictionaries` L | Public word lists (#2349), one copy for the installation: a Library adds or removes its use, and the last removal empties the partition of that language. Not in a backup, because an owner can download them again |
 | Operations | `object_cleanup_claims`, `jobs`, `backup_runs`, `restore_runs`, `restore_run_objects`, `schema_migrations` | §11.3, §11.4, §12.1 |
-| Derived (schema `derived`) | `work_search`, `asset_text`, `concept_mentions`, `argument_mentions`, `work_note_state` | §8; excluded from backup |
+| Derived (schema `derived`) | `work_search`, `asset_text`, `annotation_search`, `passage_search`, `concept_mentions`, `argument_mentions`, `work_note_state` | §8; excluded from backup |
 
 ### 6.6 Revisions and the ledger
 
@@ -1071,6 +1071,15 @@ CREATE INDEX work_search_text_trgm ON derived.work_search USING gin (text_norm e
   and then reads the other's committed links or name (READ COMMITTED), or
   gets `40001` and is retried (SERIALIZABLE), so every linked Work ends
   with the new name.
+- The words of annotations and Passages live in
+  `derived.annotation_search` and `derived.passage_search`: the folded text,
+  and the hash of the text it was folded from. They are a cache for
+  `GET /api/highlights`: a reader takes a row only while its hash fits the
+  stored text, and folds the text itself where it does not, so an old or
+  missing row costs time and never a result. The command that changes a comment, a
+  marked text, a quote or a title writes the row in its own transaction
+  (`annotations.search_words.refresh`), and a foreign key deletes it with its
+  annotation or Passage.
 - PDF text lives in `derived.asset_text(asset_id, content_sha256,
   extractor_version, status, truncated, text, doc tsvector)`, filled by the
   `text.extract` job (§12.1). It is keyed by Asset and by the content hash, so
@@ -1227,7 +1236,8 @@ write:
   resumes from the stored cursor. A final transaction deletes `asset_text` rows whose Asset no
   longer exists or whose `content_sha256` is no longer the Asset's, and a
   later `text.extract` cannot recreate them (§8.3, PDF text). It also reads the
-  text under the marks that miss it (`annotations.read_text`, §8.3).
+  text under the marks that miss it (`annotations.read_text`, §8.3), and folds
+  the words of annotations and Passages again.
 - **research**: walks the Library's Works in `work_id` order and runs the
   `research.reindex_work` transaction (§8.4: the per-Work lock, the
   gone-Work check, the note `FOR SHARE`) for each Work itself, one short

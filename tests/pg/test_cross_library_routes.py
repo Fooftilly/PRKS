@@ -533,6 +533,7 @@ CASES.update({
     "GET /api/highlights": (
         Case(query={"work_id": "@pdfwork"}, shows="@pdfwork.annotation"),
         Case(query={"q": "@pdfwork.name"}, shows="@pdfwork.annotation"),
+        Case(query={"q": "@pdfwork.name", "passages": "1"}, shows="@pdfwork.annotation"),
         Case(query={"folder_id": "@folder"}, shows="@pdfwork.annotation",
              setup=_link("PATCH", "/api/works/@pdfwork", {"folder_id": "@folder"})),
         Case(query={"project_id": "@project"}, shows="@pdfwork.annotation",
@@ -556,6 +557,7 @@ NOT_LIBRARY_INPUTS: dict[str, dict[str, str]] = {
     "*": {
         "query.limit": "a page size",
         "query.offset": "a position in the list",
+        "query.passages": "a flag",
         "query.meaning": "an id in the Library's own setting highlight_meanings, compared as text",
         "path.language": "a language code from a fixed list, the same for every Library",
         "query.text": "a text of the reader, answered from public data and a count of the Library's own Files",

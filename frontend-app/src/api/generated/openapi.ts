@@ -4883,7 +4883,10 @@ export interface components {
             color: string;
             /** Comment */
             comment: string;
-            /** Id */
+            /**
+             * Id
+             * @description The annotation, or the Passage for the type ``passage``.
+             */
             id: string;
             /**
              * Meaning
@@ -4898,6 +4901,11 @@ export interface components {
              */
             page_label: string;
             /**
+             * Passage Id
+             * @description The newest Passage kept from it, only with ``passages=1``; empty when none.
+             */
+            passage_id: string;
+            /**
              * Text
              * @description The marked text; empty when the PDF has no text there, as in a scan.
              */
@@ -4910,7 +4918,7 @@ export interface components {
             text_state: "read" | "unread" | "failed" | "earlier";
             /**
              * Type
-             * @description The PDF subtype number (9: highlight), or its name.
+             * @description The PDF subtype number (9: highlight), its name, or ``passage``.
              */
             type: string;
             /** Work Id */
@@ -14143,6 +14151,8 @@ export interface operations {
                 /** @description The id of a meaning. */
                 meaning?: string;
                 offset?: number;
+                /** @description 1 adds the saved Passages. The Passage of a highlight goes with its highlight, and each other one is an entry of the type passage. A meaning leaves these out. */
+                passages?: number;
                 /** @description Only the Works this Research Project refers to, itself or by a Passage. */
                 project_id?: string;
                 /** @description Words that the marked text or the comment has, each anywhere in it. */

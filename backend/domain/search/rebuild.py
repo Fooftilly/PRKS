@@ -23,6 +23,8 @@ so a failed, retried or reclaimed run resumes after the last committed batch:
   fails the run, which then resumes from the stored cursor. The marks of
   the Asset that miss their text, or whose read failed, are read too
   (:mod:`~backend.domain.annotations.marked_text`): a restore brings no jobs.
+  The words of its annotations and Passages are folded again
+  (:mod:`~backend.domain.annotations.search_words`).
 - **research** runs the ``research.reindex_work`` transaction
   (:func:`~backend.domain.research.reindex.reindex_work`) for each Work, one
   transaction per Work, which also stores the cursor. A Work whose reindex
@@ -79,7 +81,7 @@ from typing import Any, LiteralString, Optional, TypeVar
 
 from backend.db.database import Database, Transaction
 from backend.db.library_isolation import enter_library
-from backend.domain.annotations import marked_text
+from backend.domain.annotations import marked_text, search_words
 from backend.domain.identity.authorization import Capability
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.research import reindex
@@ -271,7 +273,9 @@ class Rebuild:
                     "after": progress.cursor, "batch": BATCH,
                     "version": search_text.EXTRACTOR_VERSION, "max_chars": search_text.MAX_CHARS}).fetchall()]
                 if rows:
-                    scope.execute(_REFOLD, {"asset_ids": [str(row["id"]) for row in rows]})
+                    asset_ids = [str(row["id"]) for row in rows]
+                    scope.execute(_REFOLD, {"asset_ids": asset_ids})
+                    search_words.refresh(scope, asset_ids, again=True)
                 return rows
 
             run.check()

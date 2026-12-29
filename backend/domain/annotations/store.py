@@ -34,7 +34,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any, LiteralString, Optional
 
-from backend.domain.annotations import marked_text
+from backend.domain.annotations import marked_text, search_words
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.objects.content_url import asset_content_url
 from backend.domain.works import revisions
@@ -318,12 +318,15 @@ def delete(scope: LibraryScope, target: Target, annotation_id: str) -> Optional[
 def bump_set(scope: LibraryScope, target: Target) -> int:
     """Advance the Asset's canonical set revision after a change; returns it.
 
-    Queues the read of the text under marks that have none yet.
+    Queues the read of the text under marks that have none yet, and writes
+    the words that Search compares.
     """
     row = scope.execute(_BUMP_SET, target.params()).fetchone()
     if row is None:  # pragma: no cover - the Asset row is locked by this transaction
         raise RuntimeError("bump_set() needs the Asset locked first")
-    marked_text.queue_unread(scope, require_pdf(target))
+    asset_id = require_pdf(target)
+    marked_text.queue_unread(scope, asset_id)
+    search_words.refresh(scope, [asset_id])
     revisions.touch_works(scope, [target.work_id])
     return int(row["canonical"])
 

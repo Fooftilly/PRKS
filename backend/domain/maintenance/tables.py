@@ -140,6 +140,8 @@ BACKUP_DERIVED_TABLES: frozenset[str] = frozenset({
     "derived.argument_mentions",
     "derived.work_search",
     "derived.asset_text",
+    "derived.annotation_search",
+    "derived.passage_search",
 })
 
 # Identity parents a content row may refer to. Users and devices travel as

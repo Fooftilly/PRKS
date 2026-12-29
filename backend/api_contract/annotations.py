@@ -62,9 +62,10 @@ class Highlight(BaseModel):
 
     model_config = _FORBID
 
-    id: str
+    id: str = Field(description="The annotation, or the Passage for the type ``passage``.")
+    passage_id: str = Field(description="The newest Passage kept from it, only with ``passages=1``; empty when none.")
     work_id: str
-    type: str = Field(description="The PDF subtype number (9: highlight), or its name.")
+    type: str = Field(description="The PDF subtype number (9: highlight), its name, or ``passage``.")
     page_index: int
     page_label: str = Field(description="The label the page shows; empty when it has none or PRKS has not read it.")
     color: str

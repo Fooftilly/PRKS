@@ -34,6 +34,7 @@ import psycopg
 from psycopg import sql
 
 from backend.db.database import Database, Isolation
+from backend.domain.annotations import search_words
 from backend.domain.identity.authorization import AccessRefused, Capability, record_privilege_refusal
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
@@ -444,7 +445,9 @@ class _Rows:
         for work_id in sorted(plan.added[missing.WORK]):
             reindex.enqueue(self._scope, work_id)
         concepts.reindex_notes_naming_returned(self._scope, sorted(plan.added[missing.CONCEPT]))
-        for asset in self._scope.execute(_ADDED_ASSETS).fetchall():
+        added = self._scope.execute(_ADDED_ASSETS).fetchall()
+        search_words.refresh(self._scope, [str(asset["id"]) for asset in added])
+        for asset in added:
             if asset["kind"] == "managed_file":
                 search_text.content_changed(self._scope, str(asset["id"]), asset["content_sha256"])
             if asset["labels_wait"]:
