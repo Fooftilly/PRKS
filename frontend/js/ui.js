@@ -486,7 +486,9 @@ function prksAutosizeTextarea(el) {
     const cs = window.getComputedStyle(el);
     const minH = parseFloat(cs.minHeight || '0');
     el.style.height = 'auto';
-    const next = Math.max(el.scrollHeight || 0, Number.isFinite(minH) ? minH : 0);
+    // `scrollHeight` leaves the borders out, and `height` counts them.
+    const borders = (el.offsetHeight - el.clientHeight) || 0;
+    const next = Math.max((el.scrollHeight || 0) + borders, Number.isFinite(minH) ? minH : 0);
     if (next > 0) {
         el.style.height = `${Math.ceil(next)}px`;
         el.dataset.prksAutosize = '1';
