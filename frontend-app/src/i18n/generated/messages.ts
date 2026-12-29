@@ -2290,6 +2290,29 @@ export interface MessageParams {
   'search.author': never
   'search.authorLabel': never
   'search.authorPlaceholder': never
+  'search.bang.about.author': never
+  'search.bang.about.journal': never
+  'search.bang.about.notes': never
+  'search.bang.about.pdf': never
+  'search.bang.about.status': never
+  'search.bang.about.tag': never
+  'search.bang.about.type': never
+  'search.bang.about.year': never
+  'search.bang.hint.noWords': { bang: string | number }
+  'search.bang.hint.status': { value: string | number }
+  'search.bang.hint.type': { value: string | number }
+  'search.bang.hint.unknown': { bang: string | number }
+  'search.bang.hint.year': { value: string | number }
+  'search.bang.keys': never
+  'search.bang.label.author': never
+  'search.bang.label.journal': never
+  'search.bang.label.notes': never
+  'search.bang.label.pdf': never
+  'search.bang.label.status': never
+  'search.bang.label.tag': never
+  'search.bang.label.type': never
+  'search.bang.label.year': never
+  'search.bang.list': never
   'search.clearAll': never
   'search.failed': never
   'search.folders': never

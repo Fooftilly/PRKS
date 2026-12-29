@@ -18250,7 +18250,7 @@ export interface operations {
                 author?: string;
                 /** @description A publisher name. */
                 publisher?: string;
-                /** @description Keywords: at most 500 characters, 100 words split at spaces, ``-`` and ``_``, and 50 parts split at punctuation in one word. Words in quotation marks (``"…"``, ``“…”``, ``„…“``, ``«…»``) are found only as this phrase. */
+                /** @description Keywords: at most 500 characters, 100 words split at spaces, ``-`` and ``_``, and 50 parts split at punctuation in one word. Words in quotation marks (``"…"``, ``“…”``, ``„…“``, ``«…»``) are found only as this phrase. A bang limits the search to the text after it, up to the next bang: ``!a`` author, ``!y`` year or span, ``!j`` journal, ``!t`` tag, ``!n`` notes, ``!pdf`` text of the PDF, ``!s`` status, ``!type`` document type. */
                 q?: string;
                 /** @description A Tag name. */
                 tag?: string;
@@ -18270,7 +18270,7 @@ export interface operations {
                     "application/json": components["schemas"]["SearchResult"][];
                 };
             };
-            /** @description The search is longer than 500 characters (QUERY_TOO_LONG), or has more than 100 words or a word of more than 50 parts (QUERY_TOO_COMPLEX). */
+            /** @description The search is longer than 500 characters (QUERY_TOO_LONG), or has more than 100 words or a word of more than 50 parts, or more than 12 bangs (QUERY_TOO_COMPLEX). */
             400: {
                 headers: {
                     [name: string]: unknown;

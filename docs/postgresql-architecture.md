@@ -1075,6 +1075,10 @@ CREATE INDEX work_search_text_trgm ON derived.work_search USING gin (text_norm e
   gets `40001` and is retried (SERIALIZABLE), so every linked Work ends
   with the new name. The `tags` row orders a Tag's alias change, merge and
   delete against a new link in the same way.
+- **Bangs.** `!a`, `!y`, `!j`, `!t`, `!n`, `!pdf`, `!s` and `!type`
+  limit the search to the text after them (`backend/domain/search/bangs.py`).
+  Each is a query of its own over the same folded text, and the Works of all
+  of them are intersected with the Works of the free text, whose order stays.
 - **Phrases.** Words in quotation marks are found only in this order and as
   whole words. Every word of the query still finds and ranks the candidates;
   then `phrases` must hold each phrase (`prks.phrase_patterns`). Python only

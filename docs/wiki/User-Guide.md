@@ -105,6 +105,21 @@ Open the command palette with Ctrl+K (Cmd+K on macOS), or use **Search or jump**
 
 Type a query and choose **All fields**, **Keywords**, **People** or **Publishers** to search the library. Use the backspace icon inside the field to clear the query and keep typing. Choose **Close** (×) or press Escape to return to where you started. Use the up and down arrows to move through results and Enter to open one. On the Search page, **All fields** also finds a journal or book title, place, year, DOI, ISBN and tag with its aliases, and each result names the field that matched. Put words in quotation marks to find only this phrase, for example “fundamental theory”. A file that was found by its PDF text or its Research Notes opens at the first match, with the words already in Find. **Next** and **Previous** go through the matches, and **Back to page** takes you to the page you had read to.
 
+Type `!` to search in one place only. A list opens; choose with the arrow keys and press Tab. A limit applies to the words after it, up to the next one, and several can be combined, on the Search page too:
+
+| Limit | Searches in | Example |
+| --- | --- | --- |
+| `!a` `!author` | Author and other people | `!a nagel` |
+| `!y` `!year` | Year or span | `!y 1970-1980` |
+| `!j` `!journal` | Journal or book title | `!j mind` |
+| `!t` `!tag` | Tag and its aliases | `!t qualia` |
+| `!n` `!notes` | Research Notes | `!n explanatory gap` |
+| `!pdf` | Text of the PDF | `!pdf "what it is like"` |
+| `!s` `!status` | Progress | `!s planned` |
+| `!type` | Document type, or `video` | `!type book` |
+
+Text before the first limit is a normal search: `consciousness !a dennett !y 1991`. A file must match every limit. Two years, two statuses or two types are alternatives: `!s planned !s paused` finds both.
+
 It can navigate to major entities and sections, search the library, create common records, and open Settings/actions. Type part of a Research Project title to open that Project. This also works offline for Projects that this device listed in Projects or made. Alt+Enter can route supported destinations into split view. The highlighted result also offers **Split** on wide screens or **New tab** on narrow ones when eligible.
 
 **Open in split view** (from the workspace Split control or pane menu) opens the same palette in a restricted mode: only tile-capable detail pages appear (Works, People, Playlists, Concepts, Positions, Arguments, Folders). Library index destinations such as the Folder library, Recent, Saved Views, and Progress stay main-only; the empty state explains that when a query matches one of them.
