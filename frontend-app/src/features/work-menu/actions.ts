@@ -63,11 +63,16 @@ async function showInLists(file: MenuFile): Promise<void> {
 export function openHere(file: MenuFile): void {
   const link = shownCard(file)?.querySelector<HTMLElement>('.work-card__link')
   if (link) link.click()
-  else window.location.hash = file.href
+  else window.prksNavigate?.(file.href)
 }
 
 export function openFile(file: MenuFile, target: 'new-tab' | 'tile'): void {
-  void window.prksWorkspaceNavigate?.(file.href, { target, activate: false, title: file.title })
+  // A search result opens at its match in another tab too.
+  const card = shownCard(file) ?? file.card
+  const expect = (tabId: string) => window.prksExpectPlaceOfLink?.(card, tabId, true)
+  void window.prksWorkspaceNavigate?.(file.href, {
+    target, activate: false, title: file.title, ...(target === 'tile' ? { onTab: expect } : {}),
+  }).then((tab) => { if (target === 'new-tab' && tab) expect((tab as { id: string }).id) })
 }
 
 export async function changeStatus(file: MenuFile, status: WorkStatus): Promise<void> {
@@ -119,10 +124,20 @@ export function openSheet(file: MenuFile, kind: 'folder' | 'tags'): void {
   }, kind)
 }
 
+/** Whether the page that has the focus now still has it, with the same address. */
+function samePage(): () => boolean {
+  const page = () => {
+    const tab = window.prksGetFocusedTabContext?.() as { tabId?: unknown, lastResolvedRoute?: { canonicalHash?: string } } | null | undefined
+    return `${String(tab?.tabId ?? '')} ${tab?.lastResolvedRoute?.canonicalHash ?? ''}`
+  }
+  const from = page()
+  return () => page() === from
+}
+
 export async function addToProject(file: MenuFile): Promise<void> {
   const title = t('workMenu.project')
   try {
-    const answer = await addWorkToProject(file)
+    const answer = await addWorkToProject(file, undefined, samePage())
     if (answer === 'cancelled') return
     if (typeof answer === 'object') {
       const { project, steps } = answer

@@ -289,17 +289,18 @@
 
     /** The window closes. The bar takes the focus back; a card does it itself. */
     function dismissSheet() {
-        const file = state.file;
-        closeSheet();
-        file?.returnFocus();
+        closeSheet({ returnFocus: true });
     }
 
-    function closeSheet() {
+    function closeSheet({ returnFocus = false } = {}) {
+        const file = state.file;
         state.file = null;
         state.sheetKind = null;
         state.submitting = false;
         state.error = '';
         publish();
+        if (returnFocus) file?.returnFocus();
+        if (file?.saved) file.changed();
     }
 
     function exitSelection(opts) {
@@ -584,19 +585,21 @@
         publish();
     }
 
-    /** Saves the choice for the one file of the window with `save`. */
+    /** Saves the choice for the one file of the window with `save`, which reports each part that is saved. */
     async function runForFile(save) {
         const file = state.file;
         if (!file || state.submitting) return;
         setSubmitting(true);
         try {
-            await save(file);
+            await save(file, () => { file.saved = true; });
         } catch (err) {
             if (state.file === file) setSubmitting(false, (err && err.message) || T('bulk.updateFailed'));
+            else if (file.saved) file.changed();
             return;
         }
+        file.saved = true;
         if (state.file === file) dismissSheet();
-        file.changed();
+        else file.changed();
     }
 
     /** Only takes files out: a refresh of the page can drop files while the window is open. */

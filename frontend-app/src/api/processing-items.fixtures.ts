@@ -14,6 +14,7 @@ export function processingItemRow(overrides: Partial<ProcessingItem> = {}): Proc
     imported_at: null,
     imported_work_id: null,
     deleted_at: null,
+    pdf: null,
     draft: {
       title: 'paper', author_text: '', year: '', doc_type: '', target_folder_id: '', abstract: '',
       doi: '', edition: '', isbn: '', issue: '', journal: '', location: '', pages: '', private_notes: '',

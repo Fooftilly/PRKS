@@ -202,9 +202,10 @@ describe('The window of Select mode', () => {
   })
 
   it('changes the tags of one file and says which were saved', async () => {
+    const reached = vi.fn()
     const saveTags = vi.fn(async (_changes: unknown, saved: (tag: object, present: boolean) => void) => { saved({ id: 'T-2' }, true) })
     const one = { id: 'W-1', readTags: async () => new Set(['T-1']), saveTags }
-    vi.stubGlobal('prksWorkSelectionSubmitFile', (save: (it: unknown) => unknown) => save(one))
+    vi.stubGlobal('prksWorkSelectionSubmitFile', (save: (it: unknown, reached: () => void) => unknown) => save(one, reached))
     await show({ active: false, ids: [], file: one as never, sheet: 'tags' })
     expect(document.querySelector('[data-tag-op]')).toBeNull()
     expect(applyButton().disabled).toBe(true)
@@ -214,6 +215,7 @@ describe('The window of Select mode', () => {
     expect(saveTags.mock.calls[0]?.[0]).toEqual([
       { tag: { id: 'T-2', name: 'Salt', color: '#123456' }, present: true }, { tag: { id: 'T-1', name: 'Hay', color: undefined }, present: false },
     ])
+    expect(reached).toHaveBeenCalledOnce()
     expect(text('.prks-bulk-sheet__confirm')).toBe('Change 1 tag of this file?')
   })
 

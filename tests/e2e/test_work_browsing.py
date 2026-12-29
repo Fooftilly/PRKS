@@ -823,9 +823,9 @@ def seed_long_lists_and_projects(storage_root: str) -> dict:
 
     ids = seed_long_lists_library(storage_root)
     db = open_library(StorageConfig.for_testing(storage_root))
-    for number in ("01", "02"):
+    for number in range(1, LONG_LIST_LENGTH + 1):
         project_commands.create(
-            db.database, current_context(), {"title": "Project " + number}, test_key("POST /api/projects")
+            db.database, current_context(), {"title": "Project %02d" % number}, test_key("POST /api/projects")
         )
     return ids
 
@@ -876,7 +876,7 @@ class IndexFilterTests(unittest.TestCase):
                 expect(first).to_be_visible()
                 expect(search).to_have_value("")
 
-    def test_back_restores_the_filter_when_the_projects_must_load_again(self):
+    def test_back_restores_the_place_when_the_projects_must_load_again(self):
         from playwright.sync_api import expect
 
         server = AppServer(seed_fn=seed_long_lists_and_projects)
@@ -886,19 +886,33 @@ class IndexFilterTests(unittest.TestCase):
         self.addCleanup(context.close)
         main = page.locator(".prks-tile--main")
         search = main.locator(".prks-name-filter input")
+        scroll_top = """() => Math.max(
+            ...["#main-content", ".prks-tile--main .prks-tile__body"].map(box => document.querySelector(box).scrollTop))"""
         page.clock.install()
+
+        def leave_and_go_back():
+            page.evaluate("() => { prksNavigate('#/recent'); }")
+            expect(main.get_by_role("heading", level=1)).to_have_text("Recent")
+            # The list leaves the memory after five minutes.
+            page.clock.fast_forward("06:00")
+            with page.expect_response(lambda response: response.url.endswith("/api/projects")):
+                page.go_back()
+
         page.evaluate("() => { prksNavigate('#/projects'); }")
+        first = main.locator("a", has_text="Project 01")
+        expect(first).to_be_visible()
+        main.locator("a", has_text="Project 30").scroll_into_view_if_needed()
+        page.wait_for_function(scroll_top)
+        place = page.evaluate(scroll_top)
+        leave_and_go_back()
+        page.wait_for_function("place => Math.abs((%s)() - place) < 2" % scroll_top, arg=place)
+
         search.fill("Project 02")
-        expect(main.locator("a", has_text="Project 01")).to_have_count(0)
-        page.evaluate("() => { prksNavigate('#/recent'); }")
-        expect(main.get_by_role("heading", level=1)).to_have_text("Recent")
-        # The list leaves the memory after five minutes.
-        page.clock.fast_forward("06:00")
-        with page.expect_response(lambda response: response.url.endswith("/api/projects")):
-            page.go_back()
+        expect(first).to_have_count(0)
+        leave_and_go_back()
         expect(main.locator("a", has_text="Project 02")).to_be_visible()
         expect(search).to_have_value("Project 02")
-        expect(main.locator("a", has_text="Project 01")).to_have_count(0)
+        expect(first).to_have_count(0)
 
 
 class LongPageScrollTests(unittest.TestCase):
@@ -1377,6 +1391,34 @@ class CardMenuTests(unittest.TestCase):
         saved = page.evaluate(
             "async id => (await prksRequest('/api/works/' + id)).json()", card.get_attribute("data-work-id"))
         self.assertEqual(saved["tags"], [])
+
+    def test_a_file_leaves_the_list_of_its_tag_also_when_another_tag_was_not_saved(self):
+        from playwright.sync_api import expect
+
+        page = self.start()
+        card = self.card(page, 6)
+        work = card.get_attribute("data-work-id")
+        sheet = page.locator("#prks-bulk-sheet")
+        card.click(button="right")
+        self.choose(page, "tags")
+        sheet.get_by_label("salt").check()
+        sheet.get_by_role("button", name="Apply").click()
+        expect(sheet).to_be_hidden()
+        page.evaluate("async () => { await prksSync.settled(5000); prksNavigate('#/search?tag=salt'); }")
+        card = page.locator(f"[data-prks-search-results] [data-work-id='{work}']")
+        card.click(button="right")
+        self.choose(page, "tags")
+        sheet.get_by_label("salt").uncheck()
+        sheet.get_by_label("tide").check()
+        page.evaluate("""salt => {
+            const { store } = prksSync, save = store.coalesceWorkTag.bind(store);
+            store.coalesceWorkTag = (work, tag, ...rest) => tag === salt ? save(work, tag, ...rest) : Promise.reject(new Error('full'));
+        }""", self.server.ids["tag"])
+        sheet.get_by_role("button", name="Apply").click()
+        expect(sheet.locator(".prks-bulk-sheet__error")).not_to_be_empty()
+        expect(card).to_be_visible()
+        sheet.get_by_role("button", name="Cancel").click()
+        expect(card).to_have_count(0)
 
     def test_the_question_before_a_deletion_does_not_open_over_another_page(self):
         page = self.start()

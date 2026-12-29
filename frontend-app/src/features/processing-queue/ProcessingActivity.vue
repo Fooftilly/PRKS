@@ -41,7 +41,8 @@ const summary = computed(() => formatters().list([
     ? t('processing.queue.importedLatest', { count: newestImports.value.length, work: newestImports.value[0]!.title }) : '',
 ].filter(Boolean), 'unit'))
 const groupUploads = computed(() => queued.value.length > 1)
-const groupImports = computed(() => props.state.imported.length > 3)
+/** Beside waiting files the list tells each import at its place; the links of this visit wait behind their count. */
+const groupImports = computed(() => props.state.imported.length > (props.state.items.length ? 0 : 3))
 const importedList = ref<HTMLElement | null>(null)
 
 defineExpose({
@@ -151,7 +152,7 @@ function toggle(group: 'imported' | 'queued'): void {
       v-if="state.imported.length" :id="importedId" ref="importedList" class="activity-results" data-processing-imported
     >
       <li
-        v-for="(done, index) in newestImports" v-show="!groupImports || expanded === 'imported' || index === 0"
+        v-for="(done, index) in newestImports" v-show="!groupImports || expanded === 'imported' || (index === 0 && !state.items.length)"
         :key="done.itemId"
       >
         <a :href="`#/works/${encodeURIComponent(done.workId)}`">

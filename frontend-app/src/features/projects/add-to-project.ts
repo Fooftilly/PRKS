@@ -63,12 +63,13 @@ export interface LinkedWork {
   readonly title: string
 }
 
-/** "Add to a project" for a file: asks for a Research Project, or a question of it, then queues the link. */
+/** "Add to a project" for a file: asks for a Research Project, or a question of it, then queues the link. `shown`: the page of the file is still in front. */
 export async function addWorkToProject(
   work: LinkedWork,
   records: ProjectRecords = projectRecords(),
+  shown: () => boolean = () => true,
 ): Promise<{ readonly project: string; readonly steps: readonly ChangeStep[] } | 'cancelled' | 'none' | 'unavailable'> {
-  const picked = await pickProjectPlace(t('projects.addWork.pick'), work.title, records, () => true)
+  const picked = await pickProjectPlace(t('projects.addWork.pick'), work.title, records, shown)
   if (typeof picked === 'string') return picked
   return { project: picked.label, steps: await linkWorks(picked, [work]) }
 }

@@ -171,7 +171,8 @@ async function apply(): Promise<void> {
     return
   }
   if (forFile.value) {
-    await window.prksWorkSelectionSubmitFile?.((file) => file.saveTags(changed.value, (tag, present) => {
+    await window.prksWorkSelectionSubmitFile?.((file, saved) => file.saveTags(changed.value, (tag, present) => {
+      saved()
       if (present) held.add(String(tag.id))
       else held.delete(String(tag.id))
     }))
