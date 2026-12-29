@@ -9455,6 +9455,13 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     overflow-x: hidden;
     overflow-y: auto;
 }
+/* One height for every search, so the rows and buttons do not move under the pointer. */
+.modal-body.link-records-body {
+    display: flex;
+    flex: 0 1 36rem;
+    min-height: 0;
+    overflow-y: auto;
+}
 .modal-footer {
     display: flex;
     flex-wrap: wrap;
