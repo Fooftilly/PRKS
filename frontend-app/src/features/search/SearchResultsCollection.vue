@@ -13,6 +13,7 @@ import { useWorkCardCollection } from '../../components/use-work-card-collection
 import { workCardCollectionFingerprint, workCardId } from '../../components/work-card'
 import { t } from '../../i18n'
 import FolderSubfolders from '../folder-detail/FolderSubfolders.vue'
+import { foundPlace } from './found-place'
 import { searchMatches } from './result-matches'
 import SearchMatches from './SearchMatches.vue'
 import { searchResultSubtitle } from './search-result-subtitle'
@@ -75,7 +76,7 @@ useWorkCardCollection(collectionEl, {
       <PrksInlineMessage>{{ projection.emptyMessage() }}</PrksInlineMessage>
     </slot>
     <PrksWorkList v-slot="{ row: work }" :rows="sorted" :matching="matching" :scope="query" :row-key="workCardId">
-      <PrksWorkCard :work="work" :options="{ subtitle: searchResultSubtitle(work) }">
+      <PrksWorkCard :work="work" :options="{ subtitle: searchResultSubtitle(work), found: foundPlace(work, words ?? '') }">
         <template v-if="matches.get(work)" #context>
           <SearchMatches :matches="matches.get(work)!" />
         </template>

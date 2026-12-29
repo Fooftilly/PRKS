@@ -42,11 +42,14 @@ function toggleFind(event: MouseEvent) {
   browseFirst.value = event.detail > 0 && (findPointer === 'touch' || findPointer === 'pen')
   findPointer = ''
   findStart.value = 'field'
+  findTexts.value = []
   finding.value = finding.value ? null : props.currentEditor()
 }
 const findStart = ref<'field' | 'outline' | 'text'>('field')
+/** What the search found, when the file was opened from its results. */
+const findTexts = shallowRef<readonly string[]>([])
 
-async function openFind(start: 'outline' | 'text'): Promise<boolean> {
+async function openFind(start: 'field' | 'outline' | 'text', texts: readonly string[] = []): Promise<boolean> {
   const editor = props.opening.phase === 'ready' ? props.currentEditor() : null
   if (!editor) return false
   if (finding.value) {
@@ -54,6 +57,7 @@ async function openFind(start: 'outline' | 'text'): Promise<boolean> {
     await nextTick()
   }
   findStart.value = start
+  findTexts.value = texts
   browseFirst.value = false
   finding.value = editor
   await nextTick()
@@ -317,6 +321,7 @@ onBeforeUnmount(() => {
     @focusin="focusEditor"
     @keydown.capture="findKeys"
     @click="openOutline"
+    @prks-find="openFind('field', $event.detail)"
     @focusout="schedule"
   >
     <div class="work-notes-pane-header">
@@ -388,7 +393,7 @@ onBeforeUnmount(() => {
       subject="researchNotes"
       @review="(opener) => emit('reviewRecovery', opener)"
     />
-    <WorkNotesFind v-if="finding" ref="findView" :editor="finding" :start="findStart" :browse-first="browseFirst" @close="finding = null" />
+    <WorkNotesFind v-if="finding" ref="findView" :editor="finding" :start="findStart" :browse-first="browseFirst" :texts="findTexts" @close="finding = null" />
     <div ref="editorWrap" class="work-notes-editor-wrap" data-prks-role="work-notes-editor-region" :id="editorRegionId">
       <NotesOpening v-if="opening.phase !== 'ready'" :state="opening" />
       <textarea
