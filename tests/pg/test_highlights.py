@@ -308,10 +308,12 @@ class HighlightListTests(HighlightTestCase):
                           ("text", "comment", "page_index", "page_label", "text_state")},
                          {"text": "Rivers bend", "comment": "Meander", "page_index": 2,
                           "page_label": alone["page_label_start"], "text_state": "read"})
-        for query, expected in (("zuta", [noted["id"]]), ("memory patka", [noted["id"]]), ("meander rivers", [alone["id"]]),
-                                ("keep", [noted["id"]]), ("absent", [])):
+        for query, expected in (("zuta", [kept["id"]]), ("memory", [noted["id"]]), ("meander rivers", [alone["id"]]),
+                                ("keep", [kept["id"]]), ("page 3", [noted["id"]]), ("absent", [])):
             with self.subTest(query=query):
                 self.assertEqual(self.ids(f"?passages=1&q={query.replace(' ', '%20')}"), expected)
+        [found] = self.list("?passages=1&q=patka")["highlights"]
+        self.assertEqual((found["type"], found["text"], found["comment"]), ("passage", "The žuta patka", "Keep"))
         self.assertEqual(self.ids("?q=zuta"), [])
         self.assertEqual(self.ids("?passages=1&meaning=question"), [])
         self.assertEqual(self.ids("?passages=1&work_id=W-MISSING"), [])
@@ -325,7 +327,7 @@ class HighlightListTests(HighlightTestCase):
         asset_id = self.asset(self.work("Book", item))["id"]
         for quote in ("first quote", "second quote"):
             newest = self.capture(asset_id, annotation_id=item["id"], quote=quote)
-        [found] = self.list("?passages=1&q=first%20second")["highlights"]
+        [found] = self.list("?passages=1")["highlights"]
         self.assertEqual((found["id"], found["passage_id"]), (item["id"], newest["id"]))
 
     def old_rows(self) -> list[Any]:
@@ -346,15 +348,17 @@ class HighlightListTests(HighlightTestCase):
         self.ok("PATCH", f"/api/passages/{passage['id']}", {"title": "Šuma", "base_revision": 0})
         self.save(work_id, {**item, "contents": "Škola"})
         self.assertEqual(self.old_rows(), [])
-        self.assertEqual(self.ids("?passages=1&q=suma%20skola"), [item["id"]])
+        self.assertEqual(self.ids("?passages=1&q=skola"), [item["id"]])
+        self.assertEqual(self.ids("?passages=1&q=suma"), [passage["id"]])
 
     def test_a_missing_or_old_row_hides_nothing_and_a_rebuild_writes_it(self) -> None:
         item = mark(contents="Ćilim")
         work_id = self.work("Book", item)
-        self.capture(self.asset(work_id)["id"], annotation_id=item["id"], title="Žaba")
+        passage = self.capture(self.asset(work_id)["id"], annotation_id=item["id"], title="Žaba")
         self.sql("DELETE FROM derived.annotation_search")
         self.sql("UPDATE derived.passage_search SET words = 'old', source = ''")
-        self.assertEqual(self.ids("?passages=1&q=cilim%20zaba"), [item["id"]])
+        self.assertEqual(self.ids("?passages=1&q=cilim"), [item["id"]])
+        self.assertEqual(self.ids("?passages=1&q=zaba"), [passage["id"]])
         self.sql("UPDATE derived.passage_search SET words = 'folded otherwise', "
                  "source = sha256(convert_to('Žaba ' || (SELECT quote FROM prks.passages), 'UTF8'))")
         self.command(lambda scope: rebuild.enqueue(scope, ("text",)))

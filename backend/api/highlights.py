@@ -59,7 +59,7 @@ ROUTES = (
                                                 "Passage."),
                 Param("q", description="Words that the marked text or the comment has, each anywhere in it."),
                 Param("meaning", description="The id of a meaning."),
-                Param("passages", description="1 adds the saved Passages. The Passage of a highlight goes with its "
+                Param("passages", description="1 adds the saved Passages. The Passage of a found highlight goes with its "
                                                 "highlight, and each other one is an entry of the type passage. "
                                                 "A meaning leaves these out.",
                       schema={"type": "integer", "minimum": 0, "maximum": 1, "default": 0}),

@@ -36,9 +36,9 @@ _SCOPES: dict[str, LiteralString] = {
 }
 _MEANING: LiteralString = " AND n.geometry->'custom'->>'prksMeaning' = %(meaning)s"
 _WORDS: LiteralString = r"""
-SELECT * FROM listed WHERE (
-  SELECT bool_and(listed.words LIKE '%%' || prks.like_escape(prks.search_token(t)) || '%%'
-                  OR listed.words LIKE '%%' || prks.like_escape(prks.search_token(prks.search_dj(t))) || '%%')
+ WHERE (
+  SELECT bool_and(line.words LIKE '%%' || prks.like_escape(prks.search_token(t)) || '%%'
+                  OR line.words LIKE '%%' || prks.like_escape(prks.search_token(prks.search_dj(t))) || '%%')
   FROM unnest(%(tokens)s::text[]) AS t
   WHERE prks.search_token(t) <> '')
 """
@@ -51,7 +51,7 @@ SELECT n.id, kept.id AS passage_id, n.work_id, n.asset_id, a.ingest_sha256, n.ty
        COALESCE(n.geometry->'custom'->>'prksMeaning', '') AS meaning,
        COALESCE(m.title, w.title) AS work_title,
        marked.rects#>'{0,origin,y}' AS y, marked.rects#>'{0,origin,x}' AS x,
-       concat_ws(' ', """ + search_words.ANNOTATION_WORDS + """, kept.words) AS words, NULL::text AS own_label
+       """ + search_words.ANNOTATION_WORDS + """ AS words, NULL::text AS own_label
 FROM prks.works w
 JOIN prks.manifestations m
   ON m.library_id = w.library_id AND m.id = w.primary_manifestation_id AND m.work_id = w.id
@@ -61,27 +61,26 @@ JOIN prks.annotations n ON n.library_id = a.library_id AND n.asset_id = a.id
 """ + search_words.ANNOTATION_ROW + """
 CROSS JOIN LATERAL (SELECT prks.marked_rects(n.type, n.geometry) AS rects) marked
 LEFT JOIN LATERAL (
-  SELECT (array_agg(p.id ORDER BY p.created_at DESC, p.id COLLATE "C"))[1] AS id,
-         string_agg(""" + search_words.PASSAGE_WORDS + """, ' ') AS words
-  FROM prks.passages p""" + search_words.PASSAGE_ROW + """
+  SELECT p.id FROM prks.passages p
   WHERE %(passages)s AND p.library_id = n.library_id AND p.asset_id = n.asset_id AND p.annotation_id = n.id
+  ORDER BY p.created_at DESC, p.id COLLATE "C"
+  LIMIT 1
 ) kept ON true
 WHERE w.library_id = %(library_id)s AND a.kind = 'managed_file' AND a.state = 'active'
   AND n.page_index IS NOT NULL AND marked.rects IS NOT NULL
 """
-# The Passages without a highlight in the list: a highlight that was deleted, a
-# transcription, or a file that the Work does not show any more.
+# The Passages whose highlight is not found: it does not hold the words that the
+# Passage kept, it was deleted, there was none, or the Work shows another file.
 _PASSAGES: LiteralString = """
-UNION ALL
-SELECT p.id, p.id, p.work_id, p.asset_id, a.ingest_sha256, 'passage', p.page_index_start, '', p.title, p.quote,
+SELECT p.id, p.id AS passage_id, p.work_id, p.asset_id, a.ingest_sha256, 'passage', p.page_index_start, '', p.title, p.quote,
        CASE WHEN p.source_sha256 IS DISTINCT FROM a.ingest_sha256 THEN 'earlier' ELSE 'read' END,
-       '', COALESCE(m.title, w.title), NULL, NULL, """ + search_words.PASSAGE_WORDS + """, p.page_label_start
+       '', COALESCE(m.title, w.title), NULL::jsonb, NULL::jsonb, """ + search_words.PASSAGE_WORDS + """ AS words, p.page_label_start
 FROM prks.passages p""" + search_words.PASSAGE_ROW + """
 JOIN prks.works w ON w.library_id = p.library_id AND w.id = p.work_id
 JOIN prks.assets a ON a.library_id = p.library_id AND a.id = p.asset_id
 LEFT JOIN prks.manifestations m ON m.library_id = w.library_id AND m.id = w.primary_manifestation_id
 WHERE p.library_id = %(library_id)s
-  AND NOT EXISTS (SELECT 1 FROM highlighted h WHERE h.asset_id = p.asset_id AND h.id = p.annotation_id)
+  AND NOT EXISTS (SELECT 1 FROM marked h WHERE h.asset_id = p.asset_id AND h.id = p.annotation_id)
 """
 _PAGE_END: LiteralString = """
 SELECT f.id, f.work_id, f.type, f.page_index, f.color, f.comment, f.text, f.text_state, f.meaning,
@@ -113,20 +112,20 @@ def _read(scope: LibraryScope, where: Optional[tuple[str, str]], tokens: list[st
     if where is not None:
         within = _SCOPES[where[0]]
         params["scope_id"] = where[1]
+    matching: LiteralString = ""
+    if tokens:
+        matching = _WORDS
+        params["tokens"] = tokens
     query = "WITH highlighted AS MATERIALIZED (" + _FOUND + within
     if meaning:
         query += _MEANING
         params["meaning"] = meaning
-    query += "), listed AS MATERIALIZED (SELECT * FROM highlighted"
+    query += "), marked AS MATERIALIZED (SELECT * FROM highlighted line" + matching + ")"
     if passages and not meaning:
-        query += _PASSAGES + within
-    query += "), found AS MATERIALIZED ("
-    if tokens:
-        query += _WORDS
-        params["tokens"] = tokens
+        query += ", quoted AS MATERIALIZED (" + _PASSAGES + within + ")"
+        query += ", found AS MATERIALIZED (SELECT * FROM marked UNION ALL SELECT * FROM quoted line" + matching + ")"
     else:
-        query += "SELECT * FROM listed"
-    query += ")"
+        query += ", found AS (SELECT * FROM marked)"
     rows = scope.execute(query + _PAGE_END, params).fetchall()
     found = [row for row in rows if row["id"] is not None]
     cores = work_queries.works_by_ids(scope, sorted({str(row["work_id"]) for row in found}))
@@ -146,7 +145,7 @@ def highlights(db: Database, ctx: RequestContext, *, where: Optional[tuple[str, 
                meaning: str = "", passages: bool = False, limit: int = DEFAULT_LIMIT, offset: int = 0) -> dict[str, Any]:
     """One part of the highlights in ``where`` (a field of :data:`_SCOPES` and its id), with the total count.
 
-    ``passages`` adds the saved Passages: one of a listed highlight belongs to
+    ``passages`` adds the saved Passages: one of a found highlight belongs to
     its row, and each other one is a row of its own, which has no meaning.
 
     An unknown record has no highlights. Raises ``search.queries.QueryRefused``

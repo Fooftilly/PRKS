@@ -14151,7 +14151,7 @@ export interface operations {
                 /** @description The id of a meaning. */
                 meaning?: string;
                 offset?: number;
-                /** @description 1 adds the saved Passages. The Passage of a highlight goes with its highlight, and each other one is an entry of the type passage. A meaning leaves these out. */
+                /** @description 1 adds the saved Passages. The Passage of a found highlight goes with its highlight, and each other one is an entry of the type passage. A meaning leaves these out. */
                 passages?: number;
                 /** @description Only the Works this Research Project refers to, itself or by a Passage. */
                 project_id?: string;

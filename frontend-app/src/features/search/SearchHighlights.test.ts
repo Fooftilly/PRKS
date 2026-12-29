@@ -61,16 +61,16 @@ it('keeps the count of all meanings while one is chosen', async () => {
   expect(count).toHaveBeenLastCalledWith(0)
 })
 
-it('keeps a highlight that its Passage found while its new comment is on the way', async () => {
+it('drops a highlight whose new comment on the way lost the words, and keeps the Passage', async () => {
   window.prksHighlightFields = (item) => item as ReturnType<NonNullable<typeof window.prksHighlightFields>>
   const change = (id: string) => ({ operation: 'SET_PDF_ANNOTATION', entity_id: 'W-1', status: 'queued', sequence: 1,
     payload: { annotation_id: id, annotation: { id, comment: 'Mud', color: '', meaning: '', place: '' } } })
-  queue = [change('kept'), change('plain')]
+  queue = [change('kept')]
   window.prksOfflinePeekEntity = async (kind) => kind === 'work-annotations-snapshot'
-    ? { items: ['kept', 'plain'].map((id) => ({ id, place: '' })) } : null
-  request.mockResolvedValue(answer(row('kept', { text: 'Silt', passage_id: 'PS-2' }), row('plain', { text: 'Silt', comment: 'Sand' })))
+    ? { items: ['kept'].map((id) => ({ id, place: '' })) } : null
+  request.mockResolvedValue(answer(row('kept', { text: 'Silt', comment: 'Sand', passage_id: 'PS-2' }), row('PS-3', { type: 'passage', passage_id: 'PS-3', text: 'Sand' })))
   const wrapper = await open()
-  expect(wrapper.findAll('.search-highlight').map((each) => each.attributes('data-highlight-id'))).toEqual(['kept'])
+  expect(wrapper.findAll('.search-highlight').map((each) => each.attributes('data-highlight-id'))).toEqual(['PS-3'])
 })
 
 it('says why there is no list', async () => {
