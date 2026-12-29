@@ -85,8 +85,14 @@ function close(): boolean {
   return true
 }
 
+/** The dialog closed: it only hides, so the camera and the request must end here. */
+function drop(): void {
+  scanning.value = false
+  forget()
+}
+
 onBeforeUnmount(() => request?.abort())
-defineExpose({ set, close })
+defineExpose({ set, close, drop })
 </script>
 
 <template>

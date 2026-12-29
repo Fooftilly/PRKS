@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/vue-query'
 import { computed } from 'vue'
 import { readCopyPlaces } from '../../api/copy-places'
 import { t } from '../../i18n'
+import { prksQueryClient } from '../../query/client'
 import { prksQueryKeys } from '../../query/keys'
 
 const SHOWN = 4
@@ -14,8 +15,7 @@ const { data } = useQuery({
   queryKey: prksQueryKeys.copyPlaces.list(),
   queryFn: ({ signal }) => readCopyPlaces(signal),
   retry: false,
-  meta: { quiet: true },
-})
+}, prksQueryClient())
 const shown = computed(() => {
   const key = window.prksNameFilterKey(props.typed)
   return (data.value ?? [])

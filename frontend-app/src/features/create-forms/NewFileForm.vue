@@ -574,6 +574,7 @@ useDialogLifecycle({
     details.drop()
     uploadedItem = ''
     alike.drop()
+    identifier.value?.drop()
   },
   dismissInnerLayer: closeOpenList,
 })

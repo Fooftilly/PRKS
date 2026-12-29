@@ -603,6 +603,23 @@ describe('New File on paper', () => {
     })
   })
 
+  it('turns the camera off when the dialog closes', async () => {
+    const stop = vi.fn()
+    vi.mocked(openCamera).mockResolvedValue({ getTracks: () => [{ stop }] } as never)
+    let scanned = (_isbn: string | null) => {}
+    vi.mocked(readIsbn).mockReturnValue(new Promise(resolve => { scanned = resolve }))
+    scanButton()!.click()
+    await flushPromises()
+    expect(stop).not.toHaveBeenCalled()
+    hideDialogs()
+    dialogsClosed()
+    await flushPromises()
+    expect(stop).toHaveBeenCalled()
+    scanned('9780195117899')
+    await flushPromises()
+    expect(lookupMetadata).not.toHaveBeenCalled()
+  })
+
   it('takes a typed book when the camera is refused', async () => {
     vi.mocked(openCamera).mockRejectedValue(new ScanError('denied'))
     scanButton()!.click()

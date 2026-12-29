@@ -1,4 +1,3 @@
-import { VueQueryPlugin } from '@tanstack/vue-query'
 import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import '../../../../frontend/js/research-links.js'
@@ -161,7 +160,6 @@ describe('WorkMetadataEditor field inputs', () => {
   it('has one control for every field', () => {
     const wrapper = mount(WorkMetadataEditor, {
       props: { workId: 'W-1', sourceKind: 'pdf', draft: onPaper(), chrome: { groups: {}, fieldError: null } },
-      global: { plugins: [VueQueryPlugin] },
     })
     const fields = wrapper.findAll('[data-prks-work-field]').map((control) => control.attributes('data-prks-work-field'))
     expect(fields.sort()).toEqual(Object.keys(blankWorkMetaDraft()).sort())
@@ -187,7 +185,6 @@ describe('WorkMetadataEditor field inputs', () => {
       }
       const wrapper = mount(WorkMetadataEditor, {
         props: { workId: 'W-1', sourceKind: 'pdf', draft: onPaper(), chrome },
-        global: { plugins: [VueQueryPlugin] },
       })
       const inputs = wrapper.findAll('input[data-prks-work-field]:not([type=hidden]), textarea[data-prks-work-field]')
       if (inputs.some((input) => input.attributes('data-prks-work-field') === held)) checked.push(held)
@@ -203,7 +200,6 @@ describe('WorkMetadataEditor field inputs', () => {
   it('drops the place and the date with the paper copy', async () => {
     const wrapper = mount(WorkMetadataEditor, {
       props: { workId: 'W-1', sourceKind: 'pdf', draft: { ...onPaper(), copy_place: 'Home', borrowed_until: '12/01/2027' }, chrome: { groups: { bib: group(workMetaGroupFields('bib', 'pdf'), '') }, fieldError: null } },
-      global: { plugins: [VueQueryPlugin] },
     })
     await wrapper.get('#meta-copy-kind').setValue(false)
     expect(wrapper.emitted('updateField')).toEqual([['copy_kind', ''], ['copy_place', ''], ['borrowed_until', '']])
