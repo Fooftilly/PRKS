@@ -663,6 +663,7 @@ is not in the 0.8 schema, and Slice K adds it with its own migration.
 | Works | `works` L, `manifestations` L, `assets` L, `manifestation_relations` L, `manifestation_identifiers` L, `work_notes` L, `sync_work_lifecycle` L, `duplicate_decisions` L | §6.4; a citation import's key, per user, answers a retry with the first import's Works; `manifestation_credit_overrides` arrives with #60 Slice K, after 0.8 |
 | Annotations | `annotations` L | `geometry jsonb`; primary key `(asset_id, id)` because the viewer mints the ID (global uniqueness of a client-minted viewer ID is not something PRKS controls) |
 | Page labels | `asset_page_labels` L | One row per Asset (#446, §11.2 "Page labels"): the labels of the uploaded file, the user's mapping as `/PageLabels` ranges, its revision, and which revision the working bytes embed |
+| Reading places | `reading_places` L | One row per member and Asset (#730): the page where the member stopped, and when. The newest place wins; a merge of Works moves it with its Asset; it is in a backup |
 | Passages | `passages` L | One row per source-anchored quotation (#50, `docs/passages.md`): written once but for `title`; belongs to its Asset and follows it through a Work merge; deleted with the Asset |
 | People | `persons` L, `person_aliases` L, `roles` L, `person_groups` L, `person_group_members` L, `person_merges` L, `publishers` L, `publisher_aliases` L | Aliases become rows with keys; `roles` replaces the `rowid` tiebreak with an explicit identity `seq` (`ORDER BY order_index, seq`); publisher names and aliases share one `UNIQUE (library_id, key)` namespace through a `publisher_keys` table (§8.1); group names unique by identity key |
 | Organization | `tags` L, `tag_aliases` L, `work_tags` L, `folders` L, `folder_files` L, `folder_tags` L, `playlists` L, `playlist_items` L, `saved_views` L, `sync_tag_lifecycle` L | `folders` identity is `UNIQUE NULLS NOT DISTINCT (library_id, parent_id, title_key)`, so root folders (`parent_id IS NULL`) share one scope; `folder_files` stays the scalar Work-to-folder membership table (`work-folder` in `docs/work-identity-model.md`), now with `UNIQUE (library_id, work_id)` so the one-folder-per-Work rule (I8) is a constraint; `playlist_items` keeps one playlist per Work; tag names and aliases share one `UNIQUE (library_id, key)` namespace through a `tag_keys` table (§8.1) |
@@ -1496,7 +1497,8 @@ authenticated owner of a `ready` instance (§11.4).
   the session, membership and user rows (or the job row) itself, so a context
   naming no live session has no authority; no module the web process imports
   builds an admin context (a test traces the served import graph).
-  Capabilities in 0.8: `READ_LIBRARY`, `EDIT_LIBRARY`, `ADMIN_LIBRARY`
+  Capabilities in 0.8: `READ_LIBRARY`, `KEEP_OWN_STATE` (rows of the
+  member alone, such as a reading place), `EDIT_LIBRARY`, `ADMIN_LIBRARY`
   (backup, restore, settings), `ADMIN_INSTANCE`. Role → capability is a table
   in code.
 - Reads are authorized against the current membership, not the session

@@ -319,6 +319,7 @@ FEATURES = {
             "tests.e2e.test_app.WorkDetailsPolishTests",
             "tests.e2e.test_app.RightPanelNavigationOwnershipTests",
             "tests.e2e.test_app.PdfPersistenceTests",
+            "tests.e2e.test_work_metadata_form",
             "tests.e2e.test_work_metadata_offline",
             "tests.e2e.test_work_people_offline",
             "tests.e2e.test_work_notes_offline",

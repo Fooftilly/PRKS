@@ -197,19 +197,28 @@ onBeforeUnmount(() => {
         class="research-graph__find-label"
         :for="chrome?.findId || undefined"
       >{{ t('graph.find') }}</label>
-      <input
-        v-show="!list"
-        :id="chrome?.findId || undefined"
-        class="prks-input"
-        type="search"
-        autocomplete="off"
-        :placeholder="t('graph.findPlaceholder')"
-        data-prks-role="graph-find"
-        role="combobox"
-        aria-autocomplete="list"
-        aria-expanded="false"
-        :aria-controls="chrome?.resultsId || undefined"
-      >
+      <div v-show="!list" class="research-graph__find" data-prks-role="graph-find-box">
+        <input
+          :id="chrome?.findId || undefined"
+          class="prks-input"
+          type="search"
+          autocomplete="off"
+          :placeholder="t('graph.findPlaceholder')"
+          data-prks-role="graph-find"
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded="false"
+          :aria-controls="chrome?.resultsId || undefined"
+        >
+        <div
+          :id="chrome?.resultsId || undefined"
+          class="combobox-results research-graph__find-results"
+          role="listbox"
+          :aria-label="t('graph.find')"
+          hidden
+          data-prks-role="graph-find-results"
+        ></div>
+      </div>
       <PrksButton v-show="!list" icon="maximize" :title="t('graph.fit')" data-prks-role="graph-fit">
         <span class="research-graph__tool-label">{{ t('graph.fit') }}</span>
       </PrksButton>
@@ -220,14 +229,6 @@ onBeforeUnmount(() => {
       </PrksButton>
       <PrksButton v-show="!list" icon="rotate-ccw" data-prks-role="graph-reset">{{ t('graph.reset') }}</PrksButton>
     </div>
-    <div
-      :id="chrome?.resultsId || undefined"
-      v-show="!list"
-      class="research-graph__find-results"
-      role="listbox"
-      hidden
-      data-prks-role="graph-find-results"
-    ></div>
     <div
       class="research-graph__status prks-inline-message"
       role="status"
@@ -346,7 +347,7 @@ onBeforeUnmount(() => {
 }
 .research-graph__toolbar { container: graph-toolbar / inline-size; }
 @container graph-toolbar (max-width: 47rem) {
-  .research-graph__toolbar [data-prks-role="graph-find"] { flex-basis: 9rem; }
+  .research-graph__toolbar .research-graph__find { flex-basis: 9rem; }
   [data-prks-role="graph-fit"]:has(svg) .research-graph__tool-label,
   [data-prks-role="graph-layout"]:has(svg) .research-graph__tool-label {
     position: absolute;
@@ -424,7 +425,7 @@ onBeforeUnmount(() => {
   .research-graph__toolbar .prks-segmented { flex: 1 1 auto; }
   .research-graph__toolbar .prks-segmented__btn { flex: 1 1 auto; }
   .graph-links__search { flex-basis: 100%; }
-  .research-graph__toolbar [data-prks-role="graph-find"] { flex-basis: 6rem; min-width: 6rem; }
+  .research-graph__toolbar .research-graph__find { flex-basis: 6rem; min-width: 6rem; }
 }
 .graph-links { container: links / inline-size; }
 .graph-links__row {

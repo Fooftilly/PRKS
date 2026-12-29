@@ -363,6 +363,8 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
                                                   body={"file_path": "@pdfwork.file_path"}),
     "GET /api/assets/{asset_id}/content": Case(path={"asset_id": "@pdfwork.asset"}),
     "HEAD /api/assets/{asset_id}/content": Case(path={"asset_id": "@pdfwork.asset"}),
+    "PUT /api/assets/{asset_id}/reading-place": Case(
+        path={"asset_id": "@pdfwork.asset"}, body={"user_id": "@account", "page": 1, "age_ms": 0}),
     "POST /api/citations": Case(body={"work_ids": ["@work"], "format": "csl-json"}, shows="@work.name"),
     "POST /api/roles": Case(body={**_ROLE, "work_id": "@work"}),
     "PATCH /api/works/{work_id}/roles": Case(path={"work_id": "@work"}, setup=_LINK_ROLE,
@@ -697,6 +699,8 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "GET /api/arguments/{argument_id}/usage": {"path.argument_id": (404, "Argument not found.")},
     "GET /api/assets/{asset_id}/content": {"path.asset_id": (404, "PDF not found")},
     "GET /api/assets/{asset_id}/pages": {"path.asset_id": (404, "not_found")},
+    "PUT /api/assets/{asset_id}/reading-place": {
+        "path.asset_id": (404, "PDF not found"), "body.user_id": (409, "Another account read this page.")},
     "GET /api/backups/download": {"query.token": (404, "Backup is not available.")},
     "GET /api/bibtex/{work_id}": {"path.work_id": (200, None)},
     "GET /api/citation-styles/{style_id}": {"path.style_id": (404, "Citation style not found.")},
@@ -1040,6 +1044,10 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
             self.ok(side, "POST", f"/api/works/{made['id']}/annotations", {
                 "annotations_json": json.dumps([annotation]), "canonical_annotation_set_revision": 0})
             made["document"] = self.ok(side, "GET", f"/api/works/{made['id']}/page-labels")["document_version"]
+
+    def _make_account(self, side: str, made: dict[str, Any]) -> None:
+        """The signed-in account of the side."""
+        made["id"] = self.ok(side, "GET", "/api/session")["user"]["id"]
 
     def _make_member(self, side: str, made: dict[str, Any]) -> None:
         """An account with no password yet, in this Library only."""

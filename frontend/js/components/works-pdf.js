@@ -2092,19 +2092,24 @@ async function setupAnnotationPersistence(ctx, runtime, workId, viewer, setupTok
     }
 }
 
-function prksPdfLastPageLocalKey(workId) {
-    return 'prks.pdf.lastPage.' + workId; // i18n-exempt: storage key
-}
-
 const PRKS_PDF_LAST_PAGE_DEBOUNCE_MS = 900;
 
 function createPdfLastPageController(work, runtime) {
     const workId = work && work.id;
+    const assetId = prksPdfAssetId((work && work.file_path) || '');
     let debounceTimer = null;
     let alive = true;
     let persistOk = false;
     let changed = false;
+    /** The last turn since the last save, also to the saved page again: another device can have saved one since. */
+    let turnedAt = null;
     const openedAt = Date.now();
+
+    function remembers() {
+        return !!assetId && !!window.prksReadingPlaces &&
+            typeof window.prksGetPdfRememberLastPageEnabled === 'function' &&
+            window.prksGetPdfRememberLastPageEnabled();
+    }
 
     function debounceClear() {
         if (debounceTimer != null) {
@@ -2113,41 +2118,19 @@ function createPdfLastPageController(work, runtime) {
         }
     }
 
-    function persistPayload(s) {
-        if (!s || s.workId !== workId) return;
-        const p = s.pageNumber;
-        const n = s.totalPages;
-        if (!Number.isFinite(p) || p < 1) return;
-        try {
-            localStorage.setItem(
-                prksPdfLastPageLocalKey(workId),
-                JSON.stringify({
-                    p: Math.floor(p),
-                    n: Number.isFinite(n) ? Math.floor(n) : undefined,
-                    z: s.zoom,
-                    s: s.spread,
-                })
-            );
-            changed = false;
-        } catch (_e) {}
-    }
-
     function persistNow() {
-        if (!changed) return;
-        const enabled =
-            typeof window.prksGetPdfRememberLastPageEnabled === 'function' &&
-            window.prksGetPdfRememberLastPageEnabled();
-        if (!enabled) return;
-        persistPayload(runtime && runtime.pageSession);
+        const session = runtime && runtime.pageSession;
+        if (!changed || !remembers() || !session || session.workId !== workId) return;
+        changed = false;
+        const page = Math.floor(session.pageNumber);
+        window.prksReadingPlaces.save(assetId, { page, zoom: session.zoom, spread: session.spread }, turnedAt);
+        turnedAt = null;
     }
 
     function persistDebounced() {
         if (!alive) return;
         changed = true;
-        const enabled =
-            typeof window.prksGetPdfRememberLastPageEnabled === 'function' &&
-            window.prksGetPdfRememberLastPageEnabled();
-        if (!enabled) return;
+        if (!remembers()) return;
         const sess = runtime && runtime.pageSession;
         if (!sess || sess.workId !== workId) return;
         debounceClear();
@@ -2157,35 +2140,15 @@ function createPdfLastPageController(work, runtime) {
         }, PRKS_PDF_LAST_PAGE_DEBOUNCE_MS);
     }
 
-    function parseStored() {
-        try {
-            const raw = localStorage.getItem(prksPdfLastPageLocalKey(workId));
-            if (!raw) return null;
-            const o = JSON.parse(raw);
-            const p = o && o.p != null ? Number(o.p) : NaN;
-            const n = o && o.n != null ? Number(o.n) : null;
-            const z = o && (o.z === 'fit-width' || o.z === 'fit-page' || (Number.isFinite(o.z) && o.z > 0)) ? o.z : undefined;
-            const s = o && ['one', 'two', 'cover'].includes(o.s) ? o.s : undefined; // i18n-exempt: stored values
-            if (!Number.isFinite(p) || p < 1) return null;
-            return { p: Math.floor(p), n: Number.isFinite(n) ? Math.floor(n) : null, z, s };
-        } catch (_e) {
-            return null;
-        }
-    }
-
-    const stored = parseStored();
-    const rememberOn =
-        typeof window.prksGetPdfRememberLastPageEnabled !== 'function' ||
-        window.prksGetPdfRememberLastPageEnabled();
-    const initialPage = rememberOn && stored && stored.p > 1 ? stored.p : 1;
+    const place = remembers() ? window.prksReadingPlaces.open(assetId, work.reading_place) : null;
+    const initialPage = place ? place.page : 1;
     if (initialPage <= 1) persistOk = true;
     if (runtime) {
         runtime.pageSession = {
             workId,
             pageNumber: initialPage,
-            totalPages: stored && stored.n != null ? stored.n : undefined,
-            zoom: rememberOn && stored ? stored.z : undefined,
-            spread: rememberOn && stored ? stored.s : undefined,
+            zoom: place ? place.zoom : undefined,
+            spread: place ? place.spread : undefined,
         };
     }
 
@@ -2214,10 +2177,10 @@ function createPdfLastPageController(work, runtime) {
             }
             if (pn === 1 && target > 1 && Date.now() - openedAt < 8000) return;
             if (runtime) {
+                if (!runtime.pageSession || runtime.pageSession.pageNumber !== pn) turnedAt = Date.now();
                 runtime.pageSession = {
                     workId,
                     pageNumber: pn,
-                    totalPages: Number.isFinite(tn) ? tn : undefined,
                     zoom: runtime.pageSession && runtime.pageSession.zoom,
                     spread: runtime.pageSession && runtime.pageSession.spread,
                 };
