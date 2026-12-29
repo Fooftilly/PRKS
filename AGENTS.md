@@ -120,7 +120,7 @@ Public issues use the checked-in templates in `.github/ISSUE_TEMPLATE/`; pick by
 Rules for all issues:
 
 - Search open and closed issues (by label first, title prefix as fallback) before creating one; update an overlapping issue instead of duplicating it. Keep the original tracking issue and link focused follow-ups.
-- Apply `priority:*` and `area:*` labels when supported. A milestone is the only sign that the maintainer decided to do an issue, and only the maintainer sets it. An open issue without one is undecided.
+- Apply `priority:*` and `area:*` labels when supported. An issue is decided when it has a milestone or stands in `DESIGN.md` "Approved, not built yet", and only the maintainer puts it there. An open issue with neither is undecided.
 - Findings are not implementation instructions: implement one only when the maintainer assigns it or the current task names it, and re-verify older findings against `master` first. This file wins over a finding until the maintainer changes the policy.
 - Close fixed, obsolete, rejected or duplicate items with the matching GitHub close reason (`completed`, `not planned`, `duplicate`) and a short disposition.
 - Never put real library content (titles, notes, names, file names, paths, search terms, URLs) in issues, logs or screenshots.
