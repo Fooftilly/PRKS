@@ -231,6 +231,16 @@ describe('The window of Select mode', () => {
     expect(view.sheet).toBeNull()
   })
 
+  it('cites only the files that are still selected', async () => {
+    cites.incompleteCitations.mockResolvedValueOnce(['W-1', 'W-2'].map((id) => ({ id, title: id, missing: ['year'] })))
+    await show({ sheet: 'cite' })
+    await show({ sheet: 'cite', ids: ['W-1'] })
+    expect(text('[data-bulk-cite-incomplete]')).toContain('1 of 1 file')
+    cites.exportCitations.mockResolvedValueOnce({ cited: 1, missing: 0 })
+    await click('[data-bulk-cite="bibtex"]')
+    expect(cites.exportCitations).toHaveBeenCalledWith(['W-1'], 'bibtex')
+  })
+
   it('cites, names files with missing details, and reports what was copied', async () => {
     cites.incompleteCitations.mockResolvedValueOnce([{ id: 'W-2', title: 'okafor<b>', missing: ['author', 'year'] }])
     await show({ sheet: 'cite' })

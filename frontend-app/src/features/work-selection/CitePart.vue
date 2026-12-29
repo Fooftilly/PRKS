@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref, shallowRef } from 'vue'
+import { computed, onMounted, ref, shallowRef } from 'vue'
 import { t, type PlainMessageKey } from '../../i18n'
 import PrksButton from '../../components/PrksButton.vue'
 import {
@@ -21,15 +21,16 @@ const WITHOUT = {
   title: 'bulk.cite.without.title',
 } as const
 
-const ids = [...targetIds()]
 const style = ref(citationStyleLabel(libraryCitationStyle()))
 const running = ref<CitationExportKind | null>(null)
 const done = ref('')
 const problem = ref('')
-const incomplete = shallowRef<readonly IncompleteCitation[]>([])
+const checked = shallowRef<readonly IncompleteCitation[]>([])
+// A refresh of the page can take a file out of the selection while this window is open.
+const incomplete = computed(() => checked.value.filter(({ id }) => targetIds().includes(id)))
 
 // The check needs the server. When it fails, the export itself says so.
-onMounted(async () => { incomplete.value = await incompleteCitations(ids).catch(() => []) })
+onMounted(async () => { checked.value = await incompleteCitations([...targetIds()]).catch(() => []) })
 
 function doneText(kind: CitationExportKind, { cited, missing }: CitationExportResult): string {
   const files = filesText(cited)
@@ -44,7 +45,7 @@ async function run(kind: CitationExportKind): Promise<void> {
   problem.value = ''
   running.value = kind
   try {
-    done.value = doneText(kind, await exportCitations(ids, kind))
+    done.value = doneText(kind, await exportCitations([...targetIds()], kind))
     // The export may have found that the shown style is gone.
     style.value = citationStyleLabel(libraryCitationStyle())
   } catch (error) {
@@ -76,7 +77,7 @@ defineExpose<SheetPart>({
   <p v-if="style" class="meta-row" data-bulk-cite-style>{{ t('bulk.cite.style', { style }) }}</p>
   <div data-bulk-cite-incomplete role="status">
     <template v-if="incomplete.length">
-      <p class="prks-bulk-cite-note">{{ t('bulk.cite.incomplete', { count: incomplete.length, files: filesText(ids.length) }) }}</p>
+      <p class="prks-bulk-cite-note">{{ t('bulk.cite.incomplete', { count: incomplete.length, files: filesText(targetIds().length) }) }}</p>
       <ul class="prks-bulk-cite-incomplete">
         <li v-for="row in incomplete" :key="row.id">
           <a :href="`#/works/${encodeURIComponent(row.id)}`">{{ row.title || t('common.untitled') }}</a>
