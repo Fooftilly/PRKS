@@ -75,6 +75,11 @@ _LOCK_FOR_CHANGE_SQL: LiteralString = """
 SELECT id, name FROM prks.tags WHERE library_id = %(library_id)s AND id = ANY(%(tag_ids)s)
 ORDER BY id COLLATE "C" FOR UPDATE
 """
+# A new version of the row: a SERIALIZABLE link that waited for the Tag, or
+# started before this change, gets 40001 there and reads the aliases again.
+_TOUCH_SQL: LiteralString = """
+UPDATE prks.tags SET name = name WHERE library_id = %(library_id)s AND id = %(tag_id)s
+"""
 _SAME_NAME_SQL: LiteralString = "SELECT prks.identity_key(%(a)s) = prks.identity_key(%(b)s) AS same"
 _DELETE_TAG_ROW_SQL: LiteralString = """
 DELETE FROM prks.tags WHERE library_id = %(library_id)s AND id = %(tag_id)s
@@ -304,6 +309,7 @@ def delete_alias(scope: LibraryScope, tag_id: str, alias: Optional[str]) -> bool
         return False
     if scope.execute(_DELETE_ALIAS_SQL, {"tag_id": tag_id, "alias": al}).rowcount == 0:
         return False
+    scope.execute(_TOUCH_SQL, {"tag_id": tag_id})
     search_refresh.refresh_tag_works(scope, tag_id)
     return True
 

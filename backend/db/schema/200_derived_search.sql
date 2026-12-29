@@ -85,7 +85,8 @@ END;
 
 -- The LIKE patterns of one quoted phrase, or NULL without a letter or digit:
 -- as written, and with its hyphenated words written together, which is how
--- prks.search_unbroken leaves a compound that a PDF breaks at its hyphen. The
+-- prks.search_unbroken leaves a compound that a PDF breaks at its hyphen, and
+-- with "-" at one place, for the break in prks.asset_search_phrases. The
 -- phrase starts and ends at a word, except next to a letter of a script that
 -- writes no spaces.
 CREATE FUNCTION prks.phrase_patterns(phrase text) RETURNS text[]
@@ -97,8 +98,11 @@ BEGIN ATOMIC
            || CASE WHEN words ~ '[฀-๿ກ-໿က-႟ក-៿぀-ヿ㐀-䶿一-鿿]$' THEN '' ELSE ' ' END
            || '%')
   FROM (
-    SELECT btrim(prks.search_phrase(h)) AS words
-    FROM (VALUES (phrase), (regexp_replace(phrase, '([[:alpha:]])[-‐]([[:alpha:]])', '\1\2', 'g'))) AS hyphens(h)
+    SELECT btrim(prks.search_phrase(regexp_replace(phrase, '([[:alpha:]])[-‐]([[:alpha:]])', '\1\2', 'g'))) AS words
+    UNION ALL
+    SELECT array_to_string(w[:n], ' ') || CASE WHEN n < cardinality(w) THEN '-' ELSE '' END || array_to_string(w[n + 1:], ' ')
+    FROM (SELECT string_to_array(btrim(prks.search_phrase(phrase)), ' ') AS w) one
+    CROSS JOIN LATERAL generate_series(1, cardinality(w)) AS n
   ) spelled
   WHERE words <> '';
 END;
@@ -109,6 +113,40 @@ CREATE FUNCTION prks.search_unbroken(s text) RETURNS text
 BEGIN ATOMIC
   SELECT replace(regexp_replace(s, '([[:alpha:]])[-‐' || chr(173) || '][ \t\r]*\n[[:space:]]*([[:lower:]])', '\1\2', 'g'),
                  chr(173), '');
+END;
+
+-- The words of a PDF's text for its quoted phrases. A hyphen at a line end can
+-- also belong to a compound ("well-" / "known"), so the lines around each one
+-- follow once more with "-" at the break. No half of a broken word is a word
+-- there: only a pattern with the same "-" goes over the break, and the half
+-- of another broken word at either end is left out.
+CREATE FUNCTION prks.asset_search_phrases(s text) RETURNS text
+  LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+BEGIN ATOMIC
+  SELECT concat_ws(E'\n', prks.search_phrase(prks.search_unbroken(s)), (
+    SELECT string_agg(rtrim(prks.search_phrase(prks.search_unbroken(concat_ws(E'\n', l1, l2)))) || '-'
+                      || ltrim(prks.search_phrase(prks.search_unbroken(concat_ws(E'\n', l3, l4)))), E'\n' ORDER BY i)
+    FROM (
+      SELECT i, line AS l2, lead(line) OVER (ORDER BY i) AS l3,
+             CASE WHEN lag(line, 2) OVER (ORDER BY i) ~ '[[:alpha:]][-‐][[:space:]]*$'
+                  THEN regexp_replace(lag(line) OVER (ORDER BY i), '^[[:space:]]*[^[:space:]]+', '')
+                  ELSE lag(line) OVER (ORDER BY i) END AS l1,
+             regexp_replace(lead(line, 2) OVER (ORDER BY i), '[^[:space:]]*[-‐][[:space:]]*$', '') AS l4
+      FROM string_to_table(s, E'\n') WITH ORDINALITY AS l(line, i)
+      WHERE line ~ '[^[:space:]]'
+    ) lines
+    WHERE l2 ~ '[[:alpha:]][-‐][[:space:]]*$' AND l3 IS NOT NULL));
+END;
+
+-- Whether a normalized text holds one part of a query: a word, as `needle`
+-- finds it anywhere or `word` as full text, or a quoted phrase in one line.
+CREATE FUNCTION prks.search_holds(s text, needle text[], word tsquery, phrase text[]) RETURNS boolean
+  LANGUAGE sql IMMUTABLE PARALLEL SAFE
+BEGIN ATOMIC
+  SELECT coalesce(CASE WHEN phrase IS NULL
+    THEN s LIKE ANY (needle) OR to_tsvector('prks.prks_search'::regconfig, prks.search_words(s)) @@ word
+    ELSE EXISTS (SELECT 1 FROM string_to_table(s, E'\n') AS line WHERE prks.search_phrase(line) LIKE ANY (phrase)) END,
+    false);
 END;
 
 -- The search document of a PDF's text (§8.3, PDF text): its words, and the
@@ -234,7 +272,7 @@ CREATE TABLE derived.asset_text (
   truncated         boolean  NOT NULL DEFAULT false,
   text              text     NOT NULL DEFAULT '',
   doc               tsvector NOT NULL,
-  -- prks.search_phrase of the unbroken text: a quoted phrase must be in it.
+  -- prks.asset_search_phrases: a quoted phrase must be in it.
   phrases           text     NOT NULL DEFAULT '',
   updated_at        timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (asset_id, content_sha256),

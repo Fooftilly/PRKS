@@ -18,6 +18,12 @@
       "strict": true,
       "volatility": "i"
     },
+    "prks.asset_search_phrases(text)": {
+      "definition": "CREATE OR REPLACE FUNCTION prks.asset_search_phrases(s text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT concat_ws('\n'::text, prks.search_phrase(prks.search_unbroken(s)), ( SELECT string_agg(((rtrim(prks.search_phrase(prks.search_unbroken(concat_ws('\n'::text, lines.l1, lines.l2)))) || '-'::text) || ltrim(prks.search_phrase(prks.search_unbroken(concat_ws('\n'::text, lines.l3, lines.l4))))), '\n'::text ORDER BY lines.i) AS string_agg\n            FROM ( SELECT l.i,\n                     l.line AS l2,\n                     lead(l.line) OVER (ORDER BY l.i) AS l3,\n                         CASE\n                             WHEN (lag(l.line, 2) OVER (ORDER BY l.i) ~ '[[:alpha:]][-‐][[:space:]]*$'::text) THEN regexp_replace(lag(l.line) OVER (ORDER BY l.i), '^[[:space:]]*[^[:space:]]+'::text, ''::text)\n                             ELSE lag(l.line) OVER (ORDER BY l.i)\n                         END AS l1,\n                     regexp_replace(lead(l.line, 2) OVER (ORDER BY l.i), '[^[:space:]]*[-‐][[:space:]]*$'::text, ''::text) AS l4\n                    FROM string_to_table(asset_search_phrases.s, '\n'::text) WITH ORDINALITY l(line, i)\n                   WHERE (l.line ~ '[^[:space:]]'::text)) lines\n           WHERE ((lines.l2 ~ '[[:alpha:]][-‐][[:space:]]*$'::text) AND (lines.l3 IS NOT NULL)))) AS concat_ws;\nEND\n",
+      "parallel": "s",
+      "strict": true,
+      "volatility": "i"
+    },
     "prks.create_restore_staging(uuid)": {
       "definition": "CREATE OR REPLACE FUNCTION prks.create_restore_staging(run uuid)\n RETURNS text\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog', 'pg_temp'\nAS $function$\nDECLARE\n  name text := 'restore_' || replace(run::text, '-', '');\nBEGIN\n  EXECUTE format('CREATE SCHEMA %I', name);\n  EXECUTE format('GRANT USAGE, CREATE ON SCHEMA %I TO prks_runtime', name);\n  RETURN name;\nEND\n$function$\n",
       "parallel": "u",
@@ -43,7 +49,7 @@
       "volatility": "i"
     },
     "prks.phrase_patterns(text)": {
-      "definition": "CREATE OR REPLACE FUNCTION prks.phrase_patterns(phrase text)\n RETURNS text[]\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT array_agg(DISTINCT (((('%'::text ||\n         CASE\n             WHEN (spelled.words ~ '^[฀-๿ກ-໿က-႟ក-៿぀-ヿ㐀-䶿一-鿿]'::text) THEN ''::text\n             ELSE ' '::text\n         END) || spelled.words) ||\n         CASE\n             WHEN (spelled.words ~ '[฀-๿ກ-໿က-႟ក-៿぀-ヿ㐀-䶿一-鿿]$'::text) THEN ''::text\n             ELSE ' '::text\n         END) || '%'::text)) AS array_agg\n    FROM ( SELECT btrim(prks.search_phrase(hyphens.h)) AS words\n            FROM ( VALUES (phrase_patterns.phrase), (regexp_replace(phrase_patterns.phrase, '([[:alpha:]])[-‐]([[:alpha:]])'::text, '\\1\\2'::text, 'g'::text))) hyphens(h)) spelled\n   WHERE (spelled.words <> ''::text);\nEND\n",
+      "definition": "CREATE OR REPLACE FUNCTION prks.phrase_patterns(phrase text)\n RETURNS text[]\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT array_agg(DISTINCT (((('%'::text ||\n         CASE\n             WHEN (spelled.words ~ '^[฀-๿ກ-໿က-႟ក-៿぀-ヿ㐀-䶿一-鿿]'::text) THEN ''::text\n             ELSE ' '::text\n         END) || spelled.words) ||\n         CASE\n             WHEN (spelled.words ~ '[฀-๿ກ-໿က-႟ក-៿぀-ヿ㐀-䶿一-鿿]$'::text) THEN ''::text\n             ELSE ' '::text\n         END) || '%'::text)) AS array_agg\n    FROM ( SELECT btrim(prks.search_phrase(regexp_replace(phrase_patterns.phrase, '([[:alpha:]])[-‐]([[:alpha:]])'::text, '\\1\\2'::text, 'g'::text))) AS words\n         UNION ALL\n          SELECT ((array_to_string(one.w[:n.n], ' '::text) ||\n                 CASE\n                     WHEN (n.n < cardinality(one.w)) THEN '-'::text\n                     ELSE ''::text\n                 END) || array_to_string(one.w[(n.n + 1):], ' '::text))\n            FROM (( SELECT string_to_array(btrim(prks.search_phrase(phrase_patterns.phrase)), ' '::text) AS w) one\n              CROSS JOIN LATERAL generate_series(1, cardinality(one.w)) n(n))) spelled\n   WHERE (spelled.words <> ''::text);\nEND\n",
       "parallel": "s",
       "strict": true,
       "volatility": "i"
@@ -55,7 +61,7 @@
       "volatility": "i"
     },
     "prks.search_fold(text)": {
-      "definition": "CREATE OR REPLACE FUNCTION prks.search_fold(s text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT replace(replace(replace(translate(casefold((NORMALIZE(s, NFC) COLLATE pg_unicode_fast)), 'абвгдђежзијклмнопрстћуфхцчшёѐѝ'::text, 'abvgdđezzijklmnoprstcufhccseei'::text), 'љ'::text, 'lj'::text), 'њ'::text, 'nj'::text), 'џ'::text, 'dz'::text) AS replace;\nEND\n",
+      "definition": "CREATE OR REPLACE FUNCTION prks.search_fold(s text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT replace(replace(replace(translate(casefold((NORMALIZE(s, NFC) COLLATE pg_unicode_fast)), 'абвгдђежзијклмнопрстћуфхцчшёѐѝ’‘ʼ'::text, 'abvgdđezzijklmnoprstcufhccseei'''''''::text), 'љ'::text, 'lj'::text), 'њ'::text, 'nj'::text), 'џ'::text, 'dz'::text) AS replace;\nEND\n",
       "parallel": "s",
       "strict": true,
       "volatility": "i"
@@ -65,6 +71,12 @@
       "parallel": "s",
       "strict": false,
       "volatility": "s"
+    },
+    "prks.search_holds(text,text[],tsquery,text[])": {
+      "definition": "CREATE OR REPLACE FUNCTION prks.search_holds(s text, needle text[], word tsquery, phrase text[])\n RETURNS boolean\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE\nBEGIN ATOMIC\n SELECT COALESCE(\n         CASE\n             WHEN (phrase IS NULL) THEN ((s ~~ ANY (needle)) OR (to_tsvector('prks.prks_search'::regconfig, prks.search_words(s)) @@ word))\n             ELSE (EXISTS ( SELECT 1\n                FROM string_to_table(search_holds.s, '\n'::text) line(line)\n               WHERE (prks.search_phrase(line.line) ~~ ANY (search_holds.phrase))))\n         END, false) AS \"coalesce\";\nEND\n",
+      "parallel": "s",
+      "strict": false,
+      "volatility": "i"
     },
     "prks.search_norm(text)": {
       "definition": "CREATE OR REPLACE FUNCTION prks.search_norm(s text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE STRICT\nBEGIN ATOMIC\n SELECT ext.unaccent('prks.search_unaccent'::regdictionary, prks.search_fold(s)) AS unaccent;\nEND\n",

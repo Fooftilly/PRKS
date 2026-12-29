@@ -17,7 +17,7 @@ class QueryTests(SearchTestCase):
     def test_every_kind_of_quotation_marks_holds_a_phrase(self) -> None:
         for written in ('"a b"', "“a b”", "”a b”", "„a b“", "„a b”", "«a b»", "»a b«", '„a b"'):
             with self.subTest(written=written):
-                self.assertEqual(queries.parse_query(f"x {written} y"), queries.Query(["x", "a", "b", "y"], ["a b"]))
+                self.assertEqual(queries.parse_query(f"x {written} y"), queries.Query(["x", "a", "b", "y"], ["a b"], ["x", "y"]))
 
     def test_an_unclosed_or_empty_pair_is_no_phrase(self) -> None:
         for written in ('"a b', "„a b", "a b”", "«a b", "a \"\" b", "a “ ” b", "it's b's"):
@@ -80,6 +80,22 @@ class FieldTests(SearchFieldsTestCase):
     def test_a_match_in_the_title_or_a_credit_needs_no_field(self) -> None:
         self.work("Mind and World", author_text="John McDowell", journal="Mind", abstract="On mind.")
         self.assertEqual(self.places("mind mcdowell"), [])
+
+    def test_other_punctuation_in_a_title_a_credit_or_a_field_is_the_same_place(self) -> None:
+        self.work("Moving", author_text="Tim O'Reilly", journal="Mind")
+        self.work("Reading O'Connor")
+        self.work("Bridges", publisher="D'Arcy Press", abstract="On stone.")
+        self.assertEqual(self.places("O’Reilly"), [])
+        self.assertEqual(self.places("O’Connor"), [])
+        self.assertEqual(self.places("D’Arcy"), [("publisher", "D'Arcy Press", None)])
+
+    def test_a_phrase_is_explained_by_whole_words(self) -> None:
+        work = self.work("Earth", journal="Art", abstract="A state of the art.")
+        self.assertEqual(self.places('"art"'), [("journal", "Art", None)])
+        self.assertEqual(self.places('"of the art" earth'), [("abstract", None, None)])
+        self.assertEqual(self.places("art"), [])
+        work_commands.update_metadata(self.db, self.ctx, work, {"text_content": "Fine\nart school."})
+        self.assertEqual(self.places('"art school"'), [("notes", None, None)])
 
     def test_the_abstract_and_the_note_are_named_without_their_text(self) -> None:
         work = self.work("Plain", abstract="On supervenience.")
@@ -209,10 +225,12 @@ class PdfPhraseTests(TextTestCase):
         self.fake = "Nothing about a funda-\nmental\n theory here, a well-\nknown one."
         work = self.pdf_work("Broken lines", "ignored")
         self.run_jobs()
-        for query in ('"fundamental theory"', '"mental theory"', '"well-known one"', "fundamental"):
+        for query in ('"fundamental theory"', '"well-known one"', '"well known one"', '"here a well known one"', "fundamental"):
             with self.subTest(query=query):
-                self.assertEqual(self.found(query), [] if query == '"mental theory"' else [work])
-        self.assertEqual(self.found('"theory fundamental"'), [])
+                self.assertEqual(self.found(query), [work])
+        for query in ('"mental theory"', '"a funda"', '"theory fundamental"'):
+            with self.subTest(query=query):
+                self.assertEqual(self.found(query), [])
         rows = search_commands.search(self.db, self.ctx, q='"fundamental theory"', any_mode=True)
         self.assertEqual([(row["id"], row["matches"]) for row in rows],
                          [(work, [{"field": "pdf", "text": None, "alias": None}])])

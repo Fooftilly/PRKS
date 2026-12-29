@@ -140,7 +140,7 @@ _UPSERT: LiteralString = """
 INSERT INTO derived.asset_text AS t
   (library_id, asset_id, content_sha256, extractor_version, status, truncated, text, doc, phrases)
 VALUES (%(library_id)s, %(asset_id)s, %(sha256)s, %(version)s, %(status)s, %(truncated)s, %(text)s,
-        prks.asset_search_doc(%(text)s), prks.search_phrase(prks.search_unbroken(%(text)s)))
+        prks.asset_search_doc(%(text)s), prks.asset_search_phrases(%(text)s))
 ON CONFLICT (asset_id, content_sha256) DO UPDATE
 SET extractor_version = EXCLUDED.extractor_version, status = EXCLUDED.status,
     truncated = EXCLUDED.truncated, text = EXCLUDED.text, doc = EXCLUDED.doc,

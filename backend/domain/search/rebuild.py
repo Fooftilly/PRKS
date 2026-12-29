@@ -149,7 +149,7 @@ LIMIT %(batch)s
 """
 _REFOLD: LiteralString = """
 UPDATE derived.asset_text
-SET doc = prks.asset_search_doc(text), phrases = prks.search_phrase(prks.search_unbroken(text)),
+SET doc = prks.asset_search_doc(text), phrases = prks.asset_search_phrases(text),
     updated_at = now()
 WHERE library_id = %(library_id)s AND asset_id = ANY(%(asset_ids)s::text[])
 """
