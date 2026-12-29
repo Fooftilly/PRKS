@@ -152,6 +152,20 @@ describe('Search or jump by DOI or ISBN', () => {
     expect(rows.rows()).toEqual([])
   })
 
+  it('saves the file but opens no page when Search or jump was closed meanwhile', async () => {
+    let saved: (value: unknown) => void = () => {}
+    create.mockReturnValueOnce(new Promise(resolve => { saved = resolve }))
+    rows.setQuery(DOI)
+    await rows.run('look-up', close)
+    const adding = rows.run('add-and-edit', close)
+    await vi.advanceTimersByTimeAsync(0)
+    rows.setQuery('')
+    saved({ create: { entity_id: 'W-1' } })
+    await adding
+    expect(create).toHaveBeenCalledOnce()
+    for (const spy of [close, navigate, vi.mocked(editOnOpen)]) expect(spy).not.toHaveBeenCalled()
+  })
+
   it('shows a Reader nothing', () => {
     vi.stubGlobal('prksLibraryReadOnly', () => true)
     rows.setQuery(DOI)

@@ -122,7 +122,9 @@ export function createIdentifierRows(): IdentifierRows {
     go({ ...found, adding: true, failed: false })
     try {
       const workId = await createReference(asked, found.result, found.folderId)
-      if (current()) close()
+      // Search or jump was closed or has another text: the file is saved, but nobody waits for its page.
+      if (!current()) return
+      close()
       if (edit) editOnOpen(workId)
       runtime().prksNavigate?.(`#/works/${encodeURIComponent(workId)}`)
     } catch {

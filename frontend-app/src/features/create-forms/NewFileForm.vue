@@ -343,6 +343,7 @@ function applyLookup(values: Partial<Record<LookupField, string>>): void {
   refreshCounts()
 }
 
+const LOOKUP_IDENTIFIERS = { doi: 'work-doi', isbn: 'work-isbn' } as const
 const FILLED_CONTROLS = { ...LOOKUP_CONTROLS, edition: 'work-edition' } as const
 const FILLED_FIELDS = Object.keys(FILLED_CONTROLS) as Array<keyof typeof FILLED_CONTROLS>
 /** What the last look-up wrote, by field. */
@@ -353,7 +354,7 @@ function fillFromLookup(fields: Partial<LookupResult['fields']>): void {
   const values: typeof filled = {}
   for (const field of FILLED_FIELDS) {
     const now = fieldValue(FILLED_CONTROLS[field]).trim()
-    const isOpen = !now || now === filled[field] || (field === 'doc_type' && now === 'article')
+    const isOpen = !now || now === (filled[field] ?? (field === 'doc_type' ? 'article' : undefined))
     if (!isOpen) continue
     const value = fields[field] || (field === 'doc_type' ? 'article' : '')
     if (value === now) continue
@@ -367,16 +368,26 @@ function fillFromLookup(fields: Partial<LookupResult['fields']>): void {
   refreshCounts()
 }
 
+/** The DOI and ISBN that came from the source field or its look-up. */
+let ownIdentifiers: Partial<Record<Identifier['kind'], string>> = {}
+
 function onIdentifier(next: Identifier | null): void {
   fillFromLookup({})
-  setFieldValue('work-doi', next?.kind === 'doi' ? next.value : '')
-  setFieldValue('work-isbn', next?.kind === 'isbn' ? next.value : '')
+  for (const kind of ['doi', 'isbn'] as const) {
+    const id = LOOKUP_IDENTIFIERS[kind]
+    if (next?.kind === kind) setFieldValue(id, next.value)
+    else if (fieldValue(id) === ownIdentifiers[kind]) setFieldValue(id, '')
+  }
+  ownIdentifiers = next ? { [next.kind]: next.value } : {}
   refreshCounts()
 }
 
 function onFound(result: LookupResult): void {
   fillFromLookup(result.fields)
-  if (!fieldValue('work-doi').trim()) setFieldValue('work-doi', result.fields.doi || '')
+  if (result.fields.doi && !fieldValue('work-doi').trim()) {
+    setFieldValue('work-doi', result.fields.doi)
+    ownIdentifiers.doi = result.fields.doi
+  }
   state.errors.title = ''
 }
 
@@ -492,6 +503,7 @@ async function prepare(stillOpening: () => boolean): Promise<void> {
   resetFields()
   source.value?.reset()
   filled = {}
+  ownIdentifiers = {}
   identifier.value?.set('')
   people.value?.reset()
   tags.value?.reset()

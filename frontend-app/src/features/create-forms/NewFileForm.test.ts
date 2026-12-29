@@ -471,6 +471,16 @@ describe('New File by DOI or ISBN', () => {
       .toEqual([undefined, 'My title', '', '', '9780195117899', []])
   })
 
+  it('keeps a document type and an ISBN that somebody chose', async () => {
+    field('work-isbn', '9780306406157')
+    field('work-identifier', '10.1000/tide')
+    await lookUp()
+    expect([byId('work-isbn').value, byId('work-doc-type').value]).toEqual(['9780306406157', 'inproceedings'])
+    byId('work-doc-type').value = 'article'
+    await lookUp()
+    expect(byId('work-doc-type').value).toBe('article')
+  })
+
   it('names the file the library has already and sends no request', async () => {
     vi.mocked(findAlikeWorks).mockResolvedValue([{ id: 'W-9', title: 'Harbour records', author: 'Marin', year: '1998', folder: null, match: 'same' }])
     field('work-identifier', '10.1000/tide')
