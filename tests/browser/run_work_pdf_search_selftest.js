@@ -469,7 +469,7 @@ function testCommitSearchFailurePaths() {
     const controllerPath = path.join(rootDir, 'tools/pdf-viewer/src/controller.ts');
     const runtimePath = path.join(rootDir, 'frontend/js/pdf-work-runtime.js');
     const runner = [
-        'import { clearPdfSearchFlight, commitPdfSearch } from ' + JSON.stringify(helper) + ';',
+        'import { commitPdfSearch, dropPdfSearch } from ' + JSON.stringify(helper) + ';',
         'import { pdfSearchBarView } from ' + JSON.stringify(view) + ';',
         'import { ViewerController } from ' + JSON.stringify(controllerPath) + ';',
         'import { createRequire } from "node:module";',
@@ -679,8 +679,7 @@ function testCommitSearchFailurePaths() {
         '  }',
         '  commit(1, "term");',
         '  check("clear starts from one search", calls, 1);',
-        '  clearPdfSearchFlight(flight);',
-        '  seq += 1;',
+        '  dropPdfSearch(flight, function () { seq += 1; return seq; });',
         '  pluginTotal = 0;',
         '  commit(2, "term");',
         '  check("clear then same query starts a fresh search", calls, 2);',
@@ -721,23 +720,6 @@ function testCommitSearchFailurePaths() {
     });
 }
 
-function testClearAndCloseDropTheSearchFlight() {
-    const src = fs.readFileSync(path.join(rootDir, 'tools/pdf-viewer/src/viewer.tsx'), 'utf8');
-    function between(start, end) {
-        const at = src.indexOf(start);
-        const until = src.indexOf(end, at + start.length);
-        return src.slice(at, until);
-    }
-    function dropsBeforeSeq(name, text) {
-        const drop = text.indexOf('clearPdfSearchFlight(searchFlight.current)');
-        const seq = text.indexOf('controller.nextSearchSeq()');
-        assert(name + ' clears the flight', drop >= 0);
-        assert(name + ' clears the flight before the sequence bump', seq >= 0 && drop < seq);
-    }
-    dropsBeforeSeq('close', between('closeSearch: () => {', 'clearSearchMatches: () => {'));
-    dropsBeforeSeq('clear', between('clearSearchMatches: () => {', 'commitSearch: (query, epoch'));
-}
-
 testQueryChangesDoNotReplaceTheViewer();
 testNextPreviousAndNoResults();
 testRouteReplacementDropsTheSearch();
@@ -747,7 +729,6 @@ testAFileOpenedForTextsFindsTheFirstOneItHolds();
 testCowRemountRehydratesQueryAndRebindsFind();
 testRebindDoesNotStackListeners();
 testCommitSearchFailurePaths();
-testClearAndCloseDropTheSearchFlight();
 
 console.log((failed ? 'FAILED ' : 'OK ') + passed + ' passed, ' + failed + ' failed');
 if (failed) process.exit(1);

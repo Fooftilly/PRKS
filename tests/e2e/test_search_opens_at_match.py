@@ -145,6 +145,20 @@ class SearchOpensAtMatchTests(unittest.TestCase):
         self.expect_page(1)
         expect(self.find).to_be_hidden()
 
+    def test_a_result_parked_beside_a_narrow_page_keeps_its_match(self):
+        from playwright.sync_api import expect
+
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        self.result("tidal", "work_b").click(modifiers=["Alt"])
+        self.page.wait_for_function("() => prksWorkspaceSnapshot().tabs.length === 2")
+        self.result("brackish", "work_a").click()
+        expect(self.page.locator("[data-notes-find-query]")).to_have_value("brackish")
+        self.page.evaluate("""(route) => {
+            const tab = prksWorkspaceSnapshot().tabs.find((entry) => entry.route === route);
+            prksWorkspaceActivateTab(tab.id);
+        }""", "#/works/" + self.server.ids["work_b"])
+        expect(self.find).to_have_value("tidal")
+
     def test_a_phone_shows_the_match_and_no_keyboard(self):
         self.page.set_viewport_size({"width": 390, "height": 844})
         self.result("tidal", "work_b").click()

@@ -20,8 +20,8 @@ import { ViewerController } from './controller';
 import { buildPlugins, createEngine, srcToOpenInput } from './plugins';
 import { PageView } from './page-view';
 import {
-    clearPdfSearchFlight,
     commitPdfSearch,
+    dropPdfSearch,
     searchCommitScope,
     type PdfSearchFlightSlot,
 } from './search-commit';
@@ -561,14 +561,12 @@ function ApiBinder({
                     if (focus) controller.focusSearch();
                 },
                 closeSearch: () => {
-                    clearPdfSearchFlight(searchFlight.current);
-                    controller.nextSearchSeq();
+                    dropPdfSearch(searchFlight.current, () => controller.nextSearchSeq());
                     controller.dismissSearch();
                     search.clear();
                 },
                 clearSearchMatches: () => {
-                    clearPdfSearchFlight(searchFlight.current);
-                    controller.nextSearchSeq();
+                    dropPdfSearch(searchFlight.current, () => controller.nextSearchSeq());
                     search.clear();
                 },
                 commitSearch: (query, epoch, { fromStart = false } = {}) => {

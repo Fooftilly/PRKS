@@ -3333,11 +3333,14 @@
         // Unsaved Settings changes ask first; the link stays put until they are settled.
         if (navEl.closest && navEl.closest('#settings-modal') &&
             typeof root.requestModalClose === 'function' && root.requestModalClose('navigate') === false) return;
-        root.prksExpectPlaceOfLink?.(navEl);
         if (intent === 'tile') {
-            void prksWorkspaceNavigate(hash, { target: 'tile', tabId: ownerTabId, title: title });
+            void prksWorkspaceNavigate(hash, {
+                target: 'tile', tabId: ownerTabId, title: title,
+                onTab: function (tabId) { root.prksExpectPlaceOfLink?.(navEl, tabId); }
+            });
             return;
         }
+        root.prksExpectPlaceOfLink?.(navEl);
         void prksWorkspaceNavigate(hash, { target: 'current', tabId: ownerTabId });
     }
 

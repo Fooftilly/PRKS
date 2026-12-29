@@ -7,6 +7,8 @@ const row = (...fields: string[]) => ({ id: 'W-1', matches: fields.map((field) =
 it('looks for all words together first, then for the longest word', () => {
   expect(textsToFind('  tidal   marsh ')).toEqual(['tidal marsh', 'tidal', 'marsh'])
   expect(textsToFind('marsh')).toEqual(['marsh'])
+  expect(textsToFind('tidal-marsh')).toEqual(['tidal-marsh', 'tidal', 'marsh'])
+  expect(textsToFind('salt_marsh flora')).toEqual(['salt_marsh flora', 'marsh', 'flora', 'salt'])
   expect(textsToFind('a sedimentation')).toEqual(['a sedimentation', 'sedimentation', 'a'])
 })
 

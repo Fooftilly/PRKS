@@ -14,8 +14,10 @@ const MOST_TEXTS = 9
 /** Find looks for one text, the search for words anywhere: the phrases, all words as typed, then the longest word. */
 export function textsToFind(query: string): string[] {
   const phrases = [...query.matchAll(PHRASE)].map((match) => match.slice(1).find(Boolean) ?? '')
-  const words = query.replace(/["“”„‟«»「」]/gu, ' ').split(/\s+/u)
-  const texts = [...phrases, ...(phrases.length ? [] : [words.join(' ')]), ...words.sort((a, b) => b.length - a.length)]
+  const typed = query.replace(/["“”„‟«»「」]/gu, ' ').replace(/\s+/gu, ' ')
+  // The word breaks of the server's `split_query`.
+  const words = typed.split(/[\s\-_]+/u)
+  const texts = [...phrases, ...(phrases.length ? [] : [typed]), ...words.sort((a, b) => b.length - a.length)]
   return [...new Set(texts.map((text) => text.trim()).filter((text) => /[\p{L}\p{N}]/u.test(text)))].slice(0, MOST_TEXTS)
 }
 

@@ -25,6 +25,12 @@ export function clearPdfSearchFlight(slot: PdfSearchFlightSlot | null | undefine
     if (slot) slot.current = null;
 }
 
+/** Clear and close end the running search: its late result settles nothing. */
+export function dropPdfSearch(slot: PdfSearchFlightSlot | null | undefined, beginSeq: () => number): void {
+    clearPdfSearchFlight(slot);
+    beginSeq();
+}
+
 function settleIfCurrent(
     seq: number,
     currentSeq: () => number,
