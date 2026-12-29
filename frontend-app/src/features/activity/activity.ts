@@ -59,10 +59,13 @@ interface Held extends ActivityView {
   /** When the searches were cleared here, until the server knows it. */
   readonly clearedAt: number | null
   readonly keepUnsent: boolean
+  /** The change of the server's list that this copy holds. */
+  readonly changedAt: string
 }
 
 const EMPTY: Held = {
   records: [], searches: [], keepSearches: true, opened: [], searched: [], clearedAt: null, keepUnsent: false,
+  changedAt: '',
 }
 
 const recordKey = (row: { type: string, id: string }) => `${row.type}:${row.id}`
@@ -94,6 +97,7 @@ function readHeld(value: unknown): Held {
     searched: searches(value.searched),
     clearedAt: typeof value.clearedAt === 'number' ? value.clearedAt : null,
     keepUnsent: value.keepUnsent === true,
+    changedAt: typeof value.changedAt === 'string' ? value.changedAt : '',
   }
 }
 
@@ -102,11 +106,14 @@ const waits = (held: Held) =>
 
 export function registerActivity(target: Window): () => void {
   const storage = accountStorage(target, STORE_PREFIX)
-  const read = () => readHeld(storage.read(STORE_NAME))
+  /** What this page holds when the browser keeps nothing: storage can be full or denied. */
+  let unstored: { readonly account: string, readonly held: Held } | null = null
+  const account = () => `${storage.key() ?? ''}:${storage.epoch()}`
+  const read = () => unstored?.account === account() ? unstored.held : readHeld(storage.read(STORE_NAME))
   const listeners = new Set<() => void>()
 
   function write(held: Held): void {
-    storage.write(STORE_NAME, held)
+    unstored = storage.write(STORE_NAME, held) ? null : { account: account(), held }
     for (const listener of listeners) listener()
   }
 
@@ -115,22 +122,32 @@ export function registerActivity(target: Window): () => void {
     return typeof value === 'string' ? value : null
   }
 
-  function take(answer: Activity, sent: Held): void {
-    const now = read()
+  /** What waits without what was in `sent`: a change can come while a request runs. */
+  function withoutSent(now: Held, sent: Held): Pick<Held, 'opened' | 'searched' | 'clearedAt' | 'keepUnsent'> {
     const left = <T extends { at: number }>(all: readonly T[], done: readonly T[], keyOf: (row: T) => string) =>
       all.filter((row) => !done.some((other) => other.at === row.at && keyOf(other) === keyOf(row)))
-    const clearedAt = now.clearedAt === sent.clearedAt ? null : now.clearedAt
-    const keepUnsent = now.keepUnsent && !(sent.keepUnsent && sent.keepSearches === now.keepSearches)
+    return {
+      opened: left(now.opened, sent.opened, recordKey),
+      searched: left(now.searched, sent.searched, searchKey),
+      clearedAt: now.clearedAt === sent.clearedAt ? null : now.clearedAt,
+      keepUnsent: now.keepUnsent && !(sent.keepUnsent && sent.keepSearches === now.keepSearches),
+    }
+  }
+
+  function take(answer: Activity, sent: Held): void {
+    const now = read()
+    const waiting = withoutSent(now, sent)
+    // Another tab can hold a later list than the answer to this one.
+    if (answer.changed_at < now.changedAt) return write({ ...now, ...waiting })
+    const { clearedAt, keepUnsent } = waiting
     const keepSearches = keepUnsent ? now.keepSearches : answer.keep_searches
     write({
       records: answer.records.map((row) => ({ ...row, at: Date.parse(row.at) })),
       searches: clearedAt !== null || !keepSearches
         ? [] : answer.searches.map((row) => ({ ...row, at: Date.parse(row.at) })),
       keepSearches,
-      opened: left(now.opened, sent.opened, recordKey),
-      searched: left(now.searched, sent.searched, searchKey),
-      clearedAt,
-      keepUnsent,
+      changedAt: answer.changed_at,
+      ...waiting,
     })
   }
 
@@ -160,7 +177,7 @@ export function registerActivity(target: Window): () => void {
       // An entry that the server cannot keep would stop every later one.
       if (error instanceof PrksApiError && error.status === 400 && storage.key() === key) {
         const now = read()
-        write({ ...now, opened: [], searched: [], clearedAt: null, keepUnsent: false })
+        write({ ...now, ...withoutSent(now, sent) })
       }
       return false
     }
@@ -218,7 +235,8 @@ export function registerActivity(target: Window): () => void {
     },
     setKeepSearches(keep) {
       change((held) => ({
-        ...held, keepSearches: keep, keepUnsent: true, ...(keep ? {} : { searches: [], searched: [] }),
+        // The clear is sent on its own, so it stays when the switch goes back on before that.
+        ...held, keepSearches: keep, keepUnsent: true, ...(keep ? {} : { searches: [], searched: [], clearedAt: Date.now() }),
       }))
     },
     refresh,

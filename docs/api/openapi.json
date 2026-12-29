@@ -19407,13 +19407,19 @@
           "keep_searches": {
             "title": "Keep Searches",
             "type": "boolean"
+          },
+          "changed_at": {
+            "description": "The last change of the list. Of two answers, the later one is current.",
+            "title": "Changed At",
+            "type": "string"
           }
         },
         "required": [
           "user_id",
           "records",
           "searches",
-          "keep_searches"
+          "keep_searches",
+          "changed_at"
         ],
         "type": "object"
       },
@@ -19452,7 +19458,7 @@
               }
             ],
             "default": null,
-            "description": "Deletes every search that is at least this old, before `searched` is kept.",
+            "description": "Deletes every search that is at least this old, and keeps none that arrives later.",
             "title": "Cleared Age Ms"
           },
           "keep_searches": {

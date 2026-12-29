@@ -696,7 +696,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
         "path.asset_id": (404, "PDF not found"), "body.user_id": (409, "Another account read this page.")},
     "PUT /api/activity": {
         "body.user_id": (409, "Another account did this."),
-        **{f"body.opened[].id({kind})": Writes(200, None, frozenset({"prks.recent_records"}))
+        **{f"body.opened[].id({kind})": Writes(200, None, frozenset({"prks.recent_records", "prks.library_memberships"}))
            for kind in ("work", "project")}},
     "GET /api/backups/download": {"query.token": (404, "Backup is not available.")},
     "GET /api/bibtex/{work_id}": {"path.work_id": (200, None)},

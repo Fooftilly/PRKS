@@ -8,7 +8,7 @@ const work = (id: string, minutes = 0, page: number | null = null) => ({ type: '
 const search = (q: string) => ({ mode: 'all' as const, q, tag: '', author: '', publisher: '' })
 const found = (q: string, results = 1, minutes = 0) => ({ search: search(q), results, at: at(minutes) })
 
-interface Answer { user_id: string, records: unknown[], searches: unknown[], keep_searches: boolean }
+interface Answer { user_id: string, records: unknown[], searches: unknown[], keep_searches: boolean, changed_at: string }
 
 let account: { key: string, userId: string } | null
 let server: Answer
@@ -32,7 +32,7 @@ beforeEach(async () => {
   vi.useFakeTimers({ now: NOW })
   localStorage.clear()
   account = { key: 'a', userId: 'U-a' }
-  server = { user_id: 'U-a', records: [], searches: [], keep_searches: true }
+  server = { user_id: 'U-a', records: [], searches: [], keep_searches: true, changed_at: at(0) }
   sent = []
   answer = () => Response.json(server)
   vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
@@ -175,7 +175,62 @@ describe('the last searches', () => {
     sent = []
     goOnline('online')
     await settled()
-    expect(sent).toEqual([{ user_id: 'U-a', opened: [], searched: [], keep_searches: false }])
+    expect(sent).toEqual([{ user_id: 'U-a', opened: [], searched: [], cleared_age_ms: 0, keep_searches: false }])
     expect(own().view().keepSearches).toBe(false)
+  })
+
+  it('are deleted when the switch goes off and on before the server hears of it', async () => {
+    server.searches = [found('gap')]
+    await own().refresh()
+    offline()
+    own().setKeepSearches(false)
+    own().setKeepSearches(true)
+    await settled()
+    answer = () => Response.json({ ...server, searches: [] })
+    sent = []
+    goOnline('online')
+    await settled()
+    expect(sent).toEqual([{ user_id: 'U-a', opened: [], searched: [], cleared_age_ms: 0, keep_searches: true }])
+  })
+
+  it('keep a choice that came while a refused change ran', async () => {
+    let refuse = (_response: Response) => {}
+    answer = () => new Promise((resolve) => { refuse = resolve })
+    own().searched(search('refused'), 1)
+    await settled()
+    own().setKeepSearches(false)
+    refuse(Response.json({ error: 'q is too long.' }, { status: 400 }))
+    answer = () => Response.json({ ...server, keep_searches: false })
+    await settled()
+    sent = []
+    await own().refresh()
+    expect(sent[0]).toMatchObject({ searched: [], keep_searches: false })
+  })
+
+  it('do not come back with an answer from before a clear in another tab', async () => {
+    let late = (_response: Response) => {}
+    answer = () => new Promise((resolve) => { late = resolve })
+    const reading = own().refresh()
+    await settled()
+    const old = { ...server, searches: [found('gap')], changed_at: at(1) }
+    localStorage.setItem('prks.activity.v1:a:own', JSON.stringify({ changedAt: at(2), searches: [], epoch: '1' }))
+    late(Response.json(old))
+    await reading
+    expect(queries()).toEqual([])
+  })
+
+  it('and the opened records reach the server when the browser stores nothing', async () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('full', 'QuotaExceededError') })
+    offline()
+    own().opened('work', 'W-1', 'One')
+    own().setKeepSearches(false)
+    await settled()
+    expect(own().view().keepSearches).toBe(false)
+    answer = () => Response.json({ ...server, keep_searches: false })
+    sent = []
+    goOnline('online')
+    await settled()
+    expect(sent[0]).toMatchObject({ opened: [{ id: 'W-1' }], cleared_age_ms: 0, keep_searches: false })
+    vi.restoreAllMocks()
   })
 })

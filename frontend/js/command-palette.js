@@ -756,15 +756,16 @@
     function lastSearchRows() {
         const codec = root.prksSearchQueryCodec;
         if (!codec) return [];
-        return ownActivity().searches.slice(0, MAX_LAST_SEARCHES).map(function (entry, index) {
+        return ownActivity().searches.slice(0, MAX_LAST_SEARCHES).map(function (entry) {
             const search = entry.search;
+            const hash = codec.hashFromDefinition(search);
             return {
-                id: 'last-search-' + index,
+                id: 'last-search-' + encodeURIComponent(hash),
                 kind: 'search',
                 label: search.mode === 'all' ? search.q : codec.summaryText(search),
                 detail: T('palette.count', { count: entry.results }),
                 icon: 'clock',
-                hash: codec.hashFromDefinition(search),
+                hash: hash,
                 section: 'searches',
             };
         }).filter(function (row) { return row.hash && row.label; });

@@ -2445,9 +2445,21 @@
           "name": "keeps_searches",
           "not_null": true,
           "type": "boolean"
+        },
+        {
+          "name": "searches_cleared_at",
+          "not_null": false,
+          "type": "timestamp with time zone"
+        },
+        {
+          "default": "now()",
+          "name": "activity_changed_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
         }
       ],
       "constraints": {
+        "library_memberships_activity_changed_at_not_null": "NOT NULL activity_changed_at",
         "library_memberships_keeps_searches_not_null": "NOT NULL keeps_searches",
         "library_memberships_library_id_fkey": "FOREIGN KEY (library_id) REFERENCES prks.libraries(id) ON DELETE CASCADE",
         "library_memberships_library_id_not_null": "NOT NULL library_id",

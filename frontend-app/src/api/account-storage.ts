@@ -8,7 +8,8 @@ export interface AccountStorage {
   key(): string | null
   epoch(): string
   read(name: string): unknown
-  write(name: string, value: object): void
+  /** False when the browser did not keep it. */
+  write(name: string, value: object): boolean
   /** The names that the account has here, of every epoch. */
   names(): string[]
   /** What a removal of the data of `key` deletes. */
@@ -45,11 +46,14 @@ export function accountStorage(target: Window, prefix: string): AccountStorage {
     },
     write(name, value) {
       const account = key()
-      if (!account || removed(account)) return
+      if (!account || removed(account)) return false
       try {
         target.localStorage.setItem(nameOf(account, name), JSON.stringify({ ...value, epoch: epoch() }))
         if (removed(account)) target.localStorage.removeItem(nameOf(account, name))
-      } catch { /* Storage is full or denied. */ }
+        return true
+      } catch {
+        return false // Storage is full or denied.
+      }
     },
     names() {
       const account = key()

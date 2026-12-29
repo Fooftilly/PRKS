@@ -19,6 +19,11 @@ def _nothing(user_id: str) -> dict[str, Any]:
     return {"user_id": user_id, "records": [], "searches": [], "keep_searches": True}
 
 
+def _own(answer: dict[str, Any]) -> dict[str, Any]:
+    """The answer without the time of its last change."""
+    return {name: value for name, value in answer.items() if name != "changed_at"}
+
+
 class RecentActivityTests(ServerApiTestCase):
     def setUp(self) -> None:
         super().setUp()
@@ -70,6 +75,31 @@ class RecentActivityTests(ServerApiTestCase):
         self.assertEqual([row["search"]["q"] for row in self.ok(self.put(cleared_age_ms=_HOUR))["searches"]], ["new"])
         self.assertEqual(self.ok(self.put(cleared_age_ms=0))["searches"], [])
 
+    def test_a_search_from_before_a_clear_never_comes_back(self) -> None:
+        self.ok(self.put(cleared_age_ms=_HOUR))
+        # Another device was offline since before the clear.
+        self.assertEqual(self.searched(("old", 1, 2 * _HOUR), ("new", 1, 0)), [("new", 1)])
+        self.ok(self.put(cleared_age_ms=3 * _HOUR))
+        self.assertEqual(self.searched(("old", 1, 2 * _HOUR)), [("new", 1)])
+
+    def test_a_search_from_before_the_switch_went_off_never_comes_back(self) -> None:
+        self.ok(self.put(keep_searches=False))
+        self.ok(self.put(keep_searches=True))
+        self.assertEqual(self.searched(("old", 1, _HOUR)), [])
+
+    def test_the_switch_off_and_on_in_one_change_deletes_the_searches(self) -> None:
+        self.searched(("old", 1, _HOUR))
+        answer = self.ok(self.put(cleared_age_ms=0, keep_searches=True))
+        self.assertEqual((answer["searches"], answer["keep_searches"]), ([], True))
+
+    def test_each_change_has_a_later_time(self) -> None:
+        before = self.ok(self.get("/api/activity"))["changed_at"]
+        for change in ({"cleared_age_ms": 0}, {}, {"keep_searches": True}):
+            after = self.ok(self.put(**change))["changed_at"]
+            self.assertGreater(after, before)
+            self.assertEqual(self.ok(self.get("/api/activity"))["changed_at"], after)
+            before = after
+
     def test_a_member_who_keeps_no_searches_loses_the_old_ones_too(self) -> None:
         self.searched(("old", 1, 0))
         off = self.ok(self.put(keep_searches=False))
@@ -85,7 +115,7 @@ class RecentActivityTests(ServerApiTestCase):
         owner, mine, cookies = self.me(), self.ok(self.get("/api/activity")), self.cookies
         self.user("Reader", library=self.lib, role="reader")
         self.cookies = self.session_cookie("Reader")
-        self.assertEqual(self.ok(self.get("/api/activity")), _nothing(self.me()))
+        self.assertEqual(_own(self.ok(self.get("/api/activity"))), _nothing(self.me()))
         self.assertEqual(self.opened(("work", self.work, 0)), [("work", self.work)])
         self.ok(self.put(cleared_age_ms=0, keep_searches=False))
         # The tab of the owner still sends after somebody else signed in.
@@ -100,10 +130,10 @@ class RecentActivityTests(ServerApiTestCase):
         foreign = provision_actor(self.db).context
         assert foreign.user_id is not None
         nothing = _nothing(foreign.user_id)
-        self.assertEqual(recent.listed(self.db, foreign), nothing)
+        self.assertEqual(_own(recent.listed(self.db, foreign)), nothing)
         theirs = recent.update(self.db, foreign, {
             "user_id": foreign.user_id, "cleared_age_ms": 0, "opened": [{"type": "work", "id": self.work, "age_ms": 0}]})
-        self.assertEqual(theirs, nothing)
+        self.assertEqual(_own(theirs), nothing)
         self.assertEqual(self.ok(self.get("/api/activity")), mine)
 
     def test_only_the_newest_are_kept(self) -> None:
@@ -122,4 +152,4 @@ class RecentActivityTests(ServerApiTestCase):
                        {"cleared_age_ms": "0"}, {"cleared_age_ms": recent.AGE_MAX_MS + 1}, {"keep_searches": "no"}):
             with self.subTest(change=change):
                 self.refused(self.put(**change), 400)
-        self.assertEqual(self.ok(self.get("/api/activity")), _nothing(self.me()))
+        self.assertEqual(_own(self.ok(self.get("/api/activity"))), _nothing(self.me()))

@@ -33,6 +33,10 @@ CREATE TABLE prks.library_memberships (
   role       text NOT NULL CHECK (role IN ('owner', 'editor', 'reader')),
   -- The member's own choice: false keeps no search (`196_recent_activity.sql`).
   keeps_searches boolean NOT NULL DEFAULT true,
+  -- A search from before it is not kept, also when it arrives later.
+  searches_cleared_at timestamptz,
+  -- Orders the lists of what the member did last, for a device that gets two of them.
+  activity_changed_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (library_id, user_id)
 );
 

@@ -3291,6 +3291,11 @@ export interface components {
         };
         /** @description What the signed-in user did last, the newest first. */
         Activity: {
+            /**
+             * Changed At
+             * @description The last change of the list. Of two answers, the later one is current.
+             */
+            changed_at: string;
             /** Keep Searches */
             keep_searches: boolean;
             /** Records */
@@ -3306,7 +3311,7 @@ export interface components {
         ActivityUpdateRequest: {
             /**
              * Cleared Age Ms
-             * @description Deletes every search that is at least this old, before `searched` is kept.
+             * @description Deletes every search that is at least this old, and keeps none that arrives later.
              * @default null
              */
             cleared_age_ms?: number | null;

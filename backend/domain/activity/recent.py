@@ -44,10 +44,19 @@ SELECT mode, q, tag, author, publisher, results,
  ORDER BY searched_at DESC, search_md5
 """
 _KEEPS_SQL: LiteralString = (
-    "SELECT keeps_searches FROM prks.library_memberships WHERE library_id = %(library_id)s AND user_id = %(user_id)s")
-_SET_KEEPS_SQL: LiteralString = (
-    "UPDATE prks.library_memberships SET keeps_searches = %(keep)s"
-    " WHERE library_id = %(library_id)s AND user_id = %(user_id)s")
+    "SELECT keeps_searches, to_char(activity_changed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')"
+    " AS changed_at FROM prks.library_memberships WHERE library_id = %(library_id)s AND user_id = %(user_id)s")
+# The first statement of a change: the row lock orders the member's changes.
+_CHANGE_SQL: LiteralString = """
+UPDATE prks.library_memberships
+   SET keeps_searches = COALESCE(%(keep)s::boolean, keeps_searches),
+       searches_cleared_at = CASE
+         WHEN NOT COALESCE(%(keep)s::boolean, keeps_searches) THEN now()
+         WHEN %(clear_age_ms)s::bigint IS NULL THEN searches_cleared_at
+         ELSE GREATEST(searches_cleared_at, now() - %(clear_age_ms)s::bigint * interval '1 millisecond') END,
+       activity_changed_at = GREATEST(clock_timestamp(), activity_changed_at + interval '1 microsecond')
+ WHERE library_id = %(library_id)s AND user_id = %(user_id)s
+"""
 _OPENED_SQL: LiteralString = """
 INSERT INTO prks.recent_records AS held (library_id, user_id, type, record_id, opened_at)
 SELECT %(library_id)s, %(user_id)s, %(type)s, %(id)s, now() - %(age_ms)s * interval '1 millisecond'
@@ -59,16 +68,20 @@ ON CONFLICT (library_id, user_id, type, record_id) DO UPDATE
 """
 _SEARCHED_SQL: LiteralString = """
 INSERT INTO prks.recent_searches AS held (library_id, user_id, mode, q, tag, author, publisher, results, searched_at)
-VALUES (%(library_id)s, %(user_id)s, %(mode)s, %(q)s, %(tag)s, %(author)s, %(publisher)s, %(results)s,
-        now() - %(age_ms)s * interval '1 millisecond')
+SELECT %(library_id)s, %(user_id)s, %(mode)s, %(q)s, %(tag)s, %(author)s, %(publisher)s, %(results)s,
+       now() - %(age_ms)s * interval '1 millisecond'
+  FROM prks.library_memberships m
+ WHERE m.library_id = %(library_id)s AND m.user_id = %(user_id)s AND m.keeps_searches
+   AND (m.searches_cleared_at IS NULL OR now() - %(age_ms)s * interval '1 millisecond' > m.searches_cleared_at)
 ON CONFLICT (library_id, user_id, search_md5) DO UPDATE
    SET results = CASE WHEN EXCLUDED.searched_at >= held.searched_at THEN EXCLUDED.results ELSE held.results END,
        searched_at = GREATEST(EXCLUDED.searched_at, held.searched_at)
 """
 _CLEAR_SQL: LiteralString = """
-DELETE FROM prks.recent_searches
- WHERE library_id = %(library_id)s AND user_id = %(user_id)s
-   AND searched_at <= now() - %(age_ms)s * interval '1 millisecond'
+DELETE FROM prks.recent_searches s
+ USING prks.library_memberships m
+ WHERE m.library_id = %(library_id)s AND m.user_id = %(user_id)s
+   AND s.library_id = %(library_id)s AND s.user_id = %(user_id)s AND s.searched_at <= m.searches_cleared_at
 """
 _TRIM_RECORDS_SQL: LiteralString = """
 DELETE FROM prks.recent_records r
@@ -137,6 +150,7 @@ def _listed(scope: LibraryScope) -> dict[str, Any]:
              "results": row["results"], "at": row["at"]}
             for row in scope.execute(_SEARCHES_SQL, mine).fetchall()],
         "keep_searches": bool(keeps and keeps["keeps_searches"]),
+        "changed_at": keeps["changed_at"] if keeps else "",
     }
 
 
@@ -161,15 +175,11 @@ def update(db: Database, ctx: RequestContext, change: dict[str, Any]) -> dict[st
         if change.get("user_id") != scope.actor:
             raise OtherMember
         mine = {"user_id": scope.actor}
-        if keep is not None:
-            scope.execute(_SET_KEEPS_SQL, {**mine, "keep": keep})
-        keeps = scope.execute(_KEEPS_SQL, mine).fetchone()
-        kept = bool(keeps and keeps["keeps_searches"])
-        if clear_age is not None or not kept:
-            scope.execute(_CLEAR_SQL, {**mine, "age_ms": clear_age if kept else 0})
+        scope.execute(_CHANGE_SQL, {**mine, "keep": keep, "clear_age_ms": clear_age})
+        scope.execute(_CLEAR_SQL, mine)
         for row in opened:
             scope.execute(_OPENED_SQL, {**mine, **row})
-        for row in searched if kept else ():
+        for row in searched:
             scope.execute(_SEARCHED_SQL, {**mine, **row})
         scope.execute(_TRIM_RECORDS_SQL, {**mine, "kept": RECORDS_KEPT})
         scope.execute(_TRIM_SEARCHES_SQL, {**mine, "kept": SEARCHES_KEPT})
