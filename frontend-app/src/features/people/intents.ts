@@ -1,5 +1,8 @@
 import { t, type LiveText } from '../../i18n'
 import type { InjectionKey } from 'vue'
+import type { StoredPortrait } from '../../api/person-portrait'
+import type { PortraitChange } from './portrait/picture'
+import { storePortrait } from './portrait/store'
 import type { PersonFieldDraft } from './types'
 
 /** Owning TabContext fields People intents need. Not a second route model. */
@@ -48,6 +51,8 @@ export interface PeopleIntents {
     generation: number,
     recordChanged?: boolean,
   ): Promise<PersonSaveResult>
+  /** Stores a new portrait, or its removal, against the revision this edit session shows. */
+  savePortrait(personId: string, change: PortraitChange): Promise<StoredPortrait>
   /** The form holds a new portrait, or its removal, that is not saved. */
   markPortrait(personId: string, changed: boolean): void
   toggleWorks(personId: string): void
@@ -154,6 +159,14 @@ export function browserPeopleIntents(
       const save = window.savePersonProfileDraft
       if (typeof save !== 'function') return { ok: false, message: () => t('people.detail.couldNotSave') }
       return save(owner, personId, draft, baseline, groupIds, baselineGroupIds, session, generation, recordChanged)
+    },
+
+    async savePortrait(personId, change) {
+      const base = await window.prksPersonPortraitBase?.(owner, personId)
+      if (typeof base !== 'number') throw new Error(t('people.save.notPrepared'))
+      const stored = await storePortrait(personId, change, base)
+      window.prksMovePersonPortraitBase?.(owner, personId, stored.image_url_revision)
+      return stored
     },
 
     markPortrait(personId, changed) {

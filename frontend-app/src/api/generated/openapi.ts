@@ -6697,8 +6697,8 @@ export interface components {
             /** Links Other */
             links_other?: string | null;
         };
-        /** @description A Person's profile row. */
-        PersonProfile: {
+        /** @description The profile after a change of the portrait. */
+        PersonPortraitStored: {
             /** About */
             about: string | null;
             /**
@@ -6718,6 +6718,11 @@ export interface components {
             id: string;
             /** Image Url */
             image_url: string | null;
+            /**
+             * Image Url Revision
+             * @description The revision to name in the next change.
+             */
+            image_url_revision: number;
             /** Last Name */
             last_name: string | null;
             /** Link Iep */
@@ -10193,7 +10198,7 @@ export type PersonMergePreviewRequest = components['schemas']['PersonMergePrevie
 export type PersonMergeRefusal = components['schemas']['PersonMergeRefusal'];
 export type PersonMergeRequest = components['schemas']['PersonMergeRequest'];
 export type PersonPatch = components['schemas']['PersonPatch'];
-export type PersonProfile = components['schemas']['PersonProfile'];
+export type PersonPortraitStored = components['schemas']['PersonPortraitStored'];
 export type PersonWork = components['schemas']['PersonWork'];
 export type PlaylistCard = components['schemas']['PlaylistCard'];
 export type PlaylistCreateRequest = components['schemas']['PlaylistCreateRequest'];
@@ -15577,7 +15582,10 @@ export interface operations {
     };
     putPersonPortrait: {
         parameters: {
-            query?: never;
+            query: {
+                /** @description The `image_url` revision the user saw (`field_revisions` of the Person); 0 for a Person just created. */
+                base_revision: number;
+            };
             header: {
                 "Content-Length": number;
                 /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
@@ -15603,10 +15611,10 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PersonProfile"];
+                    "application/json": components["schemas"]["PersonPortraitStored"];
                 };
             };
-            /** @description A bad Content-Length, or a body shorter than it (PORTRAIT_INCOMPLETE). Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            /** @description A bad base_revision or Content-Length, or a body shorter than it (PORTRAIT_INCOMPLETE). Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -15635,7 +15643,15 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
-            409: components["responses"]["EpochChanged"];
+            /** @description The portrait or `image_url` changed since `base_revision`, and nothing was written (REVISION_CONFLICT). A request that is already carried out answers 200. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
             /** @description No Content-Length (PORTRAIT_LENGTH_REQUIRED). */
             411: {
                 headers: {
@@ -15677,7 +15693,10 @@ export interface operations {
     };
     deletePersonPortrait: {
         parameters: {
-            query?: never;
+            query: {
+                /** @description The `image_url` revision the user saw (`field_revisions` of the Person); 0 for a Person just created. */
+                base_revision: number;
+            };
             header: {
                 /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
                 "PRKS-Library-Epoch": string;
@@ -15695,10 +15714,18 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PersonProfile"];
+                    "application/json": components["schemas"]["PersonPortraitStored"];
                 };
             };
-            400: components["responses"]["EpochRequired"];
+            /** @description A bad base_revision. Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
             /** @description No Person with that id. */
@@ -15710,7 +15737,15 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorEnvelope"];
                 };
             };
-            409: components["responses"]["EpochChanged"];
+            /** @description The portrait or `image_url` changed since `base_revision`, and nothing was written (REVISION_CONFLICT). A request that is already carried out answers 200. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
             503: components["responses"]["UnavailableOrMaintenance"];
         };
     };

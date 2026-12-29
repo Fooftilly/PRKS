@@ -14,11 +14,18 @@ const props = defineProps<{
   /** The portrait the Person has now; empty for none. */
   src: string
   connected: boolean
+  /** The form is being saved, so a new choice would be lost. */
+  saving?: boolean
   /** The form has no room beside the box: its buttons go under the picture. */
   small?: boolean
 }>()
 const change = defineModel<PortraitChange | null>({ required: true })
 const error = defineModel<string | LiveText>('error', { required: true })
+
+const emit = defineEmits<{
+  /** The browser cannot show the chosen picture; the form takes back what the choice replaced. */
+  unreadable: []
+}>()
 
 const input = ref<HTMLInputElement | null>(null)
 const over = ref(false)
@@ -33,7 +40,7 @@ onBeforeUnmount(() => {
 })
 
 const shown = computed(() => (change.value ? preview.value : props.src))
-const usable = computed(() => props.connected)
+const usable = computed(() => props.connected && !props.saving)
 
 function take(file: File | null): void {
   over.value = false
@@ -64,6 +71,7 @@ function onDrop(event: DragEvent): void {
 
 function onUnreadable(): void {
   if (change.value?.kind !== 'picture') return
+  emit('unreadable')
   change.value = null
   error.value = () => t('people.portrait.unreadable')
 }
@@ -81,7 +89,7 @@ defineExpose({ take, focus: () => input.value?.focus() })
     <label
       class="portrait-box__drop"
       :class="{ 'portrait-box__drop--over': over, 'portrait-box__drop--filled': shown, 'portrait-box__drop--off': !usable }"
-      :title="usable ? undefined : t('people.portrait.offline')"
+      :title="connected ? undefined : t('people.portrait.offline')"
       @dragenter="onDrag"
       @dragover="onDrag"
       @dragleave="over = false"
@@ -102,7 +110,7 @@ defineExpose({ take, focus: () => input.value?.focus() })
       <img v-if="shown" class="portrait-box__picture" :src="shown" alt="" @error="onUnreadable">
       <template v-else>
         <PrksIcon name="image-plus" size="nav" />
-        <span class="portrait-box__text">{{ usable ? t('people.portrait.dropOrPaste') : t('people.portrait.offlineShort') }}</span>
+        <span class="portrait-box__text">{{ connected ? t('people.portrait.dropOrPaste') : t('people.portrait.offlineShort') }}</span>
       </template>
     </label>
     <div v-if="shown || !small" class="portrait-box__actions">
@@ -113,7 +121,7 @@ defineExpose({ take, focus: () => input.value?.focus() })
         v-if="shown"
         size="sm"
         variant="ghost"
-        :disabled="!usable && !change"
+        :disabled="saving || (!usable && !change)"
         :aria-label="t('people.portrait.removeLabel')"
         @click="remove"
       >{{ t('common.action.remove') }}</PrksButton>

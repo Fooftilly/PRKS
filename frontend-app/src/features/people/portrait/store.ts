@@ -5,15 +5,20 @@ import { pageLeaveGuard } from '../../../lifecycle/page-leave-guard'
 import { queue, showMessage } from '../../undo/undo'
 import type { PortraitChange } from './picture'
 
-/** Sends a portrait change and brings the copies this browser keeps up to date. */
-export async function storePortrait(personId: string, change: PortraitChange): Promise<void> {
+/**
+ * Sends a portrait change and brings the copies this browser keeps up to date.
+ * `base` is the `image_url` revision the user saw.
+ */
+export async function storePortrait(personId: string, change: PortraitChange, base: number): Promise<StoredPortrait> {
   const person: StoredPortrait = change.kind === 'picture'
-    ? await putPortrait(personId, change.file) : await deletePortrait(personId)
+    ? await putPortrait(personId, change.file, base) : await deletePortrait(personId, base)
   await window.prksOfflineReconcilePersonPortrait?.(person).catch(() => false)
+  return person
 }
 
 export function portraitFailure(error: unknown): string {
   if (error instanceof PrksApiError && error.status === 404) return t('people.portrait.notSent')
+  if (error instanceof PrksApiError && error.status === 409) return t('people.save.changedElsewhere')
   return serverExplanation(error) || t('people.portrait.failed')
 }
 
@@ -63,7 +68,7 @@ export async function storePortraitOfNewPerson(personId: string, name: string, p
   pageLeaveGuard().hold(key, () => waiting)
   try {
     if (await whenCreated(personId) === 'refused') return
-    await storePortrait(personId, { kind: 'picture', file: picture })
+    await storePortrait(personId, { kind: 'picture', file: picture }, 0)
     window.prksRepaintAfterUndo?.()
   } catch (error) {
     showMessage(t('people.portrait.newPersonFailed', { name, reason: portraitFailure(error) }))

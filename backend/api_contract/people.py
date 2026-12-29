@@ -98,6 +98,12 @@ class PersonProfile(BaseModel):
     updated_at: str
 
 
+class PersonPortraitStored(PersonProfile):
+    """The profile after a change of the portrait."""
+
+    image_url_revision: int = Field(description="The revision to name in the next change.")
+
+
 class GroupChip(BaseModel):
     model_config = _FORBID
 

@@ -29,7 +29,7 @@ describe('a picture for a portrait', () => {
 })
 
 describe('the portrait box', () => {
-  function box(props: { src?: string; connected?: boolean }) {
+  function box(props: { src?: string; connected?: boolean; saving?: boolean }) {
     vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:face', revokeObjectURL: () => {} }))
     const wrapper = mount(PersonPortraitBox, {
       props: {
@@ -63,7 +63,16 @@ describe('the portrait box', () => {
     await nextTick()
     await wrapper.find('img').trigger('error')
     expect(wrapper.props('modelValue')).toBeNull()
+    expect(wrapper.emitted('unreadable')).toHaveLength(1)
     expect((wrapper.props('error') as () => string)()).toContain('cannot be read')
+  })
+
+  it('takes nothing while the form is saved, so no choice is lost', async () => {
+    const wrapper = box({ saving: true })
+    ;(wrapper.vm as unknown as { take: (file: File) => void }).take(face)
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+    expect(wrapper.find('input').attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).not.toContain('needs a connection')
   })
 
   it('takes nothing without a connection', async () => {
@@ -86,7 +95,7 @@ describe('the portrait of a person just created', () => {
     vi.stubGlobal('prksSync', { subscribe: (listener: typeof hear) => { hear = listener; return () => {} } })
     vi.stubGlobal('fetch', async (path: string, options: { method: string }) => {
       sent.push(`${options.method} ${path}`)
-      return new Response('{"id":"P-1"}', { status: 200, headers: { 'Content-Type': 'application/json' } })
+      return new Response('{"id":"P-1","image_url_revision":1}', { status: 200, headers: { 'Content-Type': 'application/json' } })
     })
     const done = storePortraitOfNewPerson('P-1', 'Cy Invented', face)
     hear({})
@@ -96,7 +105,7 @@ describe('the portrait of a person just created', () => {
     waiting = []
     hear({ acknowledged: true, op })
     await done
-    expect(sent).toEqual(['PUT /api/persons/P-1/portrait'])
+    expect(sent).toEqual(['PUT /api/persons/P-1/portrait?base_revision=0'])
   })
 
   it('is dropped with a person the server refused', async () => {

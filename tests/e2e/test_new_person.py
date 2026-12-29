@@ -161,6 +161,62 @@ class NewPersonTests(unittest.TestCase):
         page.locator('[data-prks-role="portrait-error"]', has_text='cannot be read').wait_for()
         self.assertEqual(page.locator('.portrait-box__picture').count(), 0)
 
+    def test_a_picture_the_browser_cannot_show_leaves_the_image_url_as_it_was(self):
+        server, page, _context = self.start('#/people/{person}')
+        broken = {'name': 'a.png', 'mimeType': 'image/png', 'buffer': b'not a picture'}
+        link = 'https://portraits.invalid/face.png'
+        page.locator('.person-portrait-add').click()
+        page.get_by_role('button', name='Use image URL…').click()
+        page.fill('#pd-image-url', link)
+        page.set_input_files('#pd-portrait', broken)
+        page.locator('[data-prks-role="portrait-error"]', has_text='cannot be read').wait_for()
+        self.assertEqual(page.input_value('#pd-image-url'), link)
+        page.set_input_files('#pd-portrait', _picture('#336699'))
+        page.locator('.portrait-box__picture').wait_for()
+        self.assertEqual(page.input_value('#pd-image-url'), '')
+
+    def test_a_portrait_changed_elsewhere_after_edit_opened_is_not_replaced(self):
+        server, page, _context = self.start('#/people/{person}')
+        person = server.ids['person']
+        page.locator('.person-portrait-add').click()
+        page.set_input_files('#pd-portrait', _picture('#336699'))
+        page.locator('.portrait-box__picture').wait_for()
+        elsewhere = page.evaluate("""async id => {
+            const canvas = Object.assign(document.createElement('canvas'), {width: 20, height: 20});
+            canvas.getContext('2d').fillRect(0, 0, 20, 20);
+            const body = await new Promise(done => canvas.toBlob(done, 'image/png'));
+            return (await (await prksRequest('/api/persons/' + id + '/portrait?base_revision=0',
+                {method: 'PUT', body})).json()).portrait;
+        }""", person)
+        self.assertTrue(elsewhere)
+        page.get_by_role('button', name='Save profile').click()
+        page.locator('[data-prks-role="portrait-error"]', has_text='changed in another tab').wait_for()
+        self.assertEqual(page.evaluate(LINKED, person)['portrait'], elsewhere)
+
+    def test_an_edit_session_can_store_a_second_portrait(self):
+        server, page, _context = self.start('#/people/{person}')
+        person = server.ids['person']
+        page.locator('.person-portrait-add').click()
+        page.set_input_files('#pd-portrait', _picture('#336699'))
+        page.fill('#pd-about', 'New text')
+        page.evaluate("""() => {
+            const save = window.savePersonProfileDraft;
+            window.savePersonProfileDraft = async () => {
+                window.savePersonProfileDraft = save;
+                return {ok: false, message: 'Not saved this time'};
+            };
+        }""")
+        page.get_by_role('button', name='Save profile').click()
+        page.get_by_text('Not saved this time').wait_for()
+        first = page.evaluate(LINKED, person)['portrait']
+        self.assertTrue(first)
+        page.set_input_files('#pd-portrait', _picture('#993333'))
+        page.get_by_role('button', name='Save profile').click()
+        page.locator('.person-profile__hero img').wait_for()
+        now = page.evaluate(LINKED, person)
+        self.assertNotEqual(now['portrait'], first)
+        self.assertTrue(now['portrait'])
+
     def test_offline_the_person_is_made_and_the_portrait_says_why_not(self):
         server, page, context = self.open_work()
         # The links of the file have been read while there is a connection.

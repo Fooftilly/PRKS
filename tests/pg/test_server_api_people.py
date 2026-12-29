@@ -22,7 +22,7 @@ import os
 import shutil
 import tempfile
 from io import BytesIO
-from typing import Any
+from typing import Any, Optional
 from unittest import mock
 from urllib.parse import quote
 
@@ -193,8 +193,14 @@ class PortraitTests(ServerApiTestCase):
 
     # -- a picture of the user's own ------------------------------------------------
 
-    def upload(self, person_id: str, picture: bytes) -> Any:
-        return self.send("PUT", f"/api/persons/{quote(person_id)}/portrait", picture)
+    def portrait_path(self, person_id: str, base: Optional[int] = None) -> str:
+        """The portrait route, from the revision the server has unless ``base`` is given."""
+        if base is None:
+            base = self.ok(self.get(f"/api/persons/{quote(person_id)}"))["field_revisions"]["image_url"]
+        return f"/api/persons/{quote(person_id)}/portrait?base_revision={base}"
+
+    def upload(self, person_id: str, picture: bytes, base: Optional[int] = None) -> Any:
+        return self.send("PUT", self.portrait_path(person_id, base), picture)
 
     def test_an_uploaded_picture_is_kept_as_a_small_copy_without_metadata(self) -> None:
         from PIL import Image
@@ -204,7 +210,7 @@ class PortraitTests(ServerApiTestCase):
         exif = Image.Exif()
         exif[0x010E] = "where it was taken"
         Image.new("RGB", (1600, 800), (10, 90, 160)).save(source, "JPEG", exif=exif)
-        stored = self.ok(self.call("PUT", f"/api/persons/{quote(person_id)}/portrait", body=source.getvalue(),
+        stored = self.ok(self.call("PUT", self.portrait_path(person_id), body=source.getvalue(),
                                    cookies=self.cookies, epoch=self.library_epoch(),
                                    content_type="image/jpeg"))
         served = self.image(person_id)
@@ -238,19 +244,59 @@ class PortraitTests(ServerApiTestCase):
         linked = self.person("Linked", "Portrait", "https://example.invalid/p.jpg")
         with mock.patch("backend.api.persons.fetch_and_prepare", return_value=self.portrait):
             self.image(linked)
-        kept = self.ok(self.send("DELETE", f"/api/persons/{quote(linked)}/portrait"))
+        kept = self.ok(self.send("DELETE", self.portrait_path(linked)))
         self.assertEqual((kept["image_url"], bool(kept["portrait"])), ("https://example.invalid/p.jpg", True))
         own = self.person("Own", "Portrait", "")
         self.ok(self.upload(own, portrait_png()))
         for _again in range(2):
-            self.assertIsNone(self.ok(self.send("DELETE", f"/api/persons/{quote(own)}/portrait"))["portrait"])
+            self.assertIsNone(self.ok(self.send("DELETE", self.portrait_path(own)))["portrait"])
         self.assertEqual(self.image(own).status, 404)
+
+    def test_a_change_from_an_older_revision_does_not_replace_a_newer_portrait(self) -> None:
+        person_id, others = self.person("Two", "Editors", ""), self.people_files()
+        path = f"/api/persons/{quote(person_id)}"
+        seen = self.ok(self.get(path))["field_revisions"]["image_url"]
+        newer = self.ok(self.upload(person_id, portrait_png((1, 2, 3)), seen))
+        kept = self.image(person_id).raw
+
+        for method, picture in (("PUT", portrait_png((200, 9, 9))), ("DELETE", b"")):
+            with self.subTest(method=method):
+                res = self.send(method, self.portrait_path(person_id, seen), picture)
+                self.assertEqual(self.refused(res, 409)["code"], "REVISION_CONFLICT")
+        self.assertEqual(self.image(person_id).raw, kept)
+
+        # A request sent again after its answer was lost changes nothing and is no conflict.
+        self.assertEqual(self.ok(self.upload(person_id, portrait_png((1, 2, 3)), seen)), newer)
+        given_up = {row["name"] for row in self.sql("SELECT name FROM prks.object_cleanup_claims")}
+        self.assertGreaterEqual(len(given_up), 2)
+        self.assertEqual([name for name in self.people_files() if name not in given_up and name not in others],
+                         [self.catalogued(person_id)["portrait_locator"]])
+        base = newer["image_url_revision"]
+        self.assertEqual(base, self.ok(self.get(path))["field_revisions"]["image_url"])
+        for _again in range(2):
+            gone = self.ok(self.send("DELETE", self.portrait_path(person_id, base)))
+            self.assertEqual((gone["portrait"], gone["image_url_revision"]), (None, base + 1))
+
+        # An image URL set meanwhile is newer than the picture too.
+        self.ok(self.send("PATCH", path, {"image_url": "https://example.invalid/p.jpg"}))
+        self.refused(self.upload(person_id, portrait_png(), base + 1), 409)
+        self.assertEqual(self.ok(self.get(path))["image_url"], "https://example.invalid/p.jpg")
+
+    def test_a_portrait_change_names_the_revision_it_is_based_on(self) -> None:
+        person_id = self.person("No", "Base", "")
+        path = f"/api/persons/{quote(person_id)}/portrait"
+        for query in ("", "?base_revision=", "?base_revision=-1", "?base_revision=0&base_revision=0"):
+            for method in ("PUT", "DELETE"):
+                with self.subTest(query=query, method=method):
+                    self.assertEqual(self.refused(self.send(method, path + query, portrait_png()), 400)["code"],
+                                     "invalid_request")
+        self.assertIsNone(self.ok(self.get(f"/api/persons/{quote(person_id)}"))["portrait"])
 
     def test_what_is_no_picture_changes_nothing(self) -> None:
         person_id = self.person("Refused", "Portrait", "")
         self.ok(self.upload(person_id, portrait_png()))
         kept, files = self.image(person_id).raw, self.people_files()
-        path = f"/api/persons/{quote(person_id)}/portrait"
+        path = self.portrait_path(person_id)
         svg = b'<svg xmlns="http://www.w3.org/2000/svg"/>'
         refusals = (
             (portrait_png()[:60], "image/png", 422, "PORTRAIT_UNREADABLE"),
@@ -274,10 +320,10 @@ class PortraitTests(ServerApiTestCase):
         files = self.people_files()
         for method in ("PUT", "DELETE"):
             with self.subTest(method=method):
-                res = self.call(method, f"/api/persons/{quote(person_id)}/portrait", body=portrait_png(),
+                res = self.call(method, self.portrait_path(person_id), body=portrait_png(),
                                 cookies=cookies, epoch=self.library_epoch())
                 self.assertEqual(res.status, 403)
-                self.assertEqual(self.send(method, "/api/persons/P-GONE/portrait", portrait_png()).status, 404)
+                self.assertEqual(self.send(method, self.portrait_path("P-GONE", 0), portrait_png()).status, 404)
         self.assertEqual(self.people_files(), files)
 
     def test_an_uploaded_picture_is_backed_up_and_restored(self) -> None:

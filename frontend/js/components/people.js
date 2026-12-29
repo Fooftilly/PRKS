@@ -1030,11 +1030,32 @@ function prksPersonProfileWriteStillOwned(ctx, personId, session) {
     return prksPersonEditSessionStill(ctx, personId, session);
 }
 
+/** The bases of an edit session: pinned when Edit opened, moved on by the session's own acknowledged saves. */
+async function prksSettledPersonEditBase(pin) {
+    const held = pin ? await pin.base : null;
+    return held && window.prksSyncReconcile.settleEditBase(held, pin.acks.values(), pin.awaiting);
+}
+
+async function prksPersonPortraitBase(ctx, personId) {
+    const pin = prksPersonProfileEditPin(ctx, personId, prksPersonEditSessionToken(ctx));
+    const base = await prksSettledPersonEditBase(pin);
+    return base && base.image_url ? base.image_url.revision : null;
+}
+window.prksPersonPortraitBase = prksPersonPortraitBase;
+
+function prksMovePersonPortraitBase(ctx, personId, revision) {
+    const pin = prksPersonProfileEditPin(ctx, personId, prksPersonEditSessionToken(ctx));
+    if (!pin) return;
+    pin.shown = Object.assign({}, pin.shown, { image_url: '' });
+    pin.base = Promise.resolve(pin.base).then(base => base &&
+        Object.assign({}, base, { image_url: { value: '', revision: revision } }));
+}
+window.prksMovePersonPortraitBase = prksMovePersonPortraitBase;
+
 async function prksWriteDirtyPersonFields(ctx, personId, desired, session) {
     const pin = prksPersonProfileEditPin(ctx, personId, session);
-    const held = pin ? await pin.base : null;
+    const pinned = await prksSettledPersonEditBase(pin);
     if (!prksPersonProfileWriteStillOwned(ctx, personId, session)) return { ok: true, skipped: true, message: '' };
-    const pinned = held && window.prksSyncReconcile.settleEditBase(held, pin.acks.values(), pin.awaiting);
     if (!pinned) {
         return {
             ok: false,

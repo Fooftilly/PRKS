@@ -179,8 +179,13 @@ function onPaste(event: ClipboardEvent): void {
 }
 
 // A Person has a picture or an image URL, so the later choice takes the place of the other.
+let replacedUrl = ''
 watch(portrait, (change) => {
-  if (!change) return
+  if (!change) {
+    replacedUrl = ''
+    return
+  }
+  replacedUrl = fieldValue('person-image-url') || replacedUrl
   setFieldValue('person-image-url', '')
   imageError.value = null
   countMore()
@@ -386,6 +391,7 @@ useDialogLifecycle({
         src=""
         :connected="connected"
         small
+        @unreadable="setFieldValue('person-image-url', replacedUrl)"
       />
       <div class="person-create__name">
         <div v-show="!partsShown">

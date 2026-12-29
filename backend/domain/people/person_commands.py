@@ -24,7 +24,7 @@ reference and records a cleanup claim in the same transaction.
 from __future__ import annotations
 
 import hashlib
-from typing import Any, Callable, NamedTuple, Optional, TypeVar
+from typing import Any, Callable, NamedTuple, Optional, TypeVar, Union
 
 from backend.db.database import Database, Isolation
 from backend.db.errors import ConstraintViolationError
@@ -34,7 +34,7 @@ from backend.domain.identity.request_context import RequestContext
 from backend.domain.request_outcomes import RequestKey
 from backend.domain.objects import lifecycle as object_lifecycle, portraits
 from backend.domain.people import lifecycle, merge, persons, queries
-from backend.domain.people.errors import PersonNotFoundError
+from backend.domain.people.errors import PersonNotFoundError, PortraitChangedError
 from backend.domain.entity_ids import generate, is_distributed
 from backend.media.person_image import PortraitImage, identify_cached_portrait_subtype
 from backend.storage.objects import StorageBackend, StorageObjectError
@@ -247,14 +247,21 @@ def cache_portrait(db: Database, ctx: RequestContext, objects: StorageBackend, p
             "byte_size": done.size}
 
 
-def upload_portrait(db: Database, ctx: RequestContext, objects: StorageBackend, person_id: str,
+def _with_image_url_revision(scope: LibraryScope, person_id: str) -> dict[str, Any]:
+    return {**(persons.person(scope, person_id) or {}),
+            "image_url_revision": persons.image_url_revision(scope, person_id)}
+
+
+def upload_portrait(db: Database, ctx: RequestContext, objects: StorageBackend, person_id: str, base_revision: int,
                     prepare: Callable[[], Optional[PortraitImage]]) -> Optional[dict[str, Any]]:
     """Make an uploaded picture the Person's portrait; the profile row, or None for bytes that are no picture.
 
     ``prepare`` reads and transcodes the upload, and runs only for a Person
     that exists. The upload replaces any earlier portrait and clears
-    ``image_url`` in one command. Raises ``LookupError`` when there is no
-    such Person.
+    ``image_url`` in one command. ``base_revision`` is the ``image_url``
+    revision the user saw: a later one raises ``PortraitChangedError``,
+    unless the Person has this same upload already (a retry). Raises
+    ``LookupError`` when there is no such Person.
     """
     if library_query(db, ctx, lambda scope: portraits.source(scope, person_id),
                      capability=Capability.EDIT_LIBRARY) is None:
@@ -264,37 +271,48 @@ def upload_portrait(db: Database, ctx: RequestContext, objects: StorageBackend, 
         return None
     stored = portraits.store(objects, image)
 
-    def name(scope: LibraryScope) -> Optional[dict[str, Any]]:
+    def name(scope: LibraryScope) -> Union[dict[str, Any], str]:
         if not persons.lock(scope, person_id):
             object_lifecycle.release(scope, stored.key)
-            return None
+            return portraits.NOT_FOUND
+        if persons.image_url_revision(scope, person_id) != base_revision:
+            now = portraits.current(scope, person_id)
+            object_lifecycle.release(scope, stored.key)
+            if now is None or now.source_url or now.sha256 != stored.sha256:
+                return portraits.SOURCE_CHANGED
+            return _with_image_url_revision(scope, person_id)
         persons.advance_portrait(scope, person_id)
         portraits.commit_upload(scope, objects, person_id, stored)
-        return persons.person(scope, person_id)
+        return _with_image_url_revision(scope, person_id)
 
-    named = _command(db, ctx, name)
-    if named is None:
-        raise LookupError(portraits.NOT_FOUND)
-    return named
+    return _portrait_answer(_command(db, ctx, name))
 
 
-def remove_uploaded_portrait(db: Database, ctx: RequestContext, person_id: str) -> dict[str, Any]:
+def remove_uploaded_portrait(db: Database, ctx: RequestContext, person_id: str, base_revision: int) -> dict[str, Any]:
     """Take an uploaded portrait away; one made from ``image_url`` stays. The profile row.
 
-    Raises ``LookupError`` when there is no such Person.
+    Raises as :func:`upload_portrait` does.
     """
-    def remove(scope: LibraryScope) -> Optional[dict[str, Any]]:
+    def remove(scope: LibraryScope) -> Union[dict[str, Any], str]:
         row = persons.person(scope, person_id) if persons.lock(scope, person_id) else None
-        if row is None or not persons.portrait_uploaded(row):
-            return row
-        portraits.forget(scope, person_id)
-        persons.advance_portrait(scope, person_id)
-        return persons.person(scope, person_id)
+        if row is None:
+            return portraits.NOT_FOUND
+        if persons.portrait_uploaded(row):
+            if persons.image_url_revision(scope, person_id) != base_revision:
+                return portraits.SOURCE_CHANGED
+            portraits.forget(scope, person_id)
+            persons.advance_portrait(scope, person_id)
+        return _with_image_url_revision(scope, person_id)
 
-    left = _command(db, ctx, remove)
-    if left is None:
-        raise LookupError(portraits.NOT_FOUND)
-    return left
+    return _portrait_answer(_command(db, ctx, remove))
+
+
+def _portrait_answer(done: Union[dict[str, Any], str]) -> dict[str, Any]:
+    if done == portraits.NOT_FOUND:
+        raise LookupError(done)
+    if isinstance(done, str):
+        raise PortraitChangedError(done)
+    return done
 
 
 def clear_portrait(db: Database, ctx: RequestContext, person_id: str) -> bool:

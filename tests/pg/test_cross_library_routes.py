@@ -398,8 +398,9 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
         setup=_link("POST", "/api/playlists/@playlist/items", {"work_id": "@work"})),
     **_state("persons", "person_id", "person", "", "/group-state", "/note-mentions"),
     "DELETE /api/persons/{person_id}": Case(path={"person_id": "@person"}),
-    "PUT /api/persons/{person_id}/portrait": Case(path={"person_id": "@person"}, body=portrait_png()),
-    "DELETE /api/persons/{person_id}/portrait": Case(path={"person_id": "@person"}),
+    "PUT /api/persons/{person_id}/portrait": Case(path={"person_id": "@person"}, query={"base_revision": "0"},
+                                                 body=portrait_png()),
+    "DELETE /api/persons/{person_id}/portrait": Case(path={"person_id": "@person"}, query={"base_revision": "0"}),
     "POST /api/persons/{person_id}/merge-preview": Case(path={"person_id": "@person"},
                                                         body={"target_person_id": "@person2"}),
     # A token no preview gave: the control is refused before any write.
@@ -548,6 +549,7 @@ NOT_LIBRARY_INPUTS: dict[str, dict[str, str]] = {
     "*": {
         "query.limit": "a page size",
         "query.v": "a cache-busting version the client sends back",
+        "query.base_revision": "a revision number",
         "query.page": "a PDF page number",
         "query.projection": "the shape of the list",
         "query.used": "a flag",

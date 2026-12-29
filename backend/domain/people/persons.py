@@ -214,6 +214,12 @@ def field_revisions(scope: LibraryScope, person_id: str) -> dict[str, int]:
     return {field: by_scope[scope_id(person_id, field)] for field in fields}
 
 
+def image_url_revision(scope: LibraryScope, person_id: str) -> int:
+    """The revision that ``image_url`` and an uploaded portrait share."""
+    key = scope_id(person_id, "image_url")
+    return revisions.read(scope, SCOPE_TYPE, [key])[key]
+
+
 # -- commands -------------------------------------------------------------------
 
 

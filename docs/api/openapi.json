@@ -8963,6 +8963,16 @@
         "x-prks-outcome": "idempotent",
         "parameters": [
           {
+            "name": "base_revision",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "description": "The `image_url` revision the user saw (`field_revisions` of the Person); 0 for a Person just created."
+          },
+          {
             "name": "PRKS-Library-Epoch",
             "in": "header",
             "required": true,
@@ -8980,13 +8990,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PersonProfile"
+                  "$ref": "#/components/schemas/PersonPortraitStored"
                 }
               }
             }
           },
           "400": {
-            "$ref": "#/components/responses/EpochRequired"
+            "description": "A bad base_revision. Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/NotAuthenticated"
@@ -9005,7 +9022,14 @@
             }
           },
           "409": {
-            "$ref": "#/components/responses/EpochChanged"
+            "description": "The portrait or `image_url` changed since `base_revision`, and nothing was written (REVISION_CONFLICT). A request that is already carried out answers 200. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
           },
           "503": {
             "$ref": "#/components/responses/UnavailableOrMaintenance"
@@ -9029,6 +9053,16 @@
         "description": "PRKS keeps a copy of at most 512 pixels, encoded again without metadata, and never the file it was sent. The copy replaces any earlier portrait and clears `image_url`.",
         "x-prks-outcome": "idempotent",
         "parameters": [
+          {
+            "name": "base_revision",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "description": "The `image_url` revision the user saw (`field_revisions` of the Person); 0 for a Person just created."
+          },
           {
             "name": "Content-Length",
             "in": "header",
@@ -9085,13 +9119,13 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PersonProfile"
+                  "$ref": "#/components/schemas/PersonPortraitStored"
                 }
               }
             }
           },
           "400": {
-            "description": "A bad Content-Length, or a body shorter than it (PORTRAIT_INCOMPLETE). Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "description": "A bad base_revision or Content-Length, or a body shorter than it (PORTRAIT_INCOMPLETE). Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -9127,7 +9161,14 @@
             }
           },
           "409": {
-            "$ref": "#/components/responses/EpochChanged"
+            "description": "The portrait or `image_url` changed since `base_revision`, and nothing was written (REVISION_CONFLICT). A request that is already carried out answers 200. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
           },
           "411": {
             "description": "No Content-Length (PORTRAIT_LENGTH_REQUIRED).",
@@ -27991,9 +28032,9 @@
         },
         "type": "object"
       },
-      "PersonProfile": {
+      "PersonPortraitStored": {
         "additionalProperties": false,
-        "description": "A Person's profile row.",
+        "description": "The profile after a change of the portrait.",
         "properties": {
           "id": {
             "title": "Id",
@@ -28133,6 +28174,11 @@
           "updated_at": {
             "title": "Updated At",
             "type": "string"
+          },
+          "image_url_revision": {
+            "description": "The revision to name in the next change.",
+            "title": "Image Url Revision",
+            "type": "integer"
           }
         },
         "required": [
@@ -28150,7 +28196,8 @@
           "death_date",
           "portrait",
           "created_at",
-          "updated_at"
+          "updated_at",
+          "image_url_revision"
         ],
         "type": "object"
       },

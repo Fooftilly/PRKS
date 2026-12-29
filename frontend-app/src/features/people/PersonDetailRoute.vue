@@ -37,9 +37,10 @@ import { peopleIntentsKey } from './intents'
 import { usePeoplePendingAction } from './pending-action'
 import { useConnected } from '../../components/use-connected'
 import { readOnly } from '../library-role/role'
+import type { StoredPortrait } from '../../api/person-portrait'
 import PersonPortraitBox from './portrait/PersonPortraitBox.vue'
 import { pastedPicture, portraitUrl, type PortraitChange } from './portrait/picture'
-import { portraitFailure, storePortrait } from './portrait/store'
+import { portraitFailure } from './portrait/store'
 import { personWorkCredit, type PersonDetailProjection } from './projection'
 import type { PersonFieldDraft, PersonGroupChip, PersonWorkItem } from './types'
 
@@ -120,12 +121,18 @@ const portraitBox = ref<InstanceType<typeof PersonPortraitBox> | null>(null)
 const portraitChange = ref<PortraitChange | null>(null)
 const portraitError = ref<string | LiveText>('')
 const portraitErrorText = computed(() => (typeof portraitError.value === 'function' ? portraitError.value() : portraitError.value))
-/** Save stored the portrait already, so the page is behind even when the rest is given up. */
-let portraitStored = false
+/** What Save stored already, so the page is behind even when the rest is given up. */
+const portraitStored = ref<StoredPortrait | null>(null)
+/** The image URL that the chosen picture took the place of. */
+let replacedUrl = ''
 let focusPortrait = false
 const askedForUrl = ref(false)
 const urlShown = computed(() => askedForUrl.value || !!draft.value.image_url)
-const editedPortraitSrc = computed(() => (draft.value.image_url === fieldBaseline.value.image_url ? portraitSrc.value : ''))
+const editedPortraitSrc = computed(() => {
+  const stored = portraitStored.value
+  if (stored) return stored.portrait && !draft.value.image_url ? portraitUrl(stored.id, stored.portrait) : ''
+  return draft.value.image_url === fieldBaseline.value.image_url ? portraitSrc.value : ''
+})
 
 function emptyFields(): PersonFieldDraft {
   return {
@@ -167,7 +174,7 @@ watch(
     status.value = ''
     portraitChange.value = null
     portraitError.value = ''
-    portraitStored = false
+    portraitStored.value = null
     askedForUrl.value = false
     invalidBirth.value = false
     invalidDeath.value = false
@@ -206,7 +213,11 @@ watch(
 // A Person has a picture or an image URL, so the later choice takes the place of the other.
 watch(portraitChange, (change) => {
   if (!editing.value || !person.value) return
-  if (change) draft.value.image_url = ''
+  if (change?.kind !== 'picture') replacedUrl = ''
+  if (change) {
+    if (change.kind === 'picture') replacedUrl = draft.value.image_url || replacedUrl
+    draft.value.image_url = ''
+  }
   // Clearing the URL is the whole removal of a portrait that came from it.
   if (change?.kind === 'remove' && person.value.imageUrl) portraitChange.value = null
   else intents?.markPortrait(props.projection.personId, !!change)
@@ -275,7 +286,7 @@ function onCancel(): void {
   const id = person.value?.id
   if (!id) return
   status.value = ''
-  const behind = portraitStored
+  const behind = !!portraitStored.value
   intents?.cancelEdit(id)
   if (behind) window.prksRepaintAfterUndo?.()
 }
@@ -311,15 +322,17 @@ async function onSave(): Promise<void> {
   const generation = identity.generation
   await withBusy('save', async () => {
     if (portraitChange.value) {
+      let stored: StoredPortrait
       try {
-        await storePortrait(current.id, portraitChange.value)
+        stored = await intents.savePortrait(current.id, portraitChange.value)
       } catch (error) {
         if (viewStill(identity)) portraitError.value = portraitFailure(error)
         return
       }
       if (!viewStill(identity)) return
       portraitChange.value = null
-      portraitStored = true
+      portraitStored.value = stored
+      fieldBaseline.value.image_url = baselineSnapshot.image_url = ''
     }
     const result = await intents.saveProfile(
       current.id,
@@ -329,7 +342,7 @@ async function onSave(): Promise<void> {
       baselineGroups,
       session,
       generation,
-      portraitStored,
+      !!portraitStored.value,
     )
     if (!viewStill(identity) || !result) return
     if (!result.ok) status.value = result.message
@@ -456,6 +469,8 @@ useWorkCardCollection(worksHost, {
               input-id="pd-portrait"
               :src="editedPortraitSrc"
               :connected="connected"
+              :saving="actionBusy('save')"
+              @unreadable="draft.image_url = replacedUrl"
             >
               <PrksButton v-if="!urlShown" size="sm" variant="ghost" @click="useImageUrl">{{ t('people.portrait.useUrl') }}</PrksButton>
             </PersonPortraitBox>
