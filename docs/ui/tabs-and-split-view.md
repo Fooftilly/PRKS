@@ -87,6 +87,14 @@ Tile chrome exists only in tiled mode. Headers keep a stable height. Loading and
 
 Work notes layout follows that Work’s tile/container width, not a global viewport class that would restyle the other tile.
 
+Tiling:
+
+- main/master tile owns the left column; the Secondary region holds a recursive tree of one or more tiles
+- the root Main/Secondary split is directly resizable (default ~58/42); every internal Secondary split node has its own independent, locally-scoped ratio (default 0.5)
+- a thin `.prks-splitter` divider separates every pair of adjacent tiles/regions (root and nested alike); no heavy card shadow around any tile
+- stacked mode has no visible tile chrome, and no separator
+- at most 4 TabContexts are ever mounted at once (1 Main + 3 Secondary); the cap is enforced predictably (see below), not silently
+
 ## Main/Secondary divider
 
 The root split between Main and Secondary is workspace-owned canonical preference: one normalized ratio (`mainSplitRatio`, default `0.58`, meaning Main width / usable split width, usable width excluding the separator track). Workspace Persistence v1 stores that preferred ratio (and each nested split node's preferred ratio) in browser `localStorage`. Constrained/effective ratios applied by ResizeObserver are not stored. The preference follows workspace *roles*, not tab identity — Make Main, adding/removing Secondary panes, Hide/Show split, and the narrow responsive fallback all preserve the current ratio unchanged.
