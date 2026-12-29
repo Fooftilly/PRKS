@@ -171,7 +171,8 @@ describe('the pinned places of an account', () => {
     expect(ids()).toEqual(['W-1', 'F-9', 'F-1'])
     expect(sent.at(-1)).toBeNull()
     queue = []
-    tellSync({ acknowledged: true, operation: 'CREATE_FOLDER', op: { entity_id: 'F-9' } })
+    // The answer came to the runner of another tab.
+    tellSync({ relayed: { acknowledged: true, operation: 'CREATE_FOLDER', op: { entity_id: 'F-9' } } })
     await settled()
     expect(sent.at(-1)!.changes.map(({ id }) => id)).toEqual(['F-9', 'W-1'])
   })

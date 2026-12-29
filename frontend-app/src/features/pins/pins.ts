@@ -281,7 +281,9 @@ export function registerPins(target: Window): () => void {
     target.prksBrowserScope?.subscribe?.((event) => { if (event.type === 'signed-in') start(); else show() }),
     savedViewRecords().onWrite(() => { if (read().pins.some(({ type }) => type === 'saved_view')) void refresh() }),
     target.prksSync?.subscribe?.((event) => {
-      const { acknowledged, op } = (event ?? {}) as { acknowledged?: unknown, op?: { entity_id?: unknown } }
+      // Another tab can own the runner: it relays what the server answered.
+      const { relayed } = (event ?? {}) as { relayed?: unknown }
+      const { acknowledged, op } = (relayed ?? event ?? {}) as { acknowledged?: unknown, op?: { entity_id?: unknown } }
       const { pins, changes } = read()
       // It was made, renamed or deleted.
       if (acknowledged && [...pins, ...changes].some((row) => row.id === op?.entity_id)) void refresh()
