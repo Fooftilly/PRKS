@@ -288,7 +288,7 @@ describe('Processing queue', () => {
     vi.useFakeTimers()
     try {
       const pdf = { state: 'read' as const, page_count: 3, title: 'Tide', author_text: '', year: '', doi: '', first_line: '', has_text: true }
-      const gone = ['a', 'b', 'c', 'd', 'e', 'f']
+      const gone = [...Array.from({ length: 48 }, (_, n) => `gone-${n}`), 'f']
       const ask = vi.fn(async (id: string) => {
         if (id === 'f') throw new TypeError('offline')
         return item(id, gone.includes(id) ? { status: 'imported', draft: null } : { pdf })
@@ -297,8 +297,8 @@ describe('Processing queue', () => {
       await queue.load()
       await vi.runAllTimersAsync()
       expect(queue.state.items.find(one => one.id === 'g')?.pdf).toEqual(pdf)
-      expect(ask.mock.calls.filter(([id]) => id === 'a')).toHaveLength(1)
-      expect(ask.mock.calls.length).toBeLessThan(20)
+      expect(ask.mock.calls.filter(([id]) => id === 'gone-0')).toHaveLength(1)
+      expect(ask.mock.calls.length).toBeLessThan(70)
     } finally {
       vi.useRealTimers()
     }

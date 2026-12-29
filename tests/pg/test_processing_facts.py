@@ -10,7 +10,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from backend.db.database import Isolation, Transaction
-from backend.domain.processing import facts
+from backend.domain.processing import commands, facts, items
 from backend.jobs import queue
 from backend.jobs.handlers import REGISTRY
 from backend.jobs.runner import Outcome, run_job
@@ -129,3 +129,17 @@ class PdfFactsTests(QueueTestCase):
         self.assertEqual([(row["library_id"], row["payload"]["item_id"]) for row in asked],
                          [(library_id, mine["id"])])
         self.assertIsNone(self.get(theirs["id"]))
+
+    def test_another_library_cannot_remove_or_import_an_item_with_facts(self) -> None:
+        item = self.ready()
+        self.run_jobs()
+        before = self.row(item["id"])
+        self.assertIsNotNone(before["pdf_facts"])
+        other = self.other_actor().context
+        for revision in (None, before["revision"], before["revision"] + 1):
+            with self.subTest(revision=revision):
+                refused = self.assert_refused(
+                    items.NOT_FOUND, lambda: commands.delete(self.db, other, item["id"], revision))  # noqa: B023
+                self.assertIsNone(refused.item)
+        self.assert_refused(items.NOT_FOUND, lambda: self.import_(item["id"], ctx=other))
+        self.assertEqual(self.row(item["id"]), before)
