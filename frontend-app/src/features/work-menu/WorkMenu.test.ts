@@ -5,10 +5,12 @@ import PrksWorkCard from '../../components/PrksWorkCard.vue'
 import { workMenu } from '../../components/work-menu'
 import { readOnly } from '../library-role/role'
 import WorkMenu from './WorkMenu.vue'
-import { noteLink, type FileSheet } from './actions'
+import { changeStatus, noteLink, openSheet, type FileSheet } from './actions'
 
 const setWorkStatus = vi.hoisted(() => vi.fn(async () => true))
 vi.mock('../work/work-status', () => ({ setWorkStatus }))
+const saveValue = vi.hoisted(() => vi.fn())
+vi.mock('../undo/save', () => ({ saveValue }))
 
 enableAutoUnmount(afterEach)
 
@@ -16,6 +18,11 @@ const works = [
   { id: 'W-1', title: 'Harbours', status: 'Planned', doc_type: 'book' },
   { id: 'W-2', title: 'Salt roads', status: 'Not Started', doc_type: 'book' },
 ]
+
+const fileOn = (wrapper: ReturnType<typeof page>) => ({
+  id: 'W-1', title: 'Harbours', href: '#/works/W-1', status: 'Planned', work: works[0]!,
+  card: wrapper.get('[data-work-id="W-1"]').element as HTMLElement,
+})
 
 function page() {
   return mount({ render: () => [h('div', { class: 'prks-tab-root' }, works.map((work) => h(PrksWorkCard, { work }))), h(WorkMenu)] }, {
@@ -60,6 +67,7 @@ describe('the menu of a file card', () => {
       'open', 'new-tab', 'beside', 'status', 'folder', 'project', 'tags', 'citation', 'link', 'select', 'delete',
     ])
     expect(document.querySelectorAll('#prks-work-menu [role="separator"]')).toHaveLength(3)
+    expect(document.getElementById('prks-work-menu')!.hasAttribute('aria-labelledby')).toBe(false)
     expect(wrapper.findAll('.work-card__menu-btn').map((button) => button.attributes('aria-expanded'))).toEqual(['false', 'true'])
     const button = wrapper.findAll('.work-card__menu-btn')[1]!
     await button.trigger('pointerdown')
@@ -104,6 +112,25 @@ describe('the menu of a file card', () => {
       removed = true
     }
     expect(setWorkStatus).toHaveBeenCalledWith('W-1', 'Completed', expect.objectContaining({ shown: expect.any(Function) }))
+  })
+
+  it('reads the list again when the status changed elsewhere, so that the next choice counts', async () => {
+    setWorkStatus.mockResolvedValueOnce(false)
+    const repaint = vi.fn(async () => {})
+    vi.stubGlobal('prksRepaintAfterUndo', repaint)
+    await changeStatus(fileOn(page()), 'Completed')
+    expect(repaint).toHaveBeenCalledOnce()
+  })
+
+  it('says which tags are saved when a later one fails', async () => {
+    const sheet = vi.fn<(file: FileSheet, kind: string) => void>()
+    vi.stubGlobal('prksWorkSelectionOpenFileSheet', sheet)
+    openSheet(fileOn(page()), 'tags')
+    saveValue.mockResolvedValueOnce('same').mockRejectedValueOnce(new Error('busy'))
+    const saved = vi.fn()
+    const changes = ['T-1', 'T-2'].map((id) => ({ tag: { id, name: id }, present: true }))
+    await expect(sheet.mock.lastCall![0].saveTags(changes, saved)).rejects.toThrow()
+    expect(saved.mock.calls).toEqual([[changes[0]!.tag, true]])
   })
 
   it('opens the sheets of Select mode with the tags that the file has', async () => {

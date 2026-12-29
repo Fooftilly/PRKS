@@ -1657,9 +1657,13 @@ async function prksConfirmWorkDelete(w_id, readWork, still) {
     return confirmed && still();
 }
 
-/** Deletes a file from a list, after a question. False: it stays. */
-window.prksDeleteListedWork = async function (work) {
-    if (!await prksConfirmWorkDelete(work.id, () => work, () => true)) return false;
+/** Deletes a file from the list that holds `card`, after a question. False: the file stays. */
+window.prksDeleteListedWork = async function (work, card) {
+    // The question waits for the server. It must not open over another page, which it could seem to mean.
+    const list = prksOwnerTabContext(card);
+    const address = list?.route?.canonicalHash;
+    const shown = () => !!list?.root?.isConnected && list.route?.canonicalHash === address;
+    if (!await prksConfirmWorkDelete(work.id, () => work, shown)) return false;
     try {
         await prksDeleteWorkDurably(work.id);
         return true;

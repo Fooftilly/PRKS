@@ -3009,7 +3009,7 @@ async function prksEffectiveSearchResults(query, tag, options, signal, stale) {
     if (stale()) return none;
     await prksHydratePendingWorkMetadata();
     if (stale()) return none;
-    const linked = prksEffectiveWorkRows(results);
+    const linked = prksEffectiveWorkRows(results.filter(row => !window.prksIsLivePendingWorkDeletion?.(row.id)));
     return {
         rows: typeof prksEffectiveWorksSync === 'function' ? prksEffectiveWorksSync(linked) : linked,
         folders,

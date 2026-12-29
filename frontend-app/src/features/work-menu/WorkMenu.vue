@@ -117,7 +117,7 @@ function onKeydown(event: KeyboardEvent): void {
         class="prks-workspace-menu"
         :reference="file.at"
         :aria-label="t('workMenu.label', { title: file.title })"
-        aria-labelledby=""
+        :aria-labelledby="undefined"
         side="bottom"
         align="start"
         :side-offset="2"

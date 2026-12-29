@@ -1474,7 +1474,10 @@
         setSheetError('');
         try {
             if (folders) await file.move(selectedFolderId() || '', selectedFolderName());
-            else await file.saveTags(changedTags());
+            else await file.saveTags(changedTags(), (tag, present) => {
+                if (present) file.held.add(String(tag.id));
+                else file.held.delete(String(tag.id));
+            });
         } catch (err) {
             if (state.file !== file) return;
             setSubmitting(false);

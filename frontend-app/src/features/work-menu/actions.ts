@@ -16,13 +16,19 @@ interface MenuTag {
   readonly name: string
 }
 
+interface TagChoice {
+  readonly tag: MenuTag
+  readonly present: boolean
+}
+
 /** What the Folder and Tags sheet of Select mode needs to change one file. */
 export interface FileSheet {
   readonly id: string
   /** The tags that the file has now, by id. */
   readTags(): Promise<Set<string>>
   move(folderId: string, path: string): Promise<unknown>
-  saveTags(changes: readonly { readonly tag: MenuTag; readonly present: boolean }[]): Promise<void>
+  /** `saved` hears of each change that is safe, because a later one can fail. */
+  saveTags(changes: readonly TagChoice[], saved: (tag: MenuTag, present: boolean) => void): Promise<void>
   /** The change is saved: the lists show it. */
   changed(): void
   returnFocus(): void
@@ -53,7 +59,9 @@ export function openFile(file: MenuFile, target: 'new-tab' | 'tile'): void {
 }
 
 export async function changeStatus(file: MenuFile, status: WorkStatus): Promise<void> {
-  if (await setWorkStatus(file.id, status, { live: () => true, shown: () => [file.status] })) await showInLists(file)
+  await setWorkStatus(file.id, status, { live: () => true, shown: () => [file.status] })
+  // Also when nothing was saved: the card can show an older status than the server has.
+  await showInLists(file)
 }
 
 async function readTags(id: string): Promise<Set<string>> {
@@ -65,12 +73,13 @@ async function readTags(id: string): Promise<Set<string>> {
   return new Set(now.map((tag) => tag.id))
 }
 
-async function saveTags(id: string, changes: Parameters<FileSheet['saveTags']>[0]): Promise<void> {
+async function saveTags(id: string, changes: readonly TagChoice[], saved: Parameters<FileSheet['saveTags']>[1]): Promise<void> {
   const steps: ChangeStep[] = []
   try {
     for (const { tag, present } of changes) {
       const step = await saveValue({ kind: 'tag', id, part: tag.id }, present, { context: tag })
       if (typeof step !== 'string') steps.push(step)
+      saved(tag, present)
     }
   } catch (error) {
     const busy = (error as { prksLocalStoreCode?: unknown } | null)?.prksLocalStoreCode === 'scope_busy'
@@ -80,7 +89,7 @@ async function saveTags(id: string, changes: Parameters<FileSheet['saveTags']>[0
   }
 }
 
-function tagChange(changes: Parameters<FileSheet['saveTags']>[0], steps: readonly ChangeStep[]): Parameters<typeof showChange>[0] {
+function tagChange(changes: readonly TagChoice[], steps: readonly ChangeStep[]): Parameters<typeof showChange>[0] {
   const [only] = steps
   const target = steps.length === 1 ? changes.find(({ tag }) => tag.id === only?.part)?.tag.name : undefined
   if (!target) return { text: t('undo.change.tagsChanged'), steps }
@@ -92,7 +101,7 @@ export function openSheet(file: MenuFile, kind: 'folder' | 'tags'): void {
     id: file.id,
     readTags: () => readTags(file.id),
     move: async (folderId, path) => window.patchWorkFolder?.(file.id, folderId, () => true, path),
-    saveTags: (changes) => saveTags(file.id, changes),
+    saveTags: (changes, saved) => saveTags(file.id, changes, saved),
     changed: () => { void showInLists(file) },
     returnFocus: () => focusCard(file),
   }, kind)
@@ -150,5 +159,5 @@ export function selectFile(file: MenuFile): void {
 }
 
 export async function deleteFile(file: MenuFile): Promise<void> {
-  if (await window.prksDeleteListedWork?.(file.work)) await showInLists(file)
+  if (await window.prksDeleteListedWork?.(file.work, file.card)) await showInLists(file)
 }

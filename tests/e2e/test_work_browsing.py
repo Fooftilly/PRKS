@@ -1269,6 +1269,7 @@ def seed_card_menu(storage_root: str) -> dict:
             db.database, ctx, db.storage, f"Harbour {number:02}", status="Not Started", doc_type="article")
         folder_commands.file_work(db.database, ctx, folder, work)
     project_commands.create(db.database, ctx, {"title": "Coast"}, test_key("POST /api/projects"))
+    tag_commands.create(db.database, ctx, "tide")
     return {"folder": folder, "archive": archive, "tag": tag_commands.create(db.database, ctx, "salt")["id"]}
 
 
@@ -1348,6 +1349,50 @@ class CardMenuTests(unittest.TestCase):
         page.get_by_role("alertdialog").get_by_role("button", name="Delete file").click()
         expect(self.card(page, 71)).to_have_count(0)
         expect(self.card(page, 72).locator(".work-card__link")).to_be_focused()
+
+    def test_a_retry_after_half_a_save_takes_back_a_tag_that_was_saved(self):
+        from playwright.sync_api import expect
+
+        page = self.start()
+        card = self.card(page, 4)
+        card.click(button="right")
+        self.choose(page, "tags")
+        sheet = page.locator("#prks-bulk-sheet")
+        sheet.get_by_label("salt").check()
+        sheet.get_by_label("tide").check()
+        page.evaluate("""() => {
+            const { store } = prksSync, save = store.coalesceWorkTag.bind(store);
+            let calls = 0;
+            store.coalesceWorkTag = (...given) => ++calls === 2 ? Promise.reject(new Error('full')) : save(...given);
+        }""")
+        apply = sheet.get_by_role("button", name="Apply")
+        apply.click()
+        expect(sheet.locator(".prks-bulk-sheet__error")).not_to_be_empty()
+        page.evaluate("async () => { await prksSync.settled(5000); }")
+        sheet.get_by_label("salt").uncheck()
+        sheet.get_by_label("tide").uncheck()
+        apply.click()
+        expect(sheet).to_be_hidden()
+        page.evaluate("async () => { await prksSync.settled(5000); }")
+        saved = page.evaluate(
+            "async id => (await prksRequest('/api/works/' + id)).json()", card.get_attribute("data-work-id"))
+        self.assertEqual(saved["tags"], [])
+
+    def test_the_question_before_a_deletion_does_not_open_over_another_page(self):
+        page = self.start()
+        page.evaluate("""() => {
+            window.asked = 0;
+            const ask = window.prksConfirmDestructive;
+            window.prksConfirmDestructive = (...given) => { window.asked += 1; return ask(...given); };
+            window.prksCountNoteMentions = () => new Promise(resolve => { window.answer = resolve; });
+        }""")
+        self.card(page, 5).click(button="right")
+        self.choose(page, "delete")
+        page.wait_for_function("() => window.answer")
+        page.evaluate("() => { prksNavigate('#/recent'); }")
+        page.locator(".prks-tile--main").get_by_role("heading", level=1, name="Recent").wait_for()
+        page.evaluate("async () => { window.answer(0); await new Promise(resolve => setTimeout(resolve)); }")
+        self.assertEqual(page.evaluate("window.asked"), 0)
 
     def test_the_menu_saves_offline(self):
         from playwright.sync_api import expect

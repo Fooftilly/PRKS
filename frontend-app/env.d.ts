@@ -494,7 +494,7 @@ interface PrksClassicGlobals {
   /** Opens the Folder or Tags sheet of Select mode for one file, which saves the choice itself. */
   prksWorkSelectionOpenFileSheet?: (file: import('./src/features/work-menu/actions').FileSheet, kind: 'folder' | 'tags') => void
   /** Deletes a file from a list, after a question. False: it stays. */
-  prksDeleteListedWork?: (work: object) => Promise<boolean>
+  prksDeleteListedWork?: (work: object, card: HTMLElement) => Promise<boolean>
   prksReleaseLazyWorkThumbs?: (root: ParentNode | null) => void
   /** `returnFocus` names the opener when it no longer holds focus (a busy button). */
   openModal?: (id: string, options?: { returnFocus?: HTMLElement | null; personId?: string }) => void
