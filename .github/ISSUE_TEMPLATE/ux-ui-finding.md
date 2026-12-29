@@ -2,11 +2,11 @@
 name: UX / UI finding
 about: Record an observed usability, accessibility, discoverability, consistency, or interaction problem
 title: "UX: "
-labels: "ux-finding,candidate,area:ux"
+labels: "ux-finding,area:ux"
 assignees: ""
 ---
 
-> **Status:** Candidate UX/UI finding — not approved implementation work.
+> **Status:** Undecided UX/UI finding — not approved implementation work.
 >
 > **Source:** automated UX audit (name the tool) / manual review / other
 > **Last verified:** `master@COMMIT_SHA`
