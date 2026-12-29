@@ -36,6 +36,7 @@ import { registerResearchNotesRecoveryBridge } from './features/work/research-no
 import { registerPrivateNotesRecoveryBridge } from './features/work/private-notes-recovery'
 import { registerFolderPrivateNotesRecoveryBridge } from './features/folder-detail/private-notes-recovery'
 import { registerPagePrint } from './features/print/page-print'
+import { registerNoteMarkdownBridge } from './note-markdown/bridge'
 import { registerUndo } from './features/undo/undo'
 import { registerWorkStatus } from './features/work/work-status'
 import { registerWorkDetailBridge } from './features/work/session'
@@ -46,6 +47,7 @@ import { registerWorkPdfAnnotationDrawerBridge } from './features/work/pdf-annot
 import { registerCitationsBridge } from './features/citations/session'
 import { registerPageStatePresenter } from './route-surface/page-state'
 import { registerPageLabelsBridge } from './features/page-labels/session'
+import { registerReadingPlaces } from './features/work/reading-places'
 import { mountPrksSetup, PRKS_SETUP_ROOT_ID } from './features/setup/mount'
 
 setSourceMessages(englishMessages())
@@ -62,6 +64,7 @@ if (setupTarget) {
 }
 
 registerPerformanceDiagnosticsBridge(window)
+registerNoteMarkdownBridge(window)
 registerSettingsNavigationBridge(window)
 registerProgressBridge(window)
 registerConceptsBridge(window)
@@ -104,4 +107,5 @@ registerNoteMentions(window)
 registerWorkPdfAnnotationDrawerBridge(window)
 registerCitationsBridge(window)
 registerPageLabelsBridge(window)
+registerReadingPlaces(window)
 registerPageStatePresenter(window)

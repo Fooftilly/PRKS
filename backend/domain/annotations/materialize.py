@@ -3,7 +3,7 @@
 The viewer renders the annotation set into PDF bytes and claims the
 canonical set revision it rendered (``materialized_annotation_set_revision``
 on SQLite's ``POST /pdf``) and the document it rendered it into
-(``source_sha256``, the Asset's ``ingest_sha256``). The server never
+(``source_sha256``, the Asset's ``document_sha256``). The server never
 rewrites an object in place:
 
 1. :func:`check_claim` refuses a claim that is not the current canonical

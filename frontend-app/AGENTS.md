@@ -14,7 +14,7 @@ These rules apply to `frontend-app/` on top of the root `AGENTS.md`.
   generations and component unmount. A late completion must not mutate
   a replaced owner or lose an edit. Load the shared runtime contracts
   when the change crosses the classic/Vue boundary.
-- Verify changed user-visible workflows against `DESIGN.md` and the
+- Verify changed user-visible workflows against `DESIGN.md`, `docs/ui/` and the
   authoritative feature contracts, including refusal and recovery states.
   Check regression tests at the boundary that owns the behavior; do not
   require duplicate coverage of generated code or mechanical checks.
@@ -23,13 +23,13 @@ These rules apply to `frontend-app/` on top of the root `AGENTS.md`.
 
 - `env.d.ts` declares every classic/Vue window crossing (`PrksClassicGlobals`, `PrksVueGlobals`, `PrksVendorGlobals`); `src/bridge-crossings.test.ts` fails an undeclared Vue read or publication and a declaration without its reader or publisher. `docs/frontend-migration-boundaries.md` gives each family's owner and reason. A new crossing gets its declaration, or it is migration debt. Delete compatibility code once its last consumer has crossed.
 - New UI goes in `frontend-app/src/`. The Folder, Person, Person Group, Playlist, New File, Link Person to Work and Edit Profile Using Template bodies (`src/features/create-forms/`) the Saved View body (`src/features/saved-views/`) and the restore confirmation (`src/features/settings/RestoreConfirmForm.vue`) render inside `ModalHost` as `ModalDialog` shells (`src/modal/`), which own open state; `ui.js` `openModal` / `closeModals` reach them through `window.prksModalHost`. Settings keeps its own classic shell with a Vue body.
-- Never add a second route, workspace, durable-operation, offline or server-state model. No Vue Router, Pinia, second QueryClient or second workspace snapshot.
+- Never add a second route, workspace, durable-operation, offline or server-state model, or a second workspace snapshot. `tests/test_frontend_architecture_bans.py` refuses Vue Router, Pinia and a second QueryClient.
 - TanStack Query orchestrates disposable server reads where adopted; it never owns durable operations or acts as an offline queue. VueUse is for generic browser lifecycle only.
 - Settings content is `src/features/settings/`; `#settings-modal`, its open/close/Escape/focus return, device and library persistence (`/api/settings`), backup, restore and cache operations stay classic.
 
 ## Design and components
 
-`DESIGN.md` is authoritative for user-visible behavior; read the sections for the component you change. Storybook is a maintainer catalog, never a separate source of product behavior.
+`DESIGN.md` and `docs/ui/` are authoritative for user-visible behavior; read the sections for the component you change. Storybook is a maintainer catalog, never a separate source of product behavior.
 
 - Reuse `src/components/` before adding another button, icon button, message, state, status, card, header, tab or modal family: `PrksButton` (`primary`, `secondary`, `ghost`, `danger`, `quiet-danger`), `PrksLinkButton` (a real `<a class="prks-btn">`), `PrksIconButton` (the `.prks-icon-btn` family only), `PrksField`, `PrksInlineMessage`, `PrksState`, `PrksStatusText`, `PrksSectionHeader`, `PrksScopeLine`, `PrksRelSummary`, `PrksResearchRow`, `PrksResearchSectionHead`, `PrksDisclosureButton`, `PrksWorkCard`.
 - Deliberate exceptions: New Folder Save (`#save-folder-btn`) and New File Create File (`#save-work-btn`) stay native buttons (their opening guard needs a same-turn reopen-and-save that `PrksButton`'s busy state would swallow). Icon-only controls in the `.prks-btn` family (folder-tree New folder, expand/collapse, playlist rename/cancel) stay raw. For Argument target verdicts, use `PrksChoiceGroup` for two to four current choices. Keep the fallback label and select directly inside `.prks-arg-row` for other catalogs and retired values. Both controls carry `data-field="verdict"`. Comboboxes, segmented status, EasyMDE and advanced-search rows stay specialized.
@@ -50,7 +50,7 @@ These rules apply to `frontend-app/` on top of the root `AGENTS.md`.
 - `src/route-surface/` is an owner-scoped bridge from the TabContext runtime into Vue, not a router. `PrksRouteInstance` (`routes.ts`) is one mounted owner's identity. The coordinator presents every feature through `prksPresentVueRoute` (`app.js`) and dismisses through `prksVueDismissRoute`; feature presenters validate their fields. Owner resources are released by the route component's unmount. Stale generations and late completions never touch a replaced owner.
 - Work detail is the `work` member (`prksMountWorkDetail`); the video pane is Vue (`WorkVideoPane`). Panel, metadata, notes and PDF annotation bridges stay classic.
 - `src/workspace/` is the typed canonical workspace model and pure transforms; `src/workspace-shell/` renders a projection and sends intents; `frontend/js/workspace-tabs.js` is the live effect coordinator. `src/app-shell/` paints sidebar, ribbon and create menu from the shell snapshot; active href, origin and TabContext stay in `navigation.js`.
-- `src/lifecycle/tab-leave.ts` is the serialized leave decision and knows nothing about drafts, PDF sync, dialogs or DOM; feature probes answer those. `src/lifecycle/owner-resource.ts` is the external resource lifetime TabContext hosts (rules in `frontend/AGENTS.md` "TabContext owns route runtime").
+- `src/lifecycle/tab-leave.ts` is the serialized leave decision and knows nothing about drafts, PDF sync, dialogs or DOM; feature probes answer those. `src/lifecycle/owner-resource.ts` is the external resource lifetime TabContext hosts (rules in `docs/agent-rules/frontend-workspace.md` "TabContext owns route runtime").
 - `src/lifecycle/editor-recovery/` is browser-local draft recovery (built to `frontend/js/editor-recovery.js`). Its storage is scoped per signed-in user (`recoveryNames(scopeKey)`) and nothing is stored without a confirmed scope. It never writes the operation queue (`prks-local-v2:<scope>`) and never decides that a body was saved. It restores automatically only a complete draft on a server-verified base with no live owner; a closed tab is proven by its lock disappearing or its pagehide record, never by silence. Every Review action goes through `frontend/js/work-note-recovery.js`, which re-plans and adopts by compare-and-swap; add a Work note kind there, not a copy. Deleted-Work cleanup arrives only through `work-lifecycle-state.js` and removes only lineages whose owner is this page or proven gone. The module docstrings hold the details.
 
 - `src/lifecycle/note-save.ts` is the one save state of a note editing session (built to `frontend/js/note-save.js`, `prksNoteSave`). Callers change a session's text, edit generation, save tokens and state only through it, and read status through `noteSaveView`; they never copy those fields onto an editor resource.
@@ -83,4 +83,4 @@ The bundle in `frontend/vue/` and the bridge scripts in `frontend/js/` are built
 
 ## Cross-boundary changes
 
-Preserve the owning contract instead of reimplementing it in Vue: UI in `DESIGN.md`; runtime, offline and workspace bridge in `frontend/AGENTS.md`; offline/sync in `docs/agent-rules/offline-pwa.md`; API architecture in #45, #179, #310; the Work/Manifestation/Asset model in #60 and `docs/work-identity-model.md`. Prefer a small typed adapter at a boundary over duplicating domain, routing, storage or sync logic.
+Preserve the owning contract instead of reimplementing it in Vue: UI in `DESIGN.md` and `docs/ui/`; runtime, offline and workspace bridge in `frontend/AGENTS.md`; offline/sync in `docs/agent-rules/offline-pwa.md`; API architecture in #45, #179, #310; the Work/Manifestation/Asset model in #60 and `docs/work-identity-model.md`. Prefer a small typed adapter at a boundary over duplicating domain, routing, storage or sync logic.

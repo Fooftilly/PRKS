@@ -899,12 +899,10 @@ function prksReadStoredTheme() {
 
 function prksCommitTheme(theme) {
     const next = theme ? String(theme) : 'system';
-    if (next === prksReadStoredTheme()) return;
     try {
         localStorage.setItem('prks-theme', next);
     } catch (_e) {}
     applyTheme(next);
-    window.location.reload();
 }
 
 window.prksReadStoredTheme = prksReadStoredTheme;
@@ -923,11 +921,8 @@ function prksSyncThemeColor() {
 }
 if (typeof window.matchMedia === 'function') {
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    const onScheme = () => {
-        if (prksReadStoredTheme() === 'system') prksSyncThemeColor();
-    };
-    if (typeof mq.addEventListener === 'function') mq.addEventListener('change', onScheme);
-    else if (typeof mq.addListener === 'function') mq.addListener(onScheme);
+    if (typeof mq.addEventListener === 'function') mq.addEventListener('change', prksSyncThemeColor);
+    else if (typeof mq.addListener === 'function') mq.addListener(prksSyncThemeColor);
 }
 const PRKS_HOME_HASH = '#/folders';
 
@@ -1712,6 +1707,73 @@ async function prksNamedRecord(id, isPosition, ops) {
     return overlay(read.value, ops);
 }
 
+const PRKS_PREVIEW_READS = {
+    work: {
+        path: '/api/works/',
+        valid: prksIsWorkKeyValue,
+        deleted: ops => prksPendingWorkDeletions(ops),
+        created: (id, ops) => {
+            const op = prksPendingWorkCreates(ops).find(row => row.entity_id === id);
+            return op ? prksPendingWorkDetail(op) : null;
+        },
+        effective: async work => {
+            await prksHydratePendingWorkMetadata();
+            return prksEffectiveWorkDetailRoles(prksEffectiveWorkSync(work));
+        },
+    },
+    person: {
+        path: '/api/persons/',
+        domain: PRKS_PEOPLE_DOMAIN,
+        valid: prksIsPersonKeyValue,
+        deleted: ops => prksPendingPersonDeletions(ops),
+        created: prksPendingCreatedPerson,
+        effective: async (person, ops) => {
+            await prksHydratePendingWorkMetadata();
+            const own = prksEffectivePersonFields(person, ops);
+            return Object.assign({}, own, { works: prksEffectivePersonWorks(own, own.works) });
+        },
+    },
+    concept: {
+        path: '/api/concepts/',
+        domain: PRKS_CONCEPTS_DOMAIN,
+        valid: prksIsConceptShape,
+        deleted: ops => prksPendingConceptDeletions(ops),
+        created: prksPendingCreatedConcept,
+        effective: (concept, ops) => prksEffectiveConceptDetail(concept, ops, []),
+    },
+    argument: {
+        path: '/api/arguments/',
+        domain: PRKS_ARGUMENTS_DOMAIN,
+        valid: prksIsArgumentShape,
+        deleted: ops => prksPendingArgumentDeletions(ops),
+        created: prksPendingCreatedArgument,
+        effective: async (argument, ops) => {
+            const own = prksEffectiveArgumentDetail(argument, ops);
+            return Object.assign({}, own, { targets: await prksNameArgumentTargets(own.targets, ops) });
+        },
+    },
+};
+
+/**
+ * One record as its own page shows it, for a short look from a link to it.
+ * `gone` is true when the record is not in the Library, and false when this device cannot tell.
+ */
+async function prksRecordPreview(kind, id, signal) {
+    const reads = PRKS_PREVIEW_READS[kind];
+    const ops = await prksDurableOperationsOrNone();
+    if (reads.deleted(ops).has(id)) return { record: null, gone: true };
+    let record = reads.created(id, ops);
+    if (!record) {
+        const read = await prksOfflineDetailFetch(kind, id, reads.path + encodeURIComponent(id), signal, {
+            domain: reads.domain, preferCacheWhenOffline: true, validate: value => reads.valid(value, id),
+        });
+        if (!read.value) return { record: null, gone: read.source === 'server' };
+        record = read.value;
+    }
+    return { record: await reads.effective(record, ops), gone: false };
+}
+window.prksRecordPreview = prksRecordPreview;
+
 /**
  * Names for the rows an unsent change put on an Argument or Position page.
  * The change carries ids only; the cached lists and pages hold the names.
@@ -1752,13 +1814,18 @@ async function prksNameArgumentSources(sources) {
     });
 }
 
-/** List rows whose sources and targets all have the names that this device knows. */
-async function prksNameArgumentLinks(rows, ops) {
+/** Targets with the names that this device knows, pending renames included. */
+async function prksNameArgumentTargets(targets, ops) {
     prksSetPendingArgumentNames(ops);
     prksSetPendingPositionNames(ops);
+    return prksApplyPendingPositionNamesToTargets(prksApplyPendingArgumentNamesToTargets(
+        await prksNameArgumentRows(targets, ops)));
+}
+
+/** List rows whose sources and targets all have the names that this device knows. */
+async function prksNameArgumentLinks(rows, ops) {
     return await Promise.all(rows.map(async row => Object.assign({}, row, {
-        targets: prksApplyPendingPositionNamesToTargets(prksApplyPendingArgumentNamesToTargets(
-            await prksNameArgumentRows(row.targets, ops))),
+        targets: await prksNameArgumentTargets(row.targets, ops),
         sources: await prksNameArgumentSources(row.sources),
     })));
 }
@@ -3994,17 +4061,13 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                         ctx.ui.personGroupEditing = preserveGroupEditing;
                         ctx.ui.personGroupMembersEditing = preserveMembersEditing;
                     }
-                    publishSidebar({
-                        groupName: group.name,
-                        memberCount: Array.isArray(group.members) ? group.members.length : 0,
-                        subgroupCount: Array.isArray(group.children) ? group.children.length : 0,
-                    });
                     prksPresentVueRoute(ctx, contentDiv, 'person-group-detail', {
                         availability: 'ready',
                         group: group,
                         groupId: group.id,
                         editing: !!(ctx.ui && ctx.ui.personGroupEditing),
                         membersEditing: !!(ctx.ui && ctx.ui.personGroupMembersEditing),
+                        editNotice: ctx.ui && ctx.ui.personGroupEditNotice,
                         generation: generation,
                     });
                     prksOfflinePrependBanner(contentDiv, offlineGroup);

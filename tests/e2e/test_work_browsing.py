@@ -822,9 +822,9 @@ def seed_long_lists_and_projects(storage_root: str) -> dict:
 
     ids = seed_long_lists_library(storage_root)
     db = open_library(StorageConfig.for_testing(storage_root))
-    for number in ("01", "02"):
+    for number in range(1, LONG_LIST_LENGTH + 1):
         project_commands.create(
-            db.database, current_context(), {"title": "Project " + number}, test_key("POST /api/projects")
+            db.database, current_context(), {"title": "Project %02d" % number}, test_key("POST /api/projects")
         )
     return ids
 
@@ -875,7 +875,7 @@ class IndexFilterTests(unittest.TestCase):
                 expect(first).to_be_visible()
                 expect(search).to_have_value("")
 
-    def test_back_restores_the_filter_when_the_projects_must_load_again(self):
+    def test_back_restores_the_place_when_the_projects_must_load_again(self):
         from playwright.sync_api import expect
 
         server = AppServer(seed_fn=seed_long_lists_and_projects)
@@ -885,19 +885,33 @@ class IndexFilterTests(unittest.TestCase):
         self.addCleanup(context.close)
         main = page.locator(".prks-tile--main")
         search = main.locator(".prks-name-filter input")
+        scroll_top = """() => Math.max(
+            ...["#main-content", ".prks-tile--main .prks-tile__body"].map(box => document.querySelector(box).scrollTop))"""
         page.clock.install()
+
+        def leave_and_go_back():
+            page.evaluate("() => { prksNavigate('#/recent'); }")
+            expect(main.get_by_role("heading", level=1)).to_have_text("Recent")
+            # The list leaves the memory after five minutes.
+            page.clock.fast_forward("06:00")
+            with page.expect_response(lambda response: response.url.endswith("/api/projects")):
+                page.go_back()
+
         page.evaluate("() => { prksNavigate('#/projects'); }")
+        first = main.locator("a", has_text="Project 01")
+        expect(first).to_be_visible()
+        main.locator("a", has_text="Project 30").scroll_into_view_if_needed()
+        page.wait_for_function(scroll_top)
+        place = page.evaluate(scroll_top)
+        leave_and_go_back()
+        page.wait_for_function("place => Math.abs((%s)() - place) < 2" % scroll_top, arg=place)
+
         search.fill("Project 02")
-        expect(main.locator("a", has_text="Project 01")).to_have_count(0)
-        page.evaluate("() => { prksNavigate('#/recent'); }")
-        expect(main.get_by_role("heading", level=1)).to_have_text("Recent")
-        # The list leaves the memory after five minutes.
-        page.clock.fast_forward("06:00")
-        with page.expect_response(lambda response: response.url.endswith("/api/projects")):
-            page.go_back()
+        expect(first).to_have_count(0)
+        leave_and_go_back()
         expect(main.locator("a", has_text="Project 02")).to_be_visible()
         expect(search).to_have_value("Project 02")
-        expect(main.locator("a", has_text="Project 01")).to_have_count(0)
+        expect(first).to_have_count(0)
 
 
 class LongPageScrollTests(unittest.TestCase):
@@ -1085,6 +1099,53 @@ class RecordPageHeaderTests(unittest.TestCase):
                 page.evaluate("() => prksNavigate('#/recent')")
                 page.locator(".prks-tile--main .work-workspace").wait_for(state="detached")
 
+    def test_status_and_type_look_the_same_on_a_card_in_details_and_in_the_pdf_toolbar(self):
+        page, ids = self.start()
+        looks = """selector => {
+            const el = document.querySelector(selector), style = getComputedStyle(el), before = getComputedStyle(el, '::before');
+            return {text: el.innerText.trim(), size: style.fontSize, color: style.color, fill: style.backgroundColor,
+                radius: style.borderRadius, capitals: style.textTransform, square: before.backgroundColor, symbol: !!el.querySelector('svg')};
+        }"""
+        page.set_viewport_size({"width": 2200, "height": 900})
+        page.evaluate("id => prksNavigate('#/works/' + id)", ids["work_a"])
+        toolbar = page.locator(".prks-pdf-toolbar__type")
+        toolbar.wait_for()
+        page.locator("#panel-content .status-badge svg").wait_for()
+        kinds = [page.evaluate(looks, one) for one in (".prks-pdf-toolbar__type", "#panel-content .prks-doc-type")]
+        statuses = [page.evaluate(looks, "#panel-content .status-badge")]
+        self.assertTrue(toolbar.evaluate("el => el.scrollWidth <= el.clientWidth"))
+        page.evaluate("() => prksNavigate('#/recent')")
+        card = f".prks-tile--main .project-card[data-work-id='{ids['work_a']}'] "
+        page.locator(card + ".status-badge svg").wait_for()
+        kinds.append(page.evaluate(looks, card + ".prks-doc-type"))
+        statuses.append(page.evaluate(looks, card + ".status-badge"))
+        self.assertEqual(kinds, [kinds[0]] * 3)
+        self.assertEqual(statuses, [statuses[0]] * 2)
+        kind, status = kinds[0], statuses[0]
+        self.assertEqual((kind["text"], kind["fill"], kind["radius"], kind["capitals"]), ("Book", "rgba(0, 0, 0, 0)", "0px", "none"))
+        self.assertNotEqual(kind["square"], "rgba(0, 0, 0, 0)")
+        self.assertEqual((status["text"], status["radius"], status["capitals"], status["symbol"]), ("In Progress", "0px", "none", True))
+        self.assertNotEqual(status["fill"], "rgba(0, 0, 0, 0)")
+
+    def test_the_file_size_leaves_a_card_without_room_for_it(self):
+        page, ids = self.start()
+        page.evaluate("id => prksNavigate('#/works/' + id)", ids["work_a"])
+        page.locator(".prks-pdf-toolbar").wait_for()
+        page.evaluate("() => prksNavigate('#/recent')")
+        card = page.locator(f".prks-tile--main .project-card[data-work-id='{ids['work_a']}']")
+        card.wait_for()
+        for width, seen in ((600, True), (190, False)):
+            with self.subTest(width=width):
+                box = card.evaluate("""(el, width) => {
+                    el.style.width = width + 'px';
+                    const size = el.querySelector('.work-card__file-size').getBoundingClientRect();
+                    const line = el.querySelector('.work-card__badges-right').getBoundingClientRect();
+                    const left = el.querySelector('.work-card__badges-left').getBoundingClientRect();
+                    return {seen: size.top < line.bottom && size.right <= line.right + 1, height: line.height, overlap: left.right > line.left + 1};
+                }""", width)
+                self.assertEqual(box["seen"], seen)
+                self.assertFalse(box["overlap"])
+
     def test_example_text_has_the_readable_colour_in_every_field(self):
         page, ids = self.start()
         fields = ".prks-tile--main :is(input, textarea)[placeholder]"
@@ -1095,6 +1156,8 @@ class RecordPageHeaderTests(unittest.TestCase):
             for route, field in routes.items():
                 with self.subTest(route=route.split("/")[1], theme=theme):
                     page.evaluate("route => prksNavigate(route)", route)
+                    if route == "#/publishers":
+                        page.locator("#publishers-page-new").click()
                     page.locator(field).first.wait_for()
                     wrong = page.evaluate("""() => {
                         const probe = document.body.appendChild(document.createElement('i'));

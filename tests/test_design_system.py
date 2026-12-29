@@ -23,7 +23,8 @@ _LOUD = re.compile(r"var\(--accent(?:-soft|-text)?\)|inset 3px")
 _STATUS_FILL_AS_TEXT = re.compile(r"(?:^|[;\s])color:\s*var\(--(?:danger|success|warning|info)\)")
 _SCRIPT_FILL_AS_TEXT = re.compile(r"\.style\.color\s*=\s*['\"`](?:var\(--(?:accent|danger|success|warning|info)\)|#)")
 # A component reads these with a default; a parent may set them (DESIGN.md, layout primitives).
-_OPTIONAL_TOKENS = {"--stack-gap", "--cluster-gap", "--row-gap"}
+# Reka UI sets its own on the element that it places.
+_OPTIONAL_TOKENS = {"--stack-gap", "--cluster-gap", "--row-gap", "--reka-popover-content-available-height"}
 
 
 def _group(pattern: str, text: str, what: str) -> str:

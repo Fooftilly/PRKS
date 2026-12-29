@@ -1150,7 +1150,7 @@ function prksPersonViewRecord(ctx, person) {
                 .map((x) => (x.credit_name != null ? String(x.credit_name).trim() : ''))
                 .find(Boolean) || '';
             const roleContext = (roles.length ? roles : [role]).join(' · ');
-            subtitle = credit ? (roleContext ? roleContext + ' · ' + credit : credit) : roleContext;
+            subtitle = prksI18n.joinFacts([roleContext, credit]);
         }
         return Object.assign(prksPersonWorkCardFields(w), {
             id: workId,

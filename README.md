@@ -276,7 +276,7 @@ Exact startup, configuration, and safety contracts stay in this README (host/por
 Implementation/design authorities that intentionally remain outside the Wiki:
 
 - [AGENTS.md](AGENTS.md) — contributor/agent architecture and testing rules.
-- [DESIGN.md](DESIGN.md) — authoritative visual/interaction contract.
+- [DESIGN.md](DESIGN.md) and `docs/ui/` — authoritative visual/interaction contract.
 - [SECURITY.md](SECURITY.md) — vulnerability reporting.
 - [docs/local-first-sync.md](docs/local-first-sync.md) — detailed sync design.
 - [docs/local-first-rollout-status.md](docs/local-first-rollout-status.md) — current local-first coverage.

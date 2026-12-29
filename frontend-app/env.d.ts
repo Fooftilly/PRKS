@@ -81,6 +81,8 @@ interface PrksClassicGlobals {
   prksCompareNames: (a: unknown, b: unknown) => number
   /** The page's sign-in scope (`frontend/js/browser-scope.js`): its sign-in mode and explicit sign-out. */
   prksBrowserScope?: import('./src/api/account').BrowserScopeSignOut
+  /** How many times this browser removed every store of the account `key`; null when it cannot tell. */
+  prksScopeRemovalGeneration?: (key: string) => number | null
   /** The page's one message runtime, installed by `frontend/js/i18n.js` (`src/i18n/runtime-entry.ts`). */
   prksI18n?: import('./src/i18n/runtime').PrksI18nRuntime
   /** Shared NFC, whitespace and case folding from research-links.js, loaded before Vue. */
@@ -225,8 +227,7 @@ interface PrksClassicGlobals {
   prksResetRequestCoordinatorDiagnostics?: () => void
   PRKS_REQUEST_MAX_READS?: number
   prksAbstractExcerpt?: (value: unknown) => string
-  prksDocTypeMeta?: (docType: unknown) => { label: string }
-  prksDocTypeBadgeHtml?: (docType: string) => string
+  prksDocTypeMeta?: (docType: unknown) => { value: string; label: string; color?: string; border?: string }
   prksWorkBrowseModeToggleHtml?: (hiddenId?: string) => string
   prksWorkBrowseCollectionClass?: (extraClass?: string) => string
   prksBindWorkBrowseMode?: (root: ParentNode | null) => void
@@ -236,6 +237,7 @@ interface PrksClassicGlobals {
   prksRegisterWorkThumbUrl?: (workId: string, rawSrc: string) => string
   prksRefreshIcons?: (root: ParentNode | Document | null) => void
   prksBindAutosizeTextareas?: (root: ParentNode | null) => void
+  prksAutosizeTextarea?: (field: HTMLTextAreaElement) => void
   prksProgressStatusIconHtml?: (status: string, opts?: { className?: string; size?: string | number }) => string
   initPrksDocTypeMenu?: (hiddenInputId: string, opts?: { disabled?: boolean; selectedValue?: string }) => void
   prksSaveWorkMetadataEdits?: (workId: string) => Promise<void>
@@ -335,6 +337,9 @@ interface PrksClassicGlobals {
   prksToggleSidebarDrawer?: (forceOpen?: boolean) => void
   prksOpenSidebarDrawer?: () => void
   prksToggleRightPanelOverlay?: (forceOpen?: boolean) => void
+  prksWorkNotesStartCollapsed?: (workId: string) => boolean
+  prksSetWorkLayout?: (layout: import('./src/app-shell/chrome').WorkLayout) => void
+  prksStepWorkLayout?: (step: 1 | -1) => import('./src/app-shell/chrome').WorkLayout | null
   prksNavAttentionBadgeHtml?: (options: { count?: number | null; ariaLabel?: string }) => string
   prksRoleTypeIconHtml?: (role: string, opts?: { size?: string; className?: string }) => string
   prksEffectiveFolderDetailWorks?: (folder: unknown) => unknown[]
@@ -616,6 +621,7 @@ interface PrksClassicGlobals {
     },
   ) => Promise<unknown>
   prksResearchMarkdownHtml?: (text: string) => string
+  prksSanitizeMarkdownPreviewHtml?: (html: string) => string
   prksEscapeHtml?: (value: unknown) => string
   prksPageHeaderIconHtml?: (name: string) => string
   prksIcon?: (
@@ -629,8 +635,18 @@ interface PrksClassicGlobals {
   prksIsModalUnsavedConfirmOpen?: () => boolean
   prksConfirmDestructive?: (opts: PrksConfirmDestructiveOptions) => Promise<boolean>
   prksAlertDialog?: (opts: PrksAlertOptions) => Promise<void>
+  /** One record as its own page shows it, with unsent changes (`app.js`). */
+  prksRecordPreview?: (
+    kind: import('./src/features/link-card/records').LinkedKind, id: string, signal: AbortSignal,
+  ) => Promise<{ record: Record<string, unknown> | null; gone: boolean }>
+  /** False where the window is too narrow for two panes (`workspace-tabs.js`). */
+  prksWorkspaceSplitFits?: () => boolean
   prksNavigate?: (hash: string, options?: PrksNavigateOptions) => void
-  prksContextFromElement?: (element: Element | null) => { tabId: string; lastResolvedRoute?: { canonicalHash?: string } | null } | null
+  prksContextFromElement?: (element: Element | null) => {
+    tabId: string
+    lastResolvedRoute?: { canonicalHash?: string } | null
+    getResource?: (name: string) => unknown
+  } | null
   prksGraphFocusHash?: (kind: string, id: string) => string
   prksTabContextOwnsEntityRoute?: (
     ctx: unknown,
@@ -685,6 +701,7 @@ interface PrksClassicGlobals {
   prksApplyPlaylistOfflineState?: (container: ParentNode | null) => void
   prksOpenNewPlaylistModalFromPlaylistsPage?: (owner?: object) => void
   prksTogglePlaylistEdit?: (ctx: unknown) => void
+  prksPlaylistGone?: (playlistId: string) => Promise<boolean>
   prksReloadPlaylistDetail?: (ctx: unknown, playlistId: string) => Promise<unknown>
   updatePlaylist?: (
     playlistId: string,
@@ -861,9 +878,12 @@ interface PrksClassicGlobals {
   prksMarkPeopleDomainChanged?: () => void
   prksMarkPersonGroupsDomainChanged?: () => void
   prksMarkRecentlyAddedChanged?: () => void
+  prksRefreshProcessingNavBadge?: () => Promise<void>
   prksMarkWorkBrowseDisplayChanged?: () => void
   prksMarkWorksBrowseChanged?: () => void
   prksMountPdfPreview?: unknown
+  /** Published by `components/works-pdf.js`: whether a PDF can be read, asked of the PDF engine. */
+  prksInspectPdf?: (source: Blob | string) => Promise<'readable' | 'locked' | 'damaged'>
   prksNoteLibraryEpoch?: (response: Response) => void
   prksOfflineNoteRequestFailure?: unknown
   prksOfflineNoteRequestSuccess?: unknown
@@ -992,6 +1012,14 @@ interface PrksClassicGlobals {
  * in another Vue file. A Vue write of an undeclared window name fails.
  */
 interface PrksVueGlobals {
+  /** Where this account stopped in each PDF (`src/features/work/reading-places.ts`). */
+  prksReadingPlaces?: import('./src/features/work/reading-places').ReadingPlaces
+  prksReadingPlaceStoredNames?: (key: string) => { prefixes: string[] }
+  prksRenderNoteMarkdown?: typeof import('./src/note-markdown/render').renderNoteMarkdown
+  prksToggleNoteTask?: typeof import('./src/note-markdown/tasks').toggleNoteTask
+  prksToggleTaskList?: typeof import('./src/note-markdown/tasks').toggleTaskList
+  prksMoveNoteLevel?: typeof import('./src/note-markdown/levels').moveNoteLevel
+  prksCanMoveNoteLevel?: typeof import('./src/note-markdown/levels').canMoveNoteLevel
   /** How many notes link to a record; null when this device does not know (`features/note-mentions`). */
   prksCountNoteMentions?: (type: 'work' | 'person', id: string) => Promise<number | null>
   /** The links of the notes, or what they open, changed: what was read before is out of date. */
@@ -1120,6 +1148,8 @@ interface PrksVueGlobals {
 
 /** Globals that a vendor script in `frontend/vendor/` defines, read by Vue. */
 interface PrksVendorGlobals {
+  /** Loaded with the first formula of a note. */
+  katex?: { render(tex: string, into: HTMLElement, options: Record<string, unknown>): void }
   /** citeproc-js, loaded on first use by `features/citations/engine.ts`. */
   CSL?: unknown
   /** `frontend/vendor/idb/idb.min.js`, loaded before `editor-recovery.js`. */

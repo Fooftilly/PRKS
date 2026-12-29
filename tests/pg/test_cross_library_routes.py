@@ -359,8 +359,12 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
                                                        body={"viewer_annotations": [],
                                                              "source_sha256": "@paper.source"}),
     "POST /api/works/{work_id}/pdf": Case(path={"work_id": "@paper"}, body=pdf_bytes("Xlib replacement")),
+    "POST /api/works/{work_id}/pdf/repair": Case(path={"work_id": "@pdfwork"},
+                                                  body={"file_path": "@pdfwork.file_path"}),
     "GET /api/assets/{asset_id}/content": Case(path={"asset_id": "@pdfwork.asset"}),
     "HEAD /api/assets/{asset_id}/content": Case(path={"asset_id": "@pdfwork.asset"}),
+    "PUT /api/assets/{asset_id}/reading-place": Case(
+        path={"asset_id": "@pdfwork.asset"}, body={"user_id": "@account", "page": 1, "age_ms": 0}),
     "POST /api/citations": Case(body={"work_ids": ["@work"], "format": "csl-json"}, shows="@work.name"),
     "POST /api/roles": Case(body={**_ROLE, "work_id": "@work"}),
     "PATCH /api/works/{work_id}/roles": Case(path={"work_id": "@work"}, setup=_LINK_ROLE,
@@ -494,7 +498,8 @@ CASES.update({
         path={"item_id": "@item"}, body={"target_folder_id": "@folder", "person_ids": ["@person"],
                                          "tag_ids": ["@tag"]}, ok=(201,),
         setup=_link("PATCH", "/api/processing-items/@item", {"revision": 0, "roles": [_ROLE],
-                                                             "tags": [{"id": "@tag"}]})),),
+                                                             "tags": [{"id": "@tag"}]})),
+        Case(path={"item_id": "@item"}, body={"work_id": "@work"})),
     "PATCH /api/processing-items/{item_id}": (Case(path={"item_id": "@item"}, body={
         "revision": 0, "target_folder_id": "@folder",
         "roles": [{"person_id": "@person", "person_name": "@person.name", "role_type": "Author", "order_index": 0}],
@@ -572,7 +577,8 @@ NOT_LIBRARY_INPUTS: dict[str, dict[str, str]] = {
     "POST /api/works": {"body.provider_id": "the video provider's id of the video"},
     "POST /api/works/{work_id}/pdf": {"query.materialized_annotation_set_revision": "a revision of the Work's own set",
                                       "query.source_sha256": "compared with the Work's own document",
-                                      "query.keep_page_labels": "a flag"},
+                                      "query.replaces": "compared with the Work's own document",
+                                      "query.keep_page_labels": "a flag", "query.first": "a flag"},
 }
 
 
@@ -689,6 +695,8 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "GET /api/arguments/{argument_id}/usage": {"path.argument_id": (404, "Argument not found.")},
     "GET /api/assets/{asset_id}/content": {"path.asset_id": (404, "PDF not found")},
     "GET /api/assets/{asset_id}/pages": {"path.asset_id": (404, "not_found")},
+    "PUT /api/assets/{asset_id}/reading-place": {
+        "path.asset_id": (404, "PDF not found"), "body.user_id": (409, "Another account read this page.")},
     "GET /api/backups/download": {"query.token": (404, "Backup is not available.")},
     "GET /api/bibtex/{work_id}": {"path.work_id": (200, None)},
     "GET /api/citation-styles/{style_id}": {"path.style_id": (404, "Citation style not found.")},
@@ -811,6 +819,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
         "body.person_ids": (409, "PERSON_NOT_FOUND"),
         "body.tag_ids": (409, "TAG_NOT_FOUND"),
         "body.target_folder_id": (409, "FOLDER_NOT_FOUND"),
+        "body.work_id": (409, "WORK_NOT_FOUND"),
         "path.item_id": (404, "ENTITY_NOT_FOUND"),
     },
     "POST /api/publishers/{publisher_id}/aliases": {"path.publisher_id": (400, "publisher not found")},
@@ -837,6 +846,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "POST /api/works/{work_id}/annotations": {"path.work_id": (404, "work_not_found")},
     "POST /api/works/{work_id}/annotations/adopt": {"path.work_id": (404, "work_not_found")},
     "POST /api/works/{work_id}/pdf": {"path.work_id": (404, "Work not found")},
+    "POST /api/works/{work_id}/pdf/repair": {"path.work_id": (404, "Work has no managed PDF")},
     "POST /api/works/{work_id}/opened": {"path.work_id": (404, "Work not found")},
     "POST /api/works/{work_id}/merge-preview": {"path.work_id": (404, "ENTITY_NOT_FOUND"),
                                                 "body.target_work_id": (404, "ENTITY_NOT_FOUND")},
@@ -1023,6 +1033,7 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
         notes = {"text_content": f"{name} research note", "private_notes": f"{name} private note"}
         self.ok(side, "PATCH", f"/api/works/{made['id']}", notes)
         detail = self.ok(side, "GET", f"/api/works/{made['id']}")
+        made["file_path"] = detail["file_path"]
         made["asset"], made["version"] = detail.get("primary_asset_id"), detail["primary_manifestation_id"]
         if kind == "paper":
             made["source"] = self.ok(side, "GET", f"/api/works/{made['id']}/annotations-snapshot")["source_sha256"]
@@ -1033,6 +1044,10 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
             self.ok(side, "POST", f"/api/works/{made['id']}/annotations", {
                 "annotations_json": json.dumps([annotation]), "canonical_annotation_set_revision": 0})
             made["document"] = self.ok(side, "GET", f"/api/works/{made['id']}/page-labels")["document_version"]
+
+    def _make_account(self, side: str, made: dict[str, Any]) -> None:
+        """The signed-in account of the side."""
+        made["id"] = self.ok(side, "GET", "/api/session")["user"]["id"]
 
     def _make_member(self, side: str, made: dict[str, Any]) -> None:
         """An account with no password yet, in this Library only."""
@@ -1227,6 +1242,16 @@ class CrossLibraryRouteTests(HttpAuthTestCase):
         for side, ids in ((A, {ours.body["id"], made.body["id"]}), (B, {theirs.body["id"]})):
             listed = {style["id"] for style in self.ok(side, "GET", "/api/citation-styles")["styles"]}
             self.assertEqual(listed, ids)
+
+    def test_a_first_pdf_reaches_no_work_of_another_library(self) -> None:
+        ours, theirs = self.make(A, "work")["id"], self.make(B, "work")["id"]
+        before = self.fingerprint()
+        crossed = self.send(A, "POST", f"/api/works/{theirs}/pdf?first=true", pdf_bytes("Xlib first"))
+        self.assertEqual(answer(crossed), (404, "Work not found"), crossed.raw[:300])
+        self.assertEqual(self.changed(before), set())
+        nowhere = self.send(A, "POST", f"/api/works/{unknown(theirs)}/pdf?first=true", pdf_bytes("Xlib first"))
+        self.assertEqual(whole(nowhere), whole(crossed))
+        self.ok(A, "POST", f"/api/works/{ours}/pdf?first=true", pdf_bytes("Xlib first"))
 
     def test_browse_publishers_belong_to_the_acting_library(self) -> None:
         worlds = {side: Built(self, side) for side in (A, B)}

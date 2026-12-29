@@ -912,6 +912,11 @@ def _response_code(res) -> str | None:
     return body.get("code") if isinstance(body, dict) else None
 
 
+# A reload, a navigation or an AbortController ended the request, in the words
+# of Chromium, Firefox and WebKit.
+_CANCELLED_BY_THE_PAGE = ("net::ERR_ABORTED", "NS_BINDING_ABORTED", "Load request cancelled")
+
+
 class PageCollector:
     """Fail the scenario on unexpected page errors, console errors, 5xx, and off-origin HTTP."""
 
@@ -1012,7 +1017,7 @@ class PageCollector:
         err = failure.get("errorText") if isinstance(failure, dict) else str(failure)
         if "ERR_PROXY_CONNECTION_FAILED" in str(err) and self._is_external(url):
             self.external.append(url)
-        if err and "net::ERR_ABORTED" in str(err):
+        if any(text in str(err) for text in _CANCELLED_BY_THE_PAGE):
             return
         self.failed_requests.append("%s %s" % (req.method, url))
 
@@ -1795,7 +1800,10 @@ def _page_start_report(page, collector) -> str:
         "pageerrors": collector.pageerrors, "stack": collector.pageerror_stack, "console": collector.console_errors,
         "failed": collector.failed_requests, "http_5xx": collector.http_5xx,
     }
-    return f"page at the timeout: {state}\nproblems: { {name: found for name, found in problems.items() if found} }"
+    report = f"page at the timeout: {state}\nproblems: { {name: found for name, found in problems.items() if found} }"
+    if collector.http_5xx:
+        report += "".join("\n" + server.captured_output()[-6000:] for server in _LIVE_SERVERS if page.url.startswith(server.origin))
+    return report
 
 
 def open_app_page(browser, origin: str, service_workers: str = "block", *, install_clock: bool = False,

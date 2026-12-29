@@ -210,7 +210,7 @@
     "notesBeside": "Research notes beside PDF when narrow",
     "notesBesideHint": "In narrow stacked views, switch from the default drawer to side-by-side notes (also applies with {{setting}}). Split-view tiles, and views too narrow for both, always use a drawer.",
     "rememberPage": "Remember PDF page and zoom per file",
-    "rememberPageHint": "Reopen each PDF where you left off."
+    "rememberPageHint": "Reopen each PDF where you left off. The page follows your account to other devices. The zoom stays on this device."
   },
   "category": {
     "general": "General",
