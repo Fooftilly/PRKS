@@ -49,7 +49,7 @@ from tests.e2e.postgres_identity import (
 )
 from tests.e2e.pdf_readiness import _wait_pdf_viewer
 from tests.e2e.recovery_codes import assert_recovery_codes_can_be_saved
-from tests.e2e.test_app import _wait_pdf_annotation_durable
+from tests.e2e.test_app import _pdf_selection_geometry, _wait_pdf_annotation_durable
 
 READER = "reader"
 
@@ -1881,6 +1881,21 @@ class ReaderRoleTests(_AccountPages):
         page.locator(".work-comment[aria-current=true]").wait_for()
         self.assertEqual(page.locator("[data-prks-role='pdf-annotation-popup']").count(), 0)
         self.assertEqual(page.evaluate(_EDITING), [])
+
+    def test_a_reader_looks_up_and_copies_a_selected_word(self):
+        page = self.open_as("reader", route="#/works/%s" % self.work_id)
+        _wait_pdf_viewer(page)
+        geo = _pdf_selection_geometry(page)
+        page.mouse.dblclick(geo["sx"] + 4, geo["sy"])
+        menu = page.locator(".prks-pdf-selection-popup")
+        menu.wait_for()
+        self.assertEqual(menu.get_by_role("button").count(), 2)
+        self.assertTrue(menu.get_by_role("button", name="Copy", exact=True).is_visible())
+        menu.get_by_role("button", name="Look up").click()
+        card = page.locator(".prks-pdf-floating-card")
+        card.get_by_text("PRKS has no dictionary yet. The owner of the Library can download one in Settings.").wait_for()
+        self.assertEqual(page.evaluate(_EDITING), [])
+        self.assertEqual(card.get_by_role("button").count(), 1, "only Close")
 
     def test_an_open_menu_or_palette_closes_for_a_new_reader(self):
         page = self.open_as("editor")

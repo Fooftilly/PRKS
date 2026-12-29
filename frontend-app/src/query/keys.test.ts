@@ -6,6 +6,7 @@ const DOMAIN_KEYS: Record<PrksQueryDomain, string> = {
   account: 'account',
   backups: 'backups',
   deploymentSettings: 'deployment-settings',
+  dictionaries: 'dictionaries',
   members: 'members',
   performanceDiagnostics: 'performance-diagnostics',
   projects: 'projects',

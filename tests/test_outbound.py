@@ -181,6 +181,29 @@ class FetchTests(unittest.TestCase):
             with self.assertRaises(OSError):
                 outbound.fetch(service, "https://provider.example/c")
 
+    def test_a_large_answer_is_read_in_pieces(self) -> None:
+        body = bytes(range(256)) * 3
+        server = LocalServer(self, _answer("200 OK", body, "Last-Modified: Fri, 30 Oct 2026 23:09:26 GMT"))
+        with _reaching(server), outbound.opened(_service(), "https://provider.example/file") as answer:
+            assert answer is not None
+            self.assertEqual((answer.length, answer.modified), (768, "Fri, 30 Oct 2026 23:09:26 GMT"))
+            pieces = []
+            while piece := answer.read(500):
+                pieces.append(piece)
+                self.assertEqual(answer.position, sum(map(len, pieces)))
+        self.assertEqual(([len(piece) for piece in pieces], b"".join(pieces)), ([500, 268], body))
+
+    def test_an_answer_in_pieces_is_refused_past_the_bound_and_when_it_is_cut_off(self) -> None:
+        cut = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 40\r\n\r\n" + b"x" * 8
+        endless = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n" + b"y" * 4096
+        for reply, reason in ((cut, "cut off"), (endless, "too large")):
+            with self.subTest(reason), _reaching(LocalServer(self, reply)), \
+                    self.assertRaisesRegex(OSError, reason), \
+                    outbound.opened(_service(max_answer_bytes=64), "https://provider.example/file") as answer:
+                assert answer is not None
+                while answer.read(16):
+                    pass
+
     def test_a_trickling_answer_stops_at_the_deadline(self) -> None:
         # Each byte arrives well inside the per-read timeout, so only a total deadline ends the read.
         reply = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n" + b" " * 40

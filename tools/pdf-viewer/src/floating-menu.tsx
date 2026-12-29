@@ -70,6 +70,12 @@ export function MenuButton({
     );
 }
 
+/** A dialog that a menu opened closes itself first. */
+function inOtherDialog(target: EventTarget | null): boolean {
+    const dialog = target instanceof Element ? target.closest('[role="dialog"], [role="alertdialog"]') : null;
+    return !!dialog && !dialog.classList.contains('prks-pdf-floating-card');
+}
+
 /**
  * The buttons of a menu that EmbedPDF places beside the selection. A press
  * on the menu never reaches the page under it.
@@ -79,16 +85,19 @@ export function MenuBar({
     children,
     onEscape,
     menuRef,
+    dialog,
 }: {
     className?: string;
     children: ReactNode;
     onEscape?: () => void;
     menuRef?: Ref<HTMLDivElement>;
+    /** The name of a card with text, which is no toolbar. */
+    dialog?: string;
 }) {
     useEffect(() => {
         if (!onEscape) return;
         const onKey = (event: KeyboardEvent) => {
-            if (event.key !== 'Escape') return;
+            if (event.key !== 'Escape' || inOtherDialog(event.target)) return;
             event.preventDefault();
             event.stopPropagation();
             onEscape();
@@ -100,8 +109,9 @@ export function MenuBar({
     return (
         <div
             ref={menuRef}
-            className={['prks-pdf-floating-menu', className].filter(Boolean).join(' ')}
-            role="toolbar"
+            className={[dialog ? 'prks-pdf-floating-card' : 'prks-pdf-floating-menu', className].filter(Boolean).join(' ')}
+            role={dialog ? 'dialog' : 'toolbar'}
+            aria-label={dialog}
             data-no-interaction=""
             onPointerDown={stopMenuEvent}
             onPointerUp={stopMenuEvent}

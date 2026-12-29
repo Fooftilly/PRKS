@@ -557,6 +557,8 @@ NOT_LIBRARY_INPUTS: dict[str, dict[str, str]] = {
         "query.limit": "a page size",
         "query.offset": "a position in the list",
         "query.meaning": "an id in the Library's own setting highlight_meanings, compared as text",
+        "path.language": "a language code from a fixed list, the same for every Library",
+        "query.text": "a text of the reader, answered from public data and a count of the Library's own Files",
         "query.v": "a cache-busting version the client sends back",
         "query.page": "a PDF page number",
         "query.projection": "the shape of the list",
@@ -890,6 +892,7 @@ LISTS: dict[str, tuple[str, ...]] = {
     "/api/publishers": ("", "?used=1"), "/api/concepts": ("",), "/api/argument-verdicts": ("",),
     "/api/arguments": ("", "?kind=argument"), "/api/positions": ("",), "/api/research-graph": ("", "?people=1"),
     "/api/saved-views": ("",), "/api/search": ("?q=Xlib", "?q=Xlib&any=1"), "/api/citation-styles": ("",),
+    "/api/dictionaries": ("",), "/api/dictionaries/word": ("?text=Xlib",),
     "/api/processing-items": ("", "?limit=500"), "/api/projects": ("",), "/api/projects/graph": ("",),
     "/api/highlights": ("", "?q=Xlib"), "/api/members": ("",), "/api/backups": ("",),
 }

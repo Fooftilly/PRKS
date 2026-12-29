@@ -860,6 +860,69 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dictionaries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The dictionaries for looking up a word */
+        get: operations["listDictionaries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dictionaries/{language}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                language: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Download a dictionary
+         * @description Needs the Library owner.
+         */
+        put: operations["addDictionary"];
+        post?: never;
+        /**
+         * Remove a dictionary
+         * @description Needs the Library owner.
+         */
+        delete: operations["removeDictionary"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dictionaries/word": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Look up a word
+         * @description Reads the database of this server only.
+         */
+        get: operations["lookUpWord"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/docs": {
         parameters: {
             query?: never;
@@ -4387,6 +4450,90 @@ export interface components {
             /** Settings */
             settings: components["schemas"]["DeploymentSetting"][];
         };
+        Dictionary: {
+            /**
+             * Download Bytes
+             * @description About how large the download is.
+             */
+            download_bytes: number;
+            /**
+             * Entries
+             * @description How many words it has once `ready`.
+             */
+            entries: number;
+            /**
+             * Error
+             * @description Why the last download failed; null in every other state.
+             */
+            error: ("unreachable" | "broken" | "storage" | "stopped") | null;
+            /**
+             * Language
+             * @description Wiktionary's code: English, or Serbo-Croatian.
+             * @enum {string}
+             */
+            language: "en" | "sh";
+            /**
+             * Published
+             * @description The day its source made the file, as YYYY-MM-DD.
+             */
+            published: string | null;
+            /**
+             * Read Bytes
+             * @description How much of the download is read while `loading`.
+             */
+            read_bytes: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "available" | "loading" | "ready" | "failed";
+            /**
+             * Stored Bytes
+             * @description The space it takes in the database; about, until it is ready.
+             */
+            stored_bytes: number;
+            /** Total Bytes */
+            total_bytes: number;
+        };
+        DictionaryEntry: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "noun" | "verb" | "adjective" | "adverb" | "name" | "pronoun" | "preposition" | "conjunction" | "determiner" | "article" | "numeral" | "interjection" | "particle" | "phrase" | "proverb" | "prefix" | "suffix" | "other";
+            /**
+             * Language
+             * @enum {string}
+             */
+            language: "en" | "sh";
+            /**
+             * Senses
+             * @description Short definitions in English.
+             */
+            senses: string[];
+            /**
+             * Sound
+             * @description The pronunciation in the phonetic alphabet.
+             */
+            sound: string | null;
+            /**
+             * Translations
+             * @description An English word in Serbo-Croatian.
+             */
+            translations: string[];
+            /**
+             * Word
+             * @description The basic form.
+             */
+            word: string;
+        };
+        DictionaryList: {
+            /**
+             * Dictionaries
+             * @description Every dictionary that PRKS can download.
+             */
+            dictionaries: components["schemas"]["Dictionary"][];
+        };
         DismissNoticesRequest: {
             /**
              * Versions
@@ -5313,6 +5460,30 @@ export interface components {
             /** Password */
             password: string;
         };
+        LookedUpWord: {
+            /**
+             * Dictionaries
+             * @description The dictionaries that were searched.
+             */
+            dictionaries: ("en" | "sh")[];
+            /** Entries */
+            entries: components["schemas"]["DictionaryEntry"][];
+            /**
+             * Files
+             * @description How many Files a search of all fields finds; null for a text that the search refuses.
+             */
+            files: number | null;
+            /**
+             * Nearest
+             * @description Words with the same beginning, when no entry matches.
+             */
+            nearest: components["schemas"]["NearWord"][];
+            /**
+             * Word
+             * @description The text without the punctuation around it.
+             */
+            word: string;
+        };
         /** @description One identifier to look up: a DOI at Crossref or an ISBN at Open Library. */
         LookupRequest: {
             /**
@@ -5730,6 +5901,15 @@ export interface components {
              * @description Up to 60 printable characters after trimming; null or empty removes the name.
              */
             name: string | null;
+        };
+        NearWord: {
+            /**
+             * Language
+             * @enum {string}
+             */
+            language: "en" | "sh";
+            /** Word */
+            word: string;
         };
         NeededEntry: {
             /** Id */
@@ -10057,6 +10237,9 @@ export type CslItem = components['schemas']['CslItem'];
 export type CslName = components['schemas']['CslName'];
 export type DeploymentSetting = components['schemas']['DeploymentSetting'];
 export type DeploymentSettings = components['schemas']['DeploymentSettings'];
+export type Dictionary = components['schemas']['Dictionary'];
+export type DictionaryEntry = components['schemas']['DictionaryEntry'];
+export type DictionaryList = components['schemas']['DictionaryList'];
 export type DismissNoticesRequest = components['schemas']['DismissNoticesRequest'];
 export type Done = components['schemas']['Done'];
 export type DuplicateItem = components['schemas']['DuplicateItem'];
@@ -10113,6 +10296,7 @@ export type LinkTarget = components['schemas']['LinkTarget'];
 export type LinkTargetInput = components['schemas']['LinkTargetInput'];
 export type LinkUpdateRequest = components['schemas']['LinkUpdateRequest'];
 export type LoginRequest = components['schemas']['LoginRequest'];
+export type LookedUpWord = components['schemas']['LookedUpWord'];
 export type LookupRequest = components['schemas']['LookupRequest'];
 export type LookupResult = components['schemas']['LookupResult'];
 export type LookupService = components['schemas']['LookupService'];
@@ -10155,6 +10339,7 @@ export type MergeVersions = components['schemas']['MergeVersions'];
 export type MergeWorkRef = components['schemas']['MergeWorkRef'];
 export type MetadataFieldValue = components['schemas']['MetadataFieldValue'];
 export type NameSessionRequest = components['schemas']['NameSessionRequest'];
+export type NearWord = components['schemas']['NearWord'];
 export type NeededEntry = components['schemas']['NeededEntry'];
 export type NewPasskeyOptions = components['schemas']['NewPasskeyOptions'];
 export type NewPasskeyOptionsRequest = components['schemas']['NewPasskeyOptionsRequest'];
@@ -13350,6 +13535,142 @@ export interface operations {
             411: components["responses"]["LengthRequired"];
             413: components["responses"]["RequestTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    listDictionaries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every dictionary, with its state in this Library. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DictionaryList"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    addDictionary: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                language: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A job downloads it, or it is there already. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DictionaryList"];
+                };
+            };
+            400: components["responses"]["EpochRequired"];
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description PRKS has no dictionary of that language. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            409: components["responses"]["EpochChanged"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    removeDictionary: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                language: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed. The entries go when no other Library uses them. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DictionaryList"];
+                };
+            };
+            400: components["responses"]["EpochRequired"];
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description PRKS has no dictionary of that language. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            409: components["responses"]["EpochChanged"];
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    lookUpWord: {
+        parameters: {
+            query?: {
+                /** @description The selected text, in any inflected form, in Latin or Cyrillic. */
+                text?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Its entries, the nearest words when it has none, and the number of Files with it. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LookedUpWord"];
+                };
+            };
+            /** @description The text is no word or short phrase. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
             503: components["responses"]["Unavailable"];
         };
     };

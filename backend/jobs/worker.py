@@ -70,6 +70,7 @@ from backend.db.errors import DatabaseConfigError, DatabaseError, unreachable_re
 from backend.db.migrate import SCHEMA_DIR, MigrationError, verify_schema
 from backend.db.role_expiry import LOGIN_HINTS, RoleExpiry, read_role_expiries
 from backend.runtime.credential_expiry import CredentialWatch, process_certificates
+from backend.domain.dictionaries import load as _dictionaries  # noqa: F401  registers dictionaries.load
 from backend.domain.identity import cleanup as identity_cleanup  # importing it registers sessions.prune
 from backend.domain.identity import root_pairing
 from backend.domain.identity.authorization import privilege_refusals_once, record_privilege_refusal

@@ -851,6 +851,16 @@
     user-select: none;
 }
 
+.prks-pdf-floating-card {
+    background: var(--surface, #f8fafc);
+    color: var(--text-primary, #1e293b);
+    border: 1px solid var(--border, #e2e8f0);
+    border-radius: 8px;
+    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.14);
+    pointer-events: auto;
+    z-index: 50;
+}
+
 .prks-pdf-floating-menu button {
     font: inherit;
     font-size: 0.75rem;

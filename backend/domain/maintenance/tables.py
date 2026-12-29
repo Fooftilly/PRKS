@@ -129,6 +129,8 @@ BACKUP_EXCLUDED_TABLES: frozenset[str] = frozenset({
     "prks.backup_runs",
     "prks.restore_runs",
     "prks.restore_run_objects",
+    # Public data that its owner downloads again (210_dictionaries.sql).
+    "prks.library_dictionaries",
 })
 
 # Deleted by R4 and rebuilt by ``derived.rebuild`` (§8.6, §11.4).

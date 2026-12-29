@@ -721,6 +721,10 @@ function Overlay({
                     passageCaptureBusyLabel={options.passageCaptureBusyLabel}
                     onPassageProjectRequest={options.onPassageProjectRequest}
                     passageProjectLabel={options.passageProjectLabel}
+                    onLookUpRequest={options.onLookUpRequest}
+                    lookUpLabels={options.lookUpLabels}
+                    readOnly={options.readOnly}
+                    coveredBelow={options.coveredBelow}
                     labels={options.toolbarLabels}
                 />
             </SelectionMenu>

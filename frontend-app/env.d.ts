@@ -1049,6 +1049,8 @@ interface PrksVueGlobals {
     pane: import('./src/features/passages/saved').Pane,
     passage: { id: string; work_id: string; quote: string; page_index_start: number; page_index_end: number; page_label_start?: string; page_label_end?: string },
   ) => PassageNotice
+  /** Fills the card of a looked-up word (`features/look-up/cards.ts`). The answer empties it. */
+  prksOpenLookUp?: (lookUp: import('./src/features/look-up/cards').LookUp) => () => void
   /** The highlight colors with their meanings, for the PDF reader (`features/work/highlight-meanings.ts`). */
   prksHighlightMeanings?: import('./src/features/work/highlight-meanings').HighlightChoice
   /** The browser storage names of the account's copy of them, for the sign-out. */

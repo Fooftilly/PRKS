@@ -1,7 +1,8 @@
 """Outbound requests from the PRKS server: each service's limits and the fixed-provider client.
 
 Two clients send every outbound HTTP request. :func:`fetch` reaches a fixed
-provider (DOI and ISBN lookup, YouTube oEmbed) at a host that PRKS names.
+provider (DOI and ISBN lookup, YouTube oEmbed) at a host that PRKS names, and
+:func:`opened` reads the large answer of one (a dictionary) piece by piece.
 ``backend/media/person_image.py`` reaches a user-named public image URL at a
 checked and pinned address. Both refuse redirects, bound the answer in size
 and in total time, send no credential and no cookie, and take a slot of their
@@ -280,14 +281,52 @@ class _DeadlineHTTPSHandler(urllib.request.HTTPSHandler):
         return self.do_open(Connection, req)
 
 
-def fetch(service: Service, url: str) -> Optional[bytes]:
-    """GET ``url`` on one of ``service``'s hosts: the body of a 200, ``None`` for a 404.
+class Answer:
+    """The body of a 200, read piece by piece inside the request's deadline and size bound."""
+
+    def __init__(self, service: Service, raw: Any, deadline: float) -> None:
+        self._service = service
+        self._raw = raw
+        self._deadline = deadline
+        #: Bytes read so far.
+        self.position = 0
+        length = str(raw.headers.get("Content-Length", ""))
+        #: The size the server names, when it names one.
+        self.length = int(length) if length.isascii() and length.isdecimal() else None
+        self.modified = raw.headers.get("Last-Modified")
+
+    def readable(self) -> bool:
+        return True
+
+    def read(self, size: int = -1) -> bytes:
+        """Up to ``size`` bytes, all of them for -1; empty at the end. Raises ``OSError`` for a broken, late or too large body."""
+        service = self._service
+        allowed = service.max_answer_bytes + 1 - self.position
+        try:
+            piece: bytes = self._raw.read(allowed if size < 0 else min(size, allowed))
+        except (http.client.HTTPException, ValueError) as error:
+            raise OSError(f"{service.name} answer broken: {type(error).__name__}") from None
+        if remaining(self._deadline) is None:
+            # The watchdog may have cut the answer short: a close-delimited body then just ends.
+            raise OSError(f"{service.name} timed out")
+        self.position += len(piece)
+        if self.position > service.max_answer_bytes:
+            raise OSError(f"{service.name} answer too large")
+        if (size < 0 or (size and not piece)) and self.length is not None and self.position < self.length:
+            raise OSError(f"{service.name} answer cut off")
+        return piece
+
+
+@contextmanager
+def opened(service: Service, url: str) -> Iterator[Optional[Answer]]:
+    """GET ``url`` on one of ``service``'s hosts: the :class:`Answer` of a 200, ``None`` for a 404.
 
     Raises ``ValueError`` for a URL the service may not send, :class:`Busy`
     when no slot frees in time, and ``OSError`` for anything else (no
     connection, a redirect or another status, another content type than
-    ``service.accept``, a broken, late or too large answer). Name lookup and
-    every connection attempt share the one deadline. HTTPS only; an ``HTTPS_PROXY`` from the environment is used as a
+    ``service.accept``, a broken, late or too large answer). Name lookup,
+    every connection attempt and the reading share the one deadline. HTTPS
+    only; an ``HTTPS_PROXY`` from the environment is used as a
     tunnel, and TLS still checks the service's host name.
     """
     parts = urllib.parse.urlsplit(url)
@@ -299,23 +338,28 @@ def fetch(service: Service, url: str) -> Optional[bytes]:
         opener = urllib.request.build_opener(_NoRedirect(), _DeadlineHTTPSHandler(watchdog, deadline))
         request = urllib.request.Request(url, headers={"User-Agent": service.user_agent, "Accept": service.accept})
         try:
-            with opener.open(request, timeout=remaining(deadline) or 0.001) as answer:
-                if answer.headers.get_content_type() != service.accept:
-                    raise OSError(f"{service.name} answered {answer.headers.get_content_type()}")
-                body = answer.read(service.max_answer_bytes + 1)
-        except urllib.error.HTTPError as error:
-            error.close()
-            if error.code == 404:
-                return None
-            raise OSError(f"{service.name} answered {error.code}") from None
-        except (http.client.HTTPException, ValueError) as error:
-            # A broken answer (a cut-off body, a bad status line, a socket shut at the deadline) is no OSError.
-            raise OSError(f"{service.name} answer broken: {type(error).__name__}") from None
+            try:
+                raw = opener.open(request, timeout=remaining(deadline) or 0.001)
+            except urllib.error.HTTPError as error:
+                error.close()
+                if error.code != 404:
+                    raise OSError(f"{service.name} answered {error.code}") from None
+                raw = None
+            except (http.client.HTTPException, ValueError) as error:
+                # A broken answer (a bad status line, a socket shut at the deadline) is no OSError.
+                raise OSError(f"{service.name} answer broken: {type(error).__name__}") from None
+            if raw is None:
+                yield None
+                return
+            with raw:
+                if raw.headers.get_content_type() != service.accept:
+                    raise OSError(f"{service.name} answered {raw.headers.get_content_type()}")
+                yield Answer(service, raw, deadline)
         finally:
             watchdog.cancel()
-    if remaining(deadline) is None:
-        # The watchdog may have cut the answer short: a close-delimited body then just ends.
-        raise OSError(f"{service.name} timed out")
-    if len(body) > service.max_answer_bytes:
-        raise OSError(f"{service.name} answer too large")
-    return body
+
+
+def fetch(service: Service, url: str) -> Optional[bytes]:
+    """The whole body of a 200 from :func:`opened`, ``None`` for a 404; it raises what :func:`opened` raises."""
+    with opened(service, url) as answer:
+        return None if answer is None else answer.read()

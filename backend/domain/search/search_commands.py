@@ -62,7 +62,7 @@ def keyword_rows(scope: LibraryScope, search_term: str, author: str = "", publis
     return summaries(scope, ids)
 
 
-def any_rows(scope: LibraryScope, term: str) -> List[dict]:
+def _any_ids(scope: LibraryScope, term: str) -> List[str]:
     """One term, OR-ed across the keyword search, the author filter and the publisher filter.
 
     Keyword hits come first in their order, then the Works only an author or
@@ -76,7 +76,23 @@ def any_rows(scope: LibraryScope, term: str) -> List[dict]:
     ids = queries.keyword_work_ids(scope, t)
     seen = set(ids)
     extra = (set(queries.author_work_ids(scope, t)) | set(queries.publisher_work_ids(scope, t))) - seen
-    return summaries(scope, ids + queries.by_recency(scope, sorted(extra)))
+    return ids + queries.by_recency(scope, sorted(extra))
+
+
+def any_rows(scope: LibraryScope, term: str) -> List[dict]:
+    """The Works that :func:`_any_ids` finds."""
+    return summaries(scope, _any_ids(scope, term))
+
+
+def files_with(scope: LibraryScope, term: str) -> Optional[int]:
+    """How many Works a search of all fields and the PDF text finds; ``None`` for a term the search refuses."""
+    from backend.domain.search import queries, text
+
+    try:
+        queries.split_query(term)
+    except queries.QueryRefused:
+        return None
+    return len({*_any_ids(scope, term), *map(str, text.pdf_text_work_ids(scope, term, PDF_TEXT_LIMIT))})
 
 
 def tagged_rows(scope: LibraryScope, tag_name: str) -> List[dict]:

@@ -26,6 +26,7 @@ import { registerLibraryRole } from './features/library-role/role'
 import { registerProgressBridge } from './features/progress/session'
 import { registerWorkPanelReadBridge } from './features/work/panel-session'
 import { registerWorkMetadataEditorBridge } from './features/work/metadata-session'
+import { registerLookUpBridge } from './features/look-up/cards'
 import { registerTopLayerBridge } from './app-shell/top-layer'
 import { registerPageLeaveGuardBridge } from './lifecycle/page-leave-guard'
 import { registerWorkLists } from './components/work-lists'
@@ -90,6 +91,7 @@ registerWorkPanelReadBridge(window)
 registerWorkMetadataEditorBridge(window)
 registerPageLeaveGuardBridge(window)
 registerTopLayerBridge(window)
+registerLookUpBridge(window)
 registerWorkLists(window)
 registerWorkPrivateNotesBridge(window)
 registerWorkResearchNotesBridge(window)

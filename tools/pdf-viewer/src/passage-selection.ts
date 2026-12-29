@@ -155,7 +155,7 @@ export type CaptureAnswer = boolean | CaptureNotice | Promise<boolean | CaptureN
  */
 export type CaptureStart = () => ((selection: PrksPassageSelection | null) => CaptureAnswer) | null | void;
 
-function placeKey(selection: readonly PageSelection[]): string {
+export function placeKey(selection: readonly PageSelection[]): string {
     return JSON.stringify(selection.map((item) => [item.pageIndex, item.rect.origin, item.rect.size]));
 }
 

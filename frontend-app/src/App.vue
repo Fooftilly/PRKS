@@ -19,6 +19,7 @@
   <WorkspaceShell />
   <AppChrome />
   <ChangeMessage />
+  <LookUpCards />
 </template>
 
 <script setup lang="ts">
@@ -37,6 +38,7 @@ import PersonMergeDialog from './features/person-merge/PersonMergeDialog.vue'
 import PageLabelsDialog from './features/page-labels/PageLabelsDialog.vue'
 import ChangeMessage from './features/undo/ChangeMessage.vue'
 import HeldChangesDialog from './features/library-role/HeldChangesDialog.vue'
+import LookUpCards from './features/look-up/LookUpCards.vue'
 import ShortcutsDialog from './features/shortcuts/ShortcutsDialog.vue'
 
 const settingsHostReady = ref(

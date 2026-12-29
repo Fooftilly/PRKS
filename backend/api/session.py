@@ -192,6 +192,8 @@ _READ_METHODS = frozenset({"GET", "HEAD"})
 _ADMIN_MUTATIONS = frozenset({"/api/settings"})
 # Importing or deleting a citation style feeds the Library's style setting.
 _CITATION_STYLES = "/api/citation-styles"
+# So is downloading or removing a dictionary: it takes hundreds of megabytes on the server.
+_DICTIONARIES = "/api/dictionaries"
 # Reads only the Library owner may make.
 _ADMIN_READS = frozenset({
     "/api/diagnostics/jobs", "/api/diagnostics/performance", "/api/deployment-settings", "/api/storage-status", "/api/docs",
@@ -439,12 +441,13 @@ def _epoch_claim(request: HttpRequest) -> Optional[int]:
 
 
 def route_capability(method: str, path: str) -> Capability:
-    """What a route needs (§9.4): backups, members, settings, imported citation styles, job and performance diagnostics and the API reference are Library administration."""
+    """What a route needs (§9.4): backups, members, settings, imported citation styles, dictionaries, job and performance diagnostics and the API reference are Library administration."""
     for admin in ("/api/backups", "/api/members"):
         if path == admin or path.startswith(admin + "/"):
             return Capability.ADMIN_LIBRARY
     if method in _MUTATING_METHODS:
-        if path in _ADMIN_MUTATIONS or path == _CITATION_STYLES or path.startswith(_CITATION_STYLES + "/"):
+        if path in _ADMIN_MUTATIONS or path == _CITATION_STYLES \
+                or path.startswith((_CITATION_STYLES + "/", _DICTIONARIES + "/")):
             return Capability.ADMIN_LIBRARY
         return _NON_LIBRARY_MUTATIONS.get(path, Capability.EDIT_LIBRARY)
     if path in _ADMIN_READS:

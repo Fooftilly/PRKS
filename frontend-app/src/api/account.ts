@@ -223,6 +223,8 @@ export async function dismissAccountNotices(shown: readonly AccountNotice[]): Pr
 
 /** The part of `prksBrowserScope` that sign-out uses. */
 export interface BrowserScopeSignOut {
+  /** The account's role in the Library; null when not known. */
+  role?: () => LibraryRole | null
   signOut?: (options?: { removeData?: boolean }) => Promise<unknown>
   authMode?: () => string | null
   trustedDevice?: () => Promise<boolean | null>
