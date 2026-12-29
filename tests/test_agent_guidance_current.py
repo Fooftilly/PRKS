@@ -27,6 +27,12 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 AGENTS = ROOT / "AGENTS.md"
 FRONTEND_APP_AGENTS = ROOT / "frontend-app" / "AGENTS.md"
 OFFLINE_PWA = ROOT / "docs" / "agent-rules" / "offline-pwa.md"
+FRONTEND_RULE_FILES = (
+    ROOT / "docs" / "agent-rules" / "frontend-requests.md",
+    ROOT / "docs" / "agent-rules" / "frontend-routes.md",
+    ROOT / "docs" / "agent-rules" / "frontend-work-detail.md",
+    ROOT / "docs" / "agent-rules" / "frontend-workspace.md",
+)
 OFFLINE_RULE_FILES = (
     ROOT / "docs" / "agent-rules" / "offline-foundations.md",
     ROOT / "docs" / "agent-rules" / "offline-entity-surfaces.md",
@@ -121,7 +127,12 @@ class AgentGuidanceTests(unittest.TestCase):
         self.frontend_app_agents = FRONTEND_APP_AGENTS.read_text(encoding="utf-8")
         # Combined corpus agents read for current offline/local-first guidance.
         self.guidance = (
-            self.agents + "\n" + self.frontend_agents + "\n" + self.offline_contract
+            "\n".join([
+                self.agents,
+                self.frontend_agents,
+                *(path.read_text(encoding="utf-8") for path in FRONTEND_RULE_FILES),
+                self.offline_contract,
+            ])
         )
         self.status = STATUS.read_text()
 
@@ -156,6 +167,13 @@ class AgentGuidanceTests(unittest.TestCase):
                 self.assertIn(path.name, self.offline_pwa)
         self.assertNotIn("read `docs/agent-rules/offline-pwa.md` completely",
                          self.guidance)
+
+    def test_frontend_agents_routes_to_every_area_file(self):
+        rules = ROOT / "docs" / "agent-rules"
+        self.assertEqual(sorted(rules.glob("frontend-*.md")), sorted(FRONTEND_RULE_FILES))
+        for path in FRONTEND_RULE_FILES:
+            with self.subTest(path=path.name):
+                self.assertIn(path.relative_to(ROOT).as_posix(), self.frontend_agents)
 
     def test_offline_foundations_stay_shared(self):
         foundations = (ROOT / "docs" / "agent-rules" / "offline-foundations.md").read_text(encoding="utf-8")

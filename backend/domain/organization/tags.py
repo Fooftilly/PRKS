@@ -33,6 +33,7 @@ from backend.domain import field_revisions
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.organization import lifecycle, links
 from backend.domain.processing import items as drafts
+from backend.domain.search import refresh as search_refresh
 from backend.domain.works import revisions
 
 DEFAULT_COLOR = tag_color.DEFAULT_COLOR
@@ -99,6 +100,11 @@ WHERE library_id = %(library_id)s AND scope_type = 'tag-field'
 _TAG_ALIASES_SQL: LiteralString = """
 SELECT alias FROM prks.tag_aliases WHERE library_id = %(library_id)s AND tag_id = %(tag_id)s
 ORDER BY alias COLLATE prks.name_order, id COLLATE "C"
+"""
+# A new version of the row: a SERIALIZABLE link that waited for the Tag, or
+# started before this change, gets 40001 there and reads the aliases again.
+_TOUCH_SQL: LiteralString = """
+UPDATE prks.tags SET name = name WHERE library_id = %(library_id)s AND id = %(tag_id)s
 """
 _SAME_NAME_SQL: LiteralString = "SELECT prks.identity_key(%(a)s) = prks.identity_key(%(b)s) AS same"
 _DELETE_TAG_ROW_SQL: LiteralString = """
@@ -307,6 +313,7 @@ def add_alias(scope: LibraryScope, alias_id: str, tag_id: str, alias: Optional[s
         params = {"alias_id": alias_id, "tag_id": tag_id, "alias": al}
         scope.execute(_INSERT_ALIAS_SQL, params)
         if scope.execute(_INSERT_ALIAS_KEY_SQL, params).fetchone() is not None:
+            search_refresh.refresh_tag_works(scope, tag_id)
             return
         scope.execute(_DELETE_ALIAS_ROW_SQL, params)
         owner = _owner(scope, al)
@@ -324,7 +331,13 @@ def delete_alias(scope: LibraryScope, tag_id: str, alias: Optional[str]) -> bool
     al = rules.canonical_name(alias)
     if not al or "\x00" in al:
         return False
-    return scope.execute(_DELETE_ALIAS_SQL, {"tag_id": tag_id, "alias": al}).rowcount > 0
+    if scope.execute(_LOCK_SQL, {"tag_id": tag_id}).fetchone() is None:
+        return False
+    if scope.execute(_DELETE_ALIAS_SQL, {"tag_id": tag_id, "alias": al}).rowcount == 0:
+        return False
+    scope.execute(_TOUCH_SQL, {"tag_id": tag_id})
+    search_refresh.refresh_tag_works(scope, tag_id)
+    return True
 
 
 # -- fields ---------------------------------------------------------------------
@@ -383,6 +396,7 @@ def apply_field(scope: LibraryScope, tag_id: str, field: str, value: str, base_r
             holder = _rename(scope, tag_id, current, desired, new_alias_id)
             if holder is not None:
                 return 409, {**result, "code": "NAME_TAKEN", "target_tag_id": holder}
+            search_refresh.refresh_tag_works(scope, tag_id)
         else:
             scope.execute(_RECOLOR_SQL, {"tag_id": tag_id, "color": desired})
         revisions.lock(scope, rules.FIELD_SCOPE_TYPE, scope_id)
@@ -496,8 +510,8 @@ def merge(scope: LibraryScope, source: str, target: str, new_alias_id: str) -> d
                                 for link, owners in linked.items() for owner in owners
                                 for tag in ((source, target) if owner in moves[link] else (source,))])
     for link, owners in linked.items():
-        links.set_many(scope, link, [(owner, target) for owner in moves[link]], True)
-        links.set_many(scope, link, [(owner, source) for owner in owners], False)
+        links.set_many(scope, link, [(owner, target) for owner in moves[link]], True, refresh_search=False)
+        links.set_many(scope, link, [(owner, source) for owner in owners], False, refresh_search=False)
     drafts.retag(scope, source, target)
     lifecycle.mark_merged(scope, source, target)
     scope.execute(_MOVE_ALIASES_SQL, {"source": source, "target": target})
@@ -507,6 +521,7 @@ def merge(scope: LibraryScope, source: str, target: str, new_alias_id: str) -> d
     scope.execute(_INSERT_ALIAS_SQL, params)
     if scope.execute(_INSERT_ALIAS_KEY_SQL, params).fetchone() is None:  # pragma: no cover - key just freed
         scope.execute(_DELETE_ALIAS_ROW_SQL, params)
+    search_refresh.refresh_tag_works(scope, target)
     return {"canonical_tag_id": target, "canonical_name": names[target], **affected}
 
 

@@ -22,6 +22,33 @@ These rules apply to backend work on top of the root `AGENTS.md`.
   rules, including all affected producers and consumers. Do not require
   prerelease compatibility merely for its own sake.
 
+## Layout
+
+- `backend/server.py` binds the storage root and Library into a `backend.web.app.App` and starts/stops the server. Top-level `backend/` holds only packages plus `server.py` and `library.py`.
+- `backend/web/` is the HTTP layer (`docs/http-server.md`).
+- `backend/api/<family>.py` is one HTTP controller per route family, declaring its `ROUTES` (`backend/api/__init__.py` collects them). Handlers are `(Request) -> Response`; they call the family's commands (`backend/domain/<family>/commands.py` or a family-specific `*_commands.py`) with `*req.actor` (the Library's database and the admitted context), and import those commands inside the handler (the served app loads no PostgreSQL module at import time; `tests/test_e2e_policy.py`).
+- `backend/api_contract/`: typed request/response DTOs, the route contract types (`operation.py`) and the one OpenAPI document built from the route table (`openapi.py`; checked in as `docs/api/openapi.json` by `scripts/write_openapi.py`). A route declares its `contract` on its `ROUTES` row.
+- `backend/library.py`: `PostgresLibrary`, the handle the adapter holds as `db` (`database` and `storage` only), and `NotPortedError` (answered 501, never a fallback).
+- `backend/domain/`: the PostgreSQL domain packages. Package docstrings are short overviews, not the full rules: for invariants and lock order read this file, the cited design sections and the implementation module docstrings before changing a package. Shared rules (`*/rules.py`, `managed_pdf_names.py`, `etags.py`, `pdf_text.py`, `derived_caches.py`) are imported, never re-implemented.
+- `backend/domain/identity/`: sign-in, sessions, `RequestContext`, `authorize()` and `library_command`/`library_query`. These enforce actor, capability and epoch, not row scope: callers own their `library_id` predicates and add a cross-Library negative test per command or query. Operator notes: `docs/admin-bootstrap.md`, `docs/login-security.md`.
+- `backend/db/`: pool, `command()`/`query()`, SQLSTATE mapping, and the schema runner ("Database schema changes" below).
+- `backend/sync/`: the durable-operation ledger (`protocol.py`) and per-family handlers; the shared envelope and operation registry are `envelope.py`; each family's payload rules live with its domain in `backend/domain/<area>/*_rules.py` (`backend/domain/annotations/rules.py` for PDF annotations).
+- `backend/jobs/`: the PostgreSQL job queue, runner, worker and embedded worker (`docs/job-worker.md`).
+- `backend/storage/`: root selection (`resolver.py` only), root marker and leases (`root_binding.py`, `root_marker.py`), and `objects.py` (`StorageBackend`). Design: `docs/storage-architecture.md`.
+- `backend/pdf/`: managed PDF bytes, text and labels. `backend/runtime/dependency_check.py` is the runtime dependency check; the repository gate is `scripts/dependency_gate.py`.
+- `backend/domain/text_identity.py`: the name identity key, twin of SQL `prks.identity_key` (shared vectors in `tests/fixtures/text_identity_vectors.json`).
+
+New substantial behavior, in order of preference:
+
+1. Extend the focused module that already owns it.
+2. Otherwise add a focused domain module.
+3. Put workflows that coordinate several concerns (database, files, PDF, indexing) in the package that owns the files they write (for managed PDF bytes, `backend/pdf/`).
+4. Put a cohesive HTTP route family in `backend/api/<family>.py`. No `routes/` package, extra layers or frameworks ahead of real need.
+
+### HTTP adapter decomposition
+
+PRKS serves through Uvicorn with its own plain ASGI adapter (`backend/web/asgi.py`, `docs/http-server.md`); controllers and domain code stay synchronous on a bounded thread pool, and no web framework is added. `backend/web/dispatch.py` keeps host/origin validation, body size limits and JSON body parsing, admission, error mapping and the common headers; `backend/web/http.py` keeps response encoding/ETags; every route is a row in a family's `ROUTES`, with no path dispatch elsewhere. Controllers parse request shape, call domain code and map domain errors to status and JSON bodies; SQL, file mutation, indexing and sync semantics stay out of controllers. When moving routes, preserve paths, status codes, error bodies, ETags, cache headers, security checks and size limits, and do not move unrelated helpers between families just to shrink one. The request-layer rules of #1424 apply to every route and are not a move regression: a JSON route refuses a non-object or malformed body with the `invalid_request` 400, a known path asked with another method is 405 with `Allow`, and `;params` stay part of the path (`docs/http-server.md`).
+
 ## Current persistence vs target architecture
 
 PostgreSQL is the only Library store; do not reintroduce a SQLite path. The current storage tree and sync protocol are correctness constraints, not permanent architecture: #310 targets authenticated multi-user, multi-Library operation and #311 a storage-backend abstraction with a configurable data root. Preserve current behavior unless the task is an approved migration slice, and do not add boundaries that encode single-owner, absolute-path or process-local assumptions.
@@ -186,7 +213,9 @@ without a row MUST hold working bytes that came from ingest: `pdf_current`
 relies on it. A row with a user mapping MUST hold the native labels of the
 Asset's current upload: a replacement that keeps the mapping stores both in
 its own command. Without a user mapping the job writes the upload's own
-rules (`rules.in_force`), never the row's bounded copy of them.
+rules (`rules.in_force`), never the row's bounded copy of them. A repaired PDF
+is the exception: the row holds the page count and labels of the copy, because
+the damaged upload cannot say them.
 
 ## Post-delete cleanup recovery
 

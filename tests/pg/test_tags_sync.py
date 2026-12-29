@@ -20,6 +20,7 @@ from backend.sync import envelope
 from backend.domain.identity.authorization import AccessRefused, Refusal
 from backend.domain.identity.library_scope import LibraryScope
 from backend.domain.organization import links, tag_rules, tags
+from backend.domain.search import search_commands
 from backend.domain.entity_ids import generate
 from tests import acting_context as facade_context
 from backend.sync import protocol
@@ -279,6 +280,9 @@ class FieldTests(TagSyncTestCase):
         self.assertEqual(self.send(data), first)
         self.assertEqual(self.stored(tag)["field_revisions"], {"name": 1, "color": 0})
         self.assertEqual(search_queries_ids(self, "etics"), [work])
+        for name in ("etics", "ethics"):
+            rows = search_commands.search(self.db, self.ctx, q=name, any_mode=True)
+            self.assertEqual([row["id"] for row in rows], [work], name)
         renamed = self.send(self.edit(unused, "name", "Other"))[1]
         self.assertEqual(renamed["tag"]["aliases"], [], "nothing uses the former name")
         self.create_tag("Unused")

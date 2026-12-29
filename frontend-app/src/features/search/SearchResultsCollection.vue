@@ -13,11 +13,15 @@ import { useWorkCardCollection } from '../../components/use-work-card-collection
 import { workCardCollectionFingerprint, workCardId } from '../../components/work-card'
 import { t } from '../../i18n'
 import FolderSubfolders from '../folder-detail/FolderSubfolders.vue'
+import { searchMatches } from './result-matches'
+import SearchMatches from './SearchMatches.vue'
 import { searchResultSubtitle } from './search-result-subtitle'
 import type { SearchResultsProjection } from './types'
 
 const props = defineProps<{
   projection: SearchResultsProjection
+  /** The free text of the search, to mark it in a result. */
+  words?: string
   filterScope?: string
   sortList: 'search' | 'savedView'
   kept?: KeptFilter
@@ -29,6 +33,10 @@ const collectionEl = ref<HTMLElement | null>(null)
 const rows = computed(() => props.projection.rows)
 const sorted = useWorkSort(props.sortList, rows)
 const { query, matching } = useCollectionFilter(rows, () => props.filterScope, props.kept)
+const matches = computed(() => new Map(rows.value.flatMap((work) => {
+  const found = searchMatches(work, props.words ?? '')
+  return found.length ? [[work, found] as const] : []
+})))
 const collectionClass = computed(() => {
   void props.projection.generation
   const fn = window.prksWorkBrowseCollectionClass
@@ -67,7 +75,11 @@ useWorkCardCollection(collectionEl, {
       <PrksInlineMessage>{{ projection.emptyMessage() }}</PrksInlineMessage>
     </slot>
     <PrksWorkList v-slot="{ row: work }" :rows="sorted" :matching="matching" :scope="query" :row-key="workCardId">
-      <PrksWorkCard :work="work" :options="{ subtitle: searchResultSubtitle(work) }" />
+      <PrksWorkCard :work="work" :options="{ subtitle: searchResultSubtitle(work) }">
+        <template v-if="matches.get(work)" #context>
+          <SearchMatches :matches="matches.get(work)!" />
+        </template>
+      </PrksWorkCard>
     </PrksWorkList>
   </div>
 </template>

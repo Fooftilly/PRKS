@@ -481,6 +481,15 @@ class ConcurrencyTests(OrganizationTestCase):
         # missed it, so it retries on 40001.
         self.merge_after_link(serializable=True)
 
+    def test_a_link_that_waits_for_an_alias_delete_does_not_index_the_alias(self) -> None:
+        tag, work = self.tag("Mind"), works_fixtures.add_work(self.db, self.ctx, self.storage, "W")
+        tag_commands.add_alias(self.db, self.ctx, tag, "Psyche")
+        deleted, _ = self.race(lambda scope: tags.delete_alias(scope, tag, "Psyche"),
+                               lambda: tag_commands.tag_work(self.db, self.ctx, work, tag))
+        self.assertTrue(deleted)
+        self.assertEqual(self.sql("SELECT details_norm FROM derived.work_search WHERE work_id = %s", (work,)),
+                         [{"details_norm": "mind"}])
+
     def test_a_merge_reruns_on_the_key_after_a_read_committed_link(self) -> None:
         # No PRKS command adds a link READ COMMITTED; if one did, the link's
         # key would refuse the source's delete and the merge would run again.

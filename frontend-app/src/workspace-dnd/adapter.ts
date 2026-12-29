@@ -214,7 +214,7 @@ function iconFor(snap: WorkspaceDndSnapshot | null, tabId: string): string {
   return tab?.icon || 'file-text'
 }
 
-/** DESIGN.md drag preview: icon + truncated title chip (`.prks-drag-preview`). */
+/** docs/ui/tabs-and-split-view.md drag preview: icon + truncated title chip (`.prks-drag-preview`). */
 export function buildDragPreviewElement(
   snap: WorkspaceDndSnapshot | null,
   tabId: string,
