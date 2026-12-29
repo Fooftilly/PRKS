@@ -18,11 +18,13 @@ function serverProject(projectId: string): Promise<ProjectDetail | null> {
 export async function linkAsMade(projectId: string, linkId: string): Promise<boolean> {
   const waiting = await waitingChanges(linkId)
   if (waiting.some(({ operation }) => operation !== 'CREATE_PROJECT_LINK')) return false
-  // A link the server has not confirmed is known to this device only.
-  if (waiting.length) return true
+  // A creation that was never sent is known to this device only.
+  if (waiting.length && waiting.every((op) => op.status === 'pending' && !op.attempt_count)) return true
   const project = await serverProject(projectId)
+  const link = project?.links.find(({ id }) => id === linkId)
+  // The server can still get the creation, and then a note of another device.
+  if (waiting.length && !link) throw new Error('The answer to the new link is not known.')
   if (!project) return true
-  const link = project.links.find(({ id }) => id === linkId)
   return !!link && !link.note && !link.locator && link.revision === 0
 }
 

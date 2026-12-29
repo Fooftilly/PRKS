@@ -381,6 +381,21 @@ describe('Add to…', () => {
     expect(message.undoable).toBe(true)
   })
 
+  it('asks the server about a link whose creation got no answer', async () => {
+    await open()
+    // The row that the test before left can still be undone, so its text is not the sign.
+    await choose('RP-1', () => expect(queue.rows).toHaveLength(2))
+    await vi.waitFor(() => expect(message.text).toContain('2 files'))
+    for (const op of queue.rows) op.attempt_count = 1
+    links = []
+    await undoLast()
+    expect(message.undoable).toBe(true)
+    links = queue.rows.map((op) => stored(op, { note: 'Chapter 2', revision: 1 }))
+    await undoLast()
+    expect(message.undoable).toBe(false)
+    expect(queue.rows.map(({ operation }) => operation)).toEqual(['CREATE_PROJECT_LINK', 'CREATE_PROJECT_LINK'])
+  })
+
   it('leaves another selection alone when an earlier one is saved', async () => {
     let saved!: () => void
     vi.stubGlobal('prksMoveWorkToPlaylist', (id: string) => new Promise((resolve) => {

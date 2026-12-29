@@ -29,6 +29,7 @@ export interface ProjectOperation {
   readonly entity_id: string
   readonly status: string
   readonly sequence?: number
+  readonly attempt_count?: number
   readonly payload?: Readonly<Record<string, unknown>> | null
   readonly server_result?: Readonly<Record<string, unknown>> | null
   readonly local_context?: Readonly<Record<string, unknown>> | null
