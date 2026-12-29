@@ -6,6 +6,7 @@ import io
 import json
 import uuid
 from typing import Any
+from unittest import mock
 
 import psycopg
 
@@ -59,12 +60,13 @@ class AlikeWorkTests(AlikeTestCase):
                 self.assertEqual(self.find(**probe), [(work, match)] if match else [])
 
     def test_many_files_of_one_title_do_not_hide_the_one_that_fits(self) -> None:
-        for n in range(alike._CANDIDATES + 5):
+        for n in range(6):
             self.work("Introduction", author_text=f"Author{n}", year="1980")
         by_year = self.work("Introduction", author_text="Marin, Ana", year="1974")
         by_author = self.work("Introduction", author_text="Kovac, Boris", year="1975")
-        self.assertEqual(self.find(title="Introduction", year="1974"), [(by_year, "same")])
-        self.assertEqual(self.find(title="Introduction", author="Boris Kovač"), [(by_author, "same")])
+        with mock.patch.object(alike, "_CANDIDATES", 1):
+            self.assertEqual(self.find(title="Introduction", year="1974"), [(by_year, "same")])
+            self.assertEqual(self.find(title="Introduction", author="Boris Kovač"), [(by_author, "same")])
 
     def test_a_linked_author_and_the_folder_are_named(self) -> None:
         work = self.work(year="1995")

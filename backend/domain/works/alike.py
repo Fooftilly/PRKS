@@ -84,6 +84,9 @@ _NEAR_TITLE: LiteralString = _WORK + """
     WHERE s.library_id = %(library_id)s AND s.title_norm OPERATOR(ext.%%) prks.search_norm(%(title)s)
     ORDER BY EXISTS (SELECT 1 FROM unnest(%(authors)s::text[]) AS name
                      WHERE strpos(s.people_norm, prks.search_norm(name)) > 0)
+          OR EXISTS (SELECT 1 FROM prks.works o CROSS JOIN unnest(%(authors)s::text[]) AS name
+                     WHERE o.library_id = s.library_id AND o.id = s.work_id
+                       AND strpos(prks.search_norm(o.author_text), prks.search_norm(name)) > 0)
           OR EXISTS (SELECT 1 FROM prks.manifestations y
                      WHERE y.library_id = s.library_id AND y.work_id = s.work_id AND %(year)s <> ''
                        AND strpos(coalesce(nullif(y.year, ''), y.published_date, ''), %(year)s) > 0) DESC,
