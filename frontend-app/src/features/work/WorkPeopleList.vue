@@ -66,7 +66,7 @@ function onCloseAutoFocus(event: Event, person: WorkPanelPerson): void {
 }
 
 function menuSelector(personId: string, role: string): string {
-  return `[data-person-id="${CSS.escape(personId)}"][data-role-type="${CSS.escape(role)}"]`
+  return `[data-person-id=${CSS.escape(personId)}][data-role-type=${CSS.escape(role)}]`
 }
 
 /** Holds the focus for the next chip, or for the chip of the same person under `role`. */
