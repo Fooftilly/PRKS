@@ -21,8 +21,8 @@ import { assetBase, inspectPdf, PdfOpenError } from './inspect-pdf';
 import { buildPlugins, createEngine, srcToOpenInput } from './plugins';
 import { PageView } from './page-view';
 import {
-    clearPdfSearchFlight,
     commitPdfSearch,
+    dropPdfSearch,
     searchCommitScope,
     type PdfSearchFlightSlot,
 } from './search-commit';
@@ -37,21 +37,29 @@ import { AnnotationActions, annotationActionsOf } from './annotation-menu';
 import { AnnotationIds, AnnotationIdsContext } from './annotation-ids';
 import {
     baseOf,
+    HIGHLIGHT,
     importRecord,
+    meaningOf,
     mergePrks,
+    rememberMeanings,
+    subjectFor,
+    subjectOf,
     subtypeName,
     toDraft,
     toPatch,
     toPrks,
+    writtenNew,
     type EngineRecord,
     type Written,
 } from './annotation-model';
+import { HighlightMeanings } from './markup';
 import { PrksTextToken } from './text-plugin';
 import { SelectionClipboard } from './selection-clipboard';
 import { PrksSyncToken } from './sync-plugin';
+import { PrksMarkupToken } from './markup-plugin';
 import type { PrksAnnotation, PrksPdfViewerHandle, PrksPdfViewerOptions, ReaderZoom, ViewerMode } from './types';
 import type { PageSpread } from './page-width';
-import { placeStep, readingKeyMove } from './reading-keys';
+import { meaningKey, placeStep, readingKeyMove } from './reading-keys';
 import { BackToPlace, ReadingPlaces, ReadingPlacesContext, useReadingPlaces } from './reading-places';
 import { TOOLBAR_LABELS } from './toolbar-labels';
 import { PageTextContext, ScanNotice, usePageTextOf } from './scan-notice';
@@ -101,6 +109,7 @@ function isNarrowViewer(inside: Element | null) {
 function ApiBinder({
     controller,
     ids,
+    meanings,
     mode,
     initialPage,
     initialZoom,
@@ -114,6 +123,7 @@ function ApiBinder({
 }: {
     controller: ViewerController;
     ids: AnnotationIds;
+    meanings: HighlightMeanings;
     mode: ViewerMode;
     initialPage?: number;
     initialZoom: ReaderZoom;
@@ -165,6 +175,7 @@ function ApiBinder({
     };
     const find = (id: string) => records().find((record) => remember(record) === id) || null;
     const pageIndexOf = (record: Record_) => documents.getPageIndex(record.page);
+    meanings.meaningOf = (record) => meaningOf(toPrks(record, 0, written.get(remember(record as Record_)), idOf));
     const expectEcho = (id: string) => echoes.set(id, (echoes.get(id) || 0) + 1);
     const takeEcho = (id: string) => {
         const left = echoes.get(id) || 0;
@@ -292,7 +303,11 @@ function ApiBinder({
             callbacks.current.onSpreadChange?.(spread);
         });
         const offCreated = annotation.onCreated(({ annotation: record }) => {
-            emit('create', ids.show(record as unknown as Record_));
+            const created = record as unknown as Record_;
+            const id = ids.show(created);
+            const meaning = created.subtype === 'highlight' && !echoes.has(id) && !written.has(id) ? meanings.ofNew(created.color) : null;
+            if (meaning) written.set(id, writtenNew(created, pageIndexOf(created), meaning, idOf));
+            emit('create', id);
         });
         const offUpdated = annotation.onUpdated(({ annotation: record }) => {
             emit('update', remember(record as unknown as Record_));
@@ -375,7 +390,7 @@ function ApiBinder({
             if (!record) return Promise.resolve();
             const before = written.get(id);
             const base = baseOf(record, pageIndexOf(record), before ?? null, idOf);
-            const stored = mergePrks(base.stored, patch);
+            let stored = mergePrks(base.stored, patch);
             const page = typeof patch.pageIndex === 'number' ? patch.pageIndex : pageIndexOf(record);
             if (('type' in patch && subtypeName(patch.type) !== record.subtype) || page !== pageIndexOf(record)) {
                 // The engine changes neither the kind nor the page of an annotation in place.
@@ -390,8 +405,21 @@ function ApiBinder({
                 );
             }
             const enginePatch = toPatch(patch, record);
-            written.set(id, { stored, fields: { ...base.fields, ...enginePatch } });
-            if (!Object.keys(enginePatch).length) return Promise.resolve();
+            let meaningsHeld = before?.meanings;
+            if (stored.type === HIGHLIGHT) {
+                const named = subjectFor(record, base.stored, stored, caller.echo ? () => subjectOf(stored) : (meaning) => meanings.nameOf(meaning));
+                stored = named.stored;
+                if (named.subject !== (record.subject || null)) enginePatch.subject = named.subject;
+                meaningsHeld = rememberMeanings({ stored, fields: {}, meanings: meaningsHeld }, [base.stored, record.subject], [stored, named.subject]).meanings;
+            }
+            written.set(id, { stored, fields: { ...base.fields, ...enginePatch }, meanings: meaningsHeld });
+            if (!Object.keys(enginePatch).length) {
+                // Beside a subject of another program, the engine does not see a new meaning in the same color.
+                if (!caller.echo && meaningOf(stored) !== meaningOf(base.stored)) {
+                    controller.emitAnnotation({ kind: 'update', annotationId: id, documentId: documents.getActiveId() || '', committed: true });
+                }
+                return Promise.resolve();
+            }
             if (record.nm !== id) enginePatch.nm = id;
             if (caller.echo) expectEcho(id);
             const write = caller.echo
@@ -429,7 +457,7 @@ function ApiBinder({
             }
             const before = written.get(id);
             const { subtype: _subtype, nm: _nm, ...fields } = draft;
-            written.set(id, { stored: object, fields: { subtype: draft.subtype, ...fields } });
+            written.set(id, { stored: object, fields: { subtype: draft.subtype, ...fields }, meanings: before?.meanings });
             const echo = caller.echo;
             if (echo) expectEcho(id);
             const bundle = {
@@ -557,26 +585,26 @@ function ApiBinder({
                 readTextUnder: (pageIndex, rects) => text.readTextUnder(pageIndex, rects),
                 getDocumentId: () => documents.getActiveId(),
                 isSelecting: () => selectingRef.current,
-                openSearch: () => {
-                    controller.presentSearch();
-                    controller.focusSearch();
+                openSearch: ({ focus = true } = {}) => {
+                    controller.presentSearch(focus);
+                    if (focus) controller.focusSearch();
                 },
                 closeSearch: () => {
-                    clearPdfSearchFlight(searchFlight.current);
-                    controller.nextSearchSeq();
+                    dropPdfSearch(searchFlight.current, () => controller.nextSearchSeq());
                     controller.dismissSearch();
                     search.clear();
                 },
                 clearSearchMatches: () => {
-                    clearPdfSearchFlight(searchFlight.current);
-                    controller.nextSearchSeq();
+                    dropPdfSearch(searchFlight.current, () => controller.nextSearchSeq());
                     search.clear();
                 },
-                commitSearch: (query, epoch) => {
+                commitSearch: (query, epoch, { fromStart = false } = {}) => {
+                    // Page 1 is where a file without a remembered place opens: no place to go back to.
+                    const jumps = !fromStart || stage.getCurrentPageIndex() > 0;
                     commitPdfSearch({
                         query,
                         epoch,
-                        scope: searchCommitScope(search, (move) => places.jump(move, true)),
+                        scope: searchCommitScope(search, (move) => (jumps ? places.jump(move, true) : move()), fromStart),
                         beginSeq: () => controller.nextSearchSeq(),
                         currentSeq: () => controller.searchSeqCurrent(),
                         // The scope reveals the first hit; the count settling MUST NOT move the reader.
@@ -610,10 +638,12 @@ function Overlay({
     options,
     mode,
     controller,
+    meanings,
 }: {
     options: PrksPdfViewerOptions;
     mode: ViewerMode;
     controller: ViewerController;
+    meanings: HighlightMeanings;
 }) {
     return (
         <>
@@ -622,6 +652,7 @@ function Overlay({
                     <SelectionMenu>
                         <SelectionActions
                             controller={controller}
+                            meanings={meanings}
                             onPassageCaptureRequest={options.onPassageCaptureRequest}
                             passageCaptureLabel={options.passageCaptureLabel}
                             passageCaptureBusyLabel={options.passageCaptureBusyLabel}
@@ -652,16 +683,20 @@ function Reader({
     options,
     mode,
     controller,
+    meanings,
 }: {
     options: PrksPdfViewerOptions;
     mode: ViewerMode;
     controller: ViewerController;
+    meanings: HighlightMeanings;
 }) {
     const [outlineOpen, setOutlineOpen] = useState(false);
     const color = useSyncExternalStore(options.pageColor?.subscribe ?? NO_CHANGE, options.pageColor?.read ?? WHITE);
     const outlineButtonRef = useRef<HTMLButtonElement | null>(null);
     const outlinePanelId = useId();
     const region = usePassageRegionTool(controller);
+    const selection = useSelection();
+    const markup = useCapability(PrksMarkupToken);
     const host = useRef<HTMLElement | null>(controller.host);
     const ids = useRef(new AnnotationIds()).current;
     const stage = useStage();
@@ -675,6 +710,13 @@ function Reader({
         if (event.defaultPrevented || event.nativeEvent.isComposing || isForeignEditable(target)) return;
         // Space presses a focused control, such as an action of the selection menu.
         if (event.key === ' ' && target !== event.currentTarget) return;
+        const meaning = meanings.list()[meaningKey(event)];
+        if (meaning && mode === 'work' && selection.hasSelection() && controller.allowsUserAnnotationMutation()) {
+            event.preventDefault();
+            meanings.choose(meaning.id);
+            void markup.markSelection('highlight').catch(controller.reportError);
+            return;
+        }
         const move = readingKeyMove(event, stage.getViewportSize().height);
         if (!move) return;
         event.preventDefault();
@@ -736,6 +778,7 @@ function Reader({
             <ApiBinder
                 controller={controller}
                 ids={ids}
+                meanings={meanings}
                 mode={mode}
                 initialPage={options.initialPage}
                 initialZoom={options.initialZoom || 'auto'}
@@ -760,6 +803,7 @@ function Reader({
                 onPageLabelsRequest={options.onPageLabelsRequest}
                 onToolbarResize={options.onToolbarResize}
                 pageColor={options.pageColor}
+                meanings={meanings}
                 shownColor={color}
                 outlineOpen={outlineOpen}
                 outlinePanelId={outlinePanelId}
@@ -806,7 +850,7 @@ function Reader({
                     >
                         <Stage
                             className="prks-pdf-stage-view"
-                            overlay={<Overlay options={options} mode={mode} controller={controller} />}
+                            overlay={<Overlay options={options} mode={mode} controller={controller} meanings={meanings} />}
                         >
                             {(page) => <PageView page={page} />}
                         </Stage>
@@ -870,10 +914,12 @@ function ViewerTree({
     options,
     mode,
     controller,
+    meanings,
     engine,
     plugins,
     source,
 }: {
+    meanings: HighlightMeanings;
     options: PrksPdfViewerOptions;
     mode: ViewerMode;
     controller: ViewerController;
@@ -902,7 +948,7 @@ function ViewerTree({
                         error={(failed) => <Failed controller={controller} error={failed.error} />}
                         locked={({ id }) => <Locked controller={controller} documentId={id} onLocked={options.onLocked} />}
                     >
-                        <Reader options={options} mode={mode} controller={controller} />
+                        <Reader options={options} mode={mode} controller={controller} meanings={meanings} />
                     </DocumentGate>
                 </Viewer>
             </PassageMarkersContext.Provider>
@@ -926,7 +972,8 @@ export async function createPrksPdfViewer(options: PrksPdfViewerOptions): Promis
     controller.setErrorSink(options.onError);
     // A thunk: the Viewer owns the engine and destroys it, with its worker, on unmount.
     const engine = () => createEngine(base);
-    const plugins = buildPlugins(options.initialZoom || 'auto', options.annotationAuthor || null);
+    const meanings = new HighlightMeanings(options.highlights);
+    const plugins = buildPlugins(options.initialZoom || 'auto', options.annotationAuthor || null, meanings);
     const root = createRoot(host);
     // Mode is the one live-mutable piece of viewer state. A new `mode` prop
     // is a plain React update: it never reopens the engine or the document.
@@ -938,6 +985,7 @@ export async function createPrksPdfViewer(options: PrksPdfViewerOptions): Promis
                 options={options}
                 mode={currentMode}
                 controller={controller}
+                meanings={meanings}
                 engine={engine}
                 plugins={plugins}
                 source={options.src}

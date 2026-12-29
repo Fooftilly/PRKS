@@ -125,7 +125,7 @@ if __name__ == "__main__":
 
 class ControllerBoundaryTests(unittest.TestCase):
     def test_the_works_controller_leaves_thumbnail_files_to_the_domain(self) -> None:
-        """File mutation stays out of controllers (AGENTS.md, HTTP adapter decomposition)."""
+        """File mutation stays out of controllers (backend/AGENTS.md, HTTP adapter decomposition)."""
         import ast
 
         path = os.path.join(os.path.dirname(__file__), "..", "backend", "api", "works.py")

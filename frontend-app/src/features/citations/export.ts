@@ -6,7 +6,7 @@
  * HTML it falls back to the shared plain-text copy. Downloads are made in the
  * page from a Blob: nothing is uploaded or fetched from elsewhere.
  */
-import { CITATION_EXPORT_MAX, fetchBibtex, fetchCslItems } from '../../api/citations'
+import { CITATION_EXPORT_MAX, fetchBibtex, fetchCslItems, type CslItem } from '../../api/citations'
 import { PrksApiError, serverExplanation } from '../../api/http'
 import { settleBibtexProfile } from './bibtex-profile'
 import { formatInCurrentStyle } from './format'
@@ -61,8 +61,8 @@ export async function copyRichText(html: string, text: string): Promise<void> {
   await copyPlainText(text)
 }
 
-export function downloadText(fileName: string, text: string, type: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type }))
+export function downloadFile(fileName: string, content: BlobPart, type: string): void {
+  const url = URL.createObjectURL(new Blob([content], { type }))
   const link = document.createElement('a')
   link.href = url
   link.download = fileName
@@ -94,7 +94,10 @@ async function explained<T>(read: () => Promise<T>): Promise<T> {
 
 /** The Works whose citations have no author or editor, year or title. */
 export async function incompleteCitations(workIds: readonly string[]): Promise<IncompleteCitation[]> {
-  const { items } = await fetchCslItems(workIds)
+  return incompleteItems((await fetchCslItems(workIds)).items)
+}
+
+export function incompleteItems(items: readonly CslItem[]): IncompleteCitation[] {
   return items.flatMap((item) => {
     const missing = [
       item.author || item.editor ? null : 'author' as const,
@@ -120,13 +123,13 @@ export async function exportCitations(
     const { text, missing } = await explained(() => fetchBibtex(workIds))
     if (!text.trim()) throw nothingLeft()
     if (kind === 'bibtex') await copyPlainText(text)
-    else downloadText('prks-citations.bib', text + '\n', 'application/x-bibtex')
+    else downloadFile('prks-citations.bib', text + '\n', 'application/x-bibtex')
     return { cited: new Set(workIds).size - missing.length, missing: missing.length }
   }
   const { items, missing } = await explained(() => fetchCslItems(workIds))
   if (!items.length) throw nothingLeft()
   if (kind === 'csl-json-file') {
-    downloadText('prks-citations.json', JSON.stringify(items, null, 2) + '\n', 'application/vnd.citationstyles.csl+json')
+    downloadFile('prks-citations.json', JSON.stringify(items, null, 2) + '\n', 'application/vnd.citationstyles.csl+json')
   } else {
     const formatted = await formatInCurrentStyle(items, libraryCitationStyle)
     await copyRichText(formatted.html, formatted.text)

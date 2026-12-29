@@ -13,6 +13,7 @@ from typing import Annotated, Any, Literal, Optional, Union
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.api_contract.boundary import omittable
+from backend.api_contract.reading_places import ReadingPlace
 from backend.domain.works.rules import PRKS_BULK_WORK_MAX
 
 _FORBID = ConfigDict(extra="forbid")
@@ -88,7 +89,7 @@ class RecentlyAddedWork(_WorkCard):
 
 
 class WorkSummary(_WorkCard):
-    """``GET /api/works`` and ``GET /api/search``: the whole summary row."""
+    """``GET /api/works``: the whole summary row. ``GET /api/search`` adds ``matches``."""
 
     abstract: Optional[str]
     source_mime: Optional[str]
@@ -105,6 +106,22 @@ class WorkSummary(_WorkCard):
     updated_at: str
     folder_id: Optional[str] = Field(
         default=None, description="Left out of a Tag filter's rows (``GET /api/search?tag=``).")
+
+
+class SearchMatch(BaseModel):
+    """A field that holds a word of the query."""
+
+    field: Literal["journal", "tag", "subtitle", "publisher", "location", "year", "doi", "isbn", "abstract", "notes",
+                   "pdf"]
+    text: Optional[str] = Field(description="The value of the field; null for ``abstract``, ``notes`` and ``pdf``.")
+    alias: Optional[str] = Field(description="The aliases that hold a word, for a ``tag`` whose name does not hold it.")
+
+
+class SearchResult(WorkSummary):
+    """``GET /api/search``: a Work summary and where the search found it."""
+
+    matches: list[SearchMatch] = Field(
+        description="The fields that hold a word of ``q``, besides the title and the credits. Empty when there is none.")
 
 
 WorkCatalog = Union[list[WorkSummary], list[WorkBrowseRow]]
@@ -229,6 +246,8 @@ class WorkDetail(BaseModel):
     primary_asset_id: Optional[str]
     manifestation_count: int
     asset_count: int
+    reading_place: Optional[ReadingPlace] = Field(
+        description="Where the signed-in user stopped in the PDF. Null when they opened no page yet, or without a managed PDF.")
     folder_id: Optional[str]
     folder_title: Optional[str]
     playlist_id: Optional[str]

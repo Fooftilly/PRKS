@@ -41,6 +41,7 @@ import { registerNoteMarkdownBridge } from './note-markdown/bridge'
 import { registerUndo } from './features/undo/undo'
 import { registerWorkStatus } from './features/work/work-status'
 import { registerWorkDetailBridge } from './features/work/session'
+import { registerHighlightMeanings } from './features/work/highlight-meanings'
 import { registerWorkPdfAnnotationPopupBridge } from './features/work/pdf-annotation-popup'
 import { registerNoteMentions } from './features/note-mentions/register'
 import { registerPassageTitleLeave } from './features/passages/leave'
@@ -48,6 +49,7 @@ import { registerWorkPdfAnnotationDrawerBridge } from './features/work/pdf-annot
 import { registerCitationsBridge } from './features/citations/session'
 import { registerPageStatePresenter } from './route-surface/page-state'
 import { registerPageLabelsBridge } from './features/page-labels/session'
+import { registerReadingPlaces } from './features/work/reading-places'
 import { mountPrksSetup, PRKS_SETUP_ROOT_ID } from './features/setup/mount'
 
 setSourceMessages(englishMessages())
@@ -102,10 +104,12 @@ registerIdentifierRows(window)
 registerPagePrint(window)
 registerUndo(window)
 registerWorkStatus(window)
+registerHighlightMeanings(window)
 registerWorkPdfAnnotationPopupBridge(window)
 registerPassageTitleLeave(window)
 registerNoteMentions(window)
 registerWorkPdfAnnotationDrawerBridge(window)
 registerCitationsBridge(window)
 registerPageLabelsBridge(window)
+registerReadingPlaces(window)
 registerPageStatePresenter(window)

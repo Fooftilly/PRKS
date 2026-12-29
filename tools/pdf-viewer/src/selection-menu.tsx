@@ -1,8 +1,9 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, useSyncExternalStore } from 'react';
 import { useCapability } from '@embedpdf/react/runtime';
 import { copySelection, useSelection } from '@embedpdf/react/selection';
 import { MenuBar, MenuButton } from './floating-menu';
-import { Icon, ICONS } from './icons';
+import type { HighlightMeanings } from './markup';
+import { Icon, ICONS, MeaningChip } from './icons';
 import { captureSelection, oneCaptureAtATime, type CaptureStart } from './passage-selection';
 import { PrksMarkupToken } from './markup-plugin';
 import { selectionScope } from './selection-model';
@@ -13,6 +14,7 @@ import type { SelectionUse } from './types';
 
 export function SelectionActions({
     controller,
+    meanings,
     onPassageCaptureRequest,
     passageCaptureLabel,
     passageCaptureBusyLabel,
@@ -21,6 +23,7 @@ export function SelectionActions({
     labels = TOOLBAR_LABELS,
 }: {
     controller: ViewerController;
+    meanings: HighlightMeanings;
     onPassageCaptureRequest?: CaptureStart;
     passageCaptureLabel?: string;
     passageCaptureBusyLabel?: string;
@@ -28,6 +31,8 @@ export function SelectionActions({
     passageProjectLabel?: string;
     labels?: ToolbarLabels;
 }) {
+    const colors = useSyncExternalStore(meanings.subscribe, meanings.list);
+    const chosen = useSyncExternalStore(meanings.subscribe, meanings.chosen);
     const markup = useCapability(PrksMarkupToken);
     const selection = useSelection();
     const reading = useReadingSelection();
@@ -37,6 +42,12 @@ export function SelectionActions({
     const apply = (tool: 'highlight' | 'underline') => {
         if (!controller.allowsUserAnnotationMutation()) return;
         void markup.markSelection(tool).catch(controller.reportError);
+    };
+
+    const highlightAs = (id: string) => {
+        if (!controller.allowsUserAnnotationMutation()) return;
+        meanings.choose(id);
+        apply('highlight');
     };
 
     const handOver = (start: CaptureStart | undefined) => {
@@ -49,41 +60,64 @@ export function SelectionActions({
 
     return (
         <MenuBar className="prks-pdf-selection-popup" onEscape={() => selection.clear()}>
-            <MenuButton title={labels.highlight} aria-label={labels.highlight} onActivate={() => apply('highlight')}>
-                <Icon d={ICONS.highlight} size={18} />
-            </MenuButton>
-            <MenuButton title={labels.underline} aria-label={labels.underline} onActivate={() => apply('underline')}>
-                <Icon d={ICONS.underline} size={18} />
-            </MenuButton>
-            {onPassageCaptureRequest && passageCaptureLabel ? (
-                <MenuButton
-                    title={captureLabel || ''}
-                    aria-label={captureLabel || ''}
-                    busy={capturing}
-                    onActivate={() => handOver(onPassageCaptureRequest)}
-                >
-                    <Icon d={ICONS.passage} size={18} />
-                </MenuButton>
+            {colors.length ? (
+                <div className="prks-pdf-meanings" role="group" aria-label={labels.meanings}>
+                    {colors.map((meaning, index) => (
+                        <MenuButton
+                            key={meaning.id}
+                            title={`${labels.highlightAs(meaning.name)} (${index + 1})`}
+                            aria-label={meaning.name}
+                            pressed={meaning.id === chosen?.id}
+                            keyShortcut={String(index + 1)}
+                            onActivate={() => highlightAs(meaning.id)}
+                        >
+                            <MeaningChip meaning={meaning} />
+                            <span className="prks-pdf-meanings__name">{meaning.name}</span>
+                        </MenuButton>
+                    ))}
+                </div>
             ) : null}
-            {onPassageProjectRequest && passageProjectLabel ? (
+            <div className="prks-pdf-selection-popup__actions">
                 <MenuButton
-                    title={passageProjectLabel}
-                    aria-label={passageProjectLabel}
-                    busy={capturing}
-                    onActivate={() => handOver(onPassageProjectRequest)}
+                    title={chosen ? labels.highlightAs(chosen.name) : labels.highlight}
+                    aria-label={labels.highlight}
+                    onActivate={() => apply('highlight')}
                 >
-                    <Icon d={ICONS.project} size={18} />
+                    <Icon d={ICONS.highlight} size={18} />
                 </MenuButton>
-            ) : null}
-            <MenuButton
-                title={labels.copyHint}
-                aria-label={labels.copy}
-                onActivate={({ shiftKey }) =>
-                    void copySelection(shiftKey ? selection : reading).catch(controller.reportError)
-                }
-            >
-                <Icon d={ICONS.copy} size={18} />
-            </MenuButton>
+                <MenuButton title={labels.underline} aria-label={labels.underline} onActivate={() => apply('underline')}>
+                    <Icon d={ICONS.underline} size={18} />
+                </MenuButton>
+                {onPassageCaptureRequest && passageCaptureLabel ? (
+                    <MenuButton
+                        title={captureLabel || ''}
+                        aria-label={captureLabel || ''}
+                        busy={capturing}
+                        onActivate={() => handOver(onPassageCaptureRequest)}
+                    >
+                        <Icon d={ICONS.passage} size={18} />
+                    </MenuButton>
+                ) : null}
+                {onPassageProjectRequest && passageProjectLabel ? (
+                    <MenuButton
+                        title={passageProjectLabel}
+                        aria-label={passageProjectLabel}
+                        busy={capturing}
+                        onActivate={() => handOver(onPassageProjectRequest)}
+                    >
+                        <Icon d={ICONS.project} size={18} />
+                    </MenuButton>
+                ) : null}
+                <MenuButton
+                    title={labels.copyHint}
+                    aria-label={labels.copy}
+                    onActivate={({ shiftKey }) =>
+                        void copySelection(shiftKey ? selection : reading).catch(controller.reportError)
+                    }
+                >
+                    <Icon d={ICONS.copy} size={18} />
+                </MenuButton>
+            </div>
         </MenuBar>
     );
 }

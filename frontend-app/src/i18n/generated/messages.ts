@@ -1180,6 +1180,51 @@ export interface MessageParams {
   'graph.verdict.opposes': never
   'graph.verdict.qualifies': never
   'graph.verdict.supports': never
+  'highlights.color.blue': never
+  'highlights.color.gray': never
+  'highlights.color.green': never
+  'highlights.color.lime': never
+  'highlights.color.orange': never
+  'highlights.color.pink': never
+  'highlights.color.purple': never
+  'highlights.color.red': never
+  'highlights.color.teal': never
+  'highlights.color.yellow': never
+  'highlights.filter': never
+  'highlights.filterOption': { count: string | number; name: string | number }
+  'highlights.icon.bookmark': never
+  'highlights.icon.check': never
+  'highlights.icon.comment': never
+  'highlights.icon.cross': never
+  'highlights.icon.flag': never
+  'highlights.icon.lightbulb': never
+  'highlights.icon.lines': never
+  'highlights.icon.link': never
+  'highlights.icon.question': never
+  'highlights.icon.quote': never
+  'highlights.icon.star': never
+  'highlights.icon.warning': never
+  'highlights.legend': never
+  'highlights.none': never
+  'highlights.settings.add': never
+  'highlights.settings.color': never
+  'highlights.settings.colorInUse': { color: string | number }
+  'highlights.settings.failed': never
+  'highlights.settings.heading': never
+  'highlights.settings.hint': never
+  'highlights.settings.icon': never
+  'highlights.settings.look': { name: string | number }
+  'highlights.settings.name': { color: string | number }
+  'highlights.settings.needsName': never
+  'highlights.settings.remove': { name: string | number }
+  'highlights.settings.removed': { name: string | number }
+  'highlights.settings.saved': never
+  'highlights.settings.unnamed': never
+  'highlights.settings.unread': never
+  'highlights.standard.claim': never
+  'highlights.standard.definition': never
+  'highlights.standard.evidence': never
+  'highlights.standard.question': never
   'identifier.add': never
   'identifier.addAndEdit': never
   'identifier.addBy': { kind: string | number }
@@ -1227,6 +1272,17 @@ export interface MessageParams {
   'libraryRole.readerDetail': never
   'libraryRole.unsaved.message': never
   'libraryRole.unsaved.title': never
+  'linkCard.concept': never
+  'linkCard.files': { count: number }
+  'linkCard.gone': never
+  'linkCard.highlights': { count: number }
+  'linkCard.loading': never
+  'linkCard.open': never
+  'linkCard.openBeside': never
+  'linkCard.person': never
+  'linkCard.respondsTo': { names: string | number }
+  'linkCard.similar': never
+  'linkCard.unavailable': never
   'localSave.argument.cycle': never
   'localSave.argument.deleted': never
   'localSave.argument.failed.create': never
@@ -1543,6 +1599,8 @@ export interface MessageParams {
   'pdfViewer.copyHint': never
   'pdfViewer.drawRegion': never
   'pdfViewer.highlight': never
+  'pdfViewer.highlightAs': { meaning: string | number }
+  'pdfViewer.meanings': never
   'pdfViewer.nextPage': never
   'pdfViewer.noRoomForTwo': never
   'pdfViewer.onePage': never
@@ -2116,20 +2174,28 @@ export interface MessageParams {
   'projects.leaveMessage': never
   'projects.link.addContrary': never
   'projects.link.addSupporting': never
+  'projects.link.chosen': { count: number }
+  'projects.link.chosenRecords': never
   'projects.link.inProject': { project: string | number }
+  'projects.link.linkCount': { count: number }
   'projects.link.linkRecord': never
+  'projects.link.linkRecords': never
+  'projects.link.linked': never
   'projects.link.locator': never
   'projects.link.locatorHelp': never
+  'projects.link.noPassages': never
+  'projects.link.notLinked': { reason: string | number; record: string | number }
   'projects.link.note': never
   'projects.link.noteHelp': never
+  'projects.link.passagesOf': { record: string | number }
   'projects.link.pickAnswer': never
   'projects.link.pickContrary': never
   'projects.link.pickRelated': never
   'projects.link.pickSupporting': never
+  'projects.link.records': never
   'projects.link.remove': never
   'projects.link.role': never
-  'projects.link.wholeWork': never
-  'projects.linkPassage': never
+  'projects.link.searchPassages': never
   'projects.noChoices': never
   'projects.question.addSubquestion': never
   'projects.question.answers': never
@@ -2357,6 +2423,18 @@ export interface MessageParams {
   'search.fromViewDeleted': never
   'search.keywordsLabel': never
   'search.keywordsPlaceholder': never
+  'search.match.abstract': never
+  'search.match.alias': { alias: string | number; name: string | number }
+  'search.match.doi': never
+  'search.match.isbn': never
+  'search.match.journal': never
+  'search.match.location': never
+  'search.match.notes': never
+  'search.match.pdf': never
+  'search.match.publisher': never
+  'search.match.subtitle': never
+  'search.match.tag': never
+  'search.match.year': never
   'search.noMatch.all': never
   'search.noMatch.heading': { query: string | number }
   'search.noMatch.message': never
@@ -3131,6 +3209,7 @@ export interface MessageParams {
   'shortcuts.action.italic': never
   'shortcuts.action.layoutNext': never
   'shortcuts.action.layoutPrevious': never
+  'shortcuts.action.linkCard': never
   'shortcuts.action.newTab': never
   'shortcuts.action.numberedList': never
   'shortcuts.action.open': never
@@ -3139,6 +3218,7 @@ export interface MessageParams {
   'shortcuts.action.pdfBack': never
   'shortcuts.action.pdfFirst': never
   'shortcuts.action.pdfForward': never
+  'shortcuts.action.pdfHighlight': never
   'shortcuts.action.pdfLast': never
   'shortcuts.action.pdfPlaceBack': never
   'shortcuts.action.pdfPlaceForward': never
@@ -3167,6 +3247,7 @@ export interface MessageParams {
   'shortcuts.key.enter': never
   'shortcuts.key.escape': never
   'shortcuts.key.home': never
+  'shortcuts.key.longPress': never
   'shortcuts.key.middleClick': never
   'shortcuts.key.pageDown': never
   'shortcuts.key.pageUp': never
@@ -3822,6 +3903,31 @@ export interface MessageParams {
   'work.notes.expand': never
   'work.notes.expandEditor': never
   'work.notes.expandPanel': never
+  'work.notes.export.author': never
+  'work.notes.export.bibliography': never
+  'work.notes.export.checking': never
+  'work.notes.export.countedPages': never
+  'work.notes.export.docx': never
+  'work.notes.export.docxHint': never
+  'work.notes.export.empty': never
+  'work.notes.export.failed': never
+  'work.notes.export.format': never
+  'work.notes.export.gap': { missing: string | number; title: string | number }
+  'work.notes.export.incomplete': never
+  'work.notes.export.listCited': { count: number }
+  'work.notes.export.lostPictures': { count: number }
+  'work.notes.export.md': never
+  'work.notes.export.mdHint': never
+  'work.notes.export.odt': never
+  'work.notes.export.odtHint': never
+  'work.notes.export.offline': never
+  'work.notes.export.saved': never
+  'work.notes.export.style': never
+  'work.notes.export.title': never
+  'work.notes.export.titleField': never
+  'work.notes.export.unknownLink': never
+  'work.notes.export.untitled': never
+  'work.notes.export.year': never
   'work.notes.find': never
   'work.notes.findPlaceholder': never
   'work.notes.findPosition': { count: string | number; index: string | number }

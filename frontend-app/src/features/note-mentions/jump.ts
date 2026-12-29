@@ -1,3 +1,5 @@
+import { ExpectedPlaces } from '../../route-surface/expected-places'
+import type { FoundPlace } from '../search/found-place'
 import type { NoteEditor } from '../work/note-find'
 
 /** A link in a note that the note shows when its file opens. */
@@ -11,14 +13,10 @@ export interface NotePlace {
   nth: number
 }
 
-/** A place not taken by then belongs to a navigation that did not happen. */
-const WAIT_MS = 60_000
 const HIT = 'notes-find-hit'
 
-/** By tab, for a tab that waits in the background until the user goes to it. */
-const inTabs = new Map<string, NotePlace>()
-/** By file, for a pane that opens now. */
-const expected = new Map<string, NotePlace & { until: number }>()
+const notePlaces = new ExpectedPlaces<NotePlace>()
+const foundPlaces = { pdf: new ExpectedPlaces<FoundPlace>(), notes: new ExpectedPlaces<FoundPlace>() }
 
 /** The address that the preview gives a link. It keeps the id as written, also one of a merged record. */
 export function writtenHref(marker: string, href: string): string {
@@ -26,21 +24,20 @@ export function writtenHref(marker: string, href: string): string {
   return record ? `#/${record[1] === 'work' ? 'works' : 'people'}/${encodeURIComponent(record[2]!)}` : href
 }
 
-/** The workspace follows a link that can have a place in a note, in a new tab in the background if it names one. */
-export function expectNotePlaceOfLink(link: HTMLElement, tabId?: string): void {
-  if (!link.dataset.prksNotePlace) return
-  const place = JSON.parse(link.dataset.prksNotePlace) as NotePlace
-  if (tabId) inTabs.set(tabId, place)
-  else expected.set(place.workId, { ...place, until: Date.now() + WAIT_MS })
+const readPlace = (value: string | undefined) => (value ? JSON.parse(value) as unknown : null)
+
+/** The workspace follows a link that can name a place in a file, in this tab. `waits`: a tab in the background. */
+export function expectPlaceOfLink(link: HTMLElement, tabId?: string | null, waits = false): void {
+  notePlaces.followed(readPlace(link.dataset.prksNotePlace) as NotePlace | null, tabId, waits)
+  const found = readPlace(link.closest<HTMLElement>('[data-prks-found]')?.dataset.prksFound) as FoundPlace | null
+  for (const field of ['pdf', 'notes'] as const) {
+    foundPlaces[field].followed(found?.field === field ? found : null, tabId, waits)
+  }
 }
 
-function takePlace(workId: string, tabId: string): NotePlace | null {
-  const ofTab = inTabs.get(tabId)
-  inTabs.delete(tabId)
-  if (ofTab?.workId === workId) return ofTab
-  const place = expected.get(workId)
-  expected.delete(workId)
-  return place && Date.now() <= place.until ? place : null
+/** The texts that the search found in the PDF of the file that opens in this tab. */
+export function takeFoundInPdf(workId: string, tabId: string): readonly string[] | null {
+  return foundPlaces.pdf.take(workId, tabId)?.texts ?? null
 }
 
 /** Where the marker stands now: the one nearest to its old place, since the note can have changed. */
@@ -80,8 +77,9 @@ function showInPreview(workspace: Element, place: NotePlace): void {
 
 /** Shows the place that the note of this file was opened for. */
 export function showExpectedNotePlace(workId: string, tabId: string, editor: NoteEditor, workspace: Element): void {
-  const place = takePlace(workId, tabId)
-  if (!place) return
+  const place = notePlaces.take(workId, tabId)
+  const found = foundPlaces.notes.take(workId, tabId)
+  if (!place && !found) return
   if (workspace.classList.contains('work-workspace--notes-collapsed')) {
     workspace.querySelector<HTMLElement>('[data-prks-role="work-notes-collapse-btn"]')?.click()
   }
@@ -89,6 +87,10 @@ export function showExpectedNotePlace(workId: string, tabId: string, editor: Not
   requestAnimationFrame(() => {
     if (!workspace.isConnected) return
     editor.codemirror.refresh()
+    if (found) {
+      workspace.querySelector('.work-notes-pane')?.dispatchEvent(new CustomEvent<readonly string[]>('prks-find', { detail: found.texts }))
+    }
+    if (!place) return
     if (editor.isPreviewActive()) showInPreview(workspace, place)
     else showInText(editor.codemirror, place)
   })

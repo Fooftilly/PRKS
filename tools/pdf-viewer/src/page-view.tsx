@@ -2,11 +2,11 @@ import { useDocuments, type PageContextValue } from '@embedpdf/react/runtime';
 import { RenderLayer } from '@embedpdf/react/render';
 import { SelectionLayer } from '@embedpdf/react/selection';
 import { AnnotationLayer } from '@embedpdf/react/annotation';
-import { SearchLayer } from '@embedpdf/react/search';
 import { LinkLayer } from '@embedpdf/react/link';
 import { markerBoxes } from './passage-selection';
 import { usePassageMarkers } from './passage-markers-context';
 import { PassageRegionBox } from './passage-region';
+import { SearchMarks } from './search-marks';
 import { AnnotationAnchor } from './annotation-menu';
 
 /** The layers of one page, in page space. */
@@ -25,7 +25,7 @@ export function PageView({ page }: { page: PageContextValue }) {
             <AnnotationLayer />
             <LinkLayer />
             <SelectionLayer />
-            <SearchLayer />
+            <SearchMarks page={page} />
             {marks.map((mark, index) => (
                 <div
                     key={`${mark.id}:${index}`}

@@ -9,6 +9,8 @@ import {
   focusAfterAnnotationPopupClose,
   rememberAnnotationPopupOpener,
 } from './pdf-annotation-popup-focus'
+import HighlightChip from './HighlightChip.vue'
+import { highlightMeanings, meaningById } from './highlight-meanings'
 import type { WorkPdfAnnotationDrawerItem } from './pdf-adapter'
 
 export interface AnnotationDrawerView {
@@ -61,17 +63,44 @@ const filterId = computed(() => `prks-pdf-find-annotations-${props.tabId}`)
 const finding = ref(false)
 const query = ref('')
 const term = computed(() => query.value.trim() ? nameFilterKey(query.value) : '')
+const meaningOf = (item: WorkPdfAnnotationDrawerItem) => meaningById(item.highlight?.meaning ?? '')
+
+/** The chosen meaning; empty for the highlights without one, null for no filter. */
+const meaning = ref<string | null>(null)
+/** The meanings in this file with their counts. The filter stands only where it can part the highlights. */
+const meanings = computed(() => {
+  const counts = new Map<string, number>()
+  for (const item of props.state.items) {
+    if (!item.highlight) continue
+    const id = meaningOf(item)?.id ?? ''
+    counts.set(id, (counts.get(id) ?? 0) + 1)
+  }
+  if (counts.size < 2) return []
+  const found: { id: string; name: string; color: string; icon?: string; count: number }[] = highlightMeanings.value
+    .filter(({ id }) => counts.has(id))
+    .map(({ id, name, color, icon }) => ({ id, name, color, icon, count: counts.get(id) ?? 0 }))
+  const none = counts.get('')
+  if (none) found.push({ id: '', name: t('highlights.none'), color: 'transparent', count: none })
+  return found
+})
+const shownMeaning = computed(() => meanings.value.some(({ id }) => id === meaning.value) ? meaning.value : null)
+const filtered = computed(() => !!term.value || shownMeaning.value !== null)
+
 const matches = computed(() => {
   const needle = term.value
-  if (!needle) return props.state.items
-  return props.state.items.filter(item =>
-    [item.pageLabel, item.text, item.comment, ...item.metadataLabels].some(value =>
+  const only = shownMeaning.value
+  const items = only === null
+    ? props.state.items
+    : props.state.items.filter((item) => item.highlight && (meaningOf(item)?.id ?? '') === only)
+  if (!needle) return items
+  return items.filter(item =>
+    [meaningOf(item)?.name ?? '', item.pageLabel, item.text, item.comment, ...item.metadataLabels].some(value =>
       keyHas(nameFilterKey(value), needle),
     ),
   )
 })
 
-watch(term, () => {
+watch([term, shownMeaning], () => {
   if (listRef.value) listRef.value.scrollTop = 0
 })
 
@@ -281,6 +310,7 @@ function resetActions() {
   const held = finding.value && !!panelRef.value?.contains(document.activeElement)
   finding.value = false
   query.value = ''
+  meaning.value = null
   for (const { timer } of copies.values()) window.clearTimeout(timer)
   copies.clear()
   deleting.value = new Set()
@@ -389,8 +419,23 @@ onBeforeUnmount(() => {
         @click="openFilter"
       />
     </header>
+    <div v-if="meanings.length" class="pdf-annotation-drawer__meanings" role="group" :aria-label="t('highlights.filter')">
+      <button
+        v-for="choice in meanings"
+        :key="choice.id"
+        type="button"
+        class="pdf-annotation-drawer__meaning"
+        :aria-pressed="shownMeaning === choice.id"
+        :aria-label="t('highlights.filterOption', { name: choice.name, count: choice.count })"
+        @click="meaning = shownMeaning === choice.id ? null : choice.id"
+      >
+        <HighlightChip :color="choice.color" :icon="choice.icon" />
+        <span class="pdf-annotation-drawer__meaning-name">{{ choice.name }}</span>
+        <span>{{ choice.count }}</span>
+      </button>
+    </div>
     <div class="annotation-list-status" role="status">
-      {{ term ? t('components.scopeLine.matching', { shown: matches.length, total: state.items.length }) : state.status }}
+      {{ filtered ? t('components.scopeLine.matching', { shown: matches.length, total: state.items.length }) : state.status }}
     </div>
     <div ref="listRef" class="pdf-annotation-drawer__list annotation-fallback-list" role="list">
       <p v-if="state.items.length === 0" class="pdf-annotation-drawer__empty">{{ t('work.annotations.empty') }}</p>
@@ -436,6 +481,10 @@ onBeforeUnmount(() => {
             @click="deleteAnnotation($event, item.id)"
           />
         </div>
+        <div v-if="item.highlight" class="annotation-row__meaning">
+          <HighlightChip :color="item.highlight.color" :icon="meaningOf(item)?.icon" />
+          <span v-if="meaningOf(item)">{{ meaningOf(item)?.name }}</span>
+        </div>
         <button type="button" class="annotation-row__jump" @click="onJump(item.id, ticket())">
           <span class="annotation-row__text">{{ item.text }}</span>
         </button>
@@ -447,3 +496,48 @@ onBeforeUnmount(() => {
     </div>
   </aside>
 </template>
+
+<style scoped>
+.pdf-annotation-drawer__meanings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+}
+.pdf-annotation-drawer__meaning {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 44px;
+  min-height: var(--control-height-md);
+  padding: 2px 6px;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-xs);
+  background: transparent;
+  border: 1px solid var(--border);
+  cursor: pointer;
+}
+.pdf-annotation-drawer__meaning-name { min-width: 0; overflow-wrap: anywhere; }
+.pdf-annotation-drawer__meaning:hover { background: var(--hover-overlay); }
+.pdf-annotation-drawer__meaning[aria-pressed='true'] {
+  background: var(--surface-selected);
+  border-color: var(--text-primary);
+  font-weight: 600;
+}
+.pdf-annotation-drawer__meaning:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+@media (any-pointer: coarse) {
+  .pdf-annotation-drawer__meaning { min-height: 44px; }
+}
+.annotation-row__meaning {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  margin-bottom: var(--space-xs);
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+}
+</style>
