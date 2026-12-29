@@ -27,17 +27,17 @@ const STORES_MS = 1500;
 const CARD_GAP_PX = 8;
 const CARD_LEAST_PX = 120;
 
-/** Keeps the card of a word whole: it takes the free size of the reader, and the pages move up for it. */
-function keepWhole(card: HTMLElement, stage: ReturnType<typeof useStage>, covered: () => number): () => void {
+/** Keeps the card of a word whole, and the word beside it: the card takes the free size of the reader, and the pages move for it. */
+function keepWhole(
+    card: HTMLElement, stage: ReturnType<typeof useStage>, selection: ReturnType<typeof useSelection>,
+    covered: PrksPdfViewerOptions['coveredBelow'],
+): () => void {
     const pages = card.closest('.prks-pdf-viewport');
     if (!pages) return () => undefined;
-    const height = pages.clientHeight - covered() - 2 * CARD_GAP_PX;
-    const floor = () => pages.getBoundingClientRect().top + CARD_GAP_PX + height;
+    const floor = () => pages.getBoundingClientRect().top + pages.clientHeight - (covered?.read() ?? 0) - CARD_GAP_PX;
     const limit = (px: number) => card.style.setProperty('--prks-pdf-card-height', `${Math.max(CARD_LEAST_PX, px)}px`);
-    card.style.setProperty('--prks-pdf-card-width', `${pages.clientWidth - 2 * CARD_GAP_PX}px`);
-    limit(height);
     let frame = 0;
-    const observer = new ResizeObserver(() => {
+    const rise = () => {
         const over = card.getBoundingClientRect().bottom - floor();
         if (over <= 0) return;
         stage.panBy(0, -over);
@@ -47,10 +47,23 @@ function keepWhole(card: HTMLElement, stage: ReturnType<typeof useStage>, covere
             const box = card.getBoundingClientRect();
             if (box.bottom > floor()) limit(floor() - box.top);
         });
-    });
-    observer.observe(card);
+    };
+    const fit = () => {
+        const word = selection.getAnchor();
+        // Beside a word out of view the card has no place.
+        if (word) stage.reveal(word.page, { rect: word.bounds, zoom: 'keep', behavior: 'instant' });
+        const line = (word && stage.pageRectToViewport(word.page, word.bounds)?.height) ?? 0;
+        card.style.setProperty('--prks-pdf-card-width', `${pages.clientWidth - 2 * CARD_GAP_PX}px`);
+        limit(floor() - pages.getBoundingClientRect().top - line - 2 * CARD_GAP_PX);
+        rise();
+    };
+    fit();
+    const size = new ResizeObserver(rise);
+    size.observe(card);
+    const stops = [stage.onViewportChanged(fit), covered?.subscribe(fit)];
     return () => {
-        observer.disconnect();
+        size.disconnect();
+        stops.forEach((stop) => stop?.());
         cancelAnimationFrame(frame);
     };
 }
@@ -146,7 +159,7 @@ export function SelectionActions({
     }).current;
     useEffect(() => {
         if (looked && card.current && onLookUpRequest) {
-            const release = keepWhole(card.current, stage, () => coveredBelow?.read() ?? 0);
+            const release = keepWhole(card.current, stage, selection, coveredBelow);
             const empty = onLookUpRequest(looked, card.current, closeCard);
             return () => {
                 release();
@@ -155,7 +168,7 @@ export function SelectionActions({
         }
         if (closed.current) bar.current?.querySelector<HTMLElement>('[data-prks-look-up] button')?.focus();
         closed.current = false;
-    }, [looked, onLookUpRequest, closeCard, stage, coveredBelow]);
+    }, [looked, onLookUpRequest, closeCard, stage, selection, coveredBelow]);
 
     const [running, setRunning] = useState(false);
     const follow = (action: CaptureNotice['actions'][number]) => {

@@ -17,37 +17,37 @@ from backend.web.routing import Body, Cost, Outcome, route
 
 
 def list_dictionaries(req: Request) -> Response:
-    from backend.domain.dictionaries import library
+    from backend.domain.dictionaries import library as dictionaries
 
-    return json_response(req, 200, {"dictionaries": library.listed(*req.actor)})
+    return json_response(req, 200, {"dictionaries": dictionaries.listed(*req.actor)})
 
 
 def add(req: Request) -> Response:
-    from backend.domain.dictionaries import library
+    from backend.domain.dictionaries import library as dictionaries
 
     try:
-        listed = library.added(*req.actor, req.params["language"])
-    except library.DictionaryRefused as refused:
+        listed = dictionaries.added(*req.actor, req.params["language"])
+    except dictionaries.DictionaryRefused as refused:
         return json_response(req, 404, {"error": str(refused)})
     return json_response(req, 200, {"dictionaries": listed})
 
 
 def remove(req: Request) -> Response:
-    from backend.domain.dictionaries import library
+    from backend.domain.dictionaries import library as dictionaries
 
     try:
-        listed = library.removed(*req.actor, req.params["language"])
-    except library.DictionaryRefused as refused:
+        listed = dictionaries.removed(*req.actor, req.params["language"])
+    except dictionaries.DictionaryRefused as refused:
         return json_response(req, 404, {"error": str(refused)})
     return json_response(req, 200, {"dictionaries": listed})
 
 
 def look_up(req: Request) -> Response:
-    from backend.domain.dictionaries import library
+    from backend.domain.dictionaries import library as dictionaries
 
     try:
-        found = library.looked_up(*req.actor, req.query_value("text"))
-    except library.DictionaryRefused as refused:
+        found = dictionaries.looked_up(*req.actor, req.query_value("text"))
+    except dictionaries.DictionaryRefused as refused:
         return json_response(req, 400, {"error": str(refused)})
     return json_response(req, 200, found)
 

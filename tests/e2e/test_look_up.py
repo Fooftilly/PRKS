@@ -7,7 +7,7 @@ import unittest
 from tests.e2e import test_app as app
 from tests.e2e.fixtures import WORK_B_TITLE, _reading_document, seed_dictionary_library
 from tests.e2e.harness import AppServer, open_app_page, require_chromium
-from tests.e2e.pdf_readiness import _wait_pdf_viewer
+from tests.e2e.pdf_readiness import _wait_pdf_text_at, _wait_pdf_viewer
 
 
 def load_tests(loader, standard_tests, pattern):
@@ -62,18 +62,11 @@ class LookUpTests(unittest.TestCase):
         return page
 
     def ask(self, page, word):
-        from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
-
         geo = app._pdf_selection_geometry(page, word_band(word))
         button = page.locator(".prks-pdf-selection-popup").get_by_role("button", name=f"Look up “{word}”")
-        for _try in range(4):
-            # The reader takes no selection while it fits its pages to a new width.
-            page.mouse.dblclick((geo["sx"] + geo["ex"]) / 2, (geo["sy"] + geo["ey"]) / 2)
-            try:
-                button.wait_for(timeout=3000)
-                break
-            except PlaywrightTimeoutError:
-                continue
+        x, y = (geo["sx"] + geo["ex"]) / 2, (geo["sy"] + geo["ey"]) / 2
+        _wait_pdf_text_at(page, x, y)
+        page.mouse.dblclick(x, y)
         button.click()
         card = page.get_by_role("dialog", name=f"“{word}” in the dictionary")
         card.wait_for()
@@ -150,12 +143,15 @@ class LookUpTests(unittest.TestCase):
         page.wait_for_function("() => document.querySelector('.prks-pdf-page').getBoundingClientRect().right <= 390")
         card = self.ask(page, "harbour")
         card.get_by_text("A place where ships lie safely.").wait_for()
-        page.wait_for_function("""() => {
+        is_whole = """() => {
             const [card, pages] = ['.prks-pdf-floating-card', '.prks-pdf-viewport']
                 .map((selector) => document.querySelector(selector).getBoundingClientRect())
             const notes = document.querySelector('.work-notes-pane').getBoundingClientRect()
             return card.left >= pages.left && card.right <= pages.right && card.top >= pages.top && card.bottom <= notes.top
-        }""")
+        }"""
+        page.wait_for_function(is_whole)
+        page.set_viewport_size({"width": 340, "height": 700})
+        page.wait_for_function(is_whole)
 
 
 if __name__ == "__main__":
