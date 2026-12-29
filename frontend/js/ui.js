@@ -6122,6 +6122,8 @@ function prksTagVocabularyMessage(error, action) {
             return String(error.message || t('tags.vocabulary.merged'));
         case 'scope_busy':
             return String(error.message || t('tags.vocabulary.busy'));
+        case 'pending_elsewhere':
+            return t('tags.vocabulary.pendingElsewhere');
         case 'invalid_envelope':
             return String(error.message || t('tags.vocabulary.invalid'));
         default:
