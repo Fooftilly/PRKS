@@ -14,8 +14,8 @@ This file exists so UI work does not invent a second look, a second button famil
 
 It governs:
 
-- `frontend/css/style.css` (the only runtime stylesheet)
-- `frontend/index.html` and first-party `frontend/js/` templates
+- `frontend/css/style.css` (shared styles and tokens)
+- `frontend/index.html`, first-party `frontend/js/` templates and `frontend-app/`
 - `tests/browser/design_system.html` (the production-class visual reference)
 - browser/PWA chrome that carries the application accent (`manifest.webmanifest`, `theme-color`)
 
@@ -53,6 +53,15 @@ A generic Agent Skill (including frontend-design advice) may critique compositio
 
 `DESIGN.md` wins.
 
+### Behaviour of single parts
+
+The behaviour of these parts is in its own file. Each file counts as much as this one. Read it when you change that part.
+
+| File | Part |
+| --- | --- |
+| [docs/ui/adding-files.md](docs/ui/adding-files.md) | New File, Files for Processing, new folders, citations and citation files |
+| [docs/ui/tabs-and-split-view.md](docs/ui/tabs-and-split-view.md) | Workspace tabs, panes, dividers and drag and drop. Saving a workspace is in [Workspace persistence](#workspace-persistence) |
+
 ### Approving a new component
 
 Any future feature that needs a genuinely new primitive must:
@@ -63,7 +72,7 @@ Any future feature that needs a genuinely new primitive must:
 4. Add the primitive to `tests/browser/design_system.html`.
 5. Then use it in production.
 
-Do not create a new button, card, tab, status, or dialog style inside a feature file first. This is especially important for upcoming workspace tabs, tiling, splitters, and PWA offline/sync UI.
+Do not create a new button, card, tab, status, or dialog style inside a feature file first. This is especially important for workspace tabs, tiling, splitters, and PWA offline/sync UI.
 
 Exceptions must be documented in [Documented exceptions](#documented-exceptions) rather than silently invented.
 
@@ -89,7 +98,7 @@ The same semantic action looks the same across pages. A primary save, a secondar
 
 ### Stable under resizing
 
-Components respond to their available container, especially in preparation for future tiled workspace tabs. A Work page inside a 600px tile must behave like a 600px container even if the monitor is 1920px wide.
+Components respond to their available container, especially inside the tiles of split view. A Work page inside a 600px tile must behave like a 600px container even if the monitor is 1920px wide.
 
 ### State must be visible
 
@@ -396,7 +405,7 @@ All animation must respect the setting **Settings → General → Animations** (
 
 ## Canonical component vocabulary
 
-Vanilla HTML/CSS/JS only. No component framework. Classes are the API.
+PRKS uses Vue 3 components from `frontend-app/src/components/`. Use a component when there is one. Older parts in `frontend/js/` use the same classes without Vue.
 
 ### Layout primitives
 
@@ -635,7 +644,7 @@ Use for right-panel cards, grouped metadata, local editor/tool sections, and sec
 
 ### Local / content tabs versus workspace tabs
 
-These are different concepts. Mixing them will break the later workspace project.
+These are different concepts. Mixing them breaks the workspace. Workspace tabs are in [Tabs and split view](docs/ui/tabs-and-split-view.md).
 
 **Local / content tabs** switch content inside a component (example: the Arguments kind filter). Canonical:
 
@@ -644,29 +653,6 @@ These are different concepts. Mixing them will break the later workspace project
 .prks-tab
 .prks-tab.is-active
 ```
-
-**Workspace tabs (stacked + tiled v1)** represent independently navigable PRKS pages. Cold-parked tabs are state only; ordinary tab switching may keep a bounded warm-suspended PDF runtime. Reserved names:
-
-```text
-.prks-workspace-tabs
-.prks-workspace-tab
-.prks-workspace-canvas
-.prks-tile
-.prks-tile--main
-.prks-tile--secondary
-.prks-tile--focused
-.prks-tile-header
-.prks-tile__body
-.prks-splitter
-```
-
-The component gallery shows the accessible tab-strip structure (activation control, optional Split action, close control). A tablist MUST own only tabs: the strip container has no role, and an empty `role="tablist"` element owns the activation controls through `aria-owns`. Split, Close and the state marker stay in the strip, outside the tablist, so layout and Tab order do not change. The state marker is `aria-hidden`; a visually hidden suffix in the tab name carries its text. Main is permanently the single root pane and never recursively splits. Secondary is a recursive tree of `left-right`/`top-bottom` split nodes, up to a visible-pane cap (1 Main + 3 Secondary, i.e. 4 mounted TabContexts at once). Every split node owns its own local ratio (default 0.5), independent of the root Main/Secondary ratio and of every other split node.
-
-User-facing copy uses **Split view**, **Split right**, **Split down**, **Make main**, **Hide from split**, and **Close**. Internal architecture still says tile / Secondary / `secondaryTree`; internal identifiers like split-node IDs and tree paths are never user-facing.
-
-Parked tile-capable tabs expose a Split action that calls `prksWorkspaceTileTab(tabId)` (no duplicate tab). The workspace Split control is state-aware: **Split** opens the picker, **Show split** restores the whole parked Secondary tree, **Hide split** parks every visible Secondary leaf at once while preserving the tree logically. Clicking a parked tab's main area still makes it Main. Clicking a *visible* Secondary tab's entry in the global tab strip focuses it in place; it does not promote it to Main.
-
-A focused Secondary tile keeps Close directly on the header. Infrequent pane actions — **Split right**, **Split down**, **Make main**, and **Hide from split** — live in the shared workspace tab menu, opened from the header **Pane actions** (`…`) control or from the tab-strip context menu. Those two entry points use the same action list and handlers; there is no second tile-specific menu. A separate **Hide from split** action parks just that one leaf's logical tab (keeps it open, removes it from the tree) without closing it — distinct from the global **Hide split** button, which parks every leaf but keeps the whole tree intact for **Show split** to restore later.
 
 ### Command palette
 
@@ -677,66 +663,6 @@ When arriving results remove the focused Split or New tab button, return focus t
 **Ctrl/Cmd+K** opens the palette from every place, text fields and the Research Notes editor included. The exception is Ctrl+K in a text field on a Mac, which deletes to the end of the line; Cmd+K opens the palette there.
 
 Show search scopes in two columns with distinct icons. Keep the full query in each scope's accessible name and tooltip. Results and toolbar buttons have at least 44 px of height on narrow and touch screens. The phone footer keeps the current workspace location without the desktop shortcut list. When a software keyboard reduces the visible area, the palette follows the visual viewport, hides the hint strip and leaves results scrollable between the input and active action. Keep the active file and action on one line, truncating long labels with an ellipsis while preserving their full names and tooltips. Restore normal layout when the keyboard closes, the palette closes or the user pinch-zooms. Composition keys belong to the input method.
-
-### Workspace / tab visual contract
-
-Workspace tabs should feel like application/document tabs, not browser chrome pasted into the page.
-
-Stacked: one main/visible tab (`mainTabId == focusedTabId`). Non-PDF and cold-parked tabs are unmounted. Up to three PDFs displaced by ordinary tab switching may remain warm-suspended in the hidden parking host. Main tile chrome is visually transparent.
-
-Tiled: Main occupies the left master column; the Secondary region holds the recursive tree of one or more Secondary leaves. `focusedTabId` may differ from `mainTabId` and may identify any visible leaf, at any tree depth. The right details panel follows the focused tile. Browser URL, document title, sidebar, and History stay with Main, no matter how deep the focused Secondary leaf is nested. A saved Work title renames each tab on that Work and, when Main shows it, the document.
-
-Each page in a split keeps the page margin on all sides of its pane. The PDF, the Research Graph and a Folder with its tree reach the pane border.
-
-Tiled pane headers are intentionally restrained. Secondary: drag grip, route/entity icon, title, **Pane actions** (`…`), Close. Main: icon and title only — no grip, Split, Make main, or Close. Main is identified by a persistent structural marker (`.prks-tile--main`) plus an accessible “Main pane: …” label, not a textual badge or a colored accent edge. Focus (`.prks-tile--focused`) is communicated purely by a header/surface highlight (`.prks-tile--focused .prks-tile-header`), never a pane-accent stripe, glow, or border — the focused pane's header is the one and only focus signal. When Main is also focused, both treatments combine without stacking heavy outlines.
-
-| State | Visual |
-| --- | --- |
-| Main tab | Quiet selected grammar: `--surface-selected`, semibold title — not a purple outline or accent underline |
-| Tiled Main pane | Structural marker + accessible Main label; no accent edge |
-| Tiled secondary tab | Visible as a tile, not visually equal to main |
-| Focused secondary tile | Subtle header `--surface-selected` highlight; does not imply promotion to main; no pane ring/glow |
-| Parked / open tab | Normal tab-strip state; tile-capable parked tabs show a quiet Split action |
-| Dirty / queued / syncing / error | Small semantic state marker (icon + not color alone) |
-
-Main is not the same state as focus. Main owns the browser route. Focus marks the tile that receives pointer/keyboard and the right panel. A focused Secondary keeps its split marker and must not reuse Main’s selected surface treatment as if it were the Main tab.
-
-### Workspace interaction invariants
-
-Tab strip: one row, fixed height, titles ellipsize. While all tabs fit, each has its full width with Split and Close in the row. When they do not fit and the window has a mouse, tabs get narrower first: Main keeps room for 12 characters and Close, and other tabs keep an icon and a few words. Close of a narrow tab lies over the end of its title on hover or focus. Its Split shows with keyboard focus and is in the tab menu, because over a narrow tab it would take the clicks that open the tab. Touch screens keep the full width and 44 px controls. Overflow scrolls horizontally; Main (and focused Secondary) are revealed when they change. A compact overflow menu lists open tabs with Main/Split markers when the strip overflows.
-
-A tab that opens in the background gets the name of its record at once, from a read of the record, and not only when it is first shown. A general name such as "Work" stays only while the name is unknown. The Workspace overview names each page by its title and its kind; it never shows an address.
-
-At 720 px and below, the shell never has room for two panes, so nothing offers a split: not the strip, not a tab, not a menu and not the palette. The strip then holds Main, the overflow menu and New tab. The overflow menu is always there and also holds **Workspace overview** and **Saved workspaces**.
-
-Tab context menu (user copy only: Split view):
-
-- Parked: Make main, Open in split view (if tile-capable), Close, Close other tabs, Close tabs to the right
-- Secondary: Focus (if not already focused), Make main, Split right, Split down, Hide from split, Close
-- Main: Open another tab in split view, Close, Close other tabs, Close tabs to the right
-- Every tab also: **Reopen closed tab**, disabled while there is none
-
-A middle click on a tab closes it. **Reopen closed tab** is also in the overflow menu and in the palette. It brings back the last closed tab at its old place in the strip, with its history and scroll places, and shows it. An action that closes several tabs at once shows "N tabs closed." with **Undo** below the strip; Undo brings back all of them, and the panes when the layout did not change since. The message stays while its button has the focus. PRKS keeps the last ten closes until the page reloads. A close that a leave guard refuses adds nothing to this list.
-
-Split right / Split down open the same split picker used by the global Split button, scoped to that specific focused leaf (`{ targetLeafTabId, axis, placement: 'second' }`); selecting an already-open (often parked) tab reuses it rather than duplicating it. Both actions are disabled with an explanation once the visible-pane cap is reached: "Maximum of 4 visible panes. Close or hide a pane to split again." Ordinary New Tab is unaffected by the cap — it always creates a parked tab.
-
-Generic "Open in split view" (parked tab strip/context menu, `target:'tile'` navigation, Alt-click) is additive: it never evicts an existing Secondary pane. There is no user-facing "Replace split pane" operation. Default placement: no Secondary tree yet → the new tab becomes the bare Secondary leaf; exactly one Secondary leaf B → split B right with the new tab (B stays first, new tab second/focused); a recursive tree with a focused Secondary leaf B → split B right with the new tab. A recursive tree with no focused Secondary leaf is ambiguous and the system never guesses an arbitrary leaf deep in the tree — this generic entry point fails closed (no new logical tab, no tree mutation, no mount, no paint, no leave check) and announces that an explicit Split right/down from a specific focused leaf is required. The same pane-cap check applies: at 4 visible panes, generic split placement fails closed with the cap explanation instead of silently falling back to opening a parked tab. Ordinary New Tab is a distinct operation, unaffected by the cap or by split-placement ambiguity — it always creates a parked tab.
-
-Close: parked closes that tab; a Secondary leaf's close removes it and normalizes the tree (redundant split nodes collapse; if it was the last leaf, the whole Secondary region disappears and the view returns to stacked) — it never touches Main or any other leaf's runtime; Main close promotes the first surviving Secondary leaf (in deterministic tree order) or, absent one, the right neighbor, then left, then Home. Promoting a Secondary leaf into Main's position removes only that one leaf from the tree and normalizes it; every other surviving Secondary leaf keeps its tree position, mounted state, and runtime untouched. Never flash Home while a successor exists. Leave guards apply before any close or hide; a rejected leave changes nothing (no partial tree/DOM mutation).
-
-Ordinary global-tab switching warm-suspends an eligible PDF Work by moving its existing TabContext root into `#prks-tab-warm-parking`. Resume moves that same root into its visible tile, preserves viewer/editor state, requests a container resize only, and performs no route render or Work/PDF fetch. A Work in metadata-edit mode is not eligible: after leave approval it cold-unmounts so TabContext teardown discards the runtime draft. The warm cache uses deterministic LRU eviction with at most three parked PDF contexts. Explicit hide, narrow fallback, close/batch close, and teardown remain cold lifecycle operations; non-PDF pages never enter the warm cache. Warm state is ephemeral and is not workspace persistence.
-
-Hide from split (local, per-leaf) removes that one leaf from the tree and normalizes it, but keeps its logical tab open and parked — distinct from Close (which destroys the tab) and from the global Hide split (which parks every visible leaf at once but keeps the entire tree intact, restorable via Show split).
-
-Focus after a leaf disappears (close, local hide, or narrow fallback) moves only when that leaf owned focus. It then prefers the closest surviving sibling in the locally-collapsed subtree; otherwise the nearest remaining leaf in deterministic depth-first tree order; otherwise Main. Stacked mode, including a hidden split, keeps focus on Main.
-
-Focus restoration after close / hide / split / Make main / narrow fallback prefers the resulting focused tile, else that tab’s activation control. Do not leave DOM focus on a destroyed node. Pointer or keyboard entering a tile focuses it without promoting Main or changing the URL.
-
-Split control: **Split** (no leaf), **Show split** (tree exists but is parked/hidden), **Hide split** (tree visually tiled). Narrow fallback must not show Hide split; it explains that split needs a wider window. A split always fits above the small-screen width (900px), also beside a page with the Details panel, because a visible split reduces the sidebar to its rail and makes Details an overlay. On a small screen it needs a workspace wider than 720px. A split that does not fit changes no layout: the page opens in an ordinary parked tab with its own title, a notice says why, and the next page is a normal single pane. The width is checked before the placement and the pane cap: a parked tab needs neither. A link to a record gives its title in `data-prks-record-title`, so a tab that has not loaded yet has a name; Work cards do. A split that was visible before the window became narrow is kept and comes back with the width. The global Split button only ever controls whether the Secondary region as a whole exists/is visible — it never adds another pane; adding panes is always a local Split right/down action on a specific focused leaf.
-
-Tile chrome exists only in tiled mode. Headers keep a stable height. Loading and errors stay inside the route root; the tile shell/header is not torn down. The Work Notes divider (`.work-split-handle`) keeps its nested-content grip and sizing behavior; hover, drag, and keyboard-focus strength match the workspace splitter’s thin-grip / obvious-when-interacting language.
-
-Work notes layout follows that Work’s tile/container width, not a global viewport class that would restyle the other tile.
 
 ### Work / PDF composition (density)
 
@@ -826,14 +752,6 @@ In the dense tiled desktop shell (and on mobile), the right Details panel is a d
 
 Details belongs to the page in the main area. While another page loads, the panel is empty and keeps its place, or it is hidden when that page has no Details. Where the old page stays on screen until the new one is there, as from a Person to People, its Details stays with it. After a failed load, on a “not found” page and on a page that is not available offline, it is hidden or tells only about that page.
 
-Tiling:
-
-- main/master tile owns the left column; the Secondary region holds a recursive tree of one or more tiles
-- the root Main/Secondary split is directly resizable (default ~58/42); every internal Secondary split node has its own independent, locally-scoped ratio (default 0.5)
-- a thin `.prks-splitter` divider separates every pair of adjacent tiles/regions (root and nested alike); no heavy card shadow around any tile
-- stacked mode has no visible tile chrome, and no separator
-- at most 4 TabContexts are ever mounted at once (1 Main + 3 Secondary); the cap is enforced predictably (see below), not silently
-
 **Suggestions after `[[`.** The list has the look of the app's other lists: at most eight rows, each with the icon of its kind, the name in full on up to two lines, and a second line that tells records of the same name apart (author and year, or the Folder). Without a query, the files opened last come first. A chosen file or person is written with its id (`[[work:W-…|Title]]`), so the link stays when the title changes and the preview shows the present title. A plain title that several files have opens the search for it, marked `(?)`.
 
 **Text of the preview.** The Aa button opens one menu with Font (Inter, Serif, Mono), Size (Small, Normal, Large) and Line width (Full, 70 letters). The choice applies at once to the preview of every note on the device and keeps the reading position. It changes neither the editor's source, nor other Markdown in the app, nor paper. Serif and Mono are system fonts with the Latin and Cyrillic letters of Serbo-Croatian.
@@ -894,71 +812,6 @@ A confirm answers one question with Cancel and one action. A third choice (`alte
 Deleting a Folder (asked only with no files and no subfolders) says what goes with it: `This folder has no files or subfolders.`, then the Reminders line, then the tags line, then `This cannot be undone.` The reads are not atomic with sync, so the confirm gives what it saw and never says that something is absent. Reminders: `Its Reminders (N characters) will be permanently deleted.` when a fresh server read and the queue agree on one text (typed, queued or saved; a queued edit is cancelled, so the saved copy counts too), `Its Reminders will be permanently deleted.` when there is text but no single trusted copy, else `Any Reminders it has will be permanently deleted.` Tags: `Its tag will be removed from it.` or `Its N tags will be removed from it.` when a fresh server read shows tags and no tag change of the Folder is unsettled, else `Any tags will be removed from it.` It never calls the folder empty. If the user moves to another tab, or a confirm or prompt opens, before the read finishes, no confirm appears.
 
 Deleting a Work (#533) uses the ordinary destructive confirm (`Delete file?`, `Delete file`, Cancel non-destructive). Its message names what goes, then says that it is final: `This deletes the PDF, its notes and its highlights. You cannot undo it.` It gives the number of Passages when there are some, and says `any Passages` when they could not be counted. A file that is not a PDF names the file and its notes. Only when this browser keeps unsaved text of the notes, or cannot read whether it does, a third sentence says `Text of its notes that is not saved yet can be lost too.` It never says that the drafts are already removed: a delete that is only queued keeps them, and they stay reviewable if the delete fails.
-
-### Main/Secondary divider
-
-The root split between Main and Secondary is workspace-owned canonical preference: one normalized ratio (`mainSplitRatio`, default `0.58`, meaning Main width / usable split width, usable width excluding the separator track). Workspace Persistence v1 stores that preferred ratio (and each nested split node's preferred ratio) in browser `localStorage`. Constrained/effective ratios applied by ResizeObserver are not stored. The preference follows workspace *roles*, not tab identity — Make Main, adding/removing Secondary panes, Hide/Show split, and the narrow responsive fallback all preserve the current ratio unchanged.
-
-Divider contract:
-
-- 1px normal separator (`.prks-splitter.prks-splitter--vertical`); a substantially wider invisible pointer hit target via `::after`; `z-index: var(--z-panel)` so the separator stays above adjacent tiles (tiles use `isolation: isolate` so Notes drawer / PDF overlays cannot escape over sibling dividers)
-- idle: 1px track with a short neutral centre grip (`::before`); hover / active drag: the grip turns accent without changing the grid track; keyboard focus: the same grip plus a clear `:focus-visible` outline
-- on touch screens (`any-pointer: coarse`) the centre grip alone takes a 44 px cross-axis hit area; the rest of the edge stays narrow so controls near it stay reachable. The Work Notes divider gets the same centre hit area
-- a drag keeps the offset between the pointer and the track edge, so grabbing the grip off-centre does not jump the split
-- do not make the divider visually thick just to make it draggable; the visual indicator must not shift pane geometry
-- pointer drag uses `setPointerCapture()` so dragging stays stable while the pointer crosses tile content (PDF viewer, EasyMDE, buttons)
-- `role="separator"`, `tabindex="0"`, `aria-orientation="vertical"`, `aria-valuemin`/`aria-valuemax`/`aria-valuenow`/`aria-valuetext` (whole percentages) kept current on every resize
-- keyboard: Left/Right resize by a small step, Shift+Left/Right by a larger step, Home/End jump to the dynamic min/max allowed width, double-click resets to default with a live-region announcement
-- Main/Secondary each have one centralized minimum pixel width; the ratio is clamped against those minimums recomputed from the *measured* canvas width, not a fixed 0.25–0.75 band
-- resizing is layout-only: it never mounts/unmounts a TabContext, never re-renders a route, and never triggers a leave guard; the canonical ratio updates without a full workspace repaint, and the DOM applies the resulting exact pixel width/height via a CSS custom property
-- rendered only when split view is actually visible (never in stacked/narrow-fallback mode)
-
-### Nested Secondary split dividers
-
-Every internal Secondary split node (`type: "split"`, `axis: "left-right" | "top-bottom"`) gets its own separator, sharing the root divider's exact mechanics and visual language — there is one separator implementation, not two:
-
-- `left-right` splits get a vertical `.prks-splitter--vertical` divider (col-resize cursor); `top-bottom` splits get a horizontal `.prks-splitter--horizontal` divider (row-resize cursor)
-- `role="separator"`, `tabindex="0"`, `aria-orientation`, `aria-valuemin`/`aria-valuemax`/`aria-valuenow`/`aria-valuetext` kept current on every resize; keyed by that split node's own stable ID (`data-prks-split-id`)
-- keyboard: the axis-appropriate arrow keys resize by a small step, Shift+arrow by a larger step, Home/End jump to that split's own dynamic min/max, double-click resets that one split to 0.5 (not the root's 58/42) with a live-region announcement
-- each split node's minimum sizes are centralized constants (`PRKS_NESTED_MIN_WIDTH_PX` / `PRKS_NESTED_MIN_HEIGHT_PX`) and are measured against that split's own container, never the window or workspace root; both children of a nested split share the same minimum (no Main/Secondary role distinction inside Secondary)
-- if a split's container becomes too small to honor both children's minimums, its ratio clamps safely to that split's own midpoint rather than producing a negative/overflowing pane — this is expected, container-local behavior, not an error
-- dragging or keyboard-resizing one split node never touches the root `mainSplitRatio` or any other split node's ratio; it never mounts/unmounts a TabContext, re-renders a route, or triggers a leave guard
-- nested ratios are canonical user preference, exactly like the root ratio; Workspace Persistence v1 stores the preferred value, not a temporarily constrained effective ratio
-
-### Recursive Secondary tree
-
-`secondaryTree` is `null` (no Secondary), a bare `{ type: "leaf", tabId }` (exactly one Secondary tab — the common case), or a `{ type: "split", id, axis, ratio, first, second }` node whose `first`/`second` children are themselves leaves or splits. Split-node IDs are stable per-runtime keys (DOM reuse, resize ownership, focus, targeted mutation) — never array index, DOM position, or a child's tab ID. They are in-memory only; Workspace Persistence v1 stores topology, axis, preferred ratio, and leaf tab IDs, then assigns fresh split-node IDs on restore.
-
-A recursive DOM renderer mounts exactly one stable host per visible leaf (keyed by `tabId`) and one split container + separator per split node (keyed by `split.id`), reconciling rather than rebuilding: an unrelated leaf's host and TabContext survive any sibling being split, closed, hidden, resized, or promoted to Main elsewhere in the tree. Removing a leaf normalizes the tree — a split node left with only one child is replaced by that child, repeated upward as needed — so the tree never carries a redundant single-child split node.
-
-### Workspace drag and drop
-
-Drag is an alternate input path for the same canonical workflows above (reorder, split placement, pane move, hide/park) — never a parallel layout model, never persisted, never canonical state. Production sensors use Atlassian Pragmatic Drag and Drop (HTML5 DnD) in `frontend-app/src/workspace-dnd/`, bound by the Vue WorkspaceShell; PRKS owns drop-intent resolution and commits through the same state APIs the menus already use. Classic `workspace-drag.js` retains pure edge/reorder geometry helpers and the cancel/init window contract only.
-
-Interaction contract:
-
-- **Global tab drag = reorder.** Any tab (Main, visible Secondary, or parked) dragged along the workspace tab bar only reorders `state.tabs`; it never changes `mainTabId`, `focusedTabId`, `secondaryTree`, mounted contexts, or the URL. Dragging a visible Secondary's *global tab* onto another pane's edge, however, repositions its existing leaf (see below) — a global tab still carries pane identity, it does not fork into a duplicate.
-- **Parked tab → Secondary edge = split left/right/above/below.** Dropping a parked, tile-eligible tab on one of a Secondary leaf's four edge bands inserts it as a new sibling on that side, reusing its existing logical tab ID (never a duplicate tab, never a second mount).
-- **Parked tab → empty Secondary region = create the first Secondary.** Offered only while `secondaryTree` is `null`; equivalent to "Open in split view", not a pointless nested split.
-- **Secondary grip → Secondary edge = move pane.** Dragging a visible pane's header grip onto another leaf's edge repositions its existing leaf via one atomic tree transaction (`moveLeafRelativeToTarget`). This is spatial repositioning only — it is explicitly *not* a leave operation, so it never runs PDF leave confirmation or a Notes flush-for-unmount, and it never remounts the moved pane or any unrelated pane.
-- **Secondary grip → tab bar = park.** Dragging a pane's grip onto the tab strip removes that leaf from `secondaryTree`, normalizes the tree, and unmounts its TabContext — exactly "Hide from split", so it does require leave preflight; a rejected leave leaves the tree, tab order, and focus completely unchanged.
-- **Main is never spatially draggable.** Main's global tab can still be reordered in the tab bar, but it can never be dropped into the Secondary tree; **Make main** remains the only way to change Main ownership.
-- **Self-drop is invalid.** A pane dragged over its own edge offers no target and mutates nothing.
-- **The pane cap blocks additions, not moves.** At 4 visible panes, dropping a *new* parked tab into the Secondary tree is unavailable (no highlight, capped-explanation announcement); repositioning an already-visible pane remains allowed at the cap.
-- **Route eligibility is checked live and re-checked at commit.** Only tile-capable routes may become new Secondary leaves; the state API is the final authority regardless of what the drag preview offered.
-- **No spatial pane drag while stacked/narrow-fallback** — only tab-bar reordering remains available at that width. An active spatial drag is cancelled *before* a live wide→narrow transition mutates layout, not after.
-
-Visual states (all restrained, flat/square — no heavy shadows or cards beyond what non-drag menus already use):
-
-- **Drag source**: stays visible, dimmed (`.is-drag-source`, `opacity: 0.5`) — layout changes only on a committed drop, never mid-drag.
-- **Drag preview**: a small floating chip (icon + truncated title) that follows the pointer (`.prks-drag-preview`); it never clones an entire pane and never intercepts pointer events.
-- **Insertion marker**: a narrow accent bar between two tabs in the strip, positioned by tab-midpoint geometry, recomputed live during tab-strip autoscroll so it never goes stale while the strip scrolls under a stationary pointer.
-- **Secondary edge overlay**: a translucent, accent-bordered rectangle sized to the resulting pane region (`.prks-drag-edge-overlay`) for a valid target; a dimmed neutral variant (`.is-invalid`) for a capped/ineligible target — never a highlight across the whole pane.
-- **Empty-Secondary overlay**: a dashed accent rectangle labeled "Open in split view", shown only while `secondaryTree` is `null`.
-- **Park target**: the tab bar gets an inset accent outline (`.is-drop-target-park`) only while dragging a pane by its grip.
-- No drop-zone chrome of any kind exists outside an active, eligible drag.
-
-Lifecycle: one idempotent session end tears down the preview element, every overlay/marker, source styling, and the body drag class — safe to call more than once. `cancel()` (exported as `prksWorkspaceCancelActiveDrag`) runs that same cleanup and leaves canonical state completely untouched; it fires on Escape, native drag cancel/empty drop targets, window blur, source-element removal, and is also called defensively (and harmlessly, when nothing is active) by `workspace-tiling.js` right before a real narrow/wide transition and by the Vue shell before pruning a live drag source. HTML5 drag arming replaces the old pointer-threshold/click-suppression controller; cancelled or incomplete gestures must not swallow the user's next intentional click or block tab/pane context menus.
 
 ### Workspace persistence
 
@@ -1163,7 +1016,7 @@ A Project, Concept, Position, Argument or Stance needs only its name, so it is m
 
 Outside a modal, Escape in the Files for Processing search field clears the query first. Escape with an empty field or elsewhere in the finder closes it and restores focus to the opener.
 
-Escape uses that same lifecycle, not a per-modal key handler. The topmost layer wins: an open confirmation or unsaved-change prompt consumes Escape and leaves the underlying modal open. Inside a modal, an open doc-type menu, New File result list or New File `Name on file` panel is its own layer (closing the panel returns focus to its row's `Name on file` button). A pristine modal closes. A create dialog, the Saved View editor or Link Person to Work with changed fields asks before anything is discarded. Backdrop and the header close control use the same `requestModalClose` policy. After the modal closes, focus returns to the control that opened it when that control is still in the document. Opening New Person for a create starts from a blank form; editing an existing person still loads that person's profile in the right panel. New Folder and New Group start blank too: closing either dialog drops its draft, and an opener that means to prefill it (a typed Folder Library query, a Work's folder picker) writes the prefill as it opens. New Folder, New Person, New Group and New Playlist move focus to their first field when they open. Enter in the name field (Folder Title, Person First or Last name, Group Name, Playlist Title) presses Save, and Ctrl/Cmd+Enter anywhere in the dialog does too; Enter in a textarea is a new line. The New Folder and New Group parent pickers use the shared combobox keyboard model below. Text typed there but never picked is a query, not a parent: leaving a field that held no parent, or saving, shows `Pick a parent folder from the list, or clear this field.` (or `…parent group…`) inline and focuses the picker. A new parent group is an explicit `Create group "…"` row. Saving New Folder opens the new folder in the tab that saved it, as New Group, New Person and New File open what they create; saved from the Folder Library root it stays on the library, and a folder made from a Work's folder picker is attached to that Work instead. A multi-line text prompt (a Concept Definition, a list of aliases) follows the unsaved-change policy: Escape, the scrim and Cancel ask before they drop changed text, and Ctrl/Cmd+Enter saves.
+Escape uses that same lifecycle, not a per-modal key handler. The topmost layer wins: an open confirmation or unsaved-change prompt consumes Escape and leaves the underlying modal open. Inside a modal, an open doc-type menu, New File result list or New File `Name on file` panel is its own layer (closing the panel returns focus to its row's `Name on file` button). A pristine modal closes. A create dialog, the Saved View editor or Link Person to Work with changed fields asks before anything is discarded. Backdrop and the header close control use the same `requestModalClose` policy. After the modal closes, focus returns to the control that opened it when that control is still in the document. Opening New Person for a create starts from a blank form; editing an existing person still loads that person's profile in the right panel. New Folder and New Group start blank too: closing either dialog drops its draft, and an opener that means to prefill it (a typed Folder Library query, a Work's folder picker) writes the prefill as it opens. New Folder, New Person, New Group and New Playlist move focus to their first field when they open. Enter in the name field (Folder Title, Person First or Last name, Group Name, Playlist Title) presses Save, and Ctrl/Cmd+Enter anywhere in the dialog does too; Enter in a textarea is a new line. The New Folder and New Group parent pickers use the shared combobox keyboard model ([Comboboxes](docs/ui/adding-files.md#new-file--work-creation)). Text typed there but never picked is a query, not a parent: leaving a field that held no parent, or saving, shows `Pick a parent folder from the list, or clear this field.` (or `…parent group…`) inline and focuses the picker. A new parent group is an explicit `Create group "…"` row. Saving New Folder opens the new folder in the tab that saved it, as New Group, New Person and New File open what they create; saved from the Folder Library root it stays on the library, and a folder made from a Work's folder picker is attached to that Work instead. A multi-line text prompt (a Concept Definition, a list of aliases) follows the unsaved-change policy: Escape, the scrim and Cancel ask before they drop changed text, and Ctrl/Cmd+Enter saves.
 
 Destructive action uses the danger visual treatment, not ordinary accent primary.
 
@@ -1182,52 +1035,6 @@ The Page numbering dialog (`#page-labels-modal`) edits the page labels of one PD
 - **Remove**, **Remove all ranges** and **Use the labels of the uploaded PDF** change the draft only. **Save** is the one action that stores it, and the uploaded file keeps its own labels. None of them is a destructive action, so none takes the danger treatment.
 - Every save writes the labels into the stored PDF. The dialog states this in one secondary line. It MUST NOT offer a control to turn the write off.
 - Save is the one primary button. A refused save shows the reason inline and keeps the draft. A save that lost a race reads the current numbering and says so. A save without an answer reads the numbering and reports what PRKS holds. The save counts as stored only when PRKS holds the same kind of numbering for the same PDF: the labels of the uploaded PDF for that intent, or a custom numbering with the same ranges. A server failure (status 500 or higher) and an answer the editor cannot read count as no answer.
-
-### New File / Work creation
-
-Creating a Work is a short primary workflow with optional depth, not a database form. Production creation goes through `#work-modal`. A PDF streams to Files for Processing under one upload key per opening and file, the form writes the item's whole draft, then imports it into the chosen Folder. A YouTube Work uses durable `CREATE_WORK`. Do not duplicate these paths, and do not add a "quick add" API: essentials and enrichment are one submit.
-
-**Entry:** One ribbon control (`#prks-ribbon-create`). Primary click opens New File. The chevron menu and the Create button of the phone bar list every record that can be made: New File, New Folder, New Playlist, New Person, New Group, New Project, New Concept, New Position, New Argument, then Import PDFs or citations. Each starts the same dialog as the button on its own index page. A Project, Concept, Position or Argument that starts while a Work is open opens in a new tab in front, so the Work stays where it is; from any other page it opens in the current tab. Do not keep a second permanent `New…` button. Command-palette create commands remain available.
-
-**Essentials first:** The first screen holds only what establishes the Work: Source (`Required`; compact PDF/YouTube toggle beside the section title, a segmented radio group (`role="radiogroup"`; arrow keys and Home/End move the choice, one tab stop) and a one-line drop target or the YouTube URL), Title, Folder (`Required`), Document type + Year on one row, and a one-line People adder. At a ~1280×800 viewport every essential and Create File are visible with no scrolling. Requiredness uses `.prks-field__required`, never placeholder text alone.
-
-**Enrichment on demand:** Everything else sits in two `Optional` disclosures that start collapsed on every fresh open: **Publication details** (PDF: published date, original URL, publisher, location, edition, journal, volume, issue, pages, ISBN, DOI, thumbnail page; YouTube: channel, date published, accessed date) and **Tags, status & notes** (YouTube adds Playlist, and the summary says so). Do not remove fields; hide advanced ones until opened. Collapsed disclosure content is not keyboard-focusable (`inert`). A collapsed disclosure shows `N set` when it holds values, so nothing entered is silently out of sight. Opening/closing, switching sections, and validation never clear a value. An error on a field inside a collapsed disclosure opens it before focusing the field.
-
-**People:** No role surface appears before there is a person. Picking a person from the search (pointer, or ArrowDown/Enter) adds them at once as Author — or the first role they do not already hold — as a compact row with its own role `<select>` (all New File roles), a `Name on file` control, and Remove. `Name on file` opens the one shared credit picker (aliases, override) under that row, so `credit_name` keeps its existing semantics. A duplicate person+role is refused inline at the row. `Create new person` adds the typed person the same way, with a `New` badge: they exist in the form only, and Create File saves them together with the file, so a closed form or a removed row leaves nobody in People. Link Person to Work follows the same rule. Enter in the search picks the first real match and creates only when nothing matches. Before a new person joins a form, and before New Person saves, PRKS checks People for a Person whose name or alias has the same identity key (case, Unicode form and spacing ignored). On a match a non-destructive confirm, `Create another Person?`, names up to three matches with their roles and dates and offers `Create anyway` or `Cancel`; Cancel keeps the draft. New Person asks about a similar name too, and its main action opens the existing Person. When People cannot be read, the create goes ahead without the question. Like the Folder field, text typed in the People search but never picked or created is a query, not a person: Create shows `Pick this person from the list or create them, or clear the field.` inline (and focuses the search when it is the first error); editing the search retracts it.
-
-**Comboboxes:** Folder, People, Tags, and Playlist results support ArrowUp/ArrowDown and Enter; the first ArrowDown lands on a real match rather than a `Create…` row. **A field that holds a choice** selects its text when it gets the focus, and its list opens unfiltered, the present choice first and marked with a check, up to the limit of that list (80 Folders or Groups, 40 Playlists); the rest is found by typing. A choice that is no longer in the list filters on its text instead, so Enter never swaps in another row. Typing replaces the text. Escape, or leaving the field without a pick, puts the choice back; a query in a field that held no choice stays and shows its error; the clear button, or leaving an optional field empty, removes it. A press on Save with a typed name that was not picked is refused, so that the old choice is never used in its place. An open result list is its own Escape layer, like the doc-type menu: the first Escape closes the list, the next follows the modal lifecycle. Work Tags, Folder Tags, and each Processing card's person, tag, and folder search use that same combobox: ArrowUp/ArrowDown, Enter selects or creates, Escape closes the list, and pointer and keyboard commit through the row's own action. The Folder search in a file's Details creates only from the marked `Create folder "…"` row, because that also moves the file: Enter without a marked row and without a match creates nothing and says how to create.
-
-**Source state:** The current source type and the selected file or URL stay visible. A selected PDF uses a compact filename/size/Change chip, not an oversized empty drop target. Switching PDF ↔ YouTube clears the other source so a hidden value cannot be submitted. Video sources are YouTube-only today (`youtube.com`/`youtu.be`, matched by explicit hostname, not substring); the URL is validated client-side and authoritatively server-side before a Work is created.
-
-**Cite** in the selection bar copies or downloads at once, so its sheet has Close and no Apply. Before a copy it names the selected files that have no author or editor, year or title, each with a link to the file and what is missing. It informs and never blocks: such a file can still be cited.
-
-**New Folder** opened from the create menu or the palette on a Folder page starts with that Folder as its clearable Parent, which does not count as an unsaved change. On any other page the Parent is empty.
-
-**Editing a Folder.** The pencil beside the Folder title turns the title and the description into fields in the same place. Enter in the name saves, Ctrl/Cmd+Enter saves from both fields, and Escape or Cancel closes them. Cancel, leaving the page and a reload ask before changed text is lost. A name that another Folder at the same level has shows the New Folder message and cannot be saved. When the Folder changed elsewhere meanwhile, the fields stay open, say what the value is now, and Save replaces it. The new name shows at once in the tree, the tabs, subfolders and the Details of files, also offline.
-
-**Folder:** The default destination reads `Uncategorized`, matching what the server actually stores for an empty `folder_id` (`ensure_default_uncategorized_folder_id()`) — never `Library root`. Free text typed into the folder search is a query, not a selection; only an explicitly chosen result or the explicit default commits a destination. An uncommitted query in a field that held no choice shows its inline error when the field is left, blocks submission, and focuses the field. A destination that no longer exists is refused before anything is created (`FOLDER_NOT_FOUND`) and reported on the Folder field. New File inherits its folder context from the focused TabContext's route (`prksFocusedRouteRecord()`), not from `window.location.hash`; a focused pane that isn't a Folder defaults to Uncategorized rather than inheriting Main's folder.
-
-**Actions:** Sticky modal footer keeps Cancel (secondary) and Create File (primary) visible while the body scrolls. The dialog has a stable height, so content that appears (a YouTube preview, a People row, an opened disclosure) scrolls the body rather than moving Create under the pointer. Create File is the only prominent submit; Enter in Title and Ctrl/Cmd+Enter anywhere in the dialog press it. Duplicate submit is blocked (`Creating…`). Recoverable validation stays inline (`aria-invalid`, `aria-describedby`), appears when an obviously invalid field is left (folder query, YouTube URL, dd/mm/yyyy dates), focuses the first invalid control on submit, and preserves entered metadata. A create refused before the PDF upload stored anything says `Nothing was saved.` A refusal after the upload says the PDF stays in Files for Processing. A Folder or Person deleted before the draft write or the import is refused on its field; a Tag deleted meanwhile refuses with a message. The import names the draft revision the form wrote: a draft another tab edited meanwhile is written again once. When the queue imported the PDF from another draft (another tab's import, or an earlier press whose fields changed since), the form stays open and says so; it never opens that Work as its own. A PDF create whose answer was lost says `PRKS did not confirm the file. Press Create File again to finish. It will not add the PDF twice.`; the next press reuses the same upload key and finishes the same Work. Tags, People and the Folder commit with the Work in one import. Success closes the modal and uses `prksNavigate` to the new Work.
-
-The PDF goes up as soon as it is chosen, so that PRKS can read its details and Create File is quick. Change and Cancel take that upload back out of Files for Processing. A failed early upload is silent: Create File sends the PDF again and reports what is wrong.
-
-Processing Inbox stays a separate workflow on the same queue. This dialog is not a post-creation PDF attach flow.
-
-**Files for Processing** lists its queue beside the open file, and the PDF of that file beside its form. In a narrow pane the queue is a short vertical list above the file, never a sideways strip. Every row has the same height: a picture of the first page (an empty sheet of the same size until there is one), the file name, and a second line that tells the files apart: the draft's title, else the PDF's own title, else the first line of its text, else `Scan, no text`. Names and second lines take one line each and are cut at the end; the open file shows its name in full. A file has one selection checkbox, in the queue. A single file has no queue, so its card has the checkbox; a queue that falls to one file stays, so that the form keeps its place. The page keeps Find next to Previous and Next. Search the loaded PDFs by filename or live draft title, author and year. Selected and Unsaved filters can be combined. Hide batch actions while browsing matches and keep all edits and import choices intact. The unsaved count beside a blocked import opens the affected drafts, or goes straight to the file when only one needs saving. On touch screens, open the finder without summoning the keyboard. Enter opens a sole match, focuses the first of several results or stays in the field if there are none. Load more keeps the query and filters. Label the match count separately from the queue position.
-
-**A file and its PDF:** The PDF opens by itself and stays open from file to file. With room for the queue, the form and a readable page, the page is as high as the window: the queue, the form and the PDF scroll on their own, and Import, Save draft and Delete always stand under the form. Without that room the open file has the tabs `Details` and `PDF`, the actions stay at the bottom edge of the window, and the choice of tab holds for the next file. Text marked in the PDF offers `Use as title` and `Use as author`. After an import the next file opens with the focus in its title.
-
-**Details from the PDF:** PRKS reads the title, authors, year and DOI that a PDF names, here and in New File, and fills only fields that are still empty. Such a field says `Taken from the PDF. Check it.` until somebody edits or saves it. What was typed is never replaced, and a title that is only a file name, a program name or `untitled` is left out. A protected or damaged PDF says so and can still be imported. In New File an author becomes the one person who has that name, or a new person; a name of several people is left for the user to choose. A DOI from the PDF offers `Look up DOI`; PRKS asks nobody before that button is pressed.
-
-Keep upload progress, rejected files, draft errors and duplicate matches above routine receipts. A queued filename opens its draft without selecting it for import. An imported file says so in its own row, with a check mark and `Open`, for a few seconds and as long as the pointer or the focus is on it; a batch gives one row. Group successful uploads from the latest batch and imported Work links for this visit behind separate counts. Keep a single upload directly available, and up to three imported links once the queue is empty. Name each imported Work by its title. When an import empties the queue, move focus to the link of the newest Work, and leave focus where it is if the person went on to something else. A draft without a title shows the title that the import gives it. Retire an upload receipt after import or removal, but retain duplicate Work links and the merge choice after import. A new drop replaces routine upload receipts and leaves imported links in place. Overlapping drops keep their progress and warnings, even if an older batch finishes last.
-
-**Citation style:** Export settings and Edit metadata use the same direct choices. Keep Chicago author-date and Chicago notes distinct. Show the full name and edition of the selected style and let long names wrap. Choosing a library style saves it immediately. A file can inherit that changing default or pin its own choice through Save changes. Preserve unavailable imported IDs until explicitly replaced. In Settings, put the separate confirmed delete action beside each imported choice.
-
-**Work citations:** In Metadata, put Copy citation beside the style so long entries do not push it out of reach. Show Retry in the same place when formatting fails. Feedback belongs to the displayed citation.
-
-**Processing folder selection:** Each PDF draft shows a folder button with the current name and its ancestors on a separate line. Open it to browse, or search in libraries with more than six folders. The search is the shared combobox (see **Comboboxes**); Escape closes the picker and returns focus to the folder button. Exact names precede prefixes, other title matches and full paths, the same ranking as the parent pickers in Create forms. Browsing leaves the draft intact. Clear folder and reuse of the last destination each take one click.
-
-**Citation files:** The Processing page also takes a `.bib` or `.ris` file (**Import .bib or .ris**). Choosing a file only previews it: every entry is listed with its key, type, authors and year, and the fields PRKS does not import are listed as `Not imported: …`. An entry PRKS cannot read is named with its line. An entry with the DOI or ISBN of a Work in this Library, or of an earlier entry, cannot be chosen; it links to that Work. An entry with the title, year and first author of a Work or of an earlier entry reads `Probably already in this Library: …`, starts unticked and can be ticked; **Select all new entries** leaves it alone. When any entry is known, one line counts them (`3 already in this Library, 5 probably, 0 new.`) and **Show only new entries** filters the list. LaTeX code PRKS does not know stays as written, and the entry names it. **Import N entries** creates the chosen entries as Works with no PDF in Uncategorized, all or none, and links each new Work. When PRKS refuses an import because an entry now matches a Work, the review stays and marks those entries, unchosen; each later refusal adds its entries until the review closes or the file is read again. A file that is not UTF-8 is refused before any preview, with `Save it as UTF-8 and choose it again.` Each import sends an import key. When PRKS does not confirm an import (no answer, a server error, an answer it cannot read), the review stays open with the file and choice locked: **Import .bib or .ris** and the checkboxes are disabled, the error says `PRKS did not confirm the import. Try again: PRKS imports these entries only once.`, and the primary action reads **Try the import again**. It resends the same key, file and entries, so PRKS answers the first import's Works and creates nothing twice. A refused retry keeps the lock, except `IMPORT_DUPLICATE`, which proves the first request created nothing. **Discard** drops the key; the next import is a new one. The key lives in page memory only; a reload loses it (#1656).
 
 ### Settings
 
@@ -1317,7 +1124,7 @@ Do not rewrite functional third-party overrides merely for aesthetic purity.
 
 ## Responsive strategy
 
-Design for desktop application, medium/narrow application window, mobile/narrow PWA, and future tiled containers.
+Design for desktop application, medium/narrow application window, mobile/narrow PWA, and tiled containers.
 
 **Viewport media queries** are for genuine application-shell transitions:
 
@@ -1330,7 +1137,7 @@ Design for desktop application, medium/narrow application window, mobile/narrow 
 - Work page internals
 - cards / list density
 - toolbars
-- future tiled tab contents
+- tiled tab contents
 - detail layouts
 
 **Low windows** (at most 500px high, 480px to 900px wide: a phone in landscape): most of the height goes to the page. The tab strip and the top ribbon share one row, without the brand. The contextual back arrow stands in the PDF toolbar. Together they take at most 100px above a PDF. The last item of the rail, **More**, stays at the bottom while the other items scroll under it. No action is removed.
@@ -1371,11 +1178,15 @@ Forced colours remove the fills of the selected state. One rule in `style.css` f
 
 ### Touch target
 
-Dense desktop visual controls may be compact. Mobile / coarse-pointer hit areas must remain usable.
+Dense desktop visual controls may be compact. A control is at least 24 × 24 px, and 44 × 44 px on a touch screen. Links inside a sentence are free.
 
 ### Color
 
 Never the sole carrier of state.
+
+### Contrast
+
+In both themes, text has at least 4.5 : 1. Large text, icons and the parts of a control that carry meaning have at least 3 : 1.
 
 ### Reduced motion
 
@@ -1387,7 +1198,7 @@ Layouts must tolerate browser zoom without important controls disappearing.
 
 ### ARIA
 
-Use native HTML semantics first. Future workspace splitters use `role="separator"`, `aria-orientation`, `aria-valuenow` where applicable, and keyboard arrows.
+Use native HTML semantics first. Workspace splitters use `role="separator"`, `aria-orientation`, `aria-valuenow` where applicable, and keyboard arrows.
 
 ---
 
@@ -1406,7 +1217,7 @@ Established by the Usability Polish 10 pass. Governs how async mutations, destru
 - **The status control** (`WorkStatusControl.vue`) changes a status where it is shown, without a form. A click opens the badge from right to left into the five status symbols; its right edge stays, it covers the word “Status”, and nothing else moves. A choice slides the mark to the new symbol, closes the row to the right and saves at once. It is saved also when the user leaves the file at the same moment. Opening and closing take about 250 ms and stop with the reduced-motion rule. The name of a symbol shows above it for the pointer and the keyboard focus. Left and Right, Home and End move without saving; Enter or Space chooses. Escape, a click outside, Back, or the present status close it without a change, and the focus returns to the badge. A symbol is 34 by 28 px, 44 px on a touch or narrow screen. The button is named “Status: In Progress”; the choices are a named group of buttons with `aria-pressed`. In an open file, the palette offers the same choices as “Set status: …” once something is typed.
 - **One message after a change that can be undone.** A change of a status, folder, tag, playlist or its order, person link or group member says what changed and for how many files, and offers **Undo** (`window.prksShowChange`, `ChangeMessage.vue`). There is one message at a time: the next change replaces it. It is at the bottom left of the page area, above the bar for selected files, and never moves the page or takes the focus. It stays for 8 seconds, and as long as the pointer or the focus is on it. A polite live region reads it once. Ctrl/Cmd+Z presses Undo when no text field, notes editor, PDF or dialog has the focus, also after the message is gone. Escape closes it and gives the focus back. While Undo works, the button says so. If Undo cannot finish, the reason is below, and Undo stays. Undo is a new change through the normal sync, also offline, and gives every file its own earlier value. A file that has a newer change stays as it is, and the message says how many. Changes that cannot be undone keep their question.
 - **No other notifications.** Do not use this message for plain saves, or for errors and progress of anything but its own Undo. One exception: a control that saves at once and has no line for an error (the status control, a palette command) says here, without Undo, that nothing was saved. A notification center, other toasts and progress overlays are out of scope: inline status regions, inline field errors, temporary button feedback, and the existing confirm/alert modal cover these needs.
-- **Focus-visible and reduced motion are application-wide, not per-feature.** New interaction states must render through `:focus-visible` (never suppress focus without a replacement) and must not add motion outside what `prefers-reduced-motion: reduce` already accounts for.
+- **Focus-visible and reduced motion are application-wide, not per-feature.** New interaction states must render through `:focus-visible` (never suppress focus without a replacement) and must follow the setting **Animations**. Only its value “Follow the system” reads `prefers-reduced-motion`.
 
 ---
 
@@ -1467,11 +1278,9 @@ Do not implement a naïve “no `#` in frontend” test.
 
 ## CSS organization
 
-One runtime file: `frontend/css/style.css`.
+Shared styles and tokens are in `frontend/css/style.css`. A Vue component may have scoped styles for its own layout, with tokens only, and never with its own colours, text sizes or corners. No other style tool, and no extra stylesheet request.
 
-Do not add Sass, PostCSS, Tailwind, Webpack, Vite, or extra CSS HTTP requests. The upcoming PWA/tunnel work benefits from a compact runtime dependency graph.
-
-Sections, in order:
+Sections of `style.css`, in order:
 
 1. Tokens
 2. Reset / base
@@ -1503,30 +1312,7 @@ introduce canonical primitive
 
 Do not delete a legacy rule first and then repair every broken page.
 
-B4/B5 CSS ownership (Vue class application for primitives lives in `frontend-app/src/components/`; rules stay here).
-
-**B5 deletion follows proven selector consumers, never section number alone.** Physical `/* 0N */` placement is migration-era and is not a purge boundary. A selector that is unlisted in an older draft of this table is not safe to delete; this table is exhaustive for sections 01–15. Not every family in a section has a Vue primitive: §05 is not “all controls are now B4 Vue-owned.”
-
-| Section | Semantic / shared families | Ownership | Physical placement now (not a delete boundary) |
-| --- | --- | --- | --- |
-| 01–04 | tokens, reset, a11y, layout primitives | Keep. App-wide | Canonical sections |
-| 05 | `.prks-btn`, `.prks-icon-btn` | B4 Vue primitives (`PrksButton`, `PrksLinkButton`, `PrksIconButton`) plus remaining classic callers. Other controls in this numbered section are not automatically Vue primitives. There is no generic `.prks-disclosure` family. Research Graph uses `PrksDisclosureButton` on the button contract; classic graph JS still owns live expanded state. | Canonical button rules in §05. `.prks-btn--quiet-danger` is physically in §12. `.prks-tab:focus-visible` is grouped with §05 focus-visible rules; the tab family itself is §07. |
-| 06 | `.prks-field` + form-pane | B4 Vue primitive (`PrksField`) for ordinary labeled native controls, plus remaining classic form-pane callers. Combobox, EasyMDE, and search-advanced stay specialized. | Canonical field rules in §06. Segmented is **not** a §06 Vue primitive; see specialized families. |
-| 07 | `.prks-tab`, `.prks-tabs` | Shared/retained. Used by current Vue routes (Arguments, Folder Library) **and** classic callers. Not dead. Not classic-only. No B4 Vue tab primitive. | Canonical tab rules in §07 |
-| 08 | `.prks-list-row` | B4 shared list-row contract. Work cards stay B5 feature CSS. | `.prks-list-row` in §08. `.prks-research-row` is a shared primitive but physically in §12. `.prks-scope-line` / `.prks-rel-summary` are physically in §08; semantically they belong with status/summary. |
-| 09 | `.prks-state`, `.prks-inline-message` | B4 Vue primitives (`PrksState`, `PrksInlineMessage`) plus remaining classic callers. Classic Work-card summaries stay. | `.prks-state` in §09. Base `.prks-inline-message` (and `--empty` / duplicate `--error`) are physically in §12; a `--error` color rule also sits in §09. |
-| 10 | `.prks-dialog` | Canonical shared structural contract (header/body/actions). Not a B4 Vue dialog primitive. Remaining classic caller: research picker in `frontend/js/components/works.js`, kept with the Research Notes product owner by the B5 audit; do not delete the family while it has consumers. | Canonical rules in §10 |
-| 11 | application shell, sidebar `.nav-disclosure` | B5 shell/feature. `.nav-disclosure` is sidebar navigation, not `PrksDisclosureButton`. | Canonical section |
-| 12 | feature layouts (work cards, PDF, ribbon, folder tree, processing, graph canvas) | B5 feature CSS **except** any shared/specialized selector that currently lives here. Deleting “all of §12” is forbidden. | Shared/specialized selectors physically here include `.prks-research-row`, base `.prks-inline-message`, `.prks-segmented*`, `.prks-btn--quiet-danger` |
-| 13 | third-party integrations | B5. Keep while those integrations exist. | Canonical section |
-| 14 | responsive / container rules | Cross-cutting. Ownership follows the selectors/features they modify. A media query wrapping a shared primitive is still that primitive’s CSS. | Canonical section |
-| 15 | reduced motion | Permanent global accessibility behavior. Not B5 cleanup. | Canonical section |
-
-Specialized canonical control family (used by Vue and classic; **not** a B4 Vue primitive):
-
-- `.prks-segmented` — physically in §12. Keep the existing family (normal / status / icon). B5 may later wrap or migrate callers; do not treat it as a B4 primitive family and do not purge it as “§12 feature CSS.”
-
-B4 does not split `style.css` into multiple HTTP files. Dead-rule deletion waits until B5 can prove no classic (or Vue) caller of that **selector**.
+Who uses each shared class, and where its rules are: [Shared CSS families](docs/frontend-migration-boundaries.md#shared-css-families).
 
 ---
 
@@ -1647,7 +1433,7 @@ Representative container widths for review: 1440, 900, 600, 390.
 
 The gallery is the place to answer “how should a PRKS button / tab / field / status look?” without searching a random feature page.
 
-Future workspace examples in the gallery are static visual specimens only.
+Workspace examples in the gallery are static visual specimens only.
 
 ---
 
@@ -1673,6 +1459,7 @@ Each exception states the component, the rule being broken, why, and whether it 
 | Component | Rule | Why | Duration |
 | --- | --- | --- | --- |
 | PDF canvas / EmbedPDF pane | Surface tokens; square chrome only around the viewer | The canvas background is owned by the PDF renderer; light-theme pane chrome `--pdf-pane-chrome-light` is a documented PDF-integration surface, not a generic page gray | Permanent |
+| PDF toolbar buttons in a reader 520px wide or narrower | Touch target of 44 × 44 px | The buttons are 40 × 44 px on a touch screen, so that the toolbar fits one row down to a 360px phone | Permanent |
 | EasyMDE / CodeMirror internals | UI type scale, focus ring, square chrome | Editor mechanics and generated markup are third-party; PRKS styles the wrap, toolbar, and theme tokens only | Permanent |
 | User-selected tag color | Generic accent palette | Tag color is user/domain data via `--tag-accent` | Permanent |
 | Document-type colors | Generic accent palette | Type identity is domain data via `--doc-type-color` | Permanent |
@@ -1704,3 +1491,36 @@ Upcoming work that must not invent a parallel visual system:
 Queued / syncing / conflict sync UI already ships with the durable outbox and
 must keep using the operational-state contract above — do not invent a parallel
 visual system.
+
+---
+
+## Approved, not built yet
+
+One line for each approved change: what, which issue, when it was approved. The pull request that builds it removes the line.
+
+The approved texts for D1 to D23 are in [#2512](https://github.com/Fooftilly/PRKS/issues/2512). The other texts are in the issue of the line.
+
+| Change | Text | Issue | Approved |
+| --- | --- | --- | --- |
+| Icons: the PRKS set instead of Lucide | #2512, D1 | [#2464](https://github.com/Fooftilly/PRKS/issues/2464) | 2026-12-28 |
+| File types: an icon instead of a square | #2512, D2 | [#2465](https://github.com/Fooftilly/PRKS/issues/2465) | 2026-12-28 |
+| One colour for each kind of record | #2512, D3 | [#2474](https://github.com/Fooftilly/PRKS/issues/2474) | 2026-12-28 |
+| Cards: size and offline sign on the cover | #2512, D4 | [#2470](https://github.com/Fooftilly/PRKS/issues/2470) | 2026-12-28 |
+| A menu for each card | #2512, D5 | [#2387](https://github.com/Fooftilly/PRKS/issues/2387) | 2026-12-28 |
+| Notes: one small sign for saving | #2512, D6 | [#2452](https://github.com/Fooftilly/PRKS/issues/2452) | 2026-12-28 |
+| People and groups: portrait or initials, and the people of a group | #2512, D7 | [#2455](https://github.com/Fooftilly/PRKS/issues/2455), [#2485](https://github.com/Fooftilly/PRKS/issues/2485) | 2026-12-28 |
+| Tags: a line for the use | #2512, D8 | [#2473](https://github.com/Fooftilly/PRKS/issues/2473) | 2026-12-28 |
+| One look for lists | #2512, D9 | [#2475](https://github.com/Fooftilly/PRKS/issues/2475) | 2026-12-28 |
+| The mark that slides, in a neutral colour | #2512, D10 | [#2491](https://github.com/Fooftilly/PRKS/issues/2491) | 2026-12-28 |
+| Small charts that answer a question | #2512, D11 | [#2482](https://github.com/Fooftilly/PRKS/issues/2482), [#437](https://github.com/Fooftilly/PRKS/issues/437) | 2026-12-28 |
+| Where the accent may stand | #2512, D12 | [#2481](https://github.com/Fooftilly/PRKS/issues/2481), [#2494](https://github.com/Fooftilly/PRKS/issues/2494), [#2482](https://github.com/Fooftilly/PRKS/issues/2482), [#2484](https://github.com/Fooftilly/PRKS/issues/2484) | 2026-12-28 |
+| PDF toolbar and menus as PRKS controls | #2512, D18 | [#2513](https://github.com/Fooftilly/PRKS/issues/2513) | 2026-12-28 |
+| One header for every record page | #2512, D19 | [#2509](https://github.com/Fooftilly/PRKS/issues/2509) | 2026-12-28 |
+| A page without a repeating Details panel | #2512, D20 | [#2510](https://github.com/Fooftilly/PRKS/issues/2510) | 2026-12-28 |
+| Status colours in the dark theme | #2512, D21 | [#2508](https://github.com/Fooftilly/PRKS/issues/2508) | 2026-12-28 |
+| Find in notes marks every place | #2512, D22 | [#2504](https://github.com/Fooftilly/PRKS/issues/2504) | 2026-12-28 |
+| Text taken from a note, shown without its signs | #2512, D23 | [#2506](https://github.com/Fooftilly/PRKS/issues/2506) | 2026-12-28 |
+| Movement that explains something | In the issue | [#2461](https://github.com/Fooftilly/PRKS/issues/2461) | 2026-12-28 |
+| New logo in the style of the icons | In the issue | [#2486](https://github.com/Fooftilly/PRKS/issues/2486) | 2026-12-28 |
+| PRKS Linija for the names of pages and the logo | In the issue | [#2477](https://github.com/Fooftilly/PRKS/issues/2477) | 2026-12-28 |
+| A picture in the empty notes field | In the issue | [#2448](https://github.com/Fooftilly/PRKS/issues/2448) | 2026-12-28 |
