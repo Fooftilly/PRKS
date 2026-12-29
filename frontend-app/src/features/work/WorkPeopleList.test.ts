@@ -82,12 +82,15 @@ describe('the people of a file', () => {
 describe('the tags of a file', () => {
   it('have a Remove each, which waits with its change, and none for a Reader', async () => {
     const tags = ref([tag('Marsh'), tag('Fen', true)])
-    mount(defineComponent(() => () => h(WorkTagList, { workId: 'W1', tags: tags.value })), { attachTo: '#at' })
+    mount(defineComponent(() => () => h(WorkTagList, { tags: tags.value })), { attachTo: '#at' })
     const buttons = () => [...document.querySelectorAll<HTMLButtonElement>('.work-tag-remove')]
     expect(buttons().map((button) => [button.getAttribute('aria-label'), button.disabled]))
       .toEqual([['Remove tag Marsh', false], ['Remove tag Fen', true]])
+    const remove = vi.fn(async () => {})
+    vi.stubGlobal('prksRemoveWorkTag', remove)
     buttons()[0]!.focus()
     buttons()[0]!.click()
+    expect(remove).toHaveBeenCalledExactlyOnceWith(tag('Marsh').id)
     tags.value = [tag('Fen')]
     await nextTick()
     expect(active()).toBe(buttons()[0])

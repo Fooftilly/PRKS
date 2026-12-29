@@ -7,10 +7,21 @@ import { readOnly } from '../library-role/role'
 import type { WorkPanelTag } from './panel-read'
 import { useRemovalFocus } from './removal-focus'
 
-defineProps<{ workId: string; tags: readonly WorkPanelTag[] }>()
+defineProps<{ tags: readonly WorkPanelTag[] }>()
 
 const root = ref<HTMLElement | null>(null)
+const removing = ref(new Set<string>())
 const holdFocus = useRemovalFocus(root, '.work-tag-remove', '#panel-content [data-prks-action="work-tag-picker"]')
+
+async function remove(tag: WorkPanelTag, button: Element): Promise<void> {
+  holdFocus(button)
+  removing.value.add(tag.id)
+  try {
+    await window.prksRemoveWorkTag?.(tag.id)
+  } finally {
+    removing.value.delete(tag.id)
+  }
+}
 </script>
 
 <template>
@@ -27,12 +38,11 @@ const holdFocus = useRemovalFocus(root, '.work-tag-remove', '#panel-content [dat
         v-if="!readOnly && tag.id"
         type="button"
         class="work-tag-remove"
-        :data-work-id="workId"
-        :data-tag-id="tag.id"
         :disabled="tag.waiting"
+        :aria-busy="removing.has(tag.id) || undefined"
         :aria-label="t('work.panel.removeTag', { name: tag.name })"
         :title="tag.waiting ? t('sync.tagEditor.waitingRetry') : t('work.panel.removeTag', { name: tag.name })"
-        @click.capture="holdFocus($event.currentTarget as Element)"
+        @click="removing.has(tag.id) || remove(tag, $event.currentTarget as Element)"
       >
         <PrksIcon name="x" size="sm" />
       </button>

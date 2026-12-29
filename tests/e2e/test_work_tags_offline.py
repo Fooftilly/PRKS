@@ -92,8 +92,10 @@ class OfflineWorkTagTests(unittest.TestCase):
 
     def remove(self, page, name='Initially Assigned'):
         chip = page.locator('#work-tags-list .work-tag-chip', has_text=name)
-        chip.locator('.work-tag-remove').click()
+        chip.locator('.work-tag-remove').press('Enter')
         chip.wait_for(state='detached')
+        page.wait_for_function(
+            "() => document.activeElement.matches('.work-tag-remove, [data-prks-action=\"work-tag-picker\"], #work-tag-search')")
 
     def pending(self, page, count):
         wait_for_async(

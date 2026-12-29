@@ -5118,13 +5118,13 @@ async function prksChangeWorkPersonRole({ workId, personId, roleType }, nextRole
     };
     const still = () => prksWorkRoleIntentStill(ownerCtx, generation, workId, workId);
     const steps = [];
-    const collect = step => steps.push(step);
     let result = await prksSaveWorkPersonRoleDurably(
         workId, personId, nextRole, String(held.credit_name || '').trim(), person,
-        prksWorkCardSummaryForRoleIntent(work, workId), still, null, collect);
+        prksWorkCardSummaryForRoleIntent(work, workId), still, null, { steps, after: null });
     if (result.code === 'saved') {
         result = await prksSaveWorkPersonRoleDurably(
-            workId, personId, roleType, null, null, null, still, null, collect);
+            workId, personId, roleType, null, null, null, still, null,
+            { steps, after: steps[0].saved ? steps[0].saved.op_id : null });
     }
     if (steps.length) {
         window.prksShowChange?.({
@@ -6468,12 +6468,13 @@ async function mountFolderLibraryAttachControls(folder) {
     picker.addEventListener('focusout', picker.__prksFocusOut);
 }
 
-async function prksRemoveWorkTag(workId, tagId, btn) {
+/** Takes the tag off the file that the Details panel shows. */
+async function prksRemoveWorkTag(tagId) {
     const panel = document.getElementById('panel-content');
     const ownerCtx = panel && typeof prksGetTabContext === 'function' ? prksGetTabContext(panel.dataset.prksOwnerTabId) : null;
-    try { await prksWorkTagEdit(ownerCtx, tagId, false); }
-    finally { if (btn && typeof prksSetButtonBusy === 'function') prksSetButtonBusy(btn, false); }
+    await prksWorkTagEdit(ownerCtx, tagId, false);
 }
+window.prksRemoveWorkTag = prksRemoveWorkTag;
 
 /* The synchronized bibliographic rows, rendered from whatever Work object is
  * handed in -- the cached one for the first paint, the effective one (cached +
@@ -6808,10 +6809,6 @@ function initSearchableCombobox(inputId, resultsId, hiddenId, type, comboboxOpti
                     void prksRemoveFolderTag(folderId, tagId, btn);
                 }
                 return;
-            }
-            const workId = btn.getAttribute('data-work-id');
-            if (workId != null && workId !== '') {
-                void prksRemoveWorkTag(workId, tagId, btn);
             }
         },
         true

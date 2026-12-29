@@ -170,7 +170,7 @@ function publisherHref(value: string): string {
   </Teleport>
 
   <Teleport v-if="slots.tags" to="[data-prks-role='work-tags-read']">
-    <WorkTagList :work-id="model.workId" :tags="model.display.tags" />
+    <WorkTagList :tags="model.display.tags" />
   </Teleport>
 
   <Teleport v-if="slots.folder" to="[data-prks-role='work-folder-read']">

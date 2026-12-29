@@ -336,6 +336,23 @@ async function failurePropagatesThroughAChain() {
         'no operation is left waiting on a chain that can never complete');
 }
 
+/* ---- a role change: the old link goes only when the new one is accepted ---- */
+async function removalWaitsForTheNewRole() {
+    const store = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: createFakeIndexedDBFactory(), uuid });
+    const save = (role, state, base, after) => store.saveWorkPersonRole('W-1',
+        { person_id: 'P-1', role_type: role, state }, { state: base, revision: 3 }, null, null, after);
+    const find = async (op) => (await store.listOperations()).find(row => row.op_id === op.op_id);
+    const added = await save('Editor', '', null);
+    const removed = await save('Author', null, '', added.op_id);
+    assert.deepEqual(removed.depends_on, [added.op_id]);
+    // Another name on the new link, before it was sent: the removal follows the new intent.
+    const renamed = await save('Editor', 'J. Doe', null);
+    assert.deepEqual((await find(removed)).depends_on, [renamed.op_id]);
+    // The new link is taken back: nothing is left to wait for.
+    await save('Editor', null, null);
+    assert.deepEqual((await find(removed)).depends_on, []);
+}
+
 /* ---- branching: every descendant blocked, each exactly once ---- */
 async function failureFansOutWithoutRepeating() {
     const store = createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: createFakeIndexedDBFactory(), uuid });
@@ -604,6 +621,7 @@ async function main() {
     await failedPropagationKeepsDependentUnsent();
     await unsatisfiedDependencyIsTerminal();
     await failurePropagatesThroughAChain();
+    await removalWaitsForTheNewRole();
     await failureFansOutWithoutRepeating();
     await resolutionDoesNotOrphanDependents();
     await failedPrerequisiteRefusesNewDependents();

@@ -459,6 +459,7 @@ interface PrksClassicGlobals {
   prksTogglePersonWorksEdit?: (ctx?: unknown) => void
   prksRemoveWorkRoleLink?: (link: PrksWorkPersonLink) => Promise<void>
   prksChangeWorkPersonRole?: (link: PrksWorkPersonLink, nextRole: string) => Promise<void>
+  prksRemoveWorkTag?: (tagId: string) => Promise<void>
   prksEditRoleCreditOnWork?: (link: PrksWorkPersonLink & { displayName: string; canonicalName: string }) => Promise<void>
   prksPersonViewInGraph?: () => void
   prksFolderLibraryCatalogGlanceParts?: (folders: unknown) => Array<string | null>

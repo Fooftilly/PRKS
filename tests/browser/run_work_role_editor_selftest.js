@@ -487,9 +487,9 @@ async function anotherRoleKeepsTheCreditAndOffersOneUndo() {
     let refused = 0;
     global.prksShowChange = function (change) { shown.push(change); };
     global.prksAlertMessage = async function (message) { alerts.push(String(message)); };
-    global.prksSync.store.saveWorkPersonRole = async function (workId, change) {
+    global.prksSync.store.saveWorkPersonRole = async function (workId, change, base, context, person, after) {
         if (refused && change.state === null) throw new Error('refused');
-        writes.push([workId, change.person_id, change.role_type, change.state]);
+        writes.push([workId, change.person_id, change.role_type, change.state, after]);
         return { op_id: 'op-' + writes.length };
     };
     focus('main');
@@ -503,7 +503,8 @@ async function anotherRoleKeepsTheCreditAndOffersOneUndo() {
             showWork(main, 'work-a', [ada]);
             ownPanel(main);
             await prksChangeWorkPersonRole(link, 'Editor');
-            const wanted = [['work-a', 'person-1', 'Editor', 'A. Lovelace'], ['work-a', 'person-1', 'Author', null]];
+            const wanted = [['work-a', 'person-1', 'Editor', 'A. Lovelace', null],
+                ['work-a', 'person-1', 'Author', null, 'op-1']];
             assert('the new role takes the name on the file, then the old one goes (' + refused + ')',
                 JSON.stringify(writes) === JSON.stringify(refused ? wanted.slice(0, 1) : wanted), JSON.stringify(writes));
             assert('one message offers Undo for what was saved (' + refused + ')',

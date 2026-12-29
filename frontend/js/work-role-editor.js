@@ -353,8 +353,9 @@
      * `desired` is null (unlinked) or the credit name (linked; '' means no
      * override). `person` is what the detail panel needs to render the link
      * before any acknowledgement carries it. `newPerson` is created with the
-     * link, in one local transaction. `collect` takes the step for a change
-     * that offers one Undo for several saves; without it this save shows its own.
+     * link, in one local transaction. `part` (`{ steps, after }`) makes it one
+     * step of a larger change, which offers the Undo; the server gets it only when
+     * it accepted the operation `after`.
      */
     /**
      * The base for any Work, whether or not an editor is mounted for it.
@@ -378,7 +379,7 @@
         return baseFor({ observed: stateResult.value }, workResult.value, personId, roleType);
     }
 
-    async function save(workId, personId, roleType, desired, person, work, still, newPerson, collect) {
+    async function save(workId, personId, roleType, desired, person, work, still, newPerson, part) {
         if (!root.prksSync) return { code: 'unavailable' };
         if (desired !== null && typeof desired !== 'string') return { code: 'unavailable' };
         if (desired !== null &&
@@ -415,7 +416,7 @@
             step.saved = await root.prksSync.store.saveWorkPersonRole(workId,
                 { person_id: personId, role_type: roleType, state: desired },
                 base, (person || work) ? { person: person || undefined, work: work || undefined } : null,
-                newPerson || null);
+                newPerson || null, part ? part.after : null);
         } catch (error) {
             /* Named codes, never one bucket. `dependency-failed` is not a
              * failure of THIS save at all -- the link is fine, the Person it
@@ -432,8 +433,8 @@
         }
         root.prksSync.changed();
         Object.assign(step, await before);
-        if (collect) {
-            collect(step);
+        if (part) {
+            part.steps.push(step);
             return { code: 'saved' };
         }
         const key = desired === null ? 'undo.change.personUnlinked'

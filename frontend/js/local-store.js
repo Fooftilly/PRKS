@@ -3435,9 +3435,10 @@
          * @param {{state: string | null, revision: number}} observed
          * @param {Readonly<Record<string, unknown>> | null} [localContext]
          * @param {unknown} [newPerson] the fields of a Person to create with the link, under `id`
+         * @param {string | null} [after] the operation that must be accepted first, while it is unsettled
          * @returns {Promise<PrksStoredOperation | null>}
          */
-        function saveWorkPersonRole(workId, link, observed, localContext, newPerson) {
+        function saveWorkPersonRole(workId, link, observed, localContext, newPerson, after) {
             const valid = link && typeof link === 'object' &&
                 isNonBlankString(link.person_id) && isNonBlankString(link.role_type) &&
                 (link.state === null || typeof link.state === 'string');
@@ -3480,7 +3481,16 @@
                     if (workPersonRoleState(existing) === desired) { setResult(existing); return; }
                     await request(STORE_OPERATIONS, s => s.delete(existing.op_id));
                 }
-                if (desired === observed.state) { setResult(null); return; }
+                /* What waited for the rewritten intent waits for its successor, or for nothing. */
+                const follow = async (/** @type {string[]} */ next) => {
+                    for (const row of existing ? allRows : []) {
+                        if (!existing || (row.depends_on || []).indexOf(existing.op_id) === -1) continue;
+                        await request(STORE_OPERATIONS, s => s.put(Object.assign({}, row, {
+                            depends_on: row.depends_on.flatMap(id => id === existing.op_id ? next : [id]),
+                        })));
+                    }
+                };
+                if (desired === observed.state) { await follow([]); setResult(null); return; }
                 /* ADD names a present state from absence; SET_CREDIT names a
                  * present state that was already present. Using ADD for both
                  * would make an operation called ADD silently edit an existing
@@ -3501,11 +3511,14 @@
                  * synchronized MUST wait for that creation. */
                 const createOp = personCreationDependency(allRows, link.person_id,
                     'they cannot be linked');
-                setResult(await insertEnvelopeIn(request, {
+                const first = allRows.find(row => row.op_id === after && row.status !== STATUS_ACKNOWLEDGED);
+                const inserted = await insertEnvelopeIn(request, {
                     operation, entity_type: 'work', entity_id: workId, payload,
                     base_revision: observed.revision,
-                    depends_on: createOp ? [createOp.op_id] : [],
-                }, localContext || null));
+                    depends_on: [createOp, first].flatMap(row => row ? [row.op_id] : []),
+                }, localContext || null);
+                await follow([inserted.op_id]);
+                setResult(inserted);
             });
         }
 
