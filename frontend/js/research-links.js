@@ -219,6 +219,11 @@
         return tiers.flat();
     }
 
+    /* A plural is close to a name, but "Davies" and "Davy" are two people. */
+    function nameLetters(name) {
+        return wordsOf(nameFilterKey(name)).join('').replace(/đ|dj/g, 'd').split('').sort().join('');
+    }
+
     /**
      * Every author of a file when only some of them are linked: where Author
      * (text) has more names and each linked name is one of them, its names in
@@ -229,7 +234,9 @@
         if (!linked.length || names.length <= linked.length) return null;
         const open = linked.slice();
         const list = names.map(function (name) {
-            const at = open.findIndex(function (other) { return nameDistance(other, name) <= 1; });
+            const at = open.findIndex(function (other) {
+                return nameDistance(other, name) <= 1 && nameLetters(other) === nameLetters(name);
+            });
             if (at >= 0) return open.splice(at, 1)[0];
             const comma = name.indexOf(',');
             return comma < 0 ? name : (name.slice(comma + 1).trim() + ' ' + name.slice(0, comma).trim()).trim();

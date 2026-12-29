@@ -581,6 +581,8 @@ function prksMarkProcessingImportChanged() {
     prksMarkFoldersDomainChanged();
     prksMarkPeopleDomainChanged();
     prksMarkPersonGroupsDomainChanged();
+    // A citation import makes Tags of keywords.
+    if (typeof prksOfflineMarkTagsChanged === 'function') prksOfflineMarkTagsChanged();
     // A new Work enters the stable catalog and the top of Recently added, but
     // NOT Recent -- its last_opened_at is still NULL.
     prksMarkWorksBrowseChanged();

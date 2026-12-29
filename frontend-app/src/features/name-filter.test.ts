@@ -15,6 +15,8 @@ describe('the authors of a file with some linked people', () => {
 
   it('takes the others from the text, in its order', () => {
     expect(list('New, Author; Ćirković, Sima; Plato', 'Sima Cirkovic')).toEqual(['Author New', 'Sima Cirkovic', 'Plato'])
+    expect(list('Davies, Alice; Davy, Alice', 'Alice Davy')).toEqual(['Alice Davies', 'Alice Davy'])
+    expect(list('New, Author; Đorđević, Ana', 'Ana Djordjevic')).toEqual(['Author New', 'Ana Djordjevic'])
   })
 
   it.each([

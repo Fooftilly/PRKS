@@ -68,6 +68,7 @@ class NameMatchTests(unittest.TestCase):
     def test_the_text_completes_the_linked_authors_only_when_it_has_them_all(self) -> None:
         self.assertEqual(whole_author_list("New, Author; Ćirković, Sima; Plato", ["Sima Cirkovic"]),
                          ["New, Author", 0, "Plato"])
+        self.assertEqual(whole_author_list("Davies, Alice; Davy, Alice", ["Alice Davy"]), ["Davies, Alice", 0])
         for text, linked in (("Zec, Ana; Kos, Iva", []), ("Zec, Ana", ["Ana Zec"]), ("Zec, Ana; Kos, Iva", ["Mark Twain"]),
                              ("", ["Ana Zec"]), (None, ["Ana Zec"])):
             with self.subTest(text=text, linked=linked):

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Optional, Sequence
 
-from backend.domain.name_match import SAME, NameKey, distance
+from backend.domain.name_match import NameKey, same_person
 
 
 def names_in(author_text: Optional[str]) -> list[str]:
@@ -37,13 +37,8 @@ def whole_author_list(author_text: Optional[str], linked: Sequence[str]) -> Opti
     for name in names:
         key = NameKey.read(name)
         hit = next((at for at, other in enumerate(keys) if at not in placed and key is not None and other is not None
-                    and _same(key, other)), None)
+                    and same_person(key, other)), None)
         out.append(name if hit is None else hit)
         if hit is not None:
             placed.add(hit)
     return out if len(placed) == len(linked) else None
-
-
-def _same(a: NameKey, b: NameKey) -> bool:
-    apart = distance(a, b)
-    return apart is not None and apart <= SAME

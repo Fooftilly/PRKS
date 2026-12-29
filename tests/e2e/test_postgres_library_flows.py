@@ -956,9 +956,11 @@ class MetadataImportTests(unittest.TestCase):
         review.locator("[data-field=target_folder_id]").click()
         page.keyboard.type("Harbours")
         review.locator("[data-processing-folder-create]").click()
+        known_tags = page.evaluate("() => prksOfflineDomainGeneration('tags')")
         review.locator("[data-citation-import-run]").click()
         folder = page.locator("[data-citation-import-folder]", has_text="Harbours")
         folder.wait_for()
+        self.assertNotEqual(page.evaluate("() => prksOfflineDomainGeneration('tags')"), known_tags)
         works = [page.locator("[data-citation-import-created] li a", has_text=title).get_attribute("href").rsplit("/", 1)[1]
                  for title in ("Ports and customs", "A town and its salt")]
         shelf = folder.get_attribute("href").rsplit("/", 1)[1]

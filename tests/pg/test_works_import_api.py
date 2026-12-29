@@ -139,6 +139,14 @@ class ImportRouteTests(ImportRequests):
         entry = self.preview("@book{k, title={Linked}, author={Cruz, Ana}, year={1974}}")["entries"][0]
         self.assertEqual(entry["probable"], {"work_id": work, "title": "Linked"})
 
+    def test_a_linked_co_author_is_no_first_author(self) -> None:
+        work = self.create_work("Partly linked", year="1974", author_text="New, Author; Zec, Ana")["id"]
+        person = self.ok(self.send("POST", "/api/persons", {"first_name": "Ana", "last_name": "Zec"}))["id"]
+        self.ok(self.send("POST", "/api/roles", {"person_id": person, "work_id": work, "role_type": "Author"}))
+        found = [self.preview(f"@book{{k, title={{Partly linked}}, author={{{name}}}, year={{1974}}}}")
+                 ["entries"][0]["probable"] is not None for name in ("New, Author", "Zec, Ana")]
+        self.assertEqual(found, [True, False])
+
     def test_a_probable_match_reads_the_author_of_the_version(self) -> None:
         work = self.create_work("Two versions", year="1974")["id"]
         self.sql("INSERT INTO prks.manifestations (library_id, id, work_id, year) SELECT library_id, %s, id, '1980' "

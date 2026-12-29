@@ -29,7 +29,7 @@ import logging
 import re
 import unicodedata
 from dataclasses import dataclass
-from typing import Any, LiteralString, Optional, cast
+from typing import Any, LiteralString, Optional, Sequence, cast
 
 
 from backend.db.database import Database, Isolation
@@ -39,6 +39,7 @@ from backend.domain.identity.request_context import RequestContext
 from backend.domain.request_outcomes import RequestKey
 from backend.domain.works import bib_import_parse as parse
 from backend.domain.works import import_links
+from backend.domain.works.credits import whole_author_list
 from backend.domain.works.identifiers import doi_key, isbn_keys
 from backend.domain.works.import_links import AuthorUse, TagUse
 from backend.domain.works.rules import PRKS_BULK_WORK_MAX
@@ -63,17 +64,15 @@ ORDER BY w.created_at, w.id
 
 _CITATIONS: LiteralString = """
 SELECT w.id AS work_id, w.title, w.author_text, m.title AS version_title,
-       m.year, m.published_date, m.doi, m.volume, m.issue, a.name AS linked_author
+       m.year, m.published_date, m.doi, m.volume, m.issue, a.names AS linked_authors
 FROM prks.works w
 JOIN prks.manifestations m ON m.library_id = w.library_id AND m.work_id = w.id
 LEFT JOIN LATERAL (
-  SELECT coalesce(r.credit_name, nullif(p.last_name, ''), p.first_name) AS name
+  SELECT array_agg(coalesce(r.credit_name, concat_ws(' ', p.first_name, p.last_name)) ORDER BY r.order_index, r.seq) AS names
   FROM prks.roles r
   JOIN prks.persons p ON p.library_id = r.library_id AND p.id = r.person_id
   WHERE r.library_id = w.library_id AND r.work_id = w.id AND r.role_type = 'Author'
     AND (r.manifestation_id IS NULL OR r.manifestation_id = m.id)
-  ORDER BY r.order_index, r.seq
-  LIMIT 1
 ) a ON true
 WHERE w.library_id = %(library_id)s
 ORDER BY w.created_at, w.id
@@ -141,10 +140,15 @@ class _Citation:
     parts: tuple[str, str, str]
 
     @classmethod
-    def read(cls, title: Optional[str], fields: dict[str, Optional[str]], *linked: Optional[str]) -> _Citation:
+    def read(cls, title: Optional[str], fields: dict[str, Optional[str]], linked: Sequence[str] = ()) -> _Citation:
         written = fields.get("year") or fields.get("published_date") or ""
         year = _YEAR_RE.search(written)
-        names = ((fields.get("author_text") or "").split(";")[0], *linked)
+        text = fields.get("author_text")
+        whole = whole_author_list(text, linked)
+        first = whole[0] if whole else None
+        # Without a whole list the text and the linked People were edited apart, and either can be right.
+        names = ((linked[first] if isinstance(first, int) else first,) if whole
+                 else ((text or "").split(";")[0], *linked[:1]))
         return cls(_words(title), year.group() if year else _words(written), frozenset(filter(None, map(_family, names))),
                    (doi_key(fields.get("doi")) or "", _words(fields.get("volume")), _words(fields.get("issue"))))
 
@@ -159,9 +163,10 @@ def _library_citations(scope: LibraryScope) -> list[tuple[_Citation, dict[str, s
     found: list[tuple[_Citation, dict[str, str]]] = []
     for raw in scope.execute(_CITATIONS).fetchall():
         row = cast(dict[str, Optional[str]], raw)
+        linked = cast(Optional[list[str]], raw["linked_authors"]) or []
         work = {"work_id": str(row["work_id"]), "title": str(row["title"] or "")}
         for title in dict.fromkeys(filter(None, (row["title"], row["version_title"]))):
-            found.append((_Citation.read(title, row, row["linked_author"]), work))
+            found.append((_Citation.read(title, row, linked), work))
     return found
 
 
