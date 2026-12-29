@@ -150,6 +150,10 @@ def shortened(a: NameKey, b: NameKey) -> bool:
     return whole
 
 
+def _letters(key: NameKey) -> list[str]:
+    return sorted("".join(key.words).replace("dj", "d"))
+
+
 def _letter_mask(text: str) -> int:
     mask = 0
     for char in text:
@@ -222,14 +226,18 @@ class NameIndex(Generic[Value]):
         return least, found
 
     def same(self, name: str) -> list[Value]:
-        """What has ``name`` itself, in any word order and without accents, in the order added."""
+        """What has ``name`` itself, in any word order and without accents, in the order added.
+
+        A plural is another name here: "Davies" is not "Davy".
+        """
         key = NameKey.read(name)
         if key is None:
             return []
         near = {at for form, text in self._texts(key) for at in self._whole.get((form, text), ())}
         return list(dict.fromkeys(
             value for other, value in (self._names[at] for at in sorted(near))
-            if (apart := distance(other, key)) is not None and apart <= SAME))
+            if (apart := distance(other, key)) is not None and apart <= SAME
+            and _letters(other) == _letters(key)))
 
     def longer_or_shorter(self, name: str) -> list[Value]:
         """What has a name :func:`shortened` ties to ``name``, in the order added."""

@@ -65,6 +65,11 @@ def tags_of(entries: Iterable[ParsedEntry], tags: Iterable[Mapping[str, Any]]) -
     return out
 
 
+def _credit(written: str) -> str:
+    """The credit name: given name first, but not where a citation would then take a part of the family name for it."""
+    return written if len(written.partition(",")[0].split()) > 1 and "," in written else given_first(written)
+
+
 def authors_of(entries: Iterable[ParsedEntry], people: Iterable[Mapping[str, Any]]) -> dict[int, list[AuthorUse]]:
     """What each author of each entry means. ``people`` are ``people.persons.persons`` rows."""
     profiles: dict[str, str] = {}
@@ -86,7 +91,8 @@ def authors_of(entries: Iterable[ParsedEntry], people: Iterable[Mapping[str, Any
             return AuthorUse(name, "several")
         if fits:
             person_id = fits[0]
-            return AuthorUse(name, "known", person_id, profiles[person_id], "" if person_id in by_name else name)
+            return AuthorUse(name, "known", person_id, profiles[person_id],
+                             "" if person_id in by_name else _credit(written))
         near = [*own.nearest(name)[1], *other.nearest(name)[1], *own.longer_or_shorter(name), *other.longer_or_shorter(name)]
         if near:
             return AuthorUse(name, "similar", None, profiles[near[0]])

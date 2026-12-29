@@ -33,6 +33,15 @@ class AuthorsOfTests(unittest.TestCase):
         self.assertEqual(self.read("Colic, Ana", person), AuthorUse("Ana Colic", "known", "P-1", "Ana Čolić", ""))
         self.assertEqual(self.read("Marsh, A.", person), AuthorUse("A. Marsh", "known", "P-1", "Ana Čolić", "A. Marsh"))
 
+    def test_a_plural_family_name_is_another_person(self) -> None:
+        self.assertEqual(self.read("Davies, Alice", _person("P-1", "Alice", "Davy")).standing, "similar")
+        self.assertEqual(self.read("Davies, Alice", _person("P-1", "Alice", "Davies")).standing, "known")
+        self.assertEqual(self.read("Djordjevic, Ana", _person("P-1", "Ana", "Đorđević")).standing, "known")
+
+    def test_another_name_keeps_a_family_name_of_two_words(self) -> None:
+        person = _person("P-1", "Gabo", "", "Gabriel García Márquez")
+        self.assertEqual(self.read("{García Márquez}, Gabriel", person).credit_name, "García Márquez, Gabriel")
+
 
 if __name__ == "__main__":
     unittest.main()
