@@ -11,6 +11,8 @@ const props = defineProps<{
   /** `outline` shows the headings only. `text` came from the editor and goes back to it. */
   start: 'field' | 'outline' | 'text'
   browseFirst: boolean
+  /** Texts to find at once: the first one that the note holds. */
+  texts?: readonly string[]
 }>()
 const emit = defineEmits<{ close: [] }>()
 const cm = props.editor.codemirror
@@ -19,13 +21,14 @@ const preview = props.editor.isPreviewActive()
 const root = ref<HTMLElement>()
 const field = ref<HTMLInputElement>()
 const selected = props.start === 'text' ? cm.getSelection() : ''
-const query = ref(selected.includes('\n') ? '' : selected.slice(0, 512))
 const index = ref(0)
 // The change listener closes this view on any edit, so both paths can
 // navigate the same immutable snapshot without rereading on keystrokes.
 const draft = shallowRef(cm.getValue())
 const headings = computed(() => noteHeadings(draft.value, cm))
 const finder = computed(() => noteFinder(draft.value))
+const texts = props.texts ?? []
+const query = ref((texts.find((text) => finder.value(text, false).length) ?? texts[0] ?? (selected.includes('\n') ? '' : selected)).slice(0, 512))
 // The role can change while Find is open. CSS hides `data-prks-edit` from a Reader.
 const readOnly = () => window.prksLibraryReadOnly?.() === true
 const replacing = ref(false)
@@ -217,15 +220,17 @@ function invalidate() {
 
 onMounted(() => {
   pane = root.value?.closest<HTMLElement>('.work-notes-pane') ?? null
+  // Focus in the field would open the keyboard of a phone over the match.
+  const noKeyboard = texts.length > 0 && window.matchMedia('(pointer: coarse)').matches
   if (preview) props.editor.togglePreview()
   cm.on('change', invalidate)
   cm.refresh()
   const initial = (props.browseFirst || outlineOnly) && browsing.value
     ? (outlineOnly && (outline.value?.querySelector<HTMLElement>('[aria-current]') ?? outline.value?.querySelector('button'))) || outline.value
-    : field.value
+    : noKeyboard ? root.value : field.value
   ;(initial ?? root.value)?.focus({ preventScroll: true })
   if (query.value) {
-    field.value?.select()
+    if (!noKeyboard) field.value?.select()
     showMatch()
   }
 })
