@@ -8911,6 +8911,8 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 
 .tab-content {
     padding: var(--space-lg);
+    /* The focus outline of the row at the edge stays in view. */
+    scroll-padding-block: var(--space-sm);
     flex-grow: 1;
     flex-shrink: 1;
     min-height: 0;
