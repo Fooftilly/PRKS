@@ -33,6 +33,8 @@ it('looks for the spellings that the search finds as well', () => {
   expect(textsToFind('Љубљана')).toContain('ljubljana')
   expect(textsToFind('Ljubljana').at(-1)).toBe('љубљана')
   expect(textsToFind('wetland')).toEqual(['wetland'])
+  expect(typed('marsh,')).toEqual(['marsh,', 'marsh'])
+  expect(typed("l'homme (tidal)")).toEqual(["l'homme (tidal)", "l'homme", '(tidal)', 'homme', 'tidal'])
 })
 
 it('names the PDF or the notes, and no place for a match in another field', () => {

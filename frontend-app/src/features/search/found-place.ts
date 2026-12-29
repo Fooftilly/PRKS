@@ -18,13 +18,17 @@ function spellings(text: string): string[] {
   return [text, own, own.replace(/dj/giu, 'đ'), own.replace(/đ/giu, 'dj')]
 }
 
-/** Find looks for one text, the search for words anywhere: the phrases, all words as typed, then the longest word. Cyrillic for Latin comes last. */
+const longestFirst = (words: string[]): string[] => words.sort((a, b) => b.length - a.length)
+
+/** Find looks for one text, the search for words anywhere: the phrases, all words as typed, then the longest word, as typed and without punctuation. Cyrillic for Latin comes last. */
 export function textsToFind(query: string): string[] {
   const phrases = [...query.matchAll(PHRASE)].map((match) => match.slice(1).find(Boolean) ?? '')
   const typed = query.replace(/["“”„‟«»「」]/gu, ' ').replace(/\s+/gu, ' ')
   // The word breaks of the server's `split_query`.
   const words = typed.split(/[\s\-_]+/u)
-  const texts = [...phrases, ...(phrases.length ? [] : [typed]), ...words.sort((a, b) => b.length - a.length)]
+  // The server also finds a word without its comma, and the parts of "l'homme". One letter would be found everywhere.
+  const parts = typed.split(/[^\p{L}\p{N}\p{M}]+/u).filter((part) => [...part].length > 1)
+  const texts = [...phrases, ...(phrases.length ? [] : [typed]), ...longestFirst(words), ...longestFirst(parts)]
   const named = texts.map((text) => text.trim()).filter((text) => /[\p{L}\p{N}]/u.test(text))
   const cyrillic = named.map((text) => serbianCyrillic(serbianLatin(text.toLowerCase()).replace(/dj/gu, 'đ')))
     .filter((text) => !/[a-zđžćčš]/u.test(text))
