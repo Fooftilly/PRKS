@@ -46,6 +46,22 @@ describe('WorkMetadataEditor field inputs', () => {
     }
   })
 
+  it('offers the languages by name', async () => {
+    vi.stubGlobal('PRKS_WORK_LANGUAGES', ['de', 'sr', 'grc'])
+    const wrapper = mount(WorkMetadataEditor, {
+      props: {
+        workId: 'W-1', sourceKind: 'pdf', draft: { ...blankWorkMetaDraft(), language: 'de' },
+        chrome: { fieldError: null, groups: { identity: group([], ''), status: group([], ''), bib: group(['language'], '') } },
+      },
+    })
+    const select = wrapper.get<HTMLSelectElement>('#meta-language')
+    expect(select.element.value).toBe('de')
+    expect(select.findAll('option').map((option) => option.text())).toEqual(['Not set', 'Ancient Greek', 'German', 'Serbian'])
+    await select.setValue('sr')
+    expect(wrapper.emitted('updateField')).toEqual([['language', 'sr']])
+    vi.unstubAllGlobals()
+  })
+
   it('jumps between decisions in panel order and pairs each value with the right operation', async () => {
     const choose = vi.fn()
     const chooseSource = vi.fn()

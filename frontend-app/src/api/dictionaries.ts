@@ -29,8 +29,10 @@ export async function removeDictionary(language: DictionaryLanguage): Promise<Di
   return list(await prksApiRequest(`${PATH}/${language}`, { method: 'DELETE' }))
 }
 
-export async function lookUpWord(text: string, signal?: AbortSignal): Promise<LookedUpWord> {
-  const found = (await prksApiRequest(`${PATH}/word`, { query: { text }, signal })) as LookedUpWord | null
+export async function lookUpWord(
+  text: string, languages: { work: string; app: string }, signal?: AbortSignal,
+): Promise<LookedUpWord> {
+  const found = (await prksApiRequest(`${PATH}/word`, { query: { text, ...languages }, signal })) as LookedUpWord | null
   if (!found || !Array.isArray(found.entries) || !Array.isArray(found.nearest) || !Array.isArray(found.dictionaries)) throw invalid()
   return found
 }

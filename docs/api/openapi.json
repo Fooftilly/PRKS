@@ -4984,6 +4984,24 @@
               "type": "string"
             },
             "description": "The selected text, in any inflected form, in Latin or Cyrillic."
+          },
+          {
+            "name": "work",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The File it stands in: the dictionary of its language is read first."
+          },
+          {
+            "name": "app",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The language of the app, as a BCP 47 tag: read next."
           }
         ],
         "responses": {
@@ -22245,7 +22263,7 @@
             "type": "array"
           },
           "translations": {
-            "description": "An English word in Serbo-Croatian.",
+            "description": "An English word in Serbo-Croatian, when that is the language of the app; else empty.",
             "items": {
               "type": "string"
             },
@@ -28866,6 +28884,10 @@
             "title": "Citation Style",
             "type": "string"
           },
+          "language": {
+            "title": "Language",
+            "type": "string"
+          },
           "canonical_annotation_set_revision": {
             "title": "Canonical Annotation Set Revision",
             "type": "integer"
@@ -28937,6 +28959,7 @@
           "private_notes",
           "hide_pdf_link_annotations",
           "citation_style",
+          "language",
           "canonical_annotation_set_revision",
           "materialized_pdf_annotation_revision",
           "role_type",
@@ -35824,6 +35847,11 @@
             "title": "Citation Style",
             "type": "string"
           },
+          "language": {
+            "description": "The ISO 639 code of the language it is written in; empty when not set.",
+            "title": "Language",
+            "type": "string"
+          },
           "canonical_annotation_set_revision": {
             "title": "Canonical Annotation Set Revision",
             "type": "integer"
@@ -35999,6 +36027,7 @@
           "doi",
           "hide_pdf_link_annotations",
           "citation_style",
+          "language",
           "canonical_annotation_set_revision",
           "materialized_pdf_annotation_revision",
           "last_opened_at",
@@ -36298,6 +36327,9 @@
           "journal": {
             "$ref": "#/components/schemas/MetadataFieldValue"
           },
+          "language": {
+            "$ref": "#/components/schemas/MetadataFieldValue"
+          },
           "location": {
             "$ref": "#/components/schemas/MetadataFieldValue"
           },
@@ -36331,6 +36363,7 @@
           "isbn",
           "issue",
           "journal",
+          "language",
           "location",
           "pages",
           "published_date",
@@ -36652,6 +36685,11 @@
           "citation_style": {
             "description": "A style id, or empty for the Library's.",
             "title": "Citation Style",
+            "type": "string"
+          },
+          "language": {
+            "description": "An ISO 639 code of the list that PRKS offers, or empty.",
+            "title": "Language",
             "type": "string"
           },
           "folder_id": {

@@ -173,6 +173,8 @@ interface PrksClassicGlobals {
   /** Sanitized `/api/client-errors` reporter from `api.js` (deduped there). */
   prksReportClientError?: (input: { kind: string; source: string; request_id?: string }) => void
   __prksSettingsOpenRequested?: boolean
+  /** The languages a file can be written in (`work-metadata-state.js`). */
+  PRKS_WORK_LANGUAGES?: readonly string[]
   PRKS_BIBTEX_EXPORT_FIELD_DEFS?: ReadonlyArray<readonly [string, string]>
   prksGetHintsEnabled?: () => boolean
   prksSetHintsEnabled?: (enabled: boolean) => void

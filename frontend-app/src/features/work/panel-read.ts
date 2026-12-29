@@ -6,6 +6,7 @@
  * the editor base. #291 measures saves against `editor`. #294 reads
  * `display` people, tags, folder, and playlist.
  */
+import { languageName } from './languages'
 import { t } from '../../i18n'
 
 export interface WorkPanelTag {
@@ -70,6 +71,7 @@ export interface WorkPanelDisplay {
   readonly sourceUrlHref: string
   /** The Work's own citation style id, or '' for the Library's default. */
   readonly citationStyle: string
+  readonly language: string
   readonly showOriginalUrl: boolean
   readonly hasBibliographicText: boolean
   readonly people: readonly WorkPanelPerson[]
@@ -122,6 +124,7 @@ export const WORK_PANEL_EDITOR_FIELDS = [
   'thumb_page',
   'author_text',
   'citation_style',
+  'language',
 ] as const
 
 const BIB_FIELDS = [
@@ -268,6 +271,7 @@ export function projectWorkPanelRead(input: WorkPanelReadInput): WorkPanelReadMo
   const isbn = text(effective?.isbn)
   const doi = text(effective?.doi)
   const authorText = text(effective?.author_text).trim()
+  const language = text(effective?.language)
   const thumbPage = text(effective?.thumb_page).trim()
   const showOriginalUrl = sourceKind === 'pdf' && !!sourceUrl
   const showPublishedDate = !year
@@ -287,6 +291,7 @@ export function projectWorkPanelRead(input: WorkPanelReadInput): WorkPanelReadMo
     abstract ||
     authorText ||
     thumbPage ||
+    language ||
     sourceUrl
   )
   const status = text(effective?.status).trim() || 'Not Started' // i18n-exempt: stored status value
@@ -312,6 +317,7 @@ export function projectWorkPanelRead(input: WorkPanelReadInput): WorkPanelReadMo
     sourceUrl,
     sourceUrlHref: safeHttpUrl(sourceUrl),
     citationStyle: text(effective?.citation_style).trim(),
+    language,
     showOriginalUrl,
     hasBibliographicText,
     people: Object.freeze(people),
@@ -365,6 +371,7 @@ export function workPanelBibFields(display: WorkPanelDisplay): readonly { field:
     const value = text(display[field]).trim()
     if (value) rows.push(Object.freeze({ field, label: labels[field], value }))
   }
+  if (display.language) rows.push(Object.freeze({ field: 'language', label: t('work.meta.language'), value: languageName(display.language) }))
   // Listed for every source kind. The PDF card still renders the same value as the link.
   const sourceUrl = text(display.sourceUrl).trim()
   if (sourceUrl) rows.push(Object.freeze({ field: 'source_url', label: t('work.panel.sourceUrl'), value: sourceUrl }))
@@ -402,6 +409,7 @@ function displayRecord(current: WorkPanelReadModel): Record<string, unknown> {
     thumb_page: display.thumbPage,
     source_url: display.sourceUrl,
     citation_style: display.citationStyle,
+    language: display.language,
     roles: current.display.people.map(personToRole),
   }
 }

@@ -519,8 +519,10 @@ def seed_dictionary_library(storage_root: str) -> dict:
             entry("en", "harbour", "verb", "To give shelter to."),
             entry("en", "harbour", "adj", "Of a harbour."),
             entry("en", "coastal", "adj", "Near the sea."),
+            entry("en", "fleet", "noun", "A group of ships."),
         ],
-        "sh": [entry("sh", "luka", "noun", "harbour, port", forms=[{"form": "luke", "source": "declension"}])],
+        "sh": [entry("sh", "fleet", "noun", "The same letters in another language."),
+               entry("sh", "luka", "noun", "harbour, port", forms=[{"form": "luke", "source": "declension"}])],
     }
 
     class Answer:

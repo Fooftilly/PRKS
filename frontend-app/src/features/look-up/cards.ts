@@ -6,6 +6,8 @@ export interface LookUp {
   readonly element: HTMLElement
   /** The pane of the reader: a link opens there, and a new record belongs to it. */
   readonly tabId: string
+  /** The file of the word: its language decides which dictionary comes first. */
+  readonly workId: string
   readonly close: () => void
 }
 

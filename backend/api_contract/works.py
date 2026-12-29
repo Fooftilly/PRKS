@@ -220,6 +220,7 @@ class WorkDetail(BaseModel):
     doi: Optional[str]
     hide_pdf_link_annotations: Literal[0, 1]
     citation_style: str = Field(description="The Work's citation style id; empty for the Library's.")
+    language: str = Field(description="The ISO 639 code of the language it is written in; empty when not set.")
     canonical_annotation_set_revision: int
     materialized_pdf_annotation_revision: int
     last_opened_at: Optional[str]
@@ -266,6 +267,7 @@ class WorkMetadataFields(BaseModel):
     isbn: MetadataFieldValue
     issue: MetadataFieldValue
     journal: MetadataFieldValue
+    language: MetadataFieldValue
     location: MetadataFieldValue
     pages: MetadataFieldValue
     published_date: MetadataFieldValue
@@ -402,6 +404,7 @@ class WorkPatch(BaseModel):
     source_mime: Optional[str] = omittable()
     hide_pdf_link_annotations: Union[bool, int, str] = omittable("true, 1 or \"1\"/\"true\"/\"yes\" hide them.")
     citation_style: str = omittable("A style id, or empty for the Library's.")
+    language: str = omittable("An ISO 639 code of the list that PRKS offers, or empty.")
     folder_id: Optional[str] = Field(default=None, description="Move to this Folder; null: Uncategorized.")
     file_path: Optional[str] = omittable("Only the stored path, echoed.")
 

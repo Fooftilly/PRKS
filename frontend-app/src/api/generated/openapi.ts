@@ -4518,7 +4518,7 @@ export interface components {
             sound: string | null;
             /**
              * Translations
-             * @description An English word in Serbo-Croatian.
+             * @description An English word in Serbo-Croatian, when that is the language of the app; else empty.
              */
             translations: string[];
             /**
@@ -6983,6 +6983,8 @@ export interface components {
             issue: string | null;
             /** Journal */
             journal: string | null;
+            /** Language */
+            language: string;
             /** Last Opened At */
             last_opened_at: string | null;
             /**
@@ -9512,6 +9514,11 @@ export interface components {
             issue: string | null;
             /** Journal */
             journal: string | null;
+            /**
+             * Language
+             * @description The ISO 639 code of the language it is written in; empty when not set.
+             */
+            language: string;
             /** Last Opened At */
             last_opened_at: string | null;
             /** Location */
@@ -9702,6 +9709,7 @@ export interface components {
             isbn: components["schemas"]["MetadataFieldValue"];
             issue: components["schemas"]["MetadataFieldValue"];
             journal: components["schemas"]["MetadataFieldValue"];
+            language: components["schemas"]["MetadataFieldValue"];
             location: components["schemas"]["MetadataFieldValue"];
             pages: components["schemas"]["MetadataFieldValue"];
             published_date: components["schemas"]["MetadataFieldValue"];
@@ -9776,6 +9784,11 @@ export interface components {
             issue?: string | null;
             /** Journal */
             journal?: string | null;
+            /**
+             * Language
+             * @description An ISO 639 code of the list that PRKS offers, or empty.
+             */
+            language?: string;
             /** Location */
             location?: string | null;
             /** Pages */
@@ -13642,8 +13655,12 @@ export interface operations {
     lookUpWord: {
         parameters: {
             query?: {
+                /** @description The language of the app, as a BCP 47 tag: read next. */
+                app?: string;
                 /** @description The selected text, in any inflected form, in Latin or Cyrillic. */
                 text?: string;
+                /** @description The File it stands in: the dictionary of its language is read first. */
+                work?: string;
             };
             header?: never;
             path?: never;

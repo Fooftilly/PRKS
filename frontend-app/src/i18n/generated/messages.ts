@@ -972,6 +972,7 @@ export interface MessageParams {
   'fieldLabel.work.isbn': never
   'fieldLabel.work.issue': never
   'fieldLabel.work.journal': never
+  'fieldLabel.work.language': never
   'fieldLabel.work.location': never
   'fieldLabel.work.pages': never
   'fieldLabel.work.publishedDate': never
@@ -3954,6 +3955,9 @@ export interface MessageParams {
   'work.meta.isbn': never
   'work.meta.issue': never
   'work.meta.journal': never
+  'work.meta.language': never
+  'work.meta.languageHelp': never
+  'work.meta.languageUnset': never
   'work.meta.libraryDefault': { style: string | number }
   'work.meta.location': never
   'work.meta.locationHelp': never

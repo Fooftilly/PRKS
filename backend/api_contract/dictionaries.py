@@ -39,7 +39,7 @@ class DictionaryEntry(BaseModel):
                   "article", "numeral", "interjection", "particle", "phrase", "proverb", "prefix", "suffix", "other"]
     sound: Optional[str] = Field(description="The pronunciation in the phonetic alphabet.")
     senses: list[str] = Field(description="Short definitions in English.")
-    translations: list[str] = Field(description="An English word in Serbo-Croatian.")
+    translations: list[str] = Field(description="An English word in Serbo-Croatian, when that is the language of the app; else empty.")
 
 
 class NearWord(BaseModel):

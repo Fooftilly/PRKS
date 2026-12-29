@@ -15,13 +15,16 @@ const answer = (more: Partial<LookedUpWord>): LookedUpWord =>
 
 let answers: Array<LookedUpWord | Error | number>
 let asked: string[]
+let askedFor: (string | null)[]
 let online: (state: string) => void
 
 beforeEach(() => {
   asked = []
   answers = []
   vi.stubGlobal('fetch', vi.fn(async (path: string) => {
-    asked.push(new URL(path, 'https://prks.test').searchParams.get('text') ?? '')
+    const query = new URL(path, 'https://prks.test').searchParams
+    asked.push(query.get('text') ?? '')
+    askedFor = [query.get('work'), query.get('app')]
     const next = answers.shift()
     if (next instanceof Error) throw next
     return typeof next === 'number'
@@ -48,7 +51,7 @@ afterEach(() => {
 
 async function card(word = 'causes', ...next: typeof answers) {
   answers.push(...next)
-  const wrapper = mount(LookUpCard, { props: { word, tabId: 'main' }, attachTo: document.body })
+  const wrapper = mount(LookUpCard, { props: { word, tabId: 'main', workId: 'W-1' }, attachTo: document.body })
   await flushPromises()
   return wrapper
 }
@@ -99,6 +102,7 @@ describe('LookUpCard', () => {
     await wrapper.findAll('button').find((each) => each.text() === 'uzročan')!.trigger('click')
     await flushPromises()
     expect(asked).toEqual(['uzročni', 'uzročan'])
+    expect(askedFor).toEqual(['W-1', 'en'])
     expect(wrapper.text()).toContain('causal')
   })
 
@@ -137,7 +141,7 @@ describe('the bridge to the PDF reader', () => {
     const places = [document.createElement('div'), document.createElement('div')]
     document.body.append(...places)
     const close = vi.fn()
-    const empty = places.map((element) => window.prksOpenLookUp!({ word: 'causes', element, tabId: 'main', close }))
+    const empty = places.map((element) => window.prksOpenLookUp!({ word: 'causes', element, tabId: 'main', workId: 'W-1', close }))
     await flushPromises()
     expect(places.map((place) => place.querySelectorAll('.prks-look-up').length)).toEqual([1, 1])
     places[1].querySelector<HTMLElement>('[title="Close"]')!.click()

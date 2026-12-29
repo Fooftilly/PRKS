@@ -18,7 +18,8 @@
     "isbn": "ISBN",
     "doi": "DOI",
     "sourceUrl": "Original URL",
-    "citationStyle": "Citation style"
+    "citationStyle": "Citation style",
+    "language": "Language"
   },
   "folder": {
     "title": "Folder name",
