@@ -317,7 +317,8 @@ function readSide(): void {
 }
 useMutationObserver(workspace, readSide, { attributes: true, attributeFilter: ['class'] })
 const margin = commentMargin(props.tabId ?? '')
-const mayShowComments = computed(() => hasPdf.value && beside.value && !writing.value && !!margin.viewer)
+const besidePdf = computed(() => hasPdf.value && beside.value && !writing.value)
+const mayShowComments = computed(() => besidePdf.value && !!margin.viewer)
 // A jump into the note of this file shows the notes here. The choice for other files stays.
 const showNotes = ref(false)
 const comments = computed(() => mayShowComments.value && workNotesView.value === 'comments' && !showNotes.value)
@@ -377,9 +378,10 @@ onBeforeUnmount(() => {
       </h2>
       <div class="work-notes-pane-header-actions">
         <PrksButton
-          v-if="mayShowComments"
+          v-if="besidePdf"
           variant="ghost"
           size="sm"
+          :disabled="!mayShowComments"
           data-prks-role="work-notes-view"
           @click="switchView"
         >{{ comments ? t('work.comments.toNotes') : t('work.comments.title') }}</PrksButton>
@@ -503,6 +505,12 @@ onBeforeUnmount(() => {
   .work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane-header button {
     width: 44px;
     height: 44px;
+  }
+  /* The larger buttons leave no room for a word beside the title. */
+  .work-workspace:not(.work-workspace--notes-collapsed) .work-notes-pane-header button[data-prks-role="work-notes-view"] {
+    grid-area: 2 / 1 / auto / -1;
+    justify-self: end;
+    width: auto;
   }
 }
 </style>

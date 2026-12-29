@@ -402,6 +402,23 @@ class CommentMarginTests(unittest.TestCase):
         self._comments()
         page.locator(".work-comments").wait_for()
 
+    def test_the_note_stays_in_place_while_the_pdf_opens(self):
+        page = self.page
+        page.add_init_script("""
+            window.noteTops = [];
+            const watch = () => {
+                const editor = document.querySelector('.work-notes-editor-wrap .CodeMirror');
+                const top = editor && Math.round(editor.getBoundingClientRect().top);
+                if (top && top !== window.noteTops.at(-1)) window.noteTops.push(top);
+                requestAnimationFrame(watch);
+            };
+            watch();
+        """)
+        page.reload()
+        self._ready()
+        page.wait_for_function("() => !document.querySelector('.work-notes-pane-header button:disabled')")
+        self.assertEqual(len(page.evaluate("() => window.noteTops")), 1, page.evaluate("() => window.noteTops"))
+
     def test_a_narrow_window_keeps_the_present_way(self):
         page = self.page
         self._comments()
