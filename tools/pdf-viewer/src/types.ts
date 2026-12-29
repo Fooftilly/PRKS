@@ -108,6 +108,12 @@ export interface PrksCommentPlaces {
         top: number;
         bottom: number;
         right: number;
+        /** Where the line gets to the margin. No two lines lie on each other. */
+        lane: number;
+        /** The way of the line over the pages. */
+        path: string;
+        /** The dark form of the annotation's color. */
+        ink: string;
     }[];
     /** The selected annotation, or ''. */
     selectedId: string;
@@ -177,6 +183,8 @@ export interface PrksPdfViewerHandle {
      * from the marked text to the right edge.
      */
     onCommentPlaces(callback: (places: PrksCommentPlaces) => void): () => void;
+    /** The annotation whose comment is being written, or '': it has a place on every page and without a comment too. */
+    writeComment(id: string): void;
     /** Moves the pages as a wheel does. */
     scrollBy(dx: number, dy: number): void;
     onAnnotationEvent(callback: (event: PrksAnnotationEvent) => void): () => void;

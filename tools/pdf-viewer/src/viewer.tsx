@@ -52,6 +52,7 @@ import {
     type EngineRecord,
     type Written,
 } from './annotation-model';
+import { layLines, type TextRow } from './comment-lines';
 import { drawCommentLines, firstLine, placesOf, takesComment, type Commented } from './comment-places';
 import { HighlightMeanings } from './markup';
 import { PrksTextToken } from './text-plugin';
@@ -107,6 +108,8 @@ function isNarrowViewer(inside: Element | null) {
  * fields the engine record has no place for (`custom`) and values it spells
  * otherwise read back as written.
  */
+const NO_ROWS: readonly TextRow[] = [];
+
 function ApiBinder({
     controller,
     ids,
@@ -363,17 +366,57 @@ function ApiBinder({
         };
     }, [controller, stage, annotation, documents, sync, fit]);
 
+    // A stored annotation changes no text, so a page is read once. The lines start again with each comment box.
+    const pageRows = useRef({ id: null as string | null, rows: new Map<number, readonly TextRow[]>() });
+    const showRows = useRef(() => {});
     useEffect(() => controller.bindCommentPlaces((tell) => {
         let listed: Commented<Record_['page']>[] = [];
         let queued = false;
         let ended = false;
+        const { id, rows } = pageRows.current;
+        const file = documents.getActiveId();
+        if (id !== file) {
+            pageRows.current.id = file;
+            rows.clear();
+        }
+        const readRows = (page: Record_['page']) => {
+            const index = documents.getPageIndex(page);
+            const known = rows.get(index);
+            if (known) return known;
+            rows.set(index, NO_ROWS);
+            text.readRows(index).then((read) => {
+                rows.set(index, read);
+                if (read.length) showRows.current();
+            }, () => rows.delete(index));
+            return NO_ROWS;
+        };
+        const toViewport = (page: Record_['page'], rect: { x: number; y: number; width: number; height: number }) =>
+            stage.pageRectToViewport(page, rect);
+        /** On a page that is turned the rows stand upright, and no line can follow them. */
+        const isUpright = (page: Record_['page']) => {
+            const wide = toViewport(page, { x: 0, y: 0, width: 2, height: 1 });
+            return !!wide && wide.width > wide.height;
+        };
+        /** A line crosses the page beside its own in a spread. */
+        const rowsInView = () => {
+            const near = new Set(listed.filter(({ page }) => stage.isPageVisible(page))
+                .flatMap(({ page }) => [-1, 0, 1].map((step) => documents.getPageIndex(page) + step)));
+            return [...near].flatMap((index) => {
+                const page = index < 0 ? null : documents.getPage(index)?.ref;
+                if (!page || !stage.isPageVisible(page) || !isUpright(page)) return [];
+                return readRows(page).flatMap(({ left, top, right, bottom }) => {
+                    const at = toViewport(page, { x: left, y: top, width: right - left, height: bottom - top });
+                    return at ? [{ left: at.x, top: at.y, right: at.x + at.width, bottom: at.y + at.height }] : [];
+                });
+            });
+        };
         const show = () => {
             const selected = selectedRecord();
             const next = {
-                places: placesOf(listed, selected ? remember(selected) : '', {
+                places: layLines(placesOf(listed, controller.writtenComment, {
                     isVisible: (page) => stage.isPageVisible(page),
-                    toViewport: (page, rect) => stage.pageRectToViewport(page, rect),
-                }),
+                    toViewport,
+                }), rowsInView()),
                 selectedId: selected ? remember(selected) : '',
                 currentPage: stage.getCurrentPageIndex() + 1,
             };
@@ -407,13 +450,16 @@ function ApiBinder({
             annotation.onSelectionChanged(show),
             controller.onAnnotation(listSoon),
         ];
+        showRows.current = () => {
+            if (!ended) show();
+        };
         list();
         return () => {
             ended = true;
             stops.forEach((stop) => stop());
             controller.host?.querySelector('.prks-pdf-comment-lines')?.replaceChildren();
         };
-    }), [controller, stage, annotation, documents, annotationStatus]);
+    }), [controller, stage, annotation, documents, text, annotationStatus]);
 
     useEffect(() => fit.attach(stage, initialZoom, initialSpread), [fit, stage]);
 

@@ -81,6 +81,7 @@
     const DOMAIN_RESEARCH_GRAPH_CORE = 'research-graph-core';
     const DOMAIN_RESEARCH_GRAPH_PEOPLE = 'research-graph-people';
     const DOMAIN_PLAYLISTS = 'playlists';
+    const DOMAIN_NOTE_MENTIONS = 'note-mentions';
     const PLAYLISTS_LIST_KEY = 'playlists:index';
     const PROBE_BACKOFF_MS = [3000, 6000, 12000, 30000, 60000];
     const PROBE_TIMEOUT_MS = 15000; // Dedicated health check only, not ordinary API requests.
@@ -1374,6 +1375,7 @@
             [DOMAIN_RESEARCH_GRAPH_CORE, [DOMAIN_RESEARCH_GRAPH_CORE], []],
             [DOMAIN_RESEARCH_GRAPH_PEOPLE, [DOMAIN_RESEARCH_GRAPH_PEOPLE], []],
             [DOMAIN_CONCEPTS, ['concept'], [CONCEPTS_LIST_KEY]],
+            [DOMAIN_NOTE_MENTIONS, [DOMAIN_NOTE_MENTIONS], []],
             [DOMAIN_ARGUMENTS, ['argument'], [ARGUMENTS_LIST_KEY]],
             [DOMAIN_PEOPLE, ['person'], [PEOPLE_LIST_KEY]],
             [DOMAIN_PERSON_GROUPS, ['person-group'], [PERSON_GROUPS_LIST_KEY]],
@@ -1750,6 +1752,8 @@
              */
             async function reconcileWorkField(result, op) {
                 if (!store || !await store.isAvailable()) return false;
+                // A note links to a Work by its title too.
+                if (result.field === 'title') markNoteMentionsChanged();
                 const id = result.work_id;
                 const entityValue = root.prksWorkFieldToEntity(result.field, result.value);
                 const kinds = ['work', 'work-metadata-state'];
@@ -2415,6 +2419,7 @@
                     markDomainChanged(DOMAIN_RESEARCH_GRAPH_PEOPLE, {
                         entityKinds: [DOMAIN_RESEARCH_GRAPH_PEOPLE], listKeys: [],
                     });
+                    markNoteMentionsChanged();
                 }
                 return true;
             }
@@ -2641,6 +2646,8 @@
                 if (!store || !await store.isAvailable()) return false;
                 const person = result && result.person;
                 if (!isRecordOf(person, result.person_id)) return false;
+                // A name that two People have opens neither of them.
+                markNoteMentionsChanged();
                 const cached = await store.getList(PEOPLE_LIST_KEY).catch(function () { return null; });
                 const rows = cached && isRows(cached.value)
                     ? observeList(cached.value, cached) : null;
@@ -2734,6 +2741,7 @@
                 markPersonGroupsChanged();
                 const displayed = root.PRKS_PERSON_DISPLAY_FIELDS || [];
                 if (displayed.indexOf(field) !== -1) {
+                    markNoteMentionsChanged();
                     markResearchGraphPeopleChanged();
                     markArgumentsChanged();
                     markWorksBrowseChanged();
@@ -2774,6 +2782,7 @@
                  * a deletable Person is credited on nothing, so in practice this
                  * only stales the Graph's people layer. */
                 markResearchGraphPeopleChanged();
+                markNoteMentionsChanged();
                 return dropped;
             }
 
@@ -4504,6 +4513,8 @@
                 markWorksBrowseChanged();
                 markRecentlyAddedChanged();
                 markFoldersChanged();
+                // A title that two Works have opens neither of them.
+                markNoteMentionsChanged();
                 if (result.playlist_id) markPlaylistsChanged();
                 if (typeof result.role_count === 'number' && result.role_count > 0) {
                     markPeopleChanged();
@@ -5457,6 +5468,9 @@
                 const key = String(domain);
                 const given = spec && typeof spec === 'object' ? spec : {};
                 blockedDomains.add(key);
+                if (key === DOMAIN_NOTE_MENTIONS && typeof root.prksNoteMentionsChanged === 'function') {
+                    root.prksNoteMentionsChanged();
+                }
                 const before = domainInvalidation.get(key);
                 /* This sweep settles the domain, so it also owes what an earlier
                  * sweep failed to delete or may still fail to. */
@@ -5681,6 +5695,10 @@
                 return markDomainChanged(DOMAIN_RESEARCH_GRAPH_PEOPLE, {
                     entityKinds: [DOMAIN_RESEARCH_GRAPH_PEOPLE], listKeys: [],
                 });
+            }
+
+            function markNoteMentionsChanged() {
+                return markDomainChanged(DOMAIN_NOTE_MENTIONS, { entityKinds: [DOMAIN_NOTE_MENTIONS], listKeys: [] });
             }
 
             function markTagsChanged() {

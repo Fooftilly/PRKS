@@ -11,7 +11,8 @@ const modelPath = path.join(rootDir, 'tools/pdf-viewer/src/annotation-model.ts')
 const runner = `
 import { annotationId, baseOf, holdsWritten, importRecord, rememberMeanings, subjectFor, toDraft, toPatch, toPrks, writtenNew } from ${JSON.stringify(pathToFileURL(modelPath).href)};
 import { HighlightMeanings } from ${JSON.stringify(pathToFileURL(path.join(path.dirname(modelPath), 'markup.ts')).href)};
-import { firstLine, hasComment, placesOf, takesComment } from ${JSON.stringify(pathToFileURL(path.join(path.dirname(modelPath), 'comment-places.ts')).href)};
+import { layLines, textRows } from ${JSON.stringify(pathToFileURL(path.join(path.dirname(modelPath), 'comment-lines.ts')).href)};
+import { firstLine, hasComment, inkOf, placesOf, takesComment } from ${JSON.stringify(pathToFileURL(path.join(path.dirname(modelPath), 'comment-places.ts')).href)};
 import { meaningKey } from ${JSON.stringify(pathToFileURL(path.join(path.dirname(modelPath), 'reading-keys.ts')).href)};
 const rows = [];
 const check = (name, got, want) => rows.push({ name, got, want });
@@ -24,9 +25,54 @@ check('a comment stands at the first line that it marks', [firstLine({ rect: { x
 const said = (id, page, y, comment) => ({ page, line: { x: 1, y, width: 10, height: 2 }, annotation: { id, pageIndex: page, comment } });
 const near = [said('b', 1, 5, 'B'), said('a2', 0, 9, 'A2'), said('a1', 0, 3, 'A1'), said('none', 0, 1, ' '), said('far', 7, 1, 'F')];
 const view = { isVisible: (page) => page < 2, toViewport: (page, rect) => ({ ...rect, x: rect.x * 2, y: page * 100 + rect.y * 2, width: rect.width * 2, height: rect.height * 2 }) };
-check('the pages in view tell their comments from top to bottom', placesOf(near, '', view).map(({ annotation, top, bottom, right }) => [annotation.id, top, bottom, right]),
+check('the pages in view tell their comments from top to bottom', layLines(placesOf(near, '', view), []).map(({ annotation, top, bottom, right }) => [annotation.id, top, bottom, right]),
     [['a1', 6, 10, 22], ['a2', 18, 22, 22], ['b', 110, 114, 22]]);
-check('the selected one is told also without a comment and out of view', [placesOf(near, 'none', view)[0].annotation.id, placesOf(near, 'far', view)[3].annotation.id, hasComment({ comment: ' ' })], ['none', 'far', false]);
+check('the one being written is told also without a comment and out of view', [layLines(placesOf(near, 'none', view), [])[0].annotation.id, layLines(placesOf(near, 'far', view), [])[3].annotation.id, hasComment({ comment: ' ' })], ['none', 'far', false]);
+const textRow = (left, right, y) => ({ left, right, top: y, bottom: y + 8 });
+const placed = (id, right, y, height = 10) => ({ id, top: y, bottom: y + height, right });
+const lanes = (...marks) => layLines(marks, []).map(({ id, lane }) => [id, lane]);
+/** The heights at which the lines pass one place of the page, by the id of the mark. */
+const heightsAt = (x, laid) => Object.fromEntries(laid.map(({ id, path }) => {
+    let [px, py, y] = [0, 0, null];
+    for (const [, step, one, two] of path.matchAll(/([MLH]) ([0-9.]+)(?: ([0-9.]+))?/g)) {
+        const [nx, ny] = step === 'H' ? [Number(one), py] : [Number(one), Number(two)];
+        if (step !== 'M' && px <= x && x <= nx) y = nx === px ? ny : py + (ny - py) * (x - px) / (nx - px);
+        [px, py] = [nx, ny];
+    }
+    return [id, y];
+}));
+check('without text a line leaves below its mark', lanes(placed('a', 10, 50), placed('b', 10, 90)), [['a', 60], ['b', 100]]);
+check('lines of one row of marks do not lie on each other', lanes(placed('right', 70, 50), placed('left', 10, 50.4), placed('middle', 40, 49, 12)), [['left', 47], ['middle', 49], ['right', 60]]);
+check('nor do those of two rows that touch', lanes(placed('above', 10, 40), placed('left', 10, 50), placed('right', 40, 50)), [['above', 48], ['left', 50], ['right', 60]]);
+// Two columns with rows of 8 and gaps of 4. The rows of the second one stand 5 lower.
+const columns = [0, 1, 2, 3, 4, 5].flatMap((row) => [textRow(0, 100, 20 + row * 12), textRow(120, 220, 25 + row * 12)]);
+const inColumns = layLines([placed('one', 30, 43), placed('two', 60, 43), placed('three', 160, 48), placed('far', 40, 67)], columns);
+const free = (x) => Object.values(heightsAt(x, inColumns)).every((y) => y === null || !columns.some((row) => row.left < x && x < row.right && row.top < y && y < row.bottom));
+check('a line runs between the rows of text, in each column', [35, 65, 99, 121, 165, 219].map(free), [true, true, true, true, true, true]);
+check('lines keep their order and their distance on the way', [99, 165, 300].map((x) => {
+    const heights = heightsAt(x, inColumns);
+    const order = inColumns.map(({ id }) => heights[id]).filter((y) => y !== null);
+    return order.every((y, index) => !index || y - order[index - 1] >= 2);
+}), [true, true, true]);
+// Six marks on one row, with gaps of 4 above and below it.
+const three = [38, 50, 62].map((y) => textRow(0, 100, y));
+const crowded = layLines([10, 20, 30, 40, 50, 60].map((right) => placed('m' + right, right, 49)), three);
+const outside = crowded.flatMap(({ id }) => { const y = heightsAt(95, crowded)[id]; return three.some((row) => y > row.top && y < row.bottom) ? [id] : []; });
+check('many marks of one row share the gaps on both sides of it', [outside, crowded.length], [[], 6]);
+check('and no line crosses another one', [15, 25, 35, 45, 55, 95].map((x) => {
+    const heights = heightsAt(x, crowded);
+    const order = crowded.map(({ id }) => heights[id]).filter((y) => y !== null);
+    return order.every((y, index) => !index || y - order[index - 1] >= 1.3);
+}), [true, true, true, true, true, true]);
+const letters = (text, x, y, more = {}) => ({ glyphs: [...text].map((letter, index) => letter === ' ' ? { loose: { x: x + index * 5, y, width: 5, height: 10 }, space: true }
+    : { loose: { x: x + index * 5, y, width: 5, height: 10 }, tight: { x: x + index * 5, y: y + 2, width: 5, height: letter === 'g' ? 8 : 6 } }), ...more });
+check('rows are as high as their letters, columns stay apart, and turned text has none',
+    textRows([letters('no', 0, 0), letters('ng', 12, 0), letters('on on', 60, 0), letters('no', 0, 12), letters('up', 200, 0, { rotation: 90 })]),
+    [{ left: 0, right: 22, top: 2, bottom: 10 }, { left: 0, right: 10, top: 14, bottom: 20 }, { left: 60, right: 85, top: 2, bottom: 8 }]);
+const light = (hex) => { const [r, g, b] = [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+check('each highlight color has a line that is clear on white', ['#FFCD45', '#86efac', '#93c5fd', '#f9a8d4', '#fdba74', '#c4b5fd', '#5eead4', '#fca5a5', '#d9f99d', '#cbd5e1']
+    .filter((color) => !inkOf(color).startsWith('#') || 1.05 / (light(inkOf(color)) + 0.05) < 4.5), []);
+check('another color is darkened', inkOf('#E44234'), 'color-mix(in srgb, #e44234 55%, #0f172a)');
 check('notes, markup, shapes and ink tell their comments, page text, links and fields do not', [1, 5, 9, 11, 12, 15, 2, 3, 16, 20].map(takesComment),
     [true, true, true, true, true, true, false, false, false, false]);
 
@@ -155,24 +201,44 @@ check('an import record of a box keeps its rect', importRecord(boxed, toDraft(bo
 const quad = { upperLeft: { x: 1, y: 2 }, upperRight: { x: 4, y: 2 }, lowerLeft: { x: 1, y: 6 }, lowerRight: { x: 4, y: 6 } };
 const drawn = (color, subject = null, contents = '') => ({ ref: { kind: 'objectNumber', objectNumber: 9 }, nm: 'h', subtype: 'highlight', rect: { x: 1, y: 2, width: 3, height: 4 },
     quadPoints: [quad], color, opacity: 1, blendMode: 'multiply', contents, subject, print: true });
-const nameOf = (id) => ({ claim: 'Claim', question: 'Question' })[id] ?? null;
+const nameOf = (id) => ({ claim: 'Claim', question: 'Question', evidence: 'Evidence' })[id] ?? null;
 /** What PRKS holds after \`custom\` and \`color\` were set on the record, and the subject the record gets. */
-const set = (record, written, custom, color) => {
-    const before = written?.stored ?? toPrks(record, 0, null);
-    const { stored, subject } = subjectFor(record, before, { ...before, custom, color, strokeColor: color }, nameOf);
-    return { subject, written: rememberMeanings({ stored, fields: { color, subject }, meanings: written?.meanings }, [before, record.subject], [stored, subject]) };
+const set = (record, written, custom, color, naming = nameOf) => {
+    const base = baseOf(record, 0, written);
+    const before = base.stored;
+    const { stored, subject } = subjectFor(record, before, { ...before, custom, color, strokeColor: color }, naming);
+    return { subject, written: rememberMeanings({ stored, fields: { ...base.fields, color, subject }, meanings: written?.meanings }, [before, record.subject], [stored, subject]) };
 };
 const claim = writtenNew(drawn('#ffcd45', 'Claim'), 0, 'claim');
 const held = { prksMeaning: 'claim', prksSubject: 'Claim' };
 check('a new highlight holds the meaning of its color and its name as the subject', [toPrks(drawn('#ffcd45', 'Claim'), 0, claim).custom, toPrks(drawn('#ffcd45', 'Claim'), 0, claim).color], [held, '#ffcd45']);
 const changed = set(drawn('#ffcd45', 'Claim'), claim, { ...held, prksMeaning: 'question', prksComment: 'Why' }, '#f9a8d4');
-check('a new meaning brings its name', [changed.subject, toPrks(drawn('#f9a8d4', 'Question', 'Why'), 0, changed.written).custom], ['Question', { prksComment: 'Why', prksMeaning: 'question', prksSubject: 'Question' }]);
-check('an undo brings the meaning back and keeps the comment', toPrks(drawn('#ffcd45', 'Claim', 'Why'), 0, changed.written).custom, { prksComment: 'Why', ...held });
+check('a new meaning brings its name', [changed.subject, toPrks(drawn('#f9a8d4', 'Question', 'Why'), 0, changed.written).custom], ['Question', { prksComment: 'Why', prksMeaning: 'question', prksSubject: 'Question', prksEarlierSubjects: ['Claim'] }]);
+check('an undo brings the meaning back and keeps the comment', toPrks(drawn('#ffcd45', 'Claim', 'Why'), 0, changed.written).custom, { prksComment: 'Why', ...held, prksEarlierSubjects: ['Question'] });
 const none = set(drawn('#ffcd45', 'Claim'), claim, { prksSubject: 'Claim' }, '#ffcd45');
-check('no meaning in the same color takes the subject away', [none.subject, none.written.stored.custom], [null, null]);
-check('an undo and a redo of it know the two states apart', [toPrks(drawn('#ffcd45', 'Claim'), 0, none.written).custom, toPrks(drawn('#ffcd45'), 0, none.written).custom], [held, null]);
+check('no meaning in the same color takes the subject away', [none.subject, none.written.stored.custom], [null, { prksEarlierSubjects: ['Claim'] }]);
+check('an undo and a redo of it know the two states apart', [toPrks(drawn('#ffcd45', 'Claim'), 0, none.written).custom, toPrks(drawn('#ffcd45'), 0, none.written).custom], [held, { prksEarlierSubjects: ['Claim'] }]);
+const again = set(drawn('#ffcd45', 'Claim'), none.written, (({ prksMeaning: _m, ...rest }) => rest)(toPrks(drawn('#ffcd45', 'Claim'), 0, none.written).custom), '#ffcd45');
+check('no meaning again after an undo takes the subject away again', [again.subject, again.written.stored.custom], [null, { prksEarlierSubjects: ['Claim'] }]);
+{
+    const evidence = writtenNew(drawn('#86efac', 'Evidence'), 0, 'evidence');
+    const question = set(drawn('#86efac', 'Evidence'), evidence, { prksMeaning: 'question', prksSubject: 'Evidence' }, '#f9a8d4').written;
+    const undone = toPrks(drawn('#86efac', 'Evidence'), 0, question).custom;
+    const empty = set(drawn('#86efac', 'Evidence'), question, { ...undone, prksMeaning: undefined }, '#86efac').written;
+    const last = set(drawn('#86efac'), empty, { ...empty.stored.custom, prksMeaning: 'claim' }, '#ffcd45').written;
+    check('a change after an undo starts from what the highlight shows', toPrks(drawn('#86efac'), 0, last).custom.prksMeaning ?? null, null);
+}
+{
+    const kept = (custom) => () => custom.prksSubject ?? null;
+    const evidence = { prksMeaning: 'evidence', prksSubject: 'Evidence', prksEarlierSubjects: ['Claim'] };
+    const newer = set(drawn('#ffcd45', 'Claim'), null, evidence, '#86efac', kept(evidence));
+    check('a file that is behind takes the name of the newer meaning', [newer.subject, newer.written.stored.custom], ['Evidence', evidence]);
+    const gone = { prksEarlierSubjects: ['Claim'] };
+    const without = set(drawn('#ffcd45', 'Claim'), null, gone, '#ffcd45', kept(gone));
+    check('and loses its name when the meaning is gone', [without.subject, without.written.stored.custom], [null, gone]);
+}
 const old = set(drawn('#ffcd45'), null, { prksMeaning: 'claim' }, '#ffcd45');
-check('an old highlight in the color of the meaning gets it, and an undo takes it away', [old.subject, toPrks(drawn('#ffcd45'), 0, old.written).custom], ['Claim', null]);
+check('an old highlight in the color of the meaning gets it, and an undo takes it away', [old.subject, toPrks(drawn('#ffcd45'), 0, old.written).custom], ['Claim', { prksEarlierSubjects: ['Claim'] }]);
 const foreign = set(drawn('#123456', 'Review later'), null, { prksMeaning: 'claim' }, '#ffcd45');
 check('the subject of another program stays', [foreign.subject, foreign.written.stored.custom], ['Review later', { prksMeaning: 'claim' }]);
 const cleared = set(drawn('#ffcd45', 'Review later'), foreign.written, null, '#ffcd45');

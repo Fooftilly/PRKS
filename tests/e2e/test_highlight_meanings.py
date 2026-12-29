@@ -5,6 +5,7 @@ import os
 import unittest
 
 from tests.e2e import test_app as app
+from tests.e2e import test_offline as offline
 from tests.e2e.fixtures import (
     IMPORTED_HIGHLIGHT_COMMENT,
     WORK_A_TITLE,
@@ -52,13 +53,16 @@ _MARKS = """() => {
 
 
 class HighlightMeaningTests(unittest.TestCase):
-    def _open(self, title=WORK_A_TITLE, seed_fn=seed_library):
+    def _open(self, title=WORK_A_TITLE, seed_fn=seed_library, service_workers="block"):
         self.server = AppServer(seed_fn=seed_fn)
         self.addCleanup(self.server.stop_later)
         self.server.start()
         self.work_id = self.server.ids["work_a" if title == WORK_A_TITLE else "work_b"]
-        page, self.context, self.collector = open_app_page(_BROWSER, self.server.origin)
+        page, self.context, self.collector = open_app_page(
+            _BROWSER, self.server.origin, service_workers=service_workers)
         self.addCleanup(self.context.close)
+        if service_workers == "allow":
+            offline._wait_sw_active(page)
         app._open_work_from_home(page, title)
         self._ready(page)
         return page
@@ -145,6 +149,16 @@ class HighlightMeaningTests(unittest.TestCase):
         self._wait_marks(page, [[EVIDENCE, None]])
         self._wait_server(page, [[EVIDENCE, None]])
         self._saved(page)
+        # A choice after an undo starts from what the highlight shows.
+        page.evaluate("() => %s.undo()" % app._FOCUSED_VIEWER)
+        self._wait_marks(page, [[EVIDENCE, "evidence"]])
+        self._wait_server(page, [[EVIDENCE, "evidence"]])
+        self._saved(page)
+        popup.get_by_text("No meaning", exact=True).click()
+        self._wait_marks(page, [[EVIDENCE, None]])
+        self._wait_server(page, [[EVIDENCE, None]])
+        self._saved(page)
+        self.assertEqual([a["subject"] for a in app._managed_pdf_annotations(page, self.work_id)], [""])
         app._close_annotation_popup(page)
 
         # Highlight without a choice takes the color used last.
@@ -170,7 +184,9 @@ class HighlightMeaningTests(unittest.TestCase):
         self.collector.assert_clean()
 
     def test_a_digit_marks_the_text_without_a_connection(self):
-        page = self._open()
+        page = self._open(service_workers="allow")
+        # Without a stored copy of the file the reader takes no change offline.
+        offline._wait_pdf_whole_file_cached(page, self.server.ids["pdf_path"])
         self._select(page, 0)
         self.context.set_offline(True)
         page.keyboard.press("3")

@@ -2,7 +2,7 @@ import { computed, nextTick, ref, watch, type ComputedRef, type Ref } from 'vue'
 import { nameFilterKey } from '../features/name-filter'
 
 /**
- * Local search, header icon, and scope counts for a research index.
+ * Local search and scope counts for a research index.
  * Filtering stays in the caller. This does not own route or durable state.
  */
 export function useResearchIndexList<T>(options: {
@@ -12,10 +12,9 @@ export function useResearchIndexList<T>(options: {
   filter: (items: readonly T[], query: string) => readonly T[]
   icon: string
   rootEl: Ref<HTMLElement | null>
-  titleIconHost: Ref<HTMLElement | null>
 }) {
   const searchQuery = ref('')
-  const { rootEl, titleIconHost } = options
+  const { rootEl } = options
 
   const filtered = computed(() => options.filter(options.items.value, searchQuery.value))
   const hasQuery = computed(() => !!searchQuery.value && !!nameFilterKey(searchQuery.value))
@@ -40,15 +39,6 @@ export function useResearchIndexList<T>(options: {
     filter: hasQuery.value,
   }))
 
-  function paintTitleIcon(): void {
-    const host = titleIconHost.value
-    if (!host) return
-    host.innerHTML =
-      typeof window.prksPageHeaderIconHtml === 'function'
-        ? window.prksPageHeaderIconHtml(options.icon)
-        : ''
-  }
-
   function refreshIcons(): void {
     const root = rootEl.value
     if (root && typeof window.prksRefreshIcons === 'function') window.prksRefreshIcons(root)
@@ -67,14 +57,6 @@ export function useResearchIndexList<T>(options: {
       rootEl.value?.querySelector<HTMLInputElement>('.prks-name-filter input')?.focus()
     })
   }
-
-  // Paint once per header, including the first mount. Repainting after the
-  // initial refresh would replace the SVG with an unprocessed placeholder.
-  watch(titleIconHost, (host) => {
-    if (!host) return
-    paintTitleIcon()
-    refreshIcons()
-  }, { flush: 'post' })
 
   watch(
     () =>

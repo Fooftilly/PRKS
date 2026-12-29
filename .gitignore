@@ -46,6 +46,7 @@ frontend-app/debug-storybook.log
 /frontend/vendor/dompurify/
 /frontend/vendor/easymde/
 /frontend/vendor/idb/
+/frontend/vendor/katex/
 /frontend/vendor/lucide/
 /frontend/vendor/prks-pdf-viewer/
 /frontend/vendor/swagger-ui/

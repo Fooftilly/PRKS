@@ -7,8 +7,11 @@ let progressFilterSequence = 0
 import { computed, ref, watch } from 'vue'
 import PrksIcon from '../../components/PrksIcon.vue'
 import PrksNameFilter from '../../components/PrksNameFilter.vue'
+import { focusFirstCard } from '../../components/use-collection-filter'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
-import PrksWorkBrowseHeader from '../../components/PrksWorkBrowseHeader.vue'
+import PrksWorkBrowseControls from '../../components/PrksWorkBrowseControls.vue'
+import PrksListHeader from '../../components/PrksListHeader.vue'
+import { progressLinks } from '../../app-shell/catalog'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
 import PrksWorkList from '../../components/PrksWorkList.vue'
 import { useWorkSort } from '../../components/work-sort'
@@ -21,7 +24,7 @@ import { progressCanonicalHash } from './status'
 import { useWorkCardCollection } from '../../components/use-work-card-collection'
 import { workCardCollectionFingerprint, workCardId, workCardMatchesFilter, workCardThumbOptions } from '../../components/work-card'
 import { nameFilterKey } from '../name-filter'
-import { progressCardSubtitle, progressFileCountLabel, progressPageTitle, progressVisibleRows } from './rows'
+import { progressCardSubtitle, progressFileCountLabel, progressVisibleRows } from './rows'
 import type { ProgressSnapshot } from './state'
 
 const props = defineProps<{
@@ -32,7 +35,7 @@ const status = computed(() => props.snapshot.status)
 const offlineCached = computed(() => props.snapshot.offlineCached === true)
 const visible = computed(() => progressVisibleRows(props.snapshot.rows, status.value))
 const sorted = useWorkSort('progress', visible)
-const title = computed(() => progressPageTitle(status.value))
+const link = computed(() => progressLinks().find((item) => item.status === status.value)!)
 const countLabel = computed(() => progressFileCountLabel(visible.value.length))
 const filterId = `progress-filter-${++progressFilterSequence}`
 const filter = ref('')
@@ -70,44 +73,47 @@ useWorkCardCollection(collectionEl, {
 </script>
 
 <template>
-  <PrksWorkBrowseHeader
-    data-prks-progress-view
-    mode-id="prks-work-browse-mode-progress"
-    sort-list="progress"
-    :count="visible.length"
-    :generation="snapshot.generation"
-  >
-    <h1 class="prks-page-title">{{ title }}</h1>
-    <PrksScopeLine v-if="matching" :shown="matching.size" :total="visible.length" :filter="filter" />
-    <PrksScopeLine v-else :text="countLabel" />
-  </PrksWorkBrowseHeader>
-  <div class="progress-tools">
-    <nav class="progress-nav prks-segmented prks-segmented--normal" :aria-label="t('shell.nav.progress')">
-      <a
-        v-for="item in shortcuts"
-        :key="item.value"
-        class="prks-segmented__btn"
-        :class="{ 'prks-segmented__btn--active': item.value === status }"
-        :href="item.href"
-        :data-prks-route="item.href"
-        data-prks-middleclick-nav="1"
-        :aria-current="item.value === status ? 'page' : undefined"
-        :aria-label="item.name"
-        :title="item.name"
-      >
-        <PrksIcon :status="item.value" />
-        <span class="progress-nav__label">{{ item.label }}</span>
-        <span class="progress-nav__count">{{ formatters().number(item.count) }}</span>
-      </a>
-    </nav>
-    <PrksNameFilter
-      v-if="visible.length > 1 || filter"
-      v-model="filter"
-      :input-id="filterId"
-      :label="t('progress.filter')"
-      :placeholder="t('progress.filter')"
-    />
-  </div>
+  <PrksListHeader data-prks-progress-view :link="link" wide-actions>
+    <template #count>
+      <PrksScopeLine v-if="matching" :shown="matching.size" :total="visible.length" :filter="filter" />
+      <PrksScopeLine v-else :text="countLabel" />
+    </template>
+    <template v-if="visible.length > 1 || filter" #search>
+      <PrksNameFilter
+        v-model="filter"
+        :input-id="filterId"
+        :label="t('progress.filter')"
+        :placeholder="t('progress.filter')"
+        @submit="filter.trim() && focusFirstCard(collectionEl)"
+      />
+    </template>
+    <template #actions>
+      <PrksWorkBrowseControls
+        mode-id="prks-work-browse-mode-progress"
+        sort-list="progress"
+        :count="visible.length"
+        :generation="snapshot.generation"
+      />
+    </template>
+  </PrksListHeader>
+  <nav class="progress-nav prks-segmented prks-segmented--normal" :aria-label="t('shell.nav.progress')">
+    <a
+      v-for="item in shortcuts"
+      :key="item.value"
+      class="prks-segmented__btn"
+      :class="{ 'prks-segmented__btn--active': item.value === status }"
+      :href="item.href"
+      :data-prks-route="item.href"
+      data-prks-middleclick-nav="1"
+      :aria-current="item.value === status ? 'page' : undefined"
+      :aria-label="item.name"
+      :title="item.name"
+    >
+      <PrksIcon :status="item.value" />
+      <span class="progress-nav__label">{{ item.label }}</span>
+      <span class="progress-nav__count">{{ formatters().number(item.count) }}</span>
+    </a>
+  </nav>
   <PrksInlineMessage v-if="visible.length && matching?.size === 0" status>
     {{ t('folders.recent.noMatch') }}
   </PrksInlineMessage>
@@ -120,24 +126,11 @@ useWorkCardCollection(collectionEl, {
 </template>
 
 <style scoped>
-.progress-tools {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-sm);
-  margin-bottom: var(--space-sm);
-}
-.progress-tools .prks-name-filter {
-  flex: 1 1 14rem;
-  min-width: 0;
-}
-.progress-tools :deep(.prks-name-filter :focus-visible) {
-  outline-offset: -2px;
-}
 .progress-nav.prks-segmented {
   display: flex;
   flex-wrap: wrap;
-  flex: 3 1 44rem;
   min-width: 0;
+  margin-bottom: var(--space-sm);
 }
 .progress-nav .prks-segmented__btn {
   min-height: var(--control-height-md);
@@ -159,9 +152,6 @@ useWorkCardCollection(collectionEl, {
   .progress-nav a:has(svg) .progress-nav__label { display: none; }
 }
 @media (max-width: 900px), (any-pointer: coarse) {
-  .progress-tools :deep(.prks-icon-btn) { min-width: 44px; }
-  .progress-tools :deep(.prks-icon-btn),
-  .progress-tools :deep(.prks-input),
   .progress-nav .prks-segmented__btn { min-height: 44px; }
 }
 </style>

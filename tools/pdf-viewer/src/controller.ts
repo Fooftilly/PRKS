@@ -71,6 +71,8 @@ export class ViewerController {
     private api: ReadyApi | null = null;
     private annotationListeners = new Set<(event: PrksAnnotationEvent) => void>();
     private commentListeners = new Set<(places: PrksCommentPlaces) => void>();
+    /** The annotation whose comment is being written, or ''. */
+    writtenComment = '';
     private startComments: ((tell: (places: PrksCommentPlaces) => void) => () => void) | null = null;
     private stopComments: (() => void) | null = null;
     private destroyed = false;
@@ -439,6 +441,11 @@ export class ViewerController {
                 return () => {
                     if (this.commentListeners.delete(callback)) this.followComments();
                 };
+            },
+            writeComment: (id) => {
+                if (this.destroyed || this.writtenComment === id) return;
+                this.writtenComment = id;
+                this.followComments();
             },
             scrollBy: (dx, dy) => need().scrollBy(dx, dy),
             onAnnotationEvent: (callback) => this.onAnnotation(callback),

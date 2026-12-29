@@ -6,7 +6,7 @@ import PrksIconButton from './PrksIconButton.vue'
 
 defineProps<{ inputId: string; label?: string; placeholder?: string; maxlength?: number }>()
 const filter = defineModel<string>({ required: true })
-const emit = defineEmits<{ submit: [] }>()
+const emit = defineEmits<{ submit: []; restored: [] }>()
 const input = ref<HTMLInputElement | null>(null)
 
 function clear(): void {
@@ -41,6 +41,7 @@ function onKeydown(event: KeyboardEvent): void {
       :placeholder="placeholder || t('aliases.filter')"
       :aria-label="label || t('aliases.filter')"
       @keydown="onKeydown"
+      @prks-filter-restored="emit('restored')"
     >
     <PrksIconButton
       v-if="filter"

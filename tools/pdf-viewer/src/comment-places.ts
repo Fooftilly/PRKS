@@ -31,32 +31,49 @@ export function hasComment(annotation: Pick<PrksAnnotation, 'comment'>): boolean
     return !!annotation.comment.trim();
 }
 
+const INKS: Readonly<Record<string, string>> = {
+    '#ffcd45': '#92400e',
+    '#86efac': '#166534',
+    '#93c5fd': '#1e40af',
+    '#f9a8d4': '#9d174d',
+    '#fdba74': '#c2410c',
+    '#c4b5fd': '#5b21b6',
+    '#5eead4': '#115e59',
+    '#fca5a5': '#991b1b',
+    '#d9f99d': '#3f6212',
+    '#cbd5e1': '#475569',
+};
+
+/** The dark form of a highlight color, for thin lines on a white page. */
+export function inkOf(color: unknown): string {
+    const own = String(color || '#475569').toLowerCase();
+    return INKS[own] ?? `color-mix(in srgb, ${own} 55%, #0f172a)`;
+}
+
 /**
- * The places of the comments on the pages in view, from top to bottom. The
- * selected annotation is in it on every page and without a comment too: its
- * comment is being written.
+ * The places of the comments on the pages in view. The one
+ * being written is in it on every page and without a comment too.
  */
 export function placesOf<Page>(
     listed: readonly Commented<Page>[],
-    selectedId: string,
+    writtenId: string,
     view: { isVisible: (page: Page) => boolean; toViewport: (page: Page, rect: Rect) => Rect | null },
-): PrksCommentPlaces['places'] {
-    return listed
-        .flatMap(({ page, line, annotation }) => {
-            if (annotation.id !== selectedId && (!hasComment(annotation) || !view.isVisible(page))) return [];
+) {
+    return listed.flatMap(({ page, line, annotation }) => {
+            if (annotation.id !== writtenId && (!hasComment(annotation) || !view.isVisible(page))) return [];
             const at = view.toViewport(page, line);
-            return at ? [{ annotation, top: at.y, bottom: at.y + at.height, right: at.x + at.width }] : [];
-        })
-        .sort((a, b) => a.annotation.pageIndex - b.annotation.pageIndex || a.top - b.top || a.right - b.right);
+            const ink = inkOf((annotation.raw as { color?: unknown } | undefined)?.color);
+            return at ? [{ annotation, ink, top: at.y, bottom: at.y + at.height, right: at.x + at.width }] : [];
+        });
 }
 
 /** Draws a line from each marked text to the right edge of the pages, where the margin takes it over. */
 export function drawCommentLines(svg: SVGSVGElement, { places, selectedId }: PrksCommentPlaces) {
     while (svg.childElementCount > places.length) svg.lastElementChild?.remove();
-    places.forEach(({ annotation, bottom, right }, index) => {
+    places.forEach(({ annotation, path, ink }, index) => {
         const line = svg.children[index] ?? svg.appendChild(document.createElementNS(svg.namespaceURI as 'http://www.w3.org/2000/svg', 'path'));
-        line.setAttribute('d', `M${right} ${bottom}H20000`);
-        (line as SVGPathElement).style.color = String((annotation.raw as { color?: unknown }).color || '#475569');
+        line.setAttribute('d', path);
+        (line as SVGPathElement).style.stroke = ink;
         line.toggleAttribute('data-selected', annotation.id === selectedId);
     });
 }
