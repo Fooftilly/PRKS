@@ -3597,6 +3597,7 @@ export interface MessageParams {
   'tags.vocabulary.mergeFailed': never
   'tags.vocabulary.merged': never
   'tags.vocabulary.nameTaken': never
+  'tags.vocabulary.pendingElsewhere': never
   'types.bibtexType': { type: string | number }
   'types.docType.article': never
   'types.docType.book': never

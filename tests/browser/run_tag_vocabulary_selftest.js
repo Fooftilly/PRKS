@@ -194,14 +194,14 @@ const COLORED = { value: EPISTEMOLOGY.color, revision: 0 };
 
 async function quickEditsOfAFieldBecomeOneOperation() {
     const store = newStore();
-    await store.setTagField("T-1", "name", "Episteme", NAMED);
-    const last = await store.setTagField("T-1", "name", " Epistemology ", NAMED);
+    const first = await store.setTagField("T-1", "name", "Episteme", NAMED);
+    const last = await store.setTagField("T-1", "name", " Epistemology ", { ...NAMED, ownOp: first.op_id });
     await store.setTagField("T-1", "color", "#3d8f6e", COLORED);
     const rows = await rowsFor(store, "SET_TAG_FIELD");
     assert.deepEqual(rows.map(op => [op.payload.field, op.payload.value, op.base_revision]).sort(),
         [["color", "#3d8f6e", 0], ["name", "Epistemology", 3]], "each field has its own operation");
     assert.ok(rows.some(op => op.op_id === last.op_id));
-    assert.equal(await store.setTagField("T-1", "name", EPISTEMOLOGY.name, NAMED), null, "back to the old name");
+    assert.equal(await store.setTagField("T-1", "name", EPISTEMOLOGY.name, { ...NAMED, pendingOp: last.op_id }), null, "back to the old name");
     assert.deepEqual((await rowsFor(store, "SET_TAG_FIELD")).map(op => op.payload.field), ["color"]);
 
     const created = await store.createTag({ name: "New" }, []);
@@ -312,13 +312,23 @@ async function onlyAnEditThatTheUserSawMovesTheBase() {
     const base = async observed => {
         const op = await store.setTagField("T-1", "name", "Episteme", observed);
         const { base_revision } = op;
-        await store.setTagField("T-1", "name", NAMED.value, NAMED);
+        await store.setTagField("T-1", "name", NAMED.value, { ...NAMED, ownOp: op.op_id });
         return base_revision;
     };
     assert.equal(await base(NAMED), 3, "a rename of another tab that this one did not show must be refused, not replaced");
     assert.equal(await base(row.base.name), 4, "the rename that the row showed is the base of the next one");
     const back = await store.setTagField("T-1", "name", NAMED.value, row.base.name);
     assert.equal(back.base_revision, 4, "back to the old name is a change once the shown one is saved");
+}
+
+async function anUnsentEditOfAnotherPaneIsKept() {
+    const store = newStore();
+    const other = await store.setTagField("T-1", "name", "Knowledge", { value: "Epistemology", revision: 4 });
+    for (const value of ["Episteme", NAMED.value]) {
+        await assert.rejects(() => store.setTagField("T-1", "name", value, NAMED),
+            e => e.prksLocalStoreCode === "pending_elsewhere");
+    }
+    assert.deepEqual((await rowsFor(store, "SET_TAG_FIELD")).map(op => [op.op_id, op.base_revision]), [[other.op_id, 4]]);
 }
 
 async function anEditIsDroppedWithItsTag() {
@@ -688,6 +698,7 @@ async function main() {
     await aSecondChoiceWaitsForTheFirstToBeAnswered();
     await anAnswerReachesTheChipsAlsoFromAnotherTab();
     await onlyAnEditThatTheUserSawMovesTheBase();
+    await anUnsentEditOfAnotherPaneIsKept();
     await anEditIsDroppedWithItsTag();
     await aPendingMergeHidesTheSourceAndBlocksAttachment();
     await thePickerOffersTheEffectiveCatalogue();

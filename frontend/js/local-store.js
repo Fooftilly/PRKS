@@ -3215,6 +3215,8 @@
                     assertTagIsNotBeingDeleted(rows, tagId, 'changed');
                     assertTagIsNotBeingMerged(rows, tagId, 'changed');
                     const createOp = tagCreationDependency(rows, tagId, 'it cannot be changed');
+                    const seen = (/** @type {PrksSyncOperation | PrksRetiredFieldAck} */ r) =>
+                        r.op_id === observed.pendingOp || r.op_id === observed.ownOp;
                     const fieldRows = rows.filter(r => r && r.operation === 'SET_TAG_FIELD' &&
                         r.entity_id === tagId && r.payload.field === field);
                     const existing = fieldRows.find(r => r.status !== STATUS_ACKNOWLEDGED && !refusedEdit(r));
@@ -3223,12 +3225,14 @@
                         if (existing.status !== STATUS_PENDING || existing.attempt_count > 0) {
                             throw localStoreError('scope_busy', 'This change is still being saved.');
                         }
+                        if (!seen(existing)) {
+                            throw localStoreError('pending_elsewhere',
+                                'Another tab on this device has an unsent change to this field.');
+                        }
                         await request(STORE_OPERATIONS, s => s.delete(existing.op_id));
                     }
                     await replaceRefusedEdits(request, rows, fieldRows.filter(refusedEdit));
                     const retired = await retiredFieldAckIn(request, 'SET_TAG_FIELD', tagId, field);
-                    const seen = (/** @type {PrksSyncOperation | PrksRetiredFieldAck} */ r) =>
-                        r.op_id === observed.pendingOp || r.op_id === observed.ownOp;
                     const acknowledged = Math.max(-1, ...fieldRows.map(r => r.status === STATUS_ACKNOWLEDGED &&
                         seen(r) && typeof r.server_revision === 'number' ? r.server_revision : -1),
                         retired && seen(retired) ? retired.server_revision : -1);

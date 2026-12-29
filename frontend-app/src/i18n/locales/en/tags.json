@@ -39,6 +39,7 @@
     "deleted": "This tag is being deleted, so it cannot be used.",
     "merged": "This tag is being merged, so it cannot be used.",
     "busy": "Finish syncing changes that still use this tag before continuing.",
+    "pendingElsewhere": "Another tab on this device has an unsent change to this tag. Open the tag again to see it, then change it.",
     "invalid": "That is not a valid tag.",
     "createFailed": "Could not create this tag locally. Please retry.",
     "mergeFailed": "Could not merge these tags locally. Please retry.",

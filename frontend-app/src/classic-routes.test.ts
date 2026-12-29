@@ -16,7 +16,7 @@ const playlistPage = (id: string, title: string, items: Row[] = []) => ({ id, ti
 const work = (id: string, title: string, more: object = {}): Row => ({ id, title, doc_type: 'book', abstract_excerpt: '', ...more })
 
 let ctx: ClassicContext
-const queue = () => page.prksSync.store as Record<string, (...args: unknown[]) => Promise<{ entity_id: string }>>
+const queue = () => page.prksSync.store as Record<string, (...args: unknown[]) => Promise<{ entity_id: string; op_id: string }>>
 const was = (value: string) => ({ value, revision: 1 })
 const banner = () => ctx.root.querySelector('[data-prks-role="offline-provenance-banner"]')
 const rename = {
@@ -320,13 +320,13 @@ describe('the Tags page', () => {
     })
 
     it('paints a change over the last read when it is queued, and reads again when it is gone', async () => {
-      await queue().setTagField!('T1', 'name', 'uno', { value: 'one', revision: 0 })
+      const edit = await queue().setTagField!('T1', 'name', 'uno', { value: 'one', revision: 0 })
       await page.prksTagsQueueChanged(ctx, ctx.generation)
       expect(requests).toEqual([])
       expect(presented.splice(0)).toMatchObject([{ tags: [{ id: 'T1', name: 'uno', base: { name: { value: 'one', revision: 0 } } }] }])
       await page.prksTagsQueueChanged(ctx, ctx.generation)
       expect(presented).toEqual([])
-      await queue().setTagField!('T1', 'name', 'one', { value: 'one', revision: 0 })
+      await queue().setTagField!('T1', 'name', 'one', { value: 'one', revision: 0, pendingOp: edit.op_id })
       await page.prksTagsQueueChanged(ctx, ctx.generation)
       expect(requests).toHaveLength(1)
       expect(presented).toMatchObject([{ tags: [{ id: 'T1', name: 'one' }] }])
