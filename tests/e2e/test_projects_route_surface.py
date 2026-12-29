@@ -56,6 +56,43 @@ class ProjectsRouteSurfaceTests(unittest.TestCase):
         window.locator("[data-link-records='link']").click()
         window.wait_for(state="hidden")
 
+    def test_several_records_are_linked_with_the_keyboard_also_offline(self):
+        from playwright.sync_api import expect
+
+        _server, page = self.start()
+        page.evaluate("() => { prksNavigate('#/projects'); }")
+        page.locator(f"{MAIN} #prks-project-new").click()
+        self.answer_prompt(page, "Coast")
+        link = page.locator(f"{MAIN} #prks-project-link-record")
+        link.click()
+        page.locator("#link-records-modal[data-prks-dialog-ready]").wait_for()
+        search = page.locator("#link-records-search")
+        expect(search).to_be_focused()
+        page.keyboard.type("E2E Rel")
+        page.keyboard.press("ArrowDown")
+        page.keyboard.press("Space")
+        page.keyboard.press("ArrowUp")
+        search.fill("E2E Author")
+        page.keyboard.press("Enter")
+        expect(page.locator("[data-link-records='link']")).to_have_text("Link 2 records")
+        page.context.set_offline(True)
+        page.keyboard.press("Control+Enter")
+        expect(page.locator("#link-records-modal")).to_be_hidden()
+        expect(link).to_be_focused()
+        rows = page.locator(f"{MAIN} .prks-project-link")
+        expect(rows).to_have_count(2)
+
+        link.click()
+        search.fill("E2E Related Work")
+        expect(page.locator(".link-row", has_text="E2E Related Work").locator("input")).to_be_disabled()
+        page.keyboard.press("Escape")
+        page.keyboard.press("Escape")
+        expect(page.locator("#link-records-modal")).to_be_hidden()
+        page.context.set_offline(False)
+        wait_for_async(page, "async () => (await window.prksDurableOperationsOrNone()).length === 0")
+        page.reload()
+        expect(rows).to_have_count(2)
+
     def test_create_edit_link_and_delete_round_trip(self):
         server, page = self.start()
 
