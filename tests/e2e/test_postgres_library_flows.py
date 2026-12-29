@@ -787,10 +787,15 @@ class AlreadyHereTests(unittest.TestCase):
         card.locator('[data-field="title"]').fill("The tide tables, part 2")
         expect(note).to_have_count(0)
         context.set_offline(True)
-        with page.expect_event("requestfailed", lambda request: request.url.endswith("/api/works/alike")):
-            card.locator('[data-field="title"]').fill("The tide tables")
+        page.wait_for_function("() => prksOfflineRuntimeState() !== 'online'")
+        asked = []
+        page.on("request", lambda request: request.url.endswith("/api/works/alike") and asked.append(request.url))
+        card.locator('[data-field="title"]').fill("The tide tables")
         expect(card.locator("[data-alike-match]")).to_have_count(0)
         expect(card.locator("[data-processing-error]")).to_have_count(0)
+        context.set_offline(False)
+        expect(card.locator('[data-alike-match="same"]')).to_contain_text("The tide tables")
+        self.assertEqual(len(asked), 1)
 
 
 class WorkMergeRedirectTests(unittest.TestCase):

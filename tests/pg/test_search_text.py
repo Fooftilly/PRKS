@@ -14,7 +14,9 @@ import threading
 from typing import Any
 from unittest import mock
 
-from backend.domain.identity.library_scope import LibraryScope
+import psycopg
+
+from backend.domain.identity.library_scope import Capability, LibraryScope, library_command
 from backend.domain.objects import ingest, replace
 from backend.domain.search import text as search_text
 from backend.domain.works import commands
@@ -298,6 +300,23 @@ class OrderingTests(TextTestCase):
 
     def write_old(self, scope: LibraryScope) -> bool:
         return search_text.write_text(scope, self.asset_id, self.sha256, "indexed", "old words", False, None)
+
+    def test_another_library_writes_no_text_for_this_asset(self) -> None:
+        library_command(self.db, self.ctx, Capability.EDIT_LIBRARY, self.write_old)
+        read = "SELECT text, page_count, xmin::text AS version FROM derived.asset_text"
+        before = self.sql(read)
+        self.assertEqual(before[0]["text"], "old words")
+        other = self.other_actor().context
+        for row_security in (True, False):
+            if not row_security:
+                with psycopg.connect(self.harness.fixture_conninfo(self.database_name), autocommit=True) as conn:
+                    conn.execute("ALTER TABLE prks.assets DISABLE ROW LEVEL SECURITY")
+                    conn.execute("ALTER TABLE derived.asset_text DISABLE ROW LEVEL SECURITY")
+            with self.subTest(row_security=row_security):
+                self.assertFalse(library_command(
+                    self.db, other, Capability.EDIT_LIBRARY, lambda scope: search_text.write_text(
+                        scope, self.asset_id, self.sha256, "indexed", "words of another Library", False, 7)))
+                self.assertEqual(self.sql(read), before)
 
     def test_a_delete_waits_for_an_extraction_then_removes_its_row(self) -> None:
         with self.paused(self.write_old):

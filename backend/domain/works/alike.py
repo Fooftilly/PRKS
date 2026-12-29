@@ -28,6 +28,8 @@ from backend.domain.works.publication import Citation, identifier_keys
 
 LIMIT = 3
 _CANDIDATES = 50
+# From this length on, every title `similar_titles` accepts passes the trigram limit.
+_SHORT_TITLE = 16
 
 Match = Literal["file", "same", "similar"]
 
@@ -78,10 +80,13 @@ SELECT work_id, doi, isbn, doc_type FROM prks.manifestations
 WHERE library_id = %(library_id)s AND work_id = ANY(%(work_ids)s::text[])
 """
 # Many files can share a title such as "Introduction": those of the author or year come before the limit.
+# One swapped pair of letters leaves "Dune" and "Dnue" a single trigram in common, far below the % limit.
 _NEAR_TITLE: LiteralString = _WORK + """
   AND w.id IN (
     SELECT s.work_id FROM derived.work_search s
-    WHERE s.library_id = %(library_id)s AND s.title_norm OPERATOR(ext.%%) prks.search_norm(%(title)s)
+    WHERE s.library_id = %(library_id)s AND (s.title_norm OPERATOR(ext.%%) prks.search_norm(%(title)s)
+      OR (%(short)s AND char_length(s.title_norm) <= 64
+          AND ext.similarity(s.title_norm, prks.search_norm(%(title)s)) > 0))
     ORDER BY EXISTS (SELECT 1 FROM unnest(%(authors)s::text[]) AS name
                      WHERE strpos(s.people_norm, prks.search_norm(name)) > 0)
           OR EXISTS (SELECT 1 FROM prks.works o CROSS JOIN unnest(%(authors)s::text[]) AS name
@@ -210,7 +215,8 @@ def find(scope: LibraryScope, probe: Probe) -> list[dict[str, Any]]:
     if ours.title and (ours.authors or ours.year):
         similar: list[dict[str, Any]] = []
         for raw in scope.execute(_NEAR_TITLE, {
-                "title": probe.title, "authors": sorted(ours.authors), "year": ours.year, "candidates": _CANDIDATES}):
+                "title": probe.title, "authors": sorted(ours.authors), "year": ours.year,
+                "short": len(ours.title) < _SHORT_TITLE, "candidates": _CANDIDATES}):
             row = dict(raw)
             match = alike(ours, Citation.read(row["title"], row, row["linked_author"]))
             if match == "same":
