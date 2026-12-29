@@ -754,14 +754,6 @@ In the dense tiled desktop shell (and on mobile), the right Details panel is a d
 
 Details belongs to the page in the main area. While another page loads, the panel is empty and keeps its place, or it is hidden when that page has no Details. Where the old page stays on screen until the new one is there, as from a Person to People, its Details stays with it. After a failed load, on a “not found” page and on a page that is not available offline, it is hidden or tells only about that page.
 
-Tiling:
-
-- main/master tile owns the left column; the Secondary region holds a recursive tree of one or more tiles
-- the root Main/Secondary split is directly resizable (default ~58/42); every internal Secondary split node has its own independent, locally-scoped ratio (default 0.5)
-- a thin `.prks-splitter` divider separates every pair of adjacent tiles/regions (root and nested alike); no heavy card shadow around any tile
-- stacked mode has no visible tile chrome, and no separator
-- at most 4 TabContexts are ever mounted at once (1 Main + 3 Secondary); the cap is enforced predictably (see below), not silently
-
 **Suggestions after `[[`.** The list has the look of the app's other lists: at most eight rows, each with the icon of its kind, the name in full on up to two lines, and a second line that tells records of the same name apart (author and year, or the Folder). Without a query, the files opened last come first. A chosen file or person is written with its id (`[[work:W-…|Title]]`), so the link stays when the title changes and the preview shows the present title. A plain title that several files have opens the search for it, marked `(?)`.
 
 **Text of the preview.** The Aa button opens one menu with Font (Inter, Serif, Mono), Size (Small, Normal, Large) and Line width (Full, 70 letters). The choice applies at once to the preview of every note on the device and keeps the reading position. It changes neither the editor's source, nor other Markdown in the app, nor paper. Serif and Mono are system fonts with the Latin and Cyrillic letters of Serbo-Croatian.
@@ -996,6 +988,7 @@ An empty state contains at most: optional icon or one picture of the shared set 
 
 - `PrksPictureState` is the state with a picture, and `PrksPicture` holds the shared set. The picture has no text and is hidden from assistive technology. In a narrow or short area only the text stays. "Stop animations" shows while a picture moves, unless the person turned off its switch in **Settings → General → Animations**. The switch is on by default, holds for one device and changes only the button. A page without a signed-in account always shows the button.
 - `PrksPageState` is a page that has nothing to show: `offline`, `unsaved` (not on this device), `missing` and `failed`. It names what is missing, gives the reason and the time in one quiet line, and offers the next step. An offline page loads by itself when the connection is back.
+- The reading area of a Work has the same states in place of the PDF: no PDF yet (add one, drop one, or take one from Files for Processing), locked, damaged and not opened. Research Notes and Details stay usable beside them. A locked PDF asks for its password in the state; the password goes only to the PDF engine of that tab. A damaged PDF may have a third action, the download of the file as it is. `PrksPdfNotice` names a locked or damaged PDF before it is added.
 - `PrksEmptyLibrary` is the state of every file list in a Library without files. A list that is empty for another reason uses its own short text.
 
 A Details editor that waits for its data shows an empty status line of one row, and “Loading …” after 300 ms. It says “not available offline” only when PRKS cannot reach the server. A read that failed for another reason says that it could not be loaded and how to try again. An empty list (“No tags yet”) needs an answer from the server or this device.

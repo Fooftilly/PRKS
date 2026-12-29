@@ -131,6 +131,7 @@ class RouteCostTests(unittest.TestCase):
             ("GET", "/api/works/{work_id}/page-labels"): Cost.RENDER,
             ("PUT", "/api/works/{work_id}/page-labels"): Cost.RENDER,
             ("POST", "/api/works/{work_id}/pdf"): Cost.RENDER,
+            ("POST", "/api/works/{work_id}/pdf/repair"): Cost.RENDER,
             ("GET", "/api/remote-images"): Cost.FETCH,
             ("GET", "/api/persons/{person_id}/profile-image"): Cost.FETCH,
             ("POST", "/api/works/lookup"): Cost.LOOKUP,
@@ -142,8 +143,10 @@ class RouteCostTests(unittest.TestCase):
 _CHILD_CALLS = frozenset({
     "render_bounded", "fetch_and_prepare", "annotation_names_bounded", "store_pdf", "linearize_pdf_to",
     "is_pdf_linearized", "read_native", "read_upload", "of_asset", "extract_pdf", "extract_pdf_bounded",
+    "repair_to",
 })
-_CHILD_MODULES = frozenset({"pdf_page_labels", "pdf_thumbnail", "person_image", "pdf_text", "pdf_linearize"})
+_CHILD_MODULES = frozenset({"pdf_page_labels", "pdf_thumbnail", "person_image", "pdf_text", "pdf_linearize",
+                            "pdf_repair"})
 REVIEWED_CHILD_CALLS = {
     # Requests whose route declares a cost (ROUTES_THAT_START_A_CHILD).
     ("backend/api/persons.py", "_uncached"): "request",
@@ -153,6 +156,7 @@ REVIEWED_CHILD_CALLS = {
     ("backend/domain/annotations/annotation_commands.py", "_annotation_names"): "request",
     ("backend/domain/annotations/annotation_commands.py", "_page_labels"): "request",
     ("backend/domain/annotations/annotation_commands.py", "_store_pdf"): "request",
+    ("backend/domain/annotations/annotation_commands.py", "repair_pdf"): "request",
     ("backend/domain/objects/ingest.py", "_linearized"): "request",
     ("backend/domain/page_labels/commands.py", "_native"): "request",
     # Label reads go through materialize._read, which remembers a failure, and

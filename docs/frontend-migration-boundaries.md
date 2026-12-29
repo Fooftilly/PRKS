@@ -321,7 +321,9 @@ Every live dialog and dialog-like surface, with its owner and its decision.
   globals (`prksReadWorkPdf*`, `prksIntent*WorkPdf*`,
   `prksWorkPdfLeaveNeedsConfirm`) that no production code read. Vue imports
   `src/features/work/pdf-adapter.ts` directly; classic PDF code reaches Vue
-  only through the `prksVue*WorkPdfAnnotation*` entries above.
+  only through the `prksVue*WorkPdfAnnotation*` entries above and the
+  `prks-pdf-problem` event on the PDF pane, which `WorkMainSurface.vue`
+  shows in place of a locked, damaged or not opened PDF.
 - The `env.d.ts` declaration of `prksSearchQueryCodec`: Vue imports
   `src/features/search/codec.ts`; only classic callers read the generated
   global.
