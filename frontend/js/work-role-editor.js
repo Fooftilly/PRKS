@@ -275,6 +275,12 @@
             if (typeof root.prksApplyWorkTagEntityAck === 'function') root.prksApplyWorkTagEntityAck(ctx, ack, event.op);
             return;
         }
+        // No editor session applies this one: a tag's name belongs to no single Work.
+        if (op === 'SET_TAG_FIELD') {
+            const named = root.prksWithAcknowledgedTagField?.(ctx.getEntity('work'), ack);
+            if (named) ctx.setEntity('work', named);
+            return;
+        }
         if (op === 'SET_WORK_FOLDER') {
             if (typeof root.prksApplyWorkFolderEntityAck === 'function') void root.prksApplyWorkFolderEntityAck(ctx, ack, event.op);
             return;

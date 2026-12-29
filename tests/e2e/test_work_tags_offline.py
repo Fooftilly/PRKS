@@ -505,6 +505,89 @@ class OfflineWorkTagTests(unittest.TestCase):
         page.locator('#work-tag-search-results .result-item--create').wait_for()
         self.assertEqual(page.locator('#work-tag-search-results .result-item:not(.result-item--create)').count(), 0)
 
+    def edit_tag(self, page, name):
+        page.evaluate("() => { void prksNavigate('#/tags'); }")
+        page.get_by_role('button', name=re.compile('^Edit .*%s$' % name)).click()
+        return page.get_by_role('dialog', name='Edit tag')
+
+    def settled(self, page):
+        wait_for_async(page, "() => prksSync.store.listOperations()"
+                             ".then(rows => rows.every(r => r.status === 'acknowledged'))")
+
+    def test_a_tag_gets_a_new_name_and_color_offline_and_the_server_follows(self):
+        from backend.domain.organization import tag_commands
+        server, page, context = self.start()
+        dialog = self.edit_tag(page, 'Initially Assigned')
+        self.offline(page, context)
+        name = dialog.get_by_label('Tag name')
+        name.fill('Assigned Later')
+        name.press('Enter')
+        page.locator('.tags-page__row', has_text='Assigned Later').wait_for()
+        for color in ('Green', 'Blue', 'Orange'):
+            dialog.get_by_role('radio', name=color).check()
+        page.wait_for_function('''() => [...document.querySelectorAll('.tags-page__row')].some(row =>
+            row.textContent.includes('Assigned Later') && row.style.getPropertyValue('--tag-accent') === '#c65d26')''')
+        page.keyboard.press('Escape')
+
+        o._open_work_from_home(page, WORK_A_TITLE)
+        chip = page.locator('#panel-content .tag, #panel-content .work-tag-chip', has_text='Assigned Later').first
+        chip.wait_for()
+        self.reconnect(page, context)
+        self.settled(page)
+        stored = next(tag for tag in library_for(server).run(tag_commands.all_tags)
+                      if tag['id'] == server.ids['assigned'])
+        self.assertEqual((stored['name'], stored['color'], stored['aliases']),
+                         ('Assigned Later', '#c65d26', ['Initially Assigned']))
+        self.edit_tag(page, 'Assigned Later').get_by_text('Initially Assigned', exact=True).wait_for()
+
+    def test_an_open_file_shows_the_new_name_and_color_at_once(self):
+        _server, page, _context = self.start()
+        page.evaluate("() => prksNavigate('#/tags', {target: 'tile'})")
+        page.get_by_role('button', name=re.compile('^Edit .*Initially Assigned$')).click()
+        dialog = page.get_by_role('dialog', name='Edit tag')
+        dialog.get_by_role('radio', name='Purple').check()
+        dialog.get_by_label('Tag name').fill('Renamed Here')
+        dialog.get_by_role('button', name='Rename').click()
+        page.locator('.tags-page__row', has_text='Renamed Here').wait_for()
+        self.settled(page)
+        page.keyboard.press('Escape')
+        page.get_by_role('tab', name=WORK_A_TITLE).click()
+        page.locator('#panel-content', has_text='Renamed Here').wait_for()
+
+    def test_a_name_in_use_leads_to_the_merge(self):
+        server, page, _context = self.start()
+        dialog = self.edit_tag(page, 'Offline Existing')
+        dialog.get_by_label('Tag name').fill('initially assigned')
+        dialog.get_by_role('button', name='Rename').click()
+        dialog.get_by_text('The tag “Initially Assigned” already has this name.').wait_for()
+        dialog.get_by_role('button', name='Merge into “Initially Assigned”').click()
+        page.locator('#tags-page-merge-confirm-btn').click()
+        page.locator('[data-tag-nav="Offline Existing"]').wait_for(state='detached')
+        self.settled(page)
+        self.assertEqual(library_for(server).query(
+            postgres="SELECT status FROM prks.sync_operations WHERE operation_type LIKE '%%_TAG' OR"
+                     " operation_type = 'SET_TAG_FIELD'"), [{'status': 'ACKNOWLEDGED'}])
+
+    def test_a_new_tag_from_the_tags_page_is_ready_for_a_file(self):
+        _server, page, context = self.start()
+        page.evaluate("() => { void prksNavigate('#/tags'); }")
+        page.locator('.tags-page__row').first.wait_for()
+        self.offline(page, context)
+        page.locator('#tags-page-new').click()
+        field = page.get_by_role('textbox', name='New tag name')
+        for name in ('Fresh One', 'Fresh Two'):
+            field.fill(name)
+            field.press('Enter')
+            page.locator('.tags-page__row', has_text=name).wait_for()
+        field.press('Escape')
+        field.wait_for(state='detached')
+        self.assertTrue(page.locator('#tags-page-new').evaluate('el => el === document.activeElement'))
+        self.reconnect(page, context)
+        self.settled(page)
+        o._open_work_from_home(page, WORK_A_TITLE)
+        self.manage(page)
+        self.add(page, 'Fresh Two')
+
     def test_deleting_a_tag_offline_hides_it_and_reaches_the_server(self):
         """A tombstone, not a destruction: nothing acknowledged is discarded,
         so a server that refuses restores the Tag by doing nothing."""

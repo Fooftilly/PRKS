@@ -132,6 +132,7 @@ OPERATIONS = [
      {"name": 200, "description": 2000}, "bytes"),
     (create(tag_rules.validate_create, "CREATE_TAG", "T", {"name": "N", "color": "#123456"}),
      {"name": 200}, "bytes"),
+    (set_field(tag_rules.validate_field, "SET_TAG_FIELD", "T"), {"name": 200}, "bytes"),
     (create(concept_rules.validate_create, "CREATE_CONCEPT", "C", {"name": "N", "description": ""}),
      {"name": 160, "description": 100_000}, "chars"),
     (identity(), {"name": 160, "alias": 160}, "chars"),

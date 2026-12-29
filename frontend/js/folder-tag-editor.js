@@ -41,7 +41,8 @@
         const list = panel.querySelector('#folder-panel-tags-list');
         if (!list) return;
         const work = ctx.getEntity('folder');
-        const effective = { ...work, tags: root.prksEffectiveFolderTags(work, state.operations) };
+        const linked = root.prksEffectiveFolderTags(work, state.operations);
+        const effective = { ...work, tags: root.prksEffectiveTagChips ? root.prksEffectiveTagChips(linked, rows) : linked };
         const editable = true;
         // Identical markup is not a repaint. Rewriting innerHTML needlessly
         // churns the DOM other tiles may be reading, and the first paint now
@@ -328,6 +329,10 @@
                  * catalog and nothing to retry it. */
                 if (event.acknowledged && ['ADD_FOLDER_TAG', 'REMOVE_FOLDER_TAG'].includes(event.operation)) {
                     acceptAck(ctx, next, event.acknowledged, event.op);
+                }
+                if (event.acknowledged && event.operation === 'SET_TAG_FIELD' && live(ctx, next)) {
+                    const named = root.prksWithAcknowledgedTagField(ctx.getEntity('folder'), event.acknowledged);
+                    if (named) ctx.setEntity('folder', named);
                 }
                 void paint(ctx, next).catch(() => {});
             });

@@ -117,6 +117,7 @@
         'DELETE_FOLDER',
         'SET_WORK_FOLDER',
         'CREATE_TAG',
+        'SET_TAG_FIELD',
         'DELETE_TAG',
         'MERGE_TAG',
         'CREATE_WORK',
@@ -456,6 +457,10 @@
         SET_CONCEPT_IDENTITY: ['CONCEPT_EXISTS', 'AMBIGUOUS_CONCEPT', 'ALIAS_CONFLICT'],
         SET_CONCEPT_PARENTS: ['PARENT_NOT_FOUND', 'CONCEPT_CYCLE'],
         SET_PERSON_GROUP_FIELD: ['NAME_TAKEN'],
+        /* The Tags page has no form that resolves a conflict: the name or
+         * colour of the server stays, and the user can choose again. */
+        SET_TAG_FIELD: ['NAME_TAKEN', 'REVISION_CONFLICT', 'FUTURE_REVISION', 'TAG_DELETED', 'TAG_MERGED',
+            'ENTITY_NOT_FOUND'],
     });
 
     /**
@@ -1189,7 +1194,7 @@
         CREATE_FOLDER: 'folder', SET_FOLDER_FIELD: 'folder',
         CREATE_PLAYLIST: 'playlist', SET_PLAYLIST_FIELD: 'playlist',
         CREATE_PERSON_GROUP: 'group', SET_PERSON_GROUP_FIELD: 'group',
-        CREATE_TAG: 'tag',
+        CREATE_TAG: 'tag', SET_TAG_FIELD: 'tag',
         CREATE_CONCEPT: 'concept', SET_CONCEPT_IDENTITY: 'concept', SET_CONCEPT_FIELD: 'concept-field',
         CREATE_POSITION: 'position', SET_POSITION_FIELD: 'position',
         CREATE_ARGUMENT: 'argument', SET_ARGUMENT_FIELD: 'argument',
@@ -3183,6 +3188,57 @@
         }
 
         /**
+         * The name or the colour of one Tag, coalescing to one unsent edit.
+         *
+         * `observed` is the acknowledged value and its revision, as the
+         * catalogue holds them. The catalogue can be older than an edit of this
+         * device that was acknowledged since, so the revision of that
+         * acknowledgement counts when it is newer.
+         * @param {unknown} tagId
+         * @param {string} field
+         * @param {string} value
+         * @param {{value: string, revision: number}} observed
+         * @returns {Promise<PrksStoredOperation | null>}
+         */
+        function setTagField(tagId, field, value, observed) {
+            if (!isNonBlankString(tagId) || (field !== 'name' && field !== 'color') ||
+                typeof value !== 'string' || !isPlainObject(observed) || typeof observed.value !== 'string' ||
+                !Number.isSafeInteger(observed.revision) || observed.revision < 0) {
+                return Promise.reject(localStoreError('invalid_envelope', 'Invalid tag edit.'));
+            }
+            const desired = value.trim();
+            return runIntent(
+                async (request, setResult) => {
+                    const rows = await request(STORE_OPERATIONS, s => s.getAll());
+                    assertTagIsNotBeingDeleted(rows, tagId, 'changed');
+                    assertTagIsNotBeingMerged(rows, tagId, 'changed');
+                    const createOp = tagCreationDependency(rows, tagId, 'it cannot be changed');
+                    const fieldRows = rows.filter(r => r && r.operation === 'SET_TAG_FIELD' &&
+                        r.entity_id === tagId && r.payload.field === field);
+                    const existing = fieldRows.find(r => r.status !== STATUS_ACKNOWLEDGED && !refusedEdit(r));
+                    if (existing) {
+                        if (existing.payload.value === desired) { setResult(existing); return; }
+                        if (existing.status !== STATUS_PENDING || existing.attempt_count > 0) {
+                            throw localStoreError('scope_busy', 'This change is still being saved.');
+                        }
+                        await request(STORE_OPERATIONS, s => s.delete(existing.op_id));
+                    }
+                    await replaceRefusedEdits(request, rows, fieldRows.filter(refusedEdit));
+                    const retired = await retiredFieldAckIn(request, 'SET_TAG_FIELD', tagId, field);
+                    const acknowledged = Math.max(-1, ...fieldRows.map(r => r.status === STATUS_ACKNOWLEDGED &&
+                        typeof r.server_revision === 'number' ? r.server_revision : -1),
+                        retired ? retired.server_revision : -1);
+                    if (acknowledged <= observed.revision && desired === observed.value) { setResult(null); return; }
+                    setResult(await insertEnvelopeIn(request, {
+                        operation: 'SET_TAG_FIELD', entity_type: 'tag', entity_id: tagId,
+                        payload: { field: field, value: desired },
+                        base_revision: Math.max(acknowledged, observed.revision),
+                        depends_on: createOp ? [createOp.op_id] : [],
+                    }, null));
+                });
+        }
+
+        /**
          * Delete a Tag, cancelling the relationship intents it makes pointless.
          *
          * The same rule every other destruction uses: an unsynchronized
@@ -3208,7 +3264,9 @@
                     if (already) { setResult(already); return; }
                     const neverSent = (/** @type {PrksStoredOperation} */ r) => r.status === STATUS_PENDING && !r.attempt_count;
                     const creation = mine.find(r => r.operation === 'CREATE_TAG');
-                    if (creation && neverSent(creation) && mine.every(neverSent)) {
+                    const pointless = (/** @type {PrksStoredOperation} */ r) => neverSent(r) || refusedEdit(r);
+                    if (mine.some(refusedEdit)) request.conflictsChanged();
+                    if (creation && neverSent(creation) && mine.every(pointless)) {
                         for (const row of mine) {
                             await request(STORE_OPERATIONS, s => s.delete(row.op_id));
                         }
@@ -3217,7 +3275,7 @@
                     }
                     const waitFor = [];
                     for (const row of mine) {
-                        if (neverSent(row) && row.operation !== 'CREATE_TAG') {
+                        if (pointless(row) && row.operation !== 'CREATE_TAG') {
                             await request(STORE_OPERATIONS, s => s.delete(row.op_id));
                         } else {
                             waitFor.push(row.op_id);
@@ -3265,12 +3323,18 @@
                         throw localStoreError('entity_merged',
                             'This tag is already being merged into a different tag.');
                     }
-                    const naming = operationsNamingTag(rows, sourceTagId)
-                        .filter(r => !(r.operation === 'MERGE_TAG' && r.entity_id === sourceTagId));
-                    if (naming.length) {
+                    /* The merge drops the source's name and colour, so an edit
+                     * of them that the server never applied goes with it. */
+                    const dropped = (/** @type {PrksStoredOperation} */ r) => r.operation === 'SET_TAG_FIELD' &&
+                        r.entity_id === sourceTagId &&
+                        ((r.status === STATUS_PENDING && !r.attempt_count) || refusedEdit(r));
+                    const naming = operationsNamingTag(rows, sourceTagId);
+                    if (!naming.every(dropped)) {
                         throw localStoreError('scope_busy',
                             'Finish syncing changes that still use this tag before merging it.');
                     }
+                    for (const row of naming) await request(STORE_OPERATIONS, s => s.delete(row.op_id));
+                    if (naming.some(refusedEdit)) request.conflictsChanged();
                     setResult(await insertEnvelopeIn(request, {
                         operation: 'MERGE_TAG', entity_type: 'tag', entity_id: sourceTagId,
                         payload: { target_tag_id: targetTagId }, base_revision: null,
@@ -8415,6 +8479,7 @@
             operationOrder: operationOrder,
             enqueueOperation: enqueueOperation,
             createTag: createTag,
+            setTagField: setTagField,
             deleteTag: deleteTag,
             mergeTag: mergeTag,
             deleteWork: deleteWork,

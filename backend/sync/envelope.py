@@ -133,10 +133,9 @@ def request_hash(op: Mapping[str, object]) -> str:
 # Registration is explicit and lives here so the set of operations PRKS
 # accepts is readable in one place.
 
-# The Tag VOCABULARY, as opposed to the Work-Tag relationship below. Two
-# shapes only: PRKS has no rename and no colour editor, so a field family would
-# be inventing product semantics rather than moving existing ones off the wire.
+# The Tag VOCABULARY, as opposed to the Work-Tag relationship below.
 register("CREATE_TAG", entity_type="tag")
+register("SET_TAG_FIELD", entity_type="tag")
 register("DELETE_TAG", entity_type="tag")
 register("MERGE_TAG", entity_type="tag")
 register("ADD_WORK_TAG")

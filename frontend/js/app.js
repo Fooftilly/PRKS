@@ -2879,6 +2879,7 @@ const PRKS_RETAINED_VUE_ROUTE_FEATURES = new Set([
     'person-groups',
     'person-group-detail',
     'search',
+    'tags',
 ]);
 
 /**
@@ -2911,39 +2912,33 @@ function prksPresentVueRoute(ctx, contentDiv, feature, fields) {
     return prksDeliverVueRoute(host, request);
 }
 
-/** The Tags page hides locally merged/deleted Tags. A Tag created here joins
- * once the server has it: until then its counts are unknown. */
-async function prksEffectiveTagUsage(rows) {
-    if (!Array.isArray(rows)) return rows;
-    const ops = await prksDurableOperationsOrNone();
-    const hidden = new Set([
-        ...prksPendingTagMerges(ops).map(op => op.entity_id),
-        ...prksPendingTagDeletions(ops),
-    ]);
-    return rows.filter(row => row && !hidden.has(row.id));
-}
+/** The rows with their counts that each pane read last for its Tags page. */
+const prksTagUsageRead = new WeakMap();
 
 /**
- * Refetch the tags and repaint this owner only. Alias add/remove passes
- * `resume` for the alias or merge dialog that is still open. A closed dialog
- * is not resumed, and a newer dialog is not cleared. A generation that is no
- * longer current does not paint.
- * A failed read keeps the list already on screen and reports the refresh
- * failure. An empty successful read still paints the empty state.
+ * Refetch the tags and repaint this owner only. The page keeps its open
+ * dialog and typed text. A generation that is no longer current does not
+ * paint. Without a connection the rows this pane read last are painted again,
+ * with the changes that wait on this device. Any other failed read keeps the
+ * list already on screen and reports the refresh failure. An empty successful
+ * read still paints the empty state.
  */
-async function prksReloadTagsVocabulary(ctx, generation, resume) {
+async function prksReloadTagsVocabulary(ctx, generation) {
     if (!ctx || typeof ctx.isCurrent !== 'function' || !ctx.isCurrent(generation)) return false;
     const route = ctx.lastResolvedRoute || ctx.route;
     if (!route || route.name !== 'tags') return false;
     const errorOwner = {};
     const rawTags = await fetchTags({ usage: true, errorOwner: errorOwner });
     if (!ctx.isCurrent(generation)) return false;
-    const tags = await prksEffectiveTagUsage(rawTags);
+    const failure = typeof prksConsumeApiError === 'function' ? prksConsumeApiError(errorOwner) : null;
+    const offline = typeof prksOfflineRuntimeState === 'function' && prksOfflineRuntimeState() !== 'online';
+    const held = failure && offline ? prksTagUsageRead.get(ctx) : null;
+    const rows = held || rawTags;
+    const tags = prksEffectiveTagUsage(rows, await prksDurableOperationsOrNone());
     if (!ctx.isCurrent(generation)) return false;
     const live = ctx.lastResolvedRoute || ctx.route;
     if (!live || live.name !== 'tags' || !ctx.root || !ctx.root.isConnected) return false;
-    const failure = typeof prksConsumeApiError === 'function' ? prksConsumeApiError(errorOwner) : null;
-    if (failure) {
+    if (failure && !held) {
         const message = failure.message || 'Could not refresh tags.';
         if (typeof window.prksVueReportTagsRefreshFailure === 'function') {
             window.prksVueReportTagsRefreshFailure(ctx, message);
@@ -2953,8 +2948,8 @@ async function prksReloadTagsVocabulary(ctx, generation, resume) {
     prksPresentVueRoute(ctx, ctx.root, 'tags', {
         tags: tags,
         generation: generation,
-        resume: resume || null,
     });
+    prksTagUsageRead.set(ctx, rows);
     return true;
 }
 
@@ -4248,8 +4243,9 @@ async function prksCommitTabRouteRender(ctx, hash, options) {
                     break;
                 }
                 if (stale()) return;
-                const tags = await prksEffectiveTagUsage(rawTags);
+                const tags = prksEffectiveTagUsage(rawTags, await prksDurableOperationsOrNone());
                 if (stale()) return;
+                prksTagUsageRead.set(ctx, rawTags);
                 prksPresentVueRoute(ctx, contentDiv, 'tags', {
                     tags: tags,
                     generation: generation,

@@ -252,10 +252,11 @@ interface PrksClassicGlobals {
   prksReloadTagsVocabulary?: (
     owner: object,
     generation: number,
-    resume?: import('./src/features/tags/projection').TagsResume | null,
   ) => Promise<boolean>
   prksTagsAddAlias?: (tagId: string, alias: string) => Promise<TagsMutationOutcome>
   prksTagsRemoveAlias?: (tagId: string, alias: string) => Promise<TagsMutationOutcome>
+  prksTagsCreate?: (name: string, known: readonly unknown[]) => Promise<TagsMutationOutcome>
+  prksTagsSetField?: (tagId: string, field: 'name' | 'color', value: string) => Promise<TagsMutationOutcome>
   prksTagsDelete?: (tagId: string, name?: string) => Promise<TagsMutationOutcome>
   prksTagsMerge?: (sourceId: string, targetId: string) => Promise<TagsMutationOutcome>
   fetchTags?: (options?: { used?: boolean; signal?: AbortSignal }) => Promise<unknown>

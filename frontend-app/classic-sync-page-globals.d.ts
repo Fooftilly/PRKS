@@ -44,6 +44,7 @@ declare var prksPlaylistOrderSyncHandler: PrksSyncHandler
 declare var prksPlaylistDeleteSyncHandler: PrksSyncHandler
 declare var prksWorkPlaylistSyncHandler: PrksSyncHandler
 declare var prksTagCreateSyncHandler: PrksSyncHandler
+declare var prksTagFieldSyncHandler: PrksSyncHandler
 declare var prksTagDeleteSyncHandler: PrksSyncHandler
 declare var prksTagMergeSyncHandler: PrksSyncHandler
 declare var prksWorkTagSyncHandler: PrksSyncHandler

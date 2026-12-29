@@ -308,6 +308,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "SET_WORK_FOLDER": {"entity_id": (404, "ENTITY_NOT_FOUND"), "payload.folder_id": (404, "FOLDER_NOT_FOUND")},
     "SET_WORK_PLAYLIST": {"entity_id": (404, "ENTITY_NOT_FOUND"), "payload.playlist_id": (404, "PLAYLIST_NOT_FOUND")},
     "CREATE_TAG": {"entity_id": FORBIDDEN},
+    "SET_TAG_FIELD": {"entity_id": (404, "ENTITY_NOT_FOUND")},
     "DELETE_TAG": {"entity_id": _UNCHANGED},
     "MERGE_TAG": {"entity_id": (404, "ENTITY_NOT_FOUND"), "payload.target_tag_id": (404, "ENTITY_NOT_FOUND")},
     "CREATE_FOLDER": {"entity_id": FORBIDDEN, "payload.parent_id": (404, "PARENT_NOT_FOUND")},

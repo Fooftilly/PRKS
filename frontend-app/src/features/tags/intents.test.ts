@@ -7,6 +7,8 @@ function shown(outcome: TagsActionOutcome): unknown {
 
 afterEach(() => {
   delete window.prksNavigate
+  delete window.prksTagsCreate
+  delete window.prksTagsSetField
   delete window.prksTagsAddAlias
   delete window.prksTagsRemoveAlias
   delete window.prksTagsDelete
@@ -44,7 +46,7 @@ describe('Tags intents', () => {
     expect(navigate).toHaveBeenCalledTimes(1)
   })
 
-  it('reloads the alias dialog only after a current add', async () => {
+  it('reloads the list only after a current add', async () => {
     const state = { generation: 2 }
     const add = vi.fn(async () => ({ ok: true }))
     const reload = vi.fn(async () => true)
@@ -55,7 +57,7 @@ describe('Tags intents', () => {
     const outcome = await browserTagsIntents(owner(state), 2).addAlias('t1', '  Latin  ')
     expect(outcome.status).toBe('success')
     expect(add).toHaveBeenCalledWith('t1', 'Latin')
-    expect(reload).toHaveBeenCalledWith(expect.anything(), 2, { aliasTagId: 't1' })
+    expect(reload).toHaveBeenCalledWith(expect.anything(), 2)
     expect(fetchMock).not.toHaveBeenCalled()
     await browserTagsIntents(owner(state), 2).addAlias('t1', '   ')
     expect(add).toHaveBeenCalledTimes(1)
@@ -97,7 +99,7 @@ describe('Tags intents', () => {
     expect(remove).not.toHaveBeenCalled()
   })
 
-  it('deletes through the durable wrapper and reloads without reopening the dialog', async () => {
+  it('deletes through the durable wrapper and reloads the list', async () => {
     const remove = vi.fn(async () => ({ ok: true }))
     const reload = vi.fn(async () => true)
     window.prksTagsDelete = remove
@@ -110,7 +112,7 @@ describe('Tags intents', () => {
     const outcome = await browserTagsIntents(owner({ generation: 4 }), 4).remove('t1', 'Alpha')
     expect(outcome.status).toBe('success')
     expect(remove).toHaveBeenCalledWith('t1', 'Alpha')
-    expect(reload).toHaveBeenCalledWith(expect.anything(), 4, null)
+    expect(reload).toHaveBeenCalledWith(expect.anything(), 4)
   })
 
   it('names each tag and the effect of deleting it when a cached runtime lacks the messages', async () => {
@@ -148,88 +150,32 @@ describe('Tags intents', () => {
     expect(reload).not.toHaveBeenCalled()
   })
 
-  it('does not resume an alias dialog the user closed during the write', async () => {
-    let open: string | null = 't1'
-    const reload = vi.fn(async () => true)
-    window.prksTagsAddAlias = async () => {
-      open = null
-      return { ok: true }
-    }
-    window.prksReloadTagsVocabulary = reload
-    const outcome = await browserTagsIntents(owner({ generation: 2 }), 2, {
-      openAliasTagId: () => open,
-    }).addAlias('t1', 'Latin')
-    expect(outcome.status).toBe('success')
-    expect(reload).toHaveBeenCalledWith(expect.anything(), 2, null)
-  })
-
-  it('resumes the tag the user switched to, not the write that was in flight', async () => {
-    let open: string | null = 't1'
-    const reload = vi.fn(async () => false)
-    window.prksTagsRemoveAlias = async () => {
-      open = 't2'
-      return { ok: true }
-    }
-    window.prksReloadTagsVocabulary = reload
-    const outcome = await browserTagsIntents(owner({ generation: 2 }), 2, {
-      openAliasTagId: () => open,
-    }).removeAlias('t1', 'Latin')
-    expect(outcome.status).toBe('success')
-    expect(reload).toHaveBeenCalledWith(expect.anything(), 2, { aliasTagId: 't2' })
-  })
-
   it('keeps a successful write quiet in the dialog when the refresh does not repaint', async () => {
     const reload = vi.fn(async () => false)
     window.prksTagsAddAlias = async () => ({ ok: true })
     window.prksReloadTagsVocabulary = reload
     const outcome = await browserTagsIntents(owner({ generation: 2 }), 2).addAlias('t1', 'Latin')
     expect(outcome.status).toBe('success')
-    expect(reload).toHaveBeenCalledWith(expect.anything(), 2, { aliasTagId: 't1' })
+    expect(reload).toHaveBeenCalledWith(expect.anything(), 2)
   })
 
-  it('resumes a merge dialog that replaced the alias dialog during the write', async () => {
+  it('creates a tag and changes a field through the durable wrappers', async () => {
+    const create = vi.fn(async () => ({ ok: true }))
+    const setField = vi.fn(async () => ({ ok: true }))
     const reload = vi.fn(async () => true)
-    window.prksTagsAddAlias = async () => ({ ok: true })
+    window.prksTagsCreate = create
+    window.prksTagsSetField = setField
     window.prksReloadTagsVocabulary = reload
-    const outcome = await browserTagsIntents(owner({ generation: 2 }), 2, {
-      currentDialog: () => ({ mergeSourceId: 't2', mergeTargetId: 't1' }),
-    }).addAlias('t1', 'Latin')
-    expect(outcome.status).toBe('success')
-    expect(reload).toHaveBeenCalledWith(expect.anything(), 2, {
-      mergeSourceId: 't2',
-      mergeTargetId: 't1',
-    })
-  })
-
-  it('resumes an alias dialog that replaced the merge dialog during the write', async () => {
-    const reload = vi.fn(async () => true)
-    window.prksTagsMerge = async () => ({ ok: true })
-    window.prksReloadTagsVocabulary = reload
-    const outcome = await browserTagsIntents(owner({ generation: 2 }), 2, {
-      currentDialog: () => ({ aliasTagId: 't2' }),
-    }).merge('t1', 't3')
-    expect(outcome.status).toBe('success')
-    expect(reload).toHaveBeenCalledWith(expect.anything(), 2, { aliasTagId: 't2' })
-  })
-
-  it('does not resume its own accepted merge but preserves a newer merge dialog', async () => {
-    window.prksTagsMerge = vi.fn(async () => ({ ok: true }))
-    const reload = vi.fn(async () => true)
-    window.prksReloadTagsVocabulary = reload
-    const state = { generation: 3 }
-    const first = browserTagsIntents(owner(state), 3, {
-      currentDialog: () => ({ mergeSourceId: 'source', mergeTargetId: 'target' }),
-    })
-    expect((await first.merge('source', 'target')).status).toBe('success')
-    expect(reload).toHaveBeenLastCalledWith(expect.anything(), 3, null)
-    const switched = browserTagsIntents(owner(state), 3, {
-      currentDialog: () => ({ mergeSourceId: 'new-source', mergeTargetId: 'new-target' }),
-    })
-    expect((await switched.merge('source', 'target')).status).toBe('success')
-    expect(reload).toHaveBeenLastCalledWith(expect.anything(), 3, {
-      mergeSourceId: 'new-source',
-      mergeTargetId: 'new-target',
-    })
+    const state = { generation: 2 }
+    const intents = browserTagsIntents(owner(state), 2)
+    expect((await intents.create('Etics', [])).status).toBe('success')
+    expect((await intents.setField('t1', 'color', '#3d8f6e')).status).toBe('success')
+    expect(create).toHaveBeenCalledWith('Etics', [])
+    expect(setField).toHaveBeenCalledWith('t1', 'color', '#3d8f6e')
+    expect(reload).toHaveBeenCalledTimes(2)
+    state.generation = 3
+    expect((await intents.setField('t1', 'name', 'Ethics')).status).toBe('quiet')
+    expect(setField).toHaveBeenCalledTimes(1)
   })
 
   it('merges through the durable wrapper only while the owner is still current', async () => {
@@ -241,7 +187,7 @@ describe('Tags intents', () => {
     const outcome = await browserTagsIntents(owner(state), 6).merge('src', 'dst')
     expect(outcome.status).toBe('success')
     expect(merge).toHaveBeenCalledWith('src', 'dst')
-    expect(reload).toHaveBeenCalledWith(expect.anything(), 6, null)
+    expect(reload).toHaveBeenCalledWith(expect.anything(), 6)
     state.generation = 7
     const stale = await browserTagsIntents(owner(state), 6).merge('src', 'dst')
     expect(stale.status).toBe('quiet')

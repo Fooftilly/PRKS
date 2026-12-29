@@ -268,6 +268,10 @@
             return op.payload.playlist_id ? t('sync.op.addToPlaylist', { where }) : t('sync.op.removeFromPlaylist');
         }
         if (op.operation === 'CREATE_TAG') return t('sync.op.createTag', { name: bounded(op.payload.name) });
+        if (op.operation === 'SET_TAG_FIELD') {
+            return op.payload.field === 'name'
+                ? t('sync.op.renameTag', { name: bounded(op.payload.value) }) : t('sync.op.colorTag');
+        }
         if (op.operation === 'DELETE_TAG') return deletion(op, 'tag');
         if (op.operation === 'MERGE_TAG') return t('sync.op.mergeTag', { id: bounded(op.payload.target_tag_id) });
         if (op.operation === 'CREATE_WORK') {

@@ -572,9 +572,12 @@ class AnswerTests(AnswerAssertions, OrganizationTestCase):
         self.answer(library_query(self.db, self.ctx, lambda scope: tags.resolve_label(scope, "MORALS")), "<T Ethics>")
         self.assertIsNone(library_query(self.db, self.ctx, lambda scope: tags.resolve_label(scope, "nothing")))
         catalog = tag_commands.all_tags(db, ctx)
+        unedited = {"color": 0, "name": 0}
         self.answer(catalog, [
-            {"aliases": ["Morals"], "color": "#6d6cf7", "created_at": "<s>", "id": "<T Ethics>", "name": "Ethics"},
-            {"aliases": [], "color": "#6d6cf7", "created_at": "<s>", "id": "<T Logic>", "name": "Logic"}])
+            {"aliases": ["Morals"], "color": "#6d6cf7", "created_at": "<s>", "field_revisions": unedited,
+             "id": "<T Ethics>", "name": "Ethics"},
+            {"aliases": [], "color": "#6d6cf7", "created_at": "<s>", "field_revisions": unedited,
+             "id": "<T Logic>", "name": "Logic"}])
         before = etag_for_representation("tags", catalog)
         self.assertRegex(before, r'^W/"prks-tags-2-[0-9a-f]+"$')
         self.assertIs(tag_commands.delete_alias(db, ctx, ethics, "MORALS"), True)
@@ -605,8 +608,9 @@ class AnswerTests(AnswerAssertions, OrganizationTestCase):
         self.answer(library_query(self.db, self.ctx, lambda scope: links.tags_of(scope, links.FOLDER, folder)), [row])
         self.answer(require(work_commands.detail(self.db, self.ctx, work))["tags"], [row])
         self.answer(tag_commands.usage(db, ctx), [
-            {**row, "aliases": [], "folder_count": 1, "work_count": 1},
-            {**row, "id": "<T Logic>", "name": "Logic", "aliases": [], "folder_count": 0, "work_count": 0}])
+            {**row, "aliases": [], "field_revisions": {"color": 0, "name": 0}, "folder_count": 1, "work_count": 1},
+            {**row, "id": "<T Logic>", "name": "Logic", "aliases": [], "field_revisions": {"color": 0, "name": 0},
+             "folder_count": 0, "work_count": 0}])
         self.assertIsNone(tag_commands.work_options(db, ctx, "W-" + "0" * 32))
 
     def test_delete(self) -> None:
@@ -654,6 +658,6 @@ class AnswerTests(AnswerAssertions, OrganizationTestCase):
         self.answer(tag_commands.folder_options(db, ctx, folder),
                     {"assigned": assigned, "folder_id": "<F F>", "known_absent": {}})
         row = {"aliases": ["Moral philosophy", "Morals"], "color": "#6d6cf7", "created_at": "<s>",
-               "id": "<T Ethics>", "name": "Ethics"}
+               "field_revisions": {"color": 0, "name": 0}, "id": "<T Ethics>", "name": "Ethics"}
         self.answer(tag_commands.all_tags(db, ctx), [row])
         self.answer(tag_commands.usage(db, ctx), [{**row, "folder_count": 1, "work_count": 2}])

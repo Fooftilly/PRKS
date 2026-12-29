@@ -154,7 +154,7 @@ class IsolationDeclarationTests(unittest.TestCase):
         # and the merge itself, which moves Work credits. A Research Project
         # link's twin check reads the Project's links as a set.
         self.assertEqual(serializable, {"DELETE_PERSON", "ADD_WORK_PERSON_ROLE", "ADD_PERSON_GROUP_MEMBER",
-                                        "CREATE_WORK", "CREATE_TAG", "MERGE_TAG", "ADD_WORK_TAG",
+                                        "CREATE_WORK", "CREATE_TAG", "SET_TAG_FIELD", "MERGE_TAG", "ADD_WORK_TAG",
                                         "ADD_FOLDER_TAG", "SET_WORK_FOLDER", "SET_WORK_PLAYLIST",
                                         "SET_WORK_RESEARCH_NOTE", "SET_WORK_PRIVATE_NOTE",
                                         "CREATE_ARGUMENT", "SET_ARGUMENT_SOURCES", "MERGE_WORKS",

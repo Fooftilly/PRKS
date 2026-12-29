@@ -43,7 +43,6 @@ export interface MessageParams {
   'aliases.add': never
   'aliases.addShort': never
   'aliases.aliases': never
-  'aliases.canonical': { name: string | number }
   'aliases.editFor': { name: string | number }
   'aliases.error.add': never
   'aliases.error.remove': never
@@ -3292,6 +3291,7 @@ export interface MessageParams {
   'sync.op.addTag': { tag: string | number }
   'sync.op.addToGroup': { who: string | number }
   'sync.op.addToPlaylist': { where: string | number }
+  'sync.op.colorTag': never
   'sync.op.conceptIdentity': { count: number; name: string | number }
   'sync.op.conceptParents': { count: number }
   'sync.op.conceptTop': never
@@ -3361,6 +3361,7 @@ export interface MessageParams {
   'sync.op.removeFromGroup': { who: string | number }
   'sync.op.removeFromPlaylist': never
   'sync.op.removeTag': { tag: string | number }
+  'sync.op.renameTag': { name: string | number }
   'sync.op.reorderPlaylist': { count: number }
   'sync.op.replaceSources': { count: number }
   'sync.op.replaceTargets': { count: number }
@@ -3509,13 +3510,24 @@ export interface MessageParams {
   'sync.tagEditor.useServer': never
   'sync.tagEditor.waitingRetry': never
   'tags.aliasHelp': never
+  'tags.color': never
+  'tags.colors.blue': never
+  'tags.colors.crimson': never
+  'tags.colors.current': never
+  'tags.colors.green': never
+  'tags.colors.olive': never
+  'tags.colors.orange': never
+  'tags.colors.purple': never
+  'tags.colors.slate': never
+  'tags.colors.violet': never
   'tags.deleteConfirm.message': never
   'tags.deleteConfirm.title': { name: string | number }
   'tags.deleteTag': never
   'tags.editTitle': never
   'tags.empty.heading': never
   'tags.empty.message': never
-  'tags.empty.openFolders': never
+  'tags.error.change': never
+  'tags.error.create': never
   'tags.error.delete': never
   'tags.error.merge': never
   'tags.error.refresh': never
@@ -3531,12 +3543,18 @@ export interface MessageParams {
   'tags.mergeNamed': { name: string | number }
   'tags.mergeTarget': never
   'tags.mergeTitle': never
+  'tags.mergeWith': { name: string | number }
   'tags.merging': { name: string | number }
   'tags.mergingBusy': never
+  'tags.name': never
+  'tags.nameTaken': { name: string | number }
+  'tags.new': never
+  'tags.newName': never
   'tags.noMatch': never
   'tags.noResults': never
+  'tags.otherNames': never
   'tags.remaining': never
-  'tags.renameHelp': never
+  'tags.rename': never
   'tags.searchTags': never
   'tags.unavailable': never
   'tags.unused': never
@@ -3546,6 +3564,7 @@ export interface MessageParams {
   'tags.vocabulary.attachFailedTitle': never
   'tags.vocabulary.attachFailedWork': { name: string | number }
   'tags.vocabulary.busy': never
+  'tags.vocabulary.changeFailed': never
   'tags.vocabulary.createFailed': never
   'tags.vocabulary.deleteFailed': never
   'tags.vocabulary.deleted': never

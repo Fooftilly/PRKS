@@ -1,5 +1,5 @@
 import { t, type LiveText } from '../../i18n'
-import type { TagsResume } from './projection'
+import type { TagCloudRow } from './projection'
 
 /** Owning TabContext fields Tag intents need. Not a second route model. */
 export interface TagsIntentOwner {
@@ -14,32 +14,24 @@ export type TagsActionOutcome =
   | { status: 'quiet' }
   | { status: 'error'; message: LiveText }
 
-export interface TagsIntentOptions {
-  /**
-   * The alias dialog this pane has open right now.
-   * Null means the user closed it. A different id means they switched tags.
-   * Absent means the caller has no live dialog to preserve.
-   */
-  openAliasTagId?: () => string | null
-  /**
-   * Whichever Tags dialog is current: alias, merge, or none.
-   * A finishing write reloads this snapshot so it does not clear a newer dialog.
-   */
-  currentDialog?: () => TagsResume | null
-}
-
 export interface TagsIntents {
   openTag(name: string): void
+  /** Reads the tags again, after the server answered a change of a tag. */
+  refresh(): Promise<void>
+  create(name: string, known: readonly TagCloudRow[]): Promise<TagsActionOutcome>
+  setField(tagId: string, field: 'name' | 'color', value: string): Promise<TagsActionOutcome>
   addAlias(tagId: string, alias: string): Promise<TagsActionOutcome>
   removeAlias(tagId: string, alias: string): Promise<TagsActionOutcome>
   remove(tagId: string, name: string): Promise<TagsActionOutcome>
-  merge(sourceId: string, targetId: string, filter?: string): Promise<TagsActionOutcome>
+  merge(sourceId: string, targetId: string): Promise<TagsActionOutcome>
 }
 
 const ADD_FAILURE: LiveText = () => t('aliases.error.add')
 const REMOVE_ALIAS_FAILURE: LiveText = () => t('aliases.error.remove')
 const MERGE_FAILURE: LiveText = () => t('tags.error.merge')
 const DELETE_FAILURE: LiveText = () => t('tags.error.delete')
+const CREATE_FAILURE: LiveText = () => t('tags.error.create')
+const CHANGE_FAILURE: LiveText = () => t('tags.error.change')
 
 function quiet(): TagsActionOutcome {
   return { status: 'quiet' }
@@ -65,31 +57,20 @@ export function ownsTags(owner: TagsIntentOwner | null | undefined, generation: 
   return !!route && route.name === 'tags'
 }
 
-function deleteMessage(err: unknown): LiveText {
+function vocabularyMessage(err: unknown, action: 'create' | 'change' | 'delete', fallback: LiveText): LiveText {
   const fn = window.prksTagVocabularyMessage
-  if (typeof fn === 'function') return () => fn(err, 'delete')
-  return actionMessage(err, DELETE_FAILURE)
-}
-
-function dialogResume(options: TagsIntentOptions | undefined, fallback: TagsResume | null): TagsResume | null {
-  if (typeof options?.currentDialog === 'function') return options.currentDialog()
-  if (typeof options?.openAliasTagId === 'function') {
-    const openId = options.openAliasTagId()
-    if (openId == null || String(openId) === '') return null
-    return { aliasTagId: String(openId) }
-  }
-  return fallback
+  if (typeof fn === 'function') return () => fn(err, action)
+  return actionMessage(err, fallback)
 }
 
 async function reloadIfCurrent(
   owner: TagsIntentOwner | null,
   generation: number,
-  resume: TagsResume | null,
 ): Promise<TagsActionOutcome> {
   if (!owner || !ownsTags(owner, generation)) return quiet()
   const reload = window.prksReloadTagsVocabulary
   if (typeof reload !== 'function') return quiet()
-  await reload(owner, generation, resume)
+  await reload(owner, generation)
   if (!ownsTags(owner, generation)) return quiet()
   // The write landed. A failed refresh keeps the current list and reports
   // itself; it is not a failed add, remove, delete, or merge.
@@ -102,12 +83,40 @@ async function reloadIfCurrent(
  * owner's generation: a confirm that outlives the pane does not write, and a
  * write that finishes late does not repaint a replaced owner.
  */
-export function browserTagsIntents(
-  owner: TagsIntentOwner | null,
-  generation: number,
-  options?: TagsIntentOptions,
-): TagsIntents {
+export function browserTagsIntents(owner: TagsIntentOwner | null, generation: number): TagsIntents {
+  /** One durable write; the page then shows it, also before the server has it. */
+  async function queue(
+    write: (() => Promise<unknown>) | undefined,
+    action: 'create' | 'change',
+    fallback: LiveText,
+  ): Promise<TagsActionOutcome> {
+    if (!ownsTags(owner, generation) || !write) return quiet()
+    try {
+      await write()
+    } catch (err) {
+      if (!ownsTags(owner, generation)) return quiet()
+      return failure(vocabularyMessage(err, action, fallback))
+    }
+    return reloadIfCurrent(owner, generation)
+  }
+
   return {
+    async refresh() {
+      await reloadIfCurrent(owner, generation)
+    },
+
+    create(name, known) {
+      const next = String(name || '').trim()
+      const create = window.prksTagsCreate
+      return queue(next && create ? () => create(next, known) : undefined, 'create', CREATE_FAILURE)
+    },
+
+    setField(tagId, field, value) {
+      const next = String(value || '').trim()
+      const set = window.prksTagsSetField
+      return queue(tagId && next && set ? () => set(tagId, field, next) : undefined, 'change', CHANGE_FAILURE)
+    },
+
     openTag(name) {
       if (!ownsTags(owner, generation) || !name) return
       window.prksNavigate?.(
@@ -128,7 +137,7 @@ export function browserTagsIntents(
         if (!ownsTags(owner, generation)) return quiet()
         return failure(actionMessage(err, ADD_FAILURE))
       }
-      return reloadIfCurrent(owner, generation, dialogResume(options, { aliasTagId: tagId }))
+      return reloadIfCurrent(owner, generation)
     },
 
     async removeAlias(tagId, alias) {
@@ -142,7 +151,7 @@ export function browserTagsIntents(
         if (!ownsTags(owner, generation)) return quiet()
         return failure(actionMessage(err, REMOVE_ALIAS_FAILURE))
       }
-      return reloadIfCurrent(owner, generation, dialogResume(options, { aliasTagId: tagId }))
+      return reloadIfCurrent(owner, generation)
     },
 
     async remove(tagId, name) {
@@ -162,13 +171,13 @@ export function browserTagsIntents(
         await remove(tagId, name)
       } catch (err) {
         if (!ownsTags(owner, generation)) return quiet()
-        return failure(deleteMessage(err))
+        return failure(vocabularyMessage(err, 'delete', DELETE_FAILURE))
       }
       if (!ownsTags(owner, generation)) return quiet()
-      return reloadIfCurrent(owner, generation, dialogResume(options, null))
+      return reloadIfCurrent(owner, generation)
     },
 
-    async merge(sourceId, targetId, filter) {
+    async merge(sourceId, targetId) {
       if (!ownsTags(owner, generation) || !sourceId || !targetId || sourceId === targetId) return quiet()
       const merge = window.prksTagsMerge
       if (typeof merge !== 'function') return quiet()
@@ -179,12 +188,7 @@ export function browserTagsIntents(
         return failure(actionMessage(err, MERGE_FAILURE))
       }
       if (!ownsTags(owner, generation)) return quiet()
-      /* A committed merge has superseded its own confirmation dialog.
-       * Preserve only a NEWER dialog the user switched to in the meantime. */
-      const resume = dialogResume(options, null)
-      const nextResume = resume?.mergeSourceId === sourceId ? null : resume
-      const refresh = filter ? { ...nextResume, merged: { sourceId, targetId, filter } } : nextResume
-      return reloadIfCurrent(owner, generation, refresh)
+      return reloadIfCurrent(owner, generation)
     },
   }
 }

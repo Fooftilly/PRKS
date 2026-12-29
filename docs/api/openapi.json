@@ -33822,7 +33822,7 @@
       },
       "Tag": {
         "additionalProperties": false,
-        "description": "``GET /api/tags``: a Tag with its aliases, by name.",
+        "description": "``GET /api/tags``: a Tag with its aliases and field revisions, by name.",
         "properties": {
           "id": {
             "title": "Id",
@@ -33853,6 +33853,10 @@
             },
             "title": "Aliases",
             "type": "array"
+          },
+          "field_revisions": {
+            "$ref": "#/components/schemas/TagFieldRevisions",
+            "description": "The bases a ``SET_TAG_FIELD`` is measured from."
           }
         },
         "required": [
@@ -33860,7 +33864,8 @@
           "name",
           "color",
           "created_at",
-          "aliases"
+          "aliases",
+          "field_revisions"
         ],
         "type": "object"
       },
@@ -33979,6 +33984,24 @@
           "affected_tag_options_work_ids",
           "affected_tag_options_folder_ids",
           "status"
+        ],
+        "type": "object"
+      },
+      "TagFieldRevisions": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "integer"
+          },
+          "color": {
+            "title": "Color",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "color"
         ],
         "type": "object"
       },
@@ -34101,6 +34124,10 @@
             "title": "Aliases",
             "type": "array"
           },
+          "field_revisions": {
+            "$ref": "#/components/schemas/TagFieldRevisions",
+            "description": "The bases a ``SET_TAG_FIELD`` is measured from."
+          },
           "work_count": {
             "title": "Work Count",
             "type": "integer"
@@ -34116,6 +34143,7 @@
           "color",
           "created_at",
           "aliases",
+          "field_revisions",
           "work_count",
           "folder_count"
         ],

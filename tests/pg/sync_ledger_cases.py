@@ -925,6 +925,8 @@ CASES: tuple[Case, ...] = (
          _tables("playlist_items", "playlists"), frozenset({"work-playlist", "playlist-order"})),
     Case("CREATE_TAG", _create("CREATE_TAG", "T", _tag_payload), _create_again("CREATE_TAG", "T", _tag_payload),
          _create_taken("CREATE_TAG", "T", _tag_payload), _tables("tags", "tag_keys", "sync_tag_lifecycle")),
+    Case("SET_TAG_FIELD", *_fields("SET_TAG_FIELD", World.tag, "name"), _tables("tags", "tag_keys"),
+         frozenset({"tag-field"})),
     Case("DELETE_TAG", _delete("DELETE_TAG", World.tag), _delete_missing("DELETE_TAG", "T"), _delete_tag_merged,
          _TAG_ROWS),
     # A second merge of the same Tag is TAG_MERGED: no merge applies without a change.
@@ -1046,6 +1048,7 @@ REFUSALS: dict[str, tuple[int, str]] = {
     "SET_WORK_FOLDER": (404, "FOLDER_NOT_FOUND"),
     "SET_WORK_PLAYLIST": (404, "PLAYLIST_NOT_FOUND"),
     "CREATE_TAG": (409, "NAME_TAKEN"),
+    "SET_TAG_FIELD": (409, "REVISION_CONFLICT"),
     "DELETE_TAG": (409, "TAG_MERGED"),
     "MERGE_TAG": (404, "ENTITY_NOT_FOUND"),
     "CREATE_FOLDER": (409, "TITLE_TAKEN"),

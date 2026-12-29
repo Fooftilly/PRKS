@@ -4349,6 +4349,40 @@
             }
 
             /**
+             * A Tag's new name or colour. The answer names the Works and
+             * Folders whose cached copies show the old one.
+             * @param {PrksTagAck} result
+             */
+            async function reconcileTagField(result) {
+                if (!store || !await store.isAvailable()) return false;
+                const id = result.tag_id;
+                const field = result.field;
+                const tag = result.tag;
+                if ((field !== 'name' && field !== 'color') || !isRecordOf(tag, id)) return false;
+                const cached = await store.getList(TAGS_LIST_KEY).catch(function () { return null; });
+                if (cached) {
+                    const token = advanceDomainGeneration(DOMAIN_TAGS);
+                    const next = (isRows(cached.value) ? cached.value : []).map(function (row) {
+                        const revisions = row && row.field_revisions && typeof row.field_revisions === 'object'
+                            ? /** @type {Record<string, unknown>} */ (row.field_revisions) : {};
+                        if (!row || row.id !== id || superseded(result.server_revision, revisions[field])) return row;
+                        return Object.assign({}, row, { [field]: tag[field] },
+                            field === 'name' ? { aliases: tag.aliases } : {},
+                            { field_revisions: Object.assign({ name: 0, color: 0 }, revisions,
+                                { [field]: result.server_revision }) });
+                    });
+                    if (!await cachePatchedList(TAGS_LIST_KEY, next, DOMAIN_TAGS, token, cached)) return false;
+                }
+                const works = isList(result.affected_work_ids) ? result.affected_work_ids : [];
+                const folders = isList(result.affected_folder_ids) ? result.affected_folder_ids : [];
+                const dropped = await dropStaleEntities([
+                    ...entityPairs('work', works), ...entityPairs('folder', folders)]);
+                if (works.length) markWorksBrowseChanged();
+                if (folders.length) markFoldersChanged();
+                return dropped;
+            }
+
+            /**
              * A Tag the server has destroyed.
              *
              * Its relationships went with it, so every Work or Folder that carried
@@ -5815,6 +5849,7 @@
                 ADD_FOLDER_TAG: folderTag,
                 REMOVE_FOLDER_TAG: folderTag,
                 CREATE_TAG: markTagsChanged,
+                SET_TAG_FIELD: markTagsChanged,
                 DELETE_TAG: markTagsChanged,
                 MERGE_TAG: markTagsChanged,
                 CREATE_PERSON: markPeopleChanged,
@@ -5926,6 +5961,7 @@
                 reconcileDeletedPersonGroup,
                 reconcileDeletedPlaylist,
                 reconcileDeletedPosition,
+                reconcileTagField,
                 reconcileDeletedTag,
                 reconcileDeletedWork,
                 reconcileFolderField,
@@ -6207,6 +6243,7 @@
         const reconcileDeletedPersonGroup = inAckUnit(scope => scope.reconcileDeletedPersonGroup);
         const reconcileDeletedPlaylist = inAckUnit(scope => scope.reconcileDeletedPlaylist);
         const reconcileDeletedPosition = inAckUnit(scope => scope.reconcileDeletedPosition);
+        const reconcileTagField = inAckUnit(scope => scope.reconcileTagField);
         const reconcileDeletedTag = inAckUnit(scope => scope.reconcileDeletedTag);
         const reconcileDeletedWork = inAckUnit(scope => scope.reconcileDeletedWork);
         const reconcileFolderField = inAckUnit(scope => scope.reconcileFolderField);
@@ -6935,6 +6972,7 @@
             reconcileArgumentTargets,
             reconcileDeletedArgument,
             reconcileCreatedTag,
+            reconcileTagField,
             reconcileDeletedTag,
             reconcileMergedTag,
             reconcileCreatedWork,
@@ -7201,6 +7239,7 @@
         prksOfflineReconcileArgumentTargets: production.reconcileArgumentTargets,
         prksOfflineReconcileDeletedArgument: production.reconcileDeletedArgument,
         prksOfflineReconcileCreatedTag: production.reconcileCreatedTag,
+        prksOfflineReconcileTagField: production.reconcileTagField,
         prksOfflineReconcileDeletedTag: production.reconcileDeletedTag,
         prksOfflineReconcileMergedTag: production.reconcileMergedTag,
         prksOfflineReconcileCreatedWork: production.reconcileCreatedWork,

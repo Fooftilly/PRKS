@@ -873,6 +873,7 @@
             DELETE_PLAYLIST: root.prksPlaylistDeleteSyncHandler,
             SET_WORK_PLAYLIST: root.prksWorkPlaylistSyncHandler,
             CREATE_TAG: root.prksTagCreateSyncHandler,
+            SET_TAG_FIELD: root.prksTagFieldSyncHandler,
             DELETE_TAG: root.prksTagDeleteSyncHandler,
             MERGE_TAG: root.prksTagMergeSyncHandler,
             ADD_WORK_TAG: root.prksWorkTagSyncHandler,

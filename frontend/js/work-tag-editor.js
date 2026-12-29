@@ -49,7 +49,8 @@
         state.operations = rows.filter(o => o.entity_type === 'work' && o.entity_id === state.workId &&
             ['ADD_WORK_TAG', 'REMOVE_WORK_TAG'].includes(o.operation) && o.status !== 'acknowledged');
         const work = ctx.getEntity('work');
-        const effectiveTags = root.prksEffectiveWorkTags(work, state.operations);
+        const linked = root.prksEffectiveWorkTags(work, state.operations);
+        const effectiveTags = root.prksEffectiveTagChips ? root.prksEffectiveTagChips(linked, rows) : linked;
         const effective = { ...work, tags: effectiveTags };
         root.prksRefreshWorkHeader?.(ctx, work);
         if (!owns(ctx, state)) return;
