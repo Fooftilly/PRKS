@@ -51,6 +51,7 @@
     "save": "Save as a document",
     "copy": "Copy",
     "copied": "Copied with its formatting.",
+    "copiedPlain": "Copied as plain text. The browser did not take the formatting.",
     "saved": "The document was saved.",
     "offline": "PRKS could not read the files. An annotated bibliography needs a connection.",
     "failed": "PRKS could not make the bibliography. Try again.",

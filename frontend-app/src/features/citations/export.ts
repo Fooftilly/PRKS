@@ -42,8 +42,8 @@ async function copyPlainText(text: string): Promise<void> {
   await navigator.clipboard.writeText(text)
 }
 
-/** Rich copy where the browser supports it, else plain text. */
-export async function copyRichText(html: string, text: string): Promise<void> {
+/** Rich copy where the browser supports it, else plain text. Whether the formatting was copied. */
+export async function copyRichText(html: string, text: string): Promise<boolean> {
   const clipboard = typeof navigator !== 'undefined' ? navigator.clipboard : undefined
   if (clipboard && typeof clipboard.write === 'function' && typeof ClipboardItem === 'function') {
     try {
@@ -53,12 +53,13 @@ export async function copyRichText(html: string, text: string): Promise<void> {
           'text/plain': new Blob([text], { type: 'text/plain' }),
         }),
       ])
-      return
+      return true
     } catch {
       /* Permission or format refused: the plain-text path below still copies. */
     }
   }
   await copyPlainText(text)
+  return false
 }
 
 export function downloadFile(fileName: string, content: BlobPart, type: string): void {

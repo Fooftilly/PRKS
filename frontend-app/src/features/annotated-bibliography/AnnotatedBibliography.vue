@@ -120,6 +120,7 @@ async function load(): Promise<void> {
 }
 
 async function restyle(): Promise<void> {
+  if (!files.value && !loading.value) return load()
   problem.value = done.value = NO_TEXT
   await readStyle()
 }
@@ -129,8 +130,8 @@ async function copy(): Promise<void> {
   problem.value = done.value = NO_TEXT
   const { html, text } = clipboardOf(document_.value)
   try {
-    await copyRichText(html, text)
-    done.value = () => t('citations.annotated.copied')
+    const formatted = await copyRichText(html, text)
+    done.value = () => t(formatted ? 'citations.annotated.copied' : 'citations.annotated.copiedPlain')
   } catch {
     problem.value = () => t('common.status.copyFailed')
   }

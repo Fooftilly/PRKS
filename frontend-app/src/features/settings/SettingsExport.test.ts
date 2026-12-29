@@ -162,6 +162,15 @@ describe('SettingsExport BibTeX toggles', () => {
     wrapper.unmount()
   })
 
+  it('takes the name of a field from the message catalog', async () => {
+    bib.PRKS_BIBTEX_EXPORT_FIELD_DEFS = [['annotation', 'Not this'], ['url', 'URL']]
+    const wrapper = mount(SettingsExport)
+    await flushPromises()
+    expect(wrapper.get('#prks-bibtex-export-fields').text()).toContain('My summary')
+    expect(wrapper.get('#prks-bibtex-export-fields').text()).not.toContain('Not this')
+    wrapper.unmount()
+  })
+
   it('sends a toggle still waiting for its debounce when the page closes', async () => {
     const wrapper = mount(SettingsExport)
     await flushPromises()

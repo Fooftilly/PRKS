@@ -687,8 +687,8 @@ def _decide(plan: MergePlan, choices: dict[str, str]) -> Outcome:
             raise MergeRefused(400, {"code": "MERGE_NOTE_TOO_LONG", "work_id": plan.source_id,
                                      "target_work_id": plan.target_id, "note": kind}) from None
     if len(plan.summary.encode("utf-8")) > metadata_rules.MAX_SUMMARY_UTF8_BYTES:
-        raise MergeRefused(400, {"code": "MERGE_NOTE_TOO_LONG", "work_id": plan.source_id,
-                                 "target_work_id": plan.target_id, "note": "summary"})
+        raise MergeRefused(400, {"code": "MERGE_SUMMARY_TOO_LONG", "work_id": plan.source_id,
+                                 "target_work_id": plan.target_id})
     status = plan.status.source if "status" in plan.choices and choices["status"] == "source" \
         else plan.status.target
     frozen = tuple((mid, name, value) for mid, name, value, _ in plan.frozen
@@ -707,6 +707,7 @@ def merge(scope: LibraryScope, source_id: str, target_id: str, plan_token: str,
     ``plan_token``) when the plan is no longer the one confirmed;
     ``MERGE_CHOICE_REQUIRED`` (400) when a decision of the plan has no answer;
     ``MERGE_NOTE_TOO_LONG`` (400) when the joined notes exceed a note's limit;
+    ``MERGE_SUMMARY_TOO_LONG`` (400) when the joined summaries exceed theirs;
     ``MERGE_LINK_NOTE_TOO_LONG`` (400) when two Research Project links would
     join notes past a link note's limit.
     """

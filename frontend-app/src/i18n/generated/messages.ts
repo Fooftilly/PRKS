@@ -212,6 +212,7 @@ export interface MessageParams {
   'bulk.updateFailed': never
   'citations.annotated.abstractLabel': never
   'citations.annotated.copied': never
+  'citations.annotated.copiedPlain': never
   'citations.annotated.copy': never
   'citations.annotated.documentTitle': never
   'citations.annotated.empty': never
@@ -4165,6 +4166,7 @@ export interface MessageParams {
   'workMerge.refusal.noteTooLong': never
   'workMerge.refusal.planChanged': never
   'workMerge.refusal.same': never
+  'workMerge.refusal.summaryTooLong': never
   'workMerge.search': never
   'workMerge.sourceNotes': never
   'workMerge.sourceSide': never

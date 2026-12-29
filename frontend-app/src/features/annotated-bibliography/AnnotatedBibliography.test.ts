@@ -70,7 +70,7 @@ it('shows the bibliography, names the files without a summary, and saves it', as
   dialog.querySelector<HTMLElement>('[data-annotated-copy]')!.click()
   await flushPromises()
   expect(copied[0]).toContain('Mine.')
-  expect(dialog.textContent).toContain('Copied with its formatting.')
+  expect(dialog.textContent).toContain('Copied as plain text.')
   app.unmount()
 })
 
@@ -85,6 +85,42 @@ it('says what went wrong and reads the files again', async () => {
   await flushPromises()
   expect(dialog.textContent).not.toContain('needs a connection')
   expect(dialog.querySelector('.annotated__paper')!.textContent).toContain('Mine.')
+  app.unmount()
+})
+
+it('reads the files again for another style when the first read failed', async () => {
+  const good = answer
+  answer = () => { throw new TypeError('Failed to fetch') }
+  const { app, dialog } = await open({ parts: [{ workIds: ['W-1'] }] })
+  const choose = async (style: string) => {
+    const select = [...dialog.querySelectorAll('select')].find((one) => one.querySelector('option[value=ieee]'))!
+    select.value = style
+    select.dispatchEvent(new Event('change'))
+    await flushPromises()
+    await flushPromises()
+  }
+  await choose('ieee')
+  expect(dialog.querySelector('[data-annotated-retry]')).not.toBeNull()
+  answer = good
+  await choose('apa')
+  expect(dialog.querySelector('.annotated__paper')!.textContent).toContain('Mine.')
+  app.unmount()
+})
+
+it('says whether the copy has its formatting', async () => {
+  const { app, dialog } = await open({ parts: [{ workIds: ['W-1'] }] })
+  const press = async () => {
+    dialog.querySelector<HTMLElement>('[data-annotated-copy]')!.click()
+    await flushPromises()
+  }
+  await press()
+  expect(dialog.textContent).toContain('Copied as plain text.')
+  const write = vi.fn(async () => {})
+  vi.stubGlobal('ClipboardItem', class { constructor(readonly parts: unknown) {} })
+  vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: { write } }))
+  await press()
+  expect(write).toHaveBeenCalledOnce()
+  expect(dialog.textContent).toContain('Copied with its formatting.')
   app.unmount()
 })
 
