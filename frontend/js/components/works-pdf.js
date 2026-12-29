@@ -1255,6 +1255,7 @@ async function prksLocatePdfAnnotation(id) {
         return {};
     }
 }
+window.prksLocatePdfAnnotation = prksLocatePdfAnnotation;
 
 /* An annotation waits here, by tab, for the reader of the Work that has it.
  * It belongs to one navigation of that tab: a later route of the tab drops it. */

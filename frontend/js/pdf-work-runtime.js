@@ -718,6 +718,7 @@
             return {
                 id: id,
                 displayText: pdfAnnotationHintText(item, idx) + ' - p. ' + pdfAnnotationHintPage(item),
+                pageIndex: item.pageIndex ?? item.page ?? item.pageNumber ?? item.page_index ?? null,
             };
         }
 

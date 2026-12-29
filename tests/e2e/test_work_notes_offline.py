@@ -12,8 +12,10 @@ thin reconnect conflict park, and browser-local recovery of Research Notes
 import os
 import time
 import unittest
+import zipfile
 from typing import TYPE_CHECKING
 from urllib.parse import urlparse
+from xml.etree import ElementTree
 
 from tests.e2e import test_offline as o
 from tests.e2e.fixtures import PERSON_DISPLAY, PERSON_LAST, WORK_A_TITLE, WORK_B_TITLE, seed_library
@@ -950,6 +952,67 @@ class WorkNotesOpeningTests(_WorkNotesPage, unittest.TestCase):
                 page.locator('.editor-preview-active', has_text=text).wait_for()
                 preview.click()
                 page.wait_for_function(shown, arg=text)
+
+
+class NoteExportTests(_WorkNotesPage, unittest.TestCase):
+    def open_panel(self, page):
+        tool = page.locator('.prks-notes-export')
+        if not tool.is_visible():
+            page.locator('.prks-notes-more').click()
+        tool.click()
+        panel = page.locator('[data-notes-export]')
+        panel.wait_for()
+        return panel
+
+    def save(self, page, panel, choice):
+        panel.get_by_role('radio', name=choice).check()
+        with page.expect_download() as download:
+            panel.get_by_role('button', name='Save', exact=True).click()
+        return download.value
+
+    def set_note(self, page, text):
+        page.evaluate("text => prksGetFocusedTabContext().getResource('workNotes').editor.value(text)", text)
+
+    def test_a_note_becomes_a_word_and_a_writer_file(self):
+        server, page, _context = self.start()
+        page.wait_for_function("() => !!prksGetFocusedTabContext().getResource('wikiPersonMap')")
+        self.set_note(page, '## Čitanje\n\nSee [[work:%s|Old]] by [[person:%s|x]].\n\n![Icon](/icons/icon-192.png)' % (
+            server.ids['work_b'], server.ids['person']))
+        panel = self.open_panel(page)
+        panel.get_by_text('Bibliography of the cited file (1)').wait_for()
+        panel.get_by_text('%s: no author, year' % server.ids['work_b_title']).wait_for()
+        for choice, suffix, body, picture in (
+            ('Word', 'docx', 'word/document.xml', 'word/media/image1.png'),
+            ('LibreOffice', 'odt', 'content.xml', 'Pictures/image1.png'),
+        ):
+            with self.subTest(suffix=suffix):
+                download = self.save(page, panel, choice)
+                self.assertEqual(download.suggested_filename, '%s.%s' % (WORK_A_TITLE, suffix))
+                with zipfile.ZipFile(download.path()) as archive:
+                    self.assertIsNone(archive.testzip())
+                    self.assertIn(picture, archive.namelist())
+                    parts = ElementTree.fromstring(archive.read(body))
+                for space in parts.iter('{urn:oasis:names:tc:opendocument:xmlns:text:1.0}s'):
+                    space.text = ' '
+                text = ''.join(parts.itertext())
+                self.assertIn('Čitanje', text)
+                self.assertIn('See (E2E Related Work, n.d.) by %s.' % PERSON_DISPLAY, text)
+                self.assertNotIn('[[', text)
+        panel.get_by_text('Saved. Your browser has the file.').wait_for()
+
+    def test_a_narrow_page_offers_the_panel_and_offline_it_says_why(self):
+        server, page, context = self.start()
+        self.set_note(page, 'See [[work:%s|Old]].' % server.ids['work_b'])
+        page.set_viewport_size({'width': 900, 'height': 800})
+        context.set_offline(True)
+        panel = self.open_panel(page)
+        panel.get_by_text('PRKS does not answer. The citations need a connection.').wait_for()
+        box = require(panel.bounding_box())
+        self.assertGreaterEqual(box['x'], 0)
+        self.assertLessEqual(box['x'] + box['width'], 900)
+        self.assertLessEqual(box['y'] + box['height'], 800)
+        page.keyboard.press('Escape')
+        panel.wait_for(state='hidden')
 
 
 class _RecoveryPage(_WorkNotesPage):
