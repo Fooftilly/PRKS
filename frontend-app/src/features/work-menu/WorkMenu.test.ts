@@ -5,7 +5,7 @@ import PrksWorkCard from '../../components/PrksWorkCard.vue'
 import { workMenu } from '../../components/work-menu'
 import { readOnly } from '../library-role/role'
 import WorkMenu from './WorkMenu.vue'
-import { changeStatus, noteLink, openSheet, type FileSheet } from './actions'
+import { changeStatus, noteLink, openFile, openSheet, type FileSheet } from './actions'
 
 const setWorkStatus = vi.hoisted(() => vi.fn(async () => true))
 vi.mock('../work/work-status', () => ({ setWorkStatus }))
@@ -143,6 +143,21 @@ describe('the menu of a file card', () => {
     await vi.waitFor(() => expect(document.querySelector('#prks-work-menu')).toBeNull())
     await settle()
     expect(document.activeElement).toBe(document.querySelector('[data-work-id="W-1"] .work-card__link'))
+  })
+
+  it('opens a search result at its match in a new tab and beside', async () => {
+    const expected = vi.fn()
+    vi.stubGlobal('prksExpectPlaceOfLink', expected)
+    vi.stubGlobal('prksWorkspaceNavigate', async (_hash: string, options: { onTab?: (id: string) => void }) => {
+      options.onTab?.('beside')
+      return { id: 'behind' }
+    })
+    const file = fileOn(page())
+    openFile(file, 'new-tab')
+    openFile(file, 'tile')
+    await flushPromises()
+    expect(expected.mock.calls.map(([card, tab, waits]) => [card === file.card, tab, waits]))
+      .toEqual([[true, 'beside', true], [true, 'behind', true]])
   })
 
   it('opens the sheets of Select mode with the tags that the file has', async () => {

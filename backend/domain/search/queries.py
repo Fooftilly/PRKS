@@ -13,7 +13,8 @@ whole query. L-S-2 (#638) orders them by one score (§8.3, Ranking):
 * each token weighs the best field it matches in, counted once however
   often it repeats there: a prefix in the title 1.0, in people or author
   text 0.9, a substring of the title 0.8, of a linked person 0.6, a prefix
-  in the abstract 0.4, in the Research Note 0.2, a substring anywhere else
+  in a detail (journal, publisher, place, year, ISBN, DOI, Tag) 0.5, in the
+  abstract 0.4, in the Research Note 0.2, a substring anywhere else
   0.15; the Work's base score is the mean over the tokens;
 * plus 0.3 times the trigram similarity of the displayed title to the
   whole query, so a short exact title comes before a longer one;
@@ -34,7 +35,8 @@ from __future__ import annotations
 import itertools
 import re
 import unicodedata
-from typing import LiteralString
+from dataclasses import dataclass
+from typing import LiteralString, Optional
 
 from backend.domain.identity.library_scope import LibraryScope
 
@@ -57,10 +59,51 @@ class QueryRefused(ValueError):
         self.code = code
 
 
+# A pair of quotation marks holds a phrase. Each opening mark has its own
+# closing marks, so an apostrophe or a mark without its pair is plain text.
+_PHRASE = re.compile("\"([^\"]*)\"|[\u201c\u201d\u201e\u201f]([^\u201c\u201d\u201e\u201f\"]*)[\u201c\u201d\u201f\"]"
+                     "|\u00ab([^\u00ab\u00bb]*)\u00bb|\u00bb([^\u00ab\u00bb]*)\u00ab|\u300c([^\u300c\u300d]*)\u300d")
+
+
+# The address of a DOI, which finds the Work that keeps the DOI alone.
+_DOI_ADDRESS = re.compile(r"(?i)(?<!\S)(?:(?:https?://)?(?:dx\.)?doi\.org/|doi:\s*)(?=10\.)")
+
+
+@dataclass(frozen=True)
+class Query:
+    """A free-text query: every word it holds, and the phrases among them."""
+
+    tokens: list[str]
+    phrases: list[str]
+    #: The words outside the phrases.
+    words: list[str]
+
+
 def _pieces(token: str) -> int:
     """How many parts punctuation and symbols split ``token`` into."""
     runs = itertools.groupby(token, key=lambda char: unicodedata.category(char)[0] in "PS")
     return sum(not separator for separator, _run in runs)
+
+
+def parse_query(text: str) -> Query:
+    """The words of a free-text query and its phrases in quotation marks.
+
+    The words of a phrase are tokens too: they find the candidates and rank
+    them, and the phrase then decides. Raises as :func:`split_query`.
+    """
+    phrases: list[str] = []
+
+    def unquoted(match: re.Match[str]) -> str:
+        words = next(part for part in match.groups() if part is not None)
+        phrase = _DOI_ADDRESS.sub("", words.strip())
+        if phrase:
+            phrases.append(phrase)
+        return " " + words + " "
+
+    written = text or ""
+    text = _PHRASE.sub(unquoted, written)
+    loose = _PHRASE.sub(" ", written)
+    return Query(split_query(_DOI_ADDRESS.sub("", text)), phrases, split_query(_DOI_ADDRESS.sub("", loose)))
 
 
 def split_query(text: str) -> list[str]:
@@ -133,13 +176,24 @@ found AS (
   FROM derived.work_search s, phrase
   WHERE s.library_id = %(library_id)s AND s.people_norm LIKE phrase.p ESCAPE '\'
 ),
+quoted AS MATERIALIZED (
+  SELECT prks.phrase_patterns(p) AS patterns FROM unnest(%(phrases)s::text[]) AS p
+),
+kept AS (
+  SELECT f.work_id
+  FROM found f
+  JOIN derived.work_search s ON s.library_id = %(library_id)s AND s.work_id = f.work_id
+  WHERE NOT EXISTS (SELECT 1 FROM quoted WHERE NOT (s.phrases LIKE ANY (quoted.patterns)))
+),
 -- Each token on its own: its prefix query and its substring needle.
 token AS (
   SELECT i,
          to_tsquery('prks.prks_search'::regconfig, prks.tsquery_word(t)) AS tq,
          CASE WHEN prks.search_token(t) <> ''
               THEN ARRAY['%%' || prks.like_escape(prks.search_token(t)) || '%%',
-                         '%%' || prks.like_escape(prks.search_token(prks.search_dj(t))) || '%%'] END AS needle
+                         '%%' || prks.like_escape(prks.search_token(prks.search_dj(t))) || '%%'] END AS needle,
+         -- A DOI keeps its punctuation.
+         '%%' || prks.like_escape(prks.search_norm(t)) || '%%' AS written
   FROM terms
 ),
 -- A token's weight is the best field it matches in, counted once however
@@ -150,11 +204,12 @@ token_weight AS (
               WHEN ts_filter(s.doc, '{b}') @@ k.tq THEN 0.9
               WHEN s.title_norm LIKE ANY (k.needle) THEN 0.8
               WHEN s.people_norm LIKE ANY (k.needle) THEN 0.6
+              WHEN ts_filter(s.doc, '{c}') @@ k.tq AND s.details_norm LIKE ANY (k.needle || k.written) THEN 0.5
               WHEN ts_filter(s.doc, '{c}') @@ k.tq THEN 0.4
               WHEN ts_filter(s.doc, '{d}') @@ k.tq THEN 0.2
               WHEN s.text_norm LIKE ANY (k.needle) THEN 0.15
               ELSE 0.0 END AS w
-  FROM found f
+  FROM kept f
   JOIN derived.work_search s ON s.library_id = %(library_id)s AND s.work_id = f.work_id
   CROSS JOIN token k
 ),
@@ -179,11 +234,127 @@ ORDER BY scored.score DESC, scored.density DESC, w.updated_at DESC, w.created_at
 
 def keyword_work_ids(scope: LibraryScope, text: str) -> list[str]:
     """The Works a free-text query finds, best score first (module docs)."""
-    tokens = split_query(text)
-    if not tokens:
+    query = parse_query(text)
+    if not query.tokens:
         return []
-    params = {"tokens": tokens, "phrase": " ".join(tokens)}
+    params = {"tokens": query.tokens, "phrases": query.phrases, "phrase": " ".join(query.tokens)}
     return [str(row["work_id"]) for row in scope.execute(_KEYWORD_SQL, params)]
+
+
+# Where each part of the query is, for the Works a search returns: every field
+# that holds a word or a phrase which is not in the title or a credit. A part
+# matches a field as the search matches it: `needle` and `tq` a word, `phrase`
+# the whole words of a quoted phrase in their order.
+_MATCHES_SQL: LiteralString = r"""
+WITH part AS (
+  SELECT i, to_tsquery('prks.prks_search'::regconfig, prks.tsquery_word(t)) AS tq,
+         ARRAY['%%' || prks.like_escape(prks.search_token(t)) || '%%',
+               '%%' || prks.like_escape(prks.search_token(prks.search_dj(t))) || '%%',
+               '%%' || prks.like_escape(prks.search_norm(t)) || '%%'] AS needle,
+         NULL::text[] AS phrase
+  FROM unnest(%(words)s::text[]) WITH ORDINALITY AS u(t, i)
+  WHERE prks.search_token(t) <> ''
+  UNION ALL
+  SELECT -i, NULL, NULL, prks.phrase_patterns(p)
+  FROM unnest(%(phrases)s::text[]) WITH ORDINALITY AS u(p, i)
+  WHERE prks.phrase_patterns(p) IS NOT NULL
+),
+elsewhere AS MATERIALIZED (
+  SELECT s.work_id, k.i, k.tq, k.needle, k.phrase, s.doc, s.text_norm, s.phrases,
+         CASE WHEN k.phrase IS NULL AND NOT ts_filter(s.doc, '{c}') @@ k.tq THEN s.details_norm LIKE ANY (k.needle)
+              ELSE prks.search_holds(s.details_norm, k.needle, k.tq, k.phrase) END AS in_details
+  FROM derived.work_search s
+  JOIN prks.works w ON w.library_id = s.library_id AND w.id = s.work_id
+  CROSS JOIN part k
+  WHERE s.library_id = %(library_id)s AND s.work_id = ANY(%(work_ids)s::text[])
+    AND CASE WHEN k.phrase IS NULL
+      THEN NOT (ts_filter(s.doc, '{a,b}') @@ k.tq OR s.title_norm LIKE ANY (k.needle) OR s.people_norm LIKE ANY (k.needle)
+                OR coalesce(prks.search_spellings(w.author_text) LIKE ANY (k.needle), false))
+      ELSE NOT (prks.search_holds(s.title_norm, NULL, NULL, k.phrase)
+                OR prks.search_holds(s.people_norm, NULL, NULL, k.phrase)
+                OR prks.search_holds(prks.search_spellings(w.author_text), NULL, NULL, k.phrase)) END
+),
+hits AS (
+  SELECT e.work_id, e.i, hit.place, hit.field, hit.value, hit.alias
+  FROM elsewhere e
+  JOIN prks.works w ON w.library_id = %(library_id)s AND w.id = e.work_id
+  JOIN prks.manifestations m ON m.library_id = w.library_id AND m.id = w.primary_manifestation_id
+  CROSS JOIN LATERAL (
+    SELECT f.place, f.field, f.value, NULL::text AS alias
+    FROM (VALUES (1, 'journal', m.journal), (3, 'subtitle', m.subtitle), (4, 'publisher', m.publisher),
+                 (5, 'location', m.location), (6, 'year', m.year), (7, 'doi', m.doi),
+                 (8, 'isbn', m.isbn)) AS f(place, field, value)
+    WHERE prks.search_holds(prks.search_spellings(f.value), e.needle, e.tq, e.phrase)
+       OR (f.field = 'isbn' AND prks.search_holds(replace(f.value, '-', ''), e.needle, e.tq, e.phrase))
+    UNION ALL
+    SELECT 2, 'tag', t.name, CASE WHEN named.by_name THEN NULL ELSE named.alias END
+    FROM prks.work_tags wt
+    JOIN prks.tags t ON t.library_id = wt.library_id AND t.id = wt.tag_id
+    CROSS JOIN LATERAL (
+      SELECT prks.search_holds(prks.search_spellings(t.name), e.needle, e.tq, e.phrase) AS by_name,
+             (SELECT min(a.alias COLLATE "C") FROM prks.tag_aliases a
+              WHERE a.library_id = t.library_id AND a.tag_id = t.id
+                AND prks.search_holds(prks.search_spellings(a.alias), e.needle, e.tq, e.phrase)) AS alias
+    ) named
+    WHERE wt.library_id = w.library_id AND wt.work_id = w.id AND (named.by_name OR named.alias IS NOT NULL)
+  ) hit
+  WHERE e.in_details
+  UNION ALL
+  SELECT e.work_id, e.i,
+         CASE WHEN here.abstract THEN 9 ELSE 10 END,
+         CASE WHEN here.abstract THEN 'abstract' ELSE 'notes' END, NULL, NULL
+  FROM elsewhere e
+  JOIN prks.works w ON w.library_id = %(library_id)s AND w.id = e.work_id
+  JOIN prks.manifestations m ON m.library_id = w.library_id AND m.id = w.primary_manifestation_id
+  CROSS JOIN LATERAL (
+    SELECT coalesce(CASE WHEN e.phrase IS NOT NULL
+                           THEN prks.search_phrase(coalesce(m.abstract, w.abstract)) LIKE ANY (e.phrase)
+                         WHEN ts_filter(e.doc, '{c}') @@ e.tq THEN true
+                         WHEN ts_filter(e.doc, '{d}') @@ e.tq THEN false
+                         ELSE prks.search_spellings(coalesce(m.abstract, w.abstract)) LIKE ANY (e.needle)
+                    END, false) AS abstract
+  ) here
+  WHERE NOT e.in_details AND (e.doc @@ e.tq OR e.text_norm LIKE ANY (e.needle) OR e.phrases LIKE ANY (e.phrase))
+)
+SELECT work_id, i, field, value AS text, alias FROM hits ORDER BY work_id, place, value COLLATE "C", i
+"""
+
+
+Match = dict[str, Optional[str]]
+# (field, text) -> the words it holds, and the aliases that matched instead of the text.
+_Places = dict[tuple[str, Optional[str]], tuple[set[int], set[str]]]
+
+
+def matches(scope: LibraryScope, text: str, work_ids: list[str]) -> dict[str, list[Match]]:
+    """Per Work of ``work_ids``, where the words are that its title and credits do not hold.
+
+    As few fields as name every such word: the field that holds the most of
+    them first, so an ISBN is not also the year that holds one of its parts.
+    """
+    query = parse_query(text)
+    places: dict[str, _Places] = {}
+    if not query.tokens or not work_ids:
+        return {}
+    for row in scope.execute(_MATCHES_SQL, {"words": query.words, "phrases": query.phrases, "work_ids": work_ids}):
+        place = (row["field"], row["text"])
+        words, aliases = places.setdefault(str(row["work_id"]), {}).setdefault(place, (set(), set()))
+        words.add(row["i"])
+        if row["alias"]:
+            aliases.add(row["alias"])
+    return {work_id: _fewest(fields) for work_id, fields in places.items()}
+
+
+def _fewest(fields: _Places) -> list[Match]:
+    missing: set[int] = set()
+    for words, _aliases in fields.values():
+        missing |= words
+    chosen: list[tuple[str, Optional[str]]] = []
+    while missing:
+        place = max(fields, key=lambda name: len(fields[name][0] & missing))
+        chosen.append(place)
+        missing -= fields[place][0]
+    return [{"field": place[0], "text": place[1], "alias": ", ".join(sorted(aliases)) or None}
+            for place, (_words, aliases) in fields.items() if place in chosen]
 
 
 # A whole-string filter keeps punctuation on both sides (§8.3): the needle is

@@ -464,13 +464,15 @@ OWNED_SQL_WRITES = (
     (
         "prks.processing_item_drafts",
         None,
-        frozenset({"backend/domain/processing/items.py", "backend/domain/processing/uploads.py"}),
+        frozenset({"backend/domain/processing/facts.py", "backend/domain/processing/items.py",
+                   "backend/domain/processing/uploads.py"}),
         "processing drafts change through backend.domain.processing",
     ),
     (
         "prks.processing_items",
         None,
         frozenset({
+            "backend/domain/processing/facts.py",
             "backend/domain/processing/items.py",
             "backend/domain/processing/uploads.py",
             "backend/domain/processing/imports.py",

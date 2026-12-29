@@ -180,6 +180,7 @@ interface PrksClassicGlobals {
     annotation_author?: string
     bibtex_export_fields?: Record<string, boolean>
     citation_style?: string
+    highlight_meanings?: import('./src/api/generated/openapi').HighlightMeaning[]
   }) => Promise<unknown>
   prksSetAnnotationAuthorCache?: (value: string) => void
   prksSetBibtexExportFieldsCache?: (value: Record<string, boolean>) => void
@@ -490,7 +491,7 @@ interface PrksClassicGlobals {
   prksSafeWorkThumbSrc?: (raw: string) => string
   prksWorkSelectionIsActive?: () => boolean
   prksWorkspaceSplitFits?: () => boolean
-  prksWorkspaceNavigate?: (hash: string, options: { target: 'new-tab' | 'tile'; activate?: boolean; title?: string }) => Promise<unknown>
+  prksWorkspaceNavigate?: (hash: string, options: { target: 'new-tab' | 'tile'; activate?: boolean; title?: string; onTab?: (tabId: string) => void }) => Promise<unknown>
   prksWorkSelectionIsSupportedRoute?: (route: unknown) => boolean
   prksWorkSelectionEnter?: () => void
   prksWorkSelectionToggle?: (workId: string) => void
@@ -892,7 +893,12 @@ interface PrksClassicGlobals {
   prksRefreshProcessingNavBadge?: () => Promise<void>
   prksMarkWorkBrowseDisplayChanged?: () => void
   prksMarkWorksBrowseChanged?: () => void
-  prksMountPdfPreview?: unknown
+  prksMountPdfPreview?: (
+    target: HTMLElement,
+    src: string,
+    title: string,
+    options?: { selectionUses?: { label: string; take: (text: string) => void }[] },
+  ) => Promise<{ destroy?: () => void } | null>
   /** Published by `components/works-pdf.js`: whether a PDF can be read, asked of the PDF engine. */
   prksInspectPdf?: (source: Blob | string) => Promise<'readable' | 'locked' | 'damaged'>
   prksNoteLibraryEpoch?: (response: Response) => void
@@ -936,6 +942,7 @@ interface PrksClassicGlobals {
   prksResearchNotesRecoveryRestore?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['restore']
   prksResearchNotesRecoveryView?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['view']
   prksResearchNotesTextForWork?: unknown
+  prksNoteForDocument?: (ctx: object) => import('./src/features/note-export/source').NoteSource | null
   prksResolvePersonGroupParent?: (
     parentId: string,
     parentName: string,
@@ -1011,10 +1018,17 @@ interface PrksClassicGlobals {
     text: string,
     captured: import('./src/features/work/pdf-adapter').WorkPdfAnnotationPopupCapture,
   ) => Promise<void> | void
+  savePdfAnnotationMeaning?: (
+    ctx: import('./src/features/work/pdf-adapter').WorkPdfOwner,
+    meaning: import('./src/features/work/highlight-meanings').NamedMeaning | null,
+    captured: import('./src/features/work/pdf-adapter').WorkPdfAnnotationPopupCapture,
+  ) => Promise<void>
   setupWorkNotesCollapseToggle?: unknown
   setupWorkNotesSplitResize?: unknown
   syncPersonAliasesFromNames?: () => void
   toggleWorkMetaEdit?: unknown
+  /** The Work and the page (from 0, or NaN) of an annotation, unsent changes included. An empty answer: not known now. */
+  prksLocatePdfAnnotation?: (id: string) => Promise<{ workId?: string, pageIndex?: number, missing?: boolean }>
 }
 
 /**
@@ -1023,6 +1037,10 @@ interface PrksClassicGlobals {
  * in another Vue file. A Vue write of an undeclared window name fails.
  */
 interface PrksVueGlobals {
+  /** The highlight colors with their meanings, for the PDF reader (`features/work/highlight-meanings.ts`). */
+  prksHighlightMeanings?: import('./src/features/work/highlight-meanings').HighlightChoice
+  /** The browser storage names of the account's copy of them, for the sign-out. */
+  prksHighlightMeaningStoredNames?: (key: string) => { keys: string[] }
   /** Where this account stopped in each PDF (`src/features/work/reading-places.ts`). */
   prksReadingPlaces?: import('./src/features/work/reading-places').ReadingPlaces
   prksReadingPlaceStoredNames?: (key: string) => { prefixes: string[] }
@@ -1035,7 +1053,8 @@ interface PrksVueGlobals {
   prksCountNoteMentions?: (type: 'work' | 'person', id: string) => Promise<number | null>
   /** The links of the notes, or what they open, changed: what was read before is out of date. */
   prksNoteMentionsChanged?: () => void
-  prksExpectNotePlaceOfLink?: (link: HTMLElement, tabId?: string) => void
+  prksExpectPlaceOfLink?: (link: HTMLElement, tabId?: string | null, waits?: boolean) => void
+  prksTakeFoundInPdf?: (workId: string, tabId: string) => readonly string[] | null
   prksShowExpectedNotePlace?: (workId: string, tabId: string, editor: import('./src/features/work/note-find').NoteEditor, workspace: Element) => void
   /** Says what the user just changed and offers Undo. */
   /** Saves the status of a file at once, with Undo (`features/work/work-status.ts`). */

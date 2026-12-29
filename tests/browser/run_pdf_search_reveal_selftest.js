@@ -27,12 +27,12 @@ function session() {
         end(result) { finish(result); },
         listeners: () => listeners.size,
         api: {
-            search: () => new Promise((resolve) => { finish = resolve; }),
+            search: (_query, options) => new Promise((resolve) => { if (options.from === 0) log.push('from page 1'); finish = resolve; }),
             clear: () => log.push('clear'),
             getHitCount: () => 0,
             getActiveHitIndex: () => active,
-            goToHit: (index) => log.push('goTo ' + index),
-            revealActiveHit: () => log.push('reveal ' + active),
+            goToHit: (index, how) => log.push('goTo ' + index + (how ? ' ' + how.behavior : '')),
+            revealActiveHit: (how) => log.push('reveal ' + active + (how ? ' ' + how.behavior : '')),
             onActiveHitChanged: (listener) => { listeners.add(listener); return () => listeners.delete(listener); },
         },
     };
@@ -50,6 +50,14 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
     await done;
     check('the end of the scan moves nothing again', s.log, ['reveal 0']);
     check('the scan leaves no listener', s.listeners(), 0);
+}
+{
+    const s = session();
+    const done = searchCommitScope(s.api, undefined, true).searchAllPages('term').toPromise();
+    s.land(0);
+    s.end({ status: 'complete', hitCount: 1 });
+    await done;
+    check('a file that opens for a text shows its first match at once', s.log, ['from page 1', 'reveal 0 instant']);
 }
 {
     const s = session();

@@ -67,7 +67,12 @@ export function openHere(file: MenuFile): void {
 }
 
 export function openFile(file: MenuFile, target: 'new-tab' | 'tile'): void {
-  void window.prksWorkspaceNavigate?.(file.href, { target, activate: false, title: file.title })
+  // A search result opens at its match in another tab too.
+  const card = shownCard(file) ?? file.card
+  const expect = (tabId: string) => window.prksExpectPlaceOfLink?.(card, tabId, true)
+  void window.prksWorkspaceNavigate?.(file.href, {
+    target, activate: false, title: file.title, ...(target === 'tile' ? { onTab: expect } : {}),
+  }).then((tab) => { if (target === 'new-tab' && tab) expect((tab as { id: string }).id) })
 }
 
 export async function changeStatus(file: MenuFile, status: WorkStatus): Promise<void> {

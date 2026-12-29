@@ -32,6 +32,9 @@ const props = defineProps<{
   options?: PrksWorkCardOptions
 }>()
 
+/** `context` takes the place of the subtitle. */
+const slots = defineSlots<{ context?(): unknown }>()
+
 const options = computed(() => props.options || {})
 const title = computed(() => workCardTitle(props.work))
 const workId = computed(() => workCardId(props.work))
@@ -47,7 +50,7 @@ const subtitle = computed(() => {
 const id = newDomId()
 /** The visible facts of the card, for the description of its link: the title alone is the name. */
 const facts = computed(() => [
-  meta.value && 'meta', status.value && 'status', !options.value.hideDocTypeBadge && 'type', subtitle.value && 'context',
+  meta.value && 'meta', status.value && 'status', !options.value.hideDocTypeBadge && 'type', (subtitle.value || slots.context) && 'context',
 ].filter(Boolean).map((part) => `${id}-${part}`).join(' ') || undefined)
 const fileSizeLabel = computed(() => workCardFileSizeLabel(props.work))
 const isVideoKind = computed(() => workCardIsVideoKind(props.work))
@@ -72,14 +75,15 @@ const card = ref<HTMLElement | null>(null)
 
 /** Opens the preview, unless Select mode is on or the thumbnail could not load. */
 function preview(returnFocus: HTMLElement): boolean {
-  if (!thumbSrc.value || window.prksWorkSelectionIsActive?.()) return false
-  if (card.value?.querySelector('.work-card__thumb--error')) return false
+  if (!card.value || !thumbSrc.value || window.prksWorkSelectionIsActive?.()) return false
+  if (card.value.querySelector('.work-card__thumb--error')) return false
   return openWorkPreview({
     title: title.value,
     href: href.value,
     src: thumbSrc.value,
     page: thumbPage.value,
-    tabId: card.value?.closest<HTMLElement>('.prks-tile')?.dataset.prksTabId,
+    card: card.value,
+    tabId: card.value.closest<HTMLElement>('.prks-tile')?.dataset.prksTabId,
   }, returnFocus)
 }
 
@@ -134,6 +138,7 @@ function onPreviewKey(event: KeyboardEvent): void {
     :data-work-id="workId"
     :data-prks-route="href || undefined"
     data-prks-middleclick-nav="1"
+    :data-prks-found="options.found"
     @keydown="onKey"
     @contextmenu="onContextMenu"
     @pointerdown="onHold($event, openMenu)"
@@ -169,7 +174,7 @@ function onPreviewKey(event: KeyboardEvent): void {
           <span class="work-card__date" aria-hidden="true">{{ options.timestamp.text }}</span>
           <span :id="`${id}-context`" class="work-card__date-fallback">{{ subtitle }}</span>
         </div>
-        <div v-else-if="subtitle" :id="`${id}-context`" class="work-card__context">{{ subtitle }}</div>
+        <div v-else-if="subtitle || slots.context" :id="`${id}-context`" class="work-card__context"><slot name="context">{{ subtitle }}</slot></div>
         <div class="work-card__badges">
           <div class="work-card__badges-left">
             <PrksStatusBadge v-if="status" :id="`${id}-status`" :status="status" />

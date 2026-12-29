@@ -342,6 +342,7 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
     <SearchResultsCollection
       v-if="submitted"
       :projection="projection.results"
+      :words="request.q"
       sort-list="search"
       :retrying="busy || actionBusy('retry')"
       @retry="retry"

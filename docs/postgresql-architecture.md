@@ -938,7 +938,7 @@ ALTER TEXT SEARCH CONFIGURATION prks.prks_search
 
 Every token type that can hold a non-ASCII letter is mapped, those that mix
 letters and digits included, so `cafe2026` finds `café2026`. Each of a Work's
-four weighted inputs (title; people and author text; abstract; Research
+five weighted inputs (title; people and author text; details; abstract; Research
 Note) contributes only its first 50000 characters to its `doc`: PostgreSQL refuses a `tsvector` over 1 MB, and a longer note
 would otherwise fail the command that saved it. The full text stays in
 `text_norm`, which the infix fallback searches.
@@ -960,7 +960,8 @@ would otherwise fail the command that saved it. The full text stays in
   stemming can be evaluated later per Manifestation `language`.
 - **Serbian letters.** `prks.search_fold` also writes the letters of the
   Serbian Cyrillic alphabet in Latin, so "svest" finds "Свест" and the other
-  way round. Other Cyrillic letters (й, ы, я, …) stay. "ђ" becomes "đ", and
+  way round. Other Cyrillic letters (й, ы, я, …) stay. The apostrophes
+  ’, ‘ and ʼ become '. "ђ" becomes "đ", and
   "đ" has two spellings: "d" (from `unaccent`) and "dj" (`prks.search_dj`).
   The indexed side stores both: `prks.search_words` adds the "dj" spelling of
   each word with a "đ", for `doc` and `text_norm`; `prks.search_spellings`
@@ -1016,10 +1017,12 @@ would otherwise fail the command that saved it. The full text stays in
 CREATE TABLE derived.work_search (
   library_id text NOT NULL,
   work_id    text PRIMARY KEY,
-  doc        tsvector NOT NULL,      -- title A, people/author text B, abstract C, notes D
+  doc        tsvector NOT NULL,      -- title A, people/author text B, details and abstract C, notes D
   title_norm text NOT NULL,          -- search_spellings(title) for trigram matching
   people_norm text NOT NULL,
-  text_norm  text NOT NULL,          -- search_norm(search_words(title, author text, abstract, notes))
+  details_norm text NOT NULL,        -- search_spellings(work_details): journal, publisher, place, year, ISBN, DOI, Tags
+  text_norm  text NOT NULL,          -- search_norm(search_words(title, author text, details, abstract, notes))
+  phrases    text NOT NULL,          -- the words of each input in order, one line per input
   updated_at timestamptz NOT NULL
 );
 CREATE INDEX work_search_doc  ON derived.work_search USING gin (doc);
@@ -1028,7 +1031,8 @@ CREATE INDEX work_search_text_trgm ON derived.work_search USING gin (text_norm e
 ```
 
 - Every command that changes an input of a Work's row (its title, author
-  text, abstract or notes, or the name of a person linked to it) refreshes
+  text, details, abstract or notes, the name of a person linked to it, or a
+  Tag it has) refreshes
   that row **in the same transaction**, so metadata search is never stale,
   This is the one place where a
   command writes `derived`. The row is still derived: `prks admin
@@ -1070,9 +1074,22 @@ CREATE INDEX work_search_text_trgm ON derived.work_search USING gin (text_norm e
   before it collects the linked Works. Whichever runs second either waits
   and then reads the other's committed links or name (READ COMMITTED), or
   gets `40001` and is retried (SERIALIZABLE), so every linked Work ends
-  with the new name.
+  with the new name. The `tags` row orders a Tag's alias change, merge and
+  delete against a new link in the same way.
+- **Phrases.** Words in quotation marks are found only in this order and as
+  whole words. Every word of the query still finds and ranks the candidates;
+  then `phrases` must hold each phrase (`prks.phrase_patterns`). Python only
+  finds the pairs of marks. Case, accents, punctuation and line breaks do not
+  count, and no phrase runs from one input into the next. A phrase reads `dj` as
+  `d`, so each `đ` in it is found in either spelling. A word that a PDF
+  breaks at a line end is put together first (`prks.search_unbroken`), and the
+  lines around it are kept as written too, for a compound. A
+  `tsvector` position ends at 16383, so it cannot decide a phrase in a long PDF.
+- **Where a result matched.** `GET /api/search` names, for each Work, the
+  fields that hold the words and phrases its title and credits do not (`matches`).
+  A field holds them as the search finds them (`prks.search_holds`).
 - PDF text lives in `derived.asset_text(asset_id, content_sha256,
-  extractor_version, status, truncated, text, doc tsvector)`, filled by the
+  extractor_version, status, truncated, text, doc tsvector, phrases)`, filled by the
   `text.extract` job (§12.1). It is keyed by Asset and by the content hash, so
   a new working object (PG14) is a new extraction, and a stale row can never
   be served for new bytes. `text.extract` locks the Asset row `FOR SHARE`
@@ -2519,8 +2536,8 @@ item into a Work in one transaction.
   `object_locator` (the `asset-objects` key of the uploaded bytes),
   `sha256` and `byte_size` of those bytes, `status` (`ready`,
   `imported` or `deleted`), `revision`, `upload_key`, `uploaded_by`,
-  `created_at`, `updated_at`, `imported_at`, `imported_work_id` and
-  `deleted_at`.
+  `created_at`, `updated_at`, `imported_at`, `imported_work_id`,
+  `deleted_at` and `pdf_facts` (what the PDF says about itself, below).
   `UNIQUE (library_id, upload_key)` makes uploads idempotent, and an index
   on `(library_id, sha256)` serves duplicate warnings. A `ready` item has
   `object_locator` and neither `imported_at` nor `deleted_at`; an
@@ -2574,6 +2591,12 @@ the `processing-items` operations of `docs/api/openapi.json`.
    winner's row and answers exactly as step 2 does for its current state
    (so a winner deleted in the meantime answers `PROCESSING_ITEM_DELETED`).
    The two never both appear.
+   The same command queues a `processing.pdf_facts` job. The job reads
+   title, authors, publication year, DOI, page count and first line of text
+   in a restricted child (`backend/pdf/pdf_facts.py`), stores them on the
+   item, and gives them to the empty fields of a draft at revision 0. It
+   never changes a draft that somebody edited, and a file it cannot read
+   only gets the state `protected` or `unreadable`.
 5. Respond `201` (or `200` for an existing item) with the item and any
    **duplicate warning**: other `ready` items or Assets of this Library with
    the same `sha256`, at most ten of each with a flag when there are more,
@@ -2825,6 +2848,7 @@ CREATE INDEX jobs_expired ON prks.jobs (locked_until) WHERE state = 'running';
 - **0.8 job kinds**: `text.extract`,
   `research.reindex_work`, `objects.cleanup`, `objects.sweep`,
   `search.repair`, `derived.rebuild`, `backup.create`, `pdf.page_labels` (#446),
+  `processing.pdf_facts` (§11.5),
   `pdf.materialize` (if materialization moves off the request path), `sessions.prune`, `jobs.prune`,
   `remote_images.prune` (weekly per Library while it has saved remote images). Thumbnails stay on-demand and cached
   as derived files.

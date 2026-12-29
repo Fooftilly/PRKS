@@ -52,7 +52,7 @@ ORDER BY tag_id COLLATE "C"
 _MARK_IMPORTED_SQL: LiteralString = """
 UPDATE prks.processing_items
 SET status = 'imported', imported_at = now(), imported_work_id = %(work_id)s, object_locator = NULL,
-    imported_choice = %(choice)s, revision = revision + 1, updated_at = now()
+    pdf_facts = NULL, imported_choice = %(choice)s, revision = revision + 1, updated_at = now()
 WHERE library_id = %(library_id)s AND id = %(item_id)s
 """
 _IMPORTED_FROM_SQL: LiteralString = """

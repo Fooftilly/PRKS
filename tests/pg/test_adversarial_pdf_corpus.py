@@ -36,6 +36,7 @@ from typing import Any, Callable, Optional, TypeVar
 from unittest import mock
 
 from backend.domain.objects import ingest
+from backend.domain.processing import facts as processing_facts
 from backend.domain.search import text as search_text
 from backend.pdf.pdf_linearize import is_pdf_linearized
 from backend.pdf.pdf_text import same_pages_bounded
@@ -143,6 +144,7 @@ class AdversarialPdfCorpusTests(ProcessingHttpTestCase):
     def run_jobs(self) -> list[Outcome]:
         registry = REGISTRY.copy()
         search_text.attach(registry, self.objects)
+        processing_facts.attach(registry, self.objects)
         outcomes = []
         while (job := queue.claim(self.db, "corpus-worker", lease=LEASE)) is not None:
             outcomes.append(run_job(self.db, job, registry=registry, lease=LEASE))

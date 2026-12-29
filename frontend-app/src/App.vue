@@ -13,6 +13,7 @@
     <WorkMergeDialog />
     <PersonMergeDialog />
     <PageLabelsDialog />
+    <LinkRecordsDialog />
     <ShortcutsDialog />
     <HeldChangesDialog />
   </ModalHost>
@@ -36,6 +37,7 @@ import WorkspacesDialog from './features/workspaces/WorkspacesDialog.vue'
 import WorkPreviewDialog from './components/WorkPreviewDialog.vue'
 import WorkMergeDialog from './features/work-merge/WorkMergeDialog.vue'
 import PersonMergeDialog from './features/person-merge/PersonMergeDialog.vue'
+import LinkRecordsDialog from './features/projects/LinkRecordsDialog.vue'
 import PageLabelsDialog from './features/page-labels/PageLabelsDialog.vue'
 import ChangeMessage from './features/undo/ChangeMessage.vue'
 import WorkMenu from './features/work-menu/WorkMenu.vue'
