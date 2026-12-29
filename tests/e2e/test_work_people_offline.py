@@ -520,6 +520,28 @@ class OfflineWorkPeopleTests(unittest.TestCase):
         credits = self.db_for(server).query('SELECT credit_name FROM prks.roles WHERE work_id = %s', params=(work,))
         self.assertEqual([row['credit_name'] for row in credits], ['J. Austen'])
 
+    def test_undo_gives_an_author_the_old_place_back(self):
+        server, page, _ = self.start()
+        work = server.ids['people_work']
+        self.manage_people(page, work)
+        for name in (JANE_DISPLAY, ED_DISPLAY):
+            self.link(page, name)
+            self.pending(page, 0)
+        author = page.locator('.work-linked-persons__menu[data-person-id="%s"][data-role-type="Author"]' % server.ids['jane'])
+        author.press('Enter')
+        page.locator('[data-role="Editor"]').press('Enter')
+        author.wait_for(state='detached')
+        self.pending(page, 0)
+        page.locator('[data-prks-role="change-undo"]').click()
+        author.wait_for()
+        self.assertEqual(self.detail_people(page), [JANE_DISPLAY, ED_DISPLAY], 'before the server answers')
+        self.pending(page, 0)
+        rows = self.db_for(server).query(
+            "SELECT person_id FROM prks.roles WHERE work_id = %s AND role_type = 'Author' ORDER BY order_index, seq", params=(work,))
+        self.assertEqual([row['person_id'] for row in rows], [server.ids['jane'], server.ids['ed']])
+        self.wait_detail_people(page, present=[JANE_DISPLAY, ED_DISPLAY])
+        self.assertEqual(self.detail_people(page), [JANE_DISPLAY, ED_DISPLAY])
+
     # ---- 9: never-sent opposite cancel (thin UI boundary) -------------------
 
     def test_the_menu_of_a_person_changes_the_link_with_the_keyboard(self):

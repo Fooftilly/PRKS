@@ -3503,9 +3503,12 @@
                 const operation = desired === null ? 'REMOVE_WORK_PERSON_ROLE'
                     : (observed.state === null ? 'ADD_WORK_PERSON_ROLE'
                         : 'SET_WORK_PERSON_ROLE_CREDIT');
-                /** @type {{person_id: string, role_type: string, credit_name?: string | null}} */
+                /** @type {{person_id: string, role_type: string, credit_name?: string | null, order_index?: number}} */
                 const payload = { person_id: link.person_id, role_type: link.role_type };
                 if (operation !== 'REMOVE_WORK_PERSON_ROLE') payload.credit_name = desired;
+                if (operation === 'ADD_WORK_PERSON_ROLE' && Number.isSafeInteger(link.order_index)) {
+                    payload.order_index = link.order_index;
+                }
                 /* Searched over EVERY row, not the role-scoped ones.
                  *
                  * `rows` is filtered to this element's own three operation

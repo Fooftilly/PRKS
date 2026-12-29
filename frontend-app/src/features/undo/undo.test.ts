@@ -145,6 +145,15 @@ describe('another role', () => {
     expect(writes).toEqual([['Editor', '', null], ['Translator', null, 'undo-Editor']])
   })
 
+  it('names the place that the old link had', async () => {
+    const { store } = target.prksSync as { store: Record<string, unknown> }
+    const save = vi.fn(async (..._args: unknown[]) => ({ op_id: 'undo' }))
+    store.saveWorkPersonRole = save
+    showChange({ text: 'Unlinked', steps: [{ ...role('Editor', '', null), before: 'E. D.', place: 2 }] })
+    await undoLast()
+    expect(save.mock.calls[0]?.[1]).toEqual({ person_id: 'P', role_type: 'Editor', state: 'E. D.', order_index: 2 })
+  })
+
   it('keeps the new link when the old one cannot come back, and tries both again', async () => {
     const works = save
     save = async () => { throw new Error('no storage') }

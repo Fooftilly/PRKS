@@ -1806,7 +1806,10 @@ at, so a stale aliases edit is refused as a conflict.
 credit must not need two operations, which would briefly display the wrong name
 — and `SET_WORK_PERSON_ROLE_CREDIT` edits it later under the same scope and
 revision. An operation named ADD that silently edited an existing link would be
-harder to reason about than a second named operation.
+harder to reason about than a second named operation. An ADD that Undo makes
+also carries the `order_index` that the link had, so an author comes back at the
+same place in the citation; without it a link goes after all others. The
+acknowledgement of a present link names its `order_index`.
 
 ### Construction is not mutation
 

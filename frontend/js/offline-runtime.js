@@ -1947,7 +1947,8 @@
                         result.canonical_name || '';
                     links.push({
                         person_id: result.person_id, role_type: result.role_type,
-                        order_index: previous ? previous.order_index : null,
+                        order_index: Number.isSafeInteger(result.order_index) ? result.order_index
+                            : (previous ? previous.order_index : null),
                         canonical_name: canonical,
                         first_name: (previous || result).first_name || '',
                         last_name: (previous || result).last_name || '',

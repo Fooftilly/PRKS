@@ -75,7 +75,25 @@ describe('the people of a file', () => {
     item('Editor').click()
     await flushPromises()
     expect(change).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ personId: 'P1', roleType: 'Author' }), 'Editor')
-    await vi.waitFor(() => expect(active().dataset.personId).toBe('P1'))
+    await vi.waitFor(() => expect(active().dataset.roleType).toBe('Editor'))
+    expect(active().dataset.personId).toBe('P1')
+  })
+
+  it('moves the focus on from a removed role, not to another role of the same person', async () => {
+    const people = ref([person('P1', 'Author'), person('P2', 'Author'), person('P1', 'Editor')])
+    vi.stubGlobal('prksRemoveWorkRoleLink', vi.fn(async (link: WorkPanelPerson) => {
+      people.value = people.value.filter((row) => row.personId !== link.personId || row.roleType !== link.roleType)
+    }))
+    mount(defineComponent(() => () => h(WorkPeopleList, { workId: 'W1', people: people.value })), { attachTo: '#at' })
+    const unlink = async (id: string, name: string) => {
+      const items = await openMenu(document.querySelector<HTMLElement>(`[data-person-id="${id}"][data-role-type="${name}"]`)!)
+      items.find((item) => item.dataset.personAction === 'unlink')!.click()
+      await flushPromises()
+    }
+    await unlink('P1', 'Author')
+    await vi.waitFor(() => expect(active().dataset.personId).toBe('P2'))
+    await unlink('P1', 'Editor')
+    await vi.waitFor(() => expect(active().className).toBe('work-link-person-btn'))
   })
 })
 

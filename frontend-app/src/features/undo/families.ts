@@ -27,6 +27,8 @@ export interface ChangeStep extends ChangeScope {
   readonly context?: unknown
   /** `role`: the operation that must reach the server before this step takes the link away. */
   readonly prior?: string
+  /** `role`: the place among the links of the file that the link left. */
+  readonly place?: number
   /** `playlist`: the order the file left, to give it its place back. */
   readonly order?: readonly string[]
 }
@@ -138,7 +140,7 @@ const FAMILIES: Readonly<Record<ChangeKind, Family>> = {
       return seen(held?.state, held?.revision)
     },
     write: async (step, observed) => window.prksSync?.store?.saveWorkPersonRole?.(
-      step.id, { person_id: step.part, role_type: step.role, state: step.before },
+      step.id, { person_id: step.part, role_type: step.role, state: step.before, order_index: step.place },
       { state: observed.value, revision: observed.revision }, step.context ?? null, undefined, step.prior ?? null),
   },
   member: {

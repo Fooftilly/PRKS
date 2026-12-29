@@ -52,9 +52,7 @@ function linkOf(person: WorkPanelPerson) {
 let pending: (() => void) | null = null
 
 function menuButton(person: WorkPanelPerson): HTMLElement | null {
-  return root.value?.querySelector<HTMLElement>(
-    `[data-person-id="${CSS.escape(person.personId)}"][data-role-type="${CSS.escape(person.roleType)}"]`,
-  ) ?? null
+  return root.value?.querySelector<HTMLElement>(menuSelector(person.personId, person.roleType)) ?? null
 }
 
 /** The action runs with the focus on the button of the chip, so a dialog it opens returns the focus there. */
@@ -67,15 +65,20 @@ function onCloseAutoFocus(event: Event, person: WorkPanelPerson): void {
   action()
 }
 
-function hold(person: WorkPanelPerson): void {
+function menuSelector(personId: string, role: string): string {
+  return `[data-person-id="${CSS.escape(personId)}"][data-role-type="${CSS.escape(role)}"]`
+}
+
+/** Holds the focus for the next chip, or for the chip of the same person under `role`. */
+function hold(person: WorkPanelPerson, role?: string): void {
   const button = menuButton(person)
-  if (button) holdFocus(button, `[data-person-id="${CSS.escape(person.personId)}"]`)
+  if (button) holdFocus(button, role && menuSelector(person.personId, role))
 }
 
 function changeRole(person: WorkPanelPerson, role: string): void {
   if (role === person.roleType) return
   pending = () => {
-    hold(person)
+    hold(person, role)
     void window.prksChangeWorkPersonRole?.(linkOf(person), role)
   }
 }

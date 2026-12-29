@@ -139,6 +139,7 @@
         return {
             state: String(link.credit_name == null ? '' : link.credit_name).trim(),
             revision,
+            order_index: link.order_index,
         };
     }
 
@@ -408,6 +409,7 @@
         if (typeof still === 'function' && !still()) return { code: 'stale' };
         const known = person || (root.prksFindPersonInCache ? root.prksFindPersonInCache(personId) : null);
         const step = { kind: 'role', id: workId, part: personId, role: roleType, after: desired,
+            ...(desired === null && Number.isSafeInteger(base.order_index) ? { place: base.order_index } : {}),
             context: known ? { person: { id: personId, first_name: known.first_name || '', last_name: known.last_name || '' } } : null };
         /* Asked for before the write and awaited after it: the queue answers in order, and the write does not wait. */
         const before = root.prksValueBeforeChange && root.prksValueBeforeChange(step, base.state);
