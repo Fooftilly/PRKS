@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { beginOpening, dismissDialogInnerLayer, isDialogDirty, resetDialogsForTest, showDialog } from '../../modal/dialogs'
 import { openFolderLook } from './folder-look'
 import LookDialog from './LookDialog.vue'
-import { LOOK_MODAL, lookRequest, openLook, type LookRequest } from './look-request'
+import { LOOK_MODAL, lookRequest, openLook, type LookOutcome, type LookRequest } from './look-request'
 import { lookOf } from './looks'
 
 let app: ReturnType<typeof createApp>
@@ -30,7 +30,7 @@ async function open(request: Partial<LookRequest> = {}): Promise<void> {
 }
 
 beforeEach(() => {
-  save.mockReset().mockResolvedValue(null)
+  save.mockReset().mockResolvedValue({ reason: null })
   closeModals.mockReset()
   vi.stubGlobal('closeModals', closeModals)
   vi.stubGlobal('openModal', (id: string) => {
@@ -95,7 +95,7 @@ describe('the window', () => {
   })
 
   it('stays open and says why the choice was not saved', async () => {
-    save.mockResolvedValue('Try later.')
+    save.mockResolvedValue({ reason: 'Try later.' })
     await open()
     radio('Blue').click()
     await flush()
@@ -103,6 +103,39 @@ describe('the window', () => {
     await flush()
     expect(closeModals).not.toHaveBeenCalled()
     expect(host.textContent).toContain('Try later.')
+  })
+
+  it('takes no other choice while it saves', async () => {
+    let answer: (outcome: LookOutcome) => void = () => {}
+    save.mockReturnValue(new Promise((resolve) => { answer = resolve }))
+    await open()
+    radio('Blue').click()
+    await flush()
+    saveButton().click()
+    await flush()
+    const form = host.querySelector('form')!
+    expect(form.hasAttribute('inert')).toBe(true)
+    answer({ reason: 'Try later.' })
+    await flush()
+    expect(form.hasAttribute('inert')).toBe(false)
+  })
+
+  it('has nothing to lose when only the subfolders were not saved', async () => {
+    save.mockResolvedValue({ reason: 'Not all.', look: { color: 'blue', symbol: '' } })
+    await open({ subfolders: 1 })
+    radio('Blue').click()
+    const subfolders = host.querySelector<HTMLInputElement>('[type="checkbox"]')!
+    subfolders.click()
+    await flush()
+    saveButton().click()
+    await flush()
+    expect(isDialogDirty(LOOK_MODAL)).toBe(true)
+    subfolders.click()
+    await flush()
+    expect(isDialogDirty(LOOK_MODAL)).toBe(false)
+    radio('Green').click()
+    await flush()
+    expect(isDialogDirty(LOOK_MODAL)).toBe(true)
   })
 })
 
@@ -128,6 +161,21 @@ describe('a folder', () => {
     saveButton().click()
     await flush()
     expect(patch.mock.calls).toEqual([['A', { symbol: 'globe' }, { shown: { color: 'violet', symbol: '' } }]])
+  })
+
+  it('replaces a color from another device only on a second Save', async () => {
+    patch.mockRejectedValueOnce(Object.assign(new Error('Changed elsewhere.'), { code: 'changed_elsewhere', field: 'color', current: 'blue' }))
+    await openFolderLook(folder)
+    await flush()
+    radio('Green').click()
+    await flush()
+    saveButton().click()
+    await flush()
+    expect(host.textContent).toContain('Changed elsewhere.')
+    saveButton().click()
+    await flush()
+    expect(patch.mock.calls.at(-1)).toEqual(['A', { color: 'green' }, { shown: { color: 'blue', symbol: '' } }])
+    expect(closeModals).toHaveBeenCalled()
   })
 
   it('gives its look to every folder below it when asked to', async () => {

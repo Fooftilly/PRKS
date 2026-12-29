@@ -1440,6 +1440,20 @@ describe('Research Projects session', () => {
     stop()
   })
 
+  it('gives each read of a Project its look, also when the title stays', async () => {
+    let served = detail(4)
+    fakeServer({ 'GET /api/projects/RP-1': () => ({ status: 200, body: served }) })
+    fakeQueue()
+    const looked = vi.fn()
+    vi.stubGlobal('prksWorkspaceLookRecords', looked)
+    presentProjectDetail({ owner: owner('project-detail'), host: host(), projectId: 'RP-1', generation: 1 })
+    await flush()
+    served = { ...detail(5), color: 'green', symbol: 'globe' }
+    await refreshProjects()
+    await flush()
+    expect(looked).toHaveBeenLastCalledWith('#/projects/', [expect.objectContaining({ id: 'RP-1', color: 'green', symbol: 'globe' })])
+  })
+
   it('gives each read of a Project its title, also the title it gave before a failed read', async () => {
     let served: Reply = { status: 500, body: { error: 'Unavailable.' } }
     const requests = fakeServer({ 'GET /api/projects/RP-1': () => served })

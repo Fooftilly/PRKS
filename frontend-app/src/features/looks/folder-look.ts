@@ -43,12 +43,17 @@ export async function openFolderLook(folder: { id: string; title: string; source
       try {
         await window.patchFolder?.(folder.id, changes(shown, look), { shown })
       } catch (error) {
-        return reasonOf(error)
+        const { code, field, current } = (error ?? {}) as { code?: string; field?: string; current?: unknown }
+        // The next Save replaces the value that this message names.
+        if (code === 'changed_elsewhere' && (field === 'color' || field === 'symbol')) {
+          shown = lookOf({ ...shown, [field]: current })
+        }
+        return { reason: reasonOf(error), look: shown }
       }
       shown = look
       const failed = withSubfolders ? await lookAll(subfolders, look) : 0
       await window.prksShowFolderEdit?.(folder.id)
-      return failed ? t('looks.someFailed', { count: failed }) : null
+      return { reason: failed ? t('looks.someFailed', { count: failed }) : null, look: shown }
     },
   })
 }

@@ -239,7 +239,7 @@ function chooseLook(): void {
     subfolders: 0,
     async save(look) {
       const outcome = await editing.saveProject({ color: look.color, symbol: look.symbol }, current.revision)
-      return outcome && (editStatusText(outcome) || null)
+      return { reason: outcome && (editStatusText(outcome) || null) }
     },
   })
 }

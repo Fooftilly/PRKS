@@ -12,6 +12,7 @@ import { COLOR_CHOICES, SYMBOL_CHOICES, type Look } from './looks'
 const root = ref<HTMLElement | null>(null)
 const color = ref<Look['color']>('')
 const symbol = ref<Look['symbol']>('')
+const saved = ref<Look>({ color: '', symbol: '' })
 const withSubfolders = ref(false)
 const term = ref('')
 const busy = ref(false)
@@ -27,10 +28,7 @@ const symbols = computed(() => {
     .map((choice) => ({ ...choice, icon: choice.value }))
   return query ? found : [{ value: '' as const, label: () => t('looks.none'), icon: lookRequest.value?.icon ?? 'folder' }, ...found]
 })
-const changed = computed(() => {
-  const look = lookRequest.value?.look
-  return withSubfolders.value || (!!look && (look.color !== color.value || look.symbol !== symbol.value))
-})
+const changed = computed(() => withSubfolders.value || saved.value.color !== color.value || saved.value.symbol !== symbol.value)
 
 // Only the choice is work that a close loses, not the search.
 watch([term, changed], () => {
@@ -39,8 +37,9 @@ watch([term, changed], () => {
 
 /** The saved choice, painted before the window takes its baseline and its first focus. */
 function reset(): Promise<void> {
-  color.value = lookRequest.value?.look.color ?? ''
-  symbol.value = lookRequest.value?.look.symbol ?? ''
+  saved.value = lookRequest.value?.look ?? { color: '', symbol: '' }
+  color.value = saved.value.color
+  symbol.value = saved.value.symbol
   withSubfolders.value = busy.value = false
   term.value = failure.value = ''
   return nextTick()
@@ -50,13 +49,18 @@ async function save(): Promise<void> {
   const request = lookRequest.value
   if (!request || busy.value) return
   if (!changed.value) return window.closeModals?.()
+  const focused = document.activeElement
   busy.value = true
   failure.value = ''
-  const reason = await request.save({ color: color.value, symbol: symbol.value }, withSubfolders.value)
+  const { reason, look } = await request.save({ color: color.value, symbol: symbol.value }, withSubfolders.value)
   if (lookRequest.value !== request) return
   busy.value = false
-  if (reason) failure.value = reason
-  else window.closeModals?.()
+  if (look) saved.value = look
+  if (!reason) return window.closeModals?.()
+  failure.value = reason
+  await nextTick()
+  // The browser takes the focus out of an inert form.
+  if (document.activeElement === document.body && focused instanceof HTMLElement) focused.focus()
 }
 
 function onKey(event: KeyboardEvent): void {
@@ -81,7 +85,7 @@ useDialogLifecycle({
 </script>
 
 <template>
-  <form ref="root" class="look-form" :data-prks-color="color || undefined" @submit.prevent @keydown="onKey">
+  <form ref="root" class="look-form" :inert="busy || undefined" :data-prks-color="color || undefined" @submit.prevent @keydown="onKey">
     <p class="look-form__name">
       <LookIcon v-if="lookRequest" :color="color" :symbol="symbol" :fallback="lookRequest.icon" />
       <span>{{ lookRequest?.name }}</span>
