@@ -111,8 +111,8 @@ async function link(items: readonly PickerItem[]): Promise<void> {
     const reason = await request.link(item)
     if (reason) refused.push({ key: itemKey(item), text: t('projects.link.notLinked', { record: item.label, reason }), item })
   }
-  linking.value = false
   if (linkRequest.value !== request) return
+  linking.value = false
   if (!refused.length) {
     window.closeModals?.()
     return

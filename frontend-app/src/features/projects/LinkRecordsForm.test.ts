@@ -1,7 +1,7 @@
 import '../../../../frontend/js/research-links.js'
 import { createApp, nextTick, ref } from 'vue'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { beginOpening, dismissDialogInnerLayer, isDialogDirty, resetDialogsForTest, showDialog } from '../../modal/dialogs'
+import { beginOpening, dismissDialogInnerLayer, hideDialogs, isDialogDirty, resetDialogsForTest, showDialog } from '../../modal/dialogs'
 import LinkRecordsDialog from './LinkRecordsDialog.vue'
 import { LINK_RECORDS_MODAL, linkRequest } from './link-records'
 import type { PickerItem } from './picker'
@@ -92,6 +92,35 @@ it('keeps the choice while the search changes, lists it, and links all of it', a
   expect(names()).toEqual(['Salt roads'])
   await press(field(), 'Enter', { ctrlKey: true })
   expect(linkedIds()).toEqual(['W-1', 'W-3'])
+})
+
+it('stays busy with its own records when an earlier opening finishes', async () => {
+  const done: ((reason: string | null) => void)[] = []
+  link.mockImplementation(() => new Promise((resolve) => { done.push(resolve) }))
+  const reopen = async (): Promise<void> => {
+    const request = linkRequest.value!
+    hideDialogs()
+    await flush()
+    linkRequest.value = { ...request }
+    showDialog(LINK_RECORDS_MODAL)
+    beginOpening(LINK_RECORDS_MODAL)
+    await flush()
+  }
+  const linkSalt = async (): Promise<void> => {
+    await search('salt')
+    await press(field(), 'Enter')
+  }
+  await linkSalt()
+  await reopen()
+  await linkSalt()
+  expect(link).toHaveBeenCalledTimes(2)
+  await search('')
+  done[0]!(null)
+  await flush()
+  expect(box('work:W-1').disabled).toBe(true)
+  done[1]!(null)
+  await flush()
+  expect(window.closeModals).toHaveBeenCalledTimes(1)
 })
 
 it('loses nothing on a close while no record is chosen', async () => {
