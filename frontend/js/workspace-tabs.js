@@ -3325,7 +3325,7 @@
         const title = navEl.getAttribute('data-prks-record-title') || undefined;
         if (intent === 'background') {
             void prksWorkspaceNavigate(hash, { target: 'new-tab', activate: false, title: title }).then(function (tab) {
-                if (tab) root.prksExpectPlaceOfLink?.(navEl, tab.id);
+                if (tab) root.prksExpectPlaceOfLink?.(navEl, tab.id, true);
             });
             return;
         }
@@ -3340,7 +3340,7 @@
             });
             return;
         }
-        root.prksExpectPlaceOfLink?.(navEl);
+        root.prksExpectPlaceOfLink?.(navEl, ownerTabId);
         void prksWorkspaceNavigate(hash, { target: 'current', tabId: ownerTabId });
     }
 

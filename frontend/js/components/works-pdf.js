@@ -2104,6 +2104,8 @@ function createPdfLastPageController(work, runtime) {
     let changed = false;
     /** The page shows a match of the search: the remembered page stays until the reader moves the document. */
     let held = false;
+    /** The last input was outside Find: a click or a key alone moves nothing, but the next page change is its. */
+    let movedByReader = false;
     const openedAt = Date.now();
 
     function debounceClear() {
@@ -2202,13 +2204,10 @@ function createPdfLastPageController(work, runtime) {
         debounceClear,
         holdUntilMoved(host) {
             held = true;
-            const moves = ['wheel', 'pointerdown', 'touchmove', 'keydown'];
-            const release = (event) => {
-                if (event.target.closest('[data-prks-role="pdf-search"]')) return;
-                held = false;
-                moves.forEach((type) => host.removeEventListener(type, release, true));
-            };
-            moves.forEach((type) => host.addEventListener(type, release, { capture: true, passive: true }));
+            ['wheel', 'touchmove', 'pointerdown', 'keydown'].forEach((type) => host.addEventListener(type, (event) => {
+                movedByReader = !event.target.closest('[data-prks-role="pdf-search"]');
+                if (movedByReader && (type === 'wheel' || type === 'touchmove')) held = false;
+            }, { capture: true, passive: true }));
         },
         onPageChange(info) {
             if (!alive) return;
@@ -2223,6 +2222,7 @@ function createPdfLastPageController(work, runtime) {
                 else return;
             }
             if (pn === 1 && target > 1 && Date.now() - openedAt < 8000) return;
+            if (movedByReader) held = false;
             if (runtime) {
                 runtime.pageSession = {
                     workId,

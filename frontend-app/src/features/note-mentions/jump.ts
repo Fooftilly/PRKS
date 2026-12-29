@@ -26,12 +26,12 @@ export function writtenHref(marker: string, href: string): string {
 
 const readPlace = (value: string | undefined) => (value ? JSON.parse(value) as unknown : null)
 
-/** The workspace follows a link that can name a place in a file, in a new tab in the background if it names one. */
-export function expectPlaceOfLink(link: HTMLElement, tabId?: string): void {
-  notePlaces.followed(readPlace(link.dataset.prksNotePlace) as NotePlace | null, tabId)
+/** The workspace follows a link that can name a place in a file, in this tab. `waits`: a tab in the background. */
+export function expectPlaceOfLink(link: HTMLElement, tabId?: string | null, waits = false): void {
+  notePlaces.followed(readPlace(link.dataset.prksNotePlace) as NotePlace | null, tabId, waits)
   const found = readPlace(link.closest<HTMLElement>('[data-prks-found]')?.dataset.prksFound) as FoundPlace | null
   for (const field of ['pdf', 'notes'] as const) {
-    foundPlaces[field].followed(found?.field === field ? found : null, tabId)
+    foundPlaces[field].followed(found?.field === field ? found : null, tabId, waits)
   }
 }
 
