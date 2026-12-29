@@ -107,7 +107,7 @@ ROWS: tuple[Row, ...] = (
         {"user_id": "{caller}", "opened": [{"type": "work", "id": "{work}", "age_ms": 0}]}, verify="opened_kept"),
     Row("pins", READ, "GET", "/api/pins"),
     Row("pins", READ, "PUT", "/api/pins",
-        {"user_id": "{caller}", "changes": [{"type": "work", "id": "{work}", "pinned": True}]}, verify="pin_kept"),
+        {"user_id": "{caller}", "changes": [{"key": "k", "type": "work", "id": "{work}", "pinned": True}]}, verify="pin_kept"),
     Row("works", READ, "GET", "/api/works/{work}/note-mentions"),
     Row("persons", READ, "GET", "/api/persons/{person}/note-mentions"),
     Row("passages", EDIT, "POST", "/api/passages",

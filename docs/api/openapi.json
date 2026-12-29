@@ -9308,7 +9308,7 @@
         "tags": [
           "pins"
         ],
-        "description": "Every member may keep their own, also a reader. The changes apply in their order. A record that is gone is left out.",
+        "description": "Every member may keep their own, also a reader. The changes apply in their order. A record that is gone is left out, and so is a place that does not fit any more.",
         "x-prks-outcome": "idempotent",
         "parameters": [
           {
@@ -9339,13 +9339,13 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Pins"
+                  "$ref": "#/components/schemas/PinsUpdated"
                 }
               }
             }
           },
           "400": {
-            "description": "A value that PRKS cannot keep, or more places than a user can pin. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "description": "A value that PRKS cannot keep. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
             "content": {
               "application/json": {
                 "schema": {
@@ -28848,6 +28848,11 @@
             "title": "Id",
             "type": "string"
           },
+          "key": {
+            "description": "The name of this one change, never used again. A change that comes twice counts once.",
+            "title": "Key",
+            "type": "string"
+          },
           "pinned": {
             "title": "Pinned",
             "type": "boolean"
@@ -28868,6 +28873,7 @@
         "required": [
           "type",
           "id",
+          "key",
           "pinned"
         ],
         "type": "object"
@@ -28944,6 +28950,43 @@
         "required": [
           "user_id",
           "changes"
+        ],
+        "type": "object"
+      },
+      "PinsUpdated": {
+        "additionalProperties": false,
+        "properties": {
+          "user_id": {
+            "description": "The account that pinned it.",
+            "title": "User Id",
+            "type": "string"
+          },
+          "pins": {
+            "items": {
+              "$ref": "#/components/schemas/Pin"
+            },
+            "title": "Pins",
+            "type": "array"
+          },
+          "changed_at": {
+            "description": "The last change of the list, UTC with a fixed width. Of two answers, the later one is current.",
+            "title": "Changed At",
+            "type": "string"
+          },
+          "full": {
+            "description": "The places that a full list did not take.",
+            "items": {
+              "$ref": "#/components/schemas/PinnedRecord"
+            },
+            "title": "Full",
+            "type": "array"
+          }
+        },
+        "required": [
+          "user_id",
+          "pins",
+          "changed_at",
+          "full"
         ],
         "type": "object"
       },

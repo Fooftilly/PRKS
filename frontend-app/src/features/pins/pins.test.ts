@@ -14,7 +14,7 @@ let answer: () => Response | Promise<Response>
 let sent: (PinsUpdateRequest | null)[]
 let goOnline: (state: string) => void
 let tellSync: (event: unknown) => void
-let queue: { operation: string, entity_id: string, status: string }[]
+let queue: { operation: string, entity_id: string, status: string }[] | null
 let stop: () => void
 
 const settled = () => new Promise((resolve) => setTimeout(resolve))
@@ -42,12 +42,12 @@ beforeEach(async () => {
   window.prksScopeRemovalGeneration = () => 0
   window.prksOfflineRuntimeSubscribe = (listener) => { goOnline = listener; return () => {} }
   window.prksSync = { subscribe: (listener: (event: unknown) => void) => { tellSync = listener; return () => {} } } as never
-  window.prksDurableOperationsOrNone = async () => queue
+  window.prksReadDurableOperations = async () => queue
   await start()
 })
 afterEach(() => {
   stop()
-  for (const name of ['prksBrowserScope', 'prksScopeRemovalGeneration', 'prksOfflineRuntimeSubscribe', 'prksSync', 'prksDurableOperationsOrNone'] as const) {
+  for (const name of ['prksBrowserScope', 'prksScopeRemovalGeneration', 'prksOfflineRuntimeSubscribe', 'prksSync', 'prksReadDurableOperations'] as const) {
     delete window[name]
   }
   vi.unstubAllGlobals()
@@ -62,7 +62,7 @@ describe('the pinned places of an account', () => {
     expect(ids()).toEqual(['F-1', 'W-1', 'P-1'])
     server = { ...server, pins: [...server.pins, place('person', 'P-1', 'New name')], changed_at: at(2) }
     await settled()
-    expect(sent.at(-1)).toEqual({ user_id: 'U-a', changes: [{ type: 'person', id: 'P-1', pinned: true, before: null }] })
+    expect(sent.at(-1)).toEqual({ user_id: 'U-a', changes: [{ key: expect.any(String), type: 'person', id: 'P-1', pinned: true, before: null }] })
     expect(pinned.value.at(-1)!.title).toBe('New name')
     goOnline('online')
     await settled()
@@ -83,8 +83,8 @@ describe('the pinned places of an account', () => {
     goOnline('online')
     await settled()
     expect(sent.at(-1)!.changes).toEqual([
-      { type: 'project', id: 'R-1', pinned: true, before: { type: 'folder', id: 'F-1' } },
-      { type: 'work', id: 'W-1', pinned: false },
+      { key: expect.any(String), type: 'project', id: 'R-1', pinned: true, before: { type: 'folder', id: 'F-1' } },
+      { key: expect.any(String), type: 'work', id: 'W-1', pinned: false },
     ])
   })
 
@@ -136,7 +136,30 @@ describe('the pinned places of an account', () => {
     queue = []
     tellSync({ acknowledged: true, operation: 'CREATE_FOLDER', op: { entity_id: 'F-9' } })
     await settled()
-    expect(sent.at(-1)!.changes).toEqual([{ type: 'folder', id: 'F-9', pinned: true, before: null }])
+    expect(sent.at(-1)!.changes).toEqual([{ key: expect.any(String), type: 'folder', id: 'F-9', pinned: true, before: null }])
+  })
+
+  it('sends nothing while the queue cannot be read', async () => {
+    queue = null
+    own().pin(place('folder', 'F-9'))
+    await settled()
+    expect(sent.at(-1)).toBeNull()
+    expect(ids()).toContain('F-9')
+    queue = []
+    goOnline('online')
+    await settled()
+    expect(sent.at(-1)!.changes).toHaveLength(1)
+  })
+
+  it('names the places that did not fit', async () => {
+    const alert = vi.fn(async () => undefined)
+    vi.stubGlobal('prksAlertDialog', alert)
+    answer = () => Response.json({ ...server, full: [{ type: 'folder', id: 'F-9' }] })
+    own().pin(place('folder', 'F-9'))
+    await settled()
+    expect(alert).toHaveBeenCalledWith(expect.objectContaining({
+      message: 'The sidebar holds at most 100 pinned places. Not pinned: Title F-9.' }))
+    expect(ids()).toEqual(['F-1', 'W-1'])
   })
 
   it('holds the moves that count from a record that the server does not know yet', async () => {

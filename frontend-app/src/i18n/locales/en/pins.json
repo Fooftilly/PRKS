@@ -2,6 +2,7 @@
   "pin": "Pin to the sidebar",
   "unpin": "Unpin from the sidebar",
   "full": "The sidebar holds at most {{max}} pinned places.",
+  "notPinned": "Not pinned: {{titles}}.",
   "section": "Pinned",
   "menu": "Actions for {{title}}",
   "newTab": "Open in a new tab",

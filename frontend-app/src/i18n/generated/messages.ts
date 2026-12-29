@@ -1802,6 +1802,7 @@ export interface MessageParams {
   'pins.moveUp': never
   'pins.moved': { count: string | number; place: string | number; title: string | number }
   'pins.newTab': never
+  'pins.notPinned': { titles: string | number }
   'pins.pin': never
   'pins.section': never
   'pins.unpin': never

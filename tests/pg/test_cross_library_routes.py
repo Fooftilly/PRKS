@@ -365,12 +365,12 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
         path={"asset_id": "@pdfwork.asset"}, body={"user_id": "@account", "page": 1, "age_ms": 0}),
     "PUT /api/activity": Case(body={"user_id": "@account", "opened": [
         {"type": "work", "id": "@work", "age_ms": 0}, {"type": "project", "id": "@project", "age_ms": 0}]}, shows="@work.name"),
+    # A key counts once, so the control after a crossed change does not list its record.
     "PUT /api/pins": Case(body={"user_id": "@account", "changes": [
-        {"type": "work", "id": "@work", "pinned": True}, {"type": "project", "id": "@project", "pinned": True},
-        {"type": "person", "id": "@person", "pinned": True}, {"type": "playlist", "id": "@playlist", "pinned": True},
-        {"type": "saved_view", "id": "@view", "pinned": True},
-        {"type": "folder", "id": "@folder", "pinned": True, "before": {"type": "folder", "id": "@folder2"}}]},
-        shows="@work.name"),
+        {"key": "@work.name", "type": "work", "id": "@work", "pinned": True}, {"key": "@project.name", "type": "project", "id": "@project", "pinned": True},
+        {"key": "@person.name", "type": "person", "id": "@person", "pinned": True}, {"key": "@playlist.name", "type": "playlist", "id": "@playlist", "pinned": True},
+        {"key": "@view.name", "type": "saved_view", "id": "@view", "pinned": True},
+        {"key": "@folder.name", "type": "folder", "id": "@folder", "pinned": True, "before": {"type": "folder", "id": "@folder2"}}]}),
     "POST /api/citations": Case(body={"work_ids": ["@work"], "format": "csl-json"}, shows="@work.name"),
     "POST /api/roles": Case(body={**_ROLE, "work_id": "@work"}),
     "PATCH /api/works/{work_id}/roles": Case(path={"work_id": "@work"}, setup=_LINK_ROLE,

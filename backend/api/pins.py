@@ -7,7 +7,7 @@ PostgreSQL module at import time (``tests/test_e2e_policy.py``).
 from __future__ import annotations
 
 from backend.api_contract.operation import Operation, body, error, ok
-from backend.api_contract.pins import Pins, PinsUpdateRequest
+from backend.api_contract.pins import Pins, PinsUpdated, PinsUpdateRequest
 from backend.web.http import Request, Response, json_response
 from backend.web.routing import Outcome, route
 
@@ -36,10 +36,10 @@ ROUTES = (
         {200: ok(Pins, "In the order of the sidebar, with the names the records have now.")})),
     route("PUT", "/api/pins", update, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "updatePins", "Pin, unpin or move places of the signed-in user", "pins",
-        {200: ok(Pins, "The list as it is now."),
-         400: error("A value that PRKS cannot keep, or more places than a user can pin."),
+        {200: ok(PinsUpdated, "The list as it is now."),
+         400: error("A value that PRKS cannot keep."),
          409: error("Another account than the signed-in one made the change. Nothing is kept.")},
         request=body(PinsUpdateRequest),
         description="Every member may keep their own, also a reader. The changes apply in their order. A record that is "
-                    "gone is left out.")),
+                    "gone is left out, and so is a place that does not fit any more.")),
 )

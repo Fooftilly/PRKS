@@ -276,6 +276,8 @@ async function onMerge(): Promise<void> {
     // stale now. The runtime keeps repairing them after this dialog is gone.
     await (ours ? runtime().prksOfflineCommitMerge?.(attempt) : runtime().prksOfflineSettleMergedWork?.(merged))
       ?.catch(() => false)
+    // A pin of the source names the target now.
+    void window.prksPins?.refresh()
     if (merged.work_id !== from.id || merged.target_work_id !== plan.target.id) return
     // Closing runs `closed()`, which starts a new opening: read it first.
     const current = mine === opening

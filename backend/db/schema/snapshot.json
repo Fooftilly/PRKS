@@ -3657,12 +3657,20 @@
           "type": "jsonb"
         },
         {
+          "default": "'[]'::jsonb",
+          "name": "applied",
+          "not_null": true,
+          "type": "jsonb"
+        },
+        {
           "name": "changed_at",
           "not_null": true,
           "type": "timestamp with time zone"
         }
       ],
       "constraints": {
+        "pin_lists_applied_check": "CHECK (jsonb_typeof(applied) = 'array'::text)",
+        "pin_lists_applied_not_null": "NOT NULL applied",
         "pin_lists_changed_at_not_null": "NOT NULL changed_at",
         "pin_lists_library_id_fkey": "FOREIGN KEY (library_id) REFERENCES prks.libraries(id)",
         "pin_lists_library_id_not_null": "NOT NULL library_id",

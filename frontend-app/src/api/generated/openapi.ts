@@ -1595,7 +1595,7 @@ export interface paths {
         get: operations["getPins"];
         /**
          * Pin, unpin or move places of the signed-in user
-         * @description Every member may keep their own, also a reader. The changes apply in their order. A record that is gone is left out.
+         * @description Every member may keep their own, also a reader. The changes apply in their order. A record that is gone is left out, and so is a place that does not fit any more.
          */
         put: operations["updatePins"];
         post?: never;
@@ -6966,6 +6966,11 @@ export interface components {
             before?: components["schemas"]["PinnedRecord"] | null;
             /** Id */
             id: string;
+            /**
+             * Key
+             * @description The name of this one change, never used again. A change that comes twice counts once.
+             */
+            key: string;
             /** Pinned */
             pinned: boolean;
             /**
@@ -6990,6 +6995,25 @@ export interface components {
              * @description The last change of the list, UTC with a fixed width. Of two answers, the later one is current.
              */
             changed_at: string;
+            /** Pins */
+            pins: components["schemas"]["Pin"][];
+            /**
+             * User Id
+             * @description The account that pinned it.
+             */
+            user_id: string;
+        };
+        PinsUpdated: {
+            /**
+             * Changed At
+             * @description The last change of the list, UTC with a fixed width. Of two answers, the later one is current.
+             */
+            changed_at: string;
+            /**
+             * Full
+             * @description The places that a full list did not take.
+             */
+            full: components["schemas"]["PinnedRecord"][];
             /** Pins */
             pins: components["schemas"]["Pin"][];
             /**
@@ -10384,6 +10408,7 @@ export type Pin = components['schemas']['Pin'];
 export type PinChange = components['schemas']['PinChange'];
 export type PinnedRecord = components['schemas']['PinnedRecord'];
 export type Pins = components['schemas']['Pins'];
+export type PinsUpdated = components['schemas']['PinsUpdated'];
 export type PinsUpdateRequest = components['schemas']['PinsUpdateRequest'];
 export type PlaylistCard = components['schemas']['PlaylistCard'];
 export type PlaylistCreateRequest = components['schemas']['PlaylistCreateRequest'];
@@ -15985,10 +16010,10 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Pins"];
+                    "application/json": components["schemas"]["PinsUpdated"];
                 };
             };
-            /** @description A value that PRKS cannot keep, or more places than a user can pin. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            /** @description A value that PRKS cannot keep. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
             400: {
                 headers: {
                     [name: string]: unknown;

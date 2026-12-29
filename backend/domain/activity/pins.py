@@ -18,6 +18,8 @@ from backend.domain.identity.request_context import RequestContext
 
 TYPES = ("folder", "project", "saved_view", "person", "playlist", "work")
 PINS_MAX = 100
+# A device sends at most PINS_MAX changes at once: the keys of its last requests stay known.
+_KEYS_KEPT = 5 * PINS_MAX
 
 # (type, id), in the order of the sidebar.
 Pin = tuple[str, str]
@@ -53,8 +55,11 @@ VALUES (%(library_id)s, %(user_id)s, clock_timestamp())
 ON CONFLICT (library_id, user_id) DO UPDATE
    SET changed_at = GREATEST(clock_timestamp(), held.changed_at + interval '1 microsecond')
 """
+_APPLIED_SQL: LiteralString = (
+    "SELECT applied FROM prks.pin_lists WHERE library_id = %(library_id)s AND user_id = %(user_id)s")
 _SAVE_SQL: LiteralString = (
-    "UPDATE prks.pin_lists SET pins = %(pins)s WHERE library_id = %(library_id)s AND user_id = %(user_id)s")
+    "UPDATE prks.pin_lists SET pins = %(pins)s, applied = %(applied)s"
+    " WHERE library_id = %(library_id)s AND user_id = %(user_id)s")
 _FOLLOW_SQL: LiteralString = """
 UPDATE prks.pin_lists held
    SET changed_at = GREATEST(clock_timestamp(), held.changed_at + interval '1 microsecond'),
@@ -84,6 +89,13 @@ def _pin(value: Any, name: str) -> Pin:
     if not isinstance(record_id, str) or not record_id or len(record_id) > 100 or "\x00" in record_id:
         raise PinRefused("id must name a record.")
     return kind, record_id
+
+
+def _key(change: dict[str, Any]) -> str:
+    key = change.get("key")
+    if not isinstance(key, str) or not key or len(key) > 100 or "\x00" in key:
+        raise PinRefused("key must name the change.")
+    return key
 
 
 def _applied(pins: list[Pin], change: Any) -> list[Pin]:
@@ -121,11 +133,15 @@ def listed(db: Database, ctx: RequestContext) -> dict[str, Any]:
 
 
 def update(db: Database, ctx: RequestContext, user_id: Any, changes: Any) -> dict[str, Any]:
-    """Apply ``changes`` in their order; the list as it is then. A record that is gone is left out."""
+    """Apply the ``changes`` that are new, in their order; the list as it is then.
+
+    A record that is gone is left out. ``full`` names the places that a full list did not take.
+    """
     if not isinstance(changes, list) or len(changes) > PINS_MAX:
         raise PinRefused(f"changes must be a list of at most {PINS_MAX} entries.")
     for change in changes:
         _applied([], change)
+        _key(change)
 
     def run(scope: LibraryScope) -> dict[str, Any]:
         if scope.actor is None:
@@ -134,17 +150,31 @@ def update(db: Database, ctx: RequestContext, user_id: Any, changes: Any) -> dic
             raise OtherMember
         mine = {"user_id": scope.actor}
         scope.execute(_HOLD_SQL, mine)
-        pins: list[Pin] = [(row["type"], row["id"]) for row in _listed(scope)["pins"]]
+        held = scope.execute(_APPLIED_SQL, mine).fetchone()
+        done: list[str] = held["applied"] if held else []
+        before: list[Pin] = [(row["type"], row["id"]) for row in _listed(scope)["pins"]]
+        pins = before
+        added: list[Pin] = []
         for change in changes:
+            if _key(change) in done:
+                continue
+            done.append(_key(change))
             pins = _applied(pins, change)
-        scope.execute(_SAVE_SQL, {**mine, "pins": _stored(pins)})
-        now = _listed(scope)
-        kept = [(row["type"], row["id"]) for row in now["pins"]]
-        if len(kept) > PINS_MAX:
-            raise PinRefused(f"A user can pin at most {PINS_MAX} places.")
-        if kept != pins:
-            scope.execute(_SAVE_SQL, {**mine, "pins": _stored(kept)})
-        return now
+            added = [pin for pin in [*added, _pin(change, "changes")] if pin in pins and pin not in before]
+
+        def save() -> dict[str, Any]:
+            scope.execute(_SAVE_SQL, {**mine, "pins": _stored(pins), "applied": Jsonb(done[-_KEYS_KEPT:])})
+            return _listed(scope)
+
+        now = save()
+        kept: list[Pin] = [(row["type"], row["id"]) for row in now["pins"]]
+        # The last ones to come are the ones without a place.
+        new = [pin for pin in dict.fromkeys(added) if pin in kept]
+        full = new[len(new) - max(len(kept) - PINS_MAX, 0):]
+        if kept != pins or full:
+            pins = [pin for pin in kept if pin not in full]
+            now = save()
+        return {**now, "full": [{"type": kind, "id": record_id} for kind, record_id in full]}
 
     return library_command(db, ctx, Capability.KEEP_OWN_STATE, run)
 

@@ -35,7 +35,12 @@ class PinnedRecord(BaseModel):
     id: str
 
 
+class PinsUpdated(Pins):
+    full: list[PinnedRecord] = Field(..., description="The places that a full list did not take.")
+
+
 class PinChange(PinnedRecord):
+    key: str = Field(..., description="The name of this one change, never used again. A change that comes twice counts once.")
     pinned: bool
     before: Optional[PinnedRecord] = Field(
         default=None, description="The place it goes before, or null for the end. Without it, a pinned place stays where it is.")

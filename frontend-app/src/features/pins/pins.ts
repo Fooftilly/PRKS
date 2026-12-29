@@ -9,7 +9,8 @@ import { accountStorage } from '../../api/account-storage'
 import { noteFinalPrksTransportFailure, PrksApiError } from '../../api/http'
 import { fetchPins, sendPinChanges } from '../../api/pins'
 import { newRequestId } from '../../api/request-id'
-import type { Pins } from '../../api/generated/openapi'
+import type { Pins, PinsUpdated } from '../../api/generated/openapi'
+import { t } from '../../i18n'
 import { savedViewRecords } from '../saved-views/records'
 
 const STORE_PREFIX = 'prks.pins.v1:'
@@ -119,14 +120,16 @@ export function registerPins(target: Window): () => void {
   let waiting = new Set<string>()
   const waits = (what: 'CREATE' | 'DELETE', { type, id }: PinPlace) => waiting.has(`${what}_${PLACES[type].record}:${id}`)
 
-  async function readQueue(): Promise<void> {
-    const operations = await target.prksDurableOperationsOrNone?.().catch(() => null) as
+  /** False: the queue could not be read, so a record can wait without our knowledge. */
+  async function readQueue(): Promise<boolean> {
+    const operations = await target.prksReadDurableOperations?.() as
       { operation: string, entity_id?: string, status?: string }[] | null | undefined
-    if (!operations) return
+    if (!operations) return false
     waiting = new Set(operations
       .filter((op) => op.status !== 'acknowledged' && op.status !== 'conflict')
       .map((op) => `${op.operation}:${op.entity_id}`))
     show()
+    return true
   }
 
   function view(): readonly Pin[] {
@@ -166,14 +169,22 @@ export function registerPins(target: Window): () => void {
     })
   }
 
+  function tellFull({ full }: PinsUpdated, sent: readonly PinChange[]): void {
+    if (!full.length) return
+    const titles = full.map((place) => sent.filter((change) => samePin(change, place)).at(-1)?.title || t('pins.untitled'))
+    void target.prksAlertDialog?.({
+      title: t('pins.pin'), message: `${t('pins.full', { max: PINS_MAX })} ${t('pins.notPinned', { titles: titles.join(', ') })}`,
+    })
+  }
+
   let again = false
   /** True when the server answered. */
   async function sync(): Promise<boolean> {
     const key = storage.key()
     const user = userId()
     if (!key || !user) return false
-    await readQueue()
-    if (storage.key() !== key) return false
+    const queueRead = await readQueue()
+    if (storage.key() !== key || (!queueRead && read().changes.length)) return false
     // The server skips a record that it does not know yet. Such a change stays here with the ones after it, which can count from it.
     const held = read().changes
     const stop = held.findIndex((change) => waits('CREATE', change) || (change.before && waits('CREATE', change.before)))
@@ -184,13 +195,14 @@ export function registerPins(target: Window): () => void {
       const answer = sent.length
         ? await sendPinChanges({
             user_id: user,
-            changes: sent.map(({ type, id, pinned: stays, before }) =>
-              ({ type, id, pinned: stays, ...(before === undefined ? {} : { before: before && { type: before.type, id: before.id } }) })),
+            changes: sent.map(({ key: name, type, id, pinned: stays, before }) =>
+              ({ key: name, type, id, pinned: stays, ...(before === undefined ? {} : { before: before && { type: before.type, id: before.id } }) })),
           })
         : await fetchPins()
       // Another tab can sign in as somebody else while this one still shows the first account.
       if (storage.key() !== key || answer.user_id !== user) return false
       take(answer, sent)
+      if ('full' in answer) tellFull(answer as PinsUpdated, sent)
       return true
     } catch (error) {
       noteFinalPrksTransportFailure(error)

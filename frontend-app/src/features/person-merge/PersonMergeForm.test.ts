@@ -178,6 +178,8 @@ describe('Person merge dialog', () => {
     expect(Array.from(birth.querySelectorAll('div'), row => row.textContent)).toEqual(['Kept1724-04-22', 'Discarded1724'])
     expect(confirm().disabled).toBe(false)
     answers.push({ status: 200, body: MERGED })
+    const refreshPins = vi.fn()
+    vi.stubGlobal('prksPins', { refresh: refreshPins })
     const cancel = vi.spyOn(prksQueryClient(), 'cancelQueries')
     const invalidate = vi.spyOn(prksQueryClient(), 'invalidateQueries')
     onTestFinished(() => {
@@ -196,6 +198,7 @@ describe('Person merge dialog', () => {
     expect(stubs().prksOfflineBeginMerge).toHaveBeenCalledWith(attempt)
     expect(stubs().prksOfflineCommitMerge).toHaveBeenCalledWith(attempt)
     expect(stubs().prksOfflineSettleMergedPerson).not.toHaveBeenCalled()
+    expect(refreshPins).toHaveBeenCalledOnce()
     expect(stubs().closeModals).toHaveBeenCalled()
     expect(stubs().prksNavigate).toHaveBeenCalledWith(`#/people/${TARGET.id}`, { replace: true, tabId: 'tab-2' })
   })

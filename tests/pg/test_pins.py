@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+from uuid import uuid4
 
 from backend.domain.activity import pins
 from backend.domain.identity.authorization import Capability
@@ -28,7 +29,8 @@ class PinTests(ServerApiTestCase):
         return self.ok(self.get("/api/session"))["user"]["id"]
 
     def put(self, *changes: Any) -> Any:
-        return self.send("PUT", "/api/pins", {"user_id": self.me(), "changes": list(changes)})
+        return self.send("PUT", "/api/pins", {"user_id": self.me(), "changes": [
+            {"key": uuid4().hex, **change} if isinstance(change, dict) else change for change in changes]})
 
     def pin(self, kind: str, record: str, **more: Any) -> list[str]:
         answer = self.ok(self.put({"type": kind, "id": record, "pinned": True, **more}))
@@ -114,14 +116,14 @@ class PinTests(ServerApiTestCase):
         foreign = provision_actor(self.db).context
         assert foreign.user_id is not None
         self.assertEqual(pins.listed(self.db, foreign), _nothing(foreign.user_id))
-        theirs = pins.update(self.db, foreign, foreign.user_id, [{"type": "work", "id": self.work, "pinned": True}])
+        theirs = pins.update(self.db, foreign, foreign.user_id, [{"key": "k", "type": "work", "id": self.work, "pinned": True}])
         self.assertEqual(theirs["pins"], [])
         self.assertEqual(self.ok(self.get("/api/pins")), mine)
 
     def test_what_cannot_be_kept_is_refused(self) -> None:
         good = {"type": "work", "id": self.work, "pinned": True}
         for change in ({**good, "type": "tag"}, {**good, "id": ""}, {**good, "id": 3}, {**good, "id": "a\x00"},
-                       {**good, "pinned": 1}, {**good, "before": "end"}, {**good, "before": {"type": "tag", "id": "T"}}, "x"):
+                       {**good, "pinned": 1}, {**good, "key": ""}, {**good, "key": 3}, {**good, "before": "end"}, {**good, "before": {"type": "tag", "id": "T"}}, "x"):
             with self.subTest(change=change):
                 self.refused(self.put(change), 400)
         self.refused(self.send("PUT", "/api/pins", {"user_id": self.me(), "changes": "all"}), 400)
@@ -134,8 +136,19 @@ class PinTests(ServerApiTestCase):
         held = pins.PINS_MAX
         try:
             pins.PINS_MAX = 2
-            self.refused(self.put({"type": "work", "id": self.work, "pinned": True}), 400)
-            self.assertEqual(len(self.ok(self.get("/api/pins"))["pins"]), 2)
-            self.assertEqual(len(self.ok(self.put({"type": "folder", "id": self.other, "pinned": False}))["pins"]), 1)
+            answer = self.ok(self.put({"type": "folder", "id": self.other, "pinned": True, "before": {"type": "folder", "id": self.folder}},
+                                      {"type": "work", "id": self.work, "pinned": True, "before": {"type": "folder", "id": self.other}}))
+            self.assertEqual([row["id"] for row in answer["pins"]], [self.other, self.folder])
+            self.assertEqual(answer["full"], [{"type": "work", "id": self.work}])
+            answer = self.ok(self.put({"type": "work", "id": self.work, "pinned": True},
+                                      {"type": "folder", "id": self.other, "pinned": False}))
+            self.assertEqual(([row["id"] for row in answer["pins"]], answer["full"]), ([self.folder, self.work], []))
         finally:
             pins.PINS_MAX = held
+
+    def test_a_change_that_comes_twice_counts_once(self) -> None:
+        self.pin("folder", self.folder)
+        move = {"key": "move", "type": "work", "id": self.work, "pinned": True, "before": {"type": "folder", "id": self.folder}}
+        self.assertEqual([row["id"] for row in self.ok(self.put(move))["pins"]], [self.work, self.folder])
+        self.ok(self.put({"type": "work", "id": self.work, "pinned": False}))
+        self.assertEqual([row["id"] for row in self.ok(self.put(move))["pins"]], [self.folder])

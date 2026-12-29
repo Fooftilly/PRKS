@@ -66,6 +66,8 @@ interface PrksClassicGlobals {
     workId: string, personId: string, roleType: string,
   ) => Promise<{ state: string | null; revision: number } | null>
   prksDurableOperationsOrNone?: () => Promise<readonly unknown[]>
+  /** null: the queue could not be read. */
+  prksReadDurableOperations?: () => Promise<readonly unknown[] | null>
   prksAcknowledgedPersonGroupMembership?: (
     groupId: string, personId: string, operations: readonly unknown[],
   ) => Promise<{ present: boolean; revision: number } | null>
