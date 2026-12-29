@@ -339,29 +339,29 @@ watch(draft, () => {
           </PrksField>
           <MetadataLookup kind="isbn" :value="draft.isbn" :current="draft" :accepts="LOOKUP_ACCEPTS" :disabled="locked" :id-prefix="domId" @apply="applyLookup" />
         </div>
-        <div class="prks-processing-card__foot">
-          <PrksInlineMessage v-if="error" tone="error" status data-processing-error>{{ error }}</PrksInlineMessage>
-          <div class="prks-processing-card__actions">
-            <PrksButton data-prks-edit variant="primary" :disabled="busy"
-              :busy="action === 'save-import' || action === 'import' || action === 'batch'"
-              :busy-label="action === 'save-import' ? t('processing.card.saving') : t('processing.queue.importing')"
-              data-processing-import @click="dirty ? save(true) : emit('import')">
-              {{ dirty ? t('processing.saveAndImport') : t('common.action.import') }}
-            </PrksButton>
-            <PrksButton type="submit" data-prks-edit :disabled="!dirty || busy" :busy="action === 'save'"
-              :busy-label="t('processing.card.saving')" data-processing-save>{{ t('processing.card.saveDraft') }}</PrksButton>
-            <PrksButton data-prks-edit variant="quiet-danger" :icon="action === 'remove' ? 'clock' : 'trash'"
-              :compact-label="action === 'remove' ? t('common.status.deleting') : t('common.action.delete')"
-              :disabled="busy" :busy="action === 'remove'" data-processing-remove @click="emit('remove')" />
-          </div>
-          <p class="meta-row" role="status" data-processing-save-status>
-            <template v-if="action === 'remove'">{{ t('common.status.deleting') }}</template>
-            <template v-else-if="saveStatus === 'saving'">{{ t('processing.card.saving') }}</template>
-            <template v-else-if="dirty">{{ t('processing.card.unsaved') }}</template>
-            <template v-else-if="saveStatus === 'saved'">{{ t('processing.card.saved') }}</template>
-          </p>
-        </div>
       </form>
+      <div class="prks-processing-card__foot">
+        <PrksInlineMessage v-if="error" tone="error" status data-processing-error>{{ error }}</PrksInlineMessage>
+        <div class="prks-processing-card__actions">
+          <PrksButton data-prks-edit variant="primary" :disabled="busy"
+            :busy="action === 'save-import' || action === 'import' || action === 'batch'"
+            :busy-label="action === 'save-import' ? t('processing.card.saving') : t('processing.queue.importing')"
+            data-processing-import @click="dirty ? save(true) : emit('import')">
+            {{ dirty ? t('processing.saveAndImport') : t('common.action.import') }}
+          </PrksButton>
+          <PrksButton type="submit" :form="`${domId}-details`" data-prks-edit :disabled="!dirty || busy" :busy="action === 'save'"
+            :busy-label="t('processing.card.saving')" data-processing-save>{{ t('processing.card.saveDraft') }}</PrksButton>
+          <PrksButton data-prks-edit variant="quiet-danger" :icon="action === 'remove' ? 'clock' : 'trash'"
+            :compact-label="action === 'remove' ? t('common.status.deleting') : t('common.action.delete')"
+            :disabled="busy" :busy="action === 'remove'" data-processing-remove @click="emit('remove')" />
+        </div>
+        <p class="meta-row" role="status" data-processing-save-status>
+          <template v-if="action === 'remove'">{{ t('common.status.deleting') }}</template>
+          <template v-else-if="saveStatus === 'saving'">{{ t('processing.card.saving') }}</template>
+          <template v-else-if="dirty">{{ t('processing.card.unsaved') }}</template>
+          <template v-else-if="saveStatus === 'saved'">{{ t('processing.card.saved') }}</template>
+        </p>
+      </div>
       <div
         v-if="previewing" :id="`${domId}-pdf`" class="prks-processing-card__pdf"
         :role="beside ? 'group' : 'tabpanel'" :aria-labelledby="beside ? undefined : `${domId}-tab-pdf`"
@@ -462,6 +462,7 @@ watch(draft, () => {
 
 .prks-processing-card__tabs { margin-bottom: var(--space-sm); padding: 0; }
 .prks-processing-card__foot {
+  container: review-form / inline-size;
   position: sticky;
   /* A sticky box keeps clear of the page's own bottom padding. */
   bottom: -18px;
@@ -470,6 +471,9 @@ watch(draft, () => {
   border-top: 1px solid var(--border);
   background: var(--surface);
 }
+/* Under the form and under the PDF alike; the keyboard reaches it before the PDF. */
+.prks-processing-card:not(.prks-processing-card--beside) .prks-processing-card__body { display: flex; flex-direction: column; }
+.prks-processing-card:not(.prks-processing-card--beside) .prks-processing-card__foot { order: 1; }
 .prks-processing-card__foot .meta-row { min-height: 1lh; margin: var(--space-xs) 0 0; }
 .prks-processing-card__preview {
   position: relative;
@@ -488,8 +492,8 @@ watch(draft, () => {
 .prks-processing-card--beside .prks-processing-card__body {
   display: grid;
   flex: 1;
-  grid-template-columns: minmax(17rem, 2fr) minmax(0, 3fr);
-  gap: var(--space-md);
+  grid-template: minmax(0, 1fr) auto / minmax(17rem, 2fr) minmax(0, 3fr);
+  column-gap: var(--space-md);
   min-height: 0;
 }
 .prks-processing-card--beside .prks-processing-card__core {
@@ -508,6 +512,7 @@ watch(draft, () => {
 }
 .prks-processing-card--beside .prks-processing-card__foot { position: static; }
 .prks-processing-card--beside .prks-processing-card__pdf {
+  grid-area: 1 / 2 / 3 / 3;
   display: flex;
   flex-direction: column;
   min-width: 0;
