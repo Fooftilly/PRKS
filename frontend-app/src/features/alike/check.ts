@@ -52,7 +52,8 @@ export function useAlikeCheck(ask = findAlikeWorks): AlikeCheck {
     } catch {
       if (request !== own) return
       works.value = []
-      if (!online()) held = probe
+      // The lost connection can show here before the page knows of it.
+      held = probe
     }
   }
 

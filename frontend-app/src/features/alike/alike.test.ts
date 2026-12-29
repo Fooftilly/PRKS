@@ -84,6 +84,17 @@ describe('the check while a form is filled in', () => {
     await vi.advanceTimersByTimeAsync(600)
     expect(ask).toHaveBeenCalledTimes(1)
     expect(alike.works.value).toHaveLength(1)
+
+    ask.mockRejectedValueOnce(new TypeError('no connection'))
+    alike.look({ ...PROBE, year: '1995' })
+    await vi.advanceTimersByTimeAsync(600)
+    state = 'server-unreachable'
+    changed()
+    state = 'online'
+    changed()
+    await vi.advanceTimersByTimeAsync(600)
+    expect(ask).toHaveBeenCalledTimes(3)
+    expect(alike.works.value).toHaveLength(1)
     vi.unstubAllGlobals()
   })
 
