@@ -51,6 +51,16 @@ describe('Find in Research Notes', () => {
     expect(find('がか', 'か')).toEqual([[1, 'か']])
   })
 
+  it('opens with the first text of the search that the note holds', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false }))
+    const { pane, cm } = note()
+    await pane.get('.work-notes-pane').trigger('prks-find', { detail: ['noon tide', 'low tide', 'tide'] })
+    await nextTick()
+    expect(pane.get<HTMLInputElement>('[data-notes-find-query]').element.value).toBe('low tide')
+    expect(cm.markText).toHaveBeenCalledWith({ line: 0, ch: 14 }, { line: 0, ch: 22 }, { className: 'notes-find-hit' })
+    vi.unstubAllGlobals()
+  })
+
   it('counts words', () => {
     expect(noteWordCount('# Two words\n\nwell-known, don’t – 1377 и још')).toBe(7)
   })

@@ -1005,7 +1005,8 @@ interface PrksVueGlobals {
   prksCountNoteMentions?: (type: 'work' | 'person', id: string) => Promise<number | null>
   /** The links of the notes, or what they open, changed: what was read before is out of date. */
   prksNoteMentionsChanged?: () => void
-  prksExpectNotePlaceOfLink?: (link: HTMLElement, tabId?: string) => void
+  prksExpectPlaceOfLink?: (link: HTMLElement, tabId?: string) => void
+  prksTakeFoundInPdf?: (workId: string, tabId: string) => readonly string[] | null
   prksShowExpectedNotePlace?: (workId: string, tabId: string, editor: import('./src/features/work/note-find').NoteEditor, workspace: Element) => void
   /** Says what the user just changed and offers Undo. */
   /** Saves the status of a file at once, with Undo (`features/work/work-status.ts`). */

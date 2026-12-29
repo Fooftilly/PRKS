@@ -3325,7 +3325,7 @@
         const title = navEl.getAttribute('data-prks-record-title') || undefined;
         if (intent === 'background') {
             void prksWorkspaceNavigate(hash, { target: 'new-tab', activate: false, title: title }).then(function (tab) {
-                if (tab) root.prksExpectNotePlaceOfLink?.(navEl, tab.id);
+                if (tab) root.prksExpectPlaceOfLink?.(navEl, tab.id);
             });
             return;
         }
@@ -3333,7 +3333,7 @@
         // Unsaved Settings changes ask first; the link stays put until they are settled.
         if (navEl.closest && navEl.closest('#settings-modal') &&
             typeof root.requestModalClose === 'function' && root.requestModalClose('navigate') === false) return;
-        root.prksExpectNotePlaceOfLink?.(navEl);
+        root.prksExpectPlaceOfLink?.(navEl);
         if (intent === 'tile') {
             void prksWorkspaceNavigate(hash, { target: 'tile', tabId: ownerTabId, title: title });
             return;

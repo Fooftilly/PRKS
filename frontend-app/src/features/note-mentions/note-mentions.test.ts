@@ -86,7 +86,7 @@ describe('the place of a link in a note', () => {
     answers({ pending: false, mentions: [note('W-2', occurrence('On [[A]].', '[[A]]'))] })
     const mentions = mount(NoteMentionsSection, { props: { type: 'work' as const, id: 'W-1', name: 'A' }, attachTo: document.body })
     await flushPromises()
-    window.prksExpectNotePlaceOfLink!(mentions.get('a').element)
+    window.prksExpectPlaceOfLink!(mentions.get('a').element)
     window.prksShowExpectedNotePlace!('W-3', 'tab-1', opened, workspace)
     await frame()
     expect(cm.setCursor).not.toHaveBeenCalled()
@@ -118,7 +118,7 @@ describe('the place of each opened note', () => {
     const wrapper = mount(NoteMentionsSection, { props: { type: 'work' as const, id: 'W-1', name: 'X' }, attachTo: document.body })
     await flushPromises()
     for (const at of [0, 1, 2]) {
-      window.prksExpectNotePlaceOfLink!(wrapper.findAll('a')[at]!.element)
+      window.prksExpectPlaceOfLink!(wrapper.findAll('a')[at]!.element)
       const { workspace, marked } = opened('#/works/W-1', '#/works/W-0', '#/works/W-1')
       window.prksShowExpectedNotePlace!('W-2', 'tab-1', preview, workspace)
       await frame()
@@ -130,7 +130,7 @@ describe('the place of each opened note', () => {
     answers({ pending: false, mentions: [note('W-2', occurrence('[[X]]', '[[X]]'), occurrence('[[X]]', '[[X]]', 50))] })
     const wrapper = mount(NoteMentionsSection, { props: { type: 'work' as const, id: 'W-1', name: 'X' }, attachTo: document.body })
     await flushPromises()
-    wrapper.findAll('a').forEach((link, at) => window.prksExpectNotePlaceOfLink!(link.element, `tab-${at}`))
+    wrapper.findAll('a').forEach((link, at) => window.prksExpectPlaceOfLink!(link.element, `tab-${at}`))
     vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3_600_000)
     for (const at of [1, 0]) {
       const { workspace, marked } = opened('#/works/W-1', '#/works/W-1')

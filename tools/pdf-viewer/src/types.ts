@@ -167,9 +167,11 @@ export interface PrksPdfViewerHandle {
      * In-document search on this viewer instance. These do not reload the
      * document or create another viewer.
      */
-    openSearch(): void;
+    /** `focus: false` leaves the focus where it is. */
+    openSearch(options?: { focus?: boolean }): void;
     closeSearch(): void;
-    commitSearch(query: string, epoch: number): void;
+    /** `fromStart` shows the first match of the document, not the first one from the page in view. */
+    commitSearch(query: string, epoch: number, options?: { fromStart?: boolean }): void;
     clearSearchMatches(): void;
     searchNext(): number;
     searchPrevious(): number;

@@ -2102,6 +2102,8 @@ function createPdfLastPageController(work, runtime) {
     let alive = true;
     let persistOk = false;
     let changed = false;
+    /** The page shows a match of the search: the remembered page stays until the reader moves the document. */
+    let held = false;
     const openedAt = Date.now();
 
     function debounceClear() {
@@ -2140,7 +2142,7 @@ function createPdfLastPageController(work, runtime) {
     }
 
     function persistDebounced() {
-        if (!alive) return;
+        if (!alive || held) return;
         changed = true;
         const enabled =
             typeof window.prksGetPdfRememberLastPageEnabled === 'function' &&
@@ -2198,6 +2200,16 @@ function createPdfLastPageController(work, runtime) {
         setViewer() {},
         persistNow,
         debounceClear,
+        holdUntilMoved(host) {
+            held = true;
+            const moves = ['wheel', 'pointerdown', 'touchmove', 'keydown'];
+            const release = (event) => {
+                if (event.target.closest('[data-prks-role="pdf-search"]')) return;
+                held = false;
+                moves.forEach((type) => host.removeEventListener(type, release, true));
+            };
+            moves.forEach((type) => host.addEventListener(type, release, { capture: true, passive: true }));
+        },
         onPageChange(info) {
             if (!alive) return;
             if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
@@ -3113,6 +3125,8 @@ export function initPdfViewerForWork(ctx, work) {
         if (typeof bindPdfSurfaceSearch === 'function') {
             bindPdfSurfaceSearch(ctx, runtime, targetNode, _pdfGen);
         }
+        const found = window.prksTakeFoundInPdf?.(String(work.id), String(ctx.tabId));
+        if (found && runtime.findOnOpen(found)) lastPage.holdUntilMoved(targetNode);
         prksWatchAnnotationDrawerPane(ctx, runtime, _pdfGen);
         prksLayoutAnnotationDrawer(ctx);
         void prksMountPdfViewer(ctx, work, runtime, targetNode, lastPage.initialPage, 'preview').catch((err) => {

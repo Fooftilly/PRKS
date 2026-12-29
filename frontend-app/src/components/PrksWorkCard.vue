@@ -99,6 +99,7 @@ function onPreviewKey(event: KeyboardEvent): void {
     :data-work-id="workId"
     :data-prks-route="href || undefined"
     data-prks-middleclick-nav="1"
+    :data-prks-found="options.found"
     @keydown="onPreviewKey"
   >
     <a v-if="href" class="work-card__link" :href="href" :data-prks-record-title="title" :aria-label="title" :aria-describedby="facts" :aria-keyshortcuts="thumbSrc ? 'P' : undefined">

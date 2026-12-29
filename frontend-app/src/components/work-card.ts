@@ -39,6 +39,8 @@ export interface PrksWorkCardOptions {
   thumbPage?: unknown
   hideDocTypeBadge?: boolean
   suppressThumbnail?: boolean
+  /** Where the search found the file, as JSON: the page of the file opens there. */
+  found?: string
 }
 
 export const WORK_THUMB_PLACEHOLDER =

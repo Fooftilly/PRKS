@@ -50,7 +50,7 @@ function viewerStub(extra) {
         openSearch: function () { viewer.opens += 1; },
         closeSearch: function () { viewer.closes += 1; },
         clearSearchMatches: function () { viewer.clears += 1; },
-        commitSearch: function (query, epoch) { viewer.commits.push({ query: query, epoch: epoch }); },
+        commitSearch: function (query, epoch, options) { viewer.commits.push({ query: query, epoch: epoch, options: options }); },
         searchNext: function () {
             viewer.nexts += 1;
             return extra && typeof extra.next === 'function' ? extra.next(viewer) : 1;
@@ -369,6 +369,24 @@ function testSearchBeforeViewerAttachesToTheSameInstance() {
     assertEq('committed on attach', viewer.commits.length, 1);
     assertEq('attach query', viewer.commits[0].query, 'early');
     assertEq('still that viewer', runtime.viewer, viewer);
+}
+
+function testAFileOpenedForTextsFindsTheFirstOneItHolds() {
+    const runtime = createWorkPdfRuntime({ workId: 'found' });
+    runtime.findOnOpen(['tidal marsh', 'marsh', 'tidal']);
+    const viewer = viewerStub();
+    runtime.viewer = viewer;
+    runtime.attachSearchViewer(viewer);
+    const settle = (total) => runtime.applySearchResult({ epoch: runtime.search.epoch, total: total, activeIndex: total ? 0 : -1, viewer: viewer });
+    settle(0);
+    settle(4);
+    assertEq('texts tried', viewer.commits.map((c) => c.query).join(), 'tidal marsh,marsh');
+    assert('each from page 1', viewer.commits.every((c) => c.options && c.options.fromStart));
+    assertEq('count shown', runtime.readSearch().total, 4);
+    runtime.setSearchQuery('other');
+    settle(0);
+    assertEq('a typed text is not replaced', runtime.readSearch().query, 'other');
+    assertEq('a typed text starts at the page in view', viewer.commits[2].options, undefined);
 }
 
 function testCowRemountRehydratesQueryAndRebindsFind() {
@@ -717,7 +735,7 @@ function testClearAndCloseDropTheSearchFlight() {
         assert(name + ' clears the flight before the sequence bump', seq >= 0 && drop < seq);
     }
     dropsBeforeSeq('close', between('closeSearch: () => {', 'clearSearchMatches: () => {'));
-    dropsBeforeSeq('clear', between('clearSearchMatches: () => {', 'commitSearch: (query, epoch) => {'));
+    dropsBeforeSeq('clear', between('clearSearchMatches: () => {', 'commitSearch: (query, epoch'));
 }
 
 testQueryChangesDoNotReplaceTheViewer();
@@ -725,6 +743,7 @@ testNextPreviousAndNoResults();
 testRouteReplacementDropsTheSearch();
 testIndependentPanes();
 testSearchBeforeViewerAttachesToTheSameInstance();
+testAFileOpenedForTextsFindsTheFirstOneItHolds();
 testCowRemountRehydratesQueryAndRebindsFind();
 testRebindDoesNotStackListeners();
 testCommitSearchFailurePaths();

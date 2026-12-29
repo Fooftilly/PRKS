@@ -76,14 +76,16 @@ function watchSearchTask(
     );
 }
 
+type SearchReveal = { behavior?: 'instant' };
+
 /** The part of the EmbedPDF search capability a commit uses. */
 export type PdfSearchSession = {
-    search: (query: { text: string }) => Promise<{ status: string; hitCount: number }>;
+    search: (query: { text: string }, options?: { from?: number }) => Promise<{ status: string; hitCount: number }>;
     clear: () => void;
     getHitCount: () => number;
     getActiveHitIndex: () => number;
-    goToHit: (index: number) => unknown;
-    revealActiveHit: () => void;
+    goToHit: (index: number, options?: SearchReveal) => unknown;
+    revealActiveHit: (options?: SearchReveal) => void;
     onActiveHitChanged: (listener: (event: { index: number; hit: unknown }) => void) => () => void;
 };
 
@@ -95,7 +97,10 @@ export type PdfSearchSession = {
 export function searchCommitScope(
     session: PdfSearchSession,
     reveal: (move: () => void) => void = (move) => move(),
+    fromStart = false,
 ): PdfSearchCommitScope {
+    // A pane that opens can still change its size, and that stops a glide on the way.
+    const how: [SearchReveal?] = fromStart ? [{ behavior: 'instant' }] : [];
     return {
         searchAllPages: (query) => {
             const text = query.trim();
@@ -109,13 +114,13 @@ export function searchCommitScope(
                     const stop = session.onActiveHitChanged(({ hit }) => {
                         if (shown || !hit) return;
                         shown = true;
-                        reveal(() => session.revealActiveHit());
+                        reveal(() => session.revealActiveHit(...how));
                     });
                     try {
-                        const result = await session.search({ text });
+                        const result = await session.search({ text }, fromStart ? { from: 0 } : {});
                         if (result.status !== 'complete' || result.hitCount <= 0) return;
-                        if (session.getActiveHitIndex() < 0) reveal(() => void session.goToHit(0));
-                        else if (!shown) reveal(() => session.revealActiveHit());
+                        if (session.getActiveHitIndex() < 0) reveal(() => void session.goToHit(0, ...how));
+                        else if (!shown) reveal(() => session.revealActiveHit(...how));
                     } finally {
                         stop();
                     }

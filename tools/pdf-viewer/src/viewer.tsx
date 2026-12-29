@@ -556,9 +556,9 @@ function ApiBinder({
                 readTextUnder: (pageIndex, rects) => text.readTextUnder(pageIndex, rects),
                 getDocumentId: () => documents.getActiveId(),
                 isSelecting: () => selectingRef.current,
-                openSearch: () => {
-                    controller.presentSearch();
-                    controller.focusSearch();
+                openSearch: ({ focus = true } = {}) => {
+                    controller.presentSearch(focus);
+                    if (focus) controller.focusSearch();
                 },
                 closeSearch: () => {
                     clearPdfSearchFlight(searchFlight.current);
@@ -571,11 +571,13 @@ function ApiBinder({
                     controller.nextSearchSeq();
                     search.clear();
                 },
-                commitSearch: (query, epoch) => {
+                commitSearch: (query, epoch, { fromStart = false } = {}) => {
+                    // Page 1 is where a file without a remembered place opens: no place to go back to.
+                    const jumps = !fromStart || stage.getCurrentPageIndex() > 0;
                     commitPdfSearch({
                         query,
                         epoch,
-                        scope: searchCommitScope(search, (move) => places.jump(move, true)),
+                        scope: searchCommitScope(search, (move) => (jumps ? places.jump(move, true) : move()), fromStart),
                         beginSeq: () => controller.nextSearchSeq(),
                         currentSeq: () => controller.searchSeqCurrent(),
                         // The scope reveals the first hit; the count settling MUST NOT move the reader.
