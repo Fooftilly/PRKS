@@ -11671,6 +11671,10 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     display: flex;
     flex-direction: column;
 }
+/* The name, the open file and its roles share one row each. */
+#person-modal { width: 560px; }
+#person-modal :is(.modal-header, .modal-body, .modal-footer) { padding-inline: var(--space-lg); }
+#person-modal .modal-footer .prks-btn { min-height: 44px; }
 .modal--create-record .form-pane {
     max-height: none;
     overflow: visible;

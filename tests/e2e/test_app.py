@@ -739,7 +739,7 @@ class PersonGraphFocusTests(_BrowserE2E):
         page.wait_for_function("() => location.hash === '#/people'")
         page.locator(".prks-people-library .prks-list-header .prks-btn", has_text="New Person").click()
         page.locator("#person-modal:not(.hidden)").wait_for()
-        self.assertTrue(page.locator("#person-modal #person-lname").count() >= 1)
+        self.assertTrue(page.locator("#person-modal #person-name").count() >= 1)
 
     def test_person_view_in_graph_includes_people_and_focus(self):
         server, page, _collector = self._start_app()
@@ -965,7 +965,7 @@ class PersonProfileDraftOwnershipTests(_BrowserE2E):
         }"""))
         page.locator(".prks-tile--secondary #prks-people-header-new").click()
         page.wait_for_selector("#person-modal:not(.hidden)", timeout=10000)
-        page.fill("#person-lname", "Secondary Created")
+        page.fill("#person-name", "Secondary Created")
         page.click("#save-person-btn")
         page.wait_for_function(
             """(tabId) => {
@@ -20942,10 +20942,8 @@ class WorkCreateWorkflowTests(_BrowserE2E):
         before = page.evaluate(count)
         page.evaluate("() => { window.openModal('person-modal'); }")
         page.locator("#person-modal:not(.hidden)").wait_for()
-        page.fill("#person-fname", last)
-        page.fill("#person-lname", first)
-        page.click("#save-person-btn")
-        page.locator("#prks-modal-confirm-ok", has_text=PERSON_DISPLAY).click()
+        page.fill("#person-name", last + " " + first)
+        page.locator(".person-matches__row", has_text=PERSON_DISPLAY).get_by_role("button").click()
         page.wait_for_url("**/#/people/" + server.ids["person"])
         page.locator(".prks-tile--main .prks-page-title", has_text=PERSON_DISPLAY).wait_for()
         self.assertTrue(page.locator("#person-modal").is_hidden())

@@ -413,6 +413,9 @@ interface PrksClassicGlobals {
     replaceGroups: boolean,
   ) => void
   prksMountPersonProfileGroupPicker?: (ctx: unknown, person: unknown, editor: HTMLElement) => Promise<void> | void
+  prksMarkPersonPortraitDraft?: (ctx: unknown, personId: string, changed: boolean) => void
+  /** Published by `offline-runtime.js`: the copies of a Person after a portrait change that the server answered. */
+  prksOfflineReconcilePersonPortrait?: (person: import('./src/api/person-portrait').StoredPortrait) => Promise<boolean>
   savePersonProfileDraft?: (
     ctx: unknown,
     personId: string,
@@ -446,6 +449,7 @@ interface PrksClassicGlobals {
     baselineGroupIds: readonly string[],
     session: number,
     generation: number,
+    recordChanged?: boolean,
   ) => Promise<{ ok: boolean; message: string }>
   prksOpenNewPersonModalFromPeoplePage?: (owner?: object) => void
   deletePerson?: (ctx?: unknown, generation?: number) => Promise<void>
@@ -839,6 +843,14 @@ interface PrksClassicGlobals {
   prksFlushPendingPrivateNotes?: (ctx: unknown) => void
   prksFlushPendingWorkResearchNotes?: (ctx: unknown) => void
   prksFocusedRouteRecord?: () => { name?: string; params?: Record<string, string> } | null
+  /** Published by `ui.js`: links a Person to the open Work, and creates a new Person in the same write. */
+  prksLinkPersonToOpenFile?: (input: {
+    work_id: string
+    person: { id: string | number; first_name?: string; last_name?: string; aliases?: string }
+    role_type: string
+    isNew: boolean
+    stillOwns: () => boolean
+  }) => Promise<{ code: string }>
   prksFocusedEntity?: (type: string) => Partial<Record<import('./src/features/create-forms/person-template/template').PersonTemplateKey, unknown>> | null
   prksFolderPrivateNotesRecoveryDetails?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['details']
   prksFolderPrivateNotesRecoveryDiscard?: import('./src/features/editor-recovery/recovery-presenter').ClassicRecoveryAdapter['discard']

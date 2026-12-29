@@ -538,30 +538,48 @@ export interface MessageParams {
   'createForms.person.about': never
   'createForms.person.aliases': never
   'createForms.person.aliasesPlaceholder': never
+  'createForms.person.alreadyLinked': { name: string | number; role: string | number }
   'createForms.person.anotherConfirm': never
   'createForms.person.anotherMessage': { count: number; matches: string | number; name: string | number }
   'createForms.person.anotherMore': { count: string | number }
   'createForms.person.anotherTitle': never
   'createForms.person.birthDate': never
   'createForms.person.birthInvalid': never
+  'createForms.person.create': never
+  'createForms.person.createOpen': never
+  'createForms.person.created': { name: string | number }
   'createForms.person.dateHelp': never
   'createForms.person.deathDate': never
   'createForms.person.deathInvalid': never
+  'createForms.person.didYouMean': { name: string | number }
+  'createForms.person.editParts': never
+  'createForms.person.fileCount': { count: number }
   'createForms.person.firstName': never
   'createForms.person.iep': never
+  'createForms.person.keyCreate': never
+  'createForms.person.keyCreateOpen': never
   'createForms.person.lastName': never
+  'createForms.person.lastNameMark': never
   'createForms.person.lastNameRequired': never
-  'createForms.person.linksSummary': never
+  'createForms.person.linkHeading': never
+  'createForms.person.matches': never
+  'createForms.person.more': never
+  'createForms.person.moreHint': never
+  'createForms.person.name': never
   'createForms.person.openExisting': { name: string | number }
   'createForms.person.optional': never
   'createForms.person.otherLinks': never
   'createForms.person.otherLinksPlaceholder': never
   'createForms.person.portrait': never
-  'createForms.person.save': never
+  'createForms.person.readAs': { first: string | number; last: string | number }
   'createForms.person.saveFailed': never
   'createForms.person.saving': never
   'createForms.person.sep': never
   'createForms.person.similarMessage': { count: number; matches: string | number; name: string | number }
+  'createForms.person.swap': never
+  'createForms.person.swapLabel': never
+  'createForms.person.useExisting': never
+  'createForms.person.useExistingLabel': { name: string | number }
   'createForms.person.wikipedia': never
   'createForms.playlist.attachFailed': { reason: string | number }
   'createForms.playlist.attachFailedTitle': never
@@ -1560,7 +1578,6 @@ export interface MessageParams {
   'people.detail.notFound': never
   'people.detail.otherLinks': never
   'people.detail.otherLinksPlaceholder': never
-  'people.detail.portrait': never
   'people.detail.portraitUrl': never
   'people.detail.references': never
   'people.detail.saveProfile': never
@@ -1579,6 +1596,22 @@ export interface MessageParams {
   'people.index.unavailable': never
   'people.index.unknownRole': never
   'people.linkFile': never
+  'people.portrait.add': never
+  'people.portrait.addLabel': never
+  'people.portrait.choose': never
+  'people.portrait.dropOrPaste': never
+  'people.portrait.failed': never
+  'people.portrait.newPersonFailed': { name: string | number; reason: string | number }
+  'people.portrait.notSent': never
+  'people.portrait.offline': never
+  'people.portrait.offlineShort': never
+  'people.portrait.removeLabel': never
+  'people.portrait.replace': never
+  'people.portrait.replaceLabel': never
+  'people.portrait.tooLarge': never
+  'people.portrait.unreadable': never
+  'people.portrait.useUrl': never
+  'people.portrait.wrongType': never
   'people.requiresConnection': never
   'people.save.changedElsewhere': never
   'people.save.dependencyFailed': never

@@ -35,6 +35,11 @@ import {
 } from '../../components/work-card'
 import { peopleIntentsKey } from './intents'
 import { usePeoplePendingAction } from './pending-action'
+import { useConnected } from '../../components/use-connected'
+import { readOnly } from '../library-role/role'
+import PersonPortraitBox from './portrait/PersonPortraitBox.vue'
+import { pastedPicture, portraitUrl, type PortraitChange } from './portrait/picture'
+import { portraitFailure, storePortrait } from './portrait/store'
 import { personWorkCredit, type PersonDetailProjection } from './projection'
 import type { PersonFieldDraft, PersonGroupChip, PersonWorkItem } from './types'
 
@@ -106,9 +111,21 @@ const notFound = computed(
 const displayName = computed(() => `${person.value?.firstName || ''} ${person.value?.lastName || ''}`.trim() || 'Person')
 const portraitSrc = computed(() => {
   const current = person.value
-  if (!current || props.projection.offlineCached || !current.imageUrl) return ''
-  return `/api/persons/${encodeURIComponent(current.id)}/profile-image`
+  if (!current || props.projection.offlineCached || !(current.imageUrl || current.portrait)) return ''
+  return portraitUrl(current.id, current.portrait)
 })
+const canAddPortrait = computed(() => !readOnly.value && !person.value?.imageUrl && !person.value?.portrait)
+const connected = useConnected()
+const portraitBox = ref<InstanceType<typeof PersonPortraitBox> | null>(null)
+const portraitChange = ref<PortraitChange | null>(null)
+const portraitError = ref<string | LiveText>('')
+const portraitErrorText = computed(() => (typeof portraitError.value === 'function' ? portraitError.value() : portraitError.value))
+/** Save stored the portrait already, so the page is behind even when the rest is given up. */
+let portraitStored = false
+let focusPortrait = false
+const askedForUrl = ref(false)
+const urlShown = computed(() => askedForUrl.value || !!draft.value.image_url)
+const editedPortraitSrc = computed(() => (draft.value.image_url === fieldBaseline.value.image_url ? portraitSrc.value : ''))
 
 function emptyFields(): PersonFieldDraft {
   return {
@@ -148,6 +165,10 @@ watch(
     intents?.invalidateEditSession()
     resetPending()
     status.value = ''
+    portraitChange.value = null
+    portraitError.value = ''
+    portraitStored = false
+    askedForUrl.value = false
     invalidBirth.value = false
     invalidDeath.value = false
     if (!props.projection.editing || !person.value) return
@@ -181,6 +202,41 @@ watch(
     resetPending()
   },
 )
+
+// A Person has a picture or an image URL, so the later choice takes the place of the other.
+watch(portraitChange, (change) => {
+  if (!editing.value || !person.value) return
+  if (change) draft.value.image_url = ''
+  // Clearing the URL is the whole removal of a portrait that came from it.
+  if (change?.kind === 'remove' && person.value.imageUrl) portraitChange.value = null
+  else intents?.markPortrait(props.projection.personId, !!change)
+}, { flush: 'sync' })
+watch(() => draft.value.image_url, (url) => {
+  if (url) portraitChange.value = null
+})
+
+function addPortrait(): void {
+  focusPortrait = true
+  intents?.beginEdit(props.projection.personId)
+}
+watch(portraitBox, (box) => {
+  if (!box || !focusPortrait) return
+  focusPortrait = false
+  box.focus()
+}, { flush: 'post' })
+
+function onPaste(event: ClipboardEvent): void {
+  const file = pastedPicture(event)
+  if (!file) return
+  event.preventDefault()
+  portraitBox.value?.take(file)
+}
+
+async function useImageUrl(): Promise<void> {
+  askedForUrl.value = true
+  await nextTick()
+  editorEl.value?.querySelector<HTMLInputElement>('#pd-image-url')?.focus()
+}
 
 function viewIdentity(): { id: string; generation: number; editSession: number } | null {
   const id = person.value?.id
@@ -219,7 +275,9 @@ function onCancel(): void {
   const id = person.value?.id
   if (!id) return
   status.value = ''
+  const behind = portraitStored
   intents?.cancelEdit(id)
+  if (behind) window.prksRepaintAfterUndo?.()
 }
 
 async function onSave(): Promise<void> {
@@ -252,6 +310,17 @@ async function onSave(): Promise<void> {
   const session = identity.editSession
   const generation = identity.generation
   await withBusy('save', async () => {
+    if (portraitChange.value) {
+      try {
+        await storePortrait(current.id, portraitChange.value)
+      } catch (error) {
+        if (viewStill(identity)) portraitError.value = portraitFailure(error)
+        return
+      }
+      if (!viewStill(identity)) return
+      portraitChange.value = null
+      portraitStored = true
+    }
     const result = await intents.saveProfile(
       current.id,
       draftSnapshot,
@@ -260,6 +329,7 @@ async function onSave(): Promise<void> {
       baselineGroups,
       session,
       generation,
+      portraitStored,
     )
     if (!viewStill(identity) || !result) return
     if (!result.ok) status.value = result.message
@@ -372,13 +442,27 @@ useWorkCardCollection(worksHost, {
           @click="jumpToFiles"
         >{{ person.works.length }}</PrksButton>
       </div>
-      <div v-if="showForm" ref="editorEl" class="doc-meta-card person-panel-edit" :data-person-edit-id="person.id" @focusin="revealAboveStickyActions">
+      <div v-if="showForm" ref="editorEl" class="doc-meta-card person-panel-edit" :data-person-edit-id="person.id" @focusin="revealAboveStickyActions" @paste="onPaste">
         <div class="card-heading-row card-heading-row--wrap">
           <h2>{{ t('people.detail.editProfile') }}</h2>
         </div>
         <div class="form-pane person-edit-form">
           <section class="person-edit-section" aria-labelledby="person-edit-identity-heading">
             <h3 id="person-edit-identity-heading">{{ t('people.detail.identity') }}</h3>
+            <PersonPortraitBox
+              ref="portraitBox"
+              v-model="portraitChange"
+              v-model:error="portraitError"
+              input-id="pd-portrait"
+              :src="editedPortraitSrc"
+              :connected="connected"
+            >
+              <PrksButton v-if="!urlShown" size="sm" variant="ghost" @click="useImageUrl">{{ t('people.portrait.useUrl') }}</PrksButton>
+            </PersonPortraitBox>
+            <PrksInlineMessage v-if="portraitErrorText" tone="error" data-prks-role="portrait-error">{{ portraitErrorText }}</PrksInlineMessage>
+            <PrksField v-show="urlShown" v-slot="{ labelledBy, describedBy }" :label="t('people.detail.portraitUrl')" for-id="pd-image-url">
+              <input id="pd-image-url" v-model="draft.image_url" type="url"  :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
+            </PrksField>
             <div class="form-grid-2 form-grid-2--compact">
               <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.firstName')" for-id="pd-first-name">
                 <input id="pd-first-name" v-model="draft.first_name" type="text"  :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
@@ -442,12 +526,6 @@ useWorkCardCollection(worksHost, {
               <template #add><strong>{{ t('people.detail.groupsAdd') }}</strong></template>
             </I18nText>
           </section>
-          <section class="person-edit-section" aria-labelledby="person-edit-portrait-heading">
-            <h3 id="person-edit-portrait-heading">{{ t('people.detail.portrait') }}</h3>
-            <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.portraitUrl')" for-id="pd-image-url">
-              <input id="pd-image-url" v-model="draft.image_url" type="url"  :aria-labelledby="labelledBy" :aria-describedby="describedBy" />
-            </PrksField>
-          </section>
           <section class="person-edit-section" aria-labelledby="person-edit-references-heading">
             <h3 id="person-edit-references-heading">{{ t('people.detail.references') }}</h3>
             <PrksField v-slot="{ labelledBy, describedBy }" :label="t('people.detail.wikipedia')" for-id="pd-link-wikipedia">
@@ -482,12 +560,16 @@ useWorkCardCollection(worksHost, {
       </div>
       <div class="document-view document-view--person">
         <div class="doc-content person-profile">
-          <div v-if="!showForm" class="person-profile__hero" :class="{ 'person-profile__hero--no-photo': !portraitSrc }">
+          <div v-if="!showForm" class="person-profile__hero" :class="{ 'person-profile__hero--no-photo': !portraitSrc && !canAddPortrait, 'person-profile__hero--add': canAddPortrait }">
             <div v-if="portraitSrc" class="person-profile__portrait">
               <div class="person-portrait-wrap">
                 <img class="person-portrait" :src="portraitSrc" alt="" />
               </div>
             </div>
+            <button v-else-if="canAddPortrait" type="button" class="person-portrait-add" data-prks-edit @click="addPortrait">
+              <PrksIcon name="user" size="ribbon" />
+              {{ t('people.portrait.add') }}
+            </button>
             <div class="person-profile__info">
               <div class="person-profile__summary">
                 <p v-if="person.lifespan" class="person-profile__lifespan">{{ person.lifespan }}</p>
@@ -624,6 +706,26 @@ useWorkCardCollection(worksHost, {
 </template>
 
 <style scoped>
+.person-profile__hero--add { grid-template-columns: 104px minmax(0, 1fr); }
+.person-portrait-add {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-xs);
+  width: 104px;
+  height: 128px;
+  padding: var(--space-xs);
+  border: 1px dashed var(--border-strong);
+  border-radius: 0;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.person-portrait-add:hover { color: var(--text-primary); background: var(--surface-muted); }
+.person-portrait-add:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .person-files-jump { flex-shrink: 0; }
 .person-files-controls {
   display: flex;

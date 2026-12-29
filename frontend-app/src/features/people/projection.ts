@@ -257,6 +257,7 @@ export function personDetailFromRow(row: unknown): PersonDetail | null {
     aliases,
     about: fields.about.trim(),
     imageUrl: fields.image_url.trim(),
+    portrait: text(record.portrait),
     links: linksFrom(fields),
     otherLinks: fields.links_other,
     groups: chips(record.groups),

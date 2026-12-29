@@ -14,7 +14,9 @@ COMMITTED. Refusals are ``ValueError`` with SQLite's message, and
 Portraits (:mod:`backend.domain.objects.portraits`) live in the Library's
 managed objects: :func:`portrait` reads the cached one, :func:`cache_portrait`
 fetches the Person's ``image_url`` and caches it (a write: ``EDIT_LIBRARY``,
-a reader never writes, §9.4), and :func:`clear_portrait` drops it. A
+a reader never writes, §9.4), and :func:`clear_portrait` drops it.
+:func:`upload_portrait` stores a picture of the user's own in its place, and
+:func:`remove_uploaded_portrait` takes that one away. A
 profile edit or a delete never deletes a portrait's bytes: it drops the
 reference and records a cleanup claim in the same transaction.
 """
@@ -30,7 +32,7 @@ from backend.domain.identity.authorization import Capability, record_grant
 from backend.domain.identity.library_scope import LibraryScope, library_command, library_query
 from backend.domain.identity.request_context import RequestContext
 from backend.domain.request_outcomes import RequestKey
-from backend.domain.objects import portraits
+from backend.domain.objects import lifecycle as object_lifecycle, portraits
 from backend.domain.people import lifecycle, merge, persons, queries
 from backend.domain.people.errors import PersonNotFoundError
 from backend.domain.entity_ids import generate, is_distributed
@@ -243,6 +245,56 @@ def cache_portrait(db: Database, ctx: RequestContext, objects: StorageBackend, p
         return None
     return {"body": image.body, "subtype": image.subtype, "content_sha256": done.sha256,
             "byte_size": done.size}
+
+
+def upload_portrait(db: Database, ctx: RequestContext, objects: StorageBackend, person_id: str,
+                    prepare: Callable[[], Optional[PortraitImage]]) -> Optional[dict[str, Any]]:
+    """Make an uploaded picture the Person's portrait; the profile row, or None for bytes that are no picture.
+
+    ``prepare`` reads and transcodes the upload, and runs only for a Person
+    that exists. The upload replaces any earlier portrait and clears
+    ``image_url`` in one command. Raises ``LookupError`` when there is no
+    such Person.
+    """
+    if library_query(db, ctx, lambda scope: portraits.source(scope, person_id),
+                     capability=Capability.EDIT_LIBRARY) is None:
+        raise LookupError(portraits.NOT_FOUND)
+    image = prepare()
+    if image is None:
+        return None
+    stored = portraits.store(objects, image)
+
+    def name(scope: LibraryScope) -> Optional[dict[str, Any]]:
+        if not persons.lock(scope, person_id):
+            object_lifecycle.release(scope, stored.key)
+            return None
+        persons.advance_portrait(scope, person_id)
+        portraits.commit_upload(scope, objects, person_id, stored)
+        return persons.person(scope, person_id)
+
+    named = _command(db, ctx, name)
+    if named is None:
+        raise LookupError(portraits.NOT_FOUND)
+    return named
+
+
+def remove_uploaded_portrait(db: Database, ctx: RequestContext, person_id: str) -> dict[str, Any]:
+    """Take an uploaded portrait away; one made from ``image_url`` stays. The profile row.
+
+    Raises ``LookupError`` when there is no such Person.
+    """
+    def remove(scope: LibraryScope) -> Optional[dict[str, Any]]:
+        row = persons.person(scope, person_id) if persons.lock(scope, person_id) else None
+        if row is None or not persons.portrait_uploaded(row):
+            return row
+        portraits.forget(scope, person_id)
+        persons.advance_portrait(scope, person_id)
+        return persons.person(scope, person_id)
+
+    left = _command(db, ctx, remove)
+    if left is None:
+        raise LookupError(portraits.NOT_FOUND)
+    return left
 
 
 def clear_portrait(db: Database, ctx: RequestContext, person_id: str) -> bool:

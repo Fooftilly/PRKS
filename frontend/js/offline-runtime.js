@@ -2720,8 +2720,7 @@
                     value = String(person[field] == null ? '' : person[field]);
                     ackRevision = revisions[field];
                 } else if (person && revisions) {
-                    const next = Object.assign({}, person, {
-                        [field]: value,
+                    const next = Object.assign({}, root.prksWithPersonField(person, field, value), {
                         field_revisions: Object.assign({}, revisions, { [field]: ackRevision }),
                     });
                     if (!await cachePatchedEntity('person', id, next, token, snapshot)) return false;
@@ -2732,7 +2731,7 @@
                         if (typeof root.prksIsPeopleIndexShape === 'function' &&
                             !root.prksIsPeopleIndexShape(rows)) return UNSTATED_PATCH;
                         if (!rows.some(row => row && row.id === id)) return null;
-                        return rows.map(row => (row && row.id === id ? Object.assign({}, row, { [field]: value }) : row));
+                        return rows.map(row => (row && row.id === id ? root.prksWithPersonField(row, field, value) : row));
                     })) return false;
                 /* A cached Group detail embeds WHOLE People index rows, so ANY
                  * profile field stales it -- this reconciler patches the People
@@ -2750,6 +2749,25 @@
                     markFoldersChanged();
                 }
                 return true;
+            }
+
+            /**
+             * A portrait the server stored or took away. The answer has no
+             * field revisions, and the change moved the one of `image_url`, so
+             * the detail is read again and only the list row is patched.
+             * @param {{ readonly id: string, readonly image_url?: string | null, readonly portrait?: string | null }} person
+             */
+            async function reconcilePersonPortrait(person) {
+                if (!store || !await store.isAvailable()) return false;
+                const cached = await store.getList(PEOPLE_LIST_KEY).catch(function () { return null; });
+                if (cached && isRows(cached.value)) {
+                    const token = advanceDomainGeneration(DOMAIN_PEOPLE);
+                    const rows = cached.value.map(row => (row && row.id === person.id
+                        ? Object.assign({}, row, { image_url: person.image_url, portrait: person.portrait }) : row));
+                    if (!await cachePatchedList(PEOPLE_LIST_KEY, rows, DOMAIN_PEOPLE, token, cached)) return false;
+                }
+                markPersonGroupsChanged();
+                return dropStaleEntities([['person', person.id]]);
             }
 
             /**
@@ -5922,6 +5940,7 @@
                 reconcileDeletedArgument,
                 reconcileDeletedConcept,
                 reconcileDeletedFolder,
+                reconcilePersonPortrait,
                 reconcileDeletedPerson,
                 reconcileDeletedPersonGroup,
                 reconcileDeletedPlaylist,
@@ -6203,6 +6222,7 @@
         const reconcileDeletedArgument = inAckUnit(scope => scope.reconcileDeletedArgument);
         const reconcileDeletedConcept = inAckUnit(scope => scope.reconcileDeletedConcept);
         const reconcileDeletedFolder = inAckUnit(scope => scope.reconcileDeletedFolder);
+        const reconcilePersonPortrait = inAckUnit(scope => scope.reconcilePersonPortrait);
         const reconcileDeletedPerson = inAckUnit(scope => scope.reconcileDeletedPerson);
         const reconcileDeletedPersonGroup = inAckUnit(scope => scope.reconcileDeletedPersonGroup);
         const reconcileDeletedPlaylist = inAckUnit(scope => scope.reconcileDeletedPlaylist);
@@ -6951,6 +6971,7 @@
             resolveMergeAttempt,
             reconcileCreatedPerson,
             reconcilePersonField,
+            reconcilePersonPortrait,
             reconcileDeletedPerson,
             /** @param {PrksMergeRepair} result */
             reconcileMergedPerson: result => { announceMerge(result); return reconcileMergedPerson(result); },
@@ -7215,6 +7236,7 @@
         prksOfflineHoldMerge: production.holdMerge,
         prksOfflineReconcileCreatedPerson: production.reconcileCreatedPerson,
         prksOfflineReconcilePersonField: production.reconcilePersonField,
+        prksOfflineReconcilePersonPortrait: production.reconcilePersonPortrait,
         prksOfflineReconcileDeletedPerson: production.reconcileDeletedPerson,
         prksOfflineReconcileMergedPerson: production.reconcileMergedPerson,
         prksOfflineReconcileCreatedPersonGroup: production.reconcileCreatedPersonGroup,

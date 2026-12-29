@@ -6668,8 +6668,7 @@ class OfflinePeopleMutationTests(unittest.TestCase):
             self.assertFalse(btn.is_disabled(), "creating a Person no longer needs a server")
             btn.click()
             page.locator("#person-modal:not(.hidden)").wait_for()
-            page.locator("#person-lname").fill("Offline")
-            page.locator("#person-fname").fill("Created")
+            page.locator("#person-name").fill("Created Offline")
             page.locator("#save-person-btn").click()
 
             # One durable operation, and no direct write of any kind.

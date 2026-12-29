@@ -1,6 +1,7 @@
 import { newRequestId } from '../../api/request-id'
 import { nameMatches } from '../name-filter'
 import { rankWithSimilar } from './new-file/rank-options'
+import { splitName } from './person-name'
 
 /** A person row as the shared People catalogue holds it. */
 export interface PersonFields {
@@ -52,15 +53,8 @@ export function personOptions<P extends PersonFields>(persons: readonly P[], typ
     }))
 }
 
-/** "Čolić, Ana" and "Ana Čolić" name the same person. */
-function splitName(typed: string): Pick<NewPerson, 'first_name' | 'last_name'> {
-  const name = typed.trim().replace(/\s+/g, ' ')
-  const [last, first, ...more] = name.split(',').map(part => part.trim())
-  if (last && first && !more.length) return { first_name: first, last_name: last }
-  const space = name.indexOf(' ')
-  return space < 0
-    ? { first_name: name, last_name: '' }
-    : { first_name: name.slice(0, space), last_name: name.slice(space + 1) }
+export function newEntityId(prefix: string): string {
+  return window.prksGenerateEntityId(prefix, newRequestId)
 }
 
 /**
@@ -71,6 +65,6 @@ export async function newPersonFor(typed: string, stillApplies: () => boolean): 
   const names = splitName(typed)
   const confirm = window.prksConfirmCreateAnotherPerson
   if (confirm && !await confirm(personLabel(names), stillApplies)) return null
-  return stillApplies() ? { id: window.prksGenerateEntityId('P', newRequestId), ...names } : null
+  return stillApplies() ? { id: newEntityId('P'), ...names } : null
 }
 

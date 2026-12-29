@@ -373,6 +373,7 @@ function prksPersonProfileDraftIsDirty(ctx, person) {
     if (!ctx || !ctx.ui || !person || person.id == null) return false;
     const draft = ctx.ui.personProfileDraft;
     if (!draft || String(draft.personId) !== String(person.id)) return false;
+    if (draft.portraitChanged) return true;
     const scalarFields = [
         'first_name',
         'last_name',
@@ -461,6 +462,7 @@ function prksBindPersonProfileDraft(ctx, personId, fields, groups, replaceGroups
             id: group && group.id,
             name: String(group && group.name != null ? group.name : ''),
         }));
+        draft.portraitChanged = false;
         draft.fieldBaseline = {};
         PRKS_PERSON_PROFILE_FIELDS.forEach((key) => {
             draft.fieldBaseline[key] = String(draft[key] == null ? '' : draft[key]);
@@ -471,6 +473,15 @@ function prksBindPersonProfileDraft(ctx, personId, fields, groups, replaceGroups
     if (typeof prksSyncPersonProfileLeaveGuard === 'function') prksSyncPersonProfileLeaveGuard(ctx);
     return draft;
 }
+
+/** The form holds a picture, or its removal, that Save has not sent yet. */
+function prksMarkPersonPortraitDraft(ctx, personId, changed) {
+    const draft = ctx && ctx.ui && ctx.ui.personProfileDraft;
+    if (!draft || String(draft.personId) !== String(personId)) return;
+    draft.portraitChanged = !!changed;
+    prksSyncPersonProfileLeaveGuard(ctx);
+}
+window.prksMarkPersonPortraitDraft = prksMarkPersonPortraitDraft;
 
 function prksPersonProfileRouteStill(ctx, personId) {
     if (!ctx || ctx.destroyed) return false;
@@ -1061,7 +1072,8 @@ async function prksWriteDirtyPersonFields(ctx, personId, desired, session) {
  * a retained refresh of the same Person bumps it. An older session must not
  * write into, or close, a later one.
  */
-async function savePersonProfileDraft(ctx, personId, draftFields, baselineFields, groupIds, baselineGroupIds, session, generation) {
+/** `recordChanged`: Save changed the stored record already, so the page must not show the one it holds. */
+async function savePersonProfileDraft(ctx, personId, draftFields, baselineFields, groupIds, baselineGroupIds, session, generation, recordChanged) {
     const fail = (message) => ({ ok: false, message: message || prksI18n.t('people.detail.couldNotSave') });
     const stillOwned = () => prksPersonProfileWriteStillOwned(ctx, personId, session);
     void generation;
@@ -1071,7 +1083,7 @@ async function savePersonProfileDraft(ctx, personId, draftFields, baselineFields
     if (built.error) return fail(built.error);
     const membershipChanged = prksSortedUniqueIds(groupIds).join('\0') !== prksSortedUniqueIds(baselineGroupIds).join('\0');
     const fieldNames = Object.keys(built.desired);
-    if (!fieldNames.length && !membershipChanged) {
+    if (!fieldNames.length && !membershipChanged && !recordChanged) {
         if (!prksPersonEditSessionStill(ctx, personId, session)) return { ok: true, message: '' };
         prksFinishPersonProfileSave(ctx, ctx.getEntity ? ctx.getEntity('person') : null);
         return { ok: true, message: '' };

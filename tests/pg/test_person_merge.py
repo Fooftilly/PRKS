@@ -11,12 +11,16 @@ from backend.domain.request_outcomes import RequestKey
 from backend.domain.identity.authorization import AccessRefused
 from backend.domain.entity_ids import generate
 from backend.domain.identity.library_scope import LibraryScope
+from backend.media.person_image import PortraitImage, decode_and_transcode
+from backend.storage.objects import LocalFilesystemStorage
 from backend.domain.people import group_commands, merge, person_commands, persons, role_commands, roles
 from backend.sync.handlers.work_role import RoleFiling
 from tests import people_fixtures, works_fixtures
 from tests.pg.test_people_facade import PeopleFacadeTestCase
 from tests.pg.statements import scoped_statements
+from tests.narrowing import require
 from tests.pg.test_people_sync import PeopleSyncTestCase
+from tests.pg.test_server_api_people import portrait_png
 from tests.request_keys import test_key
 from tests.route_calls import call_route
 
@@ -137,6 +141,30 @@ class MergeTests(PersonMergeTestCase):
         self.assertEqual(preview["aliases"], {"added": [], "after": ""})
         self.merge(twin_source, twin_target)
         self.assertEqual(self.profile(twin_target)["aliases"], "")
+
+    def test_an_uploaded_portrait_moves_only_to_a_person_without_one(self) -> None:
+        def upload(person_id: str, color: tuple[int, int, int]) -> str:
+            encoded = decode_and_transcode(portrait_png(color))
+            assert encoded is not None
+            row = require(person_commands.upload_portrait(
+                self.db, self.ctx, LocalFilesystemStorage.for_config(self.storage), person_id,
+                lambda: PortraitImage(*encoded)))
+            return str(row["portrait"])
+
+        source, target = self.person("Ada", "L"), self.person("Ada", "Lovelace")
+        picture = upload(source, (1, 2, 3))
+        self.assertEqual(self.preview(source, target)["portrait"], "moved")
+        revision = self.revision("person-field", persons.scope_id(target, "image_url"))
+        self.merge(source, target)
+        self.assertEqual(self.profile(target)["portrait"], picture)
+        self.assertEqual(self.revision("person-field", persons.scope_id(target, "image_url")), revision + 1)
+
+        # A URL of the merged Person does not replace the picture of the one kept.
+        linked = self.person("Ada", "Byron", image_url="https://example.org/ada.png")
+        preview = self.preview(linked, target)
+        self.assertEqual((preview["portrait"], preview["fields"]["filled"]), ("dropped", []))
+        self.merge(linked, target)
+        self.assertEqual((self.profile(target)["portrait"], self.profile(target)["image_url"]), (picture, ""))
 
     def test_a_name_with_a_comma_is_not_an_alias(self) -> None:
         source, target = self.person("Smith,", "John"), self.person("John", "Smith")

@@ -17,8 +17,9 @@ provide(peopleIntentsKey, {
   editSession: () => current.value.editSession(),
   invalidateEditSession: () => current.value.invalidateEditSession(),
   liveGroupIds: (personId) => current.value.liveGroupIds(personId),
-  saveProfile: (personId, draft, baseline, groupIds, baselineGroupIds, session, generation) =>
-    current.value.saveProfile(personId, draft, baseline, groupIds, baselineGroupIds, session, generation),
+  saveProfile: (personId, draft, baseline, groupIds, baselineGroupIds, session, generation, recordChanged) =>
+    current.value.saveProfile(personId, draft, baseline, groupIds, baselineGroupIds, session, generation, recordChanged),
+  markPortrait: (personId, changed) => current.value.markPortrait(personId, changed),
   toggleWorks: (personId) => current.value.toggleWorks(personId),
   removeWorkRole: (personId, workId, roleType, orderIndex, workTitle) =>
     current.value.removeWorkRole(personId, workId, roleType, orderIndex, workTitle),

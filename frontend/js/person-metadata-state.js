@@ -81,6 +81,13 @@
         return values;
     }
 
+    /** A Person with one field changed. Another `image_url` takes the place of the portrait PRKS holds. */
+    function withPersonField(person, field, value) {
+        const out = Object.assign({}, person, { [field]: value });
+        if (field === 'image_url' && value !== String(person.image_url == null ? '' : person.image_url)) out.portrait = null;
+        return out;
+    }
+
     /**
      * The value the user should see for one field: the acknowledged value,
      * overlaid with their own unsynchronized intent.
@@ -89,8 +96,8 @@
         if (!person || typeof person !== 'object') return person;
         const values = pendingFieldValues(operations, person.id);
         if (!values.size) return person;
-        const out = Object.assign({}, person);
-        values.forEach(function (value, field) { out[field] = value; });
+        let out = person;
+        values.forEach(function (value, field) { out = withPersonField(out, field, value); });
         return out;
     }
 
@@ -369,6 +376,7 @@
         prksIsSupportedPersonField: isSupportedField,
         prksPendingPersonFieldOps: pendingFieldOps,
         prksEffectivePersonFields: effectivePersonFields,
+        prksWithPersonField: withPersonField,
         prksEffectivePersonRows: effectivePersonRows,
         prksPersonsWithPendingEdits: personsWithPendingEdits,
         prksObservedPersonFields: observedPersonFields,

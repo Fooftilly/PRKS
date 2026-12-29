@@ -8943,6 +8943,246 @@
         ]
       }
     },
+    "/api/persons/{person_id}/portrait": {
+      "parameters": [
+        {
+          "name": "person_id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "delete": {
+        "operationId": "deletePersonPortrait",
+        "summary": "Take an uploaded portrait away",
+        "tags": [
+          "persons"
+        ],
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The profile. A portrait made from `image_url` stays.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonProfile"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/EpochRequired"
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "No Person with that id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/EpochChanged"
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      },
+      "put": {
+        "operationId": "putPersonPortrait",
+        "summary": "Make a picture the Person's portrait",
+        "tags": [
+          "persons"
+        ],
+        "description": "PRKS keeps a copy of at most 512 pixels, encoded again without metadata, and never the file it was sent. The copy replaces any earlier portrait and clears `image_url`.",
+        "x-prks-outcome": "idempotent",
+        "parameters": [
+          {
+            "name": "Content-Length",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "PRKS-Library-Epoch",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "description": "1 to 9223372036854775807, in decimal."
+            },
+            "description": "The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/webp": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/gif": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Stored: the profile, with an empty image_url.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonProfile"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A bad Content-Length, or a body shorter than it (PORTRAIT_INCOMPLETE). Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotAuthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "description": "No Person with that id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "The body stalled or was too slow (PORTRAIT_UPLOAD_TIMEOUT).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/EpochChanged"
+          },
+          "411": {
+            "description": "No Content-Length (PORTRAIT_LENGTH_REQUIRED).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Larger than 8 MB (PORTRAIT_TOO_LARGE).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Not sent as a JPEG, PNG, WebP or GIF (unsupported_media_type).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not a picture PRKS can use: another format, animated, more than 25 megapixels or more than 12,000 pixels on a side (PORTRAIT_UNREADABLE).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/UnavailableOrMaintenance"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "httpsSession": []
+          }
+        ]
+      }
+    },
     "/api/persons/{person_id}/profile-image": {
       "parameters": [
         {
@@ -8956,7 +9196,7 @@
       ],
       "get": {
         "operationId": "getPersonProfileImage",
-        "summary": "A Person's cached portrait, fetched on a miss",
+        "summary": "A Person's portrait; the one of image_url is fetched on a miss",
         "tags": [
           "persons"
         ],
@@ -26591,6 +26831,18 @@
             ],
             "title": "Death Date"
           },
+          "portrait": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The version of the portrait PRKS holds, for `profile-image?v=`; null for none. With an empty `image_url` it is an uploaded picture.",
+            "title": "Portrait"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -26628,6 +26880,7 @@
           "links_other",
           "birth_date",
           "death_date",
+          "portrait",
           "created_at",
           "updated_at",
           "assigned_roles",
@@ -26887,6 +27140,18 @@
             ],
             "title": "Death Date"
           },
+          "portrait": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The version of the portrait PRKS holds, for `profile-image?v=`; null for none. With an empty `image_url` it is an uploaded picture.",
+            "title": "Portrait"
+          },
           "created_at": {
             "title": "Created At",
             "type": "string"
@@ -26932,6 +27197,7 @@
           "links_other",
           "birth_date",
           "death_date",
+          "portrait",
           "created_at",
           "updated_at",
           "works",
@@ -27444,6 +27710,16 @@
           "fields": {
             "$ref": "#/components/schemas/MergeFields"
           },
+          "portrait": {
+            "description": "An uploaded portrait: the kept Person takes it (`moved`), or keeps its own (`dropped`).",
+            "enum": [
+              "none",
+              "moved",
+              "dropped"
+            ],
+            "title": "Portrait",
+            "type": "string"
+          },
           "drafts": {
             "description": "Processing drafts that credit this Person.",
             "title": "Drafts",
@@ -27458,6 +27734,7 @@
           "groups",
           "aliases",
           "fields",
+          "portrait",
           "drafts"
         ],
         "type": "object"
@@ -27712,6 +27989,169 @@
             "title": "Group Ids"
           }
         },
+        "type": "object"
+      },
+      "PersonProfile": {
+        "additionalProperties": false,
+        "description": "A Person's profile row.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "first_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Name"
+          },
+          "last_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Name"
+          },
+          "aliases": {
+            "description": "The aliases, comma-separated; empty when none.",
+            "title": "Aliases",
+            "type": "string"
+          },
+          "about": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "About"
+          },
+          "image_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Url"
+          },
+          "link_wikipedia": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Wikipedia"
+          },
+          "link_stanford_encyclopedia": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Stanford Encyclopedia"
+          },
+          "link_iep": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Iep"
+          },
+          "links_other": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Links Other"
+          },
+          "birth_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Birth Date"
+          },
+          "death_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Death Date"
+          },
+          "portrait": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The version of the portrait PRKS holds, for `profile-image?v=`; null for none. With an empty `image_url` it is an uploaded picture.",
+            "title": "Portrait"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "first_name",
+          "last_name",
+          "aliases",
+          "about",
+          "image_url",
+          "link_wikipedia",
+          "link_stanford_encyclopedia",
+          "link_iep",
+          "links_other",
+          "birth_date",
+          "death_date",
+          "portrait",
+          "created_at",
+          "updated_at"
+        ],
         "type": "object"
       },
       "PersonWork": {

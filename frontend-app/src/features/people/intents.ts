@@ -46,7 +46,10 @@ export interface PeopleIntents {
     baselineGroupIds: readonly string[],
     session: number,
     generation: number,
+    recordChanged?: boolean,
   ): Promise<PersonSaveResult>
+  /** The form holds a new portrait, or its removal, that is not saved. */
+  markPortrait(personId: string, changed: boolean): void
   toggleWorks(personId: string): void
   removeWorkRole(
     personId: string,
@@ -147,10 +150,14 @@ export function browserPeopleIntents(
       return draft.groups.map((group) => String(group?.id || '')).filter(Boolean)
     },
 
-    async saveProfile(personId, draft, baseline, groupIds, baselineGroupIds, session, generation) {
+    async saveProfile(personId, draft, baseline, groupIds, baselineGroupIds, session, generation, recordChanged) {
       const save = window.savePersonProfileDraft
       if (typeof save !== 'function') return { ok: false, message: () => t('people.detail.couldNotSave') }
-      return save(owner, personId, draft, baseline, groupIds, baselineGroupIds, session, generation)
+      return save(owner, personId, draft, baseline, groupIds, baselineGroupIds, session, generation, recordChanged)
+    },
+
+    markPortrait(personId, changed) {
+      window.prksMarkPersonPortraitDraft?.(owner, personId, changed)
     },
 
     toggleWorks() {
