@@ -65,6 +65,11 @@ class TagsOfTests(unittest.TestCase):
             with self.subTest(keyword=keyword):
                 self.assertEqual(self.read(keyword, name), [TagUse(keyword, name, f"T-{name}")])
 
+    def test_words_written_together_are_another_tag(self) -> None:
+        self.assertEqual(
+            [(use.name, use.tag_id, use.similar) for use in self.read("now here, no where, nowhere", "nowhere")],
+            [("now here", None, "nowhere"), ("no where", None, "nowhere"), ("nowhere", "T-nowhere", None)])
+
     def test_the_exact_spelling_comes_before_a_plural(self) -> None:
         self.assertEqual([use.name for use in self.read("means", "mean", "means")], ["means"])
 

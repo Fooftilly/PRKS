@@ -204,8 +204,7 @@ class NameIndex(Generic[Value]):
 
     @staticmethod
     def _plain(key: NameKey) -> list[tuple[int, str]]:
-        return [(form, " ".join(sorted(map(_one, text.split())))) for form, (_joined, text) in enumerate(key.spellings)] + [
-            (form, _one(text)) for form, (text, _sorted) in enumerate(key.spellings, 2)]
+        return [(form, " ".join(sorted(map(_one, text.split())))) for form, (_joined, text) in enumerate(key.spellings)]
 
     def _near(self, key: NameKey) -> set[int]:
         """Every name :func:`distance` can be within reach of, and a few more."""
