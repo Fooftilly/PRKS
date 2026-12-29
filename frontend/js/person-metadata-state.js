@@ -133,6 +133,12 @@
         return revisions;
     }
 
+    /** The version of a picture the user uploaded. With an `image_url` the picture is only
+     * its copy, which PRKS fetches when a page first asks for it. */
+    function uploadedPortrait(imageUrl, portrait) {
+        return imageUrl ? '' : portrait || '';
+    }
+
     /**
      * The base an edit is measured against: each field's acknowledged value
      * and its revision, both from ONE Person detail. A value and a revision
@@ -147,7 +153,7 @@
             const value = person[name] != null ? String(person[name]) : '';
             base[name] = { value: value, revision: revisions[name] };
         });
-        base.portrait = person.portrait || '';
+        base.portrait = uploadedPortrait(person.image_url, person.portrait);
         return base;
     }
 
@@ -238,7 +244,7 @@
         if (!read) return null;
         const pending = pendingFieldBases(operations, personId);
         const pinned = reconcileCore.pinEditBase(shown, read, pending);
-        if (!pending.image_url && read.portrait !== (shownPortrait || '')) pinned.image_url = null;
+        if (!pending.image_url && read.portrait !== uploadedPortrait(shown.image_url, shownPortrait)) pinned.image_url = null;
         return { pinned: pinned, awaiting: reconcileCore.awaitedEditOps(shown, pinned, pending) };
     }
 

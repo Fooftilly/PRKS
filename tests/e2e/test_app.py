@@ -1118,6 +1118,7 @@ class PersonProfileDraftOwnershipTests(_BrowserE2E):
             "#pd-link-iep": "https://example.com/a-iep",
             "#pd-links-other": "[A](https://example.com/a)",
         }
+        page.get_by_role("button", name="Use image URL…").click()
         for selector, value in values.items():
             page.locator(selector).fill(value)
         page.locator("#pd-group-chips .pd-group-chip", has_text="Group Alpha").locator(
