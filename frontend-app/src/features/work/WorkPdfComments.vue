@@ -48,8 +48,9 @@ function dateOf(comment: MarginComment): string {
 }
 
 let viewport: HTMLElement | null = null
-/** How far cards that make room for others hang below the column, and how far they are moved up. */
-let hidden = 0
+/** How far cards that make room for others hang above and below the column, and how far they are moved up. */
+let above = 0
+let below = 0
 let moved = 0
 /** The comment whose card was pressed last. */
 let opened = ''
@@ -86,9 +87,10 @@ function place(): void {
     return { id, height: card, top: inView ? Math.max(0, Math.min(at, height - card)) : at }
   })
   const free = layoutCards(wanted, focused)
-  hidden = editing ? 0 : Math.max(0, ...wanted.map(({ top, height: card }, index) =>
-    top < height && free[index]! > top ? free[index]! + card - height : 0))
-  moved = Math.min(moved, hidden)
+  const inColumn = ({ top, height: card }: (typeof wanted)[number]) => !editing && top < height && top + card > 0
+  below = Math.max(0, ...wanted.map((card, index) => (inColumn(card) && free[index]! > card.top ? free[index]! + card.height - height : 0)))
+  above = Math.max(0, ...wanted.map((card, index) => (inColumn(card) && free[index]! < card.top ? -free[index]! : 0)))
+  moved = Math.max(-above, Math.min(moved, below))
   const tops = free.map((top) => top - moved)
   const ways = routeLines(places.map(({ lane }, index) => ({ from: lane + offset.y, to: tops[index]! + ROW_MIDDLE })), offset.x, CARD_LEFT)
   places.forEach(({ annotation: { id } }, index) => {
@@ -151,10 +153,10 @@ watch(() => props.margin.editing, async (now, before) => {
   cards.get(before)?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true })
 }, { flush: 'post' })
 
-/** Moves the cards that hang below the column, and returns the way that is left for the pages. */
+/** Moves the cards that hang above or below the column, and returns the way that is left for the pages. */
 function moveCards(way: number): number {
   const before = moved
-  moved = Math.max(0, Math.min(hidden, moved + way))
+  moved = Math.max(-above, Math.min(below, moved + way))
   if (moved === before) return way
   place()
   return way - (moved - before)
@@ -166,9 +168,9 @@ function reveal(event: FocusEvent, id: string): void {
   const box = cards.get(id)?.getBoundingClientRect()
   const top = area.value?.getBoundingClientRect().top
   if (!box || top === undefined) return
-  const above = box.top - top
-  const below = above + box.height - height
-  const way = above < 0 || box.height > height ? above : Math.max(0, below)
+  const start = box.top - top
+  const over = start + box.height - height
+  const way = start < 0 || box.height > height ? start : Math.max(0, over)
   const left = way && moveCards(way)
   if (left) props.margin.viewer?.scrollBy(0, left)
 }
