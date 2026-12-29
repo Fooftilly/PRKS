@@ -121,9 +121,9 @@ async function link(items: readonly PickerItem[]): Promise<void> {
   chosen.value = new Map(refused.map(({ key, item }) => [key, item]))
 }
 
-/** Enter links one record at once. With a choice made, it adds the record to the choice. */
+/** Enter links one record at once. With a choice made, it adds the record to the choice, and never takes one out. */
 function take(item: PickerItem | undefined): void {
-  if (!item || linking.value || isLinked(item)) return
+  if (!item || linking.value || isLinked(item) || has(item)) return
   if (chosen.value.size) toggle(item)
   else void link([item])
 }
@@ -214,7 +214,7 @@ useDialogLifecycle({
           >
           <span class="link-row__text">
             <span class="link-row__name">{{ item.label }}</span>
-            <span v-if="detail(item)" class="link-row__detail">{{ detail(item) }}</span>
+            <span v-if="detail(item)" class="link-row__detail" :class="{ 'link-row__detail--quote': item.passage && !showsChosen }">{{ detail(item) }}</span>
           </span>
           <span class="link-row__kind">
             {{ item.kind }}
@@ -303,6 +303,7 @@ useDialogLifecycle({
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
+.link-row__detail--quote { display: block; max-height: 8em; overflow: auto; }
 .link-row__kind { display: flex; flex: none; flex-direction: column; align-items: flex-end; color: var(--text-secondary); font-size: var(--text-sm); }
 .link-row__held { font-weight: var(--weight-semibold); }
 .link-row__passages { flex: none; margin-inline-end: var(--space-md); }

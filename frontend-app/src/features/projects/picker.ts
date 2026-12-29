@@ -121,7 +121,7 @@ export function passageLabel(row: Pick<PassageRow, 'title' | 'quote'>): string {
 
 export function workPassageItems(workTitle: string, passages: readonly PassageRow[]): PickerItem[] {
   return passages.map((row) => ({
-    ...item('passage', row.id, passageLabel(row), row.title ? row.quote : '', `${row.quote} ${row.page_label_start}`),
+    ...item('passage', row.id, passageLabel(row), passageLabel(row) === row.quote ? '' : row.quote, `${row.quote} ${row.page_label_start}`),
     kind: pageReference(row),
     passage: passagePlace(row, workTitle),
   }))

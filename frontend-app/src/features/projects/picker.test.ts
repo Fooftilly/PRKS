@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { loadPickerCatalogs, projectPickerItems } from './picker'
+import { loadPickerCatalogs, projectPickerItems, workPassageItems } from './picker'
 
 describe('projectPickerItems', () => {
   it('lists every record type and leaves the asking question out', () => {
@@ -38,6 +38,15 @@ describe('projectPickerItems', () => {
 
   it('treats a missing catalog as empty', () => {
     expect(projectPickerItems({ works: null, persons: undefined, concepts: {}, positions: [], arguments: [] }, { questions: [] }, null)).toEqual([])
+  })
+})
+
+describe('workPassageItems', () => {
+  it('gives the whole quote when the name shows only its start', () => {
+    const row = { title: '', page_label_start: '3', page_label_end: '3', page_index_start: 2, page_index_end: 2 }
+    const long = 'the harbour '.repeat(20).trim()
+    const items = workPassageItems('Coast', [{ ...row, id: 'PS-1', quote: long }, { ...row, id: 'PS-2', quote: 'Short' }] as never)
+    expect(items.map(({ detail }) => detail)).toEqual([long, ''])
   })
 })
 

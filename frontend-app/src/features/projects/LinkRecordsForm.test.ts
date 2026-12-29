@@ -77,6 +77,7 @@ it('keeps the choice while the search changes, lists it, and links all of it', a
   await search('salt')
   await press(field(), 'Enter')
   expect(link).not.toHaveBeenCalled()
+  await press(field(), 'Enter')
   expect(button('link').textContent).toContain('Link 2 records')
   expect(isDialogDirty(LINK_RECORDS_MODAL)).toBe(true)
   button('chosen').click()
