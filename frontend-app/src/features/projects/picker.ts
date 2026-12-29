@@ -2,6 +2,9 @@ import { effectiveWorkBrowseRows } from '../../domain/effective-work-rows'
 import { h, render } from 'vue'
 import PickerChoices, { type ChoiceList } from './PickerChoices.vue'
 import { t } from '../../i18n'
+import { workCardYearPlain, workCreditName } from '../../components/work-card'
+import { verdictLabelFor } from '../arguments/verdicts'
+import { nameFilterKey, nameMatches, nameRank, spelledFirst } from '../name-filter'
 import type { LinkTarget, LinkTargetType, ProjectDetail } from '../../api/projects'
 import { excerpt, pageReference, type PassageRow } from '../passages/model'
 import { targetTypeLabel } from './view'
@@ -12,6 +15,8 @@ export interface PickerItem {
   id: string
   label: string
   kind: string
+  /** What tells it from another record with the same name. */
+  detail: string
   pickType: LinkTargetType
   haystack: string
   /** The place a Passage item names, shown on the link until the server answers. */
@@ -28,8 +33,18 @@ function text(value: unknown): string {
   return typeof value === 'string' ? value : ''
 }
 
-function item(type: LinkTargetType, id: string, label: string, extra = ''): PickerItem {
-  return { id, label: label || id, kind: targetTypeLabel(type), pickType: type, haystack: `${label} ${extra} ${id}` }
+function item(type: LinkTargetType, id: string, label: string, detail = '', extra = ''): PickerItem {
+  return { id, label: label || id, kind: targetTypeLabel(type), detail, pickType: type, haystack: `${label} ${detail} ${extra} ${id}` }
+}
+
+function joined(parts: readonly string[]): string {
+  return parts.filter(Boolean).join(' · ')
+}
+
+/** The first Position or Argument that it answers, with the verdict. */
+function argumentDetail(row: Row): string {
+  const target = rows(row.targets)[0]
+  return target ? joined([verdictLabelFor(text(target.verdict_id), text(target.verdict_label)), text(target.name)]) : ''
 }
 
 function personName(row: Row): string {
@@ -56,24 +71,29 @@ export function projectPickerItems(
   const out: PickerItem[] = []
   for (const row of rows(catalogs.works)) {
     const id = text(row.id)
-    if (id) out.push(item('work', id, text(row.title)))
+    if (id) out.push(item('work', id, text(row.title), joined([workCreditName(row), workCardYearPlain(row)])))
   }
   for (const row of rows(catalogs.persons)) {
     const id = text(row.id)
-    if (id) out.push(item('person', id, personName(row), text(row.aliases)))
+    if (id) out.push(item('person', id, personName(row), window.personLifespanDisplay?.(row) ?? '', text(row.aliases)))
   }
   for (const row of rows(catalogs.concepts)) {
     const id = text(row.id)
-    const aliases = Array.isArray(row.aliases) ? row.aliases.filter((a) => typeof a === 'string').join(' ') : ''
+    const aliases = Array.isArray(row.aliases) ? row.aliases.filter((a) => typeof a === 'string').join(', ') : ''
     if (id) out.push(item('concept', id, text(row.name), aliases))
   }
   for (const row of rows(catalogs.positions)) {
     const id = text(row.id)
-    if (id) out.push(item('position', id, text(row.name)))
+    if (id) out.push(item('position', id, text(row.name), excerpt(text(row.description), 80)))
   }
   for (const row of rows(catalogs.arguments)) {
     const id = text(row.id)
-    if (id) out.push(item('argument', id, text(row.name)))
+    if (id) {
+      out.push({
+        ...item('argument', id, text(row.name), argumentDetail(row)),
+        kind: t(row.kind === 'stance' ? 'work.notes.stance' : 'work.notes.argument'),
+      })
+    }
   }
   for (const question of project.questions) {
     if (question.id !== exceptQuestionId) out.push(item('question', question.id, question.statement))
@@ -101,7 +121,7 @@ export function passageLabel(row: Pick<PassageRow, 'title' | 'quote'>): string {
 
 export function workPassageItems(workTitle: string, passages: readonly PassageRow[]): PickerItem[] {
   return passages.map((row) => ({
-    ...item('passage', row.id, passageLabel(row), `${row.quote} ${row.page_label_start}`),
+    ...item('passage', row.id, passageLabel(row), passageLabel(row) === row.quote ? '' : row.quote, `${row.quote} ${row.page_label_start}`),
     kind: pageReference(row),
     passage: passagePlace(row, workTitle),
   }))
@@ -133,6 +153,19 @@ export async function loadPickerCatalogs(): Promise<PickerCatalogs> {
     settled(w.fetchArguments ? () => w.fetchArguments!() : undefined),
   ])
   return { works, persons, concepts, positions, arguments: args }
+}
+
+export const itemKey = ({ pickType, id }: Pick<PickerItem, 'pickType' | 'id'>): string => `${pickType}:${id}`
+
+/** The items with a match, the closest names first. */
+export function matchingItems(items: readonly PickerItem[], query: string): readonly PickerItem[] {
+  const needle = query.trim() && nameFilterKey(query)
+  if (!needle) return items
+  const ranks = new Map<PickerItem, number>()
+  for (const entry of items) {
+    if (nameMatches(entry.haystack, needle)) ranks.set(entry, nameRank(nameFilterKey(entry.label), needle))
+  }
+  return spelledFirst([...ranks.keys()].sort((a, b) => ranks.get(a)! - ranks.get(b)!), query, (entry) => entry.label)
 }
 
 /** Opens the shared research picker; resolves with the pick, or null on close. */

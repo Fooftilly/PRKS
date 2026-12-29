@@ -120,7 +120,8 @@ def _own(table: str, kind: LiteralString, column: LiteralString = "id",
     return _Copy(table, "JOIN _entry e ON e.kind = '" + kind + "' AND e.added AND e.id = t." + column, changed or {})
 
 
-_WORK_ASSET: LiteralString = ("JOIN {s}.assets a ON a.id = t.asset_id "
+_WORK_ASSET: LiteralString = ("JOIN {s}.assets a ON a.library_id = %(library_id)s "
+                              "AND a.library_id = t.library_id AND a.id = t.asset_id "
                               "JOIN _entry e ON e.kind = 'work' AND e.added AND e.id = a.work_id")
 _WORK_MANIFESTATION: LiteralString = ("JOIN {s}.manifestations m ON m.id = t.manifestation_id "
                                       "JOIN _entry e ON e.kind = 'work' AND e.added AND e.id = m.work_id")
@@ -247,6 +248,7 @@ _ROWS: tuple[_Copy, ...] = (
     """}, link=True),
     _own("prks.annotations", "work", "work_id"),
     _Copy("prks.asset_page_labels", _WORK_ASSET, _fresh_pair("revision", "materialized_revision")),
+    _Copy("prks.reading_places", _WORK_ASSET, {}),
     _own("prks.research_projects", "project", changed=_NEXT_REVISION),
     _own("prks.research_questions", "project", "project_id", _NEXT_REVISION),
     _own("prks.passages", "work", "work_id", _NEXT_REVISION),
@@ -386,6 +388,8 @@ class _Rows:
     def execute(self, query: sql.Composable, params: Optional[Mapping[str, Any]] = None) -> psycopg.Cursor[Any]:
         # The schema's name is the only part that is not written here.
         text = cast(LiteralString, query.as_string())
+        if "%(library_id)s" in text:
+            return self._scope.execute(text, params)
         return self._scope.execute_unscoped(text, {**(params or {}), "library_id": self._scope.library_id})
 
     def copy(self, rows: _Copy, added: Sequence[str]) -> None:

@@ -5,6 +5,7 @@ export type MarkupTool = 'highlight' | 'underline';
 import type { CaptureStart, PrksPassageMarker, PrksPassageRegion, PrksPassageSelection } from './passage-selection';
 import type { PageSpread } from './page-width';
 import type { PageColor, ToolbarLabels } from './toolbar-labels';
+import type { HighlightChoice } from './markup';
 
 export type { PrksPassageMarker, PrksPassageRegion, PrksPassageSelection };
 
@@ -88,6 +89,8 @@ export interface PrksPdfViewerOptions {
     shortcutLetter?: (event: KeyboardEvent) => string;
     /** Without it the pages are white and the zoom menu offers no color. */
     pageColor?: PageColorChoice;
+    /** The colors of the highlighter with their meanings. Without it there is one color, and it means nothing. */
+    highlights?: HighlightChoice;
     /** Toolbar control. Does not own the drawer session. */
     onAnnotationDrawerToggle?: () => void;
     /** The toolbar has a size, or a new one: its controls can wrap. */

@@ -168,7 +168,7 @@ class DocsOnlyCIClassifierTests(unittest.TestCase):
         )
         rejected = (
             "AGENTS.md", "docs/AGENTS.md", "DESIGN.md", "docs/ui/adding-files.md", "README.md", "docs/wiki/README.md",
-            "CONTRIBUTING.md", "docs/agent-rules/offline-pwa.md",
+            "CONTRIBUTING.md", "docs/agent-rules/offline-pwa.md", "docs/agent-rules/frontend-workspace.md",
             ".github/pull_request_template.md", "docs/secure-coding.md",
             "docs/local-first-rollout-status.md", "docs/wiki/User-Guide.md",
             "frontend-app/src/notes.md", "frontend/vendor/x/NOTES.md",
