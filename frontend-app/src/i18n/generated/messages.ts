@@ -1379,14 +1379,10 @@ export interface MessageParams {
   'panel.personUnavailable': never
   'panel.playlist.changedElsewhere': never
   'panel.playlist.reloadFailed': never
-  'panel.roles.missing': never
+  'panel.roles.changeFailed': never
   'panel.roles.none': never
-  'panel.roles.removeFailed': never
-  'panel.roles.removeFailedTitle': never
-  'panel.roles.thisFile': never
-  'panel.roles.thisRole': never
-  'panel.roles.unlinkMessage': { file: string | number; role: string | number }
-  'panel.roles.unlinkTitle': never
+  'panel.roles.unlinkFailed': never
+  'panel.roles.unlinkFailedTitle': never
   'panel.useDetails': never
   'passages.blocked.busy': never
   'passages.blocked.deleting': never
@@ -3584,6 +3580,7 @@ export interface MessageParams {
   'undo.change.order': never
   'undo.change.personCredit': never
   'undo.change.personLinked': never
+  'undo.change.personRole': never
   'undo.change.personUnlinked': never
   'undo.change.playlist': { target: string | number }
   'undo.change.playlistNone': never
@@ -3862,23 +3859,21 @@ export interface MessageParams {
   'work.notes.updated': never
   'work.notes.words': { count: number }
   'work.panel.abstract': never
-  'work.panel.abstractLabel': never
+  'work.panel.addTag': never
+  'work.panel.addTagTitle': never
   'work.panel.author': never
   'work.panel.bibliographic': never
   'work.panel.copyBibtex': never
   'work.panel.delete': never
   'work.panel.deleteTitle': never
   'work.panel.docType': never
-  'work.panel.done': never
+  'work.panel.editCredit': never
   'work.panel.editMetadata': never
-  'work.panel.editStatus': never
   'work.panel.fieldLabel': { label: string | number }
   'work.panel.folder': never
   'work.panel.linkPerson': never
   'work.panel.linkPersonTitle': never
   'work.panel.linkedPersons': never
-  'work.panel.manageRelationships': never
-  'work.panel.manageTags': never
   'work.panel.merge': never
   'work.panel.mergeTitle': never
   'work.panel.metadata': never
@@ -3891,10 +3886,12 @@ export interface MessageParams {
   'work.panel.noTags': never
   'work.panel.peopleCount': { count: number }
   'work.panel.person': never
+  'work.panel.personMenu': { name: string | number; role: string | number }
   'work.panel.playlist': { title: string | number }
   'work.panel.profile': { name: string | number }
   'work.panel.published': never
-  'work.panel.publishedLabel': never
+  'work.panel.removeTag': { name: string | number }
+  'work.panel.role': never
   'work.panel.sourceUrl': never
   'work.panel.sourceUrlLabel': never
   'work.panel.status': never
@@ -3907,8 +3904,8 @@ export interface MessageParams {
   'work.panel.tags': never
   'work.panel.thumbPage': never
   'work.panel.titleHeading': never
+  'work.panel.unlinkPerson': never
   'work.panel.year': never
-  'work.panel.yearLabel': never
   'work.pdfFile.add': never
   'work.pdfFile.adding': never
   'work.pdfFile.changedElsewhere': never

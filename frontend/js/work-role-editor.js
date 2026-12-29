@@ -220,18 +220,7 @@
         const panel = panelOf();
         if (!panel) return;
 
-        const host = panel.querySelector('.work-linked-persons-by-role');
-        const effective = root.prksEffectiveWorkDetailRoles(ctx.getEntity('work'));
-        /* View mode publishes through the owned read. Tags and other modes
-         * keep the classic host: that helper returns false and must not
-         * swallow the chip update. */
-        const refreshed = !state.editable && owns(ctx, state) &&
-            typeof root.prksRefreshOwnedWorkPanelRead === 'function' &&
-            root.prksRefreshOwnedWorkPanelRead(ctx, ctx.getEntity('work')) === true;
-        if (!refreshed && host && typeof root.buildWorkLinkedPersonsHtml === 'function') {
-            const html = root.buildWorkLinkedPersonsHtml(effective, { editable: state.editable });
-            if (host.innerHTML !== html) host.innerHTML = html;
-        }
+        root.prksRefreshOwnedWorkPanelRead?.(ctx, ctx.getEntity('work'));
         const editable = !!state.observed;
         const linkButton = panel.querySelector('.work-link-person-btn');
         if (linkButton) {
@@ -313,7 +302,7 @@
         });
     }
 
-    function mount(ctx, workId, options) {
+    function mount(ctx, workId) {
         if (!ctx || !root.prksSync) return;
         let state = ctx.getResource('workRoleEditor');
         if (!state || state.workId !== workId || state.generation !== ctx.generation) {
@@ -322,7 +311,7 @@
              * does not subscribe, paint, prepare, or mutate this owner. */
             const ticket = typeof ctx.resourceTicket === 'function' ? ctx.resourceTicket() : null;
             const next = { workId, generation: ctx.generation, operations: [], observed: null,
-                error: null, editable: !!(options && options.editable) };
+                error: null };
             const stops = { sync: null, connectivity: null };
             const attached = typeof ctx.registerResource === 'function'
                 ? ctx.registerResource(ticket, {
@@ -355,7 +344,6 @@
             next.preparing = readBase(ctx, next).then(() => safePaint(ctx, next));
             return;
         }
-        state.editable = !!(options && options.editable);
         void safePaint(ctx, state);
     }
 
@@ -365,7 +353,8 @@
      * `desired` is null (unlinked) or the credit name (linked; '' means no
      * override). `person` is what the detail panel needs to render the link
      * before any acknowledgement carries it. `newPerson` is created with the
-     * link, in one local transaction.
+     * link, in one local transaction. `collect` takes the step for a change
+     * that offers one Undo for several saves; without it this save shows its own.
      */
     /**
      * The base for any Work, whether or not an editor is mounted for it.
@@ -389,7 +378,7 @@
         return baseFor({ observed: stateResult.value }, workResult.value, personId, roleType);
     }
 
-    async function save(workId, personId, roleType, desired, person, work, still, newPerson) {
+    async function save(workId, personId, roleType, desired, person, work, still, newPerson, collect) {
         if (!root.prksSync) return { code: 'unavailable' };
         if (desired !== null && typeof desired !== 'string') return { code: 'unavailable' };
         if (desired !== null &&
@@ -443,6 +432,10 @@
         }
         root.prksSync.changed();
         Object.assign(step, await before);
+        if (collect) {
+            collect(step);
+            return { code: 'saved' };
+        }
         const key = desired === null ? 'undo.change.personUnlinked'
             : step.before === null ? 'undo.change.personLinked' : 'undo.change.personCredit';
         if (root.prksShowChange) root.prksShowChange({ text: T(key), steps: [step] });

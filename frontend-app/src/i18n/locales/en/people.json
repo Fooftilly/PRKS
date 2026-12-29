@@ -46,7 +46,7 @@
     "linkedFiles": "Linked files",
     "editRelationships": "Edit relationships",
     "noWorks": "This person is not linked to any files.",
-    "unlink": "Remove link to {{title}} ({{role}})",
+    "unlink": "Unlink {{title}} ({{role}})",
     "lastNameRequired": "Last name is required.",
     "birthInvalid": "Enter a valid birth date.",
     "deathInvalid": "Enter a valid date of death.",

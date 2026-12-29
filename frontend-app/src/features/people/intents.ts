@@ -48,13 +48,7 @@ export interface PeopleIntents {
     generation: number,
   ): Promise<PersonSaveResult>
   toggleWorks(personId: string): void
-  removeWorkRole(
-    personId: string,
-    workId: string,
-    roleType: string,
-    orderIndex: string,
-    workTitle: string,
-  ): Promise<void>
+  removeWorkRole(personId: string, workId: string, roleType: string): Promise<void>
   remove(personId: string, generation: number): Promise<void>
   viewGraph(): void
   bindDraft(
@@ -158,16 +152,8 @@ export function browserPeopleIntents(
       if (typeof toggle === 'function') toggle(owner)
     },
 
-    async removeWorkRole(personId, workId, roleType, orderIndex, workTitle) {
-      const remove = window.prksRemoveWorkRoleLink
-      if (typeof remove !== 'function') return
-      const button = document.createElement('button')
-      button.setAttribute('data-person-id', personId)
-      button.setAttribute('data-work-id', workId)
-      button.setAttribute('data-role-type', roleType)
-      button.setAttribute('data-order-index', orderIndex)
-      button.setAttribute('data-work-title', workTitle || '')
-      await remove(button)
+    async removeWorkRole(personId, workId, roleType) {
+      await window.prksRemoveWorkRoleLink?.({ workId, personId, roleType })
     },
 
     async remove(personId, routeGeneration) {

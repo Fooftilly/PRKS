@@ -47,6 +47,13 @@ interface PrksNavigateOptions {
 type MergeAttempt = ({ work_id: string, target_work_id: string } | { person_id: string, target_person_id: string })
   & { attempt_id: string }
 
+/** One Person in one role on one Work. */
+interface PrksWorkPersonLink {
+  workId: string
+  personId: string
+  roleType: string
+}
+
 interface PrksClassicGlobals {
   prksReadWorkMetadataState?: (workId: string) => Promise<unknown>
   prksObservedWorkField?: (workId: string, field: string) => Promise<{ value: string; revision: number } | null>
@@ -450,7 +457,9 @@ interface PrksClassicGlobals {
   prksOpenNewPersonModalFromPeoplePage?: (owner?: object) => void
   deletePerson?: (ctx?: unknown, generation?: number) => Promise<void>
   prksTogglePersonWorksEdit?: (ctx?: unknown) => void
-  prksRemoveWorkRoleLink?: (button: HTMLButtonElement) => Promise<void>
+  prksRemoveWorkRoleLink?: (link: PrksWorkPersonLink) => Promise<void>
+  prksChangeWorkPersonRole?: (link: PrksWorkPersonLink, nextRole: string) => Promise<void>
+  prksEditRoleCreditOnWork?: (link: PrksWorkPersonLink & { displayName: string; canonicalName: string }) => Promise<void>
   prksPersonViewInGraph?: () => void
   prksFolderLibraryCatalogGlanceParts?: (folders: unknown) => Array<string | null>
   prksScheduleFolderLibraryGlance?: (
