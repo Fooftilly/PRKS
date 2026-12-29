@@ -348,6 +348,17 @@ describe('Add to…', () => {
     expect(message.text).toContain('1')
   })
 
+  it('takes out ten files at once', async () => {
+    const ids = Array.from({ length: 10 }, (_, at) => `W-${at + 1}`)
+    await show({ ids })
+    await open()
+    await choose('RP-1', () => expect(message.undoable).toBe(true))
+    links = queue.rows.map((op) => stored(op))
+    for (const op of [...queue.rows]) queue.acknowledge(op)
+    await undoLast()
+    expect(queue.rows.map(({ operation }) => operation)).toEqual(ids.map(() => 'DELETE_PROJECT_LINK'))
+  })
+
   it('leaves a link whose role was changed here since, also before it is sent', async () => {
     await open()
     await choose('RP-1', () => expect(message.undoable).toBe(true))

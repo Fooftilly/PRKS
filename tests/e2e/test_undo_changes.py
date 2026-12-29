@@ -313,7 +313,7 @@ class AddSelectedFilesTests(unittest.TestCase):
                 page.locator('[data-bulk-open="add"]').click()
                 page.locator('[data-add-to="%s"]' % server.ids['playlist'], has_text='takes only videos: 1 of 10 files' if count > 1 else 'Playlist').wait_for()
                 page.keyboard.press('Escape')
-                self.assertTrue(page.locator('[data-bulk-open="add"]').evaluate('el => el === document.activeElement'))
+                page.wait_for_function("() => document.activeElement?.matches('[data-bulk-open=\"add\"]')")
                 page.locator('[data-bulk-exit]').click()
 
         self.show(page, '#/folders/' + server.ids['folder'])

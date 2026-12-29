@@ -1,7 +1,14 @@
-import {
-  ProjectUnavailable, projectServerRead, readEffectiveProject, refreshProjectOperations, waitingChanges,
-  type ProjectStore,
-} from './records'
+import { getProject, type ProjectDetail } from '../../api/projects'
+import { refreshProjectOperations, waitingChanges, type ProjectStore } from './records'
+
+const reads = new Map<string, Promise<ProjectDetail | null>>()
+
+/** The Project from the server, never from the cache. The links of one Undo share one read. */
+function serverProject(projectId: string): Promise<ProjectDetail | null> {
+  const read = reads.get(projectId) ?? getProject(projectId).finally(() => reads.delete(projectId))
+  reads.set(projectId, read)
+  return read
+}
 
 /**
  * The link has what "Add to a project" gave it. A note or another role is work
@@ -13,10 +20,9 @@ export async function linkAsMade(projectId: string, linkId: string): Promise<boo
   if (waiting.some(({ operation }) => operation !== 'CREATE_PROJECT_LINK')) return false
   // A link the server has not confirmed is known to this device only.
   if (waiting.length) return true
-  if (!await readEffectiveProject(projectId)) return true
-  const server = projectServerRead(projectId)
-  if (!server) throw new ProjectUnavailable()
-  const link = server.links.find(({ id }) => id === linkId)
+  const project = await serverProject(projectId)
+  if (!project) return true
+  const link = project.links.find(({ id }) => id === linkId)
   return !!link && !link.note && !link.locator && link.revision === 0
 }
 
