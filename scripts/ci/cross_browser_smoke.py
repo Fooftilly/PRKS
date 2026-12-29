@@ -26,7 +26,7 @@ if str(ROOT) not in sys.path:
 from tests.e2e.fixtures import seed_library  # noqa: E402
 from tests.e2e.harness import AppServer, PageCollector, open_app_page, wait_for_async  # noqa: E402
 from tests.e2e.install_browser import apply_playwright_browser_env  # noqa: E402
-from tests.e2e.pdf_readiness import _wait_pdf_tab, _wait_pdf_viewer  # noqa: E402
+from tests.e2e.pdf_readiness import _wait_pdf_page_image, _wait_pdf_tab, _wait_pdf_viewer  # noqa: E402
 from tests.e2e.postgres_identity import OWNER_LOGIN, PASSWORD, issue_setup_token  # noqa: E402
 from tests.e2e.software_webauthn import install_software_webauthn  # noqa: E402
 from tests.e2e.test_offline import _wait_entity_cached, _wait_sw_active  # noqa: E402
@@ -265,18 +265,14 @@ def smoke(browser, origin: str, work_id: str, related_work_id: str, *, engine: s
         # is not evidence that both reading contexts finished loading.
         _wait_pdf_tab(page, snap["mainTabId"])
         _wait_pdf_tab(page, snap["secondaryTree"]["tabId"])
-        page.locator(".prks-tile--main .prks-pdf-render-image").first.wait_for(
-            state="visible", timeout=30000,
-        )
+        _wait_pdf_page_image(page, ".prks-tile--main")
         page.locator(".prks-tile--secondary .work-detail").wait_for(
             state="visible", timeout=30000,
         )
         page.locator(".prks-tile--secondary .CodeMirror").wait_for(
             state="visible", timeout=30000,
         )
-        page.locator(".prks-tile--secondary .prks-pdf-render-image").first.wait_for(
-            state="visible", timeout=30000,
-        )
+        _wait_pdf_page_image(page, ".prks-tile--secondary")
         stage = "browser_errors_pre_reload"
         # Check earlier browser exceptions *before* remount. Keep them
         # visible with safe categories; never clear or excuse failures.
@@ -319,12 +315,8 @@ def smoke(browser, origin: str, work_id: str, related_work_id: str, *, engine: s
         # layout alone can conceal unloaded or incorrectly owned readers.
         _wait_pdf_tab(page, snap["mainTabId"])
         _wait_pdf_tab(page, snap["secondaryTree"]["tabId"])
-        page.locator(".prks-tile--main .prks-pdf-render-image").first.wait_for(
-            state="visible", timeout=30000,
-        )
-        page.locator(".prks-tile--secondary .prks-pdf-render-image").first.wait_for(
-            state="visible", timeout=30000,
-        )
+        _wait_pdf_page_image(page, ".prks-tile--main")
+        _wait_pdf_page_image(page, ".prks-tile--secondary")
         stage = "browser_errors"
         try:
             collector.assert_clean()

@@ -2,11 +2,11 @@
 name: Roadmap / planning epic
 about: Propose a product or engineering direction for maintainer review and focused follow-up work
 title: "[Roadmap] "
-labels: "roadmap,candidate"
+labels: "roadmap"
 assignees: ""
 ---
 
-> **Status:** Proposed roadmap/planning item — not maintainer-approved yet. The `roadmap` label classifies the issue; `candidate`/`accepted` records approval state. If this is only an engineering observation or audit result, use an `[Audit Finding]` issue instead.
+> **Status:** Proposed roadmap/planning item — not maintainer-approved yet. The `roadmap` label classifies the issue. The maintainer approves it by giving it a milestone. If this is only an engineering observation or audit result, use an `[Audit Finding]` issue instead.
 
 ## Goal
 

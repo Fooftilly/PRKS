@@ -7,6 +7,7 @@ import { readOnly } from '../library-role/role'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksField from '../../components/PrksField.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
+import PrksPdfNotice from '../../components/PrksPdfNotice.vue'
 import type { LookupField } from '../../api/metadata-lookup'
 import { processingItemPdfUrl, type ProcessingItem, type ProcessingItemEdit } from '../../api/processing-items'
 import ProcessingFolderPicker from './ProcessingFolderPicker.vue'
@@ -45,6 +46,10 @@ interface PdfPreview {
 }
 
 type MountPreview = (target: HTMLElement, src: string, title: string) => Promise<PdfPreview | null>
+
+/** The check reads the whole PDF, so a file is checked when its card is first shown. */
+const seen = ref(false)
+watch(() => props.active, (active) => { if (active) seen.value = true }, { immediate: true })
 
 const previewing = ref(false)
 const previewHost = ref<HTMLElement | null>(null)
@@ -261,6 +266,7 @@ watch(draft, () => {
         <input :id="`${domId}-isbn`" v-model="draft.isbn" type="text" autocomplete="off" :disabled="locked" data-field="isbn" :aria-labelledby="labelledBy" :aria-describedby="describedBy">
       </PrksField>
       <MetadataLookup kind="isbn" :value="draft.isbn" :current="draft" :accepts="LOOKUP_ACCEPTS" :disabled="locked" :id-prefix="domId" @apply="applyLookup" />
+      <PrksPdfNotice :source="seen ? processingItemPdfUrl(item.id) : null" />
       <PrksInlineMessage v-if="error" tone="error" status data-processing-error>{{ error }}</PrksInlineMessage>
       <div class="prks-processing-card__actions">
         <PrksButton type="submit" data-prks-edit :icon="action === 'save' ? 'clock' : 'save'"

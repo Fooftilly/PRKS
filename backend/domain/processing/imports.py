@@ -116,6 +116,7 @@ class Chosen:
     person_ids: Sequence[str] = ()
     tag_ids: Sequence[str] = ()
     new_people: Sequence[NewPerson] = ()
+    work_id: Optional[str] = None  # the Work that takes the file; None: a new Work
 
     def digest(self) -> Optional[str]:
         """What an import records of a form's choice; None without a revision (a queue import)."""
@@ -123,7 +124,7 @@ class Chosen:
             return None
         chosen = [self.revision, self.folder_id, sorted(self.person_ids), sorted(self.tag_ids),
                   [[one.first_name, one.last_name, [[c.position, c.role_type, c.credit_name] for c in one.credits]]
-                   for one in self.new_people]]
+                   for one in self.new_people], self.work_id]
         return hashlib.sha256(json.dumps(chosen, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
@@ -145,14 +146,35 @@ def _new_work(ids: NewIds, row: dict[str, Any], draft: dict[str, Any]) -> Any:
     fields = new_work.new_work_fields(
         status=draft["status_draft"], doc_type=draft["doc_type"], thumb_page=draft["thumb_page"],
         **{name: draft[name] for name in _DRAFT_TEXT})
-    managed = commands.ManagedFile(
-        storage_locator=str(row["object_locator"]), sha256=str(row["sha256"]), byte_size=int(row["byte_size"]),
-        origin="processing_import", ingest_sha256=str(row["sha256"]))
     # A PDF's source URL is provenance, kept as given, never a video identity.
     return new_work.record(
-        fields, asset=commands.NewAsset(source=managed, thumb_page=draft["thumb_page"]),
+        fields, asset=commands.NewAsset(source=_file_of(row), thumb_page=draft["thumb_page"]),
         url=draft["source_url"], work_id=ids.work_id, manifestation_id=ids.manifestation_id,
         asset_id=ids.asset_id, fallback_title=os.path.splitext(filename)[0])
+
+
+def _file_of(row: dict[str, Any]) -> Any:
+    """The item's stored object as a Work's managed file."""
+    from backend.domain.works import commands
+
+    return commands.ManagedFile(
+        storage_locator=str(row["object_locator"]), sha256=str(row["sha256"]), byte_size=int(row["byte_size"]),
+        origin="processing_import", ingest_sha256=str(row["sha256"]))
+
+
+def _give_to_work(scope: LibraryScope, storage: StorageBackend, item_id: str, ids: NewIds, row: dict[str, Any],
+                  work_id: str, choice: Optional[str]) -> Imported:
+    """Make the item's file the PDF of a Work that has none; the Work's details stay, the draft's are dropped."""
+    from backend.domain.works import commands
+
+    refused = commands.add_file(scope, work_id, ids.asset_id, _file_of(row), storage)
+    if refused is not None:
+        code = items.WORK_NOT_FOUND if refused == commands.WORK_NOT_FOUND else refused
+        raise items.Refused(code, items.item(scope, item_id))
+    scope.execute(items.DROP_DRAFT_SQL, {"item_id": item_id})
+    scope.execute(_MARK_IMPORTED_SQL, {"item_id": item_id, "work_id": work_id, "choice": choice})
+    (work,) = scope.execute(_WORK_TITLE_SQL, {"work_id": work_id})
+    return Imported(item_id, work_id, str(work["title"]), False)
 
 
 def _create_people(scope: LibraryScope, people: Sequence[NewPerson],
@@ -184,6 +206,11 @@ def import_item(scope: LibraryScope, storage: StorageBackend, item_id: str, ids:
     since, and for an item that another import (with other choices, or the
     queue's) made.
 
+    A chosen Work takes the item's file instead of a new Work: only its bytes
+    are used, and the draft is dropped. Refused with ``WORK_NOT_FOUND``, with
+    ``WORK_HAS_FILE`` when it has a file or a video, and with
+    ``PROCESSING_ITEM_IMPORTED`` for an item that went to another Work.
+
     Lock order: the item ``FOR UPDATE``, the target Folder ``FOR KEY SHARE``
     (or "Uncategorized"), then the Work create's, the roles', the Tag links'
     and the filing's own orders. Refused with ``NOT_FOUND``,
@@ -210,12 +237,16 @@ def import_item(scope: LibraryScope, storage: StorageBackend, item_id: str, ids:
         if chosen.revision is not None and locked["imported_choice"] != chosen.digest():
             raise items.Refused(items.REVISION_CONFLICT, items.item(scope, item_id))
         work_id = str(locked["imported_work_id"])
+        if chosen.work_id not in (None, work_id):
+            raise items.Refused(items.ITEM_IMPORTED, items.item(scope, item_id))
         (work,) = scope.execute(_WORK_TITLE_SQL, {"work_id": work_id})
         return Imported(item_id, work_id, str(work["title"]), False)
     row = scope.execute(_ITEM_SQL, {"item_id": item_id}).fetchone()
     draft = scope.execute(_DRAFT_SQL, {"item_id": item_id}).fetchone()
     if row is None or draft is None:  # pragma: no cover - a ready item has both, under the lock
         raise RuntimeError("a ready item has no draft")
+    if chosen.work_id is not None:
+        return _give_to_work(scope, storage, item_id, ids, dict(row), chosen.work_id, chosen.digest())
     folder_id = chosen.folder_id
     if folder_id and not folders.share(scope, folder_id):
         raise items.Refused(items.FOLDER_NOT_FOUND, items.item(scope, item_id))
