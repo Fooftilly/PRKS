@@ -348,8 +348,12 @@ async function removalWaitsForTheNewRole() {
     // Another name on the new link, before it was sent: the removal follows the new intent.
     const renamed = await save('Editor', 'J. Doe', null);
     assert.deepEqual((await find(removed)).depends_on, [renamed.op_id]);
+    // Changed again before it was sent: the first removal waits for the last addition.
+    const again = await save('Translator', '', null);
+    await save('Editor', null, null, again.op_id);
+    assert.deepEqual((await find(removed)).depends_on, [again.op_id]);
     // The new link is taken back: nothing is left to wait for.
-    await save('Editor', null, null);
+    await save('Translator', null, null);
     assert.deepEqual((await find(removed)).depends_on, []);
 }
 

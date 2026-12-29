@@ -3490,7 +3490,12 @@
                         })));
                     }
                 };
-                if (desired === observed.state) { await follow([]); setResult(null); return; }
+                const first = allRows.find(row => row.op_id === after && row.status !== STATUS_ACKNOWLEDGED);
+                if (desired === observed.state) {
+                    await follow(first ? [first.op_id] : []);
+                    setResult(null);
+                    return;
+                }
                 /* ADD names a present state from absence; SET_CREDIT names a
                  * present state that was already present. Using ADD for both
                  * would make an operation called ADD silently edit an existing
@@ -3511,7 +3516,6 @@
                  * synchronized MUST wait for that creation. */
                 const createOp = personCreationDependency(allRows, link.person_id,
                     'they cannot be linked');
-                const first = allRows.find(row => row.op_id === after && row.status !== STATUS_ACKNOWLEDGED);
                 const inserted = await insertEnvelopeIn(request, {
                     operation, entity_type: 'work', entity_id: workId, payload,
                     base_revision: observed.revision,
