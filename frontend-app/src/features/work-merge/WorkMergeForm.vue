@@ -87,7 +87,7 @@ function runtime(): MergeWindow {
 const source = ref<{ id: string, title: string } | null>(null)
 /** The file the dialog opened for. Swap can make it the one to keep. */
 const subject = ref<{ id: string, title: string } | null>(null)
-/** The file on the page behind the dialog, if there is one. */
+/** The file in the pane that opened the dialog, if there is one. */
 const openWorkId = ref('')
 const works = ref<WorkRow[]>([])
 const listFailed = ref(false)
@@ -445,7 +445,8 @@ async function prepare(stillOpening: () => boolean): Promise<void> {
   const mine = opening
   source.value = pendingSource
   subject.value = pendingSource
-  openWorkId.value = decodeURIComponent(/^#\/works\/([^/?]+)/.exec(window.location.hash)?.[1] ?? '')
+  const route = window.prksFocusedRouteRecord?.()
+  openWorkId.value = route?.name === 'work' ? route.params?.workId ?? '' : ''
   forgetFacts()
   opener = pendingOpener
   const target = pendingTarget

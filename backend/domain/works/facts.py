@@ -16,10 +16,8 @@ from backend.domain.identity.request_context import RequestContext
 _FACTS: LiteralString = """
 SELECT w.id, to_char(w.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS created_at,
        f.id AS folder_id, f.title AS folder_title, p.page_count AS pages,
-       (SELECT coalesce(sum(regexp_count(n.body, '\\S+')), 0) FROM prks.work_notes n
-        WHERE n.library_id = w.library_id AND n.work_id = w.id) AS note_words,
-       marks.highlights, marks.other_marks,
-       (SELECT count(*) FROM prks.work_tags g WHERE g.library_id = w.library_id AND g.work_id = w.id) AS tags
+       coalesce(notes.words, 0) AS note_words, coalesce(marks.highlights, 0) AS highlights,
+       coalesce(marks.other_marks, 0) AS other_marks, coalesce(tagged.tags, 0) AS tags
 FROM prks.works w
 LEFT JOIN prks.folder_files ff ON ff.library_id = w.library_id AND ff.work_id = w.id
 LEFT JOIN prks.folders f ON f.library_id = ff.library_id AND f.id = ff.folder_id
@@ -28,11 +26,22 @@ LEFT JOIN prks.manifestations m
 LEFT JOIN prks.assets a ON a.library_id = m.library_id AND a.id = m.primary_asset_id AND a.manifestation_id = m.id
 LEFT JOIN derived.asset_text p
   ON p.library_id = a.library_id AND p.asset_id = a.id AND p.content_sha256 = a.content_sha256
-CROSS JOIN LATERAL (
-  SELECT count(*) FILTER (WHERE markup) AS highlights, count(*) FILTER (WHERE NOT markup) AS other_marks
-  FROM (SELECT x.type ~* '^(9|10|11|12|highlight|underline|squiggly|strike(out)?)$' AS markup
-        FROM prks.annotations x WHERE x.library_id = w.library_id AND x.work_id = w.id) AS each
-) marks
+LEFT JOIN (
+  SELECT work_id, sum(regexp_count(body, '\\S+')) AS words FROM prks.work_notes
+  WHERE library_id = %(library_id)s AND work_id = ANY(%(work_ids)s::text[])
+  GROUP BY work_id
+) notes ON notes.work_id = w.id
+LEFT JOIN (
+  SELECT work_id, count(*) AS tags FROM prks.work_tags
+  WHERE library_id = %(library_id)s AND work_id = ANY(%(work_ids)s::text[])
+  GROUP BY work_id
+) tagged ON tagged.work_id = w.id
+LEFT JOIN (
+  SELECT work_id, count(*) FILTER (WHERE markup) AS highlights, count(*) FILTER (WHERE NOT markup) AS other_marks
+  FROM (SELECT work_id, type ~* '^(9|10|11|12|highlight|underline|squiggly|strike(out)?)$' AS markup
+        FROM prks.annotations WHERE library_id = %(library_id)s AND work_id = ANY(%(work_ids)s::text[])) AS each
+  GROUP BY work_id
+) marks ON marks.work_id = w.id
 WHERE w.library_id = %(library_id)s AND w.id = ANY(%(work_ids)s::text[])
 """
 

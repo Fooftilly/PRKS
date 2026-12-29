@@ -367,6 +367,16 @@ describe('New File reads the chosen PDF', () => {
     hideDialogs()
     dialogsClosed()
     await flushPromises()
+
+    open()
+    await flushPromises()
+    type('work-title', 'Something else')
+    type('work-year', '2001')
+    await vi.waitFor(() => expect(asked.mock.calls.at(-1)![0]).toMatchObject({ title: 'Something else', year: '2001' }), { timeout: 3000 })
+    expect(asked.mock.calls.at(-1)![0]).not.toHaveProperty('processing_item_id')
+    hideDialogs()
+    dialogsClosed()
+    await flushPromises()
   })
 
   it('looks the DOI up only when asked, and copies what was chosen', async () => {

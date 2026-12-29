@@ -556,7 +556,8 @@ describe('Merge dialog', () => {
   })
 
   it('swaps the two files, marks the open one and keeps the new choice', async () => {
-    window.location.hash = `#/works/${SOURCE.id}`
+    window.location.hash = `#/works/${TARGET.id}` // Main shows another file than the pane that asks.
+    vi.stubGlobal('prksFocusedRouteRecord', () => ({ name: 'work', params: { workId: SOURCE.id } }))
     try {
       await open()
       const left = { ...factsPayload(SOURCE.id, { highlights: 2 }), title: SOURCE.title }
@@ -586,6 +587,7 @@ describe('Merge dialog', () => {
       expect(stubs().prksOfflineBeginMerge).toHaveBeenCalledWith(expect.objectContaining({ work_id: TARGET.id, target_work_id: SOURCE.id }))
       expect(stubs().prksNavigate).toHaveBeenCalledWith(`#/works/${SOURCE.id}`, { replace: true })
     } finally {
+      vi.unstubAllGlobals()
       window.location.hash = ''
     }
   })

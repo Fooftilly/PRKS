@@ -26,6 +26,7 @@ export interface AlikeCheck {
 export function useAlikeCheck(ask = findAlikeWorks): AlikeCheck {
   const works = shallowRef<readonly AlikeWork[]>([])
   let asked = ''
+  let askedFile = ''
   let timer: ReturnType<typeof setTimeout> | undefined
   let request: AbortController | null = null
 
@@ -52,13 +53,17 @@ export function useAlikeCheck(ask = findAlikeWorks): AlikeCheck {
     if (key === asked) return
     asked = key
     cancel()
+    // Matches of other values must not reach the new file. The same PDF still has its copies.
+    const file = next.processing_item_id || ''
+    works.value = file === askedFile ? works.value.filter(work => work.match === 'file') : []
+    askedFile = file
     if (askable(next)) timer = setTimeout(() => void run(next), PAUSE_MS)
-    else works.value = []
   }
 
   function drop(): void {
     cancel()
     asked = ''
+    askedFile = ''
     works.value = []
   }
 
