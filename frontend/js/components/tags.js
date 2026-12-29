@@ -50,8 +50,8 @@ async function prksTagsCreate(name, known) {
     return { ok: true };
 }
 
-async function prksTagsSetField(tagId, field, value) {
-    await prksSetTagFieldDurably(tagId, field, value);
+async function prksTagsSetField(tagId, field, value, base) {
+    await prksSetTagFieldDurably(tagId, field, value, base);
     return { ok: true };
 }
 

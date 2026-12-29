@@ -34,6 +34,8 @@ function owner(state: { generation: number }): TagsIntentOwner {
   }
 }
 
+const BASE = { value: '#6d6cf7', revision: 2 }
+
 describe('Tags intents', () => {
   it('opens search on the owning tab only while that page is current', () => {
     const navigate = vi.fn()
@@ -169,12 +171,12 @@ describe('Tags intents', () => {
     const state = { generation: 2 }
     const intents = browserTagsIntents(owner(state), 2)
     expect((await intents.create('Etics', [])).status).toBe('success')
-    expect((await intents.setField('t1', 'color', '#3d8f6e')).status).toBe('success')
+    expect((await intents.setField('t1', 'color', '#3d8f6e', BASE)).status).toBe('success')
     expect(create).toHaveBeenCalledWith('Etics', [])
-    expect(setField).toHaveBeenCalledWith('t1', 'color', '#3d8f6e')
+    expect(setField).toHaveBeenCalledWith('t1', 'color', '#3d8f6e', BASE)
     expect(reload).toHaveBeenCalledTimes(2)
     state.generation = 3
-    expect((await intents.setField('t1', 'name', 'Ethics')).status).toBe('quiet')
+    expect((await intents.setField('t1', 'name', 'Ethics', BASE)).status).toBe('quiet')
     expect(setField).toHaveBeenCalledTimes(1)
   })
 

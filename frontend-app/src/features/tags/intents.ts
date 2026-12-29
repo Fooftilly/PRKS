@@ -1,5 +1,5 @@
 import { t, type LiveText } from '../../i18n'
-import type { TagCloudRow } from './projection'
+import type { AcknowledgedField, TagCloudRow } from './projection'
 
 /** Owning TabContext fields Tag intents need. Not a second route model. */
 export interface TagsIntentOwner {
@@ -18,8 +18,11 @@ export interface TagsIntents {
   openTag(name: string): void
   /** Reads the tags again, after the server answered a change of a tag. */
   refresh(): Promise<void>
+  /** Paints the changes that wait on this device, after the queue changed. */
+  queueChanged(): void
   create(name: string, known: readonly TagCloudRow[]): Promise<TagsActionOutcome>
-  setField(tagId: string, field: 'name' | 'color', value: string): Promise<TagsActionOutcome>
+  /** `base` is the field as the server had it when the user saw it. */
+  setField(tagId: string, field: 'name' | 'color', value: string, base: AcknowledgedField): Promise<TagsActionOutcome>
   addAlias(tagId: string, alias: string): Promise<TagsActionOutcome>
   removeAlias(tagId: string, alias: string): Promise<TagsActionOutcome>
   remove(tagId: string, name: string): Promise<TagsActionOutcome>
@@ -105,16 +108,20 @@ export function browserTagsIntents(owner: TagsIntentOwner | null, generation: nu
       await reloadIfCurrent(owner, generation)
     },
 
+    queueChanged() {
+      if (owner && ownsTags(owner, generation)) void window.prksTagsQueueChanged?.(owner, generation)
+    },
+
     create(name, known) {
       const next = String(name || '').trim()
       const create = window.prksTagsCreate
       return queue(next && create ? () => create(next, known) : undefined, 'create', CREATE_FAILURE)
     },
 
-    setField(tagId, field, value) {
+    setField(tagId, field, value, base) {
       const next = String(value || '').trim()
       const set = window.prksTagsSetField
-      return queue(tagId && next && set ? () => set(tagId, field, next) : undefined, 'change', CHANGE_FAILURE)
+      return queue(tagId && next && set ? () => set(tagId, field, next, base) : undefined, 'change', CHANGE_FAILURE)
     },
 
     openTag(name) {

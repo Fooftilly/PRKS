@@ -319,6 +319,19 @@ describe('the Tags page', () => {
       expect(presented).toMatchObject([{ feature: 'tags', generation: ctx.generation, tags: [{ aliases: ['uno'] }] }])
     })
 
+    it('paints a change over the last read when it is queued, and reads again when it is gone', async () => {
+      await queue().setTagField!('T1', 'name', 'uno', { value: 'one', revision: 0 })
+      await page.prksTagsQueueChanged(ctx, ctx.generation)
+      expect(requests).toEqual([])
+      expect(presented.splice(0)).toMatchObject([{ tags: [{ id: 'T1', name: 'uno', base: { name: { value: 'one', revision: 0 } } }] }])
+      await page.prksTagsQueueChanged(ctx, ctx.generation)
+      expect(presented).toEqual([])
+      await queue().setTagField!('T1', 'name', 'one', { value: 'one', revision: 0 })
+      await page.prksTagsQueueChanged(ctx, ctx.generation)
+      expect(requests).toHaveLength(1)
+      expect(presented).toMatchObject([{ tags: [{ id: 'T1', name: 'one' }] }])
+    })
+
     it('keeps the list and tells the user when the read fails', async () => {
       answers.set('/api/tags?usage=1', 500)
       expect(await page.prksReloadTagsVocabulary(ctx, ctx.generation)).toBe(false)

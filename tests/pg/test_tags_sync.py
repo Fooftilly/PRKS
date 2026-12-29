@@ -256,10 +256,10 @@ class ReplayTests(TagSyncTestCase):
 
 
 class FieldTests(TagSyncTestCase):
-    def field(self, tag_id: str, field: str, value: str, base: int = 0) -> dict[str, Any]:
+    def edit(self, tag_id: str, field: str, value: str, base: int = 0) -> dict[str, Any]:
         return self.envelope("SET_TAG_FIELD", tag_id, {"field": field, "value": value}, base)
 
-    def tag(self, tag_id: str) -> dict[str, Any]:
+    def stored(self, tag_id: str) -> dict[str, Any]:
         return next(row for row in tag_commands.all_tags(self.db, self.ctx) if row["id"] == tag_id)
 
     def refused(self, tag_id: str, field: str, code: str, **rest: Any) -> dict[str, Any]:
@@ -270,16 +270,16 @@ class FieldTests(TagSyncTestCase):
         tag, unused = self.create_tag("Etics"), self.create_tag("Unused")
         tag_commands.tag_work(self.db, self.ctx, work, tag)
         tag_commands.tag_folder(self.db, self.ctx, folder, tag)
-        data = self.field(tag, "name", "  Ethics ")
+        data = self.edit(tag, "name", "  Ethics ")
         first = self.send(data)
         self.assertEqual(first, (200, {
             "code": "ACKNOWLEDGED", "tag_id": tag, "field": "name", "server_revision": 1, "changed": True,
             "tag": {"id": tag, "name": "Ethics", "color": "#6d6cf7", "aliases": ["Etics"]},
             "affected_work_ids": [work], "affected_folder_ids": [folder]}))
         self.assertEqual(self.send(data), first)
-        self.assertEqual(self.tag(tag)["field_revisions"], {"name": 1, "color": 0})
+        self.assertEqual(self.stored(tag)["field_revisions"], {"name": 1, "color": 0})
         self.assertEqual(search_queries_ids(self, "etics"), [work])
-        renamed = self.send(self.field(unused, "name", "Other"))[1]
+        renamed = self.send(self.edit(unused, "name", "Other"))[1]
         self.assertEqual(renamed["tag"]["aliases"], [], "nothing uses the former name")
         self.create_tag("Unused")
         self.assert_integrity()
@@ -288,14 +288,14 @@ class FieldTests(TagSyncTestCase):
         tag = self.create_tag("Etics")
         saved_view_commands.create(self.db, self.ctx, "Mine", {"mode": "tag", "q": "", "tag": "ETICS", "author": "", "publisher": ""},
                                    test_key("POST /api/saved-views"))
-        self.assertEqual(self.send(self.field(tag, "name", "Ethics"))[1]["tag"]["aliases"], ["Etics"])
+        self.assertEqual(self.send(self.edit(tag, "name", "Ethics"))[1]["tag"]["aliases"], ["Etics"])
 
     def test_the_new_name_can_be_an_alias_or_another_spelling_of_the_tag(self) -> None:
         work, tag = works_fixtures.add_work(self.db, self.ctx, self.storage, "W"), self.create_tag("ethics")
         tag_commands.tag_work(self.db, self.ctx, work, tag)
-        self.assertEqual(self.send(self.field(tag, "name", "Ethics"))[1]["tag"]["aliases"], [])
+        self.assertEqual(self.send(self.edit(tag, "name", "Ethics"))[1]["tag"]["aliases"], [])
         tag_commands.add_alias(self.db, self.ctx, tag, "Morals")
-        row = self.send(self.field(tag, "name", "morals", 1))[1]["tag"]
+        row = self.send(self.edit(tag, "name", "morals", 1))[1]["tag"]
         self.assertEqual((row["name"], row["aliases"]), ("morals", ["Ethics"]))
         self.assert_integrity()
 
@@ -304,21 +304,21 @@ class FieldTests(TagSyncTestCase):
         tag_commands.add_alias(self.db, self.ctx, other, "Morals")
         for name in ("ETHICS", "morals"):
             with self.subTest(name=name):
-                self.assertEqual(self.send(self.field(tag, "name", name)),
+                self.assertEqual(self.send(self.edit(tag, "name", name)),
                                  (409, self.refused(tag, "name", "NAME_TAKEN", target_tag_id=other)))
-        self.assertEqual(self.tag(tag)["field_revisions"], {"name": 0, "color": 0})
+        self.assertEqual(self.stored(tag)["field_revisions"], {"name": 0, "color": 0})
         self.assert_integrity()
 
     def test_the_fields_have_their_own_revisions(self) -> None:
         tag = self.create_tag("Ethics")
-        self.assertEqual(self.send(self.field(tag, "color", "#3d8f6e"))[1]["tag"]["color"], "#3d8f6e")
-        self.assertEqual(self.send(self.field(tag, "name", "Morals"))[1]["server_revision"], 1)
-        self.assertEqual(self.send(self.field(tag, "color", "#b03468")), (409, self.refused(
+        self.assertEqual(self.send(self.edit(tag, "color", "#3d8f6e"))[1]["tag"]["color"], "#3d8f6e")
+        self.assertEqual(self.send(self.edit(tag, "name", "Morals"))[1]["server_revision"], 1)
+        self.assertEqual(self.send(self.edit(tag, "color", "#b03468")), (409, self.refused(
             tag, "color", "REVISION_CONFLICT", current_revision=1, current_value="#3d8f6e",
             requested_value="#b03468")))
-        same = self.send(self.field(tag, "color", "#3d8f6e"))
+        same = self.send(self.edit(tag, "color", "#3d8f6e"))
         self.assertEqual((same[1]["code"], same[1]["changed"], same[1]["server_revision"]), ("ACKNOWLEDGED", False, 1))
-        self.assertEqual(self.send(self.field(tag, "color", "#b03468", 2))[1]["code"], "FUTURE_REVISION")
+        self.assertEqual(self.send(self.edit(tag, "color", "#b03468", 2))[1]["code"], "FUTURE_REVISION")
 
     def test_malformed_edits_are_refused(self) -> None:
         tag = self.create_tag("Ethics")
@@ -337,21 +337,26 @@ class FieldTests(TagSyncTestCase):
         tag_commands.merge(self.db, self.ctx, source, target)
         other = self.other_actor().context
         theirs = tag_commands.create(self.db, other, "Theirs")["id"]
-        self.assertEqual(self.send(self.field(deleted, "name", "X")), (409, {"code": "TAG_DELETED", "tag_id": deleted}))
-        self.assertEqual(self.send(self.field(source, "name", "X")),
+        self.assertEqual(self.send(self.edit(deleted, "name", "X")), (409, {"code": "TAG_DELETED", "tag_id": deleted}))
+        self.assertEqual(self.send(self.edit(source, "name", "X")),
                          (409, {"code": "TAG_MERGED", "tag_id": source, "target_tag_id": target}))
         for field, value in (("name", "Mine"), ("color", "#000000")):
-            self.assertEqual(self.send(self.field(theirs, field, value)),
+            self.assertEqual(self.send(self.edit(theirs, field, value)),
                              (404, {"code": "ENTITY_NOT_FOUND", "tag_id": theirs}))
         # Names, uses and revisions of one Library never reach another.
-        self.assertEqual(self.send(self.field(target, "name", "Theirs"))[1]["code"], "ACKNOWLEDGED")
-        (row,) = tag_commands.all_tags(self.db, other)
-        self.assertEqual((row["name"], row["color"], row["field_revisions"]), ("Theirs", "#6d6cf7", {"name": 0, "color": 0}))
+        self.assertEqual(self.send(self.edit(target, "name", "Theirs"))[1]["code"], "ACKNOWLEDGED")
+        tag_commands.tag_work(self.db, self.ctx, works_fixtures.add_work(self.db, self.ctx, self.storage, "W"), target)
+        for read in (tag_commands.all_tags, tag_commands.usage):
+            (row,) = read(self.db, other)
+            self.assertEqual((row["id"], row["name"], row["color"], row["field_revisions"], row.get("work_count", 0)),
+                             (theirs, "Theirs", "#6d6cf7", {"name": 0, "color": 0}, 0))
+        self.assertEqual([(row["id"], row["work_count"], row["field_revisions"]) for row in tag_commands.usage(self.db, self.ctx)],
+                         [(target, 1, {"name": 1, "color": 0})])
 
     def test_two_renames_to_one_name_leave_one_tag_with_it(self) -> None:
         first, second = self.create_tag("A"), self.create_tag("B")
-        holder, contender = self.race(self.applying(tag_handlers.FIELD_HANDLER, self.field(first, "name", "Ethics")),
-                                      lambda: self.send(self.field(second, "name", "ethics")), serializable=True)
+        holder, contender = self.race(self.applying(tag_handlers.FIELD_HANDLER, self.edit(first, "name", "Ethics")),
+                                      lambda: self.send(self.edit(second, "name", "ethics")), serializable=True)
         self.assertEqual(holder[1]["code"], "ACKNOWLEDGED")
         self.assertEqual(contender, (409, self.refused(second, "name", "NAME_TAKEN", target_tag_id=first)))
         self.assert_integrity()

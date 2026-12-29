@@ -3323,21 +3323,25 @@
                         throw localStoreError('entity_merged',
                             'This tag is already being merged into a different tag.');
                     }
-                    /* The merge drops the source's name and colour, so an edit
-                     * of them that the server never applied goes with it. */
-                    const dropped = (/** @type {PrksStoredOperation} */ r) => r.operation === 'SET_TAG_FIELD' &&
-                        r.entity_id === sourceTagId &&
-                        ((r.status === STATUS_PENDING && !r.attempt_count) || refusedEdit(r));
+                    /* The merge drops the source's colour, so an edit of it
+                     * that the server never applied goes with it. A name stays:
+                     * the user saw it as the one that becomes an alias. */
+                    const ofSource = (/** @type {PrksStoredOperation} */ r) => r.operation === 'SET_TAG_FIELD' &&
+                        r.entity_id === sourceTagId;
+                    const dropped = (/** @type {PrksStoredOperation} */ r) => ofSource(r) &&
+                        (refusedEdit(r) || (r.payload.field === 'color' && r.status === STATUS_PENDING && !r.attempt_count));
                     const naming = operationsNamingTag(rows, sourceTagId);
-                    if (!naming.every(dropped)) {
+                    const rename = naming.find(r => ofSource(r) && r.payload.field === 'name' && !dropped(r));
+                    if (!naming.every(r => dropped(r) || r === rename)) {
                         throw localStoreError('scope_busy',
                             'Finish syncing changes that still use this tag before merging it.');
                     }
-                    for (const row of naming) await request(STORE_OPERATIONS, s => s.delete(row.op_id));
+                    for (const row of naming.filter(dropped)) await request(STORE_OPERATIONS, s => s.delete(row.op_id));
                     if (naming.some(refusedEdit)) request.conflictsChanged();
                     setResult(await insertEnvelopeIn(request, {
                         operation: 'MERGE_TAG', entity_type: 'tag', entity_id: sourceTagId,
                         payload: { target_tag_id: targetTagId }, base_revision: null,
+                        depends_on: rename ? [rename.op_id] : [],
                     }, null));
                 });
         }

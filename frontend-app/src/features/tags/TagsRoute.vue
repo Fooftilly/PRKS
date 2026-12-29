@@ -12,6 +12,7 @@ import { readOnly } from '../library-role/role'
 import { registerTagsAliasCloser, registerTagsMergeCloser } from './closers'
 import type { TagsIntents } from './intents'
 import { watchTagAnswers } from './answers'
+import type { AcknowledgedField } from './projection'
 import type { TagsRefreshSink } from './session'
 import TagColorPicker from './TagColorPicker.vue'
 import PrksIcon from '../../components/PrksIcon.vue'
@@ -41,6 +42,8 @@ const newName = ref('')
 const createError = shallowRef<LiveText>(NO_TEXT)
 const aliasTagId = ref<string | null>(null)
 const nameDraft = ref('')
+/** The name that the draft started from. */
+const nameBase = shallowRef<AcknowledgedField | null>(null)
 const changeError = shallowRef<LiveText>(NO_TEXT)
 const colorError = shallowRef<LiveText>(NO_TEXT)
 const takenBy = ref<string | null>(null)
@@ -181,6 +184,7 @@ function openAlias(row: TagCloudRow, event: MouseEvent): void {
   aliasTrigger.value = event.currentTarget instanceof HTMLElement ? event.currentTarget : null
   aliasDraft.value = ''
   nameDraft.value = row.name
+  nameBase.value = row.base.name
   aliasTagId.value = row.id
 }
 
@@ -257,27 +261,29 @@ const nameChanged = computed(() => {
   return !!next && next !== aliasTag.value?.name
 })
 
-/** The tag to merge into: the user typed its name, or the server found it when it refused a rename. */
+/** The tag to merge into: the user typed its name, or the server found it when it refused the rename. */
 const taken = computed(() => {
   const tag = aliasTag.value
-  const id = takenBy.value ?? tag?.nameTaken?.tagId
+  // A refusal counts while the field still has the refused name.
+  const refused = tag?.nameTaken?.name === nameDraft.value.trim() ? tag.nameTaken : null
+  const id = takenBy.value ?? refused?.tagId
   return tag && id ? rows.value.find(row => row.id === id && row.id !== tag.id) ?? null : null
 })
 const nameError = computed(() => taken.value ? t('tags.nameTaken', { name: taken.value.name }) : changeError.value())
 
 /** The color last picked, while it is saved. */
-const picked = shallowRef<{ tagId: string; color: string } | null>(null)
+const picked = shallowRef<{ tagId: string; color: string; base: AcknowledgedField } | null>(null)
 const shownColor = computed(() => picked.value?.tagId === aliasTag.value?.id && picked.value
   ? picked.value.color : aliasTag.value?.color ?? '')
 
 async function pickColor(color: string): Promise<void> {
   if (!aliasTag.value) return
   const saving = picked.value !== null
-  picked.value = { tagId: aliasTag.value.id, color }
+  picked.value = { tagId: aliasTag.value.id, color, base: aliasTag.value.base.color }
   if (saving) return
   while (picked.value) {
-    const next: { tagId: string; color: string } = picked.value
-    const outcome = await props.intents.setField(next.tagId, 'color', next.color)
+    const next: NonNullable<typeof picked.value> = picked.value
+    const outcome = await props.intents.setField(next.tagId, 'color', next.color, next.base)
     if (aliasTagId.value === next.tagId) colorError.value = outcome.status === 'error' ? outcome.message : NO_TEXT
     if (picked.value === next) picked.value = null
   }
@@ -291,8 +297,11 @@ function renameTag(): void {
   if (takenBy.value) return
   nameDraft.value = name
   void withBusy('rename', async () => {
-    const outcome = await props.intents.setField(tag.id, 'name', name)
-    if (aliasTagId.value === tag.id) changeError.value = outcome.status === 'error' ? outcome.message : NO_TEXT
+    const outcome = await props.intents.setField(tag.id, 'name', name, nameBase.value ?? tag.base.name)
+    if (aliasTagId.value !== tag.id) return
+    // The page shows what became of it: the next name starts from there.
+    nameBase.value = null
+    changeError.value = outcome.status === 'error' ? outcome.message : NO_TEXT
   })
 }
 
@@ -424,8 +433,10 @@ watch(aliasTagId, (id) => {
 })
 
 // A name field that the user did not change follows a rename from elsewhere.
-watch(() => aliasTag.value?.name, (name, before) => {
-  if (name && nameDraft.value === before) nameDraft.value = name
+watch(aliasTag, (tag, before) => {
+  if (!tag || tag.id !== before?.id || (nameDraft.value !== before.name && nameDraft.value !== tag.name)) return
+  nameDraft.value = tag.name
+  nameBase.value = tag.base.name
 })
 
 watch(nameDraft, () => {
@@ -461,7 +472,7 @@ onMounted(() => {
   if (props.refreshSink) props.refreshSink.set = showRefreshFailure
   unregisterAlias = registerTagsAliasCloser(closeAliasFor)
   unregisterMerge = registerTagsMergeCloser(closeMergeFor)
-  stopAnswers = watchTagAnswers(() => void props.intents.refresh())
+  stopAnswers = watchTagAnswers(() => void props.intents.refresh(), () => props.intents.queueChanged())
 })
 
 onUnmounted(() => {

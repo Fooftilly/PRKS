@@ -261,6 +261,7 @@
      */
     function applyParkedWorkAcknowledgement(ctx, event) {
         if (!ctx || ctx.destroyed || (!ctx.mounted && !ctx.suspended)) return;
+        root.prksApplyTagFieldAcknowledgement?.(ctx, 'work', event);
         if (!event || !event.acknowledged || !event.operation) return;
         const ack = event.acknowledged;
         const op = event.operation;
@@ -273,12 +274,6 @@
         if (op === 'ADD_WORK_TAG' || op === 'REMOVE_WORK_TAG') {
             if (ctx.getResource('workTagEditor')) return;
             if (typeof root.prksApplyWorkTagEntityAck === 'function') root.prksApplyWorkTagEntityAck(ctx, ack, event.op);
-            return;
-        }
-        // No editor session applies this one: a tag's name belongs to no single Work.
-        if (op === 'SET_TAG_FIELD') {
-            const named = root.prksWithAcknowledgedTagField?.(ctx.getEntity('work'), ack);
-            if (named) ctx.setEntity('work', named);
             return;
         }
         if (op === 'SET_WORK_FOLDER') {

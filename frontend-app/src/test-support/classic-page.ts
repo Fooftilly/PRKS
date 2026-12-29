@@ -35,6 +35,7 @@ type PageWindow = Window & typeof globalThis & Record<string, unknown> & {
   prksSync: { store: Record<string, (...args: unknown[]) => Promise<{ entity_id: string }>> } & Record<string, unknown>
   prksOfflineMaybeRefreshRoute: (ctx: ClassicContext) => Promise<void>
   prksReloadTagsVocabulary: (ctx: ClassicContext, generation: number) => Promise<boolean>
+  prksTagsQueueChanged: (ctx: ClassicContext, generation: number) => Promise<void>
   prksVuePresentRoute: (request: RouteRequest) => boolean
   prksTabContextIsFocused: (ctx: ClassicContext) => boolean
   prksResolveWorkLifecycle: (workId: string) => Promise<string | null>

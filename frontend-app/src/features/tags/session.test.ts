@@ -438,7 +438,7 @@ describe('Tags route bridge', () => {
     await nextTick()
     rename.click()
     await flush()
-    expect(setField).toHaveBeenCalledWith('t1', 'name', 'Ethics')
+    expect(setField).toHaveBeenCalledWith('t1', 'name', 'Ethics', { value: 'Alpha', revision: 0 })
     expect(el.querySelector('#tags-page-alias-modal')).not.toBeNull()
     expect(name.value).toBe('Ethics')
     expect(el.querySelector('[data-tag-nav="Ethics"]')).not.toBeNull()
@@ -482,6 +482,46 @@ describe('Tags route bridge', () => {
     expect(el.querySelector('#tags-page-merge-confirm')?.textContent).toContain('Alpha')
   })
 
+  it('offers the merge after a refusal only while the field has the refused name', async () => {
+    const el = host()
+    const refused = { ...BETA, name_taken: { name: 'Gamma', tag_id: 't1' } }
+    presentTags({ owner: owner(), host: el, tags: [ALPHA, refused], generation: 2 })
+    el.querySelector<HTMLButtonElement>('[data-tag-alias-edit="t2"]')!.click()
+    await nextTick()
+    expect(el.querySelector('#tags-page-merge-taken')).toBeNull()
+    const name = el.querySelector<HTMLInputElement>('#tags-page-name-input')!
+    type(name, 'Gamma')
+    await nextTick()
+    expect(el.querySelector('#tags-page-merge-taken')?.textContent).toContain('Alpha')
+    type(name, 'Delta')
+    await nextTick()
+    expect(el.querySelector('#tags-page-merge-taken')).toBeNull()
+  })
+
+  it('measures a rename against the name the user saw, not a newer one from elsewhere', async () => {
+    const pane = owner()
+    const el = host()
+    const setField = vi.fn(async () => ({ ok: true }))
+    window.prksTagsSetField = setField
+    window.prksReloadTagsVocabulary = async () => true
+    const show = async (name: string, revision: number) => {
+      const base = { name: { value: name, revision }, color: { value: '#abc', revision: 0 } }
+      presentTags({ owner: pane, host: el, tags: [{ ...ALPHA, name, base }, BETA], generation: 2 })
+      await nextTick()
+    }
+    await show('Alpha', 3)
+    el.querySelector<HTMLButtonElement>('[data-tag-alias-edit="t1"]')!.click()
+    await nextTick()
+    type(el.querySelector<HTMLInputElement>('#tags-page-name-input')!, 'Mine')
+    await show('Elsewhere', 4)
+    el.querySelector<HTMLButtonElement>('#tags-page-rename-btn')!.click()
+    await flush()
+    expect(setField).toHaveBeenLastCalledWith('t1', 'name', 'Mine', { value: 'Alpha', revision: 3 })
+    el.querySelector<HTMLButtonElement>('#tags-page-rename-btn')!.click()
+    await flush()
+    expect(setField).toHaveBeenLastCalledWith('t1', 'name', 'Mine', { value: 'Elsewhere', revision: 4 })
+  })
+
   it('saves a picked color at once and keeps a color outside the fixed set as a choice', async () => {
     const el = host()
     const setField = vi.fn(async () => ({ ok: true }))
@@ -498,13 +538,13 @@ describe('Tags route bridge', () => {
     green.checked = true
     green.dispatchEvent(new Event('change', { bubbles: true }))
     await flush()
-    expect(setField).toHaveBeenCalledWith('t1', 'color', '#3d8f6e')
+    expect(setField).toHaveBeenCalledWith('t1', 'color', '#3d8f6e', { value: '#123456', revision: 0 })
   })
 
   it('saves the last of several quick picks', async () => {
     const el = host()
     const answers: (() => void)[] = []
-    const setField = vi.fn(() => new Promise<{ ok: boolean }>((resolve) => { answers.push(() => resolve({ ok: true })) }))
+    const setField = vi.fn((_id: string, _field: string, _color: string) => new Promise<{ ok: boolean }>((resolve) => { answers.push(() => resolve({ ok: true })) }))
     window.prksTagsSetField = setField
     window.prksReloadTagsVocabulary = async () => true
     presentTags({ owner: owner(), host: el, tags: [ALPHA], generation: 2 })
@@ -519,7 +559,7 @@ describe('Tags route bridge', () => {
     await flush()
     answers.shift()!()
     await flush()
-    expect(setField.mock.calls).toEqual([['t1', 'color', '#3d8f6e'], ['t1', 'color', '#2f82a8']])
+    expect(setField.mock.calls.map(([, , color]) => color)).toEqual(['#3d8f6e', '#2f82a8'])
   })
 
   it('closes the window of a tag that is gone', async () => {

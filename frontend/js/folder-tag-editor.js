@@ -330,10 +330,7 @@
                 if (event.acknowledged && ['ADD_FOLDER_TAG', 'REMOVE_FOLDER_TAG'].includes(event.operation)) {
                     acceptAck(ctx, next, event.acknowledged, event.op);
                 }
-                if (event.acknowledged && event.operation === 'SET_TAG_FIELD' && live(ctx, next)) {
-                    const named = root.prksWithAcknowledgedTagField(ctx.getEntity('folder'), event.acknowledged);
-                    if (named) ctx.setEntity('folder', named);
-                }
+                if (live(ctx, next)) root.prksApplyTagFieldAcknowledgement?.(ctx, 'folder', event);
                 void paint(ctx, next).catch(() => {});
             });
             state = next;

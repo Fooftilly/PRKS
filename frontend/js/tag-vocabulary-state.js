@@ -129,30 +129,38 @@
         return tags.filter(tag => !tag || !gone.has(tag.id)).map(tag => withPendingFields(tag, fields));
     }
 
-    /** `entity` with the acknowledged name or colour on its copy of the Tag, or null when it does not carry it. */
-    function withAcknowledgedField(entity, data) {
-        const tags = entity && entity.tags;
-        if (!Array.isArray(tags) || !tags.some(tag => tag && tag.id === data.tag_id)) return null;
-        return { ...entity, tags: tags.map(tag => tag && tag.id === data.tag_id
-            ? { ...tag, [data.field]: data.tag[data.field] } : tag) };
+    /** Puts an acknowledged name or colour on the chips of the Work or Folder that `ctx` holds, also when another tab sent it. */
+    function applyFieldAcknowledgement(ctx, kind, event) {
+        const heard = event && (event.relayed || event);
+        const data = heard && heard.operation === 'SET_TAG_FIELD' ? heard.acknowledged : null;
+        const entity = data && ctx.getEntity(kind);
+        if (!entity || !Array.isArray(entity.tags) || !entity.tags.some(tag => tag && tag.id === data.tag_id)) return;
+        ctx.setEntity(kind, { ...entity, tags: entity.tags.map(tag => tag && tag.id === data.tag_id
+            ? { ...tag, [data.field]: data.tag[data.field] } : tag) });
     }
 
     /**
      * The Tags page's rows, which count files and Folders, with this device's
      * vocabulary intent. Nothing counts a Tag that is still to be created, so
      * its row counts the files and Folders that are to get it. `name_taken`
-     * is a rename the server refused, with the Tag that has the name.
+     * is a rename the server refused, with the Tag that has the name. `base`
+     * is each field as the server last gave it, which an edit is measured against.
      */
     function effectiveTagUsage(rows, operations) {
         if (!Array.isArray(rows)) return rows;
         const waiting = (operation, tagId) => (operations || []).filter(op => op && op.operation === operation &&
             op.status !== 'acknowledged' && op.payload && op.payload.tag_id === tagId).length;
-        const known = new Set(rows.map(row => row && row.id));
+        const known = new Map(rows.map(row => [row && row.id, row]));
         const refused = new Map(unsettled(operations, 'SET_TAG_FIELD').filter(op => refusedEdit(op) &&
             op.server_result && op.server_result.code === 'NAME_TAKEN')
             .map(op => [op.entity_id, { name: op.payload.value, tag_id: op.server_result.target_tag_id }]));
+        const created = new Map(unsettled(operations, 'CREATE_TAG').map(op => [op.entity_id, catalogRowFromOp(op)]));
+        const base = (tag, field) => ({ value: String((tag && tag[field]) || ''),
+            revision: (tag && tag.field_revisions && tag.field_revisions[field]) || 0 });
         return effectiveTagCatalogue(rows, operations).map(row => ({
             ...row,
+            base: { name: base(known.get(row.id) || created.get(row.id), 'name'),
+                color: base(known.get(row.id) || created.get(row.id), 'color') },
             ...(known.has(row.id) ? {} : {
                 work_count: waiting('ADD_WORK_TAG', row.id),
                 folder_count: waiting('ADD_FOLDER_TAG', row.id),
@@ -169,21 +177,6 @@
         const op = await sync.store.createTag(fields, known);
         if (typeof sync.changed === 'function') sync.changed();
         return op;
-    }
-
-    /** The Tag's value and revision as the server last gave them. */
-    async function acknowledgedField(store, tagId, field) {
-        const result = await root.prksOfflineReadList('tags:index', '/api/tags', {
-            domain: 'tags', validate: root.prksIsTagsIndexShape,
-        });
-        const row = (result && Array.isArray(result.value) ? result.value : []).find(tag => tag.id === tagId);
-        if (row) {
-            return { value: String(row[field] || ''), revision: (row.field_revisions && row.field_revisions[field]) || 0 };
-        }
-        const created = catalogRowFromOp((await store.listOperations()).find(op =>
-            op.operation === 'CREATE_TAG' && op.entity_id === tagId));
-        if (created) return { value: created[field], revision: 0 };
-        throw new Error('The tag list is not available.');
     }
 
     const SETTLE_MS = 10000;
@@ -204,9 +197,10 @@
     /**
      * Queue the Tag's new name or colour. A second choice made while the first
      * is on the wire waits for its answer, so that quick clicks through the
-     * colours end at the last one.
+     * colours end at the last one. `base` is the acknowledged value and
+     * revision that the user saw, so a newer change from elsewhere is refused.
      */
-    async function setTagFieldDurably(tagId, field, value) {
+    async function setTagFieldDurably(tagId, field, value, base) {
         const sync = root.prksSync;
         if (!sync || !sync.store || typeof sync.store.setTagField !== 'function') {
             throw new Error('Changing a tag is not available.');
@@ -214,7 +208,6 @@
         const until = Date.now() + SETTLE_MS;
         for (;;) {
             try {
-                const base = await acknowledgedField(sync.store, tagId, field);
                 const op = await sync.store.setTagField(tagId, field, value, base);
                 if (typeof sync.changed === 'function') sync.changed();
                 return op;
@@ -282,7 +275,7 @@
             }
             return { conflict: out };
         },
-        reconcile: data => root.prksOfflineReconcileTagField(data),
+        reconcile: (data, op) => root.prksOfflineReconcileTagField(data, op),
     };
 
     const deleteHandler = {
@@ -329,7 +322,7 @@
         prksEffectiveTagCatalogue: effectiveTagCatalogue,
         prksEffectiveTagChips: effectiveTagChips,
         prksEffectiveTagUsage: effectiveTagUsage,
-        prksWithAcknowledgedTagField: withAcknowledgedField,
+        prksApplyTagFieldAcknowledgement: applyFieldAcknowledgement,
         prksCreateTagDurably: createTagDurably,
         prksSetTagFieldDurably: setTagFieldDurably,
         prksDeleteTagDurably: deleteTagDurably,

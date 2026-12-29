@@ -540,6 +540,23 @@ class OfflineWorkTagTests(unittest.TestCase):
                          ('Assigned Later', '#c65d26', ['Initially Assigned']))
         self.edit_tag(page, 'Assigned Later').get_by_text('Initially Assigned', exact=True).wait_for()
 
+    def test_a_tag_is_edited_offline_when_only_the_tags_page_was_open(self):
+        server = AppServer(seed_fn=seed)
+        self.addCleanup(server.stop_later)
+        server.start()
+        page, context, collector = open_app_page(_BROWSER, server.origin, service_workers='allow')
+        self.addCleanup(context.close)
+        page.evaluate("() => { void prksNavigate('#/tags'); }")
+        page.locator('.tags-page__row').first.wait_for()
+        self.offline(page, context)
+        page.get_by_role('button', name=re.compile('^Edit .*Offline Existing$')).click()
+        page.get_by_role('dialog', name='Edit tag').get_by_role('radio', name='Blue').check()
+        wait_for_async(page, "() => prksSync.store.listOperations()"
+                             ".then(rows => rows.some(r => r.operation === 'SET_TAG_FIELD'))")
+        self.reconnect(page, context)
+        self.settled(page)
+        self.assertEqual(collector.pageerrors, [])
+
     def test_an_open_file_shows_the_new_name_and_color_at_once(self):
         _server, page, _context = self.start()
         page.evaluate("() => prksNavigate('#/tags', {target: 'tile'})")

@@ -35,6 +35,12 @@ const SAFE_COLOR_KEYWORDS = new Set([
   'silver',
 ])
 
+/** A field as the server last gave it. */
+export interface AcknowledgedField {
+  readonly value: string
+  readonly revision: number
+}
+
 export interface TagCloudRow extends IndexedName {
   readonly name: string
   readonly color: string
@@ -47,6 +53,7 @@ export interface TagCloudRow extends IndexedName {
   readonly encodedName: string
   /** A rename the server refused, and the tag that has the name. */
   readonly nameTaken: { readonly name: string; readonly tagId: string } | null
+  readonly base: { readonly name: AcknowledgedField; readonly color: AcknowledgedField }
 }
 
 export interface TagsProjection {
@@ -110,6 +117,7 @@ export function acceptTagRows(value: unknown): TagCloudRow[] {
     folderCount: number
     total: number
     nameTaken: TagCloudRow['nameTaken']
+    base: TagCloudRow['base']
   }> = []
   for (const row of value) {
     if (!row || typeof row !== 'object' || Array.isArray(row)) continue
@@ -121,6 +129,7 @@ export function acceptTagRows(value: unknown): TagCloudRow[] {
       work_count?: unknown
       folder_count?: unknown
       name_taken?: { name?: unknown; tag_id?: unknown }
+      base?: Partial<TagCloudRow['base']>
     }
     const id = record.id == null ? '' : String(record.id)
     if (!id) continue
@@ -140,6 +149,10 @@ export function acceptTagRows(value: unknown): TagCloudRow[] {
       nameTaken: record.name_taken
         ? { name: String(record.name_taken.name), tagId: String(record.name_taken.tag_id) }
         : null,
+      base: {
+        name: record.base?.name ?? { value: String(record.name ?? ''), revision: 0 },
+        color: record.base?.color ?? { value: String(record.color ?? ''), revision: 0 },
+      },
     })
   }
   const totals = draft.map((row) => row.total)

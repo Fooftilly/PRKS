@@ -224,6 +224,8 @@ async function aPendingFieldShowsWhereverTheTagDoes() {
     assert.deepEqual(globalThis.prksEffectiveTagUsage([{ ...EPISTEMOLOGY, work_count: 2, folder_count: 1 }],
         await store.listOperations()).map(row => [row.name, row.work_count, row.folder_count]),
         [["Alethic", 1, 0], ["Theory of Knowledge", 2, 1]]);
+    const [row] = globalThis.prksEffectiveTagUsage([EPISTEMOLOGY], ops);
+    assert.deepEqual(row.base, { name: NAMED, color: COLORED }, "an edit is measured against what the server has");
 }
 
 async function aTakenNameIsOfferedToThePageAndLeavesTheTagAsItWas() {
@@ -260,10 +262,9 @@ async function aSecondChoiceWaitsForTheFirstToBeAnswered() {
             tag: { ...EPISTEMOLOGY, color: body.payload.value }, affected_work_ids: [], affected_folder_ids: [] }) };
     });
     globalThis.prksSync = { store, subscribe: listener => runtime.subscribe(listener), changed: () => runtime.wake() };
-    globalThis.prksOfflineReadList = async () => ({ value: [EPISTEMOLOGY] });
-    await globalThis.prksSetTagFieldDurably("T-1", "color", "#3d8f6e");
+    await globalThis.prksSetTagFieldDurably("T-1", "color", "#3d8f6e", COLORED);
     await settle();
-    const second = globalThis.prksSetTagFieldDurably("T-1", "color", "#c65d26");
+    const second = globalThis.prksSetTagFieldDurably("T-1", "color", "#c65d26", COLORED);
     await settle();
     assert.deepEqual(sent, [["#3d8f6e", 0]]);
     answer();
@@ -271,15 +272,27 @@ async function aSecondChoiceWaitsForTheFirstToBeAnswered() {
     await settle();
     runtime.stop();
     assert.deepEqual(sent, [["#3d8f6e", 0], ["#c65d26", 1]], "the last choice is the one that stays");
-    delete globalThis.prksOfflineReadList;
     delete globalThis.prksSync;
+}
+
+async function anAnswerReachesTheChipsAlsoFromAnotherTab() {
+    const data = { tag_id: "T-1", field: "name", tag: { ...EPISTEMOLOGY, name: "Epistemology" } };
+    const event = { operation: "SET_TAG_FIELD", acknowledged: data };
+    for (const heard of [event, { relayed: event }]) {
+        let work = { id: "W-1", tags: [{ id: "T-1", name: "Epistemolgy", color: "#6d6cf7" }, { id: "T-2", name: "Other" }] };
+        const ctx = { getEntity: () => work, setEntity: (_kind, value) => { work = value; } };
+        globalThis.prksApplyTagFieldAcknowledgement(ctx, "work", heard);
+        assert.deepEqual(work.tags, [{ id: "T-1", name: "Epistemology", color: "#6d6cf7" }, { id: "T-2", name: "Other" }]);
+    }
 }
 
 async function anEditIsDroppedWithItsTag() {
     const merged = newStore();
-    await merged.setTagField("T-1", "name", "Knowledge", NAMED);
-    await merged.mergeTag("T-1", "T-2");
-    assert.deepEqual((await merged.listOperations()).map(op => op.operation), ["MERGE_TAG"]);
+    await merged.setTagField("T-1", "color", "#3d8f6e", COLORED);
+    const rename = await merged.setTagField("T-1", "name", "Knowledge", NAMED);
+    const merge = await merged.mergeTag("T-1", "T-2");
+    assert.deepEqual((await merged.listOperations()).map(op => op.op_id), [rename.op_id, merge.op_id]);
+    assert.deepEqual(merge.depends_on, [rename.op_id], "the name that the user saw becomes the alias");
     await assert.rejects(() => merged.setTagField("T-1", "name", "Late", NAMED),
         e => e.prksLocalStoreCode === "entity_merged");
     const deleted = newStore();
@@ -638,6 +651,7 @@ async function main() {
     await aPendingFieldShowsWhereverTheTagDoes();
     await aTakenNameIsOfferedToThePageAndLeavesTheTagAsItWas();
     await aSecondChoiceWaitsForTheFirstToBeAnswered();
+    await anAnswerReachesTheChipsAlsoFromAnotherTab();
     await anEditIsDroppedWithItsTag();
     await aPendingMergeHidesTheSourceAndBlocksAttachment();
     await thePickerOffersTheEffectiveCatalogue();
