@@ -362,6 +362,9 @@ describe('New File reads the chosen PDF', () => {
     byId('save-work-btn').click()
     await flushPromises()
     expect(alikeOfAdded('W-NEW').map(work => work.id)).toEqual(['W-1', 'W-2'])
+    hideDialogs()
+    dialogsClosed()
+    await flushPromises()
   })
 
   it('looks the DOI up only when asked, and copies what was chosen', async () => {
