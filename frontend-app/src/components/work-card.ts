@@ -28,6 +28,7 @@ export interface PrksWorkCardWork {
   created_at?: unknown
   last_opened_at?: unknown
   linked_people?: unknown
+  copy_kind?: unknown
 }
 
 export interface PrksWorkCardOptions {
@@ -173,7 +174,8 @@ export function workCardEmptyThumbTitle(
 ): string {
   if (options.suppressThumbnail === true && (workCardHasPdf(work) || workCardIsVideoKind(work))) return t('components.workCard.previewOffline')
   if (workCardIsVideoKind(work)) return t('components.workCard.noVideoPreview')
-  return workCardHasPdf(work) ? t('components.workCard.noPreview') : t('components.workCard.noPdf')
+  if (workCardHasPdf(work)) return t('components.workCard.noPreview')
+  return work?.copy_kind === 'paper' ? t('components.workCard.onPaper') : t('components.workCard.noPdf')
 }
 
 /** Cached pages must not request thumbnails. Online pages keep them. */

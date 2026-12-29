@@ -1,7 +1,8 @@
 """Work lifecycle: CREATE_WORK (a video or no file), DELETE_WORK destruction and MERGE_WORKS.
 
 Construction is a YouTube video, or a Work without a file (a null `source`),
-which also names its bibliographic fields. PDF binary ingestion stays
+which also names its bibliographic fields and its
+copy on paper. PDF binary ingestion stays
 intentionally online-only until a durable Blob design exists. Creation shares
 `canonical_new_source` / `canonical_source` with ordinary `POST /api/works` and
 `SET_WORK_SOURCE`, so identity cannot diverge across paths, and its fields
@@ -47,7 +48,8 @@ CREATE_FIELDS = (
 )
 CREATE_FIELD_SET = frozenset(CREATE_FIELDS)
 #: What only a Work without a file may name as well.
-REFERENCE_FIELDS = ("publisher", "location", "edition", "journal", "volume", "issue", "pages", "isbn", "doi")
+REFERENCE_FIELDS = ("publisher", "location", "edition", "journal", "volume", "issue", "pages", "isbn", "doi",
+                    "copy_kind", "copy_place", "borrowed_until")
 
 # Scalar fields stored as strings (empty allowed).
 _STRING_FIELDS = (

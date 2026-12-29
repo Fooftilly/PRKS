@@ -770,7 +770,7 @@ class PublisherCatalogTests(CatalogTestCase):
                 oup = self.publisher(f"OUP {number}", f"Oxford Univ Pr {number}")
                 self.works(f"Oxford Univ Pr {number}")
                 view = saved_view_commands.create(
-                    self.db, self.ctx, f"View {number}", {"q": "", "tag": "", "author": "", "publisher": "", **search},
+                    self.db, self.ctx, f"View {number}", {"q": "", "tag": "", "author": "", "publisher": "", "copy_kind": "", "copy_place": "", **search},
                     test_key("POST /api/saved-views"))
                 self.assertEqual(self.rename(oup, f"Oxford University Press {number}"), {
                     "name": f"Oxford University Press {number}", "work_count": 1,
@@ -778,7 +778,7 @@ class PublisherCatalogTests(CatalogTestCase):
                 saved_view_commands.delete(self.db, self.ctx, view["id"])
         # The new name still answers this search, so the former one is not kept.
         saved_view_commands.create(
-            self.db, self.ctx, "Verso", {"mode": "advanced", "q": "", "tag": "", "author": "", "publisher": "verso"},
+            self.db, self.ctx, "Verso", {"mode": "advanced", "q": "", "tag": "", "author": "", "publisher": "verso", "copy_kind": "", "copy_place": ""},
             test_key("POST /api/saved-views"))
         self.assertEqual(self.rename(self.publisher("Verso"), "Verso Books"),
                          {"name": "Verso Books", "aliases": [], "work_count": 0})
@@ -786,7 +786,7 @@ class PublisherCatalogTests(CatalogTestCase):
     def test_a_saved_view_of_another_library_never_keeps_a_former_name(self) -> None:
         def view() -> None:
             saved_view_commands.create(
-                self.db, self.ctx, "View", {"mode": "advanced", "q": "", "tag": "", "author": "", "publisher": "djak"},
+                self.db, self.ctx, "View", {"mode": "advanced", "q": "", "tag": "", "author": "", "publisher": "djak", "copy_kind": "", "copy_place": ""},
                 test_key("POST /api/saved-views"))
 
         with facade_context.acting_as(self.other_actor().context):

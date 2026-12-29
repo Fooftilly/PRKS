@@ -23,6 +23,7 @@ const props = defineProps<{
 
 const state = useNewFileState()
 const dragActive = ref(false)
+const withoutFile = computed(() => state.kind.value === 'reference' || state.kind.value === 'paper')
 
 const fileInput = ref<HTMLInputElement | null>(null)
 const dropZone = ref<HTMLElement | null>(null)
@@ -77,6 +78,7 @@ const KINDS = [
   { kind: 'pdf', icon: 'file-text', label: 'createForms.source.pdf' },
   { kind: 'video', icon: 'play', label: 'createForms.source.youtube' },
   { kind: 'reference', icon: 'book-open', label: 'createForms.source.reference' },
+  { kind: 'paper', icon: 'book', label: 'createForms.source.paper' },
 ] as const satisfies ReadonlyArray<{ kind: SourceKind; icon: string; label: string }>
 
 /** Radio-group keys: arrows (and Home/End) move the choice and its focus. */
@@ -240,7 +242,9 @@ function onVideoBlur(): void {
 /** Focus target when the dialog opens: the source, unless a PDF is chosen. */
 function initialControl(): HTMLElement | null {
   if (state.kind.value === 'video') return document.getElementById('work-video-url')
-  if (state.kind.value === 'reference') return document.getElementById('work-identifier')
+  // On a touch screen the keyboard would cover the scan button.
+  if (state.kind.value === 'paper' && window.matchMedia?.('(pointer: coarse)').matches) return document.querySelector<HTMLElement>('[data-scan-barcode]')
+  if (withoutFile.value) return document.getElementById('work-identifier')
   if (state.pdf.value) return document.getElementById('work-title')
   return dropZone.value || document.getElementById('work-title')
 }
@@ -344,7 +348,7 @@ defineExpose({ setKind, titleIsOpen, previewVideo, isValidYoutubeUrl, initialCon
       <slot name="file-note" />
     </div>
 
-    <div v-show="state.kind.value === 'reference'"><slot name="identifier" /></div>
+    <div v-show="withoutFile"><slot name="identifier" /></div>
 
     <div id="work-video-url-row" class="prks-field" :class="{ hidden: state.kind.value !== 'video' }">
       <label for="work-video-url">{{ t('createForms.source.youtubeUrl') }}</label>

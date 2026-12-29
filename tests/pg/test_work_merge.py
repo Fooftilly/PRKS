@@ -175,6 +175,18 @@ class MergeWritesTests(WorkMergeTestCase):
         self.assertEqual((detail["status"], detail["author_text"], detail["text_content"]),
                          ("Not Started", "Target, B.", "T note"))
 
+    def test_the_target_gets_the_paper_copy_only_when_it_has_none(self) -> None:
+        shelf = {"copy_kind": "paper", "copy_place": "Home, shelf 3", "borrowed_until": "2027-01-20"}
+        own = {"copy_kind": "paper", "copy_place": "Office", "borrowed_until": ""}
+        for stored, kept in ({}, shelf), (own, own):
+            with self.subTest(target=stored):
+                source, target = self.work("S"), self.work("T")
+                work_commands.update_metadata(self.db, self.ctx, source, shelf)
+                work_commands.update_metadata(self.db, self.ctx, target, stored)
+                self.merge(source, target, {})
+                detail = require(work_commands.detail(self.db, self.ctx, target))
+                self.assertEqual({name: detail[name] for name in shelf}, kept)
+
     def test_a_plan_that_changed_since_the_preview_is_refused_with_the_new_token(self) -> None:
         source, target = self.work("S"), self.work("T")
         stale = self.preview(source, target)["plan_token"]

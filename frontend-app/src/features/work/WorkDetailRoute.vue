@@ -27,5 +27,6 @@ defineProps<{
     :kind="surface.kind"
     :has-file="surface.hasFile"
     :video="surface.video"
+    :paper="surface.paper"
   />
 </template>

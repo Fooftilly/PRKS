@@ -534,7 +534,9 @@ CASES.update({
         Case(query={"tag": "@tag.name"}, setup=_LINK_TAG, shows="@work"),
         Case(query={"author": "@person.name"}, setup=_LINK_ROLE, shows="@work"),
         Case(query={"publisher": "@publisher.name"}, shows="@work",
-             setup=_link("PATCH", "/api/works/@work", {"publisher": "@publisher.name"}))),
+             setup=_link("PATCH", "/api/works/@work", {"publisher": "@publisher.name"})),
+        Case(query={"copy_kind": "paper", "copy_place": "@publisher.name"}, shows="@work",
+             setup=_link("PATCH", "/api/works/@work", {"copy_kind": "paper", "copy_place": "@publisher.name"}))),
 })
 
 
@@ -556,6 +558,7 @@ NOT_LIBRARY_INPUTS: dict[str, dict[str, str]] = {
         "query.kind": "the record kind, argument or stance",
         "query.people": "a flag",
         "query.any": "a flag",
+        "query.copy_kind": "a flag",
         "query.utc_offset": "the browser's time zone",
         "query.role_type": "the role vocabulary",
         "query.order_index": "a position in the Work's credits",
@@ -717,6 +720,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "GET /api/folders": {"query.tag": (200, None)},
     "GET /api/search": {
         "query.author": (200, None),
+        "query.copy_place": (200, None),
         "query.publisher": (200, None),
         "query.q": (200, None),
         "query.tag": (200, None),
@@ -877,7 +881,7 @@ LISTS: dict[str, tuple[str, ...]] = {
     "/api/arguments": ("", "?kind=argument"), "/api/positions": ("",), "/api/research-graph": ("", "?people=1"),
     "/api/saved-views": ("",), "/api/search": ("?q=Xlib", "?q=Xlib&any=1"), "/api/citation-styles": ("",),
     "/api/processing-items": ("", "?limit=500"), "/api/projects": ("",), "/api/projects/graph": ("",),
-    "/api/members": ("",), "/api/backups": ("",),
+    "/api/members": ("",), "/api/works/copy-places": ("",), "/api/backups": ("",),
 }
 # This test's servers run no job worker and no readiness probe: those routes answer so.
 _UNSERVED = {"/api/diagnostics/jobs": 404, "/readyz": 503}
@@ -928,7 +932,7 @@ _MADE_BY_POST: dict[str, tuple[str, Callable[[str], dict[str, Any]]]] = {
     "position": ("/api/positions", lambda name: {"name": name}),
     "argument": ("/api/arguments", lambda name: {"name": name, "kind": "argument"}),
     "view": ("/api/saved-views", lambda name: {"name": name, "search": {
-        "mode": "all", "q": name, "tag": "", "author": "", "publisher": ""}}),
+        "mode": "all", "q": name, "tag": "", "author": "", "publisher": "", "copy_kind": "", "copy_place": ""}}),
     "style": ("/api/citation-styles", lambda name: {"csl": _CSL.format(title=name)}),
     "project": ("/api/projects", lambda name: {"title": name}),
 }

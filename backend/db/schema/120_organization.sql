@@ -259,20 +259,23 @@ CREATE TABLE prks.saved_views (
   search_tag       text NOT NULL DEFAULT '' CHECK (char_length(search_tag) <= 200),
   search_author    text NOT NULL DEFAULT '' CHECK (char_length(search_author) <= 200),
   search_publisher text NOT NULL DEFAULT '' CHECK (char_length(search_publisher) <= 200),
+  search_copy_kind  text NOT NULL DEFAULT '' CHECK (search_copy_kind IN ('', 'paper')),
+  search_copy_place text NOT NULL DEFAULT '' CHECK (char_length(search_copy_place) <= 200),
   -- Advanced by every update; an edit names the revision it was opened at (#873).
   revision         bigint NOT NULL DEFAULT 0 CHECK (revision >= 0),
   created_at       timestamptz NOT NULL DEFAULT now(),
   updated_at       timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT saved_views_library_id_name_key_key UNIQUE (library_id, name_key),
   CONSTRAINT saved_views_search_check CHECK (
-    (search_q || search_tag || search_author || search_publisher) !~ '[\x01-\x1f\x7f]'
+    (search_q || search_tag || search_author || search_publisher || search_copy_place) !~ '[\x01-\x1f\x7f]'
     AND search_q = btrim(search_q) AND search_tag = btrim(search_tag)
-    AND search_author = btrim(search_author) AND search_publisher = btrim(search_publisher)),
+    AND search_author = btrim(search_author) AND search_publisher = btrim(search_publisher)
+    AND search_copy_place = btrim(search_copy_place) AND (search_copy_place = '' OR search_copy_kind = 'paper')),
   CONSTRAINT saved_views_definition_check CHECK (
     (mode = 'all' AND search_q <> '' AND search_tag = '' AND search_author = ''
-     AND search_publisher = '')
+     AND search_publisher = '' AND search_copy_kind = '')
     OR (mode = 'advanced' AND search_tag = ''
-        AND (search_q <> '' OR search_author <> '' OR search_publisher <> ''))
+        AND (search_q <> '' OR search_author <> '' OR search_publisher <> '' OR search_copy_kind <> ''))
     OR (mode = 'tag' AND search_tag <> '' AND search_q = ''))
 );
 

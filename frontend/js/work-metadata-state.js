@@ -33,7 +33,7 @@
     const FIELDS = Object.freeze(['title', 'status', 'doc_type', 'thumb_page',
         'author_text', 'year', 'published_date', 'abstract', 'publisher', 'location',
         'edition', 'journal', 'volume', 'issue', 'pages', 'isbn', 'doi', 'source_url',
-        'citation_style']);
+        'citation_style', 'copy_kind', 'copy_place', 'borrowed_until']);
     const FIELD_SET = new Set(FIELDS);
     /* Mirrors `backend/domain/works/citation_styles.CITATION_STYLES`: the
      * styles PRKS ships. A Work's `citation_style` is one of them, '' for
@@ -67,7 +67,10 @@
         docTypeSet = new Set(list);
         return docTypeSet;
     }
+    /* Mirrors `backend/domain/works/paper.py`. */
+    const COPY_KINDS = Object.freeze(['', 'paper']);
     const FIELD_ALLOWLISTS = Object.freeze({
+        copy_kind: { has: value => COPY_KINDS.includes(value) },
         status: { has: value => new Set(WORK_STATUSES).has(value) },
         doc_type: { has: value => {
             const allowed = allowedDocTypes();
@@ -85,6 +88,8 @@
         journal: 'fieldLabel.work.journal', volume: 'fieldLabel.work.volume', issue: 'fieldLabel.work.issue',
         pages: 'fieldLabel.work.pages', isbn: 'fieldLabel.work.isbn', doi: 'fieldLabel.work.doi',
         source_url: 'fieldLabel.work.sourceUrl', citation_style: 'fieldLabel.work.citationStyle',
+        copy_kind: 'fieldLabel.work.copyKind', copy_place: 'fieldLabel.work.copyPlace',
+        borrowed_until: 'fieldLabel.work.borrowedUntil',
     });
     /* Field names in the reader's language, read when shown. */
     const LABEL_TEXT = Object.freeze(Object.defineProperties({}, Object.fromEntries(Object.keys(LABELS).map(
@@ -120,6 +125,7 @@
         // The widest field of all: every Work card shows a Title.
         title: BROWSE_LISTS,
         source_url: BROWSE_LISTS,
+        copy_kind: BROWSE_LISTS,
     });
 
     /* Fields that cached ENTITY snapshots embed verbatim as part of a Work
@@ -128,7 +134,7 @@
      * has to reach them. `abstract` is deliberately absent: summaries carry it,
      * but nothing there renders or searches it. */
     const SUMMARY_FIELDS = Object.freeze(['title', 'status', 'doc_type', 'thumb_page',
-        'author_text', 'year', 'published_date', 'publisher', 'source_url']);
+        'author_text', 'year', 'published_date', 'publisher', 'source_url', 'copy_kind']);
 
     /* Mirrors `backend/domain/works/metadata_rules.BYTE_LIMITS`: fields whose bound is a
      * storage limit rather than a display one, measured in UTF-8 BYTES because
@@ -166,14 +172,15 @@
     const PROJECTION_COLUMNS = Object.freeze({
         'recently-added': [copy('title'), copy('status'), copy('doc_type'),
             copy('thumb_page'), copy('author_text'), copy('publisher'),
-            copy('year'), copy('published_date'), copy('source_url')],
+            copy('year'), copy('published_date'), copy('source_url'), copy('copy_kind')],
         'works-browse': [
             { field: 'abstract', column: 'abstract_excerpt', derive: text => abstractExcerpt(text) },
             copy('title'), copy('status'), copy('doc_type'), copy('thumb_page'),
             copy('author_text'), copy('publisher'), copy('year'), copy('published_date'), copy('source_url'),
+            copy('copy_kind'),
         ],
         'recent': [copy('title'), copy('status'), copy('doc_type'), copy('thumb_page'),
-            copy('author_text'), copy('year'), copy('published_date'), copy('source_url')],
+            copy('author_text'), copy('year'), copy('published_date'), copy('source_url'), copy('copy_kind')],
     });
 
     /* The excerpt Progress shows under each Work card.
@@ -235,6 +242,7 @@
     const MAX_THUMB_PAGE = 2147483647;
     const isPage = page => Number.isInteger(page) && page >= 1 && page <= MAX_THUMB_PAGE;
     const CODECS = {
+        copy_place: { toDisplay: value => canonical(value), toCanonical: draft => canonical(draft).trim() },
         /* The editor has always trimmed this before sending it to the ordinary
          * PATCH, so the durable path must trim identically -- otherwise moving
          * the field to local-first would silently start storing the leading
@@ -298,6 +306,10 @@
                 return parsed ? String(parsed) : null;
             },
         },
+    };
+    CODECS.borrowed_until = {
+        ...CODECS.published_date,
+        isCanonicalWire: value => typeof value === 'string' && (value === '' || /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(value)),
     };
 
     function toDisplayValue(field, value) {

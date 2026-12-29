@@ -18,13 +18,15 @@ NEW_WORK_DEFAULTS: dict[str, Any] = {
     "journal": "", "volume": "", "issue": "", "pages": "", "isbn": "", "doi": "", "doc_type": "article",
     "source_kind": "", "source_url": "", "source_mime": "", "thumb_url": "", "provider": "",
     "provider_id": "", "urldate": "", "thumb_page": None, "private_notes": "",
+    "copy_kind": "", "copy_place": "", "borrowed_until": "",
 }
 
 UNTITLED = "Untitled"
 
 _BIBLIOGRAPHIC = ("year", "published_date", "edition", "publisher", "location", "journal", "volume",
                   "issue", "pages", "isbn", "doi")
-_TEXT = ("title", "abstract", "author_text", *_BIBLIOGRAPHIC)
+_COPY = ("copy_kind", "copy_place", "borrowed_until")
+_TEXT = ("title", "abstract", "author_text", *_COPY, *_BIBLIOGRAPHIC)
 _NOTES = {"text_content": note_rules.RESEARCH_OPERATION, "private_notes": note_rules.PRIVATE_OPERATION}
 
 
@@ -103,6 +105,7 @@ def record(fields: dict[str, Any], *, asset: Any = None, url: Optional[str] = No
         status=status,
         abstract=text["abstract"],
         author_text=text["author_text"],
+        copy={name: text[name] for name in _COPY},
         bibliographic=bibliographic,
         citation_url=None if stream else _text(url) or None,
         asset_id=(asset_id or generate("AS")) if asset is not None else None,

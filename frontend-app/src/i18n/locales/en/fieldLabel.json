@@ -18,7 +18,10 @@
     "isbn": "ISBN",
     "doi": "DOI",
     "sourceUrl": "Original URL",
-    "citationStyle": "Citation style"
+    "citationStyle": "Citation style",
+    "copyKind": "On paper",
+    "copyPlace": "Place of the paper copy",
+    "borrowedUntil": "Borrowed until"
   },
   "folder": {
     "title": "Folder name",

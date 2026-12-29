@@ -82,6 +82,8 @@
     "query": "Search across title, notes, abstract, free-text authors, and linked people for {{q}}.",
     "author": "Files whose authors match {{author}} (metadata or linked people).",
     "publisher": "Files whose publisher metadata matches {{publisher}} (substring or alias groups from the Publishers page).",
+    "onPaper": "Only files on paper.",
+    "onPaperAt": "Only files on paper at {{place}}.",
     "empty": "Search results from the library search box or a tag.",
     "count_one": "{{count}} result.",
     "count_other": "{{count}} results."

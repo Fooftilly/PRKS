@@ -265,6 +265,7 @@
     "pdf": "PDF",
     "youtube": "YouTube",
     "reference": "DOI or ISBN",
+    "paper": "On paper",
     "videoModeNotice": "In YouTube URL mode, paste the link in Source.",
     "drop": "Drop a PDF here {{sub}}",
     "dropSub": "or click to browse · PDF files only",

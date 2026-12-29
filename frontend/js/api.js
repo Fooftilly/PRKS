@@ -480,6 +480,8 @@ async function fetchSearch(query, tagName, options = {}) {
     const author = options.author != null ? String(options.author).trim() : '';
     const publisher =
         options.publisher != null ? String(options.publisher).trim() : '';
+    const onPaper = options.copy_kind === 'paper';
+    const place = onPaper && options.copy_place != null ? String(options.copy_place).trim() : '';
     const any = options.any != null ? String(options.any).trim() : '';
     const signal = prksApiSignal(options);
     const errorOwner = prksApiErrorOwner(options);
@@ -489,6 +491,8 @@ async function fetchSearch(query, tagName, options = {}) {
             params.set('tag', tagName);
             if (author) params.set('author', author);
             if (publisher) params.set('publisher', publisher);
+            if (onPaper) params.set('copy_kind', 'paper');
+            if (place) params.set('copy_place', place);
             if (any && (any === '1' || any.toLowerCase() === 'true' || any.toLowerCase() === 'yes')) {
                 params.set('any', '1');
             }
@@ -503,12 +507,14 @@ async function fetchSearch(query, tagName, options = {}) {
         }
     }
     const q = (query || '').trim();
-    if (!q && !author && !publisher) return [];
+    if (!q && !author && !publisher && !onPaper) return [];
     try {
         const params = new URLSearchParams();
         if (q) params.set('q', q);
         if (author) params.set('author', author);
         if (publisher) params.set('publisher', publisher);
+        if (onPaper) params.set('copy_kind', 'paper');
+        if (place) params.set('copy_place', place);
         if (any && (any === '1' || any.toLowerCase() === 'true' || any.toLowerCase() === 'yes')) {
             params.set('any', '1');
         }

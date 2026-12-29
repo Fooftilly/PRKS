@@ -21,6 +21,11 @@
   "publisher": "Publisher",
   "publisherPlaceholder": "Publisher field; alternate names from Publishers page…",
   "publisherLabel": "Search by publisher",
+  "copy": "Copy",
+  "onPaper": "On paper",
+  "place": "Place",
+  "placePlaceholder": "Shelf, room, library…",
+  "placeLabel": "Search by the place of the book",
   "search": "Search",
   "result_one": "result",
   "result_other": "results",
@@ -39,6 +44,10 @@
     "publisher": "Files with publisher matching “{{publisher}}”",
     "queryAuthor": "Search: “{{q}}” · author “{{author}}”",
     "author": "Files with author matching “{{author}}”",
+    "onPaper": "Files on paper",
+    "onPaperAt": "Files on paper at “{{place}}”",
+    "andOnPaper": "{{title}} · on paper",
+    "andOnPaperAt": "{{title}} · on paper at “{{place}}”",
     "query": "Search results for “{{q}}”"
   },
   "summary": {
@@ -47,6 +56,8 @@
     "author": "Author: {{author}}",
     "publisher": "Publisher: {{publisher}}",
     "keywords": "Keywords: {{q}}",
+    "onPaper": "On paper",
+    "onPaperAt": "On paper: {{place}}",
     "separator": " · "
   },
   "unsavable": "This search combination cannot be saved as a view.",

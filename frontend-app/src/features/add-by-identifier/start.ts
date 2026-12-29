@@ -1,12 +1,23 @@
-/** The DOI or ISBN that the next opening of New File starts with. */
-let next = ''
+import type { SourceKind } from '../create-forms/new-file/save'
 
-export function startNewFileWith(identifier: string): void {
-  next = identifier
+/** What the next opening of New File starts with. */
+export interface NewFileStart {
+  kind: Extract<SourceKind, 'reference' | 'paper'>
+  identifier: string
 }
 
-export function takeStart(): string {
-  const identifier = next
-  next = ''
-  return identifier
+let next: NewFileStart | null = null
+
+export function startNewFileWith(identifier: string): void {
+  next = { kind: 'reference', identifier }
+}
+
+export function startNewFileOnPaper(): void {
+  next = { kind: 'paper', identifier: '' }
+}
+
+export function takeStart(): NewFileStart | null {
+  const start = next
+  next = null
+  return start
 }

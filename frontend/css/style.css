@@ -11192,7 +11192,7 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
 }
 
 @media (max-width: 900px), (any-pointer: coarse) {
-    #work-modal.modal--create-file :is(#work-title, #work-year, #work-doc-type-trigger, #upload-person-search),
+    #work-modal.modal--create-file :is(#work-title, #work-year, #work-doc-type-trigger, #upload-person-search, #work-copy-place, #work-borrowed-until),
     .modal-footer .prks-btn {
         min-height: 44px;
     }
@@ -11260,6 +11260,22 @@ body.prks-right-panel-open #app-container.app-container--tiled [data-prks-second
     #work-modal .prks-kind-toggle--compact {
         max-width: 100%;
         flex-wrap: wrap;
+    }
+}
+@media (max-width: 600px) {
+    #work-modal .prks-create-section__head {
+        display: flex;
+        flex-wrap: wrap;
+        row-gap: var(--space-xs);
+    }
+    #work-modal .prks-create-section__head :is(.prks-create-section__title, .prks-field__required) {
+        align-self: center;
+    }
+    #work-modal .prks-create-section__head .prks-kind-toggle {
+        display: grid;
+        flex: 1 0 100%;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        margin-left: 0;
     }
 }
 .prks-kind-toggle--compact .prks-kind-toggle__label {

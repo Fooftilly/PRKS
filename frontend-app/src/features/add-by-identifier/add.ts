@@ -1,7 +1,7 @@
 import type { LookupResult } from '../../api/metadata-lookup'
 import type { Identifier } from '../../domain/identifiers'
 import { newPersonNamed, peopleNamed, type NewPerson } from '../create-forms/person-options'
-import { REFERENCE_FIELDS, runtime, type RoleLink } from '../create-forms/new-file/runtime'
+import { PUBLICATION_FIELDS, runtime, type RoleLink } from '../create-forms/new-file/runtime'
 
 /** One author string of a look-up: "Marin, Ana; Kovac, Boris". */
 export const namesIn = (text: string): string[] => text.split(';').map(name => name.trim()).filter(Boolean)
@@ -40,7 +40,7 @@ export async function createReference(identifier: Identifier, found: LookupResul
     folder_id: folderId,
     playlist_id: '',
     roles,
-    ...Object.fromEntries(REFERENCE_FIELDS.map(field => [field, fields[field] || ''])),
+    ...Object.fromEntries(PUBLICATION_FIELDS.map(field => [field, fields[field] || ''])),
     [identifier.kind]: fields[identifier.kind] || identifier.value,
   }, { tags: [], people })
   const id = batch?.create?.entity_id

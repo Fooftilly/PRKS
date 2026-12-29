@@ -23,6 +23,8 @@ export function acceptSearchRequest(params: unknown): SearchRequest {
     tag: text(record.tag),
     author: text(record.author),
     publisher: text(record.publisher),
+    copy_kind: text(record.copy_kind) === 'paper' ? 'paper' : '',
+    copy_place: text(record.copy_kind) === 'paper' ? text(record.copy_place) : '',
     any: isAnySearch(record.any),
   }
 }
@@ -35,6 +37,16 @@ export function acceptSearchSource(params: unknown): SearchSource | null {
 }
 
 export function searchTitle(request: SearchRequest): string {
+  const { copy_kind: paper, copy_place: place } = request
+  if (!paper) return criteriaTitle(request)
+  if (!request.q && !request.tag && !request.author && !request.publisher) {
+    return place ? t('search.title.onPaperAt', { place }) : t('search.title.onPaper')
+  }
+  const title = criteriaTitle(request)
+  return place ? t('search.title.andOnPaperAt', { title, place }) : t('search.title.andOnPaper', { title })
+}
+
+function criteriaTitle(request: SearchRequest): string {
   const { q, tag, author, publisher } = request
   if (tag) return t('search.title.tag', { tag })
   if (author && q && publisher) return t('search.title.queryAuthorPublisher', { q, author, publisher })
@@ -52,7 +64,7 @@ export function searchEmptyMessage(request: SearchRequest): LiveText {
 
 /** Save View is offered for any non-empty request. The modal reports unsavable mixes. */
 export function searchCanOfferSave(request: SearchRequest): boolean {
-  return !!(request.q || request.tag || request.author || request.publisher)
+  return !!(request.q || request.tag || request.author || request.publisher || request.copy_kind)
 }
 
 /** Two definitions that run the same search have the same canonical hash. */

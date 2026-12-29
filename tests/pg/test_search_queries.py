@@ -30,7 +30,7 @@ class SearchQueryTestCase(SearchTestCase):
     def search(self, text: str, author_filter: str = "", publisher_filter: str = "") -> list[dict]:
         """The keyword search ``GET /api/search`` runs, with its author and publisher filters."""
         return works_fixtures.summaries(self.db, self.ctx, self.storage, lambda scope: search_commands.keyword_rows(
-            scope, text, author_filter, publisher_filter))
+            scope, text, search_commands.Filters(author=author_filter, publisher=publisher_filter)))
 
     def found(self, text: str, **filters: str) -> list[str]:
         return [row["id"] for row in self.search(text, **filters)]
@@ -260,6 +260,29 @@ class OrderTests(SearchQueryTestCase):
         self.assertEqual(self.found("delta", author_filter="ann", publisher_filter="press"), [kept])
         self.assertEqual(self.found("delta", author_filter="nobody"), [])
 
+    def on_paper(self, title: str, place: str) -> str:
+        work_id = works_fixtures.add_work(self.db, self.ctx, self.storage, title)
+        work_commands.update_metadata(self.db, self.ctx, work_id, {"copy_kind": "paper", "copy_place": place})
+        return work_id
+
+    def test_the_paper_filter_finds_every_copy_or_those_at_a_place(self) -> None:
+        home = self.on_paper("Delta", "Kuća, polica 3")
+        library = self.on_paper("Gamma", "City library 100%")
+        works_fixtures.add_work(self.db, self.ctx, self.storage, "Delta")
+
+        def found(term: str, place: str) -> list[str]:
+            filters = search_commands.Filters(copy_kind="paper", copy_place=place)
+            return sorted(row["id"] for row in library_query(
+                self.db, self.ctx, lambda scope: search_commands.keyword_rows(scope, term, filters)))
+
+        self.assertEqual(found("", ""), sorted([home, library]))
+        self.assertEqual(found("", "kuca"), [home])
+        self.assertEqual(found("", "0%"), [library])
+        self.assertEqual(found("delta", ""), [home])
+        self.assertEqual(found("delta", "city"), [])
+        self.assertEqual(search_commands.copy_places(self.db, self.ctx), ["City library 100%", "Kuća, polica 3"])
+        self.assertEqual([row["id"] for row in search_commands.search(self.db, self.ctx, q="polica", any_mode=True)], [home])
+
     def test_any_mode_adds_author_and_publisher_matches_after_the_keyword_hits(self) -> None:
         keyword = works_fixtures.add_work(self.db, self.ctx, self.storage, "Orbis")
         by_author = works_fixtures.add_work(self.db, self.ctx, self.storage, "Unrelated", author_text="Orbison")
@@ -403,7 +426,7 @@ class AnswerTests(AnswerAssertions, SearchQueryTestCase):
         self.work("Third again", abstract="yalphay")
         self.work("Alphabet")
         self.work("Unrelated")
-        self.assertEqual(sorted(self.listed(works_fixtures.summaries(self.db, self.ctx, self.storage, lambda scope: search_commands.keyword_rows(scope, "alpha", '', '')))),
+        self.assertEqual(sorted(self.listed(works_fixtures.summaries(self.db, self.ctx, self.storage, lambda scope: search_commands.keyword_rows(scope, "alpha")))),
                          ["<W Alphabet>", "<W Fourth>", "<W Second>", "<W Third again>", "<W Third>"])
 
     def test_tokens_split_on_hyphens_and_must_all_match(self) -> None:
@@ -411,18 +434,18 @@ class AnswerTests(AnswerAssertions, SearchQueryTestCase):
         self.work("Multi survey")
         for query in ("multi author", "Multi-Author", "MULTI_author"):
             with self.subTest(query=query):
-                self.answer(works_fixtures.summaries(self.db, self.ctx, self.storage, lambda scope, query=query: search_commands.keyword_rows(scope, query, '', '')), [{
+                self.answer(works_fixtures.summaries(self.db, self.ctx, self.storage, lambda scope, query=query: search_commands.keyword_rows(scope, query)), [{
                     "id": "<W Multi-Author survey>", "title": "Multi-Author survey", "status": "Not Started",
                     "doc_type": "article", "created_at": "<s>", "updated_at": "<s>", "linked_people": []}])
-        self.assertEqual(works_fixtures.summaries(self.db, self.ctx, self.storage, lambda scope: search_commands.keyword_rows(scope, "nothing here", '', '')), [])
-        self.assertEqual(works_fixtures.summaries(self.db, self.ctx, self.storage, lambda scope: search_commands.keyword_rows(scope, "   ", '', '')), [])
+        self.assertEqual(works_fixtures.summaries(self.db, self.ctx, self.storage, lambda scope: search_commands.keyword_rows(scope, "nothing here")), [])
+        self.assertEqual(works_fixtures.summaries(self.db, self.ctx, self.storage, lambda scope: search_commands.keyword_rows(scope, "   ")), [])
 
     def test_a_linked_person_is_found_by_name_alias_or_last_name(self) -> None:
         self.credit(self.work("Credited"), "Albrecht", "Zweistein", aliases="Doctor Z")
         self.work("Uncredited")
         for query in ("brecht zwei", "albrecht zweistein", "octor", "weistein"):
             with self.subTest(query=query):
-                self.assertEqual(self.listed(works_fixtures.summaries(self.db, self.ctx, self.storage, lambda scope, query=query: search_commands.keyword_rows(scope, query, '', ''))), ["<W Credited>"])
+                self.assertEqual(self.listed(works_fixtures.summaries(self.db, self.ctx, self.storage, lambda scope, query=query: search_commands.keyword_rows(scope, query))), ["<W Credited>"])
 
     def test_author_and_publisher_filters(self) -> None:
         self.work("Kept", author_text="Ann Lee", publisher="TestPub")

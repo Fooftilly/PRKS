@@ -84,6 +84,7 @@
   },
   "create": {
     "newFile": "New File",
+    "newBook": "Book on paper",
     "newFolder": "New Folder",
     "newPerson": "New Person",
     "newGroup": "New Group"

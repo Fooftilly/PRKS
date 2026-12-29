@@ -49,10 +49,11 @@ export interface RoleLink {
   credit_name: string
 }
 
+export const PUBLICATION_FIELDS = ['publisher', 'location', 'edition', 'journal', 'volume', 'issue', 'pages', 'isbn', 'doi'] as const
 /** What `CREATE_WORK` takes only for a file without a PDF or video. */
-export const REFERENCE_FIELDS = ['publisher', 'location', 'edition', 'journal', 'volume', 'issue', 'pages', 'isbn', 'doi'] as const
+type ReferenceField = (typeof PUBLICATION_FIELDS)[number] | 'copy_kind' | 'copy_place' | 'borrowed_until'
 
-export interface DurableWorkFields extends Partial<Record<(typeof REFERENCE_FIELDS)[number], string>> {
+export interface DurableWorkFields extends Partial<Record<ReferenceField, string>> {
   title: string
   status: string
   doc_type: string

@@ -19,10 +19,10 @@ describe('search projection', () => {
       q: 'a',
       tag: '',
       author: 'b',
-      publisher: '',
+      publisher: '', copy_kind: '', copy_place: '',
       any: true,
     })
-    expect(acceptSearchRequest(null)).toEqual({ q: '', tag: '', author: '', publisher: '', any: false })
+    expect(acceptSearchRequest(null)).toEqual({ q: '', tag: '', author: '', publisher: '', copy_kind: '', copy_place: '', any: false })
   })
 
   it('titles every request shape like the legacy painter', () => {

@@ -282,6 +282,7 @@
      * produce the refusal. */
     const FIELD_ERRORS = Object.freeze({
         published_date: 'createForms.newFile.error.badDate',
+        borrowed_until: 'work.paper.badDate',
         thumb_page: 'sync.metadataEditor.badThumbPage',
     });
 

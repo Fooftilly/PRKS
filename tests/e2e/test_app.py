@@ -431,7 +431,7 @@ class AppShellAndNavigationTests(_BrowserE2E):
         server, page, _collector = self._start_app()
         page.evaluate("""async () => prksRequest('/api/saved-views', {
             method: 'POST', headers: {'Content-Type': 'application/json', 'PRKS-Request-Key': crypto.randomUUID()},
-            body: JSON.stringify({name: 'Focus', search: {mode: 'all', q: 'E2E', tag: '', author: '', publisher: ''}}),
+            body: JSON.stringify({name: 'Focus', search: {mode: 'all', q: 'E2E', tag: '', author: '', publisher: '', copy_kind: '', copy_place: ''}}),
         })""")
         concept = page.evaluate("async () => (await (await prksRequest('/api/concepts')).json())[0].id")
         openers = {

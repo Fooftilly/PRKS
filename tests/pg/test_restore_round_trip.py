@@ -113,7 +113,9 @@ class EveryTableRoundTripTests(RestoreTestCase):
         playlist = playlist_commands.create(lib.database, current_context(), "Queue")
         playlist_commands.add_item(lib.database, current_context(), playlist, first)
         saved_view_commands.create(lib.database, current_context(), "Culture", {"mode": "all", "q": "culture", "tag": "", "author": "",
-                                          "publisher": ""}, test_key("POST /api/saved-views"))
+                                          "publisher": "", "copy_kind": "", "copy_place": ""}, test_key("POST /api/saved-views"))
+        work_commands.update_metadata(lib.database, current_context(), first,
+                                      {"copy_kind": "paper", "copy_place": "Home, shelf 3", "borrowed_until": "2027-01-20"})
         settings_commands.patch(lib.database, current_context(), {"annotation_author": "Ada"})
         self.sql("INSERT INTO prks.citation_styles (library_id, id, title, csl) VALUES (%s, %s, 'House', '<style/>')",
                  (self.actor.library_id, "custom-" + "a" * 32))

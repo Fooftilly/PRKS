@@ -53,6 +53,7 @@ function surface(ctx: WorkCtx, over: Partial<WorkMainSurfaceModel> = {}): WorkMa
     generation: ctx.generation,
     kind: 'empty',
     hasFile: false,
+    paper: '',
     showHeader: true,
     title: 'Lecture',
     docType: 'online',

@@ -10,6 +10,7 @@ import { NO_TEXT, t, type LiveText } from '../../i18n'
 import { usePendingAction } from '../../route-surface/pending-action'
 import SearchResultsCollection from './SearchResultsCollection.vue'
 import type { SearchIntents } from './intents'
+import type { SearchCriterion } from './types'
 import { definitionFromRoute, summaryText } from './codec'
 import { useSourceView } from './use-source-view'
 import { sameSearch, searchResultCount, searchTitle, type SearchRouteProjection } from './projection'
@@ -43,25 +44,30 @@ const any = ref(false)
 const q = ref('')
 const author = ref('')
 const publisher = ref('')
+const onPaper = ref(false)
+const place = ref('')
 
 const criteria = computed(() => {
   const applied = request.value
   if (applied.tag) return []
-  const all: { field: 'q' | 'author' | 'publisher', icon: string, label: string }[] = [
+  const all: { field: SearchCriterion, icon: string, label: string, value?: string }[] = [
     applied.any
       ? { field: 'q', icon: 'layers', label: t('search.allLabel') }
       : { field: 'q', icon: 'fileText', label: t('search.keywordsLabel') },
     { field: 'author', icon: 'user', label: t('search.author') },
     { field: 'publisher', icon: 'building-2', label: t('search.publisher') },
+    { field: 'copy_kind', icon: 'book', label: t('search.copy'), value: t('search.onPaper') },
+    { field: 'copy_place', icon: 'map-pin', label: t('search.place') },
   ]
-  return all.filter(({ field }) => applied[field])
+  return all.filter(({ field }) => applied[field]).map((entry) => ({ ...entry, value: entry.value ?? applied[entry.field] }))
 })
 // Only show chips for metadata filters. The heading already names a standalone query.
 const filtered = computed(() => criteria.value.some(({ field }) => field !== 'q'))
 const changed = computed(() => any.value !== request.value.any || q.value !== request.value.q ||
-  author.value !== request.value.author || publisher.value !== request.value.publisher)
+  author.value !== request.value.author || publisher.value !== request.value.publisher ||
+  onPaper.value !== !!request.value.copy_kind || (onPaper.value && place.value !== request.value.copy_place))
 
-const hasInput = computed(() => !!(q.value.trim() || (!any.value && (author.value.trim() || publisher.value.trim()))))
+const hasInput = computed(() => !!(q.value.trim() || (!any.value && (author.value.trim() || publisher.value.trim() || onPaper.value))))
 const clearQueryLabel = computed(() => t('search.removeFilter', {
   field: request.value.any ? t('search.allLabel') : t('search.keywordsLabel'),
   value: request.value.q,
@@ -100,10 +106,10 @@ function retry(): void {
 }
 
 function broaden(): void {
-  props.intents.run({ any: true, q: request.value.q, author: '', publisher: '' })
+  props.intents.run({ any: true, q: request.value.q, author: '', publisher: '', copy_kind: '', copy_place: '' })
 }
 
-function removeCriterion(field?: 'q' | 'author' | 'publisher'): void {
+function removeCriterion(field?: SearchCriterion): void {
   if (busy.value || changed.value) return
   if (field) props.intents.removeCriterion(request.value, field)
   else props.intents.clear()
@@ -114,6 +120,8 @@ function resetDraft(): void {
   q.value = request.value.q
   author.value = request.value.author
   publisher.value = request.value.publisher
+  onPaper.value = !!request.value.copy_kind
+  place.value = request.value.copy_place
 }
 
 // A results refresh can present a fresh request object for the same submitted search.
@@ -123,6 +131,8 @@ watch(
     () => request.value.q,
     () => request.value.author,
     () => request.value.publisher,
+    () => request.value.copy_kind,
+    () => request.value.copy_place,
     () => request.value.tag,
   ],
   resetDraft,
@@ -143,6 +153,8 @@ function run(event?: KeyboardEvent): void {
     q: q.value,
     author: author.value,
     publisher: publisher.value,
+    copy_kind: onPaper.value ? 'paper' : '',
+    copy_place: place.value,
   })
 }
 
@@ -183,11 +195,11 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
             :icon="criterion.icon"
             size="sm"
             :disabled="busy || changed"
-            :aria-label="t('search.removeFilter', { field: criterion.label, value: request[criterion.field] })"
-            :title="t('search.appliedFilter', { field: criterion.label, value: request[criterion.field] })"
+            :aria-label="t('search.removeFilter', { field: criterion.label, value: criterion.value })"
+            :title="t('search.appliedFilter', { field: criterion.label, value: criterion.value })"
             @click="removeCriterion(criterion.field)"
           >
-            <span class="search-criteria__value">{{ request[criterion.field] }}</span>
+            <span class="search-criteria__value">{{ criterion.value }}</span>
             <PrksIcon v-if="!changed" name="x" />
           </PrksButton>
         </div>
@@ -326,6 +338,29 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
               />
             </span>
           </label>
+          <div class="search-advanced__copy">
+            <label class="search-advanced__paper">
+              <input id="search-paper-input" v-model="onPaper" type="checkbox" @keydown.enter="run($event)">
+              {{ t('search.onPaper') }}
+            </label>
+            <label v-if="onPaper" class="tag-add-shell search-advanced__place">
+              <span class="tag-add-shell__field">
+                <PrksIcon class="tag-add-shell__icon" name="map-pin" />
+                <input
+                  id="search-place-input"
+                  v-model="place"
+                  type="search"
+                  enterkeyhint="search"
+                  class="tag-add-shell__input"
+                  :placeholder="t('search.placePlaceholder')"
+                  maxlength="200"
+                  autocomplete="off"
+                  :aria-label="t('search.placeLabel')"
+                  @keydown.enter="run($event)"
+                />
+              </span>
+            </label>
+          </div>
         </template>
         <PrksButton
           id="search-run-btn"
@@ -349,7 +384,7 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
       <template v-if="showForm" #empty>
         <PrksPictureState
           picture="shelf-search"
-          :heading="t('search.noMatch.heading', { query: request.q || request.author || request.publisher })"
+          :heading="t('search.noMatch.heading', { query: request.q || request.author || request.publisher || request.copy_place || t('search.onPaper') })"
           :message="t(canSearchAll ? 'search.noMatch.message' : 'search.noMatch.messageAll')"
           data-search-empty
         >
@@ -413,6 +448,22 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
   white-space: normal;
   overflow-wrap: anywhere;
 }
+.search-advanced__copy {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+.search-advanced__paper {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-height: var(--control-height-md);
+  font-size: var(--text-sm);
+}
+.search-advanced__place { flex: 1 1 14rem; min-width: 0; max-width: 32rem; }
 .search-criteria__value {
   min-width: 0;
   max-width: 20ch;
@@ -427,6 +478,7 @@ watch(() => props.projection.generation, paintMode, { flush: 'post' })
   .search-source > :is(a, .prks-btn) { display: inline-flex; align-items: center; min-height: 44px; }
   .search-heading > .prks-btn:has(svg),
   .search-criteria .prks-btn { min-height: 44px; min-width: 44px; }
+  .search-advanced__paper { min-height: 44px; }
   .search-advanced .tag-add-shell__input { font-size: max(1rem, 16px); }
 }
 </style>
