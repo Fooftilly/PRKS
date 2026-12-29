@@ -247,8 +247,10 @@ export async function fillProcessingItem(id: string, revision: number, draft: Pr
 }
 
 /** Remove a ready item. The answer is its `deleted` marker. */
-export async function deleteProcessingItem(id: string): Promise<ProcessingItem> {
-  return requireItem(await prksApiRequest(itemPath(id), { method: 'DELETE', readError: readRefusal }))
+/** With `revision`, an item that somebody edited since stays. */
+export async function deleteProcessingItem(id: string, revision?: number): Promise<ProcessingItem> {
+  const query = revision === undefined ? undefined : { revision: String(revision) }
+  return requireItem(await prksApiRequest(itemPath(id), { method: 'DELETE', query, readError: readRefusal }))
 }
 
 export interface ProcessingItemImported {

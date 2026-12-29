@@ -185,6 +185,7 @@ export class ProcessingQueue {
   private idle: (() => void)[] = []
   private factTimer: ReturnType<typeof setTimeout> | null = null
   private factWait = 0
+  private readonly factAsks = new Map<string, number>()
   private closed = false
   private readonly alike = new Map<string, readonly AlikeWork[]>()
 
@@ -265,6 +266,7 @@ export class ProcessingQueue {
    */
   private watchFacts(): void {
     this.factWait = 0
+    this.factAsks.clear()
     if (this.factTimer) clearTimeout(this.factTimer)
     this.scheduleFacts()
   }
@@ -278,7 +280,11 @@ export class ProcessingQueue {
   }
 
   private async askFacts(): Promise<void> {
-    const wanted = this.state.items.filter((one) => !one.pdf).slice(0, FACT_BATCH).map((one) => one.id)
+    // The items asked least come first, so a few that never answer cannot hold up the others.
+    const times = (id: string) => this.factAsks.get(id) ?? 0
+    const wanted = this.state.items.filter((one) => !one.pdf && times(one.id) < FACT_DELAYS_MS.length)
+      .map((one) => one.id).sort((a, b) => times(a) - times(b)).slice(0, FACT_BATCH)
+    for (const id of wanted) this.factAsks.set(id, times(id) + 1)
     const answers = await Promise.allSettled(wanted.map((id) => this.api.item(id)))
     if (this.closed) return
     for (const answer of answers) {
@@ -289,6 +295,7 @@ export class ProcessingQueue {
       const read = answer.value
       const at = this.state.items.findIndex((one) => one.id === read.id)
       const shown = this.state.items[at]
+      if (read.status !== 'ready') this.factAsks.set(read.id, FACT_DELAYS_MS.length)
       if (!shown || shown.pdf || !read.pdf) continue
       // The reader fills only a draft at the painted revision. A newer draft is another tab's.
       this.state.items.splice(at, 1, read.revision === shown.revision ? read : { ...shown, pdf: read.pdf })

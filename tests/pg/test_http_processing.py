@@ -314,6 +314,17 @@ class UploadTests(ProcessingHttpTestCase):
 
 
 class QueueTests(ProcessingHttpTestCase):
+    def test_a_delete_for_a_revision_keeps_an_edited_item(self) -> None:
+        item = self.upload()
+        path = f"/api/processing-items/{item['id']}"
+        self.ok(self.send("PATCH", path, {"revision": 0, "title": "Mine"}))
+        for bad in ("x", "-1", "9" * 12):
+            self.refused(self.send("DELETE", f"{path}?revision={bad}"), 400, "VALIDATION_ERROR")
+        refused = self.refused(self.send("DELETE", f"{path}?revision=0"), 409, "REVISION_CONFLICT")
+        self.assertEqual((refused["code"], refused["item"]["draft"]["title"]), ("REVISION_CONFLICT", "Mine"))
+        self.assertEqual(self.ok(self.send("DELETE", f"{path}?revision=1"))["status"], "deleted")
+        self.assertEqual(self.ok(self.send("DELETE", f"{path}?revision=0"))["status"], "deleted")
+
     def test_pages(self) -> None:
         ids = [self.upload()["id"] for _ in range(3)]
         first = self.ok(self.get("/api/processing-items?limit=2"))

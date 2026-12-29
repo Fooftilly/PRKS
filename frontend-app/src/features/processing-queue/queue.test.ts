@@ -284,6 +284,26 @@ describe('Processing queue', () => {
     }
   })
 
+  it('reaches every new file when the first ones are gone or do not answer', async () => {
+    vi.useFakeTimers()
+    try {
+      const pdf = { state: 'read' as const, page_count: 3, title: 'Tide', author_text: '', year: '', doi: '', first_line: '', has_text: true }
+      const gone = ['a', 'b', 'c', 'd', 'e', 'f']
+      const ask = vi.fn(async (id: string) => {
+        if (id === 'f') throw new TypeError('offline')
+        return item(id, gone.includes(id) ? { status: 'imported', draft: null } : { pdf })
+      })
+      const queue = new ProcessingQueue(fakeApi({ list: vi.fn(async () => ({ items: [...gone, 'g'].map(id => item(id)), nextCursor: null })), item: ask }))
+      await queue.load()
+      await vi.runAllTimersAsync()
+      expect(queue.state.items.find(one => one.id === 'g')?.pdf).toEqual(pdf)
+      expect(ask.mock.calls.filter(([id]) => id === 'a')).toHaveLength(1)
+      expect(ask.mock.calls.length).toBeLessThan(20)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('leaves the row of an imported file where it stood, also when the next file goes too', async () => {
     const importOne = vi.fn(async (id: string) => ({ itemId: id, workId: 'W-' + id, title: 'Work ' + id, created: true }))
     const queue = new ProcessingQueue(fakeApi({

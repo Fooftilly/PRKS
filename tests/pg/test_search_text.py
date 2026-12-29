@@ -61,7 +61,7 @@ class TextTestCase(SearchTestCase):
         if isinstance(self.fake, BaseException):
             raise self.fake
         if isinstance(self.fake, tuple):
-            return search_text.Extracted(*self.fake, None)
+            return search_text.Extracted(self.fake[0], self.fake[1], None)
         return search_text.Extracted(self.fake, False, None)
 
     def run_jobs(self) -> list[Outcome]:

@@ -246,17 +246,25 @@ const uploadKeys = pdfUploadKeys(newUploadKey)
 
 const namesIn = (text: string) => text.split(';').map(name => name.trim()).filter(Boolean)
 
+/** The fields somebody typed in since the PDF was chosen: an emptied field stays empty. */
+const typed = new Set<string>()
+
+function onType(event: Event): void {
+  if (event.target instanceof HTMLElement) typed.add(event.target.id)
+}
+
 /** The PDF fills only what is still empty; what somebody typed stays. */
 function fillFromPdf(pdf: ProcessingItemPdf): void {
-  if (pdf.title && source.value?.titleIsOpen()) {
+  state.pdfProblem.value = pdf.state === 'read' ? '' : pdf.state
+  if (pdf.title && !typed.has('work-title') && source.value?.titleIsOpen()) {
     setFieldValue('work-title', pdf.title)
     state.fromPdf.title = true
   }
-  if (pdf.year && !fieldValue('work-year').trim()) {
+  if (pdf.year && !typed.has('work-year') && !fieldValue('work-year').trim()) {
     setFieldValue('work-year', pdf.year)
     state.fromPdf.year = true
   }
-  if (pdf.doi && !fieldValue('work-doi').trim()) {
+  if (pdf.doi && !typed.has('work-doi') && !fieldValue('work-doi').trim()) {
     setFieldValue('work-doi', pdf.doi)
     state.fromPdf.doi = pdf.doi
   }
@@ -284,6 +292,7 @@ function onPdf(file: File | null): void {
   if (state.fromPdf.doi) setFieldValue('work-doi', '')
   if (state.fromPdf.people) people.value?.dropFound()
   state.clearFromPdf()
+  typed.clear()
   if (file) details.start(file, uploadKeys(state.currentOpening(), file))
   lookForAlike()
 }
@@ -329,62 +338,66 @@ async function onSave(): Promise<void> {
   details.hold()
   const opening = state.currentOpening()
   const w = runtime()
-  await saveNewFile({
-    opening,
-    stillOpening: () => state.isOpening(opening),
-    inFlight: state.getInFlight,
-    setInFlight: state.setInFlight,
-    setBusy,
-    pendingPerson: () => state.pendingPerson(opening),
-    pendingQuickCreates: () => state.pendingQuickCreates(opening),
-    readDraft,
-    clearErrors: () => {
-      state.clearErrors()
-    },
-    setFieldError: (field, message) => {
-      state.errors[field] = message
-    },
-    focusField,
-    setPeopleError: (message) => {
-      state.peopleError.value = message
-    },
-    setStatus: (message) => {
-      state.status.value = message
-    },
-    isValidYoutubeUrl: (url) => source.value?.isValidYoutubeUrl(url) ?? false,
-    parseDate,
-    videoMeta: (url) => source.value?.previewVideo(url) ?? Promise.resolve(null),
-    today: () => new Date().toISOString().slice(0, 10),
-    createVideoDurably: (fields, selectedTags, newPeople) => {
-      if (typeof w.prksCreateWorkDurably !== 'function') return Promise.reject(new Error(t('createForms.newFile.createFailed')))
-      return w.prksCreateWorkDurably(fields, { tags: selectedTags, people: newPeople })
-    },
-    offlineRefused: (message) => w.prksOfflineGuardMutation?.(message) === true,
-    waitForPeople: (ids) => (typeof w.prksWaitForPeopleOnServer === 'function' ? w.prksWaitForPeopleOnServer(ids) : Promise.resolve(true)),
-    waitForTags: (ids) => (typeof w.prksWaitForTagsOnServer === 'function' ? w.prksWaitForTagsOnServer(ids) : Promise.resolve(true)),
-    uploadKeys: (file) => uploadKeys(opening, file),
-    createPdfWork: createWorkFromPdf,
-    markCreated: (changes) => {
-      if (changes.people) {
-        // The create can link people in the same request, bypassing
-        // POST /api/roles, so People and Person Groups owe a refresh.
-        w.prksMarkPersonGroupsDomainChanged?.()
-        w.prksMarkPeopleDomainChanged?.()
-      }
-      // A new Work enters the catalog and Recently added (not Recent), and
-      // every new Work is filed into a Folder.
-      w.prksMarkWorksBrowseChanged?.()
-      w.prksMarkRecentlyAddedChanged?.()
-      w.prksMarkFoldersDomainChanged?.()
-    },
-    failureText: (errText) =>
-      typeof w.prksWorkCreateFailureText === 'function' ? w.prksWorkCreateFailureText(errText) : errText,
-    closeAndOpen: (workId) => {
-      rememberAlike(workId, alike.works.value)
-      w.closeModals?.()
-      if (workId && typeof w.prksNavigate === 'function') w.prksNavigate(`#/works/${encodeURIComponent(workId)}`)
-    },
-  })
+  try {
+    await saveNewFile({
+      opening,
+      stillOpening: () => state.isOpening(opening),
+      inFlight: state.getInFlight,
+      setInFlight: state.setInFlight,
+      setBusy,
+      pendingPerson: () => state.pendingPerson(opening),
+      pendingQuickCreates: () => state.pendingQuickCreates(opening),
+      readDraft,
+      clearErrors: () => {
+        state.clearErrors()
+      },
+      setFieldError: (field, message) => {
+        state.errors[field] = message
+      },
+      focusField,
+      setPeopleError: (message) => {
+        state.peopleError.value = message
+      },
+      setStatus: (message) => {
+        state.status.value = message
+      },
+      isValidYoutubeUrl: (url) => source.value?.isValidYoutubeUrl(url) ?? false,
+      parseDate,
+      videoMeta: (url) => source.value?.previewVideo(url) ?? Promise.resolve(null),
+      today: () => new Date().toISOString().slice(0, 10),
+      createVideoDurably: (fields, selectedTags, newPeople) => {
+        if (typeof w.prksCreateWorkDurably !== 'function') return Promise.reject(new Error(t('createForms.newFile.createFailed')))
+        return w.prksCreateWorkDurably(fields, { tags: selectedTags, people: newPeople })
+      },
+      offlineRefused: (message) => w.prksOfflineGuardMutation?.(message) === true,
+      waitForPeople: (ids) => (typeof w.prksWaitForPeopleOnServer === 'function' ? w.prksWaitForPeopleOnServer(ids) : Promise.resolve(true)),
+      waitForTags: (ids) => (typeof w.prksWaitForTagsOnServer === 'function' ? w.prksWaitForTagsOnServer(ids) : Promise.resolve(true)),
+      uploadKeys: (file) => uploadKeys(opening, file),
+      createPdfWork: createWorkFromPdf,
+      markCreated: (changes) => {
+        if (changes.people) {
+          // The create can link people in the same request, bypassing
+          // POST /api/roles, so People and Person Groups owe a refresh.
+          w.prksMarkPersonGroupsDomainChanged?.()
+          w.prksMarkPeopleDomainChanged?.()
+        }
+        // A new Work enters the catalog and Recently added (not Recent), and
+        // every new Work is filed into a Folder.
+        w.prksMarkWorksBrowseChanged?.()
+        w.prksMarkRecentlyAddedChanged?.()
+        w.prksMarkFoldersDomainChanged?.()
+      },
+      failureText: (errText) =>
+        typeof w.prksWorkCreateFailureText === 'function' ? w.prksWorkCreateFailureText(errText) : errText,
+      closeAndOpen: (workId) => {
+        rememberAlike(workId, alike.works.value)
+        w.closeModals?.()
+        if (workId && typeof w.prksNavigate === 'function') w.prksNavigate(`#/works/${encodeURIComponent(workId)}`)
+      },
+    })
+  } finally {
+    details.release()
+  }
 }
 
 const onKeydown = createSubmitKeyHandler(['work-title'], () => void onSave())
@@ -488,7 +501,7 @@ useDialogLifecycle({
     class="upload-grid form-pane"
     :data-prks-create-in-flight="state.inFlight.value ?? undefined"
     @keydown="onKeydown"
-    @input="scheduleCounts"
+    @input="onType($event); scheduleCounts()"
     @change="scheduleCounts"
     @click="scheduleCounts"
   >

@@ -16560,7 +16560,10 @@ export interface operations {
     };
     deleteProcessingItem: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Remove it only when it is still at this revision. */
+                revision?: string;
+            };
             header: {
                 /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
                 "PRKS-Library-Epoch": string;
@@ -16581,7 +16584,15 @@ export interface operations {
                     "application/json": components["schemas"]["ProcessingItem"];
                 };
             };
-            400: components["responses"]["EpochRequired"];
+            /** @description A bad revision (VALIDATION_ERROR). Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingItemRefusal"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
             /** @description No such item in this Library (ENTITY_NOT_FOUND). */
@@ -16593,7 +16604,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProcessingItemRefusal"];
                 };
             };
-            /** @description The item was imported (PROCESSING_ITEM_IMPORTED). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description The item was imported (PROCESSING_ITEM_IMPORTED), or edited since the revision (REVISION_CONFLICT). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;

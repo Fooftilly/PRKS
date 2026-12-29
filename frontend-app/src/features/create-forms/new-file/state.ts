@@ -72,6 +72,8 @@ export function createNewFileState() {
 
   /** Fields that hold what the PDF says, until somebody edits them. */
   const fromPdf = reactive({ title: false, year: false, people: false, doi: '' })
+  /** Why the chosen PDF says nothing. */
+  const pdfProblem = ref<'protected' | 'unreadable' | ''>('')
 
   let videoMeta: VideoMeta | null = null
   let lastPreviewUrl = ''
@@ -136,6 +138,7 @@ export function createNewFileState() {
 
   function clearFromPdf(): void {
     Object.assign(fromPdf, { title: false, year: false, people: false, doi: '' })
+    pdfProblem.value = ''
   }
 
   /** A new opening: nothing from the last one survives. */
@@ -181,6 +184,7 @@ export function createNewFileState() {
     creditIdx,
     personLocked,
     fromPdf,
+    pdfProblem,
     clearFromPdf,
     currentOpening,
     isOpening,

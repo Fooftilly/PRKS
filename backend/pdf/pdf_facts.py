@@ -104,7 +104,7 @@ def _usable_name(name: str) -> bool:
     if _letters(name) < 2 or "@" in name or _NO_AUTHOR.fullmatch(name):
         return False
     # One word in small letters or with digits is an account name.
-    return " " in name or not (name == name.lower() or any(char.isdigit() for char in name))
+    return " " in name or not (name.islower() or any(char.isdigit() for char in name))
 
 
 def names_of(value: object) -> list[str]:

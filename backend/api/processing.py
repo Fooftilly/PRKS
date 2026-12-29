@@ -293,8 +293,11 @@ def edit(req: Request) -> Response:
 def delete(req: Request) -> Response:
     from backend.domain.processing import commands, items
 
+    raw_revision = req.query_value("revision")
+    if raw_revision and not (raw_revision.isascii() and raw_revision.isdigit() and len(raw_revision) < 10):
+        return _invalid(req, "The revision is not valid.")
     try:
-        marker = commands.delete(_library(req).database, req.ctx, _item_id(req))
+        marker = commands.delete(_library(req).database, req.ctx, _item_id(req), int(raw_revision) if raw_revision else None)
     except items.Refused as exc:
         return _refused(req, exc)
     _drop_thumbnails(req, [marker["id"]])
@@ -424,7 +427,10 @@ ROUTES = (
     route("DELETE", COLLECTION + "/{item_id}", delete, outcome=Outcome.IDEMPOTENT, contract=Operation(
         "deleteProcessingItem", "Remove a ready item; deleting it again changes nothing", _TAG,
         {200: ok(ProcessingItem, "The deleted marker."), 404: _NOT_FOUND,
-         409: _refusal("The item was imported (PROCESSING_ITEM_IMPORTED).")})),
+         400: _refusal("A bad revision (VALIDATION_ERROR)."),
+         409: _refusal("The item was imported (PROCESSING_ITEM_IMPORTED), or edited since the revision "
+                       "(REVISION_CONFLICT).")},
+        params=(Param("revision", description="Remove it only when it is still at this revision."),))),
     route("GET", COLLECTION + "/{item_id}/pdf", pdf, contract=_PDF),
     route("HEAD", COLLECTION + "/{item_id}/pdf", pdf, contract=_PDF.head()),
     route("GET", COLLECTION + "/{item_id}/thumbnail", thumbnail, cost=Cost.RENDER, contract=Operation(
