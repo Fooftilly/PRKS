@@ -484,7 +484,10 @@ export class ProcessingQueue {
   }
 
   private importedAs(itemId: string, title: string, workId: string): ProcessingImported {
-    rememberAlike(workId, this.alike.get(itemId) ?? [])
+    // A card that was never open has not looked, but its upload named the files with the same bytes.
+    const same = this.state.uploads.filter(note => note.itemId === itemId).flatMap(note => note.duplicates?.works ?? [])
+      .map(({ id, title }): AlikeWork => ({ id, title, author: '', year: '', folder: null, match: 'file' }))
+    rememberAlike(workId, [...new Map([...same, ...this.alike.get(itemId) ?? []].map(work => [work.id, work])).values()])
     this.alike.delete(itemId)
     return { itemId, title, workId }
   }
