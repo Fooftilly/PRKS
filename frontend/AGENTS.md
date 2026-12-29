@@ -1,6 +1,6 @@
 # PRKS frontend agent instructions
 
-This file governs the shipped `frontend/` runtime. It applies on top of the root `AGENTS.md`. Vue/TypeScript source in `frontend-app/` has its own `frontend-app/AGENTS.md`; load both only when a change crosses the bridge, shared workspace/runtime ownership, or offline/sync behavior. Classic/Vue window crossings are declared in `frontend-app/env.d.ts` and checked by `frontend-app/src/bridge-crossings.test.ts`; their owners are in `docs/frontend-migration-boundaries.md`. A new crossing gets its declaration there. `DESIGN.md` is authoritative for UI and interaction; read the sections for the component you change.
+This file governs the shipped `frontend/` runtime. It applies on top of the root `AGENTS.md`. Vue/TypeScript source in `frontend-app/` has its own `frontend-app/AGENTS.md`; load both only when a change crosses the bridge, shared workspace/runtime ownership, or offline/sync behavior. Classic/Vue window crossings are declared in `frontend-app/env.d.ts` and checked by `frontend-app/src/bridge-crossings.test.ts`; their owners are in `docs/frontend-migration-boundaries.md`. A new crossing gets its declaration there. `DESIGN.md` and `docs/ui/` are authoritative for UI and interaction; read the sections for the component you change.
 
 ## Code Review Rules
 
@@ -16,7 +16,7 @@ This file governs the shipped `frontend/` runtime. It applies on top of the root
 - For route, request, cache and Vue bridge changes, check the canonical
   owners defined below. Flag parallel state or request paths that diverge
   from the owner contract. For user-visible changes, verify the affected
-  workflow against `DESIGN.md`, including loading, refusal and recovery.
+  workflow against `DESIGN.md` and `docs/ui/`, including loading, refusal and recovery.
 
 ## Vue application
 
