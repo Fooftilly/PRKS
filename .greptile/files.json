@@ -50,6 +50,14 @@
       ]
     },
     {
+      "path": "docs/ui/tabs-and-split-view.md",
+      "description": "Part of DESIGN.md: workspace tabs, panes, dividers and drag and drop.",
+      "scope": [
+        "frontend/**",
+        "frontend-app/**"
+      ]
+    },
+    {
       "path": "tests/AGENTS.md",
       "description": "Test-layer routing, storage safety, and rules for loading the production-domain invariants exercised by a test.",
       "scope": [
