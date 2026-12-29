@@ -6,7 +6,7 @@
  * HTML it falls back to the shared plain-text copy. Downloads are made in the
  * page from a Blob: nothing is uploaded or fetched from elsewhere.
  */
-import { CITATION_EXPORT_MAX, fetchBibtex, fetchCslItems } from '../../api/citations'
+import { CITATION_EXPORT_MAX, fetchBibtex, fetchCslItems, type CslItem } from '../../api/citations'
 import { PrksApiError, serverExplanation } from '../../api/http'
 import { settleBibtexProfile } from './bibtex-profile'
 import { formatInCurrentStyle } from './format'
@@ -94,7 +94,10 @@ async function explained<T>(read: () => Promise<T>): Promise<T> {
 
 /** The Works whose citations have no author or editor, year or title. */
 export async function incompleteCitations(workIds: readonly string[]): Promise<IncompleteCitation[]> {
-  const { items } = await fetchCslItems(workIds)
+  return incompleteItems((await fetchCslItems(workIds)).items)
+}
+
+export function incompleteItems(items: readonly CslItem[]): IncompleteCitation[] {
   return items.flatMap((item) => {
     const missing = [
       item.author || item.editor ? null : 'author' as const,

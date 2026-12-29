@@ -333,7 +333,7 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     "GET /api/works/{work_id}/related_folders": Case(path={"work_id": "@work"}, shows="@folder", setup=_steps(
         _LINK_ROLE, _link("POST", "/api/roles", {**_ROLE, "work_id": "@work2"}),
         _link("PATCH", "/api/works/@work2", {"folder_id": "@folder"}))),
-    **_work_routes("/thumbnail", "/page-labels", "/pdf-copy", "/pdf-original", ref="@pdfwork"),
+    **_work_routes("/thumbnail", "/page-labels", "/pdf-copy", "/pdf-details", "/pdf-original", ref="@pdfwork"),
     "PUT /api/works/{work_id}/page-labels": Case(path={"work_id": "@pdfwork"},
                                                  body={"base_revision": 0, "ranges": [],
                                                        "base_document_version": "@pdfwork.document"}),
@@ -461,7 +461,7 @@ CASES: dict[str, tuple[Case, ...]] = {key: (case,) for key, case in {
     **_state("citation-styles", "style_id", "style", ""),
     "DELETE /api/citation-styles/{style_id}": Case(path={"style_id": "@style"}),
     "POST /api/processing-items/import": Case(body={"item_ids": ["@item"]}),
-    **_state("processing-items", "item_id", "item", "", "/pdf"),
+    **_state("processing-items", "item_id", "item", "", "/pdf", "/thumbnail"),
     "HEAD /api/processing-items/{item_id}/pdf": Case(path={"item_id": "@item"}),
     "DELETE /api/processing-items/{item_id}": Case(path={"item_id": "@item"}),
 }.items()}
@@ -550,6 +550,7 @@ NOT_LIBRARY_INPUTS: dict[str, dict[str, str]] = {
     "*": {
         "query.limit": "a page size",
         "query.tags": "a flag",
+        "query.revision": "a number compared with the item's own",
         "query.v": "a cache-busting version the client sends back",
         "query.page": "a PDF page number",
         "query.projection": "the shape of the list",
@@ -570,6 +571,8 @@ NOT_LIBRARY_INPUTS: dict[str, dict[str, str]] = {
     "POST /api/backups/bring-back": {
         "body.entries[].id": "an entry of the uploaded archive, which must be the caller's Library's: "
                              "tests/pg/test_bring_back.py"},
+    "PATCH /api/settings": {
+        "body.highlight_meanings[].id": "a key in the Library's own list, which the request replaces"},
     "POST /api/client-errors": {"body.request_id": "the browser's own request id, stored nowhere"},
     "POST /api/request-outcomes/{request_key}/close": {"path.request_key": _REQUEST_KEY},
     "POST /api/works": {"body.provider_id": "the video provider's id of the video"},
@@ -716,6 +719,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "GET /api/processing-items": {"query.cursor": (200, None)},
     "GET /api/processing-items/{item_id}": {"path.item_id": (404, "ENTITY_NOT_FOUND")},
     "GET /api/processing-items/{item_id}/pdf": {"path.item_id": (404, "ENTITY_NOT_FOUND")},
+    "GET /api/processing-items/{item_id}/thumbnail": {"path.item_id": (404, "ENTITY_NOT_FOUND")},
     "GET /api/remote-images": {"query.url": (404, "IMAGE_NOT_AVAILABLE")},
     "GET /api/saved-views/{view_id}": {"path.view_id": (404, "Saved View not found.")},
     "GET /api/folders": {"query.tag": (200, None)},
@@ -739,6 +743,7 @@ EXPECTED: dict[str, dict[str, Outcome]] = {
     "GET /api/works/{work_id}/notes-state": {"path.work_id": (404, "Work not found")},
     "GET /api/works/{work_id}/page-labels": {"path.work_id": (404, "Work not found")},
     "GET /api/works/{work_id}/pdf-copy": {"path.work_id": (404, "Work not found, or it has no stored PDF")},
+    "GET /api/works/{work_id}/pdf-details": {"path.work_id": (404, "Work not found, or it has no stored PDF")},
     "GET /api/works/{work_id}/pdf-original": {"path.work_id": (404, "Work not found, or it has no stored PDF")},
     "GET /api/works/{work_id}/pdf-materialization": {"path.work_id": (404, "Work not found")},
     "GET /api/works/{work_id}/people-state": {"path.work_id": (404, "Work not found")},

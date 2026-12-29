@@ -13,7 +13,7 @@ reports carries ``?v=<sha256 head>`` so it changes with the bytes
 
 ``GET /api/works/<work id>/pdf-copy`` and ``/pdf-original`` are the files a
 user takes away (#2247): a copy that carries the Work's details, and the
-bytes as they were uploaded.
+bytes as they were uploaded. ``/pdf-details`` says what the copy would carry.
 """
 
 from __future__ import annotations
@@ -25,6 +25,7 @@ import tempfile
 from typing import BinaryIO
 
 from backend.api_contract.operation import ATTACHMENT, BINARY, PDF, Header, Operation, Param, Reply, error, ok, plain
+from backend.api_contract.works import PdfDetails
 from backend.web.byte_range import parse_byte_range
 from backend.storage.objects import (
     NAMESPACE_ASSET_OBJECTS,
@@ -187,6 +188,20 @@ def pdf_copy(req: Request) -> Response:
     return _download(stream, os.fstat(stream.fileno()).st_size, name)
 
 
+def pdf_details(req: Request) -> Response:
+    """``GET /api/works/<id>/pdf-details``: what a copy made now would say, before it is made."""
+    from backend.domain.works import pdf_copy as copies
+
+    try:
+        said = copies.details(*req.actor, req.params["work_id"])
+    except copies.NotFound:
+        return _no_pdf(req)
+    return json_response(req, 200, {
+        "title": said.title, "authors": said.creators, "abstract": said.description, "tags": said.subjects,
+        "date": said.date, "journal": said.publication, "volume": said.volume, "issue": said.number,
+        "pages": said.pages, "publisher": said.publisher, "doi": said.doi})
+
+
 def pdf_original(req: Request) -> Response:
     """``GET /api/works/<id>/pdf-original``: the PDF as it was uploaded."""
     from backend.api.common import objects
@@ -241,6 +256,9 @@ ROUTES = (
         description="The title, authors, abstract and tags go into the document information and the XMP packet; the "
                     "date, journal, volume, issue, pages, DOI and publisher only into the XMP packet, because the "
                     "document information has no field for them. The stored files do not change.")),
+    route("GET", "/api/works/{work_id}/pdf-details", pdf_details, contract=Operation(
+        "getPdfDetails", "The details that a copy of a Work's PDF would carry", "works",
+        {200: ok(PdfDetails, "The details, as they are written. An empty value is not written."), 404: _NO_PDF})),
     route("GET", "/api/works/{work_id}/pdf-original", pdf_original, contract=Operation(
         "downloadPdfOriginal", "A Work's PDF as it was uploaded", "works",
         {200: _DOWNLOAD, 404: _NO_PDF})),

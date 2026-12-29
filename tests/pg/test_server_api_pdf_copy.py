@@ -67,6 +67,22 @@ class PdfCopyTests(ServerApiTestCase):
         self.assertEqual(tagged["keywords"], "private plan")
         self.assertEqual(self.stored(work_id), before)
 
+    def test_the_details_are_the_ones_that_the_copy_carries(self) -> None:
+        work_id = self.pdf_work(pdf(1), title="Dues")
+        details = lambda: self.ok(self.get(f"/api/works/{work_id}/pdf-details"))
+        for year, doi, shown in (("c. 1890", "see publisher", ("", "")), ("1998-1999", "https://doi.org/10.1000/182", ("1998", "10.1000/182"))):
+            with self.subTest(year=year):
+                self.ok(self.send("PATCH", f"/api/works/{work_id}", {"year": year, "doi": doi}))
+                self.assertEqual((details()["date"], details()["doi"]), shown)
+                written = self.copy(work_id).get_xml_metadata()
+                self.assertEqual(("dc:date" in written, "prism:doi" in written), (bool(shown[0]), bool(shown[1])))
+        self.ok(self.send("PATCH", f"/api/works/{work_id}", {"journal": "Tides", "issue": "4", "abstract": "Why"}))
+        tag = self.ok(self.send("POST", "/api/tags", {"name": "marsh"}))["id"]
+        self.ok(self.send("POST", f"/api/works/{work_id}/tags", {"tag_id": tag}))
+        said = details()
+        self.assertEqual([said[key] for key in ("title", "journal", "issue", "abstract", "tags", "authors")],
+                         ["Dues", "Tides", "4", "Why", ["marsh"], []])
+
     def test_the_original_is_the_upload_after_prks_rewrote_the_file(self) -> None:
         data = pdf(3)
         work_id = self.pdf_work(data)
@@ -96,5 +112,5 @@ class PdfCopyTests(ServerApiTestCase):
     def test_a_missing_work_and_a_work_without_a_pdf_are_404(self) -> None:
         plain = self.create_work("No file", status="Planned")["id"]
         for work_id in ("W-" + "0" * 32, plain):
-            for path in ("pdf-copy", "pdf-original"):
+            for path in ("pdf-copy", "pdf-details", "pdf-original"):
                 self.refused(self.get(f"/api/works/{work_id}/{path}"), 404)

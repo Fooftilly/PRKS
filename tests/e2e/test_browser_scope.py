@@ -1753,7 +1753,9 @@ _EDITING = """() => {
         const field = el.matches('input, select, textarea, [contenteditable=true]');
         const names = field ? !el.readOnly && !search.test(name) : change.test(name);
         const workspace = el.closest('.prks-workspace-tabs, .prks-workspace-tabbar');
-        if (names && !workspace) found.push(el.tagName.toLowerCase() + ' ' + (el.id || el.className) + ': ' + name);
+        // It saves a file on the device of the reader, nothing in PRKS.
+        const file = el.closest('.prks-notes-export');
+        if (names && !workspace && !file) found.push(el.tagName.toLowerCase() + ' ' + (el.id || el.className) + ': ' + name);
     }
     return found;
 }"""
@@ -1838,6 +1840,23 @@ class ReaderRoleTests(_AccountPages):
             self.assertEqual(page.locator("[data-prks-role='library-role']").inner_text().strip() != "", role == "reader")
             page.close()
         self.assertEqual(refused, [], "reading must send nothing that the server refuses")
+
+    def test_a_reader_saves_a_note_as_a_document_on_wide_and_narrow_pages(self):
+        page = self.open_as("reader", route="#/works/%s" % self.work_id)
+        toolbar = page.locator(".work-notes-pane .editor-toolbar")
+        toolbar.wait_for()
+        for width in (1440, 900):
+            with self.subTest(width=width):
+                page.set_viewport_size({"width": width, "height": 900})
+                tool = page.locator(".prks-notes-export")
+                if not tool.is_visible():
+                    page.locator(".prks-notes-more").click()
+                    self.assertFalse(page.locator(".work-notes-more-tools button.bold").is_visible())
+                tool.click()
+                panel = page.locator("[data-notes-export]")
+                panel.get_by_role("button", name="Save", exact=True).wait_for()
+                page.keyboard.press("Escape")
+                panel.wait_for(state="hidden")
 
     def test_a_readers_selection_and_palette_offer_no_change(self):
         page = self.open_as("reader")

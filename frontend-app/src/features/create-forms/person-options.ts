@@ -1,5 +1,5 @@
 import { newRequestId } from '../../api/request-id'
-import { nameMatches } from '../name-filter'
+import { nameFilterKey, nameMatches } from '../name-filter'
 import { rankWithSimilar } from './new-file/rank-options'
 
 /** A person row as the shared People catalogue holds it. */
@@ -52,11 +52,25 @@ export function personOptions<P extends PersonFields>(persons: readonly P[], typ
     }))
 }
 
-/** "Čolić, Ana" and "Ana Čolić" name the same person. */
+/** The people whose name or other name is this one; accents do not count. */
+export function peopleNamed<P extends PersonFields>(persons: readonly P[], name: string): P[] {
+  const names = splitName(name)
+  const keys = new Set([name, personLabel(names)].map(nameFilterKey))
+  return persons.filter(person => [personLabel(person), ...String(person.aliases || '').split(',')]
+    .some(own => own.trim() && keys.has(nameFilterKey(own))))
+}
+
+/** A new person for a name that no question is asked about. */
+export function newPersonNamed(name: string): NewPerson {
+  return { id: window.prksGenerateEntityId('P', newRequestId), ...splitName(name) }
+}
+
+/** "Research Group," is a family name alone, as a DOI lookup writes one of several words. "Čolić, Ana" and "Ana Čolić" name the same person. */
 function splitName(typed: string): Pick<NewPerson, 'first_name' | 'last_name'> {
   const name = typed.trim().replace(/\s+/g, ' ')
   const [last, first, ...more] = name.split(',').map(part => part.trim())
   if (last && first && !more.length) return { first_name: first, last_name: last }
+  if (last?.includes(' ') && first === '' && !more.length) return { first_name: '', last_name: last }
   const space = name.indexOf(' ')
   return space < 0
     ? { first_name: name, last_name: '' }
@@ -71,6 +85,6 @@ export async function newPersonFor(typed: string, stillApplies: () => boolean): 
   const names = splitName(typed)
   const confirm = window.prksConfirmCreateAnotherPerson
   if (confirm && !await confirm(personLabel(names), stillApplies)) return null
-  return stillApplies() ? { id: window.prksGenerateEntityId('P', newRequestId), ...names } : null
+  return stillApplies() ? newPersonNamed(typed) : null
 }
 

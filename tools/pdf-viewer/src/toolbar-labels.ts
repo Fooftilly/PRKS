@@ -5,6 +5,8 @@ export const TOOLBAR_LABELS = {
     zoomIn: 'Zoom in',
     zoomOut: 'Zoom out',
     highlight: 'Highlight',
+    highlightAs: (meaning: string) => `Highlight: ${meaning}`,
+    meanings: 'Highlight as',
     underline: 'Underline',
     copy: 'Copy',
     copyHint: 'Copy (with Shift: the lines as they are on the page)',

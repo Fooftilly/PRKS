@@ -8,15 +8,11 @@ import { openPdfDownload, PDF_DOWNLOAD_ID } from './opening'
 const { downloadFile } = vi.hoisted(() => ({ downloadFile: vi.fn() }))
 vi.mock('../citations/export', async (original) => ({ ...await original<typeof import('../citations/export')>(), downloadFile }))
 
-const work = {
-  title: 'Rising tides', author_text: 'Not this', published_date: null, year: '2019', journal: '', abstract: 'Long text',
-  roles: [
-    { role_type: 'Author', credit_name: '', first_name: 'Ada', last_name: 'Byron' },
-    { role_type: 'Editor', credit_name: 'Not her', first_name: '', last_name: '' },
-    { role_type: 'Author', credit_name: 'C. Diaz', first_name: 'Carla', last_name: 'Diaz' },
-  ],
-  tags: [{ id: 'T-1', name: 'marsh' }],
+const said = {
+  title: 'Rising tides', authors: ['Ada Byron', 'C. Diaz'], date: '2019', journal: '', volume: '', issue: '', pages: '',
+  publisher: '', doi: '', abstract: 'Long text', tags: ['marsh'],
 }
+const SAID = '/api/works/W-1/pdf-details'
 const held = { stale: false, pdf_missing_annotation_ids: [] as string[] }
 const HELD = '/api/works/W-1/pdf-materialization'
 const answerHeld = (change: object = {}) => { answers[HELD] = () => new Response(JSON.stringify({ ...held, ...change })) }
@@ -27,7 +23,7 @@ const file = (name: string): Response => new Response('%PDF', { headers: { 'Cont
 beforeEach(() => {
   asked = []
   answers = {
-    '/api/works/W-1': () => new Response(JSON.stringify(work)),
+    [SAID]: () => new Response(JSON.stringify(said)),
     [HELD]: () => new Response(JSON.stringify(held)),
     '/api/works/W-1/pdf-copy': () => file('Марић 2019.pdf'),
     '/api/works/W-1/pdf-original': () => file('Original.pdf'),
@@ -66,7 +62,7 @@ it('shows what the copy will say and downloads it without the tags', async () =>
   expect(rows).toEqual([['Title', 'Rising tides'], ['Authors', 'Ada Byron; C. Diaz'], ['Date', '2019'], ['Abstract', 'Included']])
   expect(dialog.textContent).not.toContain('Some highlights')
   await submit()
-  expect(asked).toEqual(['/api/works/W-1', HELD, '/api/works/W-1', HELD, '/api/works/W-1/pdf-copy'])
+  expect(asked).toEqual([SAID, HELD, SAID, HELD, '/api/works/W-1/pdf-copy'])
   expect(downloadFile).toHaveBeenCalledWith('Марић 2019.pdf', expect.anything(), 'application/pdf')
   expect(window.closeModals).toHaveBeenCalled()
   app.unmount()
@@ -132,11 +128,11 @@ it('says so while a highlight waits in this browser', async () => {
 })
 
 it('needs a connection and tries again', async () => {
-  answers['/api/works/W-1'] = () => { throw new TypeError('Failed to fetch') }
+  answers['/api/works/W-1/pdf-details'] = () => { throw new TypeError('Failed to fetch') }
   const { app, dialog } = await open()
   expect(dialog.textContent).toContain('needs a connection')
   expect(dialog.querySelector<HTMLButtonElement>('button[type=submit]')!.disabled).toBe(true)
-  answers['/api/works/W-1'] = () => new Response(JSON.stringify(work))
+  answers['/api/works/W-1/pdf-details'] = () => new Response(JSON.stringify(said))
   dialog.querySelector<HTMLButtonElement>('button[type=button].prks-btn:not([type=submit])')!.click()
   await flushPromises()
   expect(dialog.textContent).toContain('Rising tides')

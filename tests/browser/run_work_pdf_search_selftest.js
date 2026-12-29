@@ -50,7 +50,7 @@ function viewerStub(extra) {
         openSearch: function () { viewer.opens += 1; },
         closeSearch: function () { viewer.closes += 1; },
         clearSearchMatches: function () { viewer.clears += 1; },
-        commitSearch: function (query, epoch) { viewer.commits.push({ query: query, epoch: epoch }); },
+        commitSearch: function (query, epoch, options) { viewer.commits.push({ query: query, epoch: epoch, options: options }); },
         searchNext: function () {
             viewer.nexts += 1;
             return extra && typeof extra.next === 'function' ? extra.next(viewer) : 1;
@@ -371,6 +371,24 @@ function testSearchBeforeViewerAttachesToTheSameInstance() {
     assertEq('still that viewer', runtime.viewer, viewer);
 }
 
+function testAFileOpenedForTextsFindsTheFirstOneItHolds() {
+    const runtime = createWorkPdfRuntime({ workId: 'found' });
+    runtime.findOnOpen(['tidal marsh', 'marsh', 'tidal']);
+    const viewer = viewerStub();
+    runtime.viewer = viewer;
+    runtime.attachSearchViewer(viewer);
+    const settle = (total) => runtime.applySearchResult({ epoch: runtime.search.epoch, total: total, activeIndex: total ? 0 : -1, viewer: viewer });
+    settle(0);
+    settle(4);
+    assertEq('texts tried', viewer.commits.map((c) => c.query).join(), 'tidal marsh,marsh');
+    assert('each from page 1', viewer.commits.every((c) => c.options && c.options.fromStart));
+    assertEq('count shown', runtime.readSearch().total, 4);
+    runtime.setSearchQuery('other');
+    settle(0);
+    assertEq('a typed text is not replaced', runtime.readSearch().query, 'other');
+    assertEq('a typed text starts at the page in view', viewer.commits[2].options, undefined);
+}
+
 function testCowRemountRehydratesQueryAndRebindsFind() {
     prksDestroyAllTabContexts();
     const ctx = prksMountTabContext('main', hostBox());
@@ -451,7 +469,7 @@ function testCommitSearchFailurePaths() {
     const controllerPath = path.join(rootDir, 'tools/pdf-viewer/src/controller.ts');
     const runtimePath = path.join(rootDir, 'frontend/js/pdf-work-runtime.js');
     const runner = [
-        'import { clearPdfSearchFlight, commitPdfSearch } from ' + JSON.stringify(helper) + ';',
+        'import { commitPdfSearch, dropPdfSearch } from ' + JSON.stringify(helper) + ';',
         'import { pdfSearchBarView } from ' + JSON.stringify(view) + ';',
         'import { ViewerController } from ' + JSON.stringify(controllerPath) + ';',
         'import { createRequire } from "node:module";',
@@ -661,8 +679,7 @@ function testCommitSearchFailurePaths() {
         '  }',
         '  commit(1, "term");',
         '  check("clear starts from one search", calls, 1);',
-        '  clearPdfSearchFlight(flight);',
-        '  seq += 1;',
+        '  dropPdfSearch(flight, function () { seq += 1; return seq; });',
         '  pluginTotal = 0;',
         '  commit(2, "term");',
         '  check("clear then same query starts a fresh search", calls, 2);',
@@ -703,32 +720,15 @@ function testCommitSearchFailurePaths() {
     });
 }
 
-function testClearAndCloseDropTheSearchFlight() {
-    const src = fs.readFileSync(path.join(rootDir, 'tools/pdf-viewer/src/viewer.tsx'), 'utf8');
-    function between(start, end) {
-        const at = src.indexOf(start);
-        const until = src.indexOf(end, at + start.length);
-        return src.slice(at, until);
-    }
-    function dropsBeforeSeq(name, text) {
-        const drop = text.indexOf('clearPdfSearchFlight(searchFlight.current)');
-        const seq = text.indexOf('controller.nextSearchSeq()');
-        assert(name + ' clears the flight', drop >= 0);
-        assert(name + ' clears the flight before the sequence bump', seq >= 0 && drop < seq);
-    }
-    dropsBeforeSeq('close', between('closeSearch: () => {', 'clearSearchMatches: () => {'));
-    dropsBeforeSeq('clear', between('clearSearchMatches: () => {', 'commitSearch: (query, epoch) => {'));
-}
-
 testQueryChangesDoNotReplaceTheViewer();
 testNextPreviousAndNoResults();
 testRouteReplacementDropsTheSearch();
 testIndependentPanes();
 testSearchBeforeViewerAttachesToTheSameInstance();
+testAFileOpenedForTextsFindsTheFirstOneItHolds();
 testCowRemountRehydratesQueryAndRebindsFind();
 testRebindDoesNotStackListeners();
 testCommitSearchFailurePaths();
-testClearAndCloseDropTheSearchFlight();
 
 console.log((failed ? 'FAILED ' : 'OK ') + passed + ' passed, ' + failed + ' failed');
 if (failed) process.exit(1);

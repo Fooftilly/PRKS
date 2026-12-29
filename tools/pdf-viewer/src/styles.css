@@ -725,6 +725,108 @@
     color: var(--text-danger, #b91c1c);
 }
 
+.prks-pdf-selection-popup {
+    flex-direction: column;
+    align-items: stretch;
+}
+
+.prks-pdf-selection-popup__actions {
+    display: flex;
+    gap: 4px;
+}
+
+.prks-pdf-meanings {
+    display: flex;
+    flex-wrap: wrap;
+    max-width: 300px;
+    padding-bottom: 4px;
+    border-bottom: 1px solid var(--border, #e2e8f0);
+}
+
+.prks-pdf-floating-menu .prks-pdf-meanings button {
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 6px;
+    width: 75px;
+    padding: 6px 2px 4px;
+    line-height: 1.2;
+    white-space: normal;
+}
+
+.prks-pdf-meanings__name {
+    display: -webkit-box;
+    max-width: 100%;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow-wrap: anywhere;
+}
+
+/* The colors stay in a dark theme, and so does the icon on them. */
+.prks-pdf-meaning-chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    color: #0f172a;
+    border: 1px solid #475569;
+}
+
+.prks-pdf-meanings button[aria-pressed='true'] .prks-pdf-meaning-chip {
+    outline: 2px solid var(--text-primary, #1e293b);
+    outline-offset: 1px;
+}
+
+.prks-pdf-toolbar__marker {
+    position: relative;
+    display: inline-flex;
+}
+
+.prks-pdf-toolbar__ink {
+    position: absolute;
+    right: -2px;
+    bottom: -4px;
+    left: -2px;
+    height: 4px;
+    border: 1px solid #475569;
+}
+
+.prks-pdf-search-marks {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+
+.prks-pdf-search-marks svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+}
+
+.prks-pdf-search-mark {
+    position: absolute;
+    fill: none;
+    stroke: #1d4ed8;
+    stroke-width: 1.5;
+}
+
+div.prks-pdf-search-mark {
+    outline: 1.5px solid #1d4ed8;
+}
+
+.prks-pdf-search-mark[data-prks-current] {
+    fill: rgba(29, 78, 216, 0.24);
+    stroke-width: 3;
+}
+
+div.prks-pdf-search-mark[data-prks-current] {
+    background: rgba(29, 78, 216, 0.24);
+    outline-width: 3px;
+}
+
 :root[data-theme='dark'] .prks-pdf-page {
     background: #1f2937;
 }

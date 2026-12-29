@@ -128,6 +128,12 @@ def write_copy(db: Database, ctx: RequestContext, storage: StorageBackend, work_
     return target, file_name(item)
 
 
+def details(db: Database, ctx: RequestContext, work_id: str) -> pdf_details.Details:
+    """What :func:`write_copy` would write now, with every Tag it could name."""
+    item, _working, _pristine, tags = library_query(db, ctx, lambda scope: _read(scope, work_id, True))
+    return details_of(item, tags, datetime.now(UTC))
+
+
 def original(db: Database, ctx: RequestContext, work_id: str) -> tuple[StorageKey, str]:
     """The object that holds the bytes as they were uploaded, and the name to download it under."""
     item, _working, pristine, _tags = library_query(db, ctx, lambda scope: _read(scope, work_id, False))

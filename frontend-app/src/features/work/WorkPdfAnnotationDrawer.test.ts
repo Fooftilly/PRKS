@@ -1177,3 +1177,48 @@ describe('annotation delete confirm focus', () => {
     wrapper.unmount()
   })
 })
+
+describe('highlight meanings in the annotation list', () => {
+  const row = (id: string, highlight: { color: string, meaning: string } | null, comment = '') =>
+    ({ ...state.items[0]!, id, text: id, comment, metadataLabels: [], highlight })
+  const list = (...items: ReturnType<typeof row>[]) => mount(WorkPdfAnnotationDrawer, {
+    props: {
+      state: { ...state, selectedId: '', items }, tabId: 'tab-a',
+      onClose: () => {}, onJump: () => {}, onEdit: () => {}, onDelete: () => {}, onCopy: async () => true,
+    },
+  })
+  const claim = { color: '#ffcd45', meaning: 'claim' }
+  const evidence = { color: '#86efac', meaning: 'evidence' }
+  const shown = (drawer: ReturnType<typeof list>) => drawer.findAll('.annotation-row').map((found) => found.attributes('data-prks-annotation-id') ?? found.text())
+
+  it('filters by meaning, and by none', async () => {
+    const drawer = list(row('a', claim), row('b', evidence), row('c', { color: '#ffff00', meaning: '' }), row('d', null), row('e', evidence))
+    const filter = drawer.get('[role=group][aria-label="Show highlights by meaning"]')
+    expect(filter.findAll('button').map((found) => found.attributes('aria-label'))).toEqual(['Claim, 1', 'Evidence, 2', 'No meaning, 1'])
+    expect(filter.findAll('button').map((found) => found.text())).toEqual(['Claim1', 'Evidence2', 'No meaning1'])
+    const [, second, none] = filter.findAll('button')
+    await second!.trigger('click')
+    expect(shown(drawer)).toHaveLength(2)
+    expect(drawer.findAll('.annotation-row__meaning').map((found) => found.text())).toEqual(['Evidence', 'Evidence'])
+    await none!.trigger('click')
+    expect(shown(drawer)).toHaveLength(1)
+    await none!.trigger('click')
+    expect(shown(drawer)).toHaveLength(5)
+    drawer.unmount()
+  })
+
+  it('shows all again when the last highlight of the chosen meaning is gone', async () => {
+    const items = [row('a', claim), row('b', evidence), row('c', { color: '#ffff00', meaning: '' })]
+    const drawer = list(...items)
+    await drawer.get('[aria-label="Evidence, 1"]').trigger('click')
+    await drawer.setProps({ state: { ...state, selectedId: '', items: [items[0]!, items[2]!] } })
+    expect(shown(drawer)).toHaveLength(2)
+    drawer.unmount()
+  })
+
+  it('has no filter where all highlights mean the same', () => {
+    const drawer = list(row('a', claim), row('b', claim), row('c', null))
+    expect(drawer.find('[role=group]').exists()).toBe(false)
+    drawer.unmount()
+  })
+})

@@ -1824,6 +1824,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/processing-items/{item_id}/thumbnail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        /** A card-sized picture of the first page of a ready item's PDF */
+        get: operations["getProcessingItemThumbnail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/processing-items/import": {
         parameters: {
             query?: never;
@@ -2868,6 +2887,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/works/{work_id}/pdf-details": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        /** The details that a copy of a Work's PDF would carry */
+        get: operations["getPdfDetails"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/works/{work_id}/pdf-materialization": {
         parameters: {
             query?: never;
@@ -3502,6 +3540,11 @@ export interface components {
              * @description A shipped style id or an imported style's id.
              */
             citation_style: string;
+            /**
+             * Highlight Meanings
+             * @description What the highlight colors mean, in their order.
+             */
+            highlight_meanings: components["schemas"]["HighlightMeaning"][];
         };
         /** @description ``PATCH /api/settings``: the keys sent change; the others are kept. */
         AppSettingsPatch: {
@@ -3517,6 +3560,11 @@ export interface components {
              * @description A shipped style id or one this Library imported.
              */
             citation_style?: string;
+            /**
+             * Highlight Meanings
+             * @description The whole list, 1 to 8 meanings, each with its own id and color.
+             */
+            highlight_meanings?: components["schemas"]["HighlightMeaning"][];
         };
         /** @description ``GET /api/arguments``: an Argument with its lists and counts, by name. */
         ArgumentCard: {
@@ -4815,6 +4863,29 @@ export interface components {
             present: boolean;
             /** Revision */
             revision: number;
+        };
+        /** @description What one highlight color means. */
+        HighlightMeaning: {
+            /**
+             * Color
+             * @enum {string}
+             */
+            color: "#ffcd45" | "#86efac" | "#93c5fd" | "#f9a8d4" | "#fdba74" | "#c4b5fd" | "#5eead4" | "#fca5a5" | "#d9f99d" | "#cbd5e1";
+            /**
+             * Icon
+             * @enum {string}
+             */
+            icon: "flag" | "check" | "align-left" | "circle-help" | "lightbulb" | "star" | "triangle-alert" | "quote" | "bookmark" | "message-square" | "link" | "x";
+            /**
+             * Id
+             * @description What a highlight keeps in ``custom.prksMeaning``.
+             */
+            id: string;
+            /**
+             * Name
+             * @description Empty for the standard name of ``claim``, ``evidence``, ``definition`` or ``question``.
+             */
+            name: string;
         };
         /** @description ``409``: nothing was created. */
         ImportConflictRefusal: {
@@ -6201,6 +6272,34 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** @description What a copy of the Work's PDF would say about it; "" or [] for a detail that it does not write. */
+        PdfDetails: {
+            /** Abstract */
+            abstract: string;
+            /** Authors */
+            authors: string[];
+            /**
+             * Date
+             * @description A year, a year and month, or a full date.
+             */
+            date: string;
+            /** Doi */
+            doi: string;
+            /** Issue */
+            issue: string;
+            /** Journal */
+            journal: string;
+            /** Pages */
+            pages: string;
+            /** Publisher */
+            publisher: string;
+            /** Tags */
+            tags: string[];
+            /** Title */
+            title: string;
+            /** Volume */
+            volume: string;
+        };
         /** @description The viewer's annotated PDF is the Work's bytes at the claimed set revision. */
         PdfMaterialized: {
             /** Byte Size */
@@ -7345,6 +7444,7 @@ export interface components {
             imported_work_id: string | null;
             /** Original Filename */
             original_filename: string;
+            pdf: components["schemas"]["ProcessingItemPdf"] | null;
             /** Revision */
             revision: number;
             /** Sha256 */
@@ -7466,6 +7566,37 @@ export interface components {
              * @description Pass as `cursor` for the next page; null on the last.
              */
             next_cursor: string | null;
+        };
+        /** @description What the PDF says about itself. Empty text and null stand for what it does not say. */
+        ProcessingItemPdf: {
+            /**
+             * Author Text
+             * @description The names, joined with `; `.
+             */
+            author_text: string;
+            /** Doi */
+            doi: string;
+            /**
+             * First Line
+             * @description The first line of text on its first pages.
+             */
+            first_line: string;
+            /**
+             * Has Text
+             * @description False: its first pages hold no text, as in a scan.
+             */
+            has_text: boolean;
+            /** Page Count */
+            page_count: number | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "read" | "protected" | "unreadable";
+            /** Title */
+            title: string;
+            /** Year */
+            year: string;
         };
         /**
          * @description Every refusal on these routes.
@@ -8516,6 +8647,123 @@ export interface components {
             name?: string | null;
             /** @default null */
             search?: components["schemas"]["SavedViewSearchInput"] | null;
+        };
+        /** @description A field that holds a word of the query. */
+        SearchMatch: {
+            /**
+             * Alias
+             * @description The aliases that hold a word, for a ``tag`` whose name does not hold it.
+             */
+            alias: string | null;
+            /**
+             * Field
+             * @enum {string}
+             */
+            field: "journal" | "tag" | "subtitle" | "publisher" | "location" | "year" | "doi" | "isbn" | "abstract" | "notes" | "pdf";
+            /**
+             * Text
+             * @description The value of the field; null for ``abstract``, ``notes`` and ``pdf``.
+             */
+            text: string | null;
+        };
+        /** @description ``GET /api/search``: a Work summary and where the search found it. */
+        SearchResult: {
+            /** Abstract */
+            abstract: string | null;
+            /** Asset Count */
+            asset_count: number;
+            /** Author Text */
+            author_text: string | null;
+            /** Created At */
+            created_at: string;
+            /** Doc Type */
+            doc_type: string | null;
+            /** Doi */
+            doi: string | null;
+            /** Edition */
+            edition: string | null;
+            /**
+             * File Path
+             * @description ``/api/assets/<id>/content?v=<version>`` for a managed PDF, else empty.
+             */
+            file_path: string;
+            /**
+             * File Size Bytes
+             * @description The managed PDF's recorded size (its Asset's ``byte_size``), read from the database, not the disk; null without one.
+             */
+            file_size_bytes: number | null;
+            /**
+             * Folder Id
+             * @description Left out of a Tag filter's rows (``GET /api/search?tag=``).
+             * @default null
+             */
+            folder_id?: string | null;
+            /** Id */
+            id: string;
+            /** Isbn */
+            isbn: string | null;
+            /** Issue */
+            issue: string | null;
+            /** Journal */
+            journal: string | null;
+            /** Last Opened At */
+            last_opened_at: string | null;
+            /**
+             * Linked Authors
+             * @description The Authors' display names, comma separated.
+             */
+            linked_authors: string | null;
+            /** Linked People */
+            linked_people: components["schemas"]["LinkedPerson"][];
+            /** Location */
+            location: string | null;
+            /** Manifestation Count */
+            manifestation_count: number;
+            /**
+             * Matches
+             * @description The fields that hold a word of ``q``, besides the title and the credits. Empty when there is none.
+             */
+            matches: components["schemas"]["SearchMatch"][];
+            /** Pages */
+            pages: string | null;
+            /** Primary Asset Id */
+            primary_asset_id: string | null;
+            /** Primary Author */
+            primary_author: string | null;
+            /** Primary Editor */
+            primary_editor: string | null;
+            /** Primary Manifestation Id */
+            primary_manifestation_id: string;
+            /** Provider */
+            provider: string | null;
+            /** Provider Id */
+            provider_id: string | null;
+            /** Published Date */
+            published_date: string | null;
+            /** Publisher */
+            publisher: string | null;
+            /** Source Kind */
+            source_kind: ("pdf" | "video") | null;
+            /** Source Mime */
+            source_mime: string | null;
+            /** Source Url */
+            source_url: string | null;
+            /** Status */
+            status: string;
+            /** Thumb Page */
+            thumb_page: number | null;
+            /** Thumb Url */
+            thumb_url: string | null;
+            /** Title */
+            title: string;
+            /** Updated At */
+            updated_at: string;
+            /** Urldate */
+            urldate: string | null;
+            /** Volume */
+            volume: string | null;
+            /** Year */
+            year: string | null;
         };
         SessionLibrary: {
             /**
@@ -9806,7 +10054,7 @@ export interface components {
              */
             status: "updated" | "deleted" | "opened";
         };
-        /** @description ``GET /api/works`` and ``GET /api/search``: the whole summary row. */
+        /** @description ``GET /api/works``: the whole summary row. ``GET /api/search`` adds ``matches``. */
         WorkSummary: {
             /** Abstract */
             abstract: string | null;
@@ -10154,6 +10402,7 @@ export type GraphTooLarge = components['schemas']['GraphTooLarge'];
 export type GroupChip = components['schemas']['GroupChip'];
 export type GroupMemberRequest = components['schemas']['GroupMemberRequest'];
 export type GroupMemberScope = components['schemas']['GroupMemberScope'];
+export type HighlightMeaning = components['schemas']['HighlightMeaning'];
 export type ImportConflictRefusal = components['schemas']['ImportConflictRefusal'];
 export type ImportCreated = components['schemas']['ImportCreated'];
 export type ImportDuplicateEntry = components['schemas']['ImportDuplicateEntry'];
@@ -10251,6 +10500,7 @@ export type PasswordRefusal = components['schemas']['PasswordRefusal'];
 export type PasswordSet = components['schemas']['PasswordSet'];
 export type PasswordSetupRequest = components['schemas']['PasswordSetupRequest'];
 export type PdfAnnotation = components['schemas']['PdfAnnotation'];
+export type PdfDetails = components['schemas']['PdfDetails'];
 export type PdfMaterialized = components['schemas']['PdfMaterialized'];
 export type PdfRepaired = components['schemas']['PdfRepaired'];
 export type PdfRepairRequest = components['schemas']['PdfRepairRequest'];
@@ -10314,6 +10564,7 @@ export type ProcessingItemDraft = components['schemas']['ProcessingItemDraft'];
 export type ProcessingItemImported = components['schemas']['ProcessingItemImported'];
 export type ProcessingItemImportRequest = components['schemas']['ProcessingItemImportRequest'];
 export type ProcessingItemPage = components['schemas']['ProcessingItemPage'];
+export type ProcessingItemPdf = components['schemas']['ProcessingItemPdf'];
 export type ProcessingItemRefusal = components['schemas']['ProcessingItemRefusal'];
 export type ProcessingItemUpdateRequest = components['schemas']['ProcessingItemUpdateRequest'];
 export type ProcessingItemUploaded = components['schemas']['ProcessingItemUploaded'];
@@ -10366,6 +10617,8 @@ export type SavedViewDeleted = components['schemas']['SavedViewDeleted'];
 export type SavedViewSearch = components['schemas']['SavedViewSearch'];
 export type SavedViewSearchInput = components['schemas']['SavedViewSearchInput'];
 export type SavedViewUpdateRequest = components['schemas']['SavedViewUpdateRequest'];
+export type SearchMatch = components['schemas']['SearchMatch'];
+export type SearchResult = components['schemas']['SearchResult'];
 export type SessionLibrary = components['schemas']['SessionLibrary'];
 export type SessionsEnded = components['schemas']['SessionsEnded'];
 export type SessionState = components['schemas']['SessionState'];
@@ -16570,7 +16823,10 @@ export interface operations {
     };
     deleteProcessingItem: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Remove it only when it is still at this revision. */
+                revision?: string;
+            };
             header: {
                 /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
                 "PRKS-Library-Epoch": string;
@@ -16591,7 +16847,15 @@ export interface operations {
                     "application/json": components["schemas"]["ProcessingItem"];
                 };
             };
-            400: components["responses"]["EpochRequired"];
+            /** @description A bad revision (VALIDATION_ERROR). Also: No or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingItemRefusal"] | components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
             401: components["responses"]["NotAuthenticated"];
             403: components["responses"]["Forbidden"];
             /** @description No such item in this Library (ENTITY_NOT_FOUND). */
@@ -16603,7 +16867,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProcessingItemRefusal"];
                 };
             };
-            /** @description The item was imported (PROCESSING_ITEM_IMPORTED). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            /** @description The item was imported (PROCESSING_ITEM_IMPORTED), or edited since the revision (REVISION_CONFLICT). Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -16897,6 +17161,44 @@ export interface operations {
                 };
                 content?: never;
             };
+        };
+    };
+    getProcessingItemThumbnail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The page as WebP (JPEG or PNG when WebP encoding is unavailable). */
+            200: {
+                headers: {
+                    /** @description `attachment` with a file name the server makes. */
+                    "Content-Disposition": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                    "image/png": string;
+                    "image/webp": string;
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No ready item with that id (ENTITY_NOT_FOUND), or a page that cannot be rendered (THUMBNAIL_UNAVAILABLE). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessingItemRefusal"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
         };
     };
     importProcessingItems: {
@@ -18367,7 +18669,7 @@ export interface operations {
                 author?: string;
                 /** @description A publisher name. */
                 publisher?: string;
-                /** @description Keywords: at most 500 characters, 100 words split at spaces, ``-`` and ``_``, and 50 parts split at punctuation in one word. */
+                /** @description Keywords: at most 500 characters, 100 words split at spaces, ``-`` and ``_``, and 50 parts split at punctuation in one word. Words in quotation marks (``"…"``, ``“…”``, ``„…“``, ``«…»``) are found only as this phrase. */
                 q?: string;
                 /** @description A Tag name. */
                 tag?: string;
@@ -18384,7 +18686,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WorkSummary"][];
+                    "application/json": components["schemas"]["SearchResult"][];
                 };
             };
             /** @description The search is longer than 500 characters (QUERY_TOO_LONG), or has more than 100 words or a word of more than 50 parts (QUERY_TOO_COMPLEX). */
@@ -20431,6 +20733,40 @@ export interface operations {
             };
             /** @description The file is signed, protected or not readable, so no copy was made (PDF_COPY_SIGNED, PDF_COPY_PROTECTED, PDF_COPY_UNREADABLE). */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    getPdfDetails: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                work_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The details, as they are written. An empty value is not written. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PdfDetails"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description No such Work, or it has no stored PDF. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

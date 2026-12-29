@@ -23,7 +23,7 @@ function note(text = 'Tide at noon, low tide at dusk.', preview = false) {
   }
   const editor: NoteEditor = { codemirror: cm, isPreviewActive: () => preview, togglePreview: vi.fn() }
   const pane = mount(WorkResearchNotes, {
-    props: { currentEditor: () => editor, editorRegionId: 'region', opening: { phase: 'ready' as const, text: '', retry: null } }, attachTo: document.body,
+    props: { currentEditor: () => editor, noteForDocument: () => null, editorRegionId: 'region', opening: { phase: 'ready' as const, text: '', retry: null } }, attachTo: document.body,
   })
   const wrap = document.createElement('div')
   wrap.className = 'CodeMirror'
@@ -44,11 +44,23 @@ describe('Find in Research Notes', () => {
     expect(find('Škola, škola, skola\u030c!', 'skola')).toEqual([[0, 'Škola'], [7, 'škola'], [14, 'skola\u030c']])
     expect(find('ΛΟΓΟΣ λόγος', 'λογοσ').map(([at]) => at)).toEqual([0, 6])
     expect(find('Škola, škola, skola', 'škola', true)).toEqual([[7, 'škola']])
+    expect(find('Ђорђе, Љиљана, Đorđe', 'dorde')).toEqual([[0, 'Ђорђе'], [15, 'Đorđe']])
+    expect(find('Ljiljana, Љиљана', 'љиљана').map(([at]) => at)).toEqual([0, 10])
     expect(find('각 가', '가')).toEqual([[2, '가']])
     expect(find('\u09df \u09af', '\u09af')).toEqual([[2, '\u09af']])
     expect(find('\u09af\u09bc \u09af', '\u09af')).toEqual([[3, '\u09af']])
     expect(find('\u09af\u09bc \u09df', '\u09df').map(([at]) => at)).toEqual([0, 3])
     expect(find('がか', 'か')).toEqual([[1, 'か']])
+  })
+
+  it('opens with the first text of the search that the note holds', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false }))
+    const { pane, cm } = note()
+    await pane.get('.work-notes-pane').trigger('prks-find', { detail: ['noon tide', 'low tide', 'tide'] })
+    await nextTick()
+    expect(pane.get<HTMLInputElement>('[data-notes-find-query]').element.value).toBe('low tide')
+    expect(cm.markText).toHaveBeenCalledWith({ line: 0, ch: 14 }, { line: 0, ch: 22 }, { className: 'notes-find-hit' })
+    vi.unstubAllGlobals()
   })
 
   it('counts words', () => {

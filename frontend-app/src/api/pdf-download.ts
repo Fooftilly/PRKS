@@ -1,4 +1,4 @@
-/** The PDF a user takes away: `GET /api/works/:id/pdf-copy` and `/pdf-original`, and what the copy will say. */
+/** The PDF a user takes away: `GET /api/works/:id/pdf-copy` and `/pdf-original`, and what the copy will say (`/pdf-details`). */
 import { PrksApiError, prksApiDownload, prksApiRequest } from './http'
 
 export interface PdfDetails {
@@ -29,34 +29,29 @@ function record(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>
 }
 
-const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '')
-const list = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? value.map(record) : [])
+const text = (value: unknown): string => (typeof value === 'string' ? value : '')
+const names = (value: unknown): string[] => (Array.isArray(value) ? value.map(text).filter(Boolean) : [])
 
 /** `materialization` also names highlights that a finished write had to leave out of the file. */
 export function parsePdfDetails(payload: unknown, materialization: unknown): PdfDetails {
-  const work = record(payload)
+  const said = record(payload)
   const { stale, pdf_missing_annotation_ids: missing } = record(materialization)
-  const authors = list(work.roles).filter((role) => role.role_type === 'Author')
-    .map((role) => text(role.credit_name) || [text(role.first_name), text(role.last_name)].filter(Boolean).join(' ')).filter(Boolean)
   return {
-    title: text(work.title),
-    authors: authors.join('; ') || text(work.author_text),
-    date: text(work.published_date) || text(work.year),
-    journal: text(work.journal), volume: text(work.volume), issue: text(work.issue), pages: text(work.pages),
-    doi: text(work.doi), publisher: text(work.publisher), abstract: text(work.abstract),
-    tags: list(work.tags).map((tag) => text(tag.name)).filter(Boolean),
+    title: text(said.title), authors: names(said.authors).join('; '), date: text(said.date),
+    journal: text(said.journal), volume: text(said.volume), issue: text(said.issue), pages: text(said.pages),
+    doi: text(said.doi), publisher: text(said.publisher), abstract: text(said.abstract), tags: names(said.tags),
     highlightsBehind: stale === true || (Array.isArray(missing) && missing.length > 0),
   }
 }
 
-const path = (workId: string, end = ''): string => `/api/works/${encodeURIComponent(workId)}${end}`
+const path = (workId: string, end: string): string => `/api/works/${encodeURIComponent(workId)}${end}`
 
 export async function fetchPdfDetails(workId: string, signal?: AbortSignal): Promise<PdfDetails> {
-  const [work, materialization] = await Promise.all([
-    prksApiRequest(path(workId), { signal }),
+  const [said, materialization] = await Promise.all([
+    prksApiRequest(path(workId, '/pdf-details'), { signal }),
     prksApiRequest(path(workId, '/pdf-materialization'), { signal }),
   ])
-  return parsePdfDetails(work, materialization)
+  return parsePdfDetails(said, materialization)
 }
 
 export function fetchPdfCopy(workId: string, options: { tags: boolean, signal: AbortSignal }): Promise<DownloadedFile> {
