@@ -457,6 +457,12 @@ class RisTests(unittest.TestCase):
         })
         self.assertEqual(entry.skipped, ("JO", "KW", "SN", "UR"))
 
+    def test_a_repeated_keyword_field_is_whole_only_when_every_keyword_is_kept(self) -> None:
+        entry = only(parse_ris(f"TY  - JOUR\nTI  - A\nKW  - {'x' * 5000}\nKW  - marsh\nER  - \n"))
+        self.assertEqual((entry.keywords, entry.keyword_fields), (("marsh",), ()))
+        entry = only(parse_ris("TY  - JOUR\nTI  - A\nKW  - reed\nKW  - marsh\nER  - \n"))
+        self.assertEqual((entry.keywords, entry.keyword_fields), (("reed", "marsh"), ("KW",)))
+
     def test_a_name_or_place_holding_a_semicolon_is_skipped(self) -> None:
         # author_text and location are "; " lists, so the value would read as two names.
         entry = only(parse_ris("TY  - RPRT\nTI  - T\nAU  - Research; Development Institute,\nAU  - Doe, Jane\n"

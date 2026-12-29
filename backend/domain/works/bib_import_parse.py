@@ -148,12 +148,14 @@ def _entry_or_error(number: int, line: int, key: str, entry_type: str, fields: d
     refused = _refusal(kept)
     if refused is not None:
         return EntryError(number, line, key, refused)
-    named = [(field, [" ".join(word.split()) for word in words]) for field, words in keywords]
+    named: dict[str, list[str]] = {}
+    for field, words in keywords:
+        named.setdefault(field, []).extend(" ".join(word.split()) for word in words)
     return ParsedEntry(
         number, line, key, entry_type, kept, tuple(sorted(set(skipped))), unknown,
-        tuple(dict.fromkeys(word for _field, words in named for word in words if _is_tag_name(word))),
-        tuple(dict.fromkeys(field for field, words in named if any(words)
-                            and all(_is_tag_name(word) for word in words if word))))
+        tuple(dict.fromkeys(word for words in named.values() for word in words if _is_tag_name(word))),
+        tuple(field for field, words in named.items()
+              if any(words) and all(_is_tag_name(word) for word in words if word)))
 
 
 def _is_tag_name(word: str) -> bool:

@@ -221,6 +221,16 @@ class NameIndex(Generic[Value]):
                 found.append(value)
         return least, found
 
+    def same(self, name: str) -> list[Value]:
+        """What has ``name`` itself, in any word order and without accents, in the order added."""
+        key = NameKey.read(name)
+        if key is None:
+            return []
+        near = {at for form, text in self._texts(key) for at in self._whole.get((form, text), ())}
+        return list(dict.fromkeys(
+            value for other, value in (self._names[at] for at in sorted(near))
+            if (apart := distance(other, key)) is not None and apart <= SAME))
+
     def longer_or_shorter(self, name: str) -> list[Value]:
         """What has a name :func:`shortened` ties to ``name``, in the order added."""
         key = NameKey.read(name)

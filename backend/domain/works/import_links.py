@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Iterable, Literal, Mapping, Optional
 
-from backend.domain.name_match import SAME, NameIndex
+from backend.domain.name_match import NameIndex
 from backend.domain.works.bib_import_parse import ParsedEntry
 from backend.domain.works.credits import given_first, names_in
 
@@ -80,18 +80,14 @@ def authors_of(entries: Iterable[ParsedEntry], people: Iterable[Mapping[str, Any
 
     def read(written: str) -> AuthorUse:
         name = given_first(written)
-        by_name = own.nearest(name)
-        by_alias = other.nearest(name)
-        exact = [(distance, found) for distance, found in (by_name, by_alias) if distance is not None and distance <= SAME]
-        if exact:
-            least = min(distance for distance, _found in exact)
-            fits = list(dict.fromkeys(one for distance, found in exact if distance == least for one in found))
-            if len(fits) > 1:
-                return AuthorUse(name, "several")
+        by_name = own.same(name)
+        fits = list(dict.fromkeys([*by_name, *other.same(name)]))
+        if len(fits) > 1:
+            return AuthorUse(name, "several")
+        if fits:
             person_id = fits[0]
-            credited = by_name[0] is None or by_name[0] > SAME or person_id not in by_name[1]
-            return AuthorUse(name, "known", person_id, profiles[person_id], name if credited else "")
-        near = [*by_name[1], *by_alias[1], *own.longer_or_shorter(name), *other.longer_or_shorter(name)]
+            return AuthorUse(name, "known", person_id, profiles[person_id], "" if person_id in by_name else name)
+        near = [*own.nearest(name)[1], *other.nearest(name)[1], *own.longer_or_shorter(name), *other.longer_or_shorter(name)]
         if near:
             return AuthorUse(name, "similar", None, profiles[near[0]])
         return AuthorUse(name, "new")
