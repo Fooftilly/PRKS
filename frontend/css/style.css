@@ -5476,6 +5476,7 @@ i.prks-icon[data-lucide="x"]::before {
 }
 
 .prks-command-palette__sub {
+    font-weight: 400;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

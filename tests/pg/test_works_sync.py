@@ -272,6 +272,21 @@ class CreateWorkTests(SyncTestCase):
         self.assertEqual(require(work_commands.detail(self.db, self.ctx, work_id))["title"], "A talk")
         self.assertEqual(self.filing.filed_works, [work_id])
 
+    def test_a_work_without_a_file_keeps_its_bibliographic_fields(self) -> None:
+        work_id = "W-" + uuid.uuid4().hex.upper()
+        given = {"publisher": " Harbour Press ", "location": "Split", "edition": "2", "journal": "Coast", "volume": "7",
+                 "issue": "3", "pages": "1-9", "isbn": "9780199279463", "doi": "10.1000/tide"}
+        payload = create_payload(source=None, doc_type="book", thumb_url="", **given)
+        self.assertEqual(self.send(self.envelope("CREATE_WORK", work_id, payload))[1]["changed"], True)
+        work = require(work_commands.detail(self.db, self.ctx, work_id))
+        self.assertEqual({name: work[name] for name in given}, {name: text.strip() for name, text in given.items()})
+        self.assertEqual((work["title"], work["doc_type"], work["source_kind"], work["file_path"]),
+                         ("A talk", "book", None, ""))
+        self.assertEqual((self.count("works"), self.count("manifestations"), self.count("assets")), (1, 1, 0))
+        bare = "W-" + uuid.uuid4().hex.upper()
+        self.assertEqual(self.send(self.envelope("CREATE_WORK", bare, create_payload(source=None)))[0], 200)
+        self.assertEqual(require(work_commands.detail(self.db, self.ctx, bare))["doc_type"], "article")
+
     def test_concurrent_creates_of_one_id_make_one_work(self) -> None:
         work_id = "W-" + uuid.uuid4().hex.upper()
         results = self.concurrently([
@@ -294,6 +309,10 @@ class CreateWorkTests(SyncTestCase):
                                                                           "url": "https://example.com/a.pdf"})),
             self.envelope("CREATE_WORK", work_id, create_payload(status="Someday")),
             self.envelope("CREATE_WORK", work_id, create_payload(doc_type="book")),
+            # A video names no bibliographic fields, and a Work without a file no others.
+            self.envelope("CREATE_WORK", work_id, create_payload(isbn="9780199279463")),
+            self.envelope("CREATE_WORK", work_id, create_payload(source=None, thumb_page="1")),
+            self.envelope("CREATE_WORK", work_id, create_payload(source=None, doi="1" * 501)),
             self.envelope("CREATE_WORK", work_id, create_payload(), 0),
             self.envelope("CREATE_WORK", "W-not-distributed", create_payload()),
         ):

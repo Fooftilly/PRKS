@@ -5,6 +5,12 @@ export interface PaletteRowView {
   label: string
   shortLabel?: string
   subtitle: string
+  /** A second line under the subtitle. */
+  note?: string
+  /** What the row does, when its label alone names a thing. */
+  action?: string
+  /** The action adds something, so a plus stands before it. */
+  actionAdds?: boolean
   icon: string
   section: string
   /** Section heading rendered before this row, or empty when the section continues. */
@@ -31,6 +37,8 @@ export interface PaletteView {
   activeDescendant: string
   rows: readonly PaletteRowView[]
   status: string
+  /** The rows show the status already. */
+  statusQuiet?: boolean
   hints: string
   orientation?: string
   showHints: boolean

@@ -49,7 +49,10 @@ export interface RoleLink {
   credit_name: string
 }
 
-export interface DurableWorkFields {
+/** What `CREATE_WORK` takes only for a file without a PDF or video. */
+export const REFERENCE_FIELDS = ['publisher', 'location', 'edition', 'journal', 'volume', 'issue', 'pages', 'isbn', 'doi'] as const
+
+export interface DurableWorkFields extends Partial<Record<(typeof REFERENCE_FIELDS)[number], string>> {
   title: string
   status: string
   doc_type: string
@@ -60,7 +63,7 @@ export interface DurableWorkFields {
   urldate: string
   private_notes: string
   thumb_url: string
-  source: { kind: 'video'; url: string }
+  source: { kind: 'video'; url: string } | null
   folder_id: string
   playlist_id: string
   roles: RoleLink[]

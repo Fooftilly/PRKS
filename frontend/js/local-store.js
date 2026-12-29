@@ -1160,6 +1160,11 @@
     const textRule = (max, plain) => Object.freeze({ max, unit: 'chars', read: 'raw', required: false, plain });
     /** @type {(max: number) => PrksFieldRule} */
     const lineRule = max => Object.freeze({ max, unit: 'chars', read: 'words', required: false, plain: true });
+    /** What a new Work without a file names beside the fields every new Work has. */
+    const WORK_REFERENCE_FIELDS = Object.freeze([
+        'publisher', 'location', 'edition', 'journal', 'volume', 'issue', 'pages', 'isbn', 'doi',
+    ]);
+
     /** @type {Readonly<Record<string, Readonly<Record<string, PrksFieldRule>>>>} */
     const FIELD_LIMITS = Object.freeze({
         folder: { title: bytesRule(200), description: bytesRule(4000), private_notes: bytesRule(4000) },
@@ -1182,6 +1187,8 @@
             title: bytesRule(64 * 1024), abstract: bytesRule(1024 * 1024), author_text: bytesRule(64 * 1024),
             year: charsRule(50), published_date: charsRule(40), thumb_url: rawBytesRule(2048),
             credit_name: rawBytesRule(500), private_notes: bytesRule(64 * 1024),
+            publisher: charsRule(500), location: charsRule(500), edition: charsRule(200), journal: charsRule(500),
+            volume: charsRule(100), issue: charsRule(100), pages: charsRule(200), isbn: charsRule(100), doi: charsRule(500),
         },
     });
     /** @type {Readonly<Record<string, string>>} */
@@ -4144,7 +4151,7 @@
         }
 
         /**
-         * Create a video Work under a client-minted `W-` id.
+         * The payload of a new video Work, or of one without a file (`source: null`).
          *
          * PDF / binary construction is refused here: that path stays on
          * `POST /api/works` until durable Blob storage exists. Source identity
@@ -4154,20 +4161,23 @@
         function canonicalWorkCreatePayload(input) {
             const src = isPlainObject(input) ? input : {};
             const sourceIn = isPlainObject(src.source) ? src.source : null;
-            if (!sourceIn || sourceIn.kind !== 'video' || typeof sourceIn.url !== 'string') {
+            const withoutFile = src.source === null;
+            if (!withoutFile && (!sourceIn || sourceIn.kind !== 'video' || typeof sourceIn.url !== 'string')) {
                 throw localStoreError('invalid_envelope', 'A video file needs a YouTube URL.');
             }
             let canonicalSource = null;
-            if (typeof root.prksCanonicalWorkSource === 'function') {
+            if (!sourceIn) {
+                /* no source to read */
+            } else if (typeof root.prksCanonicalWorkSource === 'function') {
                 const parsed = root.prksCanonicalWorkSource(sourceIn.url);
                 if (parsed && parsed.source_url) {
                     canonicalSource = { kind: 'video', url: parsed.source_url };
                 }
-            } else if (typeof root.prksIsValidYoutubeUrl === 'function' &&
+            } else if (typeof sourceIn.url === 'string' && typeof root.prksIsValidYoutubeUrl === 'function' &&
                 root.prksIsValidYoutubeUrl(sourceIn.url)) {
                 canonicalSource = { kind: 'video', url: String(sourceIn.url).trim() };
             }
-            if (!canonicalSource) {
+            if (!withoutFile && !canonicalSource) {
                 throw localStoreError('invalid_envelope', 'Enter a valid YouTube URL.');
             }
             const status = (src.status == null ? 'Not Started' : String(src.status)).trim() ||
@@ -4197,10 +4207,10 @@
                 });
             }
             const str = (/** @type {string} */ name) => (src[name] == null ? '' : String(src[name]));
-            return {
+            const payload = {
                 title: str('title'),
                 status: status,
-                doc_type: 'online',
+                doc_type: withoutFile ? str('doc_type') || 'article' : 'online',
                 abstract: str('abstract'),
                 author_text: str('author_text'),
                 year: str('year'),
@@ -4208,15 +4218,17 @@
                 urldate: str('urldate'),
                 private_notes: str('private_notes'),
                 thumb_url: str('thumb_url'),
-                source: { kind: 'video', url: canonicalSource.url || String(sourceIn.url).trim() },
+                source: canonicalSource,
                 folder_id: str('folder_id').trim(),
                 playlist_id: str('playlist_id').trim(),
                 roles: roles,
             };
+            if (!withoutFile) return payload;
+            return Object.assign(payload, Object.fromEntries(WORK_REFERENCE_FIELDS.map(name => [name, str(name)])));
         }
 
         /**
-         * Create a video Work under a client-minted `W-` id.
+         * Create a Work (a video, or one without a file) under a client-minted `W-` id.
          *
          * Optional `options.tags` is an array of `{id, name?}` specs. Selected
          * Tags become ordinary `ADD_WORK_TAG` ops in the SAME transaction as

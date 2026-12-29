@@ -1054,6 +1054,111 @@ class ResearchAckFenceTests(unittest.TestCase):
         page.locator('a[href="#/works/%s"]' % work_id).first.wait_for()
 
 
+class AddByIdentifierTests(unittest.TestCase):
+    """A file known by its DOI or ISBN, without a PDF (#2344)."""
+
+    FOUND = {
+        "service": {"name": "Crossref", "host": "api.crossref.org"},
+        "fields": {"title": "What the harbour remembers", "doc_type": "article", "author_text": "Marin, Ana; Kovac, Boris",
+                   "journal": "The Coastal Review", "volume": "83", "issue": "4", "pages": "435", "year": "1974"},
+    }
+
+    def _lookups(self, page):
+        asked = []
+
+        def answer(route):
+            body = json.loads(route.request.post_data or "{}")
+            asked.append(body)
+            route.fulfill(status=200, content_type="application/json", body=json.dumps({**self.FOUND, **body}))
+
+        page.route("**/api/works/lookup", answer)
+        return asked
+
+    def _stored(self, page, count):
+        wait_for_async(
+            page,
+            """async (count) => {
+                await prksSync.wake();
+                const works = await (await fetch('/api/works')).json();
+                return works.filter(work => work.title === 'What the harbour remembers').length === count;
+            }""",
+            arg=count, timeout=30000, message="the file was not stored")
+
+    def test_search_or_jump_adds_a_doi_once_and_opens_its_metadata(self):
+        _server, page, _context = _start(self, seed_library)
+        asked = self._lookups(page)
+
+        def search(text):
+            page.evaluate("() => { prksOpenCommandPalette(); }")
+            page.locator("#prks-command-palette-input").fill(text)
+
+        options = page.locator("#prks-command-palette-results [role=option]")
+        search("https://doi.org/10.1000/tide")
+        options.first.get_by_text("Look up this DOI").wait_for()
+        self.assertEqual(asked, [])
+        page.keyboard.press("Enter")
+        options.first.get_by_text("Ana Marin, Boris Kovac · 1974 · The Coastal Review 83 (4), 435").wait_for()
+        self.assertEqual(asked, [{"kind": "doi", "value": "10.1000/tide"}])
+        page.keyboard.press("ArrowDown")
+        page.keyboard.press("Enter")
+        page.wait_for_function(
+            "() => { const f = document.getElementById('meta-journal'); return f && !f.disabled && f.value === 'The Coastal Review'; }",
+            timeout=30000)
+        self.assertEqual(page.locator("#meta-doi").input_value(), "10.1000/tide")
+        self._stored(page, 1)
+        work = page.url
+
+        page.evaluate("h => { prksNavigate(h); }", "#/folders")
+        page.locator(".prks-folder-library").wait_for()
+        search("doi:10.1000/TIDE")
+        page.locator("#prks-command-palette").get_by_text("In your library already", exact=True).first.wait_for()
+        page.keyboard.press("Enter")
+        page.wait_for_url(work)
+        self.assertEqual(len(asked), 1)
+        people = _api(page, "GET", "/api/persons")["body"]
+        self.assertEqual(sum(person["last_name"] in ("Marin", "Kovac") for person in people), 2)
+
+    def test_new_file_takes_an_isbn_and_creates_the_file_without_a_connection(self):
+        _server, page, context = _start(self, seed_library)
+        asked = self._lookups(page)
+        page.evaluate("() => { openModal('work-modal'); }")
+        page.locator("#work-modal [data-kind=reference]").click()
+        page.locator("#work-identifier").fill("0-19-511789-1")
+        page.locator("#work-identifier").press("Enter")
+        page.locator("[data-identifier-found]").wait_for()
+        self.assertEqual(asked, [{"kind": "isbn", "value": "9780195117899"}])
+        self.assertEqual(page.locator("#work-title").input_value(), "What the harbour remembers")
+        context.set_offline(True)
+        page.locator("#save-work-btn").click()
+        page.locator("h1", has_text="What the harbour remembers").wait_for()
+        context.set_offline(False)
+        self._stored(page, 1)
+
+    def test_a_missing_connection_and_an_unknown_doi_say_different_things(self):
+        _server, page, _context = _start(self, seed_library)
+        page.route("**/api/works/lookup", lambda route: route.fulfill(
+            status=404, content_type="application/json", body=json.dumps({"error": "no", "code": "LOOKUP_NOT_FOUND"})))
+        page.evaluate("() => { prksOpenCommandPalette(); }")
+        page.locator("#prks-command-palette-input").fill("10.1000/unknown")
+        page.keyboard.press("Enter")
+        palette = page.locator("#prks-command-palette-results")
+        palette.get_by_text("Crossref does not know this DOI.").wait_for()
+        page.keyboard.press("Enter")
+        page.locator("#work-modal:not(.hidden) #work-identifier").wait_for()
+        self.assertEqual(page.locator("#work-identifier").input_value(), "10.1000/unknown")
+        page.unroute("**/api/works/lookup")
+        page.route("**/api/works/lookup", lambda route: route.abort())
+        page.locator("[data-identifier-look-up]").click()
+        page.locator("[data-identifier-failure]", has_text="PRKS has no connection").wait_for()
+
+    def test_a_reader_is_offered_no_look_up(self):
+        _server, page, _context = _start(self, seed_library)
+        page.evaluate("() => { window.prksLibraryReadOnly = () => true; prksOpenCommandPalette(); }")
+        page.locator("#prks-command-palette-input").fill("10.1000/tide")
+        page.locator("#prks-command-palette-results [role=option]").first.wait_for()
+        self.assertEqual(page.locator("#prks-command-palette").get_by_text("Look up this DOI").count(), 0)
+
+
 class MetadataImportTests(unittest.TestCase):
     DOI = "10.1000/e2e-owned"
     BIB = (

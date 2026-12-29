@@ -874,6 +874,20 @@ async function run() {
             };
         }
 
+        {
+            const idb = createFakeIndexedDBFactory();
+            const store = mod.createPrksLocalStore({ dbName: 'prks-local-v2:test', indexedDB: idb, uuid: seqUuid });
+            const batch = await store.createWork(Object.assign(videoFields(), {
+                source: null, doc_type: 'book', isbn: '9780195117899', publisher: 'Coast Press',
+            }));
+            const kept = batch.create.payload;
+            assertEq('a Work without a file keeps its document type and publication fields',
+                [kept.source, kept.doc_type, kept.isbn, kept.publisher, kept.doi],
+                [null, 'book', '9780195117899', 'Coast Press', '']);
+            const video = await store.createWork(Object.assign(videoFields(), { isbn: '9780195117899' }));
+            assert('a video takes no publication fields', !('isbn' in video.create.payload));
+        }
+
         function depsReady(op, byId) {
             const deps = Array.isArray(op.depends_on) ? op.depends_on : [];
             for (let i = 0; i < deps.length; i += 1) {

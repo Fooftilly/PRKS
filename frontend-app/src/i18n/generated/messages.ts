@@ -500,6 +500,7 @@ export interface MessageParams {
   'createForms.newFile.error.personNotAdded': never
   'createForms.newFile.error.personNotPicked': never
   'createForms.newFile.error.tagsStillSaving': never
+  'createForms.newFile.error.titleMissing': never
   'createForms.newFile.folder': never
   'createForms.newFile.folderGone': never
   'createForms.newFile.folderNotPicked': never
@@ -635,6 +636,7 @@ export interface MessageParams {
   'createForms.source.pdf': never
   'createForms.source.preview': never
   'createForms.source.protected': never
+  'createForms.source.reference': never
   'createForms.source.type': never
   'createForms.source.unreadable': never
   'createForms.source.videoModeNotice': never
@@ -1178,6 +1180,31 @@ export interface MessageParams {
   'graph.verdict.opposes': never
   'graph.verdict.qualifies': never
   'graph.verdict.supports': never
+  'identifier.add': never
+  'identifier.addAndEdit': never
+  'identifier.addBy': { kind: string | number }
+  'identifier.adding': never
+  'identifier.addingFailed': never
+  'identifier.again': never
+  'identifier.alreadyHere': never
+  'identifier.asks': { host: string | number; name: string | number }
+  'identifier.byHand': never
+  'identifier.byHandNote': { kind: string | number }
+  'identifier.field': never
+  'identifier.fillByHand': never
+  'identifier.filled': { service: string | number }
+  'identifier.foundBy': { kind: string | number }
+  'identifier.from': { service: string | number }
+  'identifier.goesTo': { folder: string | number }
+  'identifier.hint': never
+  'identifier.lookUp': { kind: string | number }
+  'identifier.lookUpShort': never
+  'identifier.looking': { kind: string | number }
+  'identifier.notFound': { kind: string | number; service: string | number }
+  'identifier.offline': { kind: string | number }
+  'identifier.placeholder': never
+  'identifier.unavailable': { service: string | number }
+  'identifier.unreadable': never
   'libraryRole.emptyGraph': never
   'libraryRole.emptyLibrary': never
   'libraryRole.held.askLede': never
