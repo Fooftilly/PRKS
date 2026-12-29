@@ -1796,6 +1796,16 @@ export interface MessageParams {
   'personMerge.thisPerson': never
   'personMerge.title': never
   'personMerge.tryAgain': never
+  'pins.full': { max: string | number }
+  'pins.menu': { title: string | number }
+  'pins.moveDown': never
+  'pins.moveUp': never
+  'pins.moved': { count: string | number; place: string | number; title: string | number }
+  'pins.newTab': never
+  'pins.pin': never
+  'pins.section': never
+  'pins.unpin': never
+  'pins.untitled': never
   'playlists.attach.current': { title: string | number }
   'playlists.attach.hint': never
   'playlists.attach.new': never

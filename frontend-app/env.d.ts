@@ -155,6 +155,7 @@ interface PrksClassicGlobals {
   /** `workspace-persistence.js`: the id of every named workspace of this page's scope; null when unreadable. */
   prksSavedWorkspaceIds?: () => Promise<string[] | null>
   prksWorkspaceNotice?: (message: string) => void
+  prksWorkspaceNavigate?: (hash: string, options: { target: 'new-tab' | 'tile'; activate?: boolean; title?: string }) => Promise<unknown>
   /** `ui.js`: whether any feature modal is open. */
   prksAnyModalOpen?: () => boolean
   /** Sanitized `/api/client-errors` reporter from `api.js` (deduped there). */
@@ -1007,6 +1008,8 @@ interface PrksVueGlobals {
   prksPaletteActions?: () => import('./src/palette/actions').PaletteAction[]
   prksRunPaletteAction?: (id: string) => void
   prksActivityStoredNames?: (key: string) => { prefixes: string[] }
+  prksPins?: import('./src/features/pins/pins').OwnPins
+  prksPinsStoredNames?: (key: string) => { prefixes: string[] }
   prksRenderNoteMarkdown?: typeof import('./src/note-markdown/render').renderNoteMarkdown
   prksToggleNoteTask?: typeof import('./src/note-markdown/tasks').toggleNoteTask
   prksToggleTaskList?: typeof import('./src/note-markdown/tasks').toggleTaskList

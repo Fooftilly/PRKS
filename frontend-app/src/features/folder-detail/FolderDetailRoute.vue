@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import PrksPageState from '../../components/PrksPageState.vue'
+import PinButton from '../pins/PinButton.vue'
 import PrksButton from '../../components/PrksButton.vue'
 import PrksInlineMessage from '../../components/PrksInlineMessage.vue'
 import PrksWorkCard from '../../components/PrksWorkCard.vue'
@@ -340,10 +341,13 @@ watch(
           @done="closeEditor"
         />
         <div v-else class="page-header__title-row">
-          <h1 class="prks-page-title">
-            <span style="display: contents" v-html="headerIcon"></span>
-            {{ title }}
-          </h1>
+          <div class="prks-pin-title">
+            <h1 class="prks-page-title">
+              <span style="display: contents" v-html="headerIcon"></span>
+              {{ title }}
+            </h1>
+            <PinButton v-if="folder" type="folder" :id="folder.id" :title="title" />
+          </div>
           <PrksButton
             ref="editButton"
             size="sm"

@@ -336,6 +336,7 @@ def _advance_all(scope: LibraryScope, scopes: list[tuple[str, str]]) -> None:
 
 
 def _write(scope: LibraryScope, plan: PersonMergePlan) -> None:
+    from backend.domain.activity import pins
     from backend.domain.search import refresh as search_refresh
 
     source, target = plan.source_id, plan.target_id
@@ -358,6 +359,7 @@ def _write(scope: LibraryScope, plan: PersonMergePlan) -> None:
     persons.set_field(scope, target, "aliases", plan.aliases)
     if plan.project_links:
         project_links.move_person(scope, source, target)
+    pins.follow_merge(scope, "person", source, target)
     # The source holds no credit now: the protected delete removes its
     # memberships and aliases and tombstones its scopes.
     deleted, linked = persons.delete_person(scope, source)

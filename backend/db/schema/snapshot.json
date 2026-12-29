@@ -116,6 +116,7 @@
     "140_annotations.sql",
     "145_page_labels.sql",
     "147_reading_places.sql",
+    "148_pins.sql",
     "150_objects.sql",
     "160_processing.sql",
     "170_backup.sql",
@@ -3625,6 +3626,55 @@
         "persons_library_last_name": "CREATE INDEX persons_library_last_name ON prks.persons USING btree (library_id, last_name, id)",
         "persons_pkey": "CREATE UNIQUE INDEX persons_pkey ON prks.persons USING btree (id)",
         "persons_portrait_locator": "CREATE INDEX persons_portrait_locator ON prks.persons USING btree (portrait_locator) WHERE (portrait_locator IS NOT NULL)"
+      },
+      "policies": {
+        "library_isolation": [
+          "*",
+          true,
+          [],
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))",
+          "((library_id = ( SELECT current_setting('prks.library_id'::text, true) AS current_setting)) OR (( SELECT current_setting('prks.scope'::text, true) AS current_setting) = 'instance'::text))"
+        ]
+      },
+      "row_security": true
+    },
+    "prks.pin_lists": {
+      "columns": [
+        {
+          "name": "library_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "name": "user_id",
+          "not_null": true,
+          "type": "text"
+        },
+        {
+          "default": "'[]'::jsonb",
+          "name": "pins",
+          "not_null": true,
+          "type": "jsonb"
+        },
+        {
+          "name": "changed_at",
+          "not_null": true,
+          "type": "timestamp with time zone"
+        }
+      ],
+      "constraints": {
+        "pin_lists_changed_at_not_null": "NOT NULL changed_at",
+        "pin_lists_library_id_fkey": "FOREIGN KEY (library_id) REFERENCES prks.libraries(id)",
+        "pin_lists_library_id_not_null": "NOT NULL library_id",
+        "pin_lists_pins_check": "CHECK (jsonb_typeof(pins) = 'array'::text)",
+        "pin_lists_pins_not_null": "NOT NULL pins",
+        "pin_lists_pkey": "PRIMARY KEY (library_id, user_id)",
+        "pin_lists_user_id_fkey": "FOREIGN KEY (user_id) REFERENCES prks.users(id)",
+        "pin_lists_user_id_not_null": "NOT NULL user_id"
+      },
+      "force_row_security": true,
+      "indexes": {
+        "pin_lists_pkey": "CREATE UNIQUE INDEX pin_lists_pkey ON prks.pin_lists USING btree (library_id, user_id)"
       },
       "policies": {
         "library_isolation": [

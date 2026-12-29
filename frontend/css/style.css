@@ -2199,6 +2199,20 @@ body.prks-workspace-dragging * {
     flex: 0 0 auto;
 }
 
+/* The pin stays beside the name, also when the name takes more lines. */
+.prks-pin-title {
+    display: flex;
+    align-items: center;
+    gap: var(--space-xs);
+    min-width: 0;
+}
+
+.prks-pin-title > :first-child {
+    flex: 0 1 auto;
+    min-width: 0;
+    margin-bottom: 0;
+}
+
 /* A record name keeps the full width of a narrow page; its actions take the next row. */
 .prks-record-header {
     container: record-header / inline-size;
@@ -3462,6 +3476,24 @@ body.prks-workspace-dragging * {
     padding-inline: 2px;
 }
 
+.prks-quick-nav > a > .rail-pin__label {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.prks-quick-nav > .rail-pin + a:not(.rail-pin) {
+    border-top: 1px solid var(--border);
+}
+
+/* The pinned places never cut the fixed destinations of the rail. */
+@media (max-height: 999px) {
+    .prks-quick-nav > .rail-pin { display: none; }
+    .prks-quick-nav > .rail-pin + a:not(.rail-pin) { border-top: 0; }
+}
+
 .rail-icon,
 #app-container.app-container--tiled #sidebar .nav-link {
     position: relative;
@@ -3667,6 +3699,10 @@ body.prks-workspace-dragging * {
     overflow-x: hidden;
 }
 
+#app-container.app-container--tiled:not(body.prks-sidebar-open *) #sidebar .pinned-places {
+    border-bottom: 1px solid var(--nav-border);
+}
+
 #app-container.app-container--tiled #sidebar .nav-menu > li.nav-section:not(:first-child) {
     margin-top: var(--space-sm);
     padding-top: var(--space-sm);
@@ -3858,6 +3894,86 @@ body.prks-sidebar-open #app-container.app-container--tiled #sidebar .nav-disclos
     background-color: var(--surface-selected);
     color: var(--text-primary);
     font-weight: 600;
+}
+
+/* Eight places and a half: the cut row says that the group scrolls. */
+.pinned-places,
+.pinned-places__list,
+.pinned-places__row {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.pinned-places__list {
+    max-height: calc(8.5 * var(--pinned-row));
+    overflow-y: auto;
+    --pinned-row: 36px;
+}
+
+.pinned-places__row {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.pinned-places__row .nav-link {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.pinned-places__row .nav-link__label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.pinned-places__menu {
+    position: absolute;
+    inset-inline-end: 2px;
+    inset-block-start: 3px;
+    opacity: 0;
+}
+
+.pinned-places__row:is(:hover, :focus-within) .nav-link,
+.pinned-places__row:has([aria-expanded="true"]) .nav-link {
+    padding-inline-end: 36px;
+}
+
+.pinned-places__row:is(:hover, :focus-within) .pinned-places__menu,
+.pinned-places__menu[aria-expanded="true"] {
+    opacity: 1;
+}
+
+.pinned-places__row--dragged {
+    opacity: 0.5;
+}
+
+.pinned-places__row--before::before,
+.pinned-places__row--after::after {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    height: 2px;
+    background: var(--nav-text);
+    pointer-events: none;
+}
+
+.pinned-places__row--before::before { inset-block-start: -2px; }
+.pinned-places__row--after::after { inset-block-end: 0; }
+
+#app-container.app-container--tiled:not(body.prks-sidebar-open *) #sidebar .pinned-places__menu {
+    display: none;
+}
+
+#app-container.app-container--tiled:not(body.prks-sidebar-open *) #sidebar .pinned-places__row .nav-link {
+    padding: 0;
+}
+
+@media (hover: none), (max-width: 900px) {
+    .pinned-places__list { --pinned-row: 46px; }
+    .pinned-places__row .nav-link { min-height: 44px; padding-inline-end: 48px; }
+    .pinned-places__menu { width: 44px; height: 44px; inset-block-start: 0; opacity: 1; }
 }
 
 .nav-disclosure {

@@ -1584,6 +1584,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/pins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the signed-in user pinned to the sidebar */
+        get: operations["getPins"];
+        /**
+         * Pin, unpin or move places of the signed-in user
+         * @description Every member may keep their own, also a reader. The changes apply in their order. A record that is gone is left out.
+         */
+        put: operations["updatePins"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/playlists": {
         parameters: {
             query?: never;
@@ -6923,6 +6944,69 @@ export interface components {
             /** Year */
             year: string | null;
         };
+        Pin: {
+            /** Id */
+            id: string;
+            /**
+             * Title
+             * @description Empty for a record without a name.
+             */
+            title: string;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "folder" | "project" | "saved_view" | "person" | "playlist" | "work";
+        };
+        PinChange: {
+            /**
+             * @description The place it goes before, or null for the end. Without it, a pinned place stays where it is.
+             * @default null
+             */
+            before?: components["schemas"]["PinnedRecord"] | null;
+            /** Id */
+            id: string;
+            /** Pinned */
+            pinned: boolean;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "folder" | "project" | "saved_view" | "person" | "playlist" | "work";
+        };
+        PinnedRecord: {
+            /** Id */
+            id: string;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "folder" | "project" | "saved_view" | "person" | "playlist" | "work";
+        };
+        /** @description What the signed-in user pinned, in the order of the sidebar. */
+        Pins: {
+            /**
+             * Changed At
+             * @description The last change of the list, UTC with a fixed width. Of two answers, the later one is current.
+             */
+            changed_at: string;
+            /** Pins */
+            pins: components["schemas"]["Pin"][];
+            /**
+             * User Id
+             * @description The account that pinned it.
+             */
+            user_id: string;
+        };
+        PinsUpdateRequest: {
+            /** Changes */
+            changes: components["schemas"]["PinChange"][];
+            /**
+             * User Id
+             * @description The account that made the change. The server refuses it for another one.
+             */
+            user_id: string;
+        };
         /** @description ``GET /api/playlists``: a Playlist with its item count, last changed first. */
         PlaylistCard: {
             /** Created At */
@@ -10296,6 +10380,11 @@ export type PersonMergeRefusal = components['schemas']['PersonMergeRefusal'];
 export type PersonMergeRequest = components['schemas']['PersonMergeRequest'];
 export type PersonPatch = components['schemas']['PersonPatch'];
 export type PersonWork = components['schemas']['PersonWork'];
+export type Pin = components['schemas']['Pin'];
+export type PinChange = components['schemas']['PinChange'];
+export type PinnedRecord = components['schemas']['PinnedRecord'];
+export type Pins = components['schemas']['Pins'];
+export type PinsUpdateRequest = components['schemas']['PinsUpdateRequest'];
 export type PlaylistCard = components['schemas']['PlaylistCard'];
 export type PlaylistCreateRequest = components['schemas']['PlaylistCreateRequest'];
 export type PlaylistDetail = components['schemas']['PlaylistDetail'];
@@ -15848,6 +15937,80 @@ export interface operations {
                     "text/plain": string;
                 };
             };
+            503: components["responses"]["UnavailableOrMaintenance"];
+        };
+    };
+    getPins: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description In the order of the sidebar, with the names the records have now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Pins"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    updatePins: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PinsUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The list as it is now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Pins"];
+                };
+            };
+            /** @description A value that PRKS cannot keep, or more places than a user can pin. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description Another account than the signed-in one made the change. Nothing is kept. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            411: components["responses"]["LengthRequired"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
             503: components["responses"]["UnavailableOrMaintenance"];
         };
     };

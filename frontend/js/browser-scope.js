@@ -396,6 +396,7 @@
                 ? { names: root.prksReadingPlaceStoredNames, durable: true } : null,
             // Titles and search words: a session that ends on a shared device leaves none.
             activity: typeof root.prksActivityStoredNames === 'function' ? { names: root.prksActivityStoredNames } : null,
+            pins: typeof root.prksPinsStoredNames === 'function' ? { names: root.prksPinsStoredNames } : null,
         };
     }
 

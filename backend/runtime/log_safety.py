@@ -114,6 +114,7 @@ _STATIC_API_PATHS = frozenset(
         "/api/research-graph",
         "/api/remote-images",
         "/api/activity",
+        "/api/pins",
     }
 )
 

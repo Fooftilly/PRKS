@@ -1,0 +1,12 @@
+{
+  "pin": "Pin to the sidebar",
+  "unpin": "Unpin from the sidebar",
+  "full": "The sidebar holds at most {{max}} pinned places.",
+  "section": "Pinned",
+  "menu": "Actions for {{title}}",
+  "newTab": "Open in a new tab",
+  "moveUp": "Move up",
+  "moveDown": "Move down",
+  "moved": "{{title}}: place {{place}} of {{count}}",
+  "untitled": "Untitled"
+}

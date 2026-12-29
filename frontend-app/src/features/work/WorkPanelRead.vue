@@ -9,6 +9,7 @@ import { readOnly } from '../library-role/role'
 import I18nText from '../../i18n/I18nText'
 import { roleLabel } from '../../domain/labels'
 import { computed } from 'vue'
+import PinButton from '../pins/PinButton.vue'
 import PrksDocType from '../../components/PrksDocType.vue'
 import PrksStatusBadge from '../../components/PrksStatusBadge.vue'
 import WorkStatusControl from './WorkStatusControl.vue'
@@ -112,7 +113,10 @@ function publisherHref(value: string): string {
   </Teleport>
 
   <Teleport v-if="slots.identity" to="[data-prks-role='work-panel-identity']">
-    <p class="card-title">{{ model.display.title }}</p>
+    <div class="prks-pin-title">
+      <p class="card-title">{{ model.display.title }}</p>
+      <PinButton type="work" :id="model.workId" :title="model.display.title" />
+    </div>
     <div class="card-heading-row card-heading-row--wrap">
       <span class="meta-row">{{ t('work.panel.status') }}</span>
       <PrksStatusBadge v-if="readOnly" :status="model.display.status" />
