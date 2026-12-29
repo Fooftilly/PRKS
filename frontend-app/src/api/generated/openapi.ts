@@ -465,6 +465,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assets/{asset_id}/reading-place": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Keep the page where the signed-in user stopped in a PDF
+         * @description Every member of the Library may keep a place, also a reader. No route shows it to another member; a backup of the Library holds it. A page can go out while its tab closes, with no time to read the session, so it names its account. ``age_ms`` counts from the moment of the request, so a client that sends a place again names the age it has then.
+         */
+        put: operations["saveReadingPlace"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/backups": {
         parameters: {
             query?: never;
@@ -8085,6 +8107,33 @@ export interface components {
             /** Statement */
             statement?: string;
         };
+        /** @description Where the signed-in user stopped in one PDF. */
+        ReadingPlace: {
+            /**
+             * Page
+             * @description The position of the page in the file, counted from 1.
+             */
+            page: number;
+            /**
+             * Read At
+             * @description When the page was read: UTC with a fixed width, so two of them compare as text.
+             */
+            read_at: string;
+        };
+        ReadingPlaceSaveRequest: {
+            /**
+             * Age Ms
+             * @description How many milliseconds ago the page was read, by the clock of the device.
+             */
+            age_ms: number;
+            /** Page */
+            page: number;
+            /**
+             * User Id
+             * @description The account that read the page. The server refuses it for another one.
+             */
+            user_id: string;
+        };
         /** @description ``GET /api/recently-added``: a card row with its publisher and Folder. */
         RecentlyAddedWork: {
             /** Asset Count */
@@ -9395,6 +9444,8 @@ export interface components {
             published_date: string | null;
             /** Publisher */
             publisher: string | null;
+            /** @description Where the signed-in user stopped in the PDF. Null when they opened no page yet, or without a managed PDF. */
+            reading_place: components["schemas"]["ReadingPlace"] | null;
             /**
              * Research Note Revision
              * @description The revision of text_content, read with it.
@@ -10291,6 +10342,8 @@ export type PublisherRenameRequest = components['schemas']['PublisherRenameReque
 export type QuestionCreateRequest = components['schemas']['QuestionCreateRequest'];
 export type QuestionOrderRequest = components['schemas']['QuestionOrderRequest'];
 export type QuestionUpdateRequest = components['schemas']['QuestionUpdateRequest'];
+export type ReadingPlace = components['schemas']['ReadingPlace'];
+export type ReadingPlaceSaveRequest = components['schemas']['ReadingPlaceSaveRequest'];
 export type RecentlyAddedWork = components['schemas']['RecentlyAddedWork'];
 export type RecentWork = components['schemas']['RecentWork'];
 export type RecoveryCodes = components['schemas']['RecoveryCodes'];
@@ -12241,6 +12294,68 @@ export interface operations {
                 };
             };
             503: components["responses"]["Unavailable"];
+        };
+    };
+    saveReadingPlace: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The Library epoch the client acted on (LIBRARY_EPOCH_REQUIRED, LIBRARY_EPOCH_CHANGED). */
+                "PRKS-Library-Epoch": string;
+            };
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReadingPlaceSaveRequest"];
+            };
+        };
+        responses: {
+            /** @description The place that is kept now. It is another one when a newer place was saved before. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadingPlace"];
+                };
+            };
+            /** @description A page or an age that is no whole number, or out of range. Also: The body is not one JSON object, or not JSON (invalid_request), or no or a malformed PRKS-Library-Epoch header (LIBRARY_EPOCH_REQUIRED). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            401: components["responses"]["NotAuthenticated"];
+            403: components["responses"]["Forbidden"];
+            /** @description The Library has no such PDF. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            /** @description Another account than the signed-in one read the page. Nothing is kept. Also: PRKS-Library-Epoch names another epoch than the Library's (LIBRARY_EPOCH_CHANGED). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorEnvelope"];
+                };
+            };
+            411: components["responses"]["LengthRequired"];
+            413: components["responses"]["RequestTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["UnavailableOrMaintenance"];
         };
     };
     backupOverview: {

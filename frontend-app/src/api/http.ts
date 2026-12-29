@@ -202,6 +202,8 @@ interface PrksRequestInit {
    * headers, epoch and answer handling.
    */
   onUploadProgress?: (sent: number, total: number) => void
+  /** The request may outlive the page. The browser allows it only small bodies. */
+  keepalive?: boolean
 }
 
 /** One request and its whole answer, the body read by `read`. */
@@ -235,6 +237,7 @@ async function exchange<T>(
         signal: init.signal,
         credentials: 'same-origin',
         headers,
+        ...(init.keepalive ? { keepalive: true } : {}),
       })
   } catch (error) {
     throw transportFailure(error, !isManagedPdfPath(apiPath))

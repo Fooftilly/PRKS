@@ -1627,25 +1627,33 @@ async function testRemoval() {
         b.session.setItem('prks.routeStates.v1', '{}');
         const saved = { prksEditorRecovery: global.prksEditorRecovery, prksWorkspaceStoredNames: global.prksWorkspaceStoredNames,
             prksNavigationStoredNames: global.prksNavigationStoredNames,
-            prksResearchGraphStoredNames: global.prksResearchGraphStoredNames };
+            prksResearchGraphStoredNames: global.prksResearchGraphStoredNames,
+            prksReadingPlaceStoredNames: global.prksReadingPlaceStoredNames };
         global.prksEditorRecovery = { storedNames: recoveryNames };
         global.prksWorkspaceStoredNames = owners.workspaces.names;
         global.prksNavigationStoredNames = () => ({ keys: ['prks.routeStates.v1'] });
+        global.prksReadingPlaceStoredNames = (key) => ({ prefixes: ['places:' + key + ':'] });
         require('../../frontend/js/research-graph-layout.js');
         b.local.setItem('prks.researchGraph.layout.v1:' + KEY_A, '{}');
         b.local.setItem('prks.researchGraph.layout.v1:' + KEY_B, '{}');
+        [KEY_A, KEY_B].forEach((key) => b.local.setItem('places:' + key + ':AS-1', '{}'));
         const result = await scopeApi.prksRemoveScopeStores(KEY_A, env(b, { owners: undefined }));
         record('the default owners include the tab\'s visited routes',
             result.removed === true && b.session.getItem('prks.routeStates.v1') === null,
             JSON.stringify(result));
         record('the default owners include the account\'s graph layout, not another account\'s',
             b.local.getItem('prks.researchGraph.layout.v1:' + KEY_A) === null && b.local.getItem('prks.researchGraph.layout.v1:' + KEY_B) === '{}');
+        record('the default owners include the account\'s reading places, not another account\'s',
+            b.local.getItem('places:' + KEY_A + ':AS-1') === null && b.local.getItem('places:' + KEY_B + ':AS-1') === '{}');
         global.prksWorkspaceSavedNames = (key) => ({ databases: ['workspaces:' + key], prefixes: ['workspace.unsaved:' + key + ':'] });
         const ended = await browser();
+        ended.local.setItem('places:' + KEY_A + ':AS-1', '{}');
         const kept = await scopeApi.prksRemoveScopeStores(KEY_A, env(ended, { owners: undefined, keepDurable: true }));
         record('the default workspace owner keeps the named workspaces when a session only ended',
             kept.removed === true && ended.idb.__databases.has('workspaces:' + KEY_A) && ended.local.getItem('workspace:' + KEY_A) === null,
             JSON.stringify(kept));
+        record('a page read offline waits for the next sign-in when a session only ended',
+            ended.local.getItem('places:' + KEY_A + ':AS-1') === '{}');
         delete global.prksWorkspaceSavedNames;
         delete global.prksNavigationStoredNames;
         const missing = await scopeApi.prksRemoveScopeStores(KEY_A, env(await browser(), { owners: undefined }));

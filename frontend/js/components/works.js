@@ -2789,6 +2789,8 @@ function prksFocusedWorkWorkspace() {
 function prksWorkNotesNeedDetailsWidth() {
     const panel = document.getElementById('right-panel');
     if (!panel || !prksFileHasFocus()) return false;
+    // The form for the bibliographic details takes this width itself, and it MUST stay open.
+    if (panel.querySelector('.work-details-panel--metadata')) return false;
     const ws = prksFocusedWorkWorkspace();
     const route = prksGetFocusedTabContext().route;
     const collapsed = ws
